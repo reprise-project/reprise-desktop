@@ -37,16 +37,7 @@ pub const FOCUSED_EVERY: Duration = Duration::from_secs(5);
 /// is back.
 const FOCUSED_FOR: Duration = Duration::from_secs(30);
 
-/// How often [`dying`] is checked while a kill is suspected (a thread left, a ping timed out, End
-/// Now), for one nothing else reports.
-const DYING_EVERY: Duration = Duration::from_secs(2);
-
-/// After the last suspicion.
-const DYING_FOR: Duration = Duration::from_secs(30);
-
-/// For a program found [`killed`] to finish exiting before its connections are dropped.
-/// `exit_group` also leaves SIGKILL pending on the threads it ends, and a clean exit closes the
-/// socket well within this, so its last requests are still read.
+/// For the last requests of a socket an exited program shares with a child to be read.
 const KILL_SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Default)]
@@ -186,44 +177,10 @@ fn sigkill_pending(status: &str) -> bool {
         .any(|mask| mask & bit != 0)
 }
 
-/// Watched for exit; one other than a stuck thread is enough.
-const WATCHED_THREADS: usize = 4;
-
-/// Pidfds that turn readable when a thread exits (`PIDFD_THREAD`, Linux 6.9+), for the `n` oldest
-/// not in `known`. Not the main thread's: it stays quiet while any other thread lives.
-fn thread_pidfds(pid: i32, known: &[i32], n: usize) -> Vec<(i32, OwnedFd)> {
-    let mut tids: Vec<i32> = std::fs::read_dir(format!("/proc/{pid}/task"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|t| t.file_name().to_str()?.parse().ok())
-        .filter(|&t| t != pid && !known.contains(&t))
-        .collect();
-    tids.sort_unstable();
-    tids.into_iter()
-        .take(n)
-        .filter_map(|tid| match thread_pidfd(tid) {
-            Ok(fd) => Some((tid, fd)),
-            Err(e) => {
-                log::debug!("pidfd_open {tid}: {e}");
-                None
-            }
-        })
-        .collect()
-}
-
-fn thread_pidfd(tid: i32) -> std::io::Result<OwnedFd> {
-    pidfd(tid, libc::PIDFD_THREAD)
-}
-
 /// Turns readable once every thread of the process has exited.
 pub(crate) fn process_pidfd(pid: i32) -> std::io::Result<OwnedFd> {
-    pidfd(pid, 0)
-}
-
-fn pidfd(pid: i32, flags: libc::c_uint) -> std::io::Result<OwnedFd> {
     // SAFETY: pidfd_open takes a pid and flags, no pointers.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, flags) };
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -238,43 +195,17 @@ fn app_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> Option<String>
     Some(entry.map_or_else(|| app_id.to_string(), |e| e.name.clone()))
 }
 
-fn program_name(pid: i32) -> Option<String> {
-    reprisefs::multicall::program_of(pid)
-        .map(str::to_string)
-        .or_else(|| {
-            std::fs::read_link(format!("/proc/{pid}/exe"))
-                .ok()
-                .and_then(|exe| exe_name(&exe.to_string_lossy()))
-        })
-        .or_else(|| {
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-            Some(comm.trim_end().to_string()).filter(|c| !c.is_empty())
-        })
-}
-
-fn exe_name(link: &str) -> Option<String> {
-    let path = link.strip_suffix(" (deleted)").unwrap_or(link);
-    let name = path.rsplit('/').next()?;
-    (!name.is_empty()).then(|| name.to_string())
-}
-
 #[derive(Default)]
 pub struct Hang {
     windows: HashMap<WindowId, WindowHang>,
     pings: HashMap<Target, RegistrationToken>,
-    threads: HashMap<Proc, Threads>,
-    /// The [`dying`] check's timer and when it stops.
-    dying_check: Option<(RegistrationToken, Instant)>,
+    /// The exit watch of each program with a window; None without a pidfd and once it exited.
+    exits: HashMap<Proc, Option<RegistrationToken>>,
     next_key: u64,
     /// When the window list was last asked for; Some while the ping round runs.
     listed: Option<Instant>,
     /// The focused window's ping timer.
     focused: Option<RegistrationToken>,
-}
-
-/// Those with a window not yet dropped; none stops the timer.
-fn dying_scan(threads: &HashMap<Proc, Threads>) -> Vec<Proc> {
-    threads.iter().filter(|(_, t)| !t.dropped).map(|(&p, _)| p).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -295,16 +226,6 @@ struct WindowHang {
 
 #[derive(Clone, Copy)]
 struct ClientKey(u64);
-
-#[derive(Default)]
-struct Threads {
-    /// Per watched tid still running.
-    watched: Vec<(i32, RegistrationToken)>,
-    /// Until the program exits.
-    exit: Option<RegistrationToken>,
-    /// Its connections were dropped when the first thread left on the kill.
-    dropped: bool,
-}
 
 impl State {
     fn client_key(&mut self, client: &ShellClient) -> Option<u64> {
@@ -465,7 +386,6 @@ impl State {
         let Some(target) = self.ping_target(w) else {
             return;
         };
-        self.watch_threads(w);
         let Some(win) = self.win(w) else {
             return;
         };
@@ -537,7 +457,6 @@ impl State {
             }
             return;
         }
-        self.arm_dying_check();
         if ws.first().is_some_and(|&w| self.drop_exited(w)) {
             return;
         }
@@ -557,116 +476,33 @@ impl State {
         self.disconnect(w, pid)
     }
 
-    /// So a kill that leaves a thread stuck is known when the others exit rather than when a ping
-    /// times out; the client's pidfd is for a socket another process still holds. Called at map and
-    /// at each ping, for threads started since.
-    pub fn watch_threads(&mut self, w: WindowId) {
-        let Some(pid) = self.client_pid(w).filter(|&p| self.may_end(p)) else {
+    /// For a program that exited and left its socket open in another process.
+    pub fn watch_exit(&mut self, w: WindowId) {
+        if !self.client_pid(w).is_some_and(|p| self.may_end(p)) {
             return;
-        };
-        let Some(proc) = self.proc_of(w) else {
-            return;
-        };
-        let mut threads = self.hang.threads.remove(&proc).unwrap_or_default();
-        if threads.exit.is_none() && !threads.dropped {
-            threads.exit = self.watch_exit(proc, w);
         }
-        let known: Vec<i32> = threads.watched.iter().map(|&(t, _)| t).collect();
-        let n = WATCHED_THREADS.saturating_sub(known.len());
-        let fresh =
-            if threads.dropped || n == 0 { Vec::new() } else { thread_pidfds(pid, &known, n) };
-        for (tid, fd) in fresh {
+        let Some(proc) = self.proc_of(w).filter(|p| !self.hang.exits.contains_key(p)) else {
+            return;
+        };
+        let exit = self.client_pidfd(w).and_then(|fd| {
             let source = Generic::new(fd, Interest::READ, Mode::Level);
-            match self.handle.insert_source(source, move |_, _, state| {
-                state.thread_left(proc, tid);
-                Ok(PostAction::Remove)
-            }) {
-                Ok(t) => threads.watched.push((tid, t)),
-                Err(e) => log::warn!("pidfd source: {}", e.error),
-            }
-        }
-        self.hang.threads.insert(proc, threads);
-    }
-
-    /// Drops the connections of `proc` once it has exited, after [`KILL_SETTLE`] so the last
-    /// requests of a socket it shared with a child are still read.
-    fn watch_exit(&mut self, proc: Proc, w: WindowId) -> Option<RegistrationToken> {
-        let fd = self.client_pidfd(w)?;
-        let source = Generic::new(fd, Interest::READ, Mode::Level);
-        self.handle
-            .insert_source(source, move |_, _, state| {
-                if let Some(t) = state.hang.threads.get_mut(&proc) {
-                    t.exit = None;
-                    state.settle_then_drop(proc, "exited", |_| true);
-                }
-                Ok(PostAction::Remove)
-            })
-            .inspect_err(|e| log::warn!("pidfd source: {}", e.error))
-            .ok()
-    }
-
-    fn arm_dying_check(&mut self) {
-        let until = Instant::now() + DYING_FOR;
-        if let Some((_, u)) = self.hang.dying_check.as_mut() {
-            *u = until;
-            return;
-        }
-        if dying_scan(&self.hang.threads).is_empty() {
-            return;
-        }
-        let timer = crate::timers::every(&self.handle, DYING_EVERY, State::dying_check);
-        self.hang.dying_check = Some((timer, until));
-    }
-
-    /// The timer ends once none is left to read or [`DYING_FOR`] passed.
-    fn dying_check(&mut self) -> TimeoutAction {
-        for proc in dying_scan(&self.hang.threads) {
-            if dying(proc.pid) {
-                log::info!("pid {}: dying, found by the periodic check", proc.pid);
-                self.drop_program(proc);
-            }
-        }
-        let until = self.hang.dying_check.map(|(_, u)| u);
-        if dying_scan(&self.hang.threads).is_empty() || until.is_none_or(|u| Instant::now() >= u) {
-            self.hang.dying_check = None;
-            TimeoutAction::Drop
-        } else {
-            TimeoutAction::ToDuration(DYING_EVERY)
-        }
-    }
-
-    /// A program still [`killed`] after [`KILL_SETTLE`] loses its connections; a thread that ended
-    /// by itself changes nothing.
-    fn thread_left(&mut self, proc: Proc, tid: i32) {
-        let Some(threads) = self.hang.threads.get_mut(&proc) else {
-            return;
-        };
-        threads.watched.retain(|&(t, _)| t != tid);
-        if threads.dropped || !killed(proc.pid) {
-            return;
-        }
-        self.arm_dying_check();
-        self.settle_then_drop(proc, &format!("killed, thread {tid} exited"), killed);
-    }
-
-    /// After [`KILL_SETTLE`], drops `proc` if it still has connections and `still(pid)`.
-    fn settle_then_drop(&mut self, proc: Proc, why: &str, still: fn(i32) -> bool) {
-        let why = why.to_string();
-        crate::timers::once(&self.handle, KILL_SETTLE, move |state| {
-            let live = state.hang.threads.get(&proc).is_some_and(|t| !t.dropped);
-            if live && still(proc.pid) {
-                log::info!("pid {}: {why}", proc.pid);
-                state.drop_program(proc);
-            }
+            self.handle
+                .insert_source(source, move |_, _, state| {
+                    if let Some(exit) = state.hang.exits.get_mut(&proc) {
+                        *exit = None;
+                        crate::timers::once(&state.handle, KILL_SETTLE, move |state| {
+                            state.drop_program(proc);
+                        });
+                    }
+                    Ok(PostAction::Remove)
+                })
+                .inspect_err(|e| log::warn!("pidfd source: {}", e.error))
+                .ok()
         });
+        self.hang.exits.insert(proc, exit);
     }
 
-    /// Once.
     fn drop_program(&mut self, proc: Proc) {
-        let Some(threads) = self.hang.threads.get_mut(&proc).filter(|t| !t.dropped) else {
-            return;
-        };
-        threads.dropped = true;
         let ws: Vec<WindowId> = (self.windows.iter())
             .map(|w| w.id)
             .filter(|&w| self.proc_of(w) == Some(proc))
@@ -727,52 +563,8 @@ impl State {
         log::info!("window {w:?} ({app_id:?}, pid {}) is not responding", proc.pid);
         crate::taskpreview::end_program_opened(self, w);
         self.snap_assist_answered(w);
-        if let Some(name) = app_name(&self.app_index, &app_id) {
-            self.open_dialog(Dialog::end_program(&name, proc));
-            return;
-        }
-        let d = Dialog::end_program(&title, proc);
-        let titled = d.title.clone();
-        let id = self.open_dialog_id(d);
-        // `/proc` under the number of a process that exited names whoever took it since.
-        if self.client_pid(w).is_some() {
-            self.name_end_program_off_loop(proc, id, titled);
-        }
-    }
-
-    /// Names the box `id` over a window without an app id by its process. `/proc` is read on a
-    /// thread, as a hung process can hold that up. The box keeps the window's title for a process
-    /// that forwards X11 windows ([`signalled`]) or has no name. `id` is None for a box held under
-    /// a Welcome panel, found by its pid and `titled` caption.
-    fn name_end_program_off_loop(&mut self, proc: Proc, id: Option<u64>, titled: String) {
-        let claims = self.pid_claims(proc);
-        let pid = proc.pid;
-        self.spawn_job(move || {
-            let name = signals(pid, claims).then(|| program_name(pid)).flatten();
-            Box::new(move |state: &mut State| {
-                if let Some(name) = name {
-                    state.rename_end_program(proc, id, &titled, &name);
-                }
-            })
-        });
-    }
-
-    /// The box `id` if it is still up, or a held box over `proc` still `titled`.
-    fn rename_end_program(&mut self, proc: Proc, id: Option<u64>, titled: &str, name: &str) {
-        for d in &mut self.dialogs.held {
-            if d.end_program_proc() == Some(proc) && d.title == titled {
-                d.name_end_program(name);
-            }
-        }
-        let index = id.and_then(|id| self.dialog_index(id));
-        // A box this call only raised keeps a name it was given before.
-        let Some(i) = index.filter(|&i| self.dialogs.views[i].dialog.title == titled) else {
-            return;
-        };
-        self.dialogs.views[i].dialog.name_end_program(name);
-        self.refit_dialog(i);
-        self.redraw_dialog(i);
-        self.redraw_taskbars();
+        let name = app_name(&self.app_index, &app_id).unwrap_or(title);
+        self.open_dialog(Dialog::end_program(&name, proc));
     }
 
     /// For programs with no window left. One that exited keeps its watch while a window it
@@ -780,20 +572,11 @@ impl State {
     pub fn close_ended_programs(&mut self) {
         let live: Vec<Proc> = (self.windows.iter()).filter_map(|w| self.proc_of(w.id)).collect();
         let gone: Vec<Proc> =
-            self.hang.threads.keys().copied().filter(|p| !live.contains(p)).collect();
-        let mut stale = Vec::new();
-        for proc in gone {
-            let threads = self.hang.threads.remove(&proc).unwrap_or_default();
-            stale.extend(threads.watched.into_iter().map(|(_, t)| t));
-            stale.extend(threads.exit);
-        }
-        if dying_scan(&self.hang.threads).is_empty()
-            && let Some((t, _)) = self.hang.dying_check.take()
-        {
-            self.handle.remove(t);
-        }
-        // An exited program's pidfds turn readable with its socket's hang-up, so their events may
-        // wait in this dispatch: the sources go once it ends.
+            self.hang.exits.keys().copied().filter(|p| !live.contains(p)).collect();
+        let stale: Vec<RegistrationToken> =
+            gone.iter().filter_map(|p| self.hang.exits.remove(p)?).collect();
+        // An exited program's pidfd turns readable with its socket's hang-up, so its event may wait
+        // in this dispatch: the source goes once it ends.
         if !stale.is_empty() {
             self.handle.insert_idle(move |state| {
                 for t in stale {
@@ -852,7 +635,6 @@ impl State {
             return;
         }
         log::info!("end program: ending pid {}", proc.pid);
-        self.arm_dying_check();
         crate::session::taken_over(self, |r| r.pid == Some(proc.pid));
         self.end_process(proc);
     }
@@ -1385,111 +1167,6 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_pidfd_fires_when_its_thread_exits_and_a_lone_exit_is_no_kill() {
-        extern "C" fn sleeper(_: *mut libc::c_void) -> *mut libc::c_void {
-            // SAFETY: plain libc calls in the forked child.
-            unsafe { libc::sleep(30) };
-            std::ptr::null_mut()
-        }
-        extern "C" fn leaver(go: *mut libc::c_void) -> *mut libc::c_void {
-            let mut b = 0u8;
-            // SAFETY: reads one byte into a live buffer from the fd passed as the argument.
-            unsafe { libc::read(go as i32, (&raw mut b).cast(), 1) };
-            std::ptr::null_mut()
-        }
-        let mut go = [0; 2];
-        // SAFETY: `go` holds two fds.
-        assert_eq!(unsafe { libc::pipe(go.as_mut_ptr()) }, 0);
-        let (ready_r, ready_w) = {
-            let mut r = [0; 2];
-            // SAFETY: `r` holds two fds.
-            assert_eq!(unsafe { libc::pipe(r.as_mut_ptr()) }, 0);
-            (r[0], r[1])
-        };
-        // SAFETY: the child only makes libc calls and never returns into the test.
-        let pid = unsafe { libc::fork() };
-        if pid == 0 {
-            crate::harness::close_inherited_fds(&[go[0], ready_w]);
-            // SAFETY: as above.
-            unsafe {
-                let mut t = 0;
-                libc::pthread_create(&mut t, std::ptr::null(), sleeper, std::ptr::null_mut());
-                libc::pthread_create(&mut t, std::ptr::null(), leaver, go[0] as *mut _);
-                libc::write(ready_w, [1u8].as_ptr().cast(), 1);
-                libc::pause();
-                libc::_exit(0);
-            }
-        }
-        let mut b = 0u8;
-        // SAFETY: reads one byte into a live buffer.
-        unsafe { libc::read(ready_r, (&raw mut b).cast(), 1) };
-        let fds = thread_pidfds(pid, &[], WATCHED_THREADS);
-        let reap = || {
-            // SAFETY: plain syscalls on our own child and pipes.
-            unsafe {
-                libc::kill(pid, libc::SIGKILL);
-                libc::waitpid(pid, std::ptr::null_mut(), 0);
-                for fd in [go[0], go[1], ready_r, ready_w] {
-                    libc::close(fd);
-                }
-            }
-        };
-        if fds.is_empty() {
-            reap();
-            eprintln!("no PIDFD_THREAD on this kernel");
-            return;
-        }
-        assert_eq!(fds.len(), 2, "both threads besides the main one are watched");
-        let rest = thread_pidfds(pid, &[fds[0].0], WATCHED_THREADS);
-        assert_eq!(
-            rest.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
-            [fds[1].0],
-            "a re-scan takes only the threads not yet watched"
-        );
-        assert!(fds.iter().all(|(_, fd)| !readable(fd, 50)), "quiet while all run");
-        // SAFETY: writes one byte from a live buffer.
-        unsafe { libc::write(go[1], [1u8].as_ptr().cast(), 1) };
-        let fired = fds.iter().filter(|(_, fd)| readable(fd, 2000)).count();
-        let ended = fds.iter().filter(|(_, fd)| readable(fd, 0)).count();
-        assert_eq!((fired, ended), (1, 1), "only the thread that returned fires");
-        assert!(!killed(pid), "a thread ending by itself is no kill");
-        reap();
-    }
-
-    #[test]
-    fn the_dying_check_reads_only_programs_not_yet_dropped_and_stops_without_one() {
-        let threads = |dropped: &[(i32, bool)]| -> HashMap<Proc, Threads> {
-            dropped
-                .iter()
-                .map(|&(p, dropped)| (Proc::bare(p), Threads { dropped, ..Threads::default() }))
-                .collect()
-        };
-        let scan = dying_scan(&threads(&[(10, false), (20, true), (30, false)]));
-        let mut scan: Vec<i32> = scan.iter().map(|p| p.pid).collect();
-        scan.sort_unstable();
-        assert_eq!(scan, [10, 30], "a dropped program is not read again");
-        assert!(
-            dying_scan(&threads(&[(20, true)])).is_empty(),
-            "only dropped programs left: the timer stops"
-        );
-        assert!(dying_scan(&HashMap::new()).is_empty(), "no program with a window: no timer");
-    }
-
-    #[test]
-    fn the_dying_check_runs_only_once_a_ping_timed_out() {
-        const PID: i32 = i32::MAX - 811;
-        let mut h = crate::harness::Harness::new();
-        h.output("o", 800, 600);
-        let mut c = h.connect_as(PID);
-        let t = h.map_toplevel(&mut c, "app", 200, 100);
-        assert!(h.state.hang.threads.keys().any(|p| p.pid == PID), "the map watches the program");
-        assert!(h.state.hang.dying_check.is_none(), "a mapped window polls nothing");
-        let target = h.state.ping_target(t.id).expect("ping target");
-        h.state.ping_timed_out(target);
-        assert!(h.state.hang.dying_check.is_some(), "a timed-out ping arms the check");
-    }
-
-    #[test]
     fn a_listed_window_that_stops_answering_is_hung_until_it_answers() {
         const PID: i32 = i32::MAX - 812;
         let mut h = crate::harness::Harness::new();
@@ -1988,77 +1665,18 @@ mod tests {
         assert!(up(&h), "back once the panel closes");
     }
 
-    /// Past its exec: right after `spawn`, `/proc/<pid>/exe` can still name this test binary.
-    fn running_child() -> (std::process::Child, i32, String) {
-        use std::io::{BufRead, Write};
-        let mut child = std::process::Command::new("cat")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.as_mut().unwrap().write_all(b"up\n").unwrap();
-        let mut line = String::new();
-        let mut out = std::io::BufReader::new(child.stdout.as_mut().unwrap());
-        out.read_line(&mut line).unwrap();
-        assert_eq!(line, "up\n", "cat echoes once it runs");
-        let pid = child.id() as i32;
-        let program = program_name(pid).expect("the child has a name");
-        assert_eq!(program, "cat", "the child's own name");
-        (child, pid, program)
-    }
-
     #[test]
-    fn end_program_over_a_window_without_an_app_id_takes_its_title_then_its_process_name() {
-        let (mut child, pid, program) = running_child();
+    fn end_program_over_a_window_without_an_app_id_takes_its_title() {
+        const PID: i32 = i32::MAX - 811;
         let mut h = crate::harness::Harness::new();
-        crate::fsjobs::setup(&mut h.state);
         h.output("o", 800, 600);
-        let mut c = h.connect_as(pid);
+        let mut c = h.connect_as(PID);
         let t = h.map_titled(&mut c, "", "Untitled", (200, 100));
         let target = h.state.ping_target(t.id).expect("ping target");
         h.state.ping_on_close(t.id, true);
         h.state.ping_timed_out(target);
-        let title = |h: &crate::harness::Harness| {
-            (h.state.dialogs.views.iter())
-                .find(|v| v.dialog.end_program_pid() == Some(pid))
-                .map(|v| v.dialog.title.clone())
-        };
-        assert_eq!(
-            title(&h),
-            Some(Dialog::end_program("Untitled", Proc::bare(pid)).title),
-            "the box opens at once, named by the window's title"
-        );
-        let named = Dialog::end_program(&program, Proc::bare(pid)).title;
-        h.until("the box names the process", |s| {
-            (s.dialogs.views.iter()).any(|v| v.dialog.title == named)
-        });
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-
-    #[test]
-    fn end_program_held_under_a_welcome_panel_takes_its_process_name_and_keeps_it() {
-        let (mut child, pid, program) = running_child();
-        let mut h = crate::harness::Harness::new();
-        crate::fsjobs::setup(&mut h.state);
-        h.output("o", 800, 600);
-        let mut c = h.connect_as(pid);
-        let t = h.map_titled(&mut c, "", "Untitled", (200, 100));
-        let power = h.state.config.power.clone();
-        h.state.open_dialog(Dialog::turn_off(&power, false));
-        let target = h.state.ping_target(t.id).expect("ping target");
-        h.state.ping_on_close(t.id, true);
-        h.state.ping_timed_out(target);
-        let named = Dialog::end_program(&program, Proc::bare(pid)).title;
-        h.until("the held box names the process", |s| {
-            (s.dialogs.held.iter()).any(|d| d.title == named)
-        });
-        h.state.close_dialog_at(0);
-        let shown =
-            (h.state.dialogs.views.iter()).find(|v| v.dialog.end_program_pid() == Some(pid));
-        assert_eq!(shown.map(|v| &v.dialog.title), Some(&named), "it opens named");
-        let _ = child.kill();
-        let _ = child.wait();
+        let titled = Dialog::end_program("Untitled", Proc::bare(PID)).title;
+        assert!(h.state.dialogs.views.iter().any(|v| v.dialog.title == titled));
     }
 
     #[test]
@@ -2268,14 +1886,6 @@ mod tests {
         assert!(l.answered(), "the first answer after a timeout is a recovery");
         assert!(!l.answered(), "a second answer is not");
         assert!(!l.hung(false), "not hung after recovering");
-    }
-
-    /// The kernel adds " (deleted)" for a binary replaced since it started.
-    #[test]
-    fn exe_name_is_the_file_name() {
-        assert_eq!(exe_name("/app/Signal/signal-desktop").as_deref(), Some("signal-desktop"));
-        assert_eq!(exe_name("/usr/bin/foot (deleted)").as_deref(), Some("foot"));
-        assert_eq!(exe_name("/"), None);
     }
 
     #[test]
