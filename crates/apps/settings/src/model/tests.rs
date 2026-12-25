@@ -579,7 +579,7 @@ fn save_round_trips_every_field() {
     s.tablet_pads = vec![crate::tabletpage::PadEntry {
         name: "Wacom*".into(),
         buttons: [(1, "zoom-in".to_string())].into(),
-        ring_up: "ctrl+plus".into(),
+        turns: [("ring_up", "ctrl+plus".into())].into(),
         ..Default::default()
     }];
     s.window_rules = vec![crate::windowrules::Rule {

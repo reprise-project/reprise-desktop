@@ -23,12 +23,8 @@ pub struct PadEntry {
     pub buttons: BTreeMap<u32, String>,
     /// By pad key name ("controlpanel").
     pub keys: BTreeMap<String, String>,
-    pub ring_up: String,
-    pub ring_down: String,
-    pub strip_up: String,
-    pub strip_down: String,
-    pub dial_up: String,
-    pub dial_down: String,
+    /// By key of [`TURNS`].
+    pub turns: BTreeMap<&'static str, String>,
     /// Degrees.
     pub ring_step: Option<f64>,
     /// Of the strip's length, above 0 to 1.
@@ -44,32 +40,31 @@ pub const PAD_KEYS: [(&str, Label); 3] = [
     ("onscreen_keyboard", || tr!("tabletpage-keyboard-key")),
 ];
 
+/// What a ring, strip or dial turns to: its key in the file, and its row.
+const TURNS: [(&str, Label); 6] = [
+    ("ring_up", || tr!("tabletpage-ring-up")),
+    ("ring_down", || tr!("tabletpage-ring-down")),
+    ("strip_up", || tr!("tabletpage-strip-up")),
+    ("strip_down", || tr!("tabletpage-strip-down")),
+    ("dial_up", || tr!("tabletpage-dial-up")),
+    ("dial_down", || tr!("tabletpage-dial-down")),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Button(u32),
     /// A name from [`PAD_KEYS`].
     Key(&'static str),
-    RingUp,
-    RingDown,
-    StripUp,
-    StripDown,
-    DialUp,
-    DialDown,
+    /// A key from [`TURNS`].
+    Turn(&'static str),
 }
 
 impl Slot {
     fn label(self) -> String {
         match self {
             Slot::Button(n) => tr!("tabletpage-button", n = n.to_string()),
-            Slot::Key(k) => {
-                PAD_KEYS.iter().find(|p| p.0 == k).map_or_else(|| k.to_string(), |p| (p.1)())
-            }
-            Slot::RingUp => tr!("tabletpage-ring-up"),
-            Slot::RingDown => tr!("tabletpage-ring-down"),
-            Slot::StripUp => tr!("tabletpage-strip-up"),
-            Slot::StripDown => tr!("tabletpage-strip-down"),
-            Slot::DialUp => tr!("tabletpage-dial-up"),
-            Slot::DialDown => tr!("tabletpage-dial-down"),
+            Slot::Key(k) | Slot::Turn(k) => (PAD_KEYS.iter().chain(&TURNS).find(|p| p.0 == k))
+                .map_or_else(String::new, |p| (p.1)()),
         }
     }
 }
@@ -126,36 +121,19 @@ impl PadEntry {
         match slot {
             Slot::Button(n) => self.buttons.get(&n).map_or("", String::as_str),
             Slot::Key(k) => self.keys.get(k).map_or("", String::as_str),
-            Slot::RingUp => &self.ring_up,
-            Slot::RingDown => &self.ring_down,
-            Slot::StripUp => &self.strip_up,
-            Slot::StripDown => &self.strip_down,
-            Slot::DialUp => &self.dial_up,
-            Slot::DialDown => &self.dial_down,
+            Slot::Turn(k) => self.turns.get(k).map_or("", String::as_str),
         }
     }
 
     fn set(&mut self, slot: Slot, value: &str) {
         let v = value.to_string();
         match slot {
-            Slot::Button(n) if v.is_empty() => {
-                self.buttons.remove(&n);
-            }
-            Slot::Button(n) => {
-                self.buttons.insert(n, v);
-            }
-            Slot::Key(k) if v.is_empty() => {
-                self.keys.remove(k);
-            }
-            Slot::Key(k) => {
-                self.keys.insert(k.to_string(), v);
-            }
-            Slot::RingUp => self.ring_up = v,
-            Slot::RingDown => self.ring_down = v,
-            Slot::StripUp => self.strip_up = v,
-            Slot::StripDown => self.strip_down = v,
-            Slot::DialUp => self.dial_up = v,
-            Slot::DialDown => self.dial_down = v,
+            Slot::Button(n) if v.is_empty() => drop(self.buttons.remove(&n)),
+            Slot::Button(n) => drop(self.buttons.insert(n, v)),
+            Slot::Key(k) if v.is_empty() => drop(self.keys.remove(k)),
+            Slot::Key(k) => drop(self.keys.insert(k.to_string(), v)),
+            Slot::Turn(k) if v.is_empty() => drop(self.turns.remove(k)),
+            Slot::Turn(k) => drop(self.turns.insert(k, v)),
         }
     }
 
@@ -176,13 +154,21 @@ pub fn rows_of(pad: &Pad) -> Vec<Row> {
             .map(|&(k, _)| Row::Bind(Slot::Key(k))),
     );
     if pad.rings > 0 {
-        out.extend([Row::Bind(Slot::RingUp), Row::Bind(Slot::RingDown), Row::Step(Step::Ring)]);
+        out.extend([
+            Row::Bind(Slot::Turn("ring_up")),
+            Row::Bind(Slot::Turn("ring_down")),
+            Row::Step(Step::Ring),
+        ]);
     }
     if pad.strips > 0 {
-        out.extend([Row::Bind(Slot::StripUp), Row::Bind(Slot::StripDown), Row::Step(Step::Strip)]);
+        out.extend([
+            Row::Bind(Slot::Turn("strip_up")),
+            Row::Bind(Slot::Turn("strip_down")),
+            Row::Step(Step::Strip),
+        ]);
     }
     if pad.dials > 0 {
-        out.extend([Row::Bind(Slot::DialUp), Row::Bind(Slot::DialDown)]);
+        out.extend([Row::Bind(Slot::Turn("dial_up")), Row::Bind(Slot::Turn("dial_down"))]);
     }
     out.truncate(ROWS);
     out
@@ -222,13 +208,7 @@ pub fn set_step(list: &mut Vec<PadEntry>, name: &str, step: Step, units: i32) {
 }
 
 const KEY: &str = "tablet_pads";
-const STRINGS: [&str; 6] =
-    ["ring_up", "ring_down", "strip_up", "strip_down", "dial_up", "dial_down"];
 const STEPS: [&str; 2] = ["ring_step", "strip_step"];
-
-fn strings(e: &PadEntry) -> [&String; 6] {
-    [&e.ring_up, &e.ring_down, &e.strip_up, &e.strip_down, &e.dial_up, &e.dial_down]
-}
 
 fn steps(e: &PadEntry) -> [Option<f64>; 2] {
     [e.ring_step, e.strip_step]
@@ -283,12 +263,10 @@ pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
                 .filter_map(|(k, v)| Some((k.parse().ok()?, v)))
                 .collect(),
             keys: map(t, "keys").into_iter().collect(),
-            ring_up: text(t, "ring_up"),
-            ring_down: text(t, "ring_down"),
-            strip_up: text(t, "strip_up"),
-            strip_down: text(t, "strip_down"),
-            dial_up: text(t, "dial_up"),
-            dial_down: text(t, "dial_down"),
+            turns: (TURNS.iter())
+                .map(|&(k, _)| (k, text(t, k)))
+                .filter(|(_, v)| !v.is_empty())
+                .collect(),
             ring_step: number(t, "ring_step"),
             strip_step: number(t, "strip_step"),
         })
@@ -327,14 +305,11 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
         if e.keys != old.keys {
             write_map(t, "keys", &e.keys);
         }
-        for ((k, v), was) in STRINGS.iter().zip(strings(e)).zip(strings(&old)) {
-            if v == was {
-                continue;
-            }
-            if v.is_empty() {
-                t.remove(k);
-            } else {
-                set(t, k, v.as_str());
+        for (k, _) in TURNS {
+            match e.turns.get(k) {
+                v if v == old.turns.get(k) => {}
+                Some(v) => set(t, k, v.as_str()),
+                None => drop(t.remove(k)),
             }
         }
         for ((k, v), was) in STEPS.iter().zip(steps(e)).zip(steps(&old)) {
@@ -415,60 +390,14 @@ const ROW_STEP: i32 = 23;
 const DROP_ROWS: usize = 12;
 
 pub const ROW_IDS: [&str; ROWS] = [
-    "tablet_row_0",
-    "tablet_row_1",
-    "tablet_row_2",
-    "tablet_row_3",
-    "tablet_row_4",
-    "tablet_row_5",
-    "tablet_row_6",
-    "tablet_row_7",
-    "tablet_row_8",
-    "tablet_row_9",
-    "tablet_row_10",
-    "tablet_row_11",
-    "tablet_row_12",
-    "tablet_row_13",
-    "tablet_row_14",
-    "tablet_row_15",
-    "tablet_row_16",
-    "tablet_row_17",
-    "tablet_row_18",
-    "tablet_row_19",
-    "tablet_row_20",
-    "tablet_row_21",
-    "tablet_row_22",
-    "tablet_row_23",
-    "tablet_row_24",
-    "tablet_row_25",
+    "row0", "row1", "row2", "row3", "row4", "row5", "row6", "row7", "row8", "row9", "row10",
+    "row11", "row12", "row13", "row14", "row15", "row16", "row17", "row18", "row19", "row20",
+    "row21", "row22", "row23", "row24", "row25",
 ];
 const LABEL_IDS: [&str; ROWS] = [
-    "tablet_label_0",
-    "tablet_label_1",
-    "tablet_label_2",
-    "tablet_label_3",
-    "tablet_label_4",
-    "tablet_label_5",
-    "tablet_label_6",
-    "tablet_label_7",
-    "tablet_label_8",
-    "tablet_label_9",
-    "tablet_label_10",
-    "tablet_label_11",
-    "tablet_label_12",
-    "tablet_label_13",
-    "tablet_label_14",
-    "tablet_label_15",
-    "tablet_label_16",
-    "tablet_label_17",
-    "tablet_label_18",
-    "tablet_label_19",
-    "tablet_label_20",
-    "tablet_label_21",
-    "tablet_label_22",
-    "tablet_label_23",
-    "tablet_label_24",
-    "tablet_label_25",
+    "lab0", "lab1", "lab2", "lab3", "lab4", "lab5", "lab6", "lab7", "lab8", "lab9", "lab10",
+    "lab11", "lab12", "lab13", "lab14", "lab15", "lab16", "lab17", "lab18", "lab19", "lab20",
+    "lab21", "lab22", "lab23", "lab24", "lab25",
 ];
 
 /// `picked` is the pad shown.
@@ -561,14 +490,14 @@ mod tests {
                 Bind(Slot::Button(2)),
                 Bind(Slot::Key("controlpanel")),
                 Bind(Slot::Key("onscreen_keyboard")),
-                Bind(Slot::RingUp),
-                Bind(Slot::RingDown),
+                Bind(Slot::Turn("ring_up")),
+                Bind(Slot::Turn("ring_down")),
                 S(Step::Ring),
-                Bind(Slot::StripUp),
-                Bind(Slot::StripDown),
+                Bind(Slot::Turn("strip_up")),
+                Bind(Slot::Turn("strip_down")),
                 S(Step::Strip),
-                Bind(Slot::DialUp),
-                Bind(Slot::DialDown),
+                Bind(Slot::Turn("dial_up")),
+                Bind(Slot::Turn("dial_down")),
             ]
         );
         assert_eq!(
@@ -587,9 +516,9 @@ mod tests {
         assert_eq!(list[0].get(Slot::Button(1)), "zoom-in");
         bind(&mut list, "HUION Pad", Slot::Button(1), "");
         assert_eq!(list.len(), 1, "none on an unmapped pad adds nothing");
-        bind(&mut list, "HUION Pad", Slot::RingUp, "ctrl+plus");
+        bind(&mut list, "HUION Pad", Slot::Turn("ring_up"), "ctrl+plus");
         assert_eq!(list[1].name, "HUION Pad");
-        assert_eq!(list[1].ring_up, "ctrl+plus");
+        assert_eq!(list[1].turns["ring_up"], "ctrl+plus");
         bind(&mut list, "Wacom Intuos Pad", Slot::Button(1), "");
         assert!(list[0].buttons.is_empty());
         set_step(&mut list, "Gaomon Pad", Step::Strip, 25);
@@ -627,8 +556,8 @@ mod tests {
         assert_eq!(base[0].buttons.get(&1).map(String::as_str), Some("run"));
         let mut want = base.clone();
         bind(&mut want, "Wacom Intuos Pad", Slot::Button(2), "ctrl+z");
-        bind(&mut want, "Wacom Intuos Pad", Slot::RingUp, "");
-        bind(&mut want, "HUION Pad", Slot::StripDown, "mode");
+        bind(&mut want, "Wacom Intuos Pad", Slot::Turn("ring_up"), "");
+        bind(&mut want, "HUION Pad", Slot::Turn("strip_down"), "mode");
         write(&mut doc, &want, &base);
         let out = doc.to_string();
         assert!(out.contains("name = \"Wacom*\" # mine"), "{out}");
@@ -652,7 +581,7 @@ mod tests {
             [PadEntry {
                 name: "Reprise*".into(),
                 keys: [("controlpanel".to_string(), "run".to_string())].into(),
-                dial_up: "plus".into(),
+                turns: [("dial_up", "plus".into())].into(),
                 ring_step: Some(7.5),
                 strip_step: Some(0.125),
                 ..PadEntry::default()
@@ -663,7 +592,7 @@ mod tests {
 
         let mut want = base.clone();
         let name = "Reprise Test Pad";
-        bind(&mut want, name, Slot::DialDown, "minus");
+        bind(&mut want, name, Slot::Turn("dial_down"), "minus");
         set_step(&mut want, name, Step::Ring, 30);
         write(&mut doc, &want, &base);
         let out = doc.to_string();
@@ -675,7 +604,7 @@ mod tests {
 
         let base = want.clone();
         bind(&mut want, name, Slot::Key("onscreen_keyboard"), "mode");
-        bind(&mut want, name, Slot::DialUp, "");
+        bind(&mut want, name, Slot::Turn("dial_up"), "");
         set_step(&mut want, name, Step::Strip, 20);
         write(&mut doc, &want, &base);
         let out = doc.to_string();
