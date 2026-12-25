@@ -334,7 +334,7 @@ mod tests {
     use reprisekit::controls::form::{Control, Item};
     use reprisekit::raster::Rect;
     use reprisekit::textedit::TextEdit;
-    use std::cell::Cell;
+
     use std::path::PathBuf;
 
     const PX: u32 = 11;
@@ -348,15 +348,7 @@ mod tests {
     fn field_form(value: &str) -> Form {
         let mut f = Form::new(vec![
             Item::label("lbl", Rect::new(10, 10, 60, 13), "&Open:"),
-            Item::new(
-                "cmd",
-                Rect::new(80, 10, 100, 20),
-                Control::Edit {
-                    edit: TextEdit::new(value, false),
-                    first: Cell::new(0),
-                    enabled: true,
-                },
-            ),
+            Item::edit("cmd", Rect::new(80, 10, 100, 20), value, true),
         ]);
         f.set_focus(None);
         f
@@ -420,11 +412,7 @@ mod tests {
     fn a_drop_goes_in_the_field_it_landed_on_when_a_second_drag_hovers_another_first() {
         let t = tr();
         let mut f = field_form("ab");
-        f.items.push(Item::new(
-            "arg",
-            Rect::new(80, 40, 100, 20),
-            Control::Edit { edit: TextEdit::new("cd", false), first: Cell::new(0), enabled: true },
-        ));
+        f.items.push(Item::edit("arg", Rect::new(80, 40, 100, 20), "cd", true));
         let (mut h, mut l) = (None, HashMap::new());
         let x = 83 + t.measure("a", false, PX);
         event(&mut f, &mut h, &mut l, &enter(x, TEXT), &t, PX);

@@ -264,11 +264,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     let mut greyed = trackbar::TrackBar::new(13, 18);
     greyed.enabled = false;
     let items = vec![
-        Item::new(
-            "l",
-            Rect::new(545, 45, 100, 13),
-            Control::Label { text: "&Position:".into(), enabled: true, align: Align::Left },
-        ),
+        Item::label("l", Rect::new(545, 45, 100, 13), "&Position:"),
         Item::new(
             "combo",
             Rect::new(545, 60, 150, combo::COMBO_H),
@@ -332,16 +328,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
             Rect::new(760, 130, 50, 20),
             Control::UpDown(updown::UpDown::new(10, 1, 9999)),
         ),
-        Item::new(
-            "check",
-            Rect::new(760, 160, 13, 13),
-            Control::Check {
-                label: "On &resume, password protect".into(),
-                checked: true,
-                enabled: true,
-                mixed: None,
-            },
-        ),
+        Item::check("check", 760, 160, "On &resume, password protect").checked(true),
         Item::new(
             "find",
             Rect::new(545, 100, 150, 20),
@@ -351,11 +338,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
                 enabled: true,
             },
         ),
-        Item::new(
-            "group",
-            Rect::new(545, 230, 172, 64),
-            Control::Group { title: "Screen resolution".into(), enabled: true },
-        ),
+        Item::group("group", Rect::new(545, 230, 172, 64), "Screen resolution"),
         Item::new("track", Rect::new(590, 243, 71, trackbar::HEIGHT), Control::TrackBar(greyed)),
         Item::new("rule", Rect::new(725, 243, 2, 16), Control::Rule),
         Item::new(
@@ -367,11 +350,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         Item::radio("deep", 370, 223, "&Subfolders too", "scope").checked(true),
         Item::radio("none", 370, 246, "&Nowhere (disabled)", "scope").enabled(false),
         Item::button("save", Rect::new(715, 455, 75, 23), "Sa&ve", true, false).shielded(),
-        Item::new(
-            "apply",
-            Rect::new(800, 455, 75, 23),
-            Control::Button { label: "&Apply".into(), enabled: false, default: false },
-        ),
+        Item::button("apply", Rect::new(800, 455, 75, 23), "&Apply", false, false),
     ];
     let mut form = form::Form::new(items);
     form.focus_id("combo");
@@ -948,26 +927,9 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
 
     let sheet_page = || {
         form::Form::new(vec![
-            Item::new(
-                "type",
-                Rect::new(17, 49, 120, 13),
-                Control::Label { text: "Type:".into(), enabled: true, align: Align::Left },
-            ),
-            Item::new(
-                "ro",
-                Rect::new(17, 71, 13, 13),
-                Control::Check {
-                    label: "&Read-only".into(),
-                    checked: true,
-                    enabled: true,
-                    mixed: None,
-                },
-            ),
-            Item::new(
-                "adv",
-                Rect::new(247, 67, BUTTON_W, BUTTON_H),
-                Control::Button { label: "Ad&vanced...".into(), enabled: true, default: false },
-            ),
+            Item::label("type", Rect::new(17, 49, 120, 13), "Type:"),
+            Item::check("ro", 17, 71, "&Read-only").checked(true),
+            Item::push_button("adv", 247, 67, "Ad&vanced..."),
         ])
     };
     let mut sheet = PropSheet::new(

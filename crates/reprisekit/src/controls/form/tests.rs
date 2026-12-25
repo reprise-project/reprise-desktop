@@ -48,11 +48,7 @@ fn radio_form() -> Form {
         Item::radio("up", 10, 10, "&Up", "dir"),
         Item::radio("down", 10, 32, "&Down", "dir").checked(true),
         Item::radio("all", 10, 60, "&All", "range").checked(true),
-        Item::new(
-            "ok",
-            Rect::new(10, 90, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
+        Item::button("ok", Rect::new(10, 90, 75, 23), "OK", true, true),
     ])
 }
 
@@ -64,61 +60,24 @@ fn tr() -> TextRenderer {
 
 fn edit_form() -> Form {
     Form::new(vec![
-        Item::new(
-            "lbl",
-            Rect::new(10, 10, 60, 13),
-            Control::Label { text: "Fi&nd what:".into(), enabled: true, align: Align::Left },
-        ),
-        Item::new(
-            "find",
-            Rect::new(80, 10, 100, 20),
-            Control::Edit {
-                edit: TextEdit::new(String::new(), false),
-                first: Cell::new(0),
-                enabled: true,
-            },
-        ),
-        Item::new(
-            "ok",
-            Rect::new(10, 40, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
+        Item::label("lbl", Rect::new(10, 10, 60, 13), "Fi&nd what:"),
+        Item::edit("find", Rect::new(80, 10, 100, 20), "", true),
+        Item::button("ok", Rect::new(10, 40, 75, 23), "OK", true, true),
     ])
 }
 
 fn form() -> Form {
     Form::new(vec![
-        Item::new(
-            "lbl",
-            Rect::new(10, 10, 60, 13),
-            Control::Label { text: "&Theme:".into(), enabled: true, align: Align::Left },
-        ),
+        Item::label("lbl", Rect::new(10, 10, 60, 13), "&Theme:"),
         Item::new(
             "combo",
             Rect::new(10, 30, 150, 21),
             Control::Combo(Combo::new(&["Alpha", "Beta", "Gamma"], 0, 8)),
         ),
-        Item::new(
-            "check",
-            Rect::new(10, 60, 13, 13),
-            Control::Check {
-                label: "&Password protect".into(),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
-        ),
+        Item::check("check", 10, 60, "&Password protect"),
         Item::new("spin", Rect::new(10, 80, 50, 20), Control::UpDown(UpDown::new(10, 1, 99))),
-        Item::new(
-            "ok",
-            Rect::new(10, 110, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
-        Item::new(
-            "cancel",
-            Rect::new(90, 110, 75, 23),
-            Control::Button { label: "Cancel".into(), enabled: true, default: false },
-        ),
+        Item::button("ok", Rect::new(10, 110, 75, 23), "OK", true, true),
+        Item::button("cancel", Rect::new(90, 110, 75, 23), "Cancel", true, false),
     ])
 }
 

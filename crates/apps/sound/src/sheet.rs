@@ -1110,10 +1110,10 @@ fn app_items() -> Vec<Item> {
     let y = SINK_Y;
     let list_h = APP_ROWS as i32 * listbox::ROW_H + 4;
     vec![
-        Item::new(
+        Item::group(
             APP_GROUP,
             Rect::new(21, y, 320, SOURCE_Y + GROUP_H - y),
-            Control::Group { title: tr!("program-volume"), enabled: true },
+            &tr!("program-volume"),
         ),
         Item::new(
             APP_ICON,
@@ -1137,11 +1137,7 @@ fn app_items() -> Vec<Item> {
         )
         .valued_by(APP_PERCENT),
         Item::label_at(APP_PERCENT, 256, APP_TRACK_Y + 4, 30, ""),
-        Item::new(
-            APP_MUTE,
-            Rect::new(290, APP_TRACK_Y + 8, 13, 13),
-            Control::Check { label: tr!("menu-mute"), checked: false, enabled: true, mixed: None },
-        ),
+        Item::check(APP_MUTE, 290, APP_TRACK_Y + 8, &tr!("menu-mute")),
     ]
 }
 
@@ -1212,11 +1208,7 @@ fn row_changes(
 
 fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
     vec![
-        Item::new(
-            ids.group,
-            Rect::new(21, y, 320, GROUP_H),
-            Control::Group { title: title.into(), enabled: true },
-        ),
+        Item::group(ids.group, Rect::new(21, y, 320, GROUP_H), title),
         Item::new(
             ids.list,
             Rect::new(31, y + 18, 300, LIST_H),
@@ -1249,11 +1241,7 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         )
         .valued_by(ids.percent),
         Item::label_at(ids.percent, 256, y + TRACK_DY + 4, 30, ""),
-        Item::new(
-            ids.mute,
-            Rect::new(290, y + TRACK_DY + 8, 13, 13),
-            Control::Check { label: tr!("menu-mute"), checked: false, enabled: true, mixed: None },
-        ),
+        Item::check(ids.mute, 290, y + TRACK_DY + 8, &tr!("menu-mute")),
     ]
 }
 

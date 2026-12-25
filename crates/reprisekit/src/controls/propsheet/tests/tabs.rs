@@ -160,11 +160,7 @@ fn a_page_set_anew_joins_the_sheet() {
     let mut s = sheet(&["General", "Advanced"], (338, 376));
     s.place((3, 21));
     s.set_apply_enabled(true);
-    let page = Form::new(vec![Item::new(
-        "new",
-        Rect::new(20, 50, 13, 13),
-        Control::Check { label: "New".into(), checked: false, enabled: true, mixed: None },
-    )]);
+    let page = Form::new(vec![Item::check("new", 20, 50, "New")]);
     s.set_page(1, page);
     let p = &s.pages[1];
     assert_eq!(p.rect("new"), Some(Rect::new(23, 71, 13, 13)));
@@ -307,15 +303,7 @@ fn tab_and_shift_tab_from_a_parked_focus_go_to_the_pages_first_and_last_live_sto
 }
 
 fn edit_page() -> Form {
-    Form::new(vec![Item::new(
-        "field",
-        Rect::new(20, 50, 100, 20),
-        Control::Edit {
-            edit: crate::textedit::TextEdit::new(String::new(), false),
-            first: std::cell::Cell::new(0),
-            enabled: true,
-        },
-    )])
+    Form::new(vec![Item::edit("field", Rect::new(20, 50, 100, 20), "", true)])
 }
 
 #[test]

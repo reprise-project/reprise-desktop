@@ -385,7 +385,7 @@ fn build_form(
         purpose.note(),
     ));
     items.extend([
-        Item::new("group", GROUP, Control::Group { title: tr!("picker-sources"), enabled: true }),
+        Item::group("group", GROUP, &tr!("picker-sources")),
         Item::new("tree", TREE, Control::Tree(tree)),
     ]);
     if let Some(checked) = remember {

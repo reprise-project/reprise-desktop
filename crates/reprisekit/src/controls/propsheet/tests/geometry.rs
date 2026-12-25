@@ -22,26 +22,9 @@ const FOLDER_BUTTON_Y: i32 = 394;
 
 fn folder_page(id: &'static str) -> Form {
     Form::new(vec![
-        Item::new(
-            "label",
-            Rect::new(20, 50, 100, 13),
-            Control::Label { text: "Type:".into(), enabled: true, align: Align::Left },
-        ),
-        Item::new(
-            id,
-            Rect::new(20, 70, 13, 13),
-            Control::Check {
-                label: "&Read-only".into(),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
-        ),
-        Item::new(
-            "adv",
-            Rect::new(250, 70, BUTTON_W, BUTTON_H),
-            Control::Button { label: "Ad&vanced...".into(), enabled: true, default: false },
-        ),
+        Item::label("label", Rect::new(20, 50, 100, 13), "Type:"),
+        Item::check(id, 20, 70, "&Read-only"),
+        Item::push_button("adv", 250, 70, "Ad&vanced..."),
     ])
 }
 
@@ -222,29 +205,17 @@ fn render_propsheet() {
 
 fn preview_sheet() -> PropSheet {
     let page = Form::new(vec![
-        Item::new(
-            "device_group",
-            Rect::new(14, 40, 321, 60),
-            Control::Group { title: "Device volume".into(), enabled: true },
-        ),
+        Item::group("device_group", Rect::new(14, 40, 321, 60), "Device volume"),
         Item::new(
             "volume",
             Rect::new(28, 62, 180, crate::trackbar::HEIGHT),
             Control::TrackBar(crate::trackbar::TrackBar::new(10, 6)),
         ),
-        Item::new(
-            "mute",
-            Rect::new(224, 66, 13, 13),
-            Control::Check { label: "&Mute".into(), checked: false, enabled: true, mixed: None },
-        ),
-        Item::new(
+        Item::check("mute", 224, 66, "&Mute"),
+        Item::label(
             "hint",
             Rect::new(14, 112, 321, 14),
-            Control::Label {
-                text: "Move the slider to set the speaker volume.".into(),
-                enabled: true,
-                align: Align::Left,
-            },
+            "Move the slider to set the speaker volume.",
         ),
     ]);
     let blank = Form::new(vec![]);

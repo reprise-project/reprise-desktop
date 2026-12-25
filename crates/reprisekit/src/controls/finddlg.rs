@@ -1,7 +1,7 @@
 //! The Find and Replace dialogs, in client coordinates.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{Form, Item};
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
@@ -21,7 +21,6 @@ pub const REPLACE_CLIENT: (i32, i32) = (345, 154);
 const LABEL_X: i32 = 7;
 const ROW_Y: [i32; 2] = [12, 40];
 const EDIT_H: i32 = 20;
-const CHECK: i32 = 13;
 
 const FIND_EDIT_X: i32 = 71;
 const FIND_EDIT_W: i32 = 192;
@@ -54,11 +53,7 @@ fn button(id: &'static str, x: i32, y: i32, text: &str, live: bool, default: boo
 }
 
 fn match_case_row(xy: (i32, i32), checked: bool) -> Item {
-    Item::new(
-        MATCH_CASE,
-        Rect::new(xy.0, xy.1, CHECK, CHECK),
-        Control::Check { label: tr!("find-match-case"), checked, enabled: true, mixed: None },
-    )
+    Item::check(MATCH_CASE, xy.0, xy.1, &tr!("find-match-case")).checked(checked)
 }
 
 /// Focuses Find what with its query selected. A host bringing an open dialog forward calls it too.
@@ -129,6 +124,7 @@ pub fn replace_form(f: &ReplaceFields) -> Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::form::Control;
 
     #[test]
     fn find_and_replace_fit_their_text_under_every_interface() {

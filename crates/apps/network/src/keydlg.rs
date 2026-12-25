@@ -374,11 +374,9 @@ fn remember(key_y: i32) -> Item {
 }
 
 fn connect_button(enabled: bool) -> Item {
-    Item::new(
-        "connect",
-        Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
-        Control::Button { label: tr!("folder-connect"), enabled, default: true },
-    )
+    Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect"))
+        .enabled(enabled)
+        .default()
 }
 
 #[cfg(test)]
