@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use repriselogin::fdpass::FdFrameReader;
-use repriselogin::frame::{self, FrameError};
+use repriselogin::frame;
 use repriselogin::front::{FrontEvent, FrontRequest};
 use repriselogin::handover::HandOver;
 use tokio::io::Interest;
@@ -54,7 +54,7 @@ impl Front {
         };
         let frame = match frame::encode(event) {
             Ok(frame) => frame,
-            Err(e) => return log::warn!("front: {}", ipc::error_kind(&e)),
+            Err(e) => return log::warn!("front: {e}"),
         };
         if link.tx.try_send(frame).is_err() {
             log::warn!("the front reads nothing; dropping its link");
@@ -171,7 +171,7 @@ async fn read(
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                     Err(e) => return Err(e),
                 }
-                while let Some((body, fd)) = reader.next().map_err(broken)? {
+                while let Some((body, fd)) = reader.next().map_err(io::Error::other)? {
                     let request = admit(&body, fd, front)?;
                     let _ = input.send(request).await;
                 }
@@ -186,13 +186,9 @@ fn connected_to(fd: OwnedFd) -> (OwnedFd, Option<SocketAddr>) {
     (stream.into(), peer)
 }
 
-fn broken(e: FrameError) -> io::Error {
-    io::Error::other(ipc::error_kind(&e))
-}
-
 /// Only `Ready` carries a socket, which it must.
 fn admit(body: &[u8], fd: Option<OwnedFd>, front: &RefCell<Front>) -> io::Result<Input> {
-    let request: FrontRequest = frame::decode(body).map_err(broken)?;
+    let request: FrontRequest = frame::decode(body).map_err(io::Error::other)?;
     match (request, fd) {
         (FrontRequest::Ready { conn, handover }, Some(fd)) => {
             if handover.conn != conn {

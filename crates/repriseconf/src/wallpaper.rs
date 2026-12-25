@@ -42,7 +42,7 @@ pub fn set_background(
 pub fn center_background(config: &Path, picture: &Path, gate: &Gate) -> Result<(), String> {
     change(config, picture, gate, |doc, image| {
         point(doc, image, &Screens::Desktop)?;
-        crate::set(doc, &POSITION, "center".into()).map_err(|e| e.to_string())
+        crate::set(doc, &POSITION, "center".into())
     })
 }
 
@@ -84,7 +84,7 @@ fn point(doc: &mut DocumentMut, image: &str, on: &Screens) -> Result<(), String>
         entry_mut(doc, name)["wallpaper"] = value(image);
         return Ok(());
     }
-    crate::set(doc, &IMAGE, toml_edit::Value::from(image)).map_err(|e| e.to_string())?;
+    crate::set(doc, &IMAGE, toml_edit::Value::from(image))?;
     crate::remove(doc, &SLIDESHOW);
     if let Screens::All(names) = on
         && doc.get("outputs").is_some()

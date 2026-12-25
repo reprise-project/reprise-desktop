@@ -25,7 +25,7 @@ use reprise_login::daemon::{
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
 use reprise_login::ipc::{self, Gate, Paths, Server};
-use reprise_login::logind::{self, Ended, Listing, Logind};
+use reprise_login::logind::{self, Listing, Logind};
 use reprise_login::remembered::{Remembered, STATE_PATH};
 use reprise_login::remotepw::{self, STORE};
 use reprise_login::running::Running;
@@ -463,7 +463,7 @@ async fn leader_gone(id: &str, logind: &Logind) -> bool {
     };
     match reprisebus::pidfd::open(pid) {
         // The leader may have exited, and its pid gone to another process, before the open.
-        Ok(_) if logind.ended(id).await == Ended::Yes => return true,
+        Ok(_) if logind.ended(id).await => return true,
         Ok(_) if !logind.in_session(pid, id).await => {}
         Ok(fd) => {
             if let Err(e) = pidfd::exited(fd).await {
@@ -478,7 +478,7 @@ async fn leader_gone(id: &str, logind: &Logind) -> bool {
         }
     }
     for _ in 0..LEADER_POLLS {
-        if logind.ended(id).await == Ended::Yes {
+        if logind.ended(id).await {
             return true;
         }
         tokio::time::sleep(LEADER_POLL).await;
@@ -699,7 +699,7 @@ impl Runtime {
         let ended = self.logind.ended(&id).await;
         if orphaned(exit.mode, ended) {
             self.report_orphan(id, uid).await;
-        } else if ended == Ended::Yes {
+        } else if ended {
             let seat_active = seat_read(&self.logind).await;
             self.input(Input::SessionRemoved { id, seat_active }).await;
         }
@@ -1074,8 +1074,8 @@ fn on_dead_vt(stalled_vt: u16, active: io::Result<u16>) -> bool {
 }
 
 /// The worker leads its session, so logind mostly reports it closing already.
-fn orphaned(mode: Mode, ended: Ended) -> bool {
-    mode != Mode::Greeter && ended != Ended::Yes
+fn orphaned(mode: Mode, ended: bool) -> bool {
+    mode != Mode::Greeter && !ended
 }
 
 fn worker_effect(workers: &mut Workers, gate: &mut Gate, effect: Effect) {
@@ -1231,7 +1231,7 @@ impl Workers {
             Ok(f) => {
                 let _ = tx.send(f);
             }
-            Err(e) => log::warn!("worker {}: {}", id.0, ipc::error_kind(&e)),
+            Err(e) => log::warn!("worker {}: {e}", id.0),
         }
     }
 
@@ -1371,7 +1371,7 @@ async fn read_worker(id: WorkerId, rd: tokio::net::unix::OwnedReadHalf, events: 
         }
     };
     if why != FrameError::Closed {
-        log::warn!("worker {}: its socket: {}", id.0, ipc::error_kind(&why));
+        log::warn!("worker {}: its socket: {why}", id.0);
     }
     let _ = events.send(Event::WorkerEof(id));
 }
@@ -1684,11 +1684,10 @@ mod tests {
 
     #[test]
     fn a_worker_exit_reports_its_session_orphaned_only_while_logind_keeps_it_open() {
-        assert!(orphaned(Mode::Login, Ended::No));
-        assert!(orphaned(Mode::Remote, Ended::No));
-        assert!(orphaned(Mode::Login, Ended::Unknown), "the orphan report reads logind again");
-        assert!(!orphaned(Mode::Login, Ended::Yes), "a logout closes the session first");
-        assert!(!orphaned(Mode::Greeter, Ended::No), "the login screen's own session");
+        assert!(orphaned(Mode::Login, false));
+        assert!(orphaned(Mode::Remote, false));
+        assert!(!orphaned(Mode::Login, true), "a logout closes the session first");
+        assert!(!orphaned(Mode::Greeter, false), "the login screen's own session");
     }
 
     #[test]

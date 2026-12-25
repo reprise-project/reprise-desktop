@@ -19,19 +19,6 @@ use crate::{
 
 type Rects = Vec<(RectangleKind, Rectangle<i32, Logical>)>;
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Refused {
-    /// The shell or a grab other than a button's own holds the pointer.
-    Busy,
-    /// The surface is not in the tree under the pointer.
-    Unfocused,
-    Serial,
-    /// Off the surface or its input region.
-    Outside,
-    /// Something else takes the pointer there.
-    Covered,
-}
-
 struct Ask {
     busy: bool,
     /// Layout point of the target surface's (0, 0), when it shares the focused surface's tree.
@@ -45,18 +32,18 @@ struct Ask {
 }
 
 /// The layout point a warp moves the pointer to.
-fn judge(ask: Ask) -> Result<Point<f64, Logical>, Refused> {
+fn judge(ask: Ask) -> Result<Point<f64, Logical>, &'static str> {
     if ask.busy {
-        return Err(Refused::Busy);
+        return Err("the pointer is held");
     }
-    let origin = ask.origin.ok_or(Refused::Unfocused)?;
+    let origin = ask.origin.ok_or("not under the pointer")?;
     if ask.last_enter != Some(ask.serial) {
-        return Err(Refused::Serial);
+        return Err("an old serial");
     }
-    let size = ask.size.ok_or(Refused::Outside)?;
+    let size = ask.size.ok_or("off the surface")?;
     let on_surface = inside(&[(RectangleKind::Add, Rectangle::from_size(size))], ask.at);
     if !on_surface || ask.region.is_some_and(|r| !inside(&r, ask.at)) {
-        return Err(Refused::Outside);
+        return Err("off the surface");
     }
     Ok(origin + ask.at)
 }
@@ -67,8 +54,8 @@ impl State {
         surface: &WlSurface,
         at: Point<f64, Logical>,
         serial: Serial,
-    ) -> Result<(), Refused> {
-        let pointer = self.seat.get_pointer().ok_or(Refused::Unfocused)?;
+    ) -> Result<(), &'static str> {
+        let pointer = self.seat.get_pointer().ok_or("not under the pointer")?;
         let busy = !self.shell_leaves_pointer()
             || !self.menus.is_empty()
             || pointer.with_grab(|_, g| !g.is::<ClickGrab<State>>()).unwrap_or(false);
@@ -100,7 +87,7 @@ impl State {
         let target = self.clamp_to_layout(target);
         let there = self.scene_hit(target).client();
         if there.is_none_or(|(s, _)| root_of(&s) != root_of(surface)) {
-            return Err(Refused::Covered);
+            return Err("something covers it");
         }
         self.pointer_led_to(target, InputTime::now());
         self.refresh_constraint();
@@ -117,7 +104,7 @@ impl PointerWarpHandler for State {
         serial: Serial,
     ) {
         if let Err(why) = self.warp(&surface, pos, serial) {
-            log::debug!("pointer warp on {surface:?} refused: {why:?}");
+            log::debug!("pointer warp on {surface:?} refused: {why}");
         }
     }
 }
@@ -175,31 +162,31 @@ mod tests {
     #[test]
     fn a_warp_while_the_shell_holds_the_pointer_is_refused() {
         let a = Ask { busy: true, ..ask() };
-        assert_eq!(judge(a), Err(Refused::Busy));
+        assert_eq!(judge(a), Err("the pointer is held"));
     }
 
     #[test]
     fn a_surface_outside_the_focused_tree_is_refused() {
         let a = Ask { origin: None, ..ask() };
-        assert_eq!(judge(a), Err(Refused::Unfocused));
+        assert_eq!(judge(a), Err("not under the pointer"));
     }
 
     #[test]
     fn only_the_latest_enter_serial_is_accepted() {
         let a = Ask { serial: Serial::from(6), ..ask() };
-        assert_eq!(judge(a), Err(Refused::Serial));
+        assert_eq!(judge(a), Err("an old serial"));
         let a = Ask { last_enter: None, ..ask() };
-        assert_eq!(judge(a), Err(Refused::Serial), "no enter since the leave");
+        assert_eq!(judge(a), Err("an old serial"), "no enter since the leave");
     }
 
     #[test]
     fn a_point_off_the_surface_is_refused() {
         for at in [(200.0, 10.0), (-0.5, 10.0), (10.0, 100.0)] {
             let a = Ask { at: at.into(), ..ask() };
-            assert_eq!(judge(a), Err(Refused::Outside), "{at:?}");
+            assert_eq!(judge(a), Err("off the surface"), "{at:?}");
         }
         let a = Ask { size: None, ..ask() };
-        assert_eq!(judge(a), Err(Refused::Outside), "an unmapped surface");
+        assert_eq!(judge(a), Err("off the surface"), "an unmapped surface");
         let a = Ask { at: (199.5, 99.5).into(), ..ask() };
         assert_eq!(judge(a), Ok((299.5, 149.5).into()), "the last pixel");
     }
@@ -211,7 +198,7 @@ mod tests {
             (RectangleKind::Subtract, Rectangle::new((0, 0).into(), (50, 50).into())),
         ];
         let a = Ask { region: Some(region.clone()), ..ask() };
-        assert_eq!(judge(a), Err(Refused::Outside));
+        assert_eq!(judge(a), Err("off the surface"));
         let a = Ask { region: Some(region), at: (60.0, 30.0).into(), ..ask() };
         assert_eq!(judge(a), Ok((160.0, 80.0).into()));
     }
@@ -229,7 +216,7 @@ mod tests {
         h.pointer_to(f64::from(sx + 150), f64::from(sy + 100));
         let enter = (h.state.seat.get_pointer()).and_then(|p| p.last_enter()).expect("an enter");
 
-        assert_eq!(h.state.warp(&other, (10.0, 10.0).into(), enter), Err(Refused::Unfocused));
+        assert_eq!(h.state.warp(&other, (10.0, 10.0).into(), enter), Err("not under the pointer"));
         h.button(crate::harness::LEFT, true);
         assert_eq!(
             h.state.warp(&surface, (10.0, 20.0).into(), enter),

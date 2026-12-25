@@ -1,7 +1,7 @@
 //! A program's settings struct against `config.toml`: a table of [`Field`]s, each one key and how
 //! its value moves in and out of the struct, so [`load`] and [`save`] read the same list.
 
-use crate::{Key, Lens, SetError, get, remove, remove_table_if_empty, set};
+use crate::{Key, Lens, get, remove, remove_table_if_empty, set};
 use toml_edit::{Array, DocumentMut, Item, Value};
 
 pub enum Field<S> {
@@ -165,7 +165,7 @@ pub fn save<'a, S: 'a>(
     base: &S,
     have: &S,
     def: &S,
-) -> Result<(), SetError> {
+) -> Result<(), String> {
     let mut shrunk = Vec::new();
     for f in fields {
         if f.same(want, base) || f.same(want, have) {
@@ -198,7 +198,7 @@ pub fn save_text<S: Clone>(
     let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
     let mut have = def.clone();
     load(&doc, fields, &mut have);
-    save(&mut doc, fields, want, base, &have, def).map_err(|e| e.to_string())?;
+    save(&mut doc, fields, want, base, &have, def)?;
     Ok(doc.to_string())
 }
 
