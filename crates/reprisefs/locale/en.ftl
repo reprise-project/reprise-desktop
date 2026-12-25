@@ -757,10 +757,7 @@ not-responding-may-change = The location is not responding. The change may still
 
 ## Renaming
 # $char is the character typed that a file name cannot hold: "/", or "nul" for the null character.
-rename-bad-character = { $char ->
-    [nul] A file name cannot contain the null character.
-   *[other] A file name cannot contain the character '{ $char }'.
-}
+rename-slash = A file name cannot contain the character '/'.
 rename-invalid = Cannot rename { $old }: The file name you specified is not valid or too long.
 rename-taken = Cannot rename { $old }: A file with the name you specified already exists. Specify a different file name.
 rename-failed = Cannot rename { $old }: { $why }

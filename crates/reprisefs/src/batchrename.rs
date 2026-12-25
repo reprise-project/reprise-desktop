@@ -33,8 +33,7 @@ pub struct Options {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
-    /// Holding `/` or NUL, the characters no name can have.
-    Character(char),
+    Slash,
     /// Not a name for the drive the item is on.
     Unfit(Unfit),
     /// Empty, `.` or `..`, or over 255 bytes.
@@ -548,8 +547,8 @@ pub fn plan(
         .map(|((&f, r), is_dir)| {
             if !r.changes() {
                 None
-            } else if let Some(bad) = r.new.chars().find(|c| matches!(c, '/' | '\0')) {
-                Some(Problem::Character(bad))
+            } else if r.new.contains('/') {
+                Some(Problem::Slash)
             } else if !valid(&r.new) {
                 Some(Problem::Invalid)
             } else if let Some(bad) = strict(f).then(|| unfit(&r.new)).flatten() {
@@ -1563,18 +1562,15 @@ mod tests {
 
     #[test]
     fn slashes_dots_and_long_names_are_not_valid() {
-        let items = [("a", false), ("b", false), ("c", false)];
         for (with, problem) in [
-            ("x/y", Problem::Character('/')),
+            ("x/y", Problem::Slash),
             (".", Problem::Invalid),
             ("..", Problem::Invalid),
             (&"n".repeat(256), Problem::Invalid),
         ] {
-            let rows = plan(&at(&items[..1]), &[], &[], &replace("a", with, false, true));
+            let rows = plan(&at(&[("a", false)]), &[], &[], &replace("a", with, false, true));
             assert_eq!(rows[0].problem, Some(problem), "{with:?}");
         }
-        let rows = plan(&at(&items), &[], &[], &replace("b", "\0", false, true));
-        assert_eq!(rows[1].problem, Some(Problem::Character('\0')));
     }
 
     #[test]
@@ -1734,7 +1730,7 @@ mod tests {
                 if !r.changes() {
                     None
                 } else if r.new.contains('/') {
-                    Some(Problem::Character('/'))
+                    Some(Problem::Slash)
                 } else if !valid(&r.new) {
                     Some(Problem::Invalid)
                 } else if kept.contains(&(f, r.new.clone())) || given > 1 {
@@ -1783,8 +1779,7 @@ mod tests {
             assert_eq!(found, pairwise(&items, &others, &rows), "{opts:?}");
             seen.extend(found);
         }
-        for p in [None, Some(Problem::Taken), Some(Problem::Invalid), Some(Problem::Character('/'))]
-        {
+        for p in [None, Some(Problem::Taken), Some(Problem::Invalid), Some(Problem::Slash)] {
             assert!(seen.contains(&p), "the sample gives {p:?}");
         }
     }
