@@ -52,7 +52,6 @@ pub struct Plan {
     pub companions: usize,
     pub undated: Vec<String>,
     pub placed: usize,
-    pub loading: usize,
 }
 
 /// The dialog while the dates are read. Without `photos` only the date of change can be picked.
@@ -160,10 +159,6 @@ pub fn set_plan(form: &mut Form, plan: &Plan) {
     if plan.companions > 0 {
         notes.push(tr!("sortphotos-companions", count = plan.companions as i64));
     }
-    // Only a sort by the date of change has any, and it takes no date from a name.
-    if plan.loading > 0 {
-        notes.push(tr!("sortphotos-loading", count = plan.loading as i64));
-    }
     if *plan == Plan::default() {
         notes.push(match choice(form).changed {
             true => tr!("sortphotos-no-files"),
@@ -194,7 +189,6 @@ mod tests {
             companions: 4,
             undated: ["a.jpg", "b.png", "c.mp4"].map(String::from).into(),
             placed: 1,
-            loading: 0,
         }
     }
 
@@ -307,13 +301,6 @@ mod tests {
         let one = Plan { folders: vec![("2024".into(), 1)], companions: 1, ..Plan::default() };
         set_plan(&mut f, &one);
         assert_eq!(notes(&f)[0], "1 file named after another one stays.");
-        set_plan(&mut f, &by_change());
-        assert_eq!(notes(&f)[4], "2 downloads are not finished. They stay.");
-    }
-
-    /// The plan of a sort by the date of change with every note it can have.
-    fn by_change() -> Plan {
-        Plan { by_name: Vec::new(), loading: 2, ..plan() }
     }
 
     #[test]
@@ -340,11 +327,7 @@ mod tests {
             set_plan(&mut f, &plan());
             let mut whole = f.clone();
             set_whole(&mut whole);
-            let mut changed = f.clone();
-            set_plan(&mut changed, &by_change());
-            [("picked", f), ("whole", whole), ("changed", changed)]
-                .map(|(name, f)| (name.into(), f))
-                .into()
+            [("picked", f), ("whole", whole)].map(|(name, f)| (name.into(), f)).into()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

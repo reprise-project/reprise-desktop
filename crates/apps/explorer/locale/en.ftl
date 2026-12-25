@@ -329,9 +329,7 @@ rename-replan-date-in-name = date in its name
 rename-replan-along = goes along
 # Beside a photo or film that a picked file belongs to, and that gets a new name with it though it was not picked itself.
 rename-replan-not-picked = not picked
-# Beside a file that is of use with another one only, like the lyrics of a song, when that one was not picked and keeps its name.
-rename-replan-apart = without its file
-# Beside a new name that would mix up what belongs together: a photo with another photo's raw file, or a film with another film's subtitles.
+# Beside a new name that would mix up what belongs together: a photo with another photo's raw file.
 rename-replan-other-file = another file's name
 # Under the empty preview, while the files beside the picked ones are looked up.
 rename-replan-reading-folder = Reading the folder for files that belong together...
