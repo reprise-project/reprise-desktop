@@ -369,6 +369,22 @@ pub fn write_document_with(
     saved.map(drop).map_err(|e| save_error(path, e))
 }
 
+/// Why writing `to` failed, to end "Cannot save photo.png: ...", in the folder as picked or where a
+/// link leads. Asks the drive, so never on a window's loop.
+pub fn save_why(to: &Path, e: &io::Error) -> String {
+    let link = std::fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink());
+    let refused = e.get_ref().and_then(|i| i.downcast_ref::<LinkRefused>());
+    let target = (link && refused.is_none())
+        .then(|| std::fs::canonicalize(to).ok())
+        .flatten()
+        .unwrap_or_else(|| to.to_path_buf());
+    let at = refused.map_or(target.as_path(), |r| r.link.as_path());
+    let folder = at.parent().unwrap_or(Path::new("/"));
+    let name = crate::bincap::label(to);
+    let read_only = is_read_only(&target).then_some(name.as_str());
+    reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
+}
+
 /// The drive went away between two steps of a save, which leaves the new text whole only under the
 /// temporary name `temp`.
 #[derive(Debug)]
@@ -387,11 +403,13 @@ impl std::fmt::Display for LeftUnder {
 
 impl std::error::Error for LeftUnder {}
 
-/// [`crate::netshare::met`] of a save's error; [`LeftUnder`] already says it.
-fn save_error(path: &Path, e: io::Error) -> io::Error {
-    match e.get_ref().is_some_and(|inner| inner.is::<LeftUnder>()) {
-        true => e,
-        false => crate::netshare::met(path, e),
+/// [`crate::netshare::met`] and [`super::unfit::met`] of a save's error; [`LeftUnder`] already says
+/// it.
+pub(super) fn save_error(path: &Path, e: io::Error) -> io::Error {
+    match (path.file_name(), path.parent()) {
+        _ if e.get_ref().is_some_and(|inner| inner.is::<LeftUnder>()) => e,
+        (Some(name), Some(dir)) => crate::netshare::met(path, super::unfit::met(e, name, dir)),
+        _ => crate::netshare::met(path, e),
     }
 }
 
@@ -903,9 +921,9 @@ fn read_link(link: &std::fs::File) -> io::Result<Vec<u8>> {
 
 /// A link the save would not follow ([`may_follow`]), as a `PermissionDenied` worded as `EACCES`.
 #[derive(Debug)]
-pub struct LinkRefused {
+pub(super) struct LinkRefused {
     /// The link, on the path the walk took to it.
-    pub link: PathBuf,
+    pub(super) link: PathBuf,
 }
 
 impl std::fmt::Display for LinkRefused {

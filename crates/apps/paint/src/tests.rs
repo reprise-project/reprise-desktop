@@ -12,6 +12,7 @@ use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Hit};
 use reprisekit::interface::Interface;
 use reprisekit::textedit::keysym;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 const PNG: Still = Still::Png(PngLevel::Default);
@@ -608,7 +609,6 @@ const AVIF: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf\0\0\x01\x0ameta";
 /// Decodes JPEG XL and AVIF with a stand-in that runs `body` after reading its request.
 fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     use repriseapp::decode::{Format, HelperDecoder};
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("reprise-decode");
     // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
     let script = format!("#!/bin/sh\nprlimit --core=1 --pid $$\ncat >/dev/null\n{body}\n");
@@ -1754,7 +1754,7 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
     assert_eq!(
         prompt_text(&p),
         Some(format!(
-            "Paint cannot save {}.\nThe picture stopped encoding before it was done.",
+            "Paint cannot save {}: The picture stopped encoding before it was done.",
             jxl.display()
         ))
     );
@@ -1763,6 +1763,20 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
     let before = p.doc.img.clone();
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     assert_ne!(p.doc.img, before, "the picture takes drawing again");
+}
+
+#[test]
+fn a_save_into_a_folder_of_someone_else_names_the_missing_permission() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o555)).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let to = dir.path().join("cat.png");
+    p.path = Some(to.clone());
+    p.event(MAIN, key(0x73, true), &mut ctx);
+    let why = format!("you do not have permission to save in {}.", dir.path().display());
+    let said = format!("Paint cannot save {}: {why}", to.display());
+    assert_eq!(prompt_text(&p), Some(said));
 }
 
 #[test]
@@ -3722,7 +3736,6 @@ fn page_setup_and_print_sit_above_exit_in_the_file_menu() {
 
 #[test]
 fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.bmp");
     file::save(&Bitmap::new(3, 3, WHITE), &pic, &Still::Bmp).unwrap();
@@ -3745,7 +3758,6 @@ fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
 
 #[test]
 fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.png");
     file::save(&Bitmap::new(3, 3, WHITE), &pic, &PNG).unwrap();
@@ -3763,7 +3775,6 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
 
 /// `dunes.bmp`, read-only.
 fn read_only_picture() -> (tempfile::TempDir, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.bmp");
     file::save(&Bitmap::new(3, 3, WHITE), &pic, &Still::Bmp).unwrap();

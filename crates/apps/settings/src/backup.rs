@@ -433,7 +433,8 @@ pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     let bundle = Bundle::gather(roots)
         .map_err(|e| tr!("backup-cannot-read-settings", why = e.to_string()))?;
     reprisefs::ops::write_document_making_folders(path, bundle.render().as_bytes()).map_err(|e| {
-        tr!("backup-cannot-write", path = path.display().to_string(), why = e.to_string())
+        let why = reprisefs::ops::save_why(path, &e);
+        tr!("backup-cannot-write", path = path.display().to_string(), why = why)
     })
 }
 
@@ -462,6 +463,7 @@ pub fn import(bundle: &Bundle, roots: &Roots) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     fn roots(dir: &Path) -> Roots {
         Roots { config: dir.join("config/reprise"), state: dir.join("state/reprise") }
@@ -508,12 +510,19 @@ mod tests {
     }
 
     #[test]
-    fn export_into_a_folder_that_does_not_exist_makes_it() {
+    fn export_into_a_folder_that_does_not_exist_makes_it_and_a_shut_one_is_named() {
         let a = tempfile::tempdir().unwrap();
         put(&roots(a.path()).config.join("config.toml"), "[taskbar]\n");
         let file = a.path().join("new/deeper/out.reprise");
         export_to(&file, &roots(a.path())).unwrap();
         assert!(read_to(&file).contains("[taskbar]"));
+        let shut = a.path().join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
+        let file = shut.join("out.reprise");
+        let why = format!("you do not have permission to save in {}.", shut.display());
+        let said = format!("Cannot write {}: {why}", file.display());
+        assert_eq!(export_to(&file, &roots(a.path())), Err(said));
     }
 
     #[test]

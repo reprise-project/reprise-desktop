@@ -114,7 +114,7 @@ print-pdf-no-password = The PDF will have no password
 print-pdf-files = PDF Documents (*.pdf)
 # The Save dialog's button; & marks its access key.
 print-pdf-save = &Save
-# why is the system's own message, such as "No space left on device".
+# why says it whole: "the drive is full.".
 print-pdf-failed = The PDF was not written: { $why }
 # The why of print-spool-failed and print-pdf-failed when the text's font cannot go into the PDF. font is the font's own name, such as DejaVuSansMono.
 print-font-refused = its font { $font } cannot be put into a PDF. Choose another font and print it again.

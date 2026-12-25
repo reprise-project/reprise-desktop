@@ -320,8 +320,7 @@ locked-archive =
 update-archive =
     { $name } came out of the compressed folder { $archive }.
     Do you want to update { $archive } with your changes?
-save-failed = Paint cannot save { $path }.
-    { $error }
+save-failed = Paint cannot save { $path }: { $error }
 # A save while an earlier one of the same file, cancelled too late, has not ended.
 save-still-writing =
     An earlier save is still writing { $name }.

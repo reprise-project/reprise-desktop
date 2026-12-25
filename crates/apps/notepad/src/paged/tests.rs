@@ -672,6 +672,34 @@ fn a_cr_file_pages_by_its_cr_breaks() {
 }
 
 #[test]
+fn a_text_or_a_copy_saved_into_a_folder_of_someone_else_names_the_missing_permission() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let shut = tmp.path().join("shut");
+    std::fs::create_dir(&shut).expect("mkdir");
+    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).expect("chmod");
+    let why = format!("you do not have permission to save in {}.", shut.display());
+    for mut np in [Notepad::new(None), paged_np(tmp.path())] {
+        np.saveas_write(shut.join("a.txt"));
+        np.finish_walk();
+        let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
+        assert_eq!(text, Some(format!("a.txt was not saved: {why}")));
+    }
+}
+
+#[test]
+fn a_copy_whose_file_cannot_be_read_names_that_file_and_not_the_folder_it_goes_into() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    let unread = File::options().write(true).open(tmp.path().join("big.log")).expect("open");
+    np.paged.as_mut().expect("paged").file = unread;
+    np.saveas_write(tmp.path().join("a.txt"));
+    np.finish_walk();
+    let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
+    assert_eq!(text.as_deref(), Some("Notepad cannot read big.log.\nBad file descriptor."));
+}
+
+#[test]
 fn a_copy_the_view_cannot_follow_keeps_the_original_and_says_so() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = paged_np(tmp.path());

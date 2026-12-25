@@ -3527,7 +3527,6 @@ mod saving {
 
     #[test]
     fn a_save_over_a_read_only_file_blames_the_file() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = folder(&[("a.bmp", 4, 4)]);
         let target = dir.path().join("b.png");
         std::fs::write(&target, b"old").unwrap();
@@ -3544,70 +3543,23 @@ mod saving {
     }
 
     #[test]
-    fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real");
-        std::fs::create_dir(&real).unwrap();
-        std::fs::write(real.join("b.png"), b"old").unwrap();
-        std::fs::write(real.join("shared.png"), b"old").unwrap();
-        let linked = dir.path().join("pics");
-        std::os::unix::fs::symlink(&real, &linked).unwrap();
-        std::os::unix::fs::symlink("shared.png", real.join("link.png")).unwrap();
-        let rofs = std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem);
-        assert_eq!(
-            crate::save::write_failed(&linked.join("b.png"), &rofs),
-            format!("{} is on a read-only drive.", linked.display()),
-            "a linked folder is named as picked"
-        );
-        assert_eq!(
-            crate::save::write_failed(&linked.join("link.png"), &rofs),
-            format!("{} is on a read-only drive.", real.display()),
-            "a linked file is named where it leads"
-        );
-        let other = dir.path().join("other");
-        std::fs::create_dir(&other).unwrap();
-        std::os::unix::fs::symlink(real.join("b.png"), other.join("planted.png")).unwrap();
-        let refused = |link: std::path::PathBuf| {
-            std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                reprisefs::ops::LinkRefused { link },
-            )
-        };
-        assert_eq!(
-            crate::save::write_failed(
-                &other.join("planted.png"),
-                &refused(other.join("planted.png"))
-            ),
-            format!("you do not have permission to save in {}.", other.display()),
-            "a refused link is named by its own folder"
-        );
-        assert_eq!(
-            crate::save::write_failed(&linked.join("link.png"), &refused(real.join("hop.png"))),
-            format!("you do not have permission to save in {}.", real.display()),
-            "a link refused at a later hop is named by its own folder"
-        );
-        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        assert_eq!(
-            crate::save::write_failed(&other.join("planted.png"), &denied),
-            format!("you do not have permission to save in {}.", real.display()),
-            "a link followed to a file the user may not write is named where it leads"
-        );
-    }
-
-    #[test]
-    fn a_save_into_a_missing_folder_says_so_and_names_it() {
+    fn a_save_into_a_missing_or_a_shut_folder_says_so_and_names_it() {
         let dir = folder(&[("a.bmp", 4, 4)]);
-        let gone = dir.path().join("gone");
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        v.saveas_dialog();
-        v.saveas.as_mut().unwrap().dlg.set_filter(0);
-        v.saveas_picked(gone.join("b.png"));
-        land(&mut v, &mut ctx);
-        assert_eq!(
-            error(&v),
-            Some(format!("Cannot save b.png: {} no longer exists.", gone.display()))
-        );
+        let (gone, shut) = (dir.path().join("gone"), dir.path().join("shut"));
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
+        for (to, why) in [
+            (&gone, format!("{} no longer exists.", gone.display())),
+            (&shut, format!("you do not have permission to save in {}.", shut.display())),
+        ] {
+            let mut ctx = test_ctx();
+            let mut v = opened(dir.path().join("a.bmp"));
+            v.saveas_dialog();
+            v.saveas.as_mut().unwrap().dlg.set_filter(0);
+            v.saveas_picked(to.join("b.png"));
+            land(&mut v, &mut ctx);
+            assert_eq!(error(&v), Some(format!("Cannot save b.png: {why}")));
+        }
     }
 
     #[test]

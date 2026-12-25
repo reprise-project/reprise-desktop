@@ -29,7 +29,7 @@ pub fn write_why(e: &io::Error, folder: &str, read_only: Option<&str>) -> String
         (K::WouldBlock, _) => "changed",
         (_, Some(kind @ ("denied" | "read-only" | "full" | "quota" | "missing"))) => kind,
         (_, Some(kind)) if e.get_ref().is_none() => kind,
-        _ => return why(e),
+        _ => return why_ended(e),
     };
     let name = read_only.unwrap_or_default();
     tr!("write-why", kind = kind, folder = folder, name = name)
@@ -54,6 +54,11 @@ pub fn why(e: &io::Error) -> String {
     }
 }
 
+/// [`why`] with one full stop, for a message that ends on it.
+pub fn why_ended(e: &io::Error) -> String {
+    tr!("io-why-ended", why = why(e).trim_end_matches('.'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,11 +80,12 @@ mod tests {
     }
 
     #[test]
-    fn another_failure_keeps_its_own_text() {
+    fn another_failure_keeps_its_own_text_and_ends_in_one_full_stop() {
         let e = io::Error::other("the encoder stopped");
-        assert_eq!(write_why(&e, "/tmp", None), "the encoder stopped");
-        let e = io::Error::new(io::ErrorKind::TimedOut, "the encoder is stuck");
-        assert_eq!(write_why(&e, "/tmp", None), "the encoder is stuck");
+        assert_eq!(write_why(&e, "/tmp", None), "the encoder stopped.");
+        let e = io::Error::new(io::ErrorKind::TimedOut, "the encoder is stuck.");
+        assert_eq!(write_why(&e, "/tmp", None), "the encoder is stuck.");
+        assert_eq!(os(libc::ELOOP), "Too many levels of symbolic links.");
     }
 
     #[test]

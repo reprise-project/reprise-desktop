@@ -1766,3 +1766,5 @@ io-why =
         [device] The drive cannot be read or written
        *[missing] The file or folder no longer exists
     }
+# io-why or a failure's own words, less their full stop, where a message ends on them.
+io-why-ended = { $why }.

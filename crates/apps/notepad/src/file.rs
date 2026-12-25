@@ -100,7 +100,7 @@ impl Notepad {
             }
             Found::Recovery | Found::Taken | Found::Cancelled => false,
             Found::Clear => self.save_held(&p, format),
-            Found::Written(Ok(()), stamp) => {
+            Found::Written(stamp) => {
                 self.format = format;
                 self.recent.record(&p);
                 self.stamp = stamp;
@@ -108,8 +108,8 @@ impl Notepad {
                 self.forget_rescued();
                 true
             }
-            Found::Written(Err(e), _) => {
-                self.save_failed(&p, &e);
+            Found::Failed(why) => {
+                self.fail(&why);
                 false
             }
         }
@@ -306,19 +306,6 @@ impl Notepad {
                 Reply::redraw_all()
             }
         }
-    }
-
-    pub(crate) fn save_failed(&mut self, path: &Path, e: &std::io::Error) {
-        log::warn!("save {}: {e}", path.display());
-        self.fail(&match e.kind() {
-            std::io::ErrorKind::NotConnected
-            | std::io::ErrorKind::ReadOnlyFilesystem
-            | std::io::ErrorKind::StorageFull
-            | std::io::ErrorKind::QuotaExceeded => {
-                tr!("save-failed-why", name = names::of(path), why = reprisekit::ioerr::why(e))
-            }
-            _ => tr!("save-failed", path = path.display().to_string()),
-        });
     }
 
     /// `no` is the No answered before the open; the undecodable file's question and the Open dialog

@@ -205,7 +205,11 @@ impl Notepad {
 
     fn paged_failed(&mut self, e: &io::Error) {
         log::warn!("read a page: {e}");
-        let text = tr!("paged-read-failed", name = self.doc_name(), error = e.to_string());
+        let text = tr!(
+            "paged-read-failed",
+            name = self.doc_name(),
+            error = reprisekit::ioerr::why_ended(e)
+        );
         self.fail(&text);
     }
 
@@ -460,17 +464,11 @@ impl Notepad {
             (Then::Copy(path), Outcome::Copied(opened)) => {
                 self.copied(path, *opened);
             }
-            (Then::Copy(path), Outcome::Failed(e)) => {
+            (Then::Copy(_), Outcome::NotCopied(why)) => self.fail(&why),
+            (Then::Copy(path), Outcome::Failed(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
                 log::warn!("copy to {}: {e}", path.display());
-                let text = match e.kind() {
-                    io::ErrorKind::UnexpectedEof => tr!(
-                        "paged-copy-shrank",
-                        name = self.doc_name(),
-                        path = path.display().to_string()
-                    ),
-                    _ => tr!("save-failed", path = path.display().to_string()),
-                };
-                self.fail(&text);
+                let path = path.display().to_string();
+                self.fail(&tr!("paged-copy-shrank", name = self.doc_name(), path = path));
             }
             (_, Outcome::Failed(e)) => self.paged_failed(&e),
             (Then::GoTo, Outcome::Located(None)) => self.line_past_end(),

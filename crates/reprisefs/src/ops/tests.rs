@@ -1,4 +1,4 @@
-use super::fileio::write_in_place;
+use super::fileio::{LinkRefused, save_error, write_in_place};
 use super::mounts::mount_under;
 use super::put::{
     FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, FS_TYPE, NO_EXCHANGE, NO_LINK,
@@ -3368,6 +3368,61 @@ fn a_copy_of_a_trusted_launcher_written_over_in_place_trusts_only_its_trusted_te
             assert_eq!(fs::read_to_string(&to).unwrap(), crate::apps::tests::GOOD);
         }
         fs::remove_file(&to).unwrap();
+    }
+}
+
+#[test]
+fn a_failed_save_says_why_without_the_errno() {
+    const FAT: u64 = 0x4d44;
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().display();
+    let said = |name: &str, errno| {
+        let path = dir.path().join(name);
+        save_why(&path, &save_error(&path, io::Error::from_raw_os_error(errno)))
+    };
+    let shut = format!("you do not have permission to save in {at}.");
+    assert_eq!(said("a.txt", libc::EACCES), shut);
+    assert_eq!(said("a.txt", libc::EROFS), format!("{at} is on a read-only drive."));
+    assert_eq!(said("a.txt", libc::ENOSPC), "the drive is full.");
+    assert_eq!(said("a.txt", libc::ENOENT), format!("{at} no longer exists."));
+    FS_TYPE.set(Some(FAT));
+    let unfit = said("a:b.txt", libc::EINVAL);
+    FS_TYPE.set(None);
+    assert_eq!(unfit, "This drive cannot hold a name with the character ':'.");
+}
+
+#[test]
+fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (real, linked) = (dir.path().join("real"), dir.path().join("pics"));
+    std::fs::create_dir(&real).unwrap();
+    std::fs::write(real.join("b.png"), b"old").unwrap();
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+    std::os::unix::fs::symlink("b.png", real.join("link.png")).unwrap();
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(real.join("b.png"), other.join("planted.png")).unwrap();
+    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let refused =
+        |link: PathBuf| io::Error::new(io::ErrorKind::PermissionDenied, LinkRefused { link });
+    for (to, e, named, case) in [
+        (linked.join("b.png"), denied(), &linked, "a linked folder is named as picked"),
+        (linked.join("link.png"), denied(), &real, "a linked file is named where it leads"),
+        (
+            other.join("planted.png"),
+            refused(other.join("planted.png")),
+            &other,
+            "a refused link is named by its own folder",
+        ),
+        (
+            linked.join("link.png"),
+            refused(real.join("hop.png")),
+            &real,
+            "a link refused at a later hop is named by its own folder",
+        ),
+    ] {
+        let why = format!("you do not have permission to save in {}.", named.display());
+        assert_eq!(save_why(&to, &e), why, "{case}");
     }
 }
 
