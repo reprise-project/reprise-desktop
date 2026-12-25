@@ -9,7 +9,7 @@ reprisekit::strings!("diskusage");
 mod cleanup;
 mod model;
 
-use cleanup::{Cleanup, First, Msg};
+use cleanup::{Cleaned, Cleanup, First};
 use model::{Line, SHARE};
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::cmdbar::{self, Bar};
@@ -95,12 +95,10 @@ struct Lines {
     /// The edge the icons were fetched at; 0 before the first fetch.
     icon_px: i32,
     globs: MimeDb,
-    /// Each line's type icon, parallel to `lines`; None for a folder, a mount or a link.
-    named: Vec<Option<String>>,
+    /// Each line's type icon at `icon_px`, parallel to `lines`; None for a folder, a mount or a link.
+    named: Vec<Option<Arc<Canvas>>>,
     /// The type icon of a MIME type, picked as Explorer picks it.
     types: HashMap<Option<String>, String>,
-    /// Each type icon at `icon_px`.
-    pictures: HashMap<String, Option<Canvas>>,
     /// `named` is behind `lines`.
     unnamed: bool,
 }
@@ -110,8 +108,7 @@ impl Lines {
         if !std::mem::take(&mut self.unnamed) {
             return;
         }
-        let (globs, types, pictures) = (&self.globs, &mut self.types, &mut self.pictures);
-        let px = self.icon_px;
+        let (globs, types, px) = (&self.globs, &mut self.types, self.icon_px);
         self.named = (self.lines.iter())
             .map(|l| {
                 if l.kind != Kind::File {
@@ -122,10 +119,7 @@ impl Lines {
                     let has = |n: &str| icons.has_unread(n);
                     reprisefs::icons::pick_icon(mime.as_deref(), &has)
                 });
-                if !pictures.contains_key(name) {
-                    pictures.insert(name.clone(), icons.get(name, px));
-                }
-                Some(name.clone())
+                icons.get_shared(name, px)
             })
             .collect();
     }
@@ -140,9 +134,7 @@ impl Rows for Lines {
         match line.kind {
             Kind::Dir => self.folder.as_ref(),
             Kind::Mount => self.drive.as_ref(),
-            _ => (self.named.get(row).and_then(Option::as_ref))
-                .and_then(|t| self.pictures.get(t)?.as_ref())
-                .or(self.file.as_ref()),
+            _ => (self.named.get(row).and_then(Option::as_deref)).or(self.file.as_ref()),
         }
     }
     fn icon_slot(&self, u: TextUnits) -> i32 {
@@ -210,13 +202,11 @@ struct DiskUsage {
     cleanup: Option<Cleanup>,
     /// The confirm box over Clean Up, with the parts it would remove.
     clean_ask: Asks<Vec<(Part, Found)>>,
-    cleaned: Option<(Poster<Msg>, Receiver<Msg>)>,
+    /// A removal under way.
+    cleaning: Option<Receiver<Vec<Cleaned>>>,
     cleaned_box: Asks<()>,
     /// Clean Up opens as the window does (`--cleanup`), with these checked.
     cleanup_at_start: Option<First>,
-    /// Counts the Clean Up boxes opened, so a count posted for a closed one is dropped.
-    cleanups: u64,
-    cleaning: bool,
 }
 
 /// No buttons where a command bar stands in for them.
@@ -273,11 +263,9 @@ impl DiskUsage {
             size_fit: None,
             cleanup: None,
             clean_ask: Asks::new(CLEAN_CONFIRM).over(CLEANUP),
-            cleaned: None,
+            cleaning: None,
             cleaned_box: Asks::new(CLEANED),
             cleanup_at_start: None,
-            cleanups: 0,
-            cleaning: false,
         }
     }
 
@@ -405,11 +393,11 @@ impl DiskUsage {
         self.form.set_text("disk", &model::disk(self.disk.get().copied()));
         self.form.set_enabled("back", !self.back.is_empty());
         self.form.set_enabled("up", self.at.parent().is_some());
-        self.form.set_enabled("cleanup", !self.cleaning);
+        self.form.set_enabled("cleanup", self.cleaning.is_none());
         let live = |id: &str| match id {
             "back" => !self.back.is_empty(),
             "up" => self.at.parent().is_some(),
-            "cleanup" => !self.cleaning,
+            "cleanup" => self.cleaning.is_none(),
             _ => true,
         };
         let commands = (button_rows().into_iter().enumerate())
@@ -633,46 +621,31 @@ impl DiskUsage {
     }
 
     fn open_cleanup(&mut self, places: Places, first: First) -> Reply {
-        let Some((poster, _)) = &self.cleaned else {
+        let Some(waker) = self.waker.clone() else {
             return Reply::none();
         };
-        if self.cleanup.is_some() || self.cleaning {
+        if self.cleanup.is_some() || self.cleaning.is_some() {
             return Reply::none();
         }
-        self.cleanups += 1;
-        let post = poster.clone();
         let banded = reprisekit::look::widgets::dialog_banded(&repriseapp::start_forms().paint());
-        let c = Cleanup::new(places.clone(), first, self.cleanups, banded);
-        cleanup::count(places, self.cleanups, c.stop.clone(), move |m| post.post(m));
+        let mut c = Cleanup::new(places, first, banded);
+        c.count(waker);
         self.cleanup = Some(c);
         Reply::redraw_all()
     }
 
     /// After a removal the folder is counted again. True when a message came.
     fn wake_cleanup(&mut self) -> bool {
-        let msgs: Vec<Msg> = match &self.cleaned {
-            Some((_, rx)) => rx.try_iter().collect(),
-            None => Vec::new(),
+        let counted = self.cleanup.as_mut().is_some_and(Cleanup::woke);
+        let Some(done) = self.cleaning.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return counted;
         };
-        let came = !msgs.is_empty();
-        for m in msgs {
-            match m {
-                Msg::Found(generation, part, found) => {
-                    let open = self.cleanup.as_mut();
-                    if let Some(c) = open.filter(|c| c.generation == generation) {
-                        c.found(part, found);
-                    }
-                }
-                Msg::Cleaned(done) => {
-                    self.cleaning = false;
-                    self.show_cleaned(&done);
-                    let (root, at) = (self.root.clone(), self.at.clone());
-                    self.rescan(root);
-                    self.at = at;
-                }
-            }
-        }
-        came
+        self.cleaning = None;
+        self.show_cleaned(&done);
+        let (root, at) = (self.root.clone(), self.at.clone());
+        self.rescan(root);
+        self.at = at;
+        true
     }
 
     fn show_cleaned(&mut self, done: &[cleanup::Cleaned]) {
@@ -762,11 +735,9 @@ impl DiskUsage {
     /// Anything but Yes goes back to Clean Up.
     fn clean_answered(&mut self, parts: Vec<(Part, Found)>, answer: Option<usize>) -> Reply {
         if answer == Some(0)
-            && let (Some(c), Some((poster, _))) = (self.cleanup.take(), &self.cleaned)
+            && let (Some(c), Some(waker)) = (self.cleanup.take(), self.waker.clone())
         {
-            let post = poster.clone();
-            self.cleaning = true;
-            cleanup::clean(c.places.clone(), parts, move |m| post.post(m));
+            self.cleaning = Some(cleanup::clean(c.places.clone(), parts, waker));
             self.sync();
         }
         Reply::redraw_all()
@@ -994,23 +965,26 @@ impl DiskUsage {
     fn load_icons(&mut self, ctx: &mut Ctx) {
         let rows = &mut self.list.view.rows;
         let px = listview::icon_px(ctx.theme.text);
-        if rows.icon_px != px {
+        let scaled = ctx.icon_scale_moved(&mut self.icons_scale);
+        if rows.icon_px != px || scaled {
             rows.icon_px = px;
             rows.folder = ctx.icons.get("folder", px);
             rows.file = ctx.icons.get("text-x-generic", px);
             rows.drive = ctx.icons.get("drive-harddisk", px);
             rows.types.clear();
-            rows.pictures.clear();
             rows.unnamed = true;
         }
         rows.name_types(&mut ctx.icons);
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
+        if scaled {
             self.trash_icon = Some(ctx.box_icon(&["user-trash-full"]));
             self.warning_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
             self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
         }
         if let Some(c) = &mut self.cleanup {
             let px = reprisekit::controls::listbox::icon_px(&ctx.forms().controls());
+            if scaled {
+                c.icon_px = 0;
+            }
             c.load_icons(&mut ctx.icons, px);
         }
         self.host.icons.prime(&mut ctx.icons);
@@ -1077,7 +1051,6 @@ impl App for DiskUsage {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.trashed = Some(Poster::channel(waker.clone()));
-        self.cleaned = Some(Poster::channel(waker.clone()));
         self.waker = Some(waker);
         let root = self.root.clone();
         self.rescan(root);
