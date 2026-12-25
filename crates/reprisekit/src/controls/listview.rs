@@ -2095,8 +2095,8 @@ pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>
     }
 }
 
-/// A Details list with two rows selected, Name sorted ascending, a rename box, more rows than fit and
-/// wide columns: drawn by `examples/gallery.rs` and the preview test.
+/// For the gallery and the preview test: two rows selected, Name sorted ascending, a rename box,
+/// more rows than fit and wide columns.
 pub fn sample() -> ListView {
     let rows = [
         ("My Music", "", "File Folder"),
@@ -2131,9 +2131,8 @@ pub fn sample() -> ListView {
     lv
 }
 
-/// A tree down the Name column: an open branch holding an open branch with two leaves and a
-/// leaf, then a closed branch; a leaf selected, CPU and Memory right-aligned. Drawn by
-/// `examples/gallery.rs` and the tree pins.
+/// For the gallery and the tree pins: an open branch holding an open one with two leaves and a
+/// leaf, then a closed branch; a leaf selected, CPU and Memory right-aligned.
 pub fn tree_sample() -> ListView<TreeRows> {
     let rows = [
         ("Terminal", 0, Some(true), "4", "38,212 K"),

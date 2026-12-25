@@ -59,7 +59,7 @@ Interface-specific code lives in `classic`, `blue` or `glass` (`crates/repriseki
 
 Programs in `crates/apps` are libraries compiled into one `reprise-apps` binary, selected by symlink name or first argument (`cargo run -p reprise-apps -- reprise-notepad`).
 
-A control is done when a unit test pins its pixels, `cargo run -p reprisekit --example gallery` draws it (`crates/reprisekit/examples/gallery_*`), and one host displays it.
+A control is done when a unit test pins its pixels, `cargo run -p reprisekit --example gallery` draws it (`crates/reprisekit/examples/gallery/`), and one host displays it.
 
 ## Draw art
 
