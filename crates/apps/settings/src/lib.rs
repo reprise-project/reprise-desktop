@@ -94,7 +94,6 @@ use repriseapp::filedlg::Host;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::openwith::ChooserInput;
 use reprisebus::instance::{self, Claim};
-use repriseconf::pages::Entry;
 use repriseconf::startmenu;
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{self, FileDlg};
@@ -273,9 +272,8 @@ fn config_text(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// In either order, with or without `=`. A name a separate program took over gives that program,
-/// unless `--focus` names a control a page holds.
-fn page_arg(mut args: impl Iterator<Item = String>) -> Option<(Entry, Option<String>)> {
+/// In either order, with or without `=`.
+fn page_arg(mut args: impl Iterator<Item = String>) -> Option<(Page, Option<String>)> {
     let (mut page, mut focus) = (None, None);
     while let Some(a) = args.next() {
         let (flag, value) = match a.split_once('=') {
@@ -290,27 +288,19 @@ fn page_arg(mut args: impl Iterator<Item = String>) -> Option<(Entry, Option<Str
         *slot = value.or_else(|| args.next());
     }
     let name = page?;
-    let Some(entry) = repriseconf::pages::named(&name) else {
+    let Some(page) = Page::opened_by(&name) else {
         log::warn!("--page {name:?} names no page");
         return None;
     };
-    let entry = match focus.as_deref() {
-        Some(id) => holding(entry, id),
-        None => entry,
-    };
-    Some((entry, focus))
+    let page = focus.as_deref().map_or(page, |id| holding(page, id));
+    Some((page, focus))
 }
 
-/// `entry`, or the page that holds control `id` when `entry` does not: a control that moved pages
+/// `page`, or the one that holds control `id` when `page` does not: a control that moved pages
 /// keeps its `--focus` callers.
-fn holding(entry: Entry, id: &str) -> Entry {
+fn holding(page: Page, id: &str) -> Page {
     let holds = |p: &Page| p.terms().iter().any(|(i, _)| *i == id);
-    if let Entry::Page(p) = entry
-        && holds(&p)
-    {
-        return entry;
-    }
-    Page::all().find(holds).map_or(entry, Entry::Page)
+    std::iter::once(page).chain(Page::all()).find(holds).unwrap_or(page)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1617,23 +1607,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     if let Some(verb) = backup_arg(&args) {
         std::process::exit(run_backup(verb));
     }
-    let page = match page_arg(args.into_iter()) {
-        Some((Entry::Program(id), _)) => match linkhost::start(id) {
-            linkhost::Start::Started => return,
-            linkhost::Start::Unread => {
-                log::warn!(
-                    "--page: {id}'s desktop entry or folder did not answer in time; not started"
-                );
-                return;
-            }
-            linkhost::Start::Failed => {
-                log::warn!("--page: {id} is not installed");
-                None
-            }
-        },
-        Some((Entry::Page(p), focus)) => Some((p, focus)),
-        None => None,
-    };
+    let page = page_arg(args.into_iter());
     let action = page.as_ref().map(|(p, focus)| {
         let params = std::iter::once(p.name().to_string()).chain(focus.clone()).collect();
         (PAGE_ACTION.to_string(), params)

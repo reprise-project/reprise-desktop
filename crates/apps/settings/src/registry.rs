@@ -166,7 +166,6 @@ mod tests {
 
     #[test]
     fn a_page_opens_by_its_old_name_too() {
-        use repriseconf::pages::Entry;
         for (old, now) in [
             ("screen-saver", Page::ScreenSaverLock),
             ("launcher", Page::Search),
@@ -180,7 +179,6 @@ mod tests {
             ("network", Page::Network),
         ] {
             assert_eq!(Page::opened_by(old), Some(now), "{old}");
-            assert_eq!(repriseconf::pages::named(old), Some(Entry::Page(now)), "{old}");
         }
         assert_eq!(Page::opened_by("autostart"), None, "the page is Startup");
         assert_eq!(Page::opened_by("Night Light"), None);

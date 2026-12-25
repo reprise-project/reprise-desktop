@@ -244,16 +244,6 @@ const ALIASES: &[(&str, Page)] = &[
     ("network", Page::Network),
 ];
 
-/// Old `--page` names of pages a separate program took over.
-const PROGRAM_ALIASES: &[(&str, &str)] = &[("power", "reprise-power.desktop")];
-
-/// The list entry a `--page` name opens.
-pub fn named(slug: &str) -> Option<Entry> {
-    Page::opened_by(slug).map(Entry::Page).or_else(|| {
-        PROGRAM_ALIASES.iter().find(|(old, _)| *old == slug).map(|&(_, id)| Entry::Program(id))
-    })
-}
-
 impl Page {
     pub fn all() -> impl Iterator<Item = Page> {
         GROUPS.iter().flat_map(|(_, entries)| {
@@ -537,12 +527,8 @@ pub fn trail(entry: &str) -> Option<(Heading, String)> {
     let (label, found) = match program(entry) {
         Some(p) => (p.label(), Entry::Program(p.id)),
         None => {
-            let page = named(entry)?;
-            let label = match page {
-                Entry::Page(p) => p.label(),
-                Entry::Program(id) => program(id)?.label(),
-            };
-            (label, page)
+            let page = Page::opened_by(entry)?;
+            (page.label(), Entry::Page(page))
         }
     };
     Some((Heading::of(found)?, label))
@@ -787,9 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn power_names_power_options() {
-        assert_eq!(Page::opened_by("power"), None);
-        assert_eq!(named("power"), Some(Entry::Program("reprise-power.desktop")));
+    fn a_link_row_drops_the_word_its_heading_says() {
         let third = links().nth(2).unwrap().row_label();
         assert_eq!(third, "Connections", "the Network heading says the rest");
         let labels: Vec<String> = links().map(|p| p.label()).collect();
@@ -833,11 +817,6 @@ mod tests {
             Some((Heading::Devices, "Printers".to_string()))
         );
         assert_eq!(trail("night-light"), Some((Heading::DisplaySound, "Night Light".to_string())));
-        assert_eq!(
-            trail("power"),
-            Some((Heading::System, "Power Options".to_string())),
-            "an old page name of a program"
-        );
         assert_eq!(trail("reprise-nothing.desktop"), None);
     }
 
