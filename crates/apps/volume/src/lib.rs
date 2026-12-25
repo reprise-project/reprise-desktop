@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use reprise_sound::appicons::Resolver;
 use repriseapp::about::{ABOUT, AboutBox, HELP_ABOUT, help_menu};
-use repriseapp::keys::{AltArm, form_input};
+use repriseapp::keys::{AltArm, dialog_input};
 use repriseapp::oneshot;
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
@@ -695,17 +695,10 @@ impl Volume {
     }
 
     fn props_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        if matches!(ev, Event::CloseRequest) {
-            self.props = None;
-            return Reply::redraw_all();
-        }
         let Some(p) = &mut self.props else {
             return Reply::none();
         };
-        let Some(out) = form_input(&mut p.form, &ev, ctx) else {
-            return Reply::none();
-        };
-        match out {
+        match dialog_input(&mut p.form, &ev, ctx) {
             form::Event::Changed(id) => {
                 p.changed(id, &self.snapshot);
                 Reply::redraw()
@@ -725,22 +718,16 @@ impl Volume {
     }
 
     fn advanced_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        if matches!(ev, Event::CloseRequest) {
-            self.advanced = None;
-            return Reply::redraw_all();
-        }
         let Some(f) = &mut self.advanced else {
             return Reply::none();
         };
-        match form_input(f, &ev, ctx) {
-            Some(
-                form::Event::Default | form::Event::Cancel | form::Event::Pressed(form::CLOSE),
-            ) => {
+        match dialog_input(f, &ev, ctx) {
+            form::Event::Default | form::Event::Cancel | form::Event::Pressed(form::CLOSE) => {
                 self.advanced = None;
                 Reply::redraw_all()
             }
-            Some(form::Event::None) | None => Reply::none(),
-            Some(_) => Reply::redraw(),
+            form::Event::None => Reply::none(),
+            _ => Reply::redraw(),
         }
     }
 
