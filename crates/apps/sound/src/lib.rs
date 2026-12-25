@@ -27,13 +27,12 @@ mod sheet;
 mod tray;
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use repriseapp::keys::{dialog_key, sheet_input};
-use repriseapp::oneshot::{self, NoticeBox};
+use repriseapp::oneshot::NoticeBox;
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use repriseaudio as pipewire;
@@ -47,8 +46,6 @@ use reprisekit::controls::volumepopup::{self, VolumePopup};
 use reprisekit::controls::{listbox, peakmeter};
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 
 const VOLUME_CONTROL: &str = "reprise-volume";
@@ -69,12 +66,6 @@ struct Sound {
     sheet: Option<sheet::Sheet>,
     hidden: bool,
     error: NoticeBox,
-    /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
-    /// event.
-    dialog_text: Option<Rc<TextRenderer>>,
-    forms: Theme,
-    /// The client size last asked for the main window.
-    asked: (i32, i32),
     gate: tray::ClickGate,
     /// The click `gate` waits on came by key, so the popup it opens shows its focus mark.
     gate_by_key: bool,
@@ -871,8 +862,9 @@ impl App for Sound {
         "reprise.sound".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.forms.text.size(sheet::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
+        ctx.form_units().size((sheet::CLIENT.0 + wide, sheet::CLIENT.1))
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -882,8 +874,6 @@ impl App for Sound {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.waker = Some(waker.clone());
         self.app_icons.set_waker(waker.clone());
-        self.dialog_text = Some(repriseapp::start_text());
-        self.asked = sheet::CLIENT;
         // The tray goes first: it takes the `reprise.sound` bus name, and a second instance exits
         // here once it has raised the first. A `pw-dump` started before that would be left behind.
         match tray::start(waker.clone()).or_exit(self.hidden) {
@@ -905,22 +895,16 @@ impl App for Sound {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dialog_text = Some(ctx.text.clone());
-        self.forms = ctx.forms();
         if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
             self.suspended = *on;
         }
         let tick = win == repriseapp::MAIN && matches!(ev, Event::Tick);
         let mut reply = self.dispatch(win, ev, ctx);
         self.meter_reply(win, tick, &mut reply, Instant::now());
-        let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
-        let size = self.forms.text.size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
-        reply.ask_size(&mut self.asked, size);
         reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = Some(ctx.text.clone());
         if win == FLYOUT_WIN {
             let targets = self.popup_targets();
             self.feed_popup(&targets, Instant::now());
@@ -957,10 +941,7 @@ impl App for Sound {
         }
         self.build();
         self.meter_px = listbox::tall_meter_light(&forms.controls()) * c.scale();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some(s) = &self.sheet {
-            propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, forms.fonts.size_px);
-        }
+        repriseapp::draw_form_of(self, win, c, ctx);
     }
 }
 
@@ -1015,11 +996,7 @@ impl repriseapp::Extended for Sound {
                 }
             }
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
-            _ => {
-                if let Some(s) = &self.sheet {
-                    oneshot::access_sheet(&s.sheet, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
+            _ => repriseapp::access_form_of(self, win, tree, ctx),
         }
     }
 }
@@ -1030,10 +1007,7 @@ impl Sound {
             return self.wake(ctx);
         }
         if self.error.owns(win) {
-            let Some(text) = &self.dialog_text else {
-                return Reply::none();
-            };
-            return self.error.event(win, &ev, text, &self.forms);
+            return self.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
         if win == FLYOUT_WIN {
             return self.flyout_event(ev, ctx);
@@ -1062,6 +1036,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use reprisekit::icontheme::{IconCache, IconTheme};
+    use reprisekit::text::TextRenderer;
 
     #[test]
     fn a_failed_write_names_the_program_it_needed() {
