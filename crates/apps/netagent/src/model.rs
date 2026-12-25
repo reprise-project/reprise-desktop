@@ -396,15 +396,6 @@ impl Expected {
         all.drain(..over);
     }
 
-    pub fn untyped(&mut self, uuid: &str, digests: &[String]) {
-        if let Some((_, all)) = self.typed.get_mut(uuid) {
-            all.retain(|d| !digests.contains(d));
-            if all.is_empty() {
-                self.typed.remove(uuid);
-            }
-        }
-    }
-
     /// Those of `carried` that were typed for the profile; each is taken, so it covers one save.
     pub fn take_typed(&mut self, uuid: &str, carried: &[String], now: Instant) -> Vec<String> {
         self.prune(now);
@@ -518,17 +509,6 @@ mod tests {
         e.typed("u-1", x.clone(), t0);
         let late = t0 + TYPED_FOR + Duration::from_secs(1);
         assert_eq!(e.take_typed("u-1", &x, late), none);
-    }
-
-    #[test]
-    fn a_failed_updates_values_are_withdrawn() {
-        let mut e = Expected::default();
-        let t0 = Instant::now();
-        let (x, y) = ("x".repeat(64), "y".repeat(64));
-        let both = vec![x.clone(), y.clone()];
-        e.typed("u-1", both.clone(), t0);
-        e.untyped("u-1", &both[..1]);
-        assert_eq!(e.take_typed("u-1", &both, t0), [y], "only the withdrawn value is gone");
     }
 
     #[test]
