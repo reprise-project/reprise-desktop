@@ -1729,7 +1729,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let _compositor = std::thread::spawn(move || {
             fake_compositor(&mut theirs, 1, 13);
-            theirs
+            answer_syncs(&mut theirs);
         });
         let refused = Link::start_on(Connection::from_socket(ours).unwrap(), false).map(drop);
         assert!(matches!(&refused, Err(e) if e.contains("reprise_input_v1 v14")), "{refused:?}");

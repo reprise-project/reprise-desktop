@@ -1613,7 +1613,10 @@ mod tests {
                 let mut devices: HashMap<&str, Variant<'_>> = HashMap::new();
                 devices.insert("types", Variant::U32(both));
                 devices.insert("persist_mode", Variant::U32(2));
-                devices.insert("restore_data", token(APP, &grant(both, Some(&screen))));
+                devices.insert(
+                    "restore_data",
+                    token(APP, &grant(both | GRANT_PROMPTS, Some(&screen))),
+                );
                 let body = (&handle, &path, APP, &devices);
                 let selected = code(&client, &portal, iface, "SelectDevices", &body);
                 assert_eq!(selected.await, RESPONSE_OK);
