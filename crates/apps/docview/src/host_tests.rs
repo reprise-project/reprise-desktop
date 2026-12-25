@@ -1643,6 +1643,24 @@ fn a_zoom_draws_the_last_zooms_picture_until_the_new_one_arrives() {
 }
 
 #[test]
+fn a_hidden_window_keeps_the_pictures_it_shows_alone() {
+    let mut v = opened(fixture::pages(&[(612, 792); 12]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let one_view = v.cache.bytes();
+    for _ in 0..12 {
+        key(&mut v, keysym::RIGHT, false, &mut ctx);
+        settle(&mut v, &mut ctx, 1);
+    }
+    assert!(v.cache.bytes() > 4 * one_view);
+    v.event(MAIN, Event::Suspended(true), &mut ctx);
+    assert!(v.cache.bytes() <= one_view, "{} of {one_view}", v.cache.bytes());
+    v.event(MAIN, Event::Suspended(false), &mut ctx);
+    v.draw(MAIN, &mut Canvas::with_scale(560, 400, 1), &ctx);
+    assert!(v.wants.is_empty(), "{:?}", v.wants);
+}
+
+#[test]
 fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     let mut v = Viewer::new(Some("/docs/locked.pdf".into()));
     v.load();

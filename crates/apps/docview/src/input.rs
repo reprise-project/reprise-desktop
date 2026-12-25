@@ -393,6 +393,10 @@ impl Viewer {
                 let r = self.key(k, ctx);
                 Reply { redraw: r.redraw || tip, ..r }
             }
+            Event::Suspended(true) => {
+                self.cache.keep_drawn();
+                Reply::none()
+            }
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
             Event::Wake => match self.drain() {
