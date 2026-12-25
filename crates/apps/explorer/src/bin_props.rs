@@ -39,23 +39,25 @@ pub(crate) struct BinProps {
     reads: Vec<(PathBuf, Job<Option<Drive>>)>,
     /// Some bin held an item as the sheet opened, so its window wears the full bin.
     full: bool,
-    /// Which opening of the sheet window this is ([`crate::dialogs::SheetId`]).
-    pub(crate) opened: u64,
+    pub(crate) id: SheetId,
 }
 
 /// The order of a sheet's writes of `config.toml`: each takes a number as OK or Apply asks
 /// for it, and one that runs after a later one wrote writes nothing, so the last asked lands last.
 #[derive(Default)]
 pub(crate) struct Saves {
-    pub(crate) asked: u64,
-    pub(crate) written: Arc<Mutex<u64>>,
+    asked: u64,
+    written: Arc<Mutex<u64>>,
+}
+
+impl Saves {
+    pub(crate) fn next(&mut self) -> (u64, Arc<Mutex<u64>>) {
+        self.asked += 1;
+        (self.asked, self.written.clone())
+    }
 }
 
 impl BinProps {
-    pub(crate) fn id(&self) -> SheetId {
-        SheetId { win: BIN_PROPS, opened: self.opened }
-    }
-
     pub(crate) fn icon(&self) -> &'static str {
         if self.full { "user-trash-full" } else { "user-trash" }
     }
@@ -86,7 +88,7 @@ impl Explorer {
             let mut sheet =
                 BinSheet::new(settings_of(&bins.policy), home.iter().cloned().collect());
             sheet.sheet.fit_tabs(&ctx.text, ctx.forms().fonts.size_px);
-            let opened = ex.next_sheet();
+            let id = ex.next_sheet(BIN_PROPS);
             ex.bin_props = Some(BinProps {
                 sheet,
                 config: repriseconf::config_path(),
@@ -95,7 +97,7 @@ impl Explorer {
                 tabs: HashMap::new(),
                 reads: Vec::new(),
                 full,
-                opened,
+                id,
             });
             ex.rescan_send_drives(ctx);
             ex.read_bin_tabs(ctx);
@@ -212,8 +214,7 @@ impl Explorer {
 
     /// OK closes the sheet first; a write that fails says so in a box.
     fn save_bin_settings(&mut self, settings: &Settings, close: bool, ctx: &mut Ctx) -> Reply {
-        let Some((path, sheet)) = self.bin_props.as_ref().map(|b| (b.config.clone(), b.id()))
-        else {
+        let Some((path, sheet)) = self.bin_props.as_ref().map(|b| (b.config.clone(), b.id)) else {
             return Reply::none();
         };
         let closed = match close {
@@ -221,32 +222,43 @@ impl Explorer {
             false => Reply::none(),
         };
         let policy = policy_of(settings);
-        self.bin_saves.asked += 1;
-        let (n, written) = (self.bin_saves.asked, self.bin_saves.written.clone());
+        let turn = self.bin_saves.next();
+        let action = Action::changes(title()).of(sheet);
+        let edit = move |text: &str| policy.write(text);
+        let failed =
+            |e| tr!("bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings", e = e);
+        let reply = self.save_config(turn, path, action, edit, failed, ctx);
+        closed.and(reply).and(Reply::redraw_all())
+    }
+
+    /// Writes `config.toml` at `path` as `edit` makes it, in its `turn` ([`Saves`]); a write that
+    /// fails says so in a box with the text of `failed`.
+    pub(crate) fn save_config(
+        &mut self,
+        (n, written): (u64, Arc<Mutex<u64>>),
+        path: PathBuf,
+        action: Action,
+        edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
+        failed: fn(String) -> String,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let (title, sheet) = (action.title.clone(), action.sheet);
         let work = move |gate: &Gate| {
             let mut last = reprisebus::mutex::lock(&written);
             if *last > n || !gate.change(&path) {
                 return Ok(());
             }
             *last = n;
-            let saved = repriseconf::edit(&path, |text| policy.write(text));
+            let saved = repriseconf::edit(&path, edit);
             saved.map_err(|e| e.to_string()).and_then(|r| r.map(drop))
         };
-        let reply =
-            self.act(ctx, Action::changes(title()).of(sheet), work, move |ex, saved, ctx| {
-                match saved {
-                    Ok(()) => Reply::none(),
-                    Err(e) => {
-                        log::error!("recycle bin: settings not saved: {e}");
-                        let text = tr!(
-                            "bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings",
-                            e = e.to_string()
-                        );
-                        ex.message_over(Some(sheet), &title(), text, ctx)
-                    }
-                }
-            });
-        closed.and(reply).and(Reply::redraw_all())
+        self.act(ctx, action, work, move |ex, saved, ctx| match saved {
+            Ok(()) => Reply::none(),
+            Err(e) => {
+                log::error!("explorer: config.toml not saved: {e}");
+                ex.message_over(sheet, &title, failed(e), ctx)
+            }
+        })
     }
 }
 
@@ -478,7 +490,7 @@ mod tests {
         ex.held = None;
         drop(held_first);
         wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some());
-        let up = ex.bin_props.as_ref().expect("the sheet").id();
+        let up = ex.bin_props.as_ref().expect("the sheet").id;
         ex.message_over(Some(up), &title(), "about the sheet", &mut ctx);
         drop(held_second);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());

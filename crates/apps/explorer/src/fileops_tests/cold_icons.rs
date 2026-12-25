@@ -326,7 +326,7 @@ fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_wa
     ex.open_properties(&notes, "notes.txt", "notes.txt", &mut ctx);
     land_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     assert_eq!(worn(&ex, "opens_icon"), Some(Some(DRAWN)), "Editor's");
-    let sheet = ex.props.as_ref().expect("the sheet").id();
+    let sheet = ex.props.as_ref().expect("the sheet").id;
     ex.props_set_opens_with(sheet, "Viewer".into(), Some("viewer-icon".into()), &mut ctx);
     assert_eq!(worn(&ex, "opens_icon"), Some(Some(0)), "a stand-in");
     land_until(&mut ex, &mut ctx, |ex| worn(ex, "opens_icon") == Some(Some(THIRD)));

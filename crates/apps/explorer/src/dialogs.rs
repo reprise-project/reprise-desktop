@@ -598,17 +598,17 @@ impl Explorer {
     /// Whether the sheet `id` names is still the one up in its window.
     pub(crate) fn sheet_up(&self, id: SheetId) -> bool {
         let up = match id.win {
-            crate::props_dialog::PROPS => self.props.as_ref().map(|p| p.opened),
-            crate::bin_props::BIN_PROPS => self.bin_props.as_ref().map(|b| b.opened),
-            crate::folder_opts::FOLDER_OPTS => self.folder_opts.as_ref().map(|f| f.opened),
+            crate::props_dialog::PROPS => self.props.as_ref().map(|p| p.id),
+            crate::bin_props::BIN_PROPS => self.bin_props.as_ref().map(|b| b.id),
+            crate::folder_opts::FOLDER_OPTS => self.folder_opts.as_ref().map(|f| f.id),
             _ => None,
         };
-        up == Some(id.opened)
+        up == Some(id)
     }
 
-    pub(crate) fn next_sheet(&mut self) -> u64 {
+    pub(crate) fn next_sheet(&mut self, win: WinId) -> SheetId {
         self.sheets_opened += 1;
-        self.sheets_opened
+        SheetId { win, opened: self.sheets_opened }
     }
 
     #[cfg(test)]

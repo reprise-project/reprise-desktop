@@ -8,7 +8,6 @@ use crate::dialogs::SheetId;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use repriseconf::fields::Field;
 use repriseconf::{key as k, lens};
-use reprisefs::deadline::Gate;
 use reprisekit::controls::folderopts::{FolderSheet, Outcome, Settings};
 use reprisekit::controls::propsheet;
 use reprisekit::look::Paint;
@@ -23,14 +22,7 @@ fn title() -> String {
 
 pub(crate) struct FolderOpts {
     pub(crate) sheet: FolderSheet,
-    /// Which opening of the sheet window this is ([`crate::dialogs::SheetId`]).
-    pub(crate) opened: u64,
-}
-
-impl FolderOpts {
-    pub(crate) fn id(&self) -> SheetId {
-        SheetId { win: FOLDER_OPTS, opened: self.opened }
-    }
+    pub(crate) id: SheetId,
 }
 
 fn fields() -> Vec<Field<Settings>> {
@@ -56,9 +48,9 @@ impl Explorer {
         }
         let mut sheet = FolderSheet::new(self.folders);
         sheet.sheet.fit_tabs(&ctx.text, ctx.forms().fonts.size_px);
-        let opened = self.next_sheet();
+        let id = self.next_sheet(FOLDER_OPTS);
         self.cancel_pointer();
-        self.folder_opts = Some(FolderOpts { sheet, opened });
+        self.folder_opts = Some(FolderOpts { sheet, id });
         Reply::redraw_all()
     }
 
@@ -125,43 +117,21 @@ impl Explorer {
         close: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let sheet = self.folder_opts.as_ref().map(FolderOpts::id);
+        let sheet = self.folder_opts.as_ref().map(|f| f.id);
         let mut reply = match close {
             true => self.close_folder_opts(ctx),
             false => Reply::redraw_all(),
         };
-        let sheet = sheet.filter(|_| !close);
         reply = reply.and(self.set_folders(want, ctx));
         let Some(path) = self.config_file.clone() else {
             return reply;
         };
-        self.folder_saves.asked += 1;
-        let (n, written) = (self.folder_saves.asked, self.folder_saves.written.clone());
-        let work = move |gate: &Gate| {
-            let mut last = reprisebus::mutex::lock(&written);
-            if *last > n || !gate.change(&path) {
-                return Ok(());
-            }
-            *last = n;
-            let saved = repriseconf::edit(&path, |text| write(text, &want, &base));
-            saved.map_err(|e| e.to_string()).and_then(|r| r.map(drop))
-        };
-        let action = match sheet {
-            Some(s) => Action::changes(title()).of(s),
-            None => Action::changes(title()),
-        };
-        let saved = self.act(ctx, action, work, move |ex, saved, ctx| match saved {
-            Ok(()) => Reply::none(),
-            Err(e) => {
-                log::error!("folder options: not saved: {e}");
-                let text = tr!(
-                    "folder-options-save-folders-cannot-save-the-folder-options-in",
-                    e = e.to_string()
-                );
-                ex.message_over(sheet, &title(), text, ctx)
-            }
-        });
-        reply.and(saved)
+        let turn = self.folder_saves.next();
+        let action = Action::changes(title()).of(sheet);
+        let edit = move |text: &str| write(text, &want, &base);
+        let failed =
+            |e| tr!("folder-options-save-folders-cannot-save-the-folder-options-in", e = e);
+        reply.and(self.save_config(turn, path, action, edit, failed, ctx))
     }
 
     /// The config file changed on disk: this window follows what it says now.

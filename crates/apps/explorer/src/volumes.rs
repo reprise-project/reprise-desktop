@@ -677,7 +677,7 @@ impl Explorer {
             return Reply::none();
         };
         if let Some((sheet, _)) = on
-            && let Some(p) = self.props.as_mut().filter(|p| p.id() == sheet)
+            && let Some(p) = self.props.as_mut().filter(|p| p.id == sheet)
         {
             p.labelling = true;
             p.sheet.set_apply_enabled(false);
