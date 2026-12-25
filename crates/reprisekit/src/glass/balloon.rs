@@ -78,7 +78,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 1] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::tooltip::{NotifyHit, draw_notify_balloon, notify_hit, notify_layout};
+    use crate::controls::tooltip::{NotifyHit, draw_notify_balloon, notify_layout, parts_hit};
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
     use crate::raster::{Canvas, Rect};
@@ -117,7 +117,7 @@ mod tests {
         let lay = notify_layout(&two_theme, &t, "Update", "Ready.", &[], &[], None, false);
         assert_eq!((lay.width, lay.height), (2 * one.width, 2 * one.height));
         let c = draw_notify_balloon(&two_theme, &t, &lay, None, &[], None, None, None);
-        let (w, h) = (lay.bubble_w, lay.bubble_h);
+        let (w, h) = (lay.parts.bubble.width, lay.parts.bubble.height);
         // Round the bottom-right corner, each step out along the diagonal is lighter, and no two
         // device px of a design px match as a doubled drawing's would.
         let diag: Vec<u32> = (0..10).map(|k| alpha(&c, w - 4 + k, h - 4 + k)).collect();
@@ -190,24 +190,24 @@ mod tests {
         let t = text(&theme);
         let lay =
             notify_layout(&theme, &t, "Mail", "New message", &["Open", "Reply"], &[], None, false);
-        let close = lay.close;
-        assert_eq!(notify_hit(&lay, close.x, close.y), NotifyHit::Close);
-        assert_eq!(notify_hit(&lay, close.right() - 1, close.bottom() - 1), NotifyHit::Close);
-        assert_eq!(notify_hit(&lay, close.x - 1, close.y + 4), NotifyHit::Body);
-        let [open, reply] = lay.buttons[..] else {
-            panic!("two buttons: {:?}", lay.buttons);
+        let close = lay.parts.close;
+        assert_eq!(parts_hit(&lay.parts, close.x, close.y), NotifyHit::Close);
+        assert_eq!(parts_hit(&lay.parts, close.right() - 1, close.bottom() - 1), NotifyHit::Close);
+        assert_eq!(parts_hit(&lay.parts, close.x - 1, close.y + 4), NotifyHit::Body);
+        let [open, reply] = lay.parts.buttons[..] else {
+            panic!("two buttons: {:?}", lay.parts.buttons);
         };
-        let w = lay.bubble_w;
+        let w = lay.parts.bubble.width;
         assert_eq!(close, Rect::new(w - 27, 9, 17, 16));
         assert_eq!(reply.right(), w - 10, "10 px in from the right");
         assert_eq!(open.y, 32 + 15 + 8, "8 px under the body's line");
-        assert_eq!(reply.bottom(), lay.bubble_h - 10);
+        assert_eq!(reply.bottom(), lay.parts.bubble.height - 10);
         let top = lay.clone().on_edge(Edge::Top);
-        assert_eq!(top.bubble_y, 19);
-        assert_eq!(top.height, 19 + lay.bubble_h + 5, "the shadow under it");
-        assert_eq!(top.close.y, close.y + 19);
-        let b = top.buttons[1];
-        assert_eq!(notify_hit(&top, b.x + 3, b.y + 3), NotifyHit::Button(1));
+        assert_eq!(top.parts.bubble.y, 19);
+        assert_eq!(top.height, 19 + lay.parts.bubble.height + 5, "the shadow under it");
+        assert_eq!(top.parts.close.y, close.y + 19);
+        let b = top.parts.buttons[1];
+        assert_eq!(parts_hit(&top.parts, b.x + 3, b.y + 3), NotifyHit::Button(1));
         let rest = draw_notify_balloon(&theme, &t, &top, None, &[], None, None, None);
         let lit = draw_notify_balloon(
             &theme,
@@ -242,7 +242,7 @@ mod tests {
                         theme_with(Interface::Glass, Default::default(), false, &glass).scaled(s);
                     let t = text(&theme);
                     let lay = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None, false);
-                    assert_eq!(lay.width, lay.bubble_w, "{what}: no shadow");
+                    assert_eq!(lay.width, lay.parts.bubble.width, "{what}: no shadow");
                     let draw =
                         |hot| draw_notify_balloon(&theme, &t, &lay, None, &[], None, hot, None);
                     let (rest, lit) = (draw(None), draw(Some(NotifyHit::Close)));

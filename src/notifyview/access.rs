@@ -93,7 +93,7 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
         let node = match drawn {
             Drawn::Balloon(lay) => access_parts(
                 b.serial,
-                &lay.parts().offset(off.0, off.1),
+                &lay.parts.offset(off.0, off.1),
                 &says,
                 reply,
                 &state.text,

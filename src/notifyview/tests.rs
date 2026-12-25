@@ -2752,7 +2752,10 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
     };
     let r = lay.picture.expect("a picture area");
     assert_eq!(r.height, r.width * 1080 / 3360, "its shape kept: {r:?}");
-    assert!(r.right() <= lay.bubble_w && r.bottom() <= lay.bubble_h, "inside: {r:?}");
+    assert!(
+        r.right() <= lay.parts.bubble.right() && r.bottom() <= lay.parts.bubble.bottom(),
+        "inside: {r:?}"
+    );
     let header = balloon_icon(&mut h.state.icons, b, 16, Interface::Classic).expect("an icon");
     let red = crate::tray::closest(&red_icon(), 16).unwrap();
     assert_eq!(header.pixels, red.pixels, "the app icon heads it");

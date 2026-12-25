@@ -412,35 +412,22 @@ pub struct NotifyLayout {
     pub width: i32,
     /// The canvas's: bubble, tail and shadow.
     pub height: i32,
-    pub bubble_w: i32,
-    pub bubble_h: i32,
-    /// 0 with the tail under the bubble, the tail's height with it over
+    /// The bubble is at 0 with the tail under it, at the tail's height with it over
     /// ([`NotifyLayout::on_edge`]).
-    pub bubble_y: i32,
-    pub close: Rect,
-    pub buttons: Vec<Rect>,
+    pub parts: NotifyParts,
     /// Each button's label; None shows its action's icon.
     labels: Vec<Option<Cut<'static>>>,
-    pub more: Option<Rect>,
-    /// Set while the reply row is expanded; then there are no other buttons.
-    pub field: Option<Rect>,
-    pub send: Option<Rect>,
     /// Framed just outside ([`NotifyLayout::with_picture`]).
     pub picture: Option<Rect>,
     /// Device px.
     pub icon_px: i32,
-    placeholder: String,
-    send_label: String,
     lines: Vec<Cut<'static>>,
     title: Vec<Cut<'static>>,
-    /// From the bubble's top-left, as `title_box` (the title's first line only) and `body_y` are.
+    /// From the bubble's top-left, as `title_box` (the title's first line only) is.
     icon_at: (i32, i32),
     title_box: Rect,
     title_px: u32,
-    body_y: i32,
     line_h: i32,
-    text_x: i32,
-    text_w: i32,
     tail_h: i32,
     /// How far the look's shadow reaches past the bubble.
     shadow: i32,
@@ -616,28 +603,27 @@ pub fn notify_layout(
     NotifyLayout {
         width: w + shadow,
         height: bubble_h + tail_h + shadow,
-        bubble_w: w,
-        bubble_h,
-        bubble_y: 0,
-        close,
-        buttons,
+        parts: NotifyParts {
+            bubble: Rect::new(0, 0, w, bubble_h),
+            title: Rect { height: title_box.height + more_title, ..title_box },
+            body: Rect::new(text_x, body_y, text_w, n * line_h),
+            close,
+            buttons,
+            more: more_box,
+            field,
+            send,
+            placeholder: reply.map_or_else(String::new, |r| r.placeholder.to_string()),
+            send_label: reply.map_or_else(String::new, |r| r.send.to_string()),
+        },
         labels,
-        more: more_box,
-        field,
-        send,
         picture: None,
         icon_px: look.as_ref().map_or(theme.icon_size(), |b| b.icon * s),
-        placeholder: reply.map_or_else(String::new, |r| r.placeholder.to_string()),
-        send_label: reply.map_or_else(String::new, |r| r.send.to_string()),
         lines,
         title,
         icon_at,
         title_box,
         title_px,
-        body_y,
         line_h,
-        text_x,
-        text_w,
         tail_h,
         shadow,
     }
@@ -751,25 +737,6 @@ impl NotifyParts {
 }
 
 impl NotifyLayout {
-    pub fn parts(&self) -> NotifyParts {
-        let top = self.bubble_y;
-        let tb = self.title_box;
-        let lines = self.lines.len().max(1) as i32;
-        let title_h = self.title.len() as i32 * tb.height;
-        NotifyParts {
-            bubble: Rect::new(0, top, self.bubble_w, self.bubble_h),
-            title: Rect::new(tb.x, top + tb.y, tb.width, title_h),
-            body: Rect::new(self.text_x, top + self.body_y, self.text_w, lines * self.line_h),
-            close: self.close,
-            buttons: self.buttons.clone(),
-            more: self.more,
-            field: self.field,
-            send: self.send,
-            placeholder: self.placeholder.clone(),
-            send_label: self.send_label.clone(),
-        }
-    }
-
     /// Under a Top bar the tail rises over the bubble, pointing up at the tray, and the bubble sits
     /// the tail's height lower.
     pub fn on_edge(self, edge: Edge) -> NotifyLayout {
@@ -777,28 +744,23 @@ impl NotifyLayout {
             Edge::Bottom | Edge::Left | Edge::Right => 0,
             Edge::Top => self.tail_h,
         };
-        let dy = to - self.bubble_y;
-        let moved = |r: Rect| Rect::new(r.x, r.y + dy, r.width, r.height);
+        let bubble = self.parts.bubble;
+        let dy = to - bubble.y;
         let below = if to > 0 { self.shadow } else { self.tail_h + self.shadow };
         NotifyLayout {
-            bubble_y: to,
-            height: to + self.bubble_h + below,
-            close: moved(self.close),
-            buttons: self.buttons.iter().copied().map(moved).collect(),
-            more: self.more.map(moved),
-            field: self.field.map(moved),
-            send: self.send.map(moved),
-            picture: self.picture.map(moved),
+            height: to + bubble.height + below,
+            parts: self.parts.offset(0, dy),
+            picture: self.picture.map(|r| Rect { y: r.y + dy, ..r }),
             ..self
         }
     }
 
     /// `size` is in px at scale 1. The picture keeps its shape, is never enlarged past it, and
     /// moves the buttons or reply row down.
-    pub fn with_picture(self, theme: &Theme, size: (u32, u32)) -> NotifyLayout {
+    pub fn with_picture(mut self, theme: &Theme, size: (u32, u32)) -> NotifyLayout {
         let s = theme.scale.max(1) as i64;
         let (w, h) = (i64::from(size.0.max(1)), i64::from(size.1.max(1)));
-        let room_w = i64::from(self.text_w).min(w * s);
+        let room_w = i64::from(self.parts.body.width).min(w * s);
         let room_h = (i64::from(theme.text.len(NOTIFY_PICTURE_H)) * s).min(h * s);
         let (pw, ph) = if room_w * h <= room_h * w {
             (room_w, (h * room_w + w / 2) / w)
@@ -807,25 +769,16 @@ impl NotifyLayout {
         };
         let (pw, ph) = (pw.max(1) as i32, ph.max(1) as i32);
         let gap = NOTIFY_PICTURE_GAP * s as i32;
-        let lines = self.lines.len().max(1) as i32;
-        let y = self.bubble_y + self.body_y + lines * self.line_h + gap;
         let dy = gap + ph;
-        let moved = |r: Rect| Rect::new(r.x, r.y + dy, r.width, r.height);
-        NotifyLayout {
-            height: self.height + dy,
-            bubble_h: self.bubble_h + dy,
-            buttons: self.buttons.iter().copied().map(moved).collect(),
-            more: self.more.map(moved),
-            field: self.field.map(moved),
-            send: self.send.map(moved),
-            picture: Some(Rect::new(self.text_x, y, pw, ph)),
-            ..self
+        let p = &mut self.parts;
+        self.picture = Some(Rect::new(p.body.x, p.body.bottom() + gap, pw, ph));
+        self.height += dy;
+        p.bubble.height += dy;
+        for r in p.buttons.iter_mut().chain(&mut p.more).chain(&mut p.field).chain(&mut p.send) {
+            r.y += dy;
         }
+        self
     }
-}
-
-pub fn notify_hit(lay: &NotifyLayout, x: i32, y: i32) -> NotifyHit {
-    parts_hit(&lay.parts(), x, y)
 }
 
 pub fn parts_hit(p: &NotifyParts, x: i32, y: i32) -> NotifyHit {
@@ -866,11 +819,10 @@ pub fn draw_notify_balloon(
     let size = theme.fonts.size_px;
     let style = theme.look.style();
     let look = style.and_then(|st| st.balloon);
-    let (w, body_h) = (lay.bubble_w, lay.bubble_h);
+    let bubble = lay.parts.bubble;
+    let (w, body_h, top) = (bubble.width, bubble.height, bubble.y);
     let pad = NOTIFY_PAD * s;
     let mut c = Canvas::new(lay.width as u32, lay.height as u32);
-    let top = lay.bubble_y;
-    let bubble = Rect::new(0, top, w, body_h);
     let (title_ink, ink) = match (&look, style) {
         (Some(b), Some(st)) => {
             let tail =
@@ -878,7 +830,7 @@ pub fn draw_notify_balloon(
             styled::balloon::draw_bubble(b, &mut c, bubble, tail, s);
             let lit = hot == Some(NotifyHit::Close);
             let u = s * theme.text.small();
-            styled::balloon::draw_close(st, b, &mut c, lay.close, lit, s, u);
+            styled::balloon::draw_close(st, b, &mut c, lay.parts.close, lit, s, u);
             (b.title, b.text)
         }
         _ => {
@@ -899,7 +851,7 @@ pub fn draw_notify_balloon(
             let seam = if top > 0 { top } else { body_h - s };
             c.fill_rect(Rect::new(x0 + s, seam, tail_w - 2 * s, s), bg);
             let u = s * theme.text.small();
-            let (cx, cy) = (lay.close.x + 2 * u, lay.close.y + 2 * u);
+            let (cx, cy) = (lay.parts.close.x + 2 * u, lay.parts.close.y + 2 * u);
             for i in 0..7 {
                 c.fill_rect(Rect::new(cx + i * u, cy + i * u, u, u), ink);
                 c.fill_rect(Rect::new(cx + (6 - i) * u, cy + i * u, u, u), ink);
@@ -926,9 +878,10 @@ pub fn draw_notify_balloon(
             lay.title_px,
         );
     }
-    let mut y = top + lay.body_y;
+    let body = lay.parts.body;
+    let mut y = body.y;
     for line in &lay.lines {
-        let r = Rect::new(lay.text_x, y, lay.text_w, lay.line_h);
+        let r = Rect::new(body.x, y, body.width, lay.line_h);
         let r = text.pinned(line.lang).ink_box(r, &line.text, false, size, c.scale());
         text.pinned(line.lang).draw(&mut c, r, &line.text, false, ink, Align::Left, size);
         y += lay.line_h;
@@ -936,13 +889,13 @@ pub fn draw_notify_balloon(
     let none = TextEdit::default();
     let (edit, caret, preedit) = reply.unwrap_or((&none, Caret::Unfocused, None));
     c.set_preedit(preedit.cloned());
-    if let Some(f) = lay.field {
+    if let Some(f) = lay.parts.field {
         let ptr = if hot == Some(NotifyHit::Field) { Interaction::Hot } else { Interaction::Idle };
         let inner = draw_edit_field(&mut c, p, f, cs.window, caret.focused(), ptr);
         let composing = preedit.is_some() && caret.focused();
-        if edit.text().is_empty() && !composing && !lay.placeholder.is_empty() {
+        if edit.text().is_empty() && !composing && !lay.parts.placeholder.is_empty() {
             let hint = Rect::new(inner.x + NOTIFY_HINT_X * s, inner.y, inner.width, inner.height);
-            let shown = text.ellipsize(&lay.placeholder, hint.width, false, size);
+            let shown = text.ellipsize(&lay.parts.placeholder, hint.width, false, size);
             text.pinned(shown.lang).draw(
                 &mut c,
                 hint,
@@ -974,7 +927,7 @@ pub fn draw_notify_balloon(
         let text = text.pinned(label.lang);
         draw_button(c, text, p, r, &shown, false, ptr, enabled, false, size);
     };
-    for (i, (r, label)) in lay.buttons.iter().zip(&lay.labels).enumerate() {
+    for (i, (r, label)) in lay.parts.buttons.iter().zip(&lay.labels).enumerate() {
         let hit = NotifyHit::Button(i);
         match (label, actions.get(i).and_then(Option::as_ref)) {
             (Some(label), _) => button(&mut c, *r, label, hit, true),
@@ -984,13 +937,13 @@ pub fn draw_notify_balloon(
             (None, None) => button(&mut c, *r, &Cut::default(), hit, true),
         }
     }
-    if let Some(r) = lay.more {
+    if let Some(r) = lay.parts.more {
         let more = Cut { text: NOTIFY_MORE.into(), lang: None };
         button(&mut c, r, &more, NotifyHit::More, true);
     }
-    if let Some(r) = lay.send {
+    if let Some(r) = lay.parts.send {
         let room = r.width - 2 * NOTIFY_LABEL_PAD * s;
-        let label = text.ellipsize(&lay.send_label, room, false, size);
+        let label = text.ellipsize(&lay.parts.send_label, room, false, size);
         button(&mut c, r, &label, NotifyHit::Send, !edit.text().trim().is_empty());
     }
     c
@@ -1018,7 +971,7 @@ pub fn draw_notify_picture(theme: &Theme, lay: &NotifyLayout, c: &mut Canvas, pi
     }
 }
 
-/// The field takes the keyboard only from a click ([`ReplyField::click`]).
+/// The field takes the keyboard only from a click ([`ReplyField::click_in`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReplyField {
     pub edit: TextEdit,
@@ -1063,11 +1016,7 @@ impl ReplyField {
         self.edit.paste(text, &[])
     }
 
-    /// `x` is in device px; the caret goes to the nearest character boundary.
-    pub fn click(&mut self, theme: &Theme, text: &TextRenderer, lay: &NotifyLayout, x: i32) {
-        self.click_in(theme, text, lay.field, x);
-    }
-
+    /// The caret goes to the character boundary nearest to `x`, in device px.
     pub fn click_in(&mut self, theme: &Theme, text: &TextRenderer, field: Option<Rect>, x: i32) {
         let s = theme.scale.max(1);
         let inner = field
@@ -1151,22 +1100,8 @@ impl NotifySays<'_> {
     }
 }
 
-/// `lay` is at scale 1. A live alert, announced when added under a new `key` or renamed. Returns
-/// the reply field while it has the keyboard, else the alert.
-#[allow(clippy::too_many_arguments)]
-pub fn access_notify(
-    key: impl std::hash::Hash,
-    lay: &NotifyLayout,
-    says: &NotifySays,
-    reply: Option<&ReplyField>,
-    text: &TextRenderer,
-    px: u32,
-    tree: &mut crate::access::Tree,
-    parent: crate::access::accesskit::NodeId,
-) -> crate::access::accesskit::NodeId {
-    access_parts(key, &lay.parts(), says, reply, text, px, tree, parent)
-}
-
+/// `p` is at scale 1. A live alert, announced when it is added under a new `key` or renamed.
+/// Returns the reply field while it has the keyboard, else the alert.
 #[allow(clippy::too_many_arguments)]
 pub fn access_parts(
     key: impl std::hash::Hash,

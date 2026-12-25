@@ -194,14 +194,6 @@ fn a_click_in_the_reply_field_places_the_caret() {
 }
 
 #[test]
-fn a_balloons_parts_are_its_rects() {
-    let lay =
-        notify_layout(&Theme::default(), &text(), "t", "b", &["Open", "Later"], &[], None, false);
-    let p = lay.parts();
-    assert_eq!((p.close, &p.buttons, p.more), (lay.close, &lay.buttons, lay.more));
-}
-
-#[test]
 fn every_sheet_is_a_live_alert_naming_its_parts() {
     let t = text();
     let acts = ["Reply", "Later"];
