@@ -1,27 +1,12 @@
 //! `[[window_rules]]` as the Window Rules page edits them. Apply writes each rule over the table it
-//! came from, so its comments and the keys the page does not know stay.
+//! came from, so its comments stay.
 
-use crate::startmenu::{array, in_blocks, keep_head, paired, set_tables, tables};
+use crate::startmenu::{array, in_blocks, keep_head, merged, paired, set_tables, tables};
 pub use repriseconf::config::file::FileWindowRule as Rule;
 use repriseconf::{Key, key as k};
-use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
+use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 pub const KEY: Key = k("", "window_rules");
-
-/// The keys the page edits.
-const KEYS: [&str; 11] = [
-    "app_id",
-    "title",
-    "size",
-    "position",
-    "output",
-    "state",
-    "desktop",
-    "always_on_top",
-    "sticky",
-    "tab_group",
-    "from_menu",
-];
 
 /// A table without an `app_id` reads as one with an empty one.
 pub fn read(doc: &DocumentMut) -> Vec<Rule> {
@@ -145,35 +130,6 @@ pub fn write(doc: &mut DocumentMut, want: &[Rule], base: &[Rule], have: &[Rule])
     set_tables(doc, &KEY, out);
 }
 
-/// A key the page edits and `new` lacks goes, any other key stays, and a changed value keeps the
-/// comment beside it.
-fn merged(old: &Table, new: Table) -> Table {
-    let mut t = old.clone();
-    t.set_position(None);
-    t.retain(|k, _| new.contains_key(k) || !KEYS.contains(&k));
-    for (k, v) in new {
-        match (t.get_mut(&k), v) {
-            (Some(Item::Value(o)), Item::Value(mut n)) => {
-                if bare(o) != bare(&n) {
-                    *n.decor_mut() = o.decor().clone();
-                    *o = n;
-                }
-            }
-            (Some(slot), v) => *slot = v,
-            (None, v) => {
-                t.insert(&k, v);
-            }
-        }
-    }
-    t
-}
-
-fn bare(v: &Value) -> String {
-    let mut v = v.clone();
-    v.decor_mut().clear();
-    v.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,7 +152,6 @@ terminal = \"foot\"  # mine
 [[window_rules]]
 app_id = \"foot\"   # the shell
 size = [800, 600]
-note = \"mine\"
 
 # the editor
 [[window_rules]]
@@ -242,7 +197,7 @@ restore = false   # keep
     }
 
     #[test]
-    fn an_edit_keeps_the_comments_the_unknown_keys_and_the_keys_around_the_list() {
+    fn an_edit_keeps_the_comments_and_the_keys_around_the_list() {
         let mut rules = read(&FILE.parse().unwrap());
         rules[0].size = Some([1024, 768]);
         rules[1].state = None;
@@ -256,7 +211,6 @@ terminal = \"foot\"  # mine
 [[window_rules]]
 app_id = \"foot\"   # the shell
 size = [1024, 768]
-note = \"mine\"
 
 # the editor
 [[window_rules]]
@@ -289,7 +243,6 @@ state = \"maximized\"
 [[window_rules]]
 app_id = \"foot\"   # the shell
 size = [800, 600]
-note = \"mine\"
 
 [session]
 restore = false   # keep

@@ -624,7 +624,7 @@ pub fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
 
 /// `new` over `old`, the table it replaces: keys `new` lacks go, a changed value keeps the comment
 /// beside it, added keys follow the rest, and a folder's items are [`rewritten`].
-fn merged(old: &Table, new: Table) -> Table {
+pub fn merged(old: &Table, new: Table) -> Table {
     let mut t = old.clone();
     t.set_position(None);
     t.retain(|k, _| new.contains_key(k));
