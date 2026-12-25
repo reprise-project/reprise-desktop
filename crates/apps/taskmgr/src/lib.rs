@@ -406,8 +406,7 @@ pub struct TaskMgr {
     form_perf: Option<perf::Layout>,
     asks: Asks<Ask>,
     /// Select Columns, while open, and the page it is for.
-    pick: Option<selectcols::Pick>,
-    pick_for: Page,
+    pick: Option<(Page, selectcols::Pick)>,
     /// While Esc is down: whether nothing took its press, so its release closes the window.
     esc_down: Option<bool>,
     /// The Esc being handled is its key's first press, no repeat.
@@ -518,7 +517,6 @@ impl TaskMgr {
             form_perf: None,
             asks: Asks::new(ASK),
             pick: None,
-            pick_for: Page::Processes,
             esc_down: None,
             esc_first: false,
             pressed: false,
@@ -976,7 +974,7 @@ impl TaskMgr {
     }
 
     fn pick_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(p) = &mut self.pick else {
+        let Some((page, p)) = &mut self.pick else {
             return Reply::none();
         };
         match dialog_input(&mut p.form, &ev, ctx) {
@@ -985,9 +983,9 @@ impl TaskMgr {
                 Reply::redraw_all()
             }
             form::Event::Default | form::Event::Pressed(form::OK) => {
-                let picked = p.picked();
+                let (page, picked) = (*page, p.picked());
                 self.pick = None;
-                self.set_cols(self.pick_for, picked, ctx);
+                self.set_cols(page, picked, ctx);
                 Reply::redraw_all()
             }
             form::Event::Pressed(id @ (selectcols::UP | selectcols::DOWN)) => {
@@ -2341,10 +2339,10 @@ impl App for TaskMgr {
 
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
-        if let Some(pick) = &self.pick {
+        if let Some((page, pick)) = &self.pick {
             kids.push(Child::modal(
                 PICK,
-                selectcols::title(self.pick_for),
+                selectcols::title(*page),
                 (self.forms.as_ref()).map_or(pick.size(), |t| t.text.size(pick.size())),
             ));
         }
@@ -2449,7 +2447,7 @@ impl App for TaskMgr {
             return;
         }
         if win == PICK {
-            if let Some(pick) = &self.pick {
+            if let Some((_, pick)) = &self.pick {
                 c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
                 let p = ctx.theme.paint();
                 form::draw(c, &ctx.text, &p, &pick.form, true, ctx.theme.fonts.size_px);
@@ -2520,7 +2518,7 @@ impl repriseapp::Extended for TaskMgr {
             return;
         }
         if win == PICK {
-            if let Some(p) = &self.pick {
+            if let Some((_, p)) = &self.pick {
                 oneshot::access_form(&p.form, tree, &ctx.text, ctx.theme.fonts.size_px);
                 p.access(tree);
             }

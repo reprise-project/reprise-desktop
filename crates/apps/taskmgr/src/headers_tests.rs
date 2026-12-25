@@ -128,8 +128,9 @@ fn more_opens_select_columns_for_the_list_it_was_opened_on() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.header_act(HeaderAct::More, &mut ctx);
-    assert_eq!(t.pick_for, Page::Services);
-    let rows = t.pick.as_mut().expect("Select Columns opens").rows();
+    let (page, pick) = t.pick.as_mut().expect("Select Columns opens");
+    assert_eq!(*page, Page::Services);
+    let rows = pick.rows();
     assert_eq!(rows.len(), SvcCol::SPECS.len());
     assert_eq!(rows[0], (at(SvcCol::Name), true, None));
 }
