@@ -410,65 +410,21 @@ mod tests {
     }
 
     #[test]
-    fn one_window_centres_a_single_cell_over_its_button() {
-        let l = TaskPreviewLayout::compute(
-            CLASSIC,
-            1,
-            Rect::new(300, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        assert_eq!(l.rect, Rect::new(286, 908, 188, 144));
-        assert_eq!(l.cells, [Rect::new(6, 6, 176, 132)]);
-        assert_eq!(l.well(0), Some(Rect::new(6, 28, 176, 110)));
-    }
-
-    #[test]
-    fn a_group_lays_cells_side_by_side() {
-        let l = TaskPreviewLayout::compute(
-            CLASSIC,
-            3,
-            Rect::new(300, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        assert_eq!(l.rect.width, 12 + 3 * 176 + 2 * 6);
-        assert_eq!(l.cells[1].x, 6 + 182);
-        assert_eq!(l.cells[2], Rect::new(6 + 2 * 182, 6, 176, 132));
-    }
-
-    #[test]
-    fn a_panel_near_the_edge_is_pushed_inside() {
-        let l = TaskPreviewLayout::compute(
-            CLASSIC,
-            3,
-            Rect::new(4, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        assert_eq!(l.rect.x, 0);
-        let r = TaskPreviewLayout::compute(
-            CLASSIC,
-            1,
-            Rect::new(1850, 1054, 60, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        assert_eq!(r.rect.right(), 1920);
-    }
-
-    #[test]
-    fn more_cells_than_fit_wrap_into_rows() {
-        let l = TaskPreviewLayout::compute(
-            CLASSIC,
-            11,
-            Rect::new(300, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        assert_eq!(l.rect.width, 12 + 10 * 176 + 9 * 6);
-        assert_eq!(l.rect.height, 12 + 2 * 132 + 6);
-        assert_eq!(l.cells[10], Rect::new(6, 6 + 138, 176, 132));
+    fn cells_sit_in_rows_over_their_button_and_stay_on_the_screen() {
+        let cell = |x, y| Rect::new(x, y, 176, 132);
+        for (cells, (x, w), panel, last) in [
+            (1, (300, 160), Rect::new(286, 908, 188, 144), cell(6, 6)),
+            (3, (300, 160), Rect::new(104, 908, 552, 144), cell(6 + 2 * 182, 6)),
+            (3, (4, 160), Rect::new(0, 908, 552, 144), cell(6 + 2 * 182, 6)),
+            (1, (1850, 60), Rect::new(1732, 908, 188, 144), cell(6, 6)),
+            (11, (300, 160), Rect::new(0, 770, 1826, 282), cell(6, 6 + 138)),
+        ] {
+            let button = Rect::new(x, 1054, w, 22);
+            let l = TaskPreviewLayout::compute(CLASSIC, cells, button, SCREEN, Edge::Bottom);
+            assert_eq!(l.rect, panel, "{cells} over x {x}");
+            assert_eq!((l.cells.len(), l.cells[cells - 1]), (cells, last), "{cells} over x {x}");
+            assert_eq!(l.well(0), Some(Rect::new(6, 28, 176, 110)));
+        }
     }
 
     #[test]

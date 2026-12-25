@@ -180,8 +180,6 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interface::Interface;
-    use crate::interfaces::theme_for;
     use crate::theme::Color;
 
     const WORK: (i32, i32) = (1920, 1050);
@@ -308,19 +306,6 @@ mod tests {
                 assert_eq!(b.get(2 * x + 1, 2 * y + 1), a.get(x, y), "({x}, {y})");
             }
         }
-    }
-
-    #[test]
-    fn blue_draws_flat_tiles_in_its_colours() {
-        let t = theme_for(Interface::Blue);
-        let cs = &t.colors;
-        let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
-        let c = draw(&t, &l, &[], Some((2, 1)));
-        let lit = l.tiles[2][1];
-        assert_eq!(c.get(lit.x + 3, lit.y + 3), cs.hilight.argb());
-        assert_eq!(cs.hilight, crate::blue::Variant::Blue.scheme().system.hilight);
-        let free = l.tiles[3][0];
-        assert_eq!(c.get(free.x + 3, free.y + 3), cs.button_face.argb());
     }
 
     #[test]

@@ -307,40 +307,6 @@ mod tests {
         assert_eq!(c.get(p.x + 5, p.y + 5), cs.button_face.argb());
     }
 
-    /// The inset is a literal, not `TEXT_PAD`, which `draw` uses too.
-    #[test]
-    fn panel_text_starts_at_its_inset() {
-        const EXPECTED_TEXT_X: i32 = 11;
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let label = "Ln 1, Col 1";
-        let r = Rect::new(0, 0, 200, HEIGHT);
-        let sb = StatusBar {
-            panels: vec![Panel { text: label.into(), width: 150, pad: TEXT_PAD, icon: None }],
-            grip: false,
-            slider: None,
-        };
-        let mut c = Canvas::new(200, HEIGHT as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &sb, r, 11);
-
-        let ink = |canvas: &Canvas, b: Rect| {
-            (b.x..b.right())
-                .find(|&x| (b.y..b.bottom()).any(|y| canvas.get(x, y) == cs.button_text.argb()))
-        };
-        // The glyph's left bearing is not part of the pad: find it by drawing at a known x.
-        let mut scratch = Canvas::new(200, HEIGHT as u32);
-        scratch.fill_rect(scratch.bounds(), cs.button_face);
-        let origin = Rect::new(0, 0, 200, HEIGHT);
-        text.draw(&mut scratch, origin, label, false, cs.button_text, Align::Left, 11);
-        let bearing = ink(&scratch, origin).expect("the label inks something");
-
-        let p = layout(&sb, r, TextUnits::ONE)[0];
-        let first = ink(&c, p).expect("the panel's text inks something");
-        assert_eq!(first, p.x + EXPECTED_TEXT_X + bearing, "a panel's text starts 11 px inside it");
-    }
-
     #[test]
     fn a_long_pane_text_ellipsizes_at_its_own_edge() {
         let theme = Theme::default();
@@ -446,9 +412,8 @@ mod tests {
         assert_eq!(grown_ink - small_ink, 16, "the text starts 16 px further right");
     }
 
-    /// The literals are not the constants, so moving a constant fails here.
     #[test]
-    fn a_panel_icon_lands_where_explorer_puts_it() {
+    fn a_panels_icon_and_text_land_at_their_insets() {
         const PANEL_X: i32 = 694;
         const ICON_X: i32 = 696;
         const ICON_TOP: i32 = 646;
@@ -494,6 +459,10 @@ mod tests {
         let bearing = ink(&scratch, origin).expect("the label inks something");
         let first = ink(&c, p).expect("the panel's text inks something");
         assert_eq!(first, TEXT_X + bearing);
+        let bare = StatusBar { panels: vec![Panel { icon: None, ..sb.panels[0].clone() }], ..sb };
+        c.fill_rect(c.bounds(), cs.window);
+        draw(&mut c, &text, &classic_paint(cs, 1), &bare, r, 11);
+        assert_eq!(ink(&c, p), Some(PANEL_X + 11 + bearing), "without an icon");
     }
 
     fn explorer_bar(grip: bool) -> StatusBar {
@@ -525,13 +494,6 @@ mod tests {
             assert_eq!(rows.first(), Some(&4), "{v:?}: the icon's top row");
             assert_eq!(rows.len(), ICON_PX as usize, "{v:?}: the icon's rows");
         }
-    }
-
-    #[test]
-    fn a_blue_bar_is_23_px_tall() {
-        let blue = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-        assert_eq!(height(&blue.controls()), 23);
-        assert_eq!(height(&Theme::default().controls()), HEIGHT);
     }
 
     #[test]

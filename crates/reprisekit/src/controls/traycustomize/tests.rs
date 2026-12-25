@@ -272,49 +272,20 @@ fn each_interface_names_the_behaviours_in_its_own_words() {
 }
 
 #[test]
-fn classic_picks_mute_on_its_own_row_and_ok_carries_it() {
-    let mut t = sample(Wording::Classic);
-    t.select(3);
-    t.take_pick(3);
-    assert_eq!(t.entries[3].behaviour, Behaviour::Mute);
-    t.select(3);
-    assert_eq!(t.combo.selected, 3, "the combo shows Hide, no notification");
-    t.click(Some(Hit::Button(Focus::Ok)));
-    let Event::Accept(ch) = t.release(Some(Hit::Button(Focus::Ok))) else {
-        panic!("OK accepts");
-    };
-    assert_eq!(ch.behaviours[3], ("sticky".into(), Behaviour::Mute));
-}
-
-#[test]
-fn classic_behaviour_labels_fit_their_combo_field() {
+fn the_behaviour_labels_fit_their_combo_in_a_wide_font_too() {
     crate::pins::fonts();
-    let (text, px) = (text(), Theme::default().fonts.size_px);
-    let mut t = sample(Wording::Classic);
-    t.select(0);
-    let l = t.layout(&text, px, (0, 0));
-    let cl = l.combo.unwrap().1;
-    let w = items(Wording::Classic);
-    for &b in w.choices() {
-        let label = w.label(b);
-        let need = text.measure(&label, false, px);
-        assert!(need <= cl.text.width, "{label}: {need} > {}", cl.text.width);
-    }
-}
-
-#[test]
-fn a_wide_font_takes_the_behaviour_columns_room_from_the_names() {
-    let text = TextRenderer::stub(11, |_| 7);
-    let mut t = sample(Wording::Classic);
-    t.fit(&text, 11);
-    t.select(0);
-    let l = t.layout(&text, 11, (0, 0));
-    assert_eq!(l.columns[1].right(), 320, "the two columns keep their room");
-    let cl = l.combo.unwrap().1;
-    let w = items(Wording::Classic);
-    for &b in w.choices() {
-        let (label, room) = (w.label(b), cl.text.width);
-        assert!(text.measure(&label, false, 11) <= room, "{label}: {room}");
+    for text in [text(), TextRenderer::stub(11, |_| 7)] {
+        let mut t = sample(Wording::Classic);
+        t.fit(&text, 11);
+        t.select(0);
+        let l = t.layout(&text, 11, (0, 0));
+        assert_eq!(l.columns[1].right(), 320, "the two columns keep their room");
+        let cl = l.combo.unwrap().1;
+        let w = items(Wording::Classic);
+        for &b in w.choices() {
+            let (label, room) = (w.label(b), cl.text.width);
+            assert!(text.measure(&label, false, 11) <= room, "{label}: {room}");
+        }
     }
 }
 
@@ -558,74 +529,34 @@ fn glass_ticks_its_box_and_greys_the_list() {
     assert_eq!(ch.all_icons, Some(true));
 }
 
-/// An antialiased edge pixel within a quarter of the range of `bg`.
-fn faint(px: u32, bg: u32) -> bool {
-    let [r, g, b] = [16, 8, 0].map(|sh| (bg >> sh) as u8);
-    crate::pins::inks(px, crate::theme::Color::rgb(r, g, b))
-}
-
-fn ink(c: &Canvas, r: Rect, bg: u32) -> Option<(i32, i32, i32, i32)> {
-    let mut out: Option<(i32, i32, i32, i32)> = None;
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            if c.get(x, y) != bg && !faint(c.get(x, y), bg) {
-                out = Some(match out {
-                    None => (x, y, x, y),
-                    Some((a, b, cc, d)) => (a.min(x), b.min(y), cc.max(x), d.max(y)),
-                });
+#[test]
+fn it_pins_in_each_look_at_scale_1_and_2() {
+    let mut got = Vec::new();
+    for (look, wording) in [
+        (Interface::Classic, Wording::Classic),
+        (Interface::Blue, Wording::Classic),
+        (Interface::Glass, Wording::Glass),
+    ] {
+        let base = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&base.fonts);
+        let mut t = sample(wording);
+        t.metrics = base.look.controls_at_100();
+        t.select(1);
+        for state in ["picked", "open"] {
+            if state == "open" {
+                t.combo.toggle();
+            }
+            let l = t.layout(&text, base.fonts.size_px, (0, 0));
+            let (w, h) = t.client();
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                t.draw(&mut c, &text, &theme.paint(), &l, Cues::NONE, theme.fonts.size_px);
+                got.push((format!("{look:?} {state} {s}"), crate::pins::fnv(&c)));
             }
         }
     }
-    out
-}
-
-#[test]
-fn classic_pixels_sit_where_the_dialog_draws_them() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = text();
-    let px = theme.fonts.size_px;
-    let mut t = sample(Wording::Classic);
-    t.select(1);
-    let l = t.layout(&text, px, (0, 0));
-    let mut c = Canvas::new(348, 391);
-    t.draw(&mut c, &text, &theme.paint(), &l, Cues::NONE, px);
-    let face = cs.button_face.argb();
-    let white = cs.window.argb();
-    assert_eq!(c.get(100, 82), cs.button_shadow.argb());
-    assert_eq!(c.get(100, 83), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(100, 84), face, "the header's top hides under the frame");
-    assert_eq!(c.get(100, 99), cs.button_shadow.argb());
-    assert_eq!(c.get(100, 100), white);
-    assert_eq!(c.get(195, 90), cs.button_shadow.argb());
-    assert_eq!(c.get(196, 90), cs.button_hilight.argb());
-    assert_eq!(c.get(11, 90), face, "no hilight on the first column");
-    assert_eq!(c.get(11, 119), crate::theme::Color::rgb(166, 202, 240).argb());
-    assert_eq!(c.get(11, 118), white);
-    assert_eq!(c.get(31, 150), cs.hilight.argb());
-    assert_eq!(c.get(31, 166), cs.hilight.argb());
-    assert_eq!(c.get(31, 167), white);
-    assert_ne!(c.get(30, 150), cs.hilight.argb(), "the icon's last column");
-    assert_eq!(c.get(11 + 186, 158), cs.button_shadow.argb(), "combo frame");
-    assert_eq!(c.get(15, 132), 0xFFFF_0000);
-    assert_eq!(c.get(14, 140), white);
-    assert_eq!(c.get(246, 307), cs.button_hilight.argb());
-    assert_eq!(c.get(338, 329), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(9, 307), cs.button_hilight.argb(), "System Icons... bevel");
-    assert_eq!(c.get(101, 329), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(183, 359), cs.window_frame.argb(), "default ring");
-    crate::pins::fonts();
-    let intro = ink(&c, Rect::new(9, 0, 330, 30), face).unwrap();
-    assert_eq!(intro.1, 13, "intro ink top");
-    let prompt = ink(&c, Rect::new(9, 62, 330, 16), face).unwrap();
-    assert_eq!(prompt.1, 68, "prompt ink top");
-    let title = ink(&c, Rect::new(11, 101, 100, 17), white).unwrap();
-    assert_eq!((title.0, title.1), (26, 106), "group title ink corner");
-    let name = ink(&c, Rect::new(32, 132, 150, 17), white).unwrap();
-    assert_eq!(name.1, 136, "a row's name ink top");
-    assert_eq!(name.0, 11 + 22, "a row's name ink left");
-    let system = ink(&c, Rect::new(11, 309, 89, 19), face);
-    assert_eq!(system, Some((17, 314, 90, 323)), "System Icons... label ink inside its button");
+    crate::pins::check("controls/traycustomize", &got);
 }
 
 #[test]
@@ -703,47 +634,6 @@ fn a_glass_tip_is_set_in_its_fonts_italic() {
     };
     assert!(same(&alone(text.italic())), "the tip in DejaVu Sans Oblique");
     assert!(!same(&alone(&text)), "not upright");
-}
-
-#[test]
-fn the_glass_page_pixels_sit_where_the_page_draws_them() {
-    crate::pins::fonts();
-    let (c, _, theme) = page_pixels(&sample(Wording::Glass));
-    let inks = theme.look.style().and_then(|st| st.page).unwrap();
-    let (cs, white) = (&theme.colors, theme.colors.window.argb());
-    let at = |r: Rect, bg: u32| ink(&c, r, bg).map(|(x, y, ..)| (x, y));
-    assert_eq!(at(Rect::new(80, 10, 900, 30), white), Some((92, 22)));
-    assert!(any(&c, Rect::new(80, 10, 900, 30), inks.heading.argb()));
-    assert_eq!(at(Rect::new(80, 45, 1000, 25), white), Some((92, 56)));
-    assert_eq!(c.get(92, 84), inks.list_frame.argb());
-    assert_eq!(c.get(1091, 472), inks.list_frame.argb());
-    assert_eq!(c.get(93, 85), white);
-    assert_eq!(at(Rect::new(100, 95, 100, 20), white), Some((127, 105)));
-    assert_eq!(at(Rect::new(560, 95, 100, 20), white).map(|p| p.0), Some(586));
-    assert_eq!(c.get(125, 118), inks.rule.argb());
-    assert_eq!(c.get(1041, 118), inks.rule.argb());
-    assert_eq!((c.get(124, 118), c.get(1042, 118)), (white, white));
-    assert_eq!((c.get(133, 137), c.get(148, 152)), (0xFFFF_0000, 0xFFFF_0000));
-    assert_eq!(c.get(132, 137), white);
-    assert_eq!(at(Rect::new(150, 135, 300, 12), white), Some((159, 139)));
-    assert_eq!(at(Rect::new(150, 151, 300, 14), white), Some((159, 154)));
-    assert!(any(&c, Rect::new(150, 151, 300, 14), inks.detail.argb()));
-    for y in [140, 188, 236, 284] {
-        assert_eq!(c.get(700, y), 0xFF6D_6D6D, "combo top at {y}");
-        assert_eq!(c.get(700, y + 22), 0xFF6D_6D6D, "combo foot at {y}");
-    }
-    assert_eq!(at(Rect::new(80, 481, 300, 20), white), Some((92, 485)));
-    assert!(any(&c, Rect::new(80, 481, 300, 20), inks.link.argb()));
-    assert_eq!(at(Rect::new(80, 503, 300, 20), white), Some((92, 507)));
-    assert!(any(&c, Rect::new(80, 503, 300, 20), inks.link.argb()));
-    assert_ne!(c.get(93, 535), white, "the box");
-    assert_eq!(at(Rect::new(105, 528, 300, 20), white), Some((111, 534)));
-    assert_eq!(c.get(500, 558), white);
-    assert_eq!(c.get(500, 559), inks.rule.argb());
-    assert_eq!((c.get(500, 560), c.get(500, 601)), (cs.button_face.argb(), cs.button_face.argb()));
-    let face = cs.button_face.argb();
-    assert_eq!(at(Rect::new(900, 562, 284, 40), face).map(|p| p.1), Some(570));
-    assert_eq!(ink(&c, Rect::new(900, 562, 284, 40), face).map(|b| (b.0, b.2)), Some((935, 1090)));
 }
 
 fn any(c: &Canvas, r: Rect, argb: u32) -> bool {

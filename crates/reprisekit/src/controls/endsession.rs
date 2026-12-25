@@ -519,24 +519,6 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_lays_out_on_its_grid() {
-        let (text, px) = rend();
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        assert_eq!(w, 400);
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        let r = |id: &str| f.item(id).expect("the item exists").rect;
-        let list = r(LIST);
-        assert_eq!((list.x, list.width, list.height), (11, 378, 106));
-        assert!(list.y >= 14 + 32 + 10, "the list starts under the picture");
-        assert_eq!(r(OUTRO).y, list.bottom() + 10);
-        let (end, cancel) = (r(END_NOW), r(CANCEL));
-        assert_eq!((cancel.right(), cancel.bottom()), (w - 11, h - 11));
-        assert_eq!(end.right() + 6, cancel.x);
-        assert_eq!((end.width, end.height), (75, 23));
-    }
-
-    #[test]
     fn a_room_shorter_than_the_prompt_takes_list_rows_down_to_two() {
         let (text, px) = rend();
         let whole = client(&fields(), &text, px, TextUnits::ONE).1;
@@ -595,83 +577,22 @@ mod tests {
     }
 
     #[test]
-    fn the_classic_prompt_draws_its_list_and_buttons() {
+    fn the_prompt_is_pinned_in_each_look_at_scale_1_and_2() {
         crate::pins::fonts();
-        let (text, px) = rend();
-        let theme = Theme::default();
-        let cs = &theme.colors;
         let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &f, px);
-        let r = |id: &str| f.item(id).unwrap().rect;
-        let (end, cancel, list) = (r(END_NOW), r(CANCEL), r(LIST));
-        assert_eq!(c.get(cancel.x, cancel.y + 5), cs.button_text.argb(), "Cancel's default ring");
-        assert_eq!(c.get(end.x, end.y + 5), cs.button_hilight.argb(), "End Now's raised edge");
-        assert_eq!(
-            c.get(list.x, list.y + 10),
-            cs.button_shadow.argb(),
-            "the list's sunken outer edge"
-        );
-        assert_eq!(c.get(list.right() - 4, list.y + 4), cs.window.argb(), "the list's well");
-        let ink = |x0: i32, x1: i32, y: i32, color: u32| {
-            (x0..x1)
-                .flat_map(|x| (y..y + listbox::ROW_H).map(move |y| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == color)
-                .count()
-        };
-        let row0 = list.y + 2;
-        let tx = list.x + 2 + listbox::TEXT_X;
-        assert!(ink(tx, tx + 80, row0, cs.button_text.argb()) > 20, "the first program's name");
-        assert!(
-            ink(tx + 60, list.right() - 2, row0 + listbox::ROW_H, cs.gray_text.argb()) > 20,
-            "the second program's reason, dimmed"
-        );
-        assert!(
-            (0..w).all(|x| c.get(x, h - 1) == cs.button_face.argb()),
-            "the bottom row is empty"
-        );
-    }
-
-    #[test]
-    fn blue_and_glass_draw_the_prompt_in_their_looks() {
-        let (text, px) = rend();
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        let classic = {
-            let mut c = Canvas::new(w as u32, h as u32);
-            draw(&mut c, &text, &Theme::default().paint(), &f, px);
-            c
-        };
-        let end = f.item(END_NOW).unwrap().rect;
-        for i in [Interface::Blue, Interface::Glass] {
-            let theme = theme_for(i);
-            let mut c = Canvas::new(w as u32, h as u32);
-            draw(&mut c, &text, &theme.paint(), &f, px);
-            assert_eq!(
-                c.get(2, h - 2),
-                theme.colors.button_face.argb(),
-                "{i:?}: the face is the look's"
-            );
-            let differs = (end.y..end.bottom())
-                .flat_map(|y| (end.x..end.right()).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) != classic.get(x, y))
-                .count();
-            assert!(differs > 100, "{i:?}: End Now is the look's button ({differs} px)");
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let base = Theme { access_keys: true, ..theme_for(i) };
+            let (text, px) = (TextRenderer::load(&base.fonts), base.fonts.size_px);
+            let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+            let f = form(&fields, &text, px, TextUnits::ONE);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                draw(&mut c, &text, &theme.paint(), &f, theme.fonts.size_px);
+                got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
+            }
         }
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_endsession() {
-        let (text, px) = rend();
-        let theme = Theme { access_keys: true, ..Theme::default() };
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &form(&fields, &text, px, TextUnits::ONE), px);
-        crate::raster::write_preview(&c, "endsession-preview.png");
+        crate::pins::check("controls/endsession", &got);
     }
 }

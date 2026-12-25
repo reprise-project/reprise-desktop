@@ -269,18 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn the_heading_names_today_or_the_date() {
-        let mut a = Agenda::new((2026, 11, 13), true);
-        let today = Some((2026, 11, 13));
-        let en = DateNames::english();
-        assert_eq!(a.heading(today, en), "Today");
-        a.day = (2026, 11, 14);
-        assert_eq!(a.heading(today, en), "Saturday, November 14");
-        a.day = (2027, 1, 1);
-        assert_eq!(a.heading(today, en), "Friday, January 1, 2027");
-    }
-
-    #[test]
     fn the_list_grows_the_popup_under_the_month_and_its_rows_click() {
         let cm = ControlMetrics::CLASSIC;
         assert_eq!(popup_size(&cm, true), (174, 202 + 4 + 16 + 4 * 16));

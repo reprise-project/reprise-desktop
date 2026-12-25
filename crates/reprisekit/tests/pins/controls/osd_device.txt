@@ -1,9 +1,21 @@
 Classic volume aa1580a57b7de803 deef03ff55400396
 Classic muted d032ed820ba07737 7c8e48e8b38dc91a
 Classic mic 1af9ab1046c28f76 b54caa3a35c7ad92
+Classic plain b291a3d5661c585f 00e9b2b010642b92
+Classic boosted b84460dcc7a4ac33 faf8b0addfcea9d6
+Classic lines d37ad1f34c8134fc 09b5f1a3af94e1dc
+Classic long label 0e4f8aa11711eec4 24d1d96b77cd4240
 Blue volume 733f51b7a5a2b499 ae9aeb68861f057d
 Blue muted 139386f1383ab0af 29e56c75b99bfbd7
 Blue mic a946e0d34215a608 875d2ee61d1db83a
+Blue plain de21bd29686e15d7 3b371c43a94fac22
+Blue boosted e493cecd8111123e ec2de749e661f5f1
+Blue lines 065105b5a4ee60e9 7385d182736bd559
+Blue long label b07be58e60dfd469 405609a16db1424f
 Glass volume 2a52df27d8d1d603 33767d84028a54fb
 Glass muted 7d68984cfb867ecc 6638dca4858029e8
 Glass mic 9de79e9f6b3ce510 7498482f824ca041
+Glass plain 7bd8f2121e032b57 bda3297dc6e4e648
+Glass boosted 47586c00835e3a90 1b9915c78a2e97c4
+Glass lines 8fd958882ff0abd7 d29f43ef4d2e98b9
+Glass long label a608d266d8f87a9a c784acf5f4780c2b
