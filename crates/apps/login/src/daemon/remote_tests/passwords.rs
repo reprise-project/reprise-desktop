@@ -211,7 +211,7 @@ fn a_user_put_back_in_the_remote_group_gets_their_password_to_the_front_again() 
     assert_eq!(run.on(nla(7, "anna", "Remote1!")), looked_up(7, "anna"));
     assert_eq!(
         run.on(Input::Member {
-            key: LookUpKey::Conn { conn: 7, generation: 0 },
+            key: LookUpKey::Conn(7),
             uid: Some(ANNA),
             member: false,
             failed: false,
@@ -261,7 +261,7 @@ fn a_user_taken_out_of_the_remote_group_leaves_the_front_when_the_group_file_is_
     assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
     assert_eq!(
         run.on(Input::Member {
-            key: LookUpKey::Conn { conn: 7, generation: 0 },
+            key: LookUpKey::Conn(7),
             uid: Some(ANNA),
             member: false,
             failed: false,
@@ -416,11 +416,7 @@ fn a_failed_login_look_up_reads_nobody_again() {
     run.on(Input::Front(FrontRequest::Hello));
     run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
-    let refused = run.on(Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation: 0 },
-        uid: None,
-        member: false,
-        failed: true,
-    });
+    let refused =
+        run.on(Input::Member { key: LookUpKey::Conn(7), uid: None, member: false, failed: true });
     assert_eq!(rounds(&refused), BTreeSet::new(), "{refused:?}");
 }

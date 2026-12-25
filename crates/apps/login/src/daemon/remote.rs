@@ -63,12 +63,11 @@ pub struct StoredPassword {
     pub min_len: usize,
 }
 
-/// Who asked for a look-up: the login of a front conn in its `generation`, an account link, the
-/// administrator check, the hand-over link of a session's uid, or the front's list of NLA users
-/// in its `generation`.
+/// Who asked for a look-up: the login of a front conn, an account link, the administrator check,
+/// the hand-over link of a session's uid, or the front's list of NLA users in its `generation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LookUpKey {
-    Conn { conn: u64, generation: u32 },
+    Conn(u64),
     Account(u64),
     Admin(WorkerId),
     Link(u32),
@@ -184,7 +183,6 @@ struct Login {
     /// Held until the hash compare (delegated) or PAM's prompt (password) takes it.
     secret: Option<Secret>,
     at: Instant,
-    deadline: Instant,
     /// The failure counted from the start of the check, taken back once verified.
     attempt: Option<Attempt>,
     /// Delegated under NLA, so counted by `nla_throttle`.
@@ -193,12 +191,8 @@ struct Login {
     /// same whatever refuses the login and whenever.
     backoff_s: u32,
     step: Step,
-    /// Group look-ups for its conn still out, a given-up login's included; each counts among
-    /// `MAX_REMOTE_CHECKS`.
-    lookups: u32,
-    /// One more than the given-up login it took the place of, so that login's look-ups never
-    /// answer for it.
-    generation: u32,
+    /// Its group look-up is still out, given up or not; it counts among `MAX_REMOTE_CHECKS`.
+    looking_up: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -632,16 +626,10 @@ impl Daemon {
         let FrontRequest::Authenticate { conn, peer, user, secret } = request else {
             return;
         };
-        // A login given up on takes the new one's place, and its timers, which re-arm for the
-        // rest of the new one's waits, serve both.
-        let gone = match self.remote.logins.get(&conn) {
-            Some(l) if l.step == Step::Gone => Some((l.at, l.lookups, l.generation)),
-            Some(_) => {
-                return log::warn!("the front sent a second login for conn {conn}; ignoring it");
-            }
-            None => None,
-        };
-        if gone.is_none() && self.remote.logins.len() >= MAX_LOGINS {
+        if self.remote.logins.contains_key(&conn) {
+            return log::warn!("the front sent a second login for conn {conn}; ignoring it");
+        }
+        if self.remote.logins.len() >= MAX_LOGINS {
             let full = "the front holds the most logins";
             if let Some(held) = self.remote.gate_log.take(now, full) {
                 log::warn!(
@@ -651,16 +639,11 @@ impl Daemon {
             }
             return;
         }
-        // The given-up login's Refuse timer has fired once its delay is over.
-        if gone.is_none_or(|(at, ..)| now.saturating_duration_since(at) >= REFUSE_DELAY) {
-            out.push(Effect::Arm { timer: Timer::Refuse(conn), after: REFUSE_DELAY });
-        }
-        if gone.is_none() {
-            out.push(Effect::Arm { timer: Timer::Handover(conn), after: HANDOVER_DEADLINE });
-        }
-        let checks: usize = (self.remote.logins.values())
-            .map(|l| l.lookups as usize + usize::from(matches!(l.step, Step::Checking { .. })))
-            .sum();
+        out.push(Effect::Arm { timer: Timer::Refuse(conn), after: REFUSE_DELAY });
+        out.push(Effect::Arm { timer: Timer::Handover(conn), after: HANDOVER_DEADLINE });
+        let checks = (self.remote.logins.values())
+            .filter(|l| l.looking_up || matches!(l.step, Step::Checking { .. }))
+            .count();
         let peer = peer.ip().to_canonical();
         let nla = matches!(secret, Secret::Delegated(_));
         self.remote.logins.insert(
@@ -670,13 +653,11 @@ impl Daemon {
                 user: user.clone(),
                 secret: Some(secret),
                 at: now,
-                deadline: now + HANDOVER_DEADLINE,
                 attempt: None,
                 nla,
                 backoff_s: 0,
                 step: Step::LookingUp,
-                lookups: gone.map_or(0, |(_, lookups, _)| lookups),
-                generation: gone.map_or(0, |(.., generation)| generation.wrapping_add(1)),
+                looking_up: false,
             },
         );
         let gate = self.gate(now, peer, nla, checks);
@@ -702,9 +683,9 @@ impl Daemon {
         let Some(l) = self.remote.logins.get_mut(&conn) else {
             return;
         };
-        l.lookups += 1;
+        l.looking_up = true;
         out.push(Effect::LookUp {
-            key: LookUpKey::Conn { conn, generation: l.generation },
+            key: LookUpKey::Conn(conn),
             user,
             groups: vec![self.config.remote.group.clone()],
         });
@@ -743,12 +724,10 @@ impl Daemon {
         (checks >= MAX_REMOTE_CHECKS).then_some("too many remote logins are being checked")
     }
 
-    #[expect(clippy::too_many_arguments, reason = "the fields of one Input::Member")]
     pub(super) fn member(
         &mut self,
         now: Instant,
         conn: u64,
-        generation: u32,
         uid: Option<u32>,
         member: bool,
         failed: bool,
@@ -757,8 +736,8 @@ impl Daemon {
         let Some(l) = self.remote.logins.get_mut(&conn) else {
             return;
         };
-        l.lookups = l.lookups.saturating_sub(1);
-        if l.step != Step::LookingUp || l.generation != generation {
+        l.looking_up = false;
+        if l.step != Step::LookingUp {
             return;
         }
         let user = l.user.clone();
@@ -1104,38 +1083,14 @@ impl Daemon {
     fn deny(&mut self, conn: u64, out: &mut Vec<Effect>) {
         if let Some(Login { step: Step::Refused, backoff_s, .. }) = self.remote.logins.get(&conn) {
             let backoff_s = *backoff_s;
-            self.retire(conn);
+            self.remote.logins.remove(&conn);
             out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
         }
     }
 
-    /// Ends conn's login. One with look-ups still out stays as given up until its deadline,
-    /// which they answer within, so a later login for the conn takes the next generation.
-    fn retire(&mut self, conn: u64) {
-        match self.remote.logins.get_mut(&conn) {
-            Some(l) if l.lookups > 0 => {
-                l.step = Step::Gone;
-                l.secret = None;
-            }
-            _ => {
-                self.remote.logins.remove(&conn);
-            }
-        }
-    }
-
-    /// A timer of an earlier conn with the same id waits on.
+    /// A timer of an earlier login with the same conn does nothing.
     pub(super) fn refuse_delay_over(&mut self, now: Instant, conn: u64, out: &mut Vec<Effect>) {
-        let Some(l) = self.remote.logins.get(&conn) else {
-            return;
-        };
-        if !matches!(l.step, Step::Refused | Step::LookingUp | Step::Checking { .. }) {
-            return;
-        }
-        let left = REFUSE_DELAY.saturating_sub(now.saturating_duration_since(l.at));
-        if !left.is_zero() {
-            return out.push(Effect::Arm { timer: Timer::Refuse(conn), after: left });
-        }
-        if l.step == Step::Refused {
+        if (self.remote.logins.get(&conn)).is_some_and(|l| now >= l.at + REFUSE_DELAY) {
             self.deny(conn, out);
         }
     }
@@ -1146,9 +1101,8 @@ impl Daemon {
         let Some(l) = self.remote.logins.get(&conn) else {
             return;
         };
-        let left = l.deadline.saturating_duration_since(now);
-        if !left.is_zero() {
-            return out.push(Effect::Arm { timer: Timer::Handover(conn), after: left });
+        if now < l.at + HANDOVER_DEADLINE {
+            return;
         }
         if let Step::Gone = l.step {
             self.remote.logins.remove(&conn);
@@ -1252,7 +1206,7 @@ impl Daemon {
             return;
         };
         let peer = self.remote.logins[&conn].peer;
-        self.retire(conn);
+        self.remote.logins.remove(&conn);
         if ok {
             return self.reached_remotely(now, world, uid, out);
         }

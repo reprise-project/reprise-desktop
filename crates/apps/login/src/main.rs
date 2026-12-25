@@ -1957,12 +1957,8 @@ mod tests {
             secret: Secret::Password(Zeroizing::new("pw".into())),
         }))
         .await;
-        let member = Input::Member {
-            key: LookUpKey::Conn { conn: 7, generation: 0 },
-            uid: Some(1001),
-            member: true,
-            failed: false,
-        };
+        let member =
+            Input::Member { key: LookUpKey::Conn(7), uid: Some(1001), member: true, failed: false };
         let spawned = handle(member).await;
         let Some(Effect::Spawn { worker, .. }) = spawned.first() else {
             panic!("a check worker spawns: {spawned:?}");
@@ -1983,7 +1979,7 @@ mod tests {
     #[tokio::test]
     async fn a_missing_account_is_no_member_and_an_erring_or_late_look_up_failed() {
         type Answer = fn() -> io::Result<Option<(u32, bool)>>;
-        let key = LookUpKey::Conn { conn: 3, generation: 0 };
+        let key = LookUpKey::Conn(3);
         let late: Answer = || {
             std::thread::sleep(Duration::from_millis(300));
             Ok(Some((1001, true)))
