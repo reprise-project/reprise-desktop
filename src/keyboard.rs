@@ -625,11 +625,15 @@ impl State {
                 }
             }
             KeyRoute::Global(hits) => {
-                if modes.calendar_open {
-                    crate::calendarview::close(self);
-                }
-                if modes.tray_flyout_keys {
-                    crate::trayflyout::close(self);
+                for (open, popup) in [
+                    (modes.calendar_open, Popup::Calendar),
+                    (modes.notify_center_open, Popup::NotifyCenter),
+                    (modes.displays_open, Popup::Displays),
+                    (modes.tray_flyout_keys, Popup::TrayFlyout),
+                ] {
+                    if open {
+                        popup.close(self);
+                    }
                 }
                 for h in &self.key_input.held.press_global(keycode, hits) {
                     self.global_shortcut(h, true, time.millis());
@@ -671,6 +675,8 @@ impl State {
             (modes.launcher_open, Popup::Launcher, Some(Action::Launcher)),
             (modes.clipview_open, Popup::ClipView, Some(Action::ClipboardHistory)),
             (modes.emojiview_open, Popup::EmojiView, Some(Action::EmojiPicker)),
+            (modes.notify_center_open, Popup::NotifyCenter, Some(Action::Notifications)),
+            (modes.displays_open, Popup::Displays, None),
             (modes.calendar_open, Popup::Calendar, None),
             (modes.tray_flyout_keys, Popup::TrayFlyout, None),
         ];
