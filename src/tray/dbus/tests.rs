@@ -1437,34 +1437,36 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
             .build()
             .unwrap();
         let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None).await.unwrap();
-        let unlocked = reprisebus::view::View { viewed: true, locked: false };
-        lp.handle_command(TrayCommand::View(unlocked)).await;
-        let mut heard = Vec::new();
-        for _ in SCREENSAVER_PATHS {
-            let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
-            let Some(Some(Ok(m))) = next else {
-                break;
-            };
-            let path = m.header().path().map(|p| p.to_string());
-            heard.push((path, m.body().deserialize::<bool>().unwrap()));
-        }
-        heard.sort();
-        let mut want: Vec<_> =
-            (SCREENSAVER_PATHS.iter()).map(|p| (Some(p.to_string()), false)).collect();
-        want.sort();
-        assert_eq!(heard, want, "ActiveChanged(false) on each path");
-        for path in SCREENSAVER_PATHS {
-            let reply = other
-                .call_method(
-                    Some(ours.unique_name().unwrap().as_str()),
-                    path,
-                    Some(SCREENSAVER_NAME),
-                    "GetActive",
-                    &(),
-                )
-                .await
-                .unwrap();
-            assert!(!reply.body().deserialize::<bool>().unwrap(), "{path}");
+        for locked in [false, true] {
+            let view = reprisebus::view::View { viewed: true, locked };
+            lp.handle_command(TrayCommand::View(view)).await;
+            let mut heard = Vec::new();
+            for _ in SCREENSAVER_PATHS {
+                let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
+                let Some(Some(Ok(m))) = next else {
+                    break;
+                };
+                let path = m.header().path().map(|p| p.to_string());
+                heard.push((path, m.body().deserialize::<bool>().unwrap()));
+            }
+            heard.sort();
+            let mut want: Vec<_> =
+                (SCREENSAVER_PATHS.iter()).map(|p| (Some(p.to_string()), locked)).collect();
+            want.sort();
+            assert_eq!(heard, want, "ActiveChanged({locked}) on each path");
+            for path in SCREENSAVER_PATHS {
+                let reply = other
+                    .call_method(
+                        Some(ours.unique_name().unwrap().as_str()),
+                        path,
+                        Some(SCREENSAVER_NAME),
+                        "GetActive",
+                        &(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(reply.body().deserialize::<bool>().unwrap(), locked, "{path}");
+            }
         }
     });
 }

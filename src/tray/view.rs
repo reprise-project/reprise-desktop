@@ -117,10 +117,11 @@ pub async fn set(conn: &Connection, shared: &Shared, view: View) {
         return;
     };
     let (object, emitter) = (iface.get().await, iface.signal_emitter());
-    if was.viewed != view.viewed {
-        let _ = object.viewed_changed(emitter).await;
-    }
+    // First, as a reader answers `Viewed` with three bus calls before it hears the next signal.
     if was.locked != view.locked {
         let _ = object.locked_changed(emitter).await;
+    }
+    if was.viewed != view.viewed {
+        let _ = object.viewed_changed(emitter).await;
     }
 }
