@@ -1913,15 +1913,19 @@ pub(crate) fn file_id(path: &Path) -> Option<FileId> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemId {
     pub file: FileId,
-    /// Its birth in nanoseconds: what tells a file from one made anew at its path on a drive that
-    /// numbers files anew.
+    /// Its birth in nanoseconds: what tells a file from one made anew at its path where numbers
+    /// change. 0 for a folder, as exFAT gives one another birth with each item renamed into it.
     born: Option<u64>,
 }
 
 impl ItemId {
     fn of(m: &std::fs::Metadata) -> ItemId {
-        let born = m.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
-        ItemId { file: (m.dev(), m.ino()), born: born.map(|t| t.as_nanos() as u64) }
+        let born = || m.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok();
+        let born = match m.is_dir() {
+            true => Some(0),
+            false => born().map(|t| t.as_nanos() as u64),
+        };
+        ItemId { file: (m.dev(), m.ino()), born }
     }
 
     /// Whether it is the item that `path` holds as `now`.
@@ -3240,6 +3244,7 @@ mod tests {
             let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
             let p = |n: &str| t.path().join(n);
             fs::create_dir(p("copied")).unwrap();
+            fs::create_dir(p("filled")).unwrap();
             for n in ["copied/a", "copy", "moved", "renamed", "new"] {
                 fs::write(p(n), n).unwrap();
             }
@@ -3256,7 +3261,15 @@ mod tests {
                 },
                 Undoable::Rename { from: p("r"), to: p("renamed"), id: item_id(&p("renamed")) },
                 Undoable::New(p("new"), item_id(&p("new"))),
+                Undoable::Rename { from: p("f"), to: p("filled"), id: item_id(&p("filled")) },
             ];
+            // exFAT gives a folder that something is renamed into another birth time.
+            let born = |n: &str| fs::metadata(p(n)).unwrap().created().unwrap();
+            let last = born("new");
+            while born("filled") <= last {
+                fs::remove_dir(p("filled")).unwrap();
+                fs::create_dir(p("filled")).unwrap();
+            }
             let undone = |step: Undoable| {
                 let mut u = UndoStack::default();
                 u.push(step);
@@ -3268,17 +3281,6 @@ mod tests {
             for step in steps.clone() {
                 let undone = undone(renumbered(step.clone()));
                 assert_eq!(undone.is_ok(), known, "{fs:x} {step:?}: {undone:?}");
-            }
-            let born = |n: &str| item_id(&p(n)).unwrap().born.unwrap();
-            fs::write(p("tick"), "").unwrap();
-            let last = steps.iter().filter_map(|s| match s {
-                Undoable::New(_, id) => id.unwrap().born,
-                _ => None,
-            });
-            let last = last.max().unwrap();
-            while born("tick") == last {
-                fs::remove_file(p("tick")).unwrap();
-                fs::write(p("tick"), "").unwrap();
             }
             for step in steps.into_iter().filter(|_| known) {
                 fs::write(step.path(), "made anew").unwrap();
