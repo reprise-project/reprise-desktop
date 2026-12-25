@@ -170,28 +170,9 @@ impl Mapped {
     }
 }
 
-/// A file mapped read-only for the life of the process.
-struct Map {
-    ptr: *const u8,
-    len: usize,
-}
-
-// SAFETY: the mapping is read-only and never unmapped, so any thread may read it.
-unsafe impl Send for Map {}
-// SAFETY: as above.
-unsafe impl Sync for Map {}
-
-impl AsRef<[u8]> for Map {
-    fn as_ref(&self) -> &[u8] {
-        // SAFETY: `ptr` maps `len` readable bytes for the life of the process.
-        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
-    }
-}
-
 /// Only a file that a package manager owns is mapped: one shortened in place would fault.
 fn load(path: &Path) -> std::io::Result<FontData> {
     use std::io::Read;
-    use std::os::fd::AsRawFd;
     let file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
     if len == 0 || len > MAX_FILE {
@@ -202,21 +183,8 @@ fn load(path: &Path) -> std::io::Result<FontData> {
         file.take(MAX_FILE).read_to_end(&mut bytes)?;
         return Ok(Arc::new(bytes));
     }
-    // SAFETY: a fresh private read-only mapping of an open file; the descriptor may close after.
-    let ptr = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            len as usize,
-            libc::PROT_READ,
-            libc::MAP_PRIVATE,
-            file.as_raw_fd(),
-            0,
-        )
-    };
-    if ptr == libc::MAP_FAILED {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(Arc::new(Map { ptr: ptr.cast(), len: len as usize }))
+    // SAFETY: a package manager replaces its files and does not write into them.
+    Ok(Arc::new(unsafe { memmap2::Mmap::map(&file)? }))
 }
 
 #[cfg(test)]

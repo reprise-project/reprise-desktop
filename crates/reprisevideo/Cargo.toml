@@ -16,6 +16,7 @@ pipewire.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 libc.workspace = true
 log.workspace = true
+memmap2.workspace = true
 bytes = "1"
 ffmpeg = { package = "ffmpeg-the-third", version = "6", default-features = false, features = ["codec", "filter", "format", "software-scaling"] }
 gbm = { version = "0.18", default-features = false }

@@ -4,6 +4,7 @@
 use crate::cast::Capturer;
 use crate::framedproto::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
 use crate::inputproto::reprise_input_v1::RepriseInputV1;
+use memmap2::{Mmap, MmapOptions};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 use wayland_client::backend::WaylandError;
@@ -1043,47 +1044,16 @@ impl Drop for ShmBuffer {
     }
 }
 
-pub struct ShmMap {
-    ptr: *const u8,
-    len: usize,
-}
-
-// SAFETY: the mapping is read on the thread that owns the buffer; the
-// pointer carries no thread affinity of its own.
-unsafe impl Send for ShmMap {}
-
-impl ShmMap {
-    /// Only between a capture's `Ready` and the next capture into the buffer: the compositor
-    /// writes the file while one is in flight. No other writer may share the buffer.
-    pub fn as_slice(&self) -> &[u8] {
-        // SAFETY: `ptr` is a live `len`-byte mapping until `Drop`, and by
-        // the contract above no one writes the file while the slice lives.
-        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
-    }
-}
-
-impl Drop for ShmMap {
-    fn drop(&mut self) {
-        // SAFETY: the pointer and length are what `mmap` returned.
-        unsafe { libc::munmap(self.ptr as *mut _, self.len) };
-    }
-}
-
 /// Shared, so writes the compositor makes to the file show through.
-fn map_memfd(fd: BorrowedFd<'_>, len: usize) -> Result<ShmMap, String> {
-    // SAFETY: a plain read-only shared mapping of a file we own; the
-    // result is checked against MAP_FAILED.
-    let ptr = unsafe {
-        libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0)
-    };
-    if ptr == libc::MAP_FAILED {
-        return Err("mmap failed".into());
-    }
-    Ok(ShmMap { ptr: ptr as *const u8, len })
+fn map_memfd(fd: BorrowedFd<'_>, len: usize) -> Result<Mmap, String> {
+    // SAFETY: the file is sealed against shrinking.
+    unsafe { MmapOptions::new().len(len).map(&fd) }.map_err(|e| format!("mmap: {e}"))
 }
 
 impl ShmBuffer {
-    pub fn map(&self) -> Result<ShmMap, String> {
+    /// Read it only between a capture's `Ready` and the next capture into the buffer: the
+    /// compositor writes the file while one is in flight. No other writer may share the buffer.
+    pub fn map(&self) -> Result<Mmap, String> {
         map_memfd(self.fd.as_fd(), self.size)
     }
 
@@ -1603,12 +1573,12 @@ mod tests {
     fn a_mapped_memfd_shows_later_writes() {
         let fd = memfd(4096).expect("memfd");
         let map = map_memfd(fd.as_fd(), 4096).expect("mmap");
-        assert_eq!(map.as_slice()[..4], [0, 0, 0, 0]);
+        assert_eq!(map[..4], [0, 0, 0, 0]);
         let bytes = [1u8, 2, 3, 4];
         // SAFETY: `bytes` holds the 4 bytes written and `fd` is open.
         let n = unsafe { libc::pwrite(fd.as_raw_fd(), bytes.as_ptr() as *const _, 4, 0) };
         assert_eq!(n, 4);
-        assert_eq!(map.as_slice()[..4], bytes);
+        assert_eq!(map[..4], bytes);
     }
 
     #[test]
