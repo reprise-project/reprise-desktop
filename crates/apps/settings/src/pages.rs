@@ -327,7 +327,6 @@ pub const WATER: &str = "wallpaper_water";
 pub const WATER_STYLE: &str = "water_style";
 pub const THUMBS: &str = "thumbnail_cache";
 pub const THUMBS_MB: &str = "thumbnail_max_mb";
-const THUMBS_SIZE: [&str; 3] = ["thumbnail_size_label", THUMBS_MB, "thumbnail_size_units"];
 pub const THUMBS_CLEAR: &str = "thumbnail_clear";
 pub const THUMBNAILERS: &str = "external_thumbnailers";
 pub const THUMBS_CLEARED: &str = "thumbnail_cleared";
@@ -394,7 +393,7 @@ fn field(
     w: i32,
     text: &str,
 ) -> [Item; 2] {
-    [Item::label_at(label_id, x, y, w, text), edit(id, x, y + 16, w)]
+    [Item::label_at(label_id, x, y, w, text).belongs_to(id), edit(id, x, y + 16, w)]
 }
 
 pub(crate) fn updown(id: &'static str, x: i32, y: i32, min: i32, max: i32) -> Item {
@@ -416,7 +415,8 @@ pub(crate) fn spin(
     text: &str,
     range: (i32, i32),
 ) -> [Item; 2] {
-    [Item::label_at(label_id, x, y, w, text), updown(id, x + w + 4, y - 4, range.0, range.1)]
+    let label = Item::label_at(label_id, x, y, w, text).belongs_to(id);
+    [label, updown(id, x + w + 4, y - 4, range.0, range.1)]
 }
 
 fn combo(id: &'static str, x: i32, y: i32, w: i32, items: &[String], rows: usize) -> Item {
@@ -462,7 +462,7 @@ pub(crate) fn radio(id: &'static str, group: &'static str, x: i32, y: i32, text:
 
 /// The field sits 4 px above the label's row, so they line up on their text.
 fn time(label_id: &'static str, id: &'static str, x: i32, y: i32, w: i32, text: &str) -> [Item; 2] {
-    [Item::label_at(label_id, x, y, w, text), time_edit(id, x + w + 4, y - 4, 70)]
+    [Item::label_at(label_id, x, y, w, text).belongs_to(id), time_edit(id, x + w + 4, y - 4, 70)]
 }
 
 pub fn time_edit(id: &'static str, x: i32, y: i32, w: i32) -> Item {
@@ -491,10 +491,10 @@ fn ends_track(
     let mut bar = Item::new(track_id, track, Control::TrackBar(bar)).valued_by(value_id);
     bar.name = name.map(str::to_owned);
     [
-        Item::value_at(value_id, right + 44 - 80, y - value_dy, 80, ""),
-        Item::label_at(left_id, x, y, 44, ends.0),
+        Item::value_at(value_id, right + 44 - 80, y - value_dy, 80, "").belongs_to(track_id),
+        Item::label_at(left_id, x, y, 44, ends.0).belongs_to(track_id),
         bar,
-        Item::label_at(right_id, right, y, 44, ends.1),
+        Item::label_at(right_id, right, y, 44, ends.1).belongs_to(track_id),
     ]
 }
 

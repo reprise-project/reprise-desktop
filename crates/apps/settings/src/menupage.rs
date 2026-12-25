@@ -116,7 +116,8 @@ fn panel_items(a: Area, top: i32) -> Vec<Item> {
     }
     let y = top + 24 + rows * PLACE_PITCH + 8;
     items.extend([
-        Item::label_at("startmenu_power_label", X, y + 4, 110, &tr!("menupage-power-button")),
+        Item::label_at("startmenu_power_label", X, y + 4, 110, &tr!("menupage-power-button"))
+            .belongs_to(POWER),
         choice(POWER, X + 114, y, 120, STARTMENU_POWERS),
     ]);
     items.extend(spin(
@@ -169,9 +170,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         }
     }
     let form = &mut sheet.pages[at];
-    for id in ["startmenu_power_label", POWER] {
-        form.set_enabled(id, s.startmenu_style == "glass");
-    }
+    form.set_enabled(POWER, s.startmenu_style == "glass");
 }
 
 pub fn has_tree(form: &Form) -> bool {

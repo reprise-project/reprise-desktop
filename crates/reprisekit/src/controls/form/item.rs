@@ -59,6 +59,8 @@ pub struct Item {
     pub least_h: i32,
     /// See [`Item::steers`].
     pub steers: Option<&'static str>,
+    /// See [`Item::belongs_to`].
+    pub of: Option<&'static str>,
 }
 
 /// `UnderCheck` starts under a check box's label; `Px(n)` is `n` px right of the rect's left edge
@@ -94,6 +96,7 @@ impl Item {
             shrinks: false,
             least_h: 0,
             steers: None,
+            of: None,
         }
     }
 
@@ -101,6 +104,11 @@ impl Item {
     /// the edit keeps the keyboard.
     pub fn steers(self, list: &'static str) -> Item {
         Item { steers: Some(list), ..self }
+    }
+
+    /// A label or unit of the field `id`: [`super::Form::set_enabled`] greys it with that field.
+    pub fn belongs_to(self, id: &'static str) -> Item {
+        Item { of: Some(id), ..self }
     }
 
     /// The language the CJK chars of a cut text draw in, the whole text's

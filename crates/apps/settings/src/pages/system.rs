@@ -4,8 +4,8 @@ use super::{
     ADD, AUDIO_DEVICES, Area, BACKUP_EXPORT, BACKUP_FROM_DESKTOP, BACKUP_IMPORT, BACKUP_STATUS,
     DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PRIVACY_LOCATION,
     PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY, THUMBNAILERS, THUMBS, THUMBS_CLEAR,
-    THUMBS_CLEARED, THUMBS_MB, THUMBS_SIZE, X, X11_NATIVE_SCALE, button, choice, combo, combo_of,
-    edit, ends_track, field, grey_choices, group, list, permissions, radio, spin, time,
+    THUMBS_CLEARED, THUMBS_MB, X, X11_NATIVE_SCALE, button, choice, combo, combo_of, edit,
+    ends_track, field, grey_choices, group, list, permissions, radio, spin, time,
 };
 use crate::model::Label;
 use crate::model::{
@@ -88,7 +88,7 @@ pub fn advanced(a: Area) -> Form {
     let mb = ThumbnailCache::MAX_MB;
     items.extend(
         spin(
-            THUMBS_SIZE[0],
+            "thumbnail_size_label",
             THUMBS_MB,
             GX,
             333,
@@ -99,7 +99,9 @@ pub fn advanced(a: Area) -> Form {
         .map(Item::under_check),
     );
     items.push(
-        Item::label_at(THUMBS_SIZE[2], GX + 98, 333, 20, &tr!("pages-system-mb")).under_check(),
+        Item::label_at("thumbnail_size_units", GX + 98, 333, 20, &tr!("pages-system-mb"))
+            .belongs_to(THUMBS_MB)
+            .under_check(),
     );
     items.push(button(THUMBS_CLEAR, a.gright() - BUTTON_W, 327, &tr!("pages-system-clear")));
     items.push(Item::check(
@@ -332,7 +334,8 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             events_y - 16,
             a.gw(),
             &tr!("pages-system-sound-events"),
-        ),
+        )
+        .belongs_to(SOUND_EVENT_LIST),
         Item::new(
             SOUND_EVENT_LIST,
             Rect::new(GX, events_y, a.gw() - BUTTON_W - 6, events_h),
@@ -409,7 +412,7 @@ pub fn selected_sound_event(page: &Form) -> Option<Event> {
 }
 
 pub fn show_sound_themes(page: &mut Form, installed: bool) {
-    for id in SOUND_CONTROLS.into_iter().chain(SOUND_EVENTS_CONTROLS) {
+    for id in SOUND_CONTROLS.into_iter().chain([SOUND_EVENT_LIST]) {
         page.set_enabled(id, installed);
     }
     if !installed
@@ -433,7 +436,8 @@ pub fn notifications(a: Area) -> Form {
             66,
             &tr!("pages-system-play-a-sound-for-notifications"),
         ),
-        Item::label_at("notify_style_label", GX, 92, 84, &tr!("pages-system-balloon-style")),
+        Item::label_at("notify_style_label", GX, 92, 84, &tr!("pages-system-balloon-style"))
+            .belongs_to("glass_notification_style"),
         choice("glass_notification_style", GX + 88, 88, 120, GLASS_NOTIFY_STYLES),
         Item::label_at(
             notifypage::STYLE_NOTE,
@@ -490,7 +494,6 @@ pub(super) const SOUND_EVENTS: &str = "sound_events";
 pub(super) const ALLOW_BOOST: &str = "allow_boost";
 
 pub(super) const SOUND_CONTROLS: [&str; 2] = ["sound_theme_label", "sound_theme"];
-const SOUND_EVENTS_CONTROLS: [&str; 2] = ["sound_events_label", SOUND_EVENT_LIST];
 pub(super) const SOUND_THEME_NOTE: &str = "sound_theme_note";
 pub const SOUND_EVENT_LIST: &str = "sound_event_list";
 pub const SOUND_PLAY: &str = "sound_play";
@@ -536,7 +539,6 @@ pub(super) const REMOTE_ENCODER: &str = "video_encoder";
 pub(super) const REMOTE_SOUND: &str = "remote_sound";
 pub(super) const REMOTE_LOCK_ON_LEAVE: &str = "remote_lock";
 pub(super) const REMOTE_LOCK_GRACE: &str = "lock_grace";
-const LOCK_GRACE_CONTROLS: [&str; 2] = ["lock_grace_label", REMOTE_LOCK_GRACE];
 pub(super) const REMOTE_BORDER: &str = "remote_border";
 pub(super) const REMOTE_SCREEN_SHOW: &str = "remote_screen_show";
 pub(super) const REMOTE_SCREEN_LOCK: &str = "remote_screen_lock";
@@ -573,19 +575,12 @@ const ACCOUNTS_W: i32 = 110;
 
 /// What greys with the switch off. New Certificate and Disconnect, set apart from these, also need
 /// the server answering.
-const REMOTE_CONTROLS: [&str; 24] = [
+const REMOTE_CONTROLS: [&str; 17] = [
     REMOTE_STATUS,
     ENCODER,
-    "port_label",
     REMOTE_PORT,
-    "quality_label",
-    "quality_speed",
     REMOTE_QUALITY,
-    "quality_sharp",
-    QUALITY_VALUE,
-    "frame_rate_label",
     REMOTE_FRAME_RATE,
-    "video_encoder_label",
     REMOTE_ENCODER,
     REMOTE_SOUND,
     REMOTE_LOCK_ON_LEAVE,
@@ -599,9 +594,6 @@ const REMOTE_CONTROLS: [&str; 24] = [
     REMOTE_SECOND_JOIN,
     REMOTE_SECOND_REPLACE,
 ];
-
-/// What greys while the login manager's port is used.
-const PORT_CONTROLS: [&str; 2] = ["port_label", REMOTE_PORT];
 
 /// The rows over the fingerprint's are shorter on a [`managed`] page.
 const MANAGED_DY: i32 = -3;
@@ -691,13 +683,10 @@ pub fn remote_desktop(
         &tr!("pages-system-new-certificate"),
         true,
     ));
-    items.push(Item::label_at(
-        "quality_label",
-        X,
-        147 + dy,
-        200,
-        &tr!("pages-system-picture-quality"),
-    ));
+    items.push(
+        Item::label_at("quality_label", X, 147 + dy, 200, &tr!("pages-system-picture-quality"))
+            .belongs_to(REMOTE_QUALITY),
+    );
     let (left, right) = ((REMOTE_QUALITIES[0].1)(), (REMOTE_QUALITIES[2].1)());
     items.extend(ends_track(
         a,
@@ -710,7 +699,8 @@ pub fn remote_desktop(
         TrackBar::new(1, REMOTE_QUALITIES.len()),
     ));
     items.extend([
-        Item::label_at("frame_rate_label", X, 201 + dy, 160, &tr!("pages-system-frame-rate")),
+        Item::label_at("frame_rate_label", X, 201 + dy, 160, &tr!("pages-system-frame-rate"))
+            .belongs_to(REMOTE_FRAME_RATE),
         combo_of(REMOTE_FRAME_RATE, X, 217 + dy, 160, FRAME_RATES),
         Item::label_at(
             "video_encoder_label",
@@ -718,7 +708,8 @@ pub fn remote_desktop(
             201 + dy,
             ENCODER_W - a.under_min(),
             &tr!("pages-system-video-encoder"),
-        ),
+        )
+        .belongs_to(REMOTE_ENCODER),
         combo_of(REMOTE_ENCODER, ENCODER_X, 217 + dy, ENCODER_W - a.under_min(), REMOTE_ENCODERS),
         Item::check(
             REMOTE_SOUND,
@@ -750,6 +741,7 @@ pub fn remote_desktop(
             grace_x - 6 - X - 18,
             &tr!("pages-system-wait-before-locking-on-a-screen"),
         )
+        .belongs_to(REMOTE_LOCK_GRACE)
         .under_check(),
         combo_of(REMOTE_LOCK_GRACE, grace_x, 340 + dy, LOCK_GRACE_W, LOCK_GRACES),
         Item::check(REMOTE_BORDER, X, 366 + dy, &tr!("pages-system-show-a-red-border-while-a")),
@@ -884,9 +876,8 @@ pub fn show_remote(
     for id in REMOTE_CONTROLS {
         page.set_enabled(id, on);
     }
-    for id in PORT_CONTROLS {
-        page.set_enabled(id, enabled && machine.is_none());
-    }
+    // On a managed page the login manager's port is used.
+    page.set_enabled(REMOTE_PORT, enabled && machine.is_none());
     let line = match machine {
         Some(_) => String::new(),
         None => remote_status(status, enabled, address),
@@ -948,9 +939,7 @@ pub(super) fn follow_lock(page: &mut Form) {
         page.item(REMOTE_LOCK_ON_LEAVE).map(|i| &i.control),
         Some(Control::Check { checked: true, enabled: true, .. })
     );
-    for id in LOCK_GRACE_CONTROLS {
-        page.set_enabled(id, lit);
-    }
+    page.set_enabled(REMOTE_LOCK_GRACE, lit);
 }
 
 pub(super) fn follow_screen(page: &mut Form) {

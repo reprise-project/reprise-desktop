@@ -56,16 +56,7 @@ const JXL_LEVEL: [&str; 3] = [JXL_LOSSLESS, JXL_QUALITY, "jxl_quality_value"];
 const VIDEO_LEVEL: [&str; 3] = ["recording_quality_label", QUALITY, "recording_quality_value"];
 
 /// What greys with Record what plays off; [`AUDIO_VBR`] also needs Opus.
-const AUDIO_CONTROLS: [&str; 8] = [
-    RECORD_MICROPHONE,
-    "audio_codec_label",
-    AUDIO_CODEC,
-    "audio_bitrate_label",
-    AUDIO_BITRATE,
-    "audio_bitrate_units",
-    "flac_compression_label",
-    FLAC_COMPRESSION,
-];
+const AUDIO_CONTROLS: [&str; 4] = [RECORD_MICROPHONE, AUDIO_CODEC, AUDIO_BITRATE, FLAC_COMPRESSION];
 
 const LABEL_W: i32 = 100;
 const CONTROL_X: i32 = GX + LABEL_W + 4;
@@ -108,7 +99,8 @@ fn row(
     text: &str,
     choices: &Choices,
 ) -> [Item; 2] {
-    [Item::label_at(label, GX, y, LABEL_W, text), choice(id, CONTROL_X, y - 4, a.combo(w), choices)]
+    let label = Item::label_at(label, GX, y, LABEL_W, text).belongs_to(id);
+    [label, choice(id, CONTROL_X, y - 4, a.combo(w), choices)]
 }
 
 /// For a label shown in another group too.
@@ -293,7 +285,9 @@ pub fn page(s: &Settings, a: Area) -> Form {
             ),
             &tr!("capturepage-audio-bitrate"),
         ));
-        items.push(units("audio_bitrate_units", 434, &tr!("units-kbit-s")));
+        items.push(
+            units("audio_bitrate_units", 434, &tr!("units-kbit-s")).belongs_to(AUDIO_BITRATE),
+        );
         items.push(Item::check(AUDIO_VBR, RIGHT_X, 434, &tr!("capturepage-variable-bitrate")));
     }
     let note_h = NOTE_LINES as i32 * LINE_H;

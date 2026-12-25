@@ -377,24 +377,26 @@ impl Form {
     /// A control with no greyed state is left alone. Greying the focused control parks the focus,
     /// which the control takes back when it lights again unless another took it meanwhile.
     pub fn set_enabled(&mut self, id: &str, on: bool) {
-        match self.item_mut(id).map(|i| &mut i.control) {
-            Some(Control::Label { enabled, .. })
-            | Some(Control::Check { enabled, .. })
-            | Some(Control::Radio { enabled, .. })
-            | Some(Control::Button { enabled, .. })
-            | Some(Control::Link { enabled, .. })
-            | Some(Control::Edit { enabled, .. })
-            | Some(Control::Group { enabled, .. }) => *enabled = on,
-            Some(Control::Combo(c)) => c.enabled = on,
-            Some(Control::UpDown(u)) => u.enabled = on,
-            Some(Control::Color(b)) => b.enabled = on,
-            Some(Control::TrackBar(t)) => t.enabled = on,
-            Some(Control::Calendar(cal)) => cal.enabled = on,
-            Some(Control::Time(tf)) => tf.enabled = on,
-            Some(Control::HotKey(h)) => h.enabled = on,
-            Some(Control::Memo(m)) => m.enabled = on,
-            Some(Control::ListBox { list, .. }) => list.enabled = on,
-            _ => {}
+        for it in self.items.iter_mut().filter(|i| i.id == id || i.of == Some(id)) {
+            match &mut it.control {
+                Control::Label { enabled, .. }
+                | Control::Check { enabled, .. }
+                | Control::Radio { enabled, .. }
+                | Control::Button { enabled, .. }
+                | Control::Link { enabled, .. }
+                | Control::Edit { enabled, .. }
+                | Control::Group { enabled, .. } => *enabled = on,
+                Control::Combo(c) => c.enabled = on,
+                Control::UpDown(u) => u.enabled = on,
+                Control::Color(b) => b.enabled = on,
+                Control::TrackBar(t) => t.enabled = on,
+                Control::Calendar(cal) => cal.enabled = on,
+                Control::Time(tf) => tf.enabled = on,
+                Control::HotKey(h) => h.enabled = on,
+                Control::Memo(m) => m.enabled = on,
+                Control::ListBox { list, .. } => list.enabled = on,
+                _ => {}
+            }
         }
         let Some(i) = self.index_of(id) else {
             return;

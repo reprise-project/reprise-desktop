@@ -136,7 +136,8 @@ impl RuleDialog {
                 Rect::new(MARGIN, MATCH_Y, W - 2 * MARGIN, 126 + LINE_H),
                 &tr!("ruledlg-windows"),
             ),
-            label("wr_windows_label", MATCH_Y + 20, &tr!("ruledlg-from-a-window")),
+            label("wr_windows_label", MATCH_Y + 20, &tr!("ruledlg-from-a-window"))
+                .belongs_to(WINDOWS),
             Item::combo(WINDOWS, FIELD_X, MATCH_Y + 20, FIELD_W, &[&no_window()], 1),
             label("wr_app_id_label", MATCH_Y + 46, &tr!("ruledlg-app-id")),
             edit(APP_ID, MATCH_Y + 46, &Some(r.app_id.clone())),
@@ -215,7 +216,6 @@ impl RuleDialog {
         let rows: Vec<String> = std::iter::once(no_window()).chain(rows).collect();
         self.form.set_combo_rows(WINDOWS, &rows, 0, 10);
         self.form.set_enabled(WINDOWS, !seen.is_empty());
-        self.form.set_enabled("wr_windows_label", !seen.is_empty());
         self.windows = seen.into_iter().map(|(id, _)| id).collect();
         self.sync();
     }

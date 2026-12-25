@@ -503,7 +503,7 @@ fn advanced_groups_what_has_no_other_page() {
     assert_eq!(rect(&s, p, THUMBS_CLEAR), Rect::new(291, 327, 75, 23));
     let mb = rect(&s, p, THUMBS_MB);
     assert_eq!(mb.y, 329);
-    let units = rect(&s, p, THUMBS_SIZE[2]);
+    let units = rect(&s, p, "thumbnail_size_units");
     assert_eq!((units.x, units.y), (mb.right() + 4, 333));
     assert_eq!(rect(&s, p, THUMBNAILERS), Rect::new(GX, 357, 13, 13));
     assert_eq!(rect(&s, p, DEBUG_OVERLAY), Rect::new(20, 387, 13, 13));
@@ -636,12 +636,12 @@ fn the_thumbnail_cache_row_reads_and_writes_its_keys() {
     let mut s = with(&got);
     let p = Page::Advanced;
     assert_eq!(thumbs_mb(&s).value(), 64);
-    for id in THUMBS_SIZE {
+    for id in ["thumbnail_size_label", THUMBS_MB, "thumbnail_size_units"] {
         assert!(!enabled_on(&s, p, id), "{id} greyed with the cache off");
     }
     let base = got.clone();
     tick(&mut s, &mut got, p, THUMBS, true);
-    for id in THUMBS_SIZE {
+    for id in ["thumbnail_size_label", THUMBS_MB, "thumbnail_size_units"] {
         assert!(enabled_on(&s, p, id), "{id} lit with the cache on");
     }
     if let Some(Control::UpDown(u)) = s.pages[p.index()].item_mut(THUMBS_MB).map(|i| &mut i.control)

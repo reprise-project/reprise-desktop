@@ -44,7 +44,7 @@ const EXTENSIONS_LABEL: &str = "extensions_label";
 /// The slideshow row's top at [`Area::MIN`], 10 px under the Desktop icons group.
 const SLIDE_Y: i32 = 392;
 pub const INTERVAL: &str = "slideshow_interval";
-const SLIDE_CONTROLS: [&str; 3] = ["interval_label", INTERVAL, "slideshow_shuffle"];
+const SLIDE_CONTROLS: [&str; 2] = [INTERVAL, "slideshow_shuffle"];
 const WATER_NOTE: &str = "water_note";
 pub fn none_row_text() -> String {
     tr!("backgroundpage-none")
@@ -203,7 +203,8 @@ pub fn page(a: Area) -> Form {
         )
         .named(tr!("backgroundpage-pictures")),
         button(BROWSE, right, 196 + dh, &tr!("backgroundpage-browse")),
-        Item::label_at("position_label", RX, 230 + dh, BUTTON_W, &tr!("backgroundpage-position")),
+        Item::label_at("position_label", RX, 230 + dh, BUTTON_W, &tr!("backgroundpage-position"))
+            .belongs_to(POSITION),
         choice(POSITION, RX, 246 + dh, BUTTON_W, POSITIONS),
         Item::label_at("color_label", color_x, 230 + dh, color_w, &tr!("backgroundpage-color")),
         Item::new(
@@ -211,7 +212,8 @@ pub fn page(a: Area) -> Form {
             Rect::new(color_x, 246 + dh, color_w, 21),
             Control::Color(ColorButton::new(Color::rgb(0, 0, 0), schemes::PALETTE.to_vec())),
         ),
-        Item::label_at(USE_FOR_LABEL, RX, 276 + dh, 44, &tr!("backgroundpage-use-for")),
+        Item::label_at(USE_FOR_LABEL, RX, 276 + dh, 44, &tr!("backgroundpage-use-for"))
+            .belongs_to(USE_FOR),
         use_for(a),
         Item::group(
             "widgets_group",
@@ -227,7 +229,8 @@ pub fn page(a: Area) -> Form {
             SLIDE_Y + 4 + dh,
             130,
             &tr!("backgroundpage-change-picture-every"),
-        ),
+        )
+        .belongs_to(INTERVAL),
         combo_of(INTERVAL, X + 134, SLIDE_Y + dh, 120, SLIDE_INTERVALS),
         Item::check("slideshow_shuffle", X + 264, SLIDE_Y + 4 + dh, &tr!("backgroundpage-shuffle")),
         Item::check(WATER, X, SLIDE_Y + 32 + dh, &tr!("backgroundpage-desktop-water")),
@@ -885,7 +888,6 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
         c.rows = rows.len();
         c.selected = at.unwrap_or(0);
     }
-    form.set_enabled(USE_FOR_LABEL, rows.len() > 1);
     form.set_enabled(USE_FOR, rows.len() > 1);
     let t = target(form, s, monitors);
     follow_target(form, s, &t);
@@ -899,7 +901,6 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
     let show = slideshow(s);
     form.set_combo(MODE, show as usize);
     let has = (!s.wallpaper.is_empty() && builtin(&s.wallpaper).is_none()) || slideshow(&shown);
-    form.set_enabled("position_label", has);
     form.set_enabled(POSITION, has);
     if let Some(Control::Combo(c)) = form.item_mut(POSITION).map(|i| &mut i.control) {
         for (item, (value, _)) in c.items.iter_mut().zip(POSITIONS) {

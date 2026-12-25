@@ -137,21 +137,27 @@ pub fn fonts_and_icons(
         186,
         &tr!("pages-appearance-smooth-the-edges"),
     ));
-    items.push(Item::label_at(
-        "subpixel_label",
-        label_x,
-        y + 4,
-        label_w,
-        &tr!("pages-appearance-subpixels"),
-    ));
+    items.push(
+        Item::label_at(
+            "subpixel_label",
+            label_x,
+            y + 4,
+            label_w,
+            &tr!("pages-appearance-subpixels"),
+        )
+        .belongs_to("font_subpixel"),
+    );
     items.push(choice("font_subpixel", subpixel_x, y, subpixel_w, SUBPIXELS));
-    items.push(Item::label_at(
-        "contrast_label",
-        contrast_x,
-        y + 4,
-        CONTRAST_LABEL_W,
-        &tr!("pages-appearance-contrast"),
-    ));
+    items.push(
+        Item::label_at(
+            "contrast_label",
+            contrast_x,
+            y + 4,
+            CONTRAST_LABEL_W,
+            &tr!("pages-appearance-contrast"),
+        )
+        .belongs_to("font_contrast"),
+    );
     items.push(choice(
         "font_contrast",
         contrast_x + CONTRAST_LABEL_W + 4,
@@ -230,17 +236,9 @@ pub fn fonts_and_icons(
     Form::new(items)
 }
 
-pub(super) const NL_CONTROLS: [&str; 7] = [
-    "nl_temp_label",
-    "nl_temp_value",
-    "nl_warm",
-    "nl_temperature",
-    "nl_cool",
-    "nl_sun",
-    "nl_fixed",
-];
+pub(super) const NL_CONTROLS: [&str; 3] = ["nl_temperature", "nl_sun", "nl_fixed"];
 
-pub(super) const NL_TIMES: [&str; 4] = ["nl_from_label", "nl_from", "nl_to_label", "nl_to"];
+pub(super) const NL_TIMES: [&str; 2] = ["nl_from", "nl_to"];
 
 pub fn night_light(a: Area) -> Form {
     let mut items = vec![Item::check(
@@ -250,13 +248,16 @@ pub fn night_light(a: Area) -> Form {
         &tr!("pages-appearance-warm-the-screens-colors-at-night"),
     )];
     items.push(group(a, "nl_color_group", 70, 76, &tr!("pages-appearance-color-temperature")));
-    items.push(Item::label_at(
-        "nl_temp_label",
-        GX,
-        90,
-        200,
-        &tr!("pages-appearance-screen-color-at-night"),
-    ));
+    items.push(
+        Item::label_at(
+            "nl_temp_label",
+            GX,
+            90,
+            200,
+            &tr!("pages-appearance-screen-color-at-night"),
+        )
+        .belongs_to("nl_temperature"),
+    );
     items.extend(ends_track(
         a,
         ["nl_warm", "nl_temperature", "nl_cool", "nl_temp_value"],
@@ -364,14 +365,20 @@ pub fn effects(a: Area) -> Form {
         &tr!("pages-appearance-time"),
         (0, 9999),
     ));
-    items.push(Item::label_at("menu_fade_units", GX + 118, m + 48, 20, &tr!("units-ms")));
-    items.push(Item::label_at(
-        "menu_animation_label",
-        GX + 140,
-        m + 48,
-        70,
-        &tr!("pages-appearance-animation-2"),
-    ));
+    items.push(
+        Item::label_at("menu_fade_units", GX + 118, m + 48, 20, &tr!("units-ms"))
+            .belongs_to("menu_fade_ms"),
+    );
+    items.push(
+        Item::label_at(
+            "menu_animation_label",
+            GX + 140,
+            m + 48,
+            70,
+            &tr!("pages-appearance-animation-2"),
+        )
+        .belongs_to("menu_animation"),
+    );
     items.push(choice("menu_animation", GX + 214, m + 44, 110, MENU_ANIMATIONS));
     Form::new(items)
 }
@@ -392,13 +399,12 @@ fn effects_checks() -> Vec<(&'static str, String)> {
 
 fn ms_spin(ids: [&'static str; 3], x: i32, y: i32, text: &str) -> [Item; 3] {
     let [label, updown] = spin(ids[0], ids[1], x, y, 40, text, (0, EFFECTS_MS_MAX as i32));
-    [label, updown, Item::label_at(ids[2], x + 98, y, 20, &tr!("units-ms"))]
+    [label, updown, Item::label_at(ids[2], x + 98, y, 20, &tr!("units-ms")).belongs_to(ids[1])]
 }
 
-pub(super) const ANIM_CONTROLS: [&str; 6] =
-    ["open_label", "window_open_ms", "open_units", "close_label", "window_close_ms", "close_units"];
+pub(super) const ANIM_CONTROLS: [&str; 2] = ["window_open_ms", "window_close_ms"];
 
-pub(super) const MOTION_CONTROLS: [&str; 15] = [
+pub(super) const MOTION_CONTROLS: [&str; 13] = [
     "window_animation",
     "hover_fade",
     "session_fade",
@@ -410,14 +416,11 @@ pub(super) const MOTION_CONTROLS: [&str; 15] = [
     "minimize_animation",
     "task_button_slide",
     "switcher_glide",
-    "fade_label",
     "menu_fade_ms",
-    "menu_fade_units",
-    "menu_animation_label",
+    "menu_animation",
 ];
 
-pub(super) const HOVER_CONTROLS: [&str; 6] =
-    ["in_label", "hover_in_ms", "in_units", "out_label", "hover_out_ms", "out_units"];
+pub(super) const HOVER_CONTROLS: [&str; 2] = ["hover_in_ms", "hover_out_ms"];
 
 pub fn text_size_note() -> String {
     tr!(

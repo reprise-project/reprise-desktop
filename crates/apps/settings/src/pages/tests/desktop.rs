@@ -1,6 +1,5 @@
 use super::super::desktop::{
-    CONTENTS, CONTENTS_NOTE, GLOW_CONTROLS, SNAP_PREVIEW, TASKBAR_HEIGHT_CONTROLS,
-    show_snap_preview, snap_preview,
+    CONTENTS, CONTENTS_NOTE, SNAP_PREVIEW, show_snap_preview, snap_preview,
 };
 use super::*;
 
@@ -344,7 +343,7 @@ fn the_refresh_rate_follows_what_shows_a_live_picture() {
     let p = Page::Taskbar;
     let still = Settings { switcher_preview: false, preview_taskbar: false, ..Settings::default() };
     let mut s = with(&still);
-    for id in FPS_CONTROLS {
+    for id in ["fps_label", "previews_fps", "fps_units"] {
         assert!(!enabled_on(&s, p, id), "{id} greys with no live picture");
     }
     let thumbs = Settings { switcher_style: "thumbnails".into(), ..still.clone() };
@@ -609,7 +608,7 @@ fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
     tick(&mut s, &mut got, p, "taskbar_small_icons", true);
     assert_eq!(height(&s), (30, false), "the box shows the bar's height and greys");
     check_rows("taskbar_height_box", &["own", "small icons"], &[lit, sheet_row_pins(&s, p, row)]);
-    for id in TASKBAR_HEIGHT_CONTROLS {
+    for id in ["taskbar_height_label", "taskbar_height", "taskbar_height_units"] {
         assert!(!enabled_on(&s, p, id), "{id}");
     }
     assert_eq!(
@@ -637,7 +636,7 @@ fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
 #[test]
 fn glass_only_taskbar_controls_grey_with_a_note_elsewhere() {
     let classic = under("classic");
-    for id in GLOW_CONTROLS {
+    for id in ["orb_glow_label", "glass_orb_glow"] {
         assert!(!enabled_on(&classic, Page::Taskbar, id), "{id}");
     }
     assert_eq!(lines(&classic, Page::Taskbar, "orb_glow_note"), ["(Glass only)"]);

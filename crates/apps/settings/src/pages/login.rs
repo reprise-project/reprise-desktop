@@ -85,16 +85,8 @@ const END_AFTER: [(Option<u32>, Label); 5] = [
     (Some(1440), || tr!("pages-login-1-day")),
 ];
 
-const REMOTE_CONTROLS: [&str; 8] = [
-    "login_port_label",
-    LOGIN_PORT,
-    "login_sessions_label",
-    LOGIN_SESSIONS,
-    "login_end_after_label",
-    LOGIN_END_AFTER,
-    LOGIN_PRINT,
-    LOGIN_FINGERPRINT,
-];
+const REMOTE_CONTROLS: [&str; 5] =
+    [LOGIN_PORT, LOGIN_SESSIONS, LOGIN_END_AFTER, LOGIN_PRINT, LOGIN_FINGERPRINT];
 
 const REMOTE_DY: i32 = 138;
 
@@ -178,7 +170,8 @@ pub fn login_manager(a: Area) -> Form {
             256 + REMOTE_DY,
             LABEL_W + 60,
             &tr!("pages-login-end-disconnected-sessions-after"),
-        ),
+        )
+        .belongs_to(LOGIN_END_AFTER),
         combo_of(LOGIN_END_AFTER, COMBO_X + 60, 252 + REMOTE_DY, a.combo(COMBO_W - 60), &END_AFTER),
     ]);
     items.extend(print_items(LOGIN_PRINT, LOGIN_FINGERPRINT, (GX, 278 + REMOTE_DY), a.gright()));

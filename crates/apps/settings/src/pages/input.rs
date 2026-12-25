@@ -167,8 +167,10 @@ pub fn shortcuts_page(a: Area) -> Form {
 /// check; `name` is the trackbar's to a reader.
 fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
     let [label_id, slow_id, track_id, fast_id, value_id, check_id] = ids;
-    let mut items =
-        vec![Item::label_at(label_id, GX, y, 200, &tr!("pages-input-select-a-pointer-speed"))];
+    let mut items = vec![
+        Item::label_at(label_id, GX, y, 200, &tr!("pages-input-select-a-pointer-speed"))
+            .belongs_to(track_id),
+    ];
     items.extend(ends_track(
         a,
         [slow_id, track_id, fast_id, value_id],
@@ -186,7 +188,10 @@ fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
 /// `ids` are the label, Slow, the trackbar, Fast and the percent.
 fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
     let [label_id, slow_id, track_id, fast_id, value_id] = ids;
-    let mut items = vec![Item::label_at(label_id, GX, y, 200, &tr!("pages-input-scroll-speed-2"))];
+    let mut items = vec![
+        Item::label_at(label_id, GX, y, 200, &tr!("pages-input-scroll-speed-2"))
+            .belongs_to(track_id),
+    ];
     items.extend(ends_track(
         a,
         [slow_id, track_id, fast_id, value_id],
@@ -360,28 +365,19 @@ pub fn mouse(a: Area) -> Form {
     Form::new(items)
 }
 
-pub(super) const TOUCHPAD_CONTROLS: [&str; 22] = [
+pub(super) const TOUCHPAD_CONTROLS: [&str; 13] = [
     "gestures_enabled",
     "gesture_fingers",
     "disable_with_mouse",
-    "touchpad_speed_label",
-    "touchpad_slow",
     "touchpad_speed",
-    "touchpad_fast",
-    "touchpad_speed_value",
     "touchpad_accel",
     "disable_while_typing",
     "tap_to_click",
     "two_finger_tap_right_click",
     "touchpad_left_handed",
-    "click_method_label",
     "click_method",
     "two_finger_scroll",
-    "touchpad_scroll_label",
-    "touchpad_scroll_slow",
     "touchpad_scroll_speed",
-    "touchpad_scroll_fast",
-    "touchpad_scroll_value",
     "touchpad_natural",
 ];
 
@@ -429,7 +425,10 @@ pub fn touchpad(a: Area) -> Form {
         260,
         &tr!("pages-input-switch-primary-and-secondary-buttons"),
     ));
-    items.push(Item::label_at("click_method_label", GX, 286, 90, &tr!("pages-input-click-method")));
+    items.push(
+        Item::label_at("click_method_label", GX, 286, 90, &tr!("pages-input-click-method"))
+            .belongs_to("click_method"),
+    );
     items.push(choice("click_method", GX + 94, 282, 150, CLICK_METHODS));
 
     items.push(group(a, "touchpad_scroll_group", 321, 123, &tr!("pages-input-scrolling")));
@@ -549,28 +548,8 @@ pub const POINTER_SIZE_NOTE: &str = "pointer_size_note";
 
 pub(super) const STICKY_CONTROLS: [&str; 2] = ["sticky_lock", "sticky_two_keys_off"];
 
-pub(super) const MOUSE_KEYS_CONTROLS: [&str; 9] = [
-    "mouse_keys_num_lock",
-    "mk_speed_label",
-    "mk_speed_slow",
-    "mouse_keys_speed",
-    "mk_speed_fast",
-    "mk_accel_label",
-    "mk_accel_slow",
-    "mouse_keys_acceleration",
-    "mk_accel_fast",
-];
-
-pub(super) const SLOW_CONTROLS: [&str; 5] =
-    ["slow_delay_label", "slow_delay_value", "slow_short", "slow_keys_delay", "slow_long"];
-
-pub(super) const BOUNCE_CONTROLS: [&str; 5] = [
-    "bounce_delay_label",
-    "bounce_delay_value",
-    "bounce_short",
-    "bounce_keys_delay",
-    "bounce_long",
-];
+pub(super) const MOUSE_KEYS_CONTROLS: [&str; 3] =
+    ["mouse_keys_num_lock", "mouse_keys_speed", "mouse_keys_acceleration"];
 
 pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();
@@ -678,7 +657,7 @@ fn delay_group(
         items.push(Item::label_at(id, GX, y + 18, a.gw(), text));
     }
     items.push(Item::check(check_id, GX, y + 18 + dy, check));
-    items.push(Item::label_at(label_id, GX, y + 40 + dy, 200, label));
+    items.push(Item::label_at(label_id, GX, y + 40 + dy, 200, label).belongs_to(track[1]));
     let [value, shorter, bar, longer] = ends_track(
         a,
         track,
@@ -782,9 +761,10 @@ fn mouse_keys_track(
     let [label_id, slow_id, track_id, fast_id] = ids;
     let track = Rect::new(GX + 116, y - 6, a.track(Area::MIN.gw() - 150), trackbar::HEIGHT);
     [
-        Item::label_at(label_id, GX, y, 80, label),
-        Item::label_at(slow_id, GX + 84, y, 30, &tr!("pages-input-slow")),
+        Item::label_at(label_id, GX, y, 80, label).belongs_to(track_id),
+        Item::label_at(slow_id, GX + 84, y, 30, &tr!("pages-input-slow")).belongs_to(track_id),
         Item::new(track_id, track, Control::TrackBar(TrackBar::new(0, count))).named(name),
-        Item::label_at(fast_id, track.right() + 4, y, 30, &tr!("pages-input-fast")),
+        Item::label_at(fast_id, track.right() + 4, y, 30, &tr!("pages-input-fast"))
+            .belongs_to(track_id),
     ]
 }
