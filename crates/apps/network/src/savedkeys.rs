@@ -7,7 +7,7 @@ use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
-use crate::nm::{KeptKey, KeptList, KeptWhat, KeysWhy, NetType};
+use crate::nm::{KeptKey, KeptList, KeysWhy, NetType};
 
 const W: i32 = 380;
 const MARGIN: i32 = 12;
@@ -53,8 +53,11 @@ fn type_name(kind: NetType, shared: bool) -> String {
         NetType::Bluetooth => "bluetooth",
         NetType::Other => "other",
     };
-    let shared = if shared { "yes" } else { "no" };
-    tr!("savedkeys-type", kind = kind, shared = shared)
+    let kind = tr!("savedkeys-type", kind = kind);
+    match shared {
+        true => tr!("savedkeys-type-shared", type = kind),
+        false => kind,
+    }
 }
 
 fn shown(k: &KeptKey) -> String {
@@ -65,17 +68,13 @@ fn shown(k: &KeptKey) -> String {
 }
 
 pub fn ask(k: &KeptKey) -> String {
-    let what = match k.what {
-        KeptWhat::Key => "key",
-        KeptWhat::Password => "password",
-        KeptWhat::Pin => "pin",
-        KeptWhat::PrivateKey => "private-key",
-        KeptWhat::Mixed => "mixed",
-    };
+    let private = if k.private { "yes" } else { "no" };
     match (&k.name, k.shared) {
-        (None, _) => tr!("savedkeys-remove-ask-gone", what = what),
-        (Some(name), true) => tr!("savedkeys-remove-ask-shared", what = what, name = name.as_str()),
-        (Some(name), false) => tr!("savedkeys-remove-ask", what = what, name = name.as_str()),
+        (None, _) => tr!("savedkeys-remove-ask-gone", private = private),
+        (Some(name), true) => {
+            tr!("savedkeys-remove-ask-shared", private = private, name = name.as_str())
+        }
+        (Some(name), false) => tr!("savedkeys-remove-ask", private = private, name = name.as_str()),
     }
 }
 
@@ -203,18 +202,14 @@ mod tests {
             name: name.map(Into::into),
             kind,
             shared: false,
-            what: KeptWhat::Key,
+            private: false,
         }
     }
 
     fn keys() -> Vec<KeptKey> {
         vec![
             key("u-home", Some("Home"), NetType::Wireless),
-            KeptKey {
-                shared: true,
-                what: KeptWhat::Password,
-                ..key("u-vpn", Some("Office"), NetType::Vpn)
-            },
+            KeptKey { shared: true, ..key("u-vpn", Some("Office"), NetType::Vpn) },
             key("u-gone", None, NetType::Wireless),
         ]
     }
@@ -345,20 +340,16 @@ mod tests {
         );
         assert_eq!(
             ask(&keys()[1]),
-            "Remove your saved copy of the password of Office? The connection is shared with \
+            "Remove your saved copy of the key of Office? The connection is shared with \
              other users, so its settings stay, and the next connect asks you for it."
         );
-        let tunnel = KeptKey {
-            what: KeptWhat::PrivateKey,
-            ..key("u-wg", Some("Tunnel"), NetType::WireGuard)
-        };
+        let tunnel = KeptKey { private: true, ..key("u-wg", Some("Tunnel"), NetType::WireGuard) };
         assert_eq!(
             ask(&tunnel),
             "Remove the saved WireGuard private key of Tunnel? Unless you have a copy of it, the \
              connection can't be made until it gets a new key."
         );
-        let gone =
-            KeptKey { what: KeptWhat::PrivateKey, ..key("u-gone", None, NetType::WireGuard) };
+        let gone = KeptKey { private: true, ..key("u-gone", None, NetType::WireGuard) };
         assert_eq!(
             ask(&gone),
             "Remove the saved WireGuard private key of a connection that no longer exists? \

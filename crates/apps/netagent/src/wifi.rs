@@ -12,7 +12,7 @@ use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
 
 use crate::need::{Secret, TlsSecret};
-use crate::remember::{self, Row};
+use crate::remember::Row;
 
 pub fn icon_name(wired: bool) -> &'static str {
     if wired { "network-wired" } else { "network-wireless" }
@@ -94,12 +94,12 @@ pub fn title(network: &str) -> String {
     tr!("netagent-wifi-title", network = network)
 }
 
-/// The `$what` of the box's messages.
+/// The `$secret` of the balloon.
 pub fn what(secret: Secret) -> &'static str {
     match secret {
         Secret::Psk | Secret::Sae | Secret::MacsecCak => "key",
         Secret::SimPin | Secret::CardPin { .. } => "pin",
-        _ => remember::PASSWORD,
+        _ => "password",
     }
 }
 
@@ -116,7 +116,7 @@ pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
 
 fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> String {
     match (again, secret) {
-        (true, _) => tr!("netagent-wifi-again", network = network, secret = what(secret)),
+        (true, _) => tr!("netagent-again", network = network),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
         (false, Secret::Leap | Secret::Password) if identity.is_empty() => {
             tr!("netagent-eap-intro", network = network)
@@ -210,7 +210,7 @@ pub fn tls_intro(network: &str, secrets: &[TlsSecret], again: bool) -> String {
     match (again, key_file) {
         (false, false) => tr!("netagent-card-intro", network = network),
         (false, true) => tr!("netagent-tls-intro", network = network),
-        (true, false) => tr!("netagent-wifi-again", network = network, secret = "pin"),
+        (true, false) => tr!("netagent-again", network = network),
         (true, true) => tr!("netagent-tls-again", network = network),
     }
 }
@@ -287,10 +287,9 @@ impl WifiBox {
                 Control::Edit { edit, first: Cell::new(0), enabled: true },
             ));
         }
-        let what = fields.first().map_or(remember::PASSWORD, |f| what(f.secret));
         items.extend([
             Item::check("show", field_x, check_y, &tr!("netagent-show")),
-            Item::check("remember", field_x, remember_y, &tr!("netagent-remember", what = what))
+            Item::check("remember", field_x, remember_y, &tr!("netagent-remember"))
                 .checked(remember.checked)
                 .enabled(remember.greyed.is_none()),
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
@@ -396,11 +395,7 @@ impl WifiBox {
         let typed =
             (self.fields.iter()).any(|f| !matches!(f.secret, Secret::SimPin | Secret::MacsecCak));
         let caps = self.caps_lock && typed;
-        let what = match &self.fields[..] {
-            [field] => what(field.secret),
-            _ => "typed",
-        };
-        let retyped = (self.retyped).then(|| tr!("netagent-retype", what = what));
+        let retyped = (self.retyped).then(|| kit_tr!("keys-too-early"));
         let lines: Vec<String> =
             [caps.then(|| kit_tr!("caps-lock-on")), retyped, rule].into_iter().flatten().collect();
         self.form.set_lines("status", &lines);
@@ -442,8 +437,7 @@ mod tests {
 
     fn remembering(network: &str, again: bool, secret: Secret, row: Row) -> WifiBox {
         let lines = reprisekit::text::wrap_chars(&intro(network, "", secret, again), INTRO_COLS);
-        let note =
-            row.greyed.map(|g| reprisekit::text::wrap_chars(&note(g, what(secret)), INTRO_COLS));
+        let note = row.greyed.map(|g| reprisekit::text::wrap_chars(&note(g), INTRO_COLS));
         WifiBox::new(title(network), &lines, None, secret, row, &note.unwrap_or_default())
     }
 
@@ -482,11 +476,7 @@ mod tests {
         assert!(psk.starts_with("The network 'Home' needs a network key"));
         assert_eq!(
             intro("Home", "", Secret::Psk, true),
-            "The key for 'Home' was not accepted. Type it again."
-        );
-        assert_eq!(
-            intro("Home", "", Secret::Leap, true),
-            "The password for 'Home' was not accepted. Type it again."
+            "'Home' did not accept it. Type it again."
         );
     }
 
@@ -530,10 +520,6 @@ mod tests {
             intro("Office", "", Secret::Phase2KeyPassword, false),
             "'Office' needs the password of your private key to log on."
         );
-        assert_eq!(
-            intro("Office", "", Secret::KeyPassword, true),
-            "The password for 'Office' was not accepted. Type it again."
-        );
         let mut b = wifi_box("Office", false, Secret::Password);
         type_into(&mut b, &"p".repeat(1100));
         assert_eq!(b.form.edit_text("key").len(), 1024, "a password stops at 1024 bytes");
@@ -557,18 +543,10 @@ mod tests {
             intro("Dial", "", Secret::SimPin, false),
             "The SIM card for 'Dial' is locked. Type its PIN to unlock it."
         );
-        assert_eq!(
-            intro("Dial", "", Secret::SimPin, true),
-            "The PIN for 'Dial' was not accepted. Type it again."
-        );
         let b = wifi_box("Dial", false, Secret::SimPin);
         assert!(matches!(
             &b.form.item("key_l").unwrap().control,
             Control::Label { text, .. } if text == "&PIN:"
-        ));
-        assert!(matches!(
-            &b.form.item("remember").unwrap().control,
-            Control::Check { label, .. } if label == "&Remember this PIN"
         ));
         assert_eq!(icon_names(true, Secret::DslPassword), ["network-wired"]);
         assert_eq!(icon_names(false, Secret::SimPin)[0], "network-cellular-connected");
@@ -690,30 +668,6 @@ mod tests {
     }
 
     #[test]
-    fn a_network_keys_remember_row_and_its_note_say_key() {
-        let no_keyring = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
-        let texts = |b: &WifiBox| {
-            let Control::Check { label, .. } = &b.form.item("remember").unwrap().control else {
-                panic!("a check box");
-            };
-            let Control::Lines(note) = &b.form.item("note").unwrap().control else {
-                panic!("a note");
-            };
-            (label.clone(), note.join(" "))
-        };
-        for secret in [Secret::Psk, Secret::Sae] {
-            let (label, note) = texts(&remembering("Home", false, secret, no_keyring));
-            assert_eq!(label, "&Remember this key", "{secret:?}");
-            assert_eq!(
-                note, "No keyring is running, so this key can't be remembered.",
-                "{secret:?}"
-            );
-        }
-        let (label, _) = texts(&remembering("Home", false, Secret::Password, no_keyring));
-        assert_eq!(label, "&Remember this password");
-    }
-
-    #[test]
     fn connect_waits_for_a_key_networkmanager_takes() {
         let mut b = wifi_box("Home", false, Secret::Psk);
         assert!(!connect_enabled(&b), "greyed while empty");
@@ -778,7 +732,7 @@ mod tests {
                     let mut lines = wrap(&intro("Home", "", secret, again));
                     lines.extend(wrap(&wps()));
                     let row = Row { checked: false, greyed: Some(why) };
-                    let note = wrap(&note(why, what(secret)));
+                    let note = wrap(&note(why));
                     let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);
@@ -958,8 +912,7 @@ mod tests {
                 if st.wps {
                     lines.extend(wrap(&wps()));
                 }
-                let mut note =
-                    st.remember.greyed.map(|g| wrap(&note(g, what(st.secret)))).unwrap_or_default();
+                let mut note = st.remember.greyed.map(|g| wrap(&note(g))).unwrap_or_default();
                 if st.secret == Secret::MacsecCak {
                     // A wrong MACsec key still connects.
                     note.extend(wrap(&tr!("netagent-macsec-note")));

@@ -1487,7 +1487,7 @@ mod tests {
         let a = s.app.active.as_ref().unwrap();
         assert!(!a.dialog.busy(), "nothing goes to PAM");
         assert_eq!(a.dialog.form.edit_text("password"), "");
-        assert_eq!(a.dialog.status(), tr!("run-as-retype"));
+        assert_eq!(a.dialog.status(), reprisekit::kit_tr!("keys-too-early"));
         s.typed('z');
         s.key(reprisekit::textedit::keysym::RETURN, false);
         assert!(s.app.active.as_ref().unwrap().dialog.busy(), "the next Enter submits");

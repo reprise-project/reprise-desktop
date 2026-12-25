@@ -58,6 +58,8 @@ file-not-found = This file cannot be found. It may have been moved or deleted.
 password-to-open = '{ $name }' is password-protected. Type its password to open it.
 password-wrong = The password is not correct.
 caps-lock-on = Caps Lock is on.
+# Enter came after keys typed before the box was ready, so nothing was sent.
+keys-too-early = Keys came too early, so the field was cleared.
 wpa-key-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 # A level beside or under its slider, also read as the slider's value, and a zoom in a status bar.
 percent = { NUMBER($percent, useGrouping: "false") }%
