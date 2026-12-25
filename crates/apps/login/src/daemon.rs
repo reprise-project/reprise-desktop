@@ -885,8 +885,8 @@ impl Daemon {
             Input::Front(request) => self.front_request(now, request, &mut out),
             Input::FrontReady { conn, user, peer } => self.front_ready(conn, &user, peer, &mut out),
             Input::Resolved { id, uid, failed } => self.resolved(now, id, uid, failed, &mut out),
-            Input::Member { key: LookUpKey::Conn { conn, generation }, uid, member, failed } => {
-                self.member(now, conn, generation, uid, member, failed, &mut out)
+            Input::Member { key: LookUpKey::Conn(conn), uid, member, failed } => {
+                self.member(now, conn, uid, member, failed, &mut out)
             }
             Input::Member { key: LookUpKey::Account(link), uid, member, failed } => {
                 self.account_member(link, uid, member, failed, &mut out)

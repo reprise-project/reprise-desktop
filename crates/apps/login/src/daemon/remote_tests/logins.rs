@@ -174,24 +174,11 @@ fn two_logins_for_one_user_while_their_session_starts_share_it() {
 
 #[test]
 fn every_refusal_waits_the_refuse_delay() {
-    let not_member = Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation: 0 },
-        uid: Some(ANNA),
-        member: false,
-        failed: false,
-    };
-    let unknown = Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation: 0 },
-        uid: None,
-        member: false,
-        failed: false,
-    };
-    let root = Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation: 0 },
-        uid: Some(0),
-        member: true,
-        failed: false,
-    };
+    let not_member =
+        Input::Member { key: LookUpKey::Conn(7), uid: Some(ANNA), member: false, failed: false };
+    let unknown =
+        Input::Member { key: LookUpKey::Conn(7), uid: None, member: false, failed: false };
+    let root = Input::Member { key: LookUpKey::Conn(7), uid: Some(0), member: true, failed: false };
     for answer in [not_member, unknown, root] {
         let mut run = remote_run(enabled());
         assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
@@ -226,7 +213,7 @@ fn a_refusal_decided_after_the_refuse_delay_goes_out_at_once() {
 fn tls_failures_back_off_the_address_and_a_pause_stops_every_tls_login() {
     let mut run = remote_run(enabled());
     let not_member = |conn| Input::Member {
-        key: LookUpKey::Conn { conn, generation: 0 },
+        key: LookUpKey::Conn(conn),
         uid: Some(ANNA),
         member: false,
         failed: false,
@@ -260,7 +247,7 @@ fn tls_failures_back_off_the_address_and_a_pause_stops_every_tls_login() {
 #[test]
 fn tls_and_nla_logins_back_off_and_pause_each_on_their_own_failures() {
     let not_member = |conn| Input::Member {
-        key: LookUpKey::Conn { conn, generation: 0 },
+        key: LookUpKey::Conn(conn),
         uid: Some(ANNA),
         member: false,
         failed: false,
@@ -342,10 +329,7 @@ fn a_login_whose_authenticate_comes_late_still_gets_the_whole_hand_over_deadline
     run.after(Duration::from_secs(20));
     assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
     let early = HANDOVER_DEADLINE - Duration::from_millis(100);
-    assert_eq!(
-        run.after(early).fire(Timer::Handover(7)),
-        [Effect::Arm { timer: Timer::Handover(7), after: Duration::from_millis(100) }]
-    );
+    assert_eq!(run.after(early).fire(Timer::Handover(7)), []);
 }
 
 #[test]
@@ -464,93 +448,48 @@ fn a_login_the_front_gave_up_holds_its_place_until_its_hand_over_deadline() {
 }
 
 #[test]
-fn a_login_for_the_conn_of_one_given_up_takes_its_place_and_timers() {
-    let mut run = remote_run(enabled());
-    run.on(tls(7, "anna", "pw"));
-    run.gone(7);
-    let effects = run.after(Duration::from_secs(1)).on(tls(7, "anna", "pw"));
-    assert_eq!(
-        effects,
-        [Effect::LookUp {
-            key: LookUpKey::Conn { conn: 7, generation: 1 },
-            user: "anna".into(),
-            groups: vec!["reprise-remote".into()],
-        }]
-    );
-    assert_eq!(
-        run.after(Duration::from_secs(7)).fire(Timer::Handover(7)),
-        [Effect::Arm { timer: Timer::Handover(7), after: Duration::from_secs(1) }]
-    );
-}
-
-#[test]
 fn a_login_given_up_during_its_look_up_counts_among_the_checks_until_it_answers() {
     let mut run = remote_run(enabled());
     let looks_up =
         |effects: &[Effect]| (effects.iter()).any(|e| matches!(e, Effect::LookUp { .. }));
-    for from in 1..=MAX_REMOTE_CHECKS as u8 {
-        assert!(looks_up(&run.on(tls_from(7, from, "anna", "pw"))));
-        run.gone(7);
+    for conn in 1..=MAX_REMOTE_CHECKS as u8 {
+        assert!(looks_up(&run.on(tls_from(conn.into(), conn, "anna", "pw"))));
+        run.gone(conn.into());
     }
     assert!(
-        !looks_up(&run.on(tls_from(7, 10, "anna", "pw"))),
+        !looks_up(&run.on(tls_from(10, 10, "anna", "pw"))),
         "the look-ups of the logins given up still run"
     );
-    run.gone(7);
-    run.on(Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation: 0 },
-        uid: Some(ANNA),
-        member: true,
-        failed: false,
-    });
-    assert!(looks_up(&run.on(tls_from(8, 11, "anna", "pw"))));
+    run.on(member(1, ANNA));
+    assert!(looks_up(&run.on(tls_from(11, 11, "anna", "pw"))));
 }
 
 #[test]
-fn a_login_taking_the_place_of_one_given_up_within_its_refuse_delay_is_denied_on_time() {
+fn a_second_login_for_a_conn_still_held_changes_nothing() {
     let mut run = remote_run(enabled());
     run.on(tls(7, "anna", "pw"));
-    run.gone(7);
-    assert_eq!(
-        run.after(Duration::from_secs(2)).on(tls(7, "anna", "pw")),
-        [Effect::LookUp {
-            key: LookUpKey::Conn { conn: 7, generation: 1 },
-            user: "anna".into(),
-            groups: vec!["reprise-remote".into()],
-        }]
-    );
-    assert_eq!(
-        run.after(Duration::from_secs(1)).fire(Timer::Refuse(7)),
-        [Effect::Arm { timer: Timer::Refuse(7), after: Duration::from_secs(2) }],
-        "the timer it took over waits on for the new login"
-    );
-    let not_member = Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation: 1 },
-        uid: Some(ANNA),
-        member: false,
-        failed: false,
-    };
-    assert_eq!(run.on(not_member), []);
-    let denied = run.after(Duration::from_secs(2)).fire(Timer::Refuse(7));
-    assert!(
-        matches!(denied.as_slice(), [Effect::ToFront(FrontEvent::Denied { conn: 7, .. })]),
-        "{denied:?}"
-    );
+    assert_eq!(run.on(tls(7, "bert", "pw")), []);
+    assert_eq!(run.on(member(7, ANNA)), remote_spawn(2, Mode::Remote, "anna", 1));
+    run.on(Input::Front(FrontRequest::Gone { conn: 7 }));
+    assert_eq!(run.on(tls(7, "bert", "pw")), [], "given up, it holds its place");
 }
 
 #[test]
-fn a_login_taking_the_place_of_one_given_up_past_its_refuse_delay_is_denied_on_time() {
+fn an_earlier_logins_timers_leave_a_later_one_of_its_conn_alone() {
     let mut run = remote_run(enabled());
+    run.anna_in_background(7, 2);
+    run.on(Input::IntakeOpen { uid: ANNA });
+    run.on(ready(7, "anna"));
+    run.on(Input::Forwarded { conn: 7, ok: true });
+    let second = run.after(Duration::from_secs(1)).on(tls(7, "Not A Name", "pw"));
+    assert_eq!(second, armed(7));
+    let secs = Duration::from_secs;
+    assert_eq!(run.after(secs(2)).fire(Timer::Refuse(7)), [], "3 s after the first login");
+    assert_eq!(run.after(secs(1)).fire(Timer::Refuse(7)), denied(7, 0));
     run.on(tls(7, "anna", "pw"));
-    run.gone(7);
-    assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), []);
-    let refused = run.after(Duration::from_secs(1)).on(tls(7, "Not A Name", "pw"));
-    assert_eq!(refused, [Effect::Arm { timer: Timer::Refuse(7), after: REFUSE_DELAY }]);
-    let denied = run.after(REFUSE_DELAY).fire(Timer::Refuse(7));
-    assert!(
-        matches!(denied.as_slice(), [Effect::ToFront(FrontEvent::Denied { conn: 7, .. })]),
-        "{denied:?}"
-    );
+    assert_eq!(run.after(secs(4)).fire(Timer::Handover(7)), [], "8 s after the first login");
+    let denied = run.after(secs(4)).fire(Timer::Handover(7));
+    assert!(denied.contains(&Effect::DropConn { conn: 7 }), "{denied:?}");
 }
 
 #[test]
@@ -571,7 +510,7 @@ fn wrong_logins_are_logged_with_their_address_but_not_each_and_never_with_what_w
             continue;
         }
         if conn == 1 {
-            let key = LookUpKey::Conn { conn, generation: 0 };
+            let key = LookUpKey::Conn(conn);
             run.on(Input::Member { key, uid: None, member: false, failed: false });
             continue;
         }
@@ -703,7 +642,7 @@ fn every_refusal_from_one_address_carries_the_back_off_of_its_authenticate() {
         for conn in 1..=3 {
             run.on(tls(conn, "anna", "pw"));
             run.on(Input::Member {
-                key: LookUpKey::Conn { conn, generation: 0 },
+                key: LookUpKey::Conn(conn),
                 uid: Some(ANNA),
                 member: false,
                 failed: false,
@@ -719,7 +658,7 @@ fn every_refusal_from_one_address_carries_the_back_off_of_its_authenticate() {
         } else {
             run.after(Duration::from_millis(50));
             run.on(Input::Member {
-                key: LookUpKey::Conn { conn: 4, generation: 0 },
+                key: LookUpKey::Conn(4),
                 uid: Some(ANNA),
                 member: false,
                 failed: false,
@@ -757,34 +696,6 @@ fn a_forward_never_confirmed_expires_at_the_hand_over_deadline() {
 }
 
 #[test]
-fn a_reused_conn_id_re_arms_the_earlier_conns_timers() {
-    let mut run = remote_run(enabled());
-    let not_member = |generation| Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation },
-        uid: Some(ANNA),
-        member: false,
-        failed: false,
-    };
-    run.on(tls(7, "anna", "pw"));
-    run.on(not_member(0));
-    run.on(Input::FrontLost);
-    run.on(Input::FrontLinked);
-    run.after(Duration::from_secs(2));
-    run.on(tls(7, "anna", "pw"));
-    run.on(not_member(1));
-    assert_eq!(
-        run.after(Duration::from_secs(1)).fire(Timer::Refuse(7)),
-        [Effect::Arm { timer: Timer::Refuse(7), after: REFUSE_DELAY - Duration::from_secs(1) }],
-        "the first conn's Refuse at +3 s"
-    );
-    assert_eq!(
-        run.after(Duration::from_secs(5)).fire(Timer::Handover(7)),
-        [Effect::Arm { timer: Timer::Handover(7), after: Duration::from_secs(2) }],
-        "the first conn's deadline at +8 s"
-    );
-}
-
-#[test]
 fn a_ready_whose_socket_is_connected_elsewhere_is_dropped() {
     let mut run = remote_run(enabled());
     run.anna_in_background(7, 2);
@@ -806,7 +717,7 @@ fn addresses_in_one_ipv6_64_back_off_together() {
         })
     };
     let no_account = |conn| Input::Member {
-        key: LookUpKey::Conn { conn, generation: 0 },
+        key: LookUpKey::Conn(conn),
         uid: None,
         member: false,
         failed: false,
@@ -821,38 +732,4 @@ fn addresses_in_one_ipv6_64_back_off_together() {
     assert!(!looks_up(&effects), "the /64 backs off: {effects:?}");
     let effects = run.on(from(6, 1, 1));
     assert!(looks_up(&effects), "another /64 does not: {effects:?}");
-}
-
-#[test]
-fn a_given_up_logins_look_up_never_answers_for_the_login_taking_its_place() {
-    let mut run = remote_run(enabled());
-    run.on(tls(7, "anna", "pw"));
-    run.gone(7);
-    run.on(tls(7, "anna", "pw"));
-    let answer = |generation| Input::Member {
-        key: LookUpKey::Conn { conn: 7, generation },
-        uid: Some(ANNA),
-        member: true,
-        failed: false,
-    };
-    assert_eq!(run.on(answer(0)), [], "the given-up login's answer");
-    assert_eq!(run.on(answer(1)), remote_spawn(2, Mode::Remote, "anna", 1));
-}
-
-#[test]
-fn a_denied_login_with_a_look_up_out_keeps_the_conns_generation() {
-    let mut run = remote_run(enabled());
-    run.on(tls(7, "anna", "pw"));
-    run.gone(7);
-    run.on(tls(7, "Not A Name", "pw"));
-    run.after(REFUSE_DELAY).fire(Timer::Refuse(7));
-    let effects = run.on(tls(7, "anna", "pw"));
-    assert!(
-        effects.contains(&Effect::LookUp {
-            key: LookUpKey::Conn { conn: 7, generation: 2 },
-            user: "anna".into(),
-            groups: vec!["reprise-remote".into()],
-        }),
-        "{effects:?}"
-    );
 }

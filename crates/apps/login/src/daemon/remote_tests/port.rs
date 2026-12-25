@@ -48,12 +48,8 @@ fn turning_remote_off_stops_the_front_and_denies_pending_logins_but_keeps_connec
     run.on(tls_from(8, 3, "carl", "pw"));
     assert_eq!(run.on(member(8, CARL)), remote_spawn(3, Mode::Remote, "carl", 3));
     run.on(tls_from(9, 4, "dora", "pw"));
-    let unknown = Input::Member {
-        key: LookUpKey::Conn { conn: 9, generation: 0 },
-        uid: None,
-        member: false,
-        failed: false,
-    };
+    let unknown =
+        Input::Member { key: LookUpKey::Conn(9), uid: None, member: false, failed: false };
     assert_eq!(run.on(unknown), []);
 
     let off = MachineRemote { enabled: false, ..remote };
