@@ -171,21 +171,7 @@ impl Removal {
             | Removal::Restore { record: Some(t), .. } => return std::ffi::OsStr::new(&t.name),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files,
             Removal::Empty(counted) => counted.root(),
-            Removal::Undo(undo) => match &undo.step {
-                Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
-                Undoable::Trash(t) | Undoable::Binned { old: t, .. } => &t.original,
-                Undoable::Merged { rel, .. } => rel,
-                Undoable::Copied(p, _)
-                | Undoable::Extracted(p, _)
-                | Undoable::Restored(p, _)
-                | Undoable::Folder(p, _)
-                | Undoable::Emptied(p, _)
-                | Undoable::New(p, _) => p,
-                Undoable::InZip { zip: p, .. }
-                | Undoable::Turned { path: p, .. }
-                | Undoable::Allowed { path: p, .. } => p,
-                Undoable::Batch(_) | Undoable::Named(..) => return std::ffi::OsStr::new(""),
-            },
+            Removal::Undo(undo) => undo.step.path(),
         };
         path.file_name().unwrap_or(path.as_os_str())
     }
