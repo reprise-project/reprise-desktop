@@ -299,7 +299,7 @@ impl PowerApp {
         s.set_awake(self.awake.is_some());
         s.set_sleeps(self.sleeps, self.commands.own_hibernate());
         if let Some(old) = &self.sheet {
-            s.open_tab(old.wanted());
+            s.open_tab(old.open());
         }
         s.sheet.forget_history();
         self.sheet = Some(s);
@@ -895,14 +895,10 @@ impl PowerApp {
         };
         let out = match ev {
             Event::CloseRequest => s.event(propsheet::Event::Cancel),
-            ev => {
-                let ev = sheet_input(&mut s.sheet, &ev, ctx);
-                s.follow_tab();
-                match ev {
-                    Some(ev) => s.event(ev),
-                    None => return Reply::none(),
-                }
-            }
+            ev => match sheet_input(&mut s.sheet, &ev, ctx) {
+                Some(ev) => s.event(ev),
+                None => return Reply::none(),
+            },
         };
         let reply = self.outcome(out);
         let Some((m, under)) = self.asked_menu.take() else {
@@ -1443,14 +1439,5 @@ mod tests {
         assert_eq!(printers, [vec![std::ffi::OsString::from("reprise-printers")]]);
         assert!(!super::PowerApp::nav_go(target, false).spawn.is_empty());
         assert!(!super::PowerApp::nav_go("heading:system", true).spawn.is_empty());
-    }
-
-    #[test]
-    fn a_sheet_built_again_for_its_icon_keeps_alarms_asked_for() {
-        let mut app = PowerApp::default();
-        app.build(None);
-        app.sheet.as_mut().unwrap().open_tab(sheet::TAB_ALARMS);
-        app.build(Some(None));
-        assert_eq!(app.sheet.as_ref().unwrap().wanted(), sheet::TAB_ALARMS);
     }
 }
