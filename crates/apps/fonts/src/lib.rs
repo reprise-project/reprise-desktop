@@ -18,10 +18,8 @@ use reprisekit::controls::msgbox::Message;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::text::fontfile::{self, FaceNames};
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 reprisekit::strings!("fonts");
 
@@ -47,12 +45,7 @@ struct Viewer {
     removed: Vec<PathBuf>,
     /// The box Remove asks in, with the files it names.
     asks: Asks<Vec<PathBuf>>,
-    /// The box's text and theme, from the event before it.
-    dialog_text: Rc<TextRenderer>,
-    forms: Theme,
     job: Option<Job<Done>>,
-    /// The client size last asked for, at the text size of the last event.
-    asked: (i32, i32),
 }
 
 impl Viewer {
@@ -68,10 +61,7 @@ impl Viewer {
             added: None,
             removed: Vec::new(),
             asks: Asks::default(),
-            dialog_text: repriseapp::start_text(),
-            forms: Theme::default(),
             job: None,
-            asked: fontview::CLIENT,
         };
         v.pick(0);
         v
@@ -185,7 +175,7 @@ impl Viewer {
     }
 
     fn ask_event(&mut self, win: WinId, ev: &Event, ctx: &Ctx) -> Reply {
-        match (self.asks).event(win, ev, &self.dialog_text, &self.forms) {
+        match (self.asks).event(win, ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(files, Some(0)) => self.remove(files, ctx),
@@ -302,20 +292,15 @@ impl App for Viewer {
         "reprise.fonts".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.asked
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(fontview::CLIENT)
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.forms = ctx.forms();
-        self.dialog_text = ctx.text.clone();
         if self.asks.owns(win) {
             return self.ask_event(win, &ev, ctx);
         }
-        let mut reply = self.dispatch(ev, ctx);
-        let size = ctx.forms().text.size(fontview::CLIENT);
-        reply.ask_size(&mut self.asked, size);
-        reply
+        self.dispatch(ev, ctx)
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -421,7 +406,7 @@ mod tests {
 
     fn test_ctx() -> Ctx {
         Ctx::new(
-            Theme::default(),
+            reprisekit::theme::Theme::default(),
             repriseapp::start_text(),
             reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
