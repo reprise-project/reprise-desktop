@@ -31,7 +31,7 @@ const NOTE_Y: i32 = 324;
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CLOSE_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const ACT_W: i32 = 90;
-const COLUMN_W: [i32; 3] = [256, 130, 70];
+const COLUMN_W: [i32; 3] = [listview::MIN_COL_W, 130, 70];
 const NAME: usize = 0;
 const KIND: usize = 1;
 const SIZE: usize = 2;
@@ -104,8 +104,6 @@ struct ProgramList {
     /// A sheet was opened, so what is installed may change behind the list.
     opened: bool,
     units: TextUnits,
-    /// The list's rect, scroll bar and text size that the names were last given the room of.
-    fitted: Option<(Rect, i32, TextUnits)>,
     asked: (i32, i32),
 }
 
@@ -132,7 +130,6 @@ impl ProgramList {
             waker: None,
             opened: false,
             units: TextUnits::ONE,
-            fitted: None,
             asked: CLIENT,
         }
     }
@@ -288,14 +285,10 @@ impl ProgramList {
 
     /// The names get the room the other columns leave beside the scroll bar.
     fn sync(&mut self, ctx: &Ctx) {
-        let cm = ctx.theme.controls();
-        let room = (self.list_rect(), cm.scroll, cm.text);
-        // Only for new room: somebody may have dragged a column wider.
-        if self.fitted.replace(room) != Some(room) {
-            self.list.fill_beside_bar(NAME, room.0, &cm);
-        }
         let forms = ctx.forms();
         let paint = forms.paint();
+        let room = self.list.beside_bar(self.list_rect(), &ctx.theme.controls());
+        self.list.fit(NAME, room, &ctx.text, &paint, forms.fonts.size_px);
         let on = self.selected().is_some();
         if self.form.units() != paint.text || self.form.can_focus(ACT) != on {
             let focus = self.form.focus().map(|i| self.form.items[i].id);

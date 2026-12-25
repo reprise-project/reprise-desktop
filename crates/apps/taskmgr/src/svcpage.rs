@@ -44,8 +44,6 @@ pub struct Svc {
     pub post: Option<Post>,
     pub following: bool,
     pub log: Option<Log>,
-    /// The widths [`Svc::fit`] last left, so one that differs is the user's.
-    pub fitted: Vec<i32>,
 }
 
 impl Svc {
@@ -75,7 +73,6 @@ impl Svc {
             post: None,
             following: false,
             log: None,
-            fitted: Vec::new(),
         };
         svc.show_columns();
         svc
@@ -88,67 +85,36 @@ impl Svc {
     /// The rows take their cells at the next [`TaskMgr::show_services`].
     pub fn show_columns(&mut self) {
         self.cols.show(&mut self.list.view);
-        self.fitted.clear();
+        let filler = self.filler();
+        self.list.view.columns[filler].own = None;
     }
 
-    /// Takes the widths the user changed since the last [`Svc::fit`]; true when there were any.
-    pub fn note_widths(&mut self) -> bool {
-        let (filler, _) = self.filler();
-        let mut noted = false;
-        let cols = self.cols.order.iter().zip(&self.list.view.columns);
-        for (i, ((c, col), was)) in cols.zip(&self.fitted).enumerate() {
-            if i != filler && col.width != *was {
-                self.cols.widths.insert(*c, col.width);
-                noted = true;
-            }
-        }
-        noted
+    /// The column that takes the room the others leave: Description, or Name without it.
+    pub fn filler(&self) -> usize {
+        self.cols.order.iter().position(|&c| c == SvcCol::Description).unwrap_or(0)
     }
 
-    /// The column that takes the room the others leave, by index, and its own width: Description,
-    /// or Name without it.
-    pub fn filler(&self) -> (usize, i32) {
-        let desc = self.cols.order.iter().position(|&c| c == SvcCol::Description);
-        desc.map_or((0, spec(SvcCol::Name).width), |i| (i, spec(SvcCol::Description).width))
-    }
-
-    /// Every column fits its title, and Status, Startup and Group their widest value. Name fits its
-    /// widest cell as far as the filler ([`Svc::filler`]) keeps its own width in `room`, unless the
-    /// user sized Name. The filler takes the rest of `r`, and widens toward its widest cell as far
-    /// as `room`, what a wider window gives past `r`, leaves.
+    /// The filler ([`Svc::filler`]) takes the rest of `r`. Name and then the filler widen toward
+    /// their widest cells as far as `room`, what a wider window gives past `r`, leaves.
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
-        let (i, own) = self.filler();
-        self.note_widths();
-        let name_sized = self.cols.widths.contains_key(&SvcCol::Name);
-        let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
-        let v = &self.list.view;
-        let title = |k: usize| {
-            let col = &v.columns[k];
-            let plain = listview::title_width(&col.header_text(), &ctx.text, &p, px, u);
-            let sorted = v.sort.is_some_and(|(s, _)| s == k);
-            let arrow = sorted.then(|| listview::sorted_title_width(col, &ctx.text, &p, px, u));
-            plain.max(arrow.unwrap_or(0))
-        };
-        let (own, name_floor) = (own.max(title(i)), spec(SvcCol::Name).width.max(title(0)));
-        (self.list.view).fit_titles(&ctx.text, &p, px, u);
+        let i = self.filler();
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
         for (c, col) in self.cols.order.iter().zip(&mut self.list.view.columns) {
-            let widest =
-                (c.values().iter()).map(|v| listview::cell_width(v, &ctx.text, px, u)).max();
-            col.width = col.width.max(widest.unwrap_or(0));
+            let values = c.values();
+            let widest = values.iter().map(|v| listview::cell_width(v, &ctx.text, px, u)).max();
+            col.least = spec(*c).width.max(widest.unwrap_or(0));
         }
-        if i > 0 && !name_sized {
-            self.list.view.columns[0].width = name_floor;
-            self.list.fill(i, room, ctx);
-            let max = name_floor + self.list.view.columns[i].width - own;
+        let own = self.list.view.columns[i].least;
+        let wide = self.list.layout(room, ctx).body.width;
+        self.list.fit(i, wide, ctx);
+        if i > 0 {
+            let max = self.list.view.columns[0].width + self.list.view.columns[i].width - own;
             (self.list.view).fit_cells(0, &ctx.text, px, u, max);
+            self.list.fit(i, wide, ctx);
         }
-        self.list.fill(i, room, ctx);
         let max = self.list.view.columns[i].width;
-        self.list.fill(i, r, ctx);
-        let fill = &mut self.list.view.columns[i];
-        fill.width = fill.width.max(own);
         (self.list.view).fit_cells(i, &ctx.text, px, u, max);
-        self.fitted = self.list.view.columns.iter().map(|c| c.width).collect();
+        self.list.fit(i, self.list.layout(r, ctx).body.width, ctx);
     }
 }
 

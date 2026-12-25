@@ -284,35 +284,24 @@ impl Window {
         self.form.band = Some(Rect::new(0, band_y, CLIENT.0 - c.width, CLIENT.1 - under - band_y));
     }
 
-    /// Fit the columns to a cut `was` px narrower before: columns at their shares take the new
-    /// cut's shares, and widths the user dragged scale with the list.
+    /// The columns take their shares of the list, which a cut made `was` px narrower before. A
+    /// width the user dragged scales with it.
     fn refit_columns(&mut self, was: i32) {
-        let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
-        let fresh = column_widths(self.version, self.cut.width);
+        let shares = column_widths(self.version, self.cut.width);
         let (old_w, new_w) = (LIST.width - was, LIST.width - self.cut.width);
-        let dragged = widths != column_widths(self.version, was);
-        for (i, col) in self.list.columns.iter_mut().enumerate() {
-            col.width = match dragged {
-                true => (col.width * new_w + old_w / 2) / old_w,
-                false => fresh[i],
-            };
+        for (col, share) in self.list.columns.iter_mut().zip(shares) {
+            col.own = col.own.map(|w| (w * new_w + old_w / 2) / old_w);
+            col.width = col.own.unwrap_or(share);
         }
     }
 
-    /// Take `version` as the widest version's width; columns the user has not dragged follow it.
-    /// Waits while a divider is held, so the drag keeps the widths it started from.
+    /// Take `version` as the widest version's width. Waits while a divider is held, so the drag
+    /// keeps the widths it started from.
     fn widen_version(&mut self, version: i32) {
-        if version == self.version || self.list.resizing.is_some() {
-            return;
+        if version != self.version && self.list.resizing.is_none() {
+            self.version = version;
+            self.refit_columns(self.cut.width);
         }
-        let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
-        if widths == column_widths(self.version, self.cut.width) {
-            let fresh = column_widths(version, self.cut.width);
-            for (col, w) in self.list.columns.iter_mut().zip(fresh) {
-                col.width = w;
-            }
-        }
-        self.version = version;
     }
 
     pub fn set_icon(&mut self, icon: Canvas) {
@@ -1219,10 +1208,10 @@ mod tests {
         ] {
             w.list_pointer(ev, &cm);
         }
-        let dragged: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+        let [dragged, version] = [0, 1].map(|i| w.list.columns[i].width);
         w.sync(&Phase::Ready, &[long_version()], false, &text, &forms);
-        let after: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
-        assert_eq!(after, dragged, "the dragged widths stay");
+        assert_eq!(w.list.columns[0].width, dragged, "the dragged width stays");
+        assert!(w.list.columns[1].width > version, "Version widens to its widest cell");
     }
 
     /// A 960x540 output at scale 2 leaves the window about 944x420 under Glass and 466 px of

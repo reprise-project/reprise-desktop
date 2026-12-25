@@ -1271,11 +1271,7 @@ fn render_the_pages() {
     fill_list(&mut lv, &entries, &Default::default(), &[true, false, true]);
     lv.selection.set_only(Some(0));
     let mut places = new_permission_list();
-    fit_permission_columns(
-        &mut places,
-        &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
-        permissions(Area::MIN),
-    );
+    fit_list(&mut places, 0, permissions(Area::MIN), &theme, &text);
     fill_permissions(
         &mut places,
         &[
