@@ -100,6 +100,11 @@ no-document = No document is open.
 protected = This document is protected by a password. Press Enter to type it.
 unsupported = This document is protected in a way that Document Viewer can't open.
 unreadable = Document Viewer can't open this file. It isn't a PDF, or it's damaged.
+not-a-file = Document Viewer opens files, not folders or devices.
+# size is in gigabytes.
+too-large = This file is larger than { $size } GB, the most Document Viewer opens.
+# why has no full stop, as in "Access is denied".
+unread = Document Viewer can't read this file: { $why }.
 lost = Document Viewer couldn't read this file.
 page-failed = This page couldn't be shown.
 # A page's name to a screen reader; plain digits.

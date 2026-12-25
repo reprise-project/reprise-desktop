@@ -8,6 +8,7 @@
 //! and password. One lost for a cause that is not the page's ([`PageError::Spent`]) draws the
 //! same picture again, once.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -305,10 +306,15 @@ fn open(
 ) -> (Result<Session, OpenError>, Option<Arc<Vec<u8>>>) {
     let bytes = match read(path) {
         Ok(b) => Arc::new(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return (Err(OpenError::NotFound(e.to_string())), None);
+        Err(e) => {
+            let why = match e.kind() {
+                ErrorKind::NotFound => OpenError::NotFound(e.to_string()),
+                ErrorKind::InvalidInput => OpenError::NotAFile,
+                ErrorKind::FileTooLarge => OpenError::TooLarge,
+                _ => OpenError::Unread(reprisekit::ioerr::why(&e)),
+            };
+            return (Err(why), None);
         }
-        Err(e) => return (Err(OpenError::Unreadable(e.to_string())), None),
     };
     let args = args(bytes.len() as u64);
     let s = Session::open_unless(&r.program, &args, &bytes, password, r.deadlines, stop);
