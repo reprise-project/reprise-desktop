@@ -564,7 +564,15 @@ impl State {
         crate::taskpreview::end_program_opened(self, w);
         self.snap_assist_answered(w);
         let name = app_name(&self.app_index, &app_id).unwrap_or(title);
-        self.open_dialog(Dialog::end_program(&name, proc));
+        let d = Dialog::end_program(&name, proc);
+        // Seconds after the close somebody may be typing elsewhere, and a letter answers the box.
+        let elsewhere =
+            self.reprise_types() || self.focused.is_some_and(|f| self.home(f) != self.home(w));
+        if elsewhere {
+            self.open_dialog_behind(d);
+        } else {
+            self.open_dialog(d);
+        }
     }
 
     /// For programs with no window left. One that exited keeps its watch while a window it
@@ -1677,6 +1685,28 @@ mod tests {
         h.state.ping_timed_out(target);
         let titled = Dialog::end_program("Untitled", Proc::bare(PID)).title;
         assert!(h.state.dialogs.views.iter().any(|v| v.dialog.title == titled));
+    }
+
+    #[test]
+    fn end_program_takes_the_keyboard_only_from_the_window_that_hangs() {
+        const PID: i32 = i32::MAX - 810;
+        for typing_elsewhere in [false, true] {
+            let mut h = crate::harness::Harness::new();
+            h.output("o", 800, 600);
+            let mut c = h.connect_as(PID);
+            let hung = h.map_toplevel(&mut c, "app", 200, 100);
+            let mut other = h.connect();
+            if typing_elsewhere {
+                let terminal = h.map_toplevel(&mut other, "terminal", 200, 100);
+                h.state.focus_window(terminal.id);
+            }
+            let target = h.state.ping_target(hung.id).expect("ping target");
+            h.state.ping_on_close(hung.id, true);
+            h.state.ping_timed_out(target);
+            let up = h.state.dialogs.views.iter().any(|v| v.dialog.end_program_pid() == Some(PID));
+            assert!(up, "elsewhere {typing_elsewhere}: the box is up");
+            assert_eq!(h.state.dialogs.active, !typing_elsewhere, "elsewhere {typing_elsewhere}");
+        }
     }
 
     #[test]
