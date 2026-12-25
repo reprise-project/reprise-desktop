@@ -1070,15 +1070,6 @@ fn or_dash(v: Option<String>) -> String {
     v.unwrap_or_else(|| "-".into())
 }
 
-/// MB under a gigabyte, else GB to one place.
-fn mem_text(kb: u64) -> String {
-    if kb < 1024 * 1024 {
-        tr!("unit-mb", mb = kb / 1024)
-    } else {
-        tr!("unit-gb", gb = kb as f64 / (1024.0 * 1024.0))
-    }
-}
-
 /// A speed in kHz as "3.14 GHz", or under a gigahertz as "800 MHz".
 fn khz_text(khz: u64) -> String {
     if khz >= 1_000_000 {
@@ -1230,7 +1221,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ("swap_total", kb(m.swap_total)),
             ]);
             art.push(Art {
-                meter: Some((used, mem_text(m.used()))),
+                meter: Some((used, kb(m.used()))),
                 graphs: vec![vec![t.mem.clone(), t.swap.clone()]],
             });
         }
@@ -1373,7 +1364,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                     graphs: vec![vec![bh.clone()]],
                 });
                 art.push(Art {
-                    meter: Some((v, vram.map_or_else(|| "-".into(), |(u, _)| mem_text(u >> 10)))),
+                    meter: Some((v, vram.map_or_else(|| "-".into(), |(u, _)| bytes_text(u)))),
                     graphs: vec![vec![vh.clone()]],
                 });
             }

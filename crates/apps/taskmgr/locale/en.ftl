@@ -215,14 +215,7 @@ cell-percent = { NUMBER($n, useGrouping: "false") }%
 value-unreadable = -
 
 ## Select Columns dialog
-# $list as in select-columns-title.
-intro =
-    { $list ->
-        [applications] Pick the columns the Applications page shows.
-        [services] Pick the columns the Services page shows.
-        [networking] Pick the columns the Networking page shows.
-       *[processes] Pick the columns the Processes page shows.
-    }
+intro = Pick the columns this page shows.
 pick-pid = PID (Process Identifier)
 pick-cpu = CPU Usage
 pick-memory = Memory Usage
@@ -365,8 +358,6 @@ figure-gpu-bus = Bus address
 figure-gpu-link = PCIe link
 
 ## Performance units
-unit-mb = { NUMBER($mb, useGrouping: "false") } MB
-unit-gb = { NUMBER($gb, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } GB
 unit-ghz = { NUMBER($ghz, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") } GHz
 unit-mhz = { NUMBER($mhz, useGrouping: "false") } MHz
 unit-gbps = { NUMBER($gbps, maximumFractionDigits: 1, useGrouping: "false") } Gb/s
