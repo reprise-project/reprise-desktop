@@ -10,7 +10,7 @@ use std::thread::ThreadId;
 
 use repriseapp::print::{Doc, PageCopier, PageDrawer};
 
-use crate::client::{Deadlines, PageError, Program, Session};
+use crate::client::{Deadlines, PageError, Program, Renderer, Session};
 use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE, Password};
 use crate::turn::Turn;
 
@@ -23,70 +23,38 @@ pub fn doc(
 ) -> Doc {
     let page_sizes = sizes.clone();
     let protected = !password.as_str().is_empty();
-    let renderer =
-        Arc::new(Renderer { program, deadlines, bytes, password, session: Mutex::new(None) });
-    let drawing = renderer.clone();
+    let renderer = Renderer { program, deadlines, bytes, password, session: None };
+    let held = Arc::new(Mutex::new((None, renderer)));
+    let drawing = held.clone();
     let draw: PageDrawer = Arc::new(move |i, px| {
         let size = *page_sizes.get(i as usize)?;
         let ask = ask_for(i, size, px);
-        let pixels = drawing.run(&format!("page {}", i + 1), |s| s.render(&ask))?;
+        let pixels = run(&drawing, &format!("page {}", i + 1), |s| s.render(&ask))?;
         Some(crate::view::canvas((ask.rect[2], ask.rect[3]), pixels))
     });
     let copy: PageCopier = Arc::new(move |pages: Range<u32>, first| {
         let first = u32::try_from(first).ok()?;
-        renderer.run("the pages' copy", |s| s.copy(pages.clone(), first))
+        run(&held, "the pages' copy", |s| s.copy(pages.clone(), first))
     });
     Doc::Pages { sizes, draw, copy: Some(copy), protected }
 }
 
-/// The renderer of the thread that last asked, started again for a thread of another.
-struct Renderer {
-    program: Program,
-    deadlines: Deadlines,
-    bytes: Arc<Vec<u8>>,
-    password: Password,
-    session: Mutex<Option<(ThreadId, Session)>>,
-}
-
-impl Renderer {
-    /// `what` names the ask in the log.
-    fn run<T>(&self, what: &str, ask: impl Fn(&mut Session) -> Result<T, PageError>) -> Option<T> {
-        let mut s = self.session.lock().ok()?;
-        let here = std::thread::current().id();
-        for attempt in 0..2 {
-            if s.as_ref().is_none_or(|(t, _)| *t != here) {
-                let args = crate::worker::args(self.bytes.len() as u64);
-                match Session::open_unless(
-                    &self.program,
-                    &args,
-                    &self.bytes,
-                    &self.password,
-                    self.deadlines,
-                    &AtomicBool::new(false),
-                ) {
-                    Ok(opened) => *s = Some((here, opened)),
-                    Err(e) => {
-                        log::warn!("print: the renderer did not start: {e:?}");
-                        *s = None;
-                        continue;
-                    }
-                }
-            }
-            let (_, session) = s.as_mut()?;
-            let e = match ask(session) {
-                Ok(answer) => return Some(answer),
-                Err(e) => e,
-            };
-            log::warn!("print: {what} failed, try {}: {e:?}", attempt + 1);
-            if session.is_lost() {
-                *s = None;
-            }
-            if !matches!(e, PageError::Spent(_)) {
-                return None;
-            }
-        }
-        None
+/// `what` names the ask in the log. The first of `held` is the thread that last asked.
+fn run<T>(
+    held: &Mutex<(Option<ThreadId>, Renderer)>,
+    what: &str,
+    ask: impl Fn(&mut Session) -> Result<T, PageError>,
+) -> Option<T> {
+    let mut held = held.lock().ok()?;
+    let (thread, renderer) = &mut *held;
+    let here = Some(std::thread::current().id());
+    if *thread != here {
+        renderer.session = None;
+        *thread = here;
     }
+    (renderer.ask(&AtomicBool::new(false), ask))
+        .inspect_err(|e| log::warn!("print: {what} failed: {e:?}"))
+        .ok()
 }
 
 /// All of the page, `size` points, filling `px` with its shape kept, within the renderer's limits.

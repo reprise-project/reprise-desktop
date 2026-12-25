@@ -9,6 +9,7 @@ use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -235,10 +236,6 @@ impl Session {
         }
     }
 
-    pub fn is_lost(&self) -> bool {
-        self.lost
-    }
-
     /// Kills the renderer on a stop, and logs how it ended when a signal of its own came first.
     fn stopped(&mut self) {
         let why = self.end(&Bad::Io(io::Error::other("stopped")));
@@ -283,6 +280,61 @@ impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A document's renderer, started when an ask needs one and again after it is lost.
+pub struct Renderer {
+    pub program: Program,
+    pub deadlines: Deadlines,
+    pub bytes: Arc<Vec<u8>>,
+    pub password: Password,
+    pub session: Option<Session>,
+}
+
+impl Renderer {
+    pub fn started(&mut self, stop: &AtomicBool) -> Result<&mut Session, OpenError> {
+        match &mut self.session {
+            Some(s) => Ok(s),
+            none => {
+                let args = crate::worker::args(self.bytes.len() as u64);
+                let (program, end) = (&self.program, self.deadlines);
+                let s =
+                    Session::open_unless(program, &args, &self.bytes, &self.password, end, stop)?;
+                Ok(none.insert(s))
+            }
+        }
+    }
+
+    /// Asks once more when the renderer is lost for a cause that is not the page's.
+    pub fn ask<T>(
+        &mut self,
+        stop: &AtomicBool,
+        ask: impl Fn(&mut Session) -> Result<T, PageError>,
+    ) -> Result<T, PageError> {
+        match self.ask_once(stop, &ask) {
+            Err(PageError::Spent(why)) => {
+                log::info!("the renderer starts again: {why}");
+                self.ask_once(stop, &ask)
+            }
+            got => got,
+        }
+    }
+
+    fn ask_once<T>(
+        &mut self,
+        stop: &AtomicBool,
+        ask: impl Fn(&mut Session) -> Result<T, PageError>,
+    ) -> Result<T, PageError> {
+        let s = self.started(stop).map_err(|e| match stop.load(Ordering::Relaxed) {
+            true => PageError::Stopped,
+            false => PageError::Spent(format!("the renderer did not start: {e:?}")),
+        })?;
+        let got = ask(s);
+        if s.lost {
+            self.session = None;
+        }
+        got
     }
 }
 
