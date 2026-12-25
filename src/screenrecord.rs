@@ -775,15 +775,7 @@ fn folder(videos: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
 }
 
 fn file_name(tm: &libc::tm) -> String {
-    format!(
-        "Screencast {:04}-{:02}-{:02} {:02}-{:02}-{:02}.mp4",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
+    format!("Screencast {}.mp4", reprisefs::locale::strftime(tm, c"%Y-%m-%d %H-%M-%S"))
 }
 
 #[cfg(test)]

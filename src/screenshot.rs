@@ -635,15 +635,7 @@ fn stale_temps(dir: &std::path::Path, old: std::time::SystemTime) -> Vec<PathBuf
 }
 
 fn file_name(tm: &libc::tm, ext: &str) -> String {
-    format!(
-        "Screenshot {:04}-{:02}-{:02} {:02}-{:02}-{:02}.{ext}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
+    format!("Screenshot {}.{ext}", reprisefs::locale::strftime(tm, c"%Y-%m-%d %H-%M-%S"))
 }
 
 /// At the largest scale among `shots`: each pixel takes the still pixel under the logical point at
