@@ -23,6 +23,7 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
+use repriseapp::keys::{dialog_input, sheet_dialog_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
@@ -834,16 +835,9 @@ impl SchedTasks {
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
         };
-        let (closes, change) = match ev {
-            Event::CloseRequest => (true, None),
-            Event::Blink => {
-                p.sheet.open_mut().blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match repriseapp::keys::sheet_input(&mut p.sheet, &ev, ctx) {
-                Some(propsheet::Event::None) | None => return Reply::none(),
-                Some(e) => p.take(&e),
-            },
+        let (closes, change) = match sheet_dialog_input(&mut p.sheet, &ev, ctx) {
+            propsheet::Event::None => return Reply::none(),
+            e => p.take(&e),
         };
         if !closes && change.is_none() {
             return Reply::redraw();
@@ -872,18 +866,8 @@ impl SchedTasks {
         let Some(d) = self.new_task.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => newtask::Outcome::Cancel,
-            Event::Blink => {
-                d.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match repriseapp::keys::form_input(&mut d.form, &ev, ctx) {
-                Some(e) => d.event(e),
-                None => return Reply::none(),
-            },
-        };
-        match out {
+        let e = dialog_input(&mut d.form, &ev, ctx);
+        match d.event(e) {
             newtask::Outcome::None => Reply::none(),
             newtask::Outcome::Redraw => Reply::redraw(),
             newtask::Outcome::Browse => {
@@ -919,18 +903,8 @@ impl SchedTasks {
         let Some(d) = self.date.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => datepick::Outcome::Cancel,
-            Event::Blink => {
-                d.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match repriseapp::keys::form_input(&mut d.form, &ev, ctx) {
-                Some(e) => d.event(e),
-                None => return Reply::none(),
-            },
-        };
-        match out {
+        let e = dialog_input(&mut d.form, &ev, ctx);
+        match d.event(e) {
             datepick::Outcome::None => return Reply::none(),
             datepick::Outcome::Redraw => return Reply::redraw(),
             datepick::Outcome::Picked(date) => {
@@ -1011,18 +985,8 @@ impl SchedTasks {
         let Some(o) = self.output.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => output::Outcome::Close,
-            Event::Blink => {
-                o.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match repriseapp::keys::form_input(&mut o.form, &ev, ctx) {
-                Some(e) => o.event(e),
-                None => return Reply::none(),
-            },
-        };
-        match out {
+        let e = dialog_input(&mut o.form, &ev, ctx);
+        match o.event(e) {
             output::Outcome::None => Reply::none(),
             output::Outcome::Redraw => Reply::redraw(),
             output::Outcome::Refresh => {

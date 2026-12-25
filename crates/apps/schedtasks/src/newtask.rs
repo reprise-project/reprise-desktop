@@ -482,8 +482,9 @@ impl NewTaskBox {
                 Ok(t) => return Outcome::Create(t),
                 Err(_) => Outcome::Redraw,
             },
-            // Every pointer move ends here, and `sync` looks the program up on the disk.
+            // Pointer moves and blinks end here, and `sync` looks the program up on the disk.
             form::Event::None => return Outcome::None,
+            form::Event::Redraw => return Outcome::Redraw,
             _ => Outcome::Redraw,
         };
         self.sync();
