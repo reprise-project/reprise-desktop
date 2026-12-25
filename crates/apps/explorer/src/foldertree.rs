@@ -508,10 +508,8 @@ pub type Chain = Vec<(Place, Kids)>;
 /// and its own icon.
 pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 
-/// The file system half of [`fill`], which a host runs off its loop for [`follow_with`]. Icon
-/// files are decoded at `art` (logical px, scale). Of the children the node holds (`held`, from
-/// [`held_children`]), a read one keeps its +, a local drive is read for one, and any other mount
-/// point without one stays bare unread ([`opens`]).
+/// The file system half of [`fill`], for a host's thread. `held` is from [`held_children`]: a mount
+/// point that shows no + there keeps none and is not read. `art` is in logical px, with the scale.
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
@@ -556,22 +554,10 @@ pub fn read_kids(
         _ => kids.extend(subfolders(place, inp).into_iter().map(|(n, p)| (n, p, None))),
     }
     let held: HashMap<&Place, Held> = held.iter().copied().collect();
-    let table = std::cell::OnceCell::new();
-    let local_drive = |dir: &Path| {
-        let table = table.get_or_init(|| {
-            reprisefs::places::mount_devices(
-                &std::fs::read("/proc/self/mounts").unwrap_or_default(),
-            )
-        });
-        local_mount(dir, inp.drives, table)
-    };
     kids.into_iter()
         .map(|(label, p, drive)| {
             let opens = match (held.get(&p), p.path()) {
                 (Some(Held::Read), _) => None,
-                (Some(_), Some(dir)) if mounted(&dir, inp) && local_drive(&dir) => {
-                    Some(has_subfolder(&dir, inp))
-                }
                 (Some(Held::Bare), Some(dir)) if mounted(&dir, inp) => Some(false),
                 _ => Some(opens(&p, inp)),
             };
@@ -584,10 +570,8 @@ pub fn read_kids(
         .collect()
 }
 
-/// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never
-/// answers would hold up its siblings, and opening an empty one drops the +. A reread of its
-/// parent reads it only when it is a local drive ([`read_kids`]). A phone not mounted holds
-/// nothing until it mounts.
+/// A mount point shows a + unread, as one that never answers would hold up its siblings; opening an
+/// empty one drops it.
 fn opens(p: &Place, inp: &Inputs) -> bool {
     *p != Place::RecycleBin
         && !matches!(p, Place::Network(_) | Place::Device { .. })
@@ -596,31 +580,6 @@ fn opens(p: &Place, inp: &Inputs) -> bool {
 
 fn mounted(dir: &Path, inp: &Inputs) -> bool {
     inp.drive_mounts.iter().any(|m| m.as_path() == dir) || reprisefs::listing::is_mount_root(dir)
-}
-
-/// Whether `dir` is where a block device on a local file system is mounted, which a read never
-/// leaves waiting on a server. `table` is [`reprisefs::places::mount_devices`] of the mount table:
-/// the device it gives `dir` last decides, so a second mount of a drive (a btrfs subvolume) is
-/// local and a server mounted over a drive's folder is not. `drives` decides alone for a folder
-/// the table does not hold.
-fn local_mount(
-    dir: &Path,
-    drives: &[reprisefs::places::Drive],
-    table: &[(PathBuf, String)],
-) -> bool {
-    let device = table.iter().rfind(|(m, _)| m == dir).map(|(_, device)| device);
-    (drives.iter()).any(|d| {
-        device.map_or(d.mount == dir, |device| *device == d.device)
-            && d.device.starts_with("/dev/")
-            && !server_device(&d.device)
-            && !reprisefs::places::unlisted_mount(&d.device, &d.fs)
-    })
-}
-
-/// Whether block device `device` is served over the network (Ceph's rbd, nbd), so a read can wait
-/// on a server.
-fn server_device(device: &str) -> bool {
-    ["/dev/rbd", "/dev/nbd"].iter().any(|p| device.starts_with(p))
 }
 
 /// Folder `from` was renamed or moved to `to`: each node standing for it or a place under it
@@ -1398,66 +1357,9 @@ mod tests {
     }
 
     #[test]
-    fn an_opened_empty_drive_shows_a_plus_on_a_reread_only_while_it_holds_a_folder() {
-        let disk = tempfile::tempdir().expect("a temp drive");
-        let drive = drive_at(disk.path(), "/dev/sdb1", "ext4");
-        let volumes = Snapshot::default();
-        let mounts = [disk.path().to_path_buf()];
-        let inp = Inputs {
-            show_hidden: false,
-            drives: std::slice::from_ref(&drive),
-            volumes: &volumes,
-            shares: &[],
-            drive_mounts: &mounts,
-            portable: &[],
-            archives: None,
-        };
-        assert_eq!(
-            plus_through_an_empty_open(&inp, disk.path()),
-            [Some(true), Some(false), Some(false), Some(true), Some(false)],
-            "a + unread, none once opened empty or reread, a + while it holds a folder"
-        );
-    }
-
-    #[test]
-    fn a_second_mount_of_a_local_drive_is_local_and_a_server_backed_device_is_not() {
-        let mounts = b"/dev/sda2 / btrfs rw,subvol=/@ 0 0\n\
-            /dev/sda2 /home btrfs rw,subvol=/@home 0 0\n\
-            /dev/rbd0 /mnt/rbd ext4 rw 0 0\n\
-            /dev/nbd0 /mnt/nbd ext4 rw 0 0\n\
-            nas:/export /mnt/nfs nfs4 rw 0 0\n";
-        let drives = reprisefs::places::drives_from(mounts, &|_| false, &|_| None, &|_| {
-            reprisefs::places::Space::default()
-        });
-        let table = reprisefs::places::mount_devices(mounts);
-        let local = |dir: &str| local_mount(Path::new(dir), &drives, &table);
-        assert!(local("/"), "the root is local");
-        assert!(local("/home"), "a subvolume of the root's device is local");
-        assert!(!local("/mnt/rbd"), "an rbd device waits on its cluster");
-        assert!(!local("/mnt/nbd"), "an nbd device waits on its server");
-        assert!(!local("/mnt/nfs"), "an NFS mount waits on its server");
-        assert!(!local("/mnt/none"), "a folder with no mount is no drive");
-    }
-
-    #[test]
-    fn a_server_mounted_over_a_drives_folder_is_not_local() {
-        let listed = b"/dev/sdb1 /mnt/data ext4 rw 0 0\n";
-        let drives = reprisefs::places::drives_from(listed, &|_| false, &|_| None, &|_| {
-            reprisefs::places::Space::default()
-        });
-        let dir = Path::new("/mnt/data");
-        let over = b"/dev/sdb1 /mnt/data ext4 rw 0 0\nnas:/export /mnt/data nfs4 rw 0 0\n";
-        let table = reprisefs::places::mount_devices(over);
-        assert!(!local_mount(dir, &drives, &table), "the NFS mount on top decides");
-        let table = reprisefs::places::mount_devices(listed);
-        assert!(local_mount(dir, &drives, &table), "the drive alone is local");
-        assert!(local_mount(dir, &drives, &[]), "with no table the drive's own folder is local");
-    }
-
-    #[test]
-    fn an_opened_empty_network_mount_is_not_read_on_a_reread() {
-        let (share_dir, root_dir) =
-            (tempfile::tempdir().expect("a share"), tempfile::tempdir().expect("a root"));
+    fn an_opened_empty_mount_is_not_read_on_a_reread() {
+        let [share_dir, root_dir, disk] =
+            std::array::from_fn(|_| tempfile::tempdir().expect("a mount"));
         let share = reprisefs::netshare::Share {
             name: "public on nas".into(),
             icon: "folder-remote".into(),
@@ -1466,10 +1368,12 @@ mod tests {
             host: "nas".into(),
         };
         let nfs_root = drive_at(root_dir.path(), "nas:/export", "nfs4");
+        let stick = drive_at(disk.path(), "/dev/sdb1", "ext4");
         let volumes = Snapshot::default();
         for (dir, drives, shares) in [
             (share_dir.path(), &[][..], std::slice::from_ref(&share)),
             (root_dir.path(), std::slice::from_ref(&nfs_root), &[][..]),
+            (disk.path(), std::slice::from_ref(&stick), &[][..]),
         ] {
             let mounts = [dir.to_path_buf()];
             let inp = Inputs {

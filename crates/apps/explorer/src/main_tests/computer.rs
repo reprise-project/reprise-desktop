@@ -1155,6 +1155,30 @@ fn a_phones_folder_is_addressed_by_the_phones_name_and_reached_by_it() {
     wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Folder(dcim.clone()));
 }
 
+#[test]
+fn a_drive_opened_empty_has_its_plus_back_once_it_is_shown_with_a_folder() {
+    let stick = tempfile::tempdir().expect("a stick");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    ex.build_tree(&mut ctx);
+    let mut plugged = ex.drives.clone();
+    plugged.push(space_drive(&stick.path().to_string_lossy(), "/dev/sdb1", true));
+    ex.drives_read(plugged, &mut ctx);
+    let drive = Place::Folder(stick.path().to_path_buf());
+    let plus = |ex: &Explorer| {
+        let path = ex.tree_path_of(&drive)?;
+        ex.tree.node(&path).map(|n| n.has_children)
+    };
+    ex.show(drive.clone(), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == drive && plus(ex) == Some(false));
+
+    ex.show(Place::Computer, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Computer);
+    std::fs::create_dir(stick.path().join("made")).expect("mkdir");
+    ex.show(drive.clone(), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| plus(ex) == Some(true));
+}
+
 fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places::Drive {
     reprisefs::places::Drive {
         mount: PathBuf::from(mount),
