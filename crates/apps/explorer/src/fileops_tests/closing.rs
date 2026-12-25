@@ -39,8 +39,11 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
     ex.run(Command::Paste, &mut ctx);
     let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
     ex.pasted(clip, &mut ctx);
+    let held = |ex: &crate::Explorer| {
+        ex.logout_held.as_ref().and_then(|h| reprisebus::mutex::lock(h).clone())
+    };
     ex.hold_logout();
-    assert_eq!(ex.logout_held, Some("Copying files".to_string()));
+    assert_eq!(held(&ex).as_deref(), Some("Copying files"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.put.is_some() {
         assert!(std::time::Instant::now() < deadline, "the copy lands");
@@ -48,7 +51,7 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     ex.hold_logout();
-    assert_eq!(ex.logout_held, None);
+    assert_eq!(held(&ex), None);
 }
 
 #[test]

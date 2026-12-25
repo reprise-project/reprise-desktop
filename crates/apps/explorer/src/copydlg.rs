@@ -4,12 +4,13 @@
 
 use crate::Explorer;
 use repriseapp::{Child, Ctx, Event, PointerInput, Reply, WinId};
+use reprisebus::mutex::lock;
 use reprisefs::progress::Meter;
 use reprisekit::controls::copyprogress::{self, CopyProgress, Kind, Outcome, Phase, SHOW_AFTER};
 use reprisekit::look::Paint;
 use reprisekit::theme::Color;
 use reprisekit::tr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const COPY: WinId = WinId::named("copy progress");
@@ -147,10 +148,16 @@ impl Explorer {
 
     pub(crate) fn hold_logout(&mut self) {
         let reason = self.logout_reason();
-        if reason != self.logout_held {
-            reprisebus::inhibit::hold_logout(reason.as_deref());
-            self.logout_held = reason;
+        if reason.is_none() && self.logout_held.is_none() {
+            return;
         }
+        let held = self.logout_held.get_or_insert_with(|| {
+            let held = Arc::<Mutex<Option<String>>>::default();
+            let asked = Arc::clone(&held);
+            reprisebus::inhibit::on_query_end(move || lock(&asked).clone());
+            held
+        });
+        *lock(held) = reason;
     }
 
     pub(crate) fn show_progress_dialogs(&mut self) {

@@ -697,8 +697,9 @@ pub struct Explorer {
     pub(crate) extract_queue: std::collections::VecDeque<extracting::Batch>,
     /// The whole percent and paused state last put on the task button.
     pub(crate) task_progress: Option<(u32, bool)>,
-    /// The reason the process last held off log off with ([`Explorer::hold_logout`]).
-    pub(crate) logout_held: Option<String>,
+    /// The reason to hold off log off with, `None` until the first job: before it the portal is
+    /// not started for this process ([`Explorer::hold_logout`]).
+    pub(crate) logout_held: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
     /// Finished background jobs (deletes, the bin's Empty) waiting for a wake.
     jobs_tx: std::sync::mpsc::Sender<fileops::JobDone>,
     jobs_rx: std::sync::mpsc::Receiver<fileops::JobDone>,
