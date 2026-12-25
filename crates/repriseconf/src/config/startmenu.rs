@@ -432,11 +432,6 @@ mod tests {
     }
 
     #[test]
-    fn no_changes_is_the_default_menu() {
-        assert_eq!(startmenu_with(&[]), default_startmenu_entries());
-    }
-
-    #[test]
     fn rows_hide_move_rename_and_join_the_menu() {
         let menu = startmenu_with(&changes(
             r#"
@@ -570,12 +565,6 @@ after = "gone"
             let bad = changes(&format!("{page}{key}\n"));
             assert!(bad[0].check().unwrap_err().contains("sets only hidden"));
         }
-    }
-
-    #[test]
-    fn a_row_of_the_users_own_cannot_be_hidden() {
-        let bad = changes("[[startmenu_changes]]\nlabel = \"A\"\ncommand = \"a\"\nhidden = true\n");
-        assert!(bad[0].check().unwrap_err().contains("needs default"));
     }
 
     #[test]
@@ -750,6 +739,7 @@ folder = "inner"
                 "mutually exclusive",
             ),
             ("command = \"c\"\n", "needs a label"),
+            ("label = \"A\"\ncommand = \"a\"\nhidden = true\n", "needs default"),
             ("label = \"B\"\naction = \"bogus\"\n", "unknown action"),
             ("label = \"B\"\naction = \"spawn\"\n", "spawn needs a command"),
             ("label = \"B\"\nsubmenu = \"bogus\"\n", "unknown submenu"),

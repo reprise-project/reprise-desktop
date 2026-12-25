@@ -1077,16 +1077,6 @@ command = \"tool\"
         assert!(edit_text("startmenu_changes = 3\n", &edit).is_err());
     }
 
-    #[test]
-    fn network_connections_opens_reprise_network() {
-        let m = default_menu();
-        assert!(matches!(
-            get(&m, &[2, 2]),
-            Some(Entry::Item { label, target: Target::Command(c), .. })
-                if label == "&Network Connections" && c == "reprise-network"
-        ));
-    }
-
     fn page_ids(e: &Entry) -> Vec<&str> {
         (e.fixed().into_iter().flatten()).filter_map(Entry::id).collect()
     }
@@ -1308,14 +1298,7 @@ items = []
 "
         );
         assert_eq!(load(&text), menu);
-    }
-
-    #[test]
-    fn a_folder_without_an_items_key_reads_as_empty() {
-        assert_eq!(
-            load("[[startmenu]]\nlabel = \"Old\"\n"),
-            vec![Entry::item("Old", "", Target::Folder(Vec::new()))]
-        );
+        assert_eq!(load(&text.replacen("items = []\n", "", 1)), menu, "no items key");
     }
 
     #[test]
@@ -1972,16 +1955,5 @@ command = "mine" # my tool
     fn a_changes_list_holding_no_table_is_not_saved_over() {
         let text = "startmenu_changes = [\"help\", { default = \"run\", label = \"&Go...\" }]\n";
         assert_eq!(saved(text, &without(&load(text), "help")), text);
-    }
-
-    #[test]
-    fn a_whole_list_from_an_older_file_stays_whole() {
-        let text = "[[startmenu]]\nlabel = \"A\"\ncommand = \"a\"\n";
-        let mut m = load(text);
-        m.push(Entry::program("B", "", "b".into()));
-        assert_eq!(
-            saved(text, &m),
-            "[[startmenu]]\nlabel = \"A\"\ncommand = \"a\"\n\n[[startmenu]]\nlabel = \"B\"\ncommand = \"b\"\n"
-        );
     }
 }

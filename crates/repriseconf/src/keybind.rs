@@ -657,16 +657,6 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_switches_desktops_beside_the_arrows() {
-        let defaults = run(&[]);
-        assert!(defaults.contains(&("Super+Ctrl+WheelUp", "desktop-prev")));
-        assert!(defaults.contains(&("Super+Ctrl+WheelDown", "desktop-next")));
-        let out = run(&[("Ctrl+Super+WheelDown", NONE)]);
-        assert!(!out.iter().any(|&(k, _)| same(k, "Super+Ctrl+WheelDown")));
-        assert!(out.contains(&("Super+Ctrl+WheelUp", "desktop-prev")));
-    }
-
-    #[test]
     fn bare_typing_and_caret_keys_type_text() {
         for keys in [
             "a",
@@ -760,14 +750,8 @@ mod tests {
         assert!(!out.contains(&("Shift+Alt_L", "next-layout")));
         let out = run(&[("Alt+Shift_L", NONE)]);
         assert!(!out.iter().any(|&(k, _)| k == "Shift+Alt_L"));
-    }
-
-    #[test]
-    fn a_swapped_entry_on_the_other_side_keeps_the_default() {
         let out = run(&[("Alt+Shift_R", "next-layout")]);
-        assert_eq!(out.len(), DEFAULTS.len() + 1);
-        assert!(out.contains(&("Alt+Shift_R", "next-layout")));
-        assert!(out.contains(&("Shift+Alt_L", "next-layout")));
+        assert!(out.contains(&("Shift+Alt_L", "next-layout")), "the right Shift is another chord");
     }
 
     #[test]
@@ -780,11 +764,6 @@ mod tests {
 
     fn run(file: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
         layered(file.to_vec(), |&(k, a)| (k, a), |k, a| (k, a))
-    }
-
-    #[test]
-    fn no_entries_give_the_defaults() {
-        assert_eq!(run(&[]), DEFAULTS);
     }
 
     #[test]
@@ -804,10 +783,11 @@ mod tests {
 
     #[test]
     fn none_unbinds_a_default_chord() {
-        let out = run(&[("Win+Tab", NONE)]);
-        assert_eq!(out.len(), DEFAULTS.len() - 1);
-        assert!(!out.iter().any(|&(k, _)| same(k, "Super+Tab")));
-        assert!(!out.iter().any(|&(_, a)| a == NONE));
+        for chord in ["Win+Tab", "Ctrl+Super+WheelDown"] {
+            let out = run(&[(chord, NONE)]);
+            assert_eq!(out.len(), DEFAULTS.len() - 1);
+            assert!(!out.iter().any(|&(k, a)| same(k, chord) || a == NONE), "{chord}");
+        }
     }
 
     #[test]

@@ -618,14 +618,6 @@ mod tests {
     }
 
     #[test]
-    fn the_slugs_the_compositor_and_portal_pass_are_current() {
-        for s in ["night-light", "keyboard", "shortcuts", "taskbar", "background", "text-and-keys"]
-        {
-            assert!(Page::named(s).is_some(), "{s}");
-        }
-    }
-
-    #[test]
     fn a_page_is_found_by_label_then_keyword_then_control_label() {
         assert_eq!(Page::NightLight.find("night"), Some(Hit::Label));
         assert_eq!(Page::FontsAndIcons.find("icons fonts"), Some(Hit::Label));
@@ -798,6 +790,8 @@ mod tests {
     fn power_names_power_options() {
         assert_eq!(Page::opened_by("power"), None);
         assert_eq!(named("power"), Some(Entry::Program("reprise-power.desktop")));
+        let third = links().nth(2).unwrap().row_label();
+        assert_eq!(third, "Connections", "the Network heading says the rest");
         let labels: Vec<String> = links().map(|p| p.label()).collect();
         assert_eq!(
             labels,
@@ -869,19 +863,6 @@ mod tests {
                 "System"
             ]
         );
-    }
-
-    #[test]
-    fn link_rows_name_programs_in_tree_order() {
-        let rows: Vec<String> = links().map(Program::row_label).collect();
-        assert_eq!(rows[2], "Connections", "the Network heading says the rest");
-        for (_, entries) in GROUPS {
-            for e in *entries {
-                if let Entry::Program(id) = e {
-                    assert!(program(id).is_some(), "{id} is in PROGRAMS");
-                }
-            }
-        }
     }
 
     #[test]

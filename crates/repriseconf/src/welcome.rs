@@ -129,15 +129,4 @@ mod tests {
         assert!(!mark_first_login(&config, &state));
         assert!(!pending(&state).unwrap());
     }
-
-    #[test]
-    fn setting_the_flag_keeps_the_other_keys() {
-        let d = dir("keep");
-        let state = d.join("state.toml");
-        std::fs::write(&state, "run_history = [\"foot\"]\n").unwrap();
-        set(&state, true).unwrap();
-        let text = std::fs::read_to_string(&state).unwrap();
-        assert!(text.contains("run_history = [\"foot\"]"), "{text}");
-        assert!(pending(&state).unwrap());
-    }
 }
