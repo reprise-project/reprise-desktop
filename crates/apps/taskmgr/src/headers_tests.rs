@@ -237,10 +237,7 @@ fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width(
     pages::follow_form(&mut t, &ctx);
     assert_eq!(t.svc.cols.order.last(), Some(&SvcCol::Description));
     assert_eq!(width(&t, SvcCol::Name), spec(SvcCol::Name).width);
-    assert!(
-        width(&t, SvcCol::Description) > spec(SvcCol::Description).width,
-        "Description fills again"
-    );
+    assert!(width(&t, SvcCol::Description) > spec(SvcCol::Description).width);
     assert_eq!(width(&t, SvcCol::Group), 111, "and so does a toggle");
 }
 
