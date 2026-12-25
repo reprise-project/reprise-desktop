@@ -599,22 +599,14 @@ impl App for Viewer {
         kids.extend(self.error.child(&self.dialog_text, &self.forms));
         kids.extend(self.printing.children());
         if self.find.is_some() {
-            kids.push(Child {
-                id: FIND,
-                title: reprisekit::kit_tr!("find-title"),
-                size: self.forms.text.size(reprisekit::controls::finddlg::FIND_CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            kids.push(Child::sheet(
+                FIND,
+                reprisekit::kit_tr!("find-title"),
+                self.forms.text.size(reprisekit::controls::finddlg::FIND_CLIENT),
+            ));
         }
         if let Some(d) = &self.open {
-            kids.push(Child {
-                id: OPEN,
-                title: tr!("title-open"),
-                size: d.client(),
-                fixed: false,
-                modal: true,
-            });
+            kids.push(Child::resizable(OPEN, tr!("title-open"), d.client()));
         }
         kids.extend(self.about.child(&self.forms));
         kids.extend(self.password_child());
