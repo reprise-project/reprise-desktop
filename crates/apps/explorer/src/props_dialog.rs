@@ -539,10 +539,6 @@ impl Props {
         self.robots.map(|read| self.adv.unwrap_or(read))
     }
 
-    pub fn title(&self) -> String {
-        tr!("props-dialog-title", caption = self.caption.as_str())
-    }
-
     pub fn size(&self) -> (i32, i32) {
         self.sheet.size
     }
