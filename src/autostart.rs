@@ -5,20 +5,16 @@
 //! in place), so its reap is its scope's end. One that exits with status 0 (its Exit item) stays
 //! gone, as does one that ends while the session does, or more than [`RESTARTS`] times within
 //! [`RESTART_WINDOW`]. A restart reads the entries again, so a removed or hidden one stays gone.
-//! The crash restart re-execs in place, so helpers that outlived the crash are still children and
-//! are watched again ([`surviving`]).
 //!
 //! Bluetooth, Power and Printers start only once there is something for them ([`needed`]).
 
 pub(crate) mod needed;
 
 use crate::compositor::State;
-use crate::fsjobs::Queue;
 use crate::spawn::Ended;
 use reprisefs::autostart::{Entry, opens_at_login};
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -84,21 +80,13 @@ fn start_within(
         let session = reprisefs::scope::launch_session();
         let session = session.as_deref();
         let mut started = Vec::new();
-        let children = launch_left(
-            &run,
-            after_crash,
-            session,
-            running_scopes,
-            children,
-            DYING_GRACE,
-            |e| started.extend(launch(e, &terminal, &env).map(|pid| (pid, e.clone()))),
-        );
-        let kept = surviving(&run, &children, &started, &terminal);
-        started.extend(kept);
+        launch_left(&run, after_crash, session, running_scopes, DYING_GRACE, |e| {
+            started.extend(launch(e, &terminal, &env).map(|pid| (pid, e.clone())))
+        });
         // The restore starts none of what the login left out either.
         run.extend(idle);
         Box::new(move |state: &mut State| {
-            let early = state.helpers.started(token, started, Instant::now());
+            let early = state.helpers.started(token, started);
             helpers_ended(state, &early);
             needed::wait_for(state, waiting);
             crate::session::restore(state, &run)
@@ -112,9 +100,6 @@ const RESTART_WINDOW: Duration = Duration::from_secs(60);
 /// helpers before the compositor reads its SIGTERM) and for a killed applet's bus name to be free.
 const RESTART_DELAY: Duration = Duration::from_secs(1);
 const EARLY_ENDS: usize = 64;
-/// A helper's end follows its exec, which comes just before the start job's answer, so an older end
-/// is a stray child's whose pid may be reused.
-const EARLY_AGE: Duration = crate::fsjobs::START_WAIT;
 
 #[derive(Debug)]
 pub struct Helpers {
@@ -124,7 +109,7 @@ pub struct Helpers {
     /// One clone per start job in flight.
     starts: Arc<()>,
     /// Ends that came while a start job was in flight, of what may be helpers it started.
-    early: Vec<(Ended, Instant)>,
+    early: Vec<Ended>,
     /// With nothing to do yet ([`needed`]).
     waiting: Vec<Entry>,
     /// Where [`needed`] finds `/sys` and `/etc`.
@@ -169,27 +154,19 @@ impl Helpers {
 
     /// Watches what the start job holding `token` started; returns the ends that came before it, to
     /// go through again.
-    fn started(&mut self, token: Arc<()>, started: Vec<(u32, Entry)>, now: Instant) -> Vec<Ended> {
+    fn started(&mut self, token: Arc<()>, started: Vec<(u32, Entry)>) -> Vec<Ended> {
         drop(token);
         for (pid, e) in started {
             self.watch(pid, e);
         }
-        self.drop_old_ends(now);
-        std::mem::take(&mut self.early).into_iter().map(|(end, _)| end).collect()
-    }
-
-    fn drop_old_ends(&mut self, now: Instant) {
-        self.early.retain(|(_, at)| now.saturating_duration_since(*at) < EARLY_AGE);
+        std::mem::take(&mut self.early)
     }
 
     /// The entry to start again for `ended`.
     fn ended(&mut self, ended: Ended, now: Instant) -> Option<Entry> {
         let Some(at) = self.running.iter().position(|(pid, _)| *pid == ended.pid) else {
-            if self.starting() {
-                self.drop_old_ends(now);
-                if self.early.len() < EARLY_ENDS {
-                    self.early.push((ended, now));
-                }
+            if self.starting() && self.early.len() < EARLY_ENDS {
+                self.early.push(ended);
             }
             return None;
         };
@@ -226,69 +203,27 @@ pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
     }
 }
 
-/// The scan may wait on the home folder and the user manager, so it runs on a job thread.
+/// The scan and the start may wait on a folder and the user manager, so both run on a job thread.
 fn restart(state: &mut State, e: Entry) {
+    if session_ending() {
+        log::info!("{} stays gone, the session ends", e.id);
+        return;
+    }
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
-    let reread = state.helpers.reread;
+    let (reread, start) = (state.helpers.reread, state.helpers.start);
+    let (terminal, env) = (state.config.terminal.clone(), state.env.clone());
+    let token = state.helpers.begin_start();
     state.spawn_job(move || {
         let fresh = reread(&desktops).into_iter().find(|f| f.id == e.id);
+        if fresh.is_none() {
+            log::info!("{} no longer starts here; it stays gone", e.id);
+        }
+        let started = fresh.and_then(|e| Some((start(&e, &terminal, &env)?, e)));
         Box::new(move |state: &mut State| {
-            let Some(e) = fresh else {
-                log::info!("autostart: {} no longer starts here; it stays gone", e.id);
-                return;
-            };
-            if session_ending() {
-                log::info!("autostart: {} stays gone, the session ends", e.id);
-                return;
-            }
-            start_again(state, e);
+            let early = state.helpers.started(token, started.into_iter().collect());
+            helpers_ended(state, &early);
         })
     });
-}
-
-/// Runs on a folder-start thread: the entry's `Path=` may be on a mount that does not answer. One
-/// that waits past [`crate::fsjobs::START_WAIT`] for a thread stays gone.
-fn start_again(state: &mut State, e: Entry) {
-    let start = state.helpers.start;
-    let token = state.helpers.begin_start();
-    let (terminal, env) = (state.config.terminal.clone(), state.env.clone());
-    let (asked, wait) = (Instant::now(), state.fsjobs.start_wait());
-    let (id, late) = (e.id.clone(), e.id.clone());
-    state.fsjobs.drop_unwanted();
-    let queued = state.spawn_queued(
-        Queue::FolderStarts,
-        move || {
-            let pid = start(&e, &terminal, &env);
-            Box::new(move |state: &mut State| {
-                let started = match pid {
-                    Some(_) if session_ending() => {
-                        log::info!("autostart: {} started as the session ends; not watched", e.id);
-                        Vec::new()
-                    }
-                    Some(pid) => vec![(pid, e)],
-                    None => Vec::new(),
-                };
-                let early = state.helpers.started(token, started, Instant::now());
-                helpers_ended(state, &early);
-            })
-        },
-        Box::new(move || {
-            if session_ending() {
-                log::info!(
-                    "autostart: {late} waits for a start thread as the session ends; it stays gone"
-                );
-                return false;
-            }
-            let wanted = asked.elapsed() < wait;
-            if !wanted {
-                log::warn!("autostart: {late} waited {wait:?} for a start thread; it stays gone");
-            }
-            wanted
-        }),
-    );
-    if !queued {
-        log::error!("autostart: {id}: no thread to start it on");
-    }
 }
 
 /// The session's end cannot be called off, or a signal ending it waits.
@@ -331,103 +266,28 @@ fn to_launch<'a>(run: &'a [Entry], running: &[String], session: Option<&str>) ->
         .collect()
 }
 
-/// `unit` is the one its cgroup ends in.
-#[derive(Debug)]
-struct Child {
-    pid: u32,
-    unit: String,
-    argv: Vec<OsString>,
-}
-
-/// The helpers of `run` that outlived a crash, each with its child: the one in an app scope of its
-/// id that runs its command, since a window of the same id (Sounds) runs another. A zombie has no
-/// command left; one in the scope stands in, so its pending end restarts the helper.
-fn surviving(
-    run: &[Entry],
-    children: &[Child],
-    launched: &[(u32, Entry)],
-    terminal: &str,
-) -> Vec<(u32, Entry)> {
-    run.iter()
-        .filter(|e| !launched.iter().any(|(_, l)| l.id == e.id))
-        .filter_map(|e| {
-            let app = reprisefs::apps::AppId::new(&e.id)?;
-            let exec = e.argv(terminal).ok()?;
-            let in_scope = |c: &&Child| reprisefs::scope::is_app_scope(&c.unit, &app);
-            let child = (children.iter().filter(in_scope))
-                .find(|c| same_command(&c.argv, &exec))
-                .or_else(|| children.iter().filter(in_scope).find(|c| c.argv.is_empty()))?;
-            Some((child.pid, e.clone()))
-        })
-        .collect()
-}
-
-/// Compares the program by its file name.
-fn same_command(running: &[OsString], exec: &[OsString]) -> bool {
-    let name = |a: &OsString| std::path::Path::new(a).file_name().map(OsString::from);
-    match (running.split_first(), exec.split_first()) {
-        (Some((r, rargs)), Some((e, eargs))) => name(r) == name(e) && rargs == eargs,
-        _ => false,
-    }
-}
-
-/// Zombies, with no command line, included.
-fn children() -> Vec<Child> {
-    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
-        return Vec::new();
-    };
-    let mut pids: Vec<u32> = Vec::new();
-    for task in tasks.flatten() {
-        let path = task.path().join("children");
-        match std::fs::read_to_string(&path) {
-            Ok(c) => pids.extend(c.split_whitespace().filter_map(|p| p.parse::<u32>().ok())),
-            Err(e) => log::debug!("autostart: {}: {e}", path.display()),
-        }
-    }
-    pids.into_iter()
-        .filter_map(|pid| {
-            let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
-            let unit = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
-            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-            let argv = (cmdline.split(|b| *b == 0))
-                .filter(|a| !a.is_empty())
-                .map(|a| std::ffi::OsStr::from_bytes(a).to_os_string())
-                .collect();
-            Some(Child { pid, unit: unit.rsplit('/').next()?.to_string(), argv })
-        })
-        .collect()
-}
-
 /// After a crash, an entry whose app scope of `session` is in `list()` starts only if that scope is
-/// gone after `grace`, which a program still exiting gets. Returns `scan()`, taken before the first
-/// `list()`: a child that ends after it either loses its scope by the second `list()` and starts
-/// again, or is in the scan. A zombie whose scope went by then is dropped.
+/// gone after `grace`, which a program still exiting gets.
 fn launch_left(
     run: &[Entry],
     after_crash: bool,
     session: Option<&str>,
     list: impl Fn() -> Vec<String>,
-    scan: impl FnOnce() -> Vec<Child>,
     grace: Duration,
     mut launch: impl FnMut(&Entry),
-) -> Vec<Child> {
+) {
     if !after_crash {
-        run.iter().for_each(launch);
-        return Vec::new();
+        return run.iter().for_each(launch);
     }
-    let mut children = scan();
     let first = to_launch(run, &list(), session);
     let waiting: Vec<Entry> =
         run.iter().filter(|e| !first.iter().any(|f| f.id == e.id)).cloned().collect();
     first.into_iter().for_each(&mut launch);
     if waiting.is_empty() {
-        return Vec::new();
+        return;
     }
     std::thread::sleep(grace);
-    let listed = list();
-    to_launch(&waiting, &listed, session).into_iter().for_each(launch);
-    children.retain(|c| !c.argv.is_empty() || listed.contains(&c.unit));
-    children
+    to_launch(&waiting, &list(), session).into_iter().for_each(launch);
 }
 
 /// None when the user manager does not answer within [`LIST_LIMIT`], so every entry starts.
@@ -674,11 +534,7 @@ mod tests {
                 got.borrow_mut().push("(list)".to_string());
                 listings.borrow_mut().next().expect("one listing more than expected")
             };
-            let scan = || {
-                got.borrow_mut().push("(scan)".to_string());
-                Vec::new()
-            };
-            launch_left(&run, after_crash, None, list, scan, Duration::ZERO, |e| {
+            launch_left(&run, after_crash, None, list, Duration::ZERO, |e| {
                 got.borrow_mut().push(e.id.clone())
             });
             got.into_inner()
@@ -686,110 +542,18 @@ mod tests {
         assert_eq!(launched(false, vec![]), ["syncthing", "a"], "a login lists nothing");
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![]]),
-            ["(scan)", "(list)", "a", "(list)", "syncthing"],
-            "the scope went during the grace; the children are read before it is first looked at"
+            ["(list)", "a", "(list)", "syncthing"],
+            "the scope went during the grace"
         );
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![scope]]),
-            ["(scan)", "(list)", "a", "(list)"],
+            ["(list)", "a", "(list)"],
             "the scope still runs"
         );
         assert_eq!(
             launched(true, vec![vec![]]),
-            ["(scan)", "(list)", "syncthing", "a"],
+            ["(list)", "syncthing", "a"],
             "no scope, no second listing"
-        );
-    }
-
-    #[test]
-    fn after_a_crash_a_zombie_stands_in_for_the_helper_only_while_its_scope_is_listed() {
-        let run = [helper("reprise-sound")];
-        let window = "app-reprise-reprise\\x2dsound-s3x7x2x0.scope";
-        let watched = |children: Vec<Child>, second: &[&str]| -> Vec<u32> {
-            let listings = std::cell::RefCell::new(
-                [vec![SOUND_SCOPE.to_string()], (second.iter()).map(|u| u.to_string()).collect()]
-                    .into_iter(),
-            );
-            let list = || listings.borrow_mut().next().unwrap();
-            let kept = launch_left(
-                &run,
-                true,
-                None,
-                list,
-                || children,
-                Duration::ZERO,
-                |e| panic!("{} started again", e.id),
-            );
-            (surviving(&run, &kept, &[], "foot").into_iter()).map(|(pid, _)| pid).collect()
-        };
-        let zombie = child(44, SOUND_SCOPE, &[]);
-        assert_eq!(watched(vec![zombie], &[SOUND_SCOPE]), [44]);
-        let old_tray = child(43, SOUND_SCOPE, &["reprise-sound", "--old-tray"]);
-        let window_zombie = child(45, window, &[]);
-        assert_eq!(
-            watched(vec![old_tray, window_zombie], &[SOUND_SCOPE]),
-            [0u32; 0],
-            "a window's zombie whose scope went is no helper"
-        );
-    }
-
-    fn child(pid: u32, unit: &str, argv: &[&str]) -> Child {
-        Child { pid, unit: unit.into(), argv: argv.iter().map(OsString::from).collect() }
-    }
-
-    const SOUND_SCOPE: &str = "app-reprise-reprise\\x2dsound-s3x1ax2x0.scope";
-
-    #[test]
-    fn after_a_crash_the_helper_is_the_child_running_its_command_not_a_window_of_its_id() {
-        let run = [helper("reprise-sound")];
-        let children = [
-            child(40, "app-reprise-foot-s3x1x2x0.scope", &["foot"]),
-            child(41, SOUND_SCOPE, &["/usr/local/bin/reprise-sound"]),
-            child(43, SOUND_SCOPE, &["/usr/local/bin/reprise-sound", "--tray"]),
-        ];
-        let got: Vec<(u32, String)> = surviving(&run, &children, &[], "foot")
-            .into_iter()
-            .map(|(pid, e)| (pid, e.id))
-            .collect();
-        assert_eq!(got, [(43, "reprise-sound".to_string())], "the tray, not Sounds");
-        assert!(
-            surviving(&run, &children[..2], &[], "foot").is_empty(),
-            "the Sounds window alone is no helper"
-        );
-    }
-
-    #[test]
-    fn after_a_crash_a_zombie_in_the_helpers_scope_is_watched_when_no_child_runs_its_command() {
-        let run = [helper("reprise-sound")];
-        let zombie = child(44, SOUND_SCOPE, &[]);
-        let tray = child(43, SOUND_SCOPE, &["reprise-sound", "--tray"]);
-        let pids = |children: &[Child]| -> Vec<u32> {
-            (surviving(&run, children, &[], "foot").into_iter()).map(|(pid, _)| pid).collect()
-        };
-        assert_eq!(pids(&[zombie, tray]), [43], "the tray before a zombie");
-        let zombie = child(44, SOUND_SCOPE, &[]);
-        let foot = child(45, "app-reprise-foot-s3x1x2x0.scope", &[]);
-        assert_eq!(pids(&[foot, zombie]), [44], "the zombie in its scope");
-    }
-
-    #[test]
-    fn after_a_crash_a_helper_started_again_is_watched_only_as_its_new_pid() {
-        let run = [helper("reprise-sound"), helper("reprise-polkit")];
-        let tray = ["reprise-sound", "--tray"];
-        let children = [
-            child(41, SOUND_SCOPE, &tray),
-            child(50, "app-reprise-reprise\\x2dsound-s3x9x2x0.scope", &tray),
-            child(42, "app-reprise-reprise\\x2dpolkit-s3x1ax2x0.scope", &tray),
-        ];
-        let launched = [(50, run[0].clone())];
-        let got: Vec<(u32, String)> = surviving(&run, &children, &launched, "foot")
-            .into_iter()
-            .map(|(pid, e)| (pid, e.id))
-            .collect();
-        assert_eq!(
-            got,
-            [(42, "reprise-polkit".to_string())],
-            "the relaunched sound tray is watched through its launch alone"
         );
     }
 
@@ -953,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_starts_its_helper_on_a_start_thread_and_watches_it_in_the_answer() {
+    fn a_restart_starts_its_helper_off_the_loop_and_watches_it_in_the_answer() {
         static HELD: Held = Held::new();
         let mut h = restarting(|_, _, _| HELD.start());
         h.until("the start begins", |_| HELD.began());
@@ -970,18 +734,6 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_whose_start_answers_after_the_session_ends_watches_nothing() {
-        static HELD: Held = Held::new();
-        let mut h = restarting(|_, _, _| HELD.start());
-        h.until("the start begins", |_| HELD.began());
-        crate::crash::ending();
-        HELD.let_go();
-        h.until("the answer", |s| !s.helpers.starting());
-        crate::crash::not_ending();
-        assert!(watched(&h).is_empty(), "nothing watched");
-    }
-
-    #[test]
     fn a_restarted_helper_that_ends_before_its_start_answers_starts_again() {
         static HELD: Held = Held::new();
         let mut h = restarting(|_, _, _| HELD.start());
@@ -995,60 +747,15 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_waiting_for_a_thread_as_the_session_ends_is_dropped() {
-        static HELD: Held = Held::new();
-        HELD.let_go();
-        let mut h = restarting(|_, _, _| HELD.start());
-        h.state.fsjobs.hold(Queue::FolderStarts, true);
-        h.until("the start waits", |s| s.fsjobs.waiting(Queue::FolderStarts) == 1);
-        crate::crash::ending();
-        h.state.fsjobs.hold(Queue::FolderStarts, false);
-        crate::crash::not_ending();
-        assert!(h.state.fsjobs.idle(Queue::FolderStarts), "the start is dropped");
-        h.wait_out(100);
-        assert!(!HELD.began(), "nothing started");
-        assert!(!h.state.helpers.starting(), "no start in flight");
-    }
-
-    #[test]
-    fn a_restart_that_waited_past_the_start_wait_is_dropped() {
-        static HELD: Held = Held::new();
-        HELD.let_go();
-        let mut h = restarting(|_, _, _| HELD.start());
-        h.state.fsjobs.start_wait = Some(Duration::ZERO);
-        h.state.fsjobs.hold(Queue::FolderStarts, true);
-        h.until("the start waits", |s| s.fsjobs.waiting(Queue::FolderStarts) == 1);
-        h.state.fsjobs.hold(Queue::FolderStarts, false);
-        assert!(h.state.fsjobs.idle(Queue::FolderStarts), "the late start is dropped");
-        h.wait_out(100);
-        assert!(!HELD.began(), "nothing started");
-        assert!(watched(&h).is_empty(), "nothing watched");
-    }
-
-    #[test]
     fn a_helper_that_ends_before_the_login_job_watches_it_is_still_seen() {
         let mut helpers = Helpers::default();
         let token = helpers.begin_start();
         assert_eq!(helpers.ended(killed(7), Instant::now()), None);
-        let early = helpers.started(token, vec![(7, helper("reprise-sound"))], Instant::now());
+        let early = helpers.started(token, vec![(7, helper("reprise-sound"))]);
         assert_eq!(early, [killed(7)]);
         assert!(helpers.ended(killed(7), Instant::now()).is_some());
         assert_eq!(helpers.ended(killed(8), Instant::now()), None);
         assert!(helpers.early.is_empty(), "kept only while the job runs");
-    }
-
-    #[test]
-    fn an_end_kept_past_the_early_age_is_not_passed_on() {
-        let mut helpers = Helpers::default();
-        let _stuck = helpers.begin_start();
-        let t = Instant::now();
-        for pid in 0..EARLY_ENDS as u32 {
-            helpers.ended(killed(100 + pid), t);
-        }
-        let token = helpers.begin_start();
-        assert_eq!(helpers.ended(killed(7), t + EARLY_AGE), None);
-        let early = helpers.started(token, Vec::new(), t + EARLY_AGE);
-        assert_eq!(early, [killed(7)], "only the fresh end once the old ones aged out");
     }
 
     #[test]

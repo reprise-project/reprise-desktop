@@ -51,7 +51,7 @@ pub enum Queue {
     Actions,
     /// Starts Explorer asked for and checks of a pin's program.
     Starts,
-    /// Starts in a working folder and autostart's restarts.
+    /// Starts in a working folder.
     FolderStarts,
     /// Reads of a drop's data, which wait on the dragging program.
     Drops,
