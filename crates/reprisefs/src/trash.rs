@@ -3579,7 +3579,8 @@ mod tests {
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
         let home = Bins::new(drive.join("Trash"), Vec::new());
-        let tries: [(&Path, &dyn Fn((u64, u64)) -> io::Result<Trashed>); 3] = [
+        type Bin<'a> = &'a dyn Fn((u64, u64)) -> io::Result<Trashed>;
+        let tries: [(&Path, Bin); 3] = [
             (&root, &|id| bins.trash_held((dir.as_fd(), &name), &src, id)),
             (&root, &|id| bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id)),
             (&home.home, &|_| home.trash_only(&src, None)),
