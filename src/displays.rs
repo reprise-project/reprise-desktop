@@ -357,7 +357,6 @@ pub fn report(state: &mut State, r: DisplayReport) {
     if state.displays.report(&r) {
         changed(state, before);
     }
-    crate::power::displays_read(state);
     let jobs = state.displays.retry(Instant::now(), false);
     send(state, jobs);
     schedule_retry(state);

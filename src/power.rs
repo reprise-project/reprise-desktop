@@ -2,7 +2,6 @@
 //! inhibitor holds off for the config's actions, and the logind session's lock signals and hints.
 
 use std::os::fd::OwnedFd;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reprisebus::On;
@@ -48,9 +47,6 @@ const HINT_RETRY: Duration = Duration::from_secs(5);
 /// drops out briefly) time to show up.
 /// logind's `HoldoffTimeoutSec` default.
 const LID_GRACE: Duration = Duration::from_secs(30);
-
-/// Under `$XDG_RUNTIME_DIR`: the darkened panels, one `connector level` per line.
-const DARKENED_RECORD: &str = "reprise-darkened";
 
 pub(crate) enum Report {
     OnBattery(bool),
@@ -133,10 +129,6 @@ pub struct PowerState {
     lid_timer: Option<RegistrationToken>,
     /// The internal panels a shut lid darkened under remote control, with the brightness each had.
     darkened: Vec<(String, u8)>,
-    /// Where `darkened` is kept, so a compositor started after a crash brings the panels back.
-    record: Option<PathBuf>,
-    /// The record a previous compositor left, each panel restored once it reads 0.
-    left_dark: Vec<(String, u8)>,
     /// What `remote_control_changed` last saw of `State::remote_controlled`.
     remote: bool,
     /// A remote client works in another session on this machine (`remote_elsewhere`).
@@ -856,9 +848,6 @@ pub fn outputs_changed(state: &mut State) {
 }
 
 pub fn setup(state: &mut State) {
-    let record = std::env::var_os("XDG_RUNTIME_DIR").map(|d| Path::new(&d).join(DARKENED_RECORD));
-    state.power.left_dark = record.as_deref().map(read_record).unwrap_or_default();
-    state.power.record = record;
     let tx = on_loop(&state.handle, "power", report);
     let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
     let seat = crate::loginlink::greeter_seat_path();
@@ -1073,78 +1062,32 @@ fn darken_panels(state: &mut State) {
     let panels: Vec<(String, u8)> = (state.displays.list.iter())
         .filter(|d| d.internal && !state.power.darkened.iter().any(|(c, _)| *c == d.connector))
         .filter_map(|d| match d.level(Value::Brightness) {
-            Level::At(level) => Some((d.connector.clone(), level)),
-            Level::Unread | Level::Fixed => None,
+            Level::At(level) if level > 0 => Some((d.connector.clone(), level)),
+            _ => None,
         })
         .collect();
     for (connector, level) in panels {
         crate::displays::darken(state, &connector, Value::Brightness);
         state.power.darkened.push((connector, level));
     }
-    save_record(state);
 }
 
 fn restore_panels(state: &mut State) {
     for (connector, level) in std::mem::take(&mut state.power.darkened) {
         crate::displays::set(state, &connector, Value::Brightness, level);
     }
-    save_record(state);
 }
 
-/// A display reading came in: a panel the record left dark comes back to its level if it reads
-/// 0, and leaves the record if it reads anything else.
-pub fn displays_read(state: &mut State) {
-    if state.power.left_dark.is_empty() {
-        return;
-    }
-    let mut back = Vec::new();
-    state.power.left_dark.retain(|(connector, level)| {
-        let read = (state.displays.list.iter())
-            .find(|d| d.connector == *connector)
-            .map(|d| d.level(Value::Brightness));
-        match read {
-            Some(Level::At(0)) => back.push((connector.clone(), *level)),
-            Some(Level::At(_) | Level::Fixed) => {}
-            None | Some(Level::Unread) => return true,
-        }
-        false
-    });
-    for (connector, level) in back {
-        log::info!("power: {connector} was left dark; back to {level}%");
-        crate::displays::set(state, &connector, Value::Brightness, level);
-    }
-    save_record(state);
-}
-
-fn save_record(state: &State) {
-    let Some(path) = &state.power.record else {
-        return;
-    };
-    let panels: String = (state.power.darkened.iter())
-        .chain(&state.power.left_dark)
-        .map(|(connector, level)| format!("{connector} {level}\n"))
+/// As the lid opens: a panel still at 0 was left dark by a compositor that crashed, its level lost.
+fn light_panels(state: &mut State) {
+    restore_panels(state);
+    let dark: Vec<String> = (state.displays.list.iter())
+        .filter(|d| d.internal && d.level(Value::Brightness) == Level::At(0))
+        .map(|d| d.connector.clone())
         .collect();
-    let saved = if panels.is_empty() {
-        std::fs::remove_file(path).or_else(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => Ok(()),
-            _ => Err(e),
-        })
-    } else {
-        std::fs::write(path, panels)
-    };
-    if let Err(e) = saved {
-        log::warn!("power: {}: {e}", path.display());
+    for connector in dark {
+        crate::displays::set(state, &connector, Value::Brightness, 50);
     }
-}
-
-fn read_record(path: &Path) -> Vec<(String, u8)> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    (text.lines())
-        .filter_map(|l| {
-            let (connector, level) = l.split_once(' ')?;
-            Some((connector.to_string(), level.parse().ok()?))
-        })
-        .collect()
 }
 
 /// The lid's closing runs `[power] lid_close` (docked, the external output carries on); its
@@ -1183,7 +1126,7 @@ pub fn switch_toggled(state: &mut State, switch: Option<Switch>, st: SwitchState
 
 fn lid_opened(state: &mut State) {
     state.power.lid_closed = false;
-    restore_panels(state);
+    light_panels(state);
     if let Some(t) = state.power.lid_timer.take() {
         state.handle.remove(t);
     }
@@ -1223,7 +1166,7 @@ fn greeter_lid(state: &mut State, closed: bool) {
     state.power.greeter_lid_closed = closed;
     match closed {
         true => remote_lid(state),
-        false => restore_panels(state),
+        false => light_panels(state),
     }
 }
 
@@ -1826,8 +1769,8 @@ mod tests {
         use std::sync::mpsc::Receiver;
 
         use super::super::{
-            Call, Report, calls_but_hints, capture_calls, lid_grace_over, read_record,
-            remote_elsewhere_changed, report, switch_toggled,
+            Call, Report, calls_but_hints, capture_calls, lid_grace_over, remote_elsewhere_changed,
+            report, switch_toggled,
         };
         use smithay::backend::input::{Switch, SwitchState};
 
@@ -2326,46 +2269,19 @@ mod tests {
             assert_eq!(panel_sets(&jobs), Vec::<u8>::new(), "the panel is left alone");
         }
 
-        fn record_in_scratch(name: &str) -> std::path::PathBuf {
-            let path = crate::harness::scratch().join(name);
-            let _ = std::fs::remove_file(&path);
-            path
-        }
-
         #[test]
-        fn darkened_panels_are_recorded_until_they_come_back() {
-            let record = record_in_scratch("darkened-recorded");
-            let (mut h, _jobs) = laptop();
-            h.state.power.record = Some(record.clone());
-            let _peer = h.ei_remote_session();
+        fn a_panel_a_crash_left_dark_comes_back_at_half_as_the_lid_opens() {
+            let (mut h, jobs) = laptop_with(0, |_| {});
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
-            assert_eq!(read_record(&record), [("eDP-1".to_string(), 60)]);
+            let peer = h.ei_remote_session();
+            h.ei_close(peer);
+            assert_eq!(
+                panel_sets(&jobs),
+                Vec::<u8>::new(),
+                "a client that comes and goes lights nothing"
+            );
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
-            assert!(!record.exists(), "the record goes with the panels back");
-        }
-
-        #[test]
-        fn a_panel_left_dark_by_an_ended_compositor_comes_back_to_the_recorded_level() {
-            let record = record_in_scratch("darkened-left");
-            std::fs::write(&record, "eDP-1 60\n").expect("write the record");
-            let (_h, jobs) = laptop_with(0, |h| {
-                h.state.power.left_dark = read_record(&record);
-                h.state.power.record = Some(record.clone());
-            });
-            assert_eq!(panel_sets(&jobs), [60], "eDP-1 reads 0 and goes back to 60%");
-            assert!(!record.exists(), "the record goes once restored");
-        }
-
-        #[test]
-        fn a_recorded_panel_that_reads_lit_is_left_alone() {
-            let record = record_in_scratch("darkened-lit");
-            std::fs::write(&record, "eDP-1 60\n").expect("write the record");
-            let (_h, jobs) = laptop_with(30, |h| {
-                h.state.power.left_dark = read_record(&record);
-                h.state.power.record = Some(record.clone());
-            });
-            assert_eq!(panel_sets(&jobs), Vec::<u8>::new(), "30% stays");
-            assert!(!record.exists(), "the record is dropped");
+            assert_eq!(panel_sets(&jobs), [50]);
         }
     }
 }
