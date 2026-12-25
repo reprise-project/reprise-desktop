@@ -10,7 +10,7 @@ fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {
             let page = page.trim_start_matches("reprisekit-gallery-");
             pins::surface_drawn(page.trim_end_matches(".png"));
         })));
-        write_pages(true, &[None]);
+        write_pages(&[None]);
         write_scale(2);
         collect_pages(None);
     });

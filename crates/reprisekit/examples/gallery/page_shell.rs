@@ -29,7 +29,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{Caret, EditKey, Preedit, TextEdit};
 use reprisekit::theme::{Color, Theme};
 
-pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: bool) -> Canvas {
+pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let s = 1;
@@ -328,7 +328,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         );
         c.fill_rect(g.client, cs.window);
     }
-    if with_blue {
+    {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         let style = blue_theme.look.style().unwrap();
         let caption_text = TextRenderer::load(&style.caption_text.font());
@@ -537,13 +537,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
     c
 }
 
-pub fn page_desk(
-    mut c: Canvas,
-    theme: &Theme,
-    text: &TextRenderer,
-    mono: &TextRenderer,
-    with_blue: bool,
-) -> Canvas {
+pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let s = 1;
@@ -1041,7 +1035,7 @@ pub fn page_desk(
         c.blit_canvas(745, 8596, &under);
     }
 
-    if with_blue {
+    {
         use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         let style = blue_theme.look.style().unwrap();

@@ -30,8 +30,8 @@ use reprisekit::textedit::{Caret, TextEdit};
 use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::{schemes, trackbar};
 
-/// Every control on one canvas; `with_blue` adds the Blue bands.
-pub fn render(theme: &Theme, with_blue: bool) -> Canvas {
+/// Every control on one canvas.
+pub fn render(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mono = TextRenderer::load(&FontConfig {
         family: vec!["Liberation Mono".into(), "DejaVu Sans Mono".into()],
@@ -44,15 +44,14 @@ pub fn render(theme: &Theme, with_blue: bool) -> Canvas {
     });
     let cs = &theme.colors;
 
-    // Classic mode keeps the shorter canvas: skipping the Blue band must leave the rest where it was.
-    let mut c = Canvas::new(950, if with_blue { 14669 } else { 13591 });
+    let mut c = Canvas::new(950, 14669);
     c.fill_rect(Rect::new(0, 0, 950, 1660), cs.background);
     let c = page_dialogs(c, theme, &text, &mono);
     let c = page_explorer(c, theme, &text);
-    let c = page_shell(c, theme, &text, with_blue);
-    let c = page_desk(c, theme, &text, &mono, with_blue);
+    let c = page_shell(c, theme, &text);
+    let c = page_desk(c, theme, &text, &mono);
     let c = page_files(c, theme, &text);
-    page_blue(c, theme, &text, with_blue)
+    page_blue(c, theme, &text)
 }
 
 pub fn swatch16(color: Color) -> Canvas {

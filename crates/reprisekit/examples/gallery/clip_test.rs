@@ -17,7 +17,7 @@ fn every_page_at_200_percent_text_cuts_no_line_beyond_the_listed_ones() {
     })));
     pins::clipped_ink(|| {
         interfaces::set_text_size(200);
-        write_pages(true, &[None]);
+        write_pages(&[None]);
         interfaces::set_text_size(100);
         write_text_size(200);
     });

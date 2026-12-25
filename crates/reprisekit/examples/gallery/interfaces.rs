@@ -40,6 +40,12 @@ pub fn theme_with(
     sized(reprisekit::interfaces::theme_with(i, variant, dark, glass))
 }
 
+/// Classic, Blue and Glass, their access keys underlined.
+pub fn three_looks() -> [Theme; 3] {
+    [Interface::Classic, Interface::Blue, Interface::Glass]
+        .map(|i| Theme { access_keys: true, ..theme_for(i) })
+}
+
 pub fn every_look() -> Vec<(String, Theme)> {
     let looks = reprisekit::interfaces::every_look();
     looks.into_iter().map(|(name, t)| (name, sized(t))).collect()

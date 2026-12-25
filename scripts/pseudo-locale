@@ -241,7 +241,7 @@ def render(out):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
     env = dict(os.environ)
-    for var in ("REPRISE_SCHEME", "REPRISE_GALLERY_LOOK", "REPRISE_TEST_FONTS", "LC_ALL"):
+    for var in ("REPRISE_SCHEME", "REPRISE_TEST_FONTS", "LC_ALL"):
         env.pop(var, None)
     env.update(
         REPRISE_LOCALE_DIR=str(out / "locale"),

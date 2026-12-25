@@ -982,13 +982,11 @@ fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
-pub fn write_volume_popups(with_blue: bool, n: i32) {
+pub fn write_volume_popups(n: i32) {
     let at = if n == 1 { String::new() } else { format!("-x{n}") };
-    let mut looks = vec![("", Interface::Classic)];
-    if with_blue {
-        looks.extend([("-blue", Interface::Blue), ("-glass", Interface::Glass)]);
-    }
-    for (name, look) in looks {
+    for (name, look) in
+        [("", Interface::Classic), ("-blue", Interface::Blue), ("-glass", Interface::Glass)]
+    {
         write_preview(
             || render_volume_popup(&cued(interfaces::theme_for(look)), n),
             &format!("reprisekit-gallery-volume-popup{name}{at}.png"),
@@ -1002,12 +1000,10 @@ pub fn write_volume_popups(with_blue: bool, n: i32) {
             &format!("reprisekit-gallery-volume-popup-meters{name}{at}.png"),
         );
     }
-    if with_blue {
-        write_preview(
-            || render_volume_popup_blurred(&cued(interfaces::theme_for(Interface::Glass)), n),
-            &format!("reprisekit-gallery-volume-popup-blurred-glass{at}.png"),
-        );
-    }
+    write_preview(
+        || render_volume_popup_blurred(&cued(interfaces::theme_for(Interface::Glass)), n),
+        &format!("reprisekit-gallery-volume-popup-blurred-glass{at}.png"),
+    );
 }
 
 /// At `s` device px per icon px.

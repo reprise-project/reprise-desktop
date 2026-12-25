@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the gallery (every colour scheme, Classic bands only) and the
+# Renders the gallery (its main page in every colour scheme) and the
 # preview tests on BASE and on the working tree, and lists each PNG that
 # differs or exists on one side only. Exits 1 on any difference, and without
 # a list when a part wrote no PNGs or one side more than 5 fewer.
@@ -10,10 +10,8 @@
 # lists, and the gallery when it lists reprisekit. A change that reaches every
 # crate, or --all, renders everything. The last line says what was left out.
 #
-# --with-blue also renders the gallery with its Blue bands, every page saved as
-# with-blue-<name>, and compares Blue previews; without it, PNGs with "blue"
-# in the name are skipped on both sides. The gallery draws on one thread per
-# heavy job (CARGO_BUILD_JOBS), else per CPU.
+# Without --with-blue, PNGs with "blue" in the name are skipped on both sides.
+# The gallery draws on one thread per heavy job (CARGO_BUILD_JOBS), else per CPU.
 # --expect: a PNG whose name matches REGEX may differ or be new; it is listed.
 # BASE must include the gallery's REPRISE_SCHEME=all mode.
 #
@@ -125,8 +123,7 @@ for crate in $(printf '%s\n' "${!dir[@]}" | sort); do
     in_base=() in_tree=()
     if [[ $crate == reprisekit ]]; then
         in_tree=(gallery)
-        ((with_blue)) && in_tree+=(gallery-blue)
-        in_base=("${in_tree[@]}")
+        in_base=(gallery)
     fi
     if within "$crate" "$base_draws" && within "$crate" "$base_ignores"; then in_base+=("$crate"); fi
     if within "$crate" "$tree_draws" && within "$crate" "$tree_ignores"; then in_tree+=("$crate"); fi
@@ -182,7 +179,7 @@ render() (
     rest=()
     for part in "$@"; do
         case $part in
-            gallery*) ;;
+            gallery) ;;
             # rustc takes about 6 GB for each of these two test harnesses; one after the other
             # they peak near 7 GB, where building both at once needs about 12.
             reprisekit | reprise)
@@ -198,14 +195,10 @@ render() (
     for part in "$@"; do
         mkdir -p "$out/$part"
         touch "$stamp"
-        prefix=
         case $part in
             gallery)
-                logged "the gallery" env REPRISE_SCHEME=all REPRISE_GALLERY_LOOK=classic \
+                logged "the gallery" env REPRISE_SCHEME=all \
                     cargo run -q -p reprisekit --example gallery ;;
-            gallery-blue)
-                logged "the Blue gallery" cargo run -q -p reprisekit --example gallery
-                prefix=with-blue- ;;
             *)
                 read -ra flags < <(targets "$part")
                 logged "the previews of $part" cargo test -q -p "$part" "${flags[@]}" -- \
@@ -214,7 +207,7 @@ render() (
         find target -maxdepth 1 -name '*.png' -newer "$stamp" -print0 >"$work/pngs"
         [[ -s $work/pngs ]] || { echo "$part wrote no PNGs into $tree/target"; exit 1; }
         while IFS= read -r -d '' png; do
-            cp --reflink=auto "$png" "$out/$part/$prefix${png##*/}"
+            cp --reflink=auto "$png" "$out/$part/${png##*/}"
         done <"$work/pngs"
     done
 )
