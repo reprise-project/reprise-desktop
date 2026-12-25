@@ -1764,7 +1764,9 @@ mod tests {
             &reprisefs::apps::MimeDb::empty(),
             reprisefs::names::Extensions::Hide,
             false,
-        );
+        )
+        .expect("the desktop reads")
+        .0;
         for name in ["Shortcut to Firefox.desktop", "firefox.desktop"] {
             let e = entries.iter().find(|e| e.name == name);
             assert!(

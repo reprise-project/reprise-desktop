@@ -40,7 +40,7 @@ pub(super) fn listed(
 }
 
 /// [`listed`] read from the file system; `drive_bins_full` shows the Recycle Bin full whatever the
-/// home bin holds.
+/// home bin holds. With them every name in `dir`, None when the files are off or could not be read.
 pub(super) fn read_icons(
     dir: &Path,
     mime: &apps::MimeDb,
@@ -49,8 +49,9 @@ pub(super) fn read_icons(
     show_files: bool,
     (shown, show_hidden): (reprisefs::names::Extensions, bool),
     drive_bins_full: bool,
-) -> Vec<DesktopEntry> {
-    listed(
+) -> (Vec<DesktopEntry>, Option<HashSet<String>>) {
+    let mut present = None;
+    let entries = listed(
         system_icons,
         show_files,
         |name| {
@@ -66,8 +67,13 @@ pub(super) fn read_icons(
                 e
             }
         },
-        || desktop::scan(dir, mime, shown, show_hidden),
-    )
+        || {
+            let (files, names) = desktop::scan(dir, mime, shown, show_hidden).unzip();
+            present = names;
+            files.unwrap_or_default()
+        },
+    );
+    (entries, present)
 }
 
 /// The folder a place opens.
@@ -131,19 +137,6 @@ pub(super) fn migrate_system_keys(
         }
     }
     moved
-}
-
-/// Every name in `dir`, hidden ones too, and none when there is no `dir`; None when the listing
-/// fails at any step.
-fn folder_names(dir: &Path) -> Option<HashSet<String>> {
-    let entries = match std::fs::read_dir(dir) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(HashSet::new()),
-        entries => entries.ok()?,
-    };
-    entries
-        .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-        .collect::<Result<_, _>>()
-        .ok()
 }
 
 /// Brings the saved cells and outputs in line with `present`, one whole listing of the folder, by
@@ -359,7 +352,7 @@ impl State {
             // Watch before reading, so a change between the two is not missed.
             let want = watch_wants(&dir, show_files, &system_icons);
             let added = adder.map(|a| a.run(&want));
-            let mut entries = read_icons(
+            let (mut entries, present) = read_icons(
                 &dir,
                 &mime,
                 &names,
@@ -373,7 +366,6 @@ impl State {
             {
                 entries.iter_mut().for_each(|e| e.zip = None);
             }
-            let present = folder_names(&dir);
             let mut elsewhere = picture_wants(&entries);
             elsewhere.extend(templates.as_deref().into_iter().flat_map(templates_wants));
             let send_dirs =
@@ -381,6 +373,10 @@ impl State {
             Box::new(move |state| {
                 if let Some(view) = state.desktop.as_mut() {
                     view.send_dirs = send_dirs;
+                    if show_files && present.is_none() {
+                        let files = |e: &&DesktopEntry| e.kind == desktop::Kind::File;
+                        entries.extend(view.entries.iter().filter(files).cloned());
+                    }
                 }
                 state.desktop_watched(want, elsewhere, added);
                 state.read_templates();

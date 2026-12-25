@@ -162,7 +162,7 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     let pic = dir.join(".cover.png");
     image::RgbaImage::from_pixel(64, 64, image::Rgba([0x20, 0xa0, 0x40, 0xff])).save(&pic).unwrap();
     reprisefs::meta::set_folder_icon(&dir.join("Art"), pic.to_str()).unwrap();
-    let entries = read_icons(
+    let (entries, _) = read_icons(
         &dir,
         &apps::MimeDb::empty(),
         &BTreeMap::new(),
@@ -3118,7 +3118,7 @@ fn desktop_unread(
 }
 
 #[test]
-fn a_listing_that_fails_drops_no_saved_cell() {
+fn a_listing_that_fails_drops_no_saved_cell_and_no_icon() {
     let positions =
         BTreeMap::from([("a.txt".to_string(), (2, 2)), ("gone.txt".to_string(), (3, 3))]);
     let (mut h, desk) = desktop_unread("desktop-unlisted", positions);
@@ -3131,6 +3131,13 @@ fn a_listing_that_fails_drops_no_saved_cell() {
     h.state.rescan_desktop();
     assert!(!saved(&h, "gone.txt"), "a whole listing drops it");
     assert!(saved(&h, "a.txt"));
+    std::fs::remove_dir_all(&desk).unwrap();
+    std::fs::write(&desk, "no folder").unwrap();
+    h.state.rescan_desktop();
+    assert!(listed_on(&h.state, "a.txt"));
+    std::fs::remove_file(&desk).unwrap();
+    h.state.rescan_desktop();
+    assert!(!listed_on(&h.state, "a.txt"), "the folder is gone");
 }
 
 #[test]
