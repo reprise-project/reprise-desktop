@@ -4189,6 +4189,7 @@ mod tests {
             app.wake().activate
         };
         assert_eq!(wake(tray::TrayMsg::Status), Some((STATUS, handoff.clone())));
+        assert_eq!(wake(tray::TrayMsg::Folder), Some((repriseapp::MAIN, handoff.clone())));
         assert_eq!(wake(tray::TrayMsg::Repair), None);
     }
 

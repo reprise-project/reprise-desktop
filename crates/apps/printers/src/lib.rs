@@ -1564,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn a_raise_that_opens_a_queue_hands_its_token_to_the_queue_window() {
+    fn a_click_hands_its_token_to_the_queue_or_the_folder_it_opens() {
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PrintersApp {
@@ -1585,7 +1585,10 @@ mod tests {
         tx.send((reprisetray::Msg::Activate(0, 0), Some(handoff.clone()))).unwrap();
         let activate = app.wake().activate;
         let queue = app.queues.of("Laser").expect("the Laser queue opened");
-        assert_eq!(activate, Some((queue, handoff)));
+        assert_eq!(activate, Some((queue, handoff.clone())));
+        let folder = reprisetray::Rows::clicked(&tray::TrayMsg::Folder);
+        tx.send((folder, Some(handoff.clone()))).unwrap();
+        assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
     }
 
     pub(crate) fn two_printers() -> PrintersApp {
