@@ -135,9 +135,8 @@ pub struct Sampler {
     cpu_meter: cpu::Meter,
     modules: mem::Modules,
     parts: HashMap<String, Vec<(parts::Partition, Vec<parts::Mount>)>>,
-    /// By mount point.
-    /// By automount. Read once, as each read keeps it from idling out; a failed read is tried again at
-    /// the next rescan.
+    /// By mount point of an automount. Read once, as each read keeps it from idling out; a failed
+    /// read is tried again at the next rescan.
     auto_usage: HashMap<String, Option<(u64, u64)>>,
     scanned: Option<Instant>,
     cpus: Vec<PathBuf>,

@@ -118,8 +118,7 @@ const LOG: WinId = WinId::named("log");
 
 /// How many samples a history graph spans.
 const HISTORY: usize = 100;
-/// How long after End Task or End Process End Now is offered. The desktop gives a program as long to
-/// answer the close.
+/// Until End Now is offered. The desktop gives a program as long to answer a close.
 pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
 /// That time starts once the close is with the desktop: only a window list asked this long past
 /// [`END_WAIT`] says whether a program answered.
