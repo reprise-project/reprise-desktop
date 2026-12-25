@@ -746,20 +746,8 @@ impl Deadlines {
     }
 }
 
-/// How long a read of the mount table serves [`mount_of`]: a folder's thumbnails ask it twice each.
-const MOUNTS_FRESH: Duration = Duration::from_secs(2);
-
 fn mount_of(path: &std::path::Path) -> PathBuf {
-    type Table = Option<(std::time::Instant, Vec<PathBuf>)>;
-    static TABLE: std::sync::Mutex<Table> = std::sync::Mutex::new(None);
-    let mut table = TABLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if table.as_ref().is_none_or(|(at, _)| at.elapsed() >= MOUNTS_FRESH) {
-        let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
-        let points = reprisefs::places::mount_table(&mounts).into_iter();
-        *table = Some((std::time::Instant::now(), points.map(|(m, _)| m).collect()));
-    }
-    let points = table.as_ref().map(|(_, p)| p.as_slice()).unwrap_or_default();
-    reprisefs::places::mount_point_of(points, path)
+    reprisefs::places::mount_point_of(&reprisefs::ops::mount_points(), path)
 }
 
 /// The calls started and not yet returned, by mount point.

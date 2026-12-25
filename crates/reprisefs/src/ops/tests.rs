@@ -3451,29 +3451,6 @@ fn a_paths_mount_id_is_its_open_files() {
 }
 
 #[test]
-fn a_copy_reads_the_mount_table_again_only_when_stale_or_missing_its_mount() {
-    use super::fileio::{MOUNTS_FRESH, mounts_for};
-    let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
-        90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n";
-    let (stick, new_stick) = (90, 91);
-    let held = std::sync::Mutex::new(None);
-    let reads = std::cell::Cell::new(0);
-    let read = || {
-        reads.set(reads.get() + 1);
-        Some(info.to_vec())
-    };
-    let t0 = std::time::Instant::now();
-    for _ in 0..100 {
-        assert_eq!(mounts_for(&held, stick, t0, read).as_deref(), Some(&info[..]));
-    }
-    assert_eq!(reads.get(), 1, "one read for a whole folder's files");
-    mounts_for(&held, new_stick, t0, read);
-    assert_eq!(reads.get(), 2, "a mount the table doesn't list reads it again");
-    mounts_for(&held, stick, t0 + MOUNTS_FRESH, read);
-    assert_eq!(reads.get(), 3, "a stale table is read again");
-}
-
-#[test]
 fn a_files_mount_id_names_the_mount_it_is_on() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().canonicalize().unwrap();
@@ -4891,22 +4868,13 @@ fn a_copy_onto_a_file_system_without_modes_lands_whole_and_other_mode_failures_f
 }
 
 #[test]
-fn a_folders_gvfs_root_is_found_by_its_mount_id_from_one_table_read() {
-    use super::fileio::{gvfs_root_in, path_mount_id};
+fn a_folders_gvfs_root_is_found_by_its_mount_id() {
     let t = tempfile::tempdir().unwrap();
-    let id = path_mount_id(t.path()).expect("statx gives the folder's mount id");
+    let id = super::fileio::path_mount_id(t.path()).expect("statx gives the folder's mount id");
     // The line's device is one no file carries, as on a btrfs subvolume.
     let info = format!("{id} 1 0:9999 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw\n");
-    let held = std::sync::Mutex::new(None);
-    let reads = std::cell::Cell::new(0);
-    let read = || {
-        reads.set(reads.get() + 1);
-        Some(info.clone().into_bytes())
-    };
-    for _ in 0..100 {
-        assert_eq!(gvfs_root_in(&held, t.path(), read), Some(PathBuf::from("/run/user/1000/gvfs")));
-    }
-    assert_eq!(reads.get(), 1, "one table read for 100 lookups in one folder");
+    let root = crate::places::gvfs_root(info.as_bytes(), id);
+    assert_eq!(root, Some(PathBuf::from("/run/user/1000/gvfs")));
 }
 
 #[test]
