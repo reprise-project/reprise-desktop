@@ -8,41 +8,30 @@ use reprisefs::icc::Vcgt;
 
 pub const NEUTRAL: u32 = 6500;
 
-/// CIE xy on the daylight locus; valid 2500..=25000 K.
+/// CIE xy on the daylight locus; valid 2500..=7000 K.
 fn illuminant_d(t: f64) -> (f64, f64) {
-    let x = if t <= 7000.0 {
-        0.244063 + 0.09911e3 / t + 2.9678e6 / t.powi(2) - 4.6070e9 / t.powi(3)
-    } else {
-        0.237040 + 0.24748e3 / t + 1.9018e6 / t.powi(2) - 2.0064e9 / t.powi(3)
-    };
+    let x = 0.244063 + 0.09911e3 / t + 2.9678e6 / t.powi(2) - 4.6070e9 / t.powi(3);
     (x, -3.0 * x * x + 2.870 * x - 0.275)
 }
 
-/// CIE xy on the Planckian locus; valid 1667..25000 K.
+/// CIE xy on the Planckian locus; valid 1667..=4000 K.
 fn planckian(t: f64) -> (f64, f64) {
-    if t <= 4000.0 {
-        let x = -0.2661239e9 / t.powi(3) - 0.2343589e6 / t.powi(2) + 0.8776956e3 / t + 0.179910;
-        let y = if t <= 2222.0 {
-            -1.1064814 * x.powi(3) - 1.34811020 * x.powi(2) + 2.18555832 * x - 0.20219683
-        } else {
-            -0.9549476 * x.powi(3) - 1.37418593 * x.powi(2) + 2.09137015 * x - 0.16748867
-        };
-        (x, y)
+    let x = -0.2661239e9 / t.powi(3) - 0.2343589e6 / t.powi(2) + 0.8776956e3 / t + 0.179910;
+    let y = if t <= 2222.0 {
+        -1.1064814 * x.powi(3) - 1.34811020 * x.powi(2) + 2.18555832 * x - 0.20219683
     } else {
-        let x = -3.0258469e9 / t.powi(3) + 2.1070379e6 / t.powi(2) + 0.2226347e3 / t + 0.240390;
-        (x, 3.0817580 * x.powi(3) - 5.87338670 * x.powi(2) + 3.75112997 * x - 0.37001483)
-    }
+        -0.9549476 * x.powi(3) - 1.37418593 * x.powi(2) + 2.09137015 * x - 0.16748867
+    };
+    (x, y)
 }
 
-/// Relative red, green and blue, the largest being 1.
+/// Relative red, green and blue, the largest being 1, up to [`NEUTRAL`].
 pub fn whitepoint(kelvin: u32) -> [f64; 3] {
     if kelvin == NEUTRAL {
         return [1.0; 3];
     }
     let t = kelvin as f64;
-    let (x, y) = if kelvin >= 25000 {
-        illuminant_d(25000.0)
-    } else if kelvin >= 4000 {
+    let (x, y) = if kelvin >= 4000 {
         illuminant_d(t)
     } else if kelvin >= 2500 {
         let (x1, y1) = illuminant_d(t);
