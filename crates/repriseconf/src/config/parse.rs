@@ -77,7 +77,7 @@ pub(super) fn wallpaper_image(
         return Ok(None);
     }
     if s.starts_with("~/") {
-        return home_path(s, home).map(Some).map_err(|e| format!("wallpaper.image {e}"));
+        return home_path(s, home).map(Some);
     }
     Ok(Some(PathBuf::from(s)))
 }
@@ -103,7 +103,7 @@ fn builtin_path(
 /// A wallpaper key's picture: a built-in's resolved `reprise:` path, else the file; None for "".
 fn picture(s: &str, glass: &reprisekit::glass::Settings) -> Result<Option<PathBuf>, String> {
     match reprisekit::wallpapers::Builtin::from_uri(s) {
-        Some(b) => Ok(Some(builtin_path(b.map_err(|e| format!("wallpaper.image {e}"))?, glass))),
+        Some(b) => Ok(Some(builtin_path(b?, glass))),
         None => wallpaper_image(s, std::env::var_os("HOME").as_deref()),
     }
 }
@@ -119,8 +119,7 @@ fn output_wallpaper(
     let image = own.and_then(|s| match picture(s, glass) {
         Ok(p) => p,
         Err(e) => {
-            let key = format!("outputs.{}.wallpaper", o.name);
-            log::warn!("config: {}", e.replace("wallpaper.image", &key));
+            log::warn!("config: outputs.{}.wallpaper {e}", o.name);
             None
         }
     });
@@ -684,7 +683,9 @@ impl Config {
         if let Some(w) = file.wallpaper {
             image_set = w.image.is_some();
             let picture = |s: &str| picture(s, &cfg.glass);
-            cfg.wallpaper.image = w.image.as_deref().map(picture).transpose()?.flatten();
+            cfg.wallpaper.image = (w.image.as_deref().map(picture).transpose())
+                .map_err(|e| format!("wallpaper.image {e}"))?
+                .flatten();
             if let Some(list) = w.desktops {
                 if list.len() > WORKSPACES_MAX {
                     return Err(format!(
@@ -694,9 +695,7 @@ impl Config {
                 }
                 cfg.wallpaper.desktops = list
                     .iter()
-                    .map(|s| {
-                        picture(s).map_err(|e| e.replace("wallpaper.image", "wallpaper.desktops"))
-                    })
+                    .map(|s| picture(s).map_err(|e| format!("wallpaper.desktops {e}")))
                     .collect::<Result<_, _>>()?;
             }
             if let Some(p) = w.position {
@@ -711,7 +710,7 @@ impl Config {
                 .slideshow
                 .map(|s| wallpaper_image(&s, std::env::var_os("HOME").as_deref()))
                 .transpose()
-                .map_err(|e| e.replace("wallpaper.image", "wallpaper.slideshow"))?
+                .map_err(|e| format!("wallpaper.slideshow {e}"))?
                 .flatten();
             if let Some(v) = w.interval {
                 if !(1..=1440).contains(&v) {
@@ -780,7 +779,7 @@ impl Config {
                 .folder
                 .map(|s| wallpaper_image(&s, std::env::var_os("HOME").as_deref()))
                 .transpose()
-                .map_err(|e| e.replace("wallpaper.image", "screensaver.folder"))?
+                .map_err(|e| format!("screensaver.folder {e}"))?
                 .flatten();
         }
         if let Some(s) = file.window_snapping {
