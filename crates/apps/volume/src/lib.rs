@@ -873,18 +873,16 @@ impl App for Volume {
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.props.is_some() {
-            kids.push(Child {
-                id: PROPS_WIN,
-                title: tr!("properties-title"),
-                size: self.forms.text.size(dialogs::PROPS),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                PROPS_WIN,
+                tr!("properties-title"),
+                self.forms.text.size(dialogs::PROPS),
+            ));
         }
         if self.advanced.is_some() {
-            kids.push(Child {
-                id: ADVANCED_WIN,
-                title: tr!(
+            kids.push(Child::modal(
+                ADVANCED_WIN,
+                tr!(
                     "advanced-title",
                     name = self
                         .mixer
@@ -892,10 +890,8 @@ impl App for Volume {
                         .first()
                         .map_or_else(|| tr!("title"), |c| c.title.clone())
                 ),
-                size: self.forms.text.size(dialogs::ADVANCED),
-                fixed: true,
-                modal: true,
-            });
+                self.forms.text.size(dialogs::ADVANCED),
+            ));
         }
         kids.extend(self.about.child(&self.forms));
         kids

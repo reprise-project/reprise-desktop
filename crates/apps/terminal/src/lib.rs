@@ -1310,21 +1310,13 @@ impl App for Terminal {
             })
             .collect();
         if let Some(o) = &self.options {
-            out.push(Child {
-                id: OPTIONS,
-                title: tr!("options-title"),
-                size: u.size(options::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(OPTIONS, tr!("options-title"), u.size(options::CLIENT)));
             if o.editing.is_some() {
-                out.push(Child {
-                    id: PROFILE,
-                    title: tr!("profile-title"),
-                    size: u.size(options::PROFILE_CLIENT),
-                    fixed: true,
-                    modal: true,
-                });
+                out.push(Child::modal(
+                    PROFILE,
+                    tr!("profile-title"),
+                    u.size(options::PROFILE_CLIENT),
+                ));
             }
             if o.font_box.is_some() {
                 out.push(repriseapp::fontdlg::child(FONT, *u));
@@ -1332,13 +1324,11 @@ impl App for Terminal {
             out.extend(o.told.child(text, forms));
         }
         if self.find.is_some() {
-            out.push(Child {
-                id: FIND,
-                title: reprisekit::kit_tr!("find-title"),
-                size: u.size(finddlg::FIND_CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(
+                FIND,
+                reprisekit::kit_tr!("find-title"),
+                u.size(finddlg::FIND_CLIENT),
+            ));
         }
         let roots = self.order.iter().filter_map(|&id| self.asks(id));
         out.extend(roots.filter_map(|a| a.child(text, forms)));

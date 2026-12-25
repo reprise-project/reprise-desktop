@@ -486,12 +486,8 @@ impl App for PolkitApp {
     fn children(&self) -> Vec<Child> {
         self.active
             .iter()
-            .map(|a| Child {
-                id: self.runas(),
-                title: title(a.request.purpose),
-                size: self.units.size(a.dialog.size),
-                fixed: true,
-                modal: true,
+            .map(|a| {
+                Child::modal(self.runas(), title(a.request.purpose), self.units.size(a.dialog.size))
             })
             .collect()
     }

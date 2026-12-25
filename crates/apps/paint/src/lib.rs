@@ -466,22 +466,14 @@ impl App for Paint {
             return kids;
         }
         if self.fonts.is_some() {
-            kids.push(Child {
-                id: FONTS,
-                title: tr!("title-fonts"),
-                size: self.forms.text.size(dialogs::FONTS_CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            kids.push(Child::sheet(
+                FONTS,
+                tr!("title-fonts"),
+                self.forms.text.size(dialogs::FONTS_CLIENT),
+            ));
         }
         if let Some((kind, _)) = &self.dialog {
-            kids.push(Child {
-                id: DIALOG,
-                title: kind.title(),
-                size: self.forms.text.size(kind.client()),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(DIALOG, kind.title(), self.forms.text.size(kind.client())));
         }
         if let Some((d, _)) = &self.edit_colors {
             kids.push(d.child(COLORS, self.forms.text));

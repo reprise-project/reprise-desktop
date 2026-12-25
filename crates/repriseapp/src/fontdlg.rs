@@ -53,13 +53,7 @@ fn load(family: &str) -> TextRenderer {
 }
 
 pub fn child(id: WinId, units: TextUnits) -> Child {
-    Child {
-        id,
-        title: reprisekit::kit_tr!("fontdlg-title"),
-        size: units.size(fontdlg::CLIENT),
-        fixed: true,
-        modal: true,
-    }
+    Child::modal(id, reprisekit::kit_tr!("fontdlg-title"), units.size(fontdlg::CLIENT))
 }
 
 /// A pick keeps the sample in its family; OK on a dialog built by [`fontdlg::family_form`] reads

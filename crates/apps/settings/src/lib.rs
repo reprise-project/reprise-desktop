@@ -1261,9 +1261,9 @@ impl App for SettingsApp {
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.add.is_some() {
-            kids.push(Child {
-                id: ADD_WIN,
-                title: match self.add_for {
+            kids.push(Child::resizable(
+                ADD_WIN,
+                match self.add_for {
                     Pick::Autostart => tr!("filepick-add"),
                     Pick::SlideFolder | Pick::SaverFolder => tr!("filepick-browse-for-folder"),
                     Pick::Wallpaper | Pick::LoginBackground | Pick::Program | Pick::Prompt => {
@@ -1272,100 +1272,68 @@ impl App for SettingsApp {
                     Pick::Export => tr!("filepick-export"),
                     Pick::Import => tr!("filepick-import"),
                 },
-                size: self.add.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
-                fixed: false,
-                modal: true,
-            });
+                self.add.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
+            ));
         }
         if let Some((d, ..)) = &self.color_dlg {
             kids.push(d.child(COLOR_WIN, self.units));
         }
         if let Some(d) = &self.shortcut {
-            kids.push(Child {
-                id: SHORTCUT_WIN,
-                title: d.title.clone(),
-                size: self.units.size(shortcutdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                SHORTCUT_WIN,
+                d.title.clone(),
+                self.units.size(shortcutdlg::CLIENT),
+            ));
         }
         if self.add_layout.is_some() {
-            kids.push(Child {
-                id: LAYOUT_WIN,
-                title: tr!("lib-add-layout"),
-                size: self.units.size(layoutdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                LAYOUT_WIN,
+                tr!("lib-add-layout"),
+                self.units.size(layoutdlg::CLIENT),
+            ));
         }
         if self.add_item.is_some() {
-            kids.push(Child {
-                id: ADD_ITEM_WIN,
-                title: tr!("lib-add-item"),
-                size: self.units.size(additem::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                ADD_ITEM_WIN,
+                tr!("lib-add-item"),
+                self.units.size(additem::CLIENT),
+            ));
         }
         if self.rename.is_some() {
-            kids.push(Child {
-                id: RENAME_WIN,
-                title: tr!("lib-rename"),
-                size: self.units.size(renamedlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                RENAME_WIN,
+                tr!("lib-rename"),
+                self.units.size(renamedlg::CLIENT),
+            ));
         }
         if self.font_dlg.is_some() {
             kids.push(repriseapp::fontdlg::child(FONT_WIN, self.units));
         }
         if let Some(d) = &self.saver_dlg {
-            kids.push(Child {
-                id: SAVER_WIN,
-                title: d.title(),
-                size: self.units.size(d.client),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(SAVER_WIN, d.title(), self.units.size(d.client)));
         }
         if let Some((d, _)) = &self.rule_dlg {
-            kids.push(Child {
-                id: RULE_WIN,
-                title: d.title.clone(),
-                size: self.units.size(ruledlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(RULE_WIN, d.title.clone(), self.units.size(ruledlg::CLIENT)));
         }
         if let Some(d) = &self.prompts_dlg {
-            kids.push(Child {
-                id: PROMPTS_WIN,
-                title: d.title(),
-                size: self.units.size(promptsdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(PROMPTS_WIN, d.title(), self.units.size(promptsdlg::CLIENT)));
         }
         if self.display.flow.question.is_some() {
-            kids.push(Child {
-                id: displayhost::MONITOR_WIN,
-                title: tr!("lib-monitor-settings"),
-                size: self.units.size(monitordlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                displayhost::MONITOR_WIN,
+                tr!("lib-monitor-settings"),
+                self.units.size(monitordlg::CLIENT),
+            ));
         }
         if let Some(c) = &self.chooser {
-            kids.push(Child {
-                id: CHOOSER_WIN,
-                title: match c.purpose {
+            kids.push(Child::modal(
+                CHOOSER_WIN,
+                match c.purpose {
                     Choosing::Default(_) => openwith::title(),
                     Choosing::Startup(_) => tr!("filepick-add"),
                 },
-                size: self.units.size(openwith::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+                self.units.size(openwith::CLIENT),
+            ));
         }
         kids.extend(self.asking.child(&self.dialog_text, &self.dialog_theme(&Theme::default())));
         kids.extend(self.error.child(&self.dialog_text, &self.dialog_theme(&Theme::default())));

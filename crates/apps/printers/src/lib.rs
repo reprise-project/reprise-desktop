@@ -1072,31 +1072,17 @@ impl App for PrintersApp {
             });
         }
         for (id, p) in self.props.iter() {
-            out.push(Child {
-                id,
-                title: p.window_title(),
-                size: self.forms.text.size(props::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(id, p.window_title(), self.forms.text.size(props::CLIENT)));
         }
         if self.wizard.is_some() {
-            out.push(Child {
-                id: WIZARD,
-                title: tr!("wizard-window-title"),
-                size: self.forms.text.size(wizard::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(
+                WIZARD,
+                tr!("wizard-window-title"),
+                self.forms.text.size(wizard::CLIENT),
+            ));
         }
         if let Some((_, d)) = &self.browse {
-            out.push(Child {
-                id: BROWSE,
-                title: tr!("have-disk-title"),
-                size: d.client(),
-                fixed: false,
-                modal: true,
-            });
+            out.push(Child::resizable(BROWSE, tr!("have-disk-title"), d.client()));
         }
         if let Some(text) = &self.text {
             out.extend(self.confirm.child(text, &self.forms));

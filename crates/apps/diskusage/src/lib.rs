@@ -1073,22 +1073,14 @@ impl App for DiskUsage {
         out.extend(self.note.child(&text, &forms));
         out.extend(self.cleaned_box.child(&text, &forms));
         if let Some(d) = &self.pick {
-            out.push(repriseapp::Child {
-                id: PICK,
-                title: tr!("title-browse"),
-                size: d.client(),
-                fixed: false,
-                modal: true,
-            });
+            out.push(repriseapp::Child::resizable(PICK, tr!("title-browse"), d.client()));
         }
         if let Some(c) = &self.cleanup {
-            out.push(repriseapp::Child {
-                id: CLEANUP,
-                title: tr!("cleanup-title"),
-                size: forms.text.size(cleanup::client(c.parts.len(), c.banded)),
-                fixed: true,
-                modal: true,
-            });
+            out.push(repriseapp::Child::modal(
+                CLEANUP,
+                tr!("cleanup-title"),
+                forms.text.size(cleanup::client(c.parts.len(), c.banded)),
+            ));
         }
         out.extend(self.clean_ask.child(&text, &forms));
         out

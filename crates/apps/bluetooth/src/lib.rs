@@ -1158,31 +1158,13 @@ impl App for BtApp {
         let u = self.forms.text;
         let mut out = Vec::new();
         if self.wizard.is_some() {
-            out.push(Child {
-                id: WIZARD,
-                title: tr!("wizard-title"),
-                size: u.size(wizard::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(WIZARD, tr!("wizard-title"), u.size(wizard::CLIENT)));
         }
         if let Some(p) = &self.props {
-            out.push(Child {
-                id: PROPS,
-                title: p.window_title(),
-                size: u.size(props::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(PROPS, p.window_title(), u.size(props::CLIENT)));
         }
         if self.pair.is_some() {
-            out.push(Child {
-                id: PAIR,
-                title: tr!("pair-title"),
-                size: u.size(pairdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(PAIR, tr!("pair-title"), u.size(pairdlg::CLIENT)));
         }
         if let Some(text) = &self.text {
             out.extend(self.remove.child(text, &self.forms));

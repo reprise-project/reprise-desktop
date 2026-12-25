@@ -79,13 +79,7 @@ impl AboutBox {
 
     pub fn child(&self, theme: &Theme) -> Option<Child> {
         let open = self.0.as_ref()?;
-        Some(Child {
-            id: ABOUT,
-            title: open.title.clone(),
-            size: theme.text.size(aboutbox::CLIENT),
-            fixed: true,
-            modal: true,
-        })
+        Some(Child::modal(ABOUT, open.title.clone(), theme.text.size(aboutbox::CLIENT)))
     }
 
     pub fn event(&mut self, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {

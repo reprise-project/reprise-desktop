@@ -150,13 +150,7 @@ impl JobBox {
     /// Sized in `forms`.
     pub fn child(&self, forms: &Theme) -> Option<Child> {
         let cp = self.0.as_ref()?.shown.as_ref()?;
-        Some(Child {
-            id: JOB,
-            title: cp.title(),
-            size: forms.text.size(cp.client()),
-            fixed: true,
-            modal: true,
-        })
+        Some(Child::modal(JOB, cp.title(), forms.text.size(cp.client())))
     }
 
     /// On `Event::Wake`; brings the box up once the job has run [`SHOW_AFTER`].

@@ -343,12 +343,8 @@ impl App for NetAgent {
     fn children(&self) -> Vec<Child> {
         self.shown
             .iter()
-            .map(|(id, b)| Child {
-                id: box_win(*id),
-                title: b.title().to_owned(),
-                size: self.units.size(b.size()),
-                fixed: true,
-                modal: true,
+            .map(|(id, b)| {
+                Child::modal(box_win(*id), b.title().to_owned(), self.units.size(b.size()))
             })
             .collect()
     }

@@ -954,13 +954,7 @@ fn a_modal_child_refuses_drags_over_the_windows_behind_it() {
 
 #[test]
 fn a_box_opens_after_the_window_it_sits_over() {
-    let kid = |name| Child {
-        id: WinId::named(name),
-        title: String::new(),
-        size: (1, 1),
-        fixed: true,
-        modal: true,
-    };
+    let kid = |name| Child::modal(WinId::named(name), String::new(), (1, 1));
     let kids = ["error", "about", "saveas"].map(kid).to_vec();
     let over = |w: WinId| (w == WinId::named("error")).then_some(WinId::named("saveas"));
     let ids = |kids: Vec<Child>| kids.into_iter().map(|c| c.id).collect::<Vec<_>>();
@@ -1808,7 +1802,7 @@ fn pixels_land_in_shm_byte_order() {
 }
 
 fn child(id: WinId) -> Child {
-    Child { id, title: format!("{id:?}"), size: (300, 150), fixed: true, modal: false }
+    Child::sheet(id, format!("{id:?}"), (300, 150))
 }
 
 #[test]
