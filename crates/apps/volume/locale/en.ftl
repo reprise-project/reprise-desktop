@@ -36,5 +36,6 @@ advanced-other-group = Other Controls
 advanced-other-text-1 = These settings make other changes to how your audio sounds.
 advanced-other-text-2 = This device has none.
 
-## About
+##
+
 about-title = About Volume Control

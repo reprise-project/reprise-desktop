@@ -108,7 +108,8 @@ remote-notice-body = You allowed this before and ticked Remember this choice.
 remote-notice-body-prompts = You allowed this before and ticked Remember this choice. It can also answer permission prompts.
 remote-notice-forget = Stop and forget
 
-## Email
+##
+
 email-no-program = No mail program
 email-no-program-body = { $who } wanted to write an email. Choose a mail program on the Default Programs page of Reprise Settings.
 email-not-opened = The email did not open
@@ -169,5 +170,6 @@ shortcut-line-used =
     }
 shortcut-line-no-key = { $what } (no key)
 
-## Wallpaper
+##
+
 wallpaper-default-name = Wallpaper

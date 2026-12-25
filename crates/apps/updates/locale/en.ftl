@@ -419,7 +419,8 @@ fwupd-no-newer = { $name } has no newer firmware.
 fwupd-no-source = The firmware for { $name } has nowhere to download from.
 fwupd-downloading = Downloading the firmware for { $name }
 
-## programlist.rs
+##
+
 programs-head = Programs installed on this computer:
 programs-list = Programs
 programs-kind = Kind

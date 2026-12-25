@@ -1,17 +1,13 @@
 # Reprise Settings. An & marks the next letter as the access key.
 
-## model/choices.rs
-# taskbar-buttons
 choices-taskbar-buttons-combine = Combine, icons only
 choices-taskbar-buttons-when-full = Combine when the taskbar is full
 choices-taskbar-buttons-never = Never combine
 choices-taskbar-buttons-group = Group, never combine
-# title-double-clicks
 choices-title-double-clicks-maximize = Maximize
 choices-title-double-clicks-shade = Roll up
 choices-title-double-clicks-minimize = Minimize
 choices-title-double-clicks-none = Do nothing
-# startmenu-styles
 choices-startmenu-styles-glass = Glass
 choices-startmenu-styles-blue = Blue
 choices-startmenu-styles-classic = Classic
@@ -19,19 +15,15 @@ choices-startmenu-powers-shut-down = Shut down
 choices-startmenu-powers-log-off = Log off
 choices-startmenu-powers-lock = Lock
 choices-startmenu-powers-restart = Restart
-# taskbar-positions
 choices-taskbar-positions-bottom = Bottom
 choices-taskbar-positions-top = Top
 choices-taskbar-positions-left = Left
 choices-taskbar-positions-right = Right
-# click-methods
 choices-click-methods-default = The pad's own
 choices-click-methods-areas = Bottom areas
 choices-click-methods-clickfinger = Finger count
-# gesture-fingers
 choices-gesture-fingers-3 = 3 fingers
 choices-gesture-fingers-4 = 4 fingers
-# compose-key
 choices-compose-key-none = None
 choices-compose-key-compose-ralt = Right Alt
 choices-compose-key-compose-rwin = Right Win
@@ -43,25 +35,20 @@ choices-compose-key-compose-prsc = Print Screen
 choices-compose-key-compose-sclk = Scroll Lock
 choices-compose-key-compose-paus = Pause
 choices-compose-key-compose-ins = Insert
-# caps-lock
 choices-caps-lock-none = Caps Lock
 choices-caps-lock-ctrl-nocaps = Ctrl
 choices-caps-lock-caps-escape = Escape
 choices-caps-lock-caps-backspace = Backspace
 choices-caps-lock-caps-none = Off
-# visual-bells
 choices-visual-bells-none = Nothing
 choices-visual-bells-window = The window
 choices-visual-bells-screen = The whole screen
-# switcher-styles
 choices-switcher-styles-icons = Icons
 choices-switcher-styles-thumbnails = Thumbnails
-# switcher-sizes
 choices-switcher-sizes-small = Small
 choices-switcher-sizes-medium = Medium
 choices-switcher-sizes-large = Large
 choices-switcher-sizes-huge = Huge
-# hot-corners
 choices-hot-corners-none = None
 choices-hot-corners-top-left = Top left
 choices-hot-corners-top-right = Top right
@@ -70,122 +57,95 @@ choices-hot-corners-bottom-right = Bottom right
 choices-switch-animations-slide-vertical = Slide vertically
 choices-switch-animations-zoom = Zoom
 choices-switch-animations-wipe = Wipe
-# lock-media
 choices-lock-media-title = Title, artist and buttons
 choices-lock-media-controls = Buttons only
 choices-lock-media-off = Nothing
-# menu-animations
 choices-menu-animations-fade = Fade
 choices-menu-animations-slide = Slide
 choices-menu-animations-none = None
-# pager-marks
 choices-pager-marks-light = Light under its number
 choices-pager-marks-tile = Glass tile
-# text-sizes
 choices-text-sizes-100 = 100%
 choices-text-sizes-125 = 125%
 choices-text-sizes-150 = 150%
 choices-text-sizes-175 = 175%
 choices-text-sizes-200 = 200%
-# cursor-sizes
 choices-cursor-sizes-0 = Default
 choices-cursor-sizes-24 = 24 px
 choices-cursor-sizes-32 = 32 px
 choices-cursor-sizes-48 = 48 px
 choices-cursor-sizes-64 = 64 px
 choices-cursor-sizes-96 = 96 px
-# qt-platform-themes
 choices-qt-platform-themes-toolkit-auto = Automatic (desktop portal)
 choices-qt-platform-themes-xdgdesktopportal = Desktop portal
 choices-qt-platform-themes-qt6ct = qt6ct
 choices-qt-platform-themes-qt5ct = qt5ct
 choices-qt-platform-themes-kde = KDE Plasma
 choices-qt-platform-themes-gtk3 = GTK 3
-# font-smoothings
 choices-font-smoothings-grayscale = Grayscale
 choices-font-smoothings-subpixel = Subpixel (RGB)
 choices-font-smoothings-none = None
-# subpixels
 choices-subpixels-off = Off
 choices-subpixels-auto = Automatic
 choices-subpixels-rgb = RGB
 choices-subpixels-bgr = BGR
-# contrasts
 choices-contrasts-off = Off
 choices-contrasts-mild = Mild
 choices-contrasts-strong = Strong
-# modes
 choices-modes-light = Light
 choices-modes-dark = Dark
 choices-modes-night = Dark at night
 choices-modes-hours = Dark at set hours
-# glass-materials
 choices-glass-materials-frosted = Frosted
 choices-glass-materials-smoked = Smoked
 choices-glass-materials-molten = Molten
-# glass-notify-styles
 choices-glass-notify-styles-lozenge = Lozenge
 choices-glass-notify-styles-halo = Halo
 choices-glass-notify-styles-droplet = Droplet
-# glass-frames
 choices-glass-frames-rounded = Rounded
 choices-glass-frames-square = Square
-# glass-styles
 choices-glass-styles-glass = Glass
 choices-glass-styles-onyx = Glass: Onyx
-# interfaces
 choices-interfaces-classic = Reprise Classic
 choices-interfaces-blue = Reprise Blue
 choices-interfaces-glass = Reprise Glass
-# wallpaper-modes
 choices-wallpaper-modes-picture = Picture
 choices-wallpaper-modes-slideshow = Slide show
-# remote-qualities
 choices-remote-qualities-speed = Speed
 choices-remote-qualities-balanced = Balanced
 choices-remote-qualities-sharp = Sharp
-# remote-encoders
 choices-remote-encoders-auto = Automatic
 choices-remote-encoders-vaapi = Hardware, VA-API
 choices-remote-encoders-nvenc = Hardware, NVENC
 choices-remote-encoders-vulkan = Hardware, Vulkan
 choices-remote-encoders-software = Software (x264)
 choices-remote-encoders-none = None (RemoteFX)
-# shot-formats
 choices-shot-formats-png = PNG
 choices-shot-formats-jpg = JPG
 choices-shot-formats-jxl = JPEG XL
-# png-compressions
 choices-png-compressions-fast = Fast
 choices-png-compressions-default = Default
 choices-png-compressions-best = Smallest
-# video-codecs
 choices-video-codecs-h264 = H.264
 choices-video-codecs-h265 = H.265 (HEVC)
 choices-video-codecs-av1 = AV1
-# rate-modes
 choices-rate-modes-quality = Constant quality
 choices-rate-modes-average = Average bitrate
 choices-rate-modes-constant = Constant bitrate
-# record-frame-rates
 choices-record-frame-rates-0 = Screen rate
 choices-record-frame-rates-24 = 24 frames per second
 choices-record-frame-rates-15 = 15 frames per second
-# audio-codecs
 choices-audio-codecs-aac = AAC
 choices-audio-codecs-opus = Opus
 choices-audio-codecs-flac = FLAC (lossless)
-# frame-rates
 choices-frame-rates-30 = 30 frames per second
 choices-frame-rates-60 = 60 frames per second
 choices-frame-rates-120 = 120 frames per second
 choices-frame-rates-144 = 144 frames per second
-# lock-graces
 choices-lock-graces-0 = Don't wait
 choices-lock-graces-5 = 5 seconds
 choices-lock-graces-10 = 10 seconds
 choices-lock-graces-30 = 30 seconds
-# slide-intervals
 choices-slide-intervals-1 = 1 minute
 choices-slide-intervals-5 = 5 minutes
 choices-slide-intervals-10 = 10 minutes
@@ -193,14 +153,12 @@ choices-slide-intervals-30 = 30 minutes
 choices-slide-intervals-60 = 1 hour
 choices-slide-intervals-360 = 6 hours
 choices-slide-intervals-1440 = 1 day
-# positions
 choices-positions-fill = Fill
 choices-positions-fit = Fit
 choices-positions-stretch = Stretch
 choices-positions-tile = Tile
 choices-positions-center = Center
 choices-positions-span = Span
-# water-styles
 choices-water-styles-calm = Calm
 choices-water-styles-lively = Lively
 choices-water-styles-rain = Rain
@@ -208,30 +166,24 @@ choices-water-styles-ink = Ink
 choices-water-styles-glow = Glow
 choices-water-styles-sparks = Sparks
 choices-water-styles-neon = Neon
-# extensions
 choices-extensions-show = Show
 choices-extensions-hide = Hide
-# drive-inserts
 choices-drive-inserts-ask = Ask what to do
 choices-drive-inserts-mount = Mount it
 choices-drive-inserts-open = Mount it and open a window
 choices-drive-inserts-nothing = Do nothing
-# script-opens
 choices-script-opens-run = Run it
 choices-script-opens-terminal = Run it in the terminal
-# script-ends
 choices-script-ends-stay = Keep its window open
 choices-script-ends-close = Close its window
 choices-reprise-toolkit-row = Reprise (follows the look)
 choices-software-row = Software ({ $codec })
 
-## pages.rs
 pages-cursor-default-row = (Default)
 pages-gtk-auto-row = (Automatic)
 pages-removed-one = Removed 1 file, { $size }.
 pages-removed-many = Removed { $files } files, { $size }.
 
-## magnifierpage.rs (rows)
 magnifierpage-filter-none = None
 magnifierpage-filter-grayscale = Grayscale
 magnifierpage-filter-invert = Inverted
@@ -239,10 +191,8 @@ magnifierpage-filter-deuteranopia = Red-green (deutan)
 magnifierpage-filter-protanopia = Red-green (protan)
 magnifierpage-filter-tritanopia = Blue-yellow (tritan)
 
-## capturepage.rs (rows)
 capturepage-screen-rate-60-at-most = Screen rate (60 at most)
 
-## pages.rs
 pages-startup-item = Startup Item
 # A startup item whose program is not there.
 pages-startup-gone = { $name } (not found)
@@ -259,7 +209,6 @@ pages-nothing-to-remove = Nothing to remove.
 pages-keys = Keys
 pages-action = Action
 
-## pages/appearance.rs
 pages-appearance-fonts = Fonts
 pages-appearance-family-comma-separated = &Family (comma separated):
 pages-appearance-second-dialog-font = Second dialo&g font:
@@ -323,7 +272,6 @@ pages-appearance-time = Ti&me:
 pages-appearance-animation-2 = A&nimation:
 pages-appearance-text-size-note = Text size on the { $page } page enlarges all text.
 
-## pages/bind.rs
 pages-bind-no-key-switches-them = No key switches them.
 pages-bind-ms = { $n } ms
 pages-bind-seconds = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } seconds
@@ -336,7 +284,6 @@ pages-bind-percent = { $n }%
 pages-bind-speed = { NUMBER($step, useGrouping: "false") } of { NUMBER($steps, useGrouping: "false") }
 pages-bind-kelvin = { $n } K
 
-## pages/desktop.rs
 pages-desktop-snapping = Snapping
 pages-desktop-snap-a-dragged-window-to-screen = S&nap a dragged window to screen edges and layouts
 pages-desktop-show-snap-layouts-when-resting-on = Show snap &layouts when resting on a maximize button
@@ -425,7 +372,6 @@ pages-desktop-search-opens-start = { $opens } { $start }
 pages-desktop-flip-note = { $keys } shows them; Glass only.
 pages-desktop-overview-keys = { $keys } shows this desktop's windows side by side.
 
-## pages/input.rs
 pages-input-keyboard = Keyboard
 pages-input-layouts = &Layouts:
 pages-input-add = A&dd...
@@ -534,7 +480,6 @@ pages-input-flash-a-taskbar-button-for-attention = Flash a &taskbar button for a
 pages-input-then-it-stays-lit-until-you = Then it stays lit until you switch to it. 0: no flashing.
 pages-input-pointer-size-note = Set the pointer's size on the { $page } page.
 
-## pages/lists.rs
 pages-lists-none = None
 pages-lists-allowed = Allowed
 pages-lists-denied = Denied
@@ -542,7 +487,6 @@ pages-lists-loading = Loading...
 pages-lists-not-allowed = { $name }: not allowed
 pages-lists-taken = { $action } (taken by { $by })
 
-## pages/login.rs
 pages-login-not-running = Not running
 pages-login-the-last-one-used = The last one used
 pages-login-nobody = Nobody
@@ -587,7 +531,6 @@ pages-login-other-manager = { $manager } runs the login screen. These settings t
 # The note in a narrow window.
 pages-login-other-manager-short = In use: { $manager }, not Reprise's login screen.
 
-## pages/network.rs
 pages-network-this-computer-has-no-radio-to = This computer has no radio to turn off.
 pages-network-airplane-mode = Air&plane mode
 pages-network-turns-off-wi-fi-mobile-broadband = Turns off Wi-Fi, mobile broadband and Bluetooth.
@@ -609,7 +552,6 @@ pages-network-automatic-configuration = Au&tomatic configuration
 pages-network-script-url = Script &URL:
 pages-network-programs-started-after-apply-use-the = Programs started after Apply use the proxy; those already running use it once restarted.
 
-## pages/system.rs
 pages-system-task-manager-empty-runs-task-manager = Task &manager (empty runs Task Manager):
 pages-system-tell-me-when-an-update-needs = Tell me when an &update needs a restart
 pages-system-turn-off-computer = Turn Off Computer
@@ -757,7 +699,6 @@ pages-system-not-listening = Not listening: { $why }
 pages-system-listening-at = Listening on port { $port } at { $at }
 pages-system-listening = Listening on port { $port }
 
-## pages/thunderbolt.rs
 pages-thunderbolt-the-bolt-service-isnt-available-so = The bolt service isn't available, so no device can be listed.
 pages-thunderbolt-this-computer-has-no-thunderbolt-or = This computer has no Thunderbolt or USB4 controller.
 pages-thunderbolt-no-thunderbolt-or-usb4-device-has = No Thunderbolt or USB4 device has been connected.
@@ -775,7 +716,6 @@ pages-thunderbolt-authorization-failed = Authorization failed
 pages-thunderbolt-always-authorized = Always authorized
 pages-thunderbolt-now-always-authorized = { $now }, always authorized
 
-## capturepage.rs
 capturepage-screenshots = Screenshots
 capturepage-save-in-pictures-screenshots = Save in &Pictures/Screenshots
 capturepage-delay = Dela&y:
@@ -816,7 +756,6 @@ capturepage-record-note-keys = To record the screen, press { $keys } or open Scr
 capturepage-record-note = To record the screen, open Screen Recorder under Accessories in the Start menu.
 capturepage-record-note-short = { $keys } or Screen Recorder under Accessories records the screen.
 
-## backgroundpage.rs
 backgroundpage-all-desktops = All desktops
 backgroundpage-all-monitors = All displays
 backgroundpage-everywhere = Everywhere
@@ -857,7 +796,6 @@ backgroundpage-supplied = Supplied pictures
 backgroundpage-own = Your pictures
 backgroundpage-home-owned = { $owner }&Home
 
-## appearancepage.rs
 appearancepage-custom = Custom...
 # A Glass colour swatch's name in the colour list; $name is its config value. Each new
 # swatch needs a variant here.
@@ -923,7 +861,6 @@ appearancepage-preview-dark = Dar&k
 appearancepage-preview-light-name = Preview light
 appearancepage-preview-dark-name = Preview dark
 
-## defaultspage.rs
 defaultspage-web-browser = &Web browser:
 defaultspage-mail = &Mail:
 defaultspage-music = M&usic:
@@ -950,7 +887,6 @@ defaultspage-restore-default = &Restore Default
 defaultspage-no-home-directory = no home directory
 defaultspage-none = (None)
 
-## displaypage.rs
 displaypage-landscape = Landscape
 displaypage-portrait = Portrait
 displaypage-landscape-flipped = Landscape (flipped)
@@ -984,7 +920,6 @@ displaypage-scale-warning = At { $percent }% the desktop is { $w } x { $h }, too
 displaypage-head-name = { $number }. { $name }
 displaypage-hertz = { NUMBER($hz, maximumFractionDigits: 3, useGrouping: "false") } Hertz
 
-## magnifierpage.rs
 magnifierpage-color-filter = Color Filter
 magnifierpage-color-filter-2 = Color fi&lter:
 magnifierpage-intensity = &Intensity:
@@ -1007,7 +942,6 @@ magnifierpage-keys-zoom-reset = { $keys } goes back to 1x
 magnifierpage-zoom-note = { $sentence }. The Shortcuts page changes these keys.
 magnifierpage-zoom-note-short = { $sentence }.
 
-## menupage.rs
 menupage-new-folder = New Folder
 menupage-start-menu = Start Menu
 menupage-start-menu-style = Start menu st&yle:
@@ -1036,12 +970,10 @@ menupage-power-button = Po&wer button:
 menupage-frequent-programs = Number of &frequent programs:
 menupage-clear-recent-items = C&lear Recent Items
 
-## notifypage.rs
 notifypage-no-balloons = No notifications
 notifypage-no-sounds = No sounds
 notifypage-no-balloons-or-sounds = No notifications or sounds
 
-## quickpage.rs
 quickpage-quick-launch = Quick Launch
 # What a screen reader calls the list of Quick Launch programs.
 quickpage-programs = Quick Launch programs
@@ -1052,7 +984,6 @@ quickpage-move-up = Move U&p
 quickpage-move-down = Move D&own
 quickpage-the-command-holds-a-control-character = the command holds a control character or a space other than a plain one
 
-## regionpage.rs
 regionpage-date = Date:
 regionpage-time = Time:
 regionpage-numbers = Numbers:
@@ -1084,7 +1015,6 @@ regionpage-language-not-set = Language: not set
 regionpage-name-code = { $name } - { $code }
 regionpage-paper-size = { $w } x { $h } mm
 
-## rulespage.rs
 rulespage-as-it-opens = (As it opens)
 rulespage-normal = Normal
 rulespage-maximized = Maximized
@@ -1113,7 +1043,6 @@ rulespage-on = on { $screen }
 rulespage-desktop = desktop { $d }
 rulespage-tab-group = tab group { $g }
 
-## saverpage.rs
 saverpage-screen-saver = S&creen saver:
 saverpage-settings = Se&ttings...
 saverpage-preview = Pre&view
@@ -1129,11 +1058,9 @@ saverpage-after = Aft&er:
 saverpage-now-playing = Show for &music:
 saverpage-none = (None)
 
-## providerpage.rs
 providerpage-needs-find-files-by-their-contents = (needs Find files by their contents)
 providerpage-no-installed-program-offers-search-results = No installed program offers search results.
 
-## tabletpage.rs
 tabletpage-config-key = Config key:
 tabletpage-panel-key = Panel key:
 tabletpage-keyboard-key = Keyboard key:
@@ -1167,12 +1094,10 @@ tabletpage-per-mode-bindings-go-in-config = Per-mode bindings go in config.toml.
 tabletpage-none = (None)
 tabletpage-button = Button { $n }:
 
-## additem.rs
 additem-pick-a-program-or-type-a = &Pick a program, or type a name and a command:
 additem-name = &Name:
 additem-command = &Command:
 
-## airplanehost.rs
 airplanehost-failed-on =
     Airplane mode could not be turned on.
 
@@ -1182,7 +1107,6 @@ airplanehost-failed-off =
 
     { $why }
 
-## apply.rs
 apply-config-toml-does-not-parse-nothing = config.toml does not parse; nothing was written.
 apply-config-toml-could-not-be-written = config.toml could not be written.
 apply-earlier-changes-still-saving = Your earlier changes are still being saved. Try again in a moment.
@@ -1202,7 +1126,6 @@ apply-restore-question =
 # A setting a monitor holds for itself, on its own line of apply-restore-question.
 apply-restore-monitor-setting = { $setting } ({ $monitor })
 
-## autostart.rs
 autostart-user = User
 autostart-system = System
 autostart-a-system-entry-has-no-user = a system entry has no user file to remove
@@ -1211,7 +1134,6 @@ autostart-no-file-name = no file name
 autostart-the-file-name-holds-a-control = the file name holds a control character
 autostart-already-an-entry = { $path } is already an autostart entry
 
-## backup.rs
 backup-settings-and-keyboard-shortcuts-config-toml = Settings and keyboard shortcuts (config.toml)
 backup-terminal-options = Terminal options
 backup-notepad-options = Notepad options
@@ -1230,7 +1152,6 @@ backup-cannot-keep = no copy of { $path } can be kept ({ $why })
 backup-not-text = it is not UTF-8 text
 backup-import-stopped = The import stopped part way: { $why }. The files as they were before it are kept in { $kept }. Import that file to go back.
 
-## backuphost.rs
 backuphost-it-replaces = It replaces:
 backuphost-it-removes = It removes:
 # Remove on the Startup page asks this, with backuphost-remove and Cancel under it.
@@ -1243,19 +1164,14 @@ backuphost-replace-question =
 backuphost-exported = Exported to { $path }.
 backuphost-imported = Imported { $path }.
 
-## clipaccess.rs
-
-## displayflow.rs
 displayflow-this-monitor-did-not-accept-variable = This display did not accept variable refresh rate.
 displayflow-the-old-display-settings-could-not = The old display settings could not be put back.
 displayflow-the-display-settings-could-not-be = The display settings could not be applied.
 
-## displayhost.rs
 displayhost-the-desktop-did-not-answer-the = The desktop did not answer; the primary display was not changed.
 displayhost-that-display-is-no-longer-shown = That display is no longer shown, so it was not made the primary one.
 displayhost-layouts-not-forgotten = The saved layouts could not be forgotten.
 
-## filepick.rs
 filepick-reprise-settings-toml = Reprise Settings (*.toml)
 filepick-add = Add
 filepick-open = Open
@@ -1268,18 +1184,14 @@ filepick-import = Import
 filepick-save = Save
 filepick-cannot-add = Cannot add '{ $path }': { $why }.
 
-## layoutdlg.rs
 layoutdlg-none = None
 layoutdlg-layout = &Layout:
 layoutdlg-variant = &Variant:
 
-## defaultshost.rs
 defaultshost-cannot-use = Cannot use '{ $id }': { $why }.
 
-## events.rs
 events-new-certificate-question = Make a new certificate? Computers that connected before will warn that this computer's certificate changed.
 
-## loginhost.rs
 loginhost-the-login-managers-settings-could-not = The login manager's settings could not be saved.
 loginhost-the-change-was-not-authorized = The change was not authorized.
 loginhost-the-login-manager-refused-the-settings = The login manager refused the settings:
@@ -1300,7 +1212,6 @@ loginhost-picture-too-large = '{ $name }' is larger than { $mb } MB, too large f
 loginhost-picture-not-supported = '{ $name }' is not a PNG, JPEG or BMP picture, which the login screen shows.
 loginhost-cannot-open = Cannot open '{ $name }': { $why }.
 
-## monitordlg.rs
 monitordlg-your-desktop-has-been-reconfigured-do = Your desktop has been reconfigured.  Do you want to keep
 monitordlg-these-settings = these settings?
 monitordlg-reverting = Reverting in { $left } { $left ->
@@ -1308,7 +1219,6 @@ monitordlg-reverting = Reverting in { $left } { $left ->
        *[other] seconds
     }
 
-## outputwrite.rs
 outputwrite-config-toml-does-not-parse-the = config.toml does not parse; the display setting was not saved.
 outputwrite-mode-out-of-range = mode { $w }x{ $h }@{ $mhz }mHz is out of range
 outputwrite-scale-out-of-range = scale must be between 1 and 4, got { $s }
@@ -1316,7 +1226,6 @@ outputwrite-position-out-of-range = position [{ $x }, { $y }] is out of range
 outputwrite-not-absolute-path = { $path } is not an absolute UTF-8 path
 outputwrite-not-saved-why = The display setting was not saved: { $why }.
 
-## permissions.rs
 permissions-location = Location
 permissions-run-in-background = Run in background
 permissions-screenshots = Screenshots
@@ -1334,18 +1243,15 @@ permissions-shares-on = The next time { $name } wants to share the screen, you a
 # After Forget, for a program that controls the computer right now.
 permissions-controls-on = The next time { $name } wants to control this computer, you are asked. It is controlling it now and goes on: to stop it, click the red dot on the taskbar and pick Stop.
 
-## proxyhost.rs
 proxyhost-the-proxy-settings-could-not-be = The proxy settings could not be written.
 proxyhost-the-proxy-settings-were-saved-and = The proxy settings were saved and take effect at the next log on; this session could not take them.
 proxyhost-refused = the user manager did not take { $names }: { $why }
 
-## readerhost.rs
 readerhost-not-started =
     The screen reader could not be started.
 
     { $why }
 
-## regionhost.rs
 regionhost-the-systems-language-could-not-be = The system's language could not be changed.
 regionhost-the-language-could-not-be-saved = The language could not be saved to locale.conf.
 regionhost-not-installed = { $name } - not installed
@@ -1354,7 +1260,6 @@ regionhost-language-failed =
 
     { $why }
 
-## remotehost.rs
 remotehost-failed-on =
     Remote Desktop could not be turned on.
 
@@ -1372,7 +1277,6 @@ remotehost-certificate-failed =
 
     { $why }
 
-## ruledlg.rs
 ruledlg-pick-one-to-fill-in-its = (Pick one to fill in its app ID)
 ruledlg-window-row = { $title } ({ $app })
 ruledlg-edit-window-rule = Edit Window Rule
@@ -1395,7 +1299,6 @@ ruledlg-on-every-desktop = On every des&ktop
 ruledlg-tab-group = Tab &group:
 ruledlg-wildcards = * stands for any text, ? for one character.
 
-## promptsdlg.rs
 promptsdlg-title = Password Prompts
 promptsdlg-note = A password box from a program listed here takes the keyboard when it opens right after you type or click, so list only programs you trust.
 promptsdlg-programs = &Programs:
@@ -1405,7 +1308,6 @@ promptsdlg-not-a-program = { $name } is not a program file, so it can't be liste
 promptsdlg-not-utf8 = { $name } can't be listed: Reprise can only save a program file whose name is valid text.
 promptsdlg-unreadable = { $name } can't be read.
 
-## saverdlg.rs
 saverdlg-speed = Spee&d:
 # What a screen reader calls the speed slider between Slow and Fast.
 saverdlg-speed-slider = Speed
@@ -1420,7 +1322,6 @@ saverdlg-folder-not-found = The folder { $folder } was not found. Pick a folder,
 saverdlg-show-each-for = &Show each for:
 saverdlg-title = { $kind } Settings
 
-## shortcutdlg.rs
 shortcutdlg-press-the-keys-in-the-field = Press the keys in the field, as in { $keys }.
 shortcutdlg-backspace-or-clear-empties-it = { $backspace } or Clear empties it.
 shortcutdlg-edit-shortcut = Edit Shortcut
@@ -1434,12 +1335,10 @@ shortcutdlg-already-used = { $shown } is already used for
 shortcutdlg-already-used-press = "{ $what }". Press other keys.
 shortcutdlg-only-default = Only a default shortcut can be set to "{ $what }".
 
-## wallpapers.rs
 wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.jxl;*.avif)
 wallpapers-pictures = Pictures
 wallpapers-not-a-picture = '{ $name }' is not a picture.
 
-## model/io.rs
 model-io-the-night-lights-from-and-to = The night light's From and To times must differ.
 model-io-dark-hours-must-differ = The dark hours must start and end at different times.
 model-io-the-quiet-hours-from-and-to = The quiet hours' From and To times must differ.
@@ -1457,11 +1356,9 @@ model-io-snap-layout-bad = { $fault ->
 model-io-window-rule-needs-app-id = Window rule { $n } needs an app ID.
 model-io-program-keys-refused = { $name }: { $why }
 
-## keyboardhost.rs
 keyboardhost-high-contrast = High Contrast on and off, set on { $page }
 keyboardhost-mouse-keys = MouseKeys on and off, set on { $page }
 
-## model/shortcuts.rs
 model-shortcuts-a-program-shortcut-ends-in-a = A program shortcut ends in a key that is not a modifier.
 model-shortcuts-program-mouse = A program shortcut ends in a key, not the mouse.
 model-shortcuts-run-a-command = Run a command
@@ -1472,7 +1369,6 @@ model-shortcuts-types-text = { $shown } types text; add { $ctrl }, { $alt } or {
 model-shortcuts-run = Run { $command }
 model-shortcuts-program-text = { $name }: { $what }
 
-## lib.rs
 lib-reprise-settings = Reprise Settings
 lib-add-layout = Add Layout
 lib-add-item = Add Item
@@ -1499,11 +1395,9 @@ lib-unknown-option = Unknown option { $option }.
 # An icon theme whose name another installed theme shares, told apart by its folder.
 lib-icon-theme-row-with-folder = { $name } ({ $folder })
 
-## menuhost.rs
 menuhost-button-not-written = The Quick Launch button could not be written.
 menuhost-folder-not-written = The Quick Launch folder could not be written.
 
-## import.rs
 import-system-default = System default
 import-wallpaper = Wallpaper
 import-dark-style = Dark style
@@ -1555,7 +1449,6 @@ import-night-range = { $from } to { $to }
 import-px = { $n } px
 import-default-program-for = the default program for { $mime }
 
-## import/gnome.rs
 import-12-hour = 12-hour
 import-24-hour = 24-hour
 import-always-on = Always on
@@ -1568,7 +1461,6 @@ import-key-repeat = Key repeat
 import-shortcut = Shortcut
 import-title-bar-buttons = Title bar buttons
 
-## thunderbolthost.rs
 thunderbolthost-forgotten = forgotten
 thunderbolthost-authorized = authorized
 thunderbolthost-failed =
@@ -1576,7 +1468,6 @@ thunderbolthost-failed =
 
     { $why }
 
-## units
 units-px = px
 units-ms = ms
 units-seconds = seconds
