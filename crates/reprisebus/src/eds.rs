@@ -7,8 +7,7 @@ use std::collections::HashMap;
 use futures_util::future::join_all;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use zbus::{Connection, Message, OwnedObjectPath, Signature, Type, Variant};
+use zbus::{Connection, DeserializeDict, Message, OwnedObjectPath, Type};
 
 pub use ical::Occurrence;
 
@@ -18,7 +17,6 @@ use crate::bounded::{self, Refused};
 const SOURCES: &str = "org.gnome.evolution.dataserver.Sources";
 const CALENDARS: &str = "org.gnome.evolution.dataserver.Calendar";
 const SOURCE_MANAGER: &str = "/org/gnome/evolution/dataserver/SourceManager";
-const SOURCE: &str = "org.gnome.evolution.dataserver.Source";
 const FACTORY_PATH: &str = "/org/gnome/evolution/dataserver/CalendarFactory";
 const FACTORY: &str = "org.gnome.evolution.dataserver.CalendarFactory";
 const CALENDAR: &str = "org.gnome.evolution.dataserver.Calendar";
@@ -112,8 +110,13 @@ async fn calendars(conn: &Connection, registry: &str) -> Result<Vec<String>, Str
         .call_method(Some(registry), SOURCE_MANAGER, Some(OBJECT_MANAGER), "GetManagedObjects", &())
         .await
         .map_err(|e| e.to_string())?;
-    let sources: SourceFiles = decode(&reply)?;
-    Ok(shown_calendars(&sources.0))
+    Ok(shown_calendars(&sources(&reply)?))
+}
+
+/// Each source's UID and key file in `GetManagedObjects`' reply.
+fn sources(reply: &Message) -> Result<Vec<(String, String)>, String> {
+    let objects: HashMap<OwnedObjectPath, Managed> = decode(reply)?;
+    Ok((objects.into_values()).filter_map(|o| o.source.and_then(|s| s.uid.zip(s.data))).collect())
 }
 
 fn decode<T: serde::de::DeserializeOwned + Type>(m: &Message) -> Result<T, String> {
@@ -213,132 +216,28 @@ impl<'a> KeyFile<'a> {
     }
 }
 
-/// `GetManagedObjects`' reply as each source's UID and key file; the rest is skipped unread.
-struct SourceFiles(Vec<(String, String)>);
-
-impl Type for SourceFiles {
-    const SIGNATURE: &'static Signature =
-        <HashMap<OwnedObjectPath, HashMap<&str, HashMap<&str, Variant<'_>>>>>::SIGNATURE;
+/// The interfaces of one object of `GetManagedObjects`' reply.
+#[derive(DeserializeDict, Type)]
+#[zvariant(signature = "a{sa{sv}}")]
+struct Managed {
+    #[zvariant(rename = "org.gnome.evolution.dataserver.Source")]
+    source: Option<Source>,
 }
 
-impl<'de> Deserialize<'de> for SourceFiles {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Objects;
-        impl<'de> Visitor<'de> for Objects {
-            type Value = SourceFiles;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("managed objects")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<SourceFiles, A::Error> {
-                let mut out = Vec::new();
-                while map.next_key::<IgnoredAny>()?.is_some() {
-                    out.extend(map.next_value::<Interfaces>()?.0);
-                }
-                Ok(SourceFiles(out))
-            }
-        }
-        d.deserialize_map(Objects)
-    }
-}
-
-/// The Source interface's UID and key file.
-struct Interfaces(Option<(String, String)>);
-
-impl<'de> Deserialize<'de> for Interfaces {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = Interfaces;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("interfaces")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Interfaces, A::Error> {
-                let mut out = None;
-                while let Some(name) = map.next_key::<&str>()? {
-                    if name == SOURCE {
-                        let p = map.next_value::<Props>()?;
-                        out = p.uid.zip(p.data);
-                    } else {
-                        map.next_value::<IgnoredAny>()?;
-                    }
-                }
-                Ok(Interfaces(out))
-            }
-        }
-        d.deserialize_map(V)
-    }
-}
-
-#[derive(Default)]
-struct Props {
+#[derive(DeserializeDict, Type)]
+#[zvariant(signature = "a{sv}")]
+struct Source {
+    #[zvariant(rename = "UID")]
     uid: Option<String>,
+    /// A key file.
+    #[zvariant(rename = "Data")]
     data: Option<String>,
-}
-
-impl<'de> Deserialize<'de> for Props {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = Props;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("properties")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Props, A::Error> {
-                let mut out = Props::default();
-                while let Some(name) = map.next_key::<&str>()? {
-                    match name {
-                        "UID" => out.uid = map.next_value::<Text>()?.0,
-                        "Data" => out.data = map.next_value::<Text>()?.0,
-                        _ => {
-                            map.next_value::<IgnoredAny>()?;
-                        }
-                    }
-                }
-                Ok(out)
-            }
-        }
-        d.deserialize_map(V)
-    }
-}
-
-/// A variant holding a string; any other type reads as None.
-struct Text(Option<String>);
-
-impl<'de> Deserialize<'de> for Text {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = Text;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a variant")
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Text, A::Error> {
-                let sig: Signature =
-                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
-                let text = if sig == Signature::Str {
-                    seq.next_element::<String>()?
-                } else {
-                    seq.next_element::<IgnoredAny>()?;
-                    None
-                };
-                Ok(Text(text))
-            }
-        }
-        d.deserialize_any(V)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zbus::Variant;
 
     #[test]
     fn the_newest_versioned_names_are_used() {
@@ -406,16 +305,15 @@ mod tests {
             ])
         }
         let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
-        let other = "org.example.Other";
+        let (source, other) = ("org.gnome.evolution.dataserver.Source", "org.example.Other");
         let objects = HashMap::from([
             (
                 path("/s/1"),
-                HashMap::from([(SOURCE, props("a", "[Calendar]\n")), (other, props("x", "y"))]),
+                HashMap::from([(source, props("a", "[Calendar]\n")), (other, props("x", "y"))]),
             ),
             (path("/s/2"), HashMap::from([(other, props("b", "z"))])),
         ]);
         let msg = Message::method_call("/a", "GetManagedObjects").build(&(objects,)).unwrap();
-        let got: SourceFiles = decode(&msg).unwrap();
-        assert_eq!(got.0, [("a".to_string(), "[Calendar]\n".to_string())]);
+        assert_eq!(sources(&msg).unwrap(), [("a".to_string(), "[Calendar]\n".to_string())]);
     }
 }
