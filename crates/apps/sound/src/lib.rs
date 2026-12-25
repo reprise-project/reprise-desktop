@@ -69,8 +69,6 @@ struct Sound {
     no_device: tray::NoDeviceHold,
     sheet: Option<sheet::Sheet>,
     hidden: bool,
-    /// `--tray` was given: the tray item is the only way to the sheet, so a tray that will not
-    /// start is fatal.
     error: NoticeBox,
     /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
     /// event.
