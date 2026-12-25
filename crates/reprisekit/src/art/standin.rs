@@ -8,39 +8,33 @@ use crate::art::infosign;
 use crate::art::programicon;
 use crate::raster::Canvas;
 
-enum Art {
-    Arrow(Arrow),
-    Glyph(CmdGlyph),
-    Set(&'static [&'static Icon]),
-    Page,
-    Info,
-    One(&'static Icon),
-}
-
 static FOLDER: [&Icon; 3] = [&icons::FOLDER_16, &icons::FOLDER_24, &icons::FOLDER_32];
 static TRASH: [&Icon; 2] = [&icons::TRASH_16, &icons::TRASH_32];
 static COMPUTER: [&Icon; 2] = [&icons::MONITOR, &icons::COMPUTER];
 
-fn art(name: &str) -> Option<Art> {
+/// `px` device px across.
+fn art(name: &str, px: i32) -> Option<Canvas> {
     Some(match name {
-        "go-previous" => Art::Arrow(Arrow::Back),
-        "go-next" | "go-jump" => Art::Arrow(Arrow::Forward),
-        "go-up" => Art::Arrow(Arrow::Up),
-        "edit-cut" => Art::Glyph(CmdGlyph::Cut),
-        "edit-copy" | "folder-copy" => Art::Glyph(CmdGlyph::Copy),
-        "edit-paste" => Art::Glyph(CmdGlyph::Paste),
-        "edit-delete" => Art::Glyph(CmdGlyph::Delete),
-        "folder" | "user-home" | "system-file-manager" => Art::Set(&FOLDER),
-        n if n.starts_with("folder-") => Art::Set(&FOLDER),
-        "user-trash" | "user-trash-full" => Art::Set(&TRASH),
-        "text-x-generic" | "text-plain" => Art::Page,
-        n if n.ends_with("-x-generic") => Art::Page,
-        "computer" | "user-desktop" | "network-server" | "network-workgroup" => Art::Set(&COMPUTER),
-        "dialog-error" => Art::One(&icons::ERROR),
-        "dialog-warning" | "dialog-question" => Art::One(&icons::WARNING),
-        "dialog-information" => Art::Info,
-        "audio-speakers" => Art::One(&icons::SPEAKER),
-        "audio-input-microphone" => Art::One(&icons::MICROPHONE),
+        "go-previous" => goarrow::draw(Arrow::Back, px),
+        "go-next" | "go-jump" => goarrow::draw(Arrow::Forward, px),
+        "go-up" => goarrow::draw(Arrow::Up, px),
+        "edit-cut" => cmdglyph::canvas(CmdGlyph::Cut, px, 1),
+        "edit-copy" | "folder-copy" => cmdglyph::canvas(CmdGlyph::Copy, px, 1),
+        "edit-paste" => cmdglyph::canvas(CmdGlyph::Paste, px, 1),
+        "edit-delete" => cmdglyph::canvas(CmdGlyph::Delete, px, 1),
+        "folder" | "user-home" | "system-file-manager" => icons::sized(&FOLDER, px),
+        n if n.starts_with("folder-") => icons::sized(&FOLDER, px),
+        "user-trash" | "user-trash-full" => icons::sized(&TRASH, px),
+        "text-x-generic" | "text-plain" => icons::page(px),
+        n if n.ends_with("-x-generic") => icons::page(px),
+        "computer" | "user-desktop" | "network-server" | "network-workgroup" => {
+            icons::sized(&COMPUTER, px)
+        }
+        "dialog-error" => icons::sized(&[&icons::ERROR], px),
+        "dialog-warning" | "dialog-question" => icons::sized(&[&icons::WARNING], px),
+        "dialog-information" => infosign::draw(px),
+        "audio-speakers" => icons::sized(&[&icons::SPEAKER], px),
+        "audio-input-microphone" => icons::sized(&[&icons::MICROPHONE], px),
         _ => return None,
     })
 }
@@ -48,17 +42,9 @@ fn art(name: &str) -> Option<Art> {
 /// The picture for the first of `names` that has one, else the program icon.
 pub fn draw(names: &[&str], px: i32, scale: i32) -> Canvas {
     let s = scale.max(1);
-    let dpx = px.max(1) * s;
-    let device = match names.iter().find_map(|n| art(n)) {
-        Some(Art::Arrow(a)) => goarrow::draw(a, dpx),
-        Some(Art::Glyph(g)) => return cmdglyph::canvas(g, px, s),
-        Some(Art::Set(set)) => icons::sized(set, dpx),
-        Some(Art::Page) => icons::page(dpx),
-        Some(Art::Info) => infosign::draw(dpx),
-        Some(Art::One(icon)) => icons::sized(&[icon], dpx),
-        None => programicon::draw(dpx),
-    };
-    device.at_scale(s)
+    let px = px.max(1) * s;
+    let own = names.iter().find_map(|n| art(n, px));
+    own.unwrap_or_else(|| programicon::draw(px)).at_scale(s)
 }
 
 #[cfg(test)]
