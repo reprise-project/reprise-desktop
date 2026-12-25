@@ -1,7 +1,7 @@
 //! Export and Import: the files in [`ENTRIES`] in one TOML bundle, each file's text under its name.
 
 use reprisefs::names::first_free;
-use reprisefs::ops::{create_temp_beside, locked_with, read_regular, rename_numbered};
+use reprisefs::ops::{locked_with, read_regular, write_numbered};
 use reprisekit::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -386,7 +386,10 @@ impl Bundle {
             }
         }
         std::fs::create_dir_all(&roots.config)?;
-        write_numbered(&roots.config.join(BEFORE_IMPORT), &kept.render())
+        let write = |f: &mut std::fs::File| f.write_all(kept.render().as_bytes());
+        let to = write_numbered(&roots.config.join(BEFORE_IMPORT), write)?;
+        std::fs::File::open(&roots.config)?.sync_all()?;
+        Ok(to)
     }
 
     fn put(&self, roots: &Roots) -> std::io::Result<()> {
@@ -456,24 +459,6 @@ fn write_changed(path: &Path, text: &str) -> std::io::Result<()> {
         return Ok(());
     }
     repriseconf::write_atomic(path, text)
-}
-
-/// Write `text` whole to the first free name of `path`'s numbering, never over a file; returns
-/// that name.
-fn write_numbered(path: &Path, text: &str) -> std::io::Result<PathBuf> {
-    let (mut file, tmp) = create_temp_beside(path, None)?;
-    let written = file
-        .write_all(text.as_bytes())
-        .and_then(|()| file.sync_all())
-        .and_then(|()| rename_numbered(&tmp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    let to = written?;
-    if let Some(dir) = to.parent() {
-        std::fs::File::open(dir)?.sync_all()?;
-    }
-    Ok(to)
 }
 
 /// Plain files only; none when `dir` is missing.

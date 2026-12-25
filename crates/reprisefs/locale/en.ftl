@@ -885,8 +885,6 @@ move-other-drive = it is on another drive
 put-link-changed = a link to its folder was changed since you were asked, so nothing was replaced
 # The same; $path is the full path of the item already holding the name.
 name-taken = { $path } already exists
-# The same, when every name from "NAME (2)" up is taken.
-numbered-names-taken = every numbered name is taken
 # Why a new item could not be made from a template, ending a sentence.
 template-not-a-file = the template is not a file
 # Why an item cannot go to the Recycle Bin, each ending a sentence.

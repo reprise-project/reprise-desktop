@@ -157,11 +157,8 @@ pub fn dialog_folder(path: &Path) -> Option<PathBuf> {
     (!is_copy(&folder)).then_some(folder)
 }
 
-/// What `[wallpaper] image` points at for `picture`: the picture itself, or for an archive copy
-/// a new file under `$XDG_DATA_HOME/reprise/backgrounds`, which outlives the scratch folder. The
-/// name is the picture's, numbered (`dunes (2).png`) past other pictures; one holding the same
-/// bytes is used again. The file is written beside its name and linked to it, so a crash leaves
-/// no part-written picture under a real name.
+/// What `[wallpaper] image` points at for `picture`: itself, or for an archive copy a file in the
+/// data folder that outlives the scratch folder. One there with the same bytes is used again.
 pub fn lasting_background(picture: &Path) -> io::Result<PathBuf> {
     use std::io::Write;
     use std::os::unix::fs::MetadataExt;
@@ -181,35 +178,14 @@ pub fn lasting_background(picture: &Path) -> io::Result<PathBuf> {
         std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.nlink() == 1 && m.len() == len)
             && holds(p, &bytes)
     };
-    let pick = || {
-        dir.join(crate::names::first_free(&name, |n| {
-            let p = dir.join(n);
-            std::fs::symlink_metadata(&p).is_ok() && !same(&p)
-        }))
-    };
-    let first = pick();
-    if same(&first) {
-        return Ok(first);
+    let first = dir.join(crate::names::first_free(&name, |n| {
+        let p = dir.join(n);
+        std::fs::symlink_metadata(&p).is_ok() && !same(&p)
+    }));
+    match same(&first) {
+        true => Ok(first),
+        false => crate::ops::write_numbered(&dir.join(&name), |f| f.write_all(&bytes)),
     }
-    let (mut file, tmp) = crate::ops::create_temp_beside(&dir.join(&name), None)?;
-    if let Err(e) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    // A name taken between the pick and the link is picked again.
-    let mut tries = 0;
-    let kept = loop {
-        let kept = pick();
-        if same(&kept) {
-            break Ok(kept);
-        }
-        match std::fs::hard_link(&tmp, &kept) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
-            linked => break linked.map(|()| kept),
-        }
-    };
-    let _ = std::fs::remove_file(&tmp);
-    kept
 }
 
 /// Whether the file at `path` holds exactly `bytes`, read a block at a time.

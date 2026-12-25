@@ -292,16 +292,8 @@ fn decode_entities(s: &str) -> String {
 /// ([`apps::write_launcher`]).
 pub fn write(dir: &Path, name: &str, text: &str) -> io::Result<PathBuf> {
     let file = format!("{name}.desktop");
-    let mut last = None;
-    for candidate in crate::names::numbered(file.as_ref(), crate::names::paren).take(1000) {
-        let path = dir.join(candidate);
-        match apps::write_launcher(&path, text) {
-            Ok(()) => return Ok(path),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = Some(e),
-            Err(e) => return Err(e),
-        }
-    }
-    Err(last.expect("the loop ran"))
+    let put = |to: &Path| apps::write_launcher(to, text);
+    crate::ops::try_numbered(dir, file.as_ref(), false, put).map(|(_, path)| path)
 }
 
 #[cfg(test)]
