@@ -8,7 +8,7 @@ use crate::{SettingsApp, pages};
 use repriseapp::asks::Answer;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Reply, WinId};
-use reprisekit::controls::msgbox::{self, Message};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -61,19 +61,8 @@ impl SettingsApp {
 
     /// `yes` and Cancel under `said`, with the button at `default` as the default.
     fn question(&mut self, said: Message, yes: String, default: usize, then: Then) {
-        let Message { text, lists, .. } = said;
-        let msg = MsgBox::new(
-            tr!("lib-reprise-settings"),
-            msgbox::Fields {
-                text,
-                lists,
-                icon: self.display.icon.clone(),
-                buttons: vec![yes, reprisekit::kit_tr!("cancel")],
-                default,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        );
+        let msg = MsgBox::ask(tr!("lib-reprise-settings"), said, self.display.icon.clone())
+            .buttons(vec![yes, reprisekit::kit_tr!("cancel")], default);
         self.asking.ask(msg, then);
     }
 

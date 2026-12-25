@@ -696,16 +696,7 @@ impl DiskUsage {
                 (self.warning_icon.clone(), Some(warning))
             }
         };
-        let fields = Fields {
-            text: said.text,
-            lists: said.lists,
-            icon,
-            buttons: vec![reprisekit::kit_tr!("ok")],
-            default: 0,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        };
-        let msg = MsgBox::new(tr!("cleanup-title"), fields).sounding(sound);
+        let msg = MsgBox::ask(tr!("cleanup-title"), said, icon).sounding(sound);
         self.cleaned_box.ask(msg, ());
     }
 

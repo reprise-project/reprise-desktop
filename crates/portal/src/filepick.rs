@@ -15,7 +15,7 @@ use reprisekit::controls::filedlg::{
     self, CLIENT, DlgMode, Event as FileEvent, Fields, FileDlg, FolderId,
 };
 use reprisekit::controls::form::{self, Arm};
-use reprisekit::controls::msgbox;
+
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -151,18 +151,13 @@ impl Pick {
         } else {
             (vec![reprisekit::kit_tr!("ok")], 0)
         };
-        let fields = msgbox::Fields {
-            text,
-            icon: Some(ctx.box_icon(&[icon])),
-            buttons,
-            default,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        };
         self.dress_box(ctx);
         let sound = repriseapp::sound::Event::of_box_icon(icon);
-        self.msg =
-            Some((MsgBox::new(self.input.title.clone(), fields).sounding(sound).armed(), replace));
+        let b = MsgBox::ask(self.input.title.clone(), text, Some(ctx.box_icon(&[icon])))
+            .buttons(buttons, default)
+            .sounding(sound)
+            .armed();
+        self.msg = Some((b, replace));
         Reply::redraw_all()
     }
 

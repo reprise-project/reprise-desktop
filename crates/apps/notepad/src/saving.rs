@@ -5,7 +5,7 @@
 //! no window.
 
 use crate::document::{Format, same_file};
-use crate::{Ask, Notepad, Reply, WinId, ok_box};
+use crate::{Ask, Notepad, Reply, WinId};
 use repriseapp::stamp::{Seen, Stamp};
 use reprisebus::mutex::lock;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
@@ -191,8 +191,9 @@ impl Notepad {
         }
         let name = (path.file_name())
             .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        let mut b = ok_box(tr!("saving", name = name), self.info_icon.clone());
-        b.fields.buttons = vec![reprisekit::kit_tr!("cancel")];
+        let b = self
+            .info_box(tr!("saving", name = name))
+            .buttons(vec![reprisekit::kit_tr!("cancel")], 0);
         self.asks.ask_over(over, b, Ask::Saving);
         self.saving = Some(Saving { path, kind, over, answer, step });
         None

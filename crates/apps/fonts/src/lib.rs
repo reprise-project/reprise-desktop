@@ -14,7 +14,7 @@ use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::fontview::{self, Install};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::controls::msgbox::{Fields, Message};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -167,17 +167,9 @@ impl Viewer {
         if files.len() < 2 && others.is_empty() {
             return self.remove(files, ctx);
         }
-        let Message { text, lists, .. } = ask_text(&files, &others);
-        let fields = Fields {
-            text,
-            lists,
-            icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-            buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        };
-        let sound = repriseapp::sound::Event::Warning;
-        (self.asks).ask(MsgBox::new(tr!("title"), fields).sounding(sound), files);
+        let icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+        let b = MsgBox::warn(tr!("title"), ask_text(&files, &others), icon).yes_no(0);
+        self.asks.ask(b, files);
         Reply::redraw_all()
     }
 

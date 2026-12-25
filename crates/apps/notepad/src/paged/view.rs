@@ -2,7 +2,7 @@
 
 use super::walk::{Found, Outcome, Task, Walk};
 use super::{Change, PAGE_BYTES, Page, Paged};
-use crate::{Ask, Notepad, Stamp, ok_box};
+use crate::{Ask, Notepad, Stamp};
 use repriseapp::Reply;
 use reprisefs::recovery::Claim;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
@@ -432,8 +432,7 @@ impl Notepad {
                 return false;
             }
             w.walk.abandon();
-            let b = ok_box(tr!("paged-stuck", name = name), self.warn_icon.clone())
-                .sounding(repriseapp::sound::Event::Warning);
+            let b = self.warn_box(tr!("paged-stuck", name = name));
             self.ask(b, Ask::Walk);
             return true;
         }
@@ -444,8 +443,7 @@ impl Notepad {
         match up {
             Some((b, _)) => b.fields.text = text,
             None if due => {
-                let mut b = ok_box(text, self.info_icon.clone());
-                b.fields.buttons = vec![reprisekit::kit_tr!("cancel")];
+                let b = self.info_box(text).buttons(vec![reprisekit::kit_tr!("cancel")], 0);
                 self.ask(b, Ask::Walk);
             }
             None => return false,

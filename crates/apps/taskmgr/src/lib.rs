@@ -59,7 +59,7 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{self, Branch, Column, Group, TreeRows, TreeStep};
 use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::controls::menubar::{Action, Bar, Key};
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::controls::perfgraph::History;
 use reprisekit::controls::tabstrip::TabStrip;
 use reprisekit::pointer::Click;
@@ -2596,18 +2596,7 @@ pub fn count_text(n: u64) -> String {
 }
 
 fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
-    MsgBox::new(
-        tr!("warning-title"),
-        Fields {
-            text,
-            icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-            buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-            default: 1,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        },
-    )
-    .sounding(repriseapp::sound::Event::Warning)
+    MsgBox::warn(tr!("warning-title"), text, Some(ctx.box_icon(repriseapp::WARNING_ICON))).yes_no(1)
 }
 
 /// The widest PID: systemd sets the kernel's `pid_max` to 4194304.
@@ -2654,17 +2643,8 @@ fn tree_title(c: TreeCol) -> String {
 fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
     let text =
         if asked { tr!("end-now-asked", name = name) } else { tr!("end-now-hung", name = name) };
-    MsgBox::new(
-        tr!("end-now-title", name = name),
-        Fields {
-            text,
-            icon,
-            buttons: vec![tr!("end-now"), reprisekit::kit_tr!("cancel")],
-            default: 1,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        },
-    )
+    MsgBox::ask(tr!("end-now-title", name = name), text, icon)
+        .buttons(vec![tr!("end-now"), reprisekit::kit_tr!("cancel")], 1)
 }
 
 /// By the compositor's cgroup: Task Manager itself runs in an app scope, outside any session.

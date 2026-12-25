@@ -37,7 +37,7 @@ use reprisebus::instance::Handoff;
 use reprisefs::program::{Asked, Confirm, Question, RunButton};
 use reprisefs::props::Opening;
 use reprisekit::access::Tree;
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::controls::{form, propsheet, wizard};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
@@ -596,17 +596,12 @@ impl BtApp {
 
     fn ask_remove(&mut self, path: String, ctx: &mut Ctx) -> Reply {
         let alias = self.device(&path).map_or_else(|| path.clone(), |d| d.alias.clone());
-        let b = MsgBox::new(
+        let b = MsgBox::ask(
             tr!("remove-title"),
-            Fields {
-                text: tr!("remove-text", alias = alias.as_str()),
-                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        );
+            tr!("remove-text", alias = alias.as_str()),
+            Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+        )
+        .yes_no(0);
         self.remove.ask(b, path);
         Reply::redraw_all()
     }
@@ -1002,17 +997,12 @@ impl BtApp {
 
     /// The prompt starts on Decline and is a consent box, as a request the user did not start is.
     fn open_offer(&mut self, o: bz::Offer, ctx: &mut Ctx) {
-        let b = MsgBox::new(
+        let b = MsgBox::ask(
             tr!("offer-title"),
-            Fields {
-                text: receive::prompt(&o),
-                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
-                buttons: receive::buttons(),
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
+            receive::prompt(&o),
+            Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
         )
+        .buttons(receive::buttons(), 1)
         .consent();
         self.offer = Some((o, b));
     }
@@ -1078,17 +1068,13 @@ impl BtApp {
     fn ask_run(&mut self, path: &std::path::Path, open: Opening, ctx: &mut Ctx) {
         let question = Question::new(path, Asked::Typed);
         let buttons = RunButton::labels(&question.asked.buttons(Default::default()));
-        let b = MsgBox::new(
+        let last = buttons.len() - 1;
+        let b = MsgBox::ask(
             reprisefs::program::ask_title(),
-            Fields {
-                text: question.text(path),
-                icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-                default: buttons.len() - 1,
-                buttons,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        );
+            question.text(path),
+            Some(ctx.box_icon(repriseapp::WARNING_ICON)),
+        )
+        .buttons(buttons, last);
         let path = path.to_path_buf();
         self.run.ask(b, Received { path, open, question });
     }

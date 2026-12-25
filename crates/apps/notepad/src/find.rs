@@ -116,7 +116,7 @@ impl Notepad {
     }
 
     pub(crate) fn notfound_box(&self, query: &str) -> MsgBox {
-        ok_box(reprisekit::kit_tr!("find-not-found", text = query), self.info_icon.clone())
+        self.info_box(reprisekit::kit_tr!("find-not-found", text = query))
     }
 
     pub(crate) fn find_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -236,7 +236,7 @@ impl Notepad {
                     let count = self.replace_every(&query, &with, &opts);
                     if count > 0 {
                         self.scroll_to_caret(ctx);
-                        let b = ok_box(tr!("replaced", count = count), self.info_icon.clone());
+                        let b = self.info_box(tr!("replaced", count = count));
                         self.ask(b, Ask::Replaced);
                     } else if !self.edit.is_read_only() {
                         let b = self.notfound_box(&query);

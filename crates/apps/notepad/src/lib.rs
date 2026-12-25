@@ -22,7 +22,7 @@ mod window;
 
 reprisekit::strings!("notepad");
 
-use dialogs::{Ask, goto_form, ok_box};
+use dialogs::{Ask, goto_form};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Undecodable, encode, encoding_name,
     open_failed_text, read_recovered, recovery_dir, shown_encoding,
@@ -56,7 +56,7 @@ use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menu::{MenuCtx, MenuItem, MenuTree};
 use reprisekit::controls::menubar::{self, Action, Bar, Key};
-use reprisekit::controls::msgbox;
+
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, View};
 use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};

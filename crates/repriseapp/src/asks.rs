@@ -316,7 +316,7 @@ impl<K> Asks<K> {
 mod tests {
     use super::*;
     use crate::KeyInput;
-    use reprisekit::controls::msgbox::Fields;
+
     use reprisekit::textedit::keysym;
     use reprisekit::theme::FontConfig;
 
@@ -472,16 +472,7 @@ mod tests {
     }
 
     fn ok_box(text: &str) -> MsgBox {
-        MsgBox::new(
-            "T",
-            Fields {
-                text: text.into(),
-                icon: None,
-                buttons: vec!["Yes".into(), "No".into()],
-                default: 0,
-                ..Default::default()
-            },
-        )
+        MsgBox::ask("T", text, None).buttons(vec!["Yes".into(), "No".into()], 0)
     }
 
     fn enter() -> Event {

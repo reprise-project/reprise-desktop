@@ -20,18 +20,7 @@ impl Notepad {
         if !gone {
             buttons.push(tr!("show-other-text"));
         }
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text: reprisekit::kit_tr!("changed-on-disk", name = name),
-                icon: self.warn_icon.clone(),
-                buttons,
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(reprisekit::kit_tr!("changed-on-disk", name = name)).buttons(buttons, 1)
     }
 
     /// Yes writes over the file as `seen` when the box came up; one that changed again asks again.
@@ -164,22 +153,7 @@ impl Notepad {
 
     fn update_box(&self, path: &Path) -> MsgBox {
         let zip = self.zip_entry.as_ref().map_or_else(String::new, |(z, _, _)| names::of(z));
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text: tr!("update-archive", name = names::of(path), archive = zip),
-                icon: self.warn_icon.clone(),
-                buttons: vec![
-                    reprisekit::kit_tr!("yes"),
-                    reprisekit::kit_tr!("no"),
-                    reprisekit::kit_tr!("cancel"),
-                ],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(tr!("update-archive", name = names::of(path), archive = zip)).yes_no_cancel()
     }
 
     /// The action waiting on the save waits on the zip's write after Yes, or on Save As after No;
@@ -272,19 +246,19 @@ impl Notepad {
             std::io::ErrorKind::ReadOnlyFilesystem => tr!("read-only-drive", name = name),
             _ => tr!("read-only", name = name),
         };
-        ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(text)
     }
 
     /// `zip` is password-protected.
     fn locked_box(&self, path: &Path, zip: &Path) -> MsgBox {
         let text = tr!("locked-archive", name = names::of(path), archive = names::of(zip));
-        ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(text)
     }
 
     /// Save's box while [`crate::read_origin`] still reads the zip the copy came out of.
     fn still_reading_box(&self, path: &Path, zip: &Path) -> MsgBox {
         let text = tr!("archive-still-reading", name = names::of(path), archive = names::of(zip));
-        ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(text)
     }
 
     /// Escape and the close box drop the action waiting.
@@ -300,18 +274,7 @@ impl Notepad {
     pub(crate) fn unheld_box(&self, path: &Path, format: Format) -> MsgBox {
         let name = names::of(path);
         let encoding = encoding_name(format.encoding);
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text: tr!("cannot-hold", name = name, encoding = encoding),
-                icon: self.warn_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(tr!("cannot-hold", name = name, encoding = encoding)).yes_no(0)
     }
 
     /// Yes saves in UTF-8, to `save_as` (Save As's pick) or else over the document's file. After
@@ -376,18 +339,7 @@ impl Notepad {
     }
 
     fn lossy_box(&self, text: String) -> MsgBox {
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text,
-                icon: self.warn_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(text).yes_no(0)
     }
 
     /// Shown as Untitled, so a save cannot write the replaced characters over the file.
@@ -537,18 +489,7 @@ impl Notepad {
     }
 
     fn recovered_box(&self, name: &str, index: usize, count: usize) -> MsgBox {
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text: tr!("recovered", name = name, index = index, count = count),
-                icon: self.warn_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(tr!("recovered", name = name, index = index, count = count)).yes_no(0)
     }
 
     /// Yes opens the text here over an untouched Untitled, else in a Notepad of its own. No sends
@@ -749,22 +690,7 @@ impl Notepad {
             ),
             None => reprisekit::kit_tr!("save-changes", kind = "text", name = doc),
         };
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text,
-                icon: self.warn_icon.clone(),
-                buttons: vec![
-                    reprisekit::kit_tr!("yes"),
-                    reprisekit::kit_tr!("no"),
-                    reprisekit::kit_tr!("cancel"),
-                ],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        self.warn_box(text).yes_no_cancel()
     }
 
     /// Save changes is asked once however often the action is. Open closes first, since the

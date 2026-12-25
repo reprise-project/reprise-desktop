@@ -39,13 +39,13 @@ use repriseapp::{
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::controls::{form, listview, propsheet, wizard};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
-use reprisekit::{kit_tr, tr};
+use reprisekit::tr;
 
 use cups::{JobState, PrinterState, Snapshot};
 use wins::{Ids, Opened, Wins};
@@ -548,18 +548,13 @@ impl PrintersApp {
         if device_uri.is_some() || !hidden {
             return self.rename(old, new, device_uri);
         }
-        let b = MsgBox::new(
+        let b = MsgBox::ask(
             tr!("rename-title"),
-            Fields {
-                text: tr!("rename-text", old = old.as_str(), new = new.as_str()),
-                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
-                buttons: vec![kit_tr!("yes"), kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                shield: [self.admin_prompts.any, false, false],
-                ..Default::default()
-            },
-        );
+            tr!("rename-text", old = old.as_str(), new = new.as_str()),
+            Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+        )
+        .yes_no(0)
+        .shielded(self.admin_prompts.any);
         self.confirm.ask_over(from, b, Ask::Rename { old, new });
     }
 
@@ -607,18 +602,13 @@ impl PrintersApp {
     }
 
     fn ask_delete(&mut self, printer: String) {
-        let b = MsgBox::new(
+        let b = MsgBox::ask(
             tr!("delete-title"),
-            Fields {
-                text: tr!("delete-text", printer = printer.as_str()),
-                icon: self.question_icon.clone(),
-                buttons: vec![kit_tr!("yes"), kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                shield: [self.admin_prompts.any, false, false],
-                ..Default::default()
-            },
-        );
+            tr!("delete-text", printer = printer.as_str()),
+            self.question_icon.clone(),
+        )
+        .yes_no(0)
+        .shielded(self.admin_prompts.any);
         self.confirm.ask(b, Ask::Delete(printer));
     }
 
