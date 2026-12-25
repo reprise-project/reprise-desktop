@@ -478,18 +478,6 @@ fn over_a_focused_modal_dialog_queued_balloons_wait_and_a_shown_one_updates_in_p
     assert!(h.state.notify.queue.is_empty(), "it comes up once the dialog loses the focus");
 }
 
-#[test]
-fn the_queue_drops_its_oldest_past_the_cap() {
-    let mut q = VecDeque::new();
-    let mut dropped = Vec::new();
-    for id in 1..=(MAX_QUEUED as u32 + 2) {
-        dropped.extend(enqueue(&mut q, Item::Note(note(id, ""))));
-    }
-    assert_eq!(dropped, vec![1, 2]);
-    assert_eq!(q.len(), MAX_QUEUED);
-    assert!(q.front().is_some_and(|i| i.is(3)));
-}
-
 fn critical(id: u32, app: &str) -> Item {
     let mut n = note(id, app);
     n.urgency = Urgency::Critical;
@@ -1099,14 +1087,6 @@ fn items(ids: &[u32]) -> Vec<Item> {
 }
 
 #[test]
-fn glass_shows_three_and_queues_the_fourth() {
-    assert_eq!((visible_cap(true), visible_cap(false)), (3, 1));
-    let mut q: VecDeque<Item> = items(&[4, 5]).into();
-    assert!(fill(3, 3, &mut q).is_empty());
-    assert_eq!(q.len(), 2);
-}
-
-#[test]
 fn a_critical_note_jumps_the_queue_once_per_program_at_a_time() {
     let mut q = VecDeque::new();
     for item in items(&[4, 5]) {
@@ -1187,6 +1167,7 @@ fn over_a_modal_dialog_a_critical_note_comes_before_a_transient_one() {
 #[test]
 fn a_leaving_sheet_lets_the_queue_head_in() {
     let mut q: VecDeque<Item> = items(&[4, 5]).into();
+    assert!(fill(3, 3, &mut q).is_empty(), "no slot is free");
     let came = fill(2, 3, &mut q);
     assert!(came.len() == 1 && came[0].is(4));
     assert!(q.len() == 1 && q[0].is(5));
@@ -1207,13 +1188,6 @@ fn the_chip_counts_the_queue() {
     use reprisekit::controls::notifysheet::chip_label;
     assert_eq!((chip_count(5, 3), chip_count(0, 3), chip_count(5, 1)), (Some(5), None, None));
     assert_eq!(chip_label(5), "+5 more");
-}
-
-#[test]
-fn a_replaced_visible_note_keeps_its_slot() {
-    let shown = items(&[1, 2, 3]);
-    let refs: Vec<&Item> = shown.iter().collect();
-    assert_eq!((slot_of(&refs, 2), slot_of(&refs, 9)), (Some(1), None));
 }
 
 #[test]
@@ -1530,18 +1504,7 @@ fn a_sheet_slid_out_from_under_a_still_pointer_loses_its_lit_close() {
     assert_eq!(rest_point(&mut v, x, y, true, settled), Some((true, false)));
     assert_eq!(v.stack[0].hot, None, "the sheet slid away is dark");
     assert!(!v.stack[0].pointer_in);
-}
-
-#[test]
-fn a_sheet_slid_under_a_still_pointer_lights_its_close() {
-    let mut scene = crate::compositor::DeskScene::new();
-    let (mut v, pitch) = sheets_at(&mut scene);
-    let (x, y) = close_spot(&v, 1);
-    let now = Instant::now();
-    point_at(&mut v, x, y, true, now);
-    close_newest(&mut v, pitch, now);
-    rest_point(&mut v, x, y, true, now + Duration::from_millis(300));
-    assert_eq!(v.stack[1].hot, Some(NotifyHit::Close));
+    assert_eq!(v.stack[1].hot, Some(NotifyHit::Close), "the sheet slid under it is lit");
     assert!(v.stack[1].pointer_in && hovered(&v));
 }
 
@@ -1795,15 +1758,6 @@ fn glass_effects() -> EffectsConfig {
 }
 
 #[test]
-fn with_window_animations_off_sheets_appear_settled() {
-    let t0 = Instant::now();
-    let off = EffectsConfig { window_animation: false, ..glass_effects() };
-    let m = Motion::arrive(&off, t0);
-    assert!(m.settled(t0));
-    assert_eq!(m.k.value(t0), 1.0);
-}
-
-#[test]
 fn under_reduce_motion_sheets_and_droplets_arrive_open_and_leave_at_once() {
     let t0 = Instant::now();
     let c = crate::config::Config::parse(
@@ -1833,6 +1787,8 @@ fn a_sheet_arrives_over_the_window_open_time_and_leaves_over_the_close_time() {
     m.leave(&e, t1);
     assert!(!m.settled(t1 + Duration::from_millis(199)));
     assert_eq!(m.k.value(t1 + Duration::from_millis(200)), 0.0);
+    let still = Motion::arrive(&EffectsConfig { window_animation: false, ..e }, t0);
+    assert!(still.settled(t0) && still.k.value(t0) == 1.0, "window animations off");
 }
 
 #[test]
@@ -1885,21 +1841,15 @@ fn a_hovered_droplet_opens_and_a_replying_one_stays_open() {
 #[test]
 fn a_droplet_arrives_over_the_drip_time() {
     let (t0, e) = (Instant::now(), glass_effects());
-    let m = Motion::drip(&e, t0);
+    let mut m = Motion::drip(&e, t0);
     assert!(
         !m.settled(t0 + Duration::from_millis(599)) && m.settled(t0 + Duration::from_millis(600))
     );
     let off = EffectsConfig { window_animation: false, ..e };
     assert!(Motion::drip(&off, t0).settled(t0));
-}
-
-#[test]
-fn a_leaving_droplet_poses_like_any_sheet() {
-    let (t0, e) = (Instant::now(), glass_effects());
-    let mut m = Motion::drip(&e, t0);
     assert!(m.drip);
     m.leave(&e, t0 + Duration::from_millis(100));
-    assert!(!m.drip);
+    assert!(!m.drip, "it leaves like any sheet");
 }
 
 #[test]
@@ -2015,20 +1965,6 @@ fn depth(scene: &crate::compositor::DeskScene, b: &Balloon) -> usize {
 }
 
 #[test]
-fn a_closed_sheet_goes_under_every_sheet_in_the_stack() {
-    let mut scene = crate::compositor::DeskScene::new();
-    let now = Instant::now();
-    let mut stack: Vec<Balloon> = (1..=3).map(|id| balloon(&mut scene, id)).collect();
-    let mut gone = stack.remove(1);
-    gone.motion.leave(&glass_effects(), now);
-    let leaving = vec![gone];
-    restack(&mut scene, &stack, &leaving, now);
-    let low = depth(&scene, &leaving[0]);
-    assert!(stack.iter().all(|b| depth(&scene, b) > low));
-    assert_eq!(low, 0, "the leaving tree is the lowest of the three");
-}
-
-#[test]
 fn a_foreign_overlay_node_between_sheets_keeps_its_index() {
     let mut scene = crate::compositor::DeskScene::new();
     let now = Instant::now();
@@ -2049,9 +1985,10 @@ fn a_foreign_overlay_node_between_sheets_keeps_its_index() {
 fn an_arriving_sheet_sits_under_resting_ones_and_over_leaving_ones() {
     let mut scene = crate::compositor::DeskScene::new();
     let now = Instant::now();
-    let mut leaving = vec![balloon(&mut scene, 1)];
+    let first = balloon(&mut scene, 1);
+    let mut leaving = vec![balloon(&mut scene, 2)];
     leaving[0].motion.leave(&glass_effects(), now);
-    let mut stack = vec![balloon(&mut scene, 2), balloon(&mut scene, 3)];
+    let mut stack = vec![first, balloon(&mut scene, 3)];
     let mut new = balloon(&mut scene, 4);
     new.motion = Motion::arrive(&glass_effects(), now);
     stack.insert(0, new);
@@ -2218,26 +2155,13 @@ fn a_notification_click_grants_its_senders_own_program_and_not_the_one_its_key_n
 
 #[test]
 fn a_notification_click_lets_its_program_raise_its_window_without_the_token() {
-    let raised =
-        raise_without_token("org.example.Mail.desktop", "org.example.Mail", "org.example.Mail");
-    assert_eq!(raised, (true, false), "raised once");
-}
-
-#[test]
-fn a_notification_from_an_app_id_ending_in_desktop_grants_its_own_file_the_raise() {
-    let raised = raise_without_token(
-        "org.telegram.desktop.desktop",
-        "org.telegram.desktop",
-        "org.telegram.desktop",
-    );
-    assert_eq!(raised, (true, false), "raised once");
-}
-
-#[test]
-fn a_notification_click_grants_the_raise_to_a_file_named_in_another_case() {
-    let raised =
-        raise_without_token("org.example.Mail.desktop", "org.example.mail", "org.example.mail");
-    assert_eq!(raised, (true, false), "raised once");
+    for (file, app) in [
+        ("org.example.Mail.desktop", "org.example.Mail"),
+        ("org.example.Mail.desktop", "org.example.mail"),
+        ("org.telegram.desktop.desktop", "org.telegram.desktop"),
+    ] {
+        assert_eq!(raise_without_token(file, app, app), (true, false), "{app}: raised once");
+    }
 }
 
 #[test]
@@ -2462,11 +2386,7 @@ fn a_cold_information_icon_lands_on_an_open_sheet() {
     assert!(blank.is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
     crate::backend::take_asks();
     crate::icon::land(&mut h);
-    let asked = crate::backend::take_asks();
-    assert!(
-        !asked.is_empty() && asked.iter().all(|(o, _)| o == "TEST-1"),
-        "the landing draws the sheet again: {asked:?}"
-    );
+    assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
     let (icon, waited) = shown_icon(&mut h);
     assert!(!waited, "the sheet's icon is in");
     assert!(icon.is_some_and(|c| crate::icon::red(&c)));

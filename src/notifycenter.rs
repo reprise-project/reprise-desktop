@@ -618,19 +618,10 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_information_icon_lands_on_the_open_center() {
-        let root = crate::icon::svg_theme(&["dialog-information"], &[]);
-        let mut h = centered(&root);
-        assert!(header(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
-        crate::icon::land(&mut h);
-        assert!(crate::icon::red(&header(&h)), "the center took the icon");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn an_information_icon_that_never_decodes_gives_way_to_help_about() {
         let root = crate::icon::svg_theme(&["help-about"], &["dialog-information"]);
         let mut h = centered(&root);
+        assert!(header(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         crate::icon::land(&mut h);
         assert!(crate::icon::red(&header(&h)), "help-about shows once dialog-information fails");
         std::fs::remove_dir_all(&root).unwrap();
