@@ -229,12 +229,9 @@ fn a_double_click_on_a_shortcut_edits_it_like_enter() {
     press_side_row(&mut a, &mut ctx, 0, 1000);
     assert!(a.shortcut.is_none(), "one click only picks the row");
     press_side_row(&mut a, &mut ctx, 0, 1300);
-    assert!(a.shortcut.is_some(), "a double click opens the editor");
-    let target = a.shortcut_target.take();
-    a.shortcut = None;
+    let (_, target) = a.shortcut.take().expect("a double click opens the editor");
     plain_key(&mut a, &ctx, keysym::RETURN);
-    assert!(a.shortcut.is_some());
-    assert_eq!(a.shortcut_target, target, "Enter edits the same row");
+    assert_eq!(a.shortcut.as_ref().unwrap().1, target, "Enter edits the same row");
 }
 
 #[test]
@@ -256,7 +253,7 @@ fn a_program_row_edits_its_keys_and_delete_forgets_it() {
 
     app.shortcuts.selection.set_only(Some(n));
     app.edit_shortcut();
-    let d = app.shortcut.as_mut().expect("the dialog is up");
+    let (d, _) = app.shortcut.as_mut().expect("the dialog is up");
     assert_eq!(d.title, "Change Shortcut");
     d.event(form::Event::Pressed(shortcutdlg::CLEAR));
     let shortcutdlg::Outcome::Accept(sc) = d.event(form::Event::Pressed(form::OK)) else {
@@ -293,7 +290,7 @@ fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
     let i = (app.want.shortcuts.iter())
         .position(|sc| sc.action == "zoom-in")
         .expect("zoom-in is bound by default");
-    app.shortcut_target = Some(model::Row::Bind(i));
+    app.open_shortcut(Some(i));
     app.accept_shortcut(model::Shortcut::new("Ctrl+Alt+plus", "zoom-in", ""));
     assert!(note(&app).starts_with("Ctrl+Alt++ zooms in"), "{}", note(&app));
 }
