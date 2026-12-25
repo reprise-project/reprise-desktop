@@ -30,7 +30,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         (State::Checked, &s.tab_item.checked),
     ];
     let r = f64::from(s.metrics.radii.tab_item);
-    vec![(Part::TabItem, tab_item(&faces, r, d)), (Part::TabPane, tab_pane(&s.tab_pane.normal, d))]
+    vec![(Part::TabItem, tab_item(&faces, r, d)), (Part::TabPane, tab_pane(&s.tab_pane, d))]
 }
 
 fn tinted(body: Px, tint: Px) -> Px {
@@ -280,7 +280,7 @@ mod tests {
         for v in Tone::ALL {
             let s = v.scheme();
             let c = tab(v, State::Checked, 1);
-            let body = s.tab_pane.normal.down[0].1;
+            let body = s.tab_pane.down[0].1;
             assert_eq!(c.get(5, 10), body.argb(), "{v:?}");
         }
     }
@@ -289,7 +289,7 @@ mod tests {
     fn a_page_has_a_border_an_inner_line_and_a_soft_shadow() {
         let (w, h) = (120, 90);
         for v in Tone::ALL {
-            let f = &v.scheme().tab_pane.normal;
+            let f = &v.scheme().tab_pane;
             let rgb = |c: crate::theme::Color| c.argb();
             let (near, far) = (f.across[0].1, f.across[f.across.len() - 1].1);
             let c = page(v, w, h, 1);
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_navy_page_fades_60_percent_down_at_any_height() {
-        let f = &Variant::Blue.scheme().tab_pane.normal;
+        let f = &Variant::Blue.scheme().tab_pane;
         let grey = f.down[f.down.len() - 1].1.argb();
         for h in [120, 360, 720] {
             let c = page(Variant::Blue.into(), 40, h, 1);

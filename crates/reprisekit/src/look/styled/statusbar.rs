@@ -46,7 +46,7 @@ mod tests {
     #[test]
     fn a_blue_status_bar_has_its_own_ends() {
         for v in Variant::ALL {
-            let f = v.scheme().status_bar.normal;
+            let f = v.scheme().status_bar;
             let theme = blue_theme(v);
             let w = 300;
             let mut c = Canvas::new(w as u32, 23);

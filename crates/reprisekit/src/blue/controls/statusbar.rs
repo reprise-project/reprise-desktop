@@ -35,17 +35,14 @@ const CONTENT_BOTTOM: i32 = 3;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let bar = PartImage::new(bar(&s.status_bar.normal, d), &[State::Normal], Layout::Vertical)
+    let bar = PartImage::new(bar(&s.status_bar, d), &[State::Normal], Layout::Vertical)
         .sizing(Insets::new(LEFT, TOP, RIGHT, BOTTOM))
         .at_scale(d);
-    let pane = PartImage::new(
-        pane(&s.status_pane.normal, &s.status_bar.normal, d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(0, TOP, DIVIDER, BOTTOM))
-    .content(Insets::new(0, CONTENT_TOP, 0, CONTENT_BOTTOM))
-    .at_scale(d);
+    let pane =
+        PartImage::new(pane(&s.status_pane, &s.status_bar, d), &[State::Normal], Layout::Vertical)
+            .sizing(Insets::new(0, TOP, DIVIDER, BOTTOM))
+            .content(Insets::new(0, CONTENT_TOP, 0, CONTENT_BOTTOM))
+            .at_scale(d);
     vec![(Part::StatusBar, bar), (Part::StatusPane, pane)]
 }
 

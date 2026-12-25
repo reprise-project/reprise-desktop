@@ -63,7 +63,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         .at_scale(d);
     item.fill = Fill::Tile;
 
-    let down = rows(s.header_filler.normal.down);
+    let down = rows(s.header_filler.down);
     let f = shape::draw(1, ITEM_H, d, |_, y| down[(y as i32 / d) as usize]);
     let filler = PartImage::new(f, &[State::Normal], Layout::Vertical).at_scale(d);
 

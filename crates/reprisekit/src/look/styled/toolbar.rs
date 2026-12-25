@@ -143,7 +143,7 @@ mod tests {
         draw_separator(&mut c, &theme.paint(), true, Rect::new(0, 0, 6, 30));
         for y in 0..30 {
             let want = if (2..29).contains(&y) {
-                Variant::Blue.scheme().toolbar_separator.normal.rim.argb()
+                Variant::Blue.scheme().toolbar_separator.rim.argb()
             } else {
                 MARK
             };

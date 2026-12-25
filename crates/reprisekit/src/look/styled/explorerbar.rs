@@ -48,7 +48,7 @@ mod tests {
                 }
             }
             assert!(sum(c.get(0, 0)) > sum(c.get(299, 0)), "{v:?} light at the left");
-            let line = v.scheme().explorer_bar_header.normal.rim.argb();
+            let line = v.scheme().explorer_bar_header.rim.argb();
             assert_eq!(c.get(100, 22), line, "{v:?} the line");
             assert_eq!(c.get(100, 23), sentinel.argb(), "{v:?} the body is the host's");
         }

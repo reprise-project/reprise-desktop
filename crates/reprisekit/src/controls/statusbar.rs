@@ -566,7 +566,7 @@ mod tests {
         let v = crate::blue::Variant::Blue;
         let with = blue_bar(v, &explorer_bar(true), 400);
         let bare = blue_bar(v, &explorer_bar(false), 400);
-        let grey = v.scheme().size_box.normal.inner.argb();
+        let grey = v.scheme().size_box.inner.argb();
         assert_eq!(with.get(396, 11), grey, "the top dot");
         assert_eq!(with.get(388, 19), grey, "the lower-left dot");
         assert_eq!(with.get(398, 21), 0xFFFF_FFFF, "the corner dot's white");

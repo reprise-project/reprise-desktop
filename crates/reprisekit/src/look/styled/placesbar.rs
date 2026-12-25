@@ -31,7 +31,7 @@ mod tests {
     #[test]
     fn a_blue_places_bar_frames_a_light_fill() {
         for v in Variant::ALL {
-            let r = v.scheme().places_bar.normal.rim;
+            let r = v.scheme().places_bar.rim;
             let rim = 0xFF00_0000 | u32::from(r.r) << 16 | u32::from(r.g) << 8 | u32::from(r.b);
             let theme = blue_theme(v);
             let p = theme.paint();
