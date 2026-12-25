@@ -358,7 +358,7 @@ impl SettingsApp {
             })
         };
         let mut out = Vec::new();
-        for name in self.connected_names() {
+        for name in self.display.model.connected_names() {
             for key in [OwnKey::Wallpaper, OwnKey::Position] {
                 if set(&name, key) {
                     out.push((name.clone(), key));

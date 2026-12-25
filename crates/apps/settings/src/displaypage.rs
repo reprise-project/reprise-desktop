@@ -343,6 +343,11 @@ impl Display {
         self.heads.iter().map(|h| h.name.clone()).collect()
     }
 
+    /// Off ones too: the set a saved layout is kept for.
+    pub fn connected(&self) -> &[Head] {
+        &self.connected
+    }
+
     /// Off ones too: Identify numbers them by their place here.
     pub fn connected_names(&self) -> Vec<String> {
         self.connected.iter().map(|h| h.name.clone()).collect()
@@ -624,14 +629,12 @@ impl Display {
     }
 
     pub fn pick_refresh(&mut self, row: usize) {
-        let before = self.tiles();
         if !self.mode_locked()
             && let Some(m) = self.refresh_rows().0.get(row).copied()
             && let Some(p) = self.pick_mut()
         {
             p.mode = Some(m);
         }
-        self.resettle(&before);
     }
 
     pub fn orientation_rows(&self) -> (Vec<(String, Transform)>, usize) {

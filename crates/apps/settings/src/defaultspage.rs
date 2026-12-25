@@ -184,7 +184,7 @@ pub fn page(a: Area) -> Form {
             DROP_ROWS,
         ));
     }
-    let y = ROW0 + (KINDS.len() as i32 + 1) * ROW_STEP;
+    let mut y = ROW0 + (KINDS.len() as i32 + 1) * ROW_STEP;
     items.push(Item::label_at(
         TERMINAL_ARGS_LABEL,
         X,
@@ -198,51 +198,32 @@ pub fn page(a: Area) -> Form {
         "",
         true,
     ));
-    let y = y + ROW_STEP;
-    items.push(Item::label_at(
-        DRIVE_INSERT_LABEL,
-        X,
-        y,
-        LABEL_W,
-        &tr!("label-default-programs-dp_drive_insert"),
-    ));
-    items.push(crate::pages::choice(
-        DRIVE_INSERT,
-        X + LABEL_W + 4,
-        y - 4,
-        a.combo(Area::MIN.w - LABEL_W - 4),
-        crate::model::DRIVE_INSERTS,
-    ));
-    let y = y + ROW_STEP;
-    items.push(Item::label_at(
-        SCRIPT_OPEN_LABEL,
-        X,
-        y,
-        LABEL_W,
-        &tr!("label-default-programs-dp_script_open"),
-    ));
-    items.push(crate::pages::choice(
-        SCRIPT_OPEN,
-        X + LABEL_W + 4,
-        y - 4,
-        a.combo(Area::MIN.w - LABEL_W - 4),
-        crate::model::SCRIPT_OPENS,
-    ));
-    let y = y + ROW_STEP;
-    items.push(Item::label_at(
-        SCRIPT_END_LABEL,
-        X,
-        y,
-        LABEL_W,
-        &tr!("label-default-programs-dp_script_end"),
-    ));
-    items.push(crate::pages::choice(
-        SCRIPT_END,
-        X + LABEL_W + 4,
-        y - 4,
-        a.combo(Area::MIN.w - LABEL_W - 4),
-        crate::model::SCRIPT_ENDS,
-    ));
+    let choices = [
+        (
+            DRIVE_INSERT_LABEL,
+            tr!("label-default-programs-dp_drive_insert"),
+            DRIVE_INSERT,
+            crate::model::DRIVE_INSERTS,
+        ),
+        (
+            SCRIPT_OPEN_LABEL,
+            tr!("label-default-programs-dp_script_open"),
+            SCRIPT_OPEN,
+            crate::model::SCRIPT_OPENS,
+        ),
+        (
+            SCRIPT_END_LABEL,
+            tr!("label-default-programs-dp_script_end"),
+            SCRIPT_END,
+            crate::model::SCRIPT_ENDS,
+        ),
+    ];
+    for (label_id, label, id, rows) in choices {
+        y += ROW_STEP;
+        items.push(Item::label_at(label_id, X, y, LABEL_W, &label));
+        let w = a.combo(Area::MIN.w - LABEL_W - 4);
+        items.push(crate::pages::choice(id, X + LABEL_W + 4, y - 4, w, rows));
+    }
     items.push(Item::check(
         CONFIRM_SCRIPTS,
         X,
@@ -313,10 +294,11 @@ pub struct Defaults {
     tree: MimeTree,
     /// Every list in lookup order, the user's with `edits` in it, then each applications folder's
     /// `mimeinfo.cache` ([`props::mimeapps_paths`]).
-    lists: Vec<String>,
     parsed: Vec<props::MimeList>,
     user: usize,
     loaded: String,
+    /// `loaded` with `edits` in it.
+    text: String,
     /// Waiting for Apply, in order, one per type; None drops the user's choice.
     pub edits: Vec<(String, Option<String>)>,
     pub types: Vec<FileType>,
@@ -347,12 +329,13 @@ impl Defaults {
     ) -> Defaults {
         let types = file_types(&apps, &lists, globs, describe);
         let terminals = terminals(&apps);
+        let loaded = lists.get(user).cloned().unwrap_or_default();
         let mut d = Defaults {
-            loaded: lists.get(user).cloned().unwrap_or_default(),
+            text: loaded.clone(),
+            loaded,
             apps,
             tree,
             parsed: lists.iter().map(|t| props::MimeList::parse(t)).collect(),
-            lists,
             user,
             edits: Vec::new(),
             types,
@@ -474,22 +457,16 @@ impl Defaults {
     }
 
     fn rebuild_user(&mut self) {
-        let text = props::with_edits(&self.loaded, &self.edits);
-        let parsed = props::MimeList::parse(&text);
-        match self.lists.get_mut(self.user) {
-            Some(t) => {
-                *t = text;
-                self.parsed[self.user] = parsed;
-            }
-            None => {
-                self.lists.push(text);
-                self.parsed.push(parsed);
-            }
+        self.text = props::with_edits(&self.loaded, &self.edits);
+        let parsed = props::MimeList::parse(&self.text);
+        match self.parsed.get_mut(self.user) {
+            Some(p) => *p = parsed,
+            None => self.parsed.push(parsed),
         }
     }
 
     pub fn dirty(&self) -> bool {
-        self.lists.get(self.user).map_or("", String::as_str) != self.loaded
+        self.text != self.loaded
     }
 
     /// After a write left the list as `now`; the edits made since it went out still wait.
