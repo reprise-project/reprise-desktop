@@ -13,7 +13,7 @@ use reprisebus::tray::AppWindow;
 use crate::details::read::{Reader, Reading};
 use crate::devices;
 use crate::elevated;
-use crate::procfs::{self, CpuTimes, MemInfo};
+use crate::procfs::{self, CpuTimes, IoBytes, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
 use crate::sockets;
@@ -26,6 +26,12 @@ pub struct Io {
     pub write_rate: u64,
     pub read: u64,
     pub write: u64,
+}
+
+impl Io {
+    pub fn rate(self) -> u64 {
+        self.read_rate + self.write_rate
+    }
 }
 
 /// `cpu` is its share of the whole machine since the last reading, in percent.
@@ -45,9 +51,8 @@ pub struct ProcRow {
     pub cmdline: String,
     pub role: Option<Role>,
     pub hint: Option<String>,
-    /// Bytes per second read and written; None while no disk column is shown, or where
-    /// `/proc/<pid>/io` is unreadable and no details helper runs.
-    pub disk: Option<u64>,
+    /// None while no disk column is shown, or where `/proc/<pid>/io` is unreadable and no details
+    /// helper runs.
     pub io: Option<Io>,
     /// The share of its busiest GPU engine, 0 to 1; None while the GPU column is hidden or where
     /// no DRM client of it we can read gives engine time.
@@ -183,7 +188,7 @@ pub struct Sampler {
     /// Empty marks no process as Reprise's.
     install_dirs: Vec<PathBuf>,
     /// Each process's storage bytes at the last reading.
-    io: HashMap<Key, procfs::IoBytes>,
+    io: HashMap<Key, IoBytes>,
     pub elevated: elevated::Reader,
     at: Option<Instant>,
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
@@ -364,26 +369,19 @@ impl Sampler {
                     got
                 }
             };
-            let read = if self.disk { self.elevated.io(slot, pid) } else { None };
-            let rates = read.map(|bytes| {
-                io.insert(key, bytes);
-                let rate =
-                    |now: u64, then: u64, s: f64| (now.saturating_sub(then) as f64 / s) as u64;
-                match (self.io.get(&key), secs) {
-                    (Some(prev), Some(s)) => (
-                        rate(bytes.read + bytes.write, prev.read + prev.write, s),
-                        rate(bytes.read, prev.read, s),
-                        rate(bytes.write, prev.write, s),
-                    ),
-                    _ => (0, 0, 0),
+            let bytes = if self.disk { self.elevated.io(slot, pid) } else { None };
+            let io_row = bytes.map(|now| {
+                io.insert(key, now);
+                let was = self.io.get(&key).zip(secs);
+                let rate = |then: fn(&IoBytes) -> u64| {
+                    was.map_or(0, |(p, s)| (then(&now).saturating_sub(then(p)) as f64 / s) as u64)
+                };
+                Io {
+                    read_rate: rate(|b| b.read),
+                    write_rate: rate(|b| b.write),
+                    read: now.read,
+                    write: now.write,
                 }
-            });
-            let disk = rates.map(|(both, _, _)| both);
-            let io_row = read.zip(rates).map(|(bytes, (_, r, w))| Io {
-                read_rate: r,
-                write_rate: w,
-                read: bytes.read,
-                write: bytes.write,
             });
             if reprise.is_none() && procfs::is_reprise(Path::new(&cmdline.argv0), dirs) {
                 hidden.push(procs.len());
@@ -405,7 +403,6 @@ impl Sampler {
                 cmdline: cmdline.line,
                 role: cmdline.role,
                 hint: cmdline.hint,
-                disk,
                 io: io_row,
                 gpu: None,
                 swap_kb: (self.programs && p.uid == self.uid)
@@ -1029,27 +1026,22 @@ mod tests {
         std::fs::write(r.join("10/io"), io(1 << 20)).unwrap();
         let mut s = Sampler::new(r, None, HashMap::new());
         let t0 = Instant::now();
-        let disk =
-            |snap: &Snapshot, pid: i32| snap.procs.iter().find(|p| p.pid == pid).unwrap().disk;
-        assert_eq!(disk(&s.sample_at(t0), 10), None, "the column is hidden");
+        assert_eq!(io_of(&s.sample_at(t0), 10), None, "the column is hidden");
         s.disk = true;
         let first = s.sample_at(t0 + std::time::Duration::from_secs(1));
-        assert_eq!(disk(&first, 10), Some(0), "nothing to measure against yet");
         assert_eq!(
             io_of(&first, 10),
             Some(Io { write: 1 << 20, ..Io::default() }),
-            "the totals show from the first reading"
+            "the totals show from the first reading, with nothing to measure a rate against"
         );
         std::fs::write(r.join("10/io"), "read_bytes: 4096\nwrite_bytes: 3145728\n").unwrap();
         let next = s.sample_at(t0 + std::time::Duration::from_secs(3));
-        assert_eq!(disk(&next, 10), Some((1 << 20) + 2048), "2 MiB and 4 KiB over 2 s");
         assert_eq!(
             io_of(&next, 10),
             Some(Io { read_rate: 2048, write_rate: 1 << 20, read: 4096, write: 3 << 20 }),
-            "each direction over the same 2 s"
+            "2 MiB and 4 KiB over 2 s"
         );
-        assert_eq!(disk(&next, 11), None, "no io file to read");
-        assert_eq!(io_of(&next, 11), None);
+        assert_eq!(io_of(&next, 11), None, "no io file to read");
     }
 
     #[test]
