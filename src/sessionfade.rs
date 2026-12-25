@@ -69,36 +69,6 @@ impl In {
     }
 }
 
-/// For the log line once the output has faded in.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Timeline {
-    armed: Instant,
-    /// When its wallpaper was on it; true when the wait ran out instead.
-    ready: Option<(Instant, bool)>,
-    modesets: Vec<Instant>,
-    first_flip: Option<Instant>,
-    started: Option<Instant>,
-    ended: Option<Instant>,
-}
-
-impl std::fmt::Display for Timeline {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let ms = |t: Instant| t.saturating_duration_since(self.armed).as_millis();
-        let at = |t: Option<Instant>| t.map_or("-".to_string(), |t| format!("{} ms", ms(t)));
-        let modesets: Vec<String> = self.modesets.iter().map(|t| format!("{}", ms(*t))).collect();
-        write!(
-            f,
-            "wallpaper {}{}, modesets at [{}] ms, first flip {}, fade {} to {}",
-            at(self.ready.map(|(t, _)| t)),
-            if self.ready.is_some_and(|(_, capped)| capped) { " (gave up waiting)" } else { "" },
-            modesets.join(", "),
-            at(self.first_flip),
-            at(self.started),
-            at(self.ended),
-        )
-    }
-}
-
 struct Entry<K> {
     key: K,
     state: In,
@@ -106,7 +76,6 @@ struct Entry<K> {
     modeset: bool,
     /// The earliest a presented frame starts the fade.
     settled: Option<Instant>,
-    log: Timeline,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,19 +92,13 @@ pub struct Fade<K, T> {
     /// does not fade.
     opening: Option<u32>,
     ins: Vec<Entry<K>>,
-    faded: Vec<(K, Timeline)>,
     out: Option<(Ramp, Option<T>)>,
 }
 
 impl<K: PartialEq + Clone, T> Fade<K, T> {
     /// `in_ms` 0 is no fade in.
     pub fn new(in_ms: u32) -> Self {
-        Fade {
-            opening: (in_ms > 0).then_some(in_ms),
-            ins: Vec::new(),
-            faded: Vec::new(),
-            out: None,
-        }
+        Fade { opening: (in_ms > 0).then_some(in_ms), ins: Vec::new(), out: None }
     }
 
     fn entry(&mut self, key: &K) -> Option<&mut Entry<K>> {
@@ -153,14 +116,6 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
                     state: In::Waiting(now, ms),
                     modeset: false,
                     settled: None,
-                    log: Timeline {
-                        armed: now,
-                        ready: None,
-                        modesets: Vec::new(),
-                        first_flip: None,
-                        started: None,
-                        ended: None,
-                    },
                 });
                 next = Next::After(WAIT_CAP);
                 self.ins.len() - 1
@@ -169,21 +124,17 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         let mut shown = 0.0;
         if let Some(i) = i {
             let e = &mut self.ins[i];
-            if let In::Waiting(since, ms) = e.state {
-                let capped = now.saturating_duration_since(since) >= WAIT_CAP;
-                if ready || capped {
-                    e.state = In::Drawn(ms);
-                    e.log.ready = Some((now, !ready));
-                }
+            if let In::Waiting(since, ms) = e.state
+                && (ready || now.saturating_duration_since(since) >= WAIT_CAP)
+            {
+                e.state = In::Drawn(ms);
             }
             match e.state {
                 In::Waiting(..) | In::Drawn(_) => shown = 1.0,
                 In::Fading { ms, shown: by, last } => {
                     let t = In::shown(by, last, now).as_secs_f64() * 1000.0 / f64::from(ms);
                     if t >= 1.0 {
-                        let mut e = self.ins.remove(i);
-                        e.log.ended = Some(now);
-                        self.faded.push((e.key, e.log));
+                        self.ins.remove(i);
                         self.opening = None;
                     } else {
                         shown = (1.0 - t) as f32;
@@ -203,14 +154,12 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
 
     /// As a frame carrying a modeset goes out: the fade in starts over once it is on screen and the
     /// screen has settled. None without a fade in; true when one under way went back to black.
-    pub fn modeset(&mut self, key: &K, now: Instant) -> Option<bool> {
+    pub fn modeset(&mut self, key: &K) -> Option<bool> {
         let e = self.entry(key)?;
         e.modeset = true;
-        e.log.modesets.push(now);
         match e.state {
             In::Fading { ms, .. } => {
                 e.state = In::Drawn(ms);
-                e.log.started = None;
                 Some(true)
             }
             In::Waiting(..) | In::Drawn(_) => Some(false),
@@ -223,7 +172,6 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         let Some(e) = self.entry(key) else {
             return Next::Idle;
         };
-        e.log.first_flip.get_or_insert(now);
         if std::mem::take(&mut e.modeset) {
             e.settled = Some(now + SETTLE);
         }
@@ -232,7 +180,6 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
                 Some(t) => Next::After(t - now),
                 None => {
                     e.state = In::Fading { ms, shown: Duration::ZERO, last: now };
-                    e.log.started = Some(now);
                     Next::Frame
                 }
             },
@@ -251,11 +198,6 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
             Some(e) => matches!(e.state, In::Waiting(..) | In::Drawn(_)),
             None => self.opening.is_some(),
         }
-    }
-
-    /// Since the last call.
-    pub fn take_faded(&mut self) -> Vec<(K, Timeline)> {
-        std::mem::take(&mut self.faded)
     }
 
     /// [`Self::ended`] hands `then` back once all is black. Returns `then`, to run at once, when
@@ -335,7 +277,6 @@ pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderEl
     if let Next::After(wait) = next {
         redraw_after(state, output, wait);
     }
-    log_faded(state);
     let f = &mut state.session_fade;
     let at = f.drawn.iter().position(|(o, ..)| o == output);
     if alpha <= 0.0 {
@@ -373,12 +314,6 @@ fn redraw_after(state: &mut State, output: &Output, wait: Duration) {
     crate::timers::once(&state.handle, wait, move |state| crate::backend::schedule(state, &o));
 }
 
-fn log_faded(state: &mut State) {
-    for (output, timeline) in state.session_fade.fade.take_faded() {
-        log::info!("session fade: {} faded in: {timeline}", output.name());
-    }
-}
-
 pub fn presented(state: &mut State, output: &Output) {
     match state.session_fade.fade.presented(output, Instant::now()) {
         Next::Idle => {}
@@ -399,7 +334,7 @@ pub fn rendered(state: &mut State, output: &Output, empty: bool) {
 
 /// Went out on `output`: a link retrain, or a frame carrying a new mode or the first.
 pub fn modeset(state: &mut State, output: &Output) {
-    let Some(reverted) = state.session_fade.fade.modeset(output, Instant::now()) else {
+    let Some(reverted) = state.session_fade.fade.modeset(output) else {
         return;
     };
     if reverted {
@@ -420,12 +355,10 @@ pub fn out(state: &mut State, then: Then) {
         then(state);
         return;
     }
-    log::debug!("session fade: out over {ms} ms");
     let wait = state.session_fade.fade.out_left(now).unwrap_or_default();
     crate::timers::every(&state.handle, wait, |state| {
         let now = Instant::now();
         if let Some(then) = state.session_fade.fade.ended(now) {
-            log::debug!("session fade: out done");
             then(state);
             return TimeoutAction::Drop;
         }
@@ -437,22 +370,18 @@ pub fn out(state: &mut State, then: Then) {
 /// Runs the fade out's action now, without waiting for its black.
 pub fn cut_out(state: &mut State) {
     if let Some(then) = state.session_fade.fade.cut_out() {
-        log::debug!("session fade: out cut short");
         then(state);
     }
 }
 
 /// The fade goes on to black without its action.
 pub fn drop_out_action(state: &mut State) {
-    if state.session_fade.fade.cut_out().is_some() {
-        log::debug!("session fade: out action dropped");
-    }
+    state.session_fade.fade.cut_out();
 }
 
 /// After a session end that did not happen.
 pub fn restore(state: &mut State) {
     if state.session_fade.fade.cancel_out() {
-        log::debug!("session fade: out cancelled");
         state.redraw_all();
     }
 }
@@ -631,7 +560,7 @@ mod tests {
         let t0 = Instant::now();
         let mut f: Fade<u8, ()> = Fade::new(600);
         f.frame(&1, true, t0);
-        assert_eq!(f.modeset(&1, t0), Some(false));
+        assert_eq!(f.modeset(&1), Some(false));
         let flip = t0 + ms(700);
         assert_eq!(f.presented(&1, flip), Next::After(SETTLE));
         assert_eq!(f.frame(&1, true, flip + ms(500)), (1.0, Next::Idle));
@@ -648,7 +577,7 @@ mod tests {
         f.frame(&1, true, t0);
         f.presented(&1, t0);
         frames(&mut f, 1, t0, t0 + ms(208));
-        assert_eq!(f.modeset(&1, t0 + ms(208)), Some(true));
+        assert_eq!(f.modeset(&1), Some(true));
         assert_eq!(f.frame(&1, true, t0 + ms(210)), (1.0, Next::Idle));
         let flip = t0 + ms(400);
         assert_eq!(f.presented(&1, flip), Next::After(SETTLE));
@@ -662,7 +591,7 @@ mod tests {
         let t0 = Instant::now();
         let mut f: Fade<u8, ()> = Fade::new(600);
         f.frame(&1, false, t0);
-        f.modeset(&1, t0);
+        f.modeset(&1);
         assert_eq!(f.presented(&1, t0 + ms(100)), Next::Idle, "no wallpaper yet");
         assert_eq!(f.frame(&1, true, t0 + ms(400)), (1.0, Next::Idle));
         assert_eq!(f.presented(&1, t0 + ms(400)), Next::After(ms(700)));
@@ -674,7 +603,7 @@ mod tests {
         let t0 = Instant::now();
         let mut f: Fade<u8, ()> = Fade::new(600);
         f.frame(&1, false, t0);
-        f.modeset(&1, t0);
+        f.modeset(&1);
         f.presented(&1, t0 + ms(100));
         let late = t0 + ms(1500);
         assert_eq!(f.frame(&1, true, late), (1.0, Next::Idle));
@@ -686,11 +615,11 @@ mod tests {
         let t0 = Instant::now();
         let mut f: Fade<u8, ()> = Fade::new(600);
         f.frame(&1, true, t0);
-        f.modeset(&1, t0);
+        f.modeset(&1);
         f.presented(&1, t0 + ms(100));
         let again = t0 + ms(800);
         assert_eq!(f.frame(&2, true, again), (1.0, Next::After(WAIT_CAP)));
-        f.modeset(&2, again);
+        f.modeset(&2);
         assert_eq!(f.presented(&2, again + ms(100)), Next::After(SETTLE));
         let start = again + ms(100) + SETTLE;
         assert_eq!(f.presented(&2, start), Next::Frame);
@@ -700,27 +629,5 @@ mod tests {
             (0.0, Next::Idle),
             "an output first drawn after the opening shows at once"
         );
-    }
-
-    #[test]
-    fn a_faded_output_hands_over_its_timeline_once() {
-        let t0 = Instant::now();
-        let mut f: Fade<u8, ()> = Fade::new(600);
-        f.frame(&1, false, t0);
-        f.modeset(&1, t0 + ms(5));
-        f.presented(&1, t0 + ms(40));
-        f.frame(&1, true, t0 + ms(200));
-        let start = t0 + ms(40) + SETTLE;
-        f.presented(&1, start);
-        frames(&mut f, 1, start, start + ms(608));
-        let faded = f.take_faded();
-        assert_eq!(faded.len(), 1);
-        let (key, line) = &faded[0];
-        assert_eq!(*key, 1);
-        assert_eq!(
-            line.to_string(),
-            "wallpaper 200 ms, modesets at [5] ms, first flip 40 ms, fade 1040 ms to 1648 ms"
-        );
-        assert!(f.take_faded().is_empty());
     }
 }

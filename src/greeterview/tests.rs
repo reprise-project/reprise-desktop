@@ -1444,7 +1444,7 @@ fn a_fresh_greeters_tiles_enter_once_the_session_fade_begins_to_show_them() {
     assert!(since(&mut h).is_none(), "the first frame is under the black");
     let fade = h.state.session_fade.fade_mut();
     fade.frame(&o, true, armed);
-    fade.modeset(&o, armed);
+    fade.modeset(&o);
     fade.presented(&o, armed + ms(37));
     next_frame(&mut h, None);
     assert!(since(&mut h).is_none(), "the clock waits through the black after the modeset");
