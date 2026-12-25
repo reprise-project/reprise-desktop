@@ -537,7 +537,7 @@ fn link_target_of(p: &Path) -> Target {
 
 /// The size and modification time (seconds since the epoch) the Size and Date Modified columns
 /// show for `p`: a link's own (lstat), else `meta`, what the listing read. None without either.
-pub fn own_size_modified(
+fn own_size_modified(
     p: &Path,
     is_link: bool,
     meta: Option<&std::fs::Metadata>,
@@ -776,23 +776,8 @@ pub fn web_shortcut_text() -> String {
     tr!("type-web-shortcut")
 }
 
-/// The Type column's text for `p`: a shortcut's own (a symlink is one), else [`kind_text_in`].
-pub fn type_text(
-    globs: &MimeDb,
-    p: &Path,
-    (is_dir, is_link): (bool, bool),
-    shortcut: Option<&crate::apps::Shortcut>,
-    mime: Option<&str>,
-) -> String {
-    match shortcut {
-        Some(crate::apps::Shortcut::Link(_)) => web_shortcut_text(),
-        Some(crate::apps::Shortcut::App(_)) => shortcut_text(),
-        None if is_link => shortcut_text(),
-        None => kind_text_in(globs, p, is_dir, mime),
-    }
-}
-
-/// [`type_text`] and [`Item::describing`], typed by [`kind_outside_home`].
+/// The Type column's text for `p` and [`Item::describing`]: a shortcut's own (a symlink is one),
+/// else [`kind_outside_home`].
 fn type_text_outside_home(
     globs: &MimeDb,
     p: &Path,

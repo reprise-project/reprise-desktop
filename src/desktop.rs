@@ -2,11 +2,13 @@
 //! The grid, the cell drawing and the rename box are `reprisekit::controls::iconview`'s.
 
 use reprisefs::apps::{self, AppEntry};
+use reprisefs::listing::Item;
 use reprisefs::program::Program;
 use reprisefs::{icons, names, places};
 pub use reprisekit::controls::iconview::*;
 use reprisekit::controls::shellview;
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub const DRAG_PX: i32 = 4;
@@ -546,217 +548,123 @@ pub fn opening(
     })
 }
 
-/// `dir`'s files as desktop icons. It reads the files, so a host runs it off its event loop. A
-/// plain file wears its type's generic icon until [`wear_file_icons`].
+/// `dir`'s files as icons, and every name in it, hidden ones too; None when it could not be read.
+/// Reads files, so off the event loop. They wear generic icons until [`wear_file_icons`].
 pub fn scan(
     dir: &Path,
     globs: &reprisefs::apps::MimeDb,
     shown: names::Extensions,
     show_hidden: bool,
-) -> Vec<DesktopEntry> {
-    scan_with(dir, globs, (shown, show_hidden), Followed::of, reprisefs::listing::LINK_WAIT)
-}
-
-/// [`scan`] with `follow` reading the symlinks' targets as [`reprisefs::listing::follow_links`] does.
-fn scan_with(
-    dir: &Path,
-    globs: &reprisefs::apps::MimeDb,
-    (shown, show_hidden): (names::Extensions, bool),
-    follow: fn(&Path) -> Followed,
-    wait: std::time::Duration,
-) -> Vec<DesktopEntry> {
-    let rd = match std::fs::read_dir(dir) {
-        Ok(rd) => rd,
+) -> Option<(Vec<DesktopEntry>, HashSet<String>)> {
+    use reprisefs::listing;
+    let mut items = match listing::try_read_dir(dir, globs) {
+        Ok(items) => items,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             log::debug!("{}: {e}", dir.display());
-            return Vec::new();
+            return Some(Default::default());
         }
         Err(e) => {
             log::warn!("{}: {e}", dir.display());
-            return Vec::new();
+            return None;
         }
     };
-    let listed = reprisefs::hidden::Listed::read(dir);
-    // The entry's own type comes from the listing (d_type).
-    let (mut links, plain): (Vec<_>, Vec<_>) = rd
-        .flatten()
-        .filter(|e| show_hidden || !listed.hides(&e.file_name()))
-        .map(|e| (e.path(), e.file_type().is_ok_and(|t| t.is_symlink())))
-        .partition(|(_, symlink)| *symlink);
-    let plain =
-        plain.into_iter().map(|(p, _)| entry_with(Followed::of(&p), p, false, globs, shown));
-    links.sort();
-    let links: Vec<PathBuf> = links.into_iter().map(|(p, _)| p).collect();
+    let names = items.iter().map(|it| it.name.clone()).collect();
+    items.retain(|it| show_hidden || !it.hidden);
+    let has_look = |it: &Item| match it.is_dir {
+        true => !it.mount_root,
+        false => it.mime.as_deref() == Some(reprisefs::appimage::MIME),
+    };
+    let links = (items.iter()).filter(|it| it.is_link && has_look(it)).map(|it| it.path.clone());
     let mut followed =
-        reprisefs::listing::follow_links(links.clone(), follow, wait, None).into_iter();
-    let links = links
-        .into_iter()
-        .map(|p| entry_with(followed.next().unwrap_or_default(), p, true, globs, shown));
-    let mut folders = Vec::new();
-    let mut files = Vec::new();
-    for e in plain.chain(links) {
-        if e.is_dir && !e.shortcut {
-            folders.push(e);
-        } else {
-            files.push(e);
-        }
+        listing::follow_links(links.collect(), Look::of, listing::LINK_WAIT, None).into_iter();
+    let (mut folders, mut files) = (Vec::new(), Vec::new());
+    for mut it in items {
+        it.describe(globs);
+        let look = match has_look(&it) {
+            true if it.is_link => followed.next().unwrap_or_default(),
+            true => Look::of(&it.path),
+            false => Look::default(),
+        };
+        let list = if it.is_folder() { &mut folders } else { &mut files };
+        list.push(entry_of(it, look, globs, shown));
     }
     // Ties break on the file name: read_dir's order differs from one machine to the next.
-    folders.sort_by_cached_key(|e| (e.name.to_lowercase(), e.name.clone()));
+    folders.sort_by_cached_key(|e: &DesktopEntry| (e.name.to_lowercase(), e.name.clone()));
     files.sort_by_cached_key(|e| (e.shortcut_base().to_lowercase(), e.name.clone()));
     folders.extend(files);
-    folders
+    Some((folders, names))
 }
 
-/// What an icon reads through a symlink: all of it may wait on another file system, so it runs
-/// where [`scan`] follows links. The default is a link that dangles or never answered.
+/// What an icon wears beside what a listing says of its file.
 #[derive(Default)]
-struct Followed {
-    /// A file system is mounted here; nothing inside it is read, as it may never answer.
-    mount_root: bool,
-    gone: bool,
-    meta: Option<std::fs::Metadata>,
-    /// A folder's own icon and picture ([`reprisefs::meta::folder_look`]).
-    folder_icon: Option<String>,
+struct Look {
+    icon: Option<String>,
     picture: Option<FolderPicture>,
-    shortcut: Option<apps::Shortcut>,
-    target: Option<Target>,
-    allow_launching: bool,
 }
 
-impl Followed {
-    fn of(path: &Path) -> Followed {
-        if reprisefs::listing::is_mount_root(path) {
-            return Followed { mount_root: true, ..Followed::default() };
-        }
-        let meta = match std::fs::metadata(path) {
-            Ok(meta) => meta,
-            Err(e) => {
-                return Followed { gone: reprisefs::listing::is_gone(&e), ..Followed::default() };
-            }
+impl Look {
+    /// A folder's own icon and picture ([`reprisefs::meta::folder_look`]), or an AppImage's.
+    fn of(path: &Path) -> Look {
+        let Ok(meta) = std::fs::metadata(path) else {
+            return Look::default();
         };
         if meta.is_dir() {
-            let (folder_icon, picture) = reprisefs::meta::folder_look(path);
-            return Followed {
-                folder_icon,
-                picture: picture.map(|p| FolderPicture::read(path, p)),
-                meta: Some(meta),
-                ..Followed::default()
-            };
+            let (icon, picture) = reprisefs::meta::folder_look(path);
+            return Look { icon, picture: picture.map(|p| FolderPicture::read(path, p)) };
         }
-        if let Some(sc) = apps::shortcut_at(path, &meta) {
-            return Followed { shortcut: Some(sc), meta: Some(meta), ..Followed::default() };
-        }
-        let target = plain_target(path, &meta);
-        Followed {
-            allow_launching: can_allow_launching_at(path, &target),
-            target: Some(target),
-            meta: Some(meta),
-            ..Followed::default()
-        }
+        let stamp = picture_stamp(&meta);
+        let picture = FolderPicture { path: path.to_path_buf(), stamp, whole: true };
+        Look { icon: None, picture: Some(picture) }
     }
 }
 
-/// A link without metadata shows as a plain file, and nothing is read through it. `path` keeps a
-/// name that is not UTF-8; only `name` and the label show it lossily.
-fn entry_with(
-    followed: Followed,
-    path: PathBuf,
-    symlink: bool,
+/// `item.path` keeps a name that is not UTF-8; only `name` and the label show it lossily.
+fn entry_of(
+    item: Item,
+    look: Look,
     globs: &reprisefs::apps::MimeDb,
     shown: names::Extensions,
 ) -> DesktopEntry {
-    let file_name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let Followed {
-        mount_root,
-        gone,
-        meta,
-        folder_icon,
-        picture,
-        shortcut,
-        target,
-        allow_launching,
-    } = followed;
-    let is_dir = mount_root || meta.as_ref().is_some_and(|m| m.is_dir());
-    let mime = (!is_dir).then(|| globs.mime_of_name(&file_name)).flatten();
-    let broken = symlink && gone;
-    let (size, mtime) =
-        reprisefs::listing::own_size_modified(&path, symlink, meta.as_ref()).unwrap_or((0, None));
-    let facts = Facts {
-        size,
-        type_text: match broken {
-            true => reprisefs::listing::broken_shortcut_text(),
-            false => reprisefs::listing::type_text(
-                globs,
-                &path,
-                (is_dir, symlink),
-                shortcut.as_ref(),
-                mime.as_deref(),
-            ),
-        },
-        mtime,
+    let Item { name, path, is_dir, is_link, mime, allow_launching, .. } = item;
+    let mut shortcut = is_link;
+    let (label, icon, target) = match item.shortcut {
+        Some(sc) => {
+            shortcut = true;
+            (sc.name().to_string(), sc.icon().to_string(), shortcut_target(*sc))
+        }
+        None if is_dir => {
+            let icon = look.icon.unwrap_or_else(|| "folder".into());
+            (name.clone(), icon, Target::Open(path.clone()))
+        }
+        None => {
+            // The listing leaves a program unread once the folder took too long.
+            let unread = || (item.exec && !is_link).then(|| reprisefs::program::program_at(&path));
+            let target = match item.program.or_else(|| unread().flatten()) {
+                Some(program) => Target::Run(path.clone(), program),
+                None => Target::Open(path.clone()),
+            };
+            let icon = file_icon(mime.as_deref(), runs(&target, allow_launching), &|_| false);
+            (names::label_for(&name, globs, shown), icon, target)
+        }
     };
-    if is_dir {
-        let icon = folder_icon.unwrap_or_else(|| "folder".into());
-        return DesktopEntry {
-            label: file_name.clone(),
-            name: file_name,
-            icon,
-            target: Target::Open(path.clone()),
-            path,
-            shortcut: symlink,
-            broken: false,
-            kind: Kind::File,
-            is_dir: true,
-            allow_launching: false,
-            picture,
-            zip: None,
-            facts,
-        };
-    }
-    if let Some(sc) = shortcut {
-        let (label, icon) = (sc.name().to_string(), sc.icon().to_string());
-        return DesktopEntry {
-            name: file_name,
-            label,
-            icon,
-            target: shortcut_target(sc),
-            path,
-            shortcut: true,
-            broken: false,
-            kind: Kind::File,
-            is_dir: false,
-            allow_launching: false,
-            picture: None,
-            zip: None,
-            facts,
-        };
-    }
-    let zip = (mime.as_deref() == Some("application/zip") && !symlink).then(|| {
-        let writes = meta.as_ref().is_some_and(reprisefs::zipwrite::takes_writes);
-        Zip { writes, locked: writes && reprisefs::archive::zip_flags_encryption(&path) }
-    });
-    let picture = (mime.as_deref() == Some(reprisefs::appimage::MIME)).then(|| FolderPicture {
-        path: path.clone(),
-        stamp: meta.as_ref().and_then(picture_stamp),
-        whole: true,
-    });
-    let target = target.unwrap_or_else(|| Target::Open(path.clone()));
-    let icon = file_icon(mime.as_deref(), runs(&target, allow_launching), &|_| false);
+    // A mount root is read from cached attributes, so it has no date to arrange by.
+    let mtime = item.modified.filter(|_| is_link || !item.mount_root);
+    let zip = (mime.as_deref() == Some("application/zip") && !is_link)
+        .then_some(Zip { writes: item.takes_writes, locked: item.has_password });
     DesktopEntry {
-        label: names::label_for(&file_name, globs, shown),
-        allow_launching,
-        picture,
-        name: file_name,
+        name,
+        label,
         icon,
         target,
         path,
-        shortcut: symlink,
-        broken,
+        shortcut,
+        broken: item.broken_link,
         kind: Kind::File,
-        is_dir: false,
+        is_dir,
+        allow_launching,
+        picture: look.picture,
         zip,
-        facts,
+        facts: Facts { size: item.size, type_text: item.kind, mtime },
     }
 }
 
@@ -796,7 +704,15 @@ fn file_icon(mime: Option<&str>, program: bool, has: &dyn Fn(&str) -> bool) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::mutex::lock;
+
+    fn scan(
+        dir: &Path,
+        globs: &apps::MimeDb,
+        shown: names::Extensions,
+        show_hidden: bool,
+    ) -> Vec<DesktopEntry> {
+        super::scan(dir, globs, shown, show_hidden).expect("the folder reads").0
+    }
 
     #[test]
     fn the_shell_places_have_a_tip_and_a_file_none() {
@@ -835,32 +751,6 @@ mod tests {
     impl Drop for Cleanup {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    /// Holds a test's follow of a dead link, as a stopped mount does, until its [`Opens`] drops or
-    /// a minute passes.
-    struct Gate {
-        open: std::sync::Mutex<bool>,
-        opened: std::sync::Condvar,
-    }
-
-    impl Gate {
-        const fn new() -> Gate {
-            Gate { open: std::sync::Mutex::new(false), opened: std::sync::Condvar::new() }
-        }
-
-        fn hold(&self) {
-            let open = lock(&self.open);
-            drop(self.opened.wait_timeout_while(open, std::time::Duration::from_secs(60), |o| !*o));
-        }
-    }
-
-    struct Opens(&'static Gate);
-    impl Drop for Opens {
-        fn drop(&mut self) {
-            *lock(&self.0.open) = true;
-            self.0.opened.notify_all();
         }
     }
 
@@ -1042,41 +932,6 @@ mod tests {
         let docs = place("documents").unwrap();
         assert_eq!(docs.label, "Documents");
         assert_eq!(docs.target, Target::Open(places::user_dir("DOCUMENTS", "Documents").unwrap()));
-    }
-
-    #[test]
-    fn an_icons_kind_is_explorers_type() {
-        let dir = fixture("kinds");
-        let _cleanup = Cleanup(dir.clone());
-        let app = "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\n";
-        let link = "[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org/\n";
-        apps::write_launcher(&dir.join("app.desktop"), app).unwrap();
-        apps::write_launcher(&dir.join("web.desktop"), link).unwrap();
-        std::fs::create_dir(dir.join("Stuff")).unwrap();
-        std::fs::write(dir.join("notes.txt"), "hi").unwrap();
-        std::os::unix::fs::symlink("Stuff", dir.join("to-stuff")).unwrap();
-        std::os::unix::fs::symlink("notes.txt", dir.join("to-notes")).unwrap();
-        let db = apps::MimeDb::empty();
-        let list = scan(&dir, &db, names::Extensions::Show, false);
-        let listed = reprisefs::listing::read_dir(&dir, &db);
-        let kinds = |names: Vec<(String, String)>| {
-            let mut names = names;
-            names.sort();
-            names
-        };
-        let desk = kinds(list.iter().map(|e| (e.name.clone(), kind_text(e))).collect());
-        let explorer = kinds(listed.into_iter().map(|i| (i.name, i.kind)).collect());
-        assert_eq!(desk, explorer);
-        let want = [
-            ("Stuff", "File Folder"),
-            ("app.desktop", "Shortcut"),
-            ("notes.txt", "TXT File"),
-            ("to-notes", "Shortcut"),
-            ("to-stuff", "Shortcut"),
-            ("web.desktop", "Internet Shortcut"),
-        ];
-        let want: Vec<_> = want.map(|(n, k)| (n.to_string(), k.to_string())).into();
-        assert_eq!(desk, want);
     }
 
     #[test]
@@ -1268,10 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_wears_only_what_its_follow_read() {
-        fn bare(p: &Path) -> Followed {
-            Followed { meta: std::fs::metadata(p).ok(), ..Followed::default() }
-        }
+    fn a_link_wears_its_folders_icon_and_offers_no_allow_launching() {
         let dir = std::env::temp_dir().join(format!("reprise-follow-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _clean = Cleanup(dir.clone());
@@ -1287,85 +1139,10 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("in/Music"), dir.join("desk/Music")).unwrap();
         std::os::unix::fs::symlink(dir.join("in/app.desktop"), dir.join("desk/app.desktop"))
             .unwrap();
-        let globs = apps::MimeDb::empty();
-        let wait = std::time::Duration::from_secs(5);
-        let by =
-            |list: &[DesktopEntry], n: &str| list.iter().find(|e| e.name == n).cloned().unwrap();
-        let bare =
-            scan_with(&dir.join("desk"), &globs, (names::Extensions::Hide, false), bare, wait);
-        assert_eq!(by(&bare, "Music").icon, "folder");
-        assert!(!by(&bare, "app.desktop").allow_launching);
-        let full = scan_with(
-            &dir.join("desk"),
-            &globs,
-            (names::Extensions::Hide, false),
-            Followed::of,
-            wait,
-        );
-        assert_eq!(by(&full, "Music").icon, "folder-music");
-        assert!(
-            !by(&full, "app.desktop").allow_launching,
-            "Allow Launching never applies to a symlink"
-        );
-    }
-
-    #[test]
-    fn scan_lists_a_link_whose_target_never_answers_as_a_plain_file() {
-        static DEAD: Gate = Gate::new();
-        fn follow(p: &Path) -> Followed {
-            if p.ends_with("b dead.desktop") {
-                DEAD.hold();
-            }
-            Followed::of(p)
-        }
-        let _opens = Opens(&DEAD);
-        let dir = fixture("dead_link");
-        let _cleanup = Cleanup(dir.clone());
-        std::fs::create_dir(dir.join("Reports")).unwrap();
-        std::os::unix::fs::symlink(dir.join("Reports"), dir.join("a live")).unwrap();
-        std::os::unix::fs::symlink(dir.join("Reports"), dir.join("b dead.desktop")).unwrap();
-        let list = scan_with(
-            &dir,
-            &apps::MimeDb::empty(),
-            (names::Extensions::Show, false),
-            follow,
-            reprisefs::listing::LINK_WAIT,
-        );
-        let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
-        assert!(by("a live").is_dir, "a link that answered opens as a folder");
-        let dead = by("b dead.desktop");
-        assert!(dead.shortcut && !dead.is_dir && !dead.allow_launching);
-        assert_eq!(dead.target, Target::Open(dir.join("b dead.desktop")));
-        assert!(by("Reports").is_dir);
-    }
-
-    #[test]
-    fn scan_follows_a_live_link_sorted_after_a_dead_one() {
-        static DEAD: Gate = Gate::new();
-        fn follow(p: &Path) -> Followed {
-            if p.ends_with("a dead") {
-                DEAD.hold();
-            }
-            Followed::of(p)
-        }
-        let _opens = Opens(&DEAD);
-        let dir = fixture("dead_link_first");
-        let _cleanup = Cleanup(dir.clone());
-        std::fs::create_dir(dir.join("Reports")).unwrap();
-        std::os::unix::fs::symlink(dir.join("Reports"), dir.join("a dead")).unwrap();
-        std::os::unix::fs::symlink(dir.join("Reports"), dir.join("b live")).unwrap();
-        for _ in 0..3 {
-            let list = scan_with(
-                &dir,
-                &apps::MimeDb::empty(),
-                (names::Extensions::Show, false),
-                follow,
-                reprisefs::listing::LINK_WAIT,
-            );
-            let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
-            assert!(!by("a dead").is_dir);
-            assert!(by("b live").is_dir, "b live opens as a folder");
-        }
+        let list = scan(&dir.join("desk"), &apps::MimeDb::empty(), names::Extensions::Hide, false);
+        let by = |n: &str| list.iter().find(|e| e.name == n).cloned().unwrap();
+        assert_eq!(by("Music").icon, "folder-music");
+        assert!(!by("app.desktop").allow_launching, "Allow Launching never applies to a symlink");
     }
 
     #[test]
