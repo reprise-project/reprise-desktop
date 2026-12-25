@@ -337,7 +337,7 @@ fn typing_in_find_draws_its_field() {
             let mut np = Notepad::new(None);
             np.edit = MultiEdit::new("some text");
             np.sync_menus();
-            np.open_find();
+            np.open_finder(FIND);
             let find = np.children().into_iter().find(|c| c.id == FIND);
             ctx.size = find.expect("Find").size;
             let mut w = FrameCheck::new(&mut np, FIND, Target::plain(scale), &mut ctx);
@@ -516,10 +516,10 @@ fn press_on(np: &mut Notepad, win: WinId, id: &str, time: u32, ctx: &mut Ctx) {
 fn a_double_click_in_find_selects_the_word() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
-    np.open_find();
-    let form = np.find.as_mut().unwrap();
+    np.open_finder(FIND);
+    let form = np.finder_form_mut(FIND).unwrap();
     form.show_edit_text(finddlg::QUERY, "alpha beta");
-    let picked = |np: &Notepad| match np.find.as_ref().unwrap().focused_edit() {
+    let picked = |np: &Notepad| match np.finder_form(FIND).unwrap().focused_edit() {
         Some(form::FocusedEdit::Line(e)) => e.selected_text().to_string(),
         _ => panic!("the field has no keyboard"),
     };
@@ -931,9 +931,9 @@ fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     use reprisekit::pointer::Interaction;
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
-    np.open_find();
+    np.open_finder(FIND);
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
-    let f = np.find.as_ref().unwrap();
+    let f = np.finder_form(FIND).unwrap();
     let mut c = Canvas::new(400, 200);
     form::draw(&mut c, &ctx.text, &blue.paint(), f, false, 11);
     let cancel = f.index_of(form::CANCEL).unwrap();
@@ -942,7 +942,7 @@ fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     let mut step = |p| {
         let reply = np.find_event(Event::Pointer(p), &mut ctx);
         assert!(reply.redraw);
-        let f = np.find.as_ref().expect("Find stays open");
+        let f = np.finder_form(FIND).expect("Find stays open");
         f.lit(cancel, Light::Body)
     };
     let (button, mods) = (BTN_LEFT, repriseapp::Mods::default());
@@ -1086,11 +1086,14 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
 #[test]
 fn the_not_found_box_is_its_own_child() {
     let mut np = Notepad::new(None);
-    np.find = Some(finddlg::find_form(&finddlg::FindFields {
-        query: "zzz".into(),
-        match_case: false,
-        down: true,
-    }));
+    np.finder = Some((
+        FIND,
+        finddlg::find_form(&finddlg::FindFields {
+            query: "zzz".into(),
+            match_case: false,
+            down: true,
+        }),
+    ));
     let b = np.notfound_box("zzz");
     np.asks.ask(b, Ask::NotFound);
     let ids: Vec<_> = np.children().iter().map(|c| c.id).collect();
@@ -1111,7 +1114,7 @@ fn a_miss_covers_the_window_that_searched() {
     np.sync_menus();
     let opts = multiedit::FindOpts { match_case: false, down: true };
     np.last_query = Some(("zzz".into(), opts));
-    np.open_find();
+    np.open_finder(FIND);
     np.event(FIND, key(keysym::RETURN), &mut ctx);
     assert_eq!(np.parent(box_win(&np)), Some(FIND), "a miss from Find");
     np.answer_box(None);
@@ -1120,7 +1123,7 @@ fn a_miss_covers_the_window_that_searched() {
     assert_eq!(np.parent(box_win(&np)), Some(MAIN), "F3 in the document");
     np.answer_box(None);
 
-    np.open_replace();
+    np.open_finder(REPLACE_WIN);
     np.event(REPLACE_WIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(np.parent(box_win(&np)), Some(REPLACE_WIN), "a miss from Replace");
     np.answer_box(None);
@@ -1185,13 +1188,13 @@ fn replace_all_rewrites_the_document() {
 fn replace_and_find_do_not_share_the_screen() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("text");
-    np.open_find();
-    assert!(np.find.is_some());
-    np.open_replace();
-    assert!(np.replace.is_some());
-    assert!(np.find.is_none(), "Find gave up the slot");
-    np.open_find();
-    assert!(np.replace.is_none(), "and takes it back");
+    np.open_finder(FIND);
+    assert!(np.finder_form(FIND).is_some());
+    np.open_finder(REPLACE_WIN);
+    assert!(np.finder_form(REPLACE_WIN).is_some());
+    assert!(np.finder_form(FIND).is_none(), "Find gave up the slot");
+    np.open_finder(FIND);
+    assert!(np.finder_form(REPLACE_WIN).is_none(), "and takes it back");
 }
 
 #[test]
@@ -1228,7 +1231,7 @@ fn dialogs_grow_with_the_text_size() {
     np.follow(&ctx);
     assert_eq!(np.forms.fonts.size_px, 17);
     assert_eq!(np.forms.text, reprisekit::theme::TextUnits::new(17, 11));
-    np.open_find();
+    np.open_finder(FIND);
     np.goto = Some(goto_form("1"));
     let size = |id| np.children().into_iter().find(|c| c.id == id).unwrap().size;
     assert_eq!(size(FIND), (547, 158));
@@ -2657,23 +2660,23 @@ fn a_typed_wildcard_filters_the_open_dialog() {
 fn the_query_field_keeps_its_caret_between_keystrokes() {
     let mut np = Notepad::new(None);
     let ctx = test_ctx();
-    np.open_find();
+    np.open_finder(FIND);
     let insert = |ch: char| form::Key::Edit(EditKey::Insert(ch.to_string()));
     let left = form::Key::Edit(EditKey::Left { select: false, word: false });
 
     for ch in "helo".chars() {
-        let out = np.find.as_mut().expect("find is open").key(insert(ch));
-        np.find_outcome(out, &ctx);
+        let out = np.finder_form_mut(FIND).expect("find is open").key(insert(ch));
+        np.finder_outcome(out, &ctx);
     }
-    assert_eq!(Notepad::field(np.find.as_ref().unwrap(), finddlg::QUERY), "helo");
+    assert_eq!(Notepad::field(np.finder_form(FIND).unwrap(), finddlg::QUERY), "helo");
 
-    let out = np.find.as_mut().unwrap().key(left);
-    np.find_outcome(out, &ctx);
+    let out = np.finder_form_mut(FIND).unwrap().key(left);
+    np.finder_outcome(out, &ctx);
 
-    let out = np.find.as_mut().unwrap().key(insert('l'));
-    np.find_outcome(out, &ctx);
+    let out = np.finder_form_mut(FIND).unwrap().key(insert('l'));
+    np.finder_outcome(out, &ctx);
     assert_eq!(
-        Notepad::field(np.find.as_ref().unwrap(), finddlg::QUERY),
+        Notepad::field(np.finder_form(FIND).unwrap(), finddlg::QUERY),
         "hello",
         "the \"l\" lands where the caret sits"
     );
@@ -2813,12 +2816,15 @@ fn ctrl_f_is_refused_on_an_empty_buffer_but_opens_find_on_text() {
         edit: None,
     };
     np.accel(&ctrl_f, &ctx);
-    assert!(np.find.is_none(), "Find is greyed on an empty buffer; Ctrl+F must not open it");
+    assert!(
+        np.finder_form(FIND).is_none(),
+        "Find is greyed on an empty buffer; Ctrl+F must not open it"
+    );
 
     np.edit = MultiEdit::new("text");
     np.sync_menus();
     np.accel(&ctrl_f, &ctx);
-    assert!(np.find.is_some(), "text enables Find; Ctrl+F opens it");
+    assert!(np.finder_form(FIND).is_some(), "text enables Find; Ctrl+F opens it");
 }
 
 #[test]
@@ -2847,14 +2853,14 @@ fn ctrl_f_and_ctrl_h_bring_their_open_window_forward_with_its_text() {
     np.event(FIND, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x66), &mut ctx);
     assert_eq!(r.raise, Some(FIND), "Ctrl+F raises the open Find");
-    assert_eq!(Notepad::field(np.find.as_ref().unwrap(), finddlg::QUERY), "typed");
+    assert_eq!(Notepad::field(np.finder_form(FIND).unwrap(), finddlg::QUERY), "typed");
 
     assert_eq!(np.event(MAIN, ctrl(0x68), &mut ctx).raise, None);
-    assert!(np.find.is_none(), "Replace opens in Find's place");
+    assert!(np.finder_form(FIND).is_none(), "Replace opens in Find's place");
     np.event(REPLACE_WIN, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x68), &mut ctx);
     assert_eq!(r.raise, Some(REPLACE_WIN), "Ctrl+H raises the open Replace");
-    assert_eq!(Notepad::field(np.replace.as_ref().unwrap(), finddlg::QUERY), "typed");
+    assert_eq!(Notepad::field(np.finder_form(REPLACE_WIN).unwrap(), finddlg::QUERY), "typed");
 }
 
 #[test]
@@ -2874,8 +2880,8 @@ fn find_and_replace_reopen_with_the_last_query_selected_so_typing_replaces_it() 
     };
     let typing = |s: &str| key(0, false, Some(EditKey::Insert(s.into())));
     let query = |np: &Notepad, win: WinId| {
-        let open = if win == FIND { &np.find } else { &np.replace };
-        Notepad::field(open.as_ref().expect("the dialog is open"), finddlg::QUERY)
+        let open = np.finder_form(win);
+        Notepad::field(open.expect("the dialog is open"), finddlg::QUERY)
     };
 
     for (ctrl_sym, win) in [(0x66, FIND), (0x68, REPLACE_WIN)] {
@@ -2883,7 +2889,7 @@ fn find_and_replace_reopen_with_the_last_query_selected_so_typing_replaces_it() 
         np.event(win, typing("zebra"), &mut ctx);
         np.event(win, key(keysym::RETURN, false, None), &mut ctx);
         np.event(win, key(keysym::ESCAPE, false, None), &mut ctx);
-        assert!(np.find.is_none() && np.replace.is_none(), "Esc closes it");
+        assert!(np.finder.is_none(), "Esc closes it");
 
         np.event(MAIN, key(ctrl_sym, true, None), &mut ctx);
         assert_eq!(query(&np, win), "zebra", "it reopens with the last query");
@@ -2908,19 +2914,22 @@ fn replace_reopens_with_the_last_replace_with() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("omega omega");
     np.sync_menus();
-    np.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
-        query: "omega".into(),
-        with: "W".into(),
-        match_case: false,
-    }));
-    np.replace_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
+    np.finder = Some((
+        REPLACE_WIN,
+        finddlg::replace_form(&finddlg::ReplaceFields {
+            query: "omega".into(),
+            with: "W".into(),
+            match_case: false,
+        }),
+    ));
+    np.finder_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
     assert_eq!(np.edit.lines(), ["W W"]);
     np.asks.withdraw(|_| true);
     np.event(REPLACE_WIN, key_with(keysym::ESCAPE, false, false, None), &mut ctx);
-    assert!(np.replace.is_none(), "Esc closes Replace");
+    assert!(np.finder_form(REPLACE_WIN).is_none(), "Esc closes Replace");
 
     np.event(MAIN, key_with(0x68, true, false, None), &mut ctx);
-    let f = np.replace.as_ref().expect("Ctrl+H opens Replace");
+    let f = np.finder_form(REPLACE_WIN).expect("Ctrl+H opens Replace");
     assert_eq!(Notepad::field(f, finddlg::QUERY), "omega");
     assert_eq!(Notepad::field(f, finddlg::WITH), "W");
 }
@@ -2931,12 +2940,15 @@ fn replace_that_matches_nothing_does_not_scroll() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new(&"line\n".repeat(200));
     np.view.top = 50;
-    np.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
-        query: "zzz".into(),
-        with: "x".into(),
-        match_case: true,
-    }));
-    np.replace_outcome(form::Event::Pressed(finddlg::REPLACE), &ctx);
+    np.finder = Some((
+        REPLACE_WIN,
+        finddlg::replace_form(&finddlg::ReplaceFields {
+            query: "zzz".into(),
+            with: "x".into(),
+            match_case: true,
+        }),
+    ));
+    np.finder_outcome(form::Event::Pressed(finddlg::REPLACE), &ctx);
     assert_eq!(np.view.top, 50, "nothing matched, nothing scrolled");
 }
 
@@ -3916,11 +3928,14 @@ fn the_selection_shows_while_notepad_or_its_find_window_has_the_keyboard() {
     np.edit = MultiEdit::new("one two");
     np.edit.place(multiedit::Pos { line: 0, col: 4 }, false);
     np.edit.place(multiedit::Pos { line: 0, col: 7 }, true);
-    np.find = Some(finddlg::find_form(&finddlg::FindFields {
-        query: "two".into(),
-        match_case: false,
-        down: true,
-    }));
+    np.finder = Some((
+        FIND,
+        finddlg::find_form(&finddlg::FindFields {
+            query: "two".into(),
+            match_case: false,
+            down: true,
+        }),
+    ));
     let hl = ctx.theme.colors.hilight.argb();
     let lit = |np: &mut Notepad, ctx: &Ctx| {
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
@@ -3937,7 +3952,7 @@ fn the_selection_shows_while_notepad_or_its_find_window_has_the_keyboard() {
     np.event(FIND, Event::Focus(false), &mut ctx);
     assert!(!lit(&mut np, &ctx), "Find lost it too");
     np.event(FIND, Event::Focus(true), &mut ctx);
-    np.find = None;
+    np.finder = None;
     assert!(!lit(&mut np, &ctx), "Find closed");
 }
 
@@ -4623,7 +4638,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then
     assert!(!reply.quit, "the quit waits on the save");
     assert!(np.zip_save.running() && np.edit.modified());
     let mut ctx = test_ctx();
-    np.open_find();
+    np.open_finder(FIND);
     np.event(FIND, key(keysym::F5), &mut ctx);
     np.event(MAIN, key(keysym::F5), &mut ctx);
     assert_eq!(np.edit.text(), "new", "no window edits the text while it saves");
@@ -4981,7 +4996,7 @@ fn find_next_from_the_find_window_scrolls_the_match_to_the_main_windows_bottom_r
     np.event(MAIN, Event::Resized, &mut ctx);
     np.last_query =
         Some(("line 150".into(), multiedit::FindOpts { match_case: false, down: true }));
-    np.open_find();
+    np.open_finder(FIND);
     ctx.size = (547, 158);
     np.event(FIND, key(keysym::RETURN), &mut ctx);
     ctx.size = main;
@@ -5134,12 +5149,15 @@ fn replace_all_says_how_many_it_replaced_or_that_there_is_none() {
     ] {
         let mut np = Notepad::new(None);
         np.edit = MultiEdit::new(text);
-        np.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
-            query: "omega".into(),
-            with: "W".into(),
-            match_case: false,
-        }));
-        np.replace_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
+        np.finder = Some((
+            REPLACE_WIN,
+            finddlg::replace_form(&finddlg::ReplaceFields {
+                query: "omega".into(),
+                with: "W".into(),
+                match_case: false,
+            }),
+        ));
+        np.finder_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
         let (b, _) = np.asks.up().expect("a box");
         assert_eq!(b.fields.text, says);
     }

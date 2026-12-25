@@ -14,17 +14,6 @@ fn sync_actions(f: &mut Form) {
     }
 }
 
-fn checked(f: &Form, id: &str) -> bool {
-    f.checked(id).expect("a check box or radio")
-}
-
-/// Replace always searches down.
-fn replace_query(f: &Form) -> (String, multiedit::FindOpts) {
-    let match_case = checked(f, finddlg::MATCH_CASE);
-    let query = Notepad::field(f, finddlg::QUERY);
-    (query, multiedit::FindOpts { match_case, down: true })
-}
-
 impl Notepad {
     pub(crate) fn find_next(&mut self) -> bool {
         let Some((query, opts)) = self.last_query.clone() else {
@@ -82,55 +71,47 @@ impl Notepad {
         self.edit.replace_all(query, with, o)
     }
 
-    /// Opens Replace in Find's place with the last strings. An open Replace keeps what was typed in
-    /// it and is returned for the host to bring forward.
-    pub(crate) fn open_replace(&mut self) -> Option<WinId> {
-        if let Some(f) = &mut self.replace {
+    /// Opens [`FIND`] or [`REPLACE_WIN`] with the last strings, in the other's place. One that is
+    /// open keeps what was typed in it and is returned, for the host to bring it forward.
+    pub(crate) fn open_finder(&mut self, win: WinId) -> Option<WinId> {
+        if let Some(f) = self.finder_form_mut(win) {
             finddlg::focus_query(f);
-            return Some(REPLACE_WIN);
+            return Some(win);
         }
-        self.find = None;
-        let query = self.last_query.as_ref().map(|(q, _)| q.clone()).unwrap_or_default();
-        let match_case = self.last_query.as_ref().is_some_and(|(_, o)| o.match_case);
-        self.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
-            query,
-            with: self.last_with.clone(),
-            match_case,
-        }));
+        let new = || (String::new(), multiedit::FindOpts { match_case: false, down: true });
+        let (query, opts) = self.last_query.clone().unwrap_or_else(new);
+        let (match_case, down) = (opts.match_case, opts.down);
+        let form = if win == FIND {
+            finddlg::find_form(&finddlg::FindFields { query, match_case, down })
+        } else {
+            let with = self.last_with.clone();
+            finddlg::replace_form(&finddlg::ReplaceFields { query, with, match_case })
+        };
+        self.finder = Some((win, form));
         None
     }
 
-    /// Opens Find in Replace's place. An open Find keeps what was typed in it and is returned for
-    /// the host to bring forward.
-    pub(crate) fn open_find(&mut self) -> Option<WinId> {
-        if let Some(f) = &mut self.find {
-            finddlg::focus_query(f);
-            return Some(FIND);
-        }
-        self.replace = None;
-        let query = self.last_query.as_ref().map(|(q, _)| q.clone()).unwrap_or_default();
-        let down = self.last_query.as_ref().map(|(_, o)| o.down).unwrap_or(true);
-        let match_case = self.last_query.as_ref().is_some_and(|(_, o)| o.match_case);
-        self.find = Some(finddlg::find_form(&finddlg::FindFields { query, match_case, down }));
-        None
+    /// `win`'s, None while the other one or neither is open.
+    pub(crate) fn finder_form_mut(&mut self, win: WinId) -> Option<&mut Form> {
+        self.finder.as_mut().filter(|(w, _)| *w == win).map(|(_, f)| f)
     }
 
     pub(crate) fn notfound_box(&self, query: &str) -> MsgBox {
         self.info_box(reprisekit::kit_tr!("find-not-found", text = query))
     }
 
-    pub(crate) fn find_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn finder_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if let Event::Key(k) = &ev
             && let Some(r) = self.accel(k, ctx)
         {
             return r;
         }
-        let Some(form) = self.find.as_mut() else {
+        let Some(form) = self.finder_form_mut(win) else {
             return Reply::none();
         };
         match ev {
             Event::CloseRequest => {
-                self.find = None;
+                self.finder = None;
                 Reply::redraw_all()
             }
             Event::Blink => {
@@ -138,102 +119,49 @@ impl Notepad {
                 Reply::redraw()
             }
             ev => match form_input(form, &ev, ctx) {
-                Some(out) => self.find_outcome(out, ctx),
+                Some(out) => self.finder_outcome(out, ctx),
                 None => Reply::none(),
             },
         }
     }
 
-    pub(crate) fn find_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {
+    /// What the open form looks for, kept for the next search. Replace always searches down.
+    fn take_query(&mut self) -> Option<(String, multiedit::FindOpts)> {
+        let (win, f) = self.finder.as_ref()?;
+        let match_case = f.checked(finddlg::MATCH_CASE).expect("a check box");
+        let opts =
+            multiedit::FindOpts { match_case, down: f.checked(finddlg::DOWN).unwrap_or(true) };
+        if *win == REPLACE_WIN {
+            self.last_with = f.edit_text(finddlg::WITH).into();
+        }
+        self.last_query = Some((f.edit_text(finddlg::QUERY).into(), opts));
+        self.last_query.clone()
+    }
+
+    pub(crate) fn finder_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {
         match out {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
-                self.find = None;
+                self.finder = None;
                 Reply::redraw_all()
             }
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
-                if let Some(f) = &self.find {
-                    let query = Notepad::field(f, finddlg::QUERY);
-                    let match_case = checked(f, finddlg::MATCH_CASE);
-                    let down = checked(f, finddlg::DOWN);
-                    self.last_query = Some((query, multiedit::FindOpts { match_case, down }));
-                }
-                if self.find_next() {
-                    self.scroll_to_caret(ctx);
-                }
-                Reply::redraw_all()
-            }
-            form::Event::Changed(finddlg::QUERY) => {
-                if let Some(f) = &mut self.find {
-                    sync_actions(f);
-                }
-                Reply::redraw()
-            }
-            form::Event::None => Reply::none(),
-            _ => Reply::redraw(),
-        }
-    }
-
-    pub(crate) fn replace_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if let Event::Key(k) = &ev
-            && let Some(r) = self.accel(k, ctx)
-        {
-            return r;
-        }
-        let Some(form) = self.replace.as_mut() else {
-            return Reply::none();
-        };
-        match ev {
-            Event::CloseRequest => {
-                self.replace = None;
-                Reply::redraw_all()
-            }
-            Event::Blink => {
-                form.blink(ctx.caret_on);
-                Reply::redraw()
-            }
-            ev => match form_input(form, &ev, ctx) {
-                Some(out) => self.replace_outcome(out, ctx),
-                None => Reply::none(),
-            },
-        }
-    }
-
-    pub(crate) fn replace_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {
-        match out {
-            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
-                self.replace = None;
-                Reply::redraw_all()
-            }
-            form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
-                if let Some(f) = &self.replace {
-                    self.last_query = Some(replace_query(f));
-                    self.last_with = Notepad::field(f, finddlg::WITH);
-                }
+                self.take_query();
                 if self.find_next() {
                     self.scroll_to_caret(ctx);
                 }
                 Reply::redraw_all()
             }
             form::Event::Pressed(finddlg::REPLACE) => {
-                let mut hit = false;
-                if let Some(f) = &self.replace {
-                    let (query, opts) = replace_query(f);
-                    let with = Notepad::field(f, finddlg::WITH);
-                    let match_case = opts.match_case;
-                    self.last_query = Some((query.clone(), opts));
-                    self.last_with = with.clone();
-                    hit = self.replace_once(&query, &with, match_case);
-                }
-                if hit {
+                if let Some((query, opts)) = self.take_query()
+                    && self.replace_once(&query, &self.last_with.clone(), opts.match_case)
+                {
                     self.scroll_to_caret(ctx);
                 }
                 Reply::redraw_all()
             }
             form::Event::Pressed(finddlg::REPLACE_ALL) => {
-                if let Some(f) = &self.replace {
-                    let (query, opts) = replace_query(f);
-                    let with = Notepad::field(f, finddlg::WITH);
-                    let count = self.replace_every(&query, &with, &opts);
+                if let Some((query, opts)) = self.take_query() {
+                    let count = self.replace_every(&query, &self.last_with.clone(), &opts);
                     if count > 0 {
                         self.scroll_to_caret(ctx);
                         let b = self.info_box(tr!("replaced", count = count));
@@ -242,13 +170,11 @@ impl Notepad {
                         let b = self.notfound_box(&query);
                         self.ask(b, Ask::NotFound);
                     }
-                    self.last_query = Some((query, opts));
-                    self.last_with = with;
                 }
                 Reply::redraw_all()
             }
             form::Event::Changed(finddlg::QUERY) => {
-                if let Some(f) = &mut self.replace {
+                if let Some((_, f)) = &mut self.finder {
                     sync_actions(f);
                 }
                 Reply::redraw()

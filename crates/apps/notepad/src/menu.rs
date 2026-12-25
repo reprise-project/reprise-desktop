@@ -188,11 +188,11 @@ impl Notepad {
             (title::EDIT, row::DELETE) => {
                 self.edit_key(MultiKey::Edit(EditKey::Delete { word: false }), ctx);
             }
-            (title::EDIT, row::FIND) => reply.raise = self.open_find(),
-            (title::EDIT, row::REPLACE) => reply.raise = self.open_replace(),
+            (title::EDIT, row::FIND) => reply.raise = self.open_finder(FIND),
+            (title::EDIT, row::REPLACE) => reply.raise = self.open_finder(REPLACE_WIN),
             (title::EDIT, row::FIND_NEXT) => {
                 if self.last_query.is_none() {
-                    reply.raise = self.open_find();
+                    reply.raise = self.open_finder(FIND);
                 } else if self.find_next() {
                     self.scroll_to_caret(ctx);
                 }

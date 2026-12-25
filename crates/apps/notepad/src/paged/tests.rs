@@ -594,14 +594,14 @@ fn replace_all_from_a_replace_left_open_changes_nothing_and_closing_asks_nothing
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = file(tmp.path(), "big.log", numbered(60).as_bytes());
     let mut np = Notepad::new(None);
-    np.open_replace();
+    np.open_finder(REPLACE_WIN);
     np.open_paged_with(&path, None, 64);
     let mut ctx = test_ctx();
-    if let Some(f) = np.replace.as_mut() {
+    if let Some(f) = np.finder_form_mut(REPLACE_WIN) {
         f.set_text(finddlg::QUERY, "line");
         f.set_text(finddlg::WITH, "X");
     }
-    np.replace_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
+    np.finder_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
     assert!(np.edit.text().starts_with("line 000"));
     assert!(!np.dirty() && !np.edit.can_undo());
     assert!(!np.save(), "Save writes nothing over a file shown a page at a time");
