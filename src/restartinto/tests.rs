@@ -111,16 +111,12 @@ impl Fake {
     }
 }
 
-pub(crate) fn logind(
-    can_entry: &'static str,
-    can_firmware: &'static str,
-    ids: &[&str],
-) -> Option<Fake> {
+pub(crate) fn logind(can_entry: &'static str, can_firmware: &'static str, ids: &[&str]) -> Fake {
     serve(can_entry, can_firmware, ids, false)
 }
 
 /// A fake logind that sets targets without a password but asks for one to clear them.
-pub(crate) fn logind_asking_to_clear() -> Option<Fake> {
+pub(crate) fn logind_asking_to_clear() -> Fake {
     serve("yes", "yes", &[], true)
 }
 
@@ -129,8 +125,8 @@ fn serve(
     can_firmware: &'static str,
     ids: &[&str],
     clear_asks: bool,
-) -> Option<Fake> {
-    let bus = bus()?;
+) -> Fake {
+    let bus = bus();
     let set = Arc::new(Mutex::new(Vec::new()));
     let held = Arc::new(Mutex::new(Held::default()));
     let fake = FakeLogind {
@@ -151,7 +147,7 @@ fn serve(
             .expect("the fake logind");
         (server, connect(&address).await)
     });
-    Some(Fake { _bus: bus, _server: server, client, set, held })
+    Fake { _bus: bus, _server: server, client, set, held }
 }
 
 fn entry(id: &str, title: &str) -> BootTarget {
@@ -225,18 +221,14 @@ fn firmware_setup_sits_under_a_separator_and_rows_map_past_it() {
 
 #[test]
 fn logind_offers_its_entries_then_firmware_setup() {
-    let Some(f) = logind("yes", "challenge", &["linux.conf", "auto-poweroff"]) else {
-        return;
-    };
+    let f = logind("yes", "challenge", &["linux.conf", "auto-poweroff"]);
     let got = zbus::block_on(offer(&f.client)).unwrap();
     assert_eq!(got, vec![entry("linux.conf", "Linux"), BootTarget::firmware(true)]);
 }
 
 #[test]
 fn an_unanswered_ask_offers_no_answer_and_the_panel_keeps_its_targets() {
-    let Some(bus) = bus() else {
-        return;
-    };
+    let bus = bus();
     let client = zbus::block_on(connect(&bus.1));
     assert!(zbus::block_on(offer(&client)).is_err(), "no logind on the bus");
     let mut h = crate::harness::Harness::new();
@@ -250,9 +242,7 @@ fn an_unanswered_ask_offers_no_answer_and_the_panel_keeps_its_targets() {
 
 #[test]
 fn logind_reports_the_targets_it_holds_whoever_set_them() {
-    let Some(f) = logind("yes", "yes", &[]) else {
-        return;
-    };
+    let f = logind("yes", "yes", &[]);
     assert_eq!(zbus::block_on(aimed(&f.client)), Vec::new());
     f.hold("memtest86+.conf", true);
     assert_eq!(
@@ -266,9 +256,7 @@ fn logind_reports_the_targets_it_holds_whoever_set_them() {
 
 #[test]
 fn a_target_logind_cannot_read_is_unknown_not_unset() {
-    let Some(f) = logind("yes", "yes", &[]) else {
-        return;
-    };
+    let f = logind("yes", "yes", &[]);
     f.unreadable();
     assert_eq!(
         zbus::block_on(aimed(&f.client)),
@@ -278,17 +266,13 @@ fn a_target_logind_cannot_read_is_unknown_not_unset() {
 
 #[test]
 fn nothing_is_offered_where_logind_cannot_set_a_target() {
-    let Some(f) = logind("na", "no", &["linux.conf"]) else {
-        return;
-    };
+    let f = logind("na", "no", &["linux.conf"]);
     assert_eq!(zbus::block_on(offer(&f.client)).unwrap(), Vec::new());
 }
 
 #[test]
 fn aiming_sets_the_entry_or_firmware_setup_and_clears_it() {
-    let Some(f) = logind("yes", "yes", &[]) else {
-        return;
-    };
+    let f = logind("yes", "yes", &[]);
     let linux = entry("linux.conf", "Linux");
     let firmware = BootTarget::firmware(false);
     zbus::block_on(async {

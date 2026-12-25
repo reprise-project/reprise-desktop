@@ -249,9 +249,7 @@ mod tests {
 
     #[test]
     fn only_the_portals_own_response_answers_a_request() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let fake = Fake { forger: connect(&bus.1).await };
             let _portal = zbus::connection::Builder::address(bus.1.as_str())

@@ -940,9 +940,7 @@ mod tests {
             (None, false, SINCE, new, false, "never stored"),
             (Some(1), true, SINCE, new, false, "a locked item"),
         ] {
-            let Some(bus) = crate::testbus::bus_with_no_services() else {
-                return;
-            };
+            let bus = crate::testbus::bus_with_no_services();
             let search = Search::new(from, locked, secret);
             let reads = search.reads.clone();
             let item = Stored { modified, prompt: "/", deletes: mpsc::channel().0 };
@@ -974,9 +972,7 @@ mod tests {
             (Some(1), false, Some("old key"), PROMPT_PATH, true, Left::Other),
         ] {
             let what = format!("{secret:?}, locked {locked}, {prompt}");
-            let Some(bus) = crate::testbus::bus_with_no_services() else {
-                return;
-            };
+            let bus = crate::testbus::bus_with_no_services();
             let search = Search::new(from, locked, secret);
             let (deletes, seen) = mpsc::channel();
             let item = Stored { modified: 0, prompt, deletes };
@@ -993,9 +989,7 @@ mod tests {
         for (alias, locked, want) in
             [(LOGIN, false, true), (LOGIN, true, false), ("/", false, false)]
         {
-            let Some(bus) = crate::testbus::bus_with_no_services() else {
-                return;
-            };
+            let bus = crate::testbus::bus_with_no_services();
             let connect = |a: &str| crate::wait(crate::testbus::connect(a));
             let service = connect(&bus.1);
             crate::wait(crate::testbus::serve(&service, PATH, Aliases(alias)));
@@ -1004,9 +998,7 @@ mod tests {
             let me = connect(&bus.1);
             assert_eq!(crate::wait(default_unlocked(&me)), want, "{alias} locked {locked}");
         }
-        let Some(bus) = crate::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_no_services();
         let me = crate::wait(crate::testbus::connect(&bus.1));
         assert!(!crate::wait(default_unlocked(&me)), "no service");
     }
@@ -1019,9 +1011,7 @@ mod tests {
 
     #[test]
     fn a_service_leaving_the_bus_during_its_prompt_reads_as_dismissed() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (service, secrets, seen) = silent(&bus);
         let (tx, answered) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1036,9 +1026,7 @@ mod tests {
 
     #[test]
     fn a_prompt_still_up_when_its_until_ends_is_dismissed() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (_service, secrets, seen) = silent(&bus);
         let mut until: Until<'_> = pin!(async {
             async_io::Timer::after(Duration::from_millis(200)).await;
@@ -1068,9 +1056,7 @@ mod tests {
 
     #[test]
     fn a_lookup_whose_unlock_prompt_ended_does_not_ask_again_for_its_next_query() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (shown, seen, tell) = Seen::new();
         let (service, secrets) = serving_to(&bus, false, shown);
         crate::wait(crate::testbus::serve(&service, PATH, Locked));
@@ -1082,9 +1068,7 @@ mod tests {
 
     #[test]
     fn a_prompt_without_an_until_is_never_shown() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (_service, secrets, seen) = silent(&bus);
         let answer = crate::wait(secrets.prompt(&prompt_path(), None));
         assert!(matches!(answer, Err(Error::Locked)), "{answer:?}");
@@ -1093,9 +1077,7 @@ mod tests {
 
     #[test]
     fn a_prompt_whose_until_already_ended_is_never_shown() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (_service, secrets, seen) = silent(&bus);
         let mut ended: Until<'_> = pin!(std::future::ready(()));
         let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut ended)));
@@ -1185,9 +1167,7 @@ mod tests {
 
     #[test]
     fn a_view_name_held_by_another_process_gets_no_arm() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let hold = Hold::For(Duration::ZERO);
         let (_service, _view, secrets, seen, tell) = arming_by(&bus, false, hold, false, 1);
         let mut until: Until<'_> = pin!(told(&tell, "shown"));
@@ -1201,9 +1181,7 @@ mod tests {
 
     #[test]
     fn a_grant_ends_at_the_compositor_that_armed_it_though_its_name_moved_on() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let hold = Hold::For(Duration::ZERO);
         let id = std::process::id();
         let (_service, _view, secrets, seen, tell) = arming_by(&bus, false, hold, true, id);
@@ -1240,18 +1218,14 @@ mod tests {
             (false, &ONE[..], "withdrawn: its window closes"),
             (true, failed, "an error reply to Prompt: no window to close"),
         ] {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             assert_eq!(armed_prompt(&bus, fails, over.len()), over, "{case}");
         }
     }
 
     #[test]
     fn two_prompts_at_once_take_their_grants_one_after_the_other() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (_service, _view, secrets, seen, tell) = arming(&bus, false);
         // Each prompt takes the turn only after a bus round trip, so the second starts once the
         // first asked for its arm, holding the turn.
@@ -1289,9 +1263,7 @@ mod tests {
 
     #[test]
     fn a_prompt_whose_until_ends_during_a_held_arm_is_never_shown() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (release, gate) = async_channel::bounded(1);
         let (_service, _view, secrets, seen, tell) = arming_held(&bus, false, Hold::Until(gate));
         let mut until: Until<'_> = pin!(told(&tell, "asked"));
@@ -1319,9 +1291,7 @@ mod tests {
 
     #[test]
     fn a_prompt_waits_while_the_compositor_holds_its_arm() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         // Past a hold the view may make while an earlier withdrawn prompt's window can still come.
         let hold = Hold::For(Duration::from_millis(1500));
         let (_service, _view, secrets, seen, tell) = arming_held(&bus, false, hold);
@@ -1336,9 +1306,7 @@ mod tests {
 
     #[test]
     fn a_failed_prompt_call_still_dismisses_it() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (_service, secrets, seen) = serving(&bus, true);
         let mut forever: Until<'_> = pin!(std::future::pending());
         let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut forever)));

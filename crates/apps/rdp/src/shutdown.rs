@@ -129,9 +129,7 @@ mod tests {
 
     #[test]
     fn a_shutdown_hands_the_delay_lock_to_the_accept_loop_and_one_called_off_takes_another() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let kept = Arc::new(Mutex::new(Vec::new()));
         let (taken, mut takes) = mpsc::unbounded_channel();
         let logind = Logind { kept: kept.clone(), taken };

@@ -233,9 +233,7 @@ mod tests {
 
     #[test]
     fn a_balloon_carries_its_actions_and_its_clicks_come_back() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let sent = Sent::default();
         zbus::block_on(async {
             let server = connect(&bus.1).await;

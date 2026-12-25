@@ -621,9 +621,7 @@ mod tests {
 
     #[test]
     fn the_compositor_is_reached_by_its_sessions_view_name_else_the_tray_name_when_it_owns_them() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, viewer, tray) = (connect(), connect(), connect());
         let unique = |c: &zbus::Connection| c.unique_name().unwrap().to_string();
@@ -742,9 +740,7 @@ mod tests {
 
     #[test]
     fn tray_calls_go_only_to_the_displays_compositor_on_the_host() {
-        let Some(bus) = crate::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_no_services();
         let start = Start { argv: vec!["true".into()], ..Start::default() };
         let cgroup = ("cgroup", "0::/user.slice/user-1000.slice/session-2.scope\n");
         let status = ("status", "NSpid:\t4242\n");
@@ -792,9 +788,7 @@ mod tests {
 
     #[test]
     fn following_not_responding_ends_when_the_compositor_leaves_the_bus() {
-        let Some(bus) = crate::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_no_services();
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
             let tray = crate::testbus::connect(&bus.1).await;
@@ -849,9 +843,7 @@ mod tests {
 
     #[test]
     fn a_start_reprise_does_not_answer_in_time_is_timed_out() {
-        let Some(bus) = crate::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_no_services();
         let start = Start { argv: vec!["true".into()], ..Start::default() };
         let got = zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
@@ -872,10 +864,9 @@ mod tests {
         Failed(i32),
     }
 
-    /// What [`launch_on`] makes of `answer`, or of no Reprise on the bus when None; None when
-    /// no bus daemon runs here.
-    fn launched(answer: Option<fn() -> zbus::fdo::Result<StartedWire>>) -> Option<Got> {
-        let bus = crate::testbus::bus_with_no_services()?;
+    /// What [`launch_on`] makes of `answer`, or of no Reprise on the bus when None.
+    fn launched(answer: Option<fn() -> zbus::fdo::Result<StartedWire>>) -> Got {
+        let bus = crate::testbus::bus_with_no_services();
         let start = Start { argv: vec!["true".into()], ..Start::default() };
         let got = zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
@@ -890,28 +881,24 @@ mod tests {
             };
             launch_on(&caller, &here(), &start, LAUNCH_WAIT).await
         });
-        Some(match got {
+        match got {
             None => Got::NotTaken,
             Some(Ok(())) => Got::Started,
             Some(Err(e)) => Got::Failed(e.raw_os_error().unwrap_or(-1)),
-        })
+        }
     }
 
     #[test]
     fn a_start_reprise_did_not_take_falls_back_to_the_caller() {
-        let Some(none) = launched(None) else {
-            return;
-        };
+        let none = launched(None);
         assert_eq!(none, Got::NotTaken, "no Reprise on the bus");
         let refused = || Err(zbus::fdo::Error::AccessDenied("not Explorer".into()));
-        assert_eq!(launched(Some(refused)), Some(Got::NotTaken), "a refusal");
+        assert_eq!(launched(Some(refused)), Got::NotTaken, "a refusal");
     }
 
     #[test]
     fn a_start_asked_before_reprise_takes_its_name_falls_back_and_the_next_goes_to_reprise() {
-        let Some(bus) = crate::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_no_services();
         let start = Start { argv: vec!["true".into()], ..Start::default() };
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
@@ -929,9 +916,7 @@ mod tests {
 
     #[test]
     fn a_reprise_without_launch_leaves_the_start_to_the_caller() {
-        let Some(bus) = crate::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_no_services();
         let start = Start { argv: vec!["true".into()], ..Start::default() };
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
@@ -944,16 +929,14 @@ mod tests {
 
     #[test]
     fn a_start_reprise_answered_is_its_answer() {
-        let Some(started) = launched(Some(|| Ok((0, String::new())))) else {
-            return;
-        };
+        let started = launched(Some(|| Ok((0, String::new()))));
         assert_eq!(started, Got::Started);
         let missing = || Ok((libc::ENOENT, "No such file or directory".into()));
-        assert_eq!(launched(Some(missing)), Some(Got::Failed(libc::ENOENT)));
+        assert_eq!(launched(Some(missing)), Got::Failed(libc::ENOENT));
         let failed = || Err(zbus::fdo::Error::Failed("the compositor stopped".into()));
         assert_eq!(
             launched(Some(failed)),
-            Some(Got::Started),
+            Got::Started,
             "an answer that may still come is taken as a start, never made twice"
         );
     }

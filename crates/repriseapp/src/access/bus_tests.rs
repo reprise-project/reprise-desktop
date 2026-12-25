@@ -153,10 +153,7 @@ fn join_session(address: &str) {
 #[test]
 fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tree() {
     let Ok(address) = std::env::var(CHILD) else {
-        if let Some(bus) = bus_with_no_services() {
-            in_child(std::thread::current().name().unwrap(), &bus);
-        }
-        return;
+        return in_child(std::thread::current().name().unwrap(), &bus_with_no_services());
     };
     join_session(&address);
     let reader = Reader::new(&address);

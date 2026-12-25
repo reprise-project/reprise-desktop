@@ -359,9 +359,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_status_is_served_and_each_change_is_signalled() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (status, rx) = watch::channel(Status {
             listening: "0.0.0.0:3389".into(),
             encoder: "RemoteFX (no H.264 encoder)".into(),
@@ -520,9 +518,7 @@ pub(crate) mod tests {
 
     #[test]
     fn session_ending_asks_to_end_every_client() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (status, rx) = watch::channel(Status::default());
         let (disconnect, mut disconnected) = mpsc::unbounded_channel();
         let builder = Builder::address(bus.1.as_str());
@@ -538,9 +534,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_session_ending_from_another_session_leaves_every_client_connected() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (status, rx) = watch::channel(Status::default());
         let (disconnect, mut disconnected) = mpsc::unbounded_channel();
         let builder = Builder::address(bus.1.as_str());
@@ -570,9 +564,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_sandboxed_caller_is_refused_the_client_addresses() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         // The bus reports this process as the caller; its root under `proc` says Flatpak.
         let proc = tempfile::tempdir().unwrap();
         let root = (proc.path()).join(std::process::id().to_string()).join("root");
@@ -646,9 +638,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_hand_over_server_claims_the_name_alone_or_not_at_all() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let others =
             |bus: &Bus| zbus::block_on(Builder::address(bus.1.as_str()).name(NAME).build());
         let other = others(&bus).unwrap();
@@ -670,9 +660,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_own_server_takes_the_name_and_never_gives_it_up() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (regenerate, _) = mpsc::unbounded_channel();
         let (status, claimed) = spawned(&bus, Server::Own(regenerate));
         claimed.unwrap();
@@ -685,9 +673,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_hand_over_server_leaves_the_certificate_to_the_login_manager() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (status, claimed) = spawned(&bus, Server::HandOver);
         claimed.unwrap();
         let refused = zbus::block_on(async {

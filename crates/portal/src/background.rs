@@ -264,10 +264,7 @@ mod tests {
 
     #[test]
     fn notify_background_takes_the_notify_handle() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Background {
                 frontend,

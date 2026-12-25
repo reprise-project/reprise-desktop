@@ -734,9 +734,7 @@ mod tests {
 
     #[test]
     fn the_compositors_session_is_locked_not_the_one_logind_elected() {
-        let Some(bus) = reprisebus::testbus::bus() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus();
         let logind = fakelogind::serve(bus.1.as_str());
         zbus::block_on(async {
             let conn = reprisebus::testbus::connect(bus.1.as_str()).await;

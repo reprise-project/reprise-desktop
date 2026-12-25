@@ -74,9 +74,7 @@ mod tests {
 
     #[test]
     fn a_known_wifi_device_reads_its_bitrate_and_an_unknown_one_fails() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let nm = connect(&bus.1).await;
             serve(&nm, NM_PATH, FakeNm).await;
@@ -95,9 +93,7 @@ mod tests {
         let service =
             format!("[D-BUS Service]\nName={NM}\nExec=/bin/sh -c 'touch {}'\n", started.display());
         std::fs::write(services.path().join("nm.service"), service).unwrap();
-        let Some(bus) = crate::testbus::bus_with_services_in(services.path()) else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_services_in(services.path());
         let read = zbus::block_on(async { bitrate(&connect(&bus.1).await, "wlan0").await });
         assert!(read.is_err(), "no NetworkManager, no bitrate: {read:?}");
         assert!(!started.exists(), "NetworkManager is not started");

@@ -702,9 +702,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_flatpak_peer_is_the_app_its_flatpak_info_names() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let proc = proc_showing(&[
             ("root/.flatpak-info", "[Application]\nname=org.example.Chat\n"),
             ("cgroup", &format!("{USER}/app-reprise-firefox-1ax2.scope\n")),
@@ -716,9 +714,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_host_peer_is_the_app_whose_scope_it_runs_in() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let scoped = proc_showing(&[
             ("cgroup", &format!("{USER}/app-reprise-reprise\\x2dnotepad-s7x1ax2x3.scope\n")),
             ("status", "NSpid:\t4242\n"),
@@ -735,9 +731,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_peer_gone_from_the_bus_or_its_process_is_unknown() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connect =
             || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
         let us = connect();
@@ -833,9 +827,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_flatpak_peers_files_are_under_its_sandboxs_root() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let app = [("root/.flatpak-info", APP_INFO), ("root/app/icon.png", "inside")];
         let (proc, runtime) = flatpak_run(std::process::id(), &app, &[]);
         let files = files_on(&bus, proc.path(), runtime.path());
@@ -844,9 +836,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_proxied_flatpak_peers_files_are_its_sandboxs_not_the_proxys() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let proxied = format!("{APP_INFO}session-bus-proxy=true\n");
         let proxy = [("root/.flatpak-info", proxied.as_str()), ("root/home/u/x.png", "host")];
         let sandbox = [(".flatpak-info", APP_INFO), ("app/icon.png", "inside")];
@@ -859,9 +849,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_flatpak_sandbox_that_doesnt_check_out_names_no_files() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let child = sleeper();
         let pid = child.0.id().to_string();
         let proxied = format!("{APP_INFO}session-bus-proxy=true\n");
@@ -921,9 +909,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_snap_peers_files_are_its_snaps() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let proc = proc_showing(&[
             ("attr/apparmor/current", "snap.chat_beta.chat (enforce)\n"),
             ("cgroup", USER),
@@ -936,9 +922,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_host_peers_files_are_the_users_and_a_gone_ones_none() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let host = proc_showing(&[("cgroup", USER), ("status", "NSpid:\t4242\n")]);
         assert!(matches!(files_on(&bus, host.path(), host.path()), Files::Host));
         let zombie = proc_showing(&[
@@ -958,9 +942,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_identity_is_kept_until_its_name_is_forgotten() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connect =
             || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
         let (us, peer) = (connect(), connect());
@@ -980,9 +962,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_flatpak_info_that_cant_be_read_still_marks_a_sandbox() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let proc = proc_showing(&[("cgroup", USER), ("status", "NSpid:\t4242\n")]);
         let info = proc.path().join(std::process::id().to_string()).join("root/.flatpak-info");
         // A socket can't be opened, even by root.
@@ -1184,9 +1164,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_peer_is_judged_by_the_process_its_pidfd_names() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connect =
             || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
         let (us, peer) = (connect(), connect());
@@ -1201,9 +1179,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_strict_snap_peer_is_sandboxed_and_a_classic_one_is_not() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connect =
             || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
         let (us, peer) = (connect(), connect());
@@ -1256,9 +1232,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_peer_is_matched_to_the_process_its_pidfd_names() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connect =
             || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
         let (us, peer) = (connect(), connect());

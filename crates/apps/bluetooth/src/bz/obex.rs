@@ -873,8 +873,8 @@ pub(super) mod tests {
         from: &'static str,
         accept: bool,
         body: impl AsyncFnOnce(&str, &Connection, &Connection, &Obex) -> T,
-    ) -> Option<(T, mpsc::Receiver<BzMsg>, mpsc::Receiver<String>, Bus)> {
-        let bus = bus()?;
+    ) -> (T, mpsc::Receiver<BzMsg>, mpsc::Receiver<String>, Bus) {
+        let bus = bus();
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
         let posted = user(rx, accept);
         let (out, posted, registered) = zbus::block_on(async {
@@ -885,7 +885,7 @@ pub(super) mod tests {
             let out = body(&bus.1, &obexd, &conn, &obex).await;
             (out, posted, registered)
         });
-        Some((out, posted, registered, bus))
+        (out, posted, registered, bus)
     }
 
     /// obexd writing `reply` into its root folder for a transfer of `name`, then ending it
@@ -905,14 +905,12 @@ pub(super) mod tests {
     #[test]
     fn an_accepted_file_from_a_paired_device_moves_to_downloads_once_complete() {
         let name = ".holiday photo.jpg";
-        let got = with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
-            let reply = push(obexd, conn).await.expect("accepted");
-            obexd_ends(obexd, name, &reply, true).await;
-            reply
-        });
-        let Some((reply, posted, registered, _bus)) = got else {
-            return;
-        };
+        let (reply, posted, registered, _bus) =
+            with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
+                let reply = push(obexd, conn).await.expect("accepted");
+                obexd_ends(obexd, name, &reply, true).await;
+                reply
+            });
         assert_eq!(registered.try_recv().as_deref(), Ok(PATH));
         assert_eq!(reply, ".reprise-session0-transfer0", "a bare name: obexd's root folder");
         assert!(matches!(
@@ -934,14 +932,11 @@ pub(super) mod tests {
     #[test]
     fn a_transfer_gone_without_completing_is_not_received_and_its_file_goes() {
         let name = "cut short.jpg";
-        let got = with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
+        let (reply, posted, _, _bus) = with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
             let reply = push(obexd, conn).await.expect("accepted");
             obexd_ends(obexd, name, &reply, false).await;
             reply
         });
-        let Some((reply, posted, _, _bus)) = got else {
-            return;
-        };
         let done = next(&posted, LONG, |m| matches!(m, BzMsg::NotReceived { .. }));
         assert!(matches!(&done, Some(BzMsg::NotReceived { name: n, .. }) if n == name), "{done:?}");
         assert!(!root_for(name).join(&reply).exists());
@@ -958,9 +953,7 @@ pub(super) mod tests {
             ("left.mp4", true, Cmd::Quit, false),
             ("done.mp4", false, Cmd::Quit, true),
         ] {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
             let posted = user(rx, true);
             let quits = cmd == Cmd::Quit;
@@ -1040,9 +1033,7 @@ pub(super) mod tests {
                 Err(Refusal::AlreadyExists("Already Exists".into()))
             }
         }
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
         zbus::block_on(async {
             let obexd = connect(&bus.1).await;
@@ -1072,39 +1063,33 @@ pub(super) mod tests {
 
     #[test]
     fn an_unpaired_device_is_refused_without_asking() {
-        let got = with_agent("stranger.txt", STRANGER, true, async |_, obexd, conn, _| {
-            push(obexd, conn).await
-        });
-        let Some((reply, posted, _, _bus)) = got else {
-            return;
-        };
+        let (reply, posted, _, _bus) =
+            with_agent("stranger.txt", STRANGER, true, async |_, obexd, conn, _| {
+                push(obexd, conn).await
+            });
         assert!(rejected(reply));
         assert!(next(&posted, SHORT, |m| matches!(m, BzMsg::Offer(_))).is_none());
     }
 
     #[test]
     fn a_declined_file_is_refused() {
-        let got = with_agent("declined.txt", PAIRED, false, async |_, obexd, conn, _| {
-            push(obexd, conn).await
-        });
-        let Some((reply, _, _, _bus)) = got else {
-            return;
-        };
+        let (reply, _, _, _bus) =
+            with_agent("declined.txt", PAIRED, false, async |_, obexd, conn, _| {
+                push(obexd, conn).await
+            });
         assert!(rejected(reply));
     }
 
     #[test]
     fn only_obexd_may_ask_and_only_while_receiving() {
-        let got = with_agent("other.txt", PAIRED, true, async |address, obexd, conn, obex| {
-            let other = connect(address).await;
-            let stranger = push(&other, conn).await;
-            obex.receive(false).await.unwrap();
-            let off = push(obexd, conn).await;
-            (stranger, off)
-        });
-        let Some(((stranger, off), posted, _, _bus)) = got else {
-            return;
-        };
+        let ((stranger, off), posted, _, _bus) =
+            with_agent("other.txt", PAIRED, true, async |address, obexd, conn, obex| {
+                let other = connect(address).await;
+                let stranger = push(&other, conn).await;
+                obex.receive(false).await.unwrap();
+                let off = push(obexd, conn).await;
+                (stranger, off)
+            });
         assert!(rejected(stranger), "not the owner of {NAME}");
         assert!(rejected(off), "receiving turned off");
         assert!(next(&posted, SHORT, |m| matches!(m, BzMsg::Offer(_))).is_none());
@@ -1112,9 +1097,7 @@ pub(super) mod tests {
 
     #[test]
     fn turning_receiving_off_closes_the_open_offer_and_a_late_yes_is_refused() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
         let (obexd, conn, obex, _bluez) = zbus::block_on(async {
             let (bluez, obexd, _) = fakes(&bus.1, "late.txt", PAIRED).await;
@@ -1138,9 +1121,7 @@ pub(super) mod tests {
 
     #[test]
     fn an_agent_not_receiving_never_registers_even_when_obexd_restarts() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
         let (first, second, obex, _conns) = zbus::block_on(async {
             let (bluez, obexd, first) = fakes(&bus.1, "idle.txt", PAIRED).await;
@@ -1170,9 +1151,7 @@ pub(super) mod tests {
     #[test]
     fn a_cancel_after_the_first_prompt_closes_ends_the_second_offer() {
         const SECOND: &str = "/org/bluez/obex/server/session0/transfer1";
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
         let (obexd, conn, _keep) = zbus::block_on(async {
             let (bluez, obexd, _) = fakes(&bus.1, "first.txt", PAIRED).await;
@@ -1216,9 +1195,7 @@ pub(super) mod tests {
 
     #[test]
     fn files_left_by_unfinished_transfers_go_and_live_ones_stay() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let root = root_for("left over.txt");
         std::fs::create_dir_all(&root).unwrap();
         let live = crate::receive::incoming_name(TRANSFER);

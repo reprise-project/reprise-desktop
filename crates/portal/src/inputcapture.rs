@@ -582,10 +582,7 @@ mod tests {
     fn a_remembered_allow_opens_the_session_without_exporting_the_x11_parent() {
         use crate::inputlink::tests::{fake_x11_exports_until, link_on};
         const LAST: u32 = 1;
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_x11_exports_until(theirs, LAST);
         let link = link_on(ours);

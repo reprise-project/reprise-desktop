@@ -256,9 +256,7 @@ mod tests {
 
     #[test]
     fn the_devices_carry_their_address_name_and_states() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let mut got = zbus::block_on(async {
             let _bluez = fake_bluez(&bus.1).await;
             devices(&connect(&bus.1).await).await.unwrap()
@@ -296,9 +294,7 @@ mod tests {
             started.display()
         );
         std::fs::write(services.path().join("org.bluez.service"), service).unwrap();
-        let Some(bus) = crate::testbus::bus_with_services_in(services.path()) else {
-            return;
-        };
+        let bus = crate::testbus::bus_with_services_in(services.path());
         let listed = zbus::block_on(async { objects(&connect(&bus.1).await).await });
         assert!(listed.is_err(), "no BlueZ, no objects: {listed:?}");
         assert!(!started.exists(), "bluetoothd is not started");
@@ -306,9 +302,7 @@ mod tests {
 
     #[test]
     fn follow_reports_the_device_dropping_returning_and_vanishing() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (tx, rx) = mpsc::channel();
         let (bluez_tx, bluez_rx) = mpsc::channel();
         let address = bus.1.clone();
@@ -373,9 +367,7 @@ mod tests {
 
     #[test]
     fn follow_reads_on_through_a_burst_of_signals_during_a_look_up() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connected = Arc::new(AtomicBool::new(true));
         let burst = Arc::new(AtomicUsize::new(0));
         let manager = BurstyManager { connected: connected.clone(), burst: burst.clone() };

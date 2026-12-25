@@ -3279,9 +3279,7 @@ mod tests {
 
     #[test]
     fn a_restart_into_sets_its_target_first_and_clears_it_when_the_reboot_fails() {
-        let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         let mut rebooted = false;
         let failed = restart_into(&f.client, &target_b(), false, &ticket(false), || {
             rebooted = true;
@@ -3297,9 +3295,7 @@ mod tests {
 
     #[test]
     fn a_restart_into_clears_a_leftover_of_the_other_kind_before_it_sets_its_own() {
-        let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         f.hold("a.conf", true);
         let reboot = || None;
         assert_eq!(restart_into(&f.client, &target_b(), false, &ticket(false), reboot), None);
@@ -3317,9 +3313,7 @@ mod tests {
 
     #[test]
     fn a_leftover_of_the_other_kind_that_will_not_clear_holds_the_restart_into_back() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         f.hold("", true);
         let failed =
             restart_into(&f.client, &target_b(), false, &ticket(false), || panic!("no reboot"));
@@ -3333,9 +3327,7 @@ mod tests {
 
     #[test]
     fn a_leftover_of_the_other_kind_moves_a_restart_into_before_the_fade() {
-        let Some(f) = crate::restartinto::tests::logind("yes", "yes", &["b.conf"]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("yes", "yes", &["b.conf"]);
         let ask = || {
             let aim = Aim::Into(target_b());
             zbus::block_on(allowed(Some(&f.client), None, aim, false, false)).map(|(p, _)| p)
@@ -3349,9 +3341,7 @@ mod tests {
 
     #[test]
     fn a_dismissed_reboot_prompt_clears_its_target_without_a_second_prompt() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         let failed =
             restart_into(&f.client, &target_b(), true, &ticket(false), || Some(Failed::Dismissed));
         assert_eq!(failed, Some(Failed::Dismissed));
@@ -3360,9 +3350,7 @@ mod tests {
 
     #[test]
     fn a_target_logind_cannot_read_is_cleared_anyway_and_holds_nothing_back() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         f.hold("b.conf", true);
         f.unreadable();
         assert_eq!(zbus::block_on(clear(&f.client, None, false, false)), None);
@@ -3499,9 +3487,7 @@ mod tests {
 
     #[test]
     fn a_failed_reboot_clears_its_target_with_the_password_prompt_the_set_had() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         let unsupported = || Some(Failed::Refused(Refused::Unsupported));
         assert_eq!(
             restart_into(&f.client, &target_b(), true, &ticket(false), unsupported),
@@ -3762,16 +3748,14 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let untick = || Some(Failed::Updates(None));
-        if let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) {
-            let failed = restart_into(&f.client, &target_b(), false, &ticket(false), untick);
-            assert_eq!(failed, Some(Failed::Updates(Some(pick_b(true)))));
-            assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\"", "entry \"\""]);
-        }
-        if let Some(f) = crate::restartinto::tests::logind_asking_to_clear() {
-            let failed = restart_into(&f.client, &target_b(), false, &ticket(false), untick);
-            assert_eq!(failed, Some(Failed::Updates(Some(pick_b(false)))));
-            assert_eq!(f.held.lock().unwrap().entry, "b.conf", "B stays set");
-        }
+        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
+        let failed = restart_into(&f.client, &target_b(), false, &ticket(false), untick);
+        assert_eq!(failed, Some(Failed::Updates(Some(pick_b(true)))));
+        assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\"", "entry \"\""]);
+        let f = crate::restartinto::tests::logind_asking_to_clear();
+        let failed = restart_into(&f.client, &target_b(), false, &ticket(false), untick);
+        assert_eq!(failed, Some(Failed::Updates(Some(pick_b(false)))));
+        assert_eq!(f.held.lock().unwrap().entry, "b.conf", "B stays set");
         let mut shown = |cleared| {
             let id = h.state.powering.begin();
             let failed = Some(Failed::Updates(Some(pick_b(cleared))));
@@ -4209,9 +4193,7 @@ mod tests {
 
     #[test]
     fn a_restart_into_given_up_on_before_its_reboot_clears_its_target() {
-        let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         let failed =
             restart_into(&f.client, &target_b(), false, &ticket(true), || panic!("no reboot"));
         assert_eq!(failed, Some(Failed::Dismissed));
@@ -4220,9 +4202,7 @@ mod tests {
 
     #[test]
     fn a_target_given_up_on_during_its_reboot_is_cleared_by_the_next_power_action() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         let t = ticket(false);
         let failed = restart_into(&f.client, &target_b(), true, &t, || {
             t.newest.fetch_add(1, Ordering::SeqCst);
@@ -4236,9 +4216,7 @@ mod tests {
 
     #[test]
     fn a_target_set_from_outside_clears_with_a_password_prompt_before_any_power_action() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         f.hold("b.conf", true);
         assert_eq!(
             zbus::block_on(clear(&f.client, None, false, false)),
@@ -4254,9 +4232,7 @@ mod tests {
 
     #[test]
     fn a_firmware_flag_that_will_not_clear_is_named() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         f.hold("", true);
         assert_eq!(
             zbus::block_on(clear(&f.client, None, false, false)),
@@ -4266,14 +4242,10 @@ mod tests {
 
     #[test]
     fn a_critical_battery_clears_without_a_prompt_and_goes_on_regardless() {
-        let Some(f) = crate::restartinto::tests::logind_asking_to_clear() else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind_asking_to_clear();
         f.hold("b.conf", true);
         assert_eq!(zbus::block_on(clear(&f.client, None, false, true)), None);
-        let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         f.hold("b.conf", false);
         assert_eq!(zbus::block_on(clear(&f.client, None, false, true)), None);
         assert_eq!(f.held.lock().unwrap().entry, "");
@@ -4281,9 +4253,7 @@ mod tests {
 
     #[test]
     fn a_set_target_moves_the_power_action_before_the_fade() {
-        let Some(f) = crate::restartinto::tests::logind("yes", "yes", &[]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         let ask = |aim| zbus::block_on(allowed(Some(&f.client), None, aim, true, false));
         assert_eq!(ask(Aim::Clear), Ok((Password::No, Aim::Clear)));
         f.hold("b.conf", false);
@@ -4342,9 +4312,7 @@ mod tests {
 
     #[test]
     fn a_refused_restart_target_reboots_nothing() {
-        let Some(f) = crate::restartinto::tests::logind("no", "no", &[]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("no", "no", &[]);
         let target =
             BootTarget { entry: Some("b.conf".into()), title: "B".into(), password: false };
         let failed =
@@ -4355,9 +4323,7 @@ mod tests {
 
     #[test]
     fn a_restart_target_is_asked_about_again_before_anything_closes() {
-        let Some(f) = crate::restartinto::tests::logind("challenge", "na", &["a.conf"]) else {
-            return;
-        };
+        let f = crate::restartinto::tests::logind("challenge", "na", &["a.conf"]);
         let entry = |id: &str| BootTarget {
             entry: Some(id.into()),
             title: id.to_uppercase(),
@@ -6809,12 +6775,10 @@ mod tests {
 
     #[test]
     fn a_closing_poll_asks_the_portal_closing_and_one_without_it_query() {
-        let (Some(new), Some(old)) = (
+        let (new, old) = (
             reprisebus::testbus::bus_with_no_services(),
             reprisebus::testbus::bus_with_no_services(),
-        ) else {
-            return;
-        };
+        );
         let (closing, query_only) = (Calls::default(), Calls::default());
         let held = vec![Holder {
             who: "reprise-notepad".into(),
@@ -6849,9 +6813,7 @@ mod tests {
 
     #[test]
     fn a_session_bus_that_does_not_connect_is_tried_again_on_the_next_ask() {
-        let Some(empty) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let empty = reprisebus::testbus::bus_with_no_services();
         let tries = std::cell::Cell::new(0);
         zbus::block_on(async {
             let c = reprisebus::testbus::connect(&empty.1).await;
@@ -6877,9 +6839,7 @@ mod tests {
             starts.display()
         );
         std::fs::write(services.join("portal.service"), service).unwrap();
-        let Some(failing) = reprisebus::testbus::bus_with_services_in(&services) else {
-            return;
-        };
+        let failing = reprisebus::testbus::bus_with_services_in(&services);
         let tries = std::cell::Cell::new(0);
         zbus::block_on(async {
             let mut asker = PortalAsker::new(async || {
@@ -6904,9 +6864,7 @@ mod tests {
 
     #[test]
     fn an_ending_query_cannot_ask_a_portal_that_is_gone_or_a_frontend_that_fails_to_start() {
-        let Some(empty) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let empty = reprisebus::testbus::bus_with_no_services();
         let services = crate::harness::scratch().join("frontend-fails");
         std::fs::create_dir_all(&services).unwrap();
         let starts = services.join("starts");
@@ -6915,9 +6873,7 @@ mod tests {
             starts.display()
         );
         std::fs::write(services.join("portal.service"), service).unwrap();
-        let Some(failing) = reprisebus::testbus::bus_with_services_in(&services) else {
-            return;
-        };
+        let failing = reprisebus::testbus::bus_with_services_in(&services);
         zbus::block_on(async {
             let c = reprisebus::testbus::connect(&empty.1).await;
             let gone = PortalAsker::new(async || Some(c.clone())).holders().await;

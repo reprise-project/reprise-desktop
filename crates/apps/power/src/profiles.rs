@@ -384,9 +384,7 @@ mod tests {
 
     #[test]
     fn the_last_pick_stays_and_the_picks_behind_a_slow_one_are_left_out() {
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = testbus::bus_with_no_services();
         let connect = || reprisebus::wait(testbus::connect(&bus.1));
         let (daemon, me) = (connect(), connect());
         let (set, gate) = (Arc::default(), Arc::default());

@@ -266,10 +266,7 @@ mod tests {
 
     #[test]
     fn a_close_while_the_account_is_read_answers_cancelled_and_leaves_no_request() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Account {
                 frontend,

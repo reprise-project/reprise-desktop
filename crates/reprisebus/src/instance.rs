@@ -792,9 +792,7 @@ mod tests {
 
     #[test]
     fn the_first_copy_owns_its_name_again_on_a_restarted_bus() {
-        let Some(first) = crate::testbus::bus() else {
-            return;
-        };
+        let first = crate::testbus::bus();
         let address = Arc::new(Mutex::new(first.1.clone()));
         let at = address.clone();
         let connect = move || {
@@ -805,9 +803,7 @@ mod tests {
         let Claim::First(requests) = claim_on(name, None, None, connect.clone()) else {
             panic!("the first start owns the name");
         };
-        let Some(second) = crate::testbus::bus() else {
-            return;
-        };
+        let second = crate::testbus::bus();
         *lock(&address) = second.1.clone();
         drop(first);
         let probe = connect().unwrap();
@@ -823,9 +819,7 @@ mod tests {
 
     #[test]
     fn a_live_owner_answers_once_its_loop_takes_the_request() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Live";
@@ -862,9 +856,7 @@ mod tests {
 
     #[test]
     fn a_live_owner_still_starting_answers_at_once_and_keeps_the_request() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Starting";
@@ -884,9 +876,7 @@ mod tests {
 
     #[test]
     fn an_owner_stuck_starting_past_the_bound_refuses_and_the_start_runs_alone() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Stuck";
@@ -932,9 +922,7 @@ mod tests {
 
     #[test]
     fn a_start_waits_from_the_owner_s_check_not_from_its_call() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.SlowCheck";
@@ -964,9 +952,7 @@ mod tests {
     /// Both are refused after one owner wait, not one after the other.
     #[test]
     fn a_live_owner_waits_for_two_starts_at_once() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Twice";
@@ -996,9 +982,7 @@ mod tests {
     /// shows something else.
     #[test]
     fn a_start_hands_its_request_to_the_copy_showing_the_same_thing() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let within = Duration::from_secs(2);
@@ -1023,9 +1007,7 @@ mod tests {
 
     #[test]
     fn a_start_runs_when_the_copy_showing_its_thing_has_gone() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let within = Duration::from_secs(2);
@@ -1048,9 +1030,7 @@ mod tests {
 
     #[test]
     fn a_shown_owner_refuses_a_call_for_what_it_no_longer_shows() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (server, caller) = (connect(), connect());
         let answers = Answers::default();
@@ -1075,9 +1055,7 @@ mod tests {
     /// The name is held meanwhile, so a move cannot let it go between the check and the queuing.
     #[test]
     fn a_shown_owner_queues_a_start_under_the_name_it_checked() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (server, caller) = (connect(), connect());
         let answers = Answers::default();
@@ -1100,9 +1078,7 @@ mod tests {
 
     #[test]
     fn a_start_queued_before_a_move_is_refused_once_taken() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (server, caller) = (connect(), connect());
         let within = Duration::from_secs(5);
@@ -1143,9 +1119,7 @@ mod tests {
 
     #[test]
     fn a_start_hands_nothing_to_a_sandboxed_owner() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Shadowed";
@@ -1165,9 +1139,7 @@ mod tests {
 
     #[test]
     fn a_start_hands_its_request_to_the_owner_it_checked() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (checked, later, caller) = (connect(), connect(), connect());
         let name = "org.example.Moved";
@@ -1248,9 +1220,7 @@ mod tests {
 
     #[test]
     fn a_start_hands_on_the_token_the_compositor_mints_for_it_over_its_own() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let minter = Minter { mints: true, delay: Duration::ZERO };
         let (tokens, caller) = handed(&bus, minter, &[Handoff::default(), own()]);
         let minted = Some(format!("for {caller}"));
@@ -1259,9 +1229,7 @@ mod tests {
 
     #[test]
     fn a_start_keeps_its_own_token_when_the_compositor_mints_none_in_time() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let none = Minter { mints: false, delay: Duration::ZERO };
         let (tokens, _) = handed(&bus, none, &[own()]);
         assert_eq!(tokens, [Some("own".into())], "none minted");
@@ -1274,9 +1242,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_peer_is_refused_every_application_method() {
-        let Some(bus) = crate::peer::tests::bus() else {
-            return;
-        };
+        let bus = crate::peer::tests::bus();
         let sandboxed = crate::peer::tests::sandboxed_proc();
         for member in ["Activate", "Open", "ActivateAction"] {
             let (reply, requests) = activated(&bus, sandboxed.path(), member);

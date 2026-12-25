@@ -238,9 +238,7 @@ mod tests {
 
     #[test]
     fn a_prepared_update_is_triggered_for_power_off_and_cancelled() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let action = Arc::new(Mutex::new(None));
             let pk = connect(&bus.1).await;
@@ -263,9 +261,7 @@ mod tests {
 
     #[test]
     fn a_refused_trigger_is_told_apart() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let pk = connect(&bus.1).await;
             let fake = Fake { refuse: true, ..Fake::default() };
@@ -302,9 +298,7 @@ mod tests {
 
     #[test]
     fn no_packagekit_means_nothing_known() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let conn = zbus::block_on(connect(&bus.1));
         assert_eq!(zbus::block_on(status(&conn)), None);
     }

@@ -117,12 +117,8 @@ struct Went {
 }
 
 impl Desk {
-    /// None without a dbus-daemon.
-    async fn new(share: Target, remember: bool, version: u32) -> Option<Desk> {
-        let Some(bus) = lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return None;
-        };
+    async fn new(share: Target, remember: bool, version: u32) -> Desk {
+        let bus = lockmode::tests::bus();
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = theirs.try_clone().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -157,10 +153,10 @@ impl Desk {
         .await;
         let stops = follow_stops(portal.clone(), sessions.clone(), lock.clone(), link);
         zruntime::spawn(stops).detach();
-        Some(Desk { client, portal, sessions, lock, screens, grants, compositor, input, _bus: bus })
+        Desk { client, portal, sessions, lock, screens, grants, compositor, input, _bus: bus }
     }
 
-    async fn screen() -> Option<Desk> {
+    async fn screen() -> Desk {
         Desk::new(Target::Output(SCREEN.into()), false, STOPS).await
     }
 
@@ -242,11 +238,11 @@ pub(crate) fn tell_stop(compositor: &UnixStream, input: u32, app: &str) {
     send(&mut compositor.try_clone().unwrap(), input, 1, &body);
 }
 
-/// `$desk` is a [`Desk`] made by `$new` in the async `$body`; nothing runs without a dbus-daemon.
+/// `$desk` is a [`Desk`] made by `$new` in the async `$body`.
 macro_rules! on_desk {
     ($desk:ident = $new:expr, $body:block) => {
         zbus::block_on(async {
-            let Some($desk) = $new.await else { return };
+            let $desk = $new.await;
             $body
         })
     };

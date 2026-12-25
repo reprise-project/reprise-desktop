@@ -1605,9 +1605,7 @@ pub(crate) mod tests {
     #[test]
     fn the_follower_reads_on_after_a_failed_read_and_through_a_flood_of_signals() {
         use reprisebus::testbus;
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = testbus::bus_with_no_services();
         let [drives, burst, reads] = [1, 0, 0].map(|n| Arc::new(AtomicUsize::new(n)));
         let manager = Bursty { drives: drives.clone(), burst: burst.clone(), reads: reads.clone() };
         let service = zbus::block_on(async {
@@ -2369,9 +2367,7 @@ pub(crate) mod tests {
 
         #[test]
         fn an_unlock_that_waited_too_long_says_what_became_of_the_drive() {
-            let Some(mut f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let mut f = fake(Image::Iso, true);
             // A call of another test under way in the process's own count leaves the prompt up.
             static ALONE: polkit::InFlight = polkit::InFlight::new();
             f.udisks.flight = &ALONE;
@@ -2466,8 +2462,8 @@ pub(crate) mod tests {
             _bus: Bus,
         }
 
-        fn fake(image: Image, set_up: bool) -> Option<Fake> {
-            let bus = bus()?;
+        fn fake(image: Image, set_up: bool) -> Fake {
+            let bus = bus();
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("disk.img");
             std::fs::write(&file, b"image").unwrap();
@@ -2502,14 +2498,14 @@ pub(crate) mod tests {
             let client = zbus::block_on(async {
                 zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("connect")
             });
-            Some(Fake {
+            Fake {
                 udisks: Udisks { sys: dir.path().join("sys"), ..Udisks::on(client) },
                 state,
                 file,
                 _service: service,
                 _dir: dir,
                 _bus: bus,
-            })
+            }
         }
 
         fn calls(f: &Fake) -> Vec<String> {
@@ -2518,9 +2514,7 @@ pub(crate) mod tests {
 
         #[test]
         fn an_iso_is_set_up_read_only_and_its_file_system_mounted() {
-            let Some(f) = fake(Image::Iso, false) else {
-                return;
-            };
+            let f = fake(Image::Iso, false);
             let at = f.udisks.mount_image(&f.file).expect("mounted");
             assert_eq!(at, PathBuf::from("/run/media/u/loop0"));
             assert_eq!(
@@ -2531,9 +2525,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_partitioned_image_mounts_each_partition_and_goes_to_the_first() {
-            let Some(f) = fake(Image::Partitioned, false) else {
-                return;
-            };
+            let f = fake(Image::Partitioned, false);
             let at = f.udisks.mount_image(&f.file).expect("mounted");
             assert_eq!(at, PathBuf::from("/run/media/u/loop0p1"));
             assert_eq!(
@@ -2548,9 +2540,7 @@ pub(crate) mod tests {
 
         #[test]
         fn an_image_already_set_up_gets_a_second_loop_device_only_once_it_was_replaced() {
-            let Some(f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let f = fake(Image::Iso, true);
             f.udisks.mount_image(&f.file).expect("mounted");
             let mounted = "Mount loop0 options=Some(\"ro\")";
             assert_eq!(calls(&f), [mounted]);
@@ -2566,9 +2556,7 @@ pub(crate) mod tests {
 
         #[test]
         fn an_image_with_no_file_system_is_refused_and_its_loop_device_removed() {
-            let Some(f) = fake(Image::Blank, false) else {
-                return;
-            };
+            let f = fake(Image::Blank, false);
             let e = f.udisks.mount_image(&f.file).expect_err("nothing to mount");
             assert_eq!(
                 mount_failed_text(Mounting::Image, &e).as_deref(),
@@ -2579,9 +2567,7 @@ pub(crate) mod tests {
 
         #[test]
         fn set_label_sends_the_label_and_relays_udisks_refusals() {
-            let Some(f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let f = fake(Image::Iso, true);
             let at = loop0(&f);
             f.udisks.set_label(&at, "PHOTOS").expect("labelled");
             assert_eq!(calls(&f), ["SetLabel loop0 PHOTOS"]);
@@ -2602,9 +2588,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_kept_password_is_asked_for_first_and_the_label_written_only_to_the_same_volume() {
-            let Some(f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let f = fake(Image::Iso, true);
             let at = loop0(&f);
             f.state.lock().unwrap().password = true;
             f.udisks.set_label(&at, "PHOTOS").expect("labelled");
@@ -2622,9 +2606,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_password_polkit_keeps_for_nothing_is_typed_at_udisks_own_prompt() {
-            let Some(f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let f = fake(Image::Iso, true);
             let at = loop0(&f);
             {
                 let mut st = f.state.lock().unwrap();
@@ -2636,9 +2618,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_password_kept_for_another_action_is_typed_again_at_udisks_own_prompt() {
-            let Some(f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let f = fake(Image::Iso, true);
             let at = loop0(&f);
             {
                 let mut st = f.state.lock().unwrap();
@@ -2650,9 +2630,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_dismissed_or_refused_prompt_writes_no_label() {
-            let Some(f) = fake(Image::Iso, true) else {
-                return;
-            };
+            let f = fake(Image::Iso, true);
             let at = loop0(&f);
             for (prompt, kind) in [
                 (Prompt::Dismissed, ErrorKind::Cancelled),
@@ -2676,9 +2654,7 @@ pub(crate) mod tests {
 
         #[test]
         fn eject_unmounts_the_partitions_then_removes_the_loop_device() {
-            let Some(f) = fake(Image::Partitioned, false) else {
-                return;
-            };
+            let f = fake(Image::Partitioned, false);
             f.udisks.mount_image(&f.file).expect("mounted");
             f.state.lock().unwrap().calls.clear();
             let snap = f.udisks.snapshot().unwrap();
@@ -2688,9 +2664,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_busy_partition_stops_the_eject_and_is_named_after_those_that_came_off() {
-            let Some(f) = fake(Image::Partitioned, false) else {
-                return;
-            };
+            let f = fake(Image::Partitioned, false);
             f.udisks.mount_image(&f.file).expect("mounted");
             f.state.lock().unwrap().calls.clear();
             f.state.lock().unwrap().busy = Some("loop0p2");
@@ -2933,8 +2907,8 @@ pub(crate) mod tests {
             _bus: Bus,
         }
 
-        fn fake(state: State) -> Option<Fake> {
-            let bus = bus()?;
+        fn fake(state: State) -> Fake {
+            let bus = bus();
             let state = Arc::new(Mutex::new(state));
             let service = zbus::block_on(async {
                 let mut b = zbus::connection::Builder::address(bus.1.as_str())
@@ -2955,7 +2929,7 @@ pub(crate) mod tests {
             let sys = tempfile::tempdir().unwrap();
             let mut udisks = Udisks::on(client);
             udisks.sys = sys.path().to_path_buf();
-            Some(Fake { udisks, state, sys, _service: service, _bus: bus })
+            Fake { udisks, state, sys, _service: service, _bus: bus }
         }
 
         impl Fake {
@@ -2977,27 +2951,21 @@ pub(crate) mod tests {
 
         #[test]
         fn a_stick_unmounts_each_partition_then_powers_off() {
-            let Some(f) = fake(State::default()) else {
-                return;
-            };
+            let f = fake(State::default());
             f.remove("Stick").expect("removed");
             assert_eq!(f.calls(), ["Unmount sdb1", "Unmount sdb2", "PowerOff Stick"]);
         }
 
         #[test]
         fn an_optical_drive_ejects_its_disc_rather_than_powering_off() {
-            let Some(f) = fake(State::default()) else {
-                return;
-            };
+            let f = fake(State::default());
             f.remove("Cd").expect("ejected");
             assert_eq!(f.calls(), ["Unmount sr0", "Eject Cd"]);
         }
 
         #[test]
         fn a_drive_that_cannot_power_off_is_ejected_and_one_that_does_neither_is_left_unmounted() {
-            let Some(f) = fake(State::default()) else {
-                return;
-            };
+            let f = fake(State::default());
             f.remove("Reader").expect("ejected");
             f.remove("Bay").expect("unmounted");
             assert_eq!(f.calls(), ["Unmount mmcblk0p1", "Eject Reader", "Unmount sdd1"]);
@@ -3005,9 +2973,7 @@ pub(crate) mod tests {
 
         #[test]
         fn an_encrypted_stick_unmounts_its_cleartext_then_locks_then_powers_off() {
-            let Some(f) = fake(State::default()) else {
-                return;
-            };
+            let f = fake(State::default());
             f.hold("sdc", "dm-0");
             f.remove("Vault").expect("removed");
             assert_eq!(f.calls(), ["Unmount dm_2d0", "Lock sdc", "PowerOff Vault"]);
@@ -3015,9 +2981,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_refused_lock_leaves_the_encrypted_stick_powered() {
-            let Some(f) = fake(State { lock_fails: true, ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { lock_fails: true, ..State::default() });
             let e = f.remove("Vault").expect_err("not locked");
             assert_eq!(e.message, "Error locking /dev/dm-0: Device or resource busy");
             assert_eq!(f.calls(), ["Unmount dm_2d0"]);
@@ -3025,9 +2989,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_refused_power_off_is_an_error_rather_than_safe_to_remove() {
-            let Some(f) = fake(State { power_off_fails: true, ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { power_off_fails: true, ..State::default() });
             let e = f.remove("Stick").expect_err("still held");
             assert_eq!(e.kind, ErrorKind::Other);
             assert_eq!(
@@ -3052,10 +3014,7 @@ pub(crate) mod tests {
                 ("0 2", Goes::Never, Some(REFUSED)),
                 ("0 2", Goes::ByPowerOff, None),
             ] {
-                let Some(f) = fake(State { power_off_fails: says.is_some(), ..State::default() })
-                else {
-                    return;
-                };
+                let f = fake(State { power_off_fails: says.is_some(), ..State::default() });
                 let block = f.sys.path().join("class/block/sdb1");
                 std::fs::create_dir_all(&block).unwrap();
                 std::fs::write(block.join("inflight"), inflight).unwrap();
@@ -3068,9 +3027,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_power_off_without_an_answer_says_not_to_unplug_the_drive() {
-            let Some(f) = fake(State { power_off_silent: true, ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { power_off_silent: true, ..State::default() });
             let e = f.remove("Stick").expect_err("no answer");
             assert_eq!(e.kind, ErrorKind::GaveUp);
             assert_eq!(
@@ -3084,9 +3041,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_fixed_drive_is_refused_before_any_call() {
-            let Some(f) = fake(State::default()) else {
-                return;
-            };
+            let f = fake(State::default());
             f.remove("Ssd").expect_err("not removable");
             f.remove("Gone").expect_err("unknown");
             assert!(f.calls().is_empty(), "{:?}", f.calls());
@@ -3094,9 +3049,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_stick_holding_a_system_volume_is_refused_before_any_call() {
-            let Some(f) = fake(State { home: Some("sdb2"), ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { home: Some("sdb2"), ..State::default() });
             let e = f.remove("Stick").expect_err("holds /home");
             assert_eq!(
                 e.message,
@@ -3109,9 +3062,7 @@ pub(crate) mod tests {
         fn a_stick_with_swap_or_a_volume_stacked_on_it_is_refused_before_any_call() {
             const HELD: &str = "Part of this drive is in use as swap space or by an LVM or RAID \
                                 volume, so it cannot be removed safely.";
-            let Some(f) = fake(State { swap: Some("sdb2"), ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { swap: Some("sdb2"), ..State::default() });
             assert_eq!(f.remove("Stick").expect_err("swap").message, HELD);
             f.state.lock().unwrap().swap = None;
             f.hold("sdb1", "dm-3");
@@ -3121,9 +3072,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_busy_file_system_stops_the_removal_with_udisks_reason() {
-            let Some(f) = fake(State { busy: Some("sdb2"), ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { busy: Some("sdb2"), ..State::default() });
             let e = f.remove("Stick").expect_err("busy");
             assert_eq!(e.kind, ErrorKind::Busy);
             assert_eq!(e.message, "Error unmounting /dev/sdb2: target is busy");
@@ -3134,9 +3083,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_refused_unmount_stops_the_removal() {
-            let Some(f) = fake(State { denied: Some("sdb1"), ..State::default() }) else {
-                return;
-            };
+            let f = fake(State { denied: Some("sdb1"), ..State::default() });
             let e = f.remove("Stick").expect_err("refused");
             assert_eq!(e.kind, ErrorKind::NotAuthorized);
             assert!(f.calls().is_empty(), "{:?}", f.calls());

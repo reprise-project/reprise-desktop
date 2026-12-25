@@ -772,10 +772,7 @@ mod tests {
     #[test]
     fn a_sandbox_that_only_opens_a_session_over_a_host_program_s_shortcuts_gets_none_of_them() {
         use crate::inputlink::tests::{fake_compositor, link_on, request};
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
             fake_compositor(&mut theirs, 2, 10);
@@ -884,20 +881,19 @@ mod tests {
 
     /// BindShortcuts of `talk` for org.example.App, reading config.toml through `config`, with a
     /// Close once the read waits on `gate`: the answer and whether its Request is still served.
-    /// None without a dbus-daemon.
     fn bind_closed_during_the_read(
         config: Config,
         gate: &'static crate::tests::Gate,
-    ) -> Option<(u32, Results, bool)> {
+    ) -> (u32, Results, bool) {
         use crate::inputlink::tests::{fake_compositor, link_on, request};
-        let bus = crate::lockmode::tests::bus()?;
+        let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
             fake_compositor(&mut theirs, 2, 10);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);
-        Some(zbus::block_on(async {
+        zbus::block_on(async {
             let sessions = Sessions::default();
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
                 sessions: sessions.clone(),
@@ -947,16 +943,12 @@ mod tests {
             let (code, results) = bound.await.unwrap();
             let served = crate::tests::request_served(&portal, &handle).await;
             (code, results, served)
-        }))
+        })
     }
 
     #[test]
     fn a_close_while_the_config_is_read_answers_cancelled_and_leaves_no_request() {
-        let Some((code, results, served)) = bind_closed_during_the_read(config_held_open, &CONFIG)
-        else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let (code, results, served) = bind_closed_during_the_read(config_held_open, &CONFIG);
         assert_eq!(code, RESPONSE_CANCELLED);
         assert!(results.is_empty(), "nothing bound");
         assert!(!served, "no Request object stays behind");
@@ -967,12 +959,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.toml");
         reprisefs::configfile::set_path(Some(config.clone()));
-        let out = bind_closed_during_the_read(bound_config_held_open, &BOUND_CONFIG);
+        let (code, results, served) =
+            bind_closed_during_the_read(bound_config_held_open, &BOUND_CONFIG);
         reprisefs::configfile::set_path(None);
-        let Some((code, results, served)) = out else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
         assert_eq!(code, RESPONSE_CANCELLED);
         assert!(results.is_empty(), "nothing bound");
         assert!(!config.exists(), "config.toml is not written");

@@ -246,9 +246,7 @@ mod tests {
 
     #[test]
     fn the_battery_s_limit_is_found_and_turned_on() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let enabled = Arc::new(Mutex::new(false));
             let upower = connect(&bus.1).await;
@@ -273,9 +271,7 @@ mod tests {
 
     #[test]
     fn no_upower_means_no_limit() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let conn = zbus::block_on(connect(&bus.1));
         assert_eq!(zbus::block_on(find(&conn)), None);
     }

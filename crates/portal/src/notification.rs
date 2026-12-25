@@ -1061,10 +1061,7 @@ mod tests {
 
     #[test]
     fn add_then_remove_leaves_nothing_open() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let rig = Rig::serve(&bus, SLOW_SERVER).await;
             let key = ("org.example.App", "n1");
@@ -1082,10 +1079,7 @@ mod tests {
 
     #[test]
     fn two_adds_share_one_server_id() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let rig = Rig::serve(&bus, SLOW_SERVER).await;
             let mut png = Vec::new();
@@ -1112,10 +1106,7 @@ mod tests {
     #[test]
     fn round_trip_on_a_private_bus() {
         use futures_lite::StreamExt;
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let rig = Rig::serve(&bus, std::time::Duration::ZERO).await;
             let (got, server) = (&rig.got, &rig.server);

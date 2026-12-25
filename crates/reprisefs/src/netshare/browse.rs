@@ -239,9 +239,7 @@ mod tests {
     fn a_server_is_listed_by_a_name_that_resolves_to_it_and_silent_ones_end_at_the_deadline() {
         use reprisebus::avahi::fake::{Announced, Daemon};
         use reprisebus::testbus;
-        let Some(bus) = testbus::bus() else {
-            return;
-        };
+        let bus = testbus::bus();
         let silent = (0..100).map(|i| Announced {
             kind: TYPES[i % 2],
             name: format!("Asleep {i}"),

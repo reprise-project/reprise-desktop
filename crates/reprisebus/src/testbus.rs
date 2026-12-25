@@ -131,35 +131,23 @@ impl Drop for Bus {
     }
 }
 
-/// A new session bus of the test's own, or None after [`skipped`] when `dbus-daemon` cannot run.
+/// A new session bus of the test's own.
 #[track_caller]
-pub fn bus() -> Option<Bus> {
-    let bus = spawn(Services::Session);
-    if bus.is_none() {
-        skipped("no dbus-daemon");
-    }
-    bus
+pub fn bus() -> Bus {
+    spawn(Services::Session)
 }
 
 /// A [`bus`] that starts no service: [`bus`] reads this machine's session service files, so a
 /// call to a name one of them covers starts the real service.
 #[track_caller]
-pub fn bus_with_no_services() -> Option<Bus> {
-    let bus = spawn(Services::None);
-    if bus.is_none() {
-        skipped("no dbus-daemon");
-    }
-    bus
+pub fn bus_with_no_services() -> Bus {
+    spawn(Services::None)
 }
 
 /// A [`bus`] that starts only the services the `.service` files in `dir` describe.
 #[track_caller]
-pub fn bus_with_services_in(dir: &Path) -> Option<Bus> {
-    let bus = spawn(Services::In(dir));
-    if bus.is_none() {
-        skipped("no dbus-daemon");
-    }
-    bus
+pub fn bus_with_services_in(dir: &Path) -> Bus {
+    spawn(Services::In(dir))
 }
 
 const NO_SERVICES: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -177,15 +165,14 @@ const NO_SERVICES: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-B
 "#;
 
 /// [`NO_SERVICES`] in the test binary's session folder ([`crate::testsession`]), written once.
-fn no_services() -> Option<&'static std::path::Path> {
-    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let file = FILE.get_or_init(|| {
+fn no_services() -> &'static Path {
+    static FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
         let file = crate::testsession::dir().join("no-services.conf");
-        std::fs::create_dir_all(crate::testsession::dir()).ok()?;
-        std::fs::write(&file, NO_SERVICES).ok()?;
-        Some(file)
-    });
-    file.as_deref()
+        std::fs::create_dir_all(crate::testsession::dir()).unwrap();
+        std::fs::write(&file, NO_SERVICES).unwrap();
+        file
+    })
 }
 
 enum Services<'a> {
@@ -194,19 +181,22 @@ enum Services<'a> {
     In(&'a Path),
 }
 
-fn spawn(services: Services) -> Option<Bus> {
+pub(crate) const NEEDED: &str = "dbus-daemon runs; the tests need it, see docs/install.md";
+
+#[track_caller]
+fn spawn(services: Services) -> Bus {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = crate::testsession::dir().join(format!("bus-{}", NEXT.fetch_add(1, Relaxed)));
-    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::create_dir_all(&dir).unwrap();
     let mut command = Command::new("dbus-daemon");
     match services {
         Services::Session => command.arg("--session"),
-        Services::None => command.arg("--config-file").arg(no_services()?),
+        Services::None => command.arg("--config-file").arg(no_services()),
         Services::In(services) => {
             let dir_line =
                 format!("  <servicedir>{}</servicedir>\n</busconfig>", services.display());
             let config = dir.join("bus.conf");
-            std::fs::write(&config, NO_SERVICES.replace("</busconfig>", &dir_line)).ok()?;
+            std::fs::write(&config, NO_SERVICES.replace("</busconfig>", &dir_line)).unwrap();
             command.arg("--config-file").arg(config)
         }
     };
@@ -216,12 +206,12 @@ fn spawn(services: Services) -> Option<Bus> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
+        .expect(NEEDED);
     let mut bus = Bus(child, String::new(), dir);
     let mut line = String::new();
-    BufReader::new(bus.0.stdout.take()?).read_line(&mut line).ok()?;
+    BufReader::new(bus.0.stdout.take().unwrap()).read_line(&mut line).unwrap();
     bus.1 = line.trim().to_string();
-    Some(bus)
+    bus
 }
 
 /// Reports a test that cannot run on this machine: panics under `REPRISE_TEST_STRICT`, else

@@ -843,9 +843,7 @@ mod tests {
         #[test]
         fn a_refresh_leaves_the_package_lists_alone_while_an_offline_update_is_prepared() {
             for (prepared, asked) in [(true, &[][..]), (false, &["RefreshCache"][..])] {
-                let Some(bus) = bus() else {
-                    return;
-                };
+                let bus = bus();
                 zbus::block_on(async {
                     let services = connect(&bus.1).await;
                     let lists = Lists::default();
@@ -907,9 +905,7 @@ mod tests {
         #[test]
         fn a_package_that_went_meanwhile_is_not_removed_again() {
             for there in [true, false] {
-                let Some(bus) = bus() else {
-                    return;
-                };
+                let bus = bus();
                 zbus::block_on(async {
                     let services = connect(&bus.1).await;
                     let asked = Arc::<AtomicBool>::default();
@@ -929,9 +925,7 @@ mod tests {
 
         #[test]
         fn cancel_mid_download_ends_the_install_as_cancelled() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             zbus::block_on(async {
                 let services = connect(&bus.1).await;
                 reprisebus::testbus::serve(&services, PATH, Daemon).await;
@@ -969,9 +963,7 @@ mod tests {
 
         #[test]
         fn an_unattended_transaction_that_never_finishes_is_cancelled_at_its_limit() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             zbus::block_on(async {
                 let services = connect(&bus.1).await;
                 let tx = Transaction::default();

@@ -2964,10 +2964,7 @@ mod tests {
 
     #[test]
     fn a_dialog_whose_frontend_leaves_the_bus_is_cancelled_and_its_request_goes() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let portal = crate::lockmode::tests::connect(&bus).await;
             let xdp = crate::lockmode::tests::connect(&bus).await;
@@ -3073,10 +3070,7 @@ mod tests {
         const PARENT: &str = "x11:3a00007";
         const APP: &str = "org.example.App";
         type Options = HashMap<&'static str, Variant<'static>>;
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let choose = |choices: &'static [&'static str], left| {
             let options: Options = HashMap::from([
                 ("uri", Variant::from("file:///x/a.xyz")),
@@ -3109,10 +3103,7 @@ mod tests {
 
     #[test]
     fn a_program_gone_before_its_box_opens_has_left_it() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = portal_with(&bus, Checked).await;
             let interface = portal.object_server().interface::<_, Checked>(PATH).await;
@@ -3287,10 +3278,7 @@ mod tests {
 
     #[test]
     fn closing_a_session_cancels_every_dialog_it_has_up() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let portal = crate::lockmode::tests::connect(&bus).await;
             let frontend = Frontend::default();
@@ -3335,10 +3323,7 @@ mod tests {
 
     #[test]
     fn a_session_stored_after_its_frontend_left_ends_with_the_rest_of_its_sessions() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let conn = crate::lockmode::tests::connect(&bus).await;
             let sessions: Sessions = Arc::default();
@@ -3379,9 +3364,7 @@ mod tests {
     /// Whether a caller owning `FRONTEND` passes [`Frontend::check`] when its process is read from
     /// `proc` (`/proc` when None).
     fn frontend_passes(proc: Option<&std::path::Path>) -> bool {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return proc.is_none();
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let caller = crate::lockmode::tests::connect(&bus).await;
             caller.request_name(FRONTEND).await.unwrap();

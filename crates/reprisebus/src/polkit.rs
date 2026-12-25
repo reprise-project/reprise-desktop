@@ -588,9 +588,7 @@ mod tests {
 
     #[test]
     fn a_program_asks_the_first_agent_name_holder_outside_a_sandbox_queued_ones_too() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (squatter, agent, caller) = (connect(), connect(), connect());
         let name = "reprise.polkit.session7";
@@ -644,9 +642,7 @@ mod tests {
 
     #[test]
     fn a_polkit_that_never_answers_is_no_answer() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         let (polkit, caller) = zbus::block_on(async {
             let polkit = crate::testbus::connect(&bus.1).await;
             crate::testbus::serve(&polkit, "/org/freedesktop/PolicyKit1/Authority", Hung).await;

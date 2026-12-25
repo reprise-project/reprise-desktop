@@ -1027,9 +1027,7 @@ mod tests {
 
         #[test]
         fn a_restarted_polkitd_cancels_every_request_and_gets_the_registration_again() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             let (seen_tx, seen) = channel();
             let first = zbus::block_on(polkitd(&bus.1, seen_tx.clone()));
             let address = bus.1.clone();
@@ -1071,9 +1069,7 @@ mod tests {
 
         #[test]
         fn a_program_withdraws_its_own_open_prompts_and_no_other_programs() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
             let open = super::super::Open::default();
             let me = std::process::id();
@@ -1115,9 +1111,7 @@ mod tests {
 
         #[test]
         fn a_request_whose_subject_is_the_agent_itself_is_refused() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
             // A Begin posted with no receiver drops its answer channel, so the call ends.
             drop(msgs);

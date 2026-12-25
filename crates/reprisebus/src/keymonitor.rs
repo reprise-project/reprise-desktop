@@ -782,11 +782,8 @@ mod tests {
 
         /// A monitor on a private bus, a stranger's connection, and a reader holding [`TRUSTED`]
         /// that watches and grabs Insert and Ctrl+S.
-        fn served() -> Option<(testbus::Bus, KeyMonitor, Connection, Connection, Heard)> {
-            let Some(bus) = testbus::bus_with_no_services() else {
-                testbus::skipped("no dbus-daemon");
-                return None;
-            };
+        fn served() -> (testbus::Bus, KeyMonitor, Connection, Connection, Heard) {
+            let bus = testbus::bus_with_no_services();
             let monitor = KeyMonitor::spawn(Some(bus.1.clone()));
             let (reader, stranger) = zbus::block_on(async {
                 (testbus::connect(&bus.1).await, testbus::connect(&bus.1).await)
@@ -799,7 +796,7 @@ mod tests {
             call(&reader, "WatchKeyboard", &()).unwrap();
             let grabs = (vec![INSERT], vec![(S, CTRL)]);
             call(&reader, "SetKeyGrabs", &grabs).unwrap();
-            Some((bus, monitor, reader, stranger, events))
+            (bus, monitor, reader, stranger, events)
         }
 
         fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(
@@ -820,9 +817,7 @@ mod tests {
 
         #[test]
         fn only_the_readers_name_is_served_and_its_grabs_end_when_it_leaves() {
-            let Some((_bus, monitor, reader, stranger, events)) = served() else {
-                return;
-            };
+            let (_bus, monitor, reader, stranger, events) = served();
             let refused = call(&stranger, "WatchKeyboard", &()).unwrap_err();
             assert!(denied(&refused), "a caller without the reader's name is refused: {refused:?}");
             assert_eq!(monitor.key(chord(true, 0), DELAY), Verdict::Grabbed);
@@ -840,9 +835,7 @@ mod tests {
 
         #[test]
         fn a_sandboxed_owner_of_the_readers_name_is_refused() {
-            let Some(bus) = testbus::bus_with_no_services() else {
-                return;
-            };
+            let bus = testbus::bus_with_no_services();
             let proc = crate::peer::tests::sandboxed_proc();
             let monitor = KeyMonitor::judging(Some(bus.1.clone()), HostOnly::under(proc.path()));
             let app = zbus::block_on(testbus::connect(&bus.1));
@@ -863,9 +856,7 @@ mod tests {
 
         #[test]
         fn programs_coming_and_going_do_not_wake_the_monitor() {
-            let Some(bus) = testbus::bus_with_no_services() else {
-                return testbus::skipped("no dbus-daemon");
-            };
+            let bus = testbus::bus_with_no_services();
             let join = || zbus::block_on(testbus::connect(&bus.1));
             let ours = join();
             let mut heard = MessageStream::from(&ours);
@@ -896,9 +887,7 @@ mod tests {
 
         #[test]
         fn a_reader_that_gives_up_the_name_hears_no_more_keys() {
-            let Some((_bus, monitor, reader, _stranger, events)) = served() else {
-                return;
-            };
+            let (_bus, monitor, reader, _stranger, events) = served();
             zbus::block_on(reader.release_name(TRUSTED)).unwrap();
             until("the reader's watch ends", || !monitor.listening());
             assert_eq!(monitor.key(chord(true, 0), DELAY), Verdict::Pass);

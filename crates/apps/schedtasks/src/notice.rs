@@ -448,9 +448,7 @@ mod tests {
         for (job, asked) in
             [(None, false), (Some("start"), false), (Some("stop"), true), (Some("restart"), true)]
         {
-            let Some(bus) = bus_with_no_services() else {
-                return;
-            };
+            let bus = bus_with_no_services();
             zbus::block_on(async {
                 let _fake = manager(&bus, job).await;
                 let run = ended(&connect(&bus.1).await).await.unwrap();
@@ -559,9 +557,7 @@ mod tests {
 
     #[test]
     fn a_run_someone_stopped_raises_no_notice() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (_manager, (_server, sent), conn) = zbus::block_on(async {
             (manager(&bus, Some("stop")).await, server(&bus).await, connect(&bus.1).await)
         });
@@ -571,9 +567,7 @@ mod tests {
 
     #[test]
     fn one_follower_shows_every_failure_and_opens_the_run_clicked_until_its_rows_are_gone() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (_manager, (server, sent), conn) = zbus::block_on(async {
             (manager(&bus, None).await, server(&bus).await, connect(&bus.1).await)
         });
@@ -640,9 +634,7 @@ mod tests {
 
     #[test]
     fn a_failure_handed_to_a_follower_that_ends_goes_to_a_new_one() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (_manager, (_server, sent), conn) = zbus::block_on(async {
             (manager(&bus, None).await, server(&bus).await, connect(&bus.1).await)
         });
@@ -666,9 +658,7 @@ mod tests {
 
     #[test]
     fn with_no_follower_or_no_word_from_the_manager_the_notice_shows_with_nothing_to_open() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let ((_server, sent), conn) =
             zbus::block_on(async { (server(&bus).await, connect(&bus.1).await) });
         tell_on(&conn, word(&conn), RUN, "no manager".into(), never).unwrap();
@@ -680,9 +670,7 @@ mod tests {
 
     #[test]
     fn a_follower_whose_balloon_the_server_refuses_says_so() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (_manager, _server, conn) = zbus::block_on(async {
             (manager(&bus, None).await, server(&bus).await, connect(&bus.1).await)
         });
@@ -697,9 +685,7 @@ mod tests {
 
     #[test]
     fn a_failure_its_caller_gave_up_on_is_not_shown_again() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let ((_server, sent), conn) =
             zbus::block_on(async { (server(&bus).await, connect(&bus.1).await) });
         let mut name = String::new();
@@ -719,9 +705,7 @@ mod tests {
 
     #[test]
     fn a_second_follower_leaves_at_once() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let _first = zbus::block_on(async {
             let c = connect(&bus.1).await;
             c.request_name(NAME).await.unwrap();

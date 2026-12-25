@@ -248,9 +248,7 @@ mod tests {
 
     #[test]
     fn a_removal_is_told_of_while_udisks_has_not_listed_its_drives() {
-        let Some(bus) = reprisebus::testbus::bus() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus();
         let (go, wait) = mpsc::channel();
         let connect = |b: zbus::connection::Builder<'static>| {
             zbus::block_on(b.build()).expect("a connection")

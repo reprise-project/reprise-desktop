@@ -515,9 +515,7 @@ pub(crate) mod tests {
     #[test]
     fn each_screen_gets_a_pipewire_remote_of_its_own() {
         use std::os::unix::fs::MetadataExt;
-        let Some(bus) = crate::control::tests::bus() else {
-            return;
-        };
+        let bus = crate::control::tests::bus();
         let remotes = std::sync::Arc::default();
         let fake = || Fake { remotes: std::sync::Arc::clone(&remotes) };
         let mut grant = zbus::block_on(async {

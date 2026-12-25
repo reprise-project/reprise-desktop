@@ -177,9 +177,7 @@ mod tests {
 
     #[test]
     fn a_run_waits_for_its_service_on_the_bus_and_not_for_a_timer() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         const NAME: &str = "org.reprise.Test.Followed";
         let conn = zbus::block_on(crate::testbus::connect(&bus.1));
         let changes = zbus::block_on(owner_changes(&conn, &[NAME]));

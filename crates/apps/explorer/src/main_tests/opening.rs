@@ -1100,9 +1100,7 @@ fn opening_a_disk_image_asks_before_mounting_it() {
 
 #[test]
 fn a_disk_image_being_mounted_says_so_until_it_is_done() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     // No UDisks2 on this bus, so the mount fails.
     let client = zbus::block_on(async {
         zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client")

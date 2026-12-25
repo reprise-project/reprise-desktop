@@ -509,9 +509,7 @@ mod tests {
 
     /// A fake manager on a test bus, a connection to call it on, and the calls it took.
     fn with_systemd(test: impl AsyncFnOnce(&Connection, &Calls)) {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let calls = Calls::default();
             let systemd = connect(&bus.1).await;

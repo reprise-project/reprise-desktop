@@ -49,22 +49,19 @@ pub(crate) mod tests {
         _bus: reprisebus::testbus::Bus,
     }
 
-    /// None when `dbus-daemon` cannot run.
-    pub(crate) fn fake() -> Option<Fake> {
-        let bus = reprisebus::testbus::bus()?;
+    pub(crate) fn fake() -> Fake {
+        let bus = reprisebus::testbus::bus();
         let connect = || reprisebus::wait(reprisebus::testbus::connect(&bus.1));
         let back = Arc::new(Mutex::new(Vec::new()));
         let saver = connect();
         reprisebus::wait(reprisebus::testbus::serve(&saver, PATH, Saver(back.clone())));
         reprisebus::wait(saver.request_name(NAME)).unwrap();
-        Some(Fake { me: connect(), back, _saver: saver, _bus: bus })
+        Fake { me: connect(), back, _saver: saver, _bus: bus }
     }
 
     #[test]
     fn keep_awake_holds_a_cookie_and_gives_it_back() {
-        let Some(f) = fake() else {
-            return;
-        };
+        let f = fake();
         assert_eq!(hold(&f.me).ok(), Some(7));
         release(&f.me, 7);
         assert_eq!(*f.back.lock().unwrap(), [7]);

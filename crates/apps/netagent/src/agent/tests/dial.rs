@@ -50,7 +50,7 @@ fn stored_pin(value: &str, sim: Option<&str>) -> Stored {
     Stored { label: "Network secret for Dial/gsm/pin".into(), attributes, secret: value.to_owned() }
 }
 
-fn kept_pin(value: &str) -> Option<World> {
+fn kept_pin(value: &str) -> World {
     world_with(Some(State::with(&[stored_pin(value, Some(SIM))], false)))
 }
 
@@ -95,9 +95,7 @@ fn pins(w: &World) -> Vec<String> {
 
 #[test]
 fn a_pppoe_request_gets_the_password_typed_in_the_box() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let profile = dial(
         PPPOE,
         PPPOE,
@@ -121,9 +119,7 @@ fn a_pppoe_request_gets_the_password_typed_in_the_box() {
 
 #[test]
 fn a_kept_sim_pin_answers_from_the_keyring_with_the_profiles_password_carried_back() {
-    let Some(w) = kept_pin("1111") else {
-        return;
-    };
+    let w = kept_pin("1111");
     let rx = ask_pin(&w, sim_kept(), USER_ASKS);
     let want = HashMap::from([
         ("pin".to_owned(), "1111".to_owned()),
@@ -135,9 +131,7 @@ fn a_kept_sim_pin_answers_from_the_keyring_with_the_profiles_password_carried_ba
 
 #[test]
 fn a_refused_kept_pin_is_deleted_and_a_typed_one_is_kept_once_its_activation_is_up() {
-    let Some(w) = kept_pin("1111") else {
-        return;
-    };
+    let w = kept_pin("1111");
     let nm = saved(&w, sim_kept(), Fake::default());
     let rx = ask_pin(&w, sim_kept(), USER_ASKS | rules::REQUEST_NEW);
     let ask = type_pin(&w, "2222");
@@ -155,9 +149,7 @@ fn a_refused_kept_pin_is_deleted_and_a_typed_one_is_kept_once_its_activation_is_
 
 #[test]
 fn a_typed_pin_whose_activation_fails_is_never_kept() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, sim_kept(), Fake::default());
     let rx = ask_pin(&w, sim_kept(), USER_ASKS);
     assert!(type_pin(&w, "9999").remember.checked);
@@ -169,9 +161,7 @@ fn a_typed_pin_whose_activation_fails_is_never_kept() {
 
 #[test]
 fn a_kept_pin_refused_then_cancelled_three_times_is_never_read_again() {
-    let Some(w) = kept_pin("1111") else {
-        return;
-    };
+    let w = kept_pin("1111");
     assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     for round in 0..3 {
         let rx = ask_pin(&w, sim_kept(), USER_ASKS);
@@ -183,9 +173,7 @@ fn a_kept_pin_refused_then_cancelled_three_times_is_never_read_again() {
 
 #[test]
 fn a_kept_pin_whose_activation_fails_is_deleted_for_every_later_connect() {
-    let Some(w) = kept_pin("1111") else {
-        return;
-    };
+    let w = kept_pin("1111");
     let nm = saved(&w, sim_kept(), Fake::default());
     assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     nm.set(DEACTIVATED);
@@ -196,9 +184,7 @@ fn a_kept_pin_whose_activation_fails_is_deleted_for_every_later_connect() {
 
 #[test]
 fn a_kept_pin_that_activated_is_answered_again_after_the_modem_relocks() {
-    let Some(w) = kept_pin("1111") else {
-        return;
-    };
+    let w = kept_pin("1111");
     let nm = saved(&w, sim_kept(), Fake::default());
     assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     nm.set(ACTIVATED);
@@ -211,9 +197,7 @@ fn a_kept_pin_that_activated_is_answered_again_after_the_modem_relocks() {
 
 #[test]
 fn an_autoconnect_after_a_kept_pins_answer_is_refused_and_the_pin_deleted() {
-    let Some(w) = kept_pin("1111") else {
-        return;
-    };
+    let w = kept_pin("1111");
     let auto = rules::ALLOW_INTERACTION;
     assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), auto)), GSM)["pin"], "1111");
     assert_eq!(reply(&ask_pin(&w, sim_kept(), auto)), error("NoSecrets"));
@@ -222,9 +206,7 @@ fn an_autoconnect_after_a_kept_pins_answer_is_refused_and_the_pin_deleted() {
 
 #[test]
 fn an_autoconnect_that_needs_the_pin_offers_a_balloon_saying_so() {
-    let Some(w) = world_with(None) else {
-        return;
-    };
+    let w = world_with(None);
     let rx = ask_pin(&w, sim(rules::NOT_SAVED), rules::ALLOW_INTERACTION);
     assert_eq!(reply(&rx), error("NoSecrets"));
     let offer = w.offers.try_recv().expect("a balloon is offered");
@@ -234,9 +216,7 @@ fn an_autoconnect_that_needs_the_pin_offers_a_balloon_saying_so() {
 #[test]
 fn a_pin_kept_for_another_sim_or_a_profile_naming_none_is_never_read() {
     let stored = [stored_pin("1111", Some("other")), stored_pin("2222", None)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let rx = ask_pin(&w, sim_kept(), USER_ASKS);
     let ask = cancel_pin(&w);
     assert!(!ask.again, "another SIM's PIN is not this one's");
@@ -254,9 +234,7 @@ fn a_pin_kept_for_another_sim_or_a_profile_naming_none_is_never_read() {
 
 #[test]
 fn a_pin_the_profile_keeps_starts_unchecked_as_networkmanager_saves_none() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let rx = ask_pin(&w, anns(sim(0)), USER_ASKS);
     assert_eq!(cancel_pin(&w).remember, UNCHECKED);
     assert_eq!(reply(&rx), error("UserCanceled"));

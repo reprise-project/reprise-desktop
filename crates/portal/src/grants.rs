@@ -737,8 +737,8 @@ pub(crate) mod tests {
     }
 
     impl Desk {
-        async fn new() -> Option<Desk> {
-            let bus = crate::lockmode::tests::bus()?;
+        async fn new() -> Desk {
+            let bus = crate::lockmode::tests::bus();
             let rows = Rows::default();
             let store = zbus::connection::Builder::address(bus.1.as_str())
                 .serve_at(STORE_PATH, FakeStore(rows.clone()))
@@ -747,7 +747,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let portal = crate::lockmode::tests::connect(&bus).await;
-            Some(Desk { _bus: bus, store, portal, rows, dir: tempfile::tempdir().unwrap() })
+            Desk { _bus: bus, store, portal, rows, dir: tempfile::tempdir().unwrap() }
         }
 
         fn start(&self) -> Forget {
@@ -788,9 +788,7 @@ pub(crate) mod tests {
         (|$desk:ident, $portal:ident, $kind:ident, $what:ident, $id:ident| $body:block) => {
             for ($kind, $what) in WHAT {
                 zbus::block_on(async {
-                    let Some($desk) = Desk::new().await else {
-                        return;
-                    };
+                    let $desk = Desk::new().await;
                     let $portal = $desk.start();
                     let given = $portal.grants.give($kind, APP, None).await;
                     let $id = given.unwrap();
@@ -994,9 +992,7 @@ pub(crate) mod tests {
     #[test]
     fn only_this_portals_tokens_are_deleted_at_its_start() {
         zbus::block_on(async {
-            let Some(desk) = Desk::new().await else {
-                return;
-            };
+            let desk = Desk::new().await;
             let token = |vendor: &str, version: u32| {
                 let text = Variant::from(format!("{APP}:output:DP-1"));
                 let token = (vendor.to_string(), version, text.try_to_owned().unwrap());

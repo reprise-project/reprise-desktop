@@ -380,9 +380,7 @@ async fn manager_with(
 
 #[test]
 fn the_timers_read_from_the_manager_loaded_and_unit_files_alike() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let (_fake, conn, _) = manager(&bus).await;
         let now = (1_950_000 * S, 100 * S);
@@ -421,9 +419,7 @@ fn the_timers_read_from_the_manager_loaded_and_unit_files_alike() {
 
 #[test]
 fn run_now_starts_the_timers_unit() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
         act(&conn, &Cmd::Run("backup.service".into())).await.unwrap();
@@ -438,9 +434,7 @@ fn run_now_starts_the_timers_unit() {
 
 #[test]
 fn a_timer_whose_start_is_queued_is_on() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let cleans = Spec { load: "loaded", ..Spec::default() };
     let cleans = ("clean.service", cleans);
     zbus::block_on(async move {
@@ -465,9 +459,7 @@ fn a_timer_whose_start_is_queued_is_on() {
 
 #[test]
 fn a_stamp_is_no_run_of_a_task_new_task_made() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let task = NewTask { run_missed: true, ..new_task() };
@@ -498,9 +490,7 @@ fn a_stamp_is_no_run_of_a_task_new_task_made() {
 
 #[test]
 fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let runtime = Spec { load: "loaded", ..Spec::default() };
         let (_fake, conn, calls) = manager_with(&bus, vec![("run.timer", runtime)]).await;
@@ -533,9 +523,7 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
 
 #[test]
 fn a_static_or_transient_timer_is_only_started_or_stopped() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
         enable(&conn, None, "tmp.timer", "static").await.unwrap();
@@ -547,9 +535,7 @@ fn a_static_or_transient_timer_is_only_started_or_stopped() {
 
 #[test]
 fn disable_stops_a_timer_that_every_user_has_and_says_it_returns() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let loaded = Spec { load: "loaded", ..Spec::default() };
         let global = Spec { global: "enabled", ..loaded.clone() };
@@ -572,9 +558,7 @@ fn disable_stops_a_timer_that_every_user_has_and_says_it_returns() {
 
 #[test]
 fn disable_keeps_a_timers_file_that_is_a_link_and_drops_a_second_name() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let (dir, dotfiles) = (tmp.path().join("units"), tmp.path().join("dotfiles"));
     for d in [&dir, &dotfiles] {
@@ -649,9 +633,7 @@ fn new_task() -> NewTask {
 
 #[test]
 fn new_task_writes_reloads_and_enables_its_timer() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     zbus::block_on(async move {
@@ -690,9 +672,7 @@ fn new_task_writes_reloads_and_enables_its_timer() {
 
 #[test]
 fn a_name_another_task_has_by_now_is_refused_before_anything_is_written() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let timer = units::write(&own(&dir), &new_task(), &[], None).unwrap();
@@ -742,9 +722,7 @@ fn walk(dir: &Path) -> impl Iterator<Item = String> {
 
 #[test]
 fn a_create_the_manager_refuses_after_writing_leaves_nothing() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     zbus::block_on(async move {
@@ -784,9 +762,7 @@ fn a_create_the_manager_refuses_after_writing_leaves_nothing() {
 
 #[test]
 fn delete_removes_only_a_pair_new_task_wrote() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let folders = own(&dir);
@@ -843,9 +819,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
 
 #[test]
 fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let timer = units::write(&own(&dir), &new_task(), &[], None).unwrap();
@@ -886,9 +860,7 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
 
 #[test]
 fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("units");
     let stamps = tmp.path().join("state/reprise/schedtasks");
@@ -1252,9 +1224,7 @@ const STEPS: [&str; 7] =
 
 #[test]
 fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         for (was, to) in changes_of_timing() {
             let trial = Trial::new(&bus, was, Break::None).await;
@@ -1268,9 +1238,7 @@ fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
 
 #[test]
 fn enable_on_a_log_on_task_waits_for_the_next_log_on() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let at_log_on = (units::Schedule::AtLogOn, false);
         // Turned off with Disable, or only stopped from outside.
@@ -1294,9 +1262,7 @@ fn enable_on_a_log_on_task_waits_for_the_next_log_on() {
 
 #[test]
 fn an_edit_while_the_timer_waits_for_the_desktop_leaves_no_run_for_after_it() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         for (was, to) in changes_of_timing().into_iter().filter(|(was, _)| was.1) {
             let what = format!("{was:?} to {to:?}");
@@ -1316,9 +1282,7 @@ fn an_edit_while_the_timer_waits_for_the_desktop_leaves_no_run_for_after_it() {
 
 #[test]
 fn an_edit_cut_short_at_any_step_is_finished_when_the_program_runs_again() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         for (was, to) in changes_of_timing() {
             for n in 1..=STEPS.len() {
@@ -1340,9 +1304,7 @@ fn an_edit_cut_short_at_any_step_is_finished_when_the_program_runs_again() {
 
 #[test]
 fn an_edit_the_manager_does_not_take_says_the_files_changed() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let (was, to) = ((new_task().schedule, true), (units::Schedule::Hourly, true));
         for n in 1..=STEPS.len() {
@@ -1358,9 +1320,7 @@ fn an_edit_the_manager_does_not_take_says_the_files_changed() {
 
 #[test]
 fn an_edit_that_cannot_be_written_leaves_the_timer_alone() {
-    let Some(bus) = testbus::bus_with_no_services() else {
-        return;
-    };
+    let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let to = (units::Schedule::Hourly, false);
         let was = (new_task().schedule, false);

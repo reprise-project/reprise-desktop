@@ -371,10 +371,7 @@ mod tests {
     #[test]
     fn a_close_while_an_x11_parent_is_exported_lands_on_the_request() {
         use crate::inputlink::tests::{fake_compositor, link_on, request};
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let (exporting, exported) = std::sync::mpsc::channel();
         // Takes the export and never answers it, so the call waits out its export.

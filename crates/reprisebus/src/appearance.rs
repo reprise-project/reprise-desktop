@@ -178,9 +178,7 @@ mod tests {
 
     #[test]
     fn a_program_reads_its_look_in_one_call_and_misses_no_change_meanwhile() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (tx, asked) = channel();
         let backend = zbus::block_on(async {
             let conn = connect(&bus.1).await;

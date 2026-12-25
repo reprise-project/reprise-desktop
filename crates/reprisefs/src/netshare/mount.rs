@@ -831,9 +831,7 @@ mod tests {
 
     #[test]
     fn a_login_is_found_whatever_the_case_of_the_servers_name_but_for_its_port_alone() {
-        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus_with_no_services();
         let on_port = |server: &str, port: &str| kept("sftp", server, &[("port", port)]);
         let work = &[("domain", "WORK")];
         let logins = vec![
@@ -868,9 +866,7 @@ mod tests {
 
     #[test]
     fn a_login_saved_again_unchanged_goes_before_a_later_one_that_stays() {
-        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus_with_no_services();
         let of = |user: &str| kept("smb", "nas", &[("user", user)]);
         let logins = vec![(of("ann"), "ann's", 1), (of("bob"), "bob's", 2)];
         let (secrets, keyring, _service) = keyring(&bus, logins);
