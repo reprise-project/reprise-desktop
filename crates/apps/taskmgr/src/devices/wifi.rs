@@ -13,24 +13,9 @@ type Read = Box<dyn Fn(&str) -> Option<u32> + Send>;
 
 pub struct Bitrates {
     read: Option<Read>,
-    /// Each ask carries the [`Rates::clears`] it was made under.
-    asks: Option<SyncSender<(u64, Vec<String>)>>,
-    rates: Arc<Mutex<Rates>>,
-}
-
-#[derive(Default)]
-struct Rates {
+    asks: Option<SyncSender<Vec<String>>>,
     /// In Mb/s, by interface name, as of the last answered ask.
-    by_name: HashMap<String, u64>,
-    /// An answer to an ask made before the last clear is dropped.
-    clears: u64,
-}
-
-impl Rates {
-    fn clear(&mut self) {
-        self.by_name.clear();
-        self.clears += 1;
-    }
+    rates: Arc<Mutex<HashMap<String, u64>>>,
 }
 
 impl Bitrates {
@@ -48,8 +33,7 @@ impl Bitrates {
         })
     }
 
-    /// Dropped while an earlier ask still waits for the thread. No names forgets the rates read and
-    /// any answer still on its way.
+    /// Dropped while an earlier ask still waits for the thread. No names forgets the rates read.
     pub fn ask(&mut self, names: Vec<String>) {
         if names.is_empty() {
             lock(&self.rates).clear();
@@ -57,30 +41,26 @@ impl Bitrates {
         }
         if self.asks.is_none() {
             let Some(read) = self.read.take() else { return };
-            let (tx, rx) = std::sync::mpsc::sync_channel::<(u64, Vec<String>)>(1);
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<String>>(1);
             let rates = self.rates.clone();
             std::thread::Builder::new()
                 .name("wifi-bitrates".into())
                 .spawn(move || {
-                    for (clears, names) in rx {
+                    for names in rx {
                         let found = (names.into_iter())
                             .filter_map(|n| {
                                 let rate = mbps(read(&n)?)?;
                                 Some((n, rate))
                             })
                             .collect();
-                        let mut rates = lock(&rates);
-                        if rates.clears == clears {
-                            rates.by_name = found;
-                        }
+                        *lock(&rates) = found;
                     }
                 })
                 .ok();
             self.asks = Some(tx);
         }
-        let clears = lock(&self.rates).clears;
         if let Some(tx) = &self.asks
-            && let Err(TrySendError::Disconnected(_)) = tx.try_send((clears, names))
+            && let Err(TrySendError::Disconnected(_)) = tx.try_send(names)
         {
             self.asks = None;
             lock(&self.rates).clear();
@@ -89,7 +69,7 @@ impl Bitrates {
 
     /// In Mb/s, as last read.
     pub fn get(&self, name: &str) -> Option<u64> {
-        lock(&self.rates).by_name.get(name).copied()
+        lock(&self.rates).get(name).copied()
     }
 }
 
@@ -124,26 +104,5 @@ mod tests {
         assert_eq!(b.get("wlan0"), Some(130));
         assert_eq!(b.get("wlan1"), None, "not associated");
         assert_eq!(b.get("wlan2"), None, "not known to NetworkManager");
-    }
-
-    #[test]
-    fn an_answer_to_an_ask_made_before_the_rates_were_forgotten_is_dropped() {
-        let (called_tx, called) = std::sync::mpsc::channel::<String>();
-        let (release, gate) = std::sync::mpsc::channel::<()>();
-        let mut b = Bitrates::new(move |iface| {
-            called_tx.send(iface.into()).unwrap();
-            gate.recv().unwrap();
-            Some(54_000)
-        });
-        b.ask(vec!["wlan0".into()]);
-        assert_eq!(called.recv().unwrap(), "wlan0");
-        b.ask(Vec::new());
-        release.send(()).unwrap();
-        b.ask(vec!["wlan1".into()]);
-        assert_eq!(called.recv().unwrap(), "wlan1");
-        assert_eq!(b.get("wlan0"), None, "answered after the rates were forgotten");
-        release.send(()).unwrap();
-        reprisebus::testbus::until("the second answer", || b.get("wlan1").is_some());
-        assert_eq!(b.get("wlan1"), Some(54));
     }
 }
