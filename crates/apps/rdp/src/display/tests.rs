@@ -22,19 +22,17 @@ fn a_grant_without_a_remote_for_every_screen_fails_to_start() {
     assert!(matches!(e.kind(), ServerErrorKind::ErrorInfo(_)), "{e:?}");
 }
 
-fn live(told: DesktopSize) -> (Live, ToldSize, Frames, Sizes) {
+fn live(told: DesktopSize) -> (Live, ToldSize, Frames) {
     live_on(&Arc::new(Mutex::new(told)))
 }
 
 /// A connection started from `last`, with the size it told its client.
-fn live_on(last: &ToldSize) -> (Live, ToldSize, Frames, Sizes) {
+fn live_on(last: &ToldSize) -> (Live, ToldSize, Frames) {
     let (frames, frames_rx) = unbounded_channel();
-    let (sizes, sizes_rx) = unbounded_channel();
     let told = Told::new(last.clone());
     let worker = Worker::spawn(Switch::bitmaps).unwrap();
     let live = Live::new(
         frames_rx,
-        sizes_rx,
         told.clone(),
         worker,
         Offer::detached(),
@@ -42,7 +40,7 @@ fn live_on(last: &ToldSize) -> (Live, ToldSize, Frames, Sizes) {
         SharedMoves::default(),
         links().0,
     );
-    (live, told.size, frames, sizes)
+    (live, told.size, frames)
 }
 
 pub(super) fn links() -> (Links, watch::Sender<RemoteDesktop>, watch::Receiver<Status>) {
@@ -53,7 +51,6 @@ pub(super) fn links() -> (Links, watch::Sender<RemoteDesktop>, watch::Receiver<S
 }
 
 pub(super) type Frames = tokio::sync::mpsc::UnboundedSender<Frame>;
-pub(super) type Sizes = tokio::sync::mpsc::UnboundedSender<SizeChange>;
 
 pub(super) fn frame(size: (u32, u32), damage: Rect) -> Frame {
     Frame::detached(vec![0; (size.0 * size.1 * 4) as usize], size, vec![damage])
@@ -247,7 +244,7 @@ async fn a_redraw_request_paints_every_screen_of_a_started_display_again() {
 
 #[tokio::test(start_paused = true)]
 async fn back_to_back_redraw_requests_each_repaint_within_a_frame_interval() {
-    let (mut live, _told, frames, _sizes) = live(DesktopSize { width: 4, height: 2 });
+    let (mut live, _told, frames) = live(DesktopSize { width: 4, height: 2 });
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(live.next().await);
     let start = tokio::time::Instant::now();
@@ -507,7 +504,7 @@ async fn a_client_shown_this_computers_screens_is_offered_the_last_size() {
 
 #[tokio::test]
 async fn an_activation_repaints_the_last_frame() {
-    let (mut live, _told, frames, _sizes) = live(DesktopSize { width: 4, height: 2 });
+    let (mut live, _told, frames) = live(DesktopSize { width: 4, height: 2 });
     frames.send(frame((4, 2), SMALL)).unwrap();
     assert_eq!(bitmap_size(live.next().await), (4, 2), "the first frame is whole");
     frames.send(frame((4, 2), SMALL)).unwrap();
@@ -518,16 +515,15 @@ async fn an_activation_repaints_the_last_frame() {
 
 #[tokio::test]
 async fn a_size_change_resizes_once_and_repaints_at_the_new_size() {
-    let (mut live, told, frames, sizes) = live(DesktopSize { width: 4, height: 2 });
+    let (mut live, told, frames) = live(DesktopSize { width: 4, height: 2 });
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(live.next().await);
-    sizes.send(SizeChange { size: (2, 2) }).unwrap();
+    frames.send(frame((2, 2), SMALL)).unwrap();
     assert!(matches!(
         live.next().await,
         Some(DisplayUpdate::Resize(DesktopSize { width: 2, height: 2 }))
     ));
     live.activate();
-    frames.send(frame((2, 2), SMALL)).unwrap();
     assert_eq!(bitmap_size(live.next().await), (2, 2), "a whole frame at the new size");
     assert_eq!(*told.lock().unwrap(), DesktopSize { width: 2, height: 2 });
 }
@@ -535,11 +531,11 @@ async fn a_size_change_resizes_once_and_repaints_at_the_new_size() {
 #[tokio::test]
 async fn a_second_viewers_resize_leaves_the_first_viewers_size_alone() {
     let last = Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 }));
-    let (_first, first_told, _first_frames, _first_sizes) = live_on(&last);
-    let (mut second, second_told, frames, sizes) = live_on(&last);
+    let (_first, first_told, _first_frames) = live_on(&last);
+    let (mut second, second_told, frames) = live_on(&last);
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(second.next().await);
-    sizes.send(SizeChange { size: (2, 2) }).unwrap();
+    frames.send(frame((2, 2), SMALL)).unwrap();
     assert!(matches!(second.next().await, Some(DisplayUpdate::Resize(_))));
     let small = DesktopSize { width: 2, height: 2 };
     assert_eq!(*second_told.lock().unwrap(), small);
@@ -573,7 +569,7 @@ impl Encoder for FailsOnce {
 
 #[tokio::test(start_paused = true)]
 async fn a_suppressed_warp_is_sent_once_the_echo_window_ends() {
-    let (mut live, _told, frames, _sizes) = live(DesktopSize { width: 64, height: 64 });
+    let (mut live, _told, frames) = live(DesktopSize { width: 64, height: 64 });
     live.keyframe = false;
     let start = tokio::time::Instant::now();
     live.moves.lock().unwrap().moved((10, 10), start.into_std());
@@ -607,7 +603,6 @@ async fn a_suppressed_warp_is_sent_once_the_echo_window_ends() {
 #[tokio::test]
 async fn a_frame_that_failed_is_sent_again_on_a_static_screen() {
     let (frames, frames_rx) = unbounded_channel();
-    let (_sizes, sizes_rx) = unbounded_channel();
     let told = Told::new(Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 })));
     let switch = || {
         Switch::bitmaps()
@@ -615,7 +610,6 @@ async fn a_frame_that_failed_is_sent_again_on_a_static_screen() {
     };
     let mut live = Live::new(
         frames_rx,
-        sizes_rx,
         told,
         Worker::spawn(switch).unwrap(),
         Offer::detached(),
@@ -646,12 +640,10 @@ impl Encoder for Panics {
 #[tokio::test]
 async fn an_encoding_thread_that_panics_is_replaced_by_one_sending_bitmaps() {
     let (frames, frames_rx) = unbounded_channel();
-    let (_sizes, sizes_rx) = unbounded_channel();
     let told = Told::new(Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 })));
     let switch = || Switch::bitmaps().with_bitmap(Box::new(Panics));
     let mut live = Live::new(
         frames_rx,
-        sizes_rx,
         told,
         Worker::spawn(switch).unwrap(),
         Offer::detached(),
@@ -762,8 +754,6 @@ fn opened_gfx(caps: ironrdp_egfx::pdu::CapabilitySet) -> (Gfx, Client) {
 struct Coding {
     live: Live,
     frames: Frames,
-    /// Kept so the stream does not end.
-    _sizes: Sizes,
     coded: Coded,
     modes: Modes,
     /// The frame rate each encoder was opened at.
@@ -781,7 +771,6 @@ fn coding(working: &[Backend]) -> Coding {
 
 fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Backend>) -> Coding {
     let (frames, frames_rx) = unbounded_channel();
-    let (sizes, sizes_rx) = unbounded_channel();
     let (coded, modes) = (Coded::default(), Modes::default());
     let (log, mode_log) = (coded.clone(), modes.clone());
     let opened = Opened::default();
@@ -804,7 +793,6 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
     let (links, config, status) = links();
     let live = Live::new(
         frames_rx,
-        sizes_rx,
         Told::new(Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 }))),
         Worker::spawn(switch).unwrap(),
         Offer::detached(),
@@ -812,7 +800,7 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
         SharedMoves::default(),
         links,
     );
-    Coding { live, frames, _sizes: sizes, coded, modes, opened, config, status, client }
+    Coding { live, frames, coded, modes, opened, config, status, client }
 }
 
 /// Hand `frame` to the worker as soon as the connection would and send what comes back.
@@ -1458,7 +1446,6 @@ fn merged_damage_past_the_rect_limit_is_its_bounds() {
 #[tokio::test]
 async fn a_client_without_avc420_shows_bitmaps_until_it_disconnects() {
     let (_frames, frames_rx) = unbounded_channel();
-    let (_sizes, sizes_rx) = unbounded_channel();
     let (links, _config, status) = links();
     let path = H264 {
         gfx: Gfx::default(),
@@ -1468,7 +1455,6 @@ async fn a_client_without_avc420_shows_bitmaps_until_it_disconnects() {
     };
     let mut live = Live::new(
         frames_rx,
-        sizes_rx,
         Told::new(Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 }))),
         Worker::spawn(Switch::bitmaps).unwrap(),
         Offer::detached(),
@@ -1489,7 +1475,7 @@ async fn a_client_without_avc420_shows_bitmaps_until_it_disconnects() {
 
 #[tokio::test]
 async fn a_frame_rate_change_sets_the_interval() {
-    let (mut live, _told, frames, _sizes) = live(DesktopSize { width: 4, height: 2 });
+    let (mut live, _told, frames) = live(DesktopSize { width: 4, height: 2 });
     let (links, config, _status) = links();
     live.config = links.config;
     assert_eq!(live.interval, frame_interval(60));
@@ -1501,9 +1487,8 @@ async fn a_frame_rate_change_sets_the_interval() {
 }
 
 /// A connection with H.264 on `gfx`, first told [`UNSHARED`].
-fn opening(gfx: &Gfx) -> (Live, Frames, Sizes) {
+fn opening(gfx: &Gfx) -> (Live, Frames) {
     let (frames, frames_rx) = unbounded_channel();
-    let (sizes, sizes_rx) = unbounded_channel();
     let path = H264 {
         gfx: gfx.clone(),
         picture: picture(&[Backend::Software]),
@@ -1512,7 +1497,6 @@ fn opening(gfx: &Gfx) -> (Live, Frames, Sizes) {
     };
     let live = Live::new(
         frames_rx,
-        sizes_rx,
         Told::new(Arc::new(Mutex::new(UNSHARED))),
         Worker::spawn(Switch::bitmaps).unwrap(),
         Offer::detached(),
@@ -1520,7 +1504,7 @@ fn opening(gfx: &Gfx) -> (Live, Frames, Sizes) {
         SharedMoves::default(),
         links().0,
     );
-    (live, frames, sizes)
+    (live, frames)
 }
 
 fn is_resize(update: Option<DisplayUpdate>) -> bool {
@@ -1531,7 +1515,7 @@ fn is_resize(update: Option<DisplayUpdate>) -> bool {
 async fn the_first_resize_waits_for_the_graphics_pipeline_to_open() {
     let gfx = Gfx::default();
     let (_bridge, server) = gfx.open();
-    let (mut live, frames, _sizes) = opening(&gfx);
+    let (mut live, frames) = opening(&gfx);
     let start = tokio::time::Instant::now();
     frames.send(frame((4, 2), SMALL)).unwrap();
     let early = tokio::time::timeout(Duration::from_millis(100), live.next()).await;
@@ -1545,7 +1529,7 @@ async fn the_first_resize_waits_for_the_graphics_pipeline_to_open() {
 async fn the_first_resize_waits_at_most_the_negotiation_time() {
     let gfx = Gfx::default();
     let (_bridge, _server) = gfx.open();
-    let (mut live, frames, _sizes) = opening(&gfx);
+    let (mut live, frames) = opening(&gfx);
     let start = tokio::time::Instant::now();
     frames.send(frame((4, 2), SMALL)).unwrap();
     assert!(is_resize(live.next().await));
@@ -1556,7 +1540,7 @@ async fn the_first_resize_waits_at_most_the_negotiation_time() {
 async fn a_held_resize_repaints_no_frame_of_the_new_size() {
     let gfx = Gfx::default();
     let (_bridge, _server) = gfx.open();
-    let (mut live, _frames, _sizes) = opening(&gfx);
+    let (mut live, _frames) = opening(&gfx);
     live.take(frame((4, 2), SMALL));
     assert_eq!(live.held_resize, Some((4, 2)));
     live.finish(Done {
@@ -1575,7 +1559,6 @@ async fn a_held_resize_repaints_no_frame_of_the_new_size() {
 #[tokio::test]
 async fn a_fallback_shows_in_the_encoder_status() {
     let (_frames, frames_rx) = unbounded_channel();
-    let (_sizes, sizes_rx) = unbounded_channel();
     let (links, _config, status) = links();
     links.status.send_modify(|s| s.encoder = choice::BITMAP_LABEL.into());
     let path = H264 {
@@ -1586,7 +1569,6 @@ async fn a_fallback_shows_in_the_encoder_status() {
     };
     let mut live = Live::new(
         frames_rx,
-        sizes_rx,
         Told::new(Arc::new(Mutex::new(UNSHARED))),
         Worker::spawn(Switch::bitmaps).unwrap(),
         Offer::detached(),
@@ -1617,7 +1599,6 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
             on: false,
         };
         Live::new(
-            unbounded_channel().1,
             unbounded_channel().1,
             Told::new(Arc::new(Mutex::new(UNSHARED))),
             Worker::spawn(Switch::bitmaps).unwrap(),
@@ -1671,7 +1652,7 @@ fn a_30_fps_frame_interval_is_33_333_333_ns() {
 
 #[tokio::test]
 async fn coalesced_damage_is_the_union() {
-    let (mut live, _told, frames, _sizes) = live(DesktopSize { width: 4, height: 2 });
+    let (mut live, _told, frames) = live(DesktopSize { width: 4, height: 2 });
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(live.next().await);
     let wide = Rect { x: 2, y: 1, width: 2, height: 1 };

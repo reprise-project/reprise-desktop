@@ -229,7 +229,7 @@ impl Joint {
 mod tests {
     use super::*;
     use crate::display::tests::{
-        Frames, SMALL, Sizes, VAAPI, bitmap_size, code, frame, links, picture, ready_gfx,
+        Frames, SMALL, VAAPI, bitmap_size, code, frame, links, picture, ready_gfx,
     };
     use crate::display::*;
     use crate::stream::{FrameBuffer, Rect};
@@ -278,7 +278,6 @@ mod tests {
     struct Screens {
         lives: Vec<Live>,
         frames: Vec<Frames>,
-        _sizes: Vec<Sizes>,
         told: ToldSize,
         joint: Joint,
     }
@@ -295,10 +294,9 @@ mod tests {
         let joint = Joint::new(Desk::new(screens.to_vec(), client, Pairing::InOrder));
         let told = Told::new(Arc::new(Mutex::new(DesktopSize { width: told.0, height: told.1 })));
         let links = links().0;
-        let (mut lives, mut frames, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut lives, mut frames) = (Vec::new(), Vec::new());
         for screen in 0..screens.len() {
             let (frames_tx, frames_rx) = unbounded_channel();
-            let (sizes_tx, sizes_rx) = unbounded_channel();
             let path = gfx.map(|(gfx, working)| H264 {
                 gfx: gfx.clone(),
                 picture: picture(working),
@@ -307,7 +305,6 @@ mod tests {
             });
             let live = Live::new(
                 frames_rx,
-                sizes_rx,
                 told.clone(),
                 Worker::spawn(switch(screen)).unwrap(),
                 Offer::detached(),
@@ -317,9 +314,8 @@ mod tests {
             );
             lives.push(live.on(&joint, screen));
             frames.push(frames_tx);
-            sizes.push(sizes_tx);
         }
-        Screens { lives, frames, _sizes: sizes, told: told.size, joint }
+        Screens { lives, frames, told: told.size, joint }
     }
 
     fn screen(x: i32, y: i32, w: u32, h: u32) -> ScreenRect {

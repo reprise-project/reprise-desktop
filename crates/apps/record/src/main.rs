@@ -181,7 +181,7 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let (_, modifiers) = first_encoder(&order, codec)?;
     let making = making(&settings, args.refresh, sound);
     let fd = cast.pipewire()?;
-    let (stream, mut frames, _sizes) =
+    let (stream, mut frames) =
         stream::spawn(fd, screen.node, modifiers, making.stream_rate, APP, || {})?;
     let video_tx = tx.clone();
     std::thread::Builder::new()

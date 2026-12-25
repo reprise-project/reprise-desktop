@@ -18,7 +18,7 @@ use crate::input::{self, Feed, SharedMoves};
 use crate::layout::{Desk, Kind, Pairing, ScreenRect};
 use crate::listen::{Ending, Shown};
 use crate::portal::{self, Grant};
-use crate::stream::{self, CursorImage, DRM_FORMAT_MOD_LINEAR, Frame, Offer, SizeChange};
+use crate::stream::{self, CursorImage, DRM_FORMAT_MOD_LINEAR, Frame, Offer};
 use ironrdp_displaycontrol::pdu::DisplayControlMonitorLayout;
 use ironrdp_pdu::geometry::InclusiveRectangle;
 use ironrdp_pdu::pointer::PointerPositionAttribute;
@@ -355,7 +355,7 @@ impl Sharing {
         let (mut streams, mut lives) = (Vec::new(), Vec::new());
         let started = (|| -> ServerResult<()> {
             for (screen, fd) in grant.screens.iter().zip(fds) {
-                let (stream, frames, sizes) = stream::spawn(
+                let (stream, frames) = stream::spawn(
                     fd,
                     screen.node,
                     &self.picture.cpu,
@@ -381,7 +381,6 @@ impl Sharing {
                 .map_err(|e| ServerError::io("no encoding thread", e))?;
                 lives.push(Live::new(
                     frames,
-                    sizes,
                     self.told.clone(),
                     worker,
                     stream.offer(),
@@ -663,7 +662,6 @@ struct Live {
     /// The stream ended; the other screens go on.
     ended: bool,
     frames: UnboundedReceiver<Frame>,
-    sizes: UnboundedReceiver<SizeChange>,
     told: Told,
     worker: Worker,
     offer: Offer,
@@ -725,7 +723,6 @@ impl Live {
     #[allow(clippy::too_many_arguments)]
     fn new(
         frames: UnboundedReceiver<Frame>,
-        sizes: UnboundedReceiver<SizeChange>,
         told: Told,
         worker: Worker,
         offer: Offer,
@@ -750,7 +747,6 @@ impl Live {
             joint,
             ended: false,
             frames,
-            sizes,
             told,
             worker,
             offer,
@@ -849,12 +845,6 @@ impl Live {
                     self.redraws.borrow_and_update();
                     self.repaint();
                 }
-                size = self.sizes.recv() => match size {
-                    Some(s) => {
-                        self.resize(s.size);
-                    }
-                    None => break,
-                },
                 done = self.worker.done.recv() => match done {
                     Some(d) => self.finish(d),
                     None if self.respawn() => {}
