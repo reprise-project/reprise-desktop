@@ -188,9 +188,7 @@ struct SchedTasks {
     want_pick: Option<String>,
     /// The output that opens with the first list ([`notice::wanted`]).
     want_output: Option<output::Source>,
-    big_icon: Option<Canvas>,
-    warn_icon: Option<Canvas>,
-    /// The icon scale the rows' icon, `big_icon` and `warn_icon` were fetched at.
+    /// The icon scale the rows' icon was fetched at.
     icons_scale: i32,
     is_12h: bool,
     configured: bool,
@@ -252,8 +250,6 @@ impl SchedTasks {
             asking: Asks::default(),
             want_pick: None,
             want_output: None,
-            big_icon: None,
-            warn_icon: None,
             icons_scale: 0,
             is_12h: reprisefs::locale::is_12h(),
             configured: false,
@@ -486,7 +482,8 @@ impl SchedTasks {
                 self.send(Cmd::Turn { on: !t.on(), timer: t.timer, file_state: t.file_state })
             }
             Act::Properties => {
-                self.props = Some(props::Props::new(&t, self.big_icon.clone(), self.is_12h));
+                self.props =
+                    Some(props::Props::new(&t, repriseapp::program_icon(ICON), self.is_12h));
                 return Reply::redraw_all();
             }
             Act::Output => {
@@ -504,7 +501,7 @@ impl SchedTasks {
         let b = MsgBox::warn(
             tr!("delete-title"),
             tr!("delete-text", name = t.name(), unit = t.timer.as_str()),
-            self.warn_icon.clone(),
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
         )
         .buttons(vec![tr!("delete-yes"), reprisekit::kit_tr!("cancel")], 1);
         self.asking.ask(b, DeleteAsk(t.timer.clone()));
@@ -526,7 +523,7 @@ impl SchedTasks {
         let task =
             std::path::Path::new(&t.file).parent().and_then(|dir| units::read(dir, &t.timer));
         if task.is_none() {
-            let icon = self.warn_icon.clone();
+            let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
             (self.note).show(&tr!("name"), tr!("edit-unread", name = t.name()), icon);
         }
         task
@@ -620,7 +617,8 @@ impl SchedTasks {
                         Cmd::Delete(timer) => tr!("refused-delete", unit = timer, why = why),
                         Cmd::Refresh | Cmd::Output(_) | Cmd::End => continue,
                     };
-                    let (title, icon) = (tr!("name"), self.warn_icon.clone());
+                    let (title, icon) =
+                        (tr!("name"), Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
                     match typed {
                         true => self.note.show_over(NEW_TASK, &title, text, icon),
                         false => self.note.show(&title, text, icon),
@@ -630,12 +628,12 @@ impl SchedTasks {
                     let task = self.tasks.iter().find(|t| t.timer == timer);
                     let name = task.map_or(&*timer, Task::name);
                     let text = tr!("disable-returns", name = name);
-                    let icon = self.warn_icon.clone();
+                    let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
                     self.note.show(&tr!("name"), text, icon);
                 }
                 Update::Unloaded(timer, why) => {
                     let text = tr!("edit-unloaded", unit = timer, why = why);
-                    let icon = self.warn_icon.clone();
+                    let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
                     self.note.show(&tr!("name"), text, icon);
                 }
             }
@@ -1003,8 +1001,6 @@ impl SchedTasks {
     fn load_icons(&mut self, ctx: &mut Ctx) {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.list.view.rows.icon = ctx.icons.get(ICON, 16);
-            self.big_icon = ctx.icons.get(ICON, 32);
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
             self.browse_host.icons.prime(&mut ctx.icons);
         }
     }
@@ -1023,48 +1019,12 @@ impl SchedTasks {
         }
     }
 
-    fn draw_new_task(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(d) = &self.new_task {
-            let paint = forms.paint();
-            form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
-        }
-    }
-
-    fn draw_date(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(d) = &self.date {
-            let paint = forms.paint();
-            form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
-        }
-    }
-
-    fn draw_browse(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        if let Some(d) = &self.browse {
-            let paint = forms.paint();
-            let r = Rect::new(0, 0, d.client().0, d.client().1);
-            d.draw(c, &ctx.text, &paint, r, forms.fonts.size_px);
-        }
-    }
-
-    fn draw_output(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(o) = &self.output {
-            let paint = forms.paint();
-            form::draw(c, &ctx.text, &paint, &o.form, true, forms.fonts.size_px);
-        }
-    }
-
-    fn draw_props(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(p) = &self.props {
-            let paint = forms.paint();
-            propsheet::draw(c, &ctx.text, &paint, &p.sheet, true, forms.fonts.size_px);
+    fn form_of(&self, win: WinId) -> Option<&Form> {
+        match win {
+            NEW_TASK => self.new_task.as_ref().map(|d| &d.form),
+            DATE => self.date.as_ref().map(|d| &d.form),
+            OUTPUT => self.output.as_ref().map(|o| &o.form),
+            _ => None,
         }
     }
 }
@@ -1080,15 +1040,15 @@ impl App for SchedTasks {
         "reprise.schedtasks".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        repriseapp::start_forms().text.size(CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let forms = repriseapp::start_forms();
+        let u = ctx.form_units();
         let mut out = Vec::new();
         if let Some(p) = &self.props {
-            out.push(Child::sheet(PROPS, p.title(), forms.text.size(props::CLIENT)));
+            out.push(Child::sheet(PROPS, p.title(), u.size(props::CLIENT)));
         }
         if let Some(d) = &self.new_task {
             out.push(Child::modal(
@@ -1097,18 +1057,18 @@ impl App for SchedTasks {
                     Some(_) => tr!("edit-title"),
                     None => tr!("new-title"),
                 },
-                forms.text.size(newtask::CLIENT),
+                u.size(newtask::CLIENT),
             ));
         }
         if let Some(d) = &self.browse {
             out.push(Child::resizable(BROWSE, self.picks.title(), d.client()));
         }
         if self.date.is_some() {
-            out.push(Child::modal(DATE, tr!("date-title"), forms.text.size(datepick::CLIENT)));
+            out.push(Child::modal(DATE, tr!("date-title"), u.size(datepick::CLIENT)));
         }
         out.extend(self.asking.child(ctx));
         if let Some(o) = &self.output {
-            out.push(Child::sheet(OUTPUT, o.title(), forms.text.size(output::CLIENT)));
+            out.push(Child::sheet(OUTPUT, o.title(), u.size(output::CLIENT)));
         }
         out.extend(self.note.child(ctx));
         out
@@ -1145,11 +1105,16 @@ impl App for SchedTasks {
         let forms = ctx.forms();
         self.adopt(&forms);
         match win {
-            PROPS => self.draw_props(c, ctx),
-            OUTPUT => self.draw_output(c, ctx),
-            NEW_TASK => self.draw_new_task(c, ctx),
-            BROWSE => self.draw_browse(c, ctx),
-            DATE => self.draw_date(c, ctx),
+            PROPS => {
+                if let Some(p) = &self.props {
+                    oneshot::draw_sheet(c, &p.sheet, ctx);
+                }
+            }
+            NEW_TASK | DATE | OUTPUT => {
+                if let Some(f) = self.form_of(win) {
+                    oneshot::draw_form(c, f, ctx);
+                }
+            }
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
             _ => {
@@ -1214,25 +1179,9 @@ impl repriseapp::Extended for SchedTasks {
                     oneshot::access_sheet(&p.sheet, tree, &ctx.text, forms.fonts.size_px);
                 }
             }
-            OUTPUT => {
-                if let Some(o) = &self.output {
-                    oneshot::access_form(&o.form, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
-            NEW_TASK => {
-                if let Some(d) = &self.new_task {
-                    oneshot::access_form(&d.form, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
-            DATE => {
-                if let Some(d) = &self.date {
-                    oneshot::access_form(&d.form, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
-            BROWSE => {
-                if let Some(d) = &self.browse {
-                    let r = Rect::new(0, 0, d.client().0, d.client().1);
-                    d.access(tree, r, &ctx.text, forms.fonts.size_px);
+            NEW_TASK | DATE | OUTPUT => {
+                if let Some(f) = self.form_of(win) {
+                    oneshot::access_form(f, tree, &ctx.text, forms.fonts.size_px);
                 }
             }
             w if self.asking.owns(w) => self.asking.access(tree, &ctx.text, &forms),
