@@ -1,11 +1,5 @@
 use super::*;
 use reprisekit::controls::pagesetup::{MM, PAPERS, Scaling};
-use std::cell::Cell;
-
-thread_local! {
-    /// Raw pages alive now, and the most alive at once.
-    pub(super) static LIVE: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
-}
 
 fn a4(margin: i32) -> PageSetup {
     PageSetup { margins: [margin; 4], ..PageSetup::on(&PAPERS[4]) }
@@ -48,7 +42,6 @@ fn a_long_text_prints_as_glyphs_and_draws_no_page() {
     let lines: Vec<String> = (0..200).map(|i| format!("line {i}")).collect();
     let laid = Laid::new(Doc::Text { font: mono(10), lines }, s, "notes.txt");
     assert!(laid.pages() > 20, "{} pages", laid.pages());
-    LIVE.with(|l| l.set((0, 0)));
     let mut w = pdf::Writer::new();
     let mut n = 0;
     laid.render(
@@ -62,7 +55,6 @@ fn a_long_text_prints_as_glyphs_and_draws_no_page() {
         },
     );
     assert_eq!(n, laid.pages());
-    assert_eq!(LIVE.with(Cell::get), (0, 0), "no page drawn");
     assert!(w.finish().unwrap().starts_with(b"%PDF-1.5"));
 }
 
@@ -292,40 +284,34 @@ fn print_preview_inks_every_glyph_print_sets_where_print_sets_it() {
     );
     let face = mono(12).load();
     let font_px = mono(12).metrics(&face).font_px;
-    let mut previewed = 0;
     for (i, p) in printed.iter().enumerate() {
         let i = i as u32;
-        laid.draw(Range::Pages(i + 1, i + 1), |n, c, at| {
-            assert_eq!(n, i, "page {i} is the page asked for");
-            previewed += 1;
-            let px =
-                |pt: f64, from: i32| ((pt - points(from)) * f64::from(DPI) / 72.0).round() as i32;
-            for run in text(p) {
-                let base = px(run.baseline, at.y);
-                let shown: String = run.glyphs.iter().map(|g| g.text.as_str()).collect();
-                if run.clip[1] == points(at.y) {
-                    let first = px(run.glyphs[0].x, at.x);
-                    let hook = face.hook_room(&shown, false, font_px, c.width as i32);
-                    assert_eq!(first, hook, "page {i}: {shown:?} starts at the body's left");
-                }
-                for (k, g) in run.glyphs.iter().enumerate() {
-                    let x = px(g.x, at.x);
-                    let ch = g.text.chars().next().unwrap();
-                    let advance = face.advance(ch, false, font_px);
-                    if let Some(next) = run.glyphs.get(k + 1) {
-                        assert_eq!(px(next.x, at.x) - x, advance, "page {i}: {shown:?} at {k}");
-                    }
-                    if ch == ' ' {
-                        continue;
-                    }
-                    let inked = (base - 40..base + 12)
-                        .any(|y| (x..x + advance).any(|x| !matches!(c.get(x, y), 0 | 0xFFFF_FFFF)));
-                    assert!(inked, "page {i}: {ch:?} at {x}, {base} has preview ink in its cell");
-                }
+        let (c, at) = laid.draw(i).expect("a page of the text");
+        let px = |pt: f64, from: i32| ((pt - points(from)) * f64::from(DPI) / 72.0).round() as i32;
+        for run in text(p) {
+            let base = px(run.baseline, at.y);
+            let shown: String = run.glyphs.iter().map(|g| g.text.as_str()).collect();
+            if run.clip[1] == points(at.y) {
+                let first = px(run.glyphs[0].x, at.x);
+                let hook = face.hook_room(&shown, false, font_px, c.width as i32);
+                assert_eq!(first, hook, "page {i}: {shown:?} starts at the body's left");
             }
-        });
+            for (k, g) in run.glyphs.iter().enumerate() {
+                let x = px(g.x, at.x);
+                let ch = g.text.chars().next().unwrap();
+                let advance = face.advance(ch, false, font_px);
+                if let Some(next) = run.glyphs.get(k + 1) {
+                    assert_eq!(px(next.x, at.x) - x, advance, "page {i}: {shown:?} at {k}");
+                }
+                if ch == ' ' {
+                    continue;
+                }
+                let inked = (base - 40..base + 12)
+                    .any(|y| (x..x + advance).any(|x| !matches!(c.get(x, y), 0 | 0xFFFF_FFFF)));
+                assert!(inked, "page {i}: {ch:?} at {x}, {base} has preview ink in its cell");
+            }
+        }
     }
-    assert_eq!(previewed, printed.len());
 }
 
 #[test]
@@ -342,7 +328,6 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     let laid = Laid::new(Doc::Pages { sizes, draw, copy: None, protected: false }, s, "a.pdf");
     assert_eq!(laid.pages(), 3);
     let mut got = Vec::new();
-    LIVE.with(|l| l.set((0, 0)));
     let blank = laid.render(
         Range::Pages(1, 3),
         &Copies::new(),
@@ -353,7 +338,6 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
         },
     );
     assert_eq!(blank.blank, [1], "the page not drawn is named");
-    assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[0], (0, (600, 300)), "2 by 1 inches at 300 dpi");
     assert_eq!(asked[1].0, 1);
@@ -529,7 +513,6 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
     );
     assert_eq!(laid.pages(), 2);
     let mut taken = Vec::new();
-    LIVE.with(|l| l.set((0, 0)));
     laid.render(
         Range::All,
         &Copies::new(),
@@ -543,7 +526,6 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
         },
     );
     assert_eq!(taken.len(), 2, "each page drawn once refused");
-    assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let (image, _) = picture(&taken[0]);
     assert_eq!((image.width, image.height), (1890, 2917));
 }

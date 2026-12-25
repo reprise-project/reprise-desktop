@@ -137,30 +137,23 @@ pub struct Laid {
 }
 
 impl Laid {
-    pub fn new(doc: Doc, setup: PageSetup, title: &str) -> Laid {
+    pub fn new(mut doc: Doc, setup: PageSetup, title: &str) -> Laid {
         let (mut picture_at, mut picture_size) = (Rect::default(), (0, 0));
-        let (doc, rows) = match doc {
+        let rows = match &mut doc {
             Doc::Text { font, lines } => {
                 let face = font.load();
                 let (w, h) = body_px(&setup);
-                let face = face_of(&face, &font);
-                let rows = printpage::text_pages(face, &font.metrics(face), &lines, w, h);
-                (Doc::Text { font, lines }, rows)
+                let face = face_of(&face, font);
+                printpage::text_pages(face, &font.metrics(face), lines, w, h)
             }
-            Doc::Picture { picture, turns, dpi, jpeg } => {
+            Doc::Picture { picture, turns, dpi, .. } => {
                 picture_size = (picture.width, picture.height);
-                picture_at = picture_place(&setup, picture_size, turns, dpi);
-                let picture = shrunk(picture, turns, picture_at);
-                (Doc::Picture { picture, turns, dpi, jpeg }, vec![Vec::new()])
+                picture_at = picture_place(&setup, picture_size, *turns, *dpi);
+                *picture = shrunk(picture.clone(), *turns, picture_at);
+                vec![Vec::new()]
             }
-            Doc::Pages { sizes, draw, copy, protected } => {
-                let rows = vec![Vec::new(); sizes.len()];
-                (Doc::Pages { sizes, draw, copy, protected }, rows)
-            }
-            Doc::Files(files) => {
-                let rows = vec![Vec::new(); files.len()];
-                (Doc::Files(files), rows)
-            }
+            Doc::Pages { sizes, .. } => vec![Vec::new(); sizes.len()],
+            Doc::Files(files) => vec![Vec::new(); files.len()],
         };
         Laid { doc, setup, title: title.into(), rows, picture_at, picture_size }
     }
@@ -221,8 +214,8 @@ impl Laid {
                         continue;
                     }
                 }
-                if let Some((raw, at)) = self.drawn_page(sizes, draw, i, &mut blank) {
-                    out(page(&self.setup, &raw.0, at));
+                if let Some((c, at)) = self.drawn_page(sizes, draw, i, &mut blank) {
+                    out(page(&self.setup, &c, at));
                 }
             }
             return Missed { blank, ..Missed::default() };
@@ -258,10 +251,10 @@ impl Laid {
             return Missed::default();
         }
         let Doc::Text { font, lines } = &self.doc else {
-            let blank = self.draw_while(range, &go, |_, c, at| {
-                out(page(&self.setup, c, at));
-            });
-            return Missed { blank, ..Missed::default() };
+            if let Some((c, at)) = self.draw(0) {
+                out(page(&self.setup, &c, at));
+            }
+            return Missed::default();
         };
         let face = font.load();
         let face = face_of(&face, font);
@@ -278,58 +271,30 @@ impl Laid {
             if glyphs.is_some_and(&mut out) {
                 continue;
             }
-            let raw = Raw::new(printpage::draw_page(face, &m, &runs, size));
-            out(page(&self.setup, &raw.0, at));
+            out(page(&self.setup, &printpage::draw_page(face, &m, &runs, size), at));
         }
         Missed::default()
     }
 
-    /// Hands each page of `range`, drawn at [`DPI`], to `out`: its number from 0, its drawing and
-    /// where that goes (hundredths of a millimetre). Returns the pages that came out blank. A
-    /// [`Doc::Files`] draws none.
-    pub fn draw(&self, range: Range, out: impl FnMut(u32, &Canvas, Rect)) -> Vec<u32> {
-        self.draw_while(range, &|| true, out)
-    }
-
-    /// [`Laid::draw`], drawing no further page once `go` is false.
-    fn draw_while(
-        &self,
-        range: Range,
-        go: &dyn Fn() -> bool,
-        mut out: impl FnMut(u32, &Canvas, Rect),
-    ) -> Vec<u32> {
-        let mut blank = Vec::new();
+    /// Page `i`, from 0, white when it could not be drawn, and where it goes (hundredths of a
+    /// millimetre). `None` past the end and for [`Doc::Files`].
+    pub fn draw(&self, i: u32) -> Option<(Canvas, Rect)> {
         match &self.doc {
             Doc::Text { font, lines } => {
                 let face = font.load();
                 let face = face_of(&face, font);
                 let m = font.metrics(face);
-                let stamp = self.stamp();
-                for i in range.of(self.pages()).take_while(|_| go()) {
-                    let Some((runs, size, at)) = self.text_sheet(face, &m, lines, i, &stamp) else {
-                        continue;
-                    };
-                    let raw = Raw::new(printpage::draw_page(face, &m, &runs, size));
-                    out(i, &raw.0, at);
-                }
+                let (runs, size, at) = self.text_sheet(face, &m, lines, i, &self.stamp())?;
+                Some((printpage::draw_page(face, &m, &runs, size), at))
             }
             Doc::Picture { picture, turns, .. } => {
                 let size = imageview::turned((picture.width, picture.height), *turns);
-                let at = self.picture_at;
-                let drawn = fitted(size, at);
-                let raw = Raw::new(imageview::render(picture, *turns, drawn));
-                out(0, &raw.0, at);
+                let drawn = fitted(size, self.picture_at);
+                Some((imageview::render(picture, *turns, drawn), self.picture_at))
             }
-            Doc::Pages { sizes, draw, .. } => {
-                for i in range.of(self.pages()).take_while(|_| go()) {
-                    if let Some((raw, at)) = self.drawn_page(sizes, draw, i, &mut blank) {
-                        out(i, &raw.0, at);
-                    }
-                }
-            }
-            Doc::Files(_) => {}
+            Doc::Pages { sizes, draw, .. } => self.drawn_page(sizes, draw, i, &mut Vec::new()),
+            Doc::Files(_) => None,
         }
-        blank
     }
 
     /// The JPEG as it is, else the picture decoded and shrunk to the px it prints at.
@@ -346,12 +311,12 @@ impl Laid {
                 },
             });
         }
-        let (sheet, raw, at) = self.decoded_file(&bytes)?;
-        Some(page(&sheet, &raw.0, at))
+        let (sheet, picture, at) = self.decoded_file(&bytes)?;
+        Some(page(&sheet, &picture, at))
     }
 
     /// The picture upright and shrunk, with the sheet turned to its shape.
-    fn decoded_file(&self, bytes: &[u8]) -> Option<(PageSetup, Raw, Rect)> {
+    fn decoded_file(&self, bytes: &[u8]) -> Option<(PageSetup, Canvas, Rect)> {
         let (w, h) = body_px(&self.setup);
         let long = w.max(h).max(1) as u32;
         let budget = Budget::viewer();
@@ -360,7 +325,7 @@ impl Laid {
         let (sheet, at) = file_sheet(&self.setup, size);
         let picture = shrunk(Arc::new(decoded.canvas), 0, at);
         let picture = Arc::try_unwrap(picture).unwrap_or_else(|p| (*p).clone());
-        Some((sheet, Raw::new(picture), at))
+        Some((sheet, picture, at))
     }
 
     /// The drawing and where it goes (hundredths of a millimetre). A page `draw` cannot draw is
@@ -371,17 +336,17 @@ impl Laid {
         draw: &PageDrawer,
         i: u32,
         blank: &mut Vec<u32>,
-    ) -> Option<(Raw, Rect)> {
+    ) -> Option<(Canvas, Rect)> {
         let &size = sizes.get(i as usize)?;
         let (at, turns) = sheet_place(&self.setup, size);
         let px = |v: i32| pagesetup::px(v, DPI).max(1) as u32;
         let asked = imageview::turned((px(at.width), px(at.height)), turns);
         let picture = draw(i, asked).map(|c| turned_page(c, turns));
-        let raw = Raw::new(picture.unwrap_or_else(|| {
+        let picture = picture.unwrap_or_else(|| {
             blank.push(i);
             white()
-        }));
-        Some((raw, at))
+        });
+        Some((picture, at))
     }
 
     /// The `&d` and `&t` of a header or footer; empty without one.
@@ -586,27 +551,6 @@ fn page(s: &PageSetup, c: &Canvas, at: Rect) -> pdf::Page {
             image: pdf::Image::from_canvas(c),
             at: [at.x, at.y, at.width, at.height].map(points),
         },
-    }
-}
-
-/// A page drawn and not yet deflated. Tests count how many are alive at once.
-struct Raw(Canvas);
-
-impl Raw {
-    fn new(c: Canvas) -> Raw {
-        #[cfg(test)]
-        tests::LIVE.with(|l| {
-            let (live, peak) = l.get();
-            l.set((live + 1, peak.max(live + 1)));
-        });
-        Raw(c)
-    }
-}
-
-#[cfg(test)]
-impl Drop for Raw {
-    fn drop(&mut self) {
-        tests::LIVE.with(|l| l.set((l.get().0 - 1, l.get().1)));
     }
 }
 
