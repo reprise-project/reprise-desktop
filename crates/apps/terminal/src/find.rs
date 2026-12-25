@@ -212,6 +212,7 @@ impl Terminal {
         };
         match dialog_input(form, &ev, ctx) {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
+            form::Event::Default if form.default_button().is_none() => Reply::none(),
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(),
             form::Event::Changed(finddlg::QUERY) => {
                 form.set_enabled(finddlg::FIND_NEXT, !form.edit_text(finddlg::QUERY).is_empty());

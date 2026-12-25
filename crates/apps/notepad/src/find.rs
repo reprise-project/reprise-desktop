@@ -119,6 +119,11 @@ impl Notepad {
                 self.finder = None;
                 Reply::redraw_all()
             }
+            form::Event::Default
+                if (self.finder.as_ref()).is_some_and(|(_, f)| f.default_button().is_none()) =>
+            {
+                Reply::none()
+            }
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
                 self.take_query();
                 if self.find_next() {

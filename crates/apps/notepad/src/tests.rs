@@ -531,6 +531,18 @@ fn a_double_click_in_find_selects_the_word() {
 }
 
 #[test]
+fn enter_in_an_empty_find_or_replace_box_looks_for_nothing() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new("alpha");
+    for win in [FIND, REPLACE_WIN] {
+        np.open_finder(win);
+        np.event(win, key(keysym::RETURN), &mut ctx);
+        assert!(np.asks.is_empty(), "{:?}", np.asks.up().map(|(b, _)| &b.fields.text));
+    }
+}
+
+#[test]
 fn the_wheel_scrolls_the_font_dialogs_size_list() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
