@@ -506,16 +506,21 @@ fn it_pins_in_each_look_at_scale_1_and_2() {
         let mut t = sample(wording);
         t.metrics = base.look.controls_at_100();
         t.select(1);
-        for state in ["picked", "open"] {
-            if state == "open" {
+        t.fit(&text, base.fonts.size_px);
+        for (state, cues) in [("picked", Cues::NONE), ("open", Cues::NONE), ("ring", Cues::ALL)] {
+            if state != "picked" {
                 t.combo.toggle();
+            }
+            if state == "ring" {
+                t.all_icons = t.all_icons.map(|_| true);
+                t.focus = if t.is_page() { Focus::AllIcons } else { Focus::Restore };
             }
             let l = t.layout(&text, base.fonts.size_px, (0, 0));
             let (w, h) = t.client();
             for s in [1, 2] {
                 let theme = base.scaled(s);
                 let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-                t.draw(&mut c, &text, &theme.paint(), &l, Cues::NONE, theme.fonts.size_px);
+                t.draw(&mut c, &text, &theme.paint(), &l, cues, theme.fonts.size_px);
                 got.push((format!("{look:?} {state} {s}"), crate::pins::fnv(&c)));
             }
         }
