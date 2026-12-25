@@ -110,8 +110,6 @@ fn every_control_writes_its_key_and_shows_it_again() {
                     Control::Check { checked, .. } => *checked ^= true,
                     Control::Radio { checked, .. } => *checked = true,
                     Control::Edit { edit, .. } => *edit = TextEdit::new("1|1", false),
-                    // The file refuses a bar under 22 px, which the box still offers.
-                    Control::UpDown(u) if step == 0 && id == "taskbar_height" => _ = u.set(22),
                     Control::UpDown(u) => _ = u.set(if step == 0 { u.min } else { u.max }),
                     Control::TrackBar(t) => _ = t.set(step.min(t.count - 1)),
                     Control::Time(t) => t.set(5, 25, 0),

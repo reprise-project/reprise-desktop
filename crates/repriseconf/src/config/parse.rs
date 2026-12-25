@@ -54,6 +54,9 @@ fn apply_pointer(cfg: &mut PointerConfig, section: &str, k: PointerKeys) -> Resu
 /// is a typo, and the consumers do their arithmetic unclamped.
 pub const METRIC_MAX: i32 = 10_000;
 
+/// The tray centres an icon in a well 6 px inside the bar.
+pub const TASKBAR_HEIGHT_MIN: i32 = reprisekit::icon::ICON_SIZE + 6;
+
 pub(super) fn home_path(s: &str, home: Option<&std::ffi::OsStr>) -> Result<PathBuf, String> {
     let path = match (s.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => Path::new(home).join(rest),
@@ -591,11 +594,9 @@ impl Config {
                 return Err(format!("unknown metric name {name:?}"));
             }
         }
-        // The tray centres an icon in a well 6 px inside the bar.
-        let min_taskbar = reprisekit::icon::ICON_SIZE + 6;
-        if cfg.theme.metrics.taskbar_height < min_taskbar {
+        if cfg.theme.metrics.taskbar_height < TASKBAR_HEIGHT_MIN {
             return Err(format!(
-                "metrics.taskbar_height must be >= {min_taskbar}, got {}",
+                "metrics.taskbar_height must be >= {TASKBAR_HEIGHT_MIN}, got {}",
                 cfg.theme.metrics.taskbar_height
             ));
         }
