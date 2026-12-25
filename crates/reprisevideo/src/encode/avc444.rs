@@ -103,12 +103,18 @@ pub struct Nv12Mut<'a> {
     pub uv: PlaneMut<'a>,
 }
 
-/// Fills `main` and `aux` and returns the flat macroblocks. A V1 aux carries the odd-column chroma
-/// and B4/B5 rows inside `read` and main's bytes outside it; a V2 aux is whole.
-pub fn views(src: Rgb, main: Nv12Mut, aux: Nv12Mut, read: Rect, layout: AuxLayout) -> Flat {
-    let helpers = HELPERS.take(super::cpu_threads_for(src.size) - 1);
-    let thread = std::thread::Builder::new;
-    views_in(src, main, aux, read, layout, helpers.0, thread)
+/// Fills `main` and `aux`, a V1 aux with main's bytes outside `read`. `before` is what the last
+/// call with this `read` returned and all that changed since: untouched rows are left alone.
+pub fn views(
+    src: Rgb,
+    main: Nv12Mut,
+    aux: Nv12Mut,
+    read: Rect,
+    layout: AuxLayout,
+    before: Option<(Flat, &[Rect])>,
+) -> Flat {
+    let helpers = |size| HELPERS.take(super::cpu_threads_for(size) - 1);
+    views_in(src, [main, aux], read, layout, before, helpers, std::thread::Builder::new)
 }
 
 /// Shared by every screen's encoder.
@@ -144,20 +150,23 @@ impl Drop for Taken<'_> {
     }
 }
 
-/// [`views`] in `helpers + 1` bands of macroblock rows. The caller converts every band no
-/// helper thread built by `thread` picks up, so a failed spawn costs only time.
-fn views_in(
+/// [`views`] with the threads that `helpers` gives for the size converted. The caller converts
+/// every band no thread built by `thread` picks up, so a failed spawn costs only time.
+fn views_in<'a>(
     src: Rgb,
-    main: Nv12Mut,
-    aux: Nv12Mut,
+    [main, aux]: [Nv12Mut; 2],
     read: Rect,
     layout: AuxLayout,
-    helpers: usize,
+    before: Option<(Flat, &[Rect])>,
+    helpers: impl FnOnce((u32, u32)) -> Taken<'a>,
     thread: fn() -> std::thread::Builder,
 ) -> Flat {
     let (w, h) = view_size(src.size);
     let columns = w / MACROBLOCK;
-    let mut blocks = vec![true; (columns * (h / MACROBLOCK)) as usize];
+    let (mut blocks, damage) = match before {
+        Some((flat, damage)) => (flat.blocks, Some(damage)),
+        None => (vec![true; (columns * (h / MACROBLOCK)) as usize], None),
+    };
     if src.size.0 == 0 || src.size.1 == 0 {
         return Flat { columns, blocks };
     }
@@ -170,15 +179,19 @@ fn views_in(
             );
         }
     }
-    let per = (h / MACROBLOCK as usize).div_ceil(helpers + 1);
-    let rows = per * MACROBLOCK as usize;
+    let rows = MACROBLOCK as usize;
+    let changed = |top: usize| {
+        let touches =
+            |r: &Rect| (r.y as usize) < top + rows && top < r.y.saturating_add(r.height) as usize;
+        damage.is_none_or(|d| d.iter().any(touches))
+    };
     fn band(plane: PlaneMut<'_>, rows: usize) -> impl Iterator<Item = PlaneMut<'_>> {
         let stride = plane.stride;
         (plane.data.chunks_mut(rows * stride)).map(move |data| PlaneMut { data, stride })
     }
     let parts: Vec<Band> = (band(main.y, rows).zip(band(main.uv, rows / 2)))
         .zip(band(aux.y, rows).zip(band(aux.uv, rows / 2)))
-        .zip(blocks.chunks_mut(per * columns as usize))
+        .zip(blocks.chunks_mut(columns as usize))
         .enumerate()
         .map(|(i, (((my, muv), (ay, auv)), blocks))| Band {
             top: i * rows,
@@ -186,8 +199,10 @@ fn views_in(
             aux: Nv12Mut { y: ay, uv: auv },
             blocks,
         })
+        .filter(|b| changed(b.top))
         .collect();
-    let helpers = helpers.min(parts.len() - 1);
+    let taken = helpers((src.size.0, parts.len() as u32 * MACROBLOCK));
+    let helpers = taken.0.min(parts.len().saturating_sub(1));
     let queue = Mutex::new(parts);
     let work = || {
         while let Some(b) = queue.lock().map_or(None, |mut q| q.pop()) {
@@ -205,7 +220,7 @@ fn views_in(
     Flat { columns, blocks }
 }
 
-/// Whole macroblock rows of both views from `top` on, and their flat flags.
+/// The macroblock row of both views from `top` on, and its flat flags.
 struct Band<'a> {
     top: usize,
     main: Nv12Mut<'a>,
@@ -217,13 +232,13 @@ impl Band<'_> {
     fn convert(self, src: Rgb, read: Rect, layout: AuxLayout, w: usize) {
         let Band { top, main, mut aux, blocks } = self;
         let mb = MACROBLOCK as usize;
-        let rows = blocks.len() / (w / mb) * mb;
+        blocks.fill(true);
         let last = src.size.1 as usize - 1;
         let (mut u, mut v) = ([vec![0; w], vec![0; w]], [vec![0; w], vec![0; w]]);
         let average = |a: u8, b: u8, c: u8, d: u8| {
             ((u32::from(a) + u32::from(b) + u32::from(c) + u32::from(d) + 2) / 4) as u8
         };
-        for r in (0..rows).step_by(2) {
+        for r in (0..mb).step_by(2) {
             for i in 0..2 {
                 let luma = &mut main.y.data[(r + i) * main.y.stride..][..w];
                 yuv_row(src, (top + r + i).min(last), luma, &mut u[i], &mut v[i]);
@@ -231,7 +246,6 @@ impl Band<'_> {
             let (u0, u1, v0, v1) = (&u[0], &u[1], &v[0], &v[1]);
             let main_uv = &mut main.uv.data[r / 2 * main.uv.stride..][..w];
             let aux_uv = &mut aux.uv.data[r / 2 * aux.uv.stride..][..w];
-            let flags = &mut blocks[r / mb * (w / mb)..][..w / mb];
             for x in (0..w).step_by(2) {
                 main_uv[x] = average(u0[x], u0[x + 1], u1[x], u1[x + 1]);
                 main_uv[x + 1] = average(v0[x], v0[x + 1], v1[x], v1[x + 1]);
@@ -242,14 +256,13 @@ impl Band<'_> {
                 let same =
                     |p: &[u8], q: &[u8]| p[x] == p[x + 1] && p[x] == q[x] && q[x] == q[x + 1];
                 if !(same(u0, u1) && same(v0, v1)) {
-                    flags[x / mb] = false;
+                    blocks[x / mb] = false;
                 }
             }
             match layout {
                 AuxLayout::V1 => {
-                    // B4 and B5: the odd row's U and V are aux luma rows `half` and 8 + `half`.
-                    let (mb_top, half) = (r - r % mb, (r % mb) / 2);
-                    for (row, plane) in [(mb_top + half, u1), (mb_top + mb / 2 + half, v1)] {
+                    // B4 and B5: the odd row's U and V.
+                    for (row, plane) in [(r / 2, u1), (mb / 2 + r / 2, v1)] {
                         aux.y.data[row * aux.y.stride..][..w].copy_from_slice(plane);
                     }
                 }
@@ -277,14 +290,14 @@ impl Band<'_> {
         let rows_in =
             |y: usize| (read.y as usize..read.y.saturating_add(read.height) as usize).contains(&y);
         let (left, right) = (read.x as usize, read.x.saturating_add(read.width) as usize);
-        for r in 0..rows {
+        for r in 0..mb {
             let (lo, hi) = match rows_in(top + r) {
                 true => (left.min(w), right.min(w)),
                 false => (w, w),
             };
             keep_outside(&main.y, &mut aux.y, r, lo, hi, w);
         }
-        for c in 0..rows / 2 {
+        for c in 0..mb / 2 {
             let (lo, hi) = match rows_in(top + 2 * c) {
                 true => (left.next_multiple_of(2).min(w), right.next_multiple_of(2).min(w)),
                 false => (w, w),
@@ -854,8 +867,15 @@ pub(crate) mod tests {
         }
     }
 
+    fn paint(data: &mut [u8], stride: usize, r: Rect, pixel: [u8; 4]) {
+        for y in r.y..r.y + r.height {
+            let row = &mut data[y as usize * stride + r.x as usize * 4..][..r.width as usize * 4];
+            row.as_chunks_mut::<4>().0.fill(pixel);
+        }
+    }
+
     /// Checks `views_in` on `helpers` against the reference split of a random picture with greys
-    /// on the left, whose chroma is flat, and colours on the right.
+    /// on the left, whose chroma is flat, and colours on the right, and of the picture after it.
     fn check_bands(
         cases: &[((u32, u32), Rect)],
         layout: AuxLayout,
@@ -872,28 +892,48 @@ pub(crate) mod tests {
                     *px = [px[0]; 4];
                 }
             }
+            // The last macroblock row turns grey and one pixel red.
+            let bottom = (size.1 - 1) / MACROBLOCK * MACROBLOCK;
+            let damage = [rect(0, bottom, size.0, size.1 - bottom), rect(0, size.1 / 2, 1, 1)];
+            let mut next = data.clone();
+            paint(&mut next, stride, damage[0], [90; 4]);
+            paint(&mut next, stride, damage[1], [0, 0, 255, 0]);
+            // Not in the damage: a row left alone still shows the picture before.
+            let mut untold = next.clone();
+            if size.1 / 2 >= MACROBLOCK {
+                paint(&mut untold, stride, rect(0, 0, size.0, 1), [200; 4]);
+            }
             for fourcc in [XRGB8888, ABGR8888] {
-                let planes = Planes444::from_rgb(&data, stride, size, fourcc);
-                let (main, aux) = match layout {
-                    AuxLayout::V1 => {
-                        let (main, mut aux) = split_v1(&planes);
+                let split = |data: &[u8]| {
+                    let planes = Planes444::from_rgb(data, stride, size, fourcc);
+                    let (main, mut aux) = match layout {
+                        AuxLayout::V1 => split_v1(&planes),
+                        AuxLayout::V2 => split_v2(&planes),
+                    };
+                    if layout == AuxLayout::V1 {
                         keep_main_outside(&main, &mut aux, read);
-                        (main, aux)
                     }
-                    AuxLayout::V2 => split_v2(&planes),
+                    (main, aux, Flat::of(&planes))
                 };
-                let flat = Flat::of(&planes);
+                let (first, second) = (split(&data), split(&next));
                 let view = view_size(size);
                 for &n in helpers {
                     let (mut m, mut a) = (padded_view(view), padded_view(view));
-                    let src = Rgb { data: &data, stride, size, fourcc };
-                    let (main_out, aux_out) = (nv12(&mut m), nv12(&mut a));
-                    let got = views_in(src, main_out, aux_out, read, layout, n, thread);
-                    let at =
-                        format!("{layout:?} {size:?} {fourcc:#x} read {read:?} on {n} helpers");
-                    assert_eq!(read_view(&m, view), main, "the main view of {at}");
-                    assert_eq!(read_view(&a, view), aux, "the auxiliary view of {at}");
-                    assert_eq!(got, flat, "the flat macroblocks of {at}");
+                    let budget = Budget::new(n);
+                    let mut check = |data, before, want: &(Nv12, Nv12, Flat)| {
+                        let src = Rgb { data, stride, size, fourcc };
+                        let out = [nv12(&mut m), nv12(&mut a)];
+                        let take = |_| budget.take(n);
+                        let flat = views_in(src, out, read, layout, before, take, thread);
+                        let got = (read_view(&m, view), read_view(&a, view), flat);
+                        let at = format!("{size:?} {fourcc:#x} read {read:?} on {n} helpers");
+                        assert_eq!(got.0, want.0, "the main view of {layout:?} {at}");
+                        assert_eq!(got.1, want.1, "the auxiliary view of {layout:?} {at}");
+                        assert_eq!(got.2, want.2, "the flat macroblocks of {layout:?} {at}");
+                        got.2
+                    };
+                    let flat = check(&data, None, &first);
+                    check(&untold, Some((flat, &damage)), &second);
                 }
             }
         }

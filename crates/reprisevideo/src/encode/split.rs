@@ -52,6 +52,8 @@ enum Route {
         aux: frame::Video,
         /// None where the target is the frame's size.
         rescale: Option<Rescale>,
+        /// Of the picture in `main` and `aux`; None before the first.
+        flat: Option<Flat>,
     },
 }
 
@@ -117,6 +119,7 @@ impl Views {
                     true => None,
                     false => Some(Rescale::new(fourcc, size, target)?),
                 },
+                flat: None,
             },
         };
         Ok(Views { size, target, fourcc, layout, route })
@@ -139,32 +142,38 @@ impl Views {
         }
     }
 
-    /// New references to frames the next split overwrites. Clients read the auxiliary view inside
-    /// `read` only; outside it a V1 view repeats the main view.
-    pub fn split(&mut self, frame: &Frame, read: Rect) -> Result<Split, EncodeError> {
+    /// References to frames that the next split overwrites. A V1 aux is read inside `read` alone.
+    /// `damage` is all that changed since the last split with this `read`, None the whole picture.
+    pub fn split(
+        &mut self,
+        frame: &Frame,
+        read: Rect,
+        damage: Option<&[Rect]>,
+    ) -> Result<Split, EncodeError> {
         match &mut self.route {
             Route::Gpu { main, aux, split, .. } => {
                 let flat = split.draw(frame, read)?;
                 referenced(main, aux, flat)
             }
             Route::Cuda(c) => c.views(frame, read),
-            Route::Cpu { main, aux, rescale } => {
+            Route::Cpu { main, aux, rescale, flat } => {
                 for f in [&mut *main, &mut *aux] {
                     // SAFETY: a frame this route owns.
                     let writable = unsafe { ffi::av_frame_make_writable(f.as_mut_ptr()) };
                     hwmap::check(writable, "frame buffer")?;
                 }
-                let mut flat = None;
+                let before = flat.take().zip(damage.filter(|_| rescale.is_none()));
                 let (target, fourcc, layout) = (self.target, self.fourcc, self.layout);
                 let views = |data: &[u8], stride: u32| {
                     let src = avc444::Rgb { data, stride: stride as usize, size: target, fourcc };
-                    flat = Some(avc444::views(src, nv12(main), nv12(aux), read, layout));
+                    let (main, aux) = (nv12(main), nv12(aux));
+                    *flat = Some(avc444::views(src, main, aux, read, layout, before));
                 };
                 match rescale {
                     Some(rescale) => rescale.read(frame, views)?,
                     None => hwmap::read_rgb(frame, self.size, views)?,
                 }
-                let flat = flat.expect("read_rgb calls back on success");
+                let flat = flat.clone().expect("read_rgb calls back on success");
                 tag(main);
                 tag(aux);
                 referenced(main, aux, flat)
@@ -846,7 +855,7 @@ pub(crate) mod tests {
         let planes = Planes444::from_rgb(&data, stride, size, XRGB8888);
         for layout in [AuxLayout::V1, AuxLayout::V2] {
             let mut views = Views::new(None, XRGB8888, size, size, layout).unwrap();
-            let split = views.split(&frame, read).unwrap();
+            let split = views.split(&frame, read, None).unwrap();
             let (main, aux) = reference(&planes, read, layout);
             let view = avc444::view_size(size);
             let back = |f: &frame::Video| {

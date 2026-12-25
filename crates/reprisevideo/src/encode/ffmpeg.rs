@@ -290,12 +290,16 @@ impl Ffmpeg {
                 // an IDR the encoder makes on its own still decodes them right.
                 let regions = regions(n);
                 let read = avc444::read_rect(&regions);
-                // A merged aux view predicts from its own last picture, so all of it is drawn.
-                let drawn = match open.aux {
-                    Some(_) => Rect::full(avc444::view_size(target)),
-                    None => read,
+                // A merged aux view predicts from its own last picture, so all of it is drawn. A
+                // keyframe repairs what frames that did not come here changed.
+                let (drawn, damage) = match open.aux {
+                    Some(_) => {
+                        let since = (n > 0).then_some(&frame.damage[..]);
+                        (Rect::full(avc444::view_size(target)), since)
+                    }
+                    None => (read, None),
                 };
-                let split = views.split(frame, drawn).map_err(Failed::Views)?;
+                let split = views.split(frame, drawn, damage).map_err(Failed::Views)?;
                 let (main, key) = next(split.main, n == 0)?;
                 let since = if key { 0 } else { n };
                 // LC 1 applies to the bounds of the regions, undamaged blocks between them too.
@@ -521,8 +525,8 @@ impl Ffmpeg {
         let idr = open.p_bytes >= main_residue_bytes(target);
         let damage = scaled(&frame.damage, frame.size, target);
         let coded = || {
-            let split = (views.split(frame, Rect::full(avc444::view_size(target))))
-                .map_err(Failed::Views)?;
+            let whole = Rect::full(avc444::view_size(target));
+            let split = views.split(frame, whole, None).map_err(Failed::Views)?;
             let (main, key) = send(&mut open.encoder, split.main, idr, &mut open.pts, codec)?;
             (open.since_idr, open.p_bytes) = match key {
                 true => (0, 0),
@@ -1850,6 +1854,37 @@ pub(crate) mod tests {
             "the main view goes on predicting"
         );
         decoder.decode(&aux.expect("the icon's aux view"));
+    }
+
+    #[test]
+    fn a_picture_shows_the_damage_it_came_with_and_a_keyframe_all_of_it() {
+        let size = (192, 144);
+        let title = Rect { x: 0, y: 0, width: 192, height: 16 };
+        let dialog = Rect { x: 32, y: 32, width: 128, height: 96 };
+        let (before, _) = picture(size, |x, y| window(x, y, false));
+        let (mut after, _) = picture(size, |x, y| window(x, y, true));
+        let cases = [
+            (size, vec![title], false),
+            (size, vec![title, dialog], true),
+            ((96, 72), vec![dialog], true),
+        ];
+        for (target, damage, all) in cases {
+            let mut encoder = x264_avc444();
+            encoder.set_target(Some(target));
+            let mut decoder = Decoder::new();
+            let mut aux = None;
+            let mut shown = |frame: &Frame, keyframe| {
+                let (m, a, _) = views(encoder.encode(frame, keyframe).unwrap());
+                let main = nv12(&decoder.decode(&m));
+                aux = a.map(|a| nv12(&decoder.decode(&a))).or(aux.take());
+                avc444::combine_v2(&main, aux.as_ref().unwrap())
+            };
+            shown(&before, true);
+            after.damage = damage;
+            let next = shown(&after, false);
+            let db = chroma_psnr(&next, &shown(&after, true));
+            assert_eq!(db > 30.0, all, "{:?} at {target:?}: {db:.1} dB", after.damage);
+        }
     }
 
     #[test]
