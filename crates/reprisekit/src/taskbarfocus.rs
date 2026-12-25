@@ -171,7 +171,7 @@ pub fn focus_ring(layout: &TaskbarLayout, h: TaskbarHit, s: i32) -> Option<Rect>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::taskbar::{Bands, TaskbarCounts, TaskbarShape};
+    use crate::taskbar::{Bands, BarSpan, ClockText, Edge, TaskbarCounts, TaskbarShape};
     use crate::theme::Metrics;
     use TaskbarHit::*;
 
@@ -185,15 +185,11 @@ mod tests {
             chevron: true,
             ..TaskbarCounts::default()
         };
-        TaskbarLayout::compute_with(
-            &Metrics::default(),
-            &TaskbarShape::CLASSIC,
-            800,
-            true,
-            c,
-            40,
-            Bands { tasks_first, first_width: None },
-        )
+        let m = Metrics::default();
+        let span = BarSpan { edge: Edge::Bottom, length: 800, thickness: m.taskbar_height };
+        let clock = ClockText { time: 40, date: 40 };
+        let bands = Bands { tasks_first, first_width: None };
+        TaskbarLayout::compute_on(&m, &TaskbarShape::CLASSIC, span, true, c, clock, bands)
     }
 
     #[test]

@@ -144,21 +144,6 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
 }
 
 #[test]
-fn the_reveal_line_is_the_bars_inner_two_rows() {
-    let row = classic_row(1);
-    for (edge, width, height, want) in [
-        (Edge::Bottom, 800, 28, Rect::new(0, 0, 800, 2)),
-        (Edge::Top, 800, 28, Rect::new(0, 26, 800, 2)),
-        (Edge::Left, 60, 600, Rect::new(58, 0, 2, 600)),
-        (Edge::Right, 60, 600, Rect::new(0, 0, 2, 600)),
-        (Edge::Top, 800, 1, Rect::new(0, 0, 800, 1)),
-    ] {
-        let l = TaskbarLayout { edge, width, height, ..row.clone() };
-        assert_eq!(l.reveal_line(), want, "{edge:?} {width}x{height}");
-    }
-}
-
-#[test]
 fn an_edge_turns_a_rect_between_along_across_and_x_y_and_back() {
     let r = Rect::new(59, 4, 160, 22);
     assert_eq!(Edge::Bottom.to_xy(r, 28), r, "a Bottom bar is its own along/across form");

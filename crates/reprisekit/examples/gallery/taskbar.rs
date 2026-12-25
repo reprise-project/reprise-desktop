@@ -453,7 +453,7 @@ pub fn render_taskbar_edges() -> Canvas {
                 clock_of(theme),
                 Bands::default(),
             );
-            let bar = put_bar(
+            put_bar(
                 &mut c,
                 (x, top),
                 theme,
@@ -461,7 +461,6 @@ pub fn render_taskbar_edges() -> Canvas {
                 &l,
                 &state(3, l.clock_lines.is_some(), shape.task_icon),
             );
-            c.blit_over(x + t + 4, top, &bar.copy_rect(l.reveal_line()));
             x += t + 16;
         }
         x += 14;
@@ -933,46 +932,6 @@ pub fn render_taskbar_keys() -> Canvas {
             c.blit_over(x, y + (n as i32 / 2) * (layout.height + 12), &bar);
         }
         y += 3 * (layout.height + 12) + 20;
-    }
-    c
-}
-
-/// The line an auto-hidden bar leaves on screen, along the bottom then the top.
-pub fn render_taskbar_hidden() -> Canvas {
-    use reprisekit::taskbar::Edge;
-    const BAND: i32 = 16;
-    let text = TextRenderer::load(&FontConfig::default());
-    let themes = bar_looks();
-    let mut c = blurred_stripes(660, 20 + 8 * (BAND + 6));
-    let mut y = 10;
-    for theme in &themes {
-        for edge in [Edge::Bottom, Edge::Top] {
-            let counts = TaskbarCounts { tray: 1, ..TaskbarCounts::default() };
-            let clock = "3:45 PM";
-            let shape = theme.taskbar_shape();
-            let layout = TaskbarLayout::compute(
-                &theme.metrics,
-                &shape,
-                640,
-                true,
-                counts,
-                text.measure(clock, false, theme.fonts.size_px),
-            )
-            .on_edge(edge);
-            let state = TaskbarState {
-                orb_glow: 100,
-                tray_icons: vec![Some(
-                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16).into(),
-                )],
-                clock: clock.into(),
-                ..TaskbarState::default()
-            };
-            let bar = paint_bar(theme, &text, &layout, &state);
-            let line = bar.copy_rect(layout.reveal_line());
-            let at = if edge == Edge::Bottom { y + BAND - line.height as i32 } else { y };
-            c.blit_over(10, at, &line);
-            y += BAND + 6;
-        }
     }
     c
 }

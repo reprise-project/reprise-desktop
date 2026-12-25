@@ -398,9 +398,7 @@ mod tests {
 
     #[test]
     fn only_the_bars_rows_on_its_output_show() {
-        use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarShape};
-        let m = crate::theme::Metrics { taskbar_height: 30, ..Default::default() };
-        for edge in [Edge::Bottom, Edge::Top] {
+        for (edge, y) in [(Edge::Bottom, 0), (Edge::Top, 30 - REVEAL_LINE)] {
             let whole = Rect::new(0, 0, 800, 30);
             assert_eq!(
                 on_output(&place(SCREEN, edge, 30), SCREEN),
@@ -409,19 +407,10 @@ mod tests {
             );
             let shown = place_hiding(SCREEN, edge, 30, Some(0.0));
             assert_eq!(on_output(&shown, SCREEN), whole, "{edge:?}: shown, all of it");
-            let l = TaskbarLayout::compute(
-                &m,
-                &TaskbarShape::CLASSIC,
-                800,
-                true,
-                TaskbarCounts::default(),
-                40,
-            )
-            .on_edge(edge);
             let hidden = place_hiding(SCREEN, edge, 30, Some(1.0));
             assert_eq!(
                 on_output(&hidden, SCREEN),
-                l.reveal_line(),
+                Rect::new(0, y, 800, REVEAL_LINE),
                 "{edge:?}: hidden, its reveal line"
             );
         }

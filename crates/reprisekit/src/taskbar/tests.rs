@@ -26,6 +26,13 @@ fn classic_full(edge: Edge) -> TaskbarLayout {
         .on_edge(edge)
 }
 
+fn classic(width: i32, locked: bool, c: TaskbarCounts, bands: Bands) -> TaskbarLayout {
+    let m = Metrics::default();
+    let span = BarSpan { edge: Edge::Bottom, length: width, thickness: m.taskbar_height };
+    let clock = ClockText { time: 30, date: 30 };
+    TaskbarLayout::compute_on(&m, &TaskbarShape::CLASSIC, span, locked, c, clock, bands)
+}
+
 fn parts(l: &TaskbarLayout) -> Vec<(TaskbarHit, Rect)> {
     let mut v = vec![(TaskbarHit::Start, l.start)];
     let mut all = |rects: &[Rect], hit: fn(usize) -> TaskbarHit| {
