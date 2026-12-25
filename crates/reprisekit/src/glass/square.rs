@@ -1,7 +1,8 @@
 //! Reprise Glass's Square frame (`[glass] frame = "square"`): square corners, flat caption buttons.
 
-use super::glyph::{self, Glyph};
+use super::glyph;
 use super::shadow;
+use crate::art::glyph::Glyph;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
 use crate::style::{Layout, Part, PartImage, State, Style};

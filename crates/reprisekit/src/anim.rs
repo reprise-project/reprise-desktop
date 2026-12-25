@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::raster::Rect;
+use crate::taskbar::Edge;
 
 /// Fades at its own speed each way. The level runs linearly in time and is eased (smoothstep) as it
 /// is read.
@@ -225,40 +226,6 @@ pub fn edges(r: Rect) -> [f64; 4] {
     [r.x, r.y, r.right(), r.bottom()].map(f64::from)
 }
 
-/// The side a menu unrolls from as it opens: the one facing what opened it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnrollFrom {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-impl UnrollFrom {
-    /// For a menu at `menu` opened from the point `at` (a click or a key's anchor): up when it
-    /// hangs above `at`, sideways when it stands beside it, down otherwise.
-    pub fn facing(menu: Rect, at: (i32, i32)) -> UnrollFrom {
-        let level = at.1 > menu.y;
-        if at.1 >= menu.bottom() {
-            UnrollFrom::Bottom
-        } else if level && at.0 >= menu.right() {
-            UnrollFrom::Right
-        } else if level && at.0 < menu.x {
-            UnrollFrom::Left
-        } else {
-            UnrollFrom::Top
-        }
-    }
-
-    pub fn beside(menu: Rect, parent: Rect) -> UnrollFrom {
-        if 2 * menu.x + menu.width >= 2 * parent.x + parent.width {
-            UnrollFrom::Left
-        } else {
-            UnrollFrom::Right
-        }
-    }
-}
-
 /// The box draws moved by `shift` from its place and cut to `clip` (box-local), so its far edge
 /// leads in from the near one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,23 +235,46 @@ pub struct Unroll {
 }
 
 impl Unroll {
-    pub fn at(from: UnrollFrom, (w, h): (i32, i32), t: f32) -> Unroll {
+    /// The side that a menu at `menu`, opened from the point `at` (a click or a key's anchor),
+    /// unrolls from.
+    pub fn facing(menu: Rect, at: (i32, i32)) -> Edge {
+        let level = at.1 > menu.y;
+        if at.1 >= menu.bottom() {
+            Edge::Bottom
+        } else if level && at.0 >= menu.right() {
+            Edge::Right
+        } else if level && at.0 < menu.x {
+            Edge::Left
+        } else {
+            Edge::Top
+        }
+    }
+
+    pub fn beside(menu: Rect, parent: Rect) -> Edge {
+        if 2 * menu.x + menu.width >= 2 * parent.x + parent.width {
+            Edge::Left
+        } else {
+            Edge::Right
+        }
+    }
+
+    pub fn at(from: Edge, (w, h): (i32, i32), t: f32) -> Unroll {
         let e = Ease::OutCubic.apply(t.clamp(0.0, 1.0));
         let shown = |full: i32| ((full as f32 * e).round() as i32).clamp(0, full);
         match from {
-            UnrollFrom::Top => {
+            Edge::Top => {
                 let l = shown(h);
                 Unroll { shift: (0, l - h), clip: Rect::new(0, h - l, w, l) }
             }
-            UnrollFrom::Bottom => {
+            Edge::Bottom => {
                 let l = shown(h);
                 Unroll { shift: (0, h - l), clip: Rect::new(0, 0, w, l) }
             }
-            UnrollFrom::Left => {
+            Edge::Left => {
                 let l = shown(w);
                 Unroll { shift: (l - w, 0), clip: Rect::new(w - l, 0, l, h) }
             }
-            UnrollFrom::Right => {
+            Edge::Right => {
                 let l = shown(w);
                 Unroll { shift: (w - l, 0), clip: Rect::new(0, 0, l, h) }
             }
@@ -681,7 +671,7 @@ mod tests {
     #[test]
     fn an_unroll_runs_from_hidden_to_whole_with_the_far_edge_leading() {
         let size = (100, 60);
-        for from in [UnrollFrom::Top, UnrollFrom::Bottom, UnrollFrom::Left, UnrollFrom::Right] {
+        for from in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
             let start = Unroll::at(from, size, 0.0);
             assert_eq!(
                 start.clip.width * start.clip.height,
@@ -696,36 +686,30 @@ mod tests {
         }
         let half = |from| Unroll::at(from, size, 0.5);
         assert_eq!(
-            half(UnrollFrom::Top),
+            half(Edge::Top),
             Unroll { shift: (0, -7), clip: Rect::new(0, 7, 100, 53) },
             "from the top, the bottom rows show first just under the top edge"
         );
         assert_eq!(
-            half(UnrollFrom::Bottom),
+            half(Edge::Bottom),
             Unroll { shift: (0, 7), clip: Rect::new(0, 0, 100, 53) },
             "from the bottom, the top rows show first just over the bottom edge"
         );
-        assert_eq!(
-            half(UnrollFrom::Left),
-            Unroll { shift: (-12, 0), clip: Rect::new(12, 0, 88, 60) }
-        );
-        assert_eq!(
-            half(UnrollFrom::Right),
-            Unroll { shift: (12, 0), clip: Rect::new(0, 0, 88, 60) }
-        );
+        assert_eq!(half(Edge::Left), Unroll { shift: (-12, 0), clip: Rect::new(12, 0, 88, 60) });
+        assert_eq!(half(Edge::Right), Unroll { shift: (12, 0), clip: Rect::new(0, 0, 88, 60) });
     }
 
     #[test]
     fn an_unroll_eases_out_and_never_shrinks() {
         let mut last = 0;
         for i in 0..=20 {
-            let u = Unroll::at(UnrollFrom::Top, (10, 200), i as f32 / 20.0);
+            let u = Unroll::at(Edge::Top, (10, 200), i as f32 / 20.0);
             assert!(u.clip.height >= last, "step {i}");
             assert_eq!(u.clip.y + u.shift.1, 0, "the shown part starts at the top edge");
             last = u.clip.height;
         }
         assert!(
-            Unroll::at(UnrollFrom::Top, (10, 200), 0.25).clip.height > 100,
+            Unroll::at(Edge::Top, (10, 200), 0.25).clip.height > 100,
             "more than half shows a quarter of the way in"
         );
     }
@@ -733,14 +717,14 @@ mod tests {
     #[test]
     fn a_menu_unrolls_away_from_what_opened_it() {
         let menu = Rect::new(100, 100, 80, 120);
-        assert_eq!(UnrollFrom::facing(menu, (100, 100)), UnrollFrom::Top);
-        assert_eq!(UnrollFrom::facing(menu, (130, 90)), UnrollFrom::Top);
-        assert_eq!(UnrollFrom::facing(menu, (150, 220)), UnrollFrom::Bottom);
-        assert_eq!(UnrollFrom::facing(menu, (180, 150)), UnrollFrom::Right);
-        assert_eq!(UnrollFrom::facing(menu, (90, 150)), UnrollFrom::Left);
-        assert_eq!(UnrollFrom::facing(menu, (120, 150)), UnrollFrom::Top);
+        assert_eq!(Unroll::facing(menu, (100, 100)), Edge::Top);
+        assert_eq!(Unroll::facing(menu, (130, 90)), Edge::Top);
+        assert_eq!(Unroll::facing(menu, (150, 220)), Edge::Bottom);
+        assert_eq!(Unroll::facing(menu, (180, 150)), Edge::Right);
+        assert_eq!(Unroll::facing(menu, (90, 150)), Edge::Left);
+        assert_eq!(Unroll::facing(menu, (120, 150)), Edge::Top);
         let parent = Rect::new(0, 100, 100, 200);
-        assert_eq!(UnrollFrom::beside(Rect::new(97, 120, 80, 50), parent), UnrollFrom::Left);
-        assert_eq!(UnrollFrom::beside(Rect::new(-77, 120, 80, 50), parent), UnrollFrom::Right);
+        assert_eq!(Unroll::beside(Rect::new(97, 120, 80, 50), parent), Edge::Left);
+        assert_eq!(Unroll::beside(Rect::new(-77, 120, 80, 50), parent), Edge::Right);
     }
 }

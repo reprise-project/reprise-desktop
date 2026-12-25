@@ -18,9 +18,10 @@ fn wide_metrics() -> Metrics {
 pub(super) fn wide_theme() -> Theme {
     Theme { metrics: wide_metrics(), ..Theme::default() }
 }
-use crate::anim::{Unroll, UnrollFrom};
+use crate::anim::Unroll;
 use crate::interface::Interface;
 use crate::raster::{Canvas, Rect};
+use crate::taskbar::Edge;
 use crate::text::TextRenderer;
 use crate::theme::{FontConfig, Metrics, Theme};
 
@@ -360,7 +361,7 @@ fn a_label_narrower_than_its_dots_draws_the_dots_that_fit_without_an_underline()
 
 /// A frame of `items` unrolling from `from` halfway in at scale `s`: the menu and its
 /// shadow moved by the frame's shift and cut to its clip, as the compositor's scene shows it.
-fn unrolled(theme: &Theme, items: &[MenuItem], from: UnrollFrom, s: i32) -> Canvas {
+fn unrolled(theme: &Theme, items: &[MenuItem], from: Edge, s: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut theme = theme.clone();
     theme.metrics.menu_width = 120;
@@ -398,16 +399,16 @@ fn half_unrolled_menus_at_scale_1_and_2() {
     );
     let mut got = Vec::new();
     for (look, theme) in [("Classic", Theme::default()), ("Glass", glass)] {
-        for from in [UnrollFrom::Top, UnrollFrom::Bottom, UnrollFrom::Left, UnrollFrom::Right] {
+        for from in Edge::ALL {
             for s in [1, 2] {
                 let c = unrolled(&theme, &items, from, s);
                 let clear = |x: i32, y: i32| c.get(x, y) >> 24 == 0;
                 let (w, h) = (c.width as i32, c.height as i32);
                 let (near, far) = match from {
-                    UnrollFrom::Top => ((w / 4, 0), (w / 4, h - 1)),
-                    UnrollFrom::Bottom => ((w / 4, h - 1), (w / 4, 0)),
-                    UnrollFrom::Left => ((0, h / 4), (w - 1, h / 4)),
-                    UnrollFrom::Right => ((w - 1, h / 4), (0, h / 4)),
+                    Edge::Top => ((w / 4, 0), (w / 4, h - 1)),
+                    Edge::Bottom => ((w / 4, h - 1), (w / 4, 0)),
+                    Edge::Left => ((0, h / 4), (w - 1, h / 4)),
+                    Edge::Right => ((w - 1, h / 4), (0, h / 4)),
                 };
                 assert!(!clear(near.0, near.1), "{look} {from:?} {s}: the near edge shows menu");
                 assert!(clear(far.0, far.1), "{look} {from:?} {s}: the far edge is still empty");

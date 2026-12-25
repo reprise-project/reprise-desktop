@@ -23,7 +23,6 @@ use reprisekit::tr;
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
 use reprisefs::apps::AppEntry;
-use reprisekit::anim::UnrollFrom;
 use reprisekit::taskbar::{Edge, StartMenuDock};
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
@@ -419,19 +418,10 @@ pub struct Menu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opening {
     Fade,
-    Unroll(UnrollFrom),
+    Unroll(Edge),
 }
 
 /// For a bar on `edge`.
-pub(crate) fn unroll_from_bar(edge: Edge) -> UnrollFrom {
-    match edge {
-        Edge::Bottom => UnrollFrom::Bottom,
-        Edge::Top => UnrollFrom::Top,
-        Edge::Left => UnrollFrom::Left,
-        Edge::Right => UnrollFrom::Right,
-    }
-}
-
 /// A menu from the taskbar, or over the Start panel, keeps an auto-hidden bar shown while it is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuFrom {

@@ -1,10 +1,11 @@
 //! Glass caption buttons on the Rounded frame, drawn from the glass settings.
 
 use super::frame::{self, BAND, Under};
-use super::glyph::{self, Glyph};
+use super::glyph;
 use super::panel::Glass;
 use super::tint::{Recolour, Surface};
 use super::{SWATCHES, Settings};
+use crate::art::glyph::Glyph;
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops, centre, over, pack, rounded, smooth};
 use crate::style::{Layout, Part, PartImage, State};
