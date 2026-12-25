@@ -26,21 +26,25 @@ type Save = Box<dyn FnOnce() + Send>;
 static WRITER: LazyLock<Queue<Save>> =
     LazyLock::new(|| Queue::new("configwrite", |save: Save| save()));
 
-/// Queued for the writer thread: `repriseconf::edit`'s lock and the fsync block. Failures are
-/// logged; the live config already has the setting. An absent file is an empty one.
-pub fn save_value(path: &Path, key: repriseconf::Key, v: Value) {
+/// On the writer thread, as the file's lock and the sync block. The live config has the setting
+/// already, so a failure is only logged.
+fn save(
+    path: &Path,
+    what: String,
+    edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
+) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
-        let shown = v.to_string();
-        let saved = repriseconf::edit(&path, |text| set_value(text, key, v))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        let name = format!("{}.{}", key.table, key.name);
+        let saved = repriseconf::edit(&path, edit).map_err(|e| e.to_string()).and_then(|r| r);
         match saved {
-            Ok(_) => log::info!("config {}: saved {name} = {shown}", path.display()),
-            Err(e) => log::error!("config {}: {e}; {name} not saved", path.display()),
+            Ok(_) => log::info!("config {}: saved {what}", path.display()),
+            Err(e) => log::error!("config {}: {e}; {what} not saved", path.display()),
         }
     }));
+}
+
+pub fn save_value(path: &Path, key: repriseconf::Key, v: Value) {
+    save_values(path, vec![(key, Some(v))]);
 }
 
 pub fn save_flag(path: &Path, key: repriseconf::Key, on: bool) {
@@ -64,22 +68,13 @@ pub fn set_values(
 
 /// One write, so the config watch reads every key changed together.
 pub fn save_values(path: &Path, edits: Vec<(repriseconf::Key, Option<Value>)>) {
-    let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, |text| set_values(text, &edits))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        let names: Vec<String> = (edits.iter())
-            .map(|(k, v)| match v {
-                Some(v) => format!("{}.{} = {v}", k.table, k.name),
-                None => format!("{}.{} removed", k.table, k.name),
-            })
-            .collect();
-        match saved {
-            Ok(_) => log::info!("config {}: saved {}", path.display(), names.join(", ")),
-            Err(e) => log::error!("config {}: {e}; {} not saved", path.display(), names.join(", ")),
-        }
-    }));
+    let names: Vec<String> = (edits.iter())
+        .map(|(k, v)| match v {
+            Some(v) => format!("{}.{} = {v}", k.table, k.name),
+            None => format!("{}.{} removed", k.table, k.name),
+        })
+        .collect();
+    save(path, names.join(", "), move |text| set_values(text, &edits));
 }
 
 /// Keeps the old array's names this build does not know, so a later build's choices survive an OK
@@ -98,16 +93,7 @@ pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
 }
 
 pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
-    let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, |text| set_icons_off(text, &off))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        match saved {
-            Ok(_) => log::info!("config {}: saved taskbar.icons_off = {off:?}", path.display()),
-            Err(e) => log::error!("config {}: {e}; taskbar.icons_off not saved", path.display()),
-        }
-    }));
+    save(path, format!("taskbar.icons_off = {off:?}"), move |text| set_icons_off(text, &off));
 }
 
 /// Placed before the first table. Err when `text` is not TOML.
@@ -125,29 +111,13 @@ pub fn set_system_icons(text: &str, icons: &[String]) -> Result<String, String> 
 }
 
 pub fn save_system_icons(path: &Path, icons: Vec<String>) {
-    let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, |text| set_system_icons(text, &icons))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        match saved {
-            Ok(_) => log::info!("config {}: saved system_icons", path.display()),
-            Err(e) => log::error!("config {}: {e}; system_icons not saved", path.display()),
-        }
-    }));
+    save(path, "system_icons".into(), move |text| set_system_icons(text, &icons));
 }
 
 pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
-    let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, |text| repriseconf::startmenu::edit_text(text, &edit))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        match saved {
-            Ok(_) => log::info!("config {}: saved the Start menu: {edit:?}", path.display()),
-            Err(e) => log::warn!("config {}: {e}; {edit:?} not saved", path.display()),
-        }
-    }));
+    save(path, format!("the Start menu: {edit:?}"), move |text| {
+        repriseconf::startmenu::edit_text(text, &edit)
+    });
 }
 
 /// Only when `text` has no `[recycle_bin]` yet.
@@ -161,16 +131,7 @@ pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result
 
 /// An older session's setting moves out of the state file.
 pub fn save_recycle_bin(path: &Path, policy: reprisefs::bincap::Policy) {
-    let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, |text| set_recycle_bin(text, &policy))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        match saved {
-            Ok(_) => log::info!("config {}: saved recycle_bin", path.display()),
-            Err(e) => log::error!("config {}: {e}; recycle_bin not saved", path.display()),
-        }
-    }));
+    save(path, "recycle_bin".into(), move |text| set_recycle_bin(text, &policy));
 }
 
 /// Drops Always Open Here's rule for `app_id` and appends `rule`; hand-written rules stay. Err when
@@ -216,19 +177,9 @@ pub fn set_open_here(
 
 /// Always Open Here ticked (`Some`) or unticked.
 pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrules::WindowRule>) {
-    let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, |text| set_open_here(text, &app_id, rule.as_ref()))
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        match saved {
-            Ok(_) => log::info!("config {}: saved the window rule of {app_id:?}", path.display()),
-            Err(e) => log::error!(
-                "config {}: {e}; the window rule of {app_id:?} not saved",
-                path.display()
-            ),
-        }
-    }));
+    save(path, format!("the window rule of {app_id:?}"), move |text| {
+        set_open_here(text, &app_id, rule.as_ref())
+    });
 }
 
 /// Waits until every save queued before is written.

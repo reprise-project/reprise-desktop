@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+use toml::Value;
 
 /// From before `[recycle_bin]`: moved once into `config.toml` (`dialogview::take_saved`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -70,7 +71,7 @@ pub struct Persisted {
     /// Desktop file ids, newest first.
     pub launches: Vec<String>,
     /// Files, by desktop file id (`jumppins`).
-    pub jump_pins: BTreeMap<String, Vec<String>>,
+    pub jump_pins: crate::jumppins::JumpPins,
     /// The tray Customize dialog's choices, by tray item key.
     pub tray_icons: BTreeMap<String, crate::tray::Remembered>,
     /// Tray item keys left to right, as the user arranged them.
@@ -186,7 +187,7 @@ pub(crate) fn not_toml(text: &str) -> String {
 /// Every key that fails on its own (top-level, or one inside a table) is left at its default and
 /// returned with its error; Err ([`not_toml`]) only when `text` is not TOML.
 fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), String> {
-    use toml::{Table, Value};
+    use toml::Table;
     let mut table: Table = toml::from_str(text).map_err(|_| not_toml(text))?;
     let parse = |t: Table| -> Result<Persisted, String> {
         t.try_into().map_err(|e: toml::de::Error| e.to_string().trim_end().to_string())
@@ -213,21 +214,35 @@ fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), Strin
     Ok((parse(table)?, dropped))
 }
 
+/// Queues a write of `keys`, the rest of the file as it is; none when TOML cannot hold one.
+fn save<const N: usize>(keys: [(&str, Result<Value, toml::ser::Error>); N]) {
+    let keys = keys.into_iter().map(|(key, v)| Ok((key.to_string(), v?)));
+    match keys.collect::<Result<toml::Table, toml::ser::Error>>() {
+        Ok(keys) => {
+            let path = path();
+            run_in_order(move || patch(&path, keys));
+        }
+        Err(e) => log::warn!("could not serialize: {e}"),
+    }
+}
+
 /// `from` is the stamp of the `desktop_positions` the cells came from.
 pub fn save_desktop(
-    arrange: (bool, crate::desktop::ArrangeBy),
+    (auto_arrange, sort): (bool, crate::desktop::ArrangeBy),
     positions: &BTreeMap<String, (i32, i32)>,
     screens: &BTreeMap<String, crate::outputset::MonitorId>,
     from: &str,
 ) {
-    let path = path();
-    let keys = desktop_keys(arrange, positions, screens, from);
-    run_in_order(move || patch(&path, keys));
+    save([
+        ("auto_arrange", Ok(auto_arrange.into())),
+        ("desktop_sort", Value::try_from(sort)),
+        ("desktop_cells", Value::try_from(positions)),
+        ("desktop_screens", Value::try_from(screens)),
+        ("desktop_cells_from", Ok(from.into())),
+    ]);
 }
 
-/// Queue a write of the apps, tab groups and snap groups the session ended with (`session`,
-/// `session_tabs`, `session_snaps`, and the `session_salt` of their title marks), leaving every
-/// other key as it is.
+/// The apps, tab groups and snap groups the session ended with, and the salt of their title marks.
 pub fn save_session(
     _: Read,
     salt: crate::session::TitleSalt,
@@ -235,69 +250,39 @@ pub fn save_session(
     tabs: &[crate::session::SavedTabs],
     snaps: &[crate::sessionsnap::SavedSnap],
 ) {
-    let path = path();
-    let keys = session_keys(salt, apps, tabs, snaps);
-    run_in_order(move || patch(&path, keys));
+    save([
+        ("session", Value::try_from(apps)),
+        ("session_tabs", Value::try_from(tabs)),
+        ("session_snaps", Value::try_from(snaps)),
+        ("session_salt", Ok(String::from(salt).into())),
+    ]);
 }
 
 pub fn save_screen_locked(locked: bool) {
     #[cfg(test)]
     SCREEN_LOCKED.set(Some(locked));
-    let path = path();
-    let keys = toml::Table::from_iter([("screen_locked".to_string(), locked.into())]);
-    run_in_order(move || patch(&path, keys));
+    save([("screen_locked", Ok(locked.into()))]);
 }
 
 pub fn save_session_restoring(on: bool) {
-    let path = path();
-    let keys = toml::Table::from_iter([("session_restoring".to_string(), on.into())]);
-    run_in_order(move || patch(&path, keys));
+    save([("session_restoring", Ok(on.into()))]);
 }
 
 /// None, or a name that is not UTF-8, takes the key out.
 pub fn save_slideshow_picture(picture: Option<&Path>) {
-    let path = path();
     let key = repriseconf::SLIDESHOW_PICTURE;
     match picture.and_then(Path::to_str) {
-        Some(p) => {
-            let keys = toml::Table::from_iter([(key.to_string(), p.into())]);
-            run_in_order(move || patch(&path, keys));
-        }
-        None => run_in_order(move || unpatch(&path, key)),
+        Some(p) => save([(key, Ok(p.into()))]),
+        None => drop_key(key),
     }
 }
 
 pub fn save_color_filter_last(name: &str) {
-    let path = path();
-    let keys = toml::Table::from_iter([("color_filter_last".to_string(), name.into())]);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn session_keys(
-    salt: crate::session::TitleSalt,
-    apps: &[crate::session::SavedApp],
-    tabs: &[crate::session::SavedTabs],
-    snaps: &[crate::sessionsnap::SavedSnap],
-) -> toml::Table {
-    match (toml::Value::try_from(apps), toml::Value::try_from(tabs), toml::Value::try_from(snaps)) {
-        (Ok(a), Ok(t), Ok(n)) => toml::Table::from_iter([
-            ("session".to_string(), a),
-            ("session_tabs".to_string(), t),
-            ("session_snaps".to_string(), n),
-            ("session_salt".to_string(), String::from(salt).into()),
-        ]),
-        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
-            log::warn!("state: could not serialize the session: {e}");
-            toml::Table::new()
-        }
-    }
+    save([("color_filter_last", Ok(name.into()))]);
 }
 
 pub fn save_dialogs(_: Read, run_history: &[String]) {
-    let path = path();
-    let history = toml::Value::Array(run_history.iter().map(|c| c.as_str().into()).collect());
-    let keys = toml::Table::from_iter([("run_history".to_string(), history)]);
-    run_in_order(move || patch(&path, keys));
+    save([("run_history", Value::try_from(run_history))]);
 }
 
 /// Takes out a top-level key this build no longer keeps here.
@@ -324,71 +309,30 @@ fn unpatch(path: &Path, name: &str) {
 }
 
 pub fn save_start(_: Read, l: &crate::launches::Launches) {
-    let path = path();
-    let keys = start_keys(l);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn start_keys(l: &crate::launches::Launches) -> toml::Table {
-    let list = |v: &[reprisefs::apps::DesktopId]| {
-        toml::Value::Array(v.iter().map(|s| s.as_str().into()).collect())
+    let list = |v: &[reprisefs::apps::DesktopId]| -> Value {
+        v.iter().map(|id| id.as_str()).collect::<Vec<_>>().into()
     };
-    toml::Table::from_iter([
-        ("start_pins".to_string(), list(&l.pins)),
-        ("start_browser_unpinned".to_string(), l.browser_unpinned.into()),
-        ("launches".to_string(), list(&l.recent)),
-    ])
+    save([
+        ("start_pins", Ok(list(&l.pins))),
+        ("start_browser_unpinned", Ok(l.browser_unpinned.into())),
+        ("launches", Ok(list(&l.recent))),
+    ]);
 }
 
 pub fn save_jump_pins(_: Read, pins: &crate::jumppins::JumpPins) {
-    let path = path();
-    let keys = jump_pins_keys(pins);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn jump_pins_keys(pins: &crate::jumppins::JumpPins) -> toml::Table {
-    let files = |v: &[String]| toml::Value::Array(v.iter().map(|f| f.as_str().into()).collect());
-    let table: toml::Table = (pins.saved().iter()).map(|(id, v)| (id.clone(), files(v))).collect();
-    toml::Table::from_iter([("jump_pins".to_string(), table.into())])
+    save([("jump_pins", Value::try_from(pins))]);
 }
 
 pub fn save_tray_icons(_: Read, choices: &BTreeMap<String, crate::tray::Remembered>) {
-    let path = path();
-    let keys = tray_icons_keys(choices);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn tray_icons_keys(choices: &BTreeMap<String, crate::tray::Remembered>) -> toml::Table {
-    match toml::Table::try_from(choices) {
-        Ok(t) => toml::Table::from_iter([("tray_icons".to_string(), t.into())]),
-        Err(e) => {
-            log::warn!("state: could not serialize the tray choices: {e}");
-            toml::Table::new()
-        }
-    }
+    save([("tray_icons", Value::try_from(choices))]);
 }
 
 pub fn save_tray_order(_: Read, order: &crate::tray::Order) {
-    let path = path();
-    let keys = tray_order_keys(order);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn tray_order_keys(order: &crate::tray::Order) -> toml::Table {
-    let row = order.keys().iter().map(|k| k.as_str().into()).collect();
-    toml::Table::from_iter([("tray_row".to_string(), toml::Value::Array(row))])
+    save([("tray_row", Value::try_from(order.keys()))]);
 }
 
 pub fn save_system_names(names: &BTreeMap<String, String>) {
-    let path = path();
-    let keys = system_names_keys(names);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn system_names_keys(names: &BTreeMap<String, String>) -> toml::Table {
-    let names: toml::Table =
-        names.iter().map(|(k, v)| (k.clone(), toml::Value::String(v.clone()))).collect();
-    toml::Table::from_iter([("system_icon_names".to_string(), names.into())])
+    save([("system_icon_names", Value::try_from(names))]);
 }
 
 /// The same in every build: FNV-1a over the entries in key order, in hex.
@@ -414,54 +358,12 @@ impl Persisted {
     }
 }
 
-fn desktop_keys(
-    (auto_arrange, sort): (bool, crate::desktop::ArrangeBy),
-    positions: &BTreeMap<String, (i32, i32)>,
-    screens: &BTreeMap<String, crate::outputset::MonitorId>,
-    from: &str,
-) -> toml::Table {
-    let screens: toml::Table = (screens.iter())
-        .map(|(name, id)| (name.clone(), toml::Value::String(id.0.clone())))
-        .collect();
-    let cells: toml::Table = positions
-        .iter()
-        .map(|(name, &(col, row))| {
-            let cell = toml::Value::Array(vec![col.into(), row.into()]);
-            (name.clone(), cell)
-        })
-        .collect();
-    toml::Table::from_iter([
-        ("auto_arrange".to_string(), auto_arrange.into()),
-        ("desktop_sort".to_string(), sort_key(sort)),
-        ("desktop_cells".to_string(), cells.into()),
-        ("desktop_screens".to_string(), screens.into()),
-        ("desktop_cells_from".to_string(), from.into()),
-    ])
-}
-
-fn sort_key(sort: crate::desktop::ArrangeBy) -> toml::Value {
-    toml::Value::try_from(sort).unwrap_or_else(|e| {
-        log::warn!("state: could not serialize the desktop sort: {e}");
-        "name".into()
-    })
-}
-
 pub fn save_taskbar(_: Read, locked: bool, bands: Bands, quick_shown: bool) {
-    let path = path();
-    let keys = taskbar_keys(locked, bands, quick_shown);
-    run_in_order(move || patch(&path, keys));
-}
-
-fn taskbar_keys(locked: bool, bands: Bands, quick_shown: bool) -> toml::Table {
-    let bands = toml::Value::try_from(bands).unwrap_or_else(|e| {
-        log::warn!("state: could not serialize the bands: {e}");
-        toml::Table::new().into()
-    });
-    toml::Table::from_iter([
-        ("taskbar_locked".to_string(), locked.into()),
-        ("bands".to_string(), bands),
-        ("quicklaunch_shown".to_string(), quick_shown.into()),
-    ])
+    save([
+        ("taskbar_locked", Ok(locked.into())),
+        ("bands", Value::try_from(bands)),
+        ("quicklaunch_shown", Ok(quick_shown.into())),
+    ]);
 }
 
 /// The saved files the start could neither read nor move aside (`startread::or_lasting`).
@@ -798,9 +700,8 @@ mod tests {
                 },
             ),
         ]);
-        let p = path.clone();
-        let c = choices.clone();
-        run_in_order(move || patch(&p, tray_icons_keys(&c)));
+        OWN_PATH.set(Some(path.clone()));
+        save_tray_icons(Read(()), &choices);
         flush();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[tray_icons.nm-applet]"), "{text}");
@@ -819,8 +720,8 @@ mod tests {
         assert!(load_from(&path).tray_row.is_empty());
         let mut order = crate::tray::Order::new(vec!["nm-applet".into(), "reprise-sound".into()]);
         order.move_key("reprise-sound", Some("nm-applet"), None);
-        let p = path.clone();
-        run_in_order(move || patch(&p, tray_order_keys(&order)));
+        OWN_PATH.set(Some(path.clone()));
+        save_tray_order(Read(()), &order);
         flush();
         let back = load_from(&path);
         assert_eq!(back.tray_row, ["reprise-sound", "nm-applet"]);
@@ -876,8 +777,8 @@ mod tests {
             columns: true,
             bands: vec![(2.0, 1), (1.0, 2)],
         }];
-        let (p, a, t, n) = (path.clone(), apps.clone(), tabs.clone(), snaps.clone());
-        run_in_order(move || patch(&p, session_keys(salt, &a, &t, &n)));
+        OWN_PATH.set(Some(path.clone()));
+        save_session(Read(()), salt, &apps, &tabs, &snaps);
         flush();
         let back = load_from(&path);
         assert_eq!(back.session, apps);
@@ -927,8 +828,9 @@ title = "secret page"
         assert_eq!((old.session_tabs.len(), old.session_snaps.len()), (1, 1));
         assert_eq!(old.session_salt, None);
         let salt = crate::session::TitleSalt::default();
-        let keys = session_keys(salt, &old.session, &old.session_tabs, &old.session_snaps);
-        patch(&path, keys);
+        OWN_PATH.set(Some(path.clone()));
+        save_session(Read(()), salt, &old.session, &old.session_tabs, &old.session_snaps);
+        flush();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("secret"), "{text}");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -946,15 +848,12 @@ title = "secret page"
         )
         .unwrap();
         let cells = BTreeMap::from([("Reports".to_string(), (2, 1))]);
-        let p = path.clone();
-        let c = cells.clone();
         let sort = crate::desktop::ArrangeBy::Modified;
         let screens = BTreeMap::from([("Reports".to_string(), "Reprise|Test|7".into())]);
-        let s = screens.clone();
-        run_in_order(move || patch(&p, desktop_keys((true, sort), &c, &s, "0")));
+        OWN_PATH.set(Some(path.clone()));
+        save_desktop((true, sort), &cells, &screens, "0");
         let names = BTreeMap::from([("documents".to_string(), "Papers".to_string())]);
-        let (p, n) = (path.clone(), names.clone());
-        run_in_order(move || patch(&p, system_names_keys(&n)));
+        save_system_names(&names);
         flush();
         let back = load_from(&path);
         assert!(back.auto_arrange);
@@ -1052,9 +951,8 @@ title = "secret page"
             browser: None,
             browser_unpinned: true,
         };
-        let p = path.clone();
-        let keys = start_keys(&l);
-        run_in_order(move || patch(&p, keys));
+        OWN_PATH.set(Some(path.clone()));
+        save_start(Read(()), &l);
         flush();
         let back = load_from(&path);
         assert_eq!(back.start_pins, ["a.desktop"]);
@@ -1076,11 +974,11 @@ title = "secret page"
         std::fs::write(&path, "run_history = [\"calc\"]\n").unwrap();
         let mut pins = crate::jumppins::JumpPins::default();
         pins.pin("org.reprise.Notepad.desktop", Path::new("/home/u/todo.txt"));
-        let (p, keys) = (path.clone(), jump_pins_keys(&pins));
-        run_in_order(move || patch(&p, keys));
+        OWN_PATH.set(Some(path.clone()));
+        save_jump_pins(Read(()), &pins);
         flush();
         let back = load_from(&path);
-        assert_eq!(crate::jumppins::JumpPins::from_saved(&back.jump_pins), pins);
+        assert_eq!(back.jump_pins, pins);
         assert_eq!(back.run_history, ["calc"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1091,8 +989,8 @@ title = "secret page"
         let path = dir.join("state.toml");
         std::fs::write(&path, "auto_arrange = true\n").unwrap();
         let bands = Bands { tasks_first: true, first_width: Some(425) };
-        let p = path.clone();
-        run_in_order(move || patch(&p, taskbar_keys(false, bands, false)));
+        OWN_PATH.set(Some(path.clone()));
+        save_taskbar(Read(()), false, bands, false);
         flush();
         let back = load_from(&path);
         assert_eq!(back.taskbar_locked, Some(false));
