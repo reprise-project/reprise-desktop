@@ -133,12 +133,7 @@ impl AppChooser {
             log::info!("UpdateChoices for {handle}: no chooser up");
             return Ok(());
         };
-        match toml::to_string(&Update { choices }) {
-            Ok(doc) => {
-                let _ = tx.send(doc);
-            }
-            Err(e) => log::warn!("UpdateChoices: {e}"),
-        }
+        let _ = tx.send(toml::to_string(&Update { choices }).expect("strings, numbers and lists"));
         Ok(())
     }
 }

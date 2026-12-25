@@ -41,7 +41,6 @@ impl Picture {
         if file.exists() {
             return Ok(false);
         }
-        std::fs::create_dir_all(file.parent().unwrap_or(file))?;
         crate::ops::write_atomic(file, &self.png).map(|()| true)
     }
 }

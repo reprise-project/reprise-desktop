@@ -84,14 +84,7 @@ pub enum Answer {
 
 /// `child` was spawned with piped stdin and stdout. Blocks until it exits, and reaps it.
 pub fn exchange(child: &mut Child, input: &Input) -> Answer {
-    let text = match toml::to_string(input) {
-        Ok(t) => t,
-        Err(e) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Answer::Failed(format!("input: {e}"));
-        }
-    };
+    let text = toml::to_string(input).expect("strings, numbers and lists");
     let wrote = match child.stdin.take() {
         Some(mut stdin) => stdin.write_all(text.as_bytes()),
         None => Err(std::io::ErrorKind::BrokenPipe.into()),

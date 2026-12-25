@@ -97,10 +97,8 @@ fn lines(bytes: &[u8]) -> impl DoubleEndedIterator<Item = Line> {
 fn text<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Vec<u8> {
     let mut out = Vec::new();
     for line in lines {
-        if let Ok(json) = serde_json::to_vec(line) {
-            out.push(b'\n');
-            out.extend(json);
-        }
+        out.push(b'\n');
+        out.extend(serde_json::to_vec(line).expect("strings, numbers and lists"));
     }
     out
 }

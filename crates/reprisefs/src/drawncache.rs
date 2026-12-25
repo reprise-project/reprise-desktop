@@ -42,7 +42,6 @@ pub fn load(dir: &Path, name: &str, w: u32, h: u32) -> Option<Vec<u32>> {
 }
 
 pub fn store(dir: &Path, name: &str, w: u32, h: u32, pixels: &[u32]) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
     let mut bytes = Vec::with_capacity(HEADER + pixels.len() * 3);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&w.to_le_bytes());

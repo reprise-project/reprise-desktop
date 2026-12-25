@@ -83,7 +83,6 @@ fn add_in(data: &Path, file: &Path) -> io::Result<Added> {
     let from = apps::label_value(&file.to_string_lossy());
     let keys = [("MimeType", None), (ADDED_FROM, Some(from.as_str()))];
     let text = crate::meta::with_entry_keys(&text, &keys);
-    std::fs::create_dir_all(data.join("applications"))?;
     crate::ops::write_atomic(&entry_path(data, file), text.as_bytes())?;
     let categories: Vec<&str> = categories.iter().map(String::as_str).collect();
     Ok(Added {

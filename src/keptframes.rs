@@ -136,9 +136,6 @@ impl KeptFrames {
             if crate::state::held(&path) {
                 return;
             }
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
             if let Err(e) = repriseconf::write_atomic(&path, &text) {
                 log::warn!("window frames: could not write {}: {e}", path.display());
             }

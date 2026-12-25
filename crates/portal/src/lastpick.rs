@@ -44,13 +44,7 @@ fn save_to(p: &Path, app_id: &str, t: &Target) {
     let _held = lock(&SAVE);
     let mut map = read(p);
     map.insert(app_id.to_string(), encode(t));
-    let text = match toml::to_string(&map) {
-        Ok(t) => t,
-        Err(e) => {
-            log::warn!("lastpick: {e}");
-            return;
-        }
-    };
+    let text = toml::to_string(&map).expect("strings, numbers and lists");
     if let Err(e) = reprisefs::ops::write_atomic(p, text.as_bytes()) {
         log::warn!("lastpick: {}: {e}", p.display());
     }
