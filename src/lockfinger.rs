@@ -527,52 +527,34 @@ pub(crate) mod tests {
         }
     }
 
-    /// Accepts only "hunter2", "123456" and "4321".
-    struct TwoPrompts;
+    /// Accepts only the password it holds, "123456" and "4321".
+    struct TwoPrompts(String);
     impl Verifier for TwoPrompts {
         fn verify(&self, user: &str, password: &str, ask: &mut lock::Ask<'_>) -> Verdict {
             assert_eq!(user, "someone");
             let code = ask("Verification code:", true);
             let pin = ask("PIN:", false);
-            match (
-                password,
-                code.as_deref().map(String::as_str),
-                pin.as_deref().map(String::as_str),
-            ) {
-                ("hunter2", Some("123456"), Some("4321")) => Ok(lock::Passed::Current),
-                _ => Err(Vec::new()),
+            let answers = [code, pin].map(|a| a.map(|a| a.to_string()));
+            if password == self.0 && answers == [Some("123456".into()), Some("4321".into())] {
+                Ok(lock::Passed::Current)
+            } else {
+                Err(Vec::new())
             }
         }
     }
 
     #[test]
     fn each_further_prompt_goes_out_and_takes_the_next_line_as_its_answer() {
+        let verifier = TwoPrompts("hunter2".into());
         let mut out = Vec::new();
-        password_conversation(&TwoPrompts, "someone", &b"hunter2\n123456\n4321\n"[..], &mut out);
+        password_conversation(&verifier, "someone", &b"hunter2\n123456\n4321\n"[..], &mut out);
         assert_eq!(String::from_utf8(out).unwrap(), "?? Verification code:\n? PIN:\n= 0\n");
         let mut out = Vec::new();
-        password_conversation(&TwoPrompts, "someone", &b"hunter2\n123456\n"[..], &mut out);
+        password_conversation(&verifier, "someone", &b"hunter2\n123456\n"[..], &mut out);
         assert!(
             String::from_utf8(out).unwrap().ends_with("? PIN:\n= 7\n"),
             "a prompt past the end of stdin has no answer"
         );
-    }
-
-    /// Takes a password of `lock::INPUT_CAPACITY` bytes, then "123456" and "4321".
-    struct LongPassword;
-    impl Verifier for LongPassword {
-        fn verify(&self, _: &str, password: &str, ask: &mut lock::Ask<'_>) -> Verdict {
-            let code = ask("Verification code:", true);
-            let pin = ask("PIN:", false);
-            match (
-                password.len(),
-                code.as_deref().map(String::as_str),
-                pin.as_deref().map(String::as_str),
-            ) {
-                (lock::INPUT_CAPACITY, Some("123456"), Some("4321")) => Ok(lock::Passed::Current),
-                _ => Err(Vec::new()),
-            }
-        }
     }
 
     #[test]
@@ -602,7 +584,8 @@ pub(crate) mod tests {
         let mut input = vec![b'p'; lock::INPUT_CAPACITY];
         input.extend_from_slice(b"\n123456\n4321\n");
         let mut out = Vec::new();
-        password_conversation(&LongPassword, "someone", &input[..], &mut out);
+        let verifier = TwoPrompts("p".repeat(lock::INPUT_CAPACITY));
+        password_conversation(&verifier, "someone", &input[..], &mut out);
         assert!(String::from_utf8(out).unwrap().ends_with("= 0\n"));
     }
 
