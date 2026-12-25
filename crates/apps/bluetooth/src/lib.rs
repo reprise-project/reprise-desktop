@@ -1147,11 +1147,6 @@ impl repriseapp::Extended for BtApp {
         matches!(win, PAIR | OFFER)
     }
 
-    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let d = self.pair.as_mut().filter(|_| win == PAIR);
-        d.is_some_and(|d| repriseapp::keys::form_holds_back(&mut d.form, ev))
-    }
-
     fn emergency(&mut self) {
         self.leave();
     }

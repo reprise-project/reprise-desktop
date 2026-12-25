@@ -1034,12 +1034,6 @@ impl repriseapp::Extended for DrivesApp {
         true
     }
 
-    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let unlock = self.unlock_win();
-        let u = self.unlock.as_mut().filter(|_| win == unlock);
-        u.is_some_and(|u| repriseapp::keys::form_holds_back(&mut u.form, ev))
-    }
-
     fn flyout(&self) -> Option<repriseapp::Flyout> {
         self.flyout.as_ref().map(|f| repriseapp::Flyout {
             id: FLYOUT,

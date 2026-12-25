@@ -38,7 +38,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{dialog_input, form_holds_back, has_password_field, sheet_dialog_input};
+use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{
@@ -1836,15 +1836,6 @@ impl repriseapp::Extended for NetApp {
 
     fn hidden(&self) -> bool {
         self.hidden
-    }
-
-    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let form = match win {
-            KEY => self.key.as_mut().map(|k| &mut k.form),
-            EAP => self.eap.as_mut().map(|d| &mut d.form),
-            _ => None,
-        };
-        form.is_some_and(|f| form_holds_back(f, ev))
     }
 
     fn takes_password(&self, win: WinId) -> bool {

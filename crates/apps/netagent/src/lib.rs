@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use repriseapp::keys::{dialog_input, form_holds_back};
+use repriseapp::keys::dialog_input;
 use repriseapp::{App, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form;
@@ -369,11 +369,6 @@ impl repriseapp::Extended for NetAgent {
     /// A box is a dialog of its own, with no Minimize: NetworkManager waits on it.
     fn caption(&self, _win: WinId) -> repriseapp::Caption {
         repriseapp::Caption::Fixed
-    }
-
-    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let b = self.shown.as_mut().filter(|(id, _)| win == box_win(*id));
-        b.is_some_and(|(_, b)| form_holds_back(b.form_mut(), ev))
     }
 
     fn takes_password(&self, win: WinId) -> bool {
