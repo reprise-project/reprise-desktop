@@ -643,7 +643,7 @@ fn validate_refuses_a_snap_layout_the_compositor_would() {
 
 #[test]
 fn every_compositor_action_bound_in_the_file_lets_apply_through() {
-    for (id, _) in repriseconf::keybind::ACTION_NAMES {
+    for (id, ..) in repriseconf::keybind::ACTION_NAMES {
         let s = load(&format!("[[keybinds]]\nkeys = \"Super+F9\"\naction = \"{id}\"\n"));
         assert!(s.shortcuts.iter().any(|sc| sc.action == *id), "{id} loads");
         assert_eq!(validate(&s, &s), Ok(()), "{id}");
