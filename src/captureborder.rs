@@ -648,9 +648,7 @@ mod tests {
         assert!(!up(&h), "a share joining it takes the balloon down");
         app.ext_end(&mut h, call);
         assert!(!up(&h), "held a moment longer");
-        h.until("the balloon comes back", |s| {
-            crate::notifyview::balloon_up(s)
-        });
+        h.until("the balloon comes back", crate::notifyview::balloon_up);
         rdp.ext_end(&mut h, remote);
         assert!(up(&h), "the remote client leaving takes nothing down");
     }

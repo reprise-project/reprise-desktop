@@ -89,10 +89,11 @@ fn last_error() -> String {
     // SAFETY: dlerror returns null or a C string that lives until the next dl call.
     let e = unsafe { libc::dlerror() };
     match NonNull::new(e) {
-        // SAFETY: as above, copied at once.
-        Some(e) => unsafe { CStr::from_ptr(e.as_ptr().cast::<c_char>()) }
-            .to_string_lossy()
-            .into_owned(),
+        Some(e) => {
+            // SAFETY: as above, copied at once.
+            let e = unsafe { CStr::from_ptr(e.as_ptr().cast::<c_char>()) };
+            e.to_string_lossy().into_owned()
+        }
         None => "libde265 does not load".into(),
     }
 }
