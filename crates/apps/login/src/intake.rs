@@ -51,6 +51,13 @@ pub struct Retry {
     pub within: Duration,
 }
 
+/// Whether `uid`'s hand-over server runs, which its unit's cgroup tells.
+pub fn serving(uid: u32) -> bool {
+    reprisebus::appslice::user_slice("", uid, Path::new("/sys/fs/cgroup"))
+        .join("reprise-rdp-handover.service")
+        .exists()
+}
+
 pub async fn open(uid: u32) -> io::Result<UnixStream> {
     open_at(&Path::new(RUNTIME).join(uid.to_string()), uid).await
 }
@@ -372,7 +379,7 @@ impl Links {
         self.open_with(uid, retry);
     }
 
-    /// Opens `uid`'s lost link again, answered like [`Links::open`].
+    /// [`Links::open`] for a session that may have a client.
     pub fn reopen(&self, uid: u32) {
         self.open_with(uid, self.reopen);
     }
@@ -760,6 +767,7 @@ pub(crate) mod tests {
     use tokio::sync::mpsc::Receiver;
 
     use super::*;
+    use crate::daemon::HANDOVER_DEADLINE;
     use crate::ipc;
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -1223,7 +1231,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_reopen_tries_every_reopen_retry_until_reopen_for_then_is_lost() {
+    async fn a_reopen_tries_for_longer_than_a_login_waits_then_is_lost() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -1236,15 +1244,16 @@ pub(crate) mod tests {
                         Box::pin(async { Err(io::ErrorKind::NotFound.into()) })
                     })
                 };
-                let retry =
-                    Retry { every: Duration::from_millis(100), within: Duration::from_millis(450) };
-                let links = Links::new(tx, open, WAIT).reopening(retry);
+                let links = Links::new(tx, open, HANDOVER_DEADLINE);
                 let uid = own_uid();
                 let asked = Instant::now();
                 links.reopen(uid);
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-                assert_eq!(asked.elapsed(), Duration::from_millis(400));
-                assert_eq!(tries.get(), 5, "one try every 100 ms until 450 ms");
+                assert_eq!(rx.recv().await, Some(Input::IntakeLost { uid }));
+                assert!(
+                    asked.elapsed() > 3 * HANDOVER_DEADLINE,
+                    "a client's session is given longer than a login's wait"
+                );
+                assert_eq!(tries.get(), 30, "one try a second");
             })
             .await;
     }

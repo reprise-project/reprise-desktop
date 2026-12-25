@@ -271,25 +271,6 @@ fn a_user_taken_out_of_the_remote_group_leaves_the_front_when_the_group_file_is_
     );
 }
 
-#[test]
-fn a_session_look_up_that_disagrees_with_the_front_s_list_reads_the_group_again_after_the_round() {
-    let mut run = anna_recovered(enabled(), "c1", Mode::Login.service());
-    let anna = stored("anna", ANNA, "Remote1!");
-    run.d.set_remote_passwords(vec![anna.clone()]);
-    run.on(Input::FrontLinked);
-    run.on(Input::Front(FrontRequest::Hello));
-    assert_eq!(
-        run.on(link_member(ANNA, Some(ANNA), true)),
-        [Effect::OpenIntake { uid: ANNA }],
-        "round 1 is in flight"
-    );
-    assert_eq!(
-        run.on(listed(&anna, 1, Some(ANNA), true)),
-        [nla_users(&[&anna]), listed_look_up(&anna, 2)]
-    );
-    assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), []);
-}
-
 /// Rounds of group look-ups `effects` start, by generation.
 fn rounds(effects: &[Effect]) -> BTreeSet<u32> {
     (effects.iter())

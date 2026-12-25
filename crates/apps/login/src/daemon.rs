@@ -300,7 +300,8 @@ pub enum Effect {
     Inhibit(Inhibit),
     /// Starts, restarts or stops the front's unit.
     Front(FrontUnit),
-    /// Opens `uid`'s lost link again, retrying for a while, answered like `OpenIntake`.
+    /// `OpenIntake` for a session that may have a client, counted as gone only once the link
+    /// stays shut for longer than a login waits: after a loss, or at a restart.
     ReopenIntake {
         uid: u32,
     },
@@ -538,9 +539,6 @@ pub struct Daemon {
     after_orphans: AfterOrphans,
     /// The background sessions' ids as the last run of the daemon left them, if it did.
     background_before: Option<BTreeSet<String>>,
-    /// The ids of the sessions the last run of the daemon counted a client in, each kept only
-    /// until recovery passes it over or the link it opened first reports.
-    viewed_before: BTreeSet<String>,
     /// seat0 showed no session logind described when `recover` ran.
     seat_empty: bool,
     /// The session seat0 last showed and its VT.
@@ -591,7 +589,6 @@ impl Daemon {
             orphans: Vec::new(),
             after_orphans: AfterOrphans::Nothing,
             background_before: None,
-            viewed_before: BTreeSet::new(),
             seat_empty: false,
             shown: None,
             notice: None,
@@ -620,24 +617,9 @@ impl Daemon {
         (self.sessions.iter()).filter(|e| e.background).map(|e| e.id.clone()).collect()
     }
 
-    /// The last run's [`Daemon::background_ids`], for `recover` and sessions read late.
+    /// The last run's [`Daemon::background_ids`], for `recover`.
     pub fn background_before(&mut self, ids: Option<BTreeSet<String>>) {
         self.background_before = ids;
-    }
-
-    /// The sessions whose hand-over server counts a client, and those linked at recovery that
-    /// have not reported yet: the next run links them while remote logins are off.
-    pub fn viewed_ids(&self) -> BTreeSet<String> {
-        (self.sessions.iter())
-            .filter(|e| self.remote.viewers.contains_key(&e.uid))
-            .map(|e| e.id.clone())
-            .chain(self.viewed_before.iter().cloned())
-            .collect()
-    }
-
-    /// The last run's [`Daemon::viewed_ids`], for `recover` and sessions read late.
-    pub fn viewed_before(&mut self, ids: Option<BTreeSet<String>>) {
-        self.viewed_before = ids.unwrap_or_default();
     }
 
     /// Whether logind's removal of session `id` changes anything here.
@@ -683,11 +665,9 @@ impl Daemon {
                 out.push(Effect::TerminateSession(s.id));
             }
         }
-        self.open_intakes(&mut out);
-        let sessions = &self.sessions;
-        let linked = |id: &String| sessions.by_id(id).is_some_and(|e| !e.background);
-        let enabled = self.config.remote.enabled;
-        (self.viewed_before).retain(|id| !enabled && linked(id));
+        for e in self.sessions.iter().filter(|e| e.background) {
+            out.push(Effect::ReopenIntake { uid: e.uid });
+        }
         self.update_inhibit(&mut out);
         out
     }
@@ -858,9 +838,6 @@ impl Daemon {
             }
             Input::Member { key: LookUpKey::Admin(worker), uid, member, .. } => {
                 self.admin_member(now, worker, uid, member, &mut out)
-            }
-            Input::Member { key: LookUpKey::Link(uid), uid: found, member, failed } => {
-                self.link_member(uid, found, member, failed, &mut out)
             }
             Input::Member {
                 key: LookUpKey::Listed { uid, generation },
@@ -1734,7 +1711,6 @@ impl Daemon {
         if self.orphans.iter().any(|o| o.id == id) {
             return self.orphan_gone(world, id, seat_active, out);
         }
-        self.viewed_before.remove(id);
         let Some(entry) = self.sessions.remove(id) else {
             // Likely a timed-out worker's session, leaving its VT on screen; or a text login
             // seat0 showed while this daemon had only background sessions or none.

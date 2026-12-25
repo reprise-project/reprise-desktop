@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use reprise_login::accountipc::{self, Replies};
 use reprise_login::atomic;
-use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
+use reprise_login::backgrounds::{self, BACKGROUNDS};
 use reprise_login::config;
 use reprise_login::daemon::{
     Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Inhibit, Input, Job, LogindSession, LookUpKey,
@@ -214,7 +214,6 @@ async fn run() -> Result<(), String> {
     let taker = logind.clone();
     let mut daemon = Daemon::new(config, remembered);
     daemon.background_before(backgrounds::load(Path::new(BACKGROUNDS)));
-    daemon.viewed_before(backgrounds::load(Path::new(VIEWED)));
     let (passwords, dropped) = match remotepw::load(Path::new(STORE)) {
         Ok(loaded) => {
             let stored = loaded.len();
@@ -253,7 +252,6 @@ async fn run() -> Result<(), String> {
         links: Links::new(input.clone(), opener, HANDOVER_DEADLINE),
         timers: Timers::default(),
         backgrounds: backgrounds::Saved::default(),
-        viewed: backgrounds::Saved::default(),
         inhibitor: logind::inhibitor(Rc::new(move |what, why| {
             let l = taker.clone();
             Box::pin(async move { l.inhibit(what, why).await })
@@ -262,6 +260,7 @@ async fn run() -> Result<(), String> {
     let world = read_world(&logind, &mut rt.users).await;
     // No event may come in between: a removal handled before `start` could leave VT 1 empty.
     let mut effects = rt.daemon.recover(found, seat_active.as_deref());
+    effects.extend(rt.daemon.link_served(intake::serving));
     let recovered = rt.daemon.session_uids().into_keys().map(Effect::FollowLeader);
     effects.extend(recovered);
     effects.extend(rt.daemon.start(&world));
@@ -290,7 +289,7 @@ async fn run() -> Result<(), String> {
     rt.run_effects(effects);
     rt.run_effects(rewrite);
     rt.sync_gate();
-    rt.save_session_lists();
+    rt.save_backgrounds();
 
     loop {
         let event = tokio::select! {
@@ -598,7 +597,6 @@ struct Runtime {
     links: Links,
     timers: Timers,
     backgrounds: backgrounds::Saved,
-    viewed: backgrounds::Saved,
     inhibitor: watch::Sender<Inhibit>,
 }
 
@@ -653,7 +651,7 @@ impl Runtime {
         let effects = self.daemon.handle(Instant::now(), world, input);
         self.run_effects(effects);
         self.sync_gate();
-        self.save_session_lists();
+        self.save_backgrounds();
     }
 
     async fn exited(&mut self, exit: Exited) {
@@ -698,11 +696,9 @@ impl Runtime {
     }
 
     /// On the loop, as /run is tmpfs.
-    fn save_session_lists(&mut self) {
+    fn save_backgrounds(&mut self) {
         let ids = self.daemon.background_ids();
         self.backgrounds.sync(Path::new(BACKGROUNDS), ids);
-        let ids = self.daemon.viewed_ids();
-        self.viewed.sync(Path::new(VIEWED), ids);
     }
 
     fn sync_gate(&self) {
