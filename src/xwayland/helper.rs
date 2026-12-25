@@ -1050,29 +1050,15 @@ mod tests {
             Some((w, StateChange::Remove)),
             "a different change is a new request"
         );
-        assert_eq!(ask(w, [1, fullscreen, 0, 1, 0]), None);
-    }
-
-    #[test]
-    fn a_one_axis_request_with_another_state_is_the_window_managers() {
-        let axes = MaxAtoms { state: 10, vert: 11, horz: 12 };
-        let (w, fullscreen) = (0x40_0001, 13);
-        let mut last = None;
-        let t = Instant::now();
-        assert_eq!(one_axis(axes, w, [1, fullscreen, 12, 1, 0], t, &mut last), None);
-        assert_eq!(one_axis(axes, w, [1, 11, fullscreen, 1, 0], t, &mut last), None);
-    }
-
-    #[test]
-    fn another_state_request_between_the_axes_leaves_them_one_request() {
-        let axes = MaxAtoms { state: 10, vert: 11, horz: 12 };
-        let (w, other, above) = (0x40_0001, 0x40_0002, 14);
-        let t = Instant::now();
-        let mut last = None;
-        let mut ask = |window, data| one_axis(axes, window, data, t, &mut last);
-        assert_eq!(ask(w, [2, 11, 0, 1, 0]), Some((w, StateChange::Toggle)));
-        assert_eq!(ask(other, [1, above, 0, 1, 0]), None);
-        assert_eq!(ask(w, [2, 12, 0, 1, 0]), None, "the other axis is still the same request");
+        for (window, with_another_state) in [
+            (w, [1, fullscreen, 0, 1, 0]),
+            (w, [1, fullscreen, 12, 1, 0]),
+            (w, [1, 11, fullscreen, 1, 0]),
+            (other, [1, fullscreen, 0, 1, 0]),
+        ] {
+            assert_eq!(ask(window, with_another_state), None, "{with_another_state:?}");
+        }
+        assert_eq!(ask(w, [0, 12, 0, 1, 0]), None, "still the same request after them");
     }
 
     #[test]

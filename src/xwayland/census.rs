@@ -428,21 +428,22 @@ mod tests {
         spawn_with(ROOMY, connect)
     }
 
-    /// A gated server, the census start signal and the go.
-    fn gated()
-    -> (impl FnMut() -> Result<Fake, Error> + Send + 'static, mpsc::Receiver<()>, mpsc::Sender<()>)
-    {
+    /// A gated server, the census start signal, the go and how many censuses it took.
+    type Gated<C> = (C, mpsc::Receiver<()>, mpsc::Sender<()>, Arc<Mutex<usize>>);
+
+    fn gated() -> Gated<impl FnMut() -> Result<Fake, Error> + Send + 'static> {
         let (started_tx, started) = mpsc::channel();
         let (go, gate) = mpsc::channel();
-        let gate = Arc::new(Mutex::new(gate));
+        let (gate, censuses) = (Arc::new(Mutex::new(gate)), Arc::new(Mutex::new(0)));
+        let counted = Arc::clone(&censuses);
         let connect = move || {
             Ok(Fake {
                 pids: Some(vec![Some(HOST)]),
                 gate: Some((started_tx.clone(), Arc::clone(&gate))),
-                censuses: Arc::default(),
+                censuses: Arc::clone(&counted),
             })
         };
-        (connect, started, go)
+        (connect, started, go, censuses)
     }
 
     /// An ask that says when it is dropped.
@@ -473,25 +474,14 @@ mod tests {
 
     #[test]
     fn asks_never_wait_for_a_slow_census_and_those_during_one_share_the_next() {
-        let (started_tx, started) = mpsc::channel();
-        let (go, gate) = mpsc::channel();
-        let gate = Arc::new(Mutex::new(gate));
-        let censuses = Arc::new(Mutex::new(0));
-        let counted = Arc::clone(&censuses);
-        let (census, answers) = spawn(move || {
-            Ok(Fake {
-                pids: Some(vec![Some(HOST)]),
-                gate: Some((started_tx.clone(), Arc::clone(&gate))),
-                censuses: Arc::clone(&counted),
-            })
-        });
+        let (connect, started, go, censuses) = gated();
+        let (census, answers) = spawn(connect);
         census.ask(Owner::Clipboard, 0);
         started.recv().unwrap();
-        let asking = Instant::now();
+        // An ask that waited would hang here: `go` comes after them all.
         for n in 1..200 {
             census.ask(Owner::Clipboard, n);
         }
-        assert!(asking.elapsed() < Duration::from_secs(1), "asking never waits");
         assert!(answers.try_recv().is_err(), "no verdict before its census");
         go.send(()).unwrap();
         assert_eq!(next(&answers), (true, 0));
@@ -505,33 +495,35 @@ mod tests {
 
     #[test]
     fn a_lost_connection_marks_and_is_made_again_after_a_backoff() {
-        let connects = Arc::new(Mutex::new(0));
-        let counted = Arc::clone(&connects);
-        let (census, answers) = spawn(move || {
-            let n = {
-                let mut c = counted.lock().unwrap();
-                *c += 1;
-                *c
-            };
-            match n {
+        let connects = std::cell::Cell::new(0);
+        let connect = || {
+            connects.set(connects.get() + 1);
+            match connects.get() {
                 1 => Ok(fake(None)),
                 2 => Err("the server is restarting".into()),
                 _ => Ok(fake(Some(vec![Some(HOST)]))),
             }
-        });
+        };
+        let start = Instant::now();
+        let mut link = Link { connect, server: None, retry_at: start, retry: RETRY_FIRST };
+        assert!(link.census(&[Owner::Xdnd], &place).is_none(), "killed, and not back at once");
+        assert!(link.retry_at > start, "it waits before the next connection");
+        link.retry_at = Instant::now() + Duration::from_secs(60);
+        assert!(link.census(&[Owner::Xdnd], &place).is_none(), "inside the backoff");
+        assert_eq!(connects.get(), 2, "no connection tried inside it");
+        link.retry_at = Instant::now();
+        let clears = link.census(&[Owner::Xdnd], &place).map(|v| v[0].1);
+        assert_eq!(clears, Some(true), "connected again");
+        assert_eq!(link.retry, RETRY_FIRST);
+
+        let (census, answers) = spawn(|| Err("no server".into()));
         census.ask(Owner::Xdnd, 1);
-        assert_eq!(next(&answers), (false, 1), "killed, and not back at once");
-        census.ask(Owner::Xdnd, 2);
-        assert_eq!(next(&answers), (false, 2), "inside the backoff");
-        assert_eq!(*connects.lock().unwrap(), 2, "no connection tried inside it");
-        std::thread::sleep(RETRY_FIRST * 2);
-        census.ask(Owner::Xdnd, 3);
-        assert_eq!(next(&answers), (true, 3), "connected again");
+        assert_eq!(next(&answers), (false, 1), "without a census the copy stays marked");
     }
 
     #[test]
     fn asks_past_the_cap_are_refused_at_once() {
-        let (connect, started, go) = gated();
+        let (connect, started, go, _) = gated();
         let limits = Limits { parked: 3, wait: Duration::from_secs(60) };
         let (census, answers) = spawn_with(limits, connect);
         let (dropped_tx, dropped) = mpsc::channel();
@@ -548,7 +540,7 @@ mod tests {
 
     #[test]
     fn asks_a_stalled_census_holds_past_their_wait_are_refused() {
-        let (connect, started, go) = gated();
+        let (connect, started, go, _) = gated();
         let limits = Limits { parked: 10, wait: Duration::from_millis(100) };
         let (census, answers) = spawn_with(limits, connect);
         let (dropped_tx, dropped) = mpsc::channel();
@@ -562,6 +554,7 @@ mod tests {
         gone.sort();
         assert_eq!(gone, [1, 2], "both dropped while the census stalls");
         go.send(()).unwrap();
-        assert!(answers.recv_timeout(Duration::from_millis(500)).is_err(), "nothing answered late");
+        drop(census);
+        assert!(answers.recv().is_err(), "nothing answered late");
     }
 }

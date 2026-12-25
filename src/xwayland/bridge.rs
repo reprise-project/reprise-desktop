@@ -67,7 +67,6 @@ pub fn verdict(
 
 #[cfg(test)]
 mod tests {
-    use super::super::slot;
     use super::*;
 
     const PASS: &str = "org.example.Pass";
@@ -124,71 +123,8 @@ mod tests {
         }
     }
 
-    /// xorshift64*, so a failing sequence replays from its seed.
-    struct Rng(u64);
-
-    impl Rng {
-        fn below(&mut self, n: usize) -> usize {
-            self.0 ^= self.0 >> 12;
-            self.0 ^= self.0 << 25;
-            self.0 ^= self.0 >> 27;
-            (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33) as usize % n
-        }
-
-        fn pick<T: Clone>(&mut self, of: &[T]) -> T {
-            of[self.below(of.len())].clone()
-        }
-    }
-
     #[test]
-    fn a_clipboard_take_is_allowed_only_while_its_owners_app_is_focused() {
-        let procs = Procs::new();
-        let clipboard = SelectionTarget::Clipboard;
-        let pass = Focus::Wayland(Some(PASS.into()));
-        let take = |owner, selection, focus: &Focus| {
-            verdict(Event::Targets, selection, focus, false, || procs.app(owner))
-        };
-        let pass_owner = Owner::Sandboxed(PASS);
-        assert_eq!(take(pass_owner, clipboard, &pass), Verdict::Allow);
-        for owner in
-            [Owner::Sandboxed(OTHER), Owner::Claims, Owner::Host, Owner::Gone, Owner::Unnamed]
-        {
-            assert_eq!(take(owner, clipboard, &pass), Verdict::Refuse, "{owner:?}");
-        }
-        let primary = SelectionTarget::Primary;
-        assert_eq!(take(pass_owner, primary, &pass), Verdict::Refuse);
-        let other = Focus::Wayland(Some(OTHER.into()));
-        assert_eq!(take(pass_owner, clipboard, &other), Verdict::Refuse);
-        let read = verdict(Event::Read, clipboard, &pass, true, || procs.app(pass_owner));
-        assert_eq!(read, Verdict::Refuse, "nothing is read through the app");
-    }
-
-    #[test]
-    fn the_owners_app_is_read_only_for_a_clipboard_take_under_a_flatpak_windows_focus() {
-        let unread = || -> Option<String> { panic!("the owner was read") };
-        let pass = Focus::Wayland(Some(PASS.into()));
-        let clipboard = SelectionTarget::Clipboard;
-        for focus in [Focus::None, Focus::X11, Focus::Wayland(None)] {
-            verdict(Event::Targets, clipboard, &focus, true, unread);
-        }
-        verdict(Event::Targets, SelectionTarget::Primary, &pass, false, unread);
-        verdict(Event::Cleared, clipboard, &pass, true, unread);
-        verdict(Event::Read, clipboard, &pass, false, unread);
-    }
-
-    /// One step of a session on one selection. A targets notify, from any client, is ruled on
-    /// the current owner.
-    #[derive(Clone, Debug)]
-    enum Step {
-        Focus(Focus),
-        Owner(Owner),
-        WaylandCopy,
-        Event(Event),
-    }
-
-    #[test]
-    fn verdict_differs_from_base_verdict_only_at_the_owners_apps_clipboard_take() {
-        let procs = Procs::new();
+    fn every_event_is_ruled_from_the_focus_the_owner_and_the_holder() {
         let focuses = [
             Focus::None,
             Focus::X11,
@@ -196,6 +132,7 @@ mod tests {
             Focus::Wayland(Some(PASS.into())),
             Focus::Wayland(Some(OTHER.into())),
         ];
+        let procs = Procs::new();
         let owners = [
             Owner::Host,
             Owner::Sandboxed(PASS),
@@ -203,63 +140,40 @@ mod tests {
             Owner::Claims,
             Owner::Gone,
             Owner::Unnamed,
-        ];
-        let selections = [SelectionTarget::Clipboard, SelectionTarget::Primary];
-        let events = [Event::Targets, Event::Cleared, Event::Read];
-        let mut allowed = 0;
-        for seed in 1..=200u64 {
-            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-            let mut focus = Focus::None;
-            let mut owner = [Owner::Unnamed; 2];
-            let mut x11_holds = [false; 2];
-            for _ in 0..120 {
-                let selection = rng.pick(&selections);
-                let n = slot(selection);
-                let step = match rng.below(6) {
-                    0 => Step::Focus(rng.pick(&focuses)),
-                    1 => Step::Owner(rng.pick(&owners)),
-                    2 => Step::WaylandCopy,
-                    _ => Step::Event(rng.pick(&events)),
-                };
-                let event = match step {
-                    Step::Focus(f) => {
-                        focus = f;
-                        continue;
-                    }
-                    Step::Owner(o) => {
-                        owner[n] = o;
-                        continue;
-                    }
-                    Step::WaylandCopy => {
-                        owner[n] = Owner::Unnamed;
-                        x11_holds[n] = false;
-                        continue;
-                    }
-                    Step::Event(event) => event,
-                };
-                let base = base_verdict(event, &focus, x11_holds[n]);
-                let got = verdict(event, selection, &focus, x11_holds[n], || procs.app(owner[n]));
-                let apps_take = event == Event::Targets
-                    && selection == SelectionTarget::Clipboard
-                    && matches!((&focus, owner[n]),
-                        (Focus::Wayland(Some(app)), Owner::Sandboxed(o)) if app == o);
-                let at = format!("seed {seed}: {event:?} {selection:?} {focus:?} {:?}", owner[n]);
-                if apps_take {
-                    assert_eq!(got, Verdict::Allow, "{at}");
-                    allowed += 1;
-                } else {
-                    assert_eq!(got, base, "{at}");
+        ]
+        .map(|o| (o, procs.app(o)));
+        let rule = |event, selection, focus: &Focus, x11_holds, (owner, app): &(Owner, _)| {
+            let clipboard = selection == SelectionTarget::Clipboard;
+            let want = match (event, focus) {
+                (Event::Cleared, _) if x11_holds => Verdict::Clear,
+                (Event::Targets | Event::Read, Focus::X11) => Verdict::Allow,
+                (Event::Targets, Focus::Wayland(Some(f)))
+                    if clipboard && matches!(owner, Owner::Sandboxed(o) if o == f) =>
+                {
+                    Verdict::Allow
                 }
-                match (event, got) {
-                    (Event::Targets, Verdict::Allow) => x11_holds[n] = true,
-                    (_, Verdict::Clear) => x11_holds[n] = false,
-                    _ => {}
-                }
-                if event == Event::Cleared {
-                    owner[n] = Owner::Unnamed;
+                _ => Verdict::Refuse,
+            };
+            let read = std::cell::Cell::new(false);
+            let got = verdict(event, selection, focus, x11_holds, || {
+                read.set(true);
+                Option::clone(app)
+            });
+            let at = format!("{event:?} {selection:?} {focus:?} {owner:?} X11 holds {x11_holds}");
+            assert_eq!(got, want, "{at}");
+            let takes = event == Event::Targets && clipboard;
+            let reads = takes && matches!(focus, Focus::Wayland(Some(_)));
+            assert_eq!(read.get(), reads, "{at}: the owner is read only for a take");
+        };
+        for event in [Event::Targets, Event::Cleared, Event::Read] {
+            for selection in [SelectionTarget::Clipboard, SelectionTarget::Primary] {
+                for focus in &focuses {
+                    for owner in &owners {
+                        rule(event, selection, focus, false, owner);
+                        rule(event, selection, focus, true, owner);
+                    }
                 }
             }
         }
-        assert!(allowed > 0, "no sequence reached the app's own take");
     }
 }

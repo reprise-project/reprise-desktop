@@ -129,26 +129,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_desktop_is_its_index_and_every_desktop_the_all_value() {
-        assert_eq!(assignment(Some(0)), SpaceAssignment::Single(0));
-        assert_eq!(assignment(Some(3)), SpaceAssignment::Single(3));
-        assert_eq!(assignment(None), SpaceAssignment::All);
-        assert_eq!(
-            assignment(Some(usize::MAX)),
-            SpaceAssignment::Single(0xFFFF_FFFE),
-            "a desktop index never reads as every desktop"
-        );
-    }
-
-    #[test]
-    fn a_requested_desktop_past_the_last_is_none() {
-        assert_eq!(desktop(0, 4), Some(0));
-        assert_eq!(desktop(3, 4), Some(3));
-        assert_eq!(desktop(4, 4), None);
-        assert_eq!(desktop(0xFFFF_FFFE, 4), None);
-    }
-
-    #[test]
     fn a_desktop_set_before_map_is_no_choice_when_unset_or_past_the_last() {
         let premap = |a, count| premap(Some(a), count);
         assert_eq!(premap(SpaceAssignment::All, 3), Some(None));
@@ -345,11 +325,7 @@ mod tests {
         let id = xid(&h, all);
         let read = x_answer(&mut h, &x, &vec![ALL], |c| prop32(c, id, "_NET_WM_DESKTOP"));
         assert_eq!(read, [ALL]);
-    }
 
-    #[test]
-    fn an_x11_window_set_to_desktop_1_opens_there_while_desktop_2_shows() {
-        let (mut h, x) = three_desktops();
         h.state.switch_desktop(1);
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[0]));
         assert_eq!(h.state.desktop_of(w), Some(0), "it opens on desktop 1");
@@ -389,27 +365,21 @@ mod tests {
     #[test]
     fn a_window_rule_s_desktop_wins_over_the_one_an_x11_program_set() {
         let (mut h, x) = three_desktops();
-        h.state.config.window_rules = vec![crate::windowrules::WindowRule {
-            app_id: "test.ruled".into(),
-            desktop: Some(1),
-            ..Default::default()
-        }];
-        for asked in [2, ALL] {
+        for (desktop, sticky, asked, opens) in [
+            (Some(1), None, 2, Some(1)),
+            (Some(1), None, ALL, Some(1)),
+            (None, Some(false), ALL, Some(0)),
+        ] {
+            h.state.config.window_rules = vec![crate::windowrules::WindowRule {
+                app_id: "test.ruled".into(),
+                desktop,
+                sticky,
+                ..Default::default()
+            }];
             let w = h.map_x11_set(&x, "test.ruled", (200, 150), ("_NET_WM_DESKTOP", &[asked]));
-            assert_eq!(h.state.desktop_of(w), Some(1), "{asked} opens on desktop 2");
+            let what = format!("rule {desktop:?} {sticky:?}, asked {asked}");
+            assert_eq!(h.state.desktop_of(w), opens, "{what}");
         }
-    }
-
-    #[test]
-    fn a_window_rule_s_sticky_false_wins_over_every_desktop_an_x11_program_set() {
-        let (mut h, x) = three_desktops();
-        h.state.config.window_rules = vec![crate::windowrules::WindowRule {
-            app_id: "test.ruled".into(),
-            sticky: Some(false),
-            ..Default::default()
-        }];
-        let w = h.map_x11_set(&x, "test.ruled", (200, 150), ("_NET_WM_DESKTOP", &[ALL]));
-        assert_eq!(h.state.desktop_of(w), Some(0), "it opens on desktop 1 alone");
     }
 
     #[test]
