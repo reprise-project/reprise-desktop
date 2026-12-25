@@ -218,7 +218,9 @@ mod tests {
     fn a_file_dialog_row_is_keyed_and_its_combo_lines_up_with_the_fields() {
         let text = TextRenderer::load(&FontConfig::default());
         let named = |label: &str, id: &str| Choice { label: label.into(), ..combo(id, "a") };
-        let cs = [check("keep", "true"), named("Encoding", "enc"), named("Line endings:", "end")];
+        let options = vec![("a".into(), "Unix\n(LF)".into())];
+        let ends = Choice { options, ..named("Line\nendings:", "end") };
+        let cs = [check("keep", "true"), named("Encoding", "enc"), ends];
         let labels = Labels { x: 102, taken: vec!['i', 'n', 't', 'o'] };
         let (items, _) =
             labelled_rows(&cs, (195, 451), (246, 354), labels, &text, 11, TextUnits::ONE);
@@ -230,7 +232,11 @@ mod tests {
         };
         assert_eq!(label("choice0"), "&Remember && keep");
         assert_eq!(label("choice1-label"), "&Encoding:");
-        assert_eq!(label("choice2-label"), "&Line endings:", "one colon");
+        assert_eq!(label("choice2-label"), "&Line endings:", "one colon on one line");
+        let Control::Combo(ends) = &f.item("choice2").unwrap().control else {
+            panic!("a combo");
+        };
+        assert_eq!(ends.items[0].text, "Unix (LF)");
         let r = f.item("choice1-label").unwrap().rect;
         assert_eq!((r.x, r.right()), (102, 195), "the label column");
         let c = f.item("choice1").unwrap().rect;

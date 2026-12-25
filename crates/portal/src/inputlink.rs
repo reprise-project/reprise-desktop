@@ -1711,6 +1711,13 @@ pub(crate) mod tests {
         link_on(ours)
     }
 
+    /// [`idle_link`], told that `app` is sandboxed and has a window.
+    pub(crate) fn link_listing(app: &str) -> Link {
+        let link = idle_link();
+        link.shared.lock().unwrap().sandboxed = Some([app.to_string()].into());
+        link
+    }
+
     /// A link on a fake compositor at `version`, which hangs up when the sender sends or drops.
     fn start_with_fake(version: u32) -> (Link, Sender<()>, std::thread::JoinHandle<()>) {
         let (ours, mut theirs) = UnixStream::pair().unwrap();

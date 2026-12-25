@@ -323,6 +323,22 @@ mod tests {
     }
 
     #[test]
+    fn no_app_gets_a_token_that_skips_the_question() {
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let link = crate::inputlink::tests::idle_link();
+            let (client, portal) =
+                crate::tests::portal_with(&bus, |frontend| DynamicLauncher { frontend, link })
+                    .await;
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let body = ("org.example.App", none);
+            let (iface, method) = ("DynamicLauncher", "RequestInstallToken");
+            let reply = crate::tests::call_portal(&client, &portal, iface, method, &body).await;
+            assert_eq!(reply.unwrap().body().deserialize::<u32>().unwrap(), 2);
+        });
+    }
+
+    #[test]
     fn a_close_while_an_x11_parent_is_exported_lands_on_the_request() {
         use crate::inputlink::tests::{link_on, never_exports};
         let bus = crate::lockmode::tests::bus();

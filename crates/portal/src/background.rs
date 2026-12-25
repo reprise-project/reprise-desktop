@@ -157,19 +157,30 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_list_of_windows_is_an_error_and_not_an_empty_answer() {
+    fn a_listed_app_runs_and_a_missing_list_is_an_error_and_not_an_empty_answer() {
+        use crate::inputlink::tests::{idle_link, link_listing};
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let link = crate::inputlink::tests::idle_link();
-            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Background {
-                frontend,
-                link,
-                ask: allow_for_good,
-            })
-            .await;
-            let call =
-                crate::tests::call_portal(&client, &portal, "Background", "GetAppState", &());
-            assert!(matches!(call.await, Err(zbus::Error::FDO(_))));
+            for (link, running) in
+                [(idle_link(), None), (link_listing("org.example.Chat"), Some(1))]
+            {
+                let (client, portal) = crate::tests::portal_with(&bus, |frontend| Background {
+                    frontend,
+                    link,
+                    ask: allow_for_good,
+                })
+                .await;
+                let call =
+                    crate::tests::call_portal(&client, &portal, "Background", "GetAppState", &());
+                let answer = call.await;
+                let Some(state) = running else {
+                    assert!(matches!(answer, Err(zbus::Error::FDO(_))), "{answer:?}");
+                    continue;
+                };
+                let states = answer.unwrap().body().deserialize::<crate::Results>().unwrap();
+                assert_eq!(states.len(), 1);
+                assert_eq!(u32::try_from(&states["org.example.Chat"]).ok(), Some(state));
+            }
         });
     }
 
