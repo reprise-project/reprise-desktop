@@ -21,7 +21,7 @@ mod upower;
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
 use repriseapp::navrow::{PlaceIcon, panel};
-use repriseapp::oneshot::{self, NoticeBox};
+use repriseapp::oneshot::NoticeBox;
 use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
 use reprisekit::access::Tree;
@@ -31,13 +31,11 @@ use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet;
 use reprisekit::look::widgets::page;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 use reprisekit::trayart::{Source, TrayArt};
 use reprisexdg::worker::{WAIT, Worker};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use settings::Settings;
@@ -85,17 +83,10 @@ struct PowerApp {
     /// Opens once an event has a context.
     asked_menu: Option<(propsheet::RowMenu, Rect)>,
     nav_icon: PlaceIcon,
-    error_icon: PlaceIcon,
     /// The sheet was built before any event had a `Ctx` to read the icon from; it wants rebuilding.
     iconless: bool,
     hidden: bool,
     error: NoticeBox,
-    /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
-    /// event.
-    dialog_text: Option<Rc<TextRenderer>>,
-    forms: Theme,
-    /// The client size last asked for the main window.
-    asked: (i32, i32),
     /// The charge limit toggle under way.
     charging: Option<Receiver<Charged>>,
     waker: Option<repriseapp::Waker>,
@@ -305,8 +296,6 @@ impl PowerApp {
     }
 
     fn follow_nav_icon(&mut self, ctx: &mut Ctx) {
-        use repriseapp::navrow::{ERROR_ICON, ERROR_ICON_PX};
-        (self.error_icon).follow_px(&[ERROR_ICON], ERROR_ICON_PX, &mut ctx.icons);
         if !(self.nav_icon).follow(&[NAV_ICON], ctx.form_units(), &mut ctx.icons) {
             return;
         }
@@ -504,7 +493,7 @@ impl PowerApp {
     }
 
     fn fail(&mut self, text: String) {
-        let icon = self.error_icon.icon().cloned();
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         self.error.show(&tr!("pane-heading"), text, icon);
     }
 
@@ -615,7 +604,7 @@ impl PowerApp {
                 Reply::redraw()
             }
             sheet::Outcome::Go(t) if panel::unknown(&t) => {
-                let icon = self.error_icon.icon().cloned();
+                let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
                 self.error.show(&tr!("pane-heading"), panel::not_found(&t), icon);
                 if let Some(s) = &mut self.sheet {
                     s.sheet.retype(&t);
@@ -704,8 +693,6 @@ impl PowerApp {
                         });
                     }
                     self.hidden = false;
-                    // A size asked while hidden never reached the window: ask again.
-                    self.asked = (0, 0);
                     activate = handoff.map(|h| (repriseapp::MAIN, h)).or(activate);
                 }
             }
@@ -725,18 +712,16 @@ impl App for PowerApp {
         "reprise.power".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        // The tray keeps the sheet while the window is closed: a window opened again takes the
-        // size it was last laid out for, in the look the tray follows now.
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        let u = ctx.form_units();
         if let Some(s) = &self.sheet {
-            return self.forms.text.size(s.size());
+            let (w, h) = u.size(s.size());
+            return (w, h + s.sheet.row_height());
         }
-        let forms = repriseapp::start_forms();
-        let client = match page::inks(&forms.paint()) {
+        u.size(match page::inks(&ctx.forms().paint()) {
             Some(_) => (sheet::CLIENT.0 + pagelist::ADVANCE, sheet::CLIENT.1),
             None => sheet::CLIENT,
-        };
-        forms.text.size(client)
+        })
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -744,8 +729,6 @@ impl App for PowerApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.dialog_text = Some(repriseapp::start_text());
-        self.asked = sheet::CLIENT;
         // The tray goes first: it takes the `reprise.power` bus name, and a second instance exits here once it has raised the first.
         match tray::start(waker.clone()).or_exit(self.hidden) {
             Ok(up) => (self.tray, self.msgs) = up.unzip(),
@@ -765,33 +748,21 @@ impl App for PowerApp {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dialog_text = Some(ctx.text.clone());
-        self.forms = ctx.forms();
-        let mut reply = self.dispatch(win, ev, ctx);
+        let reply = self.dispatch(win, ev, ctx);
         // A wake (the tray opening the window, a look change) returns before the sheet is
-        // laid out for the look; the size asked below is the restyled sheet's.
+        // laid out for the look, and `initial_size` reads the sheet next.
         self.restyle(ctx);
-        let client = self.sheet.as_ref().map_or(sheet::CLIENT, sheet::Sheet::size);
-        let (w, h) = self.forms.text.size(client);
-        let row = self.sheet.as_ref().map_or(0, |s| s.sheet.row_height());
-        let size = (w, h + row);
-        reply.ask_size(&mut self.asked, size);
         reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = Some(ctx.text.clone());
-        let forms = ctx.forms();
         if self.error.owns(win) {
-            self.error.draw(c, &forms, &ctx.text);
+            self.error.draw(c, &ctx.forms(), &ctx.text);
             return;
         }
         self.build(None);
         self.restyle(ctx);
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some(s) = &self.sheet {
-            propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, forms.fonts.size_px);
-        }
+        repriseapp::draw_form_of(self, win, c, ctx);
     }
 }
 
@@ -829,15 +800,13 @@ impl repriseapp::Extended for PowerApp {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let forms = ctx.forms();
         if self.error.owns(win) {
-            self.error.access(tree, &ctx.text, &forms);
-        } else if let Some(s) = &self.sheet {
-            oneshot::access_sheet(&s.sheet, tree, &ctx.text, forms.fonts.size_px);
-            if let Some(m) = &self.menu {
-                let menu = m.access(tree, reprisekit::access::ROOT);
-                tree.set_focus(menu);
-            }
+            return self.error.access(tree, &ctx.text, &ctx.forms());
+        }
+        repriseapp::access_form_of(self, win, tree, ctx);
+        if let Some(m) = &self.menu {
+            let menu = m.access(tree, reprisekit::access::ROOT);
+            tree.set_focus(menu);
         }
     }
 }
@@ -848,10 +817,7 @@ impl PowerApp {
             return self.wake();
         }
         if self.error.owns(win) {
-            let Some(text) = &self.dialog_text else {
-                return Reply::none();
-            };
-            return self.error.event(win, &ev, text, &self.forms);
+            return self.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
         self.ensure(ctx);
         if let Some(menu) = self.menu.as_mut() {
@@ -930,7 +896,7 @@ mod tests {
 
     fn ctx(theme: Theme) -> Ctx {
         use reprisekit::icontheme::{IconCache, IconTheme};
-        let text = Rc::new(TextRenderer::load(&theme.fonts));
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
         let icons = IconCache::new(IconTheme::load("test", &[]));
         Ctx::new(theme, text, icons, repriseapp::Waker::noop()).with_size((10, 10))
     }
