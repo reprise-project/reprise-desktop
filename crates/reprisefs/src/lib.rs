@@ -430,5 +430,13 @@ pub(crate) mod testfs {
             };
             std::thread::sleep(per);
         }
+
+        /// [`crawl`] of `name` in the open folder `dir`.
+        pub(crate) fn crawl_at(dir: std::os::fd::BorrowedFd, name: &std::ffi::CStr) {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::ffi::OsStrExt;
+            let dir = std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd())).unwrap();
+            crawl(&dir.join(std::ffi::OsStr::from_bytes(name.to_bytes())));
+        }
     }
 }

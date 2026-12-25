@@ -1878,24 +1878,9 @@ impl Walk {
 /// and a file's or link's size and modification time. Change times and folder times stay out,
 /// since a rename and its undo move them without changing anything in the copy.
 pub(crate) fn contents(path: &Path, walk: Walk) -> io::Result<u64> {
-    let mut sum = 0u64;
-    let mut todo = vec![PathBuf::new()];
-    while let Some(rel) = todo.pop() {
-        // Not `path.join("")`: its trailing slash would follow a link at `path`.
-        let at = if rel.as_os_str().is_empty() { path.to_path_buf() } else { path.join(&rel) };
-        walk.step()?;
-        #[cfg(test)]
-        crate::testfs::slow::crawl(&at);
-        let m = std::fs::symlink_metadata(&at)?;
-        let file = (!m.is_dir()).then(|| (m.size(), m.mtime(), m.mtime_nsec()));
-        sum = sum.wrapping_add(entry_sum(&rel, m.ino(), m.mode(), file));
-        if m.is_dir() {
-            for e in std::fs::read_dir(&at)? {
-                todo.push(rel.join(e?.file_name()));
-            }
-        }
-    }
-    Ok(sum)
+    use std::os::fd::AsFd;
+    let (dir, name) = crate::ops::parent_and_name(path)?;
+    contents_at(dir.as_fd(), &name, walk)
 }
 
 /// [`contents`] of `name` in the open folder `dir`, each folder in it opened from its parent's
@@ -1913,6 +1898,8 @@ pub(crate) fn contents_at(
     while let Some((rel, parent, name)) = todo.pop() {
         use std::os::fd::AsFd;
         walk.step()?;
+        #[cfg(test)]
+        crate::testfs::slow::crawl_at(parent.as_fd(), &name);
         let st = stat_at(parent.as_fd(), &name)?;
         if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
             let file = Some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
@@ -2381,29 +2368,6 @@ impl UndoStack {
 mod tests {
     use super::*;
     use std::fs;
-
-    /// A merge's Undo compares a fingerprint read through its folder's descriptor with one the
-    /// move recorded by path, so both reads sum alike.
-    #[test]
-    fn a_fingerprint_read_through_a_folder_matches_the_one_read_by_path() {
-        use crate::ops::at::{c_name, c_path, cwd, open_dir};
-        use std::os::fd::AsFd;
-        let t = tempfile::tempdir().unwrap();
-        let top = t.path().join("top");
-        fs::create_dir_all(top.join("a/b")).unwrap();
-        fs::write(top.join("a/b/f.txt"), "f").unwrap();
-        fs::write(top.join("g.txt"), "g").unwrap();
-        std::os::unix::fs::symlink("/", top.join("a/up")).unwrap();
-        let dir = open_dir(cwd(), &c_path(t.path()).unwrap(), true).unwrap();
-        let at = |name: &str| {
-            contents_at(dir.as_fd(), &c_name(name.as_ref()).unwrap(), Walk::ToEnd).unwrap()
-        };
-        assert_eq!(at("top"), contents(&top, Walk::ToEnd).unwrap());
-        let file = t.path().join("top/g.txt");
-        let sub = open_dir(dir.as_fd(), c"top", false).unwrap();
-        let g = contents_at(sub.as_fd(), c"g.txt", Walk::ToEnd).unwrap();
-        assert_eq!(g, contents(&file, Walk::ToEnd).unwrap());
-    }
 
     #[test]
     fn undo_of_empty_stack_is_none() {
