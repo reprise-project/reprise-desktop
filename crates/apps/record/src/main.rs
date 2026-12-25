@@ -1921,16 +1921,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, cut) = (dir.path().join("a.mp4"), dir.path().join("cut.mp4"));
         let node = PathBuf::from(probe::RENDER_NODE);
-        // From `soon` ms on the picture is in the file, 2.5 s later while the sound asked for never
-        // comes. SVT-AV1 codes on threads of its own, which the test's clock outruns.
-        for (codec, audio, soon) in [
-            (Codec::H264, AudioCodec::Aac, 5_000),
-            (Codec::H265, AudioCodec::Opus, 5_000),
-            (Codec::Av1, AudioCodec::Flac, 20_000),
+        for (codec, audio) in [
+            (Codec::H264, AudioCodec::Aac),
+            (Codec::H265, AudioCodec::Opus),
+            (Codec::Av1, AudioCodec::Flac),
         ] {
             for (asked, heard) in [(true, true), (true, false), (false, false)] {
                 let what = format!("{}, sound asked for {asked}, heard {heard}", codec.label());
-                let soon = soon + 2_500 * u64::from(asked && !heard);
                 let making = match asked {
                     true => with_sound(codec, audio),
                     false => Making { sound: None, ..with_sound(codec, audio) },
@@ -1938,10 +1935,19 @@ mod tests {
                 let mut file = File::new(&path, &node, software(), None, (64, 64), making);
                 let t0 = Instant::now();
                 file.frame(grey(0x80), t0).unwrap();
-                let mut from = 0;
-                for to in [soon, 25_000] {
+                // By then the picture is in the file, later if the sound asked for never comes.
+                let mut soon = if asked && !heard { 7_500 } else { 5_000 };
+                still(&mut file, t0, (0, soon), heard);
+                // SVT-AV1 codes on threads of its own, which the test's clock outruns.
+                while codec == Codec::Av1 && file.wake().is_some() {
+                    assert!(t0.elapsed() < Duration::from_secs(60), "{what}: no picture yet");
+                    std::thread::sleep(Duration::from_millis(1));
+                    still(&mut file, t0, (soon, soon + STEP as u64), heard);
+                    soon += STEP as u64;
+                }
+                let end = soon + 20_000;
+                for (from, to) in [(soon, soon), (soon, end)] {
                     still(&mut file, t0, (from, to), heard);
-                    from = to;
                     std::fs::copy(&path, &cut).unwrap();
                     let (pictures, sound) = played(&cut);
                     assert_eq!(pictures.first(), Some(&0), "{what} at {to} ms");
@@ -1952,7 +1958,7 @@ mod tests {
                 file.finish().unwrap();
                 let (pictures, sound) = played(&path);
                 assert_eq!(pictures.first(), Some(&0), "{what}");
-                assert!(!heard || sound.last() >= Some(&24_900), "{what}: {sound:?}");
+                assert!(!heard || sound.last() >= Some(&(end as i64 - 100)), "{what}: {sound:?}");
             }
         }
     }
