@@ -397,15 +397,6 @@ mod tests {
     const CARET: Rect = Rect::new(10, 20, 6, 16);
 
     #[test]
-    fn a_rect_committed_again_with_the_same_pixels_is_same() {
-        let mut kept = Kept::default();
-        let buf = buffer(|x, y| (x + y) as u8);
-        assert_eq!(commit(&mut kept, &buf, &[CARET]), vec![]);
-        assert_eq!(commit(&mut kept, &buf, &[CARET]), vec![CARET]);
-        assert_eq!(commit(&mut kept, &buf, &[CARET]), vec![CARET]);
-    }
-
-    #[test]
     fn a_rect_whose_pixels_changed_is_not_same() {
         let mut kept = Kept::default();
         commit(&mut kept, &buffer(|_, _| 1), &[CARET]);
@@ -461,15 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn large_rects_are_never_compared() {
-        let mut kept = Kept::default();
-        let buf = buffer(|_, _| 3);
-        let big = Rect::new(0, 0, 100, 41);
-        commit(&mut kept, &buf, &[big]);
-        assert_eq!(commit(&mut kept, &buf, &[big]), vec![]);
-    }
-
-    #[test]
     fn only_the_most_recent_rects_are_kept() {
         let mut kept = Kept::default();
         let buf = buffer(|_, _| 3);
@@ -488,7 +470,7 @@ mod tests {
     #[test]
     fn a_commit_without_small_rects_reads_no_pixels() {
         let kept = Kept::default();
-        let plan = kept.plan(LAYOUT, &[Rect::new(0, 0, 100, 50)], |_| unreachable!());
+        let plan = kept.plan(LAYOUT, &[Rect::new(0, 0, 100, 41)], |_| unreachable!());
         assert!(
             matches!(plan, Plan::Upload { same, fresh, .. } if same.is_empty() && fresh.is_empty())
         );

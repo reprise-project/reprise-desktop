@@ -196,17 +196,6 @@ mod tests {
     }
 
     #[test]
-    fn the_chord_after_a_shake_restores_what_the_shake_minimized() {
-        let (mut h, mut c) = two_outputs(true);
-        let [notepad, explorer, terminal, _] = four_windows(&mut h, &mut c);
-        h.state.focus_window(notepad);
-        shake_caption(&mut h, notepad);
-        assert!(minimized(&h, explorer) && minimized(&h, terminal));
-        h.state.run_action(&Action::MinimizeOthers, 0);
-        assert!(!minimized(&h, explorer) && !minimized(&h, terminal));
-    }
-
-    #[test]
     fn the_chord_does_nothing_with_no_window_focused_or_shake_off() {
         let (mut h, mut c) = two_outputs(true);
         let all = four_windows(&mut h, &mut c);

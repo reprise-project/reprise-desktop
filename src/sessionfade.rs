@@ -409,8 +409,11 @@ mod tests {
         let mut f: Fade<u8, ()> = Fade::new(600);
         assert_eq!(f.frame(&1, false, t0), (1.0, Next::After(WAIT_CAP)));
         assert_eq!(f.frame(&1, false, t0 + ms(500)), (1.0, Next::Idle));
-        assert_eq!(f.frame(&1, true, t0 + ms(1000)), (1.0, Next::Idle));
+        assert_eq!(f.frame(&1, true, t0 + ms(700)), (1.0, Next::Idle));
+        assert_eq!(f.presented(&2, t0 + ms(700)), Next::Idle, "another output's frame");
+        assert_eq!(f.frame(&1, true, t0 + ms(1000)), (1.0, Next::Idle), "not on the screen yet");
         assert_eq!(f.presented(&1, t0 + ms(1000)), Next::Frame);
+        assert_eq!(f.presented(&1, t0 + ms(1000)), Next::Idle, "starts once");
         assert_eq!(f.frame(&1, true, t0 + ms(1016)).1, Next::Frame);
         let half = frames(&mut f, 1, t0 + ms(1000), t0 + ms(1300));
         assert!((half - 0.5).abs() < 1e-3, "{half}");
@@ -431,24 +434,6 @@ mod tests {
         assert_eq!(f.frame(&1, false, t0 + WAIT_CAP), (1.0, Next::Idle));
         assert_eq!(f.presented(&1, t0 + WAIT_CAP), Next::Frame);
         assert_eq!(frames(&mut f, 1, t0 + WAIT_CAP, t0 + WAIT_CAP + ms(608)), 0.0);
-    }
-
-    #[test]
-    fn the_fade_in_starts_when_its_first_frame_reaches_the_screen() {
-        let t0 = Instant::now();
-        let mut f: Fade<u8, ()> = Fade::new(600);
-        assert_eq!(f.frame(&1, true, t0).0, 1.0);
-        assert_eq!(f.presented(&2, t0), Next::Idle, "another output's frame");
-        let modeset = ms(700);
-        assert_eq!(
-            f.frame(&1, true, t0 + modeset).0,
-            1.0,
-            "still black while the first modeset is out"
-        );
-        assert_eq!(f.presented(&1, t0 + modeset), Next::Frame);
-        assert_eq!(f.presented(&1, t0 + modeset), Next::Idle, "starts once");
-        let half = frames(&mut f, 1, t0 + modeset, t0 + modeset + ms(300));
-        assert!((half - 0.5).abs() < 1e-3, "{half}");
     }
 
     #[test]

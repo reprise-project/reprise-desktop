@@ -344,11 +344,6 @@ impl State {
     }
 }
 
-#[cfg(test)]
-fn keycode_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<u32> {
-    key_in(keymap, layout, sym).map(|(code, _)| code)
-}
-
 fn key_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<(u32, u32)> {
     let codes = keymap.min_keycode().raw()..=keymap.max_keycode().raw();
     let levels = codes.clone().map(|c| keymap.num_levels_for_key(Keycode::new(c), layout)).max()?;
@@ -433,23 +428,18 @@ mod tests {
     #[test]
     fn a_keysym_finds_its_key_at_the_lowest_level() {
         let km = us();
-        assert_eq!(keycode_in(&km, 0, keys::KEY_v), Some(47));
-        assert_eq!(keycode_in(&km, 0, keys::KEY_Control_L), Some(29));
-        assert_eq!(keycode_in(&km, 0, keys::KEY_Shift_L), Some(42));
-        assert_eq!(keycode_in(&km, 0, keys::KEY_V), Some(47));
-        assert_eq!(keycode_in(&km, 0, keys::KEY_exclam), Some(2));
-    }
-
-    #[test]
-    fn a_keysym_says_the_level_its_key_gives_it_at() {
-        let km = us();
-        assert_eq!(key_in(&km, 0, keys::KEY_plus), Some((13, 1)));
-        assert_eq!(key_in(&km, 0, keys::KEY_minus), Some((12, 0)));
-    }
-
-    #[test]
-    fn a_keysym_no_key_gives_has_no_key() {
-        assert_eq!(keycode_in(&us(), 0, keys::KEY_Greek_alpha), None);
+        for (keysym, key) in [
+            (keys::KEY_v, Some((47, 0))),
+            (keys::KEY_V, Some((47, 1))),
+            (keys::KEY_Control_L, Some((29, 0))),
+            (keys::KEY_Shift_L, Some((42, 0))),
+            (keys::KEY_exclam, Some((2, 1))),
+            (keys::KEY_plus, Some((13, 1))),
+            (keys::KEY_minus, Some((12, 0))),
+            (keys::KEY_Greek_alpha, None),
+        ] {
+            assert_eq!(key_in(&km, 0, keysym), key, "{keysym:#x}");
+        }
     }
 
     #[test]
