@@ -783,7 +783,8 @@ impl Explorer {
         ctx: &mut Ctx,
     ) {
         let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
-        self.browse_errors.ask(MsgBox::ask(title, text, icon), rename);
+        let b = MsgBox::ask(title, text, icon).sounding(repriseapp::sound::Event::Error);
+        self.browse_errors.ask(b, rename);
     }
 
     pub(crate) fn browse_error_event(&mut self, win: WinId, ev: Event) -> Reply {

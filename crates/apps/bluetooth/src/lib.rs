@@ -1069,7 +1069,7 @@ impl BtApp {
         let question = Question::new(path, Asked::Typed);
         let buttons = RunButton::labels(&question.asked.buttons(Default::default()));
         let last = buttons.len() - 1;
-        let b = MsgBox::ask(
+        let b = MsgBox::warn(
             reprisefs::program::ask_title(),
             question.text(path),
             Some(ctx.box_icon(repriseapp::WARNING_ICON)),

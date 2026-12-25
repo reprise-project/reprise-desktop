@@ -846,7 +846,7 @@ impl AccountsApp {
         };
         if u.online {
             let on = if u.logged_on { "yes" } else { "no" };
-            let b = MsgBox::ask(
+            let b = MsgBox::warn(
                 tr!("accounts-delete-title"),
                 tr!("accounts-log-off-first", name = u.named(), on = on),
                 Some(ctx.box_icon(repriseapp::WARNING_ICON)),
