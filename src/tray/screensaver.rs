@@ -2,9 +2,9 @@
 //! that peer leaves the bus; `GetActive` and `ActiveChanged` follow the desktop's lock.
 
 use super::TrayEvent;
+use super::dbus::Events;
 use reprisebus::mutex::lock;
-use std::os::fd::RawFd;
-use std::sync::mpsc::Sender;
+use reprisebus::peer::Identities;
 use std::sync::{Arc, Mutex};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -15,11 +15,13 @@ pub const SCREENSAVER_PATHS: [&str; 2] = ["/org/freedesktop/ScreenSaver", "/Scre
 const TEXT_CHARS: usize = 63;
 
 const MAX_HELD: usize = 64;
-const MAX_HELD_PER_SENDER: usize = 8;
+/// By [`Identities::cap_key`].
+const MAX_HELD_PER_PROGRAM: usize = 8;
 
 struct Held {
     cookie: u32,
     sender: String,
+    program: String,
     app: String,
 }
 
@@ -32,17 +34,17 @@ pub struct Inhibits {
 #[derive(Debug, PartialEq)]
 pub enum Refusal {
     TotalFull,
-    SenderFull,
+    ProgramFull,
 }
 
 impl Inhibits {
-    /// A cookie is never 0, nor one still held.
-    pub fn add(&mut self, sender: &str, app: &str) -> Result<u32, Refusal> {
+    /// `app` is the name the caller gives itself. A cookie is never 0, nor one still held.
+    pub fn add(&mut self, sender: &str, program: &str, app: &str) -> Result<u32, Refusal> {
         if self.held.len() >= MAX_HELD {
             return Err(Refusal::TotalFull);
         }
-        if self.held.iter().filter(|h| h.sender == sender).count() >= MAX_HELD_PER_SENDER {
-            return Err(Refusal::SenderFull);
+        if self.held.iter().filter(|h| h.program == program).count() >= MAX_HELD_PER_PROGRAM {
+            return Err(Refusal::ProgramFull);
         }
         let cookie = loop {
             self.next = self.next.wrapping_add(1);
@@ -50,7 +52,8 @@ impl Inhibits {
                 break self.next;
             }
         };
-        self.held.push(Held { cookie, sender: sender.to_string(), app: app.to_string() });
+        let [sender, program, app] = [sender, program, app].map(str::to_string);
+        self.held.push(Held { cookie, sender, program, app });
         Ok(cookie)
     }
 
@@ -78,13 +81,12 @@ pub struct Shared {
     inhibits: Arc<Mutex<Inhibits>>,
     /// Its lock is what `GetActive` answers.
     view: super::view::Shared,
-    events: Sender<TrayEvent>,
-    eventfd: RawFd,
+    events: Events,
 }
 
 impl Shared {
-    pub fn new(events: Sender<TrayEvent>, eventfd: RawFd, view: super::view::Shared) -> Shared {
-        Shared { inhibits: Arc::new(Mutex::new(Inhibits::default())), view, events, eventfd }
+    pub(super) fn new(events: Events, view: super::view::Shared) -> Shared {
+        Shared { inhibits: Arc::new(Mutex::new(Inhibits::default())), view, events }
     }
 
     pub fn holders(&self) -> Vec<String> {
@@ -100,13 +102,16 @@ impl Shared {
         let r = f(&mut held);
         let now = !held.is_empty();
         if was != now {
-            super::dbus::emit(&self.events, self.eventfd, TrayEvent::ScreenSaverInhibited(now));
+            self.events.emit(TrayEvent::ScreenSaverInhibited(now));
         }
         r
     }
 }
 
-pub struct ScreenSaver(pub Shared);
+pub struct ScreenSaver {
+    pub shared: Shared,
+    pub identities: Arc<Identities>,
+}
 
 #[zbus::interface(name = "org.freedesktop.ScreenSaver")]
 impl ScreenSaver {
@@ -121,7 +126,8 @@ impl ScreenSaver {
             return Err(zbus::fdo::Error::AccessDenied("no sender".into()));
         };
         let app = super::clip(application_name, TEXT_CHARS);
-        let cookie = self.0.update(|h| h.add(&sender, &app)).map_err(|r| {
+        let program = self.identities.cap_key(conn, &sender).await;
+        let cookie = self.shared.update(|h| h.add(&sender, &program, &app)).map_err(|r| {
             log::warn!("screensaver: refusing {app:?} from {sender}: {r:?}");
             zbus::fdo::Error::LimitsExceeded(format!("{r:?}"))
         })?;
@@ -134,7 +140,7 @@ impl ScreenSaver {
         match reprisebus::on_bus(conn, sender.as_str()).await {
             Some(true) => {}
             Some(false) => {
-                self.0.update(|h| h.forget(&sender));
+                self.shared.update(|h| h.forget(&sender));
                 log::info!("{sender} already left; cookie {cookie} dropped");
             }
             None => {
@@ -145,7 +151,7 @@ impl ScreenSaver {
     }
 
     fn get_active(&self) -> bool {
-        lock(&self.0.view).locked
+        lock(&self.shared.view).locked
     }
 
     #[zbus(signal)]
@@ -156,7 +162,7 @@ impl ScreenSaver {
         let Some(sender) = hdr.sender().map(|s| s.to_string()) else {
             return;
         };
-        match self.0.update(|h| h.remove(&sender, cookie)) {
+        match self.shared.update(|h| h.remove(&sender, cookie)) {
             Some(app) => log::info!("screensaver: {app:?} ({sender}) released cookie {cookie}"),
             None => log::info!("screensaver: {sender} holds no cookie {cookie}"),
         }
@@ -179,9 +185,9 @@ mod tests {
     #[test]
     fn cookies_are_never_zero_and_never_repeat_while_held() {
         let mut h = Inhibits::default();
-        let a = h.add(":1.5", "deskflow").unwrap();
-        let b = h.add(":1.5", "deskflow").unwrap();
-        let c = h.add(":1.6", "mpv").unwrap();
+        let a = h.add(":1.5", ":1.5", "deskflow").unwrap();
+        let b = h.add(":1.5", ":1.5", "deskflow").unwrap();
+        let c = h.add(":1.6", ":1.6", "mpv").unwrap();
         assert!(a != 0 && b != 0 && c != 0, "cookie 0 is never handed out");
         assert!(a != b && b != c && a != c, "three held cookies are distinct");
     }
@@ -189,15 +195,15 @@ mod tests {
     #[test]
     fn the_cookie_counter_wraps_past_zero_and_past_held_cookies() {
         let mut h = Inhibits::default();
-        assert_eq!(h.add(":1.5", "deskflow"), Ok(1));
+        assert_eq!(h.add(":1.5", ":1.5", "deskflow"), Ok(1));
         h.next = u32::MAX;
-        assert_eq!(h.add(":1.5", "deskflow"), Ok(2), "0 and the held 1 are skipped");
+        assert_eq!(h.add(":1.5", ":1.5", "deskflow"), Ok(2), "0 and the held 1 are skipped");
     }
 
     #[test]
     fn a_cookie_is_released_only_by_its_holder() {
         let mut h = Inhibits::default();
-        let a = h.add(":1.5", "deskflow").unwrap();
+        let a = h.add(":1.5", ":1.5", "deskflow").unwrap();
         assert_eq!(h.remove(":1.6", a), None, "another peer cannot release it");
         assert!(!h.is_empty());
         assert_eq!(h.remove(":1.5", a), Some("deskflow".to_string()));
@@ -208,9 +214,9 @@ mod tests {
     #[test]
     fn a_peer_leaving_the_bus_drops_every_cookie_it_holds() {
         let mut h = Inhibits::default();
-        h.add(":1.5", "deskflow").unwrap();
-        h.add(":1.5", "deskflow").unwrap();
-        h.add(":1.6", "mpv").unwrap();
+        h.add(":1.5", ":1.5", "deskflow").unwrap();
+        h.add(":1.5", ":1.5", "deskflow").unwrap();
+        h.add(":1.6", ":1.6", "mpv").unwrap();
         assert_eq!(h.forget(":1.5"), 2);
         assert!(!h.is_empty(), "the other peer's cookie stays");
         assert_eq!(h.forget(":1.6"), 1);
@@ -218,26 +224,27 @@ mod tests {
     }
 
     #[test]
-    fn inhibits_are_capped_per_sender_and_in_total() {
+    fn inhibits_are_capped_per_program_and_in_total() {
         let mut h = Inhibits::default();
-        for _ in 0..MAX_HELD_PER_SENDER {
-            h.add(":1.5", "deskflow").unwrap();
+        for peer in 0..MAX_HELD_PER_PROGRAM {
+            h.add(&format!(":1.{peer}"), "org.example.Player", "Player").unwrap();
         }
-        assert_eq!(h.add(":1.5", "deskflow"), Err(Refusal::SenderFull));
+        assert_eq!(h.add(":1.50", "org.example.Player", "x"), Err(Refusal::ProgramFull));
         let mut peer = 100;
         while h.held.len() < MAX_HELD {
-            h.add(&format!(":1.{peer}"), "x").unwrap();
+            let peer_name = format!(":1.{peer}");
+            h.add(&peer_name, &peer_name, "x").unwrap();
             peer += 1;
         }
-        assert_eq!(h.add(":1.999", "x"), Err(Refusal::TotalFull));
+        assert_eq!(h.add(":1.999", ":1.999", "x"), Err(Refusal::TotalFull));
     }
 
     #[test]
     fn the_main_loop_hears_only_when_the_set_fills_or_empties() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let s = Shared::new(tx, -1, crate::tray::view::unseen());
-        let a = s.update(|h| h.add(":1.5", "deskflow")).unwrap();
-        s.update(|h| h.add(":1.5", "deskflow")).unwrap();
+        let s = Shared::new(Events { tx, eventfd: -1 }, crate::tray::view::unseen());
+        let a = s.update(|h| h.add(":1.5", ":1.5", "deskflow")).unwrap();
+        s.update(|h| h.add(":1.5", ":1.5", "deskflow")).unwrap();
         s.update(|h| h.remove(":1.5", a));
         s.update(|h| h.forget(":1.5"));
         let got: Vec<bool> = rx

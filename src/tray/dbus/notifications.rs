@@ -1,6 +1,6 @@
 use super::decoders::Decoders;
 use super::item::{DECODERS, icon_ref, owner_pid};
-use super::{Apps, Icons, emit, lock};
+use super::{Apps, Events, Icons, lock};
 use crate::tray::{
     ACTION_ICON_SIZES, APP_CHARS, BODY_CHARS, NOTIFY_SIZES, Notification, Reply, SUMMARY_CHARS,
     TrayEvent, clip, decode_named_at, notify, reply_send,
@@ -13,10 +13,8 @@ use reprisefs::names::shown_line;
 use reprisekit::elide::shorten;
 use reprisekit::icon::IconSource;
 use std::collections::{HashMap, HashSet};
-use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::Connection;
@@ -122,8 +120,7 @@ impl Programs {
 }
 
 pub(super) struct Notifications {
-    pub(super) events: Sender<TrayEvent>,
-    pub(super) eventfd: RawFd,
+    pub(super) events: Events,
     pub(super) next_id: Arc<std::sync::atomic::AtomicU32>,
     pub(super) senders: Arc<Mutex<Senders>>,
     pub(super) programs: Arc<Mutex<Programs>>,
@@ -218,33 +215,29 @@ impl Notifications {
         if index.is_some_and(|apps| apps.is_empty()) {
             programs.owe(&key);
         }
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::Notify(Notification {
-                id,
-                app,
-                key,
-                summary: shown_line(&shorten(summary, SUMMARY_CHARS), SUMMARY_CHARS),
-                body: shorten(notify::plain_text(&body, BODY_CHARS + 1), BODY_CHARS),
-                app_icon,
-                image: image.sources,
-                picture: image.whole.map(Arc::new),
-                expire_timeout,
-                actions,
-                action_icons,
-                urgency: hints.urgency,
-                passes_auto_dnd: false,
-                transient: hints.transient,
-                resident: hints.resident,
-                sender,
-                pid,
-                app_id,
-                reply,
-                sound,
-                art: hints.art,
-            }),
-        );
+        self.events.emit(TrayEvent::Notify(Notification {
+            id,
+            app,
+            key,
+            summary: shown_line(&shorten(summary, SUMMARY_CHARS), SUMMARY_CHARS),
+            body: shorten(notify::plain_text(&body, BODY_CHARS + 1), BODY_CHARS),
+            app_icon,
+            image: image.sources,
+            picture: image.whole.map(Arc::new),
+            expire_timeout,
+            actions,
+            action_icons,
+            urgency: hints.urgency,
+            passes_auto_dnd: false,
+            transient: hints.transient,
+            resident: hints.resident,
+            sender,
+            pid,
+            app_id,
+            reply,
+            sound,
+            art: hints.art,
+        }));
         drop(programs);
         id
     }
@@ -259,7 +252,7 @@ impl Notifications {
             true => TrayEvent::CloseRequest(id),
             false => TrayEvent::TakeBack { id, sender },
         };
-        emit(&self.events, self.eventfd, event);
+        self.events.emit(event);
     }
 
     fn get_capabilities(&self) -> Vec<String> {
