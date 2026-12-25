@@ -1572,7 +1572,7 @@ fn tell_unneeded(old: Option<Unneeded>, kept: &str, poster: &Poster) {
     let runtimes = matches!(old, Unneeded::Runtimes(..));
     // Watched before the first look, so no change falls between.
     let watched = runtimes.then(reprisefs::flatpak::installations);
-    let mut watch = watched.and_then(|dirs| flatpak::Watch::new(dirs).ok());
+    let watch = watched.and_then(|dirs| flatpak::Watch::new(&dirs));
     let mut told = false;
     loop {
         let left = old.note(&old.again(), reprisefs::sysinfo::family());
@@ -1587,7 +1587,7 @@ fn tell_unneeded(old: Option<Unneeded>, kept: &str, poster: &Poster) {
             poster.post(Msg::CleanUp(more));
         }
         told = more;
-        let waited = more && (watch.as_mut()).is_some_and(|w| w.next(CLEANED_SETTLE).is_ok());
+        let waited = more && watch.as_ref().is_some_and(|w| w.next(CLEANED_SETTLE).is_some());
         if !waited {
             return;
         }

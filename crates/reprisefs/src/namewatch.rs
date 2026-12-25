@@ -1,13 +1,10 @@
-//! Files under inotify that change without a cupsd event: the lpoptions files, which name the
-//! default printer, and cupsd's socket, made when cupsd or its socket unit starts.
+//! A file watched by its name in a few folders, none of which need be made yet.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
-
-pub const LPOPTIONS: &str = "lpoptions";
 
 enum Role {
     /// The folder the file is in.
@@ -37,7 +34,8 @@ impl Watch {
     /// Watch `folder`, or the parent it will be made in; false when neither is there.
     fn add(&mut self, folder: &Path) -> bool {
         let mut watches = self.inotify.watches();
-        let mask = WatchMask::CREATE
+        let mask = WatchMask::ATTRIB
+            | WatchMask::CREATE
             | WatchMask::CLOSE_WRITE
             | WatchMask::MOVED_TO
             | WatchMask::MOVED_FROM
@@ -101,9 +99,9 @@ impl Watch {
     }
 }
 
-/// Call `wake` from a thread of its own whenever `file` in one of `folders` is made, written,
-/// replaced or removed. False when inotify is not there or no folder can be watched.
-pub fn watch(file: &OsStr, folders: &[PathBuf], wake: impl Fn() + Send + 'static) -> bool {
+/// Calls `wake` on a thread whenever `file` in one of `folders` is made, written, touched, replaced
+/// or removed, until it answers false. False when no folder can be watched.
+pub fn watch(file: &OsStr, folders: &[PathBuf], wake: impl Fn() -> bool + Send + 'static) -> bool {
     let mut w = match Watch::new(file, folders) {
         Ok(w) if w.watched.is_empty() => return false,
         Ok(w) => w,
@@ -117,8 +115,8 @@ pub fn watch(file: &OsStr, folders: &[PathBuf], wake: impl Fn() + Send + 'static
         .spawn(move || {
             loop {
                 match w.next() {
-                    Ok(true) => wake(),
-                    Ok(false) => {}
+                    Ok(changed) if !changed || wake() => {}
+                    Ok(_) => return,
                     Err(e) => {
                         log::warn!("watching {}: {e}", w.file.display());
                         return;
@@ -136,17 +134,13 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn writing_an_lpoptions_file_wakes_and_other_files_do_not() {
-        let root = std::env::temp_dir().join(format!("reprise-lpwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let (home, etc) = (root.join("home"), root.join("etc"));
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::create_dir_all(&etc).unwrap();
-        let user = home.join(".cups");
+    fn a_file_wakes_when_it_is_written_touched_replaced_or_removed_and_others_do_not() {
+        let root = tempfile::tempdir().unwrap();
+        let (user, etc) = (root.path().join("user"), root.path().join("etc"));
+        std::fs::create_dir(&etc).unwrap();
         let (tx, rx) = channel();
-        assert!(watch(LPOPTIONS.as_ref(), &[user.clone(), etc.clone()], move || {
-            let _ = tx.send(());
-        }));
+        let folders = [user.clone(), etc.clone()];
+        assert!(watch("lpoptions".as_ref(), &folders, move || tx.send(()).is_ok()));
         let woke = || {
             let r = rx.recv_timeout(Duration::from_secs(2)).is_ok();
             while rx.try_recv().is_ok() {}
@@ -154,41 +148,38 @@ mod tests {
         };
 
         std::fs::write(etc.join("printers.conf"), "x").unwrap();
-        assert!(
-            rx.recv_timeout(Duration::from_millis(300)).is_err(),
-            "another file in the folder does not wake"
-        );
-        std::fs::write(etc.join(LPOPTIONS), "Default Laser\n").unwrap();
-        assert!(woke(), "the system lpoptions written");
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "another file");
+        std::fs::write(etc.join("lpoptions"), "Default Laser\n").unwrap();
+        assert!(woke(), "written");
 
-        std::fs::create_dir(&user).unwrap();
-        assert!(woke(), "the user's folder made");
-        std::fs::write(user.join(LPOPTIONS), "Default Inkjet\n").unwrap();
-        assert!(woke(), "the user's lpoptions written in a folder made after the start");
-        std::fs::write(user.join("tmp"), "Default Laser\n").unwrap();
-        std::fs::rename(user.join("tmp"), user.join(LPOPTIONS)).unwrap();
-        assert!(woke(), "the user's lpoptions replaced");
-        std::fs::remove_file(user.join(LPOPTIONS)).unwrap();
-        assert!(woke(), "the user's lpoptions removed");
-
-        let _ = std::fs::remove_dir_all(&root);
+        for made in ["made after the start", "made again"] {
+            std::fs::create_dir(&user).unwrap();
+            assert!(woke(), "a folder {made}");
+            std::fs::write(user.join("lpoptions"), "Default Inkjet\n").unwrap();
+            assert!(woke(), "written in a folder {made}");
+            // Without an open, as Flatpak marks a change.
+            let mut touch = std::process::Command::new("touch");
+            assert!(touch.arg("-c").arg(user.join("lpoptions")).status().unwrap().success());
+            assert!(woke(), "touched");
+            std::fs::write(user.join("tmp"), "Default Laser\n").unwrap();
+            std::fs::rename(user.join("tmp"), user.join("lpoptions")).unwrap();
+            assert!(woke(), "replaced");
+            std::fs::remove_dir_all(&user).unwrap();
+            assert!(woke(), "removed with its folder");
+        }
     }
 
     #[test]
     fn a_socket_made_after_the_start_wakes() {
-        let dir = std::env::temp_dir().join(format!("reprise-sockwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let (tx, rx) = channel();
-        let cups = dir.join("cups");
-        assert!(watch("cups.sock".as_ref(), std::slice::from_ref(&cups), move || {
-            let _ = tx.send(());
-        }));
-        let woke = || rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        let cups = dir.path().join("cups");
+        let folders = std::slice::from_ref(&cups);
+        assert!(watch("cups.sock".as_ref(), folders, move || tx.send(()).is_ok()));
+        let woke = || rx.recv_timeout(Duration::from_secs(2));
         std::fs::create_dir(&cups).unwrap();
-        assert!(woke(), "its folder made");
+        assert!(woke().is_ok(), "its folder made");
         let _socket = std::os::unix::net::UnixListener::bind(cups.join("cups.sock")).unwrap();
-        assert!(woke(), "the socket made");
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(woke().is_ok(), "the socket made");
     }
 }

@@ -66,6 +66,7 @@ pub mod mimetree;
 pub mod multicall;
 mod namedate;
 pub mod names;
+pub mod namewatch;
 pub mod netshare;
 pub mod netspeed;
 pub mod newshortcut;
