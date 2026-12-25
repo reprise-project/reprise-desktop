@@ -977,6 +977,7 @@ lib-icon-theme-row-with-folder = { $name } ({ $folder })
 
 menuhost-button-not-written = The Quick Launch button could not be written.
 menuhost-folder-not-written = The Quick Launch folder could not be written.
+menuhost-recent-not-cleared = The recent items could not be cleared: { $why }.
 
 import-system-default = System default
 import-wallpaper = Wallpaper

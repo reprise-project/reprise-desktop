@@ -363,6 +363,14 @@ fn forget_has_the_portal_forget_the_programs_tokens_and_says_when_it_shares_on()
 }
 
 #[test]
+fn recent_items_that_could_not_be_cleared_are_told_with_the_reason() {
+    let mut app = app("recent-not-cleared");
+    app.recent_cleared(Err(std::io::ErrorKind::PermissionDenied.into()));
+    let text = app.error.shown().expect("a box").fields.text.clone();
+    assert!(text.contains("Access is denied"), "{text}");
+}
+
+#[test]
 fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
     let mut app = app("forget-layouts");
     let mut ctx = test_ctx();

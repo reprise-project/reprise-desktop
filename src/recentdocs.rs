@@ -268,7 +268,7 @@ impl State {
         };
         self.spawn_fs_job(move || {
             if let Err(e) = reprisefs::recent::forget_at(&xbel, &path, &entry) {
-                log::warn!("recent files: could not forget {}: {e}", path.display());
+                log::warn!("recent files: could not forget a file: {e}");
             }
             Box::new(|s: &mut State| s.refresh_recent())
         });
@@ -281,7 +281,7 @@ impl State {
         };
         self.spawn_fs_job(move || {
             if let Err(e) = reprisefs::recent::remove_at(&xbel, &path) {
-                log::warn!("recent files: could not remove {}: {e}", path.display());
+                log::warn!("recent files: could not remove a file: {e}");
             }
             Box::new(|s: &mut State| s.refresh_recent())
         });
@@ -293,11 +293,8 @@ impl State {
             return;
         };
         self.spawn_fs_job(move || {
-            if let Err(e) = reprisefs::recent::clear_at(&xbel) {
-                log::warn!("recent files: could not clear {}: {e}", xbel.display());
-            }
-            if let Err(e) = repriseconf::statefile::clear_recent() {
-                log::warn!("recent files: could not clear the programs' places: {e}");
+            if let Err(e) = repriseconf::statefile::clear_recent(&xbel) {
+                log::warn!("recent files: could not clear them: {e}");
             }
             Box::new(|s: &mut State| s.refresh_recent())
         });

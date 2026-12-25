@@ -2,8 +2,10 @@
 //! and [`record`] adds the files Reprise opens.
 
 use crate::apps::{self, AppEntry};
-use crate::flock::Locked;
+use roxmltree::{Document, Node, ParsingOptions};
 use std::ffi::OsString;
+use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// `current` parses the file again only when its mtime or size changed: it often runs to megabytes.
@@ -71,45 +73,66 @@ pub struct Bookmark {
     pub apps: Vec<(String, String)>,
 }
 
-/// The `file://` bookmarks, newest `modified` first. A hand-rolled scan of the tags: the file is
-/// machine written and the attributes needed are plain.
-pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
-    let attr = |tag: &str, name: &str| -> Option<String> {
-        let key = format!(" {name}=\"");
-        let start = tag.find(&key)? + key.len();
-        let end = tag[start..].find('"')? + start;
-        Some(tag[start..end].to_string())
-    };
-    let mut found: Vec<(String, Bookmark)> = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("<bookmark ") {
-        let tag_start = &rest[i..];
-        let Some(end) = tag_start.find('>') else {
-            break;
-        };
-        let tag = &tag_start[..end];
-        // This bookmark's body runs to the next one.
-        let body_end = tag_start[end..].find("<bookmark ").map_or(tag_start.len(), |j| end + j);
-        let body = &tag_start[end..body_end];
-        if let Some(path) = bookmark_file(tag) {
-            let modified = attr(tag, "modified").unwrap_or_default();
-            let apps = body
-                .split("<bookmark:application ")
-                .skip(1)
-                .filter_map(|app| {
-                    let tag = &app[..app.find('>')?];
-                    let tag = format!(" {tag}");
-                    Some((
-                        xml_unescape(&attr(&tag, "name").unwrap_or_default()),
-                        xml_unescape(&attr(&tag, "exec").unwrap_or_default()),
-                    ))
-                })
-                .collect();
-            found.push((modified, Bookmark { path, apps }));
+const BOOKMARK_NS: &str = "http://www.freedesktop.org/standards/desktop-bookmarks";
+const MIME_NS: &str = "http://www.freedesktop.org/standards/shared-mime-info";
+
+/// `text` with every byte at its place, but the references to control characters blanked: GLib
+/// writes them into a title and the parser refuses them.
+fn legal(text: &str) -> String {
+    let mut out = text.to_string();
+    for (at, _) in text.match_indices("&#x") {
+        if let Some((code, _)) = text[at + 3..].split_once(';')
+            && matches!(u32::from_str_radix(code, 16), Ok(1..=8 | 11 | 12 | 14..=31))
+        {
+            let len = "&#x;".len() + code.len();
+            out.replace_range(at..at + len, &" ".repeat(len));
         }
-        rest = &tag_start[body_end..];
     }
-    found.sort_by(|a, b| stamp_order(&b.0).cmp(&stamp_order(&a.0)));
+    out
+}
+
+/// `text` is [`legal`]. None when it is no XML.
+fn parsed(text: &str) -> Option<Document<'_>> {
+    let options = ParsingOptions { allow_dtd: true, ..ParsingOptions::default() };
+    Document::parse_with_options(text, options).ok()
+}
+
+fn bookmarks<'a>(doc: &'a Document) -> impl Iterator<Item = Node<'a, 'a>> {
+    doc.descendants().filter(|n| n.has_tag_name("bookmark"))
+}
+
+fn applications<'a>(el: Node<'a, 'a>) -> impl Iterator<Item = Node<'a, 'a>> {
+    el.descendants().filter(|n| n.has_tag_name((BOOKMARK_NS, "application")))
+}
+
+fn attr<'a>(el: Node<'a, 'a>, name: &str) -> &'a str {
+    el.attribute(name).unwrap_or_default()
+}
+
+/// The local file a bookmark's href names; None for another scheme.
+fn bookmark_file(el: Node) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let path = el.attribute("href")?.strip_prefix("file://")?;
+    Some(OsString::from_vec(crate::trash::percent_decode(path)).into())
+}
+
+/// The `file://` bookmarks, newest `modified` first; none of a file that is no XML.
+pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
+    let text = legal(text);
+    let Some(doc) = parsed(&text) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(&str, Bookmark)> = bookmarks(&doc)
+        .filter_map(|el| {
+            let path = bookmark_file(el)?;
+            let used = |a| (attr(a, "name").to_string(), attr(a, "exec").to_string());
+            Some((
+                attr(el, "modified"),
+                Bookmark { path, apps: applications(el).map(used).collect() },
+            ))
+        })
+        .collect();
+    found.sort_by(|a, b| stamp_order(b.0).cmp(&stamp_order(a.0)));
     found.into_iter().map(|(_, b)| b).collect()
 }
 
@@ -119,39 +142,6 @@ fn stamp_order(stamp: &str) -> (&str, String) {
     let digits = (stamp[end..].strip_prefix('.'))
         .map_or("", |f| &f[..f.find(|c: char| !c.is_ascii_digit()).unwrap_or(f.len())]);
     (&stamp[..end], format!("{digits:0<9}"))
-}
-
-fn xml_unescape(v: &str) -> String {
-    let mut out = String::with_capacity(v.len());
-    let mut rest = v;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        let after = &rest[i..];
-        let Some(semi) = after.find(';') else {
-            out.push_str(after);
-            return out;
-        };
-        let name = &after[1..semi];
-        let ch = match name {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            _ => name
-                .strip_prefix("#x")
-                .map(|h| u32::from_str_radix(h, 16).ok())
-                .unwrap_or_else(|| name.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32),
-        };
-        match ch {
-            Some(c) => out.push(c),
-            None => out.push_str(&after[..=semi]),
-        }
-        rest = &after[semi + 1..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// Whether an xbel application entry is the program `entry` starts: what `exec` runs
@@ -202,13 +192,13 @@ pub type Opening<'a> = (&'a Path, Option<&'a AppEntry>, Option<&'a str>);
 
 /// Records each opened regular file in the session's xbel, in one rewrite. A copy out of a
 /// compressed folder ([`crate::archive::is_copy`]) is left out: its folder goes a day later.
-pub fn record(opened: &[Opening]) -> std::io::Result<()> {
-    let xbel = xbel_path().ok_or_else(|| std::io::Error::other("no data directory"))?;
+pub fn record(opened: &[Opening]) -> io::Result<()> {
+    let xbel = xbel_path().ok_or_else(|| io::Error::other("no data directory"))?;
     record_at(&xbel, opened)
 }
 
 /// [`record`] into the xbel file at `xbel`, each path made [`absolute`].
-pub fn record_at(xbel: &Path, opened: &[Opening]) -> std::io::Result<()> {
+pub fn record_at(xbel: &Path, opened: &[Opening]) -> io::Result<()> {
     let absolute: Vec<_> = opened
         .iter()
         .filter_map(|o| absolute(o.0).map(|p| (p, o.1, o.2)))
@@ -241,283 +231,109 @@ pub fn record_in(
     xbel: &Path,
     opened: &[Opening],
     now: impl FnOnce() -> std::time::SystemTime,
-) -> std::io::Result<()> {
-    record_locked(xbel, opened, now, LOCK_PATIENCE, || {})
-}
-
-/// How long a writer tries for the lock before it gives up on its record.
-const LOCK_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
-
-fn record_locked(
-    xbel: &Path,
-    opened: &[Opening],
-    now: impl FnOnce() -> std::time::SystemTime,
-    patience: std::time::Duration,
-    busy: impl FnMut(),
-) -> std::io::Result<()> {
-    let edit = |old: String| {
+) -> io::Result<()> {
+    make(xbel)?;
+    edit_xbel(xbel, |old| {
         let stamp = iso8601(now());
-        let mut new = old;
+        let mut new = old.to_string();
         for &(path, app, mime) in opened {
             let app = app.map(|e| (e.name.as_str(), format!("'{}'", e.exec_line)));
             let app = app.as_ref().map(|(n, e)| (*n, e.as_str()));
             new = recorded(&new, path, app, mime, &stamp)?;
         }
         Some(new)
-    };
-    rewrite_locked(xbel, Missing::Create, patience, busy, |held| edited(held, edit))
+    })
 }
 
 /// Takes `path` off `entry`'s jump list; its bookmark goes once no program is left on it.
-pub fn forget_at(xbel: &Path, path: &Path, entry: &AppEntry) -> std::io::Result<()> {
-    let edit = |old: String| forgotten(&old, path, |name, exec| used_by_app(name, exec, entry));
-    rewrite_locked(xbel, Missing::Leave, LOCK_PATIENCE, || {}, |held| edited(held, edit))
+pub fn forget_at(xbel: &Path, path: &Path, entry: &AppEntry) -> io::Result<()> {
+    edit_present(xbel, |old| forgotten(old, path, |name, exec| used_by_app(name, exec, entry)))
 }
 
 /// `old` with the application entries `used` picks (by name and exec) taken off `path`'s
 /// bookmarks, one left with none taken out whole, every other byte kept; None for no xbel.
 pub fn forgotten(old: &str, path: &Path, used: impl Fn(&str, &str) -> bool) -> Option<String> {
-    let mut out = String::with_capacity(old.len());
-    let mut at = 0;
-    for span in bookmark_spans(old)? {
-        let el = &old[span.clone()];
-        if !marks_file(el, path) {
-            continue;
-        }
-        let mut kept = el.to_string();
-        let (mut left, mut taken) = (0, 0);
-        let mut from = 0;
-        while let Some(i) = kept[from..].find("<bookmark:application ") {
-            let start = from + i;
-            let end = start + kept[start..].find("/>")? + 2;
-            let entry = &kept[start..end];
-            let name = tag_attr(entry, "name").unwrap_or_default();
-            let exec = tag_attr(entry, "exec").unwrap_or_default();
-            if used(&name, &exec) {
-                let line = kept[..start].rfind('\n').filter(|&n| kept[n..start].trim().is_empty());
-                kept.replace_range(line.unwrap_or(start)..end, "");
-                from = line.unwrap_or(start);
-                taken += 1;
-            } else {
-                left += 1;
-                from = end;
-            }
-        }
-        if taken == 0 {
-            continue;
-        }
-        let cut = if left == 0 {
-            out.push_str(&old[at..line_start(old, span.start).max(at)]);
-            ""
-        } else {
-            out.push_str(&old[at..span.start]);
-            kept.as_str()
-        };
-        out.push_str(cut);
-        at = span.end;
+    let text = legal(old);
+    let doc = parsed(&text)?;
+    let mut edits = Vec::new();
+    for el in bookmarks(&doc).filter(|el| bookmark_file(*el).as_deref() == Some(path)) {
+        let (taken, left): (Vec<_>, Vec<_>) =
+            applications(el).partition(|a| used(attr(*a, "name"), attr(*a, "exec")));
+        let gone = if left.is_empty() && !taken.is_empty() { vec![el] } else { taken };
+        edits.extend(gone.iter().map(|n| cut(old, n)));
     }
-    out.push_str(&old[at..]);
-    Some(out)
+    Some(with_edits(old, edits))
 }
 
 /// Take `path` off the recent files for every program: each bookmark of it goes whole.
-pub fn remove_at(xbel: &Path, path: &Path) -> std::io::Result<()> {
-    let edit = |old: String| removed(&old, path);
-    rewrite_locked(xbel, Missing::Leave, LOCK_PATIENCE, || {}, |held| edited(held, edit))
+pub fn remove_at(xbel: &Path, path: &Path) -> io::Result<()> {
+    edit_present(xbel, |old| removed(old, path))
 }
 
 /// `old` with every bookmark of `path` taken out whole, every other byte kept; None for no xbel.
 pub fn removed(old: &str, path: &Path) -> Option<String> {
-    let mut out = String::with_capacity(old.len());
-    let mut at = 0;
-    for span in bookmark_spans(old)? {
-        if !marks_file(&old[span.clone()], path) {
-            continue;
-        }
-        out.push_str(&old[at..line_start(old, span.start).max(at)]);
-        at = span.end;
+    let text = legal(old);
+    let doc = parsed(&text)?;
+    let gone = bookmarks(&doc).filter(|el| bookmark_file(*el).as_deref() == Some(path));
+    Some(with_edits(old, gone.map(|el| cut(old, &el)).collect()))
+}
+
+/// What to put where in a text.
+type Edit = (Range<usize>, String);
+
+/// Every byte outside the edits stays.
+fn with_edits(text: &str, mut edits: Vec<Edit>) -> String {
+    edits.sort_by_key(|(at, _)| at.start);
+    let mut out = text.to_string();
+    for (at, new) in edits.into_iter().rev() {
+        out.replace_range(at, &new);
     }
-    out.push_str(&old[at..]);
-    Some(out)
+    out
 }
 
-/// The href is decoded as [`parse_xbel`] reads it, so another spelling of the file matches.
-fn marks_file(el: &str, path: &Path) -> bool {
-    bookmark_file(&el[..el.find('>').unwrap_or(el.len())]).as_deref() == Some(path)
+/// Takes `el` out from where its line begins, its line break included, so no blank one is left.
+fn cut(old: &str, el: &Node) -> Edit {
+    let before = old[..el.range().start].trim_end_matches([' ', '\t']);
+    (before.strip_suffix('\n').unwrap_or(before).len()..el.range().end, String::new())
 }
 
-/// The local file a `<bookmark ...>` opening tag's href names; None for another scheme.
-fn bookmark_file(tag: &str) -> Option<PathBuf> {
-    let href = tag_attr(tag, "href")?;
-    let path = href.strip_prefix("file://")?;
-    use std::os::unix::ffi::OsStringExt;
-    Some(OsString::from_vec(crate::trash::percent_decode(path)).into())
+/// Replaces `xbel` with what `edit` makes of it under its lock; None is no readable xbel. GLib's
+/// writers take no lock, so a bookmark one writes meanwhile is lost.
+fn edit_xbel(xbel: &Path, edit: impl FnOnce(&str) -> Option<String>) -> io::Result<()> {
+    let unreadable = || io::Error::new(io::ErrorKind::InvalidData, "unreadable recently-used.xbel");
+    let now = std::fs::metadata(xbel)?;
+    if !now.is_file() || now.len() > MAX_XBEL_BYTES {
+        return Err(unreadable());
+    }
+    crate::ops::locked_edit(xbel, false, |old| edit(old).ok_or_else(unreadable))?.map(drop)
 }
 
-/// Where the bookmark's line begins, its line break included, so cutting it leaves no blank one.
-fn line_start(old: &str, start: usize) -> usize {
-    let before = old[..start].trim_end_matches([' ', '\t']);
-    before.strip_suffix('\n').unwrap_or(before).len()
+/// [`edit_xbel`], with nothing to take from no xbel.
+fn edit_present(xbel: &Path, edit: impl FnOnce(&str) -> Option<String>) -> io::Result<()> {
+    match edit_xbel(xbel, edit) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        edited => edited,
+    }
 }
 
-/// What a rewrite does with no xbel: an adding writer makes one, a taking one has nothing to do.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Missing {
-    Create,
-    Leave,
+/// Makes a missing `xbel`, empty and 0600; a link's target too, but no folder past the link.
+fn make(xbel: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(dir) = xbel.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let at = crate::ops::real_path(xbel)?;
+    match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(at) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
+    }
 }
 
-/// Replaces `xbel` with what `edit` makes of it in one rename under its lock; None leaves the file
-/// as it is. GLib's writers take no lock, so a bookmark one writes meanwhile is lost.
-fn rewrite_locked(
-    xbel: &Path,
-    missing: Missing,
-    patience: std::time::Duration,
-    busy: impl FnMut(),
-    edit: impl FnOnce(&std::fs::File) -> std::io::Result<Option<String>>,
-) -> std::io::Result<()> {
-    let held = match locked(xbel, missing, patience, busy) {
-        Err(e) if missing == Missing::Leave && e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(());
-        }
-        held => held?,
-    };
-    sweep_temps(xbel);
-    let Some(new) = edit(&held)? else {
-        return Ok(());
-    };
-    let mode = held.metadata()?.permissions();
-    replace(xbel, mode, &new)
-}
-
-/// None when `edit` changes nothing; InvalidData when the held file is no readable xbel.
-fn edited(
-    held: &std::fs::File,
-    edit: impl FnOnce(String) -> Option<String>,
-) -> std::io::Result<Option<String>> {
-    let bytes = crate::ops::read_opened(held, MAX_XBEL_BYTES)?;
-    let old = String::from_utf8(bytes)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    let new = edit(old.clone()).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, "unreadable recently-used.xbel")
-    })?;
-    Ok((new != old).then_some(new))
-}
-
-/// Leaves the session's `recently-used.xbel` with no bookmarks, for GTK and KDE programs too.
-pub fn clear() -> std::io::Result<()> {
-    let xbel = xbel_path().ok_or_else(|| std::io::Error::other("no data directory"))?;
-    clear_at(&xbel)
-}
-
-/// [`clear`] for the file at `xbel`, under its lock; what it held is not read.
-pub fn clear_at(xbel: &Path) -> std::io::Result<()> {
+/// Leaves `xbel` with no bookmarks, for GTK and KDE programs too; what it held is not read.
+pub fn clear_at(xbel: &Path) -> io::Result<()> {
     let empty = format!("{XBEL_HEAD}\n</xbel>\n");
-    rewrite_locked(xbel, Missing::Create, LOCK_PATIENCE, || {}, |_| Ok(Some(empty)))
-}
-
-fn replace(xbel: &Path, mode: std::fs::Permissions, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let (mut f, tmp) = crate::ops::create_temp_beside(xbel, Some(mode))?;
-    let written = (|| {
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, xbel)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
-}
-
-/// `xbel` under an exclusive `flock`, made empty and 0600 when missing unless `missing` leaves it
-/// (NotFound); `TimedOut` past `patience`. `busy` runs after each refused try.
-fn locked(
-    xbel: &Path,
-    missing: Missing,
-    patience: std::time::Duration,
-    mut busy: impl FnMut(),
-) -> std::io::Result<Locked> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    // Opened for writing even when it exists: NFS takes an exclusive flock only on a writable fd.
-    let open = |create: bool| {
-        let with = |write: bool| {
-            std::fs::OpenOptions::new()
-                .read(true)
-                .write(write)
-                .create(create)
-                .mode(0o600)
-                .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-                .open(xbel)
-        };
-        with(true).or_else(|e| match e.kind() {
-            std::io::ErrorKind::PermissionDenied if !create => with(false),
-            _ => Err(e),
-        })
-    };
-    let deadline = std::time::Instant::now() + patience;
-    loop {
-        let f = match open(false) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && missing == Missing::Create => {
-                if let Some(dir) = xbel.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                open(true)?
-            }
-            f => f?,
-        };
-        loop {
-            match f.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) => busy(),
-                Err(std::fs::TryLockError::Error(e)) => return Err(e),
-            }
-            if std::time::Instant::now() >= deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "another writer holds recently-used.xbel",
-                ));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let f = Locked::new(f);
-        // The lock is on the inode, which the last holder may have replaced.
-        let held = f.metadata()?;
-        match std::fs::metadata(xbel) {
-            Ok(now) if (now.dev(), now.ino()) == (held.dev(), held.ino()) => return Ok(f),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-    }
-}
-
-/// Removes the temp files ([`crate::ops::create_temp_beside`]'s) a writer killed mid-record left
-/// beside `xbel`. Under the lock no Reprise writer is under way; the minute spares another host's.
-fn sweep_temps(xbel: &Path) {
-    let (Some(dir), Some(name)) = (xbel.parent(), xbel.file_name()) else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let prefix = format!(".{}.", name.to_string_lossy());
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
-    for e in entries.flatten() {
-        let file = e.file_name();
-        let file = file.to_string_lossy();
-        let ours = file
-            .strip_prefix(&prefix)
-            .and_then(|f| f.strip_suffix(".tmp"))
-            .is_some_and(|tag| tag.len() == 16 && tag.bytes().all(|b| b.is_ascii_hexdigit()));
-        if !ours {
-            continue;
-        }
-        let stale = e.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < old));
-        if stale {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
+    make(xbel)?;
+    crate::ops::locked_with(xbel, || crate::ops::write_atomic(xbel, empty.as_bytes()))?
 }
 
 /// `t` in UTC to the microsecond, as GLib writes xbel stamps: `2026-10-26T09:05:00.250000Z`.
@@ -557,34 +373,7 @@ fn xml_escape(v: &str) -> String {
     out
 }
 
-/// The value of attribute `name` in the start tag `tag`, unescaped.
-fn tag_attr(tag: &str, name: &str) -> Option<String> {
-    let key = format!(" {name}=\"");
-    let start = tag.find(&key)? + key.len();
-    let end = tag[start..].find('"')? + start;
-    Some(xml_unescape(&tag[start..end]))
-}
-
-/// The `<bookmark>` elements of `text` as byte ranges; None when one does not close.
-fn bookmark_spans(text: &str) -> Option<Vec<std::ops::Range<usize>>> {
-    let mut spans = Vec::new();
-    let mut at = 0;
-    while let Some(i) = text[at..].find("<bookmark ") {
-        let start = at + i;
-        let tag_end = start + text[start..].find('>')?;
-        let end = if text[..tag_end].ends_with('/') {
-            tag_end + 1
-        } else {
-            let close = "</bookmark>";
-            tag_end + text[tag_end..].find(close)? + close.len()
-        };
-        spans.push(start..end);
-        at = end;
-    }
-    Some(spans)
-}
-
-const FREEDESKTOP_METADATA: &str = "<metadata owner=\"http://freedesktop.org\">";
+const FREEDESKTOP: &str = "http://freedesktop.org";
 
 fn mime_entry(mime: &str) -> String {
     format!("\n          <mime:mime-type type=\"{}\"/>", xml_escape(mime))
@@ -598,101 +387,99 @@ fn app_entry(name: &str, exec: &str, stamp: &str, count: u64) -> String {
     )
 }
 
-/// Sets attribute `name` in `tag` (a start tag without its `>`) to `value`, an escaped string.
-fn set_attr(tag: &mut String, name: &str, value: &str) {
-    let key = format!(" {name}=\"");
-    if let Some(i) = tag.find(&key) {
-        let start = i + key.len();
-        if let Some(len) = tag[start..].find('"') {
-            tag.replace_range(start..start + len, value);
-            return;
-        }
+/// Sets attribute `name` of `el`, which has others, to `value`, an escaped string.
+fn set_attr(el: Node, name: &str, value: &str) -> Option<Edit> {
+    if let Some(a) = el.attribute_node(name) {
+        return Some((a.range_value(), value.to_string()));
     }
-    tag.push_str(&format!(" {name}=\"{value}\""));
+    let end = el.attributes().next_back()?.range().end;
+    Some((end..end, format!(" {name}=\"{value}\"")))
 }
 
-/// The entry for `name` in `body`; the outer None when an entry does not close.
-fn app_span(body: &str, name: &str) -> Option<Option<std::ops::Range<usize>>> {
-    let mut at = 0;
-    while let Some(i) = body[at..].find("<bookmark:application ") {
-        let start = at + i;
-        let end = start + body[start..].find("/>")? + 2;
-        if tag_attr(&body[start..end], "name").as_deref() == Some(name) {
-            return Some(Some(start..end));
-        }
-        at = end;
-    }
-    Some(None)
+/// Where the end tag of `el` begins; None for an element without one.
+fn end_tag(old: &str, el: Node) -> Option<usize> {
+    old[el.range()].rfind("</").map(|at| el.range().start + at)
 }
 
-/// Merges in the application entries of `others`, elements for the same href: a program in both
-/// adds the counts. None when `el` has no applications list or an entry does not close.
-fn merged(el: &str, others: &[&str]) -> Option<String> {
-    let count = |e: &str| tag_attr(e, "count").and_then(|c| c.parse::<u64>().ok());
-    let mut el = el.to_string();
-    for other in others {
-        for part in other.split("<bookmark:application ").skip(1) {
-            let entry = format!("<bookmark:application {}/>", &part[..part.find("/>")?]);
-            let Some(name) = tag_attr(&entry, "name") else {
-                continue;
-            };
-            if let Some(r) = app_span(&el, &name)? {
-                let mut tag = el[r.start..r.end - 2].to_string();
-                let sum = count(&el[r.clone()]).unwrap_or(0) + count(&entry).unwrap_or(0);
-                set_attr(&mut tag, "count", &sum.to_string());
-                el.replace_range(r, &format!("{tag}/>"));
-            } else {
-                let i = el.find("</bookmark:applications>")?;
-                el.insert_str(i, &format!("  {entry}\n          "));
-            }
-        }
-    }
-    Some(el)
+fn list_end(old: &str, el: Node) -> Option<usize> {
+    let mut lists = el.descendants().filter(|n| n.has_tag_name((BOOKMARK_NS, "applications")));
+    lists.find_map(|n| end_tag(old, n))
 }
 
-/// `el` edited in place for one more use by `app` at `stamp`: new times, the count bumped or an
-/// entry added, `mime` added when it has none. None for one the edit cannot follow.
-fn spliced(el: &str, app: Option<(&str, &str)>, mime: Option<&str>, stamp: &str) -> Option<String> {
-    let tag_end = el.find('>')?;
-    if el[..tag_end].ends_with('/') {
-        return None;
+fn count(app: Node) -> u64 {
+    attr(app, "count").parse().unwrap_or(0)
+}
+
+/// Moves the programs of `others`, bookmarks of the same file, to `el`; one in several adds the
+/// counts.
+fn merged(old: &str, el: Node, others: &[Node]) -> Option<Vec<Edit>> {
+    let mut edits: Vec<Edit> = others.iter().map(|other| cut(old, other)).collect();
+    let own = applications(el).count();
+    let all: Vec<Node> =
+        applications(el).chain(others.iter().flat_map(|other| applications(*other))).collect();
+    for (i, a) in all.iter().enumerate() {
+        let same = |b: &&Node| attr(**b, "name") == attr(*a, "name");
+        if all[..i].iter().any(|b| same(&b)) {
+            continue;
+        }
+        let sum: u64 = all.iter().filter(same).map(|b| count(*b)).sum();
+        let (at, sum) = set_attr(*a, "count", &sum.to_string())?;
+        edits.push(if i < own {
+            (at, sum)
+        } else {
+            let (entry, end) = (a.range(), list_end(old, el)?);
+            let at = at.start - entry.start..at.end - entry.start;
+            (end..end, format!("  {}\n          ", with_edits(&old[entry], vec![(at, sum)])))
+        });
     }
-    let mut tag = el[..tag_end].to_string();
-    set_attr(&mut tag, "modified", stamp);
-    set_attr(&mut tag, "visited", stamp);
-    let mut body = el[tag_end..].to_string();
+    Some(edits)
+}
+
+/// One more use of the bookmark `el` by `app` at `stamp`: new times, the count bumped or an entry
+/// added, `mime` added when it has none.
+fn used_again(
+    old: &str,
+    el: Node,
+    app: Option<(&str, &str)>,
+    mime: Option<&str>,
+    stamp: &str,
+) -> Option<Vec<Edit>> {
+    let mut edits = vec![set_attr(el, "modified", stamp)?, set_attr(el, "visited", stamp)?];
     let mut meta = String::new();
-    if let Some(m) = mime.filter(|_| !body.contains("<mime:mime-type")) {
+    if let Some(m) = mime
+        && !el.descendants().any(|n| n.has_tag_name((MIME_NS, "mime-type")))
+    {
         meta.push_str(&mime_entry(m));
     }
     if let Some((name, exec)) = app {
-        if let Some(r) = app_span(&body, name)? {
-            let count: u64 =
-                tag_attr(&body[r.clone()], "count").and_then(|c| c.parse().ok()).unwrap_or(0);
-            body.replace_range(r, &app_entry(name, exec, stamp, count + 1));
-        } else if let Some(i) = body.find("</bookmark:applications>") {
-            body.insert_str(i, &format!("  {}\n          ", app_entry(name, exec, stamp, 1)));
-        } else {
-            meta.push_str(&format!(
-                "\n          <bookmark:applications>\n            {}\n          </bookmark:applications>",
-                app_entry(name, exec, stamp, 1)
-            ));
+        let own = applications(el).find(|a| attr(*a, "name") == name);
+        let entry = app_entry(name, exec, stamp, own.map_or(0, count) + 1);
+        match (own, list_end(old, el)) {
+            (Some(own), _) => edits.push((own.range(), entry)),
+            (None, Some(end)) => edits.push((end..end, format!("  {entry}\n          "))),
+            (None, None) => meta.push_str(&format!(
+                "\n          <bookmark:applications>\n            {entry}\n          </bookmark:applications>"
+            )),
         }
     }
-    if !meta.is_empty() {
-        if let Some(i) = body.find(FREEDESKTOP_METADATA) {
-            body.insert_str(i + FREEDESKTOP_METADATA.len(), &meta);
-        } else if let Some(i) = body.find("</info>") {
-            body.insert_str(i, &format!("  {FREEDESKTOP_METADATA}{meta}\n      </metadata>\n    "));
-        } else {
-            let i = body.rfind("</bookmark>")?;
-            body.insert_str(
-                i,
-                &format!("  <info>\n      {FREEDESKTOP_METADATA}{meta}\n      </metadata>\n    </info>\n  "),
-            );
-        }
+    if meta.is_empty() {
+        return Some(edits);
     }
-    Some(tag + &body)
+    let children = || el.descendants().filter(|n| end_tag(old, *n).is_some());
+    let of_ours = |n: &Node| n.has_tag_name("metadata") && attr(*n, "owner") == FREEDESKTOP;
+    if let Some(m) = children().find(of_ours) {
+        let start = m.first_child().map_or_else(|| end_tag(old, m), |c| Some(c.range().start))?;
+        edits.push((start..start, meta));
+        return Some(edits);
+    }
+    let meta = format!("  <metadata owner=\"{FREEDESKTOP}\">{meta}\n      </metadata>\n    ");
+    edits.push(match children().find(|n| n.has_tag_name("info")) {
+        Some(info) => end_tag(old, info).map(|end| (end..end, meta))?,
+        None => {
+            end_tag(old, el).map(|end| (end..end, format!("  <info>\n    {meta}</info>\n  ")))?
+        }
+    });
+    Some(edits)
 }
 
 /// `old` with `path` recorded at `stamp` as opened by `app` (`(name, exec)`). A bookmark already
@@ -705,106 +492,49 @@ pub fn recorded(
     mime: Option<&str>,
     stamp: &str,
 ) -> Option<String> {
-    let uri = crate::thumbnails::file_uri(path);
-    let spans = if old.trim().is_empty() {
-        Vec::new()
-    } else {
-        old.find("<xbel")?;
-        bookmark_spans(old)?
-    };
-    let head = match spans.first() {
-        Some(s) => old[..s.start].trim_end(),
-        None => old.find("</xbel>").map_or("", |i| old[..i].trim_end()),
-    };
-    let head = if head.contains("xmlns:bookmark=") && head.contains("xmlns:mime=") {
-        head
-    } else {
-        XBEL_HEAD
-    };
-    let mut added = stamp.to_string();
-    let mut apps: Vec<(String, String)> = Vec::new();
-    let mut count = 0u64;
-    let mut kept: Vec<(String, &str)> = Vec::new();
-    let mut matched: Option<&str> = None;
-    let mut others: Vec<&str> = Vec::new();
-    for span in &spans {
-        let el = &old[span.clone()];
-        let tag = &el[..el.find('>').unwrap_or(el.len())];
-        if !marks_file(el, path) {
-            kept.push((tag_attr(tag, "modified").unwrap_or_default(), el));
-            continue;
-        }
-        if matched.is_some() {
-            others.push(el);
-        }
-        matched.get_or_insert(el);
-        added = tag_attr(tag, "added").unwrap_or(added);
-        for part in el.split("<bookmark:application ").skip(1) {
-            let Some(end) = part.find("/>") else { continue };
-            let tag = format!("<bookmark:application {}", part[..end].trim_end());
-            let name = tag_attr(&tag, "name").unwrap_or_default();
-            let uses = |t: &str| tag_attr(t, "count").and_then(|c| c.parse::<u64>().ok());
-            if app.is_some_and(|(a, _)| a == name) {
-                count += uses(&tag).unwrap_or(0);
-            } else if let Some((_, seen)) = apps.iter_mut().find(|(n, _)| *n == name) {
-                let sum = uses(seen).unwrap_or(0) + uses(&tag).unwrap_or(0);
-                set_attr(seen, "count", &sum.to_string());
-            } else {
-                apps.push((name, tag));
-            }
-        }
+    let old = if old.trim().is_empty() { "<xbel/>" } else { old };
+    let again = |old: String| recorded(&old, path, app, mime, stamp);
+    let text = legal(old);
+    let doc = parsed(&text)?;
+    let root = doc.root_element();
+    if !root.has_tag_name("xbel") {
+        return None;
     }
-    let mut apps: Vec<String> = apps.into_iter().map(|(_, tag)| tag + "/>").collect();
-    if let Some((name, exec)) = app {
-        apps.push(app_entry(name, exec, stamp, count + 1));
-    }
-    let mime_line = mime.map_or_else(String::new, mime_entry);
-    let apps: String = apps.iter().map(|a| format!("\n            {a}")).collect();
-    let apps = if apps.is_empty() {
-        String::new()
-    } else {
-        format!("\n          <bookmark:applications>{apps}\n          </bookmark:applications>")
+    let names = [("bookmark", BOOKMARK_NS), ("mime", MIME_NS)];
+    let known = names.iter().all(|(p, ns)| root.lookup_namespace_uri(Some(p)) == Some(ns));
+    let Some(end) = end_tag(old, root).filter(|_| known) else {
+        let held = root.first_child().zip(root.last_child());
+        let held = held.map_or("", |(a, b)| &old[a.range().start..b.range().end]);
+        return again(format!("{XBEL_HEAD}{held}\n</xbel>\n"));
     };
-    let ours = matched
-        .and_then(|el| merged(el, &others))
-        .and_then(|el| spliced(&el, app, mime, stamp))
-        .unwrap_or_else(|| {
-            format!(
-                "<bookmark href=\"{}\" added=\"{added}\" modified=\"{stamp}\" visited=\"{stamp}\">\n    \
-                 <info>\n      <metadata owner=\"http://freedesktop.org\">{mime_line}{apps}\n      \
-                 </metadata>\n    </info>\n  </bookmark>",
-                xml_escape(&uri)
-            )
-        });
-    if kept.len() >= MAX_BOOKMARKS {
-        let mut newest: Vec<usize> = (0..kept.len()).collect();
-        newest.sort_by(|&a, &b| stamp_order(&kept[b].0).cmp(&stamp_order(&kept[a].0)));
-        let mut keep = vec![false; kept.len()];
-        for &i in &newest[..MAX_BOOKMARKS - 1] {
-            keep[i] = true;
-        }
-        let mut i = 0;
-        kept.retain(|_| {
-            i += 1;
-            keep[i - 1]
-        });
+    let (ours, mut kept): (Vec<Node>, Vec<Node>) =
+        bookmarks(&doc).partition(|el| bookmark_file(*el).as_deref() == Some(path));
+    let whole = || ours.iter().filter(|el| end_tag(old, **el).is_some());
+    let Some(el) = whole().find(|el| list_end(old, **el).is_some()).or(whole().next()).copied()
+    else {
+        let uri = xml_escape(&crate::thumbnails::file_uri(path));
+        let added = ours.first().and_then(|el| el.attribute("added")).unwrap_or(stamp);
+        let bare = format!(
+            "\n  <bookmark href=\"{uri}\" added=\"{added}\">\n    <info>\n      \
+             <metadata owner=\"{FREEDESKTOP}\">\n      </metadata>\n    </info>\n  </bookmark>\n"
+        );
+        let at = old[..end].trim_end().len()..end;
+        return again(with_edits(old, vec![(at, bare)]));
+    };
+    let others: Vec<Node> = ours.into_iter().filter(|other| *other != el).collect();
+    if !others.is_empty() {
+        return again(with_edits(old, merged(old, el, &others)?));
     }
-    let mut out = String::from(head);
-    for (_, el) in &kept {
-        out.push_str("\n  ");
-        out.push_str(el);
-    }
-    out.push_str("\n  ");
-    out.push_str(&ours);
-    out.push_str("\n</xbel>\n");
-    Some(out)
+    let mut edits = used_again(old, el, app, mime, stamp)?;
+    kept.sort_by(|a, b| stamp_order(attr(*b, "modified")).cmp(&stamp_order(attr(*a, "modified"))));
+    edits.extend(kept.iter().skip(MAX_BOOKMARKS - 1).map(|el| cut(old, el)));
+    Some(with_edits(old, edits))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::Path;
-    use std::time::SystemTime;
 
     #[test]
     fn recent_files_follow_the_xbel_file() {
@@ -818,10 +548,11 @@ mod tests {
         let mark = |p: &Path, t: &str| {
             format!(r#"<bookmark href="file://{}" modified="{t}"/>"#, p.display())
         };
-        std::fs::write(&xbel, mark(&a, "1")).unwrap();
+        let doc = |marks: String| format!("<xbel>{marks}</xbel>");
+        std::fs::write(&xbel, doc(mark(&a, "1"))).unwrap();
         let mut recent = RecentFiles::at(Some(xbel.clone()));
         assert_eq!(recent.current(10), vec![a.clone()]);
-        std::fs::write(&xbel, mark(&a, "1") + &mark(&b, "2")).unwrap();
+        std::fs::write(&xbel, doc(mark(&a, "1") + &mark(&b, "2"))).unwrap();
         assert_eq!(recent.current(10), [b.clone(), a.clone()]);
         assert_eq!(recent.current(1), vec![b.clone()]);
         std::fs::remove_file(&b).unwrap();
@@ -842,7 +573,8 @@ mod tests {
             mark("next", "2026-10-26T09:05:01Z"),
         ]
         .concat();
-        let order: Vec<_> = (parse_xbel(&xbel).into_iter()).map(|b| b.path).collect();
+        let order: Vec<_> =
+            (parse_xbel(&format!("<xbel>{xbel}</xbel>")).into_iter()).map(|b| b.path).collect();
         let want = ["/next", "/half", "/quarter", "/whole"].map(PathBuf::from);
         assert_eq!(order, want);
     }
@@ -901,7 +633,7 @@ mod tests {
             )
             + &mark(&todo, "2026-01-03T00:00:00Z", &[("org.gnome.gedit", "&apos;gedit %u&apos;")])
             + &mark(&both, "2026-01-04T00:00:00Z", &[("Image Viewer", "eog"), ("gedit", "gedit")]);
-        std::fs::write(&xbel, text).unwrap();
+        std::fs::write(&xbel, format!("{XBEL_HEAD}{text}</xbel>")).unwrap();
         let entry = |name: &str, exec: &str| {
             apps::parse_desktop(
                 &format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n"),
@@ -1045,82 +777,6 @@ mod tests {
     }
 
     #[test]
-    fn a_writer_waiting_on_the_lock_records_into_the_file_the_holder_put_in_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = |n: &str| {
-            let p = dir.path().join(n);
-            std::fs::write(&p, "").unwrap();
-            p
-        };
-        let (theirs, held_doc, waiting_doc) =
-            (file("theirs.txt"), file("held.txt"), file("waiting.txt"));
-        let xbel = dir.path().join("recently-used.xbel");
-        let gtk = format!(
-            "{XBEL_HEAD}\n  <bookmark href=\"{}\" added=\"2026-01-01T00:00:00Z\" \
-             modified=\"2026-01-01T00:00:00Z\" visited=\"2026-01-01T00:00:00Z\">\n    <info>\n      \
-             <metadata owner=\"http://freedesktop.org\">\n        <mime:mime-type type=\"text/plain\"/>\n        \
-             <bookmark:applications>\n          <bookmark:application name=\"gedit\" \
-             exec=\"&apos;gedit %u&apos;\" modified=\"2026-01-01T00:00:00Z\" count=\"3\"/>\n        \
-             </bookmark:applications>\n      </metadata>\n    </info>\n  </bookmark>\n</xbel>\n",
-            crate::thumbnails::file_uri(&theirs)
-        );
-        std::fs::write(&xbel, gtk).unwrap();
-        let notes = editor();
-
-        let patience = std::time::Duration::from_secs(30);
-        let held = locked(&xbel, Missing::Create, patience, || {}).unwrap();
-        let (refused, waiting) = std::sync::mpsc::channel();
-        let waiter = {
-            let (xbel, doc, notes) = (xbel.clone(), waiting_doc.clone(), notes.clone());
-            std::thread::spawn(move || {
-                let opened = [(doc.as_path(), Some(&notes), None)];
-                record_locked(&xbel, &opened, SystemTime::now, patience, || {
-                    let _ = refused.send(());
-                })
-            })
-        };
-        waiting.recv().unwrap();
-        let old = std::fs::read_to_string(&xbel).unwrap();
-        let stamp = "2026-02-01T00:00:00.000000Z";
-        let new = recorded(&old, &held_doc, None, None, stamp).unwrap();
-        let tmp = dir.path().join("replacement");
-        std::fs::write(&tmp, new).unwrap();
-        let shared = std::os::unix::fs::PermissionsExt::from_mode(0o640);
-        std::fs::set_permissions(&tmp, shared).unwrap();
-        std::fs::rename(&tmp, &xbel).unwrap();
-        drop(held);
-        waiter.join().unwrap().unwrap();
-
-        let text = std::fs::read_to_string(&xbel).unwrap();
-        let mut paths: Vec<_> = parse_xbel(&text).into_iter().map(|b| b.path).collect();
-        paths.sort();
-        assert_eq!(paths, [held_doc, theirs, waiting_doc], "{text}");
-        assert!(
-            text.contains("exec=\"&apos;gedit %u&apos;\"") && text.contains("count=\"3\""),
-            "the other program's entry stays as it was: {text}"
-        );
-        let mode = std::os::unix::fs::PermissionsExt::mode(
-            &std::fs::metadata(&xbel).unwrap().permissions(),
-        );
-        assert_eq!(mode & 0o777, 0o640, "the replaced file's mode stays: {mode:o}");
-    }
-
-    #[test]
-    fn a_writer_gives_up_on_a_lock_held_past_its_patience() {
-        let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.txt");
-        std::fs::write(&doc, "").unwrap();
-        let xbel = dir.path().join("recently-used.xbel");
-        std::fs::write(&xbel, "").unwrap();
-        let patience = std::time::Duration::from_millis(30);
-        let _held = locked(&xbel, Missing::Create, patience, || {}).unwrap();
-        let opened = [(doc.as_path(), Some(&editor()), None)];
-        let e = record_locked(&xbel, &opened, SystemTime::now, patience, || {}).unwrap_err();
-        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
-        assert_eq!(std::fs::read_to_string(&xbel).unwrap(), "");
-    }
-
-    #[test]
     fn relative_and_dotdot_past_a_symlink_paths_record_the_file_reached() {
         let dir = tempfile::tempdir().unwrap();
         let dir = std::fs::canonicalize(dir.path()).unwrap();
@@ -1147,27 +803,6 @@ mod tests {
     }
 
     #[test]
-    fn a_writer_removes_the_temp_files_a_killed_writer_left() {
-        let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.txt");
-        std::fs::write(&doc, "").unwrap();
-        let xbel = dir.path().join("recently-used.xbel");
-        let file = |n: &str, age: u64| {
-            let p = dir.path().join(n);
-            let f = std::fs::File::create(&p).unwrap();
-            f.set_modified(SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
-            p
-        };
-        let stale = file(".recently-used.xbel.0123456789abcdef.tmp", 120);
-        let fresh = file(".recently-used.xbel.fedcba9876543210.tmp", 0);
-        let other = file(".other.xbel.0123456789abcdef.tmp", 120);
-        record_at(&xbel, &[(&doc, Some(&editor()), None)]).unwrap();
-        assert!(!stale.exists(), "a temp older than a minute goes");
-        assert!(fresh.exists(), "one under way on another host stays");
-        assert!(other.exists(), "another file's stays");
-    }
-
-    #[test]
     fn a_missing_xbel_is_made_private() {
         let dir = tempfile::tempdir().unwrap();
         let doc = dir.path().join("a.txt");
@@ -1186,7 +821,7 @@ mod tests {
         let gimp = format!(
             r#"{XBEL_HEAD}
   <bookmark href="file:///home/u/p.png" added="2026-01-01T00:00:00Z" modified="2026-01-01T00:00:00Z" visited="2026-01-01T00:00:00Z">
-    <title>Holiday</title>
+    <title>Holiday&#x1;</title>
     <info>
       <metadata owner="http://freedesktop.org">
         <mime:mime-type type="image/png"/>
@@ -1209,7 +844,7 @@ mod tests {
         let p = Path::new("/home/u/p.png");
         let out = recorded(&gimp, p, app, Some("text/plain"), "2026-02-01T00:00:00Z").unwrap();
         for kept in [
-            "<title>Holiday</title>",
+            "<title>Holiday&#x1;</title>",
             "<bookmark:group>Graphics</bookmark:group>",
             "<bookmark:private/>",
             "count=\"2\"",
@@ -1253,55 +888,19 @@ mod tests {
                 r#"<bookmark:application name="{name}" exec="'{name}'" modified="1" count="{count}"/>"#
             )
         };
+        let bare = r#"<bookmark href="file:///home/u/p.png" added="1"/>"#;
+        let last = mark(&(entry("Viewer", 3) + &entry("Paint", 5) + &entry("Gimp", 4)));
         let old = format!(
-            "{XBEL_HEAD}\n  {}\n  {}\n</xbel>",
-            mark(&(entry("Gimp", 2) + &entry("Viewer", 1))),
-            mark(&(entry("Viewer", 3) + &entry("Paint", 5)))
+            "{XBEL_HEAD}\n  {bare}\n  {}\n  {last}\n</xbel>",
+            mark(&(entry("Gimp", 2) + &entry("Viewer", 1)))
         );
         let p = Path::new("/home/u/p.png");
         let out = recorded(&old, p, Some(("Gimp", "'Gimp'")), None, "2").unwrap();
-        let marks = parse_xbel(&out);
-        assert_eq!(marks.len(), 1, "{out}");
-        let names: Vec<&str> = marks[0].apps.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["Gimp", "Viewer", "Paint"]);
-        for count in [r#"count="3""#, r#"count="4""#, r#"count="5""#] {
-            assert!(out.contains(count), "{count}: {out}");
-        }
-    }
-
-    #[test]
-    fn a_rebuilt_bookmark_sums_each_program_once() {
-        let mark = |apps: &str| {
-            format!(
-                r#"<bookmark href="file:///home/u/p.png" added="1" modified="1" visited="1">
-    <info>
-      <metadata owner="http://freedesktop.org">
-        <bookmark:applications>
-          {apps}
-        </bookmark:applications>
-      </metadata>
-    </info>
-  </bookmark>"#
-            )
-        };
-        let entry = |name: &str, count: u32| {
-            format!(
-                r#"<bookmark:application name="{name}" exec="'{name}'" modified="1" count="{count}"/>"#
-            )
-        };
-        let old = format!(
-            "{XBEL_HEAD}\n  <bookmark href=\"file:///home/u/p.png\" added=\"1\"/>\n  {}\n  {}\n</xbel>",
-            mark(&(entry("Gimp", 2) + &entry("Viewer", 1))),
-            mark(&(entry("Viewer", 3) + &entry("Gimp", 4)))
-        );
-        let p = Path::new("/home/u/p.png");
-        let out = recorded(&old, p, Some(("Gimp", "'Gimp'")), None, "2").unwrap();
-        let marks = parse_xbel(&out);
-        assert_eq!(marks.len(), 1, "{out}");
-        let names: Vec<&str> = marks[0].apps.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["Viewer", "Gimp"], "{out}");
-        assert!(out.contains(r#"name="Viewer" exec="'Viewer'" modified="1" count="4""#), "{out}");
-        assert!(out.contains(r#"count="7""#), "Gimp's 2 + 4 + this use: {out}");
+        assert_eq!(parse_xbel(&out).len(), 1, "{out}");
+        let doc = Document::parse(&out).unwrap();
+        let used: Vec<_> =
+            applications(doc.root()).map(|a| (attr(a, "name"), attr(a, "count"))).collect();
+        assert_eq!(used, [("Gimp", "7"), ("Viewer", "4"), ("Paint", "5")]);
     }
 
     #[test]
@@ -1397,17 +996,13 @@ mod tests {
     }
 
     #[test]
-    fn xml_attribute_entities_decode() {
-        assert_eq!(xml_unescape("&apos;a &amp; b&apos;"), "'a & b'");
-        assert_eq!(xml_unescape("&#39;x&#x27; &lt;&gt;&quot;"), "'x' <>\"");
-        assert_eq!(xml_unescape("a & b; &bogus;"), "a & b; &bogus;");
-    }
-
-    #[test]
     fn xbel_bookmarks_come_newest_first_and_decoded() {
         let text = r#"<?xml version="1.0"?>
+<!DOCTYPE xbel>
 <xbel version="1.0">
-  <bookmark href="file:///home/u/old.txt" added="2026-01-01T00:00:00Z" modified="2026-01-01T00:00:00Z"/>
+  <title>&#x1;</title>
+  <!-- <bookmark href="file:///home/u/gone.txt"/> -->
+  <bookmark href='file:///home/u/old.txt' added="2026-01-01T00:00:00Z" modified="2026-01-01T00:00:00Z"/>
   <bookmark href="file:///home/u/a%20b.mp4" added="2026-03-01T00:00:00Z" modified="2026-03-05T10:00:00Z">
     <info/>
   </bookmark>

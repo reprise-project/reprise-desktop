@@ -292,11 +292,7 @@ impl SettingsApp {
                     self.menu_button(id)
                 }
                 menupage::CLEAR_RECENT => {
-                    match clear_recent() {
-                        Ok(()) => self.sheet.pages[Page::StartMenu.index()]
-                            .set_enabled(menupage::CLEAR_RECENT, false),
-                        Err(e) => log::warn!("recent items: {e}"),
-                    }
+                    self.clear_recent();
                     Reply::redraw()
                 }
                 crate::rulespage::ADD
@@ -599,9 +595,4 @@ impl SettingsApp {
     fn fed(&mut self, ev: &Event, ctx: &Ctx) -> Reply {
         sheet_fed(&mut self.sheet, ev, ctx).map_or_else(Reply::none, |ev| self.sheet_event(ev))
     }
-}
-
-fn clear_recent() -> std::io::Result<()> {
-    reprisefs::recent::clear()?;
-    repriseconf::statefile::clear_recent()
 }

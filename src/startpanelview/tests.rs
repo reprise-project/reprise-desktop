@@ -2184,7 +2184,8 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
     std::fs::write(
         &xbel,
         format!(
-            "<xbel>\n  <bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\n    \
+            "<xbel xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\">\n  \
+             <bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\n    \
              <info><metadata><bookmark:applications>\n      <bookmark:application \
              name=\"Mail\" exec=\"'mail %u'\" modified=\"2026-01-01T00:00:00Z\" count=\"1\"/>\n    \
              </bookmark:applications></metadata></info>\n  </bookmark>\n</xbel>\n",
@@ -2576,6 +2577,10 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     let mail_opened = "<bookmark:application name=\"Mail\" exec=\"'mail %u'\" \
                        modified=\"2026-01-01T00:00:00Z\" count=\"1\"/>";
     let marks = xbel_of(&[&files[0], &files[1]]).replace(
+        "<xbel>",
+        "<xbel xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\">",
+    );
+    let marks = marks.replace(
         "></bookmark>",
         &format!(
             " modified=\"2026-01-01T00:00:00Z\"><info><metadata><bookmark:applications>\
