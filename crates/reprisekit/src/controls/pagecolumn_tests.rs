@@ -3,6 +3,7 @@ use crate::interface::Interface;
 use crate::interfaces::theme_for;
 use crate::pins::fnv;
 use crate::theme::Theme;
+use std::collections::BTreeSet;
 
 const LETTER: (f32, f32) = (612.0, 792.0);
 const LANDSCAPE: (f32, f32) = (792.0, 612.0);
@@ -278,10 +279,13 @@ fn page_and_thumb_pins_at_scale_1_and_2() {
             for (scene, draw) in page_scenes(s) {
                 got.push((format!("{name} page {scene} {s}"), fnv(&drawn(&theme, s, draw))));
             }
-            for (state, sel, focus) in thumb_states() {
+            let thumbs = thumb_states().map(|(state, sel, focus)| {
                 let c = drawn(&theme, s, |c, p, t, px| thumb(c, p, t, px, s, sel, focus));
-                got.push((format!("{name} thumb {state} {s}"), fnv(&c)));
-            }
+                (format!("{name} thumb {state} {s}"), fnv(&c))
+            });
+            let apart: BTreeSet<u64> = thumbs.iter().map(|t| t.1).collect();
+            assert_eq!(apart.len(), thumbs.len(), "two states draw alike: {thumbs:?}");
+            got.extend(thumbs);
         }
     }
     crate::pins::check("controls/page_column", &got);
@@ -365,24 +369,6 @@ fn a_page_draws_the_same_device_px_on_a_scaled_canvas() {
 }
 
 #[test]
-fn each_thumb_state_draws_differently() {
-    crate::pins::fonts();
-    for (name, theme) in looks() {
-        let drawn: Vec<Canvas> = thumb_states()
-            .iter()
-            .map(|&(_, sel, focus)| {
-                drawn(&theme, 1, |c, p, t, px| thumb(c, p, t, px, 1, sel, focus))
-            })
-            .collect();
-        for i in 0..drawn.len() {
-            for j in i + 1..drawn.len() {
-                assert_ne!(drawn[i].pixels, drawn[j].pixels, "{name}: states {i} and {j}");
-            }
-        }
-    }
-}
-
-#[test]
 fn a_soft_shadow_fades_out_and_classic_keeps_its_scheme_colours() {
     let theme = Theme::default();
     let c = drawn(&theme, 1, |c, p, _, _| draw_page(c, p, PAGE, None, None));
@@ -401,16 +387,6 @@ fn a_soft_shadow_fades_out_and_classic_keeps_its_scheme_colours() {
     assert!(fall.windows(2).all(|w| w[0] <= w[1]), "lightens outward: {fall:?}");
     assert!(fall[0] < fall[12], "{fall:?}");
     assert_eq!(c.get(r.right() + 20, mid), c.get(0, 0), "gone past its reach");
-}
-
-#[test]
-fn the_ground_is_the_looks_work_area_or_the_button_shadow() {
-    let classic = Theme::default();
-    assert_eq!(ground(&classic.paint()), classic.colors.button_shadow);
-    let glass = theme_for(Interface::Glass);
-    let p = glass.paint();
-    let [top, foot] = p.look.style().and_then(|st| st.workspace).unwrap();
-    assert_eq!(ground(&p), top.toward(foot, 0x80));
 }
 
 #[test]

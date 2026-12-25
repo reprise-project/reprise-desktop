@@ -641,6 +641,7 @@ mod tests {
     use super::*;
     use crate::art::shield;
     use crate::glass::Mode;
+    use crate::glass::Style;
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
     use crate::theme::{FontConfig, TextUnits, Theme};
@@ -773,19 +774,6 @@ mod tests {
     }
 
     #[test]
-    fn views_click_cycles_and_its_arrow_opens_the_list() {
-        let bar = sample();
-        let l = laid(&bar, 700, &ControlMetrics::CLASSIC);
-        let (cycle, drop) = l.views.unwrap();
-        assert_eq!(hit(&bar, &l, cycle.x + 1, 10), Some(Hit::ViewsCycle));
-        assert_eq!(hit(&bar, &l, drop.right() - 1, 10), Some(Hit::ViewsDrop));
-        let mut bar = bar;
-        bar.focus = Some(Hit::ViewsCycle);
-        assert_eq!(bar.key(Key::Activate, &l), Some(Hit::ViewsCycle), "Enter cycles");
-        assert_eq!(bar.key(Key::Drop, &l), Some(Hit::ViewsDrop), "Down opens the list");
-    }
-
-    #[test]
     fn help_is_drawn_and_inert() {
         let mut bar = sample();
         let l = laid(&bar, 700, &ControlMetrics::CLASSIC);
@@ -828,6 +816,8 @@ mod tests {
         assert_eq!(bar.focus, Some(Hit::ViewsCycle));
         bar.key(Key::Next, &l);
         assert_eq!(bar.focus, Some(Hit::ViewsCycle), "the end holds");
+        assert_eq!(bar.key(Key::Activate, &l), Some(Hit::ViewsCycle), "Enter cycles");
+        assert_eq!(bar.key(Key::Drop, &l), Some(Hit::ViewsDrop), "Down opens the list");
         bar.key(Key::First, &l);
         assert_eq!(bar.key(Key::Drop, &l), Some(Hit::Item(0)), "Organize's menu");
         bar.key(Key::Prev, &l);
@@ -1099,36 +1089,22 @@ mod tests {
     #[test]
     fn command_bar_pins_per_state_in_light_and_dark_at_scale_1_and_2() {
         crate::pins::fonts();
-        let mut got = Vec::new();
-        for mode in [Mode::Light, Mode::Dark] {
-            for s in [1, 2] {
-                for (name, bar) in states() {
-                    let (c, _) = render(&bar, mode, s);
-                    got.push((format!("{name} {mode:?} {s}"), crate::pins::fnv(&c)));
+        for (style, pins) in [(Style::Glass, "commandbar"), (Style::Onyx, "commandbar_onyx")] {
+            let mut got = Vec::new();
+            for mode in [Mode::Light, Mode::Dark] {
+                for s in [1, 2] {
+                    for (name, bar) in states() {
+                        let (c, _) = render_in(style, &bar, mode, s);
+                        got.push((format!("{name} {mode:?} {s}"), crate::pins::fnv(&c)));
+                    }
                 }
             }
+            crate::pins::check(pins, &got);
         }
-        crate::pins::check("commandbar", &got);
-    }
-
-    #[test]
-    fn onyx_command_bar_pins_per_state_in_light_and_dark_at_scale_1_and_2() {
-        crate::pins::fonts();
-        let mut got = Vec::new();
-        for mode in [Mode::Light, Mode::Dark] {
-            for s in [1, 2] {
-                for (name, bar) in states() {
-                    let (c, _) = render_in(crate::glass::Style::Onyx, &bar, mode, s);
-                    got.push((format!("{name} {mode:?} {s}"), crate::pins::fnv(&c)));
-                }
-            }
-        }
-        crate::pins::check("commandbar_onyx", &got);
     }
 
     #[test]
     fn the_keyboards_command_is_marked_apart_from_a_hot_one_in_every_style() {
-        use crate::glass::Style;
         crate::pins::fonts();
         let (mut hot, mut keyed) = (sample(), sample());
         hot.hot = Some(Hit::Item(2));
@@ -1172,7 +1148,6 @@ mod tests {
 
     #[test]
     fn onyx_leaves_the_pane_glyphs_page_open_on_its_band() {
-        use crate::glass::Style;
         let mut bar = sample();
         with_pane(&mut bar);
         let white = |style| {

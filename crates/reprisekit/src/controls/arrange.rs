@@ -844,32 +844,18 @@ mod tests {
     }
 
     #[test]
-    fn a_left_output_that_grows_keeps_its_place_and_pushes_its_right_neighbour() {
-        let before = [tile(1, (0, 0), (960, 540)), tile(2, (960, 0), (1440, 900))];
-        assert_eq!(resized(&before, &[(1920, 1080), (1440, 900)], 0), [(0, 0), (1920, 0)]);
-    }
-
-    #[test]
-    fn a_left_output_that_shrinks_pulls_its_right_neighbour_in() {
-        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1440, 900))];
-        assert_eq!(resized(&before, &[(960, 540), (1440, 900)], 0), [(0, 0), (960, 0)]);
-    }
-
-    #[test]
-    fn a_right_output_that_changes_leaves_its_left_neighbour_and_keeps_its_place() {
-        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1440, 900))];
-        assert_eq!(resized(&before, &[(1920, 1080), (720, 450)], 1), [(0, 0), (1920, 0)]);
-        assert_eq!(resized(&before, &[(1920, 1080), (2880, 1800)], 1), [(0, 0), (1920, 0)]);
-    }
-
-    #[test]
-    fn an_output_left_of_the_changed_one_moves_with_its_left_edge() {
-        let before = [tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1440, 900))];
-        assert_eq!(
-            resized(&before, &[(960, 540), (1440, 900)], 1),
-            [(0, 0), (960, 0)],
-            "it ends against the anchor's left edge, and the layout's corner stays at the origin"
-        );
+    fn an_output_that_changes_size_keeps_its_place_and_its_neighbour_stays_beside_it() {
+        let (hd, side) = ((1920, 1080), (1440, 900));
+        for (case, left, sizes, anchor, right_x) in [
+            ("the left one grows", (960, 540), [hd, side], 0, 1920),
+            ("the left one shrinks", hd, [(960, 540), side], 0, 960),
+            ("the right one shrinks", hd, [hd, (720, 450)], 1, 1920),
+            ("the right one grows", hd, [hd, (2880, 1800)], 1, 1920),
+            ("the left one shrinks and the right one keeps", hd, [(960, 540), side], 1, 960),
+        ] {
+            let before = [tile(1, (0, 0), left), tile(2, (left.0, 0), side)];
+            assert_eq!(resized(&before, &sizes, anchor), [(0, 0), (right_x, 0)], "{case}");
+        }
     }
 
     #[test]

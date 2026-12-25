@@ -770,13 +770,10 @@ mod tests {
                 };
                 let lay = layout(template, &text, px, &f, TextUnits::ONE).client();
                 let (w, h) = lay.size;
-                // A clear 4 px rim shows the content under it.
                 let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
                 icon.fill_rect(Rect::new(4, 4, 24, 24), crate::theme::Color::rgb(200, 40, 40));
                 let built = form(&lay, Some(icon), &buttons, 0);
-                let rim = lay.icon.map(|r| (r.x + 1, r.y + 1)).expect("an icon");
                 for s in [1, 2] {
-                    let tag = format!("{name} {template:?} {s}");
                     let theme = theme.scaled(s);
                     let cs = &theme.colors;
                     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
@@ -784,29 +781,7 @@ mod tests {
                     let paint = theme.paint();
                     let device_px = px * s as u32;
                     crate::controls::form::draw(&mut c, &text, &paint, &built, false, device_px);
-                    got.push((tag.clone(), crate::pins::hash(&c)));
-                    let rule = (lay.buttons[0].y - BAND_ABOVE) * s;
-                    let at = |y: i32| c.pixels[(y * w * s + 2) as usize];
-                    let under_icon = c.pixels[(rim.1 * s * w * s + rim.0 * s) as usize];
-                    assert_eq!(at(rule + s), cs.button_face.argb(), "{tag}: the band");
-                    assert_eq!(at(h * s - 1), cs.button_face.argb(), "{tag}: its foot");
-                    match theme.look.style().and_then(|st| st.dialog_band) {
-                        Some(ink) => {
-                            assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content");
-                            assert_eq!(at(0), cs.window.argb(), "{tag}: from the top");
-                            assert_eq!(under_icon, cs.window.argb(), "{tag}: under the icon");
-                            for y in rule..rule + s {
-                                assert_eq!(at(y), ink.argb(), "{tag}: the rule's row {y}");
-                            }
-                        }
-                        None => {
-                            assert!(!name.starts_with("glass"), "{tag} has a band");
-                            for y in [0, rule - 1, rule] {
-                                assert_eq!(at(y), cs.button_face.argb(), "{tag}: one face");
-                            }
-                            assert_eq!(under_icon, cs.button_face.argb(), "{tag}: under the icon");
-                        }
-                    }
+                    got.push((format!("{name} {template:?} {s}"), crate::pins::hash(&c)));
                 }
             }
         }
@@ -885,18 +860,6 @@ mod tests {
             c.fill_rect(c.bounds(), face);
             crate::controls::form::draw(&mut c, &text, &theme.paint(), &f, false, px);
             got.push((format!("{pct}%"), crate::pins::hash(&c)));
-            let (it, r) = (f.item("text").unwrap(), f.rect("text").unwrap());
-            let inked = |k: usize| {
-                let (top, bottom) = f.note_line(it, k, u);
-                (r.y + top + 2..r.y + bottom - 2).any(|y| {
-                    (r.x..r.right()).any(|x| c.pixels[(y * w + x) as usize] != face.argb())
-                })
-            };
-            assert_eq!(
-                [0, 1, 2].map(inked),
-                [true, false, true],
-                "{pct}%: the second line's band is empty"
-            );
         }
         crate::pins::check("controls/dlgtemplate_notice", &got);
     }

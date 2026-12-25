@@ -1076,16 +1076,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_field_takes_the_focus_back_from_the_tab_row() {
-        let mut m = EmojiPicker::new(Vec::new(), catalog(None));
-        m.key(Key::Tab);
-        assert_eq!(m.on_tab, Some(0));
-        assert_eq!(m.click(Hit::Field), Event::None);
-        assert_eq!(m.on_tab, None);
-    }
-
-    #[test]
-    fn home_and_end_reach_the_end_tabs_and_space_goes_back_to_the_field() {
+    fn home_and_end_reach_the_end_tabs_and_space_or_a_click_goes_back_to_the_field() {
         let mut m = EmojiPicker::new(Vec::new(), catalog(None));
         m.key(Key::Tab);
         m.key(Key::Char(EditKey::End { select: false }));
@@ -1095,6 +1086,8 @@ mod tests {
         assert_eq!(m.on_tab, Some(0));
         m.key(Key::Char(EditKey::Insert(" ".into())));
         assert_eq!((m.on_tab, m.edit().text()), (None, ""));
+        m.key(Key::Tab);
+        assert_eq!((m.click(Hit::Field), m.on_tab), (Event::None, None), "a click on it");
     }
 
     #[test]

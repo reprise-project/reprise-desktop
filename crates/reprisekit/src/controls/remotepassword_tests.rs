@@ -1,10 +1,8 @@
 use super::*;
 use crate::controls::form::{Control, Form};
-use crate::interface::Interface;
 use crate::interfaces;
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
-use crate::theme::Theme;
 
 fn facts(manager: Manager) -> Facts {
     Facts { manager, yours: true, access: Access::Allowed, busy: false }
@@ -65,23 +63,17 @@ fn another_users_entry_shows_only_a_greyed_note() {
 }
 
 #[test]
-fn a_stopped_login_manager_greys_create_and_says_it_is_not_running() {
-    for f in switches(&facts(Manager::Stopped)) {
-        let s = shown(&f);
-        assert_eq!(s.status, None);
-        assert_eq!(s.actions, [(Action::Create, false)]);
-        assert_eq!(s.note.as_deref(), Some(no_manager().as_str()));
-        assert!(!s.note_greyed);
-    }
-}
-
-#[test]
-fn a_silent_login_manager_greys_create_and_says_it_asks_again() {
-    for f in switches(&facts(Manager::Running(Answer::Silent))) {
-        let s = shown(&f);
-        assert_eq!(s.status, None);
-        assert_eq!(s.actions, [(Action::Create, false)]);
-        assert_eq!(s.note.as_deref(), Some(silent().as_str()));
+fn a_stopped_or_silent_login_manager_greys_create_and_says_why() {
+    for (manager, note) in
+        [(Manager::Stopped, no_manager()), (Manager::Running(Answer::Silent), silent())]
+    {
+        for f in switches(&facts(manager)) {
+            let s = shown(&f);
+            assert_eq!(s.status, None);
+            assert_eq!(s.actions, [(Action::Create, false)]);
+            assert_eq!(s.note.as_ref(), Some(&note));
+            assert!(!s.note_greyed);
+        }
     }
 }
 
@@ -312,24 +304,11 @@ fn every_action_label_fits_its_button_under_every_interface() {
 
 use crate::pins::fnv;
 
-fn looks() -> Vec<(String, Theme)> {
-    let mut out = vec![
-        ("Classic".to_string(), Theme::default()),
-        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-    ];
-    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        out.push((format!("Glass {mode:?}"), t));
-    }
-    out
-}
-
 #[test]
 fn the_section_pins_its_pixels_in_every_state_and_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in crate::interfaces::four_looks() {
         for (state, f) in states() {
             let (form, bottom) = form_of(&f);
             for s in [1, 2] {

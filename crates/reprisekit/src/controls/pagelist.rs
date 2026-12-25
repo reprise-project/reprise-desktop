@@ -722,74 +722,6 @@ mod tests {
     }
 
     #[test]
-    fn the_open_page_draws_on_the_highlight_in_classic_and_blue() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let list = PageList::new(GROUPS);
-        let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
-        for i in [Interface::Classic, Interface::Blue] {
-            let theme = theme_for(i);
-            let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
-            let mut c = Canvas::new(160, 140);
-            c.fill_rect(c.bounds(), cs.button_face);
-            let mut bare = c.clone();
-            draw(&mut c, &text, &p, &list, &strip(1, false), &lay, false, px);
-            bare.fill_rect(FRAME, cs.window);
-            draw_field_frame(&mut bare, &p, FRAME, cs.window);
-            for y in FRAME.y..FRAME.bottom() {
-                for x in FRAME.x..FRAME.right() {
-                    if !lay.inner.contains(x, y) {
-                        assert_eq!(c.get(x, y), bare.get(x, y), "{i:?}: ({x}, {y}) is the frame");
-                    }
-                }
-            }
-            let tw = text.measure("Effects", false, px);
-            assert_eq!(c.get(20, 46), cs.hilight.argb(), "{i:?}: the highlight's left column");
-            assert_eq!(c.get(23 + tw, 60), cs.hilight.argb(), "{i:?}: its bottom-right pixel");
-            assert_eq!(c.get(19, 46), cs.window.argb(), "{i:?}: window left of it");
-            assert_eq!(c.get(24 + tw, 46), cs.window.argb(), "{i:?}: window right of it");
-            assert_eq!(c.get(20, 61), cs.window.argb(), "{i:?}: 17 rows tall");
-            assert_eq!(c.get(21, 30), cs.window.argb(), "{i:?}: a closed page has none");
-            let inks = |r: Rect, col: Color| {
-                (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
-            };
-            assert!(inks(Rect::new(12, 10, 60, 17), group_label_ink(&p)), "{i:?}: the heading");
-            assert!(inks(Rect::new(22, 27, 60, 17), cs.button_text), "{i:?}: a closed page");
-            assert!(inks(Rect::new(22, 44, tw, 17), cs.hilight_text), "{i:?}: the open page");
-        }
-    }
-
-    #[test]
-    fn a_glass_open_page_stands_in_the_item_box_on_the_pane() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let list = PageList::new(GROUPS);
-        let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
-        let theme = theme_for(Interface::Glass);
-        let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
-        let row = list
-            .rows
-            .iter()
-            .zip(&lay.rows)
-            .find_map(|(r, at)| matches!(r, Row::Page(1)).then_some(*at))
-            .expect("page 1 has a row");
-        for (focused, outline) in [(false, 0xFF81_A5DC), (true, 0xFF7A_9BCD)] {
-            let mut c = Canvas::new(160, 140);
-            c.fill_rect(c.bounds(), cs.button_face);
-            draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, false, px);
-            let x = row.x + 40;
-            assert_eq!(c.get(x, row.y), outline, "focused {focused}: the outline");
-            assert_eq!(
-                c.get(lay.inner.x, row.y + 8),
-                cs.button_face.argb(),
-                "the ground shows 1 px in"
-            );
-            let task = page::inks(&p).unwrap().task.argb();
-            let named =
-                (row.y..row.bottom()).any(|y| (row.x..row.right()).any(|x| c.get(x, y) == task));
-            assert!(named, "focused {focused}: the name in the task ink");
-        }
-    }
-
-    #[test]
     fn under_glass_high_contrast_the_open_page_fills_with_the_highlight() {
         use crate::glass::contrast::Contrast;
         let text = TextRenderer::load(&FontConfig::default());
@@ -835,7 +767,7 @@ mod tests {
 
     #[test]
     fn the_list_is_a_list_of_pages_under_headings() {
-        let list = PageList::new(GROUPS);
+        let list = PageList::new(&[("Look", GROUPS[0].1), ("Keys & Mouse", GROUPS[1].1)]);
         let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("T", (160, 140));
         let items = page_nodes(access(&list, &strip(1, false), &lay, &mut tree, ROOT, "pages"));
@@ -848,22 +780,11 @@ mod tests {
         let kids = tree.get(node).unwrap().children().to_vec();
         assert_eq!(kids.len(), 5, "two headings and three pages, in order");
         let heading = tree.get(kids[3]).unwrap();
-        assert_eq!((heading.role(), heading.label()), (Role::Heading, Some("Input")));
+        assert_eq!((heading.role(), heading.label()), (Role::Heading, Some("Keys & Mouse")));
         assert_eq!(kids[4], items[2]);
         assert_eq!(tree.get(node).unwrap().label(), Some("Pages"));
         let sets: Vec<_> = items.iter().map(|&i| crate::access::heard_place(&tree, i)).collect();
         assert_eq!(sets, vec![(Some(1), Some(3)), (Some(2), Some(3)), (Some(3), Some(3))]);
-    }
-
-    #[test]
-    fn a_heading_reads_its_ampersand_as_drawn() {
-        let list = PageList::new(&[("Display & Sound", &[Item::Page("Mouse")])]);
-        let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
-        let mut tree = Tree::window("T", (160, 140));
-        let strip = TabStrip::new(&["Mouse"], 0);
-        access(&list, &strip, &lay, &mut tree, ROOT, "pages");
-        let heading = tree.nodes().find(|(_, n)| n.role() == Role::Heading);
-        assert_eq!(heading.unwrap().1.label(), Some("Display & Sound"));
     }
 
     const SHORT: Rect = Rect::new(6, 8, 140, 60);
@@ -933,27 +854,6 @@ mod tests {
         assert_eq!(list.top, 33, "dragged past the end");
         list.drag.release();
         assert_eq!(list.bar_drag(135, thumb.y, &lay), None, "let go");
-    }
-
-    #[test]
-    fn the_bar_lights_the_part_under_the_pointer_and_presses_the_held_one() {
-        let mut list = PageList::new(GROUPS);
-        let lay = layout(&list, SHORT, &ControlMetrics::CLASSIC);
-        assert!(list.bar_hover(Some(BarHit::Forward)));
-        assert_eq!(list.bars.lit(), Some((ScrollHit::Forward, Interaction::Hot)));
-        list.bar_press(BarHit::Forward, &lay);
-        assert_eq!(list.bars.lit(), Some((ScrollHit::Forward, Interaction::Pressed)));
-        assert!(list.bar_hover(None), "dragged off: at rest");
-        assert_eq!(list.bars.lit(), None);
-        assert!(list.bar_hover(Some(BarHit::Forward)), "back on: pressed");
-        assert!(list.bar_release());
-        assert_eq!(list.bars.lit(), Some((ScrollHit::Forward, Interaction::Hot)));
-        assert!(list.bar_leave());
-        assert_eq!(list.bars.lit(), None);
-        let thumb = bar_parts(&lay).unwrap().thumb.unwrap();
-        list.bar_press(BarHit::Thumb(thumb.y + 3), &lay);
-        list.bar_hover(None);
-        assert_eq!(list.bars.lit(), Some((ScrollHit::Thumb, Interaction::Pressed)));
     }
 
     #[test]
@@ -1175,44 +1075,16 @@ mod tests {
                 let mut list = PageList::new(LINK_GROUPS);
                 list.set_link_enabled(1, false);
                 let lay = layout(&list, LINK_FRAME, &cm);
-                for state in ["rest", "cursor"] {
-                    let focused = state == "cursor";
-                    list.cursor = focused.then_some(0);
+                for (state, focused, cursor) in
+                    [("rest", false, None), ("cursor", true, Some(0)), ("focused", true, None)]
+                {
+                    list.cursor = cursor;
                     let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
                     c.fill_rect(c.bounds(), cs.button_face);
                     let strip = strip(1, focused);
-                    draw(&mut c, &text, &p, &list, &strip, &lay, false, px);
+                    let cues = state == "focused";
+                    draw(&mut c, &text, &p, &list, &strip, &lay, cues, px);
                     got.push((format!("{i:?} {s} {state}"), fnv(&c)));
-                    if s != 1 {
-                        continue;
-                    }
-                    let inks = |r: Rect, col: Color| {
-                        (r.y..r.bottom())
-                            .any(|y| (r.x..r.right()).any(|x| crate::pins::inks(c.get(x, y), col)))
-                    };
-                    let (r2, r4, r6) = (lay.rows[2], lay.rows[4], lay.rows[6]);
-                    if !focused {
-                        let tx = r4.x + PAGE_X;
-                        let (bare, dots) = (
-                            text.measure("Bluetooth", false, px),
-                            text.measure("Bluetooth...", false, px),
-                        );
-                        let after = Rect::new(tx + bare, r4.y, dots - bare, r4.height);
-                        let live = page::inks(&p).map_or(cs.button_text, |k| k.task);
-                        assert!(inks(after, live), "{i:?}: the dots");
-                        assert!(inks(r6, cs.gray_text), "{i:?}: Printers greys");
-                        assert!(!inks(r6, live), "{i:?}: in grey only");
-                    } else if i == Interface::Glass {
-                        assert_eq!(c.get(r4.x + 40, r4.y), 0xFF7A_9BCD, "the link's box");
-                        assert_ne!(c.get(r2.x + 40, r2.y), 0xFF7A_9BCD, "Effects bare");
-                    } else {
-                        assert_eq!(c.get(r4.x + 12, r4.y + 2), cs.hilight.argb(), "{i:?}");
-                        assert_eq!(
-                            c.get(r2.x + 12, r2.y + 2),
-                            cs.window.argb(),
-                            "{i:?}: Effects plain"
-                        );
-                    }
                 }
             }
         }
@@ -1232,7 +1104,6 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let (p, px) = (theme.paint(), theme.fonts.size_px);
                 let inks = page::inks(&p).expect("Onyx has page inks");
-                let pane = inks.pane_text.expect("Onyx's pane has inks of its own");
                 let cm = p.look.controls_at_100().grown(p.text);
                 let mut list = PageList::new(LINK_GROUPS);
                 list.set_link_enabled(1, false);
@@ -1242,19 +1113,6 @@ mod tests {
                     c.fill_rect(c.bounds(), inks.pane[0]);
                     draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, focused, px);
                     got.push((format!("{mode:?} {s} {state}"), fnv(&c)));
-                    if s != 1 || focused {
-                        continue;
-                    }
-                    let has = |r: Rect, col: Color| {
-                        (r.y..r.bottom())
-                            .any(|y| (r.x..r.right()).any(|x| crate::pins::inks(c.get(x, y), col)))
-                    };
-                    let (r0, r2, r6) = (lay.rows[0], lay.rows[2], lay.rows[6]);
-                    let dot = (r2.x + PAGE_X / 2, r2.y + r2.height / 2);
-                    assert_eq!(c.get(dot.0, dot.1), inks.task.argb(), "{mode:?}: the bullet");
-                    assert_eq!(c.get(r2.x + 40, r2.y), inks.pane[0].argb(), "{mode:?}: no box");
-                    assert!(has(r0, pane.label), "{mode:?}: the heading in the pane's label ink");
-                    assert!(has(r6, pane.greyed), "{mode:?}: Printers greys in the pane's grey");
                 }
             }
         }

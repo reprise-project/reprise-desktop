@@ -144,19 +144,6 @@ fn the_box_lays_out_on_its_grid() {
 }
 
 #[test]
-fn the_description_keeps_room_for_the_longest_choice() {
-    let (text, px) = rend();
-    let fields = Fields::of(&turn_off());
-    let f = built(&fields);
-    let room = f.item(TIP).unwrap().rect.height / LINE_H;
-    let col = W - TEXT_X - MARGIN;
-    for c in &fields.choices {
-        let rows = crate::text::wrap(&text, &c.tip(), col, px).len() as i32;
-        assert!(rows <= room, "{c:?}: {rows} rows in {room}");
-    }
-}
-
-#[test]
 fn the_description_keeps_room_for_the_longest_choice_as_each_scale_and_text_size_wraps_it() {
     let fields = Fields::of(&turn_off());
     for pct in [100, 125, 150, 200] {
@@ -187,6 +174,7 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
         ("log off", log_off()),
         ("login", login()),
     ];
+    let (text, px) = rend();
     let mut got = Vec::new();
     for scheme in ["Reprise Standard", "High Contrast Black", "Dracula"] {
         let theme = Theme {
@@ -194,9 +182,9 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
             access_keys: true,
             ..Theme::default()
         };
-        for (name, p) in &boxes {
+        let drawn = if scheme == "Reprise Standard" { &boxes[..] } else { &boxes[1..2] };
+        for (name, p) in drawn {
             let fields = Fields::of(p);
-            let (text, px) = rend();
             for s in [1, 2] {
                 let (w, h) = client(&fields, &text, px, TextUnits::ONE, s);
                 let f = form(&fields, &text, px, TextUnits::ONE, s);

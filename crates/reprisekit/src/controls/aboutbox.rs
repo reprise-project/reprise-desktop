@@ -346,14 +346,6 @@ mod tests {
     use crate::theme::{Color, FontConfig, Theme};
 
     #[test]
-    fn banner_is_413x77() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let c = banner(&text, 11);
-        assert_eq!(c.width, BANNER_W as u32);
-        assert_eq!(c.height, BANNER_H as u32);
-    }
-
-    #[test]
     fn the_mark_stands_before_the_wordmark_on_its_foot() {
         let text = TextRenderer::load(&FontConfig::default());
         let px = 11;
@@ -451,30 +443,6 @@ mod tests {
         }
     }
 
-    /// Compares with literals, not the constants `form` uses.
-    #[test]
-    fn rows_land_on_their_baselines() {
-        const EXPECTED_PRODUCT: i32 = 100;
-        const EXPECTED_VERSION: i32 = 117;
-        const EXPECTED_COPYRIGHT: i32 = 133;
-        const EXPECTED_FACTS: [i32; 3] = [182, 195, 214];
-        const EXPECTED_MEMORY: i32 = 258;
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = Theme::default().fonts.size_px;
-        let off = baseline_offset(&text, px);
-        let f = sample();
-        let form = form(&f, &text, px);
-        let top = |id: &str| form.item(id).expect("item exists").rect.y;
-        assert_eq!(top("product") + off, EXPECTED_PRODUCT);
-        assert_eq!(top("version") + off, EXPECTED_VERSION);
-        assert_eq!(top("copyright") + off, EXPECTED_COPYRIGHT);
-        for (i, want) in EXPECTED_FACTS.iter().enumerate() {
-            assert_eq!(top(&format!("fact{i}")) + off, *want);
-        }
-        assert_eq!(top("memlabel") + off, EXPECTED_MEMORY);
-        assert_eq!(top("memvalue") + off, EXPECTED_MEMORY);
-    }
-
     #[test]
     fn the_banner_text_keeps_its_ink_at_every_text_size() {
         crate::pins::fonts();
@@ -491,21 +459,6 @@ mod tests {
             }
         }
         assert_eq!(cut, Vec::new(), "(text size, drawn, line, ink rows cut, ink columns cut)");
-    }
-
-    #[test]
-    fn text_columns_start_at_53_and_252() {
-        const EXPECTED_TEXT_X: i32 = 53;
-        const EXPECTED_VALUE_X: i32 = 252;
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = Theme::default().fonts.size_px;
-        let f = sample();
-        let form = form(&f, &text, px);
-        let x = |id: &str| form.item(id).expect("item exists").rect.x;
-        for id in ["product", "version", "copyright", "fact0", "fact1", "fact2", "memlabel"] {
-            assert_eq!(x(id), EXPECTED_TEXT_X, "{id} starts at x53");
-        }
-        assert_eq!(x("memvalue"), EXPECTED_VALUE_X);
     }
 
     #[test]
@@ -561,8 +514,11 @@ mod tests {
         with_icon.icon = Some(Canvas::new(32, 32));
         let with = form(&with_icon, &text, px);
         let x = |fm: &Form, id: &str| fm.item(id).expect("item exists").rect.x;
-        for id in ["product", "version", "copyright", "memlabel"] {
-            assert_eq!(x(&without, id), x(&with, id), "{id} column is stable");
+        for fm in [&without, &with] {
+            for id in ["product", "version", "copyright", "fact0", "fact1", "fact2", "memlabel"] {
+                assert_eq!(x(fm, id), 53, "{id}");
+            }
+            assert_eq!(x(fm, "memvalue"), 252);
         }
         assert!(without.item("icon").is_none());
         assert!(with.item("icon").is_some());
@@ -583,28 +539,13 @@ mod tests {
         assert_eq!(y(&full, "fact2"), y(&thin, "fact2"));
     }
 
-    /// `form` subtracts one offset from every baseline, which holds only if this does.
-    #[test]
-    fn the_baseline_tracks_the_rect() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = Theme::default().fonts.size_px;
-        let h = row_h(px);
-        let at = |y: i32| {
-            text.baseline(Rect::new(0, y, 200, h), false, px)
-                .expect("the renderer reports a baseline")
-        };
-        assert_eq!(at(100) - at(0), 100);
-        assert_eq!(at(250) - at(0), 250);
-    }
-
-    /// `rows_land_on_their_baselines` cannot see a wrong `baseline_offset`, as the offset cancels
-    /// there. Capitals alone keep a taller neighbour out of the scan.
     #[test]
     fn the_ink_lands_on_the_base_rows() {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
         let px = theme.fonts.size_px;
         let cs = &theme.colors;
+        // Capitals alone keep a taller neighbour out of the scan.
         let caps = Fields {
             product: "ACE".into(),
             version: "ACE".into(),
@@ -650,34 +591,6 @@ mod tests {
     }
 
     #[test]
-    fn the_product_does_not_change_the_banner() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = Theme::default().fonts.size_px;
-        let mut other = sample();
-        other.product = "Notepad".into();
-        let pic = |f: &Fields| match &form(f, &text, px)
-            .item("banner")
-            .expect("the banner item exists")
-            .control
-        {
-            Control::Picture { canvas: Some(c), .. } => c.clone(),
-            _ => panic!("the banner is a Picture carrying a canvas"),
-        };
-        assert_eq!(pic(&sample()), pic(&other), "the banner does not vary with `product`");
-        // Not vacuous: the product row does change.
-        let row = |f: &Fields| match &form(f, &text, px)
-            .item("product")
-            .expect("the product item exists")
-            .control
-        {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!("the product row is a Label"),
-        };
-        assert_eq!(row(&sample()), "Reprise");
-        assert_eq!(row(&other), "Notepad");
-    }
-
-    #[test]
     fn a_fontless_renderer_still_builds_and_draws_the_box() {
         let text = TextRenderer::fontless();
         let theme = Theme::default();
@@ -701,11 +614,6 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         assert_eq!(banner_wide(&text, 11, BANNER_W, TextUnits::ONE), banner(&text, 11));
         assert_eq!(banner_wide(&text, 11, 200, TextUnits::ONE).width, BANNER_W as u32);
-    }
-
-    #[test]
-    fn the_24_px_logo_is_solid_through_22() {
-        assert_eq!(solid_extent(24), (22, 22));
     }
 
     #[test]

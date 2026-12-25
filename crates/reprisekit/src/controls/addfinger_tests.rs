@@ -1,7 +1,8 @@
 use super::*;
-use crate::controls::fingerprints::tests::{hash_form, looks};
+use crate::controls::fingerprints::tests::hash_form;
 use crate::controls::form::{Control, Key};
 use crate::interfaces;
+use crate::interfaces::four_looks;
 
 fn dialog(added: &[Finger]) -> AddFinger {
     AddFinger::new(added.to_vec(), Scan::Press, 5, 1)
@@ -168,7 +169,7 @@ fn the_dialog_fits_its_text_under_every_interface() {
 fn the_dialog_pins_its_pixels_in_every_step_and_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in four_looks() {
         for (step, d) in steps() {
             for s in [1, 2] {
                 got.push((format!("{look} {step} {s}"), hash_form(&base, &d.form, d.client(), s)));

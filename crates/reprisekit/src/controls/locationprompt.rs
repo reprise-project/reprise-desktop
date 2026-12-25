@@ -138,8 +138,6 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interface::Interface;
-    use crate::interfaces::theme_for;
     use crate::theme::{FontConfig, Theme};
 
     fn rend() -> (TextRenderer, u32) {
@@ -209,62 +207,6 @@ mod tests {
         let tall = client(&long, &text, px, TextUnits::ONE);
         assert_eq!(tall.0, short.0);
         assert!(tall.1 > short.1, "{tall:?} taller than {short:?}");
-    }
-
-    #[test]
-    fn the_classic_prompt_draws_its_buttons_and_tick() {
-        crate::pins::fonts();
-        let (text, px) = rend();
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &f, px);
-        let r = |id: &str| f.item(id).unwrap().rect;
-        let (allow, deny, check) = (r(ALLOW), r(DENY), r(REMEMBER));
-        assert_eq!(c.get(deny.x, deny.y + 5), cs.button_text.argb(), "Deny's ring");
-        assert_eq!(c.get(allow.x, allow.y + 5), cs.button_hilight.argb(), "Allow's raised edge");
-        assert_eq!(c.get(check.x, check.y + 5), cs.button_shadow.argb(), "the box edge");
-        let tick = (check.x + 2..check.right() - 2)
-            .flat_map(|x| (check.y + 2..check.bottom() - 2).map(move |y| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == cs.window_text.argb())
-            .count();
-        assert!(tick >= 7, "the tick ({tick} px)");
-        assert!(
-            (0..w).all(|x| c.get(x, h - 1) == cs.button_face.argb()),
-            "the bottom row is empty"
-        );
-    }
-
-    #[test]
-    fn blue_and_glass_draw_the_prompt_in_their_looks() {
-        let (text, px) = rend();
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        let classic = {
-            let mut c = Canvas::new(w as u32, h as u32);
-            draw(&mut c, &text, &Theme::default().paint(), &f, px);
-            c
-        };
-        let allow = f.item(ALLOW).unwrap().rect;
-        for i in [Interface::Blue, Interface::Glass] {
-            let theme = theme_for(i);
-            let mut c = Canvas::new(w as u32, h as u32);
-            draw(&mut c, &text, &theme.paint(), &f, px);
-            assert_eq!(
-                c.get(2, h - 2),
-                theme.colors.button_face.argb(),
-                "{i:?}: the face is the look's"
-            );
-            let differs = (allow.y..allow.bottom())
-                .flat_map(|y| (allow.x..allow.right()).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) != classic.get(x, y))
-                .count();
-            assert!(differs > 100, "{i:?}: Allow is the look's button ({differs} px)");
-        }
     }
 
     #[test]

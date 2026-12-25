@@ -1,7 +1,7 @@
 use super::*;
-use crate::controls::fingerprints::tests::looks;
 use crate::controls::form::Key;
 use crate::interfaces;
+use crate::interfaces::four_looks;
 use crate::theme::Theme;
 
 fn hash(theme: &Theme, f: &Form, s: i32) -> u64 {
@@ -44,7 +44,7 @@ fn the_dialog_fits_its_text_under_every_interface() {
 fn the_dialog_pins_its_pixels_portrait_and_landscape_in_every_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in four_looks() {
         for (state, s, kind) in [
             ("A4 portrait", PageSetup::default(), Kind::Picture),
             ("Letter landscape fitted", landscape_letter(), Kind::Picture),

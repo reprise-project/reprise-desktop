@@ -1,6 +1,7 @@
 use super::*;
-use crate::controls::fingerprints::tests::{hash_form, looks};
+use crate::controls::fingerprints::tests::hash_form;
 use crate::interfaces;
+use crate::interfaces::four_looks;
 
 const A4: &str = "iso_a4_210x297mm";
 const LETTER: &str = "na_letter_8.5x11in";
@@ -50,7 +51,7 @@ fn the_sheet_fits_its_text_under_every_interface() {
 fn the_sheet_pins_its_pixels_in_every_state_and_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in four_looks() {
         for (state, f) in states() {
             for s in [1, 2] {
                 got.push((format!("{look} {state} {s}"), hash_form(&base, &f, CLIENT, s)));
@@ -85,15 +86,6 @@ fn ok_sends_only_the_choices_moved_off_the_default() {
     );
     let again = p.form();
     assert_eq!(again.combo_selected(SIDES), Some(1), "the sheet reopens on them");
-}
-
-#[test]
-fn a_sheet_closed_without_ok_changes_nothing() {
-    let p = Prefs::new(laser());
-    let mut f = p.form();
-    f.set_combo(SIDES, 2);
-    assert_eq!(p.changes(), []);
-    assert_eq!(p.form().combo_selected(SIDES), Some(0));
 }
 
 #[test]

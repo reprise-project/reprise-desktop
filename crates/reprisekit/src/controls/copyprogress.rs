@@ -1155,27 +1155,23 @@ mod tests {
     }
 
     #[test]
-    fn a_dialog_shown_mid_copy_measures_from_the_jobs_start() {
-        let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
-        let resumed = Some(Mark::default());
-        let at = |bytes| Status { resumed, ..copying(bytes, 100_000_000) };
-        cp.update(at(4_000_000), 500);
-        assert_eq!(cp.remaining(), "Calculating...", "too soon to tell");
-        cp.update(at(8_000_000), 1000);
-        let rate = cp.rate().expect("a rate a second into the job");
-        assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
-        assert_eq!(cp.remaining(), "About 15 seconds remaining");
-    }
-
-    #[test]
-    fn a_dialog_shown_after_a_held_job_measures_from_where_it_went_on() {
-        let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
-        let resumed = Some(Mark { at_ms: 20_000, bytes: 1_000_000, items: 1 });
-        let at = |bytes| Status { resumed, ..copying(bytes, 100_000_000) };
-        cp.update(at(2_000_000), 20_100);
-        cp.update(at(9_000_000), 21_000);
-        let rate = cp.rate().expect("a rate a second after the answer");
-        assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
+    fn a_dialog_shown_mid_copy_measures_from_where_the_job_last_went_on() {
+        for (case, from, resumed) in [
+            ("from the start", 0, Mark::default()),
+            ("after a question", 20_000, Mark { at_ms: 20_000, bytes: 1_000_000, items: 1 }),
+        ] {
+            let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
+            let at = |ms: u64| Status {
+                resumed: Some(resumed),
+                ..copying(resumed.bytes + ms * 8000, 100_000_000)
+            };
+            cp.update(at(100), from + 100);
+            assert_eq!(cp.remaining(), "Calculating...", "{case}: too soon to tell");
+            cp.update(at(1000), from + 1000);
+            let rate = cp.rate().expect(case);
+            assert!((rate - 8.0e6).abs() < 1.0, "{case}: 8 MB a second, not {rate}");
+            assert_eq!(cp.remaining(), "About 15 seconds remaining", "{case}");
+        }
     }
 
     #[test]
@@ -1229,45 +1225,34 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_on_a_question_keeps_the_estimate_and_the_rate_picks_up_after() {
+    fn a_wait_keeps_the_estimate_and_the_rate_picks_up_after() {
         const ALL: u64 = 100_000_000;
-        let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
-        hold(&mut cp, &copying(0, ALL), 0, 0);
-        hold(&mut cp, &copying(8_000_000, ALL), 1000, 1000);
-        assert_eq!(cp.remaining(), "About 15 seconds remaining");
-        let asking = Status { asking: true, ..copying(8_000_000, ALL) };
-        hold(&mut cp, &asking, 1066, 61_000);
-        assert_eq!(
-            cp.remaining(),
-            "About 15 seconds remaining",
-            "a minute on the question is no copying at all"
-        );
-        let paused = Status { paused: true, ..asking.clone() };
-        hold(&mut cp, &paused, 61_066, 62_000);
-        assert_eq!(cp.remaining(), "Paused");
-        hold(&mut cp, &asking, 62_066, 92_000);
-        assert_eq!(cp.remaining(), "About 15 seconds remaining");
-
-        hold(&mut cp, &copying(8_000_000, ALL), 92_066, 92_066);
-        hold(&mut cp, &copying(12_000_000, ALL), 92_566, 92_566);
-        let rate = cp.rate().expect("a rate");
-        assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
-        assert_eq!(cp.remaining(), "About 15 seconds remaining");
-    }
-
-    #[test]
-    fn a_pause_resumed_goes_on_from_the_rate_before_it() {
-        const ALL: u64 = 100_000_000;
-        let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
-        hold(&mut cp, &copying(0, ALL), 0, 0);
-        hold(&mut cp, &copying(8_000_000, ALL), 1000, 1000);
-        let paused = Status { paused: true, ..copying(8_000_000, ALL) };
-        hold(&mut cp, &paused, 1066, 61_000);
-        hold(&mut cp, &copying(8_000_000, ALL), 61_066, 61_066);
-        hold(&mut cp, &copying(12_000_000, ALL), 61_566, 61_566);
-        let rate = cp.rate().expect("a rate");
-        assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
-        assert_eq!(cp.remaining(), "About 15 seconds remaining");
+        const ESTIMATE: &str = "About 15 seconds remaining";
+        let held = |asking, paused| Status { asking, paused, ..copying(8_000_000, ALL) };
+        let question = [
+            (held(true, false), 61_000, ESTIMATE),
+            (held(true, true), 62_000, "Paused"),
+            (held(true, false), 92_000, ESTIMATE),
+        ];
+        for (case, waits) in
+            [("a pause", &[(held(false, true), 61_000, "Paused")][..]), ("a question", &question)]
+        {
+            let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
+            hold(&mut cp, &copying(0, ALL), 0, 0);
+            hold(&mut cp, &copying(8_000_000, ALL), 1000, 1000);
+            assert_eq!(cp.remaining(), ESTIMATE);
+            let mut from = 1066;
+            for (status, to, shown) in waits {
+                hold(&mut cp, status, from, *to);
+                assert_eq!(cp.remaining(), *shown, "{case} until {to}");
+                from = to + 66;
+            }
+            hold(&mut cp, &copying(8_000_000, ALL), from, from);
+            hold(&mut cp, &copying(12_000_000, ALL), from + 500, from + 500);
+            let rate = cp.rate().expect("a rate");
+            assert!((rate - 8.0e6).abs() < 1.0, "{case}: 8 MB a second, not {rate}");
+            assert_eq!(cp.remaining(), ESTIMATE, "{case}");
+        }
     }
 
     #[test]
@@ -1379,27 +1364,23 @@ mod tests {
     }
 
     #[test]
-    fn every_look_draws_the_dialog_inside_its_face() {
-        let text = TextRenderer::load(&FontConfig::default());
+    fn the_dialog_pins_in_each_look_at_scale_1_and_2() {
+        let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = theme_for(i);
-            let p = theme.paint();
+            let (text, p) = (TextRenderer::load(&theme.fonts), theme.paint());
             let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
             cp.follow(&p);
             cp.update(copying(0, 1 << 30), 0);
             cp.update(copying(1 << 28, 1 << 30), 2000);
             let (w, h) = cp.client();
-            let mut c = Canvas::new(w as u32, h as u32);
-            cp.draw(&mut c, &text, &p, theme.fonts.size_px);
-            let face = if i == Interface::Glass {
-                graph_look(&p).unwrap().band
-            } else {
-                theme.colors.button_face
-            };
-            assert_eq!(c.get(1, h - 2), face.argb(), "{i:?}: the bottom is the face");
-            let bar_or_graph = (20..w - 20).filter(|&x| c.get(x, 110) != c.get(x, 2)).count();
-            assert!(bar_or_graph > 40, "{i:?}: something is drawn across the middle");
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                cp.draw(&mut c, &text, &p, theme.fonts.size_px);
+                got.push((format!("{i:?} {s}"), fnv(&c)));
+            }
         }
+        crate::pins::check("controls/copy_progress", &got);
     }
 
     /// Writes target/copyprogress-*.png.

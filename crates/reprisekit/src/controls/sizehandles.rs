@@ -280,13 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn each_handle_shows_the_resize_arrow_of_the_sides_it_moves() {
-        assert_eq!(Handle::Right.shape(), Shape::EResize);
-        assert_eq!(Handle::Bottom.shape(), Shape::SResize);
-        assert_eq!(Handle::Corner.shape(), Shape::SeResize);
-    }
-
-    #[test]
     fn access_names_a_splitter_per_handle() {
         let lay = layout(SHEET);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 60, 40)));

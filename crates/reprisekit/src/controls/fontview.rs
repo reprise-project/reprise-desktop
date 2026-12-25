@@ -188,7 +188,6 @@ pub fn access(
 mod tests {
     use super::*;
     use crate::controls::form::{Control, Event, Key};
-    use crate::interface::Interface;
     use crate::interfaces;
     use crate::theme::Theme;
 
@@ -300,19 +299,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    fn looks() -> Vec<(String, Theme)> {
-        let mut out = vec![
-            ("Classic".to_string(), Theme::default()),
-            ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-        ];
-        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            out.push((format!("Glass {mode:?}"), t));
-        }
-        out
-    }
-
     #[test]
     fn font_viewer_pins_at_scale_1_and_2() {
         let dir = crate::pins::fonts();
@@ -324,7 +310,7 @@ mod tests {
             ("removable", form(&all[..1], 0, &Install::User)),
         ];
         let mut got = Vec::new();
-        for (name, base) in looks() {
+        for (name, base) in crate::interfaces::four_looks() {
             for (state, f) in &states {
                 for s in [1, 2] {
                     let theme = base.scaled(s);
