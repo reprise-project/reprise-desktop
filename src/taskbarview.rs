@@ -780,6 +780,18 @@ impl State {
         self.bar_at(output, self.bar_hide.drawn(output))
     }
 
+    /// Of a bar at `edge` of `area`; `sizes` as [`crate::barplace::thickness`] takes them.
+    pub(crate) fn bar_thickness(
+        &self,
+        edge: reprisekit::taskbar::Edge,
+        sizes: (i32, i32),
+        area: Rect,
+    ) -> i32 {
+        let theme = &self.config.theme;
+        let clock = self.side_clock_w();
+        crate::barplace::thickness(edge, &theme.metrics, &theme.taskbar_shape(), sizes, clock, area)
+    }
+
     /// The widest one-line clock in the bar's font, px.
     pub fn side_clock_w(&self) -> i32 {
         let px = self.config.theme.fonts.size_px;
@@ -816,30 +828,16 @@ impl State {
 
     fn bar_at(&self, output: &Output, hidden: f32) -> BarPlacement {
         let b = self.layout_box(Some(output));
-        let (theme, tb) = (&self.config.theme, &self.config.taskbar);
+        let tb = &self.config.taskbar;
         if !self.has_bar(output) {
             return crate::barplace::place(b, tb.position, 0);
         }
-        let t = crate::barplace::thickness(
-            tb.position,
-            &theme.metrics,
-            &theme.taskbar_shape(),
-            (tb.side_width, tb.rows),
-            self.side_clock_w(),
-            b,
-        );
+        let t = self.bar_thickness(tb.position, (tb.side_width, tb.rows), b);
         // Windows keep the configured size until the release.
         let hide = tb.auto_hide.then_some(hidden);
         match self.bar_shared.size_drag {
             Some(size) => {
-                let live = crate::barplace::thickness(
-                    tb.position,
-                    &theme.metrics,
-                    &theme.taskbar_shape(),
-                    size,
-                    self.side_clock_w(),
-                    b,
-                );
+                let live = self.bar_thickness(tb.position, size, b);
                 crate::barplace::place_resizing(b, tb.position, t, live, hide)
             }
             None => crate::barplace::place_hiding(b, tb.position, t, hide),
