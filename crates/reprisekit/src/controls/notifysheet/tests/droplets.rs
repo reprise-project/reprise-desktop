@@ -188,15 +188,7 @@ fn a_droplet_warmed_on_a_worker_paints_nothing_on_the_callers_thread() {
     assert!(ask(&mut opening));
     assert!(!ask(&mut opening), "one job out per key and rim");
     opening.forget_job();
-    assert!(ask(&mut opening), "a job lost with its worker is asked again");
-    opening.job_failed();
-    assert!(!ask(&mut opening), "a job that panicked is not asked again");
-    let other = |opening: &mut SheetOpening| {
-        let lay = |expanded| droplet(&content("Chat", "Ben", "Late."), expanded);
-        let job = opening.warm_job(&kept, &theme, &lay(false), &lay(true), icons, None, true);
-        job.is_some()
-    };
-    assert!(other(&mut opening), "other content is");
+    assert!(ask(&mut opening), "a job that never ran is asked again");
     let mut opening = SheetOpening::default();
     warm_off_thread(&mut opening, &mut kept, &theme, &long(), true).unwrap();
     assert!(

@@ -211,11 +211,6 @@ pub struct NotifyView {
     /// keeps the stack held.
     pointer_on: bool,
     warm_queued: bool,
-    /// Started by the first warm job.
-    warmer: Option<std::sync::mpsc::Sender<warm::WarmSend>>,
-    warm_source: Option<RegistrationToken>,
-    /// Past [`warm::WARM_SPAWNS`] every opening paints in frame.
-    warm_spawns: u32,
     pub log: Log,
     pub center: Option<crate::notifycenter::CenterView>,
     pub center_wheel: reprisekit::pointer::WheelCarry,

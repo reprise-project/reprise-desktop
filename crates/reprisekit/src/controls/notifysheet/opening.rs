@@ -52,8 +52,6 @@ pub struct SheetOpening {
     pub(super) builds: u32,
     /// The key and rim of the [`WarmJob`] out for these layers.
     asked: Option<(OpeningKey, bool)>,
-    /// Content whose job panicked on its worker; only [`SheetOpening::warm`] paints it.
-    failed: Option<OpeningKey>,
 }
 
 /// Owned, so it can go to a worker thread.
@@ -203,10 +201,7 @@ impl SheetOpening {
         let key = OpeningKey::new(theme, &look, collapsed, expanded, icons, tint, None);
         let ready = self.layers.as_ref().is_some_and(|l| l.key == key)
             && key.ends(lit).iter().all(|k| glass.find(k).is_some());
-        if ready
-            || self.failed.as_ref() == Some(&key)
-            || self.asked.as_ref().is_some_and(|(k, r)| *k == key && *r == lit)
-        {
+        if ready || self.asked.as_ref().is_some_and(|(k, r)| *k == key && *r == lit) {
             return None;
         }
         self.asked = Some((key.clone(), lit));
@@ -237,20 +232,15 @@ impl SheetOpening {
         glass.keep_ends(keys, lit);
     }
 
-    /// The job out was lost with its worker; the next [`SheetOpening::warm_job`] asks again.
+    /// The job out never ran; the next [`SheetOpening::warm_job`] asks again.
     pub fn forget_job(&mut self) {
         self.asked = None;
     }
 
-    /// For a font change: the layers are painted again. Content whose job panicked stays failed.
+    /// For a font change: the layers are painted again.
     pub fn forget_layers(&mut self) {
         self.layers = None;
         self.asked = None;
-    }
-
-    /// The job out panicked; [`SheetOpening::warm_job`] asks nothing more for its content.
-    pub fn job_failed(&mut self) {
-        self.failed = self.asked.take().map(|(k, _)| k);
     }
 
     /// Paints on the caller's thread.
