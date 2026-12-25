@@ -366,13 +366,7 @@ pub(crate) fn frontend_display() -> Option<String> {
     let out = c.stderr(std::process::Stdio::null()).output().ok()?;
     let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
     (pid != 0).then_some(())?;
-    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    wayland_display_of(&environ)
-}
-
-fn wayland_display_of(environ: &[u8]) -> Option<String> {
-    let value = (environ.split(|&b| b == 0)).find_map(|v| v.strip_prefix(b"WAYLAND_DISPLAY="))?;
-    Some(String::from_utf8_lossy(value).into_owned())
+    reprisebus::pidfd::started_with(pid, "WAYLAND_DISPLAY")
 }
 
 /// True when that can't be told. Non-blocking, so a server with a full backlog counts as live.
@@ -751,13 +745,6 @@ mod tests {
         let mut w = fake(&[], &[]);
         w.older_login_manager = true;
         assert_eq!(run(&dm(), Some("wayland-1"), &mut w), (Outcome::Takes, did(&TAKES)));
-    }
-
-    #[test]
-    fn the_frontends_display_is_read_from_its_environment() {
-        let environ = b"HOME=/home/u\0WAYLAND_DISPLAY=wayland-1\0DISPLAY=:1\0";
-        assert_eq!(wayland_display_of(environ).as_deref(), Some("wayland-1"));
-        assert_eq!(wayland_display_of(b"HOME=/home/u\0"), None);
     }
 
     #[test]
