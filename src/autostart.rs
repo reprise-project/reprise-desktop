@@ -13,6 +13,7 @@
 pub(crate) mod needed;
 
 use crate::compositor::State;
+use crate::fsjobs::Queue;
 use crate::spawn::Ended;
 use reprisefs::autostart::{Entry, opens_at_login};
 use std::collections::HashMap;
@@ -259,7 +260,8 @@ fn start_again(state: &mut State, e: Entry) {
     let (asked, wait) = (Instant::now(), state.fsjobs.start_wait());
     let (id, late) = (e.id.clone(), e.id.clone());
     state.fsjobs.drop_unwanted();
-    let queued = state.spawn_folder_start_job(
+    let queued = state.spawn_queued(
+        Queue::FolderStarts,
         move || {
             let pid = start(&e, &terminal, &env);
             Box::new(move |state: &mut State| {
@@ -1002,12 +1004,12 @@ mod tests {
         static HELD: Held = Held::new();
         HELD.let_go();
         let mut h = restarting(|_, _, _| HELD.start());
-        h.state.fsjobs.hold_folder_start_threads(true);
-        h.until("the start waits", |s| s.fsjobs.folder_starts_waiting() == 1);
+        h.state.fsjobs.hold(Queue::FolderStarts, true);
+        h.until("the start waits", |s| s.fsjobs.waiting(Queue::FolderStarts) == 1);
         crate::crash::ending();
-        h.state.fsjobs.hold_folder_start_threads(false);
+        h.state.fsjobs.hold(Queue::FolderStarts, false);
         crate::crash::not_ending();
-        assert!(h.state.fsjobs.folder_starts_idle(), "the start is dropped");
+        assert!(h.state.fsjobs.idle(Queue::FolderStarts), "the start is dropped");
         h.wait_out(100);
         assert!(!HELD.began(), "nothing started");
         assert!(!h.state.helpers.starting(), "no start in flight");
@@ -1019,10 +1021,10 @@ mod tests {
         HELD.let_go();
         let mut h = restarting(|_, _, _| HELD.start());
         h.state.fsjobs.start_wait = Some(Duration::ZERO);
-        h.state.fsjobs.hold_folder_start_threads(true);
-        h.until("the start waits", |s| s.fsjobs.folder_starts_waiting() == 1);
-        h.state.fsjobs.hold_folder_start_threads(false);
-        assert!(h.state.fsjobs.folder_starts_idle(), "the late start is dropped");
+        h.state.fsjobs.hold(Queue::FolderStarts, true);
+        h.until("the start waits", |s| s.fsjobs.waiting(Queue::FolderStarts) == 1);
+        h.state.fsjobs.hold(Queue::FolderStarts, false);
+        assert!(h.state.fsjobs.idle(Queue::FolderStarts), "the late start is dropped");
         h.wait_out(100);
         assert!(!HELD.began(), "nothing started");
         assert!(watched(&h).is_empty(), "nothing watched");

@@ -11,6 +11,7 @@ use super::select::{band_crop, band_strip, source_of};
 use super::*;
 use crate::desktop::Target;
 use crate::dirwatch::Want;
+use crate::fsjobs::Queue;
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
@@ -2440,10 +2441,10 @@ fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {
     assert_eq!(crate::spawn::recorded().len(), 1, "back after an update");
 
     crate::fsjobs::setup(&mut h.state);
-    h.state.fsjobs.hold_start_threads(true);
+    h.state.fsjobs.hold(Queue::Starts, true);
     h.state.run_quick(0);
     assert_eq!(crate::spawn::recorded().len(), 2, "every thread is busy");
-    h.state.fsjobs.hold_start_threads(false);
+    h.state.fsjobs.hold(Queue::Starts, false);
     h.state.fsjobs.refuse_threads = true;
     h.state.run_quick(0);
     assert_eq!(crate::spawn::recorded().len(), 3, "no thread starts");
@@ -3448,7 +3449,7 @@ fn ctrl_z_works_again_after_an_undo_fails_to_start_or_gives_up() {
     assert!(!undoing(&h.state), "no thread started");
     h.state.fsjobs.refuse_threads = false;
 
-    h.state.fsjobs.hold_action_threads();
+    h.state.fsjobs.hold(Queue::Actions, true);
     h.state.undo_icons_head();
     assert!(undoing(&h.state));
     h.until("the give-up", |s| !undoing(s));
@@ -4380,7 +4381,7 @@ fn a_read_asked_for_during_a_rename_runs_once_the_rename_gives_up() {
     let (mut h, desk) = desktop_in("desktop-rename-holds-reads", &["a.txt"]);
     crate::fsjobs::setup(&mut h.state);
     h.state.fsjobs.deadline = Some(std::time::Duration::from_millis(50));
-    h.state.fsjobs.hold_action_threads();
+    h.state.fsjobs.hold(Queue::Actions, true);
     h.state.begin_rename(icon(&h, "a.txt"));
     h.state.rename_paste("b");
     h.state.commit_rename();

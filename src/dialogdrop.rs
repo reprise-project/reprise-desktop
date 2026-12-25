@@ -306,7 +306,7 @@ impl State {
             );
             Box::new(move |state| state.field_received(source, over, got))
         };
-        self.spawn_drop_job(work, Some(wanted));
+        self.spawn_queued(crate::fsjobs::Queue::Drops, work, wanted);
     }
 
     fn field_received(

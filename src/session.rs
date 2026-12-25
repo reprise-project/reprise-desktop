@@ -2085,6 +2085,7 @@ mod restore_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fsjobs::Queue;
 
     fn app(id: &str, exec: &str, class: Option<&str>) -> AppEntry {
         let class = class.map(|c| format!("StartupWMClass={c}\n")).unwrap_or_default();
@@ -3292,11 +3293,11 @@ mod tests {
         h.state.app_index =
             vec![AppEntry { path: Some(std::env::temp_dir()), ..app(id, id, None) }];
         h.state.session.apps = vec![saved(id, &format!("{id}.desktop"), 0)];
-        h.state.fsjobs.hold_folder_start_threads(true);
+        h.state.fsjobs.hold(Queue::FolderStarts, true);
         restore_now(&mut h.state, &[]);
-        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 1, "it waits for a thread");
+        assert_eq!(h.state.fsjobs.waiting(Queue::FolderStarts), 1, "it waits for a thread");
         assert!(!crate::spawn::refused(id), "it was not started on the loop");
-        h.state.fsjobs.hold_folder_start_threads(false);
+        h.state.fsjobs.hold(Queue::FolderStarts, false);
         h.until("the start", |_| crate::spawn::refused(id));
     }
 

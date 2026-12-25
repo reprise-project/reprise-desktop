@@ -959,8 +959,11 @@ impl State {
                 }
             })
         };
-        if !self.spawn_start_job(work, Box::new(move || !waited.given_up()))
-            && let Some(start) = take(&start)
+        if !self.spawn_queued(
+            crate::fsjobs::Queue::Starts,
+            work,
+            Box::new(move || !waited.given_up()),
+        ) && let Some(start) = take(&start)
         {
             gate.land();
             start(self);
