@@ -764,7 +764,7 @@ pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
 
 pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[usize]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."), ctx);
-    let p = t.pick.as_mut().expect("Select Columns opens");
+    let (_, p) = t.pick.as_mut().expect("Select Columns opens");
     for &c in cols {
         p.tick(c, true);
     }
@@ -787,10 +787,10 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     let kids = t.children();
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns: Processes");
-    let rows = t.pick.as_mut().unwrap().rows();
+    let rows = t.pick.as_mut().unwrap().1.rows();
     assert_eq!(rows[0], (at(ProcColumn::Name), true, None));
     assert!(rows.contains(&(at(ProcColumn::CommandLine), false, None)));
-    let mut tree = Tree::window("Select Columns", t.pick.as_ref().unwrap().size());
+    let mut tree = Tree::window("Select Columns", t.pick.as_ref().unwrap().1.size());
     Extended::access(&mut t, PICK, &mut tree, &ctx);
     let option = reprisekit::access::accesskit::Role::ListBoxOption;
     let row = |label| tree.get(tree.find(option, label).unwrap()).unwrap();
@@ -1193,7 +1193,7 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
     t.act(Act::SelectColumns, &mut ctx);
     let shown: Vec<usize> =
-        (t.pick.as_mut().unwrap().rows().into_iter()).take_while(|r| r.1).map(|r| r.0).collect();
+        (t.pick.as_mut().unwrap().1.rows().into_iter()).take_while(|r| r.1).map(|r| r.0).collect();
     let shown: Vec<ProcColumn> = shown.into_iter().map(|i| ProcColumn::SPECS[i].col).collect();
     assert_eq!(shown, t.columns.order, "Select Columns lists the dragged order");
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
@@ -1218,14 +1218,14 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
     t.act(Act::SelectColumns, &mut ctx);
-    let p = t.pick.as_mut().unwrap();
+    let (_, p) = t.pick.as_mut().unwrap();
     p.select(at(ProcColumn::Cpu));
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
-    let p = t.pick.as_mut().unwrap();
+    let (_, p) = t.pick.as_mut().unwrap();
     p.select(at(ProcColumn::Pid));
     t.event(PICK, Event::Key(alt_key('d')), &mut ctx);
-    t.pick.as_mut().unwrap().form.focus_id(selectcols::LIST);
+    t.pick.as_mut().unwrap().1.form.focus_id(selectcols::LIST);
     t.event(PICK, key(keysym::RETURN), &mut ctx);
     assert!(t.pick.is_none());
     assert_eq!(titles(&t), ["Image Name", "CPU", "User Name", "PID", "Mem Usage"]);
@@ -2815,7 +2815,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         }
         t.act(Act::SelectColumns, &mut ctx);
         let main = ctx.size;
-        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().size());
+        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().1.size());
         for d in [1, 2] {
             let (w, h) = ctx.size;
             let mut c = Canvas::with_scale(w as u32, h as u32, d);
@@ -2938,7 +2938,7 @@ fn render_pages() {
         t.draw(MAIN, &mut c, &ctx);
         reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-services-min.png"));
         t.act(Act::SelectColumns, &mut ctx);
-        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().size());
+        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().1.size());
         let (w, h) = ctx.size;
         for d in [1, 2] {
             let mut c = Canvas::with_scale(w as u32, h as u32, d);
@@ -4329,7 +4329,7 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     t.restore(path.clone());
     assert_eq!(t.page(), Page::Applications);
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."), &mut ctx);
-    let p = t.pick.as_mut().expect("Select Columns opens on Applications");
+    let (_, p) = t.pick.as_mut().expect("Select Columns opens on Applications");
     let rows = p.rows();
     assert_eq!(rows[0], (at(TreeCol::Name), true, None));
     assert_eq!(
