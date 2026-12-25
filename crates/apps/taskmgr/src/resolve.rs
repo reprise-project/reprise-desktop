@@ -14,7 +14,7 @@ const FOUND_TTL: Duration = Duration::from_secs(600);
 const FAILED_TTL: Duration = Duration::from_secs(120);
 /// Addresses waiting for the thread; one asked past it is asked again at the next reading.
 const QUEUE: usize = 64;
-/// The most answers kept; past it the stale ones go, then those going stale first.
+/// Past this many answers the stale ones go.
 const KEEP: usize = 1024;
 /// Within a long burst of answers, the loop is woken at most this often.
 const WAKE_EVERY: Duration = Duration::from_millis(500);
@@ -89,29 +89,19 @@ impl Hosts {
         self.known.insert(ip, (Some(name.into()), now + FOUND_TTL));
     }
 
-    /// True when any answer came. Past [`KEEP`] a name just answered is never dropped, as it would
-    /// be asked again at once.
+    /// True when any answer came.
     pub fn take(&mut self, now: Instant) -> bool {
-        let mut fresh = HashSet::new();
+        let mut any = false;
         for (ip, name) in self.answers.1.try_iter() {
             self.asked.remove(&ip);
-            fresh.insert(ip);
+            any = true;
             let ttl = if name.is_some() { FOUND_TTL } else { FAILED_TTL };
             self.known.insert(ip, (name, now + ttl));
         }
         if self.known.len() > KEEP {
             self.known.retain(|_, &mut (_, until)| now < until);
-            let mut untils: Vec<Instant> = (self.known.iter())
-                .filter(|(ip, _)| !fresh.contains(*ip))
-                .map(|(_, &(_, u))| u)
-                .collect();
-            let over = self.known.len().saturating_sub(KEEP).min(untils.len());
-            if over > 0 {
-                let (_, &mut cut, _) = untils.select_nth_unstable(over - 1);
-                (self.known).retain(|ip, &mut (_, until)| until > cut || fresh.contains(ip));
-            }
         }
-        !fresh.is_empty()
+        any
     }
 }
 
@@ -278,24 +268,15 @@ mod tests {
     }
 
     #[test]
-    fn past_the_cap_the_answers_going_stale_first_are_dropped_but_not_one_just_given() {
+    fn past_the_cap_the_stale_names_go() {
         let mut h = Hosts::new(named);
         let t0 = Instant::now();
-        for i in 0..KEEP as u32 + 10 {
-            let ip = IpAddr::from((0x0a00_0000 + i).to_be_bytes());
-            let until = t0 + FAILED_TTL + Duration::from_secs(u64::from(i) + 1);
-            h.known.insert(ip, (None, until));
+        for i in 0..=KEEP as u32 {
+            let until = t0 + Duration::from_secs(u64::from(i));
+            h.known.insert(IpAddr::from((0x0a00_0000 + i).to_be_bytes()), (None, until));
         }
-        let failed: IpAddr = "10.255.0.1".parse().unwrap();
-        h.answers.0.send((failed, None)).unwrap();
-        assert!(h.take(t0));
-        assert_eq!(h.known.len(), KEEP);
-        assert!(
-            h.known.contains_key(&failed),
-            "a failed lookup just answered stays, though it goes stale first"
-        );
-        let first: IpAddr = "10.0.0.0".parse().unwrap();
-        assert!(!h.known.contains_key(&first), "the earliest to go stale went");
+        h.take(t0 + Duration::from_secs(10));
+        assert_eq!(h.known.len(), KEEP - 10);
     }
 
     #[test]
