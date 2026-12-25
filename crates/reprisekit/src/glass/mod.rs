@@ -329,13 +329,20 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             Frame::Square => square::in_contrast(st, &c.colors(), scale),
             Frame::Rounded => buttons::in_contrast(st, &c.colors(), scale),
         };
-        let st = [(Part::NavBack, false), (Part::NavForward, true)].into_iter().fold(
-            st,
-            |st, (part, forward)| {
-                let cs = c.colors();
-                st.with_painted(part, move || navrow::contrast_orbs(&cs, forward, scale))
-            },
-        );
+        type Paint = fn(&ColorScheme, i32) -> PartImage;
+        let painted: [(Part, Paint); 8] = [
+            (Part::NavBack, |cs, d| navrow::contrast_orbs(cs, false, d)),
+            (Part::NavForward, |cs, d| navrow::contrast_orbs(cs, true, d)),
+            (Part::SearchField, navrow::contrast_field),
+            (Part::CrumbField, navrow::contrast_field),
+            (Part::EditBorder, fields::contrast_field),
+            (Part::ListBorder, header::contrast_list_border),
+            (Part::WellFrame, header::contrast_list_border),
+            (Part::SearchClear, navrow::contrast_clear),
+        ];
+        let st = painted
+            .into_iter()
+            .fold(st, |st, (part, paint)| st.with_painted(part, move || paint(&c.colors(), scale)));
         let cs = c.colors();
         let st = match base.style {
             Style::Glass => {
@@ -343,18 +350,6 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             }
             Style::Onyx => st,
         };
-        let st = [Part::SearchField, Part::CrumbField].into_iter().fold(st, |st, part| {
-            let cs = c.colors();
-            st.with_painted(part, move || navrow::contrast_field(&cs, scale))
-        });
-        let cs = c.colors();
-        let st = st.with_painted(Part::EditBorder, move || fields::contrast_field(&cs, scale));
-        let st = [Part::ListBorder, Part::WellFrame].into_iter().fold(st, |st, part| {
-            let cs = c.colors();
-            st.with_painted(part, move || header::contrast_list_border(&cs, scale))
-        });
-        let cs = c.colors();
-        let st = st.with_painted(Part::SearchClear, move || navrow::contrast_clear(&cs, scale));
         let cs = c.colors();
         let st = st.with_painted_group(&startparts::CONTRAST_MARKS, move || {
             startparts::contrast_marks(&cs, scale)

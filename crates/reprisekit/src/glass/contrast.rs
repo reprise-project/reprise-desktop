@@ -87,31 +87,27 @@ fn role(part: Part) -> Role {
     }
 }
 
-/// With the highlight, its glyph and label in the highlight text.
-fn held_fills(part: Part) -> bool {
-    use Part::*;
-    matches!(
-        part,
-        PushButton
-            | ScrollArrowUp
-            | ScrollArrowDown
-            | ScrollArrowLeft
-            | ScrollArrowRight
-            | SpinUp
-            | SpinDown
-            | StartShutdown
-            | StartShutdownArrow
-            | ComboList
-            | ComboDrop
-            | CalcDigit
-            | CalcOperator
-            | CalcMemory
-            | ToolbarButton
-            | ToolbarDrop
-            | CommandButton
-            | HeaderItem
-    )
-}
+/// Held, they fill with the highlight, their glyph and label in the highlight text.
+const HELD_FILLS: [Part; 18] = [
+    Part::PushButton,
+    Part::ScrollArrowUp,
+    Part::ScrollArrowDown,
+    Part::ScrollArrowLeft,
+    Part::ScrollArrowRight,
+    Part::SpinUp,
+    Part::SpinDown,
+    Part::StartShutdown,
+    Part::StartShutdownArrow,
+    Part::ComboList,
+    Part::ComboDrop,
+    Part::CalcDigit,
+    Part::CalcOperator,
+    Part::CalcMemory,
+    Part::ToolbarButton,
+    Part::ToolbarDrop,
+    Part::CommandButton,
+    Part::HeaderItem,
+];
 
 pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
     use State::*;
@@ -130,7 +126,7 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
         Pressed | Checked | CheckedHot | Attention if role(part) == Role::Task => {
             Inks { ground: cs.hilight, ink: cs.hilight_text, fill: Fill::Ground }
         }
-        Pressed if held_fills(part) => {
+        Pressed if HELD_FILLS.contains(&part) => {
             Inks { ground: cs.hilight, ink: cs.hilight_text, fill: Fill::Art }
         }
         // The open tab joins its page, so it keeps the rest inks and a hovered tab stands apart.
@@ -365,7 +361,7 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             lit_filled(recolor(img, |state| inks(&cs, part, state)), cs.hilight)
         }
         _ => {
-            let img = match held_fills(part) {
+            let img = match HELD_FILLS.contains(&part) {
                 true => held_as_rest(img),
                 false => img,
             };
@@ -747,18 +743,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     ] {
         st = st.with_text_color(part, state, cs.hilight_text);
     }
-    for part in [
-        Part::PushButton,
-        Part::StartShutdown,
-        Part::ComboList,
-        Part::CalcDigit,
-        Part::CalcOperator,
-        Part::CalcMemory,
-        Part::ToolbarButton,
-        Part::ToolbarDrop,
-        Part::CommandButton,
-        Part::HeaderItem,
-    ] {
+    for part in HELD_FILLS {
         st = st.with_text_color(part, State::Pressed, cs.hilight_text);
     }
     st.caption_text.color = cs.title_text;
@@ -1383,25 +1368,6 @@ mod tests {
             .map(|i| img.atlas.pixels[i])
             .collect()
     }
-
-    const HELD_FILLS: [Part; 16] = [
-        Part::PushButton,
-        Part::ScrollArrowUp,
-        Part::ScrollArrowDown,
-        Part::ScrollArrowLeft,
-        Part::ScrollArrowRight,
-        Part::SpinUp,
-        Part::SpinDown,
-        Part::ComboList,
-        Part::ComboDrop,
-        Part::CalcDigit,
-        Part::CalcOperator,
-        Part::CalcMemory,
-        Part::ToolbarButton,
-        Part::ToolbarDrop,
-        Part::CommandButton,
-        Part::HeaderItem,
-    ];
 
     /// Held parts whose art keeps no outline once flattened: only their label is inked.
     const BARE_FILLS: [Part; 2] = [Part::CommandButton, Part::HeaderItem];
