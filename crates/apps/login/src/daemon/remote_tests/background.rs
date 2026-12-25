@@ -127,7 +127,7 @@ fn a_disconnected_background_session_ends_after_end_disconnected_after() {
     let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login-remote")];
     assert_eq!(
         run.d.recover(found, Some("g1")),
-        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
+        [Effect::ReopenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
     );
     run.on(Input::IntakeOpen { uid: ANNA });
     assert_eq!(run.viewers(ANNA, 0), [disconnect_arm("c1", 1, 30)]);

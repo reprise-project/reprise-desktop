@@ -2,9 +2,8 @@
 //! routed to the user's session or a new background one, then handed over to its reprise-rdp.
 //!
 //! Which sessions get a hand-over link: every background session, whatever `enabled` and the
-//! group say, since a client may still be connected; each session in the viewed list once, after
-//! a restart, without a group look-up while remote logins are off and after one while they are
-//! on; and no other console session, so no hand-over server starts where no client is.
+//! group say, since a client may still be connected; at a start also each console session whose
+//! hand-over server runs; and no other one, so no such server starts where no client is.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
@@ -64,13 +63,12 @@ pub struct StoredPassword {
 }
 
 /// Who asked for a look-up: the login of a front conn, an account link, the administrator check,
-/// the hand-over link of a session's uid, or the front's list of NLA users in its `generation`.
+/// or the front's list of NLA users in its `generation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LookUpKey {
     Conn(u64),
     Account(u64),
     Admin(WorkerId),
-    Link(u32),
     Listed { uid: u32, generation: u32 },
 }
 
@@ -448,7 +446,6 @@ impl Daemon {
         match (was, self.config.remote.enabled) {
             (false, true) => {
                 out.push(self.front_unit());
-                self.open_intakes(out);
             }
             (true, false) => {
                 out.push(Effect::Front(FrontUnit::Stop));
@@ -1153,14 +1150,11 @@ impl Daemon {
         }
     }
 
-    /// A lost link with viewers, or one from the last run's list not yet reported, reopens once
-    /// and keeps its count; any other loss zeroes it and refuses the logins waiting on it.
+    /// A lost link with viewers reopens once and keeps its count; any other loss zeroes it and
+    /// refuses the logins waiting on it.
     pub(super) fn intake_lost(&mut self, now: Instant, uid: u32, out: &mut Vec<Effect>) {
         let reported = self.remote.linked.remove(&uid);
-        let id = self.sessions.by_uid(uid).map(|e| e.id.clone());
-        let pending = (id.as_ref()).is_some_and(|id| self.viewed_before.contains(id));
-        let viewed = pending || self.remote.viewers.contains_key(&uid);
-        if viewed && id.is_some() && self.remote.reopening.insert(uid) {
+        if self.remote.viewers.contains_key(&uid) && self.remote.reopening.insert(uid) {
             out.push(Effect::ReopenIntake { uid });
             if !self.conns(Step::Linking { uid }).is_empty() {
                 out.push(Effect::OpenIntake { uid });
@@ -1168,9 +1162,6 @@ impl Daemon {
             return;
         }
         self.remote.reopening.remove(&uid);
-        if let Some(id) = &id {
-            self.viewed_before.remove(id);
-        }
         self.set_viewers(now, uid, 0, out);
         if !reported
             && let Some(e) = self.sessions.by_uid(uid)
@@ -1188,51 +1179,11 @@ impl Daemon {
         }
     }
 
-    /// The module doc has the rule.
-    pub(super) fn open_intakes(&mut self, out: &mut Vec<Effect>) {
-        let users: BTreeMap<u32, (String, bool)> = (self.sessions.iter())
-            .filter(|e| !self.remote.linked.contains(&e.uid))
-            .filter(|e| e.background || self.viewed_before.contains(&e.id))
-            .map(|e| (e.uid, (e.user.clone(), self.may_have_clients(e))))
-            .collect();
-        for (uid, (user, clients)) in users {
-            self.open_intake(uid, user, clients, out);
-        }
-    }
-
-    fn may_have_clients(&self, e: &SessionEntry) -> bool {
-        e.background || (!self.config.remote.enabled && self.viewed_before.contains(&e.id))
-    }
-
-    fn open_intake(&mut self, uid: u32, user: String, clients: bool, out: &mut Vec<Effect>) {
-        if clients {
-            self.open_link(uid, out);
-        } else if self.config.remote.enabled {
-            out.push(Effect::LookUp {
-                key: LookUpKey::Link(uid),
-                user,
-                groups: vec![self.config.remote.group.clone()],
-            });
-        }
-    }
-
-    /// A failed look-up opens it too: a lost viewer count can end a session with a client.
-    pub(super) fn link_member(
-        &mut self,
-        uid: u32,
-        found: Option<u32>,
-        member: bool,
-        failed: bool,
-        out: &mut Vec<Effect>,
-    ) {
-        let outside = uid == 0 || found.is_some_and(|f| f != uid || !member);
-        let Some(user) = self.sessions.by_uid(uid).map(|e| e.user.clone()) else {
-            return;
-        };
-        self.check_listed(&user, found, member, failed, out);
-        if !outside {
-            self.ask_link(uid, out);
-        }
+    /// After `recover`: links the console sessions for whose uid `serving` holds, as their
+    /// hand-over server runs and may have a client.
+    pub fn link_served(&self, serving: impl Fn(u32) -> bool) -> Vec<Effect> {
+        let served = self.sessions.iter().filter(|e| !e.background && serving(e.uid));
+        served.map(|e| Effect::ReopenIntake { uid: e.uid }).collect()
     }
 
     /// A link's count of its session's clients; the first ends a reopen. A count of none starts
@@ -1249,7 +1200,6 @@ impl Daemon {
         let Some(e) = self.sessions.by_uid(uid) else {
             return;
         };
-        self.viewed_before.remove(&e.id);
         if count == 0 && e.background && !self.remote.disconnects.contains_key(&e.id) {
             let id = e.id.clone();
             self.arm_disconnected(now, id, out);

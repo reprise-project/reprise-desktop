@@ -93,18 +93,6 @@ fn looked_up(conn: u64, user: &str) -> Vec<Effect> {
     effects
 }
 
-fn link_look_up(uid: u32, user: &str) -> Effect {
-    Effect::LookUp {
-        key: LookUpKey::Link(uid),
-        user: user.into(),
-        groups: vec!["reprise-remote".into()],
-    }
-}
-
-fn link_member(uid: u32, found: Option<u32>, member: bool) -> Input {
-    Input::Member { key: LookUpKey::Link(uid), uid: found, member, failed: false }
-}
-
 fn member(conn: u64, uid: u32) -> Input {
     Input::Member { key: LookUpKey::Conn(conn), uid: Some(uid), member: true, failed: false }
 }
