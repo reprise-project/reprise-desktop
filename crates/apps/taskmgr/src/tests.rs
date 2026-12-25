@@ -4378,13 +4378,17 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     s.helper_lost = true;
     t.take(s, &mut ctx);
     assert_eq!(t.all_details, AllDetails::Off, "a helper that ended unchecks it");
-    t.start_details = |tx, _| {
-        let _ = tx.send(Err(elevated::Failure::NotAllowed));
-    };
-    t.act(Act::AllDetails(true), &mut ctx);
-    t.event(MAIN, Event::Wake, &mut ctx);
-    assert_eq!(t.all_details, AllDetails::Off);
-    assert!(t.errors.shown().is_some(), "a refusal is said");
+    for failure in [
+        elevated::Failure::NotAllowed,
+        elevated::Failure::Other("not the helper of this build".into()),
+    ] {
+        let case = format!("{failure:?}");
+        t.errors = NoticeBox::default();
+        t.all_details = AllDetails::Starting;
+        t.details_started(Err(failure), &mut ctx);
+        assert_eq!(t.all_details, AllDetails::Off, "{case}");
+        assert!(t.errors.shown().is_some(), "{case} is said");
+    }
 }
 
 /// The pids and start times, and the signal.
