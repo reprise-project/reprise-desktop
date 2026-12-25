@@ -466,7 +466,7 @@ mod tests {
         let r = reader().read(root.path(), 4242, 98765, 1500, None, true).unwrap();
         assert_eq!(
             r.cpu_total,
-            procfs::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap().0.total,
+            reprisefs::sysinfo::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap().0.total,
             "every core's ticks, read with the threads"
         );
         assert_eq!((r.ppid, r.state, r.priority, r.nice), (1, 'S', 20, 0));

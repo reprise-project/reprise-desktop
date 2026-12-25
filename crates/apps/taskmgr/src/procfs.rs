@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use reprise_taskmgr_helper::procread::{field, parse_io};
 use reprise_taskmgr_helper::proto::Io;
+use reprisefs::sysinfo::{CpuTimes, parse_cpu};
 
 use crate::roles::{self, Role};
 
@@ -65,36 +66,6 @@ pub fn parse_stat(s: &str) -> Option<Stat> {
         kernel: num(6).is_some_and(|f| f & PF_KTHREAD != 0),
         arg_start: num(45).unwrap_or(0),
     })
-}
-
-/// `idle` counts the ticks spent waiting on I/O too.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CpuTimes {
-    pub total: u64,
-    pub idle: u64,
-}
-
-pub fn parse_cpu(s: &str) -> Option<(CpuTimes, Vec<CpuTimes>)> {
-    let mut all = None;
-    let mut cores = Vec::new();
-    for line in s.lines() {
-        let mut f = line.split_whitespace();
-        let Some(name) = f.next().filter(|n| n.starts_with("cpu")) else {
-            continue;
-        };
-        // guest and guest_nice are already inside user and nice.
-        let v: Vec<u64> = f.take(8).filter_map(|x| x.parse().ok()).collect();
-        if v.len() < 5 {
-            continue;
-        }
-        let t = CpuTimes { total: v.iter().sum(), idle: v[3] + v[4] };
-        if name == "cpu" {
-            all = Some(t);
-        } else {
-            cores.push(t);
-        }
-    }
-    Some((all?, cores))
 }
 
 /// In KiB.
@@ -423,19 +394,6 @@ mod tests {
         assert_eq!((s.priority, s.nice), (20, 0));
         assert_eq!((s.minflt, s.majflt), (100, 0));
         assert_eq!(parse_stat("12 (cut"), None);
-    }
-
-    #[test]
-    fn the_cpu_lines_count_iowait_as_idle_and_leave_out_guest_time() {
-        let text = "cpu  100 5 50 800 20 3 2 0 40 0\n\
-                    cpu0 60 5 25 400 10 2 1 0 40 0\n\
-                    cpu1 40 0 25 400 10 1 1 0 0 0\n\
-                    intr 12345\n";
-        let (all, cores) = parse_cpu(text).unwrap();
-        assert_eq!(all, CpuTimes { total: 980, idle: 820 });
-        assert_eq!(cores.len(), 2);
-        assert_eq!(cores[1].idle, 410);
-        assert_eq!(parse_cpu("intr 1\n"), None);
     }
 
     #[test]

@@ -10,11 +10,12 @@ pub mod watch;
 use reprise_taskmgr_helper::proto;
 use reprisebus::peer::Placement;
 use reprisebus::tray::AppWindow;
+use reprisefs::sysinfo::{CpuTimes, busy};
 
 use crate::details::read::{Reader, Reading, placement_of};
 use crate::devices;
 use crate::elevated;
-use crate::procfs::{self, CpuTimes, MemInfo};
+use crate::procfs::{self, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
 use crate::sockets;
@@ -98,16 +99,6 @@ impl Snapshot {
     pub fn threads(&self) -> u64 {
         self.procs.iter().map(|p| u64::from(p.threads)).sum()
     }
-}
-
-/// The share of `now - prev` not spent idle, 0 to 1.
-pub fn busy(prev: CpuTimes, now: CpuTimes) -> f64 {
-    let total = now.total.saturating_sub(prev.total);
-    if total == 0 {
-        return 0.0;
-    }
-    let idle = now.idle.saturating_sub(prev.idle).min(total);
-    1.0 - idle as f64 / total as f64
 }
 
 /// In percent of every core's ticks in the same stretch.
@@ -301,8 +292,8 @@ impl Sampler {
         let cpu = procfs::read_cpu(&self.root);
         let (load, cores, machine) = match (&self.cpu, &cpu) {
             (Some((p, pc)), Some((n, nc))) => (
-                Some(busy(*p, *n)),
-                pc.iter().zip(nc).map(|(a, b)| busy(*a, *b)).collect(),
+                Some(busy(*p, *n).unwrap_or(0.0)),
+                pc.iter().zip(nc).map(|(a, b)| busy(*a, *b).unwrap_or(0.0)).collect(),
                 n.total.saturating_sub(p.total),
             ),
             _ => (None, Vec::new(), 0),
@@ -496,17 +487,6 @@ fn readable_uid() -> Option<u32> {
 mod tests {
     use super::*;
     use std::collections::VecDeque;
-
-    fn t(total: u64, idle: u64) -> CpuTimes {
-        CpuTimes { total, idle }
-    }
-
-    #[test]
-    fn load_is_the_share_not_spent_idle_between_two_readings() {
-        assert_eq!(busy(t(1000, 800), t(1400, 900)), 0.75);
-        assert_eq!(busy(t(1000, 800), t(1000, 800)), 0.0, "no time passed");
-        assert_eq!(busy(t(1000, 800), t(1100, 950)), 0.0, "idle past total is clamped");
-    }
 
     #[test]
     fn a_process_share_is_of_every_core_together() {
