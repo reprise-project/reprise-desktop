@@ -52,7 +52,7 @@ fn item_state(has_checked: bool, ptr: Interaction, sorted: bool) -> State {
 }
 
 pub fn sort_arrow_width(st: &Style) -> Option<i32> {
-    st.part(Part::HeaderSortArrow).map(|img| img.frame(State::Normal).width / img.scale)
+    st.part(Part::HeaderSortArrow).map(|img| img.design_size(State::Normal).0)
 }
 
 /// `x` is the arrow's left edge. The part's frame is as tall as a header at 100% text and carries
@@ -71,8 +71,8 @@ pub fn draw_sort_arrow(
         return false;
     };
     let state = if asc { State::Normal } else { State::Checked };
-    let f = img.frame(state);
-    let (w, h) = (f.width / img.scale * p.s, f.height / img.scale * p.s);
+    let (w, h) = img.design_size(state);
+    let (w, h) = (w * p.s, h * p.s);
     let dy = match p.look.controls_at_100().header_arrow_over {
         true => 0,
         false => ((header.height - h) / p.s).max(0) / 2 * p.s,

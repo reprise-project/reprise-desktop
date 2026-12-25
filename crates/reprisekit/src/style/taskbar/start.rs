@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use super::buttons::design_size;
 use super::start_state;
 use crate::art::logo;
 use crate::raster::{Canvas, Rect};
@@ -146,7 +145,7 @@ fn mark_ink(style: &Style, look: State) -> Color {
 /// the disc stands past the bar ([`TaskbarLayout::start_disc`]), else centred on a whole design
 /// pixel.
 fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32) -> Rect {
-    let Some(h) = style.part(Part::StartButton).map(|i| design_size(i, look).1) else {
+    let Some(h) = style.part(Part::StartButton).map(|i| i.design_size(look).1) else {
         return st;
     };
     let down = match layout.start_disc {
@@ -160,7 +159,7 @@ fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32)
 /// [`Part::StartDisc`] art.
 fn whole_disc(style: &Style, layout: &TaskbarLayout, look: State) -> Option<(Rect, (i32, i32))> {
     let disc = layout.start_disc.filter(|_| layout.start_above.is_none())?;
-    Some((disc, design_size(style.part(Part::StartDisc)?, look)))
+    Some((disc, style.part(Part::StartDisc)?.design_size(look)))
 }
 
 const START_MARK: Color = Color::rgb(0xff, 0xff, 0xff);

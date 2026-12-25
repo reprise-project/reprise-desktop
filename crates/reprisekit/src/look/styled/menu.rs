@@ -48,9 +48,7 @@ pub fn draw_check(
     if !draw_check_box(st, c, r, lit, greyed, s) {
         return false;
     }
-    // An atlas holds `scale` px per design px.
-    let f = img.frame(State::Normal);
-    let (w, h) = (f.width / img.scale, f.height / img.scale);
+    let (w, h) = img.design_size(State::Normal);
     let to = Rect::new(r.x + at.0 * s, r.y + at.1 * s, w * s, h * s);
     let state = if greyed { State::Disabled } else { State::Normal };
     st.draw(c, to, mark, state, s);

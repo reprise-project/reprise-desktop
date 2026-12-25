@@ -54,8 +54,7 @@ fn draw_bar(
         let logical = inner.width / p.s.max(1);
         let w = (logical as f64 * fraction.clamp(0.0, 1.0)).round() as i32 * p.s;
         let run = Rect::new(inner.x, inner.y, w, inner.height);
-        let pitch =
-            st.part(chunk).map_or(1, |img| (img.frame(state).width / img.scale).max(1)) * p.s;
+        let pitch = st.part(chunk).map_or(1, |img| img.design_size(state).0.max(1)) * p.s;
         c.with_clip(run, |c| {
             let mut x = inner.x;
             while x < inner.x + w {
@@ -74,7 +73,7 @@ pub fn draw_glint(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fraction: f64)
     let (Some(t), Some(img)) = (c.clock(), st.part(Part::ProgressGlint)) else {
         return;
     };
-    let gw = img.frame(State::Normal).width / img.scale.max(1) * p.s;
+    let gw = img.design_size(State::Normal).0 * p.s;
     let bar = r.scaled(p.s);
     let inner = st.content_rect(Part::ProgressBar, bar, p.s);
     let w = (inner.width as f64 * fraction.clamp(0.0, 1.0)).round() as i32;

@@ -167,18 +167,11 @@ pub fn line(
 
 /// Design pixels; (0, 0) when the style lacks the part.
 pub fn glyph_size(style: &Style, part: Part) -> (i32, i32) {
-    style.part(part).map_or((0, 0), |img| {
-        let f = img.frame(State::Normal);
-        (f.width / img.scale, f.height / img.scale)
-    })
+    style.part(part).map_or((0, 0), |img| img.design_size(State::Normal))
 }
 
 pub fn glyph(canvas: &mut Canvas, style: &Style, (x, y): (i32, i32), part: Part, s: i32) {
-    let Some(img) = style.part(part) else {
-        return;
-    };
-    let f = img.frame(State::Normal);
-    let (w, h) = (f.width / img.scale, f.height / img.scale);
+    let (w, h) = glyph_size(style, part);
     style.draw(canvas, Rect::new(x, y, w * s, h * s), part, State::Normal, s);
 }
 

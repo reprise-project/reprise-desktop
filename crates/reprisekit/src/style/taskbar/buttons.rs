@@ -18,11 +18,6 @@ pub(super) fn draw_image_nth(
     p.blit(canvas, p.frame_nth(state, n), r, s);
 }
 
-pub(super) fn design_size(p: &PartImage, state: State) -> (i32, i32) {
-    let f = p.frame(state);
-    (f.width / p.scale, f.height / p.scale)
-}
-
 /// [`Part::TaskLabelEdge`] frame indices: the pair beside a preceding or following button.
 pub const EDGE_LEFT: usize = 0;
 pub const EDGE_RIGHT: usize = 1;
@@ -125,7 +120,7 @@ pub(super) fn draw_task_button(
 }
 
 pub(super) fn label_pair(style: &Style, r: Rect, s: i32) -> i32 {
-    (style.part(Part::TaskLabelEdge).map_or(0, |p| design_size(p, State::Normal).0) * s)
+    (style.part(Part::TaskLabelEdge).map_or(0, |p| p.design_size(State::Normal).0) * s)
         .min(r.width / 2)
 }
 
@@ -220,7 +215,7 @@ pub(super) fn draw_slot_light(
 }
 
 fn slot_edge_width(style: &Style, s: i32) -> i32 {
-    style.part(Part::SlotEdge).map_or(0, |p| design_size(p, State::Hot).0 * s)
+    style.part(Part::SlotEdge).map_or(0, |p| p.design_size(State::Hot).0 * s)
 }
 
 pub(super) fn draw_slot_edges(
@@ -259,7 +254,7 @@ pub(super) fn draw_slot_light_foot(
     let Some(p) = style.part(light) else {
         return;
     };
-    let (fw, fh) = design_size(p, state);
+    let (fw, fh) = p.design_size(state);
     let (w, h) = (fw * s, fh * s);
     canvas.with_clip(r, |c| {
         edge.draw_art(c, r, |c, slot| {
@@ -350,7 +345,7 @@ pub(super) fn stacked(style: &Style, slot: Rect, stack: Option<u8>, s: i32) -> (
     };
     let most = p.states.iter().filter(|&&st| st == State::Normal).count() as i32;
     let n = (i32::from(stack.unwrap_or(1)) - 1).clamp(0, most);
-    let w = design_size(p, State::Normal).0 * s;
+    let w = p.design_size(State::Normal).0 * s;
     let front = Rect::new(slot.x, slot.y, slot.width - n * w, slot.height);
     let edges = (0..n).map(|k| Rect::new(front.right() + k * w, slot.y, w, slot.height)).collect();
     (front, edges)

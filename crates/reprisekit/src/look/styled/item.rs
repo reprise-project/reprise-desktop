@@ -72,8 +72,7 @@ pub fn draw_expander(
         (true, false) => State::Checked,
         (true, true) => State::CheckedHot,
     };
-    let cell = img.frame_nth(state, 0);
-    let (w, h) = (cell.width / img.scale, cell.height / img.scale);
+    let (w, h) = img.design_size(state);
     let r = Rect::new(x - 7 * s, y - 8 * s, w * s, h * s);
     st.draw(c, r, Part::TreeExpander, state, s);
     true

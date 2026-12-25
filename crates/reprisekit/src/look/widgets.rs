@@ -442,10 +442,8 @@ pub(super) fn draw_size_box(st: &crate::style::Style, c: &mut Canvas, p: &Paint,
     let Some(img) = st.part(Part::SizeBox) else {
         return;
     };
-    // An atlas holds `scale` px per design px.
-    let f = img.frame(State::Normal);
-    let (w, h) = (f.width / img.scale * p.s, f.height / img.scale * p.s);
-    let at = Rect::new(r.right() - w - p.s, r.bottom() - h - p.s, w, h);
+    let (w, h) = img.design_size(State::Normal);
+    let at = Rect::new(r.right() - (w + 1) * p.s, r.bottom() - (h + 1) * p.s, w * p.s, h * p.s);
     st.draw(c, at, Part::SizeBox, State::Normal, p.s);
 }
 

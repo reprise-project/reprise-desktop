@@ -725,11 +725,7 @@ fn grown_strips_are_as_big_as_the_frame_lays_them_out() {
             let (strip, _) = want.layout(400, false);
             for n in [1, 2] {
                 let st = grown_style(frame, n, grow);
-                let size = |part| {
-                    let p = st.part(part).unwrap();
-                    let f = p.frame(State::Normal);
-                    (f.width / p.scale, f.height / p.scale)
-                };
+                let size = |part| st.part(part).unwrap().design_size(State::Normal);
                 let what = format!("{frame:?} +{grow} at {n}");
                 let tall = want.restored.height;
                 assert_eq!(size(Part::CaptionGroup), (strip.width, tall), "{what}");

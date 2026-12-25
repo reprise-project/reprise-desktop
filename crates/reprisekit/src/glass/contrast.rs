@@ -1228,7 +1228,7 @@ mod tests {
                 for d in [1, 2] {
                     let st = framed(look, frame, c, d);
                     let close = st.part(Part::CloseButton).expect("the part is drawn");
-                    let side = close.frame(State::Normal).height / close.scale + 4;
+                    let side = close.design_size(State::Normal).1 + 4;
                     let grown = st.at_button_side(side).expect("the grown side builds");
                     for (at, st) in [("", &st), (" grown", &grown)] {
                         for part in [

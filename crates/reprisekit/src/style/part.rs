@@ -427,6 +427,11 @@ impl PartImage {
         self.states.iter().enumerate().map(|(i, &s)| (s, frame(i, s))).collect()
     }
 
+    pub fn design_size(&self, state: State) -> (i32, i32) {
+        let f = self.frame(state);
+        (f.width / self.scale, f.height / self.scale)
+    }
+
     fn target_at(&self, r: Rect, s: i32) -> Rect {
         if !self.true_size {
             let m = self.outset;
@@ -437,8 +442,7 @@ impl PartImage {
                 r.height + s * (m.top + m.bottom),
             );
         }
-        let f = self.frame(State::Normal);
-        let (w, h) = (f.width / self.scale, f.height / self.scale);
+        let (w, h) = self.design_size(State::Normal);
         Rect::new(
             r.x + s * ((r.width / s - w) / 2),
             r.y + s * ((r.height / s - h) / 2),
