@@ -102,6 +102,12 @@ impl FrameBuffer {
             FrameBuffer::Shm { .. } => "shared memory".to_string(),
         }
     }
+
+    pub fn fourcc(&self) -> u32 {
+        match self {
+            FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

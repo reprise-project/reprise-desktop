@@ -6,7 +6,7 @@ use reprisevideo::encode::plain::{Plain, Setup};
 use reprisevideo::encode::probe::Backend;
 use reprisevideo::encode::rate::RateControl;
 use reprisevideo::encode::{Codec, EncodeError};
-use reprisevideo::stream::{Frame, FrameBuffer};
+use reprisevideo::stream::Frame;
 use std::path::Path;
 
 /// The encoders' time base: milliseconds, so pictures come at any time.
@@ -114,10 +114,7 @@ impl Movie {
 
     /// Whether the encoder's sizes and format fit `frame`, read at `size`.
     pub fn takes(&self, frame: &Frame, size: (u32, u32)) -> bool {
-        let fourcc = match &frame.buffer {
-            FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
-        };
-        (fourcc, frame.size) == (self.converter.fourcc, self.frame)
+        (frame.buffer.fourcc(), frame.size) == (self.converter.fourcc, self.frame)
             && hwmap::even(size) == self.converter.size
     }
 
