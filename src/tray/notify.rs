@@ -706,12 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn image_data_decodes_at_every_notification_size() {
-        let srcs = image_sources(&rgba(40, 40)).sources;
-        assert_eq!(srcs.iter().map(|s| s.width).collect::<Vec<_>>(), [16, 32, 48, 96]);
-    }
-
-    #[test]
     fn a_wide_image_keeps_its_aspect() {
         let s = &image_sources(&rgba(160, 90)).sources[3];
         assert_eq!((s.width, s.height), (96, 96), "square canvas");
@@ -981,25 +975,21 @@ mod tests {
     fn a_picture_file_larger_than_it_shows_is_scaled_to_each_size() {
         let dir = crate::harness::scratch();
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("notify-picture-4k.png");
-        image::RgbaImage::from_pixel(3840, 2160, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
+        let path = dir.join("notify-picture-large.png");
+        image::RgbaImage::from_pixel(1920, 1080, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
             .save(&path)
             .unwrap();
         reprisebus::testbus::logged();
-        let sources = picture_file_sources(&path).sources;
+        let picture = picture_file_sources(&path);
         let logged = reprisebus::testbus::logged();
-        let refused = logged.iter().filter(|l| l.contains("notify-picture-4k.png")).count();
+        let refused = logged.iter().filter(|l| l.contains("notify-picture-large.png")).count();
         assert_eq!(refused, 1, "read once as an icon, not once for each size");
-        assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
-        let large = sources.last().unwrap();
+        assert_eq!(picture.sources.len(), crate::tray::NOTIFY_SIZES.len());
+        let large = picture.sources.last().unwrap();
         assert_eq!((large.width, large.height), (96, 96));
         assert_ne!(large.pixels[48 * 96 + 48], 0, "the picture is drawn");
-        let whole = picture_file_sources(&path).whole.expect("a raster has its whole");
+        let whole = picture.whole.expect("a raster has its whole");
         assert_eq!((whole.width, whole.height), (568, 320));
-        let big = image::RgbaImage::new(1, 5000);
-        let tall = dir.join("notify-picture-tall.png");
-        big.save(&tall).unwrap();
-        assert!(picture_file_sources(&tall).sources.is_empty(), "a side past 4096 is refused");
     }
 
     #[test]

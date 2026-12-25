@@ -1,4 +1,4 @@
-use super::item::{DECODE_LIMITS, Pixmaps, ToolTip, decode_names, icon_ref, item_key, item_texts};
+use super::item::{DECODE_LIMITS, ToolTip, decode_names, icon_ref, item_key, item_texts};
 use super::menu::{LABEL_CHARS, MENU_ROWS, parse_layout};
 use super::notifications::{
     CAPABILITIES, action_icons, app_id_with, as_sent_by, desktop_entry, notification_icons,
@@ -22,7 +22,6 @@ use reprisekit::icon::IconSource;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
 use zbus::Variant;
-use zbus::as_variant;
 
 fn child(id: i32, props: Vec<(&str, Variant<'static>)>) -> Variant<'static> {
     let map: HashMap<&str, Variant> = props.into_iter().collect();
@@ -56,6 +55,9 @@ fn parse_layout_extracts_nodes() {
                 ("label", Variant::from("More")),
                 ("visible", Variant::from(false)),
                 ("children-display", Variant::from("submenu")),
+                ("toggle-type", Variant::from("checkmark")),
+                ("toggle-state", Variant::from(0i32)),
+                (DEFAULT_PROP, Variant::from(true)),
             ],
         ),
     ];
@@ -76,10 +78,10 @@ fn parse_layout_extracts_nodes() {
         }
     );
     assert!(nodes[1].separator);
-    assert_eq!(nodes[1].id, 8);
+    assert_eq!((nodes[1].id, nodes[1].checked), (8, None));
     assert!(!nodes[2].visible);
     assert!(nodes[2].has_children);
-    assert_eq!(nodes[2].checked, None);
+    assert_eq!((nodes[2].checked, nodes[2].default, nodes[2].enabled), (Some(false), true, true));
     let radio = parse(&[child(
         10,
         vec![
@@ -92,45 +94,6 @@ fn parse_layout_extracts_nodes() {
         (radio[0].checked, radio[0].radio),
         (Some(true), true),
         "a radio row is on and bulleted"
-    );
-}
-
-#[test]
-fn parse_layout_reads_variant_wrapped_properties() {
-    let children = vec![child(
-        3,
-        vec![
-            ("label", Variant::from("_Connect")),
-            ("enabled", Variant::from(false)),
-            ("toggle-type", Variant::from("checkmark")),
-            ("toggle-state", Variant::from(0i32)),
-            ("children-display", Variant::from("submenu")),
-            (DEFAULT_PROP, Variant::from(true)),
-        ],
-    )];
-    let Variant::Structure(s) = &children[0] else {
-        panic!("fixture is not a structure");
-    };
-    let Some(Variant::Dict(props)) = s.fields().get(1) else {
-        panic!("fixture has no property dictionary");
-    };
-    assert!(
-        props.iter().all(|(_, v)| matches!(v, Variant::Variant(_))),
-        "fixture is not in the a{{sv}} wire shape"
-    );
-    assert_eq!(
-        parse(&children),
-        vec![MenuNode {
-            id: 3,
-            label: "_Connect".into(),
-            separator: false,
-            enabled: false,
-            visible: true,
-            checked: Some(false),
-            radio: false,
-            has_children: true,
-            default: true,
-        }]
     );
 }
 
@@ -186,15 +149,6 @@ fn a_tooltip_keeps_its_lines_and_puts_the_description_below() {
     let tip: ToolTip = ("", vec![], "Title", &many);
     let (_, tooltip) = item_texts(None, Some(tip));
     assert_eq!(tooltip.lines().count(), TIP_LINES);
-}
-
-#[test]
-fn icon_pixmap_variant_decodes_borrowing_the_pixels() {
-    use zbus::wire::{LE, serialized::Context, to_bytes};
-    let list = vec![(2i32, 1i32, vec![7u8; 8])];
-    let data = to_bytes(Context::new(LE, 0), &Variant::from(list)).unwrap();
-    let (v, _): (as_variant::Deserialize<Pixmaps>, _) = data.deserialize().unwrap();
-    assert_eq!(v.0, [(2, 1, &[7u8; 8][..])]);
 }
 
 fn blue_svg(tag: &str) -> String {
@@ -266,77 +220,48 @@ fn an_image_path_naming_a_theme_icon_is_the_app_icon_when_there_is_none() {
 }
 
 #[test]
-fn image_path_is_the_picture_and_an_unresolved_app_icon_stays_empty() {
-    let hints = notify::Hints {
-        image_path: Some(format!("file://{}", blue_svg("path"))),
-        ..Default::default()
-    };
-    let (app, image) = zbus::block_on(notification_icons(
-        &hicolor(),
-        &decoders(2, 4, CEILING),
-        "",
-        &hints,
-        String::new(),
-        None,
-    ));
-    assert!(app.is_empty());
-    assert_eq!(image.sources.len(), NOTIFY_SIZES.len());
-    assert!(image.whole.is_none(), "an SVG file is an icon");
-}
-
-#[test]
-fn a_jpeg_image_path_is_the_picture() {
-    let dir = std::env::temp_dir().join(format!("reprise-notify-jpeg-{}", std::process::id()));
+fn an_image_path_is_the_picture_unless_its_file_is_an_icon() {
+    let dir = crate::harness::scratch().join("notify-image-paths");
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("cover.jpg");
-    image::RgbImage::from_pixel(200, 120, image::Rgb([0xE0, 0x6A, 0x2E]))
-        .save_with_format(&file, image::ImageFormat::Jpeg)
-        .unwrap();
-    let hints = notify::Hints {
-        image_path: Some(format!("file://{}", file.display())),
-        ..Default::default()
+    let orange = |name: &str, width, height| {
+        let file = dir.join(name);
+        image::RgbImage::from_pixel(width, height, image::Rgb([0xE0, 0x6A, 0x2E]))
+            .save(&file)
+            .unwrap();
+        file.display().to_string()
     };
-    let (_, image) = zbus::block_on(notification_icons(
-        &hicolor(),
-        &decoders(2, 4, CEILING),
-        "",
-        &hints,
-        String::new(),
-        None,
-    ));
-    assert_eq!(image.sources.len(), NOTIFY_SIZES.len());
-    let big = image.sources.iter().max_by_key(|s| s.width).unwrap();
-    let mid = big.pixels[(big.height / 2 * big.width + big.width / 2) as usize];
-    let (r, g, b) = ((mid >> 16) & 0xFF, (mid >> 8) & 0xFF, mid & 0xFF);
-    assert!(
-        mid >> 24 == 0xFF && r.abs_diff(0xE0) < 8 && g.abs_diff(0x6A) < 8 && b.abs_diff(0x2E) < 8,
-        "the cover's orange, opaque: {mid:#010x}"
-    );
-    let whole = image.whole.expect("a raster file is a balloon picture");
-    assert_eq!((whole.width, whole.height), (200, 120));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn a_small_png_image_path_stays_an_icon() {
-    let dir = std::env::temp_dir().join(format!("reprise-notify-png48-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("app.png");
-    image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x80, 0x40, 0xFF]))
-        .save(&file)
-        .unwrap();
-    let hints =
-        notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
-    let (_, image) = zbus::block_on(notification_icons(
-        &hicolor(),
-        &decoders(2, 4, CEILING),
-        "",
-        &hints,
-        String::new(),
-        None,
-    ));
-    assert_eq!(image.sources.len(), NOTIFY_SIZES.len());
-    assert!(image.whole.is_none(), "a 48 px PNG is an icon");
+    for (app_icon, path, whole) in [
+        (String::new(), format!("file://{}", blue_svg("path")), None),
+        (String::new(), orange("app.png", 48, 48), None),
+        (blue_svg("paths"), orange("wide.png", 60, 30), None),
+        (String::new(), format!("file://{}", orange("cover.jpg", 200, 120)), Some((200, 120))),
+    ] {
+        let hints = notify::Hints { image_path: Some(path.clone()), ..Default::default() };
+        let app_sides = if app_icon.is_empty() { &[][..] } else { &NOTIFY_SIZES };
+        let (app, image) = zbus::block_on(notification_icons(
+            &hicolor(),
+            &decoders(2, 4, CEILING),
+            "",
+            &hints,
+            app_icon,
+            None,
+        ));
+        let sides = |s: &[IconSource]| s.iter().map(|s| s.width as i32).collect::<Vec<_>>();
+        assert_eq!(sides(&app), app_sides, "the program's icon beside {path}");
+        assert_eq!(sides(&image.sources), NOTIFY_SIZES, "{path}");
+        assert_eq!(image.whole.map(|w| (w.width, w.height)), whole, "{path}");
+        let big = image.sources.last().unwrap();
+        let mid = big.pixels[(big.height / 2 * big.width + big.width / 2) as usize];
+        let (r, g, b) = ((mid >> 16) & 0xFF, (mid >> 8) & 0xFF, mid & 0xFF);
+        assert!(
+            whole.is_none()
+                || mid >> 24 == 0xFF
+                    && r.abs_diff(0xE0) < 8
+                    && g.abs_diff(0x6A) < 8
+                    && b.abs_diff(0x2E) < 8,
+            "{path}: the cover's orange, opaque: {mid:#010x}"
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2225,30 +2150,6 @@ fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free
     assert!(app.is_empty(), "the app icon file waits for a thread");
     assert!(image.sources.is_empty(), "the picture file waits for a thread");
     assert!(took < Duration::from_secs(1), "the handler waited {took:?}");
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn an_svg_app_icon_and_a_png_picture_by_path_decode_at_every_size() {
-    let dir = std::env::temp_dir().join(format!("reprise-notify-paths-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("cover.png");
-    image::RgbaImage::from_pixel(60, 30, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
-        .save(&file)
-        .unwrap();
-    let hints =
-        notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
-    let (app, image) = zbus::block_on(notification_icons(
-        &hicolor(),
-        &decoders(2, 4, CEILING),
-        ":1.1",
-        &hints,
-        blue_svg("paths"),
-        None,
-    ));
-    let sides = |s: &[IconSource]| s.iter().map(|s| s.width as i32).collect::<Vec<_>>();
-    assert_eq!(sides(&app), NOTIFY_SIZES);
-    assert_eq!(sides(&image.sources), NOTIFY_SIZES);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

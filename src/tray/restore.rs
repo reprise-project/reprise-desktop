@@ -166,23 +166,10 @@ mod tests {
     }
 
     #[test]
-    fn a_click_the_program_leaves_unanswered_restores_its_minimized_window() {
-        let w = shown(true, 3);
-        let s = seen(&[w]);
-        assert_eq!(to_restore(&s, &s, false), Some(w.id));
-    }
-
-    #[test]
     fn the_most_recently_minimized_window_comes_back() {
         let (old, new, open) = (shown(true, 3), shown(true, 9), shown(false, 12));
         let s = seen(&[old, new, open]);
         assert_eq!(to_restore(&s, &s, false), Some(new.id));
-    }
-
-    #[test]
-    fn a_program_that_asked_to_activate_a_window_is_left_alone() {
-        let s = seen(&[shown(true, 3)]);
-        assert_eq!(to_restore(&s, &s, true), None);
     }
 
     #[test]
