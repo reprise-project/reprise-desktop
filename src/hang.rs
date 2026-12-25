@@ -2168,17 +2168,25 @@ mod tests {
     #[test]
     fn a_program_given_time_ends_by_itself_and_one_that_does_not_is_killed() {
         use std::os::unix::process::ExitStatusExt;
-        for (lasts, grace, signal) in [("0.1", 10_000, None), ("60", 100, Some(libc::SIGKILL))] {
+        for (ends, grace, signal) in [(true, 10_000, None), (false, 100, Some(libc::SIGKILL))] {
             let mut h = crate::harness::Harness::new();
             h.output("o", 800, 600);
-            let mut child = std::process::Command::new("sleep").arg(lasts).spawn().unwrap();
+            // The wait for the program goes on its own thread, not in the call.
+            crate::fsjobs::setup(&mut h.state);
+            // Ends once nothing holds its input.
+            let mut child = std::process::Command::new("cat")
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
             let pid = child.id() as i32;
             let mut c = h.connect_held(pid, process_pidfd(pid).unwrap());
             h.map_toplevel(&mut c, "app", 200, 100);
             let proc = h.state.running_proc(pid).unwrap();
-            let grace = Duration::from_millis(grace);
+            let (grace, began) = (Duration::from_millis(grace), Instant::now());
             assert!(h.state.end_process_after(proc, grace, |_| {}));
-            assert_eq!(child.wait().unwrap().signal(), signal, "sleep {lasts}");
+            let _input = child.stdin.take().filter(|_| !ends);
+            assert_eq!(child.wait().unwrap().signal(), signal, "ends: {ends}");
+            assert!(ends || began.elapsed() >= grace, "killed before its time");
         }
     }
 
