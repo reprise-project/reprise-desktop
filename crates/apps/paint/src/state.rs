@@ -3,16 +3,15 @@
 
 use crate::Paint;
 use repriseapp::Reply;
-use reprisebus::mutex::lock;
 use reprisekit::controls::colordlg::{self, CUSTOM};
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
 use std::path::{Path, PathBuf};
 use toml_edit::{Array, DocumentMut, value};
 
-/// Before the start goes on without the custom colours and the recovery offers. Tests wait as long
-/// as it takes.
-pub(crate) const START_WAIT: std::time::Duration =
+/// Before Paint goes on without the custom colours or the recovery offers. Tests wait as long as it
+/// takes.
+pub(crate) const HOME_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { WAIT };
 
 pub(crate) type Custom = [Color; CUSTOM];
@@ -65,44 +64,28 @@ impl Paint {
         })
     }
 
-    /// Past [`START_WAIT`] the colours stay white until the read lands ([`Paint::take_custom`]).
-    pub(crate) fn load_custom(&mut self, path: PathBuf) {
-        let read = path.clone();
-        let late = self.custom_late.clone();
-        let land = move |c| *lock(&late) = Some(c);
-        match (self.home()).ask_or_leave(
-            "custom-colors",
-            START_WAIT,
-            move || custom_colors(&read),
-            land,
-        ) {
-            Some(c) => self.custom = c,
-            None => log::warn!("{} does not answer; its colours come when it does", path.display()),
+    /// Read as the Color dialog first asks. A file that does not answer keeps what it holds: the
+    /// colours are white, and those added last for this run.
+    pub(crate) fn custom(&mut self) -> Custom {
+        if let Some(c) = self.custom {
+            return c;
         }
-        self.state_path = Some(path);
-    }
-
-    /// Takes the late read, unless the Color dialog set others since. An open dialog keeps its own
-    /// copy of the whites, so the colours wait for it to close.
-    pub(crate) fn take_custom(&mut self) {
-        if self.edit_colors.is_some() {
-            return;
-        }
-        let landed = lock(&self.custom_late).take();
-        if let Some(c) = landed
-            && !self.custom_set
+        let read = (self.state_path.clone())
+            .and_then(|path| self.home().ask(HOME_WAIT, move || custom_colors(&path)));
+        if read.is_none()
+            && let Some(path) = self.state_path.take()
         {
-            self.custom = c;
+            log::warn!("{} does not answer; its colours are left out", path.display());
         }
+        *self.custom.insert(read.unwrap_or([WHITE; CUSTOM]))
     }
 
     /// Waits [`WAIT`] for the write.
-    pub(crate) fn save_custom(&mut self) {
-        self.custom_set = true;
-        let (Some(path), colors) = (self.state_path.clone(), self.custom) else {
-            return;
-        };
-        self.home().run(WAIT, move || save_custom_colors(&path, &colors));
+    pub(crate) fn save_custom(&mut self, colors: Custom) {
+        self.custom = Some(colors);
+        if let Some(path) = self.state_path.clone() {
+            self.home().run(WAIT, move || save_custom_colors(&path, &colors));
+        }
     }
 
     /// Hides the windows and waits while a write is out: a quit amid it could leave the file half
@@ -156,46 +139,6 @@ pub(crate) mod tests {
         go
     }
 
-    fn take_until(p: &mut Paint, landed: impl Fn(&Paint) -> bool) {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !landed(p) {
-            assert!(std::time::Instant::now() < until, "the read never landed");
-            p.take_custom();
-            std::thread::yield_now();
-        }
-    }
-
-    #[test]
-    fn custom_colours_read_past_the_start_wait_are_taken_when_they_land() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("paint.toml");
-        let red = Color::rgb(0xFF, 0, 0);
-        std::fs::write(&path, "custom_colors = [\"#ff0000\"]\n").unwrap();
-        let mut p = Paint::new(None);
-        let go = stop_home(&mut p);
-        let start = std::time::Instant::now();
-        p.load_custom(path.clone());
-        assert!(start.elapsed() < std::time::Duration::from_secs(10));
-        assert_eq!(p.custom[0], WHITE, "white until the read lands");
-        go.send(()).unwrap();
-        take_until(&mut p, |p| p.custom[0] == red);
-
-        let mut set = Paint::new(None);
-        let go = stop_home(&mut set);
-        set.load_custom(path);
-        set.custom[1] = red;
-        set.save_custom();
-        let saved = set.state_path.clone().unwrap();
-        go.send(()).unwrap();
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while custom_colors(&saved)[1] != red {
-            assert!(std::time::Instant::now() < until, "the save never landed");
-            std::thread::yield_now();
-        }
-        set.take_custom();
-        assert_eq!(set.custom[0], WHITE, "the dialog's colours stay");
-    }
-
     #[test]
     fn a_close_while_a_colour_write_waits_on_home_hides_paint_and_quits_once_it_is_written() {
         use repriseapp::{App, Event, Extended, MAIN};
@@ -204,10 +147,9 @@ pub(crate) mod tests {
         let red = Color::rgb(0xFF, 0, 0);
         let mut ctx = crate::tests::test_ctx();
         let mut p = Paint::new(None);
-        p.load_custom(path.clone());
+        p.state_path = Some(path.clone());
         let go = stop_home(&mut p);
-        p.custom[0] = red;
-        p.save_custom();
+        p.save_custom([red; CUSTOM]);
         p.about.open(String::new(), "", None);
         let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(!reply.quit, "the colours are still out");
