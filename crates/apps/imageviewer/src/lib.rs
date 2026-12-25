@@ -178,6 +178,9 @@ struct Viewer {
     questions: Asks<save::Question>,
     /// The windows take no input while a write runs.
     saving: Option<save::Saving>,
+    /// Where the viewer goes once the write or Save As ends well: set by Yes on leaving a turn, or
+    /// by a close pressed meanwhile.
+    then: Option<save::Leave>,
     encoder: reprisefs::pngturn::Encoder,
     /// What the status bar says in place of the picture's name until the next picture opens.
     note: Option<String>,
@@ -279,6 +282,7 @@ impl Viewer {
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             questions: Asks::new(save::QUESTION),
             saving: None,
+            then: None,
             encoder: save::encode,
             note: None,
             waker: None,
@@ -301,13 +305,6 @@ impl Viewer {
         };
         v.sync_menus();
         v
-    }
-
-    fn title(&self) -> String {
-        match self.folder.current().and_then(Path::file_name) {
-            Some(n) => tr!("window-title", name = n.to_string_lossy().into_owned()),
-            None => tr!("name"),
-        }
     }
 
     fn send(&mut self, job: Job) {
@@ -807,7 +804,10 @@ fn delay(ms: u32) -> Duration {
 
 impl App for Viewer {
     fn title(&self) -> String {
-        Viewer::title(self)
+        match self.folder.current().and_then(Path::file_name) {
+            Some(n) => tr!("window-title", name = n.to_string_lossy().into_owned()),
+            None => tr!("name"),
+        }
     }
     fn app_id(&self) -> String {
         "reprise.imageviewer".into()
@@ -862,8 +862,8 @@ impl App for Viewer {
         }
         self.prime(ctx);
         if self.saving.is_some() && repriseapp::jobbox::is_input(&ev) {
-            if let (MAIN, Event::CloseRequest, Some(s)) = (win, &ev, &mut self.saving) {
-                s.close = true;
+            if (win, &ev) == (MAIN, &Event::CloseRequest) {
+                self.then = Some(save::Leave::Quit);
             }
             return Reply::none();
         }

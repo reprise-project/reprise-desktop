@@ -3304,6 +3304,11 @@ mod saving {
             Some("a.png is turned on screen only. Do you want to save the turned picture?"),
             "the next Yes opens Save As"
         );
+        press_button(&mut v, &mut ctx, 2);
+        v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
+        v.saveas_dialog();
+        v.saveas_picked(dir.path().join("b.png"));
+        assert!(!land(&mut v, &mut ctx).quit);
     }
 
     #[test]
@@ -3322,15 +3327,22 @@ mod saving {
 
     #[test]
     fn a_close_while_save_as_is_up_on_a_turn_waits_for_its_save() {
-        let dir = folder(&[("a.bmp", 4, 2)]);
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.saveas_dialog();
-        let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(!r.quit && v.questions.is_empty(), "nothing asked");
-        v.saveas_picked(dir.path().join("turned.png"));
-        assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
+        for cancelled in [false, true] {
+            let dir = folder(&[("a.bmp", 4, 2)]);
+            let mut ctx = test_ctx();
+            let mut v = opened(dir.path().join("a.bmp"));
+            ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            v.saveas_dialog();
+            let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
+            assert!(!r.quit && v.questions.is_empty(), "nothing asked");
+            if cancelled {
+                v.event(save::SAVE_AS, Event::CloseRequest, &mut ctx);
+                assert!(v.saveas.is_none());
+                v.saveas_dialog();
+            }
+            v.saveas_picked(dir.path().join("turned.png"));
+            assert_eq!(land(&mut v, &mut ctx).quit, !cancelled, "Cancel drops the close too");
+        }
     }
 
     #[test]
