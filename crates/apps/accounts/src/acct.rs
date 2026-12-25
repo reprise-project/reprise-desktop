@@ -646,7 +646,7 @@ fn expired(u: &User) -> Result<bool, Failure> {
         {
             return Ok(false);
         }
-        let (at, ..) = replied(METHOD, answer)?;
+        let (at, ..) = answer.map_err(|e| describe(METHOD, e))?;
         let day = (at >= 0).then_some(at / 86400);
         Ok(helper::switch::expired(day, helper::switch::today()))
     })
@@ -778,7 +778,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                 };
                 hand_over(gone, said)
             };
-            let Err(why) = replied("DeleteUser", answer) else {
+            let Err(why) = answer.map_err(|e| describe("DeleteUser", e)) else {
                 return hand();
             };
             let names = repriselogin::users::by_uid(*uid).map(|e| e.map(|e| e.name));
@@ -1379,7 +1379,7 @@ where
     B: serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    replied(method, ask(conn, path, iface, method, body, limit).await)
+    ask(conn, path, iface, method, body, limit).await.map_err(|e| describe(method, e))
 }
 
 async fn ask<B, R>(
@@ -1389,21 +1389,13 @@ async fn ask<B, R>(
     method: &str,
     body: &B,
     limit: Duration,
-) -> zbus::Result<Option<R>>
+) -> zbus::Result<R>
 where
     B: serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
     let proxy: zbus::Proxy<'_> = zbus::Proxy::new(conn, DEST, path.to_string(), iface).await?;
-    let call =
-        proxy.call_with_flags(method, zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
-    reprisebus::polkit::asking(limit, true, call).await
-}
-
-fn replied<R>(method: &str, answer: zbus::Result<Option<R>>) -> Result<R, Failure> {
-    answer
-        .map_err(|e| describe(method, e))?
-        .ok_or_else(|| Failure::Text(format!("{method} sent no reply")))
+    reprisebus::polkit::call(&proxy, method, body, limit).await
 }
 
 fn describe(method: &str, e: zbus::Error) -> Failure {

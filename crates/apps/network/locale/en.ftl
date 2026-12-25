@@ -518,7 +518,6 @@ wireguard-too-many-keys = This connection asks for { $count } keys each time it 
 vpn-secret-unasked = This connection asks for its password or key, and Reprise can't ask for it in this session.
 
 ## Failures reported by the NetworkManager side
-nm-no-active-connection = NetworkManager answered with no active connection.
 nm-no-login = The network was not saved: the login service names no user for this session, and a network joined here belongs to the user who joins it.
 nm-no-login-profile = The connection was not saved: the login service names no user for this session, and a connection made here belongs to the user who makes it.
 nm-import-not-own = The connection was not imported: it could not be made yours alone, and a connection imported here belongs to the user who imports it.

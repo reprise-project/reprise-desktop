@@ -4,9 +4,9 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use crate::polkit::{self, PROMPT_TIMEOUT};
 use futures_util::StreamExt;
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
 pub const NAME: &str = "net.reactivated.Fprint";
@@ -164,16 +164,12 @@ async fn asking(work: impl AsyncFnOnce(Connection) -> Result<(), Refusal>) -> Re
     }
 }
 
-/// fprintd may ask for a password first; given up on after [`crate::polkit::PROMPT_TIMEOUT`].
+/// fprintd may ask for a password first; given up on after [`PROMPT_TIMEOUT`].
 async fn interactive(device: &Proxy<'_>, method: &str, arg: Option<&str>) -> zbus::Result<()> {
-    let flags = MethodFlags::ALLOW_INTERACTIVE_AUTH;
-    let call = async {
-        match arg {
-            Some(a) => device.call_with_flags::<_, _, ()>(method, flags, &(a,)).await,
-            None => device.call_with_flags::<_, _, ()>(method, flags, &()).await,
-        }
-    };
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(drop)
+    match arg {
+        Some(a) => polkit::call(device, method, &(a,), PROMPT_TIMEOUT).await,
+        None => polkit::call(device, method, &(), PROMPT_TIMEOUT).await,
+    }
 }
 
 /// By fprintd's name, or all of the caller's fingers with `None`. Blocks.

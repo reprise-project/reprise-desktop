@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
 use crate::Props;
@@ -187,9 +186,7 @@ async fn interactive(
     body: &(impl serde::Serialize + zbus::DynamicType),
 ) -> zbus::Result<()> {
     let manager = Proxy::new(conn, DEST, PATH, MANAGER).await?;
-    let call =
-        manager.call_with_flags::<_, _, ()>(method, MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(drop)
+    crate::polkit::call(&manager, method, body, crate::polkit::PROMPT_TIMEOUT).await
 }
 
 /// What to tell of `ran`, logind's answer to `method`: None for a dismissed prompt.

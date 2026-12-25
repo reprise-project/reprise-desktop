@@ -1,9 +1,9 @@
 //! boltd's Thunderbolt and USB4 devices on the system bus. boltd asks polkit for each change.
 
+use crate::polkit::{self, PROMPT_TIMEOUT};
 use crate::{Props, prop};
 use futures_util::FutureExt;
 use futures_util::stream::StreamExt;
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedMatchRule, OwnedObjectPath, Proxy, Variant};
 
 pub const NAME: &str = "org.freedesktop.bolt";
@@ -201,21 +201,19 @@ pub enum Change {
 
 /// polkit may ask for a password through the session's agent.
 pub async fn apply(conn: &Connection, d: &Device, change: Change) -> zbus::Result<()> {
-    let interactive = MethodFlags::ALLOW_INTERACTIVE_AUTH;
     match change {
         Change::Authorize => authorize(conn, d).await,
         Change::Always if !d.stored => {
             let m = manager(conn).await?;
             let body = (&d.uid, AUTO, "");
-            let call =
-                m.call_with_flags::<_, _, OwnedObjectPath>("EnrollDevice", interactive, &body);
-            asking(call).await.map(|_| ())
+            let made =
+                polkit::call::<_, OwnedObjectPath>(&m, "EnrollDevice", &body, PROMPT_TIMEOUT);
+            made.await.map(drop)
         }
         Change::Always => {
             let p = Proxy::new(conn, NAME, d.path.as_str(), PROPERTIES).await?;
             let body = (DEVICE, "Policy", Variant::from(AUTO));
-            let call = p.call_with_flags::<_, _, ()>("Set", interactive, &body);
-            asking(call).await?;
+            polkit::call::<_, ()>(&p, "Set", &body, PROMPT_TIMEOUT).await?;
             if d.status == Status::Connected {
                 authorize(conn, d).await?;
             }
@@ -223,22 +221,14 @@ pub async fn apply(conn: &Connection, d: &Device, change: Change) -> zbus::Resul
         }
         Change::Forget => {
             let m = manager(conn).await?;
-            let body = (&d.uid,);
-            let call = m.call_with_flags::<_, _, ()>("ForgetDevice", interactive, &body);
-            asking(call).await.map(|_| ())
+            polkit::call(&m, "ForgetDevice", &(&d.uid,), PROMPT_TIMEOUT).await
         }
     }
 }
 
 async fn authorize(conn: &Connection, d: &Device) -> zbus::Result<()> {
     let p = Proxy::new(conn, NAME, d.path.as_str(), DEVICE).await?;
-    let call =
-        p.call_with_flags::<_, _, ()>("Authorize", MethodFlags::ALLOW_INTERACTIVE_AUTH, &("",));
-    asking(call).await.map(|_| ())
-}
-
-async fn asking<T>(call: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await
+    polkit::call(&p, "Authorize", &("",), PROMPT_TIMEOUT).await
 }
 
 /// [`apply`], blocking until polkit and boltd answer or [`crate::polkit::PROMPT_TIMEOUT`] passes.
