@@ -50,12 +50,10 @@ polkit-end-processes =
 # One process in the list under polkit-end-processes. $name is the process's name, $user the
 # account it runs as.
 polkit-end-process-row = { $name } (PID { NUMBER($pid, useGrouping: "false") }, running as { $user })
-# A listed process that is no longer running, so nothing is ended there.
-polkit-end-process-gone = PID { NUMBER($pid, useGrouping: "false") } (no longer running)
 # A listed kernel thread or thread of another process, which End Process does not end. $name is
 # its name.
 polkit-end-process-refused = { $name } (PID { NUMBER($pid, useGrouping: "false") }, cannot be ended)
-# A listed process Reprise could not check, such as one hidden from the user.
+# A listed process Reprise could not check, such as one that ended or is hidden from the user.
 polkit-end-process-unchecked = PID { NUMBER($pid, useGrouping: "false") } (could not be checked)
 # Above the list, or under polkit's message, when Reprise cannot tell which processes an End
 # Process request ends. $count is how many it lists, 0 when the request could not be read.
