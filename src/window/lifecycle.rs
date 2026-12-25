@@ -361,7 +361,7 @@ impl State {
 
     fn map_managed(&mut self, w: WindowId) {
         self.note_app_id(w);
-        self.watch_threads(w);
+        self.watch_exit(w);
         let current = self.desktops.current;
         let asked = (self.win(w)).and_then(Window::x11).and_then(|x| self.x11_user_size(x));
         let Some(win) = self.win_mut(w) else {
