@@ -1,10 +1,10 @@
-use super::bind::{binds, show_gpu_copy};
+use super::bind::{binds, moved_by, show_gpu_copy};
 use super::desktop::{
     DESKTOP_NAMES, DRAG_SNAP_CONTROLS, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE,
     flip_note, overview_note, search_note,
 };
 use super::*;
-use crate::model::{Settings, Shortcut, WATER_STYLES};
+use crate::model::{FIELDS, Settings, Shortcut, WATER_STYLES};
 use crate::registry::Page;
 use crate::{appearancepage, backgroundpage, notifypage, registry};
 use reprisefs::autostart::Entry;
@@ -13,6 +13,7 @@ use reprisekit::controls::propsheet;
 use reprisekit::controls::{form, listview};
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
+use reprisekit::textedit::TextEdit;
 use reprisekit::theme::Color;
 use reprisekit::theme::{FontConfig, Theme};
 
@@ -24,8 +25,8 @@ mod system;
 mod thunderbolt;
 
 fn read_all(sheet: &PropSheet, s: &mut Settings) {
-    for b in binds() {
-        read_one(sheet, b.id(), s);
+    for it in sheet.pages.iter().flat_map(|p| &p.items) {
+        read_one(sheet, it.id, s);
     }
 }
 
@@ -48,24 +49,118 @@ fn with(s: &Settings) -> PropSheet {
     )
 }
 
-/// At most one page under each interface, and one under some interface.
 #[test]
-fn every_bind_names_a_control_on_exactly_one_page() {
+fn every_setting_has_its_control_on_one_page() {
     let mut sheets = ["classic", "blue", "glass"].map(under).to_vec();
     sheets.extend(capture_sheets());
     sheets.push(with(&Settings { taskbar_position: "right".into(), ..Settings::default() }));
-    for b in binds() {
-        let mut shown = false;
-        for s in &sheets {
-            let on: Vec<String> = Page::all()
-                .filter(|p| s.pages[p.index()].item(b.id()).is_some())
-                .map(Page::label)
-                .collect();
-            assert!(on.len() <= 1, "{} is on {on:?}", b.id());
-            shown |= on.len() == 1;
+    let binds = binds();
+    for (id, bind) in &binds {
+        let on = |s: &PropSheet| s.pages.iter().filter(|p| p.item(id).is_some()).count();
+        assert_eq!(sheets.iter().map(on).max(), Some(1), "pages with {id}");
+        for name in bind.moves() {
+            assert!(FIELDS.iter().any(|f| f.name() == name), "{id} moves no setting {name}");
         }
-        assert!(shown, "{} is on no page under any interface", b.id());
     }
+    let mut ids: Vec<&str> =
+        sheets.iter().flat_map(|s| &s.pages).flat_map(|p| &p.items).map(|i| i.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let moved: Vec<&str> = ids.iter().flat_map(|id| moved_by(&binds, id)).collect();
+    let left: Vec<&str> = FIELDS.iter().map(|f| f.name()).filter(|n| !moved.contains(n)).collect();
+    assert_eq!(left, [""; 0], "settings without a control");
+}
+
+/// Each control that shows a setting takes its other values, writes that setting's key in a form
+/// the compositor reads, and shows it again.
+#[test]
+fn every_control_writes_its_key_and_shows_it_again() {
+    use reprisekit::controls::form::Control;
+    let binds = binds();
+    let (mut tried, mut wrong) = (Vec::new(), Vec::new());
+    let looks = ["classic", "blue", "glass"]
+        .map(|i| Settings { interface: i.into(), ..Settings::for_look(i, "") });
+    let side = Settings { taskbar_position: "right".into(), ..capture_other() };
+    let jxl = Settings { screenshot_format: "jxl".into(), ..Settings::default() };
+    for base in looks.into_iter().chain([side, jxl]) {
+        // Its partners on, so a control that writes only beside another does.
+        let base = Settings {
+            desktops: 3,
+            quiet_hours: vec!["22:15".into(), "07:15".into()],
+            wallpaper_water: "calm".into(),
+            glass_custom: "#123456".into(),
+            ..base
+        };
+        let (i, sheet) = (&base.interface, with(&base));
+        for (p, id) in (sheet.pages.iter().enumerate())
+            .flat_map(|(p, f)| f.items.iter().map(move |it| (p, it.id)))
+        {
+            let named = binds.iter().find(|(b, _)| *b == id).map(|(_, b)| b);
+            if matches!(named, Some(bind::Bind::Own(_))) {
+                continue;
+            }
+            let moved = moved_by(&binds, id);
+            let Some(field) = FIELDS.iter().find(|f| moved.contains(&f.name())) else {
+                continue;
+            };
+            let mut others = Vec::new();
+            for step in [0, usize::MAX] {
+                let mut c = sheet.pages[p].item(id).unwrap().control.clone();
+                match &mut c {
+                    Control::Check { checked, .. } => *checked ^= true,
+                    Control::Radio { checked, .. } => *checked = true,
+                    Control::Edit { edit, .. } => *edit = TextEdit::new("1|1", false),
+                    // The file refuses a bar under 22 px, which the box still offers.
+                    Control::UpDown(u) if step == 0 && id == "taskbar_height" => _ = u.set(22),
+                    Control::UpDown(u) => _ = u.set(if step == 0 { u.min } else { u.max }),
+                    Control::TrackBar(t) => _ = t.set(step.min(t.count - 1)),
+                    Control::Time(t) => t.set(5, 25, 0),
+                    Control::Color(b) => b.color = Color::rgb(1, 2, 3),
+                    Control::Combo(c) => {
+                        for row in (0..c.items.len()).filter(|_| step == 0) {
+                            others
+                                .push(Control::Combo(combo::Combo { selected: row, ..c.clone() }));
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                }
+                others.push(c);
+            }
+            for c in others {
+                let mut now = sheet.clone();
+                now.pages[p].item_mut(id).unwrap().control = c.clone();
+                let mut want = base.clone();
+                read_one(&now, id, &mut want);
+                if want == base {
+                    continue;
+                }
+                tried.push(id);
+                let text = crate::model::save("", &want, &Settings::default()).unwrap();
+                if let Err(e) = repriseconf::config::Config::parse(&text) {
+                    wrong.push(format!("{i} {id}: {e}"));
+                }
+                if !crate::model::keys_apart(&base, &want).contains(field.key()) {
+                    wrong.push(format!("{i} {id} does not write {:?}", field.key()));
+                }
+                let mut kept = crate::model::load(&text);
+                // What load changes beside the key: no wallpaper under High Contrast.
+                (kept.glass_custom, kept.wallpaper) =
+                    (want.glass_custom.clone(), want.wallpaper.clone());
+                let mut shown = kept.clone();
+                read_one(&with(&kept), id, &mut shown);
+                if kept != want || shown != want {
+                    wrong.push(format!("{i} {id} shows another value for {text:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    tried.extend(binds.iter().filter(|(_, b)| matches!(b, bind::Bind::Own(_))).map(|(id, _)| *id));
+    let quiet: Vec<&str> = (FIELDS.iter().map(|f| f.name()))
+        .filter(|n| !tried.iter().any(|id| moved_by(&binds, id).contains(n)))
+        .collect();
+    assert_eq!(quiet, [""; 0], "no control writes these");
 }
 
 /// Buttons do not widen, so each button's label must also leave room for the focus rect.
@@ -1139,14 +1234,11 @@ fn keys_on(s: &PropSheet, p: Page) -> Vec<String> {
     names(&keys_of(&s.pages[p.index()]))
 }
 
-/// Under Glass, `id` is built on `to`, listed in its search terms, and search focuses it there. An
-/// unbound one (a button) is also checked off `from`.
+/// Under Glass, `id` is built on `to`, listed in its search terms, and search focuses it there.
 fn assert_moved(id: &str, from: Page, to: Page) {
     let mut s = under("glass");
     assert!(s.pages[to.index()].item(id).is_some(), "{id} is on {}", to.label());
-    if !binds().iter().any(|b| b.id() == id) {
-        assert!(s.pages[from.index()].item(id).is_none(), "{id} is off {}", from.label());
-    }
+    assert!(s.pages[from.index()].item(id).is_none(), "{id} is off {}", from.label());
     assert!(to.terms().iter().any(|(t, _)| *t == id), "{id} is in {}'s terms", to.label());
     s.tabs.open = to.index();
     s.focus_control(id);
@@ -1211,15 +1303,6 @@ fn restore_defaults_takes_a_pages_keys_from_its_controls() {
 }
 
 #[test]
-fn a_page_rebuilt_with_other_controls_reports_its_own_keys() {
-    let mine = keys_of(&remote_desktop(Area::MIN, None, false, None));
-    let managed = keys_of(&remote_desktop(Area::MIN, None, false, Some(&Prints::default())));
-    assert!(!managed.is_empty());
-    assert_ne!(mine, managed, "a managed page has no Allow check box");
-    assert_eq!(keys_of(&remote_desktop(Area::MIN, None, false, None)), mine);
-}
-
-#[test]
 fn the_remote_desktop_page_says_how_clients_sign_in() {
     let note = |f: &form::Form| {
         f.item("sign_in_note").map(|i| match &i.control {
@@ -1233,21 +1316,4 @@ fn the_remote_desktop_page_says_how_clients_sign_in() {
     );
     let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
     assert_eq!(note(&managed), None, "the login manager's page names the Remote Desktop password");
-}
-
-/// Restore Defaults reaches only the keys on a page.
-#[test]
-fn every_key_the_sheet_writes_is_on_a_page() {
-    let mut seen = Vec::new();
-    for i in ["classic", "blue", "glass"] {
-        let s = under(i);
-        for p in Page::all() {
-            seen.extend(keys_of(&s.pages[p.index()]));
-        }
-    }
-    let missing: Vec<String> = (crate::model::keys().iter())
-        .filter(|k| !seen.contains(k))
-        .map(|k| format!("{}.{}", k.table, k.name))
-        .collect();
-    assert_eq!(missing, Vec::<String>::new());
 }

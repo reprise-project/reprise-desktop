@@ -100,15 +100,10 @@ const GTK_FIXED_ROWS: &Choices =
     &[(TOOLKIT_AUTO, gtk_auto_row), (TOOLKIT_REPRISE, reprise_toolkit_row)];
 
 /// In kelvin.
-const KELVIN_MIN: i64 = 2500;
-const KELVIN_MAX: i64 = 6500;
-const KELVIN_STEP: i64 = 100;
-const KELVIN_STEPS: usize = ((KELVIN_MAX - KELVIN_MIN) / KELVIN_STEP) as usize + 1;
+const KELVIN: Steps = Steps { first: 2500, step: 100, count: 41 };
 
-/// SlowKeys' delay, in tenths of a second.
-const DELAY_MIN: i64 = 3;
-const DELAY_MAX: i64 = 20;
-const DELAY_STEPS: usize = (DELAY_MAX - DELAY_MIN) as usize + 1;
+/// In tenths of a second.
+const SLOW_DELAY: Steps = Steps { first: 3, step: 1, count: 18 };
 
 /// In tenths of a second.
 const BOUNCE_DELAY: Steps = Steps { first: 1, step: 1, count: 20 };
@@ -130,6 +125,11 @@ struct Steps {
 }
 
 impl Steps {
+    /// A percent slider that starts at `first`.
+    const fn percent_from(first: i64) -> Steps {
+        Steps { first, step: 1, count: 101 }
+    }
+
     fn pos(self, v: i64) -> usize {
         let p = (v - self.first + self.step / 2) / self.step;
         p.clamp(0, self.count as i64 - 1) as usize
@@ -140,14 +140,14 @@ impl Steps {
     }
 }
 
-const SPEED_STEPS: usize = 21;
+/// In tenths.
+const POINTER_SPEED: Steps = Steps { first: -10, step: 1, count: 21 };
 
 pub(crate) fn speed_text(tenths: i64) -> String {
-    let last = SPEED_STEPS as i64 - 1;
     tr!(
         "pages-bind-speed",
-        step = (tenths + last / 2).clamp(0, last) + 1,
-        steps = SPEED_STEPS as i64
+        step = POINTER_SPEED.pos(tenths) as i64 + 1,
+        steps = POINTER_SPEED.count as i64
     )
 }
 
@@ -424,8 +424,36 @@ fn combo(id: &'static str, x: i32, y: i32, w: i32, items: &[String], rows: usize
     Item::combo(id, x, y, w, &refs, rows)
 }
 
-pub(crate) fn choice(id: &'static str, x: i32, y: i32, w: i32, choices: &Choices) -> Item {
-    combo_of(id, x, y, w, choices)
+/// A setting's combo: each row stands for its value.
+pub(crate) fn choice<T: ToString>(
+    id: &'static str,
+    x: i32,
+    y: i32,
+    w: i32,
+    rows: &[(T, Label)],
+) -> Item {
+    let mut item = combo_of(id, x, y, w, rows);
+    if let Control::Combo(c) = &mut item.control {
+        for (row, (value, _)) in c.items.iter_mut().zip(rows) {
+            row.value = Some(value.to_string());
+        }
+    }
+    item
+}
+
+/// `fixed`'s rows, then one for each of `themes`.
+fn theme_combo(
+    id: &'static str,
+    (x, y, w): (i32, i32, i32),
+    fixed: &Choices,
+    themes: &[String],
+) -> Item {
+    let mut item = choice(id, x, y, w, fixed);
+    if let Control::Combo(c) = &mut item.control {
+        c.items.extend(themes.iter().map(combo::ListItem::new));
+        c.rows = 8;
+    }
+    item
 }
 
 pub(crate) fn combo_of<T>(id: &'static str, x: i32, y: i32, w: i32, rows: &[(T, Label)]) -> Item {
@@ -434,16 +462,11 @@ pub(crate) fn combo_of<T>(id: &'static str, x: i32, y: i32, w: i32, rows: &[(T, 
     Item::combo(id, x, y, w, &labels, rows.len())
 }
 
-pub(crate) fn grey_choices(
-    page: &mut Form,
-    id: &str,
-    choices: &Choices,
-    offered: &[&str],
-    always: &[&str],
-) {
+pub(crate) fn grey_choices(page: &mut Form, id: &str, offered: &[&str], always: &[&str]) {
     if let Some(Control::Combo(c)) = page.item_mut(id).map(|i| &mut i.control) {
-        for (item, (value, _)) in c.items.iter_mut().zip(choices) {
-            item.greyed = !offered.contains(value) && !always.contains(value);
+        for item in &mut c.items {
+            let value = item.stands_for();
+            item.greyed = !offered.contains(&value) && !always.contains(&value);
         }
     }
 }

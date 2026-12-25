@@ -13,7 +13,7 @@ use crate::model::{
     AUDIO_CODECS, Choices, ENCODERS, PNG_COMPRESSIONS, RATE_MODES, RECORD_FRAME_RATES,
     SHOT_FORMATS, Settings, Shortcut, VIDEO_CODECS, and_list, chord_text, software_row,
 };
-use crate::pages::{Area, GX, X, choice, combo_of, grey_choices, group, spin, updown_w};
+use crate::pages::{Area, GX, X, choice, grey_choices, group, spin, updown_w};
 use crate::registry::Page;
 use repriseconf::config::SHOT_DELAY_MAX;
 use repriseconf::recording::{AudioCodec, Codec, Probed};
@@ -224,7 +224,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     }
     items.extend([
         Item::label_at("frame_rate_label", GX, 308, LABEL_W, &tr!("capturepage-frame-rate")),
-        combo_of(FRAME_RATE, CONTROL_X, 304, a.combo(VIDEO_COMBO_W), RECORD_FRAME_RATES),
+        choice(FRAME_RATE, CONTROL_X, 304, a.combo(VIDEO_COMBO_W), RECORD_FRAME_RATES),
     ]);
     items.extend(spin(
         "keyframe_label",
@@ -411,18 +411,18 @@ pub fn grey(page: &mut Form, s: &Settings, probed: Option<&Probed>) {
         for (id, choices) in
             [(CODEC, VIDEO_CODECS), (ENCODER, ENCODERS), (AUDIO_CODEC, AUDIO_CODECS)]
         {
-            grey_choices(page, id, choices, &all(choices), &[]);
+            grey_choices(page, id, &all(choices), &[]);
         }
         return;
     };
     let codecs: Vec<&str> = p.video.iter().map(|(c, _)| c.name()).collect();
-    grey_choices(page, CODEC, VIDEO_CODECS, &codecs, &[]);
+    grey_choices(page, CODEC, &codecs, &[]);
     let shown = codec(s);
     let encoders: Vec<&str> =
         (p.video.iter()).filter(|(c, _)| *c == shown).map(|(_, e)| e.name()).collect();
-    grey_choices(page, ENCODER, ENCODERS, &encoders, &["auto"]);
+    grey_choices(page, ENCODER, &encoders, &["auto"]);
     let audio: Vec<&str> = p.audio.iter().map(|a| a.name()).collect();
-    grey_choices(page, AUDIO_CODEC, AUDIO_CODECS, &audio, &[]);
+    grey_choices(page, AUDIO_CODEC, &audio, &[]);
 }
 
 pub fn show_probe(page: &mut Form, s: &Settings, probe: &ProbeState) {

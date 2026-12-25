@@ -39,6 +39,17 @@ impl<S> Field<S> {
         }
     }
 
+    /// The struct's field.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.name,
+            Field::Int(_, at) | Field::Tenths(_, at, _) => at.name,
+            Field::OptInt(_, at) => at.name,
+            Field::Flag(_, at) => at.name,
+            Field::Names(_, at) | Field::Strings(_, at) => at.name,
+        }
+    }
+
     /// The value written for `s`; None for an [`Field::OptInt`] left out.
     pub fn value(&self, s: &S) -> Option<Value> {
         Some(match self {
@@ -147,9 +158,9 @@ pub fn load<S>(doc: &DocumentMut, fields: &[Field<S>], s: &mut S) {
 /// Writes into `doc` each of `fields` that `want` moved from `base`, unless the file (`have`)
 /// already holds it. A value back at its default `def`, or left out, is removed, and so is a table
 /// that leaves empty, unless a comment sits on or under its header.
-pub fn save<S>(
+pub fn save<'a, S: 'a>(
     doc: &mut DocumentMut,
-    fields: &[Field<S>],
+    fields: impl IntoIterator<Item = &'a Field<S>>,
     want: &S,
     base: &S,
     have: &S,
