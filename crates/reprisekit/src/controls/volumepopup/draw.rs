@@ -98,20 +98,7 @@ pub fn draw(
     if let Some(d) = vp.open_list()
         && let (Some(combo), Some(cl)) = (vp.pick(d), lay.pick(d))
     {
-        combo::draw_list_rows(
-            c,
-            text,
-            p,
-            &combo.items,
-            combo.open,
-            combo.top,
-            combo.rows,
-            cl.list,
-            cl.scrollbar,
-            None,
-            px,
-            cl.row_h,
-        );
+        combo::draw_list(c, text, p, combo, cl, None, px);
     }
 }
 

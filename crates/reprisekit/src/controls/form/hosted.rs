@@ -93,19 +93,7 @@ impl Hosted for Form {
         match &it.control {
             Control::Combo(combo) => {
                 let lay = self.combo_layout(i, combo, self.at(it));
-                combo::draw_list(
-                    c,
-                    text,
-                    &p,
-                    &combo.items,
-                    combo.open,
-                    combo.top,
-                    combo.rows,
-                    moved(lay.list),
-                    lay.scrollbar.map(moved),
-                    self.bar_lit(i),
-                    px,
-                );
+                combo::draw_list(c, text, &p, combo, &lay.list_moved(by), self.bar_lit(i), px);
             }
             Control::Color(b) => {
                 let b = ColorButton { at: b.at.map(|(x, y)| (x + by.0, y + by.1)), ..b.clone() };

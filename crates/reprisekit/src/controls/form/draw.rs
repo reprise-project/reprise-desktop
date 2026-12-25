@@ -682,19 +682,7 @@ fn draw_open_popups(
         match &it.control {
             Control::Combo(combo) if combo.open.is_some() && !form.hosted => {
                 let lay = form.combo_layout(i, combo, form.at(it));
-                combo::draw_list(
-                    c,
-                    text,
-                    p,
-                    &combo.items,
-                    combo.open,
-                    combo.top,
-                    combo.rows,
-                    lay.list,
-                    lay.scrollbar,
-                    form.bar_lit(i),
-                    px,
-                );
+                combo::draw_list(c, text, p, combo, &lay, form.bar_lit(i), px);
             }
             Control::Color(b) if b.open && !form.hosted => {
                 colorbutton::draw_popup(c, text, p, form.at(it), b, px)

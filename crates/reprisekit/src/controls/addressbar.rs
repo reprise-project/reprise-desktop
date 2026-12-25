@@ -441,19 +441,7 @@ pub fn draw_list(
     if ab.combo.open.is_none() || ab.combo.hosted {
         return;
     }
-    combo::draw_list(
-        c,
-        text,
-        p,
-        &ab.combo.items,
-        ab.combo.open,
-        ab.combo.top,
-        ab.combo.rows,
-        lay.combo.list,
-        lay.combo.scrollbar,
-        None,
-        px,
-    );
+    combo::draw_list(c, text, p, &ab.combo, &lay.combo, None, px);
 }
 
 /// Returns the node that has the focus when the bar does, as [`combo::access`] does.

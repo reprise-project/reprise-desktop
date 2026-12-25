@@ -912,20 +912,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: 
     if let Some(i) = m.open_list()
         && let (Some(combo), Some(cl)) = (m.output(i), lay.output(i))
     {
-        combo::draw_list_rows(
-            c,
-            text,
-            p,
-            &combo.items,
-            combo.open,
-            combo.top,
-            combo.rows,
-            cl.list,
-            cl.scrollbar,
-            None,
-            px,
-            cl.row_h,
-        );
+        combo::draw_list(c, text, p, combo, cl, None, px);
     }
 }
 

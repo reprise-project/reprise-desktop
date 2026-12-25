@@ -499,20 +499,8 @@ impl TrayCustomize {
         lay: &Layout,
         px: u32,
     ) {
-        if let (Some((_, cl)), Some(open)) = (&lay.combo, self.combo.open) {
-            combo::draw_list(
-                c,
-                text,
-                p,
-                &self.combo.items,
-                Some(open),
-                self.combo.top,
-                self.combo.rows,
-                cl.list,
-                cl.scrollbar,
-                None,
-                px,
-            );
+        if let (Some((_, cl)), true) = (&lay.combo, self.combo.open.is_some()) {
+            combo::draw_list(c, text, p, &self.combo, cl, None, px);
         }
     }
 }

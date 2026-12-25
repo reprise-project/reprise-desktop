@@ -193,19 +193,7 @@ impl Hosted for Popped<'_> {
         let p = Paint { text: self.dlg.drawn.0.get().text, s: 1, ..theme.paint() };
         let moved = |r: Rect| Rect::new(r.x + by.0, r.y + by.1, r.width, r.height);
         let list = |c: &mut Canvas, combo: &Combo, l: &combo::Layout| {
-            combo::draw_list(
-                c,
-                text,
-                &p,
-                &combo.items,
-                combo.open,
-                combo.top,
-                combo.rows,
-                moved(l.list),
-                l.scrollbar.map(moved),
-                None,
-                self.px,
-            );
+            combo::draw_list(c, text, &p, combo, &l.list_moved(by), None, self.px);
         };
         match open {
             Open::Complete => {
