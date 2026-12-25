@@ -24,7 +24,6 @@ use crate::{
     compositor::State,
     framepace::Done,
     glass::{Hold, Under},
-    reblur::Reblur,
     render::{OutputElement, Parts},
     waterview::Stepped,
 };
@@ -161,7 +160,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         if pointer_only && let Some(ended) = pointer_frame(state, head, &output, started) {
             // A queued cursor frame finishes on its `Done` (`committed`).
             if let Some(ended) = ended {
-                finish(state, head, &output, ended, None, started);
+                finish(state, head, &output, ended, started);
             }
             watch(state);
             return;
@@ -205,21 +204,15 @@ pub(super) fn render(state: &mut State, head: Head) {
         crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh)),
     );
     let catch_up = std::mem::take(&mut s.catch_up);
-    let reblur = crate::reblur::when(
+    let hold = crate::reblur::holds(
         !std::mem::take(&mut s.scene_changed) && !catch_up,
         s.last_blur.map(|t| at.saturating_duration_since(t)),
         cap,
     );
-    let hold = match reblur {
-        Reblur::Now => {
-            // A catch-up keeps the cap's phase: the program's next commit blurs on time.
-            if !catch_up {
-                s.last_blur = Some(at);
-            }
-            None
-        }
-        Reblur::Wait(wait) => Some(wait.saturating_sub(now - at)),
-    };
+    // A catch-up keeps the cap's phase: the program's next commit blurs on time.
+    if !hold && !catch_up {
+        s.last_blur = Some(at);
+    }
     let stepped = water.step(&mut b.renderer, &output);
     let drew = capture_drew(pointer_only, scene_kept, &stepped);
     let under = glass_under(std::mem::take(&mut s.backdrop_changed), stepped.moved);
@@ -340,12 +333,9 @@ pub(super) fn render(state: &mut State, head: Head) {
     };
     drop(compositor);
     drop(elements);
-    let held = hold.filter(|_| glass.any_stale());
-    let owed = cap.filter(|_| hold.is_some() && held.is_none() && glass.owes(&output));
-    let water_moves = water.next_step(&output).is_some();
-    let held = crate::reblur::catch_up(held, water_moves);
-    let owed = crate::reblur::catch_up(owed, water_moves);
-    let flight = InFlight { started, held, feedback, pointer: false, drew };
+    let owed = cap.filter(|_| hold && glass.owes(&output));
+    let owed = crate::reblur::catch_up(owed, water.next_step(&output).is_some());
+    let flight = InFlight { started, feedback, pointer: false, drew };
     let flipping = drawn && send_flip(s, modeset, flight);
     // The late glass update runs after the flip is sent, so its blur stays off this frame's path.
     let late_changed = late && glass.update_late(&mut b.renderer, scene, &output, clear);
@@ -354,7 +344,7 @@ pub(super) fn render(state: &mut State, head: Head) {
             true => Ended::Empty(drew),
             false => Ended::Lost(drew),
         };
-        finish(state, head, &output, ended, held, started);
+        finish(state, head, &output, ended, started);
     }
     if flipping && modeset {
         crate::sessionfade::modeset(state, &output);
@@ -427,12 +417,7 @@ fn render_copy(
     };
     let clear = crate::render::clear_color(&config.theme.colors);
     let wanted = crate::glass::wanted(config);
-    glass.begin(
-        source,
-        config.glass,
-        crate::glass::quality(interaction, &config.glass),
-        glass_hold(None, Under::Anywhere),
-    );
+    glass.begin(source, config.glass, crate::glass::quality(interaction, &config.glass), Hold::No);
     glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted);
     let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let shown = (source, output);
@@ -461,15 +446,14 @@ fn render_copy(
     };
     drop(compositor);
     drop(elements);
-    let flight =
-        InFlight { started, held: None, feedback: None, pointer: false, drew: Drew::Scene };
+    let flight = InFlight { started, feedback: None, pointer: false, drew: Drew::Scene };
     let flipping = drawn && send_flip(s, modeset, flight);
     if !flipping {
         let ended = match empty {
             true => Ended::Empty(Drew::Scene),
             false => Ended::Lost(Drew::Scene),
         };
-        finish(state, head, output, ended, None, started);
+        finish(state, head, output, ended, started);
     }
     if flipping && modeset {
         crate::sessionfade::modeset(state, output);
@@ -554,7 +538,7 @@ pub(super) fn pointer_frame(
     let ready = quiet && s.track.idle();
     let mut here = None;
     let ended = cursor_moved(moved, drew, |drew| {
-        let flight = InFlight { started, held: None, feedback: None, pointer: true, drew };
+        let flight = InFlight { started, feedback: None, pointer: true, drew };
         if !s.thread.main_commits(kind, ready) {
             return send_flip(s, modeset, flight);
         }
@@ -702,7 +686,7 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
             true => Ended::Shown(f.drew),
             false => Ended::Lost(f.drew),
         };
-        finish(state, head, &output, ended, f.held, f.started);
+        finish(state, head, &output, ended, f.started);
     }
     if gamma_failed {
         crate::nightlight::gamma_failed(state, &output);
@@ -762,21 +746,19 @@ pub(super) fn glass_under(asked: Under, stepped: bool) -> Under {
 }
 
 /// What a frame that holds its glass keeps of the last blur.
-pub(super) fn glass_hold(hold: Option<Duration>, under: Under) -> Hold {
+pub(super) fn glass_hold(hold: bool, under: Under) -> Hold {
     match hold {
-        None => Hold::No,
-        Some(_) => Hold::Keep(under),
+        false => Hold::No,
+        true => Hold::Keep(under),
     }
 }
 
-/// Paces the next render, sends the frame callbacks and tells the captures. `held`: how long the
-/// frame's glass waits.
+/// Paces the next render, sends the frame callbacks and tells the captures.
 fn finish(
     state: &mut State,
     head: Head,
     output: &Output,
     ended: Ended,
-    held: Option<Duration>,
     started: std::time::Instant,
 ) {
     let drawn = matches!(ended, Ended::Shown(_));
@@ -784,9 +766,6 @@ fn finish(
     if let Some(s) = surface_mut(state, head) {
         let interval = crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh));
         s.pace.not_before = crate::framepace::next_render(drawn, s.needs_redraw, started, interval);
-    }
-    if let Some(wait) = held {
-        state.arm_reblur(output, wait);
     }
     crate::sessionlock::rendered(state, output, drawn, empty);
     crate::wake::rendered(state, output, drawn, empty);

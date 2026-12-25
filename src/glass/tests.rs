@@ -1190,11 +1190,10 @@ fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
         backdrop_red(&mut renderer, &ctx, (70, 60)) > 230,
         "the held frame drew nothing into the backdrop"
     );
-    assert!(ctx.any_stale(), "the skipped change waits for a blur");
-    assert!(ctx.refresh_stale());
+    assert!(ctx.owes(&output), "the skipped change waits for a blur");
     frame(&mut renderer, &scene, Hold::No);
     assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the next free frame draws the spot");
-    assert!(!ctx.any_stale());
+    assert!(!ctx.owes(&output));
 }
 
 #[test]
@@ -1229,10 +1228,8 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
         backdrop_red(&mut renderer, &ctx, (70, 60)) > 230,
         "the capture blurred nothing the screen held"
     );
-    assert!(ctx.refresh_stale());
-    assert_eq!(ctx.capture_hold(&output), Hold::No, "the blur is due");
     frame(&mut renderer, &scene, Hold::No);
-    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the capture draws the spot");
+    assert_eq!(ctx.capture_hold(&output), Hold::No, "the screen shows the change");
 }
 
 #[test]
@@ -1252,7 +1249,7 @@ fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
         ctx.begin(&output, settings, Quality::Full, hold);
         ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
     }
-    assert!(!ctx.any_stale(), "no reblur frame is owed for a change drawn over the glass");
+    assert!(!ctx.owes(&output), "no frame is owed for a change drawn over the glass");
 }
 
 #[test]
@@ -1275,14 +1272,14 @@ fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
     frame(&mut renderer, Hold::No);
     let away = Drawn { r: Rectangle::new((250, 150).into(), (60, 40).into()), window: None };
     frame(&mut renderer, Hold::Keep(Under::Within(away)));
-    assert!(!ctx.any_stale(), "no reblur frame is owed for a commit outside every glass's reach");
+    assert!(!ctx.owes(&output), "no frame is owed for a commit outside every glass's reach");
     let over = Drawn { r: Rectangle::new((60, 60).into(), (20, 20).into()), window: None };
     frame(&mut renderer, Hold::Keep(Under::Within(over)));
-    assert!(ctx.any_stale(), "a commit under the glass waits for a blur");
+    assert!(ctx.owes(&output), "a commit under the glass waits for a blur");
 }
 
 #[test]
-fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass() {
+fn a_capture_holds_what_a_held_frame_left_under_other_glass_and_draws_what_it_left_under_its_own() {
     let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
@@ -1302,12 +1299,12 @@ fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass()
         Drawn { r: Rectangle::new((40, 40).into(), (80, 40).into()), window: Some(video.into()) };
     frame(&mut renderer, &scene, Hold::No);
     frame(&mut renderer, &scene, Hold::Keep(Under::Within(inside)));
-    assert!(!ctx.any_stale(), "the window's own glass shows its program at the next blur");
+    assert_eq!(ctx.capture_hold(&output), Hold::No);
     let (_above, _glass_above) =
         glass_window(&mut scene, &ctx, windows, (100, 30), (120, 80), None);
     frame(&mut renderer, &scene, Hold::No);
     frame(&mut renderer, &scene, Hold::Keep(Under::Within(inside)));
-    assert!(ctx.any_stale(), "glass of another window over the commit waits for a blur");
+    assert!(ctx.capture_hold(&output).keeps());
 }
 
 #[test]
@@ -1362,16 +1359,12 @@ fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
     assert!(!ctx.owes(&output), "pixels no glass reads owe nothing");
     frame(&mut renderer, Hold::Keep(Under::Within(drawn(40, 40))));
     assert!(ctx.owes(&output), "the window's own glass catches up");
-    assert!(!ctx.any_stale(), "with no reblur frame at once");
     frame(&mut renderer, Hold::No);
     assert!(!ctx.owes(&output), "a frame that blurs settles it");
-    frame(&mut renderer, Hold::Keep(Under::Within(drawn(40, 40))));
-    assert!(ctx.take_owed(&output), "a held frame owes again");
-    assert!(!ctx.owes(&output), "the catch-up asked settles it");
 }
 
 #[test]
-fn a_capture_of_a_screen_that_owes_a_catch_up_leaves_it_owed() {
+fn a_copy_of_a_screen_that_owes_a_blur_leaves_it_owed() {
     let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
@@ -1383,18 +1376,36 @@ fn a_capture_of_a_screen_that_owes_a_catch_up_leaves_it_owed() {
     let output = test_output_of(320, 200);
     let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    let inside =
-        Drawn { r: Rectangle::new((40, 40).into(), (80, 40).into()), window: Some(video.into()) };
-    for hold in [Hold::No, Hold::Keep(Under::Within(inside))] {
-        ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
+    for window in [Some(video.into()), None] {
+        let inside = Drawn { r: Rectangle::new((40, 40).into(), (80, 40).into()), window };
+        for hold in [Hold::No, Hold::Keep(Under::Within(inside))] {
+            ctx.begin(&output, settings, Quality::Full, hold);
+            let under = Under::Anywhere;
+            ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, under);
+        }
+        ctx.begin(&output, settings, Quality::Full, Hold::No);
+        ctx.update_copy_backdrop(&mut renderer, &scene, &output, clear, true);
+        assert!(ctx.owes(&output), "drawn by {window:?}");
     }
-    assert!(ctx.owes(&output), "the held frame owes its window's glass a catch-up");
-    let hold = ctx.capture_hold(&output);
-    assert_eq!(hold, Hold::No, "the capture draws the program as it is");
-    ctx.begin(&output, settings, Quality::Full, hold);
-    ctx.update_copy_backdrop(&mut renderer, &scene, &output, clear, true);
-    assert!(ctx.take_owed(&output), "the screen still owes it after the capture");
+}
+
+#[test]
+fn a_blur_on_one_output_leaves_what_another_owes() {
+    let mut renderer = reprisefx::headless::renderer();
+    let ctx = GlassCtx::new();
+    let (scene, [a, b], ..) = two_outputs(&ctx);
+    let mut frame = |output: &Output, hold: Hold| {
+        ctx.begin(output, trail_settings(), Quality::Full, hold);
+        let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+        ctx.update_screen_backdrop(&mut renderer, &scene, output, clear, true, Under::Anywhere);
+    };
+    for hold in [Hold::No, Hold::Keep(Under::Anywhere)] {
+        frame(&a, hold);
+        frame(&b, hold);
+    }
+    frame(&a, Hold::No);
+    assert!(!ctx.owes(&a));
+    assert!(ctx.owes(&b));
 }
 
 #[test]
@@ -2427,8 +2438,6 @@ enum Left {
     Skipped,
     /// The window drew under its own glass.
     Owed,
-    /// As `Owed`, and `take_owed` ran.
-    CatchingUp,
 }
 
 /// Whether a commit far from every glass draws the backdrop again after a held frame `left` a
@@ -2446,17 +2455,13 @@ fn commit_frame_after(left: Left) -> bool {
     scene.set_enabled(spot, false);
     let windows = scene.tree_create(root);
     let (window, _glass) = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
-    let output = test_output_of(320, 200);
     asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
     scene.set_enabled(spot, true);
     let by = match left {
         Left::Skipped => None,
-        Left::Owed | Left::CatchingUp => Some(window),
+        Left::Owed => Some(window),
     };
     held_frame(&mut renderer, &ctx, &scene, drew(60, 40, 20, 20, by));
-    if let Left::CatchingUp = left {
-        assert!(ctx.take_owed(&output), "the catch-up is asked for");
-    }
     assert!(
         backdrop_red(&mut renderer, &ctx, (70, 50)) > 230,
         "the held frame leaves the change undrawn"
@@ -2473,11 +2478,6 @@ fn a_commit_only_frame_after_a_held_change_under_other_glass_draws_it() {
 #[test]
 fn a_commit_only_frame_after_a_held_change_under_the_windows_own_glass_draws_it() {
     assert!(commit_frame_after(Left::Owed));
-}
-
-#[test]
-fn a_commit_only_frame_after_the_catch_up_was_asked_for_draws_it() {
-    assert!(commit_frame_after(Left::CatchingUp));
 }
 
 #[test]
@@ -2519,7 +2519,7 @@ fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
         y += s * 8;
         scene.set_position(window, x, y);
         screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-        if ctx.any_stale() {
+        if ctx.owes(&output) {
             stale.push(i);
         }
     }

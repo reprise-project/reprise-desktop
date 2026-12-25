@@ -10,6 +10,7 @@ use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
 use super::{Ask, CrtcNow, StartPlan, name_gpu, pick_gpu, start_plan};
 use crate::config::OutputMode;
 use crate::output::ModeInfo;
+use crate::reblur::holds;
 use smithay::output::{PhysicalProperties, Subpixel};
 use smithay::utils::{Point, Rectangle};
 use std::time::Duration;
@@ -194,7 +195,6 @@ fn a_capture_merged_with_a_content_ask_draws_one_whole_frame_that_fills_it() {
 
 #[test]
 fn a_capture_merged_with_a_catch_up_blurs_the_owed_glass_in_that_frame() {
-    use crate::reblur::{Reblur, when};
     let cap = Some(Duration::from_millis(33));
     let since_blur = Some(Duration::from_millis(10));
     let catch_up_first = pending(&[Ask::CatchUp], true);
@@ -204,7 +204,7 @@ fn a_capture_merged_with_a_catch_up_blurs_the_owed_glass_in_that_frame() {
         assert!(p.captures_owed && p.asked.redraw && !p.asked.pointer_only);
         assert!(p.asked.catch_up, "the frame stays a catch-up");
         let content_only = !p.asked.scene && !p.asked.catch_up;
-        assert_eq!(when(content_only, since_blur, cap), Reblur::Now);
+        assert!(!holds(content_only, since_blur, cap));
     }
 }
 
@@ -279,16 +279,14 @@ fn only_scene_content_and_commit_asks_may_change_what_lies_under_glass() {
 
 #[test]
 fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
-    use crate::reblur::{Reblur, when};
     let a = asked(&[Ask::Glass]);
     assert!(a.redraw && !a.pointer_only, "a whole frame");
     assert_eq!(a.backdrop, crate::glass::Under::Nothing, "nothing new under glass");
     assert!(!a.scene, "no scene change");
     let cap = Some(Duration::from_millis(33));
     let content_only = !a.scene && !a.catch_up;
-    assert_eq!(
-        when(content_only, Some(Duration::from_millis(10)), cap),
-        Reblur::Wait(Duration::from_millis(23)),
+    assert!(
+        holds(content_only, Some(Duration::from_millis(10)), cap),
         "inside the cap the frame holds the blur it shows"
     );
 }
@@ -296,11 +294,10 @@ fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
 #[test]
 fn a_held_frame_water_stepped_in_changed_what_lies_under_glass_anywhere() {
     use crate::glass::{Hold, Under};
-    let wait = Some(std::time::Duration::from_millis(10));
-    assert_eq!(glass_hold(wait, glass_under(Under::Nothing, true)), Hold::Keep(Under::Anywhere));
-    assert_eq!(glass_hold(wait, glass_under(Under::Nothing, false)), Hold::Keep(Under::Nothing));
+    assert_eq!(glass_hold(true, glass_under(Under::Nothing, true)), Hold::Keep(Under::Anywhere));
+    assert_eq!(glass_hold(true, glass_under(Under::Nothing, false)), Hold::Keep(Under::Nothing));
     assert_eq!(glass_under(Under::Nothing, true), Under::Anywhere);
-    assert_eq!(glass_hold(None, Under::Anywhere), Hold::No);
+    assert_eq!(glass_hold(false, Under::Anywhere), Hold::No);
 }
 
 #[test]

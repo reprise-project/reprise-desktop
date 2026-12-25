@@ -49,8 +49,6 @@ pub struct Picture {
     /// The last update's [`Update::needed`], grown by what its texels
     /// read: the pending changes there are stale; None for all of them.
     reads: Option<Vec<Rectangle<i32, Physical>>>,
-    /// [`Picture::refresh`]: the next update blurs, held or not.
-    refresh: bool,
     /// Where the picture changed, output physical pixels as seen, grown by
     /// what a lookup into it reads.
     damage: DamageBag<i32, Physical>,
@@ -139,7 +137,6 @@ impl Picture {
             #[cfg(test)]
             joins: 0,
             reads: None,
-            refresh: false,
             damage: DamageBag::new(DAMAGE_AGE),
             area: None,
         }
@@ -195,10 +192,9 @@ impl Picture {
             self.await_blur(u.changed, reads);
         }
         let due = self.due();
-        if !whole && (due.is_empty() || (u.hold && !self.refresh)) {
+        if !whole && (due.is_empty() || u.hold) {
             return draw.map_or(Ok(()), |d| draw_alone(renderer, u.backdrop, d));
         }
-        self.refresh = false;
         self.drawn = None;
         let left = std::mem::take(&mut self.pending);
         if let Some(reads) = &self.reads {
@@ -356,12 +352,6 @@ impl Picture {
     /// Whether a held update left changes unblurred where they are needed.
     pub fn is_stale(&self) -> bool {
         !self.due().is_empty()
-    }
-
-    /// Blur the held changes in the next update, held or not: for when `blur_rate`'s cap is up.
-    /// Schedule a frame after it.
-    pub fn refresh(&mut self) {
-        self.refresh = true;
     }
 }
 

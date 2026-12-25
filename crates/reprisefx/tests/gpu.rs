@@ -931,7 +931,7 @@ fn glass_over_a_source_is_glass_over_the_same_frame() {
 }
 
 #[test]
-fn a_held_picture_keeps_its_blur_until_a_refresh() {
+fn a_held_picture_keeps_its_blur_until_an_update_that_does_not_hold() {
     let mut r = rig(160, 120);
     let black = r.backdrop(|_, _| [0; 3]);
     let s = plain(Material::Frosted);
@@ -953,13 +953,12 @@ fn a_held_picture_keeps_its_blur_until_a_refresh() {
     assert_eq!(p.at(80, 60), first.at(80, 60), "a held picture keeps its blur");
     assert!(picture.is_stale(), "and says so");
 
-    picture.refresh();
-    let src = blur_into(&mut r, &mut picture, &white, &[], &s, Quality::Full, true);
+    let src = blur_into(&mut r, &mut picture, &white, &[], &s, Quality::Full, false);
     let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (p, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(
         near(p.at(80, 60), lifted(&s, Surface::Active, [255; 3]), 2.0),
-        "a refresh catches up: {:?}",
+        "it catches up: {:?}",
         p.at(80, 60)
     );
     assert!(!picture.is_stale());
