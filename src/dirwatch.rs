@@ -487,7 +487,7 @@ impl State {
         landed: fn(&mut State, Landed),
     ) {
         for (dir, add) in adds {
-            self.spawn_watch_job(move || {
+            self.spawn_kept(crate::fsjobs::Queue::Watches, move || {
                 let added = add.run();
                 Box::new(move |state: &mut State| {
                     if let Some(found) = at(state).map(|w| w.land(&dir, added)) {

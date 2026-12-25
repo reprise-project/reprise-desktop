@@ -30,6 +30,7 @@ use crate::{
     compositor::State,
     dnd::DragSource as SeatSource,
     dragview::{self, DragSource, DropOp, DropTarget},
+    fsjobs::Queue,
     input::BTN_LEFT,
     keys,
 };
@@ -579,7 +580,7 @@ impl State {
             let list = reprisefs::pipe::read_bounded(&read, MAX_BYTES, READ_TIMEOUT);
             Box::new(move |state| state.drop_peeked(&peeked, list))
         };
-        self.spawn_drop_job(work, Some(Box::new(move || wanted.strong_count() > 0)));
+        self.spawn_queued(Queue::Drops, work, Box::new(move || wanted.strong_count() > 0));
     }
 
     /// The read of `source`'s URI list is in: a list of web addresses only is refused over the
@@ -728,7 +729,7 @@ impl State {
         // A long wait takes a drop read's thread, not one of the file jobs'.
         let deadline = if staged || pictured {
             let wanted = Box::new(move || alive.strong_count() > 0);
-            self.spawn_drop_job(work, Some(wanted));
+            self.spawn_queued(Queue::Drops, work, wanted);
             wait.max(2 * READ_TIMEOUT) + self.fsjobs.deadline()
         } else {
             self.spawn_fs_job(work);
@@ -768,7 +769,7 @@ impl State {
             let got = Ok(sort(with_picture(items, picture), &target, dir.as_deref()));
             Box::new(move |state| state.drop_received(id, got))
         };
-        self.spawn_drop_job(work, Some(Box::new(move || alive.strong_count() > 0)));
+        self.spawn_queued(Queue::Drops, work, Box::new(move || alive.strong_count() > 0));
     }
 
     /// A drop still read or sorted at its deadline (its target may sit on a mount that stopped
@@ -1888,7 +1889,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
-        h.state.fsjobs.hold_drop_threads(true);
+        h.state.fsjobs.hold(Queue::Drops, true);
         let stall = std::sync::Arc::new(Stall { staged: true, ..Default::default() });
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
@@ -1898,13 +1899,13 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        assert_eq!(h.state.fsjobs.drops_waiting(), 1, "the staged read waits");
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1, "the staged read waits");
 
         let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
-        h.until("the field read to queue", |s| s.fsjobs.drops_waiting() == 2);
+        h.until("the field read to queue", |s| s.fsjobs.waiting(Queue::Drops) == 2);
         assert_eq!(run_box_text(&h), "", "nothing read yet");
 
-        h.state.fsjobs.hold_drop_threads(false);
+        h.state.fsjobs.hold(Queue::Drops, false);
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while c.side.source_ends.is_empty() {
             assert!(std::time::Instant::now() < end, "the drop never ended");
@@ -1914,7 +1915,7 @@ mod tests {
         assert_eq!(run_box_text(&h), "notepad");
         assert_eq!(c.side.source_ends, [true], "the text is taken");
         stall.pipes.lock().unwrap().clear();
-        h.until("the drop reads to end", |s| s.fsjobs.drops_idle());
+        h.until("the drop reads to end", |s| s.fsjobs.idle(Queue::Drops));
     }
 
     #[test]
@@ -1922,7 +1923,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
-        h.state.fsjobs.hold_drop_threads(true);
+        h.state.fsjobs.hold(Queue::Drops, true);
         let stall = std::sync::Arc::new(Stall { staged: true, ..Default::default() });
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
@@ -1932,13 +1933,13 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        assert_eq!(h.state.fsjobs.drops_waiting(), 1, "the staged read waits");
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1, "the staged read waits");
         let id = h.state.dnd.drops.receiving[0].id;
         h.state.drop_gave_up(id);
-        assert_eq!(h.state.fsjobs.drops_waiting(), 0, "it left the queue");
-        h.state.fsjobs.hold_drop_threads(false);
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0, "it left the queue");
+        h.state.fsjobs.hold(Queue::Drops, false);
         h.run_for(50);
-        assert!(h.state.fsjobs.drops_idle(), "no thread reads for it");
+        assert!(h.state.fsjobs.idle(Queue::Drops), "no thread reads for it");
     }
 
     #[test]
@@ -1947,7 +1948,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.drop_wait = Some(Duration::from_millis(100));
-        h.state.fsjobs.hold_drop_threads(true);
+        h.state.fsjobs.hold(Queue::Drops, true);
         let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while c.side.source_ends.is_empty() {
@@ -1956,12 +1957,12 @@ mod tests {
             h.run_for(5);
         }
         assert_eq!(c.side.source_ends, [false], "the source hears a refusal");
-        assert_eq!(h.state.fsjobs.drops_waiting(), 0, "it left the queue");
-        h.state.fsjobs.hold_drop_threads(false);
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0, "it left the queue");
+        h.state.fsjobs.hold(Queue::Drops, false);
         h.run_for(100);
         h.roundtrip(&mut c);
         assert_eq!(run_box_text(&h), "", "the field gets nothing");
         assert_eq!(c.side.source_ends, [false], "answered once");
-        assert!(h.state.fsjobs.drops_idle());
+        assert!(h.state.fsjobs.idle(Queue::Drops));
     }
 }

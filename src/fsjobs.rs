@@ -38,23 +38,38 @@ pub const START_WAIT: Duration = Duration::from_secs(20);
 // Explorer must hear the time-out before it gives up on the answer.
 const _: () = assert!(START_WAIT.as_secs() < reprisebus::tray::LAUNCH_WAIT.as_secs());
 
+/// Each has threads of its own, so jobs a dead mount holds leave the other queues theirs.
+#[derive(Clone, Copy)]
+pub enum Queue {
+    /// Listings, rescans, icon reads.
+    Files,
+    /// Asked for by hand.
+    Actions,
+    /// Starts Explorer asked for and checks of a pin's program.
+    Starts,
+    /// Starts in a working folder and autostart's restarts.
+    FolderStarts,
+    /// Reads of a drop's data, which wait on the dragging program.
+    Drops,
+    /// Adds of folder watches: every recent file may lie in a folder of one dead mount.
+    Watches,
+}
+
+/// For the log, in the order of [`Queue`].
+const NAMES: [&str; 6] = [
+    "file jobs",
+    "file actions",
+    "program starts",
+    "folder starts",
+    "drop reads",
+    "folder watches",
+];
+
 /// Without a sender (before `setup`, or when the channel could not join the loop) work runs inline.
 #[derive(Default)]
 pub struct FsJobs {
     tx: Option<Sender<OnLoop>>,
-    /// Listings, rescans, icon reads.
-    files: Pool,
-    /// Asked for by hand; apart from `files` so neither starves the other.
-    actions: Pool,
-    /// Starts Explorer asked for and checks of a pin's program.
-    starts: Pool,
-    /// Starts in a working folder and autostart's restarts, apart from `starts` so a dead mount
-    /// leaves Explorer's starts their threads.
-    folder_starts: Pool,
-    /// Reads of a drop's data, which wait on the dragging program.
-    drops: Pool,
-    /// Adds of folder watches: every recent file may lie in a folder of one dead mount.
-    watches: Pool,
+    pools: [Pool; NAMES.len()],
     /// A timer to try the waiting work again is armed.
     retrying: bool,
     /// None for [`crate::dnddrop::READ_TIMEOUT`]; tests shorten it.
@@ -114,41 +129,25 @@ impl FsJobs {
     }
 
     pub fn has_start_thread(&self) -> bool {
-        self.starts.running.load(Ordering::Acquire) < MAX_THREADS
+        self.pools[Queue::Starts as usize].running.load(Ordering::Acquire) < MAX_THREADS
     }
 
     pub fn drop_wait(&self) -> Duration {
         self.drop_wait.unwrap_or(crate::dnddrop::READ_TIMEOUT)
     }
 
-    /// As actions hung on a dead mount do.
     #[cfg(test)]
-    pub fn hold_action_threads(&self) {
-        self.actions.running.store(MAX_THREADS, Ordering::Release);
+    pub fn idle(&self, queue: Queue) -> bool {
+        self.pools[queue as usize].idle()
     }
 
     #[cfg(test)]
-    pub fn starts_idle(&self) -> bool {
-        self.starts.idle()
-    }
-
-    #[cfg(test)]
-    pub fn starts_waiting(&self) -> usize {
-        self.starts.waiting.len()
-    }
-
-    #[cfg(test)]
-    pub fn folder_starts_idle(&self) -> bool {
-        self.folder_starts.idle()
-    }
-
-    #[cfg(test)]
-    pub fn folder_starts_waiting(&self) -> usize {
-        self.folder_starts.waiting.len()
+    pub fn waiting(&self, queue: Queue) -> usize {
+        self.pools[queue as usize].waiting.len()
     }
 
     pub fn drop_unwanted(&mut self) {
-        for pool in [&mut self.starts, &mut self.folder_starts, &mut self.drops] {
+        for pool in &mut self.pools {
             (pool.waiting).retain(|(_, wanted)| wanted.as_ref().is_none_or(|w| w()));
             if pool.waiting.is_empty() {
                 pool.stalled_since = None;
@@ -156,36 +155,11 @@ impl FsJobs {
         }
     }
 
-    /// As starts hung on a dead mount do; let go, the waiting ones run.
+    /// As jobs hung on a dead mount do; let go, the waiting ones run.
     #[cfg(test)]
-    pub fn hold_start_threads(&mut self, held: bool) {
-        self.hold(starts, held);
-    }
-
-    #[cfg(test)]
-    pub fn hold_folder_start_threads(&mut self, held: bool) {
-        self.hold(folder_starts, held);
-    }
-
-    #[cfg(test)]
-    pub fn hold_drop_threads(&mut self, held: bool) {
-        self.hold(drops, held);
-    }
-
-    #[cfg(test)]
-    pub fn drops_waiting(&self) -> usize {
-        self.drops.waiting.len()
-    }
-
-    #[cfg(test)]
-    pub fn drops_idle(&self) -> bool {
-        self.drops.idle()
-    }
-
-    #[cfg(test)]
-    fn hold(&mut self, pool: fn(&mut FsJobs) -> &mut Pool, held: bool) {
+    pub fn hold(&mut self, queue: Queue, held: bool) {
         let running = if held { MAX_THREADS } else { 0 };
-        pool(self).running.store(running, Ordering::Release);
+        self.pools[queue as usize].running.store(running, Ordering::Release);
         if !held {
             self.start_waiting(Instant::now());
         }
@@ -210,41 +184,9 @@ impl FsJobs {
         if self.refuse_threads {
             return false;
         }
-        [
-            (&mut self.files, "file jobs"),
-            (&mut self.actions, "file actions"),
-            (&mut self.starts, "program starts"),
-            (&mut self.folder_starts, "folder starts"),
-            (&mut self.drops, "drop reads"),
-            (&mut self.watches, "folder watches"),
-        ]
-        .into_iter()
-        .fold(true, |all, (pool, what)| pool.start_waiting(&tx, what, now) && all)
+        (self.pools.iter_mut().zip(NAMES))
+            .fold(true, |all, (pool, what)| pool.start_waiting(&tx, what, now) && all)
     }
-}
-
-fn files(jobs: &mut FsJobs) -> &mut Pool {
-    &mut jobs.files
-}
-
-fn actions(jobs: &mut FsJobs) -> &mut Pool {
-    &mut jobs.actions
-}
-
-fn starts(jobs: &mut FsJobs) -> &mut Pool {
-    &mut jobs.starts
-}
-
-fn folder_starts(jobs: &mut FsJobs) -> &mut Pool {
-    &mut jobs.folder_starts
-}
-
-fn drops(jobs: &mut FsJobs) -> &mut Pool {
-    &mut jobs.drops
-}
-
-fn watches(jobs: &mut FsJobs) -> &mut Pool {
-    &mut jobs.watches
 }
 
 impl Pool {
@@ -486,69 +428,32 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_kept(files, "file jobs", work);
+        self.spawn_kept(Queue::Files, work);
     }
 
-    /// For a start Explorer asked for; it waits for a thread only while `wanted` says so.
-    pub fn spawn_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
+    /// `work` waits for a thread only while `wanted` says so. False when the system gives no thread
+    /// and the work is dropped.
+    pub fn spawn_queued<W>(&mut self, queue: Queue, work: W, wanted: Wanted) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_on(starts, "program starts", work, Some(wanted))
+        self.spawn_or_back(queue, work, Some(wanted)).is_ok()
     }
 
-    /// For a start in a working folder or an autostart restart.
-    pub fn spawn_folder_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
+    /// Work the system gives no thread for waits for one.
+    pub fn spawn_kept<W>(&mut self, queue: Queue, work: W)
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_on(folder_starts, "folder starts", work, Some(wanted))
-    }
-
-    /// For adding a folder watch.
-    pub fn spawn_watch_job<W>(&mut self, work: W)
-    where
-        W: FnOnce() -> OnLoop + Send + 'static,
-    {
-        self.spawn_kept(watches, "folder watches", work);
-    }
-
-    /// For reading a drop's data.
-    pub fn spawn_drop_job<W>(&mut self, work: W, wanted: Option<Wanted>) -> bool
-    where
-        W: FnOnce() -> OnLoop + Send + 'static,
-    {
-        self.spawn_on(drops, "drop reads", work, wanted)
-    }
-
-    /// False when the system gives no thread and the work is dropped.
-    fn spawn_on<W>(
-        &mut self,
-        pool: fn(&mut FsJobs) -> &mut Pool,
-        what: &'static str,
-        work: W,
-        wanted: Option<Wanted>,
-    ) -> bool
-    where
-        W: FnOnce() -> OnLoop + Send + 'static,
-    {
-        self.spawn_or_back(pool, what, work, wanted).is_ok()
-    }
-
-    fn spawn_kept<W>(&mut self, pool: fn(&mut FsJobs) -> &mut Pool, what: &'static str, work: W)
-    where
-        W: FnOnce() -> OnLoop + Send + 'static,
-    {
-        if let Err(back) = self.spawn_or_back(pool, what, work, None) {
-            pool(&mut self.fsjobs).waiting.push_back(back);
+        if let Err(back) = self.spawn_or_back(queue, work, None) {
+            self.fsjobs.pools[queue as usize].waiting.push_back(back);
             self.retry_jobs();
         }
     }
 
     fn spawn_or_back<W>(
         &mut self,
-        pool: fn(&mut FsJobs) -> &mut Pool,
-        what: &'static str,
+        queue: Queue,
         work: W,
         wanted: Option<Wanted>,
     ) -> Result<(), Waiting>
@@ -561,7 +466,7 @@ impl State {
             work()(self);
             return Ok(());
         };
-        self.spawn_pooled(pool, what, tx, Box::new(work), wanted)
+        self.spawn_pooled(queue, tx, Box::new(work), wanted)
     }
 
     fn start_waiting_jobs(&mut self) {
@@ -607,7 +512,7 @@ impl State {
             }
         });
         let work = gated(gate, late, work);
-        let spawned = (self.spawn_pooled(actions, "file actions", tx, work, None)).is_ok();
+        let spawned = (self.spawn_pooled(Queue::Actions, tx, work, None)).is_ok();
         // The caller ends what it began when the spawn fails; a give-up would do it again.
         if !spawned {
             self.handle.remove(armed);
@@ -619,8 +524,7 @@ impl State {
     /// is logged.
     fn spawn_pooled(
         &mut self,
-        pool: fn(&mut FsJobs) -> &mut Pool,
-        what: &'static str,
+        queue: Queue,
         tx: Sender<OnLoop>,
         work: Work,
         wanted: Option<Wanted>,
@@ -629,13 +533,15 @@ impl State {
         if self.fsjobs.refuse_threads {
             return Err((work, wanted));
         }
-        let waited = pool(&mut self.fsjobs).stalled_since.is_some();
-        let spawned = pool(&mut self.fsjobs).spawn_wanted(tx, work, wanted, Instant::now());
-        if waited || pool(&mut self.fsjobs).stalled_since.is_none() {
+        let pool = &mut self.fsjobs.pools[queue as usize];
+        let waited = pool.stalled_since.is_some();
+        let spawned = pool.spawn_wanted(tx, work, wanted, Instant::now());
+        if waited || pool.stalled_since.is_none() {
             return spawned;
         }
         crate::timers::every(&self.handle, STALLED, move |state| {
-            match pool(&mut state.fsjobs).check(Instant::now(), what) {
+            let i = queue as usize;
+            match state.fsjobs.pools[i].check(Instant::now(), NAMES[i]) {
                 Some(left) => TimeoutAction::ToDuration(left),
                 None => TimeoutAction::Drop,
             }
@@ -672,6 +578,9 @@ mod tests {
     use super::*;
     use reprisebus::testbus::until;
     use std::sync::atomic::AtomicBool;
+
+    const FILES: usize = Queue::Files as usize;
+    const ACTIONS: usize = Queue::Actions as usize;
 
     /// Opening it to read blocks until a writer opens it, as a call into a dead mount blocks.
     fn fifo(name: &str) -> std::path::PathBuf {
@@ -711,7 +620,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         setup(&mut h.state);
         // One thread is left, so the jobs run one after the other.
-        (h.state.fsjobs.files.running).store(MAX_THREADS - 1, Ordering::Release);
+        (h.state.fsjobs.pools[FILES].running).store(MAX_THREADS - 1, Ordering::Release);
         let ran = Arc::new(Mutex::new(Vec::new()));
         for (job, refused) in [("add", true), ("clear", true), ("add again", false)] {
             h.state.fsjobs.refuse_threads = refused;
@@ -737,15 +646,15 @@ mod tests {
                 let _ = std::fs::read(&path);
                 Box::new(|_| {})
             });
-            assert!(jobs.files.spawn(tx.clone(), work, Instant::now()));
+            assert!(jobs.pools[FILES].spawn(tx.clone(), work, Instant::now()));
         }
-        let running = Arc::clone(&jobs.files.running);
+        let running = Arc::clone(&jobs.pools[FILES].running);
         until("the threads to start", || running.load(Ordering::Acquire) == MAX_THREADS);
-        assert_eq!(jobs.files.waiting.len(), 3, "jobs past the cap wait");
-        assert_eq!(jobs.files.check(Instant::now() + STALLED, "file jobs"), None);
-        assert!(jobs.files.warned);
+        assert_eq!(jobs.pools[FILES].waiting.len(), 3, "jobs past the cap wait");
+        assert_eq!(jobs.pools[FILES].check(Instant::now() + STALLED, "file jobs"), None);
+        assert!(jobs.pools[FILES].warned);
         jobs.start_waiting(Instant::now());
-        assert_eq!(jobs.files.waiting.len(), 3, "no thread came back");
+        assert_eq!(jobs.pools[FILES].waiting.len(), 3, "no thread came back");
 
         // Opening and closing the pipe answers each blocked read with an empty file.
         let stop = Arc::new(AtomicBool::new(false));
@@ -760,12 +669,12 @@ mod tests {
             }
         });
         let end = Instant::now() + Duration::from_secs(5);
-        while !(jobs.files.waiting.is_empty() && running.load(Ordering::Acquire) == 0) {
+        while !(jobs.pools[FILES].waiting.is_empty() && running.load(Ordering::Acquire) == 0) {
             assert!(Instant::now() < end, "timed out waiting for the jobs");
             jobs.start_waiting(Instant::now());
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(!jobs.files.warned, "the wait is over");
+        assert!(!jobs.pools[FILES].warned, "the wait is over");
         stop.store(true, Ordering::Release);
         writer.join().unwrap();
         let _ = std::fs::remove_dir_all(hang.parent().unwrap());
@@ -775,7 +684,7 @@ mod tests {
     fn jobs_waiting_past_the_cap_warn_only_once_no_thread_has_come_back_for_stalled() {
         let (tx, _rx) = channel::channel::<OnLoop>();
         let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
-        let running = Arc::clone(&jobs.files.running);
+        let running = Arc::clone(&jobs.pools[FILES].running);
         running.store(MAX_THREADS, Ordering::Release);
         let t0 = Instant::now();
         let release = Arc::new(AtomicBool::new(false));
@@ -789,33 +698,33 @@ mod tests {
             })
         };
         for _ in 0..2 {
-            assert!(jobs.files.spawn(tx.clone(), quick(), t0));
+            assert!(jobs.pools[FILES].spawn(tx.clone(), quick(), t0));
         }
-        assert_eq!(jobs.files.waiting.len(), 2);
-        assert!(!jobs.files.warned, "a burst past the cap is not a stall");
+        assert_eq!(jobs.pools[FILES].waiting.len(), 2);
+        assert!(!jobs.pools[FILES].warned, "a burst past the cap is not a stall");
         let second = Duration::from_secs(1);
-        assert_eq!(jobs.files.check(t0 + second, "file jobs"), Some(STALLED - second));
+        assert_eq!(jobs.pools[FILES].check(t0 + second, "file jobs"), Some(STALLED - second));
 
         running.fetch_sub(1, Ordering::AcqRel);
-        jobs.files.start_waiting(&tx, "file jobs", t0 + second);
-        assert_eq!(jobs.files.waiting.len(), 1);
+        jobs.pools[FILES].start_waiting(&tx, "file jobs", t0 + second);
+        assert_eq!(jobs.pools[FILES].waiting.len(), 1);
         assert_eq!(
-            jobs.files.check(t0 + STALLED, "file jobs"),
+            jobs.pools[FILES].check(t0 + STALLED, "file jobs"),
             Some(second),
             "a thread coming back restarts the wait"
         );
-        assert!(!jobs.files.warned);
-        assert_eq!(jobs.files.check(t0 + second + STALLED, "file jobs"), None);
-        assert!(jobs.files.warned, "no thread came back for {STALLED:?}");
+        assert!(!jobs.pools[FILES].warned);
+        assert_eq!(jobs.pools[FILES].check(t0 + second + STALLED, "file jobs"), None);
+        assert!(jobs.pools[FILES].warned, "no thread came back for {STALLED:?}");
 
         release.store(true, Ordering::Release);
         until("the started job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
-        jobs.files.start_waiting(&tx, "file jobs", t0 + STALLED * 2);
-        assert!(jobs.files.waiting.is_empty());
-        assert!(!jobs.files.warned, "the waiting jobs have started");
-        assert_eq!(jobs.files.check(t0 + STALLED * 9, "file jobs"), None);
+        jobs.pools[FILES].start_waiting(&tx, "file jobs", t0 + STALLED * 2);
+        assert!(jobs.pools[FILES].waiting.is_empty());
+        assert!(!jobs.pools[FILES].warned, "the waiting jobs have started");
+        assert_eq!(jobs.pools[FILES].check(t0 + STALLED * 9, "file jobs"), None);
         until("the last job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
-        assert!(!jobs.files.warned);
+        assert!(!jobs.pools[FILES].warned);
     }
 
     #[test]
@@ -830,9 +739,9 @@ mod tests {
                 let _ = std::fs::read(&path);
                 Box::new(|_| {})
             });
-            assert!(jobs.files.spawn(tx.clone(), work, Instant::now()));
+            assert!(jobs.pools[FILES].spawn(tx.clone(), work, Instant::now()));
         }
-        let running = Arc::clone(&jobs.files.running);
+        let running = Arc::clone(&jobs.pools[FILES].running);
         until("the threads to start", || running.load(Ordering::Acquire) == MAX_THREADS);
         let painted = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&painted);
@@ -842,7 +751,7 @@ mod tests {
         });
         assert!(jobs.spawn_now(tx.clone(), paint));
         until("the work to run", || painted.load(Ordering::Acquire));
-        assert_eq!(jobs.files.waiting.len(), 1, "only the file job waits");
+        assert_eq!(jobs.pools[FILES].waiting.len(), 1, "only the file job waits");
         // Answers the blocked reads, so their threads end.
         while running.load(Ordering::Acquire) > 0 {
             let _ =
@@ -898,8 +807,8 @@ mod tests {
             }
             Box::new(|_| {})
         });
-        assert!(jobs.actions.spawn(tx, work, Instant::now()));
-        let running = Arc::clone(&jobs.actions.running);
+        assert!(jobs.pools[ACTIONS].spawn(tx, work, Instant::now()));
+        let running = Arc::clone(&jobs.pools[ACTIONS].running);
         until("the action to start", || entered.load(Ordering::Acquire));
         assert_eq!(gate.give_up(), Some(false), "no change had started");
         answer(&hang, || running.load(Ordering::Acquire) == 0);
@@ -919,9 +828,9 @@ mod tests {
             })
         };
         for _ in 0..MAX_THREADS {
-            assert!(jobs.files.spawn(tx.clone(), stuck(hang.clone()), Instant::now()));
+            assert!(jobs.pools[FILES].spawn(tx.clone(), stuck(hang.clone()), Instant::now()));
         }
-        let files = Arc::clone(&jobs.files.running);
+        let files = Arc::clone(&jobs.pools[FILES].running);
         until("the file jobs to start", || files.load(Ordering::Acquire) == MAX_THREADS);
         let ran = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&ran);
@@ -929,9 +838,9 @@ mod tests {
             done.store(true, Ordering::Release);
             Box::new(|_| {})
         });
-        assert!(jobs.actions.spawn(tx.clone(), action, Instant::now()));
+        assert!(jobs.pools[ACTIONS].spawn(tx.clone(), action, Instant::now()));
         until("the action to run", || ran.load(Ordering::Acquire));
-        let actions = Arc::clone(&jobs.actions.running);
+        let actions = Arc::clone(&jobs.pools[ACTIONS].running);
         until("the action to end", || actions.load(Ordering::Acquire) == 0);
 
         for _ in 0..MAX_THREADS + 1 {
@@ -942,12 +851,12 @@ mod tests {
                     Box::new(|_| {})
                 }
             });
-            assert!(jobs.actions.spawn(tx.clone(), work, Instant::now()));
+            assert!(jobs.pools[ACTIONS].spawn(tx.clone(), work, Instant::now()));
         }
-        assert_eq!(jobs.actions.waiting.len(), 1, "a ninth stuck action waits");
+        assert_eq!(jobs.pools[ACTIONS].waiting.len(), 1, "a ninth stuck action waits");
         answer(&hang, || {
             jobs.start_waiting(Instant::now());
-            jobs.actions.waiting.is_empty()
+            jobs.pools[ACTIONS].waiting.is_empty()
                 && actions.load(Ordering::Acquire) == 0
                 && files.load(Ordering::Acquire) == 0
         });

@@ -21,6 +21,7 @@ use smithay::{
 };
 
 use crate::compositor::State;
+use crate::fsjobs::Queue;
 use crate::mutex::lock;
 use reprisefs::apps::{AppId, DesktopId};
 
@@ -1386,7 +1387,8 @@ impl State {
         let answer = asked.clone();
         let unanswered = asked.clone();
         let wanted = Box::new(move || lock(&unanswered).done.is_some());
-        let queued = self.spawn_start_job(
+        let queued = self.spawn_queued(
+            Queue::Starts,
             move || {
                 if !lock(&answer).begin() {
                     return Box::new(|_| {});
@@ -1526,7 +1528,8 @@ impl State {
             silent(state, &|name| reprisekit::tr!("start-silent", name = name));
         });
         let (made, waited, failed) = (gate.clone(), gate.clone(), tell.clone());
-        let queued = self.spawn_folder_start_job(
+        let queued = self.spawn_queued(
+            Queue::FolderStarts,
             move || {
                 if !by_hand {
                     made.land();
@@ -3879,7 +3882,7 @@ pub(crate) mod tests {
         h.state.env.refuses_programs = true;
         let wait = if held { HELD_START_WAIT } else { FREE_START_WAIT };
         h.state.fsjobs.start_wait = Some(wait);
-        h.state.fsjobs.hold_start_threads(held);
+        h.state.fsjobs.hold(Queue::Starts, held);
         let (reply, answer) = async_channel::bounded(2);
         let ev = crate::tray::TrayEvent::Launch {
             start: reprisebus::tray::Start { argv: vec![program.into()], ..Default::default() },
@@ -3895,14 +3898,14 @@ pub(crate) mod tests {
     fn a_start_explorer_asks_for_gets_a_thread_while_every_folder_start_thread_is_held() {
         let program = "reprise-test-start-past-held-folders";
         let mut h = desk();
-        h.state.fsjobs.hold_folder_start_threads(true);
+        h.state.fsjobs.hold(Queue::FolderStarts, true);
         let answer = explorer_asks_on_threads(&mut h, program, false);
         h.until("the answer", |_| !answer.is_empty());
         assert_eq!(answer.try_recv().expect("answered"), (0, String::new()));
         assert!(crate::spawn::refused(program), "the start was made");
         h.run_for(FREE_START_WAIT.as_millis() as u64 + 200);
         assert_eq!(START_TIMERS_FIRED.get(), 0, "it never timed out");
-        h.state.fsjobs.hold_folder_start_threads(false);
+        h.state.fsjobs.hold(Queue::FolderStarts, false);
     }
 
     #[test]
@@ -3912,11 +3915,11 @@ pub(crate) mod tests {
         h.state.env.refuses_programs = true;
         let terminal = "reprise-test-terminal-past-held-starts";
         h.state.config.terminal = terminal.into();
-        h.state.fsjobs.hold_start_threads(true);
+        h.state.fsjobs.hold(Queue::Starts, true);
         h.state.spawn_terminal_in(&std::env::temp_dir());
-        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 0, "it waits for no thread");
+        assert_eq!(h.state.fsjobs.waiting(Queue::FolderStarts), 0, "it waits for no thread");
         h.until("the terminal", |_| crate::spawn::refused(terminal));
-        h.state.fsjobs.hold_start_threads(false);
+        h.state.fsjobs.hold(Queue::Starts, false);
     }
 
     #[test]
@@ -3927,9 +3930,9 @@ pub(crate) mod tests {
         h.until("the answer", |_| !answer.is_empty());
         let (errno, _) = answer.try_recv().expect("answered");
         assert_eq!(errno, libc::ETIMEDOUT);
-        assert_eq!(h.state.fsjobs.starts_waiting(), 0, "it left the queue");
-        h.state.fsjobs.hold_start_threads(false);
-        h.until("the waiting start's thread ends", |s| s.fsjobs.starts_idle());
+        assert_eq!(h.state.fsjobs.waiting(Queue::Starts), 0, "it left the queue");
+        h.state.fsjobs.hold(Queue::Starts, false);
+        h.until("the waiting start's thread ends", |s| s.fsjobs.idle(Queue::Starts));
         assert!(!crate::spawn::refused(program), "the start was dropped");
         assert!(answer.is_empty(), "answered once");
     }
@@ -3975,15 +3978,15 @@ pub(crate) mod tests {
         h.state.env.refuses_programs = true;
         h.state.config.terminal = "reprise-test-folder-terminal".into();
         let entry = entry_in("reprise-test-folder-entry", &std::env::temp_dir());
-        h.state.fsjobs.hold_folder_start_threads(true);
+        h.state.fsjobs.hold(Queue::FolderStarts, true);
         h.state.launch_entry(&entry);
         h.state.spawn_terminal_in(&std::env::temp_dir());
-        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 2, "both wait for a thread");
+        assert_eq!(h.state.fsjobs.waiting(Queue::FolderStarts), 2, "both wait for a thread");
         let app = entry.id.app_id().to_string();
         let terminal = "reprise-test-folder-terminal";
         assert!(!crate::spawn::refused(&app), "the entry was not started on the loop");
         assert!(!crate::spawn::refused(terminal), "the terminal was not started on the loop");
-        h.state.fsjobs.hold_folder_start_threads(false);
+        h.state.fsjobs.hold(Queue::FolderStarts, false);
         h.until("both starts", |_| crate::spawn::refused(&app) && crate::spawn::refused(terminal));
     }
 
@@ -3999,7 +4002,7 @@ pub(crate) mod tests {
         h.until("the box", |s| !s.dialogs.views.is_empty());
         let shown = &h.state.dialogs.views[0].dialog.title;
         assert_eq!(shown, "reprise-test-gone-folder-entry entry", "titled by the entry");
-        h.until("the start thread ends", |s| s.fsjobs.folder_starts_idle());
+        h.until("the start thread ends", |s| s.fsjobs.idle(Queue::FolderStarts));
         assert!(!crate::spawn::refused(&entry.id.app_id().to_string()), "nothing started");
     }
 
@@ -4015,13 +4018,13 @@ pub(crate) mod tests {
         h.state.env.refuses_programs = true;
         h.state.fsjobs.start_wait = Some(HELD_START_WAIT);
         let entry = entry_in("reprise-test-late-folder-entry", &std::env::temp_dir());
-        h.state.fsjobs.hold_folder_start_threads(true);
+        h.state.fsjobs.hold(Queue::FolderStarts, true);
         h.state.launch_entry(&entry);
-        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 1, "it waits for a thread");
+        assert_eq!(h.state.fsjobs.waiting(Queue::FolderStarts), 1, "it waits for a thread");
         h.until("the box", |s| !s.dialogs.views.is_empty());
         assert!(box_texts(&h)[0].contains("is not responding"));
-        h.state.fsjobs.hold_folder_start_threads(false);
-        assert!(h.state.fsjobs.folder_starts_idle(), "the late start is dropped");
+        h.state.fsjobs.hold(Queue::FolderStarts, false);
+        assert!(h.state.fsjobs.idle(Queue::FolderStarts), "the late start is dropped");
         assert!(!crate::spawn::refused(&entry.id.app_id().to_string()), "nothing started");
 
         h.state.close_all_dialogs();
@@ -4077,7 +4080,9 @@ pub(crate) mod tests {
         h.until("the pin's box", |s| !s.dialogs.views.is_empty());
         assert!(box_texts(&h)[0].starts_with("reprise-pinned entry did not start: "));
         drop(stopped);
-        h.until("the lookups end", |s| s.fsjobs.folder_starts_idle() && s.fsjobs.starts_idle());
+        h.until("the lookups end", |s| {
+            s.fsjobs.idle(Queue::FolderStarts) && s.fsjobs.idle(Queue::Starts)
+        });
         h.dispatch();
         assert!(!crate::spawn::refused(late) && !crate::spawn::refused(asked));
         assert!(!pinned.load(std::sync::atomic::Ordering::Acquire));
