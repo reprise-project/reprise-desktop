@@ -66,6 +66,8 @@ impl Cols for Col {
 pub struct Row {
     pub conn: Conn,
     pub name: Option<String>,
+    /// [`name_key`], for the sort.
+    pub name_key: (u8, Option<String>),
     pub host: Option<String>,
     /// `host` lowercased, for the sort.
     pub host_key: Option<String>,
@@ -138,7 +140,7 @@ impl Row {
         let (a, b) = (&self.conn, &o.conn);
         let tcp = |c: &Conn, f: fn(&crate::sockets::TcpInfo) -> u64| c.socket.tcp.as_ref().map(f);
         match col {
-            Col::Process => self.name_key().cmp(&o.name_key()),
+            Col::Process => self.name_key.cmp(&o.name_key),
             Col::Pid => self.pid().cmp(&o.pid()),
             Col::Protocol => a.socket.proto.cmp(&b.socket.proto),
             Col::Local => a.socket.local.cmp(&b.socket.local),
@@ -157,17 +159,17 @@ impl Row {
         }
     }
 
-    /// Named processes by name, then the unknown one, then sockets no process holds.
-    fn name_key(&self) -> (u8, Option<String>) {
-        match &self.name {
-            Some(n) => (0, Some(n.to_lowercase())),
-            None if self.conn.socket.inode == 0 => (2, None),
-            None => (1, None),
-        }
-    }
-
     fn group(&self) -> (u8, Option<Key>) {
-        (self.name_key().0, self.conn.owner)
+        (self.name_key.0, self.conn.owner)
+    }
+}
+
+/// Named processes by name, then the unknown one, then sockets no process holds.
+fn name_key(name: Option<&str>, inode: u64) -> (u8, Option<String>) {
+    match name {
+        Some(n) => (0, Some(n.to_lowercase())),
+        None if inode == 0 => (2, None),
+        None => (1, None),
     }
 }
 
@@ -200,8 +202,10 @@ pub fn rows(
         .filter(|c| !(opt.hide_loopback && c.socket.loopback()))
         .map(|c| {
             let host = (!c.socket.listening()).then(|| host_of(c.socket.remote.ip())).flatten();
+            let name = c.owner.and_then(&name_of);
             Row {
-                name: c.owner.and_then(&name_of),
+                name_key: name_key(name.as_deref(), c.socket.inode),
+                name,
                 host_key: host.as_deref().map(str::to_lowercase),
                 host,
                 conn: c.clone(),
@@ -211,7 +215,7 @@ pub fn rows(
     let (col, ascending) = sort;
     rows.sort_by(|a, b| {
         let by_owner = if opt.group {
-            (a.name_key(), a.pid()).cmp(&(b.name_key(), b.pid()))
+            (&a.name_key, a.pid()).cmp(&(&b.name_key, b.pid()))
         } else {
             Ordering::Equal
         };

@@ -309,9 +309,12 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
     let count = |t: &TaskMgr, ctx: &Ctx| pages::status_bar(t, ctx).panels[0].text.clone();
     assert_eq!(t.proc_rows.len(), 3);
     assert_eq!(count(&t, &ctx), "Your processes: 3", "the status counts the rows shown");
+    let (tx, cmds) = std::sync::mpsc::channel();
+    t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
     let check = t.form.rect(pages::ALL_USERS).unwrap();
     click(&mut t, &mut ctx, (check.x + 5, check.y + 5));
     assert!(t.all_users);
+    assert_eq!(sent(&cmds), [Sent::KernelDisk(true)], "the kernel threads show now");
     assert_eq!(t.proc_rows.len(), 4);
     assert_eq!(count(&t, &ctx), "All processes: 4");
     let sys = t.proc_rows.iter().position(|p| p.uid == 0).unwrap();
@@ -636,6 +639,7 @@ pub(crate) enum Sent {
     Every(Option<Duration>),
     Now,
     Disk(bool),
+    KernelDisk(bool),
     Gpu(bool),
     Programs(bool),
     Watch(Vec<crate::sample::Watch>),
@@ -649,6 +653,7 @@ pub(crate) fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
                 worker::Cmd::Every(d) => Sent::Every(d),
                 worker::Cmd::Now => Sent::Now,
                 worker::Cmd::Disk(on) => Sent::Disk(on),
+                worker::Cmd::KernelDisk(on) => Sent::KernelDisk(on),
                 worker::Cmd::Gpu(on) => Sent::Gpu(on),
                 worker::Cmd::Programs(on) => Sent::Programs(on),
                 worker::Cmd::Watch(keys) => Sent::Watch(keys),
@@ -3193,6 +3198,18 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
     let mut c = Canvas::new(w as u32, h as u32);
     t.draw(MAIN, &mut c, &ctx);
     pins("apps150", &[("Applications at 150%".into(), fnv(&c))]);
+}
+
+#[test]
+fn a_window_of_another_scale_leaves_the_lists_icons_alone() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let own = ("own".to_string(), 16);
+    t.icons.insert(own.clone(), Some(Rc::new(Canvas::with_scale(16, 16, 1))));
+    t.follow_scale(PICK, 2, &mut ctx);
+    assert!(t.icons.contains_key(&own));
+    t.follow_scale(MAIN, 2, &mut ctx);
+    assert!(!t.icons.contains_key(&own));
 }
 
 #[test]
