@@ -18,13 +18,10 @@ const MEDIA_INSET: i32 = 3;
 
 pub const CLASSIC: Grid = Grid {
     cell: (144, 85),
-    row_gap: 8,
     pad: Insets::new(8, 45, 8, 8),
     title_baseline: 30,
     title_px: 0,
     picture: Rect::new(11, 8, 122, 69),
-    badge: (3, 3),
-    max_cols: 7,
     shadow: Insets::ZERO,
     corner: &[],
 };
@@ -171,7 +168,6 @@ pub fn draw_badges(
     cells: &[ThumbCell],
 ) {
     let s = theme.scale.max(1);
-    let grid = layout.grid.unwrap_or(CLASSIC);
     if let Some(at) = layout.gliding {
         frame(canvas, theme, at, 2);
     }
@@ -182,7 +178,7 @@ pub fn draw_badges(
             Some(icon) => icon,
             None => &*fallback.get_or_insert_with(|| crate::icon::fallback(theme, ICON_PX * s)),
         };
-        let (x, y) = badge(&grid, r, ICON_PX * s, s);
+        let (x, y) = badge(r, ICON_PX * s, s);
         canvas.blit_over(x, y, icon);
     }
 }
