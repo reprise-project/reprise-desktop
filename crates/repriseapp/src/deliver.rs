@@ -5,7 +5,7 @@ use crate::clipboard::{
     CLIPBOARD_FILES, CLIPBOARD_IMAGE, CLIPBOARD_OWN_FILES, CLIPBOARD_TEXT, image_mime,
     offered_here, text_mime,
 };
-use crate::sizing::{bounded, sane_size};
+use crate::sizing::{bounded, sane_size, wants_size};
 use crate::windows::send_tag;
 use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
 use reprisekit::anim::CaretBlink;
@@ -113,7 +113,7 @@ impl Host {
             let at = fine.filter(|f| (f.0 as i32, f.1 as i32) == (x, y));
             self.app.pointer_at(win, at.unwrap_or((f64::from(x), f64::from(y))));
         }
-        if matches!(ev, Event::Focus(_)) {
+        if matches!(ev, Event::Focus(_) | Event::Resized) {
             for s in &mut self.slots {
                 s.access.state.dirty = true;
             }
@@ -432,6 +432,10 @@ impl Host {
         }
         let fixed = self.app.fixed();
         let mut resized = false;
+        if let Some(size) = wants_size(&*self.app, &self.ctx, &mut self.wanted) {
+            reply.size = reply.size.or(Some(size));
+            self.mark_dirty(MAIN);
+        }
         if let Some(size) = reply.size
             && let Some(s) = self.slot_mut(MAIN)
         {

@@ -319,7 +319,7 @@ impl App for DateTimeApp {
         self.dialog_text = Some(ctx.text.clone());
         self.forms = ctx.forms();
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+            self.error_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         }
         let mut reply = self.dispatch(win, ev, ctx);
         let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());

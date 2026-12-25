@@ -138,8 +138,8 @@ use windows::Foreign;
 
 pub use access::{Reader, ReaderForm};
 pub use app::{
-    App, Caption, Child, Extended, Flyout, MAIN, Start, WinId, cover, reader_cancel_pointer,
-    reader_forms, reader_popup, window_id,
+    App, Caption, Child, Extended, Flyout, MAIN, Start, WinId, access_form_of, access_window,
+    cover, draw_form_of, draw_window, reader_cancel_pointer, reader_forms, reader_popup, window_id,
 };
 pub use clipboard::{
     CutId, CutMoved, clipboard_files_offered_here, clipboard_has_files, clipboard_has_image,
@@ -163,9 +163,9 @@ pub use heap::resident;
 pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 pub use input::caps_lock;
 pub use look::{
-    caption_fit, dark_theme, dialog_max_h, dialog_max_w, light_theme, session_dark,
-    set_dialog_room, set_session_dark, start_forms, start_px, start_text, start_text_size,
-    start_theme,
+    box_icon, caption_fit, dark_theme, dialog_max_h, dialog_max_w, light_theme, program_icon,
+    session_dark, set_dialog_room, set_session_dark, start_forms, start_icons, start_px,
+    start_text, start_text_size, start_theme,
 };
 #[doc(hidden)]
 pub use pastewait::{Held, PASTE_HOLD, PasteId, PasteWait};
@@ -472,6 +472,8 @@ struct Host {
     asked_drop: Option<Asked>,
     next_drop: u64,
     /// The file dialog's box ([`filebox`]) and the window of the dialog it is over.
+    /// What [`App::initial_size`] of a fixed main window answered last.
+    wanted: (i32, i32),
     file_box: Option<(WinId, Child)>,
     ticking: Vec<WinId>,
     /// For the threads of document portal calls (`reprisebus::filetransfer`).

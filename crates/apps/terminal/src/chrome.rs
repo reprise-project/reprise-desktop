@@ -287,7 +287,7 @@ impl Terminal {
                     return self.chrome_changed();
                 }
                 match (button, hit) {
-                    (BTN_MIDDLE, DocHit::Tab(i) | DocHit::Close(i)) => self.ask_close(i, ctx),
+                    (BTN_MIDDLE, DocHit::Tab(i) | DocHit::Close(i)) => self.ask_close(i),
                     (BTN_RIGHT, DocHit::Add) | (BTN_LEFT, DocHit::Menu) => {
                         self.open_menu((lay.strip.menu.x, lay.strip.menu.bottom()), ctx, false)
                     }
@@ -301,16 +301,12 @@ impl Terminal {
                 };
                 let changed = self.chrome_changed();
                 match press {
-                    Press::Close(i) if strip_hit(x, y) == DocHit::Close(i) => {
-                        self.ask_close(i, ctx)
-                    }
-                    Press::Add if strip_hit(x, y) == DocHit::Add => {
-                        self.new_tab(&Choice::Shell, ctx)
-                    }
+                    Press::Close(i) if strip_hit(x, y) == DocHit::Close(i) => self.ask_close(i),
+                    Press::Add if strip_hit(x, y) == DocHit::Add => self.new_tab(&Choice::Shell),
                     Press::Button(i)
                         if toolbar::hit(&self.w.chrome.bar, &lay.fit.rects, x, y) == Some(i) =>
                     {
-                        changed.and(self.button(i, ctx))
+                        changed.and(self.button(i))
                     }
                     _ => changed,
                 }
@@ -407,16 +403,16 @@ impl Terminal {
         }
     }
 
-    fn button(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+    fn button(&mut self, i: usize) -> Reply {
         match self.w.chrome.bar.items.get(i) {
-            Some(Item::Button { id, .. } | Item::DropButton { id, .. }) => self.act(id, ctx),
+            Some(Item::Button { id, .. } | Item::DropButton { id, .. }) => self.act(id),
             _ => Reply::none(),
         }
     }
 
-    fn act(&mut self, id: &str, ctx: &mut Ctx) -> Reply {
+    fn act(&mut self, id: &str) -> Reply {
         match id {
-            NEW => self.new_tab(&Choice::Shell, ctx),
+            NEW => self.new_tab(&Choice::Shell),
             COPY => self.copy(),
             PASTE => self.paste(),
             FIND => self.open_find(),
@@ -552,7 +548,7 @@ impl Terminal {
             PointerInput::Press { x, y, .. } => m.press(x, y, ctx),
             _ => Step::None,
         };
-        self.menu_step(step, ctx)
+        self.menu_step(step)
     }
 
     pub(crate) fn menu_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
@@ -560,10 +556,10 @@ impl Terminal {
             return Reply::none();
         };
         let step = m.key(k, ctx);
-        self.menu_step(step, ctx)
+        self.menu_step(step)
     }
 
-    fn menu_step(&mut self, step: Step<Pick>, ctx: &mut Ctx) -> Reply {
+    fn menu_step(&mut self, step: Step<Pick>) -> Reply {
         match step {
             Step::None => Reply::none(),
             Step::Redraw => Reply::redraw(),
@@ -571,10 +567,10 @@ impl Terminal {
             Step::Chosen(pick) => {
                 let closed = self.close_menu();
                 match pick {
-                    Some(Pick::Tab(c)) => closed.and(self.new_tab(&c, ctx)),
+                    Some(Pick::Tab(c)) => closed.and(self.new_tab(&c)),
                     Some(Pick::Open(target)) => closed.and(self.open_target(target)),
                     Some(Pick::Copy(uri)) => Reply { copy: Some(uri), ..closed },
-                    Some(Pick::Act(id)) => closed.and(self.act(id, ctx)),
+                    Some(Pick::Act(id)) => closed.and(self.act(id)),
                     None => closed,
                 }
             }

@@ -16,14 +16,12 @@ use reprisekit::controls::filedlg::{
 };
 use reprisekit::controls::form::{self, Arm};
 
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -87,9 +85,6 @@ struct Pick {
     kind: Kind,
     dlg: FileDlg,
     host: Host,
-    /// The renderer and the theme the message box is laid out and drawn with.
-    text: Rc<TextRenderer>,
-    forms: Theme,
     msg: Option<(MsgBox, Option<PathBuf>)>,
     out: Arc<Mutex<Output>>,
     /// The app opens the dialog when it likes, and it takes the keyboard: typing meant for
@@ -132,27 +127,20 @@ impl Pick {
         Reply::quit()
     }
 
-    fn dress_box(&mut self, ctx: &Ctx) {
-        self.text = ctx.text.clone();
-        self.forms = ctx.forms();
-    }
-
     fn message(
         &mut self,
         text: String,
         icon: &str,
         yes_no: bool,
         replace: Option<PathBuf>,
-        ctx: &mut Ctx,
     ) -> Reply {
         let (buttons, default) = if yes_no {
             (vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")], 1)
         } else {
             (vec![reprisekit::kit_tr!("ok")], 0)
         };
-        self.dress_box(ctx);
         let sound = repriseapp::sound::Event::of_box_icon(icon);
-        let b = MsgBox::ask(self.input.title.clone(), text, Some(ctx.box_icon(&[icon])))
+        let b = MsgBox::ask(self.input.title.clone(), text, Some(repriseapp::box_icon(&[icon])))
             .buttons(buttons, default)
             .sounding(sound)
             .armed();
@@ -178,15 +166,10 @@ impl Pick {
             }
             Decision::Confirm(p) => {
                 let text = reprisekit::kit_tr!("already-exists", path = p.display().to_string());
-                self.message(text, "dialog-warning", true, Some(p), ctx)
+                self.message(text, "dialog-warning", true, Some(p))
             }
-            Decision::Error(text) => self.message(text, "dialog-error", false, None, ctx),
+            Decision::Error(text) => self.message(text, "dialog-error", false, None),
         }
-    }
-
-    fn client(&self) -> Rect {
-        let (w, h) = self.dlg.client();
-        Rect::new(0, 0, w, h)
     }
 }
 
@@ -212,17 +195,16 @@ impl App for Pick {
         self.dlg.client()
     }
 
-    fn children(&self, _ctx: &Ctx) -> Vec<repriseapp::Child> {
-        self.msg.iter().map(|(m, _)| m.child(MSGBOX, &self.text, &self.forms)).collect()
+    fn children(&self, ctx: &Ctx) -> Vec<repriseapp::Child> {
+        self.msg.iter().map(|(m, _)| m.child(MSGBOX, &ctx.text, &ctx.forms())).collect()
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dress_box(ctx);
         if win == MSGBOX {
             let Some((m, replace)) = &mut self.msg else {
                 return Reply::none();
             };
-            return match m.event(&ev, &self.text, &self.forms) {
+            return match m.event(&ev, &ctx.text, &ctx.forms()) {
                 Outcome::None => Reply::none(),
                 Outcome::Redraw => Reply::redraw(),
                 Outcome::Closed(Some(0)) if replace.is_some() => {
@@ -286,16 +268,9 @@ impl App for Pick {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dress_box(ctx);
-        if win == MSGBOX {
-            if let Some((m, _)) = &self.msg {
-                m.draw(c, &self.forms, &self.text);
-            }
-            return;
+        if let Some((m, _)) = self.msg.as_ref().filter(|_| win == MSGBOX) {
+            m.draw(c, &ctx.forms(), &ctx.text);
         }
-        let r = self.client();
-        let forms = ctx.forms();
-        self.dlg.draw(c, &ctx.text, &forms.paint(), r, forms.fonts.size_px);
     }
 }
 
@@ -321,14 +296,9 @@ impl repriseapp::Extended for Pick {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        if win == MSGBOX {
-            if let Some((m, _)) = &self.msg {
-                m.access(tree, &self.text, &ctx.forms());
-            }
-            return;
+        if let Some((m, _)) = self.msg.as_ref().filter(|_| win == MSGBOX) {
+            m.access(tree, &ctx.text, &ctx.forms());
         }
-        let r = self.client();
-        self.dlg.access(tree, r, &ctx.text, ctx.forms().fonts.size_px);
     }
 }
 
@@ -372,7 +342,6 @@ pub fn run_dialog() {
         return;
     };
     let kind = input.kind.unwrap_or(Kind::Open);
-    let text = repriseapp::start_text();
     repriseapp::filedlg::remember_as(&input.app_id);
     let mut host = Host::default();
     host.exec_icon = input.exec_icon;
@@ -410,15 +379,13 @@ pub fn run_dialog() {
     }
     dlg.set_type_patterns(input.filters.iter().map(globs).collect());
     dlg.set_filter(input.filter);
-    add_choices(&mut dlg, &input.choices, &text, repriseapp::start_px());
+    add_choices(&mut dlg, &input.choices, &repriseapp::start_text(), repriseapp::start_px());
     let out = Arc::new(Mutex::new(Output::default()));
     repriseapp::run(Box::new(Pick {
         input,
         kind,
         dlg,
         host,
-        text,
-        forms: dialog::start_forms(),
         msg: None,
         out: out.clone(),
         arm: Arm::prompt(Instant::now()),
@@ -430,6 +397,8 @@ pub fn run_dialog() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::raster::Rect;
+    use reprisekit::theme::Theme;
     use std::path::Path;
 
     fn tmp() -> tempfile::TempDir {
@@ -540,8 +509,6 @@ mod tests {
             kind: Kind::Save,
             dlg,
             host,
-            text: TextRenderer::load(&forms.fonts).into(),
-            forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
             arm: Arm::prompt(Instant::now()),
@@ -559,47 +526,6 @@ mod tests {
             pick.out.lock().unwrap().paths,
             [t.join("new.txt").as_os_str().as_bytes().to_vec()]
         );
-    }
-
-    #[test]
-    fn the_replace_box_takes_the_running_interfaces_font_and_follows_a_change_of_it() {
-        use reprisekit::icontheme::{IconCache, IconTheme};
-        let dir = tmp();
-        let t = dir.path();
-        let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-        let mut ctx = repriseapp::Ctx::new(
-            glass.clone(),
-            TextRenderer::load(&glass.fonts).into(),
-            IconCache::new(IconTheme::load("hicolor", &[])),
-            repriseapp::Waker::noop(),
-        );
-        let forms = Theme::default();
-        let mut pick = Pick {
-            input: Input::default(),
-            kind: Kind::Save,
-            dlg: dlg(),
-            host: host(t),
-            text: TextRenderer::load(&forms.fonts).into(),
-            forms,
-            msg: None,
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::prompt(Instant::now()),
-        };
-        pick.accept(vec!["a.txt".into()], &mut ctx);
-        assert!(matches!(&pick.msg, Some((_, Some(p))) if *p == t.join("a.txt")));
-        assert!(Rc::ptr_eq(&pick.text, &ctx.text));
-        assert_eq!(pick.forms.fonts, ctx.forms().fonts);
-        ctx.theme = Theme::default();
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        let (w, h) = pick.children(&ctx)[0].size;
-        pick.draw(MSGBOX, &mut Canvas::new(w as u32, h as u32), &ctx);
-        assert!(Rc::ptr_eq(&pick.text, &ctx.text));
-        assert_eq!(pick.forms.fonts, ctx.forms().fonts);
-        ctx.theme = glass.clone();
-        ctx.text = TextRenderer::load(&glass.fonts).into();
-        pick.event(MSGBOX, Event::Tick, &mut ctx);
-        assert!(Rc::ptr_eq(&pick.text, &ctx.text));
-        assert_eq!(pick.forms.fonts, ctx.forms().fonts);
     }
 
     #[test]
@@ -623,14 +549,13 @@ mod tests {
             kind: Kind::Open,
             dlg,
             host,
-            text: TextRenderer::load(&forms.fonts).into(),
-            forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
             arm: Arm::prompt(Instant::now()),
         };
         let mut ctx = crate::dialog::test_ctx(100);
-        let (r, px) = (pick.client(), ctx.forms().fonts.size_px);
+        let (w, h) = pick.dlg.client();
+        let (r, px) = (Rect::new(0, 0, w, h), ctx.forms().fonts.size_px);
         let (x, y) = (r.y..r.y + r.height)
             .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
             .find(|&(x, y)| pick.dlg.hit(&ctx.text, px, r, x, y) == Some(filedlg::Hit::Cancel))
@@ -679,8 +604,6 @@ mod tests {
             kind: Kind::Open,
             dlg,
             host,
-            text: TextRenderer::load(&forms.fonts).into(),
-            forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
             arm: Arm::prompt(Instant::now()),

@@ -431,7 +431,7 @@ impl Terminal {
 
     /// Whether the Options sheet's shell field names no program, which leaves the sheet open on it
     /// under a box that says so.
-    fn refuses_shell(&mut self, ctx: &mut Ctx) -> bool {
+    fn refuses_shell(&mut self) -> bool {
         let Some(o) = self.options.as_mut().filter(|o| o.dirty()) else {
             return false;
         };
@@ -440,7 +440,7 @@ impl Terminal {
             return false;
         }
         let text = tr!("shell-refused", program = newtab::shown(&shell));
-        o.refuse_shell(text, ctx.box_icon(repriseapp::ERROR_ICON));
+        o.refuse_shell(text, repriseapp::box_icon(repriseapp::ERROR_ICON));
         true
     }
 
@@ -492,11 +492,11 @@ impl Terminal {
     }
 
     /// Whether there was anything to tell.
-    fn tell_all(&mut self, ctx: &mut Ctx) -> bool {
+    fn tell_all(&mut self) -> bool {
         let tells = std::mem::take(&mut self.tells);
         let told = !tells.is_empty();
         for text in tells {
-            self.tell(tr!("title"), text, ctx);
+            self.tell(tr!("title"), text);
         }
         told
     }
@@ -647,7 +647,7 @@ impl Terminal {
     }
 
     /// A new tab running `choice`, in the open tab's directory.
-    fn new_tab(&mut self, choice: &Choice, ctx: &mut Ctx) -> Reply {
+    fn new_tab(&mut self, choice: &Choice) -> Reply {
         let launch = newtab::launch(choice, &self.settings);
         let cwd = self.w.tabs.current().and_then(Tab::cwd);
         let opened = match self.w.caption {
@@ -659,7 +659,7 @@ impl Terminal {
             if *choice == Choice::Shell && launch.argv.is_some() {
                 said.push(tr!("start-shell-setting"));
             }
-            self.tell(tr!("title"), said.join("\n\n"), ctx)
+            self.tell(tr!("title"), said.join("\n\n"))
         })
     }
 
@@ -795,13 +795,13 @@ impl Terminal {
     }
 
     /// Close tab `i`, asking first while a program other than its shell runs there.
-    fn ask_close(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+    fn ask_close(&mut self, i: usize) -> Reply {
         let Some(t) = self.w.tabs.list.get(i) else {
             return Reply::none();
         };
         if t.busy() {
             let text = tr!("close-tab-text");
-            self.ask(Asking::Tab(t.pid()), text.into(), &tr!("close"), ctx);
+            self.ask(Asking::Tab(t.pid()), text.into(), &tr!("close"));
             return Reply::redraw();
         }
         self.close_tab(i)
@@ -818,14 +818,14 @@ impl Terminal {
 
     /// A close of the window at hand from outside it. A caption tab is a window of its own, so
     /// the compositor's close box, Alt+F4 and task button all close that one tab.
-    fn close_window(&mut self, ctx: &mut Ctx) -> Reply {
+    fn close_window(&mut self) -> Reply {
         if self.w.caption {
-            return self.ask_close(self.w.tabs.strip.open, ctx);
+            return self.ask_close(self.w.tabs.strip.open);
         }
         let busy = self.w.tabs.list.iter().filter(|t| t.busy()).count();
         if busy > 0 {
             let text = tr!("close-window-text", count = busy as i64);
-            self.ask(Asking::Window(self.cur), text.into(), &tr!("close"), ctx);
+            self.ask(Asking::Window(self.cur), text.into(), &tr!("close"));
             return Reply::redraw();
         }
         self.close_pane()
@@ -843,21 +843,22 @@ impl Terminal {
 
     /// Ask about `what` with `yes` beside Cancel, over the window at hand. A question equal to
     /// one up or waiting there is asked once.
-    fn ask(&mut self, what: Asking, text: Message, yes: &str, ctx: &mut Ctx) {
+    fn ask(&mut self, what: Asking, text: Message, yes: &str) {
         if self.w.asks.iter().any(|(_, k)| *k == what) {
             return;
         }
         let pastes = matches!(what, Asking::Paste { .. });
-        let b = MsgBox::warn(tr!("title"), text, Some(ctx.box_icon(repriseapp::WARNING_ICON)))
-            .buttons(vec![yes.into(), reprisekit::kit_tr!("cancel")], 0);
+        let b =
+            MsgBox::warn(tr!("title"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)))
+                .buttons(vec![yes.into(), reprisekit::kit_tr!("cancel")], 0);
         // Enter often follows a paste at once, and must not answer for it unread.
         let b = if pastes { b.armed() } else { b };
         self.w.asks.ask(b, what);
     }
 
     /// The error box `text`, over the window at hand.
-    fn tell(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
-        let shown = MsgBox::ask(title, text, Some(ctx.box_icon(repriseapp::ERROR_ICON)))
+    fn tell(&mut self, title: String, text: String) -> Reply {
+        let shown = MsgBox::ask(title, text, Some(repriseapp::box_icon(repriseapp::ERROR_ICON)))
             .sounding(repriseapp::sound::Event::Error);
         let sheet = self.options.as_ref().filter(|_| self.options_on == self.cur);
         match sheet.map(Options::front) {
@@ -1016,14 +1017,14 @@ impl Terminal {
 
     /// Paste `text` into the open tab; one holding a line end asks first while the program has
     /// bracketed paste off, since each line would run as it arrives.
-    fn paste_text(&mut self, text: String, ctx: &mut Ctx) -> Reply {
+    fn paste_text(&mut self, text: String) -> Reply {
         let Some(tab) = self.w.tabs.current() else {
             return Reply::none();
         };
         let bracketed = tab.mode().contains(TermMode::BRACKETED_PASTE);
         if self.settings.confirm_multiline_paste && !bracketed && text.contains(['\n', '\r']) {
             let (pid, question) = (tab.pid(), paste_question(&text));
-            self.ask(Asking::Paste { pid, text }, question, &tr!("paste-yes"), ctx);
+            self.ask(Asking::Paste { pid, text }, question, &tr!("paste-yes"));
             return Reply::redraw();
         }
         tab.scroll(Scroll::Bottom);
@@ -1055,8 +1056,8 @@ impl Terminal {
 
     fn shortcut(&mut self, s: Shortcut, ctx: &mut Ctx) -> Reply {
         match s {
-            Shortcut::NewTab => self.new_tab(&Choice::Shell, ctx),
-            Shortcut::CloseTab => self.ask_close(self.w.tabs.strip.open, ctx),
+            Shortcut::NewTab => self.new_tab(&Choice::Shell),
+            Shortcut::CloseTab => self.ask_close(self.w.tabs.strip.open),
             Shortcut::NextTab | Shortcut::PrevTab if self.w.caption => {
                 Reply { raise: self.sibling(s == Shortcut::PrevTab), ..Default::default() }
             }
@@ -1343,7 +1344,7 @@ impl App for Terminal {
                 Event::Wake => self.quit(),
                 _ => Reply::none(),
             };
-            self.tell_all(ctx);
+            self.tell_all();
             return reply;
         }
         let reloaded = match ev {
@@ -1354,7 +1355,7 @@ impl App for Terminal {
         let mut reply = self.route(win, ev, ctx);
         reply.copy_primary = reply.copy_primary.or(self.primary.take());
         self.take_failed();
-        let told = self.tell_all(ctx);
+        let told = self.tell_all();
         match reloaded || told {
             true => reply.and(Reply::redraw_all()),
             false => reply,
@@ -1548,12 +1549,10 @@ impl Terminal {
         match ev {
             Event::Key(k) => self.key(&k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
-            Event::Pasted(text) | Event::PastedPrimary(text) => {
-                self.paste_text(text.to_string(), ctx)
-            }
+            Event::Pasted(text) | Event::PastedPrimary(text) => self.paste_text(text.to_string()),
             Event::DragEnter { .. } => Reply::drag_accept(drop::enter(&ev)),
             Event::DragDrop { data, action, .. } => {
-                let reply = Reply { raise: Some(win), ..self.paste_text(drop::typed(&data), ctx) };
+                let reply = Reply { raise: Some(win), ..self.paste_text(drop::typed(&data)) };
                 drop::answered(reply, action)
             }
             Event::Focus(f) => {
@@ -1562,8 +1561,8 @@ impl Terminal {
             }
             Event::Blink if self.w.focused && self.settings.blink => Reply::redraw(),
             Event::Tick => self.bar_tick().and(self.tip_tick()).and(self.fg_tick()),
-            Event::CloseRequest => self.close_window(ctx),
-            Event::StartFailed { title, text } => self.tell(title, text, ctx),
+            Event::CloseRequest => self.close_window(),
+            Event::StartFailed { title, text } => self.tell(title, text),
             Event::Resized => {
                 if !ctx.maximized && !ctx.at_pick {
                     self.window = Some(ctx.size);
@@ -1613,7 +1612,7 @@ impl Terminal {
         } else {
             let input = sheet_input(&mut o.sheet, &ev, ctx);
             if matches!(input, Some(propsheet::Event::Ok | propsheet::Event::Apply))
-                && self.refuses_shell(ctx)
+                && self.refuses_shell()
             {
                 return Reply::redraw_all();
             }

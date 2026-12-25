@@ -727,7 +727,7 @@ impl App for Notes {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.follow(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         }
         let named = matches!(
             ev,

@@ -165,7 +165,7 @@ fn bytes(pixels: &[u32]) -> Vec<u8> {
 fn draw(app: &mut dyn App, win: WinId, c: &mut Canvas, ctx: &mut Ctx) -> (Drawn, Moving) {
     app.follow_scale(win, c.scale(), ctx);
     c.set_caret_on(ctx.caret_on);
-    ctx.at_scale(c.scale(), |ctx| app.draw(win, c, ctx));
+    ctx.at_scale(c.scale(), |ctx| crate::draw_window(app, win, c, ctx));
     c.take_tip();
     c.take_offer();
     c.take_damage();

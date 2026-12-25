@@ -166,7 +166,7 @@ impl Viewer {
         if files.len() < 2 && others.is_empty() {
             return self.remove(files, ctx);
         }
-        let icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+        let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         let b = MsgBox::warn(tr!("title"), ask_text(&files, &others), icon).yes_no(0);
         self.asks.ask(b, files);
         Reply::redraw_all()

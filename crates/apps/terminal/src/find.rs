@@ -192,7 +192,7 @@ impl Terminal {
         Reply { copy_primary: selected, ..Reply::redraw_all() }
     }
 
-    fn find_next(&mut self, ctx: &mut Ctx) -> Reply {
+    fn find_next(&mut self) -> Reply {
         let Some((_, form)) = &self.find else {
             return Reply::none();
         };
@@ -201,7 +201,7 @@ impl Terminal {
         let found = self.w.tabs.current().is_some_and(|t| t.find(&q.text, q.match_case, !q.up));
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
             let text = reprisekit::kit_tr!("find-not-found", text = q.text.as_str());
-            let icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
+            let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
             self.w.asks.ask(MsgBox::ask(tr!("title"), text, icon), Asking::NotFound);
         }
         self.w.snap.dirty.fill(true);
@@ -214,7 +214,7 @@ impl Terminal {
         };
         match dialog_input(form, &ev, ctx) {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
-            form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(ctx),
+            form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(),
             form::Event::Changed(finddlg::QUERY) => {
                 form.set_enabled(finddlg::FIND_NEXT, !form.edit_text(finddlg::QUERY).is_empty());
                 Reply::redraw()

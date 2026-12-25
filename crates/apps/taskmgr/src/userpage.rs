@@ -158,10 +158,13 @@ impl TaskMgr {
                 session = job.id.as_str()
             ),
         };
-        let b =
-            MsgBox::warn(tr!("warning-title"), text, Some(ctx.box_icon(repriseapp::WARNING_ICON)))
-                .yes_no(1)
-                .shielded(asks_admin);
+        let b = MsgBox::warn(
+            tr!("warning-title"),
+            text,
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+        )
+        .yes_no(1)
+        .shielded(asks_admin);
         self.asks.ask(b, Ask::LogOff(job));
         Reply::redraw()
     }
@@ -171,7 +174,7 @@ impl TaskMgr {
         (self.users.run_job)(job, self.users_post(ctx));
     }
 
-    pub(crate) fn user_msgs(&mut self, ctx: &mut Ctx) {
+    pub(crate) fn user_msgs(&mut self) {
         let got: Vec<Msg> = self.users.rx.try_iter().collect();
         let mut reread = false;
         for m in got {
@@ -188,7 +191,7 @@ impl TaskMgr {
                             Verb::LogOff => tr!("log-off-failed", user = user, why = why),
                             Verb::Disconnect => tr!("disconnect-failed", user = user, why = why),
                         };
-                        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+                        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
                         self.errors.show(&tr!("title"), text, icon);
                     }
                     reread = true;

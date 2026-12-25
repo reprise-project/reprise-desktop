@@ -399,9 +399,9 @@ impl Notepad {
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
+            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
             self.app_icon = ctx.icons.get("accessories-text-editor", 32);
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         }
         for (b, ask) in self.asks.iter_mut() {
             if b.fields.icon.is_none() {

@@ -376,8 +376,8 @@ impl Paint {
         self.follow(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.app_icon = ctx.icons.get("reprise-paint", 32);
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
         }
         for (b, what) in self.prompt.iter_mut() {
             if b.fields.icon.is_none() {

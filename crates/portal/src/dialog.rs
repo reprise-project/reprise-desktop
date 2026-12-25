@@ -508,8 +508,8 @@ impl App for Prompt {
         crate::APP_ID.into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        start_forms().text.size(self.size)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(self.size)
     }
 
     fn start(&mut self, waker: Waker) -> repriseapp::Start {
@@ -545,14 +545,11 @@ impl App for Prompt {
                     None => Reply::none(),
                 }
             }
-            // A text size change: a fixed window takes only the size it is asked for, held to the
-            // work area.
             Event::Resized => {
-                let forms = ctx.forms();
                 if let Some(fit) = &mut self.fit {
                     formscroll::refit(fit, &mut self.form, ctx);
                 }
-                Reply { size: Some(forms.text.size(self.size)), redraw: true, ..Default::default() }
+                Reply::redraw()
             }
             ev => {
                 let bars =
@@ -685,38 +682,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_text_size_change_resizes_a_prompt_to_its_grown_size() {
-        let size = (360, 140);
-        let mut p = Prompt {
-            title: "Allow?".into(),
-            size,
-            form: Form::new(Vec::new()),
-            icon: None,
-            window_icon: None,
-            accept: "allow",
-            cancel: "deny",
-            on_accept: Box::new(|_| true),
-            on_cancel: Box::new(|_, _| {}),
-            parent: None,
-            modal: false,
-            others: Vec::new(),
-            on_change: None,
-            job: None,
-            fit: None,
-            on_token: None,
-            asked_by: None,
-            answered: false,
-        };
-        let mut ctx = test_ctx(175);
-        let reply = p.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        let want = ctx.forms().text.size(size);
-        assert_ne!(want, size);
-        assert_eq!(reply.size, Some(want), "the fixed window asks for its 175% size");
-        let reply = p.event(repriseapp::MAIN, Event::Resized, &mut test_ctx(100));
-        assert_eq!(reply.size, Some(size), "and its own size back at 100%");
-    }
-
-    #[test]
     fn a_prompts_job_runs_off_its_ui_thread_and_lands_on_the_next_wake() {
         let ui = std::thread::current().id();
         let mut p = Prompt {
@@ -742,6 +707,8 @@ pub(crate) mod tests {
             asked_by: None,
             answered: false,
         };
+        let large = test_ctx(175);
+        assert_eq!(p.initial_size(&large), large.forms().text.size(p.size), "the buttons fit");
         let mut ctx = test_ctx(100);
         assert!(!p.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw);
         p.start(Waker::noop());

@@ -768,9 +768,9 @@ impl Viewer {
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.trash_icon = Some(ctx.box_icon(&["user-trash-full"]));
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
-            self.question_icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
+            self.trash_icon = Some(repriseapp::box_icon(&["user-trash-full"]));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
+            self.question_icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
             self.app_icon = ctx.icons.get("image-x-generic", 32);
         }
         self.host.icons.prime(&mut ctx.icons);

@@ -224,7 +224,7 @@ impl Host {
         let Some(win) = self.drag_out.as_ref().map(|o| o.win) else {
             return;
         };
-        self.ctx.icons.set_scale(scale);
+        self.set_icon_scale(scale);
         let image = self.app.drag_image(win, scale, &mut self.ctx);
         if let Some(image) = image.filter(|i| i.scale() == scale)
             && let Some((buffer, pool)) = icon_buffer(&image, &self.shm)

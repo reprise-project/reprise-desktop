@@ -1004,7 +1004,7 @@ impl SchedTasks {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.list.view.rows.icon = ctx.icons.get(ICON, 16);
             self.big_icon = ctx.icons.get(ICON, 32);
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
             self.browse_host.icons.prime(&mut ctx.icons);
         }
     }
