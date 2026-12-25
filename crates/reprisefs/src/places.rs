@@ -498,17 +498,7 @@ pub fn fs_name(fs: &str) -> &str {
 /// The mount point of `points` ([`mount_table`]'s) that `path` lies under, by its name alone: `..`
 /// is folded away and no link is followed, so nothing waits on a mount. `/` when none is.
 pub fn mount_point_of(points: &[PathBuf], path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut named = PathBuf::from("/");
-    for c in path.components() {
-        match c {
-            Component::Normal(n) => named.push(n),
-            Component::ParentDir => {
-                named.pop();
-            }
-            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
-        }
-    }
+    let named = Path::new("/").join(crate::ops::lexical(path));
     (points.iter())
         .filter(|m| named.starts_with(m))
         .max_by_key(|m| m.components().count())
@@ -721,9 +711,7 @@ fn is_network_fs(fs: &str) -> bool {
             | "ncpfs"
             | "afp"
             | "lustre"
-    ) || matches!(
-        fs,
-        "fuse.sshfs"
+            | "fuse.sshfs"
             | "fuse.davfs"
             | "fuse.davfs2"
             | "fuse.gvfsd-fuse"
@@ -732,7 +720,6 @@ fn is_network_fs(fs: &str) -> bool {
             | "fuse.curlftpfs"
             | "fuse.smbnetfs"
             | "smbfs"
-            | "lustre"
             | "beegfs"
     )
 }
@@ -745,11 +732,7 @@ pub struct Drive {
     pub label: Option<String>,
     pub removable: bool,
     pub optical: bool,
-    pub total: u64,
-    /// What an unprivileged caller may still use.
-    pub free: u64,
-    /// What files take, a file system's reserve for the root user not counted.
-    pub used: u64,
+    pub space: Space,
     /// Another plugged-in drive in its list has the same label or kind ([`mark_twins`]).
     pub twin: bool,
 }
@@ -851,9 +834,7 @@ impl Drive {
             label: Some(share.name.clone()),
             removable: false,
             optical: false,
-            total: 0,
-            free: 0,
-            used: 0,
+            space: Space::default(),
             twin: false,
         }
     }
@@ -917,8 +898,7 @@ pub fn drive_at(mount: &Path) -> Option<Drive> {
     let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
     // Only this drive is asked for its space: another may be asleep or not answering.
     let mut d = drive_at_in(&mounts, mount, &sys_removable, &disk_label, &|_| Space::default())?;
-    let space = statvfs_space(mount).unwrap_or_default();
-    (d.total, d.free, d.used) = (space.total, space.free, space.used);
+    d.space = statvfs_space(mount).unwrap_or_default();
     Some(d)
 }
 
@@ -938,7 +918,6 @@ fn drive_at_in(
         .map(|(device, _, fs)| (mount_device(device), fs))
         .last()
         .filter(|_| in_media(mount))?;
-    let Space { total, free, used } = stat(mount);
     Some(Drive {
         mount: mount.to_path_buf(),
         label: labels(&device),
@@ -946,9 +925,7 @@ fn drive_at_in(
         optical: fs == "iso9660" || fs == "udf",
         fs,
         removable: true,
-        total,
-        free,
-        used,
+        space: stat(mount),
         twin: false,
     })
 }
@@ -1003,14 +980,12 @@ fn sys_removable(basename: &str) -> bool {
 }
 
 /// The disk that owns `basename`: the parent of the `/sys/class/block/<basename>`
-/// link target, `block` itself for a whole disk. Without `/sys`, [`disk_name`].
+/// link target, `block` itself for a whole disk.
 fn resolve_disk(basename: &str) -> String {
-    match std::fs::read_link(format!("/sys/class/block/{basename}")) {
-        Ok(target) => match target.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
-            Some(name) if name != "block" => name.to_string(),
-            _ => basename.to_string(),
-        },
-        Err(_) => disk_name(basename),
+    let target = std::fs::read_link(format!("/sys/class/block/{basename}")).unwrap_or_default();
+    match target.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
+        Some(name) if name != "block" => name.to_string(),
+        _ => basename.to_string(),
     }
 }
 
@@ -1096,23 +1071,6 @@ pub fn statvfs_space(path: &Path) -> Option<Space> {
     }
 }
 
-/// `basename` with its partition number stripped (`sda2` -> `sda`,
-/// `nvme0n1p2` -> `nvme0n1`). A whole disk ending in a digit (`sr0`) reads as
-/// a partition, safe only because optical drives never reach `sys_removable`.
-fn disk_name(basename: &str) -> String {
-    if let Some(p_idx) = basename.rfind('p') {
-        let (head, tail) = basename.split_at(p_idx);
-        let tail = &tail[1..];
-        if !tail.is_empty()
-            && tail.bytes().all(|b| b.is_ascii_digit())
-            && head.bytes().next_back().is_some_and(|b| b.is_ascii_digit())
-        {
-            return head.to_string();
-        }
-    }
-    basename.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
-}
-
 /// True for a device or file system Computer does not show: loopback,
 /// ramdisk, zram and network-block devices, and squashfs, overlay, tmpfs and fuse mounts.
 /// `fuseblk` is a disk driven through FUSE (ntfs-3g, exfat-fuse) and is shown.
@@ -1184,18 +1142,14 @@ pub fn drives_from(
             sys_removable(basename)
         };
         let mount = mount_path(mount_raw);
-        let Space { total, free, used } = stat(&mount);
-        let label = labels(&device);
         out.push(Drive {
+            space: stat(&mount),
             mount,
+            label: labels(&device),
             device,
             fs,
-            label,
             removable,
             optical,
-            total,
-            free,
-            used,
             twin: false,
         });
     }
@@ -1203,7 +1157,6 @@ pub fn drives_from(
     if !out.iter().any(|d| d.mount == Path::new("/"))
         && let Some((device, fs)) = root_of(mounts)
     {
-        let Space { total, free, used } = stat(Path::new("/"));
         out.insert(
             0,
             Drive {
@@ -1214,9 +1167,7 @@ pub fn drives_from(
                 // Nothing backing a root filesystem is removable.
                 removable: false,
                 optical: false,
-                total,
-                free,
-                used,
+                space: stat(Path::new("/")),
                 twin: false,
             },
         );
@@ -1446,9 +1397,7 @@ mod tests {
             label: None,
             removable: false,
             optical: false,
-            total: 0,
-            free: 0,
-            used: 0,
+            space: Space::default(),
             twin: false,
         };
         assert_eq!(d.name(), "Local Disk (/)");
@@ -1624,8 +1573,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert_eq!(ds[1].mount, PathBuf::from("/run/media/u/DVD"));
         assert!(ds[1].optical);
         assert!(ds[1].removable);
-        assert_eq!(ds[1].total, 100);
-        assert_eq!(ds[1].free, 40);
+        assert_eq!((ds[1].space.total, ds[1].space.free), (100, 40));
     }
 
     #[test]
@@ -1700,7 +1648,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         };
         let img = at("/run/media/u/IMG").expect("the image");
         assert_eq!((img.device.as_str(), img.fs.as_str()), ("/dev/loop0", "vfat"));
-        assert!(img.removable && (img.total, img.free) == (64, 16));
+        assert!(img.removable && (img.space.total, img.space.free) == (64, 16));
         assert_eq!(at("/").map(|d| d.device), Some("/dev/sda1".into()));
         assert_eq!(at("/snap/core/1"), None);
         assert_eq!(at("/run/media/u"), None);
@@ -1734,7 +1682,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert_eq!(ds[0].device, "overlay");
         assert_eq!(ds[0].fs, "overlay");
         assert!(!ds[0].removable && !ds[0].optical);
-        assert_eq!((ds[0].total, ds[0].free, ds[0].used), (100, 40, 50));
+        assert_eq!(ds[0].space, Space { total: 100, free: 40, used: 50 });
 
         let ds =
             drives_from("srv:/root / nfs4 rw 0 0\n", &|_| false, &|_| None, &|_| Space::default());
@@ -1813,13 +1761,6 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         std::fs::write(&table, text).unwrap();
         let mut drives = MountedDrives::at(table, vec![root.clone()]);
         assert_eq!(drives.current(), [root.join("STICK")]);
-    }
-
-    #[test]
-    fn disk_name_strips_common_partition_suffixes() {
-        assert_eq!(disk_name("sda2"), "sda");
-        assert_eq!(disk_name("nvme0n1p2"), "nvme0n1");
-        assert_eq!(disk_name("mmcblk0p1"), "mmcblk0");
     }
 
     #[test]

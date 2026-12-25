@@ -14,9 +14,7 @@ fn computer_lists_the_cached_drives() {
         label: Some("STICK".into()),
         removable: true,
         optical: false,
-        total: 1000,
-        free: 500,
-        used: 0,
+        space: Default::default(),
         twin: false,
     }];
 
@@ -89,9 +87,7 @@ fn computer_sorts_within_its_groups() {
         label: Some(label.into()),
         removable,
         optical: false,
-        total: 1000,
-        free: 500,
-        used: 0,
+        space: Default::default(),
         twin: false,
     };
     ex.drives = vec![drive("/run/media/u/STICK", "AAA", true), drive("/", "AAB", false)];
@@ -160,9 +156,7 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
         label: Some("STICK".into()),
         removable: false,
         optical: false,
-        total: 1000,
-        free: 500,
-        used: 0,
+        space: Default::default(),
         twin: false,
     }];
     let snap = Snapshot {
@@ -653,9 +647,7 @@ fn computer_in_the_folders_tree_holds_home_and_the_drives_across_a_stick_mount_a
         label: Some("STICK".into()),
         removable: true,
         optical: false,
-        total: 1 << 30,
-        free: 1 << 29,
-        used: 0,
+        space: Default::default(),
         twin: false,
     });
     let places = |ds: &[reprisefs::places::Drive]| -> Vec<Place> {
@@ -683,9 +675,7 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
         label: Some("STICK".into()),
         removable: true,
         optical: false,
-        total: 1 << 30,
-        free: 1 << 29,
-        used: 0,
+        space: Default::default(),
         twin: false,
     });
     ex.run(Command::AddressFocus, &mut ctx);
@@ -1079,9 +1069,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
         label: Some("STICK".into()),
         removable: true,
         optical: false,
-        total: 1 << 30,
-        free: 1 << 29,
-        used: 0,
+        space: Default::default(),
         twin: false,
     });
     ex.drives_read("plugged".into(), plugged, &mut ctx);
@@ -1174,9 +1162,7 @@ fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places:
         label: None,
         removable,
         optical: false,
-        total: 0,
-        free: 0,
-        used: 0,
+        space: Default::default(),
         twin: false,
     }
 }

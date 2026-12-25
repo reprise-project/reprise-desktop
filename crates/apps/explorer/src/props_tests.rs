@@ -2549,9 +2549,7 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
         label: Some("STICK".into()),
         removable: true,
         optical: false,
-        total: 64 << 20,
-        free: 44 << 20,
-        used: 16 << 20,
+        space: reprisefs::places::Space { total: 64 << 20, free: 44 << 20, used: 16 << 20 },
         twin: false,
     };
     let f = crate::props_dialog::drive_facts(&d);
@@ -2563,7 +2561,7 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
     assert_eq!(f.space, (16 << 20, 64 << 20));
     assert_eq!(f.device, "/dev/sdb1");
 
-    let unread = reprisefs::places::Drive { total: 0, free: 0, ..d };
+    let unread = reprisefs::places::Drive { space: Default::default(), ..d };
     let f = crate::props_dialog::drive_facts(&unread);
     assert_eq!([f.used, f.free, f.capacity], ["", "", ""], "no size, no space rows");
 }
@@ -2697,9 +2695,7 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
         label: None,
         removable: true,
         optical: false,
-        total: 64 << 20,
-        free: 60 << 20,
-        used: 4 << 20,
+        space: reprisefs::places::Space { total: 64 << 20, free: 60 << 20, used: 4 << 20 },
         twin: false,
     };
 
@@ -2749,9 +2745,7 @@ pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Pro
         label: Some(label.into()),
         removable: true,
         optical: false,
-        total: 0,
-        free: 0,
-        used: 0,
+        space: Default::default(),
         twin: false,
     };
     p.caption = drive.name();

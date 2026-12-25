@@ -242,17 +242,17 @@ pub fn bin_facts(info: &FileInfo, t: Option<&Trashed>, is_12h: bool) -> fileshee
 /// reserve for the root user is in neither. Free is cut ([`format_size_floor`]) so it never reads
 /// as more room than there is.
 pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
-    let size = |n: u64, format: fn(u64) -> String| match d.total {
+    let size = |n: u64, format: fn(u64) -> String| match d.space.total {
         0 => String::new(),
         _ => format(n),
     };
     filesheet::DriveFacts {
         type_name: d.kind().label(),
         file_system: reprisefs::places::fs_name(&d.fs).to_string(),
-        used: size(d.used, format_size),
-        free: size(d.free, format_size_floor),
-        capacity: size(d.total, format_size),
-        space: (d.used, d.total),
+        used: size(d.space.used, format_size),
+        free: size(d.space.free, format_size_floor),
+        capacity: size(d.space.total, format_size),
+        space: (d.space.used, d.space.total),
         device: d.device.clone(),
         eject: false,
         label: None,

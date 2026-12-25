@@ -669,12 +669,7 @@ impl Explorer {
     /// the scan names a disk image by what UDisks2 knows of it and marks drives sharing a name.
     fn listed_drive(&self, d: &reprisefs::places::Drive) -> reprisefs::places::Drive {
         match self.drives.iter().find(|o| o.mount == d.mount) {
-            Some(listed) => reprisefs::places::Drive {
-                total: d.total,
-                free: d.free,
-                used: d.used,
-                ..listed.clone()
-            },
+            Some(listed) => reprisefs::places::Drive { space: d.space, ..listed.clone() },
             None => d.clone(),
         }
     }

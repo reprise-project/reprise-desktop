@@ -1266,7 +1266,7 @@ fn drive_item(d: &Drive) -> Item {
         exec: false,
         program: None,
         hidden: false,
-        size: d.total,
+        size: d.space.total,
         modified: None,
         mime: None,
         kind: d.kind().label(),
