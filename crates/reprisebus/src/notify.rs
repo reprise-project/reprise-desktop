@@ -119,9 +119,10 @@ pub enum Event {
 /// The server's events for the balloons `conn` sent, only from its current owner (see
 /// [`crate::owner_signals`]). Poll it continuously.
 pub async fn events(conn: &zbus::Connection) -> BoxStream<'static, Event> {
-    let rules = ["ActionInvoked", "ActivationToken", "NotificationClosed"];
-    let rules = rules.map(|member| crate::On::signal(PATH, NAME, member));
-    let signals = crate::owner_signals(conn, NAME, &rules).await;
+    // One rule for the whole interface keeps a token ahead of the click it belongs to: each rule
+    // has a queue of its own.
+    let on = crate::On::signal(PATH, NAME, "");
+    let signals = crate::owner_signals(conn, NAME, &[on]).await;
     signals
         .filter_map(|s| {
             std::future::ready(match s {
@@ -187,6 +188,8 @@ mod tests {
     use crate::testbus::{bus_with_no_services, connect, serve};
     use std::sync::{Arc, Mutex};
 
+    const PEER: &str = "org.freedesktop.DBus.Peer";
+
     type Sent = Arc<Mutex<Vec<(String, Vec<String>)>>>;
 
     struct Server(Sent);
@@ -242,10 +245,28 @@ mod tests {
             let emitter = zbus::object_server::SignalEmitter::new(&server, PATH)
                 .unwrap()
                 .set_destination(zbus::names::BusName::try_from(to).unwrap());
-            emitter.emit(NAME, "ActionInvoked", &(41u32, "connect")).await.unwrap();
+            let send_token = async |id: u32, token: &str| {
+                emitter.emit(NAME, "ActivationToken", &(id, token)).await.unwrap();
+            };
+            let click = async |id: u32, key: &str| {
+                emitter.emit(NAME, "ActionInvoked", &(id, key)).await.unwrap();
+            };
+            let token = |id, token: &str| Some(Event::Token { id, token: token.into() });
+            let invoked = |id, key: &str| Some(Event::Invoked { id, key: key.into() });
+            send_token(41, "first").await;
+            assert_eq!(events.next().await, token(41, "first"));
+            // The click comes once the reader waits for it, as it does on a desktop.
+            assert_eq!(futures_lite::future::poll_once(events.next()).await, None);
+            click(41, "connect").await;
+            assert_eq!(events.next().await, invoked(41, "connect"));
+            send_token(42, "second").await;
+            click(42, "default").await;
             emitter.emit(NAME, "NotificationClosed", &(41u32, 2u32)).await.unwrap();
-            let invoked = Event::Invoked { id: 41, key: "connect".into() };
-            assert_eq!(events.next().await, Some(invoked));
+            // Its reply comes behind the signals: all three wait when the first is read.
+            let ping = client.call_method(Some(NAME), PATH, Some(PEER), "Ping", &());
+            ping.await.unwrap();
+            assert_eq!(events.next().await, token(42, "second"), "a token before its click");
+            assert_eq!(events.next().await, invoked(42, "default"));
             assert_eq!(events.next().await, Some(Event::Closed(41)));
         });
         let sent = sent.lock().unwrap();
