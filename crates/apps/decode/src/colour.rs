@@ -3,51 +3,16 @@
 //! `intensity_target` nits as sRGB's white.
 
 use jxl::api::{JxlColorEncoding, JxlPrimaries, JxlTransferFunction, JxlWhitePoint};
+use moxcms::{ColorProfile, DataColorSpace, ToneCurveEvaluator, ToneReprCurve};
 
 use crate::Refused;
 
-#[derive(Clone)]
+/// A sample's linear value from its encoded one, both 0 to 1.
+type IccCurve = Box<dyn ToneCurveEvaluator + Send + Sync>;
+
 enum Curve {
     Named(JxlTransferFunction),
     Icc(IccCurve),
-}
-
-/// A sample's linear value from its encoded one, both 0 to 1.
-#[derive(Clone)]
-enum IccCurve {
-    Gamma(f64),
-    /// An ICC `para` curve: its function type (0 to 4) and parameters g, a, b, c, d, e, f.
-    Parametric(u16, [f64; 7]),
-    /// Linear values evenly spaced over the encoded range.
-    Table(Vec<f32>),
-}
-
-impl IccCurve {
-    fn eval(&self, v: f64) -> f64 {
-        match self {
-            IccCurve::Gamma(g) => v.powf(*g),
-            IccCurve::Parametric(kind, [g, a, b, c, d, e, f]) => {
-                let power = |v: f64| (a * v + b).max(0.0).powf(*g);
-                match kind {
-                    0 => v.powf(*g),
-                    1 if v >= -b / a => power(v),
-                    1 => 0.0,
-                    2 if v >= -b / a => power(v) + c,
-                    2 => *c,
-                    3 if v >= *d => power(v),
-                    3 => c * v,
-                    _ if v >= *d => power(v) + e,
-                    _ => c * v + f,
-                }
-            }
-            IccCurve::Table(t) => {
-                let at = v.clamp(0.0, 1.0) * (t.len() - 1) as f64;
-                let i = (at as usize).min(t.len() - 2);
-                let w = (at - i as f64) as f32;
-                f64::from(t[i] * (1.0 - w) + t[i + 1] * w)
-            }
-        }
-    }
 }
 
 pub struct ToSrgb {
@@ -106,22 +71,20 @@ impl ToSrgb {
 
     /// None for a profile about sRGB and for one this cannot read, as with a curve per channel.
     pub fn icc(profile: &[u8]) -> Result<Option<ToSrgb>, Refused> {
-        let Some((colorants, curve)) = icc_rgb(profile) else {
+        let Some((matrix, curve)) = icc_rgb(profile) else {
             return Ok(None);
         };
-        let matrix = from_d50(&colorants);
-        let srgb_curve = (0..=16).all(|i| {
-            let v = f64::from(i) / 16.0;
-            let want = to_linear(&JxlTransferFunction::SRGB, v as f32, 1.0);
-            (curve.eval(v) - f64::from(want)).abs() < 0.002
+        let srgb_curve = (0..=16u8).all(|i| {
+            let v = f32::from(i) / 16.0;
+            let want = to_linear(&JxlTransferFunction::SRGB, v, 1.0);
+            (curve.evaluate_value(v) - want).abs() < 0.002
         });
-        let identity = matrix.as_ref().is_none_or(|m| {
-            (0..3).all(|i| (0..3).all(|j| (m[i][j] - f32::from(u8::from(i == j))).abs() < 0.01))
-        });
+        let identity = (0..3)
+            .all(|i| (0..3).all(|j| (matrix[i][j] - f32::from(u8::from(i == j))).abs() < 0.01));
         if srgb_curve && identity {
             return Ok(None);
         }
-        ToSrgb::with(Curve::Icc(curve), matrix, None, 1.0)
+        ToSrgb::with(Curve::Icc(curve), Some(matrix), None, 1.0)
     }
 
     fn with(
@@ -178,7 +141,7 @@ fn linear_table(curve: &Curve, max: u16, intensity_target: f32) -> Result<Vec<f3
         let v = f32::from(v) / top;
         match curve {
             Curve::Named(tf) => to_linear(tf, v, intensity_target),
-            Curve::Icc(c) => c.eval(f64::from(v)) as f32,
+            Curve::Icc(c) => c.evaluate_value(v),
         }
     }));
     Ok(linear)
@@ -217,25 +180,12 @@ fn to_linear(tf: &JxlTransferFunction, v: f32, intensity_target: f32) -> f32 {
     l as f32
 }
 
-/// ICC's PCS white, D50.
-const D50: (f32, f32) = (0.3457, 0.3585);
-
 /// White is adapted to D65 by Bradford; None for degenerate primaries.
 fn to_srgb_matrix(primaries: &JxlPrimaries, white: &JxlWhitePoint) -> Option<[[f32; 3]; 3]> {
-    let src = rgb_to_xyz(primaries.to_xy_coords(), white.to_xy_coords())?;
-    to_srgb(&src, white.to_xy_coords())
-}
-
-/// The matrix from linear RGB with ICC `colorants` (XYZ, adapted to D50) to linear sRGB.
-fn from_d50(colorants: &[[f64; 3]; 3]) -> Option<[[f32; 3]; 3]> {
-    to_srgb(colorants, D50)
-}
-
-/// The matrix from linear RGB whose XYZ is `to_xyz` under white `white` to linear sRGB.
-fn to_srgb(to_xyz: &[[f64; 3]; 3], white: (f32, f32)) -> Option<[[f32; 3]; 3]> {
-    let d65 = JxlWhitePoint::D65.to_xy_coords();
+    let (white, d65) = (white.to_xy_coords(), JxlWhitePoint::D65.to_xy_coords());
+    let src = rgb_to_xyz(primaries.to_xy_coords(), white)?;
     let srgb = rgb_to_xyz(JxlPrimaries::SRGB.to_xy_coords(), d65)?;
-    let m = mul(&invert(&srgb)?, &mul(&adapt(white, d65)?, to_xyz));
+    let m = mul(&invert(&srgb)?, &mul(&adapt(white, d65)?, &src));
     Some(m.map(|row| row.map(|v| v as f32)))
 }
 
@@ -282,78 +232,31 @@ fn invert(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     (det.abs() > 1e-12).then(|| std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) / det)))
 }
 
-/// The colorants (columns: red, green and blue XYZ under D50) and the tone curve of an RGB ICC
-/// profile with an XYZ connection space and the same curve on each channel.
-fn icc_rgb(p: &[u8]) -> Option<([[f64; 3]; 3], IccCurve)> {
-    if p.get(16..20)? != b"RGB " || p.get(20..24)? != b"XYZ " {
+/// The matrix to linear sRGB and the tone curve of an RGB ICC profile with an XYZ connection space
+/// and the same curve on each channel.
+fn icc_rgb(profile: &[u8]) -> Option<([[f32; 3]; 3], IccCurve)> {
+    let p = ColorProfile::new_from_slice(profile).ok()?;
+    let one_curve = p.red_trc == p.green_trc && p.green_trc == p.blue_trc;
+    if p.pcs != DataColorSpace::Xyz || !p.is_matrix_shaper() || !one_curve {
         return None;
     }
-    let count = be32(p, 128)? as usize;
-    let tag = |sig: &[u8; 4]| {
-        (0..count.min(p.len() / 12)).find_map(|i| {
-            let at = 132 + 12 * i;
-            if p.get(at..at + 4)? != sig {
-                return None;
-            }
-            let (offset, size) = (be32(p, at + 4)? as usize, be32(p, at + 8)? as usize);
-            p.get(offset..offset.checked_add(size)?)
-        })
-    };
-    let s15 = |b: &[u8], at: usize| -> Option<f64> {
-        let v = i32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?);
-        Some(f64::from(v) / 65536.0)
-    };
-    let colorant = |sig| -> Option<[f64; 3]> {
-        let b = tag(sig)?;
-        (b.get(..4)? == b"XYZ ").then_some(())?;
-        Some([s15(b, 8)?, s15(b, 12)?, s15(b, 16)?])
-    };
-    let cols = [colorant(b"rXYZ")?, colorant(b"gXYZ")?, colorant(b"bXYZ")?];
-    let (r, g, b) = (tag(b"rTRC")?, tag(b"gTRC")?, tag(b"bTRC")?);
-    if r != g || g != b {
-        return None;
-    }
-    let curve = match r.get(..4)? {
-        b"curv" => {
-            let n = be32(r, 8)? as usize;
-            let entry = |i: usize| {
-                Some(u16::from_be_bytes(r.get(12 + 2 * i..14 + 2 * i)?.try_into().ok()?))
-            };
-            match n {
-                0 => IccCurve::Gamma(1.0),
-                1 => IccCurve::Gamma(f64::from(entry(0)?) / 256.0),
-                _ => {
-                    r.get(12..12 + 2 * n)?;
-                    let table = (0..n).map(|i| entry(i).map_or(0.0, |e| f32::from(e) / 65535.0));
-                    IccCurve::Table(table.collect())
-                }
-            }
+    let curve = match p.red_trc.as_ref()? {
+        // moxcms reads a lone gamma through a power function that is wrong at 0.
+        ToneReprCurve::Lut(gamma) if gamma.len() == 1 => {
+            ToneReprCurve::Parametric(vec![f32::from(gamma[0]) / 256.0]).make_linear_evaluator()
         }
-        b"para" => {
-            let kind = u16::from_be_bytes(r.get(8..10)?.try_into().ok()?);
-            let n = [1, 3, 4, 5, 7].get(usize::from(kind))?;
-            let mut params = [0.0; 7];
-            for (i, v) in params.iter_mut().take(*n).enumerate() {
-                *v = s15(r, 12 + 4 * i)?;
-            }
-            if kind != 0 && params[1] == 0.0 {
-                return None;
-            }
-            IccCurve::Parametric(kind, params)
-        }
-        _ => return None,
+        curve => curve.make_linear_evaluator(),
     };
-    let m = std::array::from_fn(|i| cols.map(|c| c[i]));
-    Some((m, curve))
-}
-
-fn be32(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    let matrix = p.transform_matrix(&ColorProfile::new_srgb()).v;
+    Some((matrix.map(|row| row.map(|v| v as f32)), curve.ok()?))
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// ICC's PCS white.
+    const D50: (f32, f32) = (0.3457, 0.3585);
 
     /// `curve` is a `curv` or `para` tag shared by the three channels.
     pub fn profile(colorants: [[f64; 3]; 3], curve: &[u8]) -> Vec<u8> {
@@ -369,8 +272,9 @@ pub(crate) mod tests {
             tags.push((sig, curve.to_vec()));
         }
         let mut p = vec![0; 128];
-        p[16..20].copy_from_slice(b"RGB ");
-        p[20..24].copy_from_slice(b"XYZ ");
+        p[8..12].copy_from_slice(&0x0430_0000u32.to_be_bytes());
+        p[12..24].copy_from_slice(b"mntrRGB XYZ ");
+        p[36..40].copy_from_slice(b"acsp");
         p.extend((tags.len() as u32).to_be_bytes());
         let mut at = 132 + 12 * tags.len();
         let mut data: Vec<u8> = Vec::new();
@@ -382,6 +286,8 @@ pub(crate) mod tests {
             data.extend(t);
         }
         p.extend(data);
+        let size = p.len() as u32;
+        p[..4].copy_from_slice(&size.to_be_bytes());
         p
     }
 
@@ -407,6 +313,9 @@ pub(crate) mod tests {
         let gamma22 = b"curv\0\0\0\0\0\0\0\x01\x02\x33";
         let t = ToSrgb::icc(&profile(srgb, gamma22)).unwrap().expect("gamma 2.2 is turned");
         assert!(t.matrix.as_ref().is_none_or(|m| (m[0][0] - 1.0).abs() < 0.01));
+        let gamma18 = b"curv\0\0\0\0\0\0\0\x01\x01\xcd";
+        let t = ToSrgb::icc(&profile(srgb, gamma18)).unwrap().expect("gamma 1.8 is turned");
+        assert_eq!(t.linear[0], 0.0);
         let p3 = colorants_of(&JxlPrimaries::P3, &JxlWhitePoint::D65);
         let t = ToSrgb::icc(&profile(p3, &srgb_para())).unwrap().expect("P3 is turned");
         let red = t.pixel([234, 51, 36], 255);
@@ -423,6 +332,9 @@ pub(crate) mod tests {
         let mut cmyk = profile(srgb, &srgb_para());
         cmyk[16..20].copy_from_slice(b"CMYK");
         assert!(ToSrgb::icc(&cmyk).unwrap().is_none());
+        let mut lab = profile(srgb, b"curv\0\0\0\0\0\0\0\x01\x02\x33");
+        lab[20..24].copy_from_slice(b"Lab ");
+        assert!(ToSrgb::icc(&lab).unwrap().is_none(), "colorants not in XYZ");
         assert!(ToSrgb::icc(&[0; 40]).unwrap().is_none());
     }
 }
