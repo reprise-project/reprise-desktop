@@ -33,11 +33,8 @@ pub(crate) fn find(query: &str, absent: &[Page]) -> Option<(Filter, Vec<Option<H
 /// Matched as the row's text is ("brightness up", "mute"), so Enter can land on that row.
 fn names_an_action(query: &str) -> bool {
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
-    let names = NAMES.get_or_init(|| {
-        (keybind::ACTION_NAMES.iter())
-            .filter_map(|(id, _)| keybind::describe(id).map(|(_, name)| name))
-            .collect()
-    });
+    let names =
+        NAMES.get_or_init(|| keybind::ACTION_NAMES.iter().map(|(_, _, name)| name()).collect());
     names.iter().any(|name| all_words(query, &[name]))
 }
 

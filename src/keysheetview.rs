@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn every_named_action_parses_and_names_itself() {
-        for (id, _) in repriseconf::keybind::ACTION_NAMES {
+        for (id, ..) in repriseconf::keybind::ACTION_NAMES {
             let a = Action::from_parts(id, None).unwrap();
             assert_eq!(a.name(), Some(*id));
         }
