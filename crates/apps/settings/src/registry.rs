@@ -595,6 +595,30 @@ mod tests {
         assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
+    #[test]
+    fn a_label_beside_a_field_stands_on_its_row() {
+        use reprisekit::controls::form::Control;
+        let cm = reprisekit::controls::metrics::ControlMetrics::CLASSIC;
+        for (p, f) in every_page(Area::MIN) {
+            // The ends of Display's trackbar stand beside the other column's fields.
+            let labels = (f.items.iter())
+                .filter(|it| matches!(it.control, Control::Label { .. }))
+                .filter(|it| !["less", "more"].contains(&it.id));
+            let fields = f.items.iter().filter(|it| {
+                use Control::*;
+                matches!(it.control, Edit { .. } | Combo(_) | UpDown(_) | Time(_))
+            });
+            for (label, field) in labels.flat_map(|l| fields.clone().map(move |f| (l, f))) {
+                let (l, r) = (label.placed(&cm), field.placed(&cm));
+                let beside = l.right() <= r.x || r.right() <= l.x;
+                let off = 2 * l.y + l.height - 2 * r.y - r.height;
+                if beside && l.y < r.bottom() && r.y < l.bottom() {
+                    assert!(off.abs() <= 1, "{}: {} beside {}", p.label(), label.id, field.id);
+                }
+            }
+        }
+    }
+
     /// The pages are laid out at the smallest and the default size and, from 125%, where a 720-line
     /// screen cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
     #[test]
