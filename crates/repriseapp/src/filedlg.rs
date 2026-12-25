@@ -1444,10 +1444,21 @@ impl Host {
         self.land_dropped();
         let went = self.land_went(dlg);
         let pinned = self.follow_pins(dlg);
+        let unsaved = self.pins.as_mut().and_then(Pins::take_failed);
+        if let Some(e) = &unsaved {
+            self.tell(dlg.title(), reprisefs::pins::not_saved(e));
+        }
         let landed = self.icons_landed(dlg, cache) | self.box_landed(cache);
         let chevron = self.land_chevron(dlg) | self.land_device_name(dlg);
         let listed = self.take_listed(dlg, cache);
-        self.land_found(dlg, cache) || listed || stepped || pinned || landed || chevron || went
+        self.land_found(dlg, cache)
+            || listed
+            || stepped
+            || pinned
+            || unsaved.is_some()
+            || landed
+            || chevron
+            || went
     }
 
     /// Asks the volume monitors for the name of the device at `folder`, once a visit: a monitor

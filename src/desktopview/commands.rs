@@ -976,8 +976,19 @@ impl State {
                 if let Some(dir) = target.and_then(|i| self.icon_folder(i)) {
                     let file = (self.dialogs.pins.as_ref())
                         .map_or_else(reprisefs::pins::bookmarks_file, |p| p.file().to_path_buf());
-                    crate::state::run_in_order(move || {
-                        reprisefs::pins::set_pinned(&file, &dir, pin)
+                    let title = reprisekit::kit_tr!("placesbar-name");
+                    let action = Action::changes(title.clone(), |_| {});
+                    self.spawn_fs_action(action, move |gate| {
+                        if !gate.change(&file) {
+                            return Box::new(|_| {});
+                        }
+                        let set = reprisefs::pins::set_pinned(&file, &dir, pin);
+                        Box::new(move |state: &mut State| {
+                            if let Err(e) = set {
+                                let text = reprisefs::pins::not_saved(&e);
+                                state.open_dialog(Dialog::error(&title, text));
+                            }
+                        })
                     });
                 }
             }

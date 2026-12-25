@@ -669,6 +669,8 @@ not-turned-why =
     }
 
 ## Pinned folders and Favorites
+# In a box on the desktop or over a file dialog; $error is a sentence of io-why in reprisekit.
+pins-not-saved = Cannot save the pinned folders: { $error }
 # A server's folder or share, or the user signed in there, and the server: "public on nas".
 share-on-host = { $name } on { $host }
 
