@@ -333,6 +333,18 @@ fn checked_rows_land_in_the_config_file_and_quick_launch_and_the_rest_stays() {
         ),
     ];
     let refs: Vec<&Write> = picked.iter().collect();
+    ql::write_order(&quick, &["ed.desktop".into()]).unwrap();
+    let mode = |bits| {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(bits);
+        std::fs::set_permissions(quick.join(ql::ORDER), mode).unwrap();
+    };
+    let before = std::fs::read_to_string(&config).unwrap();
+    mode(0);
+    assert!(write(&config, Some(&quick), &refs).is_err(), "the order does not read");
+    mode(0o600);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+    assert_eq!(ql::read_order(&quick).unwrap().unwrap(), ["ed.desktop"]);
+    assert_eq!(ql::files(&quick), ["ed.desktop"]);
     write(&config, Some(&quick), &refs).unwrap();
 
     let text = std::fs::read_to_string(&config).unwrap();
