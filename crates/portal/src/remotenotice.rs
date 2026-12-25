@@ -4,6 +4,7 @@
 use crate::grants::Forget;
 use crate::stops::Kind;
 use crate::{SessionData, Sessions};
+use reprisebus::notify::Event;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -156,38 +157,27 @@ fn face(app_id: &str) -> (String, String) {
     }
 }
 
-/// Follow the server's `ActionInvoked` and `NotificationClosed` for the balloons in `notices`.
-/// Runs for as long as the connection does.
+/// Follow the clicks on the balloons in `notices` and their ends. Runs for as long as the
+/// connection does.
 pub(crate) async fn watch(conn: zbus::Connection, forget: Forget, notices: Notices) {
     use futures_lite::StreamExt;
-    let on = reprisebus::On::signal(SERVER_PATH, SERVER, "");
-    let mut signals = reprisebus::owner_signals(&conn, SERVER, &[on]).await;
-    while let Some(sig) = signals.next().await {
-        let m = match sig {
-            reprisebus::Signal::Message(m) => m,
-            // A new server numbers its notifications afresh.
-            reprisebus::Signal::OwnerChanged => {
-                notices.0.lock().unwrap().shown.clear();
-                continue;
-            }
-        };
-        let member = m.header().member().map(|m| m.to_string());
-        match member.as_deref() {
-            Some("ActionInvoked") => {
-                if let Ok((id, key)) = m.body().deserialize::<(u32, String)>()
-                    && key == FORGET_KEY
+    let mut events = reprisebus::notify::events(&conn).await;
+    while let Some(event) = events.next().await {
+        match event {
+            Event::Invoked { id, key } => {
+                if key == FORGET_KEY
                     && let Some(app_id) = notices.take(id)
                 {
                     let stop = stop_and_forget(conn.clone(), forget.clone(), app_id);
                     zruntime::spawn(stop).detach();
                 }
             }
-            Some("NotificationClosed") => {
-                if let Ok((id, _)) = m.body().deserialize::<(u32, u32)>() {
-                    notices.0.lock().unwrap().shown.remove(&id);
-                }
+            Event::Closed(id) => {
+                notices.0.lock().unwrap().shown.remove(&id);
             }
-            _ => {}
+            // A new server numbers its notifications afresh.
+            Event::ServerChanged => notices.0.lock().unwrap().shown.clear(),
+            Event::Token { .. } => {}
         }
     }
 }

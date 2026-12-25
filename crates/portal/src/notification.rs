@@ -636,8 +636,8 @@ async fn signal(
 }
 
 /// Follows the server's signals for the notifications in `book` for as long as the connection does.
-/// One rule for the whole interface keeps the token ahead of the click it belongs to; each click
-/// runs in its own task, so an app slow to answer never stalls the stream.
+/// One rule for the whole interface, as [`reprisebus::notify::events`] has; each click runs in its
+/// own task, so an app slow to answer never stalls the stream.
 pub async fn watch(conn: zbus::Connection, book: Shared) {
     use futures_lite::StreamExt;
     let on = reprisebus::On::signal(SERVER_PATH, SERVER, "");
