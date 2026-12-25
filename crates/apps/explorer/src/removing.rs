@@ -468,7 +468,6 @@ impl Explorer {
                             }
                         }
                         Removed::Emptied(Emptied { went, failed }) => {
-                            log::info!("explorer: emptied {} items", went.len());
                             for path in &went {
                                 self.departures.removed(path.clone());
                             }
