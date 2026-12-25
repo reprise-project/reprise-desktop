@@ -113,7 +113,7 @@ impl Paged {
             true => bom.len() as u64,
             false => 0,
         };
-        let line_end = match LineEnd::of(&decode_lossy(&head, encoding)) {
+        let line_end = match LineEnd::of(&decode_lossy(&head, encoding).0) {
             LineEnd::Cr => LineEnd::Cr,
             LineEnd::Lf | LineEnd::Crlf => LineEnd::Lf,
         };
@@ -334,7 +334,7 @@ impl Paged {
                 bytes.truncate(bytes.len() - cr.len());
             }
         }
-        let text = decode_lossy(&bytes, self.encoding);
+        let text = decode_lossy(&bytes, self.encoding).0;
         let text = match self.line_end {
             LineEnd::Cr => text.replace('\r', "\n"),
             LineEnd::Lf | LineEnd::Crlf => text,
