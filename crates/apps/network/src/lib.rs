@@ -442,7 +442,6 @@ impl NetApp {
     /// Every snapshot goes through here, so a burst drained in one wake still shows each edge.
     fn announce(&mut self, s: &nm::Snapshot) {
         for b in self.edges.feed(s) {
-            log::info!("{}", b.summary);
             if let Some(t) = &self.tray {
                 t.notify_art(&b.summary, &b.body, b.tag, b.art.id());
             }
@@ -748,12 +747,6 @@ impl NetApp {
     }
 
     fn snapshot_in(&mut self, s: nm::Snapshot) {
-        log::debug!(
-            "snapshot: {} devices, {} vpns, NetworkManager {}",
-            s.devices.len(),
-            s.vpns.len(),
-            if s.nm_running { "up" } else { "down" }
-        );
         self.snapshot = s;
         if let Some((device, ssid)) = self.eap.as_ref().map(|d| (d.device.clone(), d.ssid.clone()))
         {

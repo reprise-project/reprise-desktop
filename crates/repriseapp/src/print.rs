@@ -672,8 +672,8 @@ impl Printing {
                     &flag,
                 );
                 match &sent {
-                    Ok((Some(id), _)) => log::info!("print: job {id} on {queue}"),
                     Ok((None, _)) => log::info!("print: nothing to send to {queue}"),
+                    Ok(_) => {}
                     Err(e) => log::warn!("print: {queue} refused the job: {e:?}"),
                 }
                 Msg::Sent(sent.map(|(_, missed)| missed))
@@ -738,7 +738,6 @@ impl Printing {
                 match topdf::write(&pdf.laid, pdf.range, &path) {
                     Ok(missed) if missed.nothing => Msg::Sent(Ok(missed)),
                     Ok(missed) => {
-                        log::info!("print: saved {}", path.display());
                         if let Some(dir) = path.parent() {
                             poster.post(Msg::PdfSaved(dir.to_path_buf()));
                         }

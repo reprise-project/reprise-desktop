@@ -195,11 +195,6 @@ impl BtApp {
 
     /// `answered`: how many commands BlueZ had answered when the read began.
     fn snapshot_in(&mut self, s: bz::Snapshot, answered: u64) {
-        log::debug!(
-            "snapshot: adapter {}, {} devices",
-            s.adapter.as_ref().map_or("none", |a| a.path.as_str()),
-            s.devices.len()
-        );
         let receiving = std::mem::take(&mut self.snapshot.receiving);
         self.snapshot = bz::Snapshot { receiving, ..s };
         self.warn_battery();
