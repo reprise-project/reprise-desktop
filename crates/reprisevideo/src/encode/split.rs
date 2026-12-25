@@ -56,10 +56,9 @@ enum Route {
 }
 
 impl Views {
-    /// Drawn on `devices`' GPU (render node `node`), else on the CPU.
+    /// Drawn on `devices`' GPU, else on the CPU.
     pub fn new(
         devices: Option<&Devices>,
-        node: &Path,
         fourcc: u32,
         size: (u32, u32),
         target: (u32, u32),
@@ -68,7 +67,7 @@ impl Views {
         let view = avc444::view_size(target);
         let route = match devices {
             Some(d) if d.gpu == Gpu::Vaapi => {
-                let split = GpuSplit::new(node, (0, 0), size, target, Target::Dmabufs, layout)?;
+                let split = GpuSplit::new(&d.node, (0, 0), size, target, Target::Dmabufs, layout)?;
                 let split = Box::new(split);
                 let mapped = hwmap::frames(
                     &d.device,
@@ -100,7 +99,7 @@ impl Views {
                 }
             }
             Some(d) if d.gpu == Gpu::Cuda => Route::Cuda(CudaViews::new(
-                node,
+                &d.node,
                 &d.device,
                 (0, 0),
                 size,
@@ -846,8 +845,7 @@ pub(crate) mod tests {
         let read = Rect { x: 16, y: 16, width: 48, height: 32 };
         let planes = Planes444::from_rgb(&data, stride, size, XRGB8888);
         for layout in [AuxLayout::V1, AuxLayout::V2] {
-            let node = Path::new(RENDER_NODE);
-            let mut views = Views::new(None, node, XRGB8888, size, size, layout).unwrap();
+            let mut views = Views::new(None, XRGB8888, size, size, layout).unwrap();
             let split = views.split(&frame, read).unwrap();
             let (main, aux) = reference(&planes, read, layout);
             let view = avc444::view_size(size);

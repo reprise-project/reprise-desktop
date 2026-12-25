@@ -71,7 +71,8 @@ impl Movie {
         };
         let coded = hwmap::even(size);
         let rate_hint = coding.rate_hint.max(1);
-        let mut converter = Converter::cropped(devices.as_ref(), fourcc, origin, coded, rate_hint)?;
+        let mut converter =
+            Converter::new(devices.as_ref(), fourcc, origin, coded, coded, rate_hint)?;
         let setup = Setup {
             codec: coding.codec,
             rate: coding.rate,

@@ -693,7 +693,7 @@ fn run(stopped: pipewire::channel::Receiver<()>, ready: &Mutex<Ready>) -> Result
         owed.extend(recover_at(p, repriseaudio::snapshot_now, put_wait));
     }
     let before = taken_over(&repriseaudio::snapshot_now());
-    monitor::on_pipewire(stopped, |main_loop, core, stopping| {
+    monitor::on_pipewire(stopped, log::Level::Warn, |main_loop, core, stopping| {
         let node: pipewire::node::Node = core
             .create_object(
                 "adapter",

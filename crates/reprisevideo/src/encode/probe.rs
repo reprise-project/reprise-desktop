@@ -344,10 +344,7 @@ pub(crate) fn quietly<T>(f: impl FnOnce() -> T) -> T {
 
 /// Remote Desktop's test: its own H.264 encoder, with its low-latency options, codes the test
 /// frame as an IDR and hands it out before the next frame comes in.
-pub fn live_test(codec: Codec, backend: Backend, device: &Path) -> Result<(), EncodeError> {
-    if codec != Codec::H264 {
-        return Err(EncodeError(format!("Remote Desktop codes H.264, not {}", codec.label())));
-    }
+pub fn live_test(_: Codec, backend: Backend, device: &Path) -> Result<(), EncodeError> {
     let mut encoder = Ffmpeg::new(backend, device, TEST_RATE, Quality::Balanced)?;
     match encoder.encode(&test_picture(backend, device)?, true)? {
         Encoded::Avc420 { data, .. } if !data.is_empty() => Ok(()),
@@ -363,7 +360,7 @@ pub fn file_test(codec: Codec, backend: Backend, device: &Path) -> Result<(), En
         None => None,
     };
     let side = (TEST_SIDE, TEST_SIDE);
-    let mut converter = Converter::new(devices.as_ref(), XRGB8888, side, side, TEST_RATE)?;
+    let mut converter = Converter::new(devices.as_ref(), XRGB8888, (0, 0), side, side, TEST_RATE)?;
     let setup = Setup {
         codec,
         rate: RateControl::Quality(DEFAULT_QUALITY),
@@ -775,7 +772,7 @@ fn converts(
 ) -> Result<(), EncodeError> {
     let frame = test_buffer(gbm, painter, format, &[modifier])?;
     let side = (TEST_SIDE, TEST_SIDE);
-    let mut converter = Converter::new(Some(devices), format, side, side, TEST_RATE)?;
+    let mut converter = Converter::new(Some(devices), format, (0, 0), side, side, TEST_RATE)?;
     let converted = hwmap::download(&converter.convert(&frame)?)?;
     match off_pattern(&converted, false)? {
         Some((x, y, got)) => {
@@ -1281,7 +1278,7 @@ mod tests {
                 }
             };
             let mut converter =
-                Converter::cropped(Some(&devices), XRGB8888, origin, size, TEST_RATE).unwrap();
+                Converter::new(Some(&devices), XRGB8888, origin, size, size, TEST_RATE).unwrap();
             assert!(converter.on_gpu());
             let cut = hwmap::download(&converter.convert(&frame).unwrap()).unwrap();
             assert_eq!((cut.width(), cut.height()), size);
@@ -1315,7 +1312,7 @@ mod tests {
         };
         let (frame, _, _bo) = crate::encode::split::tests::dmabuf_frame(&gbm, size, pixel);
         let mut converter =
-            Converter::new(Some(&devices), XRGB8888, size, size, TEST_RATE).unwrap();
+            Converter::new(Some(&devices), XRGB8888, (0, 0), size, size, TEST_RATE).unwrap();
         let nv12 = hwmap::download(&converter.convert(&frame).unwrap()).unwrap();
         let chroma = |x: usize| {
             let at = 16 * nv12.stride(1) + x / 2 * 2;
