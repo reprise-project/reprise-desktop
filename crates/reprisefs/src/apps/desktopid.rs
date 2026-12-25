@@ -59,22 +59,11 @@ impl std::fmt::Display for DesktopId {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct NotDesktopId;
-
-impl std::fmt::Display for NotDesktopId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("not a desktop file name")
-    }
-}
-
-impl std::error::Error for NotDesktopId {}
-
 impl std::str::FromStr for DesktopId {
-    type Err = NotDesktopId;
+    type Err = &'static str;
 
-    fn from_str(name: &str) -> Result<DesktopId, NotDesktopId> {
-        DesktopId::from_file_name(name).ok_or(NotDesktopId)
+    fn from_str(name: &str) -> Result<DesktopId, &'static str> {
+        DesktopId::from_file_name(name).ok_or("not a desktop file name")
     }
 }
 
