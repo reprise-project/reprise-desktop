@@ -368,7 +368,9 @@ fn arm_finger_retry(state: &mut State) {
 fn abort_verification(state: &mut State, side: Side, message: &str) {
     if let Some(l) = state.lock.on_mut(side) {
         l.pending = None;
-        l.view.model.fail(message.into());
+        if let Some(action) = l.view.model.fail(message.into()) {
+            act(state, side, action);
+        }
     }
     update(state);
 }
@@ -1367,7 +1369,9 @@ fn submit(state: &mut State, side: Side) {
     if let Some(l) = state.lock.on_mut(side) {
         match helper {
             Some(helper) => l.pending = Some(Pending { helper, answer: Default::default(), timer }),
-            None => l.view.model.fail(lock::unavailable()),
+            None => {
+                l.view.model.fail(lock::unavailable());
+            }
         }
     }
     update(state);
@@ -1666,6 +1670,18 @@ mod tests {
         assert!(h.state.console_locked());
         assert_eq!(message(&h).as_deref(), Some(lock::incorrect().as_str()));
         check(&mut h, "hunter2");
+        assert!(!h.state.console_locked());
+    }
+
+    #[test]
+    fn a_password_typed_and_sent_during_a_refused_check_unlocks() {
+        let mut h = locked(|_, _| sh(r#"read p; [ "$p" = hunter2 ] && echo '= 0' || echo '= 7'"#));
+        h.state.lock.console.as_mut().unwrap().set_input("wrong");
+        submit(&mut h.state, Side::Console);
+        type_text(&mut h.state, "hunter2");
+        assert!(h.state.lock.console.as_ref().unwrap().verifying());
+        tap(&mut h, KEY_ENTER);
+        verified(&mut h);
         assert!(!h.state.console_locked());
     }
 
@@ -2031,6 +2047,7 @@ mod tests {
 
     const DEAD_CIRCUMFLEX: u32 = 41;
     const KEY_E: u32 = 18;
+    const KEY_ENTER: u32 = 28;
     const KEY_LEFTALT: u32 = 56;
 
     /// The locked German desktop, where a dead ^ then e is "ê".
@@ -2128,10 +2145,10 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_key_before_or_during_a_check_types_nothing_after_it() {
+    fn a_dead_key_before_a_check_types_nothing_after_it_and_one_during_it_waits() {
         let mut h = german_lock();
         h.state.lock.helpers.password = |_, _| sh("read p; echo '= 7'");
-        for during in [false, true] {
+        for (during, typed) in [(false, "e"), (true, "ê")] {
             console(&mut h).set_input("wrong");
             if !during {
                 tap(&mut h, DEAD_CIRCUMFLEX);
@@ -2144,7 +2161,7 @@ mod tests {
             verified(&mut h);
             assert_eq!(console(&mut h).input(), "", "a wrong password is wiped");
             tap(&mut h, KEY_E);
-            assert_eq!(console(&mut h).input(), "e", "pressed during it: {during}");
+            assert_eq!(console(&mut h).input(), typed, "pressed during it: {during}");
         }
     }
 

@@ -144,7 +144,7 @@ fn glass_changes() -> Vec<Case> {
             Logon::sent,
         ),
         ("status", busy.clone(), Logon::starting),
-        ("fail", busy.clone(), |m| m.fail(tr!("logon-incorrect"))),
+        ("fail", busy.clone(), |m| drop(m.fail(tr!("logon-incorrect")))),
         ("admin", tile(), |m| m.admin(PowerAction::PowerOff)),
     ]
 }
@@ -163,7 +163,7 @@ fn blue_changes() -> Vec<Case> {
             m.key(LogonKey::Escape);
         }),
         ("enter", tiles(), Logon::enter),
-        ("fail", busy, |m| m.fail(tr!("logon-incorrect"))),
+        ("fail", busy, |m| drop(m.fail(tr!("logon-incorrect")))),
     ]
 }
 

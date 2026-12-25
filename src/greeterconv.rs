@@ -1,7 +1,7 @@
 //! The login screen's side of reprise-login's conversation. Pure, so it is tested without a socket.
 
 use reprisekit::kit_tr;
-use reprisekit::logon::{self, Logon, Prompt, Purpose};
+use reprisekit::logon::{self, Logon, LogonAction, Prompt, Purpose};
 use repriselogin::greeter::{AuthKind, ErrorKind, GreeterReply, GreeterRequest, PowerAction};
 use zeroize::Zeroizing;
 
@@ -296,27 +296,30 @@ impl Conversation {
     }
 }
 
-/// `Send` and `Started` are the host's.
-pub fn show(m: &mut Logon, step: Step) {
+/// `Send` and `Started` are the host's. Returns the next try when it was typed during the check.
+pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
     match step {
         Step::Send(_) | Step::Started => {}
         Step::Ask(prompt) => m.ask(prompt),
         Step::Note(text) => m.info(text),
-        Step::Fail(f) => m.fail(match f {
-            Failure::Incorrect => kit_tr!("logon-incorrect"),
-            Failure::Pam(text) => text,
-            Failure::Failed => kit_tr!("logon-failed"),
-            Failure::PowerRefused => kit_tr!("logon-power-refused"),
-            Failure::PowerFailed => kit_tr!("logon-power-failed"),
-            Failure::Backoff => kit_tr!("logon-backoff"),
-            Failure::Checking => kit_tr!("logon-checking"),
-        }),
+        Step::Fail(f) => {
+            return m.fail(match f {
+                Failure::Incorrect => kit_tr!("logon-incorrect"),
+                Failure::Pam(text) => text,
+                Failure::Failed => kit_tr!("logon-failed"),
+                Failure::PowerRefused => kit_tr!("logon-power-refused"),
+                Failure::PowerFailed => kit_tr!("logon-power-failed"),
+                Failure::Backoff => kit_tr!("logon-backoff"),
+                Failure::Checking => kit_tr!("logon-checking"),
+            });
+        }
         Step::Reset => m.reset(),
         Step::Starting => m.starting(),
         Step::Idle => m.set_busy(false),
         Step::Admin(action) => m.admin(action),
         Step::GoingDown => m.going_down(),
     }
+    None
 }
 
 fn wire(action: logon::PowerAction) -> PowerAction {
@@ -337,7 +340,7 @@ fn kit(action: PowerAction) -> logon::PowerAction {
 mod tests {
     use super::*;
     use reprisekit::interface::Interface;
-    use reprisekit::logon::{self, LogonAction, LogonKey};
+    use reprisekit::logon::{self, LogonKey};
 
     fn prompt(kind: AuthKind, text: &str) -> GreeterReply {
         GreeterReply::AuthMessage { kind, text: text.into() }
@@ -667,7 +670,10 @@ mod tests {
             for step in self.c.on_reply(reply) {
                 match step {
                     Step::Send(req) => out.push(req),
-                    step => show(&mut self.m, step),
+                    step => {
+                        let again = show(&mut self.m, step);
+                        assert_eq!(again, None, "nothing is typed during a check");
+                    }
                 }
             }
             out
