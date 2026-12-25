@@ -1,320 +1,160 @@
-Blue Normal 28 1 873ece9b1cf9fd22
-Blue Normal 28 2 6e8c27dafd2c313b
-Blue Normal 34 1 e511b63f7fa857af
-Blue Normal 34 2 178c6517a704f509
-Blue Hot 28 1 8e95e373bf864a3b
-Blue Hot 28 2 1405b671a49b9d69
-Blue Hot 34 1 b66801faa39bbf19
-Blue Hot 34 2 6dc87ef2affda83a
-Blue Pressed 28 1 80c190cac07fc42a
-Blue Pressed 28 2 4e06630a8af59f8c
-Blue Pressed 34 1 871e511cae02c947
-Blue Pressed 34 2 dbf907f5cf9146f7
-Blue Inactive 28 1 ced091c8460b7226
-Blue Inactive 28 2 b8ca7e67017d446a
-Blue Inactive 34 1 4cd6fba820b8aafd
-Blue Inactive 34 2 f59aa68a418f8c91
-Olive Normal 28 1 4b8101f90c6fbc1a
-Olive Normal 28 2 36714c8e45092929
-Olive Normal 34 1 96d62b05e044b0f9
-Olive Normal 34 2 2a49212f1ea468c1
-Olive Hot 28 1 3b2e11d27ac167e5
-Olive Hot 28 2 92a9c3277d34389d
-Olive Hot 34 1 42fe69f899303ede
-Olive Hot 34 2 8dd6d7591ee755b1
-Olive Pressed 28 1 bebaa1c8cc5420ce
-Olive Pressed 28 2 4ac26f50f0e0589d
-Olive Pressed 34 1 55eee7b414826d79
-Olive Pressed 34 2 dc7785f19b5eacb4
-Olive Inactive 28 1 a8db51a599f8c2cd
-Olive Inactive 28 2 d79d68b2c2426f2d
-Olive Inactive 34 1 95624feb60c42ff1
-Olive Inactive 34 2 6ca0174aac54fb92
-Silver Normal 28 1 364081a8775ecd83
-Silver Normal 28 2 5d1a1a08b8b286aa
-Silver Normal 34 1 030cdfb23f91ce23
-Silver Normal 34 2 43cfe189a784c84d
-Silver Hot 28 1 7e50464d5ee868bf
-Silver Hot 28 2 368478027bf95cc6
-Silver Hot 34 1 7d9027ae88858077
-Silver Hot 34 2 81845446f46dafdd
-Silver Pressed 28 1 ea668ae983a159b7
-Silver Pressed 28 2 6f84242aaf1691af
-Silver Pressed 34 1 2585b75d714276d6
-Silver Pressed 34 2 bf2b2554f6c6e33e
-Silver Inactive 28 1 62cae059db66bcb0
-Silver Inactive 28 2 5fcf8a4f5f2351e9
-Silver Inactive 34 1 78bcd22b005194e7
-Silver Inactive 34 2 3f6996221448da8c
-Slate Normal 28 1 7604da4e2835afce
-Slate Normal 28 2 3fac6fa450619d53
-Slate Normal 34 1 29c443705f12455c
-Slate Normal 34 2 423cdebd0573761e
-Slate Hot 28 1 c3f9e180ec098cac
-Slate Hot 28 2 9d2eeb1cd94cba69
-Slate Hot 34 1 0ecb5872e8fbe103
-Slate Hot 34 2 4b2ecadd1eadb641
-Slate Pressed 28 1 bd5bda0d0cb7be7f
-Slate Pressed 28 2 1fd139d8678b4dda
-Slate Pressed 34 1 3673e23131b8ba8d
-Slate Pressed 34 2 81964a555dd69829
-Slate Inactive 28 1 f42313d469b14f68
-Slate Inactive 28 2 8d31f24975be85e2
-Slate Inactive 34 1 f0023ac2e4c41ce5
-Slate Inactive 34 2 d69d7ca83f2209fb
-Sapphire Normal 28 1 31bbd082e21a7fde
-Sapphire Normal 28 2 982a918b5709bbdb
-Sapphire Normal 34 1 1005b9288a82d9e7
-Sapphire Normal 34 2 72b7c816c51b33a3
-Sapphire Hot 28 1 cfea3e2e95c64e33
-Sapphire Hot 28 2 fbeddb3f68862666
-Sapphire Hot 34 1 e045e362fb9d504d
-Sapphire Hot 34 2 de8e9329a98d192f
-Sapphire Pressed 28 1 47a79979e054688d
-Sapphire Pressed 28 2 0974505dcbab17d5
-Sapphire Pressed 34 1 43886ec30ed7abab
-Sapphire Pressed 34 2 4171cfb421eff878
-Sapphire Inactive 28 1 24ca43fd5f3faaaf
-Sapphire Inactive 28 2 e585446b773250a7
-Sapphire Inactive 34 1 7dacdc6c452bf4cb
-Sapphire Inactive 34 2 0b0541971b4037e2
-Obsidian Normal 28 1 ec95637c4dd35c2f
-Obsidian Normal 28 2 f2eea144f8177e9b
-Obsidian Normal 34 1 ff36a78147bef942
-Obsidian Normal 34 2 a75124758dbed56e
-Obsidian Hot 28 1 71320f240ea53385
-Obsidian Hot 28 2 b5274301e67e5fa4
-Obsidian Hot 34 1 b6d396cc3dc299b5
-Obsidian Hot 34 2 039a39d091798a9e
-Obsidian Pressed 28 1 7225d5b1af3438fc
-Obsidian Pressed 28 2 6a1a6e421079e1da
-Obsidian Pressed 34 1 9182b428d72b4dc8
-Obsidian Pressed 34 2 9d0ef873ba67c7dc
-Obsidian Inactive 28 1 79a7b85d4ab5766e
-Obsidian Inactive 28 2 b739631bb3ca9016
-Obsidian Inactive 34 1 6cf08db6f3f54f24
-Obsidian Inactive 34 2 0bd26043ac345cd3
-Ember Normal 28 1 b9a0d416ec4ffadd
-Ember Normal 28 2 742eedaf3b29a76d
-Ember Normal 34 1 991067ba81ac8059
-Ember Normal 34 2 518659dd3345903a
-Ember Hot 28 1 e86f86c35ff287cc
-Ember Hot 28 2 026aa919599acbb9
-Ember Hot 34 1 d5bc16d5a001d867
-Ember Hot 34 2 2c13f266668ecf11
-Ember Pressed 28 1 509247bbaef89aba
-Ember Pressed 28 2 8a5bfd51168e4888
-Ember Pressed 34 1 cf5a1e546c85ce6d
-Ember Pressed 34 2 e1ace7c334f4f1f7
-Ember Inactive 28 1 0f953e24d6b42928
-Ember Inactive 28 2 695e87972df36820
-Ember Inactive 34 1 9dcc444d2105e7bd
-Ember Inactive 34 2 2c5c858af8e7a590
-Cobalt Normal 28 1 3c362eb1eef2bf3a
-Cobalt Normal 28 2 d62e890033d858f5
-Cobalt Normal 34 1 07e363bcbcf726ef
-Cobalt Normal 34 2 5e5678239885584d
-Cobalt Hot 28 1 ea01d97dcc15d37f
-Cobalt Hot 28 2 5f1979d6c8aaef5d
-Cobalt Hot 34 1 a4d45ed08a1a9f12
-Cobalt Hot 34 2 b19948acd8fc9d3c
-Cobalt Pressed 28 1 fc4c07212513c568
-Cobalt Pressed 28 2 dfbb6d733b97edf1
-Cobalt Pressed 34 1 a5c5441e26db2930
-Cobalt Pressed 34 2 612187e40882590e
-Cobalt Inactive 28 1 c5a5d93330d14187
-Cobalt Inactive 28 2 b6a11bc970eee6b6
-Cobalt Inactive 34 1 2fba7bd8abd8758d
-Cobalt Inactive 34 2 92251449fbcc3f9a
-Carbon Normal 28 1 a4de1deeba9801c7
-Carbon Normal 28 2 ba454300495f9812
-Carbon Normal 34 1 faed2dc2792a22b9
-Carbon Normal 34 2 b11b3f9fa830f2c6
-Carbon Hot 28 1 b6a53c6925d052aa
-Carbon Hot 28 2 6e4c0c5ee3fd0727
-Carbon Hot 34 1 03d1d3302a85d7c4
-Carbon Hot 34 2 54ce41fedc6a002e
-Carbon Pressed 28 1 dd3f7bf2a5609dfc
-Carbon Pressed 28 2 40f6b667421109ed
-Carbon Pressed 34 1 23e6862a8c253f15
-Carbon Pressed 34 2 24f8fc2a19ff297f
-Carbon Inactive 28 1 52face6206d30ad7
-Carbon Inactive 28 2 3903271f33f34876
-Carbon Inactive 34 1 c3a1b216a118cd14
-Carbon Inactive 34 2 7a8907eb8760748b
-Steel Normal 28 1 c32c7af783187c24
-Steel Normal 28 2 2cb0a880f4046168
-Steel Normal 34 1 844a428df6315c7b
-Steel Normal 34 2 9e123ca90654ba53
-Steel Hot 28 1 d784bc5175f92446
-Steel Hot 28 2 d88dfac05cb43196
-Steel Hot 34 1 cd2299c092c9ff2f
-Steel Hot 34 2 09092cb88ab3d1c4
-Steel Pressed 28 1 328ddf12b3cac71a
-Steel Pressed 28 2 0fd8e247d43c392f
-Steel Pressed 34 1 52842c0ff7d73e9c
-Steel Pressed 34 2 37545fa8bb7b30bf
-Steel Inactive 28 1 c697130da6f2beec
-Steel Inactive 28 2 f6f4292f1130f337
-Steel Inactive 34 1 8f4b31ebe493ffe4
-Steel Inactive 34 2 2887fd69743d1148
-Blue dark Normal 28 1 545b46230d42aac2
-Blue dark Normal 28 2 d7345f8c185c9adb
-Blue dark Normal 34 1 81fa60b4b74a663f
-Blue dark Normal 34 2 a2294ca755196a42
-Blue dark Hot 28 1 4a7d2df33fc04407
-Blue dark Hot 28 2 56c202ad285aebfa
-Blue dark Hot 34 1 2df80f43f0a41595
-Blue dark Hot 34 2 c1330779726243ab
-Blue dark Pressed 28 1 54e8740abf14ab71
-Blue dark Pressed 28 2 2662168d7a9aef83
-Blue dark Pressed 34 1 0df0cce6f50dfa67
-Blue dark Pressed 34 2 73b145b9049f61e7
-Blue dark Inactive 28 1 0f64a8d698bc57ba
-Blue dark Inactive 28 2 981091ace9f53830
-Blue dark Inactive 34 1 2190e0e88ffa6300
-Blue dark Inactive 34 2 dbfba384dddbb6d1
-Olive dark Normal 28 1 7fd3515176dd6631
-Olive dark Normal 28 2 15cae35260665ec0
-Olive dark Normal 34 1 9305e120145a3bee
-Olive dark Normal 34 2 28d0c7d1c6948b82
-Olive dark Hot 28 1 0d96614a1771e634
-Olive dark Hot 28 2 6240431cac3f6b00
-Olive dark Hot 34 1 31e8fba2e392c10a
-Olive dark Hot 34 2 f7cb597f8fd36250
-Olive dark Pressed 28 1 6c878c290a44e0e5
-Olive dark Pressed 28 2 4c593c15e77a9956
-Olive dark Pressed 34 1 1347af809fdab113
-Olive dark Pressed 34 2 05eda82ba8d80ce0
-Olive dark Inactive 28 1 fbf2657b6d6a4971
-Olive dark Inactive 28 2 9e1723a8c65c3d3d
-Olive dark Inactive 34 1 e1097f785d48034d
-Olive dark Inactive 34 2 1361c1da5e4e1ecd
-Silver dark Normal 28 1 1800df02390e90b7
-Silver dark Normal 28 2 1c27db426aa8bc5f
-Silver dark Normal 34 1 9fbee3dd0fa78602
-Silver dark Normal 34 2 1040f65cb871c28b
-Silver dark Hot 28 1 553ab679da0a4c61
-Silver dark Hot 28 2 fc12f65cba144a46
-Silver dark Hot 34 1 b3770d670dabf437
-Silver dark Hot 34 2 fd7c148c79a2d220
-Silver dark Pressed 28 1 6033c5cb5feef36a
-Silver dark Pressed 28 2 5d795d1deff79dce
-Silver dark Pressed 34 1 798fe5ad5ede06e6
-Silver dark Pressed 34 2 c32ec82494dda764
-Silver dark Inactive 28 1 bd6db03838b8254b
-Silver dark Inactive 28 2 4057211dbab6a6e3
-Silver dark Inactive 34 1 fc9ff36646b8d8c9
-Silver dark Inactive 34 2 2b0c9bd17ce73bb0
-Slate dark Normal 28 1 daa7775eb4a218e5
-Slate dark Normal 28 2 f9c652a46856aa4e
-Slate dark Normal 34 1 3d266e35ae84aab2
-Slate dark Normal 34 2 b84f36f893dcb081
-Slate dark Hot 28 1 4de10b76f81dc582
-Slate dark Hot 28 2 414f718da532912c
-Slate dark Hot 34 1 178eb5e15280db4c
-Slate dark Hot 34 2 ea765b20735cfc83
-Slate dark Pressed 28 1 77162949ce707e22
-Slate dark Pressed 28 2 a7e936f80ebf36a6
-Slate dark Pressed 34 1 05beea324dac28a7
-Slate dark Pressed 34 2 2f1f199f3ff1cdae
-Slate dark Inactive 28 1 41a016790aa99fbb
-Slate dark Inactive 28 2 a5717dd2420f8b36
-Slate dark Inactive 34 1 99d776dfa2aac3f4
-Slate dark Inactive 34 2 542dd9bd95f88b96
-Sapphire dark Normal 28 1 148b3ae656fde153
-Sapphire dark Normal 28 2 f1d0587267be05c2
-Sapphire dark Normal 34 1 2d8236b0d2c97abc
-Sapphire dark Normal 34 2 ba22bd7b5a165b84
-Sapphire dark Hot 28 1 7a656f9d2903074f
-Sapphire dark Hot 28 2 be543667164a82ab
-Sapphire dark Hot 34 1 379bb67f22497d4a
-Sapphire dark Hot 34 2 d68628a9f0a307c2
-Sapphire dark Pressed 28 1 92f720bf078ae2ec
-Sapphire dark Pressed 28 2 3bd0114b86ef1b9f
-Sapphire dark Pressed 34 1 2531c31daad64c04
-Sapphire dark Pressed 34 2 89ec537ca9fadb3d
-Sapphire dark Inactive 28 1 92ce5c84e9eeab34
-Sapphire dark Inactive 28 2 78dd198dbac362e0
-Sapphire dark Inactive 34 1 523df9083b726dbe
-Sapphire dark Inactive 34 2 ed4c95a436d95d7d
-Obsidian dark Normal 28 1 ec95637c4dd35c2f
-Obsidian dark Normal 28 2 f2eea144f8177e9b
-Obsidian dark Normal 34 1 ff36a78147bef942
-Obsidian dark Normal 34 2 a75124758dbed56e
-Obsidian dark Hot 28 1 71320f240ea53385
-Obsidian dark Hot 28 2 b5274301e67e5fa4
-Obsidian dark Hot 34 1 b6d396cc3dc299b5
-Obsidian dark Hot 34 2 039a39d091798a9e
-Obsidian dark Pressed 28 1 7225d5b1af3438fc
-Obsidian dark Pressed 28 2 6a1a6e421079e1da
-Obsidian dark Pressed 34 1 9182b428d72b4dc8
-Obsidian dark Pressed 34 2 9d0ef873ba67c7dc
-Obsidian dark Inactive 28 1 79a7b85d4ab5766e
-Obsidian dark Inactive 28 2 b739631bb3ca9016
-Obsidian dark Inactive 34 1 6cf08db6f3f54f24
-Obsidian dark Inactive 34 2 0bd26043ac345cd3
-Ember dark Normal 28 1 b9a0d416ec4ffadd
-Ember dark Normal 28 2 742eedaf3b29a76d
-Ember dark Normal 34 1 991067ba81ac8059
-Ember dark Normal 34 2 518659dd3345903a
-Ember dark Hot 28 1 e86f86c35ff287cc
-Ember dark Hot 28 2 026aa919599acbb9
-Ember dark Hot 34 1 d5bc16d5a001d867
-Ember dark Hot 34 2 2c13f266668ecf11
-Ember dark Pressed 28 1 509247bbaef89aba
-Ember dark Pressed 28 2 8a5bfd51168e4888
-Ember dark Pressed 34 1 cf5a1e546c85ce6d
-Ember dark Pressed 34 2 e1ace7c334f4f1f7
-Ember dark Inactive 28 1 0f953e24d6b42928
-Ember dark Inactive 28 2 695e87972df36820
-Ember dark Inactive 34 1 9dcc444d2105e7bd
-Ember dark Inactive 34 2 2c5c858af8e7a590
-Cobalt dark Normal 28 1 97345d21d8601005
-Cobalt dark Normal 28 2 4da62d4affc49402
-Cobalt dark Normal 34 1 58d1f52e4237e17d
-Cobalt dark Normal 34 2 8fd2a966e9462076
-Cobalt dark Hot 28 1 9c8d191481e58d83
-Cobalt dark Hot 28 2 9e68965e18f102bc
-Cobalt dark Hot 34 1 32f3fa8035d39165
-Cobalt dark Hot 34 2 dce00be2adaf9169
-Cobalt dark Pressed 28 1 745566eeaa5db229
-Cobalt dark Pressed 28 2 7437dbe06f05e8e1
-Cobalt dark Pressed 34 1 00d5a8f4ccc97700
-Cobalt dark Pressed 34 2 387fa7e7c0b38347
-Cobalt dark Inactive 28 1 872606a2ae5f996c
-Cobalt dark Inactive 28 2 79b37475fba84773
-Cobalt dark Inactive 34 1 5ebb49e8a8a32b2f
-Cobalt dark Inactive 34 2 9fe8b94de7a763f0
-Carbon dark Normal 28 1 a4de1deeba9801c7
-Carbon dark Normal 28 2 ba454300495f9812
-Carbon dark Normal 34 1 faed2dc2792a22b9
-Carbon dark Normal 34 2 b11b3f9fa830f2c6
-Carbon dark Hot 28 1 b6a53c6925d052aa
-Carbon dark Hot 28 2 6e4c0c5ee3fd0727
-Carbon dark Hot 34 1 03d1d3302a85d7c4
-Carbon dark Hot 34 2 54ce41fedc6a002e
-Carbon dark Pressed 28 1 dd3f7bf2a5609dfc
-Carbon dark Pressed 28 2 40f6b667421109ed
-Carbon dark Pressed 34 1 23e6862a8c253f15
-Carbon dark Pressed 34 2 24f8fc2a19ff297f
-Carbon dark Inactive 28 1 52face6206d30ad7
-Carbon dark Inactive 28 2 3903271f33f34876
-Carbon dark Inactive 34 1 c3a1b216a118cd14
-Carbon dark Inactive 34 2 7a8907eb8760748b
-Steel dark Normal 28 1 7b77070d842039fd
-Steel dark Normal 28 2 1779c2c6eadecb2e
-Steel dark Normal 34 1 3503e99128a7062e
-Steel dark Normal 34 2 acd23841edd0ec63
-Steel dark Hot 28 1 0e13de2ff49d48d2
-Steel dark Hot 28 2 0e27d9dd302ce525
-Steel dark Hot 34 1 ea1fab035bfbcecd
-Steel dark Hot 34 2 c2bda09a7d7f51b3
-Steel dark Pressed 28 1 067ff6dcc684585b
-Steel dark Pressed 28 2 db47630ab6da56ce
-Steel dark Pressed 34 1 8532da6fa76697e6
-Steel dark Pressed 34 2 af8eb981e81aa785
-Steel dark Inactive 28 1 09c90a01c03bfed2
-Steel dark Inactive 28 2 6bca241943b8ecf9
-Steel dark Inactive 34 1 f6d9970b1660c061
-Steel dark Inactive 34 2 63a6ea4563f1c12e
+Blue Normal 28 873ece9b1cf9fd22 6e8c27dafd2c313b
+Blue Normal 34 e511b63f7fa857af 178c6517a704f509
+Blue Hot 28 8e95e373bf864a3b 1405b671a49b9d69
+Blue Hot 34 b66801faa39bbf19 6dc87ef2affda83a
+Blue Pressed 28 80c190cac07fc42a 4e06630a8af59f8c
+Blue Pressed 34 871e511cae02c947 dbf907f5cf9146f7
+Blue Inactive 28 ced091c8460b7226 b8ca7e67017d446a
+Blue Inactive 34 4cd6fba820b8aafd f59aa68a418f8c91
+Olive Normal 28 4b8101f90c6fbc1a 36714c8e45092929
+Olive Normal 34 96d62b05e044b0f9 2a49212f1ea468c1
+Olive Hot 28 3b2e11d27ac167e5 92a9c3277d34389d
+Olive Hot 34 42fe69f899303ede 8dd6d7591ee755b1
+Olive Pressed 28 bebaa1c8cc5420ce 4ac26f50f0e0589d
+Olive Pressed 34 55eee7b414826d79 dc7785f19b5eacb4
+Olive Inactive 28 a8db51a599f8c2cd d79d68b2c2426f2d
+Olive Inactive 34 95624feb60c42ff1 6ca0174aac54fb92
+Silver Normal 28 364081a8775ecd83 5d1a1a08b8b286aa
+Silver Normal 34 030cdfb23f91ce23 43cfe189a784c84d
+Silver Hot 28 7e50464d5ee868bf 368478027bf95cc6
+Silver Hot 34 7d9027ae88858077 81845446f46dafdd
+Silver Pressed 28 ea668ae983a159b7 6f84242aaf1691af
+Silver Pressed 34 2585b75d714276d6 bf2b2554f6c6e33e
+Silver Inactive 28 62cae059db66bcb0 5fcf8a4f5f2351e9
+Silver Inactive 34 78bcd22b005194e7 3f6996221448da8c
+Slate Normal 28 7604da4e2835afce 3fac6fa450619d53
+Slate Normal 34 29c443705f12455c 423cdebd0573761e
+Slate Hot 28 c3f9e180ec098cac 9d2eeb1cd94cba69
+Slate Hot 34 0ecb5872e8fbe103 4b2ecadd1eadb641
+Slate Pressed 28 bd5bda0d0cb7be7f 1fd139d8678b4dda
+Slate Pressed 34 3673e23131b8ba8d 81964a555dd69829
+Slate Inactive 28 f42313d469b14f68 8d31f24975be85e2
+Slate Inactive 34 f0023ac2e4c41ce5 d69d7ca83f2209fb
+Sapphire Normal 28 31bbd082e21a7fde 982a918b5709bbdb
+Sapphire Normal 34 1005b9288a82d9e7 72b7c816c51b33a3
+Sapphire Hot 28 cfea3e2e95c64e33 fbeddb3f68862666
+Sapphire Hot 34 e045e362fb9d504d de8e9329a98d192f
+Sapphire Pressed 28 47a79979e054688d 0974505dcbab17d5
+Sapphire Pressed 34 43886ec30ed7abab 4171cfb421eff878
+Sapphire Inactive 28 24ca43fd5f3faaaf e585446b773250a7
+Sapphire Inactive 34 7dacdc6c452bf4cb 0b0541971b4037e2
+Obsidian Normal 28 ec95637c4dd35c2f f2eea144f8177e9b
+Obsidian Normal 34 ff36a78147bef942 a75124758dbed56e
+Obsidian Hot 28 71320f240ea53385 b5274301e67e5fa4
+Obsidian Hot 34 b6d396cc3dc299b5 039a39d091798a9e
+Obsidian Pressed 28 7225d5b1af3438fc 6a1a6e421079e1da
+Obsidian Pressed 34 9182b428d72b4dc8 9d0ef873ba67c7dc
+Obsidian Inactive 28 79a7b85d4ab5766e b739631bb3ca9016
+Obsidian Inactive 34 6cf08db6f3f54f24 0bd26043ac345cd3
+Ember Normal 28 b9a0d416ec4ffadd 742eedaf3b29a76d
+Ember Normal 34 991067ba81ac8059 518659dd3345903a
+Ember Hot 28 e86f86c35ff287cc 026aa919599acbb9
+Ember Hot 34 d5bc16d5a001d867 2c13f266668ecf11
+Ember Pressed 28 509247bbaef89aba 8a5bfd51168e4888
+Ember Pressed 34 cf5a1e546c85ce6d e1ace7c334f4f1f7
+Ember Inactive 28 0f953e24d6b42928 695e87972df36820
+Ember Inactive 34 9dcc444d2105e7bd 2c5c858af8e7a590
+Cobalt Normal 28 3c362eb1eef2bf3a d62e890033d858f5
+Cobalt Normal 34 07e363bcbcf726ef 5e5678239885584d
+Cobalt Hot 28 ea01d97dcc15d37f 5f1979d6c8aaef5d
+Cobalt Hot 34 a4d45ed08a1a9f12 b19948acd8fc9d3c
+Cobalt Pressed 28 fc4c07212513c568 dfbb6d733b97edf1
+Cobalt Pressed 34 a5c5441e26db2930 612187e40882590e
+Cobalt Inactive 28 c5a5d93330d14187 b6a11bc970eee6b6
+Cobalt Inactive 34 2fba7bd8abd8758d 92251449fbcc3f9a
+Carbon Normal 28 a4de1deeba9801c7 ba454300495f9812
+Carbon Normal 34 faed2dc2792a22b9 b11b3f9fa830f2c6
+Carbon Hot 28 b6a53c6925d052aa 6e4c0c5ee3fd0727
+Carbon Hot 34 03d1d3302a85d7c4 54ce41fedc6a002e
+Carbon Pressed 28 dd3f7bf2a5609dfc 40f6b667421109ed
+Carbon Pressed 34 23e6862a8c253f15 24f8fc2a19ff297f
+Carbon Inactive 28 52face6206d30ad7 3903271f33f34876
+Carbon Inactive 34 c3a1b216a118cd14 7a8907eb8760748b
+Steel Normal 28 c32c7af783187c24 2cb0a880f4046168
+Steel Normal 34 844a428df6315c7b 9e123ca90654ba53
+Steel Hot 28 d784bc5175f92446 d88dfac05cb43196
+Steel Hot 34 cd2299c092c9ff2f 09092cb88ab3d1c4
+Steel Pressed 28 328ddf12b3cac71a 0fd8e247d43c392f
+Steel Pressed 34 52842c0ff7d73e9c 37545fa8bb7b30bf
+Steel Inactive 28 c697130da6f2beec f6f4292f1130f337
+Steel Inactive 34 8f4b31ebe493ffe4 2887fd69743d1148
+Blue dark Normal 28 545b46230d42aac2 d7345f8c185c9adb
+Blue dark Normal 34 81fa60b4b74a663f a2294ca755196a42
+Blue dark Hot 28 4a7d2df33fc04407 56c202ad285aebfa
+Blue dark Hot 34 2df80f43f0a41595 c1330779726243ab
+Blue dark Pressed 28 54e8740abf14ab71 2662168d7a9aef83
+Blue dark Pressed 34 0df0cce6f50dfa67 73b145b9049f61e7
+Blue dark Inactive 28 0f64a8d698bc57ba 981091ace9f53830
+Blue dark Inactive 34 2190e0e88ffa6300 dbfba384dddbb6d1
+Olive dark Normal 28 7fd3515176dd6631 15cae35260665ec0
+Olive dark Normal 34 9305e120145a3bee 28d0c7d1c6948b82
+Olive dark Hot 28 0d96614a1771e634 6240431cac3f6b00
+Olive dark Hot 34 31e8fba2e392c10a f7cb597f8fd36250
+Olive dark Pressed 28 6c878c290a44e0e5 4c593c15e77a9956
+Olive dark Pressed 34 1347af809fdab113 05eda82ba8d80ce0
+Olive dark Inactive 28 fbf2657b6d6a4971 9e1723a8c65c3d3d
+Olive dark Inactive 34 e1097f785d48034d 1361c1da5e4e1ecd
+Silver dark Normal 28 1800df02390e90b7 1c27db426aa8bc5f
+Silver dark Normal 34 9fbee3dd0fa78602 1040f65cb871c28b
+Silver dark Hot 28 553ab679da0a4c61 fc12f65cba144a46
+Silver dark Hot 34 b3770d670dabf437 fd7c148c79a2d220
+Silver dark Pressed 28 6033c5cb5feef36a 5d795d1deff79dce
+Silver dark Pressed 34 798fe5ad5ede06e6 c32ec82494dda764
+Silver dark Inactive 28 bd6db03838b8254b 4057211dbab6a6e3
+Silver dark Inactive 34 fc9ff36646b8d8c9 2b0c9bd17ce73bb0
+Slate dark Normal 28 daa7775eb4a218e5 f9c652a46856aa4e
+Slate dark Normal 34 3d266e35ae84aab2 b84f36f893dcb081
+Slate dark Hot 28 4de10b76f81dc582 414f718da532912c
+Slate dark Hot 34 178eb5e15280db4c ea765b20735cfc83
+Slate dark Pressed 28 77162949ce707e22 a7e936f80ebf36a6
+Slate dark Pressed 34 05beea324dac28a7 2f1f199f3ff1cdae
+Slate dark Inactive 28 41a016790aa99fbb a5717dd2420f8b36
+Slate dark Inactive 34 99d776dfa2aac3f4 542dd9bd95f88b96
+Sapphire dark Normal 28 148b3ae656fde153 f1d0587267be05c2
+Sapphire dark Normal 34 2d8236b0d2c97abc ba22bd7b5a165b84
+Sapphire dark Hot 28 7a656f9d2903074f be543667164a82ab
+Sapphire dark Hot 34 379bb67f22497d4a d68628a9f0a307c2
+Sapphire dark Pressed 28 92f720bf078ae2ec 3bd0114b86ef1b9f
+Sapphire dark Pressed 34 2531c31daad64c04 89ec537ca9fadb3d
+Sapphire dark Inactive 28 92ce5c84e9eeab34 78dd198dbac362e0
+Sapphire dark Inactive 34 523df9083b726dbe ed4c95a436d95d7d
+Obsidian dark Normal 28 ec95637c4dd35c2f f2eea144f8177e9b
+Obsidian dark Normal 34 ff36a78147bef942 a75124758dbed56e
+Obsidian dark Hot 28 71320f240ea53385 b5274301e67e5fa4
+Obsidian dark Hot 34 b6d396cc3dc299b5 039a39d091798a9e
+Obsidian dark Pressed 28 7225d5b1af3438fc 6a1a6e421079e1da
+Obsidian dark Pressed 34 9182b428d72b4dc8 9d0ef873ba67c7dc
+Obsidian dark Inactive 28 79a7b85d4ab5766e b739631bb3ca9016
+Obsidian dark Inactive 34 6cf08db6f3f54f24 0bd26043ac345cd3
+Ember dark Normal 28 b9a0d416ec4ffadd 742eedaf3b29a76d
+Ember dark Normal 34 991067ba81ac8059 518659dd3345903a
+Ember dark Hot 28 e86f86c35ff287cc 026aa919599acbb9
+Ember dark Hot 34 d5bc16d5a001d867 2c13f266668ecf11
+Ember dark Pressed 28 509247bbaef89aba 8a5bfd51168e4888
+Ember dark Pressed 34 cf5a1e546c85ce6d e1ace7c334f4f1f7
+Ember dark Inactive 28 0f953e24d6b42928 695e87972df36820
+Ember dark Inactive 34 9dcc444d2105e7bd 2c5c858af8e7a590
+Cobalt dark Normal 28 97345d21d8601005 4da62d4affc49402
+Cobalt dark Normal 34 58d1f52e4237e17d 8fd2a966e9462076
+Cobalt dark Hot 28 9c8d191481e58d83 9e68965e18f102bc
+Cobalt dark Hot 34 32f3fa8035d39165 dce00be2adaf9169
+Cobalt dark Pressed 28 745566eeaa5db229 7437dbe06f05e8e1
+Cobalt dark Pressed 34 00d5a8f4ccc97700 387fa7e7c0b38347
+Cobalt dark Inactive 28 872606a2ae5f996c 79b37475fba84773
+Cobalt dark Inactive 34 5ebb49e8a8a32b2f 9fe8b94de7a763f0
+Carbon dark Normal 28 a4de1deeba9801c7 ba454300495f9812
+Carbon dark Normal 34 faed2dc2792a22b9 b11b3f9fa830f2c6
+Carbon dark Hot 28 b6a53c6925d052aa 6e4c0c5ee3fd0727
+Carbon dark Hot 34 03d1d3302a85d7c4 54ce41fedc6a002e
+Carbon dark Pressed 28 dd3f7bf2a5609dfc 40f6b667421109ed
+Carbon dark Pressed 34 23e6862a8c253f15 24f8fc2a19ff297f
+Carbon dark Inactive 28 52face6206d30ad7 3903271f33f34876
+Carbon dark Inactive 34 c3a1b216a118cd14 7a8907eb8760748b
+Steel dark Normal 28 7b77070d842039fd 1779c2c6eadecb2e
+Steel dark Normal 34 3503e99128a7062e acd23841edd0ec63
+Steel dark Hot 28 0e13de2ff49d48d2 0e27d9dd302ce525
+Steel dark Hot 34 ea1fab035bfbcecd c2bda09a7d7f51b3
+Steel dark Pressed 28 067ff6dcc684585b db47630ab6da56ce
+Steel dark Pressed 34 8532da6fa76697e6 af8eb981e81aa785
+Steel dark Inactive 28 09c90a01c03bfed2 6bca241943b8ecf9
+Steel dark Inactive 34 f6d9970b1660c061 63a6ea4563f1c12e

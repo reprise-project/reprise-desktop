@@ -18,65 +18,34 @@ plug 64 c2bd275bbf777ee4
 display laptop 5a1ff2dfdbe0acfd
 display monitor 7c942d8d929a54cd
 display laptop at 2 2e4e803241594ac7
-shortcut 1 53a45c5412855811
-set 1 255d2f47d561128a
-folder page 1 dd92d47d95d93ae8
-text 16 at 1 2130c6c73273d266
-text 32 at 1 feee9aed582eeadb
-text 48 at 1 32206de88efedfa0
-text 256 at 1 243df585968d56f5
-pdf 16 at 1 4a1654b737ebe975
-pdf 32 at 1 2a7fc70282b5c5ca
-pdf 48 at 1 61824b899d1c3c35
-pdf 256 at 1 c26bc89ff46359e1
-microphone.png at 1 4d2065cad0252af5
-folder-16.png at 1 1c57c71fcf5501eb
-folder-24.png at 1 045643fc7b76bf0b
-folder-32.png at 1 e1d00fcff86b379b
-trash-16.png at 1 a74ea2ce7e45240d
-trash-32.png at 1 b9d7e5506a464831
-error.png at 1 98cf954d4f599acc
-warning.png at 1 4ca8775500a5fdb8
-printer-16.png at 1 2c1da985e31523e4
-printer-32.png at 1 0cc5c5e473269745
-run-32.png at 1 e2c7eca571f2838d
-run-64.png at 1 d032404931824764
-show-desktop-16.png at 1 019655c730df30be
-show-desktop-24.png at 1 e162d794329728da
-show-desktop-32.png at 1 084304c7c394888b
-show-desktop-48.png at 1 1cd06c9ab6b6bf57
-magnifier-16.png at 1 43788e10829d8eba
-magnifier-24.png at 1 7262bda4506ad6fa
-magnifier-32.png at 1 574e6f1e1d0e99e8
-magnifier-48.png at 1 ebb41448b9191e52
-shortcut 2 8e458d4c16aecf04
-set 2 7b798bbe03297dd7
-folder page 2 1de17bd6848f8467
-text 16 at 2 37648b41e81b72e7
-text 32 at 2 60e4a9d3345adf27
-text 48 at 2 f7721bc59711a5c7
-text 256 at 2 9d866be7bb1d60ef
-pdf 16 at 2 8b2ae59207e441bf
-pdf 32 at 2 c194fb038b9d7317
-pdf 48 at 2 138308ce24436977
-pdf 256 at 2 f7f0feae98a5ad5f
-microphone.png at 2 43c043a1b41bd3e7
-folder-16.png at 2 bf332e7568c15a97
-folder-24.png at 2 2d0f29ed3b36da37
-folder-32.png at 2 083e07ea1e96d197
-trash-16.png at 2 58851fb5de151a27
-trash-32.png at 2 6ad5a91e91716a57
-error.png at 2 65194868461e1fd7
-warning.png at 2 32e8741c44fc9a47
-printer-16.png at 2 6224154283c8f917
-printer-32.png at 2 a3991bc599654947
-run-32.png at 2 d21473a0e3eef8cf
-run-64.png at 2 21488d71cacc321f
-show-desktop-16.png at 2 1e80c79c4f75d1d7
-show-desktop-24.png at 2 b92286baafcee547
-show-desktop-32.png at 2 ae7ca767edaf41ef
-show-desktop-48.png at 2 2b9071ce77daa20f
-magnifier-16.png at 2 e52b1cd43d84953f
-magnifier-24.png at 2 15db92c9f540bf8f
-magnifier-32.png at 2 857b27e1a1329c07
-magnifier-48.png at 2 58e85c73e97183ff
+shortcut 53a45c5412855811 8e458d4c16aecf04
+set 255d2f47d561128a 7b798bbe03297dd7
+folder page dd92d47d95d93ae8 1de17bd6848f8467
+text 16 at 2130c6c73273d266 37648b41e81b72e7
+text 32 at feee9aed582eeadb 60e4a9d3345adf27
+text 48 at 32206de88efedfa0 f7721bc59711a5c7
+text 256 at 243df585968d56f5 9d866be7bb1d60ef
+pdf 16 at 4a1654b737ebe975 8b2ae59207e441bf
+pdf 32 at 2a7fc70282b5c5ca c194fb038b9d7317
+pdf 48 at 61824b899d1c3c35 138308ce24436977
+pdf 256 at c26bc89ff46359e1 f7f0feae98a5ad5f
+microphone.png at 4d2065cad0252af5 43c043a1b41bd3e7
+folder-16.png at 1c57c71fcf5501eb bf332e7568c15a97
+folder-24.png at 045643fc7b76bf0b 2d0f29ed3b36da37
+folder-32.png at e1d00fcff86b379b 083e07ea1e96d197
+trash-16.png at a74ea2ce7e45240d 58851fb5de151a27
+trash-32.png at b9d7e5506a464831 6ad5a91e91716a57
+error.png at 98cf954d4f599acc 65194868461e1fd7
+warning.png at 4ca8775500a5fdb8 32e8741c44fc9a47
+printer-16.png at 2c1da985e31523e4 6224154283c8f917
+printer-32.png at 0cc5c5e473269745 a3991bc599654947
+run-32.png at e2c7eca571f2838d d21473a0e3eef8cf
+run-64.png at d032404931824764 21488d71cacc321f
+show-desktop-16.png at 019655c730df30be 1e80c79c4f75d1d7
+show-desktop-24.png at e162d794329728da b92286baafcee547
+show-desktop-32.png at 084304c7c394888b ae7ca767edaf41ef
+show-desktop-48.png at 1cd06c9ab6b6bf57 2b9071ce77daa20f
+magnifier-16.png at 43788e10829d8eba e52b1cd43d84953f
+magnifier-24.png at 7262bda4506ad6fa 15db92c9f540bf8f
+magnifier-32.png at 574e6f1e1d0e99e8 857b27e1a1329c07
+magnifier-48.png at ebb41448b9191e52 58e85c73e97183ff

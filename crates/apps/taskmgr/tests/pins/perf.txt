@@ -1,59 +1,31 @@
-Classic Cpu @1 6e0151d08fb6259c
-Classic Cpu @2 18840eabc7923714
-Classic Memory @1 23b87185317f70c0
-Classic Memory @2 c05dcbf10dd71087
-Classic Disk("nvme0n1") @1 d017f518cf141af7
-Classic Disk("nvme0n1") @2 f6429021617306f0
-Classic Net("enp4s0") @1 b31f41eeb11ee538
-Classic Net("enp4s0") @2 01d697181e3593ff
-Classic Net("wlan0") @1 4970062721dd0289
-Classic Net("wlan0") @2 bb94f05fe6c6a1e8
-Classic Gpu("card1") @1 f3e57ad11e96152b
-Classic Gpu("card1") @2 c35b5b8f9ae52848
-Classic Gpu("card2") @1 2a035197b0553118
-Classic Gpu("card2") @2 d4c16c8aa83d3e24
-Classic Sensors @1 1c2dc9189559efa1
-Classic Sensors @2 89d0dd5447fa3c6d
+Classic Cpu 6e0151d08fb6259c 18840eabc7923714
+Classic Memory 23b87185317f70c0 c05dcbf10dd71087
+Classic Disk("nvme0n1") d017f518cf141af7 f6429021617306f0
+Classic Net("enp4s0") b31f41eeb11ee538 01d697181e3593ff
+Classic Net("wlan0") 4970062721dd0289 bb94f05fe6c6a1e8
+Classic Gpu("card1") f3e57ad11e96152b c35b5b8f9ae52848
+Classic Gpu("card2") 2a035197b0553118 d4c16c8aa83d3e24
+Classic Sensors 1c2dc9189559efa1 89d0dd5447fa3c6d
 Classic per core @1 5c2cae15b78cdd78
-Blue Cpu @1 b5712f95b08e8d9a
-Blue Cpu @2 1f93f15df7647da0
-Blue Memory @1 f0eb7d54990c2b8b
-Blue Memory @2 5a96107f54c99612
-Blue Disk("nvme0n1") @1 dcde6882f0805b7a
-Blue Disk("nvme0n1") @2 b03383592f44995b
-Blue Net("enp4s0") @1 aa34966be4f2f442
-Blue Net("enp4s0") @2 538d86057f859cf4
-Blue Net("wlan0") @1 f4ddc13fb46af4ef
-Blue Net("wlan0") @2 f4ffa3f42a442c67
-Blue Gpu("card1") @1 ed2d70e579cdba19
-Blue Gpu("card1") @2 a66362464c4524d0
-Blue Gpu("card2") @1 7ac8b59549dcb999
-Blue Gpu("card2") @2 9a3b8f68501bfcd6
-Blue Sensors @1 b36564cd6c6b0004
-Blue Sensors @2 6adc9f412c871dd8
+Blue Cpu b5712f95b08e8d9a 1f93f15df7647da0
+Blue Memory f0eb7d54990c2b8b 5a96107f54c99612
+Blue Disk("nvme0n1") dcde6882f0805b7a b03383592f44995b
+Blue Net("enp4s0") aa34966be4f2f442 538d86057f859cf4
+Blue Net("wlan0") f4ddc13fb46af4ef f4ffa3f42a442c67
+Blue Gpu("card1") ed2d70e579cdba19 a66362464c4524d0
+Blue Gpu("card2") 7ac8b59549dcb999 9a3b8f68501bfcd6
+Blue Sensors b36564cd6c6b0004 6adc9f412c871dd8
 Blue per core @1 3882ef6e958198f3
-Glass Cpu @1 6f4d06c116e00bc4
-Glass Cpu @2 ec62ac525035c8c7
-Glass Memory @1 7fbc13d99b2ede0a
-Glass Memory @2 ed9565e6c4c67329
-Glass Disk("nvme0n1") @1 3266b120a6047ae7
-Glass Disk("nvme0n1") @2 3f2fa6b04c602682
-Glass Net("enp4s0") @1 c0c81f1edf6cc4a8
-Glass Net("enp4s0") @2 3b9bb773939bc128
-Glass Net("wlan0") @1 25f7170f20c8a686
-Glass Net("wlan0") @2 20af50aa14352a7f
-Glass Gpu("card1") @1 57fdd569cc896d15
-Glass Gpu("card1") @2 b935f38919a8f28b
-Glass Gpu("card2") @1 cc233cc98a6d09f2
-Glass Gpu("card2") @2 e71e1426ed0663ec
-Glass Sensors @1 bd74e90c077b798e
-Glass Sensors @2 5d08927e40cc2882
+Glass Cpu 6f4d06c116e00bc4 ec62ac525035c8c7
+Glass Memory 7fbc13d99b2ede0a ed9565e6c4c67329
+Glass Disk("nvme0n1") 3266b120a6047ae7 3f2fa6b04c602682
+Glass Net("enp4s0") c0c81f1edf6cc4a8 3b9bb773939bc128
+Glass Net("wlan0") 25f7170f20c8a686 20af50aa14352a7f
+Glass Gpu("card1") 57fdd569cc896d15 b935f38919a8f28b
+Glass Gpu("card2") cc233cc98a6d09f2 e71e1426ed0663ec
+Glass Sensors bd74e90c077b798e 5d08927e40cc2882
 Glass per core @1 28af9ce4f171c3ef
-Classic Cpu (760, 560) 125% text @1 728a4d7ec108a567
-Classic Cpu (760, 560) 125% text @2 dc8327142a6e3dc5
-Classic Memory (760, 560) 125% text @1 923b6ab87414f6f8
-Classic Memory (760, 560) 125% text @2 a75bf04092b6a6b7
-Classic Cpu (720, 500) 125% text @1 990fd3ac39727356
-Classic Cpu (720, 500) 125% text @2 64ab29b3b96b9a28
-Classic Memory (720, 500) 125% text @1 111c806c38d02faa
-Classic Memory (720, 500) 125% text @2 82064746e1451afb
+Classic Cpu (760, 560) 125% text 728a4d7ec108a567 dc8327142a6e3dc5
+Classic Memory (760, 560) 125% text 923b6ab87414f6f8 a75bf04092b6a6b7
+Classic Cpu (720, 500) 125% text 990fd3ac39727356 64ab29b3b96b9a28
+Classic Memory (720, 500) 125% text 111c806c38d02faa 82064746e1451afb

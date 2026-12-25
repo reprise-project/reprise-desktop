@@ -1,18 +1,9 @@
-Classic Target 1 ee3f72876802337d
-Classic Name 1 a97fdb1b0c8e0a6c
-Classic Name refused 1 d9af37b177daedc4
-Classic Target 2 4580c82b25aa075d
-Classic Name 2 0d0f4e3d3d69f749
-Classic Name refused 2 6bfd035a15c45dc0
-Blue Target 1 09df973dc77a08f0
-Blue Name 1 2091db8f5a992cba
-Blue Name refused 1 afab3a56dc626f5a
-Blue Target 2 a16e28edec53656a
-Blue Name 2 a06b59379e4cdf80
-Blue Name refused 2 7978616683f72d0d
-Glass Target 1 9605496872f939d0
-Glass Name 1 8036e0590e180e18
-Glass Name refused 1 a2e843bcc63ac2c6
-Glass Target 2 cb187542415d8237
-Glass Name 2 e8158cc206779046
-Glass Name refused 2 6fd2180ca340b314
+Classic Target ee3f72876802337d 4580c82b25aa075d
+Classic Name a97fdb1b0c8e0a6c 0d0f4e3d3d69f749
+Classic Name refused d9af37b177daedc4 6bfd035a15c45dc0
+Blue Target 09df973dc77a08f0 a16e28edec53656a
+Blue Name 2091db8f5a992cba a06b59379e4cdf80
+Blue Name refused afab3a56dc626f5a 7978616683f72d0d
+Glass Target 9605496872f939d0 cb187542415d8237
+Glass Name 8036e0590e180e18 e8158cc206779046
+Glass Name refused a2e843bcc63ac2c6 6fd2180ca340b314

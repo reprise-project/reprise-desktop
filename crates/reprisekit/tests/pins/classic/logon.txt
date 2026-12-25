@@ -1,28 +1,14 @@
-empty @1 33d424daa367384c
-empty @2 2511c609e4865f59
-name filled @1 0d0f5e569dec5c50
-name filled @2 669cf0b3e89ad36a
-message @1 d3431fc4e34af4f8
-message @2 fe246db7df4af769
-busy @1 3bfe6d1077e7c899
-busy @2 f29175f72afcdb96
-caps lock @1 b0eeb483fd959360
-caps lock @2 57c4f27dfe484d76
-layout badge @1 58a5b81b6191ff31
-layout badge @2 0d7c05a96140fa3b
-layout badge focused @1 2f54bdbec9b153bd
-layout badge focused @2 9623e496ccb46333
-admin shut down @1 5350b3d3bd02cbd4
-admin shut down @2 9a2fa3800f717749
-admin restart filled @1 2bd491f8eb6925cc
-admin restart filled @2 9c03f95817ca9bbe
-admin shut down caps lock and badge @1 7982c98544bd1ae8
-admin shut down caps lock and badge @2 a4ac06b1ad5bdf8c
-shutting down @1 a3ffd4903ba27391
-shutting down @2 ae5dadc353b340f1
-over a picture @1 9992b064c83d9990
-over a picture @2 64972b50fa50b66a
-admin caps lock and badge in 4 rows 100% @1 2e71cd35c04cdff5
-admin caps lock and badge in 4 rows 100% @2 43aa72228edb1fdc
-admin caps lock and badge in 4 rows 125% @1 3e08358922d74ced
-admin caps lock and badge in 4 rows 125% @2 b27dfaec3e05ef03
+empty 33d424daa367384c 2511c609e4865f59
+name filled 0d0f5e569dec5c50 669cf0b3e89ad36a
+message d3431fc4e34af4f8 fe246db7df4af769
+busy 3bfe6d1077e7c899 f29175f72afcdb96
+caps lock b0eeb483fd959360 57c4f27dfe484d76
+layout badge 58a5b81b6191ff31 0d7c05a96140fa3b
+layout badge focused 2f54bdbec9b153bd 9623e496ccb46333
+admin shut down 5350b3d3bd02cbd4 9a2fa3800f717749
+admin restart filled 2bd491f8eb6925cc 9c03f95817ca9bbe
+admin shut down caps lock and badge 7982c98544bd1ae8 a4ac06b1ad5bdf8c
+shutting down a3ffd4903ba27391 ae5dadc353b340f1
+over a picture 9992b064c83d9990 64972b50fa50b66a
+admin caps lock and badge in 4 rows 100% 2e71cd35c04cdff5 43aa72228edb1fdc
+admin caps lock and badge in 4 rows 125% 3e08358922d74ced b27dfaec3e05ef03

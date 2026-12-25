@@ -1,20 +1,10 @@
-Light rest 1 aad19c32212ad4e4
-Light rest 2 ca014ff02e719c7a
-Light hot 1 2744b5895954a2fc
-Light hot 2 56b0120b585f3c3f
-Light selected 1 d1bb7ccc4b054c73
-Light selected 2 a0178b490031576b
-Light selected, focus elsewhere 1 19b1c4447b654700
-Light selected, focus elsewhere 2 f769a7268bcead07
-Light expanders shown 1 07fd5129dc973bb7
-Light expanders shown 2 23f8e1a20a38fd92
-Dark rest 1 7e0092a54c82d975
-Dark rest 2 d7d82421a3280a82
-Dark hot 1 964c78a2844bad2f
-Dark hot 2 946505e1bf25eb07
-Dark selected 1 a054ee6bdc5b3266
-Dark selected 2 fc4b04305aa51506
-Dark selected, focus elsewhere 1 0ebd1538693fd33f
-Dark selected, focus elsewhere 2 7b7174be71e57424
-Dark expanders shown 1 add476faa819ca52
-Dark expanders shown 2 8d7e879d304d4586
+Light rest aad19c32212ad4e4 ca014ff02e719c7a
+Light hot 2744b5895954a2fc 56b0120b585f3c3f
+Light selected d1bb7ccc4b054c73 a0178b490031576b
+Light selected, focus elsewhere 19b1c4447b654700 f769a7268bcead07
+Light expanders shown 07fd5129dc973bb7 23f8e1a20a38fd92
+Dark rest 7e0092a54c82d975 d7d82421a3280a82
+Dark hot 964c78a2844bad2f 946505e1bf25eb07
+Dark selected a054ee6bdc5b3266 fc4b04305aa51506
+Dark selected, focus elsewhere 0ebd1538693fd33f 7b7174be71e57424
+Dark expanders shown add476faa819ca52 8d7e879d304d4586

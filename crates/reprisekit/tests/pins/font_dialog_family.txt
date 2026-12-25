@@ -1,8 +1,4 @@
-Classic 1 faa405b19358c55c
-Classic 2 8fcd008492d20c35
-Blue 1 76a57cbcb5d9f17b
-Blue 2 6005c84dbb22c74b
-Glass Light 1 a388a69dfc5071fc
-Glass Light 2 f43a1cb9930d36dd
-Glass Dark 1 bb5ce998123734d2
-Glass Dark 2 66b19d0ca1244432
+Classic faa405b19358c55c 8fcd008492d20c35
+Blue 76a57cbcb5d9f17b 6005c84dbb22c74b
+Glass Light a388a69dfc5071fc f43a1cb9930d36dd
+Glass Dark bb5ce998123734d2 66b19d0ca1244432

@@ -1,40 +1,20 @@
-Blue 1 0714373537e86533
-Blue 2 415ebd89597e8a50
-Olive 1 69191068a8bfe86b
-Olive 2 4ada2018135df80b
-Silver 1 95512de8e9350caf
-Silver 2 c5497b62799bc08b
-Slate 1 321bba1946aade65
-Slate 2 7629604dd9b9d307
-Sapphire 1 20194ca90efc1bbc
-Sapphire 2 6b8e2883e4379788
-Obsidian 1 55e5fad57fd564b4
-Obsidian 2 d9e6afd8329ea13d
-Ember 1 528a8b36d282f670
-Ember 2 2dcc2f7abf589471
-Cobalt 1 1d3549f60660be55
-Cobalt 2 21b6963c45a903ad
-Carbon 1 5359a91b445192b1
-Carbon 2 0ed2b6417a492056
-Steel 1 517fb3a2dc5da5df
-Steel 2 3c2ff5256bc8e9a9
-Blue dark 1 7be977ba3aa1a37a
-Blue dark 2 aa812a0c3fea1f5a
-Olive dark 1 ebf2cd7802d2f9e8
-Olive dark 2 4f358eec339cb421
-Silver dark 1 8fb1637f63ceee45
-Silver dark 2 4704359a7f2d948c
-Slate dark 1 5a58d4a5eb8d28d3
-Slate dark 2 ded5b2fd890dda9e
-Sapphire dark 1 03f1a33c22990caf
-Sapphire dark 2 f9c53b982aa1c2ba
-Obsidian dark 1 55e5fad57fd564b4
-Obsidian dark 2 d9e6afd8329ea13d
-Ember dark 1 528a8b36d282f670
-Ember dark 2 2dcc2f7abf589471
-Cobalt dark 1 2bc3d99ccceaa56c
-Cobalt dark 2 9614d2fd071f4564
-Carbon dark 1 5359a91b445192b1
-Carbon dark 2 0ed2b6417a492056
-Steel dark 1 b64884422d8cdb63
-Steel dark 2 cec5415da24106f2
+Blue 0714373537e86533 415ebd89597e8a50
+Olive 69191068a8bfe86b 4ada2018135df80b
+Silver 95512de8e9350caf c5497b62799bc08b
+Slate 321bba1946aade65 7629604dd9b9d307
+Sapphire 20194ca90efc1bbc 6b8e2883e4379788
+Obsidian 55e5fad57fd564b4 d9e6afd8329ea13d
+Ember 528a8b36d282f670 2dcc2f7abf589471
+Cobalt 1d3549f60660be55 21b6963c45a903ad
+Carbon 5359a91b445192b1 0ed2b6417a492056
+Steel 517fb3a2dc5da5df 3c2ff5256bc8e9a9
+Blue dark 7be977ba3aa1a37a aa812a0c3fea1f5a
+Olive dark ebf2cd7802d2f9e8 4f358eec339cb421
+Silver dark 8fb1637f63ceee45 4704359a7f2d948c
+Slate dark 5a58d4a5eb8d28d3 ded5b2fd890dda9e
+Sapphire dark 03f1a33c22990caf f9c53b982aa1c2ba
+Obsidian dark 55e5fad57fd564b4 d9e6afd8329ea13d
+Ember dark 528a8b36d282f670 2dcc2f7abf589471
+Cobalt dark 2bc3d99ccceaa56c 9614d2fd071f4564
+Carbon dark 5359a91b445192b1 0ed2b6417a492056
+Steel dark b64884422d8cdb63 cec5415da24106f2

@@ -1,4 +1,2 @@
-Classic @1 48cd9ddbb3b6d10d
-Classic @2 8394acb788f77de4
-Blue @1 1c3302bc4bc42e2f
-Blue @2 15ebb49d51109494
+Classic 48cd9ddbb3b6d10d 8394acb788f77de4
+Blue 1c3302bc4bc42e2f 15ebb49d51109494

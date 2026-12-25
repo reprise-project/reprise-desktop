@@ -1,80 +1,40 @@
-Blue StatusBar 1 17760d8e6fa6fd22
-Blue StatusPane 1 f89d8f16d535655a
-Blue StatusBar 2 4838deb5464f8b5f
-Blue StatusPane 2 d40cb03ce64d9e9c
-Olive StatusBar 1 dbeb49b909a245a4
-Olive StatusPane 1 9d8984ac978a51a3
-Olive StatusBar 2 789218d5c015f540
-Olive StatusPane 2 98f26a6b0b9caffc
-Silver StatusBar 1 b6bfeb6d3235cf9a
-Silver StatusPane 1 92d88b15414cb33c
-Silver StatusBar 2 190663075e15608d
-Silver StatusPane 2 3a31497ffdbd135c
-Slate StatusBar 1 47acede987d3ced7
-Slate StatusPane 1 a501fedf8786a19a
-Slate StatusBar 2 d287a32efd2b1c42
-Slate StatusPane 2 703b838403cd64ac
-Sapphire StatusBar 1 faf097a81997b9e7
-Sapphire StatusPane 1 a501fedf8786a19a
-Sapphire StatusBar 2 3f2e247bff4f7922
-Sapphire StatusPane 2 703b838403cd64ac
-Obsidian StatusBar 1 faf097a81997b9e7
-Obsidian StatusPane 1 a501fedf8786a19a
-Obsidian StatusBar 2 3f2e247bff4f7922
-Obsidian StatusPane 2 703b838403cd64ac
-Ember StatusBar 1 47acede987d3ced7
-Ember StatusPane 1 a501fedf8786a19a
-Ember StatusBar 2 d287a32efd2b1c42
-Ember StatusPane 2 703b838403cd64ac
-Cobalt StatusBar 1 faf097a81997b9e7
-Cobalt StatusPane 1 a501fedf8786a19a
-Cobalt StatusBar 2 3f2e247bff4f7922
-Cobalt StatusPane 2 703b838403cd64ac
-Carbon StatusBar 1 faf097a81997b9e7
-Carbon StatusPane 1 a501fedf8786a19a
-Carbon StatusBar 2 3f2e247bff4f7922
-Carbon StatusPane 2 703b838403cd64ac
-Steel StatusBar 1 b6bfeb6d3235cf9a
-Steel StatusPane 1 92d88b15414cb33c
-Steel StatusBar 2 190663075e15608d
-Steel StatusPane 2 3a31497ffdbd135c
-Blue dark StatusBar 1 dca9c068fb7d6285
-Blue dark StatusPane 1 8b6a1b2a1cc8a65b
-Blue dark StatusBar 2 23a15d59d7bb2f8f
-Blue dark StatusPane 2 2f6a8c0029bb8a2c
-Olive dark StatusBar 1 e07e23940c01ee70
-Olive dark StatusPane 1 8226070a929a6e03
-Olive dark StatusBar 2 a925150bf0eb845a
-Olive dark StatusPane 2 accce5f8bbe69f2c
-Silver dark StatusBar 1 c036feedffda6909
-Silver dark StatusPane 1 da003999f14b8682
-Silver dark StatusBar 2 9c5cb863e9c88763
-Silver dark StatusPane 2 b99d2cbba0d9eb6c
-Slate dark StatusBar 1 c4726a1ca2b452f7
-Slate dark StatusPane 1 f975092cd3f229a6
-Slate dark StatusBar 2 6b145b2df3467de2
-Slate dark StatusPane 2 73f5f60dce87712c
-Sapphire dark StatusBar 1 fbc82e48e8fca6df
-Sapphire dark StatusPane 1 a0495c2d8ccc079d
-Sapphire dark StatusBar 2 c1dacf59d74f5912
-Sapphire dark StatusPane 2 1e3756ab3195780c
-Obsidian dark StatusBar 1 fbc82e48e8fca6df
-Obsidian dark StatusPane 1 a0495c2d8ccc079d
-Obsidian dark StatusBar 2 c1dacf59d74f5912
-Obsidian dark StatusPane 2 1e3756ab3195780c
-Ember dark StatusBar 1 ae52e905b046dd4f
-Ember dark StatusPane 1 df4995129914cba3
-Ember dark StatusBar 2 332509c716f89a12
-Ember dark StatusPane 2 a619e415ae39030c
-Cobalt dark StatusBar 1 30a54ef5003b44ef
-Cobalt dark StatusPane 1 a501fedf8786a19a
-Cobalt dark StatusBar 2 6f2cc8d69b822d22
-Cobalt dark StatusPane 2 703b838403cd64ac
-Carbon dark StatusBar 1 0540ff0cc841b327
-Carbon dark StatusPane 1 f975092cd3f229a6
-Carbon dark StatusBar 2 7f441e6ef9418ce2
-Carbon dark StatusPane 2 73f5f60dce87712c
-Steel dark StatusBar 1 819fb4697db629a3
-Steel dark StatusPane 1 cd4dcd5dd82bed48
-Steel dark StatusBar 2 d478481fa1b0a167
-Steel dark StatusPane 2 c2b0f117990f06b4
+Blue StatusBar 17760d8e6fa6fd22 4838deb5464f8b5f
+Blue StatusPane f89d8f16d535655a d40cb03ce64d9e9c
+Olive StatusBar dbeb49b909a245a4 789218d5c015f540
+Olive StatusPane 9d8984ac978a51a3 98f26a6b0b9caffc
+Silver StatusBar b6bfeb6d3235cf9a 190663075e15608d
+Silver StatusPane 92d88b15414cb33c 3a31497ffdbd135c
+Slate StatusBar 47acede987d3ced7 d287a32efd2b1c42
+Slate StatusPane a501fedf8786a19a 703b838403cd64ac
+Sapphire StatusBar faf097a81997b9e7 3f2e247bff4f7922
+Sapphire StatusPane a501fedf8786a19a 703b838403cd64ac
+Obsidian StatusBar faf097a81997b9e7 3f2e247bff4f7922
+Obsidian StatusPane a501fedf8786a19a 703b838403cd64ac
+Ember StatusBar 47acede987d3ced7 d287a32efd2b1c42
+Ember StatusPane a501fedf8786a19a 703b838403cd64ac
+Cobalt StatusBar faf097a81997b9e7 3f2e247bff4f7922
+Cobalt StatusPane a501fedf8786a19a 703b838403cd64ac
+Carbon StatusBar faf097a81997b9e7 3f2e247bff4f7922
+Carbon StatusPane a501fedf8786a19a 703b838403cd64ac
+Steel StatusBar b6bfeb6d3235cf9a 190663075e15608d
+Steel StatusPane 92d88b15414cb33c 3a31497ffdbd135c
+Blue dark StatusBar dca9c068fb7d6285 23a15d59d7bb2f8f
+Blue dark StatusPane 8b6a1b2a1cc8a65b 2f6a8c0029bb8a2c
+Olive dark StatusBar e07e23940c01ee70 a925150bf0eb845a
+Olive dark StatusPane 8226070a929a6e03 accce5f8bbe69f2c
+Silver dark StatusBar c036feedffda6909 9c5cb863e9c88763
+Silver dark StatusPane da003999f14b8682 b99d2cbba0d9eb6c
+Slate dark StatusBar c4726a1ca2b452f7 6b145b2df3467de2
+Slate dark StatusPane f975092cd3f229a6 73f5f60dce87712c
+Sapphire dark StatusBar fbc82e48e8fca6df c1dacf59d74f5912
+Sapphire dark StatusPane a0495c2d8ccc079d 1e3756ab3195780c
+Obsidian dark StatusBar fbc82e48e8fca6df c1dacf59d74f5912
+Obsidian dark StatusPane a0495c2d8ccc079d 1e3756ab3195780c
+Ember dark StatusBar ae52e905b046dd4f 332509c716f89a12
+Ember dark StatusPane df4995129914cba3 a619e415ae39030c
+Cobalt dark StatusBar 30a54ef5003b44ef 6f2cc8d69b822d22
+Cobalt dark StatusPane a501fedf8786a19a 703b838403cd64ac
+Carbon dark StatusBar 0540ff0cc841b327 7f441e6ef9418ce2
+Carbon dark StatusPane f975092cd3f229a6 73f5f60dce87712c
+Steel dark StatusBar 819fb4697db629a3 d478481fa1b0a167
+Steel dark StatusPane cd4dcd5dd82bed48 c2b0f117990f06b4

@@ -1,24 +1,12 @@
-all monitors x1 Classic 390cc7bff7fcb1e2
-all monitors x1 Blue 42ac9d3412fc3a69
-all monitors x1 Glass b53676c0070b6153
-all monitors x2 Classic 30b4af8463073d92
-all monitors x2 Blue 59c319d3dc9d0bf1
-all monitors x2 Glass 55a02a63dd211f40
-monitor 2 x1 Classic c1be39a10457de97
-monitor 2 x1 Blue ca1403a286c8310c
-monitor 2 x1 Glass da9ef9ef03d443ec
-monitor 2 x2 Classic 8190f9ea3215214f
-monitor 2 x2 Blue bb874452798b02a4
-monitor 2 x2 Glass bfb3914ec34a15d6
-everywhere x1 Classic 24374ad06eddd4c7
-everywhere x1 Blue 41e4cf98c2a82c2c
-everywhere x1 Glass eab4aba852a6aa57
-everywhere x2 Classic c84c1337ed5ad84f
-everywhere x2 Blue 36174188642d4644
-everywhere x2 Glass e86d20cf75075291
-long monitor 2 x1 Classic 4bb4e1a198c0fd5f
-long monitor 2 x1 Blue b7b2372e1816dccc
-long monitor 2 x1 Glass 702e13bc4add61b7
-long monitor 2 x2 Classic 577be21e4b05da87
-long monitor 2 x2 Blue 82f252b85714ceb8
-long monitor 2 x2 Glass bf76788936ba0c0f
+all monitors Classic 390cc7bff7fcb1e2 30b4af8463073d92
+all monitors Blue 42ac9d3412fc3a69 59c319d3dc9d0bf1
+all monitors Glass b53676c0070b6153 55a02a63dd211f40
+monitor 2 Classic c1be39a10457de97 8190f9ea3215214f
+monitor 2 Blue ca1403a286c8310c bb874452798b02a4
+monitor 2 Glass da9ef9ef03d443ec bfb3914ec34a15d6
+everywhere Classic 24374ad06eddd4c7 c84c1337ed5ad84f
+everywhere Blue 41e4cf98c2a82c2c 36174188642d4644
+everywhere Glass eab4aba852a6aa57 e86d20cf75075291
+long monitor 2 Classic 4bb4e1a198c0fd5f 577be21e4b05da87
+long monitor 2 Blue b7b2372e1816dccc 82f252b85714ceb8
+long monitor 2 Glass 702e13bc4add61b7 bf76788936ba0c0f

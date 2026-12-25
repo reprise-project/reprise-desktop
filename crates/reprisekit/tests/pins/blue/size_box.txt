@@ -1,40 +1,20 @@
-Blue 1 24ab55293369c08c
-Blue 2 73a10bbe4ae037a4
-Olive 1 24ab55293369c08c
-Olive 2 73a10bbe4ae037a4
-Silver 1 24ab55293369c08c
-Silver 2 73a10bbe4ae037a4
-Slate 1 4cfdc23625275cfc
-Slate 2 76a739115efa7824
-Sapphire 1 4cfdc23625275cfc
-Sapphire 2 76a739115efa7824
-Obsidian 1 4cfdc23625275cfc
-Obsidian 2 76a739115efa7824
-Ember 1 4cfdc23625275cfc
-Ember 2 76a739115efa7824
-Cobalt 1 4cfdc23625275cfc
-Cobalt 2 76a739115efa7824
-Carbon 1 4cfdc23625275cfc
-Carbon 2 76a739115efa7824
-Steel 1 24ab55293369c08c
-Steel 2 73a10bbe4ae037a4
-Blue dark 1 4df19cb9797b6194
-Blue dark 2 9592c9f34963ee84
-Olive dark 1 4e21d05ede0b5cc4
-Olive dark 2 ef29f4d57dca2704
-Silver dark 1 c6ddc0e71dfe8264
-Silver dark 2 668b64c97c363c04
-Slate dark 1 25ac7baa8248fe24
-Slate dark 2 6c942b2ef1953644
-Sapphire dark 1 512fe4bcddefe5d0
-Sapphire dark 2 d88cf59fdd47e714
-Obsidian dark 1 512fe4bcddefe5d0
-Obsidian dark 2 d88cf59fdd47e714
-Ember dark 1 ca27b7ccdd3fe440
-Ember dark 2 ea2a630029026ff4
-Cobalt dark 1 512fe4bcddefe5d0
-Cobalt dark 2 d88cf59fdd47e714
-Carbon dark 1 bfd6502425d686a4
-Carbon dark 2 64645541a88e6384
-Steel dark 1 fc2eb7cb79536410
-Steel dark 2 8cf0d46a240a8ed4
+Blue 24ab55293369c08c 73a10bbe4ae037a4
+Olive 24ab55293369c08c 73a10bbe4ae037a4
+Silver 24ab55293369c08c 73a10bbe4ae037a4
+Slate 4cfdc23625275cfc 76a739115efa7824
+Sapphire 4cfdc23625275cfc 76a739115efa7824
+Obsidian 4cfdc23625275cfc 76a739115efa7824
+Ember 4cfdc23625275cfc 76a739115efa7824
+Cobalt 4cfdc23625275cfc 76a739115efa7824
+Carbon 4cfdc23625275cfc 76a739115efa7824
+Steel 24ab55293369c08c 73a10bbe4ae037a4
+Blue dark 4df19cb9797b6194 9592c9f34963ee84
+Olive dark 4e21d05ede0b5cc4 ef29f4d57dca2704
+Silver dark c6ddc0e71dfe8264 668b64c97c363c04
+Slate dark 25ac7baa8248fe24 6c942b2ef1953644
+Sapphire dark 512fe4bcddefe5d0 d88cf59fdd47e714
+Obsidian dark 512fe4bcddefe5d0 d88cf59fdd47e714
+Ember dark ca27b7ccdd3fe440 ea2a630029026ff4
+Cobalt dark 512fe4bcddefe5d0 d88cf59fdd47e714
+Carbon dark bfd6502425d686a4 64645541a88e6384
+Steel dark fc2eb7cb79536410 8cf0d46a240a8ed4

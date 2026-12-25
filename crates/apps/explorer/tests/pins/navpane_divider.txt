@@ -1,4 +1,2 @@
-light divider @1 84bbbd196f56c4e4
-light divider @2 80cd8897203a49b7
-dark divider @1 efd41d8ac7f1cca4
-dark divider @2 7547a6310ee5d237
+light divider 84bbbd196f56c4e4 80cd8897203a49b7
+dark divider efd41d8ac7f1cca4 7547a6310ee5d237

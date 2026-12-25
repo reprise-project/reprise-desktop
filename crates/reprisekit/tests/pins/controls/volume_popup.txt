@@ -1,6 +1,3 @@
-Classic @1 fc5c751508c28344
-Classic @2 545032f452303664
-Blue @1 a3b33c1def5f0335
-Blue @2 3d2e5e4ca54d7d70
-Glass @1 31adb4bcb0e8dda4
-Glass @2 bea564e28cb70b63
+Classic fc5c751508c28344 545032f452303664
+Blue a3b33c1def5f0335 3d2e5e4ca54d7d70
+Glass 31adb4bcb0e8dda4 bea564e28cb70b63

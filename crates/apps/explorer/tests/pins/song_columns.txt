@@ -1,4 +1,2 @@
-view @1 dd3a7a0ab96eb86c
-task pane @1 f48d8df06937debc
-view @2 26e4cf80bf6318da
-task pane @2 94d039bdef70c3d5
+view dd3a7a0ab96eb86c 26e4cf80bf6318da
+task pane f48d8df06937debc 94d039bdef70c3d5

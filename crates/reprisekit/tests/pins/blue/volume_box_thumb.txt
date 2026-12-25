@@ -1,40 +1,20 @@
-Blue 1 3588c2f24574ccb3
-Blue 2 e52af672783388b3
-Olive 1 7e3fc1865a3af6a0
-Olive 2 a3cfdffd676dbb2d
-Silver 1 086321a15f113753
-Silver 2 75328aac8ae31b13
-Slate 1 37dee549960507f2
-Slate 2 5e30ca8cbdd3ff83
-Sapphire 1 37dee549960507f2
-Sapphire 2 5e30ca8cbdd3ff83
-Obsidian 1 37dee549960507f2
-Obsidian 2 5e30ca8cbdd3ff83
-Ember 1 c4170377f47af403
-Ember 2 4e934e5a1bce8fdd
-Cobalt 1 a876db7cba03e4dd
-Cobalt 2 71ff0be01f93708a
-Carbon 1 37dee549960507f2
-Carbon 2 5e30ca8cbdd3ff83
-Steel 1 7fcbe9e8a9e41068
-Steel 2 a14d4daa1adb4d23
-Blue dark 1 8351af82ed8271ab
-Blue dark 2 d2927b7c724351b1
-Olive dark 1 9c602a71bcbed44e
-Olive dark 2 976cfba37324a672
-Silver dark 1 38a01bb91a1677c0
-Silver dark 2 4c02d00a8a7a61c4
-Slate dark 1 7ace39977ff6ac8f
-Slate dark 2 e2db85757be0c0aa
-Sapphire dark 1 1af21a9fa07fd6ec
-Sapphire dark 2 099309e1041885d6
-Obsidian dark 1 a5d7431b10c727a3
-Obsidian dark 2 9fa9664cf92581ca
-Ember dark 1 bb464953f0853462
-Ember dark 2 ab273d80b10bf85f
-Cobalt dark 1 1ff102aa0f545356
-Cobalt dark 2 b848482b5e5bbf07
-Carbon dark 1 b5fbf4686c9fcb4c
-Carbon dark 2 c9beb090761ccfe8
-Steel dark 1 e6cb2bc652bd0a40
-Steel dark 2 85fbb50a161e8b2b
+Blue 3588c2f24574ccb3 e52af672783388b3
+Olive 7e3fc1865a3af6a0 a3cfdffd676dbb2d
+Silver 086321a15f113753 75328aac8ae31b13
+Slate 37dee549960507f2 5e30ca8cbdd3ff83
+Sapphire 37dee549960507f2 5e30ca8cbdd3ff83
+Obsidian 37dee549960507f2 5e30ca8cbdd3ff83
+Ember c4170377f47af403 4e934e5a1bce8fdd
+Cobalt a876db7cba03e4dd 71ff0be01f93708a
+Carbon 37dee549960507f2 5e30ca8cbdd3ff83
+Steel 7fcbe9e8a9e41068 a14d4daa1adb4d23
+Blue dark 8351af82ed8271ab d2927b7c724351b1
+Olive dark 9c602a71bcbed44e 976cfba37324a672
+Silver dark 38a01bb91a1677c0 4c02d00a8a7a61c4
+Slate dark 7ace39977ff6ac8f e2db85757be0c0aa
+Sapphire dark 1af21a9fa07fd6ec 099309e1041885d6
+Obsidian dark a5d7431b10c727a3 9fa9664cf92581ca
+Ember dark bb464953f0853462 ab273d80b10bf85f
+Cobalt dark 1ff102aa0f545356 b848482b5e5bbf07
+Carbon dark b5fbf4686c9fcb4c c9beb090761ccfe8
+Steel dark e6cb2bc652bd0a40 85fbb50a161e8b2b

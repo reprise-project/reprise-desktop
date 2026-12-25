@@ -486,7 +486,7 @@ mod tests {
                         changed.iter().all(|&(x, y)| within.contains(x, y)),
                         "{name} {s}: the ring stays on stop {focus}"
                     );
-                    got.push((format!("{name} {s} {focus}"), crate::pins::fnv(&c)));
+                    got.push((format!("{name} @{s} {focus}"), crate::pins::fnv(&c)));
                 }
             }
         }

@@ -1,4 +1,2 @@
-text 150 scale 1 cd488d0bfcaaf218
-text 150 scale 2 a1f094ee358aabfe
-text 200 scale 1 d818fba293106212
-text 200 scale 2 b1fc17b2d8a865a2
+text 150 scale cd488d0bfcaaf218 a1f094ee358aabfe
+text 200 scale d818fba293106212 b1fc17b2d8a865a2

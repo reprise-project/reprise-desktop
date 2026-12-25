@@ -1,20 +1,10 @@
-locked @1 c57bc91b5d5d5677
-locked @2 01567aad2d86d006
-locked arrow focused @1 a4da02cb3c79c069
-locked arrow focused @2 ed556131e56d775d
-locked remote @1 50c180feb7105f78
-locked remote @2 f68342504bc014d3
-locked remote on another day with caps lock @1 309da343d67f913c
-locked remote on another day with caps lock @2 4e371e42d60a64f2
-locked remote from three computers with caps lock @1 29b7c05452837095
-locked remote from three computers with caps lock @2 c7be82e1cdce0ede
-locked typed with caps lock and badge @1 bff0ee677cdf2ca0
-locked typed with caps lock and badge @2 4e56aeccd4523114
-locked failed @1 1758d54207d5bb10
-locked failed @2 e3ae6552df12900f
-locked busy @1 2c465431a11dc1f2
-locked busy @2 a86ce46fe1296347
-locked without power @1 9a2eaea2aa37a812
-locked without power @2 b1a3a0b0fab8b454
-locked without switch user @1 999a58af04bf9bd8
-locked without switch user @2 771bdb419a004e80
+locked c57bc91b5d5d5677 01567aad2d86d006
+locked arrow focused a4da02cb3c79c069 ed556131e56d775d
+locked remote 50c180feb7105f78 f68342504bc014d3
+locked remote on another day with caps lock 309da343d67f913c 4e371e42d60a64f2
+locked remote from three computers with caps lock 29b7c05452837095 c7be82e1cdce0ede
+locked typed with caps lock and badge bff0ee677cdf2ca0 4e56aeccd4523114
+locked failed 1758d54207d5bb10 e3ae6552df12900f
+locked busy 2c465431a11dc1f2 a86ce46fe1296347
+locked without power 9a2eaea2aa37a812 b1a3a0b0fab8b454
+locked without switch user 999a58af04bf9bd8 771bdb419a004e80

@@ -1,14 +1,7 @@
-Classic 1 turn off c757665d8474e688
-Classic 1 turn off focused c6a24e3b1d929c28
-Classic 1 cancel hot c757665d8474e688
-Classic 1 cancel focused 074bfa16d549b565
-Classic 1 cancel pressed 80e20fa1c2769b28
-Classic 1 restart into dfbbbde9a4d540b8
-Classic 1 restart into focused 123be60430dd99d4
-Classic 2 turn off 99bf0f40edd84118
-Classic 2 turn off focused d3e8f617cded2fb8
-Classic 2 cancel hot 99bf0f40edd84118
-Classic 2 cancel focused a2c86bc081bb64e9
-Classic 2 cancel pressed a1781a141d807739
-Classic 2 restart into e26282d518bbf319
-Classic 2 restart into focused 023dae3f5bf71d39
+Classic turn off c757665d8474e688 99bf0f40edd84118
+Classic turn off focused c6a24e3b1d929c28 d3e8f617cded2fb8
+Classic cancel hot c757665d8474e688 99bf0f40edd84118
+Classic cancel focused 074bfa16d549b565 a2c86bc081bb64e9
+Classic cancel pressed 80e20fa1c2769b28 a1781a141d807739
+Classic restart into dfbbbde9a4d540b8 e26282d518bbf319
+Classic restart into focused 123be60430dd99d4 023dae3f5bf71d39

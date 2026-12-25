@@ -1,8 +1,4 @@
-Glass small=false at 1 00f1d364ab47e41b
-Glass small=false at 2 229abdae65c61d2a
-Glass small=true at 1 b6556de92b6dbf05
-Glass small=true at 2 a6666c99294c1e9e
-Onyx small=false at 1 e87d2662b896536b
-Onyx small=false at 2 51868d30df20b872
-Onyx small=true at 1 ca0b3ef021acfb55
-Onyx small=true at 2 60076516bf7a094e
+Glass small=false at 00f1d364ab47e41b 229abdae65c61d2a
+Glass small=true at b6556de92b6dbf05 a6666c99294c1e9e
+Onyx small=false at e87d2662b896536b 51868d30df20b872
+Onyx small=true at ca0b3ef021acfb55 60076516bf7a094e

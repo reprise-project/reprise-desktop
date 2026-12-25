@@ -1,7 +1,7 @@
 //! Pinned image hashes in `tests/pins/<name>.txt`, drawn with [`fonts`]. CONTRIBUTING.md covers
 //! blessing them, `scripts/pin-env` and `REPRISE_TEST_STRICT`.
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 thread_local! {
@@ -381,36 +381,85 @@ pub(crate) fn check_onyx_apart(name: &str, got: &[(String, u64)]) {
     check(name, &own);
 }
 
-/// Fails on every key whose hash differs from the pin file at `path`, or rewrites it with `got`
+/// Where `key` has its scale: at the last `@1`, `x1` or `s1`, else at the last 1 or 2 in a word of
+/// its own.
+fn scale_at(key: &str) -> Option<usize> {
+    let key = format!(" {key} ");
+    let last = |marks: &[&str]| {
+        let marks = marks.iter().flat_map(|m| [1, 2].map(|n| format!("{m}{n} ")));
+        marks.filter_map(|m| Some(key.rfind(&m)? + m.len() - 3)).max()
+    };
+    last(&["@", " x", "-x", " s"]).or_else(|| last(&[" "]))
+}
+
+/// A pin file: `KEY HASH`, or `KEY HASH HASH` for scale 1 and 2 of two keys that differ only there.
+fn lines_of(name: &str, got: &[(String, u64)]) -> String {
+    use std::fmt::Write as _;
+    let drawn: HashMap<&str, u64> = got.iter().map(|(k, h)| (k.as_str(), *h)).collect();
+    let mut keys = HashSet::new();
+    let mut once = |key: &str| {
+        assert!(keys.insert(key.to_string()), "{name}: key {key:?} is drawn twice");
+    };
+    let mut text = String::new();
+    for (key, hash) in got {
+        once(key);
+        let pair = scale_at(key).and_then(|i| {
+            let (before, after) = (&key[..i], &key[i + 1..]);
+            let at = |n: u8| drawn.get(format!("{before}{n}{after}").as_str());
+            let before = before.strip_suffix(['@', 'x', 's']).unwrap_or(before);
+            let line = format!("{}{after}", before.trim_end_matches([' ', '-']));
+            Some((&key[i..=i], line.trim_start().to_string(), at(1)?, at(2)?))
+        });
+        match pair {
+            None => writeln!(text, "{key} {hash:016x}").unwrap(),
+            Some(("1", line, one, two)) => {
+                once(&line);
+                writeln!(text, "{line} {one:016x} {two:016x}").unwrap();
+            }
+            Some(_) => {}
+        }
+    }
+    text
+}
+
+/// Each hash in a pin file's text, with the name of its picture.
+fn pictures(text: &str) -> Vec<(String, u64)> {
+    let split = |l: &str| {
+        let (key, hash) = l.rsplit_once(' ')?;
+        let hash = (hash.len() == 16).then(|| u64::from_str_radix(hash, 16).ok())??;
+        Some((key.to_string(), hash))
+    };
+    let mut out = Vec::new();
+    for (key, hash) in text.lines().filter_map(split) {
+        if let Some((key, one)) = split(&key) {
+            out.extend([(format!("{key} at scale 1"), one), (format!("{key} at scale 2"), hash)]);
+        } else {
+            out.push((key, hash));
+        }
+    }
+    out
+}
+
+/// Fails on every picture whose hash differs from the pin file at `path`, or rewrites it with `got`
 /// under `REPRISE_BLESS`.
 #[track_caller]
 pub fn check_file(path: &Path, got: &[(String, u64)]) {
     use std::fmt::Write as _;
     fonts();
-    let name = path.file_stem().unwrap_or_default().display();
-    let mut text = String::new();
-    for (i, (key, hash)) in got.iter().enumerate() {
-        assert!(got[..i].iter().all(|(k, _)| k != key), "{name}: key {key:?} is drawn twice");
-        writeln!(text, "{key} {hash:016x}").unwrap();
+    let text = lines_of(&path.file_stem().unwrap_or_default().to_string_lossy(), got);
+    let file = std::fs::read_to_string(path).unwrap_or_default();
+    if file == text {
+        return;
     }
     if std::env::var_os("REPRISE_BLESS").is_some_and(|v| v != "0") {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        if std::fs::read_to_string(path).ok().as_deref() != Some(text.as_str()) {
-            std::fs::write(path, text).unwrap();
-        }
+        std::fs::write(path, text).unwrap();
         return;
     }
-    let pinned: Vec<(String, u64)> = std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| {
-            let (key, hash) = l.rsplit_once(' ')?;
-            Some((key.to_string(), u64::from_str_radix(hash, 16).ok()?))
-        })
-        .collect();
+    let (pinned, got) = (pictures(&file), pictures(&text));
     let pinned_of = |key: &str| pinned.iter().find(|(k, _)| k == key).map(|p| p.1);
     let mut msg = String::new();
-    for (key, hash) in got {
+    for (key, hash) in &got {
         match pinned_of(key) {
             Some(want) if want == *hash => {}
             Some(want) => writeln!(msg, "  {key}: pinned {want:016x}, drawn {hash:016x}").unwrap(),
@@ -459,5 +508,26 @@ mod tests {
         let dw = a.device_size().0 as usize;
         b.pixels[3 * dw + 5] = 0xff00_0000;
         assert_ne!(fnv(&a), fnv(&b), "device pixel (5, 3) is in the hash");
+    }
+
+    #[test]
+    fn two_pictures_that_differ_only_in_the_scale_are_one_line_with_a_name_each() {
+        for (keys, line) in [
+            ("High Contrast #2 Caption @N", "High Contrast #2 Caption"),
+            ("Onyx@N 2 rows 1", "Onyx 2 rows 1"),
+            ("255 chars 100% xN open", "255 chars 100% open"),
+            ("classic-100-xN", "classic-100"),
+            ("Bottom sN Hot", "Bottom Hot"),
+            ("Blue 2 unit N", "Blue 2 unit"),
+            ("N dark=false", "dark=false"),
+        ] {
+            let got = [("1", 10), ("2", 11)].map(|(n, hash)| (keys.replace('N', n), hash));
+            let text = lines_of("", &got);
+            assert_eq!(text, format!("{line} 000000000000000a 000000000000000b\n"));
+            let named = [(format!("{line} at scale 1"), 10), (format!("{line} at scale 2"), 11)];
+            assert_eq!(pictures(&text), named);
+        }
+        let schemes = [("High Contrast #1".into(), 10), ("High Contrast #2".into(), 11)];
+        assert_eq!(pictures(&lines_of("", &schemes)), schemes);
     }
 }

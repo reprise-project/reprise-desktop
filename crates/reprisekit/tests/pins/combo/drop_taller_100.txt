@@ -1,4 +1,2 @@
-Silver 1 72d74b61071258d0
-Silver 2 a5255d0264daf9ba
-Glass 1 4558622041baaecf
-Glass 2 b54b17ee58f8d6b2
+Silver 72d74b61071258d0 a5255d0264daf9ba
+Glass 4558622041baaecf b54b17ee58f8d6b2

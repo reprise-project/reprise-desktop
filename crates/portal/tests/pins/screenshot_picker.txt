@@ -1,12 +1,6 @@
-classic-x1 4dbe6306cc8a941e
-classic-x2 b3f4a10373ad7ea8
-classic-200-scrolled-x1 56d426666576c70f
-classic-200-scrolled-x2 1b7d2acfb235db8d
-blue-x1 bb6ca703934f9315
-blue-x2 ab6836b1665c2bee
-blue-200-scrolled-x1 de065491344623c3
-blue-200-scrolled-x2 5b7a7c4cdbaca89a
-glass-x1 e35db938c997bc4d
-glass-x2 3a1a42777d134698
-glass-200-scrolled-x1 dc6f18bdc48e951c
-glass-200-scrolled-x2 66dd3963d42278d4
+classic 4dbe6306cc8a941e b3f4a10373ad7ea8
+classic-200-scrolled 56d426666576c70f 1b7d2acfb235db8d
+blue bb6ca703934f9315 ab6836b1665c2bee
+blue-200-scrolled de065491344623c3 5b7a7c4cdbaca89a
+glass e35db938c997bc4d 3a1a42777d134698
+glass-200-scrolled dc6f18bdc48e951c 66dd3963d42278d4

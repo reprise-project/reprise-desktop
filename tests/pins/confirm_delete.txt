@@ -1,24 +1,12 @@
-classic computer @1 0a35af6f8450c3f6
-classic computer @2 39d2fe6f6a8c94b0
-classic documents @1 9d4bd2f7ceaf44b3
-classic documents @2 b4679b90629f41da
-classic icons @1 b8e1cd261f6362b0
-classic icons @2 a88653857d34d093
-classic icons and files @1 e23ade71c34be929
-classic icons and files @2 8be1e84a34a90fd6
-blue computer @1 03f3a0c2c722f5ff
-blue computer @2 fef159ba0b458a53
-blue documents @1 6239aa9000609cd9
-blue documents @2 82b96263f1759b87
-blue icons @1 3207bd25c76334ff
-blue icons @2 c0153e6c8c6a205a
-blue icons and files @1 7e8757cfdf3d22b2
-blue icons and files @2 eaad4ebdf3e2bdbc
-glass computer @1 95317f9cc1e5af98
-glass computer @2 7218dd1710a9415a
-glass documents @1 d80c62d6a52aa389
-glass documents @2 df06e978195baf5e
-glass icons @1 01089e0518a740dc
-glass icons @2 45fcb1077293fbbf
-glass icons and files @1 ea5f797f4626aefa
-glass icons and files @2 da5866d23730d393
+classic computer 0a35af6f8450c3f6 39d2fe6f6a8c94b0
+classic documents 9d4bd2f7ceaf44b3 b4679b90629f41da
+classic icons b8e1cd261f6362b0 a88653857d34d093
+classic icons and files e23ade71c34be929 8be1e84a34a90fd6
+blue computer 03f3a0c2c722f5ff fef159ba0b458a53
+blue documents 6239aa9000609cd9 82b96263f1759b87
+blue icons 3207bd25c76334ff c0153e6c8c6a205a
+blue icons and files 7e8757cfdf3d22b2 eaad4ebdf3e2bdbc
+glass computer 95317f9cc1e5af98 7218dd1710a9415a
+glass documents d80c62d6a52aa389 df06e978195baf5e
+glass icons 01089e0518a740dc 45fcb1077293fbbf
+glass icons and files ea5f797f4626aefa da5866d23730d393

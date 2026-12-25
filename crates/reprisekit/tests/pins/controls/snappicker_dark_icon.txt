@@ -1,4 +1,2 @@
-blue dark 1 b85f805e7c506111
-blue dark 2 4d866539dc7b4045
-hc black 1 88ab2bf26bb0aa95
-hc black 2 b019e8a3eeb5d829
+blue dark b85f805e7c506111 4d866539dc7b4045
+hc black 88ab2bf26bb0aa95 b019e8a3eeb5d829

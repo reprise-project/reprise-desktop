@@ -1,40 +1,20 @@
-Classic replace with a clash 1 b750ce600ec09afe
-Classic replace with a clash 2 b8f08688c8f73c9c
-Classic front 1 aaa21081e3b4512e
-Classic front 2 0f6791794ae90825
-Classic number 1 a141c86557e8211e
-Classic number 2 f79d0fe60b204bf1
-Classic date 1 7b7f53fbb6612c6e
-Classic date 2 848a1bca1955c279
-Classic long names 1 ac2d9ac7be72f976
-Classic long names 2 2f81abddeb3790e0
-Blue replace with a clash 1 04d2f1bfb34e6fd5
-Blue replace with a clash 2 719ed2d1cf1eaabb
-Blue front 1 5d6f9ac089501ba3
-Blue front 2 5dcacfabc707f70b
-Blue number 1 605677c2aca86651
-Blue number 2 fa01b9251283842c
-Blue date 1 b81a91fa3b7b49a7
-Blue date 2 6c71a1ca3df8227c
-Blue long names 1 0de16c72c566dec0
-Blue long names 2 520a82a684f00895
-Glass Light replace with a clash 1 b687c7c78fd1ae26
-Glass Light replace with a clash 2 a36a189481002ab2
-Glass Light front 1 6c3f613093b5e4b7
-Glass Light front 2 3e53306763d405c6
-Glass Light number 1 c780eb12dbc94694
-Glass Light number 2 90966ec72023a42b
-Glass Light date 1 20a729258e1b243c
-Glass Light date 2 a97d6111535c06d5
-Glass Light long names 1 cef0c71fdeefde3b
-Glass Light long names 2 094dafcc3fef942d
-Glass Dark replace with a clash 1 ddb12be87159fc8b
-Glass Dark replace with a clash 2 dde99656a486e652
-Glass Dark front 1 9754196d6862384b
-Glass Dark front 2 bcb732924d8cb0e1
-Glass Dark number 1 ca7291976a6b5e8c
-Glass Dark number 2 73757387f8489931
-Glass Dark date 1 94fb6f41c7ec5496
-Glass Dark date 2 6613990b39b5509e
-Glass Dark long names 1 2ee5d1a81a867056
-Glass Dark long names 2 3f6f0b566b364b54
+Classic replace with a clash b750ce600ec09afe b8f08688c8f73c9c
+Classic front aaa21081e3b4512e 0f6791794ae90825
+Classic number a141c86557e8211e f79d0fe60b204bf1
+Classic date 7b7f53fbb6612c6e 848a1bca1955c279
+Classic long names ac2d9ac7be72f976 2f81abddeb3790e0
+Blue replace with a clash 04d2f1bfb34e6fd5 719ed2d1cf1eaabb
+Blue front 5d6f9ac089501ba3 5dcacfabc707f70b
+Blue number 605677c2aca86651 fa01b9251283842c
+Blue date b81a91fa3b7b49a7 6c71a1ca3df8227c
+Blue long names 0de16c72c566dec0 520a82a684f00895
+Glass Light replace with a clash b687c7c78fd1ae26 a36a189481002ab2
+Glass Light front 6c3f613093b5e4b7 3e53306763d405c6
+Glass Light number c780eb12dbc94694 90966ec72023a42b
+Glass Light date 20a729258e1b243c a97d6111535c06d5
+Glass Light long names cef0c71fdeefde3b 094dafcc3fef942d
+Glass Dark replace with a clash ddb12be87159fc8b dde99656a486e652
+Glass Dark front 9754196d6862384b bcb732924d8cb0e1
+Glass Dark number ca7291976a6b5e8c 73757387f8489931
+Glass Dark date 94fb6f41c7ec5496 6613990b39b5509e
+Glass Dark long names 2ee5d1a81a867056 3f6f0b566b364b54

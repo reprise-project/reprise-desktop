@@ -1,8 +1,4 @@
-40 px bar 100% s1 265d1fc4732d8f7f
-40 px bar 100% s2 b22fc075f6a8baf1
-40 px bar 200% s1 edd58ed47b0f36a5
-40 px bar 200% s2 d2d73822cae21555
-30 px bar 100% s1 bba424ba98daf991
-30 px bar 100% s2 7439b980f5b1cc8d
-30 px bar 200% s1 0a766ba05559fb17
-30 px bar 200% s2 f80a693d168e2f01
+40 px bar 100% 265d1fc4732d8f7f b22fc075f6a8baf1
+40 px bar 200% edd58ed47b0f36a5 d2d73822cae21555
+30 px bar 100% bba424ba98daf991 7439b980f5b1cc8d
+30 px bar 200% 0a766ba05559fb17 f80a693d168e2f01

@@ -1,4 +1,2 @@
-Tahoma @1 b73745e90ee6e6b4
-Tahoma @2 203b7586fc70b5dc
-DejaVu Sans @1 449a45a4d5b253d8
-DejaVu Sans @2 9220a4173e25c2b8
+Tahoma b73745e90ee6e6b4 203b7586fc70b5dc
+DejaVu Sans 449a45a4d5b253d8 9220a4173e25c2b8

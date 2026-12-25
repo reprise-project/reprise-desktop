@@ -1,6 +1,3 @@
-classic @1 3cf5b781114da87e
-classic @2 232d6e9f06e70e4f
-blue @1 16beb7e58e4b6399
-blue @2 c8ade97d832313bb
-glass @1 68be70ab5785e7ea
-glass @2 868420f6072e1d5e
+classic 3cf5b781114da87e 232d6e9f06e70e4f
+blue 16beb7e58e4b6399 c8ade97d832313bb
+glass 68be70ab5785e7ea 868420f6072e1d5e

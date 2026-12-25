@@ -1,12 +1,6 @@
-Classic@1 dnd a4ec5050892c1849
-Classic@1 clear f627e27a34ff3361
-Classic@2 dnd 3ac222906669cf4c
-Classic@2 clear 2009a43ae6810a0c
-Blue@1 dnd 6891faeece97aadd
-Blue@1 clear e7abe9acb1343b91
-Blue@2 dnd 5bd1128cd4347cba
-Blue@2 clear dcbd471060d4e711
-Glass@1 dnd 48b16f82be81cb62
-Glass@1 clear a956a0f2619a7f10
-Glass@2 dnd a00a54a45b42bdbd
-Glass@2 clear cdc8d899ecd5f2f5
+Classic dnd a4ec5050892c1849 3ac222906669cf4c
+Classic clear f627e27a34ff3361 2009a43ae6810a0c
+Blue dnd 6891faeece97aadd 5bd1128cd4347cba
+Blue clear e7abe9acb1343b91 dcbd471060d4e711
+Glass dnd 48b16f82be81cb62 a00a54a45b42bdbd
+Glass clear a956a0f2619a7f10 cdc8d899ecd5f2f5

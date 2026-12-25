@@ -182,14 +182,14 @@ mod tests {
                 let theme = theme.scaled(s);
                 for (level, enabled) in [(0.0, true), (0.4, true), (1.0, true), (0.4, false)] {
                     let m = PeakMeter { level, hold: None, enabled };
-                    let key = format!("{name} {s} {level} {enabled}");
+                    let key = format!("{name} @{s} {level} {enabled}");
                     got.push((key, fnv(&drawn(&theme, &m))));
                 }
                 for (level, hold, enabled) in
                     [(0.3, 0.8, true), (0.0, 0.5, true), (0.3, 0.8, false)]
                 {
                     let m = PeakMeter { level, hold: Some(hold), enabled };
-                    let key = format!("{name} {s} {level} held {hold} {enabled}");
+                    let key = format!("{name} @{s} {level} held {hold} {enabled}");
                     got.push((key, fnv(&drawn(&theme, &m))));
                 }
             }

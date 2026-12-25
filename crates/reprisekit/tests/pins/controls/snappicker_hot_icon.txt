@@ -1,4 +1,2 @@
-hc white 1 8ea00fee3082a042
-hc white 2 02f385274f8a89e6
-standard 1 975d0c545b5018f0
-standard 2 2a21b99ea7c2fb2c
+hc white 8ea00fee3082a042 02f385274f8a89e6
+standard 975d0c545b5018f0 2a21b99ea7c2fb2c

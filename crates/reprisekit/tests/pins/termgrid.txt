@@ -1,32 +1,16 @@
-plain 1 b10a16d88a9b53b3
-bold 1 8e66a6c83a4fad73
-italic 1 e0680b2374ed52b3
-underline 1 5be8fd2fdd6a1473
-link 1 761131a913ac3cf3
-link_hover 1 5be8fd2fdd6a1473
-strike 1 cb4f57f6c21c79b3
-inverse 1 46a882b01b75e753
-dim 1 caec07951a2a2933
-selected 1 6f202400fc19b55b
-match 1 5fa81d5ef11fbcd3
-match_current 1 15985598612ef133
-cursor Block 1 306251a63365dcb3
-cursor Bar 1 09794f4116c211f3
-cursor Underline 1 119c9ec2a5c0cb33
-cursor HollowBlock 1 17fba3dc2ce41273
-plain 2 d46eacf963da4b97
-bold 2 d46eacf963da4b97
-italic 2 0883bac709de1d97
-underline 2 81b45be4b49f8497
-link 2 216868b753688517
-link_hover 2 81b45be4b49f8497
-strike 2 d45d5cee4039e917
-inverse 2 9ce7b920c554766f
-dim 2 80612a610cc4b557
-selected 2 5f26371ca1fef637
-match 2 46e36106cd09aacf
-match_current 2 34c04c7b541abdbf
-cursor Block 2 7118790d63aca097
-cursor Bar 2 033ba1e1f332fc17
-cursor Underline 2 e4eaf35d7a789d17
-cursor HollowBlock 2 d379725508612117
+plain b10a16d88a9b53b3 d46eacf963da4b97
+bold 8e66a6c83a4fad73 d46eacf963da4b97
+italic e0680b2374ed52b3 0883bac709de1d97
+underline 5be8fd2fdd6a1473 81b45be4b49f8497
+link 761131a913ac3cf3 216868b753688517
+link_hover 5be8fd2fdd6a1473 81b45be4b49f8497
+strike cb4f57f6c21c79b3 d45d5cee4039e917
+inverse 46a882b01b75e753 9ce7b920c554766f
+dim caec07951a2a2933 80612a610cc4b557
+selected 6f202400fc19b55b 5f26371ca1fef637
+match 5fa81d5ef11fbcd3 46e36106cd09aacf
+match_current 15985598612ef133 34c04c7b541abdbf
+cursor Block 306251a63365dcb3 7118790d63aca097
+cursor Bar 09794f4116c211f3 033ba1e1f332fc17
+cursor Underline 119c9ec2a5c0cb33 e4eaf35d7a789d17
+cursor HollowBlock 17fba3dc2ce41273 d379725508612117

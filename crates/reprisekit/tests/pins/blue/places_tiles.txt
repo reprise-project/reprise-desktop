@@ -1,100 +1,50 @@
-Blue plain 1 d0a72052d26c65ac
-Blue hot 1 8252bfa61bf49851
-Blue selected 1 a3d4105f92d9c298
-Blue selected hot 1 ad2b2aa8a69ce350
-Blue held 1 30f6acff9b5dd9c2
-Blue plain 2 3040af8243fc1a3e
-Blue hot 2 d9611d8e79af5cfc
-Blue selected 2 068572e8ebaec786
-Blue selected hot 2 a85fa2e3146f1bae
-Blue held 2 5c1887fe46e30431
-Olive plain 1 d0a72052d26c65ac
-Olive hot 1 8252bfa61bf49851
-Olive selected 1 a3d4105f92d9c298
-Olive selected hot 1 ad2b2aa8a69ce350
-Olive held 1 30f6acff9b5dd9c2
-Olive plain 2 3040af8243fc1a3e
-Olive hot 2 d9611d8e79af5cfc
-Olive selected 2 068572e8ebaec786
-Olive selected hot 2 a85fa2e3146f1bae
-Olive held 2 5c1887fe46e30431
-Silver plain 1 d0a72052d26c65ac
-Silver hot 1 8252bfa61bf49851
-Silver selected 1 8031bcf15d38aaa4
-Silver selected hot 1 cb5878d14912b508
-Silver held 1 30f6acff9b5dd9c2
-Silver plain 2 3040af8243fc1a3e
-Silver hot 2 d9611d8e79af5cfc
-Silver selected 2 ff5e93f365972c0e
-Silver selected hot 2 d96df847073e9002
-Silver held 2 5c1887fe46e30431
-Slate plain 1 586baa5d50232f50
-Slate hot 1 afa18c6edb23f6f9
-Slate selected 1 f293dfc5e074cf27
-Slate selected hot 1 73b0d74c9c12a81d
-Slate held 1 b7a4ad8b8bc1cdda
-Slate plain 2 795659b8db22250b
-Slate hot 2 fdf17b8418a69ba0
-Slate selected 2 934acdee7f61ebdb
-Slate selected hot 2 a03f13679ed772b3
-Slate held 2 ee872e8dc9168bfb
-Sapphire plain 1 586baa5d50232f50
-Sapphire hot 1 1285af157bd18b54
-Sapphire selected 1 961433eb88656607
-Sapphire selected hot 1 9213254af5022c29
-Sapphire held 1 b04734ab5cda73a1
-Sapphire plain 2 795659b8db22250b
-Sapphire hot 2 754b888136281828
-Sapphire selected 2 4b1609a399603c8b
-Sapphire selected hot 2 b533a33b47724ada
-Sapphire held 2 abb766810764e7c3
-Obsidian plain 1 586baa5d50232f50
-Obsidian hot 1 1285af157bd18b54
-Obsidian selected 1 961433eb88656607
-Obsidian selected hot 1 9213254af5022c29
-Obsidian held 1 b04734ab5cda73a1
-Obsidian plain 2 795659b8db22250b
-Obsidian hot 2 754b888136281828
-Obsidian selected 2 4b1609a399603c8b
-Obsidian selected hot 2 b533a33b47724ada
-Obsidian held 2 abb766810764e7c3
-Ember plain 1 586baa5d50232f50
-Ember hot 1 e43c824dae4595c5
-Ember selected 1 96e1ff3581d4b457
-Ember selected hot 1 6b778576bb1513f5
-Ember held 1 d042394e698d8dd1
-Ember plain 2 795659b8db22250b
-Ember hot 2 5eb5040db75b6b9b
-Ember selected 2 7958fc57d2f2bf73
-Ember selected hot 2 63386b73647fa0df
-Ember held 2 42f8cad2dd0e85af
-Cobalt plain 1 586baa5d50232f50
-Cobalt hot 1 1285af157bd18b54
-Cobalt selected 1 961433eb88656607
-Cobalt selected hot 1 9213254af5022c29
-Cobalt held 1 b04734ab5cda73a1
-Cobalt plain 2 795659b8db22250b
-Cobalt hot 2 754b888136281828
-Cobalt selected 2 4b1609a399603c8b
-Cobalt selected hot 2 b533a33b47724ada
-Cobalt held 2 abb766810764e7c3
-Carbon plain 1 586baa5d50232f50
-Carbon hot 1 1285af157bd18b54
-Carbon selected 1 961433eb88656607
-Carbon selected hot 1 9213254af5022c29
-Carbon held 1 b04734ab5cda73a1
-Carbon plain 2 795659b8db22250b
-Carbon hot 2 754b888136281828
-Carbon selected 2 4b1609a399603c8b
-Carbon selected hot 2 b533a33b47724ada
-Carbon held 2 abb766810764e7c3
-Steel plain 1 d0a72052d26c65ac
-Steel hot 1 8252bfa61bf49851
-Steel selected 1 7257fd37a1b2fbd8
-Steel selected hot 1 979003ef8fc4a759
-Steel held 1 30f6acff9b5dd9c2
-Steel plain 2 3040af8243fc1a3e
-Steel hot 2 d9611d8e79af5cfc
-Steel selected 2 0dcd8d26bc2b01c6
-Steel selected hot 2 bf7ff9c7e34d4866
-Steel held 2 5c1887fe46e30431
+Blue plain d0a72052d26c65ac 3040af8243fc1a3e
+Blue hot 8252bfa61bf49851 d9611d8e79af5cfc
+Blue selected a3d4105f92d9c298 068572e8ebaec786
+Blue selected hot ad2b2aa8a69ce350 a85fa2e3146f1bae
+Blue held 30f6acff9b5dd9c2 5c1887fe46e30431
+Olive plain d0a72052d26c65ac 3040af8243fc1a3e
+Olive hot 8252bfa61bf49851 d9611d8e79af5cfc
+Olive selected a3d4105f92d9c298 068572e8ebaec786
+Olive selected hot ad2b2aa8a69ce350 a85fa2e3146f1bae
+Olive held 30f6acff9b5dd9c2 5c1887fe46e30431
+Silver plain d0a72052d26c65ac 3040af8243fc1a3e
+Silver hot 8252bfa61bf49851 d9611d8e79af5cfc
+Silver selected 8031bcf15d38aaa4 ff5e93f365972c0e
+Silver selected hot cb5878d14912b508 d96df847073e9002
+Silver held 30f6acff9b5dd9c2 5c1887fe46e30431
+Slate plain 586baa5d50232f50 795659b8db22250b
+Slate hot afa18c6edb23f6f9 fdf17b8418a69ba0
+Slate selected f293dfc5e074cf27 934acdee7f61ebdb
+Slate selected hot 73b0d74c9c12a81d a03f13679ed772b3
+Slate held b7a4ad8b8bc1cdda ee872e8dc9168bfb
+Sapphire plain 586baa5d50232f50 795659b8db22250b
+Sapphire hot 1285af157bd18b54 754b888136281828
+Sapphire selected 961433eb88656607 4b1609a399603c8b
+Sapphire selected hot 9213254af5022c29 b533a33b47724ada
+Sapphire held b04734ab5cda73a1 abb766810764e7c3
+Obsidian plain 586baa5d50232f50 795659b8db22250b
+Obsidian hot 1285af157bd18b54 754b888136281828
+Obsidian selected 961433eb88656607 4b1609a399603c8b
+Obsidian selected hot 9213254af5022c29 b533a33b47724ada
+Obsidian held b04734ab5cda73a1 abb766810764e7c3
+Ember plain 586baa5d50232f50 795659b8db22250b
+Ember hot e43c824dae4595c5 5eb5040db75b6b9b
+Ember selected 96e1ff3581d4b457 7958fc57d2f2bf73
+Ember selected hot 6b778576bb1513f5 63386b73647fa0df
+Ember held d042394e698d8dd1 42f8cad2dd0e85af
+Cobalt plain 586baa5d50232f50 795659b8db22250b
+Cobalt hot 1285af157bd18b54 754b888136281828
+Cobalt selected 961433eb88656607 4b1609a399603c8b
+Cobalt selected hot 9213254af5022c29 b533a33b47724ada
+Cobalt held b04734ab5cda73a1 abb766810764e7c3
+Carbon plain 586baa5d50232f50 795659b8db22250b
+Carbon hot 1285af157bd18b54 754b888136281828
+Carbon selected 961433eb88656607 4b1609a399603c8b
+Carbon selected hot 9213254af5022c29 b533a33b47724ada
+Carbon held b04734ab5cda73a1 abb766810764e7c3
+Steel plain d0a72052d26c65ac 3040af8243fc1a3e
+Steel hot 8252bfa61bf49851 d9611d8e79af5cfc
+Steel selected 7257fd37a1b2fbd8 0dcd8d26bc2b01c6
+Steel selected hot 979003ef8fc4a759 bf7ff9c7e34d4866
+Steel held 30f6acff9b5dd9c2 5c1887fe46e30431

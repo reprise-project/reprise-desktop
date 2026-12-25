@@ -1,4 +1,2 @@
-Classic@1 572a91982a8a1204
-Classic@2 caee89fa8deed8b8
-Blue@1 2bd9267665d3a870
-Blue@2 66004295eb7d422a
+Classic 572a91982a8a1204 caee89fa8deed8b8
+Blue 2bd9267665d3a870 66004295eb7d422a

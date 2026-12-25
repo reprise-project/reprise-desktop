@@ -1,4 +1,2 @@
-Tiles @1 6dbeddf433d09e57
-Tiles @2 535b1dfb35d29b0b
-Thumbnails @1 b5e94e5cd396a4e3
-Thumbnails @2 13ca905f4cb72e33
+Tiles 6dbeddf433d09e57 535b1dfb35d29b0b
+Thumbnails b5e94e5cd396a4e3 13ca905f4cb72e33

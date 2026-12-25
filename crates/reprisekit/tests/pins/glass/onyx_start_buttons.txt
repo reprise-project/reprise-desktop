@@ -1,14 +1,7 @@
-rest 1 d1aa9a9fea7549c3
-power hot 1 73d67e9d5e6af6be
-power held 1 9309b7b56877ba8c
-lock hot 1 31f21a40cbab988b
-lock held 1 23ebbce420d346eb
-arrow hot 1 b05874b89d47ed4c
-arrow held 1 21836e1b1d3b84c5
-rest 2 c7fb5eb19e16d244
-power hot 2 395436439248d657
-power held 2 78d17f4c2146f5d3
-lock hot 2 ff8d21700decfdf8
-lock held 2 65ed2fb6faea92c0
-arrow hot 2 4d343a5e274aa221
-arrow held 2 1cbc97a87ec6a6a8
+rest d1aa9a9fea7549c3 c7fb5eb19e16d244
+power hot 73d67e9d5e6af6be 395436439248d657
+power held 9309b7b56877ba8c 78d17f4c2146f5d3
+lock hot 31f21a40cbab988b ff8d21700decfdf8
+lock held 23ebbce420d346eb 65ed2fb6faea92c0
+arrow hot b05874b89d47ed4c 4d343a5e274aa221
+arrow held 21836e1b1d3b84c5 1cbc97a87ec6a6a8

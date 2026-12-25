@@ -1,9 +1,6 @@
-Classic x1 8d83622dc1cab402
-Classic x2 ec3fdded4ca7eb27
+Classic 8d83622dc1cab402 ec3fdded4ca7eb27
 Classic wide, square bd7955bbac35afb8
-Blue x1 51abf00df82ce3bc
-Blue x2 509f686683b45b83
+Blue 51abf00df82ce3bc 509f686683b45b83
 Blue wide, square 555f00cbf41e7bc6
-Glass x1 f61e5fac341e1a83
-Glass x2 878d256eb017834d
+Glass f61e5fac341e1a83 878d256eb017834d
 Glass wide, square 880590980a8340eb

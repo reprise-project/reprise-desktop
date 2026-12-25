@@ -1,2 +1,1 @@
-scale 1 b05b541f695eadba
-scale 2 dd0500da01df858d
+scale b05b541f695eadba dd0500da01df858d

@@ -1,40 +1,20 @@
-Blue 1 ea4e41526c5c49ad
-Blue 2 ad14c9c3f7f29f92
-Olive 1 da21c4593a76e583
-Olive 2 96204d2e88667213
-Silver 1 51dcdb6f408b9740
-Silver 2 7fbdd16e01ff1d8c
-Slate 1 afd4d3599a3f1341
-Slate 2 d7346ea94084422d
-Sapphire 1 2245947687653c9e
-Sapphire 2 5cca66b5cd7091f8
-Obsidian 1 2245947687653c9e
-Obsidian 2 5cca66b5cd7091f8
-Ember 1 afd4d3599a3f1341
-Ember 2 d7346ea94084422d
-Cobalt 1 2245947687653c9e
-Cobalt 2 5cca66b5cd7091f8
-Carbon 1 a1aa81e61adc6d1e
-Carbon 2 1f93315409f16d50
-Steel 1 42f3d2025b52beb1
-Steel 2 964c1427addcc92f
-Blue dark 1 c499086853eac29d
-Blue dark 2 bb723a2511e47b4a
-Olive dark 1 4148c8fa9b653364
-Olive dark 2 4168575432bf6cd5
-Silver dark 1 1edb43544013b2ae
-Silver dark 2 a84ff12a0ead27c4
-Slate dark 1 3b5ef1e439d9b3ef
-Slate dark 2 c5f5bfa0fb1ea8dd
-Sapphire dark 1 c60055a7a58a8021
-Sapphire dark 2 adc0d961f8fd3276
-Obsidian dark 1 7ed449f62064266b
-Obsidian dark 2 d707498f9afb3d51
-Ember dark 1 2868c9440f25778b
-Ember dark 2 8f3e80031b5f1b95
-Cobalt dark 1 fdf77845c27892f3
-Cobalt dark 2 795af598ed257565
-Carbon dark 1 1786d63a4cf82e66
-Carbon dark 2 429884cb185b0f3c
-Steel dark 1 b3080ca2bc9cbc85
-Steel dark 2 93d04a715cdada8c
+Blue ea4e41526c5c49ad ad14c9c3f7f29f92
+Olive da21c4593a76e583 96204d2e88667213
+Silver 51dcdb6f408b9740 7fbdd16e01ff1d8c
+Slate afd4d3599a3f1341 d7346ea94084422d
+Sapphire 2245947687653c9e 5cca66b5cd7091f8
+Obsidian 2245947687653c9e 5cca66b5cd7091f8
+Ember afd4d3599a3f1341 d7346ea94084422d
+Cobalt 2245947687653c9e 5cca66b5cd7091f8
+Carbon a1aa81e61adc6d1e 1f93315409f16d50
+Steel 42f3d2025b52beb1 964c1427addcc92f
+Blue dark c499086853eac29d bb723a2511e47b4a
+Olive dark 4148c8fa9b653364 4168575432bf6cd5
+Silver dark 1edb43544013b2ae a84ff12a0ead27c4
+Slate dark 3b5ef1e439d9b3ef c5f5bfa0fb1ea8dd
+Sapphire dark c60055a7a58a8021 adc0d961f8fd3276
+Obsidian dark 7ed449f62064266b d707498f9afb3d51
+Ember dark 2868c9440f25778b 8f3e80031b5f1b95
+Cobalt dark fdf77845c27892f3 795af598ed257565
+Carbon dark 1786d63a4cf82e66 429884cb185b0f3c
+Steel dark b3080ca2bc9cbc85 93d04a715cdada8c

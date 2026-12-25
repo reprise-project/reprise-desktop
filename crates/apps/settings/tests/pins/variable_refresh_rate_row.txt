@@ -1,24 +1,12 @@
-off x1 Classic efd4bd53fddfaf70
-off x1 Blue d278d4bbeed1726f
-off x1 Glass 00d91a348a71b7ef
-off x2 Classic 9f9a4ab4af135d84
-off x2 Blue 9846a67d96b03583
-off x2 Glass b2ccd126443a693f
-on x1 Classic dbf53d08327eb350
-on x1 Blue bae0c9e6db5be52f
-on x1 Glass fbd92f02fd4e02f9
-on x2 Classic 599e9db4a2007d4c
-on x2 Blue 28571f9efadb08ab
-on x2 Glass 8d1143680751cd26
-full-screen windows only x1 Classic fb8793628bed7428
-full-screen windows only x1 Blue 6597dd3fa1e61fa3
-full-screen windows only x1 Glass 67787c50f63c79eb
-full-screen windows only x2 Classic a63968e4bf06a794
-full-screen windows only x2 Blue c6d127e72d0b0b5b
-full-screen windows only x2 Glass d00074904a712c04
-no VRR x1 Classic 6a125772cda08b78
-no VRR x1 Blue bf880a7620ae06f1
-no VRR x1 Glass 2be14db56284a278
-no VRR x2 Classic 5ef7294cb33539e4
-no VRR x2 Blue 4b603aad8272f10e
-no VRR x2 Glass 5d397379a2b4ac88
+off Classic efd4bd53fddfaf70 9f9a4ab4af135d84
+off Blue d278d4bbeed1726f 9846a67d96b03583
+off Glass 00d91a348a71b7ef b2ccd126443a693f
+on Classic dbf53d08327eb350 599e9db4a2007d4c
+on Blue bae0c9e6db5be52f 28571f9efadb08ab
+on Glass fbd92f02fd4e02f9 8d1143680751cd26
+full-screen windows only Classic fb8793628bed7428 a63968e4bf06a794
+full-screen windows only Blue 6597dd3fa1e61fa3 c6d127e72d0b0b5b
+full-screen windows only Glass 67787c50f63c79eb d00074904a712c04
+no VRR Classic 6a125772cda08b78 5ef7294cb33539e4
+no VRR Blue bf880a7620ae06f1 4b603aad8272f10e
+no VRR Glass 2be14db56284a278 5d397379a2b4ac88

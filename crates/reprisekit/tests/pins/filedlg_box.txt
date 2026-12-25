@@ -1,8 +1,4 @@
-erase file 1 3ffddea5b72989de
-erase folder 1 2b8201fc9eca04f2
-erase several 1 3ded194afc8a5750
-error 1 c2353934f883e9ed
-erase file 2 acc43488c74b3479
-erase folder 2 38134678dc3bb014
-erase several 2 0c0396f4ed556191
-error 2 2fc93f0b2542c50a
+erase file 3ffddea5b72989de acc43488c74b3479
+erase folder 2b8201fc9eca04f2 38134678dc3bb014
+erase several 3ded194afc8a5750 0c0396f4ed556191
+error c2353934f883e9ed 2fc93f0b2542c50a

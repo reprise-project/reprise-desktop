@@ -1,4 +1,2 @@
-labels @1 97d308b3cd1a297c
-tip @1 94e6a264ed3fd430
-labels @2 8b806c1dbfa4a684
-tip @2 44d26e20ed00f104
+labels 97d308b3cd1a297c 8b806c1dbfa4a684
+tip 94e6a264ed3fd430 44d26e20ed00f104

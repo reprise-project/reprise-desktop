@@ -1,22 +1,11 @@
-flag 1 489f9868f9e1c21d
-flag cursor 1 1c5f2c3ea7283fd6
-flag cursor last 1 c6bfd52db35513f5
-skin tone 1 c7eec9b1fd79fbf9
-skin tone cursor 1 6144c720a8bf225c
-skin tone cursor last 1 21dd0dfa19173479
-family 1 36996916dd9745d8
-family cursor 1 21ffd7b0db113b9d
-family cursor last 1 069921b195d830d8
-keycap 1 a5d2f543ffbf9995
-keycap cursor 1 925e379e0e69ebc4
-flag 2 8671035d8e36f77b
-flag cursor 2 e75d0440cfec8190
-flag cursor last 2 c4b40c0e673fba67
-skin tone 2 f6bb653a4a56dfd9
-skin tone cursor 2 92c916f5af1f0767
-skin tone cursor last 2 e119f71635cd0359
-family 2 9cb6252d67613b1c
-family cursor 2 8db6d90156a0e862
-family cursor last 2 63744bdc6072159c
-keycap 2 de4734c7536a09d6
-keycap cursor 2 81d3835e9f0a2a26
+flag 489f9868f9e1c21d 8671035d8e36f77b
+flag cursor 1c5f2c3ea7283fd6 e75d0440cfec8190
+flag cursor last c6bfd52db35513f5 c4b40c0e673fba67
+skin tone c7eec9b1fd79fbf9 f6bb653a4a56dfd9
+skin tone cursor 6144c720a8bf225c 92c916f5af1f0767
+skin tone cursor last 21dd0dfa19173479 e119f71635cd0359
+family 36996916dd9745d8 9cb6252d67613b1c
+family cursor 21ffd7b0db113b9d 8db6d90156a0e862
+family cursor last 069921b195d830d8 63744bdc6072159c
+keycap a5d2f543ffbf9995 de4734c7536a09d6
+keycap cursor 925e379e0e69ebc4 81d3835e9f0a2a26
