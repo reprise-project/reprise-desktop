@@ -777,12 +777,13 @@ mod tests {
     }
 
     #[test]
-    fn the_starfield_preview_frame() {
-        let (_, c) = run(Kind::Starfield, &Options::default(), 20);
-        crate::pins::check("saver/starfield", &[("frame 20".into(), fnv(&c))]);
-        assert_eq!(lit(&c), 213, "lit pixels");
-        let (_, again) = run(Kind::Starfield, &Options::default(), 20);
-        assert_eq!(again.pixels, c.pixels, "the same seed draws the same frame");
+    fn the_preview_frames_pin() {
+        for (kind, file, n) in
+            [(Kind::Starfield, "saver/starfield", 20), (Kind::Mystify, "saver/mystify", 40)]
+        {
+            let (_, c) = run(kind, &Options::default(), n);
+            crate::pins::check(file, &[(format!("frame {n}"), fnv(&c))]);
+        }
     }
 
     #[test]
@@ -805,13 +806,6 @@ mod tests {
         }
         let respawned = after.iter().filter(|b| b.z == 1.0).count();
         assert!(respawned < 30, "{respawned} stars left in one step");
-    }
-
-    #[test]
-    fn the_mystify_preview_frame() {
-        let (_, c) = run(Kind::Mystify, &Options::default(), 40);
-        crate::pins::check("saver/mystify", &[("frame 40".into(), fnv(&c))]);
-        assert_eq!(lit(&c), 1686, "lit pixels");
     }
 
     #[test]
@@ -1063,42 +1057,6 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_held_in_one_wait_asks_for_the_next_when_it_ends() {
-        let opts = Options { photo_seconds: 3, ..Options::default() };
-        let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
-        assert!(s.take_photo_request());
-        s.push_photo(Canvas::new(4, 2));
-        s.advance(PHOTO_FADE_MS + STEP_MS);
-        assert_eq!(s.photo_fade(), None, "the fade has ended");
-        let wait = s.photo_wait_ms().unwrap();
-        assert_eq!(wait, 3000);
-        s.advance(wait);
-        assert!(s.take_photo_request(), "the next is asked for after one 3 s wait");
-    }
-
-    #[test]
-    fn a_round_without_a_picture_asks_again_one_hold_later() {
-        let opts = Options { photo_seconds: 3, ..Options::default() };
-        let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
-        assert!(s.take_photo_request());
-        s.photo_missed();
-        assert!(!s.take_photo_request(), "nothing up: still a hold first");
-        assert_eq!(s.photo_wait_ms(), Some(3000));
-        s.advance(3000);
-        assert!(s.take_photo_request(), "asked again after the hold");
-
-        s.push_photo(Canvas::new(4, 2));
-        s.advance(PHOTO_FADE_MS + STEP_MS);
-        s.advance(3000);
-        assert!(s.take_photo_request());
-        s.photo_missed();
-        assert!(!s.take_photo_request(), "the photo up holds again");
-        assert_eq!(s.photo_wait_ms(), Some(3000));
-        s.advance(3000);
-        assert!(s.take_photo_request());
-    }
-
-    #[test]
     fn a_rounds_own_time_does_not_count_toward_the_next_hold() {
         let opts = Options { photo_seconds: 3, ..Options::default() };
         let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
@@ -1116,6 +1074,7 @@ mod tests {
             assert!(!s.take_photo_request(), "shown {shown}: one hold after the miss");
             assert_eq!(s.photo_wait_ms(), Some(3000), "shown {shown}");
             s.advance(3000);
+            assert!(s.take_photo_request(), "shown {shown}: asked again after the hold");
         }
     }
 

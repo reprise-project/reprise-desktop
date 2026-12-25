@@ -302,10 +302,22 @@ mod tests {
     }
 
     #[test]
-    fn a_rounded_rect_covers_its_middle_and_edges_whole() {
-        assert_eq!(rounded(5.0, 0.0, 20.0, 10.0, 4.0), 1.0);
-        assert_eq!(rounded(0.0, 5.0, 20.0, 10.0, 4.0), 1.0);
-        assert_eq!(rounded(10.0, 5.0, 20.0, 10.0, 4.0), 1.0);
+    fn a_rounded_rect_covers_its_middle_and_edges_whole_and_nothing_outside() {
+        for (x, y, want) in [
+            (5.0, 0.0, 1.0),
+            (0.0, 5.0, 1.0),
+            (10.0, 5.0, 1.0),
+            (-1.0, 0.0, 0.0),
+            (20.0, 0.0, 0.0),
+            (0.0, 10.0, 0.0),
+            (0.0, 0.0, 0.0),
+        ] {
+            assert_eq!(rounded(x, y, 20.0, 10.0, 4.0), want, "{x}, {y}");
+        }
+        let curve = rounded(1.0, 1.0, 20.0, 10.0, 4.0);
+        assert!(curve > 0.0 && curve < 1.0, "on the curve {curve}");
+        assert_eq!(rounded(0.0, 0.0, 20.0, 10.0, 0.0), 1.0, "no corner");
+        assert_eq!(rounded(0.0, 0.0, 0.0, 10.0, 4.0), 0.0, "no width");
     }
 
     #[test]
@@ -326,27 +338,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rounded_rect_covers_nothing_outside() {
-        assert_eq!(rounded(-1.0, 0.0, 20.0, 10.0, 4.0), 0.0);
-        assert_eq!(rounded(20.0, 0.0, 20.0, 10.0, 4.0), 0.0);
-        assert_eq!(rounded(0.0, 10.0, 20.0, 10.0, 4.0), 0.0);
-        assert_eq!(rounded(0.0, 0.0, 0.0, 10.0, 4.0), 0.0);
-    }
-
-    #[test]
     fn a_rect_with_a_nan_size_covers_nothing() {
         for (w, h) in [(f64::NAN, 10.0), (20.0, f64::NAN)] {
             assert_eq!(rounded(0.0, 0.0, w, h, 4.0), 0.0, "{w} x {h}");
             assert_eq!(rounded4(0.0, 0.0, w, h, [4.0; 4]), 0.0, "{w} x {h}");
         }
-    }
-
-    #[test]
-    fn a_rounded_corner_pixel_is_part_covered() {
-        assert_eq!(rounded(0.0, 0.0, 20.0, 10.0, 4.0), 0.0, "past the curve");
-        let k = rounded(1.0, 1.0, 20.0, 10.0, 4.0);
-        assert!(k > 0.0 && k < 1.0, "on the curve {k}");
-        assert_eq!(rounded(0.0, 0.0, 20.0, 10.0, 0.0), 1.0);
     }
 
     #[test]

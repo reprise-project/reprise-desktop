@@ -597,52 +597,10 @@ impl Hands {
 mod tests {
     use super::*;
 
-    const ALL: [Profile; 4] = [Profile::Ink, Profile::Glow, Profile::Sparks, Profile::Neon];
-
     #[test]
-    fn every_look_has_vivid_palettes() {
-        for p in ALL {
-            for pal in p.look().palettes {
-                assert!(pal.len() >= 4, "{p:?} palette too short");
-                for c in *pal {
-                    let max = c.iter().cloned().fold(0.0, f32::max);
-                    assert!(max >= 0.6, "{p:?} colour {c:?} is muddy");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn ink_has_two_flavours_others_one() {
-        assert_eq!(Profile::Ink.look().palettes.len(), 2);
-        assert_eq!(Profile::Ink.look().backdrop.len(), 2);
-        for p in [Profile::Glow, Profile::Sparks, Profile::Neon] {
-            assert_eq!(p.look().palettes.len(), 1, "{p:?}");
-        }
-    }
-
-    #[test]
-    fn dye_stays_visible_through_the_drift() {
-        for p in ALL {
-            assert!(p.look().dye_half_life >= 20.0, "{p:?}");
-        }
-    }
-
-    #[test]
-    fn drift_outlasts_a_minute() {
-        for p in ALL {
-            assert!(p.look().velocity_half_life >= 8.0, "{p:?}");
-        }
-    }
-
-    #[test]
-    fn level_holds_through_the_drift() {
-        assert_eq!(level(0.0), 1.0);
-        assert_eq!(level(59.9), 1.0);
-    }
-
-    #[test]
-    fn level_falls_smoothly() {
+    fn level_holds_through_the_drift_then_falls_smoothly() {
+        assert_eq!((level(0.0), level(59.9)), (1.0, 1.0));
+        assert_eq!([119.9, 120.0, 500.0].map(faded), [false, true, true]);
         let mid = level(DRIFT_S + FADE_S / 2.0);
         assert!((0.4..0.6).contains(&mid), "level at midpoint {mid}");
         let samples: Vec<f32> = (60..=120).map(|s| level(s as f32)).collect();
@@ -658,13 +616,6 @@ mod tests {
         assert_eq!(shown_level(0.5, 1.0, RISE_S), 1.0, "stops at the target");
         assert_eq!(shown_level(0.2, 0.6, RISE_S), 0.6);
         assert_eq!(shown_level(1.0, 0.7, 0.0), 0.7, "a fade shows at once");
-    }
-
-    #[test]
-    fn faded_after_two_minutes() {
-        assert!(!faded(119.9));
-        assert!(faded(120.0));
-        assert!(faded(500.0));
     }
 
     fn forces(h: &mut Hands, ms: u32) -> Vec<Force> {

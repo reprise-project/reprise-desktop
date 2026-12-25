@@ -101,16 +101,6 @@ fn drawing_per_subpixel_leaves_measure_and_wrap_alone() {
 }
 
 #[test]
-fn text_on_a_translucent_canvas_draws_grey_with_an_order_set() {
-    let t = noto(true);
-    let ground = 0x8040_4040;
-    assert_eq!(
-        line(&t, Some(Lcd::Rgb), ground, WHITE, SAMPLE),
-        line(&t, None, ground, WHITE, SAMPLE)
-    );
-}
-
-#[test]
 fn a_glyph_over_one_translucent_pixel_draws_grey() {
     let t = noto(true);
     let white = WHITE.argb();

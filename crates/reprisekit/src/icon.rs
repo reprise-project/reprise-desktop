@@ -850,17 +850,13 @@ mod tests {
     }
 
     #[test]
-    fn convert_xrgb_forces_opaque() {
-        let bytes = [0x10, 0x20, 0x30, 0xAA];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_XRGB8888).unwrap().pixels;
-        assert_eq!(px, vec![0xFF30_2010]);
-    }
-
-    #[test]
-    fn convert_abgr_swaps_red_and_blue() {
-        let bytes = [0x10, 0x20, 0x30, 0x40];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ABGR8888).unwrap().pixels;
-        assert_eq!(px, vec![0x4010_2030]);
+    fn convert_forces_xrgb_opaque_and_swaps_red_and_blue_of_abgr() {
+        for (format, want) in
+            [(DRM_FORMAT_XRGB8888, 0xFF30_2010), (DRM_FORMAT_ABGR8888, 0x4010_2030)]
+        {
+            let px = convert(&[0x10, 0x20, 0x30, 0x40], 1, 1, 4, format).unwrap().pixels;
+            assert_eq!(px, [want], "{format:?}");
+        }
     }
 
     #[test]

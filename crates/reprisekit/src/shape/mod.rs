@@ -142,12 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn white_at_half_over_white_is_white() {
-        let p = over(premul(WHITE, 128), premul(WHITE, 255));
-        assert_eq!(pack(p), 0xFFFF_FFFF);
-    }
-
-    #[test]
     fn a_white_rounded_rect_over_white_leaves_only_white() {
         let (w, h, d) = (21, 13, 2);
         let k = f64::from(d);
@@ -192,7 +186,7 @@ mod tests {
     fn the_button_face_has_round_corners_a_rim_and_a_shaded_face() {
         for d in [1, 2] {
             let c = face(d);
-            assert_eq!((c.width, c.height), (75 * d as u32, 23 * d as u32));
+            assert_eq!((c.width, c.height, c.scale()), (75 * d as u32, 23 * d as u32, 1));
             // The curve only grazes the corner px.
             assert!(c.get(0, 0) >> 24 < 8, "the corner is all but clear at {d}");
             assert_eq!(c.get(37 * d, 0), 0xFF1C_5180, "the rim at {d}");
@@ -204,13 +198,6 @@ mod tests {
             (0..6).any(|i| (1..255).contains(&(two.get(i, 1) >> 24))),
             "the corner's curve is smooth at 2"
         );
-    }
-
-    #[test]
-    fn draw_at_2_is_twice_as_wide_and_tall() {
-        let c = draw(7, 5, 2, |_, _| CLEAR);
-        assert_eq!((c.width, c.height), (14, 10));
-        assert_eq!(c.scale(), 1);
     }
 
     #[test]

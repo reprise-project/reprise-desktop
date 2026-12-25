@@ -585,6 +585,8 @@ mod tests {
         assert_eq!(s.offset(at(t0, 100)), 0);
         assert!(s.settled(at(t0, 100)));
         assert_eq!(s.x(at(t0, 5000)), 100);
+        let still = Slide::at(40);
+        assert_eq!((still.x(t0), still.offset(t0), still.settled(t0)), (40, 0, true));
     }
 
     #[test]
@@ -625,22 +627,6 @@ mod tests {
     }
 
     #[test]
-    fn a_linear_tween_moves_evenly() {
-        let t0 = Instant::now();
-        let t = Tween::new(0.0, 1.0, t0, 200, Ease::Linear);
-        assert!((t.value(at(t0, 50)) - 0.25).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_slide_standing_still_is_settled() {
-        let t0 = Instant::now();
-        let s = Slide::at(40);
-        assert_eq!(s.x(t0), 40);
-        assert_eq!(s.offset(t0), 0);
-        assert!(s.settled(t0));
-    }
-
-    #[test]
     fn zero_durations_jump() {
         let t0 = Instant::now();
         let mut f = HoverFade::default();
@@ -666,6 +652,7 @@ mod tests {
         assert!(t.settled(at(t0, 250)));
         assert!(Tween::at(4.0).settled(t0));
         assert_eq!(Tween::at(4.0).value(t0), 4.0);
+        assert_eq!(Tween::new(0.0, 1.0, t0, 200, Ease::Linear).value(at(t0, 50)), 0.25);
     }
 
     #[test]

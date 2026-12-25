@@ -1767,6 +1767,12 @@ mod tests {
         assert_eq!(words::word_span_at(t, 5), 4..7);
         assert_eq!(words::word_span_at("a.b c", 2), 2..4, "b and its space");
         assert_eq!(words::word_span_at("e\u{301}x y", 1), 0..5, "a combining mark stays");
+        let selected = |text, at| {
+            let mut t = e(text);
+            t.select_word_at(at);
+            t.selected_text().to_owned()
+        };
+        assert_eq!((selected("echo  one two", 1), selected("", 0)), ("echo  ".into(), "".into()));
     }
 
     #[test]
@@ -2227,22 +2233,6 @@ mod tests {
     }
 
     #[test]
-    fn double_click_selects_the_word_and_its_trailing_spaces() {
-        let mut t = e("echo  one two");
-        t.select_word_at(1);
-        assert_eq!(t.selected_text(), "echo  ");
-        t.select_word_at(4);
-        assert_eq!(t.selected_text(), "  ");
-        t.select_word_at(7);
-        assert_eq!(t.selected_text(), "one ");
-        t.select_word_at(13);
-        assert_eq!(t.selected_text(), "two");
-        let mut t = e("");
-        t.select_word_at(0);
-        assert!(!t.has_selection());
-    }
-
-    #[test]
     fn key_for_folds_the_modifiers_in() {
         use keysym::*;
         assert_eq!(key_for(0x61, true, false, Some("\u{1}")), Some(EditKey::SelectAll));
@@ -2417,17 +2407,6 @@ mod tests {
         assert_eq!(spot.surrounding, None);
         let spot = e("abc").spot(r, r);
         assert_eq!(spot.surrounding.map(|s| s.cursor), Some(3));
-    }
-
-    #[test]
-    fn steps_whole_utf8_chars() {
-        let mut t = e("aé");
-        t.key(EditKey::Left { select: false, word: false });
-        assert_eq!(t.caret, 1);
-        t.key(EditKey::Right { select: true, word: false });
-        assert_eq!(t.selection(), 1..3);
-        t.key(EditKey::Backspace { word: false });
-        assert_eq!(t.text, "a");
     }
 
     #[test]

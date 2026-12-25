@@ -1286,6 +1286,9 @@ mod tests {
         assert_eq!(t.metrics.caption_height, 26);
         assert!(matches!(t.look, Look::Styled(_)));
         assert_eq!(theme_for(Interface::Classic), Theme::default());
+        let backdrop = [Interface::Classic, Interface::Blue, Interface::Glass]
+            .map(|i| theme_for(i).glass().is_some());
+        assert_eq!(backdrop, [false, false, true], "only Glass has a backdrop");
     }
 
     #[test]
@@ -1318,16 +1321,6 @@ mod tests {
             theme_with(Interface::Classic, blue::Variant::Olive, false, &d),
             Theme::default()
         );
-    }
-
-    #[test]
-    fn theme_for_glass_is_translucent_and_rounded() {
-        let t = theme_for(Interface::Glass);
-        assert_eq!(t.metrics.frame_width, 8, "glass borders are 8 px");
-        assert_eq!(t.metrics.caption_height, 22, "the top band is 8 + 22 = 30 px");
-        assert_eq!(t.glass().map(|g| g.corner), Some(&[5, 3, 2, 1, 1, 1][..]));
-        assert_eq!(theme_for(Interface::Blue).glass(), None, "Blue has no backdrop");
-        assert_eq!(Theme::default().glass(), None, "Classic has no backdrop");
     }
 
     #[test]

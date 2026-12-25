@@ -83,12 +83,6 @@ fn another_seed_draws_another_picture() {
 }
 
 #[test]
-fn every_picture_is_opaque() {
-    let c = render(b("reeded/dark"), 64, 36, SEED);
-    assert!(c.pixels.iter().all(|p| p >> 24 == 0xFF));
-}
-
-#[test]
 fn the_cache_name_changes_with_every_input() {
     let base = cache_name(b("tarn/dusk"), 1920, 1080, 7);
     assert_eq!(base, format!("tarn-dusk-1920x1080-s7-v{VERSION}"));

@@ -870,12 +870,15 @@ fn the_lock_offers_switch_user_only_when_the_host_says_so() {
         assert_eq!(on.click(Part::SwitchUser), Some(LogonAction::SwitchUser));
         assert_eq!(on.users.len(), 1, "{i:?}: the lock still lists one user");
         assert_ne!(on.screen, Screen::Tiles, "{i:?}: the tiles are the greeter's");
-        let off = locked(i, false);
+        let mut off = locked(i, false);
         assert!(!off.stops().contains(&Part::SwitchUser), "{i:?}");
         for p in off.stops() {
             assert!(!matches!(p, Part::OtherUser | Part::Tile(_)), "{i:?}: {p:?}");
         }
         assert!(off.stops().contains(&Part::Power), "{i:?}: the power button stays");
+        assert_eq!(off.click(Part::SwitchUser), None, "{i:?}");
+        off.focus = Part::SwitchUser;
+        assert_eq!(off.key(LogonKey::Enter), None, "{i:?}: nor a left focus");
     }
 }
 
@@ -1088,16 +1091,6 @@ fn a_locks_field_holds_512_bytes_under_a_prompt_and_after_a_failure_too() {
     let mut login = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut login, &long);
     assert_eq!(login.password.text().len(), 600, "the login screen's is not capped");
-}
-
-#[test]
-fn a_lock_without_switch_user_never_answers_it() {
-    for i in ALL {
-        let mut m = locked(i, false);
-        assert_eq!(m.click(Part::SwitchUser), None, "{i:?}");
-        m.focus = Part::SwitchUser;
-        assert_eq!(m.key(LogonKey::Enter), None, "{i:?}: nor a left focus");
-    }
 }
 
 #[test]

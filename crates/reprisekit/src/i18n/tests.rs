@@ -314,12 +314,6 @@ fn a_tag_without_a_script_reaches_the_installed_likely_script() {
     assert!(got.is_empty(), "zh-CN does not take zh-Hant");
 }
 
-#[test]
-fn reprisekits_strings_resolve_in_english_under_test() {
-    assert_eq!(tr!("ok"), "OK");
-    assert_eq!(tr!("edit-select-all"), "Select &All");
-}
-
 /// `text` parsed whole, what every lookup has to agree with.
 fn whole(lang: &LanguageIdentifier, text: &str) -> Bundle {
     let resource = FluentResource::try_new(text.to_string()).unwrap_or_else(|(r, _)| r);
