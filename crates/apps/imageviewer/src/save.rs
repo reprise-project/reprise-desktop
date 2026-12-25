@@ -336,7 +336,7 @@ impl Viewer {
             multiple: false,
             filters: saveas::filters(),
         };
-        let units = self.forms.text;
+        let units = repriseapp::start_forms().text;
         let start = reprisefs::archivecopy::dialog_folder(path);
         let mut dlg =
             (self.host).open_at(start.as_deref(), crate::dialogs::pictures, fields, units);
@@ -617,7 +617,7 @@ impl Viewer {
     fn ask_replace(&mut self, text: String, path: PathBuf, how: Still) {
         let fields = msgbox::Fields {
             text,
-            icon: self.warn_icon.clone(),
+            icon: Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![dlgtemplate::yes(), dlgtemplate::no()],
             default: 1,
             ..Default::default()
@@ -678,7 +678,7 @@ impl Viewer {
         let fields = msgbox::Fields {
             text,
             lists,
-            icon: self.warn_icon.clone(),
+            icon: Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![dlgtemplate::yes(), dlgtemplate::no(), kit_tr!("cancel")],
             default: 0,
             ..Default::default()
@@ -701,7 +701,7 @@ impl Viewer {
     }
 
     pub(crate) fn question_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
-        match self.questions.event(win, &ev, &self.dialog_text, &self.forms) {
+        match self.questions.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::Closed(Question::Replace(path, how), Some(0)) => self.save_as(path, how),
             Answer::Closed(Question::Leave(to, Over::Whole), Some(0)) => {
                 let Some(from) = self.shown() else {

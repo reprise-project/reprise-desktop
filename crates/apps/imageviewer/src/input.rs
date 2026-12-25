@@ -402,7 +402,6 @@ impl Viewer {
                 scrolled.and(self.tools.tick())
             }
             Event::Fullscreen(on) if self.full != on => self.follow_full_screen(on),
-            Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }
     }

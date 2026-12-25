@@ -192,7 +192,8 @@ impl Viewer {
             (title::IMAGE, row::RESIZE) => self.resize_dialog(),
             (title::IMAGE, row::CROP) => self.start_crop(ctx),
             (title::HELP, row::ABOUT) => {
-                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
+                let icon = repriseapp::program_icon("image-x-generic");
+                self.about.open(tr!("title-about"), &tr!("name"), icon);
             }
             _ => {}
         }

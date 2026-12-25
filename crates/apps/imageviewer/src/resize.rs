@@ -78,21 +78,17 @@ impl Viewer {
     }
 
     pub(crate) fn resize_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if ev == Event::CloseRequest {
-            self.close_resize();
-            return Reply::redraw_all();
-        }
         let Some(d) = self.resize.as_mut() else {
             return Reply::none();
         };
         let (w, h) = d.from.faced_size();
         let base = (w as i32, h as i32);
-        match repriseapp::keys::form_input(&mut d.form, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => {
+        match repriseapp::keys::dialog_input(&mut d.form, &ev, ctx) {
+            form::Event::Cancel | form::Event::Pressed(CANCEL) => {
                 self.close_resize();
                 Reply::redraw_all()
             }
-            Some(form::Event::Default | form::Event::Pressed(OK)) => {
+            form::Event::Default | form::Event::Pressed(OK) => {
                 match resize_of(&d.form, base, work_cap(mem_total())) {
                     Ok(r) => {
                         let from = self.resize.take().map(|d| d.from);
@@ -105,12 +101,12 @@ impl Viewer {
                 }
                 Reply::redraw_all()
             }
-            Some(form::Event::Changed(id)) => {
+            form::Event::Changed(id) => {
                 resizeform::follow(&mut d.form, id, base, MAX_SIDE);
                 Reply::redraw()
             }
-            Some(form::Event::None) | None => Reply::none(),
-            Some(_) => Reply::redraw(),
+            form::Event::None => Reply::none(),
+            _ => Reply::redraw(),
         }
     }
 }

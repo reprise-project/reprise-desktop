@@ -2,8 +2,9 @@ use super::*;
 use repriseapp::{KeyInput, Mods, PointerInput};
 use reprisekit::controls::imageview::Zoom;
 use reprisekit::interface::Interface;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
-use reprisekit::theme::FontConfig;
+use reprisekit::theme::{FontConfig, Theme};
 use std::sync::Arc;
 
 fn test_ctx() -> Ctx {
@@ -3689,7 +3690,6 @@ mod saving {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i);
             let mut v = opened(path.clone());
-            v.prime(&mut ctx);
             v.saveas_dialog();
             v.saveas_picked(path.clone());
             let win = v.questions.win().expect("the question");
@@ -3703,7 +3703,7 @@ mod saving {
             v.saveas_dialog();
             let (w, h) = v.saveas.as_ref().unwrap().dlg.client();
             let mut c = Canvas::new(w as u32, h as u32);
-            v.draw(save::SAVE_AS, &mut c, &ctx);
+            repriseapp::draw_window(&mut v, save::SAVE_AS, &mut c, &ctx);
             let band = Rect::new(
                 0,
                 h - repriseapp::saveas::QUALITY_ROW_H - 12,
@@ -4037,7 +4037,6 @@ mod resizing {
         let dir = folder(&[("a.bmp", 6, 2)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
-        v.prime(&mut ctx);
         v.command(title::IMAGE, row::RESIZE, &ctx);
         let (w, h) =
             (v.children(&ctx).into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
@@ -4060,7 +4059,6 @@ mod resizing {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i);
             let mut v = opened(dir.path().join("a.bmp"));
-            v.prime(&mut ctx);
             v.command(title::IMAGE, row::RESIZE, &ctx);
             let size =
                 (v.children(&ctx).into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
@@ -4074,17 +4072,6 @@ mod resizing {
         let file = reprisekit::crate_dir!().join("tests/pins/resize.txt");
         reprisekit::pins::check_file(&file, &got);
     }
-}
-
-/// A font landing redraws every window without an event, so a box drawn then takes the UI font
-/// the host loaded.
-#[test]
-fn a_draw_takes_the_ui_font_the_host_holds() {
-    let mut v = Viewer::new(None);
-    let ctx = test_ctx();
-    assert!(!Rc::ptr_eq(&v.dialog_text, &ctx.text));
-    v.draw(MAIN, &mut Canvas::new(320, 240), &ctx);
-    assert!(Rc::ptr_eq(&v.dialog_text, &ctx.text));
 }
 
 fn held(ctrl: bool, shift: bool, alt: bool) -> Mods {
