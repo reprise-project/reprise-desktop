@@ -384,7 +384,7 @@ mod tests {
             refused(&none, &none, &reask, asks, at("u", t)).is_empty(),
             "nothing answered or sent before"
         );
-        a.note("u", &Slot::new(SETTING, "password"), t, window);
+        a.note("u", &Slot::new(SETTING, "password"), t, window, false);
         assert_eq!(refused(&none, &none, &reask, asks, at("u", t)), ["password"]);
         assert!(refused(&none, &none, &reask, asks, at("v", t)).is_empty(), "another connection");
         let late = t + window + Duration::from_secs(1);
@@ -420,7 +420,7 @@ mod tests {
             refused(&none, &none, &message, asks, at("u", t)).is_empty(),
             "hints naming nothing count only kept and sent secrets: a typed one has no name here"
         );
-        a.note("u", &Slot::new(SETTING, "challenge-response"), t, window);
+        a.note("u", &Slot::new(SETTING, "challenge-response"), t, window, false);
         let challenge =
             s(&["x-dynamic-challenge:challenge-response", "x-vpn-message:Enter the code"]);
         assert!(

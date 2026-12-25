@@ -64,7 +64,7 @@ impl Agent {
                     answered.push(slot);
                 }
             }
-            (answered.iter()).for_each(|slot| self.answered.note(&uuid, slot, now, window));
+            (answered.iter()).for_each(|slot| self.answered.note(&uuid, slot, now, window, false));
             self.clear_on_activated(&uuid, &profile_path, answered);
         };
         let mut stored = VpnSecrets::default();

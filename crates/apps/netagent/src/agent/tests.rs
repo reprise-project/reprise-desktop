@@ -1216,7 +1216,8 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
-            follow_expected(&conn, &followed, kick, kicked).await;
+            let marks = (&Owner::default(), &Answered::default());
+            follow_expected(&conn, marks, &followed, kick, kicked).await;
         })
     });
     let ask = Ask {
@@ -3483,6 +3484,93 @@ fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyri
     .unwrap();
     let typed = wg_reply(&reply(&rx).unwrap());
     assert_eq!(typed, (Some(PEER_KEY.to_owned()), vec![]), "the typed key");
+}
+
+/// An active connection of the profile with this uuid.
+struct ActiveOf(&'static str);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
+impl ActiveOf {
+    #[zbus(property)]
+    fn uuid(&self) -> String {
+        self.0.into()
+    }
+}
+
+#[test]
+fn a_connect_after_the_person_disconnected_is_answered_from_the_keyring() {
+    for (who, up, reason, boxes) in [
+        ("the person", true, USER_DISCONNECTED, false),
+        ("the person while it connects", false, USER_DISCONNECTED, false),
+        ("the connection", true, 0, true),
+        ("a stranger", true, USER_DISCONNECTED, true),
+    ] {
+        let pins = ["private-key-password", "client-cert-password"];
+        let [key, cert] = pins.map(|k| stored_card_pin(k, "1111"));
+        let stored = [stored_psk("hunter22"), stored_wg("private-key", WG_KEY), key, cert];
+        let w = world_with(Some(State::with(&stored, false)));
+        let agent = w._agent.object_server();
+        let agent = zbus::block_on(agent.interface::<_, Agent>(PATH)).unwrap();
+        let answered = zbus::block_on(agent.get()).answered.clone();
+        zbus::block_on(serve(&w.nm, ACTIVE, ActiveOf("u-1")));
+        zbus::block_on(serve(&w.nm, ACTIVE_2, ActiveOf("u-2")));
+        let (conn, owner, marks) = (w._agent.clone(), w.owner.clone(), answered.clone());
+        std::thread::spawn(move || {
+            let (kick, kicked) = async_channel::bounded(1);
+            let (marks, expected) = ((&owner, &marks), Shared::default());
+            zbus::block_on(follow_expected(&conn, marks, &expected, kick, kicked));
+        });
+        let say = |from: &zbus::Connection, to: Option<&str>, path, state: u32, reason| {
+            let body = (state, reason);
+            let sent = from.emit_signal(to, path, ACTIVE_IFACE, "StateChanged", &body);
+            zbus::block_on(sent).unwrap();
+        };
+        const DEACTIVATING: u32 = 3;
+        // Another profile's disconnect is handled, and so every signal before it.
+        let handled = || {
+            let slot = Slot::new(WIFI, "psk");
+            answered.note("u-2", &slot, Instant::now(), DEADLINE, false);
+            reprisebus::testbus::until("a disconnect is handled", || {
+                say(&w.nm, None, ACTIVE_2, ACTIVATING, 0);
+                say(&w.nm, None, ACTIVE_2, DEACTIVATING, USER_DISCONNECTED);
+                !answered.repeated("u-2", &slot, Instant::now())
+            });
+        };
+        handled();
+        say(&w.nm, None, ACTIVE, ACTIVATING, 0);
+        let wifi = || get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+        let wg = || get_wireguard(&w, office(rules::AGENT_OWNED, rules::NOT_REQUIRED), USER_ASKS);
+        assert_eq!(psk_of(reply(&wifi())), "hunter22");
+        assert_eq!(wg_reply(&reply(&wg()).unwrap()).0.as_deref(), Some(WG_KEY));
+        let card = || get_setting(&w, &w.nm, card_kept(), EAP, &[], USER_ASKS);
+        assert!(reply(&card()).is_ok(), "the card's PINs");
+        if up {
+            say(&w.nm, None, ACTIVE, ACTIVATED, 0);
+        }
+        match who {
+            // Only a signal sent to the agent itself passes the bus's own check of the sender.
+            "a stranger" => {
+                let stranger = zbus::block_on(connect(&w._bus.1));
+                say(&stranger, Some(&w.to), ACTIVE, DEACTIVATING, reason);
+                let bus = zbus::block_on(zbus::fdo::DBusProxy::new(&stranger)).unwrap();
+                zbus::block_on(bus.get_id()).unwrap();
+            }
+            _ => say(&w.nm, None, ACTIVE, DEACTIVATING, reason),
+        }
+        handled();
+        if boxes {
+            let _wifi = wifi();
+            assert!(next_get(&w).again, "{who}");
+            let _wg = wg();
+            assert!(next_get(&w).again, "{who}");
+        } else {
+            assert_eq!(psk_of(reply(&wifi())), "hunter22", "{who}");
+            assert_eq!(wg_reply(&reply(&wg()).unwrap()).0.as_deref(), Some(WG_KEY), "{who}");
+            assert!(w.msgs.try_recv().is_err(), "{who}: no box");
+        }
+        let _card = card();
+        assert!(next_get(&w).again, "{who}: a PIN is not tried again");
+    }
 }
 
 fn wg_update(update: &Update) -> (&HashMap<String, OwnedVariant>, HashMap<String, OwnedVariant>) {
