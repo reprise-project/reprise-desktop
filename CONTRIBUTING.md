@@ -26,7 +26,7 @@ The stopped-mount tests mount FUSE in a user namespace of their own and skip whe
 
 The X11 tests start Xwayland and skip where it is not installed. CI sets `REPRISE_TEST_XWAYLAND=1`, which fails them instead.
 
-New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(test)] reprisebus::test_session!();` at the crate root. `reprisekit` isolates its environment in `src/testsession.rs`.
+New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(test)] reprisebus::test_session!();` at the crate root. It gives the test process empty folders and no bus, so code needs no guard of its own to keep a test from yours. `reprisekit` isolates its environment in `src/testsession.rs`.
 
 ## Run pixel and UI checks
 

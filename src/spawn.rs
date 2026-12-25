@@ -1104,18 +1104,10 @@ fn replaced(manager: &[(String, String)]) -> Option<Vec<(String, String)>> {
     Some((manager.iter()).filter(|(k, _)| exported.contains(&k.as_str())).cloned().collect())
 }
 
-/// None when it does not answer, and in a test build.
+/// None when it does not answer.
 fn manager_environment() -> Option<Vec<(String, String)>> {
-    if cfg!(test) {
-        return None;
-    }
     match reprisebus::units::user_environment() {
-        Ok(env) => Some(
-            (env.iter())
-                .filter_map(|a| a.split_once('='))
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-        ),
+        Ok(env) => Some(reprisebus::locale::assignments(&env)),
         Err(e) => {
             log::info!("user manager environment: {e}");
             None

@@ -819,14 +819,6 @@ impl FileSearch {
     }
 }
 
-/// In tests the process's own, so no test finds the user's files.
-fn search_root() -> Option<PathBuf> {
-    #[cfg(test)]
-    return Some(crate::harness::scratch());
-    #[cfg(not(test))]
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
 fn file_icon_name(
     p: &Path,
     is_dir: bool,
@@ -1004,7 +996,7 @@ impl State {
     /// Files on file jobs, the providers together on a thread of their own; each section lands on
     /// its own.
     fn file_search_fire(&mut self, o: SearchOwner, query: &str, max: usize) {
-        let Some(home) = search_root() else {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
             return;
         };
         let files = self.config.launcher_files;

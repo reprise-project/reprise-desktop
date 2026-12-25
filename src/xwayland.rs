@@ -299,18 +299,11 @@ pub fn start(state: &mut State) {
     watch(state);
 }
 
-#[cfg(not(test))]
 fn cookie_dir() -> std::path::PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| {
         // SAFETY: getuid cannot fail.
         format!("/run/user/{}", unsafe { libc::getuid() }).into()
     })
-}
-
-/// A test's session may have no runtime folder.
-#[cfg(test)]
-fn cookie_dir() -> std::path::PathBuf {
-    crate::harness::scratch()
 }
 
 /// Watch the display's sockets: the first connection spawns Xwayland.
