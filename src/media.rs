@@ -890,20 +890,14 @@ pub fn repeats(a: &Action) -> bool {
 impl State {
     pub fn media_setup(&mut self) {
         let (jtx, jrx) = std::sync::mpsc::channel::<Job>();
-        let (rtx, rrx) = channel::channel::<Report>();
-        let added = self.handle.insert_source(rrx, |event, _, state| match event {
-            channel::Event::Msg(Report::Display(d)) => crate::displays::report(state, d),
-            channel::Event::Msg(r) => {
+        let rtx = crate::fsjobs::on_loop(&self.handle, "media", |state, r| match r {
+            Report::Display(d) => crate::displays::report(state, d),
+            r => {
                 log::debug!("media: {r:?}");
                 let r = state.key_input.media.devices.named(r);
                 state.show_osd(&r);
             }
-            channel::Event::Closed => {}
         });
-        if let Err(e) = added {
-            log::warn!("media: no report source ({}); media keys are off", e.error);
-            return;
-        }
         let sysfs = Sysfs::from_var(std::env::var_os(SYSFS_ROOT_VAR));
         if sysfs.root != Path::new("/sys") {
             log::info!("media: display controls use {}", sysfs.root.display());

@@ -15,12 +15,13 @@ use reprisekit::access::{Act, Gesture, Published, ROOT, Request, Reveal, Route, 
 use reprisescene::TreeId;
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::LoopHandle;
-use smithay::reexports::calloop::channel::{self, Event, Sender};
+use smithay::reexports::calloop::channel::Sender;
 use smithay::utils::{Logical, Point};
 use zeroize::Zeroizing;
 
 use crate::compositor::State;
 use crate::console::Side;
+use crate::fsjobs::on_loop;
 use crate::input::{Hit, Interaction};
 use crate::keyroute::KeyPress;
 use crate::popups::Popup;
@@ -115,7 +116,6 @@ impl Slot {
 #[derive(Default)]
 pub struct Access {
     slots: Vec<Slot>,
-    /// `None` when the channel could not join the loop: nothing is ever published.
     tx: Option<Sender<Msg>>,
     /// The bus answered ([`reprisebus::a11y::when_bus_ready`]); no adapter is made before.
     bus: bool,
@@ -133,43 +133,29 @@ pub struct Access {
 
 impl Access {
     pub fn new(handle: &LoopHandle<'static, State>) -> Access {
-        let (tx, rx) = channel::channel::<Msg>();
-        let joined = handle.insert_source(rx, |ev, _, state| {
-            if let Event::Msg(msg) = ev {
-                let (surface, on) = match msg {
-                    Msg::Activate(s) => (s, true),
-                    Msg::Deactivate(s) => (s, false),
-                    Msg::Act(s, req) => {
-                        act(state, s, req);
-                        touch(state);
-                        return;
-                    }
-                };
-                if let Some(slot) = state.access.slots.iter_mut().find(|x| x.surface == surface) {
-                    slot.held(on);
+        let tx = on_loop(handle, "access", |state, msg| {
+            let (surface, on) = match msg {
+                Msg::Activate(s) => (s, true),
+                Msg::Deactivate(s) => (s, false),
+                Msg::Act(s, req) => {
+                    act(state, s, req);
+                    touch(state);
+                    return;
                 }
-                touch(state);
+            };
+            if let Some(slot) = state.access.slots.iter_mut().find(|x| x.surface == surface) {
+                slot.held(on);
             }
+            touch(state);
         });
-        if let Err(e) = joined {
-            log::warn!("access: {}; screen readers get no compositor trees", e.error);
-            return Access::default();
-        }
         // True once the bus answers; false when it came back after a restart.
-        let (ready, ready_rx) = channel::channel::<bool>();
-        let joined = handle.insert_source(ready_rx, |ev, _, state| {
-            if let Event::Msg(first) = ev {
-                state.access.bus = true;
-                if !first {
-                    state.access.slots.clear();
-                }
-                touch(state);
+        let ready = on_loop(handle, "access", |state, first: bool| {
+            state.access.bus = true;
+            if !first {
+                state.access.slots.clear();
             }
+            touch(state);
         });
-        if let Err(e) = joined {
-            log::warn!("access: {}; screen readers get no compositor trees", e.error);
-            return Access::default();
-        }
         Access { tx: Some(tx), bus_wait: Some(BusWait(ready)), ..Access::default() }
     }
 }
@@ -177,7 +163,7 @@ impl Access {
 /// The wait for the accessibility bus that lets the first adapters be made. A session starts it
 /// once its begin commands ran: they may stop `graphical-session.target`, which takes down a bus
 /// the wait had started, and a first adapter that met that bus going away never hears it again.
-pub struct BusWait(channel::Sender<bool>);
+pub struct BusWait(Sender<bool>);
 
 /// How long [`BusWait::start_by`] waits for the begin commands: a unit that hangs on stop holds
 /// them for up to 90 s, a wedged user manager for good.

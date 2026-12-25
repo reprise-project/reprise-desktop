@@ -11,7 +11,7 @@ use pipewire::spa::pod::{Value, ValueArray};
 use pipewire::spa::sys as spa_sys;
 use repriseaudio::{Channels, Device, Direction, Snapshot};
 use smithay::reexports::calloop::LoopHandle;
-use smithay::reexports::calloop::channel::{self, Event, Sender};
+use smithay::reexports::calloop::channel::Sender;
 
 use crate::compositor::State;
 use crate::media::Report;
@@ -88,19 +88,14 @@ impl SoundDevices {
 pub(crate) type Sent = (u32, Snapshot);
 
 /// For a PipeWire watch thread's reports.
-pub(crate) fn on_loop(handle: &LoopHandle<'static, State>) -> Option<Sender<Sent>> {
-    let (tx, rx) = channel::channel::<Sent>();
-    let added = handle.insert_source(rx, |event, _, state| {
-        let Event::Msg((run, snap)) = event else {
-            return;
-        };
+pub(crate) fn on_loop(handle: &LoopHandle<'static, State>) -> Sender<Sent> {
+    crate::fsjobs::on_loop(handle, "sound devices", |state, (run, snap): Sent| {
         let devices = &mut state.key_input.media.devices;
         if let Some(r) = devices.take(&snap, run, Instant::now()) {
             log::debug!("sound devices: {r:?}");
             state.show_osd(&r);
         }
-    });
-    added.inspect_err(|e| log::warn!("sound devices: {}", e.error)).ok().map(|_| tx)
+    })
 }
 
 /// Of one PipeWire connection.

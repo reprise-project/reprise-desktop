@@ -6,14 +6,13 @@ use std::time::{Duration, Instant};
 
 use reprisekit::tr;
 use smithay::reexports::calloop::{
-    LoopHandle, RegistrationToken,
-    channel::{Event, Sender, channel},
-    timer::TimeoutAction,
+    LoopHandle, RegistrationToken, channel::Sender, timer::TimeoutAction,
 };
 
 use smithay::reexports::wayland_server::Client;
 
 use crate::capture::{Share, Sharer};
+use crate::fsjobs::on_loop;
 use crate::{captureborder::Captured, compositor::State};
 
 #[cfg(not(test))]
@@ -358,21 +357,13 @@ fn using_label(apps: &[String], camera: bool) -> String {
 }
 
 fn start_camera_devices(handle: &LoopHandle<'static, State>) {
-    let (tx, rx) = channel::<Vec<crate::camdev::Holder>>();
-    let inserted = handle.insert_source(rx, |event, _, state| {
-        let Event::Msg(holders) = event else {
-            return;
-        };
+    crate::camdev::start(on_loop(handle, "camera devices", |state, holders| {
         if holders != state.privacy.camera_holders {
             log::info!("camera devices held by {holders:?}");
             state.privacy.camera_holders = holders;
             state.redraw_taskbars();
         }
-    });
-    match inserted {
-        Ok(_) => crate::camdev::start(tx),
-        Err(e) => log::warn!("privacy: camera device channel: {e}"),
-    }
+    }));
 }
 
 /// A capture started, asked for a frame or ended. Only a change in what is ongoing
@@ -619,7 +610,7 @@ pub(crate) fn what_label(screen: bool, window: bool) -> String {
 }
 
 fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> {
-    let (tx, rx) = channel::<Apps>();
+    let tx = on_loop(handle, "microphone watch", apps_changed);
     let (stop, stop_rx) = std::sync::mpsc::channel::<()>();
     let (quit, quit_rx) = pipewire::channel::channel::<()>();
     let sound = crate::sounddevices::on_loop(handle);
@@ -632,27 +623,17 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
             let session = || {
                 run.set(run.get() + 1);
                 let quit = quit_rx.take().expect("each session hands the receiver back");
-                let reports = Reports { apps: &tx, sound: sound.as_ref(), run: run.get() };
+                let reports = Reports { apps: &tx, sound: &sound, run: run.get() };
                 let (quit, ended) = mic_session(&reports, quit);
                 quit_rx = Some(quit);
                 ended
             };
             supervise(&stop_rx, session, || {
                 let _ = tx.send(Apps::default());
-                if let Some(s) = &sound {
-                    let _ = s.send((run.get(), repriseaudio::Snapshot::default()));
-                }
+                let _ = sound.send((run.get(), repriseaudio::Snapshot::default()));
             });
         })
         .ok()?;
-    let inserted = handle.insert_source(rx, |event, _, state| {
-        if let Event::Msg(latest) = event {
-            apps_changed(state, latest);
-        }
-    });
-    if let Err(e) = inserted {
-        log::warn!("privacy: microphone channel: {e}");
-    }
     Some(MicMonitor { stop, quit, thread: Some(thread) })
 }
 
@@ -724,7 +705,7 @@ struct Graph {
 /// connection `run`) to [`crate::sounddevices`].
 struct Reports<'a> {
     apps: &'a Sender<Apps>,
-    sound: Option<&'a Sender<crate::sounddevices::Sent>>,
+    sound: &'a Sender<crate::sounddevices::Sent>,
     run: u32,
 }
 
@@ -1000,10 +981,9 @@ fn watch_graph(
     };
     let report_sound: Rc<dyn Fn()> = {
         let graph = graph.clone();
-        let (tx, run) = (to.sound.cloned(), to.run);
+        let (tx, run) = (to.sound.clone(), to.run);
         Rc::new(move || {
-            let snap = graph.borrow_mut().sound.changed();
-            if let (Some(tx), Some(snap)) = (&tx, snap) {
+            if let Some(snap) = graph.borrow_mut().sound.changed() {
                 let _ = tx.send((run, snap));
             }
         })

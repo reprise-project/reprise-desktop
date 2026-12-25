@@ -4,13 +4,11 @@
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::sensorproxy::{self, Orientation};
-use smithay::reexports::calloop::{
-    LoopHandle,
-    channel::{Event, Sender, channel},
-};
+use smithay::reexports::calloop::{LoopHandle, channel::Sender};
 use smithay::utils::Transform;
 
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 use crate::ondemand::OnDemand;
 
 #[derive(Default)]
@@ -23,17 +21,12 @@ pub struct AutoRotate {
 impl AutoRotate {
     /// The thread is not started yet.
     pub fn new(handle: &LoopHandle<'static, State>) -> AutoRotate {
-        let (tx, rx) = channel::<Option<Orientation>>();
-        let inserted = handle.insert_source(rx, |event, _, state| {
-            if let Event::Msg(Some(o)) = event {
+        let tx = on_loop(handle, "auto-rotate", |state, o| {
+            if let Some(o) = o {
                 state.auto_rotate.held = Some(o);
                 follow(state);
             }
         });
-        if let Err(e) = inserted {
-            log::warn!("auto-rotate: channel: {e}");
-            return AutoRotate::default();
-        }
         AutoRotate {
             sensor: OnDemand::new("auto-rotate", move |live| run(live, tx.clone())),
             held: None,

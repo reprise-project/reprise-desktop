@@ -8,13 +8,11 @@ use std::time::Duration;
 use futures_util::stream::StreamExt;
 use reprisebus::Signal;
 use reprisebus::locale::{self, Keyboard};
-use smithay::reexports::calloop::{
-    LoopHandle,
-    channel::{Event, Sender, channel},
-};
+use smithay::reexports::calloop::{LoopHandle, channel::Sender};
 
 use crate::compositor::State;
 use crate::config::KeyboardConfig;
+use crate::fsjobs::on_loop;
 use crate::ondemand::OnDemand;
 
 /// How long localed, which the bus starts on demand, may take to answer.
@@ -45,19 +43,9 @@ impl SystemLayout {
             env_options: set("XKB_DEFAULT_OPTIONS"),
             ..SystemLayout::default()
         };
-        let (tx, rx) = channel::<Option<Keyboard>>();
-        let inserted = handle.insert_source(rx, |event, _, state| {
-            if let Event::Msg(found) = event {
-                state.system_layout_read(found);
-            }
-        });
-        match inserted {
-            Ok(_) => {
-                system.reader = OnDemand::new("system-layout", move |stop| run(stop, tx.clone()));
-                system.follow(config);
-            }
-            Err(e) => log::warn!("system keyboard layout: channel: {e}"),
-        }
+        let tx = on_loop(handle, "system keyboard layout", State::system_layout_read);
+        system.reader = OnDemand::new("system-layout", move |stop| run(stop, tx.clone()));
+        system.follow(config);
         system
     }
 
@@ -259,7 +247,7 @@ mod tests {
             return;
         };
         let layout = Arc::new(Mutex::new("hu"));
-        let (tx, rx) = channel::<Option<Keyboard>>();
+        let (tx, rx) = smithay::reexports::calloop::channel::channel::<Option<Keyboard>>();
         zbus::block_on(async {
             let localed = zbus::connection::Builder::address(bus.1.as_str())
                 .name(locale::LOCALED)

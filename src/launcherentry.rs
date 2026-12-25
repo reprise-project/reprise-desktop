@@ -12,9 +12,10 @@ use reprisebus::bounded::{self, Dict, Value};
 use reprisefs::apps::{AppEntry, AppId, DesktopId};
 use reprisekit::taskbar::TaskProgress;
 use smithay::reexports::calloop::LoopHandle;
-use smithay::reexports::calloop::channel::{self, Event, Sender};
+use smithay::reexports::calloop::channel::Sender;
 
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 
 const IFACE: &str = "com.canonical.Unity.LauncherEntry";
 const RETRY: Duration = Duration::from_secs(5);
@@ -87,11 +88,7 @@ fn app_key(uri: &str) -> Option<String> {
 
 impl Entries {
     pub fn start(handle: &LoopHandle<'static, State>) -> Entries {
-        let (tx, rx) = channel::channel::<Msg>();
-        let inserted = handle.insert_source(rx, |event, _, state| {
-            let Event::Msg(msg) = event else {
-                return;
-            };
+        let tx = on_loop(handle, "launcher entries", |state, msg| {
             let applied = state.launcher_entries.apply(msg);
             if let Some(app) = applied.urgent {
                 state.launcher_urgent(&app);
@@ -100,10 +97,6 @@ impl Entries {
                 state.redraw_taskbars();
             }
         });
-        if let Err(e) = inserted {
-            log::warn!("launcher entries: channel: {e}");
-            return Entries::default();
-        }
         let spawned = std::thread::Builder::new()
             .name("launcher-entry".into())
             .spawn(move || zbus::block_on(watch(tx)));
