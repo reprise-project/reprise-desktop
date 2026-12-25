@@ -6,17 +6,16 @@ use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::place::Place;
 use crate::{BTN_LEFT, Explorer};
 use repriseapp::BTN_MIDDLE;
+use repriseapp::asks::{Answer, Asks};
 use repriseapp::listjob::Job;
-use repriseapp::oneshot::{Shown, Step};
-use repriseapp::{Ctx, Event, PointerInput, Reply};
+use repriseapp::oneshot::MsgBox;
+use repriseapp::{Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::names::Verdict;
 use reprisefs::ops::DropOp;
 use reprisekit::controls::browsefolder::{self, BrowseFolder};
-use reprisekit::controls::form::{self, FocusedEdit, Form};
-use reprisekit::controls::msgbox;
+use reprisekit::controls::form::FocusedEdit;
 use reprisekit::controls::treeview::{self, Style, TreeView};
 use reprisekit::pointer::DoubleClick;
-use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -47,13 +46,15 @@ pub struct Browse {
     /// A Make New Folder or a rename still on disk (a dead mount); another is ignored until it lands.
     pub making: Option<Making>,
     pub clicks: DoubleClick<Option<browsefolder::Hit>>,
-    pub refused: Option<Box<Refused>>,
     /// Copy To Folder... in a compressed folder: the archive and its entries' paths, taken when
     /// the picker opened, which copy out once a folder is picked.
     pub(crate) archive_picks: Option<crate::extracting::Picks>,
 }
 
-pub const ERROR: repriseapp::WinId = repriseapp::WinId::named("browse error");
+/// The boxes over the picker for a write that failed, each with the node whose rename box opens
+/// again once it closes, and the name it held.
+pub type Errors = Asks<Option<(treeview::Path, String)>>;
+
 /// A picker write on a listing thread, with the children of the node it changed read after it.
 pub enum Making {
     /// Make New Folder under the node at `at`, standing for `under`.
@@ -78,16 +79,6 @@ pub enum Renamed {
 /// A folder Make New Folder made: its path, its id ([`reprisefs::undo::file_id`]) and the
 /// children of the folder holding it.
 type Made = (PathBuf, Option<reprisefs::undo::FileId>, Kids);
-
-/// A picker write that failed, shown in the error box over the picker.
-pub struct Refused {
-    pub title: String,
-    pub text: String,
-    /// The node whose rename box OK opens again, and the name it held.
-    pub rename: Option<(reprisekit::controls::treeview::Path, String)>,
-    /// The error box's form drawn last, which the pointer acts on.
-    pub shown: Shown,
-}
 
 impl Browse {
     fn picked(&self) -> Option<Place> {
@@ -242,7 +233,6 @@ impl Explorer {
             filling: Vec::new(),
             making: None,
             clicks: DoubleClick::default(),
-            refused: None,
             archive_picks,
         };
         if self.keyed {
@@ -472,13 +462,8 @@ impl Explorer {
             None => return self.put_back_picker(b, Reply::none()),
             Some(Ok(made)) => made,
             Some(Err(text)) => {
-                self.wear_error_icon(ctx);
-                b.refused = Some(Box::new(Refused {
-                    title: tr!("browse-make-error-title-error-creating-folder"),
-                    text,
-                    rename: None,
-                    shown: Shown::default(),
-                }));
+                let title = tr!("browse-make-error-title-error-creating-folder");
+                self.tell_over_picker(title, text, None, ctx);
                 return self.put_back_picker(b, Reply::redraw_all());
             }
         };
@@ -565,8 +550,7 @@ impl Explorer {
     }
 
     /// Picks the folder renamed from `from` (the node at `path` when asked) under its new name,
-    /// or keeps the refusal for the error box; None for a refusal, else what a view the rename
-    /// moved replies.
+    /// or raises the error box; None for a refusal, else what a view the rename moved replies.
     fn renamed(
         &mut self,
         b: &mut Browse,
@@ -580,13 +564,8 @@ impl Explorer {
             Renamed::Kept => return Some(Reply::none()),
             Renamed::Refused(text) => {
                 log::warn!("explorer: naming {} failed: {text}", from.display());
-                self.wear_error_icon(ctx);
-                b.refused = Some(Box::new(Refused {
-                    title: tr!("browse-rename-error-title-error-renaming-file-or-folder"),
-                    text,
-                    rename: Some((path, old)),
-                    shown: Shown::default(),
-                }));
+                let title = tr!("browse-rename-error-title-error-renaming-file-or-folder");
+                self.tell_over_picker(title, text, Some((path, old)), ctx);
                 return None;
             }
             Renamed::Done(to, id, kids) => (to, id, kids),
@@ -796,80 +775,29 @@ impl Explorer {
         landed.then_some(reply)
     }
 
-    fn refused_up(&self) -> Option<&Refused> {
-        let Some(Dialog::Browse(b)) = self.dialogs.up() else {
-            return None;
-        };
-        b.refused.as_deref()
+    fn tell_over_picker(
+        &mut self,
+        title: String,
+        text: String,
+        rename: Option<(treeview::Path, String)>,
+        ctx: &mut Ctx,
+    ) {
+        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+        self.browse_errors.ask(MsgBox::ask(title, text, icon), rename);
     }
 
-    pub fn browse_error_fields(&self) -> Option<msgbox::Fields> {
-        let r = self.refused_up()?;
-        Some(msgbox::Fields {
-            text: r.text.clone(),
-            icon: self.error_icon(),
-            buttons: vec![reprisekit::kit_tr!("ok")],
-            default: 0,
-            min_w: repriseapp::caption_fit(&r.title),
-            max_w: repriseapp::dialog_max_w(),
-            max_h: repriseapp::dialog_max_h(),
-            ..Default::default()
-        })
-    }
-
-    fn browse_error_form(&self) -> Option<Form> {
-        let f = self.browse_error_fields()?;
-        let (px, u) = (self.forms.fonts.size_px, self.forms.text);
-        Some(self.built(msgbox::form(&f, &self.dialog_text, px, u)))
-    }
-
-    pub fn browse_error_event(&mut self, ev: Event) -> Reply {
-        let out = match ev {
-            Event::CloseRequest => form::Event::Cancel,
-            Event::Key(k) => match (dialog_key(&k), self.browse_error_form()) {
-                (Some(key), Some(mut f)) => f.key(key),
-                _ => return Reply::none(),
-            },
-            Event::Pointer(_) | Event::Blink => {
-                let (Some(f), Some(r)) = (self.browse_error_form(), self.refused_up()) else {
-                    return Reply::none();
-                };
-                let text = &self.dialog_text;
-                match repriseapp::oneshot::event(&ev, text, &self.forms, &r.shown, || f.clone()) {
-                    Step::Out(out) => out,
-                    Step::Redraw => return Reply::redraw(),
-                    Step::None | Step::Closed => return Reply::none(),
+    pub(crate) fn browse_error_event(&mut self, win: WinId, ev: Event) -> Reply {
+        match self.browse_errors.event(win, &ev, &self.dialog_text, &self.forms) {
+            Answer::Closed(rename, _) => {
+                if let (Some(Dialog::Browse(b)), Some((path, name))) =
+                    (self.dialogs.up_mut(), rename)
+                {
+                    b.bf.reopen_edit(path, &name);
                 }
+                Reply::redraw_all()
             }
-            _ => return Reply::none(),
-        };
-        let closed = match out {
-            form::Event::Cancel | form::Event::Default => true,
-            form::Event::Pressed(id) => id == msgbox::OK,
-            _ => false,
-        };
-        if !closed {
-            return Reply::redraw();
-        }
-        if let Some(Dialog::Browse(b)) = self.dialogs.up_mut()
-            && let Some((path, name)) = b.refused.take().and_then(|r| r.rename)
-        {
-            b.bf.reopen_edit(path, &name);
-        }
-        Reply::redraw_all()
-    }
-
-    pub fn draw_browse_error(&self, c: &mut Canvas, ctx: &Ctx) {
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let (Some(f), Some(r)) = (self.browse_error_form(), self.refused_up()) {
-            r.shown.show(f, |f| self.draw_form(c, f));
-        }
-    }
-
-    pub fn access_browse_error(&self, tree: &mut reprisekit::access::Tree) {
-        if let Some(f) = self.browse_error_form() {
-            let px = self.forms.fonts.size_px;
-            repriseapp::oneshot::access_box(&f, tree, &self.dialog_text, px);
+            Answer::Redraw => Reply::redraw(),
+            Answer::None => Reply::none(),
         }
     }
 
@@ -1003,7 +931,6 @@ mod tests {
             filling: Vec::new(),
             making: None,
             clicks: DoubleClick::default(),
-            refused: None,
             archive_picks: None,
         };
         let judge = |b: &mut Browse| {
