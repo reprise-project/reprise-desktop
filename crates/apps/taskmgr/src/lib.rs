@@ -41,11 +41,11 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::ctxmenu::{self, Popup};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::headermenu::HeaderAct;
-use repriseapp::keys::{AltArm, dialog_input};
+use repriseapp::keys::{AltArm, dialog_input, form_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{
-    App, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
 };
 use reprisebus::instance::{self, Claim};
 use reprisebus::services::Verb;
@@ -430,19 +430,12 @@ pub struct TaskMgr {
     icons: HashMap<(String, i32), Option<Rc<Canvas>>>,
     tip: Option<Tip>,
     alt_arm: AltArm,
-    /// The dialog look and text of the last event, for the message box's window.
-    forms: Option<reprisekit::theme::Theme>,
-    text: Option<Rc<reprisekit::text::TextRenderer>>,
     state: Option<(PathBuf, State)>,
     svc: svcpage::Svc,
     users: userpage::UsersPage,
     net: netpage::NetPage,
     errors: NoticeBox,
     about: AboutBox,
-    app_icon: Option<Canvas>,
-    /// Fetched in an event at each new icon scale: the box is raised without a `Ctx`.
-    warn_icon: Option<Canvas>,
-    icons_scale: i32,
     details: Vec<details::Sheet>,
     windows_opened: usize,
     /// Whether polkit counts the user as an administrator ([`reprisebus::polkit::is_admin`]).
@@ -525,17 +518,12 @@ impl TaskMgr {
             icons: HashMap::new(),
             tip: None,
             alt_arm: AltArm::default(),
-            forms: None,
-            text: None,
             state: None,
             svc: svcpage::Svc::new(),
             users: userpage::UsersPage::new(uid),
             net: netpage::NetPage::new(),
             errors: NoticeBox::default(),
             about: AboutBox::default(),
-            app_icon: None,
-            warn_icon: None,
-            icons_scale: 0,
             details: Vec::new(),
             windows_opened: 0,
             admin: false,
@@ -806,12 +794,13 @@ impl TaskMgr {
                 self.all_details = AllDetails::Off;
                 self.send(worker::Cmd::Helper(None));
             }
-            Act::SelectColumns => return self.open_pick(),
+            Act::SelectColumns => return self.open_pick(ctx),
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
             Act::Properties => return self.proc_file(reprisefs::apps::properties_argv),
             Act::Details => return self.open_details(),
             Act::About => {
-                (self.about).open(tr!("title-about"), &tr!("title"), self.app_icon.clone());
+                let icon = repriseapp::program_icon("utilities-system-monitor");
+                self.about.open(tr!("title-about"), &tr!("title"), icon);
                 return Reply::redraw();
             }
             Act::EndProcess => return self.ask_end_process(),
@@ -1350,7 +1339,7 @@ impl TaskMgr {
             let up = self.asks.iter().any(|(_, a)| a.target() == target);
             if runs(&unit) && !waited && !up {
                 let text = tr!("end-now-asked", name = name.as_str());
-                let b = end_now_box(&name, text, self.warn_icon.clone());
+                let b = end_now_box(&name, text);
                 self.asks.ask(b, Ask::EndUnheard(unit));
             }
         }
@@ -1378,7 +1367,7 @@ impl TaskMgr {
                     true => tr!("end-now-asked", name = name),
                     false => tr!("end-now-open", name = name),
                 };
-                let b = end_now_box(name, text, self.warn_icon.clone());
+                let b = end_now_box(name, text);
                 self.asks.ask(b, Ask::EndNow(e.target.clone()));
             } else if !boxed && late {
                 answered.push(e.target.clone());
@@ -1450,7 +1439,7 @@ impl TaskMgr {
         self.ending.retain(|e| e.target != target);
         if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
             let text = tr!("end-now-hung", name = task);
-            let b = end_now_box(task, text, self.warn_icon.clone());
+            let b = end_now_box(task, text);
             self.asks.ask(b, Ask::EndNow(target));
             self.follow_visibility();
         }
@@ -1714,8 +1703,7 @@ impl TaskMgr {
     }
 
     fn ask_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
-        let theme = self.forms.clone().unwrap_or_else(|| ctx.forms());
-        match self.asks.event(win, &ev, &ctx.text, &theme) {
+        match self.asks.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(ask, button) => self.answered(ask, button, ctx),
@@ -1775,7 +1763,20 @@ impl TaskMgr {
         }
     }
 
-    fn press(&mut self, at: Click, button: u32, shift: bool, ctx: &mut Ctx) -> Reply {
+    fn feed(&mut self, ev: &Event, ctx: &mut Ctx) -> Reply {
+        match form_input(&mut self.form, ev, ctx) {
+            Some(e) => self.form_event(e, ctx),
+            None => Reply::none(),
+        }
+    }
+
+    /// The pointer moved over the form or left it, and that shows.
+    fn lights(&mut self, ev: &Event, ctx: &Ctx) -> bool {
+        form_input(&mut self.form, ev, ctx).is_some_and(|e| e != form::Event::None)
+    }
+
+    /// `ev` is the press itself, for the form.
+    fn press(&mut self, ev: &Event, at: Click, button: u32, ctx: &mut Ctx) -> Reply {
         let (x, y) = (at.x, at.y);
         self.alt_arm.interrupt();
         self.tip = None;
@@ -1791,7 +1792,7 @@ impl TaskMgr {
                 }
                 Action::Redraw => return Reply::redraw(),
                 Action::Passed => {
-                    return Reply { redraw: true, ..self.press(at, button, shift, ctx) };
+                    return Reply { redraw: true, ..self.press(ev, at, button, ctx) };
                 }
                 Action::Ignored => {}
             }
@@ -1833,21 +1834,18 @@ impl TaskMgr {
                 _ => Reply::redraw(),
             };
         }
-        if button == BTN_LEFT {
-            let hit = self.form.hit(x, y, &ctx.text, px);
-            let ev = self.form.press(hit, at, shift);
-            self.form_took_focus();
-            return self.form_event(ev, ctx);
+        if button == BTN_RIGHT {
+            return Reply::none();
         }
-        if button == BTN_MIDDLE && self.form.middle_press(self.form.hit(x, y, &ctx.text, px)) {
-            self.form_took_focus();
-            repriseapp::keys::note_paste_primary();
-            return Reply::redraw();
-        }
-        Reply::none()
+        let Some(e) = form_input(&mut self.form, ev, ctx) else {
+            return Reply::none();
+        };
+        self.form_took_focus();
+        self.form_event(e, ctx)
     }
 
-    fn motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
+    /// `ev` is the motion to `x`, `y`, for the form.
+    fn motion(&mut self, ev: &Event, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         let lay = pages::layout(self, ctx);
         let px = ctx.theme.fonts.size_px;
         if self.bar.open.is_some() {
@@ -1882,8 +1880,7 @@ impl TaskMgr {
         } else {
             self.tip = None;
         }
-        let hit = self.form.hit(x, y, &ctx.text, px);
-        let form = !matches!(self.form.motion(x, y, hit), form::Event::None);
+        let form = self.lights(ev, ctx);
         let redraw = title || tab || list || form || tip_was || perf;
         Reply { redraw, tick, ..Reply::none() }
     }
@@ -1965,8 +1962,7 @@ impl TaskMgr {
             return r;
         }
         if holder == focus::Stop::Form
-            && let Some(ev) =
-                repriseapp::keys::form_input(&mut self.form, &Event::Key(k.clone()), ctx)
+            && let Some(ev) = form_input(&mut self.form, &Event::Key(k.clone()), ctx)
             && !matches!(ev, form::Event::None | form::Event::Cancel)
         {
             return self.form_event(ev, ctx);
@@ -2045,10 +2041,7 @@ impl TaskMgr {
             }
             return Reply::redraw();
         }
-        match repriseapp::keys::form_input(&mut self.form, &Event::Key(k.clone()), ctx) {
-            Some(ev) => self.form_event(ev, ctx),
-            None => Reply::none(),
-        }
+        self.feed(&Event::Key(k.clone()), ctx)
     }
 
     /// Closes the window on the key's release, so a held Esc whose press closed a menu, or one
@@ -2066,7 +2059,7 @@ impl TaskMgr {
             return Reply::quit();
         }
         if keysym::is_shift(k.sym) {
-            repriseapp::keys::note_pick(self.form.settle_pick());
+            form_input(&mut self.form, &Event::KeyUp(k.clone()), ctx);
         }
         if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
             self.alt_arm.interrupt();
@@ -2159,18 +2152,15 @@ impl TaskMgr {
             }
             Event::Blink if self.form.tip_tick() => Reply::redraw(),
             ev @ (Event::Pasted(_) | Event::PastedPrimary(_)) if self.filter_focused() => {
-                match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {
-                    Some(ev) => self.form_event(ev, ctx),
-                    None => Reply::none(),
-                }
+                self.feed(&ev, ctx)
             }
             Event::Key(k) => self.key(&k, ctx),
             Event::KeyUp(k) => self.key_up(&k, ctx),
-            Event::Pointer(PointerInput::Press { x, y, button, time, mods }) => {
+            Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
                 let at = ctx.theme.metrics.click(x, y, time);
-                self.press(at, button, mods.shift, ctx)
+                self.press(&ev, at, button, ctx)
             }
-            Event::Pointer(PointerInput::Motion { x, y }) => self.motion(x, y, ctx),
+            Event::Pointer(PointerInput::Motion { x, y }) => self.motion(&ev, x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => {
                 let apps = self.apps.release(ctx);
                 let held = [
@@ -2208,9 +2198,7 @@ impl TaskMgr {
                     | apps.redraw
                     | held.iter().any(|h| h.redraw)
                     | self.perf.figs.release();
-                let ev = self.form.release();
-                repriseapp::keys::note_pick(self.form.settle_pick());
-                let r = self.form_event(ev, ctx);
+                let r = self.feed(&ev, ctx);
                 Reply { redraw: r.redraw || list, ..r }
             }
             Event::Pointer(PointerInput::Leave) => {
@@ -2219,7 +2207,7 @@ impl TaskMgr {
                 let list = list | self.perf_leave(ctx);
                 let title = self.bar.leave() && ctx.styled();
                 let tab = self.tabs.hover(None) && ctx.styled();
-                let form = !matches!(self.form.leave(), form::Event::None);
+                let form = self.lights(&ev, ctx);
                 redraw(list || title || tab || form || tip)
             }
             Event::Pointer(PointerInput::Scroll { rows, x, y }) => {
@@ -2308,7 +2296,8 @@ fn pid_width(ctx: &Ctx) -> i32 {
     listview::cell_width(PID_MAX, &ctx.text, px, u)
 }
 
-fn end_now_box(name: &str, text: String, icon: Option<Canvas>) -> MsgBox {
+fn end_now_box(name: &str, text: String) -> MsgBox {
+    let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
     MsgBox::ask(tr!("end-now-title", name = name), text, icon)
         .buttons(vec![tr!("end-now"), reprisekit::kit_tr!("cancel")], 1)
 }
@@ -2332,8 +2321,8 @@ impl App for TaskMgr {
         "reprise.taskmgr".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        repriseapp::start_forms().text.size(pages::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(pages::CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -2342,18 +2331,16 @@ impl App for TaskMgr {
             kids.push(Child::modal(
                 PICK,
                 selectcols::title(*page),
-                (self.forms.as_ref()).map_or(pick.size(), |t| t.text.size(pick.size())),
+                ctx.form_units().size(pick.size()),
             ));
         }
-        if let Some(theme) = &self.forms {
-            if let Some(l) = &self.svc.log {
-                kids.push(Child::sheet(LOG, l.title(), theme.text.size(servicelog::CLIENT)));
-            }
-            kids.extend(self.details_children(theme));
-            kids.extend(self.asks.child(ctx));
-            kids.extend(self.errors.child(ctx));
-            kids.extend(self.about.child(ctx));
+        if let Some(l) = &self.svc.log {
+            kids.push(Child::sheet(LOG, l.title(), ctx.form_units().size(servicelog::CLIENT)));
         }
+        kids.extend(self.details_children(ctx));
+        kids.extend(self.asks.child(ctx));
+        kids.extend(self.errors.child(ctx));
+        kids.extend(self.about.child(ctx));
         kids
     }
 
@@ -2395,18 +2382,9 @@ impl App for TaskMgr {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.forms = Some(ctx.forms());
-        self.text = Some(ctx.text.clone());
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.app_icon = ctx.icons.get("utilities-system-monitor", 32);
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-        }
         match win {
             w if self.asks.owns(w) => self.ask_event(w, ev, ctx),
-            w if self.errors.owns(w) => {
-                let theme = self.forms.clone().unwrap_or_else(|| ctx.forms());
-                self.errors.event(w, &ev, &ctx.text, &theme)
-            }
+            w if self.errors.owns(w) => self.errors.event(w, &ev, &ctx.text, &ctx.forms()),
             w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             PICK => self.pick_event(ev, ctx),
             LOG => self.log_event(ev, ctx),
@@ -2437,19 +2415,14 @@ impl App for TaskMgr {
             return;
         }
         if win == LOG {
-            let forms = ctx.forms();
-            c.fill_rect(c.bounds(), forms.colors.button_face);
             if let Some(l) = &self.svc.log {
-                let p = forms.paint();
-                form::draw(c, &ctx.text, &p, &l.form, true, forms.fonts.size_px);
+                oneshot::draw_form(c, &l.form, ctx);
             }
             return;
         }
         if win == PICK {
             if let Some((_, pick)) = &self.pick {
-                c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-                let p = ctx.theme.paint();
-                form::draw(c, &ctx.text, &p, &pick.form, true, ctx.theme.fonts.size_px);
+                oneshot::draw_form(c, &pick.form, ctx);
             }
             return;
         }
@@ -2458,8 +2431,8 @@ impl App for TaskMgr {
 }
 
 impl repriseapp::Extended for TaskMgr {
-    fn min_size(&self, _win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
-        Some(self.forms.as_ref().map_or(pages::MIN, |t| t.text.size(pages::MIN)))
+    fn min_size(&self, _win: WinId, ctx: &Ctx) -> Option<(i32, i32)> {
+        Some(ctx.form_units().size(pages::MIN))
     }
 
     fn on_top(&self) -> Option<bool> {
