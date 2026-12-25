@@ -3025,16 +3025,8 @@ pub(crate) mod tests {
         h: &mut Harness,
         item: crate::tray::TrayItem,
     ) -> async_channel::Receiver<crate::tray::TrayCommand> {
-        tray_event(h, crate::tray::TrayEvent::Added(item))
-    }
-
-    /// A headless tray's thread sends `event`; what Reprise sends that thread.
-    fn tray_event(
-        h: &mut Harness,
-        event: crate::tray::TrayEvent,
-    ) -> async_channel::Receiver<crate::tray::TrayCommand> {
         let (events, heard) = crate::tray::headless(&mut h.state);
-        events.emit(event);
+        events.emit(crate::tray::TrayEvent::Added(item));
         h.dispatch();
         heard
     }
@@ -3634,7 +3626,7 @@ pub(crate) mod tests {
         let launch = h.state.new_launch();
         assert!(crate::spawn::spawn("true", &h.state.env, Some(&launch)));
         let before = h.state.turns.count();
-        tray_event(&mut h, crate::tray::TrayEvent::ShowRun(None));
+        crate::tray::show_run(&mut h.state, None);
         assert_eq!(h.state.dialogs.views.len(), 1, "Run opens");
         assert_eq!(h.state.turns.count(), before);
         let taken = crate::mapfocus::take_recorded_launch(&[PID], None, None, before);
@@ -3671,7 +3663,7 @@ pub(crate) mod tests {
         assert_eq!(h.state.focused, Some(busy.id), "the keyboard falls back to busy");
     }
 
-    /// `org.reprise.Tray.Launch` of `true` from the process lineage `asker`: its answer.
+    /// Explorer's ask for `true` from the process lineage `asker`: its answer.
     fn explorer_starts(h: &mut Harness, asker: i32) -> reprisebus::tray::StartedWire {
         explorer_starts_in(h, vec![asker])
     }
@@ -3680,8 +3672,9 @@ pub(crate) mod tests {
     fn explorer_starts_in(h: &mut Harness, lineage: Vec<i32>) -> reprisebus::tray::StartedWire {
         let (reply, answer) = async_channel::bounded(1);
         let start = reprisebus::tray::Start { argv: vec!["true".into()], ..Default::default() };
-        let ev = crate::tray::TrayEvent::Launch { start, lineage, session: None, reply };
-        tray_event(h, ev);
+        h.state.start_asked(start, &lineage, None, move |started| {
+            let _ = reply.try_send(reprisebus::tray::started_wire(&started));
+        });
         assert_eq!(crate::spawn::recorded(), ["true"]);
         answer.try_recv().expect("answered")
     }
@@ -3827,13 +3820,10 @@ pub(crate) mod tests {
         h.state.fsjobs.start_wait = Some(wait);
         h.state.fsjobs.hold(Queue::Starts, held);
         let (reply, answer) = async_channel::bounded(2);
-        let ev = crate::tray::TrayEvent::Launch {
-            start: reprisebus::tray::Start { argv: vec![program.into()], ..Default::default() },
-            lineage: vec![own_pid()],
-            session: None,
-            reply,
-        };
-        tray_event(h, ev);
+        let start = reprisebus::tray::Start { argv: vec![program.into()], ..Default::default() };
+        h.state.start_asked(start, &[own_pid()], None, move |started| {
+            let _ = reply.try_send(reprisebus::tray::started_wire(&started));
+        });
         answer
     }
 

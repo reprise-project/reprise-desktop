@@ -3,7 +3,8 @@
 use super::screensaver::{self, SCREENSAVER_NAME, SCREENSAVER_PATHS};
 use super::settings::{self, Appearance, Settings};
 use super::view;
-use super::{ClickKind, ScreenAct, TrayCommand, TrayEvent, TrayItem};
+use super::{ClickKind, TrayCommand, TrayEvent, TrayItem};
+use crate::compositor::State;
 use crate::icontheme::{IconCache, IconTheme};
 use crate::launcherentry;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -83,54 +84,55 @@ impl Events {
     }
 }
 
-struct Shell {
-    kept: Arc<Kept>,
-    host_only: HostOnly,
-}
-
-impl Shell {
-    /// For a caller outside a sandbox, as each method of the interface is.
-    async fn tell(
+/// The orders of the desktop's own interfaces, each for a caller outside a sandbox only.
+impl Kept {
+    /// Runs `order` on the compositor's loop, in turn with the tray's own events.
+    pub(super) async fn tell(
         &self,
         conn: &Connection,
         hdr: &Header<'_>,
-        ev: TrayEvent,
+        order: impl FnOnce(&mut State) + Send + 'static,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, hdr).await?;
-        self.kept.events.emit(ev);
+        self.events.emit(TrayEvent::Order(Box::new(order)));
         Ok(())
     }
 
-    /// As [`Shell::tell`], with the compositor's answer; None when it stopped.
-    async fn ask<T>(
+    /// As [`Kept::tell`], with what `order` sends back; None when the compositor stopped.
+    async fn ask_later<T: Send + 'static>(
         &self,
         conn: &Connection,
         hdr: &Header<'_>,
-        ev: impl FnOnce(async_channel::Sender<T>) -> TrayEvent,
+        order: impl FnOnce(&mut State, async_channel::Sender<T>) + Send + 'static,
     ) -> zbus::fdo::Result<Option<T>> {
-        self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        self.kept.events.emit(ev(reply));
+        self.tell(conn, hdr, move |state| order(state, reply)).await?;
         Ok(answer.recv().await.ok())
     }
 
-    /// Returns the sender's name, noted so its leaving is told.
-    fn ending(&self, hdr: &Header<'_>) -> Option<String> {
-        let name = hdr.sender()?.to_string();
-        lock(&self.kept.ending).insert(name.clone());
-        Some(name)
-    }
-
-    /// Runs `act` only when logind session `session` is this compositor's own.
-    async fn on_screen(
+    /// As [`Kept::tell`], with `order`'s answer; the default when the compositor stopped.
+    pub(super) async fn ask<T: Default + Send + 'static>(
         &self,
         conn: &Connection,
         hdr: &Header<'_>,
-        session: String,
-        act: ScreenAct,
-    ) -> zbus::fdo::Result<bool> {
-        let done = self.ask(conn, hdr, |reply| TrayEvent::OnScreen { act, session, reply }).await?;
-        Ok(done.unwrap_or(false))
+        order: impl FnOnce(&mut State) -> T + Send + 'static,
+    ) -> zbus::fdo::Result<T> {
+        let order = |state: &mut State, reply: async_channel::Sender<T>| {
+            let _ = reply.try_send(order(state));
+        };
+        Ok(self.ask_later(conn, hdr, order).await?.unwrap_or_default())
+    }
+
+    /// The name of the caller, noted so that its leaving is told.
+    async fn ending(
+        &self,
+        conn: &Connection,
+        hdr: &Header<'_>,
+    ) -> zbus::fdo::Result<Option<String>> {
+        self.host_only.check(conn, hdr).await?;
+        let caller = hdr.sender().map(|s| s.to_string());
+        lock(&self.ending).extend(caller.clone());
+        Ok(caller)
     }
 
     /// `id` is as `TaskWindows` lists it.
@@ -141,13 +143,15 @@ impl Shell {
         id: u64,
         act: WindowAct,
     ) -> zbus::fdo::Result<bool> {
-        let ev = |reply| {
-            let caller = (act == WindowAct::EndTask).then(|| self.ending(hdr)).flatten();
-            TrayEvent::OnWindow { id, act, caller, reply }
+        let caller = match act {
+            WindowAct::EndTask => self.ending(conn, hdr).await?,
+            _ => None,
         };
-        Ok(self.ask(conn, hdr, ev).await?.unwrap_or(false))
+        self.ask(conn, hdr, move |s| s.task_window(id, act, caller.as_deref())).await
     }
 }
+
+struct Shell(Arc<Kept>);
 
 #[zbus::interface(name = "org.reprise.Tray")]
 impl Shell {
@@ -156,46 +160,51 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::Customize).await
+        self.0.tell(conn, &hdr, super::customize).await
     }
 
+    /// Without the session-end prompt.
     async fn critical_turn_off(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::CriticalTurnOff).await
+        let order = |s: &mut State| {
+            let cmd = s.config.power.poweroff.clone();
+            crate::sessionend::begin_critical(s, cmd);
+        };
+        self.0.tell(conn, &hdr, order).await
     }
 
+    /// With programs asked to close first as from Start.
     async fn restart(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::Restart).await
+        self.0.tell(conn, &hdr, super::restart).await
     }
 
-    /// False while the desktop is locked, or for a session this compositor does not run in.
+    /// As from Start. False while the desktop is locked, or for a session this compositor does not
+    /// run in.
     async fn log_off(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        let done = self.ask(conn, &hdr, |reply| TrayEvent::LogOff { session, reply }).await?;
-        Ok(done.unwrap_or(false))
+        self.0.ask(conn, &hdr, move |s| super::log_off(s, &session)).await
     }
 
-    /// False while the desktop is locked or has no login screen, or for a session this compositor
-    /// does not run in.
+    /// Switch User without a remote viewer. False while the desktop is locked or has no login
+    /// screen, or for a session this compositor does not run in.
     async fn disconnect(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        let done = self.ask(conn, &hdr, |reply| TrayEvent::Disconnect { session, reply }).await?;
-        Ok(done.unwrap_or(false))
+        self.0.ask(conn, &hdr, move |s| super::disconnect(s, &session)).await
     }
 
     /// As its desktop icon's menu does.
@@ -204,7 +213,7 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::EmptyRecycleBin).await
+        self.0.tell(conn, &hdr, State::empty_bin).await
     }
 
     /// Where pointer and keyboard input goes now ([`crate::inputdump`]), also written to the log.
@@ -213,7 +222,7 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<String> {
-        Ok(self.ask(conn, &hdr, TrayEvent::DumpInput).await?.unwrap_or_default())
+        self.0.ask(conn, &hdr, |s| crate::inputdump::log(s)).await
     }
 
     /// As the record-screen bind does. False when it started or stopped no recording, or for a
@@ -224,7 +233,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        self.on_screen(conn, &hdr, session, ScreenAct::Record).await
+        self.0.ask(conn, &hdr, move |s| super::toggle_recording(s, &session)).await
     }
 
     /// On the output under the pointer, at 2x. False while locked, or for a `session` this
@@ -235,7 +244,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        self.on_screen(conn, &hdr, session, ScreenAct::Magnify).await
+        self.0.ask(conn, &hdr, move |s| super::toggle_magnifier(s, &session)).await
     }
 
     /// As the screenshot-region bind does. False while locked, or for a `session` this compositor
@@ -246,7 +255,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        self.on_screen(conn, &hdr, session, ScreenAct::Screenshot).await
+        self.0.ask(conn, &hdr, move |s| super::show_picker(s, &session)).await
     }
 
     /// As Create New Task over the caller's window, or as Start's Run... when the caller shows
@@ -261,7 +270,7 @@ impl Shell {
             None => None,
         };
         let caller = caller.and_then(|p| i32::try_from(p).ok());
-        self.tell(conn, &hdr, TrayEvent::ShowRun(caller)).await
+        self.0.tell(conn, &hdr, move |s| super::show_run(s, caller)).await
     }
 
     async fn identify(
@@ -270,7 +279,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         outputs: Vec<String>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::Identify(outputs)).await
+        self.0.tell(conn, &hdr, move |s| crate::identifyview::show(s, &outputs)).await
     }
 
     /// Answers once the layout is on disk.
@@ -280,8 +289,13 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         output: String,
     ) -> zbus::fdo::Result<bool> {
-        let done = self.ask(conn, &hdr, |reply| TrayEvent::SetPrimary { output, reply }).await?;
-        Ok(done.unwrap_or(false))
+        let order = move |s: &mut State, reply: async_channel::Sender<bool>| {
+            let ok = s.set_primary(&output);
+            crate::state::run_in_order(move || {
+                let _ = reply.try_send(ok);
+            });
+        };
+        Ok(self.0.ask_later(conn, &hdr, order).await?.unwrap_or(false))
     }
 
     async fn preview_screen_saver(
@@ -290,10 +304,9 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         saver: reprisebus::tray::SaverPreview,
     ) -> zbus::fdo::Result<()> {
-        self.host_only.check(conn, &hdr).await?;
+        self.0.host_only.check(conn, &hdr).await?;
         let saver = saver_preview(saver).map_err(zbus::fdo::Error::InvalidArgs)?;
-        self.kept.events.emit(TrayEvent::PreviewScreenSaver(saver));
-        Ok(())
+        self.0.tell(conn, &hdr, |s| crate::saverview::preview(s, saver)).await
     }
 
     async fn forget_window_frames(
@@ -301,15 +314,16 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::ForgetWindowFrames).await
+        self.0.tell(conn, &hdr, State::forget_window_frames).await
     }
 
+    /// Settings imported `windows.toml` and `filedialog.toml`.
     async fn reload_remembered(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.tell(conn, &hdr, TrayEvent::ReloadRemembered).await
+        self.0.tell(conn, &hdr, State::reload_remembered).await
     }
 
     /// Asks each window of `pids` to close.
@@ -319,8 +333,9 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         pids: Vec<i32>,
     ) -> zbus::fdo::Result<u32> {
-        let ev = |reply| TrayEvent::WindowsOf { pids, caller: self.ending(&hdr), reply };
-        Ok(self.ask(conn, &hdr, ev).await?.unwrap_or(0))
+        let caller = self.0.ending(conn, &hdr).await?;
+        let closed = self.0.ask(conn, &hdr, move |s| s.end_task_windows(&pids, caller.as_deref()));
+        Ok(u32::try_from(closed.await?).unwrap_or(u32::MAX))
     }
 
     /// `id` as `TaskWindows` lists it; false when no such window is mapped.
@@ -330,7 +345,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         id: u64,
     ) -> zbus::fdo::Result<bool> {
-        self.on_window(conn, &hdr, id, WindowAct::Close).await
+        self.0.on_window(conn, &hdr, id, WindowAct::Close).await
     }
 
     /// No End Program if it does not answer: the caller offers End Now itself.
@@ -340,7 +355,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         id: u64,
     ) -> zbus::fdo::Result<bool> {
-        self.on_window(conn, &hdr, id, WindowAct::EndTask).await
+        self.0.on_window(conn, &hdr, id, WindowAct::EndTask).await
     }
 
     /// Restores it when minimized.
@@ -350,7 +365,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         id: u64,
     ) -> zbus::fdo::Result<bool> {
-        self.on_window(conn, &hdr, id, WindowAct::Activate).await
+        self.0.on_window(conn, &hdr, id, WindowAct::Activate).await
     }
 
     async fn minimize_window(
@@ -359,7 +374,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         id: u64,
     ) -> zbus::fdo::Result<bool> {
-        self.on_window(conn, &hdr, id, WindowAct::Minimize).await
+        self.0.on_window(conn, &hdr, id, WindowAct::Minimize).await
     }
 
     async fn maximize_window(
@@ -368,7 +383,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         id: u64,
     ) -> zbus::fdo::Result<bool> {
-        self.on_window(conn, &hdr, id, WindowAct::Maximize).await
+        self.0.on_window(conn, &hdr, id, WindowAct::Maximize).await
     }
 
     /// With app id and client pid (0 when unknown).
@@ -378,7 +393,7 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<Vec<reprisebus::tray::AppWindow>> {
-        let windows = self.ask(conn, &hdr, TrayEvent::WindowsByApp).await?;
+        let windows = self.0.ask(conn, &hdr, |s| Some(s.windows_by_app())).await?;
         // An empty list would hide every program; a failure lists them all.
         windows.ok_or_else(|| zbus::fdo::Error::Failed("no window list".into()))
     }
@@ -397,11 +412,15 @@ impl Shell {
             return Ok(String::new());
         };
         let (lineage, session) = crate::mapfocus::lineage(caller);
-        let ev = |reply| TrayEvent::ActivationFor { lineage, session, reply };
-        Ok(self.ask(conn, &hdr, ev).await?.unwrap_or_default())
+        let order = move |s: &mut State| {
+            let token = s.token_for_focus_holder(&lineage, session);
+            log::info!("activation for pid {caller}: token {}", token.is_some());
+            token.unwrap_or_default()
+        };
+        self.0.ask(conn, &hdr, order).await
     }
 
-    /// [`crate::State::typed_password_into`]. Only the installed reprise-polkit may ask.
+    /// [`State::typed_password_into`]. Only the installed reprise-polkit may ask.
     async fn typed_password_into(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -409,12 +428,11 @@ impl Shell {
         pid: u32,
     ) -> zbus::fdo::Result<bool> {
         installed_caller(conn, &hdr, &["reprise-polkit"], "not the password agent").await?;
-        let ev = |reply| TrayEvent::TypedPasswordInto { pid, reply };
-        Ok(self.ask(conn, &hdr, ev).await?.unwrap_or(false))
+        self.0.ask(conn, &hdr, move |s| s.typed_password_into(pid)).await
     }
 
-    /// As Reprise starts its own ([`crate::State::start_asked`]), answered once it started. Only
-    /// the installed [`STARTS_FOR_CALLERS`] may ask.
+    /// As Reprise starts its own ([`State::start_asked`]), answered once it started. Only the
+    /// installed [`STARTS_FOR_CALLERS`] may ask.
     #[allow(clippy::too_many_arguments)]
     async fn launch(
         &self,
@@ -434,8 +452,12 @@ impl Shell {
             ));
         }
         let (lineage, session) = crate::mapfocus::lineage(asker);
-        let ev = |reply| TrayEvent::Launch { start, lineage, session, reply };
-        let started = self.ask(conn, &hdr, ev).await?;
+        let order = move |s: &mut State, reply: async_channel::Sender<_>| {
+            s.start_asked(start, &lineage, session, move |started| {
+                let _ = reply.try_send(reprisebus::tray::started_wire(&started));
+            });
+        };
+        let started = self.0.ask_later(conn, &hdr, order).await?;
         started.ok_or_else(|| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 
@@ -447,18 +469,17 @@ impl Shell {
         pids: Vec<u32>,
         title: String,
     ) -> zbus::fdo::Result<reprisebus::tray::WindowIconWire> {
-        let ev = |reply| {
-            let own = i32::try_from(std::process::id()).unwrap_or(0);
-            let (session, _) = crate::mapfocus::lineage(own);
-            let lineages = pids
-                .iter()
-                .filter_map(|&p| i32::try_from(p).ok())
-                .map(|p| crate::streamwindow::below(crate::mapfocus::lineage(p).0, &session))
-                .collect();
-            TrayEvent::WindowIcon { lineages, title, reply }
-        };
-        let icon = self.ask(conn, &hdr, ev).await?;
-        Ok(icon.unwrap_or_else(|| reprisebus::tray::WindowIcon::wire(None)))
+        use crate::mapfocus::lineage;
+        use crate::streamwindow::{below, window_icon};
+        self.0.host_only.check(conn, &hdr).await?;
+        let own = i32::try_from(std::process::id()).unwrap_or(0);
+        let (session, _) = lineage(own);
+        let lineages: Vec<_> = (pids.iter())
+            .filter_map(|&p| i32::try_from(p).ok())
+            .map(|p| below(lineage(p).0, &session))
+            .collect();
+        let found = self.0.ask(conn, &hdr, move |s| window_icon(s, &lineages, &title)).await?;
+        Ok(reprisebus::tray::WindowIcon::wire(found))
     }
 
     async fn tablet_pads(
@@ -466,8 +487,8 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<Vec<reprisebus::tray::PadWire>> {
-        self.host_only.check(conn, &hdr).await?;
-        let pads = lock(&self.kept.pads);
+        self.0.host_only.check(conn, &hdr).await?;
+        let pads = lock(&self.0.pads);
         Ok(pads.iter().map(reprisebus::tray::Pad::wire).collect())
     }
 
@@ -477,8 +498,8 @@ impl Shell {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<Vec<(String, String)>> {
-        self.host_only.check(conn, &hdr).await?;
-        Ok(lock(&self.kept.programs).0.clone())
+        self.0.host_only.check(conn, &hdr).await?;
+        Ok(lock(&self.0.programs).0.clone())
     }
 }
 
@@ -1204,7 +1225,8 @@ pub(super) async fn own(
 
 /// What outlives a connection to the bus.
 pub(super) struct Kept {
-    pub(super) events: Events,
+    events: Events,
+    host_only: HostOnly,
     commands: async_channel::Receiver<TrayCommand>,
     appearance: Arc<Mutex<Appearance>>,
     icons: Icons,
@@ -1296,7 +1318,7 @@ async fn setup(kept: &Arc<Kept>, address: Option<&str>) -> Result<Loop, String> 
         .await
         .map_err(|e| format!("object server (settings): {e}"))?;
     conn.object_server()
-        .at(reprisebus::tray::PATH, Shell { kept: kept.clone(), host_only: HostOnly::default() })
+        .at(reprisebus::tray::PATH, Shell(kept.clone()))
         .await
         .map_err(|e| format!("object server (tray): {e}"))?;
     let mut taken = HashSet::new();
@@ -1441,6 +1463,7 @@ pub fn start(
             let view = view::unseen();
             let kept = Arc::new(Kept {
                 events: events.clone(),
+                host_only: HostOnly::default(),
                 commands: rx,
                 appearance: Arc::new(Mutex::new(appearance)),
                 icons: Arc::new(Mutex::new(IconCache::sharing(icon_theme))),

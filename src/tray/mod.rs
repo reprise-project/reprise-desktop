@@ -37,9 +37,11 @@ use menu::{menu_open_for, open_layout};
 use place::{Change, merge_item};
 
 use crate::compositor::State;
+use crate::lockview::Origin;
 use crate::spawn::SessionEnv;
 use builtin::Builtin;
 use dbus::Events;
+use reprisekit::controls::endsession::Goal;
 use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
 use reprisescene::TreeId;
@@ -127,7 +129,6 @@ pub enum KeyringCall {
     Close(u64),
 }
 
-#[derive(Debug)]
 pub enum TrayEvent {
     Added(TrayItem),
     Updated(TrayItem),
@@ -149,101 +150,15 @@ pub enum TrayEvent {
     },
     /// The sender with this unique name left the bus: nobody can run its actions.
     NotifySenderGone(String),
-    Customize,
-    /// `org.reprise.Tray.CriticalTurnOff`: turn off without the session-end prompt.
-    CriticalTurnOff,
-    /// `org.reprise.Tray.Restart`: Restart, with programs asked to close first as from Start.
-    Restart,
-    /// `org.reprise.Tray.LogOff` for logind session `session`: Log Off, with programs asked to
-    /// close first as from Start, when it is this compositor's; `reply` says whether it began.
-    LogOff {
-        session: String,
-        reply: async_channel::Sender<bool>,
-    },
-    /// `org.reprise.Tray.Disconnect` for logind session `session`: Disconnect for a remote
-    /// viewer, else Switch User, when it is this compositor's; `reply` says whether either began.
-    Disconnect {
-        session: String,
-        reply: async_channel::Sender<bool>,
-    },
-    /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
-    EmptyRecycleBin,
-    DumpInput(async_channel::Sender<String>),
-    /// `org.reprise.Tray.ToggleScreenRecording`, `ToggleMagnifier` or `ShowScreenshotPicker` for
-    /// logind session `session`, done when it is this compositor's; `reply` says whether it acted.
-    OnScreen {
-        act: ScreenAct,
-        session: String,
-        reply: async_channel::Sender<bool>,
-    },
-    /// `org.reprise.Tray.ShowRun`, from the caller's pid: Task Manager's Create New Task over a
-    /// Task Manager window of that pid, Run for any other caller.
-    ShowRun(Option<i32>),
-    Identify(Vec<String>),
-    /// `org.reprise.Tray.SetPrimary`, answered on `reply` once saved.
-    SetPrimary {
-        output: String,
-        reply: async_channel::Sender<bool>,
-    },
-    PreviewScreenSaver(repriseconf::config::ScreensaverConfig),
-    ForgetWindowFrames,
-    /// `org.reprise.Tray.ReloadRemembered`: Settings imported `windows.toml` and `filedialog.toml`.
-    ReloadRemembered,
+    /// What a method of the desktop's own interfaces asks for.
+    Order(crate::fsjobs::OnLoop),
     /// An `org.freedesktop.ScreenSaver` cookie is held, which pauses the idle timer.
     ScreenSaverInhibited(bool),
     /// The Remote Desktop server took its name on the session bus or let it go.
     RemoteServer(bool),
     Launcher(crate::launcherentry::Msg),
-    /// `org.reprise.Tray.CloseWindows` from the bus name `caller`, answered on `reply`.
-    WindowsOf {
-        pids: Vec<i32>,
-        caller: Option<String>,
-        reply: async_channel::Sender<u32>,
-    },
-    /// `org.reprise.Tray.CloseWindow`, `EndTaskWindow`, `ActivateWindow`, `MinimizeWindow` or
-    /// `MaximizeWindow`, answered on `reply`.
-    OnWindow {
-        id: u64,
-        act: reprisebus::tray::WindowAct,
-        /// The sender of an `EndTaskWindow`.
-        caller: Option<String>,
-        reply: async_channel::Sender<bool>,
-    },
     /// A bus name whose End Task closed windows without End Program left the bus.
     EndTaskCallerLeft(String),
-    /// `org.reprise.Tray.TaskWindows`, answered on `reply`.
-    WindowsByApp(async_channel::Sender<Vec<reprisebus::tray::AppWindow>>),
-    /// `org.reprise.Tray.ActivationFor`: a token on `reply` when the caller, by its process
-    /// `lineage` and `session`, holds the keyboard; else an empty one.
-    ActivationFor {
-        lineage: Vec<i32>,
-        session: Option<i32>,
-        reply: async_channel::Sender<String>,
-    },
-    /// `org.reprise.Tray.Launch` from Explorer, by its process `lineage` and `session`, answered
-    /// on `reply` once started ([`crate::State::start_asked`]).
-    Launch {
-        start: reprisebus::tray::Start,
-        lineage: Vec<i32>,
-        session: Option<i32>,
-        reply: async_channel::Sender<reprisebus::tray::StartedWire>,
-    },
-    /// `org.reprise.Tray.TypedPasswordInto` ([`crate::State::typed_password_into`]).
-    TypedPasswordInto {
-        pid: u32,
-        reply: async_channel::Sender<bool>,
-    },
-    /// reprise-netagent's `call` on `reprise.View`, answered on `reply`
-    /// ([`crate::State::keyring_call`]).
-    KeyringGrant {
-        call: KeyringCall,
-        reply: async_channel::Sender<u64>,
-    },
-    WindowIcon {
-        lineages: Vec<Vec<i32>>,
-        title: String,
-        reply: async_channel::Sender<reprisebus::tray::WindowIconWire>,
-    },
 }
 
 /// Past the three lines a balloon shows, so the drawing decides what is cut.
@@ -674,7 +589,7 @@ const EVENTS_PER_WAKE: usize = 64;
 pub fn setup(state: &mut State) {
     let (events, source, arrived) = match Events::new() {
         Ok(new) => new,
-        Err(e) => return log::warn!("tray: {e}; tray disabled"),
+        Err(e) => return log::warn!("no way to wake the loop: {e}; tray disabled"),
     };
     let appearance = settings::Appearance::live(state);
     let icon_theme = state.icons.theme();
@@ -730,7 +645,7 @@ fn install(
         Err(e) => {
             // Nothing would drain the event queue, so the thread must not
             // fill it.
-            log::warn!("tray: could not wait for events ({}); tray disabled", e.error);
+            log::warn!("could not wait for events ({}); tray disabled", e.error);
             let _ = commands.try_send(TrayCommand::Shutdown);
             return;
         }
@@ -852,25 +767,81 @@ fn ours(state: &State, asked: &str, what: &str) -> bool {
     ours
 }
 
-/// What a Start entry asks of the screen through `org.reprise.Tray`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScreenAct {
-    /// The Screen Recorder: a recording starts or stops.
-    Record,
-    /// The Magnifier entry: 2x zoom around the pointer, or off.
-    Magnify,
-    /// The Screenshot entry: the screenshot picker.
-    Screenshot,
+/// Logs an order for `what` that comes from behind the lock.
+fn unlocked(state: &State, what: &str) -> bool {
+    let locked = state.desktop_locked();
+    if locked {
+        log::info!("{what} asked for while locked; ignored");
+    }
+    !locked
 }
 
-impl ScreenAct {
-    /// What was asked for, for the log.
-    fn asked(self) -> &'static str {
-        match self {
-            ScreenAct::Record => "screen recording toggle",
-            ScreenAct::Magnify => "magnifier toggle",
-            ScreenAct::Screenshot => "screenshot picker",
+fn restart(state: &mut State) {
+    if unlocked(state, "restart") {
+        let cmd = state.config.power.reboot.clone();
+        crate::sessionend::begin(state, Goal::Restart, Some(cmd), Origin::Desktop);
+    }
+}
+
+fn log_off(state: &mut State, session: &str) -> bool {
+    let may = ours(state, session, "log off") && unlocked(state, "log off");
+    if may {
+        crate::sessionend::begin(state, Goal::LogOff, None, Origin::Desktop);
+    }
+    may
+}
+
+fn disconnect(state: &mut State, session: &str) -> bool {
+    if !ours(state, session, "disconnect") || !unlocked(state, "disconnect") {
+        return false;
+    }
+    if crate::console::disconnect_offered(state) {
+        crate::console::disconnect(state);
+    } else if crate::loginlink::desk_offers(state) {
+        crate::loginlink::switch_user(state, Origin::Desktop);
+    } else {
+        log::info!("disconnect asked for with no login screen to show; ignored");
+        return false;
+    }
+    true
+}
+
+fn toggle_recording(state: &mut State, session: &str) -> bool {
+    if !ours(state, session, "screen recording toggle") {
+        return false;
+    }
+    let was = state.recording.is_some();
+    state.toggle_screen_recording();
+    was || state.recording.is_some()
+}
+
+fn toggle_magnifier(state: &mut State, session: &str) -> bool {
+    let may = ours(state, session, "magnifier toggle") && unlocked(state, "magnifier toggle");
+    if may {
+        state.toggle_magnifier();
+    }
+    may
+}
+
+fn show_picker(state: &mut State, session: &str) -> bool {
+    let may = ours(state, session, "screenshot picker") && unlocked(state, "screenshot picker");
+    if may {
+        state.open_region_for_program();
+    }
+    may
+}
+
+/// `caller` is a pid.
+pub(crate) fn show_run(state: &mut State, caller: Option<i32>) {
+    if !unlocked(state, "Run") {
+        return;
+    }
+    match caller.and_then(|pid| state.task_manager_frame_of(pid)) {
+        Some(frame) => {
+            let d = crate::dialog::Dialog::new_task(&state.dialogs.run_history, frame);
+            state.open_run_box(d);
         }
+        None => state.run_action(&crate::config::Action::Run, 0),
     }
 }
 
@@ -930,113 +901,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) {
                 crate::notifyview::show(state, n);
             }
         }
-        TrayEvent::Customize => customize(state),
-        TrayEvent::CriticalTurnOff => {
-            let cmd = state.config.power.poweroff.clone();
-            crate::sessionend::begin_critical(state, cmd);
-        }
-        TrayEvent::Restart => {
-            if state.desktop_locked() {
-                log::info!("restart asked for while locked; ignored");
-            } else {
-                let cmd = state.config.power.reboot.clone();
-                crate::sessionend::begin(
-                    state,
-                    reprisekit::controls::endsession::Goal::Restart,
-                    Some(cmd),
-                    crate::lockview::Origin::Desktop,
-                );
-            }
-        }
-        TrayEvent::LogOff { session, reply } => {
-            let began = if !ours(state, &session, "log off") {
-                false
-            } else if state.desktop_locked() {
-                log::info!("log off asked for while locked; ignored");
-                false
-            } else {
-                true
-            };
-            if began {
-                crate::sessionend::begin(
-                    state,
-                    reprisekit::controls::endsession::Goal::LogOff,
-                    None,
-                    crate::lockview::Origin::Desktop,
-                );
-            }
-            let _ = reply.try_send(began);
-        }
-        TrayEvent::Disconnect { session, reply } => {
-            let began = if !ours(state, &session, "disconnect") {
-                false
-            } else if state.desktop_locked() {
-                log::info!("disconnect asked for while locked; ignored");
-                false
-            } else if crate::console::disconnect_offered(state) {
-                crate::console::disconnect(state);
-                true
-            } else if crate::loginlink::desk_offers(state) {
-                crate::loginlink::switch_user(state, crate::lockview::Origin::Desktop);
-                true
-            } else {
-                log::info!("disconnect asked for with no login screen to show; ignored");
-                false
-            };
-            let _ = reply.try_send(began);
-        }
-        TrayEvent::EmptyRecycleBin => state.empty_bin(),
-        TrayEvent::DumpInput(reply) => {
-            let _ = reply.try_send(crate::inputdump::log(state));
-        }
-        TrayEvent::OnScreen { act, session, reply } => {
-            let done = if !ours(state, &session, act.asked()) {
-                false
-            } else if act != ScreenAct::Record && state.desktop_locked() {
-                log::info!("{} asked for while locked; ignored", act.asked());
-                false
-            } else {
-                match act {
-                    ScreenAct::Record => {
-                        let was = state.recording.is_some();
-                        state.toggle_screen_recording();
-                        was || state.recording.is_some()
-                    }
-                    ScreenAct::Magnify => {
-                        state.toggle_magnifier();
-                        true
-                    }
-                    ScreenAct::Screenshot => {
-                        state.open_region_for_program();
-                        true
-                    }
-                }
-            };
-            let _ = reply.try_send(done);
-        }
-        TrayEvent::ShowRun(caller) => {
-            if state.desktop_locked() {
-                log::info!("Run asked for while locked; ignored");
-            } else {
-                match caller.and_then(|pid| state.task_manager_frame_of(pid)) {
-                    Some(frame) => {
-                        let d = crate::dialog::Dialog::new_task(&state.dialogs.run_history, frame);
-                        state.open_run_box(d);
-                    }
-                    None => state.run_action(&crate::config::Action::Run, 0),
-                }
-            }
-        }
-        TrayEvent::Identify(names) => crate::identifyview::show(state, &names),
-        TrayEvent::SetPrimary { output, reply } => {
-            let ok = state.set_primary(&output);
-            crate::state::run_in_order(move || {
-                let _ = reply.try_send(ok);
-            });
-        }
-        TrayEvent::PreviewScreenSaver(saver) => crate::saverview::preview(state, saver),
-        TrayEvent::ForgetWindowFrames => state.forget_window_frames(),
-        TrayEvent::ReloadRemembered => state.reload_remembered(),
+        TrayEvent::Order(order) => order(state),
         TrayEvent::RemoteServer(on) => {
             if state.backend.is_some() {
                 crate::standby::rdp_changed(state, on);
@@ -1060,36 +925,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) {
             state.idle.bus_inhibited = on;
             crate::idle::inhibition_changed(state);
         }
-        TrayEvent::WindowsOf { pids, caller, reply } => {
-            let n = state.end_task_windows(&pids, caller.as_deref());
-            let _ = reply.try_send(u32::try_from(n).unwrap_or(u32::MAX));
-        }
-        TrayEvent::OnWindow { id, act, caller, reply } => {
-            let _ = reply.try_send(state.task_window(id, act, caller.as_deref()));
-        }
         TrayEvent::EndTaskCallerLeft(name) => state.end_task_caller_left(&name),
-        TrayEvent::WindowsByApp(reply) => {
-            let _ = reply.try_send(state.windows_by_app());
-        }
-        TrayEvent::ActivationFor { lineage, session, reply } => {
-            let token = state.token_for_focus_holder(&lineage, session);
-            log::info!("activation for pid {:?}: token {}", lineage.first(), token.is_some());
-            let _ = reply.try_send(token.unwrap_or_default());
-        }
-        TrayEvent::Launch { start, lineage, session, reply } => {
-            state.start_asked(start, &lineage, session, move |started| {
-                let _ = reply.try_send(reprisebus::tray::started_wire(&started));
-            });
-        }
-        TrayEvent::TypedPasswordInto { pid, reply } => {
-            let _ = reply.try_send(state.typed_password_into(pid));
-        }
-        TrayEvent::KeyringGrant { call, reply } => {
-            let _ = reply.try_send(state.keyring_call(call));
-        }
-        TrayEvent::WindowIcon { lineages, title, reply } => {
-            let found = crate::streamwindow::window_icon(state, &lineages, &title);
-            let _ = reply.try_send(reprisebus::tray::WindowIcon::wire(found));
-        }
     }
 }

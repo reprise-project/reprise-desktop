@@ -582,6 +582,7 @@ fn test_kept(events: Events) -> Kept {
     let view = view::unseen();
     Kept {
         events: events.clone(),
+        host_only: HostOnly::default(),
         commands: async_channel::unbounded().1,
         appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
         icons: hicolor(),
@@ -2725,7 +2726,7 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
 
 /// Reads processes under `proc`.
 fn test_shell(events: Events, proc: &std::path::Path) -> Shell {
-    Shell { kept: Arc::new(test_kept(events)), host_only: HostOnly::under(proc) }
+    Shell(Arc::new(Kept { host_only: HostOnly::under(proc), ..test_kept(events) }))
 }
 
 /// The tray serving `object` at `path` on `bus`, its unique name, and a peer.
@@ -2828,8 +2829,8 @@ fn a_sandboxed_peer_is_refused_by_every_method() {
     };
     let view = |proc: &std::path::Path| {
         let (tx, events) = test_events();
-        let (kept, host_only) = (Arc::new(test_kept(tx)), HostOnly::under(proc));
-        calls_of(&bus, reprisebus::view::PATH, view::ViewObject { kept, host_only }, events)
+        let view = view::ViewObject(test_shell(tx, proc).0);
+        calls_of(&bus, reprisebus::view::PATH, view, events)
     };
     let (host, sent) = shell(std::path::Path::new("/proc"));
     assert_eq!(
@@ -2848,26 +2849,14 @@ fn a_sandboxed_peer_is_refused_by_every_method() {
     }
 }
 
-/// While the compositor answers `windows`, or (None) has stopped taking events.
+/// While the compositor answers, or (None) has stopped taking events.
 fn task_windows_call(
     bus: &reprisebus::testbus::Bus,
-    windows: Option<Vec<reprisebus::tray::AppWindow>>,
+    desk: Option<&mut State>,
 ) -> Result<Vec<reprisebus::tray::AppWindow>, String> {
     let (events, received) = test_events();
     let shell = test_shell(events, std::path::Path::new("/proc"));
-    match windows {
-        Some(windows) => {
-            std::thread::spawn(move || {
-                while let Ok(ev) = received.recv() {
-                    if let TrayEvent::WindowsByApp(reply) = ev {
-                        let _ = reply.try_send(windows.clone());
-                    }
-                }
-            });
-        }
-        None => drop(received),
-    }
-    zbus::block_on(async {
+    let call = async move {
         let (_tray, to, peer) = serving(bus, reprisebus::tray::PATH, shell).await;
         let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
         let reply = peer.call_method(Some(to.as_str()), path, iface, "TaskWindows", &()).await;
@@ -2875,33 +2864,30 @@ fn task_windows_call(
             Ok(m) => Ok(m.body().deserialize().unwrap()),
             Err(e) => Err(reprisebus::error::name(&e).unwrap().to_string()),
         }
+    };
+    std::thread::scope(|s| {
+        let call = s.spawn(|| zbus::block_on(call));
+        match desk {
+            Some(state) => {
+                let order = received.recv_timeout(CEILING).expect("the order");
+                crate::tray::handle_event(state, order);
+            }
+            None => drop(received),
+        }
+        call.join().unwrap()
     })
 }
 
 #[test]
 fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
     let bus = reprisebus::testbus::bus();
-    let window =
-        |id: u64, app_id: &str, pid: u32, title: &str, button: bool| reprisebus::tray::AppWindow {
-            id,
-            app_id: app_id.into(),
-            pid,
-            title: title.into(),
-            button,
-            owner: 0,
-            icon: String::new(),
-            hung: false,
-            close_ignored: false,
-        };
-    let windows = vec![
-        window(3, "org.kde.ark", 41, "notes.zip - Ark", true),
-        reprisebus::tray::AppWindow {
-            owner: 3,
-            icon: "user-trash".into(),
-            ..window(7, "foot", 0, "", false)
-        },
-    ];
-    assert_eq!(task_windows_call(&bus, Some(windows.clone())), Ok(windows));
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "org.kde.ark", 300, 200);
+    let windows = task_windows_call(&bus, Some(&mut h.state)).unwrap();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows, h.state.windows_by_app());
     assert_eq!(
         task_windows_call(&bus, None),
         Err("org.freedesktop.DBus.Error.Failed".to_string()),
