@@ -75,11 +75,11 @@ pub async fn open_at(dir: &Path, uid: u32) -> io::Result<UnixStream> {
     let (tx, rx) = oneshot::channel();
     let dir = dir.to_owned();
     std::thread::Builder::new().name("intake-open".into()).spawn(move || {
-        let opened = socket_at(&dir, uid).and_then(|socket| connect_to(&socket, uid));
+        let opened = socket_at(&dir, uid).and_then(|socket| connect_to(&socket));
         drop(opening);
         let _ = tx.send(opened);
     })?;
-    UnixStream::from_std(rx.await.map_err(io::Error::other)??)
+    own_peer(UnixStream::from_std(rx.await.map_err(io::Error::other)??)?, uid)
 }
 
 /// The runtime directories with an open still on its thread: a stalled one is abandoned with its
@@ -148,14 +148,14 @@ fn open_owned(
 
 /// Connects to the socket `socket` names through its `/proc/self/fd` link, which resolves to
 /// that inode with no further lookup.
-fn connect_to(socket: &OwnedFd, uid: u32) -> io::Result<StdStream> {
+fn connect_to(socket: &OwnedFd) -> io::Result<StdStream> {
     let path = PathBuf::from(format!("/proc/self/fd/{}", socket.as_raw_fd()));
-    connect(&path, uid)
+    connect(&path)
 }
 
-/// Connects to `path` and checks that its peer runs as `uid`. The socket is non-blocking from
-/// the start, so a listener with a full backlog refuses rather than holds the thread.
-fn connect(path: &Path, uid: u32) -> io::Result<StdStream> {
+/// Connects to `path`. The socket is non-blocking from the start, so a listener with a full
+/// backlog refuses rather than holds the thread.
+fn connect(path: &Path) -> io::Result<StdStream> {
     // SAFETY: `sockaddr_un` is a plain C struct; all zeroes is a valid value.
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     let bytes = path.as_os_str().as_bytes();
@@ -182,31 +182,15 @@ fn connect(path: &Path, uid: u32) -> io::Result<StdStream> {
     if r != 0 {
         return Err(io::Error::last_os_error());
     }
-    let peer = peer_uid(&stream)?;
-    if peer != uid {
-        return Err(refused(format!("the hand-over socket's peer is uid {peer}")));
-    }
     Ok(stream)
 }
 
-/// The uid of the process that connected `stream`'s peer end (`SO_PEERCRED`).
-fn peer_uid(stream: &StdStream) -> io::Result<u32> {
-    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    // SAFETY: getsockopt writes at most `len` bytes into `cred`.
-    let r = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&raw mut cred).cast(),
-            &mut len,
-        )
-    };
-    if r != 0 {
-        return Err(io::Error::last_os_error());
+/// `stream`, unless its peer runs as another than `uid`.
+fn own_peer(stream: UnixStream, uid: u32) -> io::Result<UnixStream> {
+    match stream.peer_cred()?.uid() {
+        peer if peer == uid => Ok(stream),
+        peer => Err(refused(format!("the hand-over socket's peer is uid {peer}"))),
     }
-    Ok(cred.uid)
 }
 
 /// Opens a link; production passes [`open`].
@@ -884,7 +868,7 @@ pub(crate) mod tests {
         let path = dir.path().join(DIR).join(SOCKET);
         std::fs::rename(&path, dir.path().join(DIR).join("moved.sock")).unwrap();
         symlink(other.path().join(DIR).join(SOCKET), &path).unwrap();
-        let _stream = connect_to(&socket, own_uid()).unwrap();
+        let _stream = connect_to(&socket).unwrap();
         let reached = tokio::time::timeout(WAIT, checked.accept()).await;
         assert!(reached.is_ok(), "the checked socket is the one reached");
         no_connection(&other_l).await;
@@ -894,8 +878,9 @@ pub(crate) mod tests {
     async fn an_intake_peer_of_another_uid_is_refused() {
         let (dir, _l) = runtime_dir();
         let path = dir.path().join(DIR).join(SOCKET);
-        assert!(connect(&path, own_uid()).is_ok());
-        let e = connect(&path, own_uid() + 1).unwrap_err();
+        let peer = |uid| own_peer(UnixStream::from_std(connect(&path).unwrap()).unwrap(), uid);
+        assert!(peer(own_uid()).is_ok());
+        let e = peer(own_uid() + 1).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
     }
 
