@@ -255,6 +255,26 @@ impl BinSheet {
         page.carry_pointer(&old);
     }
 
+    /// Takes `settings` saved elsewhere where the user has not changed them here.
+    pub fn saved_elsewhere(&mut self, settings: Settings) {
+        fn take<T: PartialEq + Clone>(here: &mut T, was: &T, now: &T) {
+            if here == was {
+                *here = now.clone();
+            }
+        }
+        let (p, was) = (&mut self.pending, &self.applied);
+        take(&mut p.confirm, &was.confirm, &settings.confirm);
+        take(&mut p.independent, &was.independent, &settings.independent);
+        take(&mut p.global, &was.global, &settings.global);
+        take(&mut p.drives, &was.drives, &settings.drives);
+        take(&mut p.older_than_days, &was.older_than_days, &settings.older_than_days);
+        if p.older_than_days > 0 {
+            self.days = p.older_than_days;
+        }
+        self.applied = settings;
+        self.rebuild();
+    }
+
     /// Keeps the open tab when its drive stays, and what the boxes say. False when the tabs were
     /// already these; else the host fits the tabs again ([`PropSheet::fit_tabs`]).
     pub fn show_drives(&mut self, drives: Vec<Drive>) -> bool {

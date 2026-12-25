@@ -212,6 +212,18 @@ impl Explorer {
         reply
     }
 
+    /// config.toml changed on disk: an open sheet takes over what another one saved.
+    pub(crate) fn bin_settings_changed(&mut self) -> Reply {
+        let Some(b) = self.bin_props.as_mut() else {
+            return Reply::none();
+        };
+        let read = std::fs::read_to_string(&b.config).ok();
+        if let Some(p) = read.and_then(|text| Policy::parse(&text).ok()) {
+            b.sheet.saved_elsewhere(settings_of(&p));
+        }
+        Reply::redraw_all()
+    }
+
     /// OK closes the sheet first; a write that fails says so in a box.
     fn save_bin_settings(&mut self, settings: &Settings, close: bool, ctx: &mut Ctx) -> Reply {
         let Some((path, sheet)) = self.bin_props.as_ref().map(|b| (b.config.clone(), b.id)) else {
@@ -371,6 +383,9 @@ mod tests {
         let b = ex.bin_props.as_mut().unwrap();
         b.sheet.sheet.open_mut().focus_id("no_bin");
         ex.bin_props_event(key(keysym::SPACE), &mut ctx);
+        let elsewhere = format!("{mine}[recycle_bin]\nolder_than_days = 30\n");
+        std::fs::write(&config, elsewhere).expect("write");
+        ex.bin_settings_changed();
         ex.bin_props_event(key(keysym::RETURN), &mut ctx);
         assert!(ex.bin_props.is_none(), "OK closes the sheet");
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
@@ -378,6 +393,7 @@ mod tests {
         assert!(text.starts_with(mine), "{text}");
         let written = Policy::parse(&text).unwrap();
         assert!(written.global.remove_immediately, "{text}");
+        assert_eq!(written.older_than_days, 30, "what another sheet saved stays");
         assert!(ex.dialog().is_none());
     }
 

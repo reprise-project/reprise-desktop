@@ -139,7 +139,9 @@ impl Explorer {
         if !self.config_watch.as_mut()?.take_changed() {
             return None;
         }
-        Some(self.set_folders(crate::settings::folders(&repriseconf::current()), ctx))
+        let bin = self.bin_settings_changed();
+        let folders = self.set_folders(crate::settings::folders(&repriseconf::current()), ctx);
+        Some(bin.and(folders))
     }
 
     /// Lists again when what shows changed; an open sheet shows `f` where its boxes are untouched.
