@@ -166,7 +166,8 @@ struct Paint {
     status_bar: bool,
     scroll: ScrollView,
     bar: Bar,
-    /// The button held down on the picture and the picture pixel it last reached.
+    /// The button held down on the picture and the picture pixel it last reached. With the text box
+    /// open the drag picks its text.
     held: Option<(u32, (i32, i32))>,
     /// In picture px.
     hover: Option<(i32, i32)>,

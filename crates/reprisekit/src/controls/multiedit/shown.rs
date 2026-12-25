@@ -39,7 +39,7 @@ struct RowShown {
 
 /// The bytes `a..b` selects of the text drawn for `row`, `len` bytes from byte `off` of its line,
 /// and whether the line's break after them is selected too.
-pub(super) fn selected_in(
+pub fn selected_in(
     row: &Row,
     off: usize,
     len: usize,

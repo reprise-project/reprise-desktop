@@ -979,25 +979,85 @@ fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_past
     assert_eq!(r.copy_primary, None, "a held Shift offers nothing yet");
     let r = p.event(MAIN, Event::KeyUp(held(keysym::SHIFT_L, None)), &mut ctx);
     assert_eq!(r.copy_primary.as_deref(), Some("Hi there"));
-    let end = KeyInput {
-        sym: keysym::END,
-        utf8: None,
-        mods: Mods::default(),
-        edit: reprisekit::textedit::key_for(keysym::END, false, false, None),
-    };
-    p.event(MAIN, Event::Key(end), &mut ctx);
     let l = p.lay(&ctx);
-    let inside = at(&p, &l, 20, 20);
+    let inside = at(&p, &l, 110, 20);
     let r = p.event(MAIN, press(inside.0, inside.1, BTN_MIDDLE), &mut ctx);
     assert!(r.paste_primary);
     p.event(MAIN, Event::PastedPrimary("!".into()), &mut ctx);
-    assert_eq!(p.text.edit.text(), "Hi there!");
+    assert_eq!(p.text.edit.text(), "Hi there!", "where it was pressed, over no pick");
     let outside = at(&p, &l, 140, 60);
     let r = p.event(MAIN, press(outside.0, outside.1, BTN_MIDDLE), &mut ctx);
     assert!(!r.paste_primary, "a middle press off the box asks nothing");
     p.tool = Tool::Pencil;
     let r = p.event(MAIN, press(inside.0, inside.1, BTN_MIDDLE), &mut ctx);
     assert!(!r.paste_primary, "nor one with another tool");
+}
+
+#[test]
+fn the_mouse_places_the_caret_and_picks_text_in_the_text_box() {
+    reprisekit::pins::fonts();
+    for zoom in [view::ACTUAL, Zoom::times(2)] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        pick(&mut p, &mut ctx, Tool::Text);
+        p.zoom = zoom;
+        drag(&mut p, &mut ctx, (10, 10), (120, 60), BTN_LEFT);
+        p.event(MAIN, Event::Pasted("cat\nis".into()), &mut ctx);
+        let place = |p: &mut Paint, line, col| {
+            let kept = p.text.edit.clone();
+            p.text.edit.place(reprisekit::controls::multiedit::Pos { line, col }, false);
+            let caret = p.text.caret(110);
+            p.text.edit = kept;
+            (10 + caret.x, 10 + caret.y + caret.height / 2)
+        };
+        // Apart in time, so that two make no double click.
+        let mut time = 0;
+        let mut press_at = |p: &mut Paint, ctx: &mut Ctx, to: (i32, i32), apart, shift| {
+            time += apart;
+            let (x, y) = at(p, &p.lay(ctx), to.0, to.1);
+            let (button, mods) = (BTN_LEFT, Mods { shift, ..Mods::default() });
+            p.event(MAIN, Event::Pointer(PointerInput::Press { x, y, button, time, mods }), ctx);
+        };
+        let let_go = |p: &mut Paint, ctx: &mut Ctx, to: (i32, i32)| {
+            let (x, y) = at(p, &p.lay(ctx), to.0, to.1);
+            p.event(MAIN, motion(x, y), ctx);
+            p.event(MAIN, release(x, y, BTN_LEFT), ctx).copy_primary
+        };
+        let to = place(&mut p, 0, 1);
+        press_at(&mut p, &mut ctx, to, 5000, false);
+        assert_eq!(let_go(&mut p, &mut ctx, to), None);
+        p.event(MAIN, letter('h'), &mut ctx);
+        assert_eq!(p.text.edit.text(), "chat\nis");
+
+        let sheet = p.doc.img.bounds();
+        let plain = p.shown(sheet, false);
+        let (from, to) = (place(&mut p, 0, 2), place(&mut p, 1, 1));
+        press_at(&mut p, &mut ctx, from, 5000, false);
+        assert_eq!(let_go(&mut p, &mut ctx, from), None);
+        press_at(&mut p, &mut ctx, to, 5000, true);
+        assert_eq!(let_go(&mut p, &mut ctx, to).as_deref(), Some("at\ni"), "Shift+click");
+        press_at(&mut p, &mut ctx, from, 5000, false);
+        assert_eq!(let_go(&mut p, &mut ctx, to).as_deref(), Some("at\ni"), "a drag");
+        let picked = p.shown(sheet, false);
+        let differs = |x: i32, y: i32| picked.get(x, y) != plain.get(x, y);
+        assert!(differs(from.0, from.1) && differs(to.0 - 1, to.1), "both rows show the pick");
+        assert!(!differs(from.0 - 1, from.1) && !differs(to.0, to.1), "and nothing beside it");
+        let edit = Some(reprisekit::textedit::EditKey::Delete { word: false });
+        let delete = KeyInput { sym: keysym::DELETE, utf8: None, mods: Mods::default(), edit };
+        p.event(MAIN, Event::Key(delete), &mut ctx);
+        assert_eq!(p.text.edit.text(), "chs");
+
+        let plain = p.shown(sheet, false);
+        let to = place(&mut p, 0, 1);
+        press_at(&mut p, &mut ctx, to, 5000, false);
+        assert_eq!(let_go(&mut p, &mut ctx, to), None);
+        press_at(&mut p, &mut ctx, to, 0, false);
+        assert_eq!(let_go(&mut p, &mut ctx, (100, 50)).as_deref(), Some("chs"), "a double click");
+
+        press_at(&mut p, &mut ctx, (150, 80), 5000, false);
+        assert!(p.doc.text_box.is_none());
+        assert!(p.doc.img.px == plain.px, "the picture gets the text without the pick");
+    }
 }
 
 #[test]
@@ -3119,11 +3179,17 @@ fn the_menu_keys_take_the_input_method_off_the_text_box() {
 }
 
 #[test]
-fn escape_while_text_is_composed_leaves_the_text_box_open() {
+fn escape_or_a_press_while_text_is_composed_leaves_the_text_box_as_it_is() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
     let mut p = typing(&mut ctx, view::ACTUAL);
     composing(&mut p, &ctx, "ab", 2);
+    let (caret, (x, y)) = (p.text.edit.caret(), at(&p, &p.lay(&ctx), 11, 15));
+    for button in [BTN_LEFT, BTN_MIDDLE] {
+        let pasted = p.event(MAIN, press(x, y, button), &mut ctx).paste_primary;
+        assert_eq!((p.text.edit.caret(), pasted), (caret, false), "button {button}");
+        p.event(MAIN, release(x, y, button), &mut ctx);
+    }
     p.event(MAIN, key(keysym::ESCAPE, false), &mut ctx);
     assert!(p.doc.text_box.is_some());
     assert_eq!(p.text.edit.text(), "Hi");
@@ -3443,6 +3509,7 @@ fn a_click_opens_a_line_tall_box_that_widens_as_text_is_typed() {
         .filter(|&(x, y)| shown.get(x, y).is_some_and(|v| v != WHITE))
         .count();
     assert!(inked > 30, "the text shows: {inked} pixels");
+    drag(&mut p, &mut ctx, (60, 14), (60, 14), BTN_LEFT);
     typed(&mut p, &mut ctx, " and some more words");
     let wide = p.text.fit(p.doc.text_box.unwrap());
     assert_eq!(wide.right(), 160, "it stops at the picture's right edge");
