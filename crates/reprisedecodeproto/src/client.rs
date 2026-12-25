@@ -1,5 +1,5 @@
 //! The program's side of one decode: reprise-decode started confined by its caller's rules
-//! ([`helper::run`]), the request and file written, the reply or the way it ended read as a
+//! ([`helper::run`]), the file written, the reply or the way it ended read as a
 //! [`Picture`] or a [`NoPicture`]. An abort or a kill reads as [`NoPicture::TooLarge`]; a crash, or
 //! an abort after a panic, as [`NoPicture::Broken`].
 
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use repriseconfine::helper::{self, signal_name};
 
-use crate::{BadReply, Format, HEVC_ARG, Limits, Picture, Reply, Request};
+use crate::{BadReply, Picture, Reply, Request};
 
 /// How long past its decode's deadline reprise-decode may take to start, confine itself and
 /// reply before it is killed.
@@ -37,30 +37,23 @@ impl NoPicture {
     }
 }
 
-/// `request`'s `len` bytes of `file` decoded by the reprise-decode at `program` under `limits`,
-/// killed after `kill_after` or once `stop` returns true.
+/// `request`'s `len` bytes of `file` decoded by the reprise-decode at `program`, killed after `kill_after` or once `stop` returns true.
 pub fn decode(
     program: &Path,
     request: Request,
     file: impl Read,
-    limits: Limits,
     kill_after: Duration,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<Picture, NoPicture> {
     let mut c = helper::command(program);
-    c.args(limits.to_args());
-    if request.format == Format::Heic {
-        c.arg(HEVC_ARG);
-    }
-    let cap = limits.reply_cap();
-    let head = request.to_bytes();
-    let input = head.as_slice().chain(file.take(request.len));
-    let ran = helper::run_until(c, input, cap, kill_after, stop)
+    c.args(request.to_args());
+    let cap = request.reply_cap();
+    let ran = helper::run_until(c, file.take(request.len), cap, kill_after, stop)
         .map_err(|e| NoPicture::Broken(format!("cannot start {}: {e}", program.display())))?;
     let ok = ran.status.as_ref().is_ok_and(|s| s.success());
     let said = ran.said.trim();
     let broken = |why: &str| NoPicture::Broken(format!("{why}; reprise-decode said: {said}"));
-    match Reply::parse(ran.reply, limits) {
+    match Reply::parse(ran.reply, request.pixels) {
         _ if ran.stopped => Err(NoPicture::Unreadable(
             "reprise-decode was stopped: its picture is no longer wanted".into(),
         )),
@@ -70,11 +63,10 @@ pub fn decode(
         _ if ran.past_cap => Err(broken(&format!("reprise-decode replied past {} bytes", cap.max))),
         Ok(Reply::Picture(p)) if ok => Ok(p),
         Ok(Reply::TooLarge) => {
-            Err(NoPicture::TooLarge(format!("past {} bytes of pixels", limits.pixels)))
+            Err(NoPicture::TooLarge(format!("past {} bytes of pixels", request.pixels)))
         }
         Ok(Reply::NoDecoder) => Err(NoPicture::NoDecoder),
         Ok(Reply::Unreadable(why)) => Err(NoPicture::Unreadable(why)),
-        Ok(Reply::Failed(why)) => Err(broken(&why)),
         Err(BadReply::Tag(tag)) => Err(broken(&format!("reprise-decode replied {tag}"))),
         Err(BadReply::Size) => Err(broken("reprise-decode replied a picture of the wrong size")),
         _ => match ran.status {

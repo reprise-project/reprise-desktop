@@ -528,7 +528,7 @@ mod tests {
         let c = preview_by(file_of(&jxl), MAX, helper).unwrap();
         assert_eq!((c.width, c.height), (2, 1));
         let seen = std::fs::read_to_string(dir.path().join("seen")).unwrap();
-        assert_eq!(seen.trim(), format!("--file {MAX_BYTES} --pixels {MAX_BYTES} --deadline 60"));
+        assert_eq!(seen.trim(), format!("jxl {} {MAX_BYTES} 60", jxl.len()));
     }
 
     #[test]

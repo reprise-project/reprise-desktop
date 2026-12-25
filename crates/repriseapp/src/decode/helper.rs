@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use reprise_decode_protocol::client::{self, NoPicture, SLACK};
-use reprise_decode_protocol::{Format, Limits, PROGRAM, Picture, Request};
+use reprise_decode_protocol::{Format, PROGRAM, Picture, Request};
 use repriseconfine::helper;
 use reprisefs::icc::Embedded;
 
@@ -91,11 +91,10 @@ impl HelperDecoder {
             log::warn!("{name} not decoded: {why}");
             Unread::Unreadable
         })?;
-        let limits =
-            Limits { file: budget.file.max(len), pixels: budget.pixels, deadline: self.deadline };
-        let request = Request { format: self.format, len };
+        let request =
+            Request { format: self.format, len, pixels: budget.pixels, deadline: self.deadline };
         let kill_after = self.deadline + self.slack;
-        client::decode(path, request, file, limits, kill_after, &|| false).map_err(|no| match no {
+        client::decode(path, request, file, kill_after, &|| false).map_err(|no| match no {
             NoPicture::NoDecoder => Unread::NoDecoder,
             NoPicture::TooLarge(why) => {
                 log::debug!("{name}: {why}");
@@ -161,7 +160,7 @@ pub(crate) mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    /// Runs `body` after it has read its request.
+    /// Runs `body` after it has read its file.
     pub(crate) fn fake(dir: &Path, body: &str) -> HelperDecoder {
         HelperDecoder::new(Format::Jxl, Ok(fake_at(dir, body)), Duration::from_secs(30))
     }
@@ -216,34 +215,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_helper_gets_its_limits_and_the_request() {
+    fn the_helper_gets_its_request_as_arguments() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise-decode");
         let seen = dir.path().join("seen");
-        let script = format!(
-            "#!/bin/sh\necho \"$@\" > '{0}'\nhead -c 10 | od -An -tu1 >> '{0}'\nprintf '\\001'\n",
-            seen.display()
-        );
+        let script = format!("#!/bin/sh\necho \"$@\" > '{}'\nprintf '\\001'\n", seen.display());
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let d = HelperDecoder::new(Format::Jxl, Ok(path), HELPER_TIME_LIMIT);
         assert_eq!(decode(&d).err(), Some(Unread::TooLarge));
         let seen = std::fs::read_to_string(&seen).unwrap();
-        let mut lines = seen.lines();
-        let b = Budget::THUMBNAIL;
-        assert_eq!(
-            lines.next(),
-            Some(format!("--file {} --pixels {} --deadline 60", b.file, b.pixels).as_str())
-        );
-        let head: Vec<&str> = lines.flat_map(str::split_whitespace).collect();
-        assert_eq!(head, ["1", "1", "4", "0", "0", "0", "0", "0", "0", "0"]);
+        assert_eq!(seen, format!("jxl 4 {} 60\n", Budget::THUMBNAIL.pixels));
     }
 
     #[test]
     fn a_heic_asks_for_its_library_and_says_when_it_is_missing() {
         const HEIC: &[u8] = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic";
         let dir = tempfile::tempdir().unwrap();
-        let body = r#"for last; do :; done; [ "$last" = --hevc ] && printf '\004'"#;
+        let body = r#"[ "$1" = heic ] && printf '\004'"#;
         let mut viewer = Decoders { list: Vec::new() };
         viewer.register(Box::new(HelperDecoder::at(Format::Heic, fake_at(dir.path(), body))));
         let got = viewer.decode(HEIC, (96, 96), Budget::THUMBNAIL);
@@ -275,7 +264,6 @@ pub(crate) mod tests {
             "exit 0",
             "exit 127",
             "printf '\\002cut short'",
-            "printf '\\003another version'",
             "printf '\\011'",
             "printf '\\000\\001\\000\\000\\000\\001\\000\\000\\000\\377'",
             "kill -SYS $$",
@@ -314,10 +302,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise-decode");
         let seen = dir.path().join("seen");
-        let script = format!(
-            "#!/bin/sh\nhead -c 10 >/dev/null\ncat > '{}'\nprintf '\\001'\n",
-            seen.display()
-        );
+        let script = format!("#!/bin/sh\ncat > '{}'\nprintf '\\001'\n", seen.display());
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let file: Vec<u8> =

@@ -1,7 +1,7 @@
-//! What a program and reprise-decode say to each other. For a picture of a [`Format`] the program
-//! starts `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS`, writes a [`Request`] and
-//! the file to its stdin, and reads a [`Reply`] from its stdout ([`client`]). SVG icons go to
-//! `reprise-decode --serve` ([`serve`], [`svgclient`]). stderr is for the program's log only.
+//! What a program and reprise-decode say to each other. For one picture the program starts
+//! `reprise-decode FORMAT LEN PIXELS SECONDS` (a [`Request`]), writes the file to its stdin and
+//! reads a [`Reply`] from its stdout ([`client`]). SVG icons go to `reprise-decode --serve`
+//! ([`serve`], [`svgclient`]). stderr is for the program's log only.
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -14,107 +14,60 @@ pub mod svgclient;
 
 pub const PROGRAM: &str = "reprise-decode";
 
-/// A request's first byte: the protocol's version, which a program and its reprise-decode agree on
-/// when both come from one build.
-pub const PROTOCOL: u8 = 1;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
-    Jxl = 1,
-    Avif = 2,
-    // 3 is [`serve::SVG`].
-    Heic = 4,
+    Jxl,
+    Avif,
+    Heic,
     /// A TIFF, WebP or GIF, told apart by its content.
-    Photo = 5,
+    Photo,
 }
 
 impl Format {
-    fn of(byte: u8) -> Option<Format> {
-        match byte {
-            1 => Some(Format::Jxl),
-            2 => Some(Format::Avif),
-            4 => Some(Format::Heic),
-            5 => Some(Format::Photo),
-            _ => None,
+    const ALL: [Format; 4] = [Format::Jxl, Format::Avif, Format::Heic, Format::Photo];
+
+    fn word(self) -> &'static str {
+        match self {
+            Format::Jxl => "jxl",
+            Format::Avif => "avif",
+            Format::Heic => "heic",
+            Format::Photo => "photo",
         }
     }
 }
 
-/// The argument a [`Format::Heic`] request adds after the limits: reprise-decode loads the library
-/// that decodes it before it confines itself.
-pub const HEVC_ARG: &str = "--hevc";
-
-/// The bytes ahead of the file: [`PROTOCOL`], the format and the file's length (little-endian).
-pub const REQUEST_LEN: usize = 10;
-
-/// What to decode; the file's `len` bytes follow it on stdin.
+/// What to decode and what the decode may take, all of it reprise-decode's command line; stdin is
+/// the file alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     pub format: Format,
+    /// The file's length.
     pub len: u64,
-}
-
-impl Request {
-    pub fn to_bytes(self) -> [u8; REQUEST_LEN] {
-        let mut b = [0; REQUEST_LEN];
-        b[0] = PROTOCOL;
-        b[1] = self.format as u8;
-        b[2..].copy_from_slice(&self.len.to_le_bytes());
-        b
-    }
-
-    pub fn from_bytes(b: &[u8; REQUEST_LEN]) -> Result<Request, Unknown> {
-        if b[0] != PROTOCOL {
-            return Err(Unknown::Protocol(b[0]));
-        }
-        let format = Format::of(b[1]).ok_or(Unknown::Format(b[1]))?;
-        let mut len = [0; 8];
-        len.copy_from_slice(&b[2..]);
-        Ok(Request { format, len: u64::from_le_bytes(len) })
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unknown {
-    /// The protocol version of another build.
-    Protocol(u8),
-    Format(u8),
-}
-
-/// What the program allows one decode, fixed before reprise-decode reads its request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// The longest file.
-    pub file: u64,
     /// The most bytes of RGBA the picture, or any frame of it, may state.
     pub pixels: u64,
     /// How long the decode may run; the program kills reprise-decode a little after.
     pub deadline: Duration,
 }
 
-impl Limits {
-    pub fn to_args(self) -> [String; 6] {
+impl Request {
+    pub fn to_args(self) -> [String; 4] {
         [
-            "--file".into(),
-            self.file.to_string(),
-            "--pixels".into(),
+            self.format.word().into(),
+            self.len.to_string(),
             self.pixels.to_string(),
-            "--deadline".into(),
             self.deadline.as_secs().to_string(),
         ]
     }
 
-    pub fn from_args(args: &[String]) -> Option<Limits> {
-        let [file_flag, file, pixels_flag, pixels, deadline_flag, deadline] = args else {
+    pub fn from_args(args: &[String]) -> Option<Request> {
+        let [format, len, pixels, seconds] = args else {
             return None;
         };
-        if file_flag != "--file" || pixels_flag != "--pixels" || deadline_flag != "--deadline" {
-            return None;
-        }
-        Some(Limits {
-            file: file.parse().ok()?,
+        Some(Request {
+            format: Format::ALL.into_iter().find(|f| f.word() == format)?,
+            len: len.parse().ok()?,
             pixels: pixels.parse().ok()?,
-            deadline: Duration::from_secs(deadline.parse().ok()?),
+            deadline: Duration::from_secs(seconds.parse().ok()?),
         })
     }
 
@@ -134,8 +87,6 @@ pub const REPLY_PICTURE: u8 = 0;
 pub const REPLY_TOO_LARGE: u8 = 1;
 /// The file does not decode; why follows.
 pub const REPLY_UNREADABLE: u8 = 2;
-/// reprise-decode could not take the request (another version, a format it lacks); why follows.
-pub const REPLY_FAILED: u8 = 3;
 /// The library that decodes the format is not installed.
 pub const REPLY_NO_DECODER: u8 = 4;
 /// As [`REPLY_PICTURE`], and after the RGBA the ICC profile it is in, for a picture not turned to
@@ -230,7 +181,6 @@ pub enum Reply {
     Picture(Picture),
     TooLarge,
     Unreadable(String),
-    Failed(String),
     NoDecoder,
 }
 
@@ -247,29 +197,24 @@ impl Reply {
                 out.write_all(&[REPLY_UNREADABLE])?;
                 out.write_all(why.as_bytes())?;
             }
-            Reply::Failed(why) => {
-                out.write_all(&[REPLY_FAILED])?;
-                out.write_all(why.as_bytes())?;
-            }
         }
         out.flush()
     }
 
-    /// The reply in `bytes`, all of reprise-decode's stdout, for a request under `limits`. Its
-    /// text is [`printable`].
-    pub fn parse(bytes: Vec<u8>, limits: Limits) -> Result<Reply, BadReply> {
+    /// The reply in `bytes`, all of reprise-decode's stdout, for a request of at most `pixels`
+    /// bytes. Its text is [`printable`].
+    pub fn parse(bytes: Vec<u8>, pixels: u64) -> Result<Reply, BadReply> {
         let Some(&tag) = bytes.first() else {
             return Err(BadReply::Empty);
         };
         let text = |b: &[u8]| printable(&b[..b.len().min(TEXT_MAX)]);
         match tag {
             REPLY_PICTURE | REPLY_PROFILED => {
-                Picture::of_reply(bytes, limits.pixels).map(Reply::Picture).ok_or(BadReply::Size)
+                Picture::of_reply(bytes, pixels).map(Reply::Picture).ok_or(BadReply::Size)
             }
             REPLY_TOO_LARGE => Ok(Reply::TooLarge),
             REPLY_NO_DECODER => Ok(Reply::NoDecoder),
             REPLY_UNREADABLE => Ok(Reply::Unreadable(text(&bytes[1..]))),
-            REPLY_FAILED => Ok(Reply::Failed(text(&bytes[1..]))),
             other => Err(BadReply::Tag(other)),
         }
     }
@@ -296,27 +241,22 @@ mod tests {
         }
     }
 
-    const LIMITS: Limits =
-        Limits { file: 1 << 20, pixels: 1 << 20, deadline: Duration::from_secs(60) };
+    const PIXELS: u64 = 1 << 20;
+    const REQUEST: Request = Request {
+        format: Format::Jxl,
+        len: 0x0102_0304_0506,
+        pixels: PIXELS,
+        deadline: Duration::from_secs(60),
+    };
 
     #[test]
-    fn a_request_reads_back_as_written() {
-        let r = Request { format: Format::Jxl, len: 0x0102_0304_0506 };
-        let b = r.to_bytes();
-        assert_eq!(b[..2], [PROTOCOL, 1], "the version, then the format");
-        assert_eq!(Request::from_bytes(&b), Ok(r));
-        let mut avif = b;
-        avif[1] = 2;
-        assert_eq!(Request::from_bytes(&avif).map(|r| r.format), Ok(Format::Avif));
-        let mut heic = b;
-        heic[1] = 4;
-        assert_eq!(Request::from_bytes(&heic).map(|r| r.format), Ok(Format::Heic));
-        let mut other = b;
-        other[1] = 3;
-        assert_eq!(Request::from_bytes(&other), Err(Unknown::Format(3)));
-        let mut newer = b;
-        newer[0] = PROTOCOL + 1;
-        assert_eq!(Request::from_bytes(&newer), Err(Unknown::Protocol(PROTOCOL + 1)));
+    fn a_request_reads_back_from_its_arguments() {
+        for format in Format::ALL {
+            let r = Request { format, ..REQUEST };
+            assert_eq!(Request::from_args(&r.to_args()), Some(r));
+        }
+        let other = ["--file", "1", "--pixels", "1"].map(String::from);
+        assert_eq!(Request::from_args(&other), None);
     }
 
     #[test]
@@ -326,14 +266,13 @@ mod tests {
             Reply::TooLarge,
             Reply::NoDecoder,
             Reply::Unreadable("cut short".into()),
-            Reply::Failed("another version".into()),
         ] {
             let mut bytes = Vec::new();
             reply.write_to(&mut bytes).unwrap();
-            assert_eq!(Reply::parse(bytes, LIMITS).as_ref(), Ok(&reply));
+            assert_eq!(Reply::parse(bytes, PIXELS).as_ref(), Ok(&reply));
         }
-        assert_eq!(Reply::parse(Vec::new(), LIMITS), Err(BadReply::Empty));
-        assert_eq!(Reply::parse(vec![9, 1], LIMITS), Err(BadReply::Tag(9)));
+        assert_eq!(Reply::parse(Vec::new(), PIXELS), Err(BadReply::Empty));
+        assert_eq!(Reply::parse(vec![9, 1], PIXELS), Err(BadReply::Tag(9)));
         let rgba = [1, 2, 3, 4, 5, 6, 7, 8];
         assert_eq!(Picture::new(2, 1, &rgba).unwrap().into_rgba(), rgba);
         assert!(Picture::new(2, 2, &[0; 8]).is_none());
@@ -347,15 +286,14 @@ mod tests {
         let mut short = Vec::new();
         Reply::Picture(Picture::new(2, 1, &[0; 8]).unwrap()).write_to(&mut short).unwrap();
         short.pop();
-        assert_eq!(Reply::parse(short, LIMITS), Err(BadReply::Size));
-        assert_eq!(Reply::parse(vec![0, 1, 0], LIMITS), Err(BadReply::Size));
-        let tight = Limits { pixels: 7, ..LIMITS };
+        assert_eq!(Reply::parse(short, PIXELS), Err(BadReply::Size));
+        assert_eq!(Reply::parse(vec![0, 1, 0], PIXELS), Err(BadReply::Size));
         let mut bytes = Vec::new();
         Reply::Picture(Picture::new(2, 1, &[0; 8]).unwrap()).write_to(&mut bytes).unwrap();
-        assert_eq!(Reply::parse(bytes, tight), Err(BadReply::Size));
+        assert_eq!(Reply::parse(bytes, 7), Err(BadReply::Size));
         let most = PICTURE_HEAD + (1 << 20) + PROFILE_MAX;
-        assert_eq!(LIMITS.reply_cap().max, most);
-        let len_of = LIMITS.reply_cap().len_of;
+        assert_eq!(REQUEST.reply_cap().max, most);
+        let len_of = REQUEST.reply_cap().len_of;
         let mut head = vec![REPLY_PICTURE];
         head.extend(3u32.to_le_bytes());
         head.extend(2u32.to_le_bytes());
@@ -373,7 +311,7 @@ mod tests {
         let read = |icc: &[u8]| {
             let mut bytes = Vec::new();
             write_picture(&mut bytes, 2, 1, &rgba, Some(icc)).unwrap();
-            let Ok(Reply::Picture(p)) = Reply::parse(bytes.clone(), LIMITS) else {
+            let Ok(Reply::Picture(p)) = Reply::parse(bytes.clone(), PIXELS) else {
                 panic!("a picture")
             };
             assert_eq!(p.rgba(), rgba);
@@ -387,7 +325,7 @@ mod tests {
         let (cut, mut bytes) = read(&vec![7; PROFILE_MAX + 1]);
         assert_eq!(cut.len(), PROFILE_MAX);
         bytes.push(7);
-        assert_eq!(Reply::parse(bytes, LIMITS), Err(BadReply::Size));
+        assert_eq!(Reply::parse(bytes, PIXELS), Err(BadReply::Size));
     }
 
     #[test]
@@ -395,18 +333,12 @@ mod tests {
         let mut said = vec![REPLY_UNREADABLE];
         said.extend_from_slice(b"bad\nline\x1b[31m\0\xff");
         assert_eq!(
-            Reply::parse(said, LIMITS),
+            Reply::parse(said, PIXELS),
             Ok(Reply::Unreadable("bad line [31m \u{fffd}".into()))
         );
-        let mut long = vec![REPLY_FAILED];
+        let mut long = vec![REPLY_UNREADABLE];
         long.resize(5000, b'x');
-        let Ok(Reply::Failed(why)) = Reply::parse(long, LIMITS) else { panic!("a failed reply") };
+        let Ok(Reply::Unreadable(why)) = Reply::parse(long, PIXELS) else { panic!("a text") };
         assert_eq!(why.len(), TEXT_MAX);
-    }
-
-    #[test]
-    fn the_limits_read_back_from_the_arguments() {
-        assert_eq!(Limits::from_args(&LIMITS.to_args()), Some(LIMITS));
-        assert_eq!(Limits::from_args(&["--pixels".into(), "1".into()]), None);
     }
 }

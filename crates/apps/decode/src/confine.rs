@@ -1,9 +1,9 @@
-//! What reprise-decode does to itself before it reads its request ([`repriseconfine::child`]). The
+//! What reprise-decode does to itself before it reads the file ([`repriseconfine::child`]). The
 //! decoders start no threads, so the filter lets none be made.
 
 use std::io;
 
-use reprise_decode_protocol::Limits;
+use reprise_decode_protocol::Request;
 use reprise_decode_protocol::serve::{FILE_MAX, SERVE_CPU, SIDE_MAX, SIZES_MAX};
 use repriseconfine::child::{self, Confined};
 
@@ -14,14 +14,11 @@ const STACK: u64 = 8 << 20;
 
 /// The address space holds the file, the larger decoder's heap budget, a picture's worth of the
 /// small allocations the budget never refuses, and the stack. The CPU time is the deadline.
-pub fn limits(limits: Limits, stack: u64) -> child::Limits {
-    let heap = crate::heap_budget(limits.pixels).saturating_add(limits.pixels);
+pub fn limits(r: Request, stack: u64) -> child::Limits {
+    let heap = crate::heap_budget(r.pixels).saturating_add(r.pixels);
     child::Limits {
-        address_space: PROGRAM
-            .saturating_add(stack)
-            .saturating_add(limits.file)
-            .saturating_add(heap),
-        cpu_seconds: limits.deadline.as_secs().max(1),
+        address_space: PROGRAM.saturating_add(stack).saturating_add(r.len).saturating_add(heap),
+        cpu_seconds: r.deadline.as_secs().max(1),
         arenas: 1,
     }
 }
@@ -42,8 +39,8 @@ pub fn serve_limits(stack: u64) -> child::Limits {
 }
 
 /// Refused once the process has started a thread.
-pub fn confine(limits: Limits) -> io::Result<Confined> {
-    let set = self::limits(limits, child::stack_size(STACK));
+pub fn confine(r: Request) -> io::Result<Confined> {
+    let set = limits(r, child::stack_size(STACK));
     child::confine(&set, filter_of(std::process::id()).as_deref())
 }
 
@@ -78,12 +75,18 @@ fn filter(pid: u32) -> Vec<libc::sock_filter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprise_decode_protocol::Format;
     use std::time::Duration;
 
     #[test]
     fn the_address_space_holds_the_file_the_heap_and_the_stack() {
-        let l = Limits { file: 64 << 20, pixels: 96 << 20, deadline: Duration::from_secs(60) };
-        let set = limits(l, 8 << 20);
+        let r = Request {
+            format: Format::Jxl,
+            len: 64 << 20,
+            pixels: 96 << 20,
+            deadline: Duration::from_secs(60),
+        };
+        let set = limits(r, 8 << 20);
         assert_eq!(
             set.address_space,
             (256 << 20) + (8 << 20) + (64 << 20) + 5 * (96 << 20) + (4 << 20)

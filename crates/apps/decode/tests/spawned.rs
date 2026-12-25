@@ -7,7 +7,7 @@ mod avif_pictures;
 #[path = "../src/pictures.rs"]
 mod pictures;
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -18,16 +18,21 @@ use reprise_decode::confine;
 use reprise_decode::heapcap::Capped;
 use reprise_decode::jxl::first_frame;
 use reprise_decode_protocol::client::NoPicture;
-use reprise_decode_protocol::serve::{Drawn, FILE_MAX, SvgRequest};
+use reprise_decode_protocol::serve::{Drawn, SvgRequest};
 use reprise_decode_protocol::svgclient::{self, SvgClient};
-use reprise_decode_protocol::{Format, Limits, Reply, Request};
+use reprise_decode_protocol::{Format, Reply, Request};
 use repriseconfine::helper;
 
 #[global_allocator]
 static HEAP: Capped = Capped;
 
-const LIMITS: Limits =
-    Limits { file: 64 << 20, pixels: 96 << 20, deadline: Duration::from_secs(60) };
+/// As a thumbnail is asked for, with the longest file.
+const REQUEST: Request = Request {
+    format: Format::Jxl,
+    len: 64 << 20,
+    pixels: 96 << 20,
+    deadline: Duration::from_secs(60),
+};
 
 /// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
 /// unit reused from another checkout names that checkout.
@@ -41,10 +46,10 @@ fn bin_path() -> std::path::PathBuf {
         .expect("the reprise-decode program path")
 }
 
-fn helper() -> Command {
+fn helper(request: Request) -> Command {
     let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
     let mut c = helper::command(bin.as_ref());
-    c.args(LIMITS.to_args());
+    c.args(request.to_args());
     c
 }
 
@@ -53,19 +58,13 @@ fn decode(file: &[u8]) -> (Reply, helper::Ran) {
 }
 
 fn decode_as(format: Format, file: &[u8]) -> (Reply, helper::Ran) {
-    let request = Request { format, len: file.len() as u64 };
-    let mut program = helper();
-    if format == Format::Heic {
-        program.arg(reprise_decode_protocol::HEVC_ARG);
-    }
-    let mut ran = helper::run(
-        program,
-        std::io::Cursor::new(request.to_bytes()).chain(file),
-        LIMITS.reply_cap(),
-        LIMITS.deadline,
-    )
-    .unwrap();
-    let reply = Reply::parse(std::mem::take(&mut ran.reply), LIMITS).unwrap();
+    ask(Request { format, len: file.len() as u64, ..REQUEST }, file)
+}
+
+fn ask(request: Request, file: &[u8]) -> (Reply, helper::Ran) {
+    let mut ran =
+        helper::run(helper(request), file, request.reply_cap(), request.deadline).unwrap();
+    let reply = Reply::parse(std::mem::take(&mut ran.reply), request.pixels).unwrap();
     (reply, ran)
 }
 
@@ -87,7 +86,7 @@ fn spawned_each_picture_decodes_through_the_confined_helper_as_in_process() {
         ("extra channels", Picture { extra: 2, ..Picture::new(64, 48, &[(&px, 1)]) }.encode()),
     ];
     for (name, file) in files {
-        let want = first_frame(&file, LIMITS.pixels, LIMITS.deadline).unwrap();
+        let want = first_frame(&file, REQUEST.pixels, REQUEST.deadline).unwrap();
         let (reply, ran) = decode(&file);
         let Reply::Picture(p) = reply else { panic!("{name}: {reply:?}, said {}", ran.said) };
         assert_eq!((p.width, p.height), (want.width, want.height), "{name}");
@@ -127,7 +126,7 @@ fn spawned_each_avif_decodes_through_the_confined_helper_as_in_process() {
     ];
     for (name, file) in files {
         let want =
-            reprise_decode::avif::first_frame(&file, LIMITS.pixels, LIMITS.deadline).unwrap();
+            reprise_decode::avif::first_frame(&file, REQUEST.pixels, REQUEST.deadline).unwrap();
         let (reply, ran) = decode_as(Format::Avif, &file);
         let Reply::Picture(p) = reply else { panic!("{name}: {reply:?}, said {}", ran.said) };
         assert_eq!((p.width, p.height), (want.width, want.height), "{name}");
@@ -152,7 +151,7 @@ fn spawned_a_heic_decodes_through_the_confined_helper_or_its_library_is_named_mi
         assert_eq!(reply, Reply::NoDecoder);
         return;
     }
-    let want = reprise_decode::hevc::first_frame(HEIC, LIMITS.pixels, LIMITS.deadline).unwrap();
+    let want = reprise_decode::hevc::first_frame(HEIC, REQUEST.pixels, REQUEST.deadline).unwrap();
     let Reply::Picture(p) = reply else { panic!("{reply:?}, said {}", ran.said) };
     assert_eq!((p.width, p.height), (64, 48));
     assert!(p.rgba() == want.px, "the pixels differ");
@@ -183,23 +182,13 @@ fn spawned_a_broken_file_or_one_past_the_limits_says_so() {
     let file = encode(64, 48, &[&noise(64, 48)], false);
     assert!(matches!(decode(&file[..file.len() / 2]).0, Reply::Unreadable(_)));
     let big = encode(4096, 8, &[&noise(4096, 8)], false);
-    let tight = Limits { pixels: 4096 * 8 * 4 - 1, ..LIMITS };
-    let mut c = helper::command(helper().get_program().as_ref());
-    c.args(tight.to_args());
-    let request = Request { format: Format::Jxl, len: big.len() as u64 };
-    let ran = helper::run(
-        c,
-        std::io::Cursor::new(request.to_bytes()).chain(&big[..]),
-        tight.reply_cap(),
-        LIMITS.deadline,
-    )
-    .unwrap();
-    assert_eq!(Reply::parse(ran.reply, tight), Ok(Reply::TooLarge));
+    let tight = Request { len: big.len() as u64, pixels: 4096 * 8 * 4 - 1, ..REQUEST };
+    assert_eq!(ask(tight, &big).0, Reply::TooLarge);
 }
 
 #[test]
 fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
-    let mut c = helper();
+    let mut c = helper(REQUEST);
     c.stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut child = c.spawn().unwrap();
     let pid = child.id();
@@ -214,7 +203,7 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
     assert!(status.contains("Seccomp:\t2"), "{status}");
     assert!(status.contains("Threads:\t1"), "{status}");
     assert_eq!(read("oom_score_adj"), "1000\n");
-    let set = confine::limits(LIMITS, repriseconfine::child::stack_size(8 << 20));
+    let set = confine::limits(REQUEST, repriseconfine::child::stack_size(8 << 20));
     let limits = read("limits");
     let row = |name: &str| {
         let line = limits.lines().find(|l| l.starts_with(name)).unwrap();
@@ -223,12 +212,12 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
     assert_eq!(row("Max address space"), set.address_space.to_string());
     assert_eq!(row("Max cpu time"), set.cpu_seconds.to_string());
     drop(child.stdin.take());
-    assert!(!child.wait().unwrap().success(), "no request is an error");
+    child.wait().unwrap();
 }
 
 /// In a forked child, the one thread of its process, which exits 0 when `attempt` returns true.
 fn confined(attempt: impl FnOnce() -> bool) -> ExitStatus {
-    confined_by(|| confine::confine(LIMITS), attempt)
+    confined_by(|| confine::confine(REQUEST), attempt)
 }
 
 fn confined_by(
@@ -289,7 +278,7 @@ fn spawned_the_confined_decoder_cannot_open_a_socket_or_start_a_thread() {
 fn spawned_the_confined_decoder_dies_of_its_own_abort_and_past_its_address_space() {
     let status = confined(|| std::process::abort());
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
-    let all = confine::limits(LIMITS, 0).address_space as usize;
+    let all = confine::limits(REQUEST, 0).address_space as usize;
     let status = confined(|| std::hint::black_box(Vec::<u8>::with_capacity(all)).capacity() > 0);
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
 }
@@ -456,8 +445,6 @@ fn spawned_a_serving_helper_refuses_an_icon_past_its_limits_and_draws_the_next()
         panic!("refused")
     };
     assert!(why.contains("past the render budget"), "{why}");
-    let big = vec![b' '; FILE_MAX as usize + 1];
-    assert_eq!(served.draw(&big, &[16, 32]), [Drawn::TooLarge, Drawn::TooLarge]);
     assert_eq!(served.draw(ICON.as_bytes(), &[32]), [icon(32)]);
 }
 

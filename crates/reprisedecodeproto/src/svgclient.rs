@@ -53,20 +53,20 @@ impl SvgClient {
 
     /// [`SvgClient::draw`], Err as the helper said.
     fn drawn(&self, file: &[u8], sizes: &[u32], images: bool) -> Result<Vec<Drawn>, Lost> {
+        if file.len() as u64 > FILE_MAX {
+            let refused = |_| Drawn::Refused(format!("an svg past {FILE_MAX} bytes"));
+            return Ok(sizes.iter().map(refused).collect());
+        }
         let fits = |side: &u32| (1..=SIDE_MAX).contains(side);
-        let too_large = file.len() as u64 > FILE_MAX;
         let asked: Vec<u32> = sizes.iter().copied().filter(fits).collect();
         let mut replies = Vec::with_capacity(asked.len());
-        if !too_large {
-            for chunk in asked.chunks(SIZES_MAX) {
-                let talk = |to: &mut _, from: &mut _| exchange(to, from, file, chunk, images);
-                replies.extend(self.helper.request(self.deadline, talk)?);
-            }
+        for chunk in asked.chunks(SIZES_MAX) {
+            let talk = |to: &mut _, from: &mut _| exchange(to, from, file, chunk, images);
+            replies.extend(self.helper.request(self.deadline, talk)?);
         }
         let mut replies = replies.into_iter();
         let drawn = sizes.iter().map(|side| match fits(side) {
             false => Drawn::Refused(format!("a size of {side} px")),
-            true if too_large => Drawn::TooLarge,
             true => replies.next().unwrap_or(Drawn::Refused("no reply".into())),
         });
         Ok(drawn.collect())
@@ -108,13 +108,11 @@ pub fn icon_decoder() -> impl Fn(&[u8], &[u32], bool) -> IconDrawn + Send + Sync
 fn pixels(drawn: Drawn) -> Result<Vec<u32>, String> {
     match drawn {
         Drawn::Picture { pixels, .. } => Ok(pixels),
-        Drawn::TooLarge => Err(format!("an svg past {FILE_MAX} bytes")),
-        Drawn::Refused(why) | Drawn::Failed(why) => Err(why),
+        Drawn::Refused(why) => Err(why),
     }
 }
 
-/// Writes the request for `file` at `sizes` to `to` and reads one reply per size from `from`. A
-/// [`Drawn::Failed`] reply is an error: reprise-decode reads no further request.
+/// Writes the request for `file` at `sizes` to `to` and reads one reply per size from `from`.
 fn exchange(
     to: &mut impl Write,
     from: &mut impl Read,
@@ -125,11 +123,7 @@ fn exchange(
     let request = SvgRequest { len: file.len() as u64, images, sizes: sizes.to_vec() };
     to.write_all(&request.to_bytes())?;
     to.write_all(file)?;
-    let mut reply = |side| match Drawn::read_from(from, side)? {
-        Drawn::Failed(why) => Err(io::Error::other(format!("reprise-decode failed: {why}"))),
-        drawn => Ok(drawn),
-    };
-    sizes.iter().map(|&side| reply(side)).collect()
+    sizes.iter().map(|&side| Drawn::read_from(from, side)).collect()
 }
 
 /// Why a request got no reply, as a [`NoPicture`]: [`NoPicture::Unreadable`] past the deadline,
@@ -185,21 +179,17 @@ mod tests {
         assert_eq!(drawn.unwrap(), sizes.map(picture));
         let mut written = written.as_slice();
         let request = SvgRequest::read_from(&mut written).unwrap().unwrap();
-        assert_eq!(request, Ok(SvgRequest { len: 6, images: true, sizes: sizes.to_vec() }));
+        assert_eq!(request, SvgRequest { len: 6, images: true, sizes: sizes.to_vec() });
         assert_eq!(written, b"<svg/>", "the file follows its one request");
     }
 
     #[test]
-    fn a_refusal_is_a_reply_and_a_failure_an_error() {
+    fn a_refusal_is_a_reply_and_a_cut_one_an_error() {
         let mut answers = Vec::new();
         Drawn::Refused("past the render budget".into()).write_to(&mut answers).unwrap();
         picture(2).write_to(&mut answers).unwrap();
         let drawn = exchange(&mut Vec::new(), &mut answers.as_slice(), b"x", &[3, 2], false);
         assert_eq!(drawn.unwrap(), [Drawn::Refused("past the render budget".into()), picture(2)]);
-        let mut failed = Vec::new();
-        Drawn::Failed("0 sizes asked".into()).write_to(&mut failed).unwrap();
-        let error = exchange(&mut Vec::new(), &mut failed.as_slice(), b"x", &[2], false);
-        assert_eq!(error.unwrap_err().to_string(), "reprise-decode failed: 0 sizes asked");
         let cut = [REPLY_UNREADABLE, 9];
         let error = exchange(&mut Vec::new(), &mut &cut[..], b"x", &[2], false);
         assert_eq!(error.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -217,8 +207,8 @@ mod tests {
         );
         let long = vec![b' '; FILE_MAX as usize + 1];
         assert_eq!(
-            client.draw(&long, &[16, 0], false),
-            Ok(vec![Drawn::TooLarge, Drawn::Refused("a size of 0 px".into())])
+            client.draw(&long, &[16], false),
+            Ok(vec![Drawn::Refused(format!("an svg past {FILE_MAX} bytes"))])
         );
         assert_eq!(client.pid(), None, "nothing was started");
         let Err(NoPicture::Broken(why)) = client.draw(b"<svg/>", &[16], false) else {

@@ -7,12 +7,9 @@ use std::io::{self, Read, Write};
 
 use repriseconfine::helper::{TEXT_MAX, printable};
 
-use crate::{
-    PICTURE_HEAD, PROTOCOL, REPLY_FAILED, REPLY_PICTURE, REPLY_TOO_LARGE, REPLY_UNREADABLE,
-};
+use crate::{PICTURE_HEAD, REPLY_PICTURE, REPLY_UNREADABLE};
 
-/// The longest SVG file drawn; a longer one is read past and answered [`Drawn::TooLarge`], so a
-/// program sends none.
+/// The longest SVG file sent to be drawn.
 pub const FILE_MAX: u64 = 1 << 20;
 pub const SIZES_MAX: usize = 4;
 /// The largest size asked for, in pixels a side.
@@ -21,13 +18,12 @@ pub const SIDE_MAX: u32 = 1024;
 /// a deadline of its own.
 pub const SERVE_CPU: u64 = 120;
 
-/// An SVG request's second byte, after [`PROTOCOL`], where a one-shot [`crate::Request`] has its
-/// format; no format has it.
-pub const SVG: u8 = 3;
+/// Each request's first bytes, which a reprise-decode of another build may read: a new frame is
+/// asked for by another word than `--serve`.
+const MARK: [u8; 2] = [1, 3];
 
-/// The bytes ahead of an [`SvgRequest`]'s sizes: [`PROTOCOL`], [`SVG`], the file's length
-/// (little-endian), whether embedded pictures may draw, and how many sizes follow (each a
-/// little-endian word).
+/// The bytes ahead of an [`SvgRequest`]'s sizes: [`MARK`], the file's length (little-endian),
+/// whether embedded pictures may draw, and how many sizes follow (each a little-endian word).
 const HEAD_LEN: usize = 12;
 
 /// An SVG icon drawn at each of `sizes`, square; its `len` bytes follow the request.
@@ -41,7 +37,7 @@ pub struct SvgRequest {
 
 impl SvgRequest {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut b = vec![PROTOCOL, SVG];
+        let mut b = MARK.to_vec();
         b.extend(self.len.to_le_bytes());
         b.extend([u8::from(self.images), self.sizes.len() as u8]);
         for side in &self.sizes {
@@ -50,41 +46,18 @@ impl SvgRequest {
         b
     }
 
-    /// The next request on `input`, None when it closed before one, Err(why) for one this build
-    /// does not take.
-    pub fn read_from(input: &mut impl Read) -> io::Result<Option<Result<SvgRequest, String>>> {
+    /// The next request on `input`, None when it closed before one. Not checked: the caps are held
+    /// by [`crate::svgclient::SvgClient`], of the program that started this process.
+    pub fn read_from(input: &mut impl Read) -> io::Result<Option<SvgRequest>> {
         let mut head = [0; HEAD_LEN];
         if !read_or_closed(input, &mut head)? {
             return Ok(None);
         }
-        let [version, kind, .., images, count] = head;
-        let refused = |why: String| Ok(Some(Err(why)));
-        if version != PROTOCOL {
-            return refused(format!(
-                "reprise-decode is from another version (protocol {version} asked, it speaks {PROTOCOL})"
-            ));
-        }
-        if kind != SVG {
-            return refused(format!("a request of kind {kind} to reprise-decode --serve"));
-        }
-        if images > 1 {
-            return refused(format!("an images flag of {images}"));
-        }
-        if count == 0 || usize::from(count) > SIZES_MAX {
-            return refused(format!("{count} sizes asked"));
-        }
-        let mut sizes = Vec::with_capacity(count.into());
-        for _ in 0..count {
-            let mut side = [0; 4];
-            input.read_exact(&mut side)?;
-            sizes.push(u32::from_le_bytes(side));
-        }
-        if let Some(side) = sizes.iter().find(|&&s| s == 0 || s > SIDE_MAX) {
-            return refused(format!("a size of {side} px"));
-        }
-        let mut len = [0; 8];
-        len.copy_from_slice(&head[2..10]);
-        Ok(Some(Ok(SvgRequest { len: u64::from_le_bytes(len), images: images == 1, sizes })))
+        let [_, _, len @ .., images, count] = head;
+        let mut sizes = vec![[0; 4]; count.into()];
+        input.read_exact(sizes.as_flattened_mut())?;
+        let sizes = sizes.into_iter().map(u32::from_le_bytes).collect();
+        Ok(Some(SvgRequest { len: u64::from_le_bytes(len), images: images != 0, sizes }))
     }
 }
 
@@ -108,26 +81,14 @@ fn read_or_closed(input: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
 pub enum Drawn {
     /// `side` x `side` premultiplied ARGB words, rows top to bottom.
     Picture { side: u32, pixels: Vec<u32> },
-    /// The file is longer than [`FILE_MAX`].
-    TooLarge,
     /// The SVG is not drawn at this size: broken, or past the decoder's limits.
     Refused(String),
-    /// reprise-decode could not take the request (another version, a request it cannot read)
-    /// and stops after this reply.
-    Failed(String),
 }
 
 impl Drawn {
-    /// Writes the reply: [`REPLY_PICTURE`] with the side twice and the words little-endian,
-    /// [`REPLY_TOO_LARGE`], or a text reply's tag, its length (a little-endian u16, at most
-    /// [`TEXT_MAX`]) and its bytes.
+    /// [`REPLY_PICTURE`], the side twice and the words, or [`REPLY_UNREADABLE`], a u16 length and
+    /// the text cut to [`TEXT_MAX`] bytes, all little-endian.
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
-        let text = |tag: u8, why: &str, out: &mut dyn Write| {
-            let why = &why.as_bytes()[..why.len().min(TEXT_MAX)];
-            out.write_all(&[tag])?;
-            out.write_all(&(why.len() as u16).to_le_bytes())?;
-            out.write_all(why)
-        };
         match self {
             Drawn::Picture { side, pixels } => {
                 out.write_all(&[REPLY_PICTURE])?;
@@ -142,9 +103,12 @@ impl Drawn {
                 }
                 Ok(())
             }
-            Drawn::TooLarge => out.write_all(&[REPLY_TOO_LARGE]),
-            Drawn::Refused(why) => text(REPLY_UNREADABLE, why, out),
-            Drawn::Failed(why) => text(REPLY_FAILED, why, out),
+            Drawn::Refused(why) => {
+                let why = &why.as_bytes()[..why.len().min(TEXT_MAX)];
+                out.write_all(&[REPLY_UNREADABLE])?;
+                out.write_all(&(why.len() as u16).to_le_bytes())?;
+                out.write_all(why)
+            }
         }
     }
 
@@ -155,17 +119,6 @@ impl Drawn {
         let bad = |why: String| io::Error::new(io::ErrorKind::InvalidData, why);
         let mut tag = [0];
         input.read_exact(&mut tag)?;
-        let text = |input: &mut dyn Read| -> io::Result<String> {
-            let mut len = [0; 2];
-            input.read_exact(&mut len)?;
-            let len = usize::from(u16::from_le_bytes(len));
-            if len > TEXT_MAX {
-                return Err(bad(format!("a reply text of {len} bytes")));
-            }
-            let mut why = vec![0; len];
-            input.read_exact(&mut why)?;
-            Ok(printable(&why))
-        };
         match tag[0] {
             REPLY_PICTURE => {
                 let mut size = [0; PICTURE_HEAD - 1];
@@ -179,9 +132,17 @@ impl Drawn {
                 let pixels = bytes.into_iter().map(u32::from_le_bytes).collect();
                 Ok(Drawn::Picture { side, pixels })
             }
-            REPLY_TOO_LARGE => Ok(Drawn::TooLarge),
-            REPLY_UNREADABLE => Ok(Drawn::Refused(text(input)?)),
-            REPLY_FAILED => Ok(Drawn::Failed(text(input)?)),
+            REPLY_UNREADABLE => {
+                let mut len = [0; 2];
+                input.read_exact(&mut len)?;
+                let len = usize::from(u16::from_le_bytes(len));
+                if len > TEXT_MAX {
+                    return Err(bad(format!("a reply text of {len} bytes")));
+                }
+                let mut why = vec![0; len];
+                input.read_exact(&mut why)?;
+                Ok(Drawn::Refused(printable(&why)))
+            }
             other => Err(bad(format!("reprise-decode replied {other}"))),
         }
     }
@@ -191,27 +152,12 @@ impl Drawn {
 mod tests {
     use super::*;
 
-    fn ask(bytes: &[u8]) -> Result<SvgRequest, String> {
-        SvgRequest::read_from(&mut &bytes[..]).unwrap().unwrap()
-    }
-
-    fn with(sizes: Vec<u32>) -> Vec<u8> {
-        SvgRequest { len: 1, images: false, sizes }.to_bytes()
-    }
-
     #[test]
     fn an_svg_request_reads_back_as_written() {
         let r = SvgRequest { len: 0x0102_0304_0506, images: true, sizes: vec![16, 1024] };
         let b = r.to_bytes();
-        assert_eq!(b[..2], [PROTOCOL, SVG], "the version, then the kind");
         assert_eq!(b.len(), HEAD_LEN + 8);
-        assert_eq!(ask(&b), Ok(r));
-        let head: [u8; crate::REQUEST_LEN] = b[..crate::REQUEST_LEN].try_into().unwrap();
-        assert_eq!(
-            crate::Request::from_bytes(&head),
-            Err(crate::Unknown::Format(SVG)),
-            "no one-shot format"
-        );
+        assert_eq!(SvgRequest::read_from(&mut b.as_slice()).unwrap(), Some(r));
         assert_eq!(SvgRequest::read_from(&mut &[][..]).unwrap(), None);
         assert_eq!(
             SvgRequest::read_from(&mut &b[..4]).unwrap_err().kind(),
@@ -220,34 +166,10 @@ mod tests {
     }
 
     #[test]
-    fn an_svg_request_asks_one_to_four_sizes_of_1_to_1024_px() {
-        assert!(ask(&with(vec![1, 2, 3, 1024])).is_ok());
-        assert_eq!(ask(&with(vec![])), Err("0 sizes asked".into()));
-        assert_eq!(ask(&with(vec![16; 5])), Err("5 sizes asked".into()));
-        assert_eq!(ask(&with(vec![16, 0])), Err("a size of 0 px".into()));
-        assert_eq!(ask(&with(vec![1025])), Err("a size of 1025 px".into()));
-        let mut flag = with(vec![16]);
-        flag[HEAD_LEN - 2] = 2;
-        assert_eq!(ask(&flag), Err("an images flag of 2".into()));
-    }
-
-    #[test]
-    fn a_request_of_another_version_or_kind_is_refused() {
-        let mut newer = with(vec![16]);
-        newer[0] = PROTOCOL + 1;
-        assert!(ask(&newer).unwrap_err().starts_with("reprise-decode is from another version"));
-        let mut jxl = with(vec![16]);
-        jxl[1] = 1;
-        assert_eq!(ask(&jxl), Err("a request of kind 1 to reprise-decode --serve".into()));
-    }
-
-    #[test]
     fn each_drawn_reply_reads_back_as_written_one_after_another() {
         let replies = [
             Drawn::Picture { side: 3, pixels: (0..9).map(|i| 0x8040_2010 + i).collect() },
-            Drawn::TooLarge,
             Drawn::Refused("svg refused: past the render budget".into()),
-            Drawn::Failed("another version".into()),
         ];
         let mut bytes = Vec::new();
         for r in &replies {

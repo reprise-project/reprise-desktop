@@ -1,8 +1,8 @@
 //! Turns a picture file or an SVG icon into pixels in a process of its own, so a decoder's crash,
 //! abort or runaway allocation never costs the program that asked. It speaks
-//! [`reprise_decode_protocol`]: `--file BYTES --pixels BYTES --deadline SECONDS` for one picture,
-//! or `--serve` for SVG icons ([`svg`]). `--hevc` loads libde265 for a HEIC before the
-//! confinement, which can open no file ([`hevc`]).
+//! [`reprise_decode_protocol`]: a [`Request`] on its command line for one picture, or `--serve` for
+//! SVG icons ([`svg`]). For a HEIC it loads libde265 before the confinement, which can open no file
+//! ([`hevc`]).
 
 pub mod avif;
 #[cfg(test)]
@@ -20,7 +20,7 @@ pub mod svg;
 
 use std::io::{self, Read, Write};
 
-use reprise_decode_protocol::{Format, Limits, PROTOCOL, REQUEST_LEN, Reply, Request, Unknown};
+use reprise_decode_protocol::{Format, Reply, Request};
 
 #[cfg(test)]
 #[global_allocator]
@@ -54,57 +54,36 @@ pub struct Rgba {
     pub profile: Option<Vec<u8>>,
 }
 
-/// A file longer than `limits.file` is refused unread.
-pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> io::Result<()> {
-    let mut head = [0; REQUEST_LEN];
-    input.read_exact(&mut head)?;
-    let reply = match Request::from_bytes(&head) {
-        Err(Unknown::Protocol(p)) => Reply::Failed(format!(
-            "reprise-decode is from another version (protocol {p} asked, it speaks {PROTOCOL})"
-        )),
-        Err(Unknown::Format(format)) => {
-            Reply::Failed(format!("no format {format} in this reprise-decode"))
+pub fn serve(input: &mut impl Read, output: &mut impl Write, r: Request) -> io::Result<()> {
+    let mut bytes = Vec::new();
+    if bytes.try_reserve_exact(r.len as usize).is_err() {
+        return Reply::TooLarge.write_to(output);
+    }
+    input.take(r.len).read_to_end(&mut bytes)?;
+    let (decoded, name) = match r.format {
+        Format::Jxl => (jxl::first_frame(&bytes, r.pixels, r.deadline), "a JPEG XL"),
+        Format::Avif => (avif::first_frame(&bytes, r.pixels, r.deadline), "an AVIF"),
+        Format::Heic => (hevc::first_frame(&bytes, r.pixels, r.deadline), "a HEIC"),
+        Format::Photo => (photo::first_frame(&bytes, r.pixels), "a TIFF, WebP or GIF"),
+    };
+    drop(bytes);
+    let reply = match decoded {
+        Ok(p) => {
+            return reprise_decode_protocol::write_picture(
+                output,
+                p.width,
+                p.height,
+                &p.px,
+                p.profile.as_deref(),
+            );
         }
-        Ok(r) if r.len > limits.file => Reply::TooLarge,
-        Ok(r) => {
-            let mut bytes = Vec::new();
-            if bytes.try_reserve_exact(r.len as usize).is_err() {
-                return Reply::TooLarge.write_to(output);
-            }
-            input.take(r.len).read_to_end(&mut bytes)?;
-            let (decoded, name) = match r.format {
-                Format::Jxl => {
-                    (jxl::first_frame(&bytes, limits.pixels, limits.deadline), "a JPEG XL")
-                }
-                Format::Avif => {
-                    (avif::first_frame(&bytes, limits.pixels, limits.deadline), "an AVIF")
-                }
-                Format::Heic => {
-                    (hevc::first_frame(&bytes, limits.pixels, limits.deadline), "a HEIC")
-                }
-                Format::Photo => (photo::first_frame(&bytes, limits.pixels), "a TIFF, WebP or GIF"),
-            };
-            drop(bytes);
-            match decoded {
-                Ok(p) => {
-                    return reprise_decode_protocol::write_picture(
-                        output,
-                        p.width,
-                        p.height,
-                        &p.px,
-                        p.profile.as_deref(),
-                    );
-                }
-                Err(Refused::Size | Refused::Memory) => Reply::TooLarge,
-                Err(Refused::NoDecoder) => Reply::NoDecoder,
-                Err(Refused::Time) => Reply::Unreadable(format!(
-                    "the decode ran past its {} s limit",
-                    limits.deadline.as_secs()
-                )),
-                Err(Refused::Broken) => {
-                    Reply::Unreadable(format!("not {name} this decoder reads, or cut short"))
-                }
-            }
+        Err(Refused::Size | Refused::Memory) => Reply::TooLarge,
+        Err(Refused::NoDecoder) => Reply::NoDecoder,
+        Err(Refused::Time) => {
+            Reply::Unreadable(format!("the decode ran past its {} s limit", r.deadline.as_secs()))
+        }
+        Err(Refused::Broken) => {
+            Reply::Unreadable(format!("not {name} this decoder reads, or cut short"))
         }
     };
     reply.write_to(output)
@@ -115,38 +94,26 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    const LIMITS: Limits =
-        Limits { file: 1 << 20, pixels: 1 << 20, deadline: Duration::from_secs(60) };
+    const PIXELS: u64 = 1 << 20;
 
-    fn ask(head: [u8; REQUEST_LEN], file: &[u8], limits: Limits) -> Reply {
-        let mut input = head.to_vec();
-        input.extend_from_slice(file);
+    fn ask(format: Format, file: &[u8], pixels: u64) -> Reply {
+        let request =
+            Request { format, len: file.len() as u64, pixels, deadline: Duration::from_secs(60) };
         let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, limits).unwrap();
-        Reply::parse(out, limits).unwrap()
-    }
-
-    fn jxl(file: &[u8]) -> [u8; REQUEST_LEN] {
-        Request { format: Format::Jxl, len: file.len() as u64 }.to_bytes()
+        serve(&mut &file[..], &mut out, request).unwrap();
+        Reply::parse(out, pixels).unwrap()
     }
 
     #[test]
     fn a_request_gets_the_picture_or_why_not() {
         let px: Vec<u8> = (0..8 * 6 * 4).map(|i| (i * 5) as u8).collect();
         let file = pictures::encode(8, 6, &[&px], false);
-        let Reply::Picture(p) = ask(jxl(&file), &file, LIMITS) else { panic!("a picture") };
+        let Reply::Picture(p) = ask(Format::Jxl, &file, PIXELS) else { panic!("a picture") };
         assert_eq!((p.width, p.height), (8, 6));
         assert_eq!(p.rgba(), px);
-        let small = Limits { pixels: 8 * 6 * 4 - 1, ..LIMITS };
-        assert_eq!(ask(jxl(&file), &file, small), Reply::TooLarge);
-        let short = Limits { file: file.len() as u64 - 1, ..LIMITS };
-        assert_eq!(
-            ask(jxl(&file), &[], short),
-            Reply::TooLarge,
-            "a file past the limit is not read"
-        );
+        assert_eq!(ask(Format::Jxl, &file, 8 * 6 * 4 - 1), Reply::TooLarge);
         let cut = &file[..file.len() / 2];
-        assert!(matches!(ask(jxl(cut), cut, LIMITS), Reply::Unreadable(_)));
+        assert!(matches!(ask(Format::Jxl, cut, PIXELS), Reply::Unreadable(_)));
     }
 
     #[test]
@@ -154,30 +121,13 @@ mod tests {
         use crate::avif_pictures::*;
         let rgb = noise_rgb(8, 6, 8);
         let file = single(av1_rgb(8, 6, &rgb, Coding::EXACT), vec![ispe(8, 6)]);
-        let avif =
-            |file: &[u8]| Request { format: Format::Avif, len: file.len() as u64 }.to_bytes();
-        let Reply::Picture(p) = ask(avif(&file), &file, LIMITS) else { panic!("a picture") };
+        let Reply::Picture(p) = ask(Format::Avif, &file, PIXELS) else { panic!("a picture") };
         assert_eq!((p.width, p.height), (8, 6));
-        let small = Limits { pixels: 8 * 6 * 4 - 1, ..LIMITS };
-        assert_eq!(ask(avif(&file), &file, small), Reply::TooLarge);
+        assert_eq!(ask(Format::Avif, &file, 8 * 6 * 4 - 1), Reply::TooLarge);
         let cut = &file[..file.len() / 2];
         assert_eq!(
-            ask(avif(cut), cut, LIMITS),
+            ask(Format::Avif, cut, PIXELS),
             Reply::Unreadable("not an AVIF this decoder reads, or cut short".into())
-        );
-    }
-
-    #[test]
-    fn a_request_of_another_version_or_format_fails_saying_so() {
-        let mut newer = jxl(b"");
-        newer[0] = PROTOCOL + 1;
-        let Reply::Failed(why) = ask(newer, b"", LIMITS) else { panic!("failed") };
-        assert!(why.starts_with("reprise-decode is from another version"), "{why}");
-        let mut other = jxl(b"");
-        other[1] = 9;
-        assert_eq!(
-            ask(other, b"", LIMITS),
-            Reply::Failed("no format 9 in this reprise-decode".into())
         );
     }
 }

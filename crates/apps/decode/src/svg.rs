@@ -1,46 +1,23 @@
-//! `reprise-decode --serve`: SVG icons drawn until stdin closes. A request this build cannot read
-//! is answered [`Drawn::Failed`] and ends the loop: what follows it can no longer be framed.
+//! `reprise-decode --serve`: SVG icons drawn until stdin closes, one reply per size asked.
 
 use std::io::{self, Read, Write};
 
-use reprise_decode_protocol::serve::{Drawn, FILE_MAX, SvgRequest};
+use reprise_decode_protocol::serve::{Drawn, SvgRequest};
 
 pub fn serve(input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
-    while let Some(request) = SvgRequest::read_from(input)? {
-        match request {
-            Ok(r) => answer(&r, input, output)?,
-            Err(why) => {
-                Drawn::Failed(why.clone()).write_to(output)?;
-                output.flush()?;
-                return Err(io::Error::new(io::ErrorKind::InvalidData, why));
-            }
+    while let Some(r) = SvgRequest::read_from(input)? {
+        let mut bytes = vec![0; r.len as usize];
+        input.read_exact(&mut bytes)?;
+        for &px in &r.sizes {
+            let drawn = match reprisesvg::draw(&bytes, px, r.images) {
+                Ok(image) => Drawn::Picture { side: image.side, pixels: image.pixels },
+                Err(why) => Drawn::Refused(why),
+            };
+            drawn.write_to(output)?;
         }
+        output.flush()?;
     }
     Ok(())
-}
-
-/// One reply per size. A file past [`FILE_MAX`] is read past unkept.
-fn answer(r: &SvgRequest, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
-    if r.len > FILE_MAX {
-        let skipped = io::copy(&mut input.take(r.len), &mut io::sink())?;
-        if skipped < r.len {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        for _ in &r.sizes {
-            Drawn::TooLarge.write_to(output)?;
-        }
-        return output.flush();
-    }
-    let mut bytes = vec![0; r.len as usize];
-    input.read_exact(&mut bytes)?;
-    for &px in &r.sizes {
-        let drawn = match reprisesvg::draw(&bytes, px, r.images) {
-            Ok(image) => Drawn::Picture { side: image.side, pixels: image.pixels },
-            Err(why) => Drawn::Refused(why),
-        };
-        drawn.write_to(output)?;
-    }
-    output.flush()
 }
 
 #[cfg(test)]
@@ -62,8 +39,6 @@ mod tests {
     fn each_request_gets_one_reply_per_size_until_stdin_closes() {
         let mut input = request(ICON.as_bytes(), &[16, 48]);
         input.extend(request(DASHES.as_bytes(), &[16]));
-        let big = vec![b' '; FILE_MAX as usize + 1];
-        input.extend(request(&big, &[16, 32]));
         input.extend(request(ICON.as_bytes(), &[24]));
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out).unwrap();
@@ -79,22 +54,8 @@ mod tests {
             panic!("refused")
         };
         assert!(why.contains("past the render budget"), "{why}");
-        for px in [16, 32] {
-            assert_eq!(Drawn::read_from(&mut out, px).unwrap(), Drawn::TooLarge);
-        }
         assert!(matches!(Drawn::read_from(&mut out, 24).unwrap(), Drawn::Picture { side: 24, .. }));
         assert!(out.is_empty());
-    }
-
-    #[test]
-    fn a_request_it_cannot_read_fails_and_ends_the_loop() {
-        let mut none = request(ICON.as_bytes(), &[]);
-        none.extend(request(ICON.as_bytes(), &[16]));
-        let mut out = Vec::new();
-        assert!(serve(&mut none.as_slice(), &mut out).is_err());
-        let mut out = out.as_slice();
-        assert_eq!(Drawn::read_from(&mut out, 16).unwrap(), Drawn::Failed("0 sizes asked".into()));
-        assert!(out.is_empty(), "nothing after it is answered");
     }
 
     #[test]
