@@ -1479,17 +1479,16 @@ fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
 
 #[test]
 fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
-    use std::os::unix::fs::PermissionsExt;
     let home = std::env::temp_dir().join(format!("reprise-desk-terminal-{}", std::process::id()));
     let desk = home.join("Desktop");
     let folder = desk.join("Projects");
     std::fs::create_dir_all(&folder).unwrap();
     let term = home.join("term");
-    std::fs::write(&term, "#!/bin/sh\n[ $# -eq 0 ] && touch opened-here\n").unwrap();
-    std::fs::set_permissions(&term, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&term, "[ $# -eq 0 ] && touch opened-here\n").unwrap();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state.config.terminal = term.display().to_string();
+    // Another test's fork may hold a script written here, which cannot be started itself then.
+    h.state.config.terminal = format!("sh {}", term.display());
     create(&mut h.state, desk.clone(), Default::default(), None);
     let mut entry = file("Projects");
     entry.path = folder.clone();
