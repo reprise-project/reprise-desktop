@@ -19,9 +19,9 @@ pub fn unseen() -> Shared {
     Arc::new(Mutex::new(View { viewed: false, locked: true }))
 }
 
-struct ViewObject {
-    kept: Arc<Kept>,
-    host_only: HostOnly,
+pub(super) struct ViewObject {
+    pub(super) kept: Arc<Kept>,
+    pub(super) host_only: HostOnly,
 }
 
 #[zbus::interface(name = "reprise.View")]
