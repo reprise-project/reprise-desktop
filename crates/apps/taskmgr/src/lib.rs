@@ -12,7 +12,6 @@ mod devices;
 mod elevated;
 mod netpage;
 mod pages;
-mod percents;
 mod perf;
 mod procfs;
 mod resolve;
@@ -70,7 +69,6 @@ use reprisekit::tr;
 use apptree::{Col as TreeCol, NodeKey, Program};
 
 use columns::Column as ProcColumn;
-use percents::Percents;
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use selectcols::PickCol;
@@ -426,7 +424,7 @@ pub struct TaskMgr {
     snap: Snapshot,
     tabs: TabStrip,
     keys: focus::Stop,
-    apps: List<Percents<TreeRows>>,
+    apps: List<TreeRows>,
     forest: apptree::Forest,
     lines: Vec<apptree::Line>,
     open: std::collections::HashSet<NodeKey>,
@@ -435,7 +433,7 @@ pub struct TaskMgr {
     /// The processes that showed a hint after their name ([`apptree::lines`]).
     hinted: HashSet<NodeKey>,
     requests: Option<instance::Requests>,
-    procs: List<Percents<Vec<listview::Row>>>,
+    procs: List<Vec<listview::Row>>,
     proc_rows: Vec<ProcRow>,
     /// Process start times by pid, from the last snapshot.
     starts: HashMap<i32, u64>,
@@ -1017,13 +1015,10 @@ impl TaskMgr {
                 let s = columns::spec(c);
                 Column {
                     right: s.right,
+                    percent: matches!(c, ProcColumn::Cpu | ProcColumn::Gpu),
                     ..Column::new(&(s.title)(), self.widths.get(&c).copied().unwrap_or(s.width))
                 }
             })
-            .collect();
-        self.procs.view.rows.cols = (self.columns.iter().enumerate())
-            .filter(|&(_, &c)| matches!(c, ProcColumn::Cpu | ProcColumn::Gpu))
-            .map(|(i, _)| i)
             .collect();
         let at = self.columns.iter().position(|&c| c == self.sort.0);
         self.procs.view.sort = at.map(|i| (i, self.sort.1));
@@ -1042,17 +1037,14 @@ impl TaskMgr {
         v.columns = (self.app_cols.iter())
             .map(|&c| Column {
                 right: !matches!(c, TreeCol::Name | TreeCol::CommandLine),
+                percent: matches!(c, TreeCol::Cpu | TreeCol::Gpu),
                 ..Column::new(&tree_title(c), tree_width(c))
             })
-            .collect();
-        v.rows.cols = (self.app_cols.iter().enumerate())
-            .filter(|&(_, &c)| matches!(c, TreeCol::Cpu | TreeCol::Gpu))
-            .map(|(i, _)| i)
             .collect();
         let at = self.app_cols.iter().position(|&c| c == self.app_sort.0);
         v.sort = at.map(|i| (i, self.app_sort.1));
         v.arrow_room = None;
-        for ((row, _), l) in v.rows.rows.0.iter_mut().zip(&self.lines) {
+        for ((row, _), l) in v.rows.0.iter_mut().zip(&self.lines) {
             row.cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
         }
         self.want_readings();
@@ -1334,7 +1326,7 @@ impl TaskMgr {
             })
             .collect();
         let v = &mut self.apps.view;
-        v.rows.rows = TreeRows(rows);
+        v.rows = TreeRows(rows);
         v.groups = [
             (at.background > 0).then(|| Group { title: tr!("tab-applications"), first: 0 }),
             (at.background < at.reprise)
@@ -1457,7 +1449,7 @@ impl TaskMgr {
             .cloned()
             .collect();
         columns::sort(&mut rows, self.sort.0, self.sort.1);
-        self.procs.view.rows.rows = (rows.iter())
+        self.procs.view.rows = (rows.iter())
             .map(|p| listview::Row {
                 icon: None,
                 cells: self.columns.iter().map(|&c| columns::text(c, p)).collect(),

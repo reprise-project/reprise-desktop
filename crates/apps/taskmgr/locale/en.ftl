@@ -210,8 +210,6 @@ col-gpu-memory = GPU Mem
 col-connections = Connections
 col-tcp-in = TCP In
 col-tcp-out = TCP Out
-# A CPU or GPU cell as a screen reader reads it; the cell draws the figure as two digits.
-cell-percent = { NUMBER($n, useGrouping: "false") }%
 value-unreadable = -
 
 ## Select Columns dialog

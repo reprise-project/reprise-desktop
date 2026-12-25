@@ -24,7 +24,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let mut lv: ListView = ListView {
             columns: vec![
                 Column::new("Name", 180),
-                Column { title: "Size".into(), width: 96, right: true, figure: None },
+                Column { right: true, ..Column::new("Size", 96) },
                 Column::new("Type", 120),
                 Column::new("Date Modified", 120),
             ],
