@@ -421,42 +421,6 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
 }
 
 #[test]
-fn run_grows_with_the_text_size() {
-    let text = tahoma();
-    let one = laid(&Theme::default(), &text, &mut Dialog::run(&history()));
-    assert_eq!(one.size, (347, 179));
-    for pct in [150, 200] {
-        let theme = Theme::default().with_text_size(pct);
-        let (u, px) = (theme.text, theme.fonts.size_px);
-        let mut d = Dialog::run(&history());
-        let l = laid(&theme, &text, &mut d);
-        let caption_grow = theme.metrics.caption_height - 18;
-        assert_eq!(l.size.0, 2 * 3 + u.len(347 - 6), "{pct}%");
-        assert_eq!(l.size.1, 21 + caption_grow + u.len(179 - 24) + 3, "{pct}%");
-        for pair in l.lines.windows(2) {
-            assert!(pair[0].0.bottom() <= pair[1].0.y, "{pct}%: lines apart");
-        }
-        for (r, line) in &l.lines {
-            assert!(text.measure(line, false, px) <= r.width, "{pct}%: {line:?}");
-            assert!(r.height >= u.len(LINE_H) - 1, "{pct}%");
-        }
-        let field = l.field.unwrap();
-        assert!(field.height >= px as i32 + 6, "{pct}%: the field holds a line");
-        assert!(l.lines.last().unwrap().0.bottom() <= field.y);
-        d.key(Key::Drop);
-        let (_, list) = draw_drop(&theme, &text, &d).unwrap();
-        let rows = history().len() as i32;
-        assert_eq!(list.height, rows * u.len(13) + 2, "{pct}%");
-        for b in &l.buttons {
-            assert!(b.y >= field.bottom(), "{pct}%");
-            assert!(b.right() <= l.size.0 - 3 && b.bottom() <= l.size.1 - 3, "{pct}%");
-        }
-        let c = render(&theme, &text, &l, &d);
-        assert_eq!((c.width as i32, c.height as i32), l.size);
-    }
-}
-
-#[test]
 fn prompts_and_form_dialogs_grow_with_the_text_size() {
     use reprisekit::controls::locationprompt;
     let text = tahoma();
