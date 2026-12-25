@@ -670,7 +670,7 @@ impl MultiEdit {
         self.goal_x = None;
     }
 
-    fn end(&self) -> Pos {
+    pub fn end(&self) -> Pos {
         let line = self.lines.len() - 1;
         Pos { line, col: self.lines[line].len() }
     }
