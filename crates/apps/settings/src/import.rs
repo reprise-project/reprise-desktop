@@ -11,7 +11,7 @@ use reprisefs::apps::{AppEntry, DesktopId};
 use reprisefs::quicklaunch as ql;
 use reprisekit::controls::importsheet::{Line, Source};
 use reprisekit::controls::welcome::TEXT_SIZES;
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
@@ -479,7 +479,7 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
 }
 
 /// Settings go through Settings' model, as Apply would, programs into `quick` after its own. Every
-/// program's entry is read first, so one that can't be read writes nothing at all.
+/// program's entry and the order of `quick` are read first: one that can't be read writes nothing.
 pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(), String> {
     let settings: Vec<&Setting> = (picked.iter())
         .filter_map(|w| match w {
@@ -500,7 +500,12 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
         .collect::<Result<_, String>>()?;
     let dir = match apps.is_empty() {
         true => None,
-        false => Some(quick.ok_or(&tr!("import-there-is-no-quick-launch-folder"))?),
+        false => {
+            let dir = quick.ok_or(&tr!("import-there-is-no-quick-launch-folder"))?;
+            ql::read_order(dir)
+                .map_err(|e| format!("{}: {}", dir.join(ql::ORDER).display(), ioerr::why(&e)))?;
+            Some(dir)
+        }
     };
     if !settings.is_empty() {
         let written = repriseconf::edit(config, |text| {
