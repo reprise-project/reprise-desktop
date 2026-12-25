@@ -1,11 +1,10 @@
 //! The login manager's state machine: inputs from the greeter, the workers, the sessions and
-//! logind go in, effects for the backends come out. It does no I/O and reads no clock.
+//! logind go in, effects for the backends come out. Its log lines are its only I/O, and it reads no clock.
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use log::Level;
 use repriselogin::account::{AccountReply, AccountRequest};
 use repriselogin::front::{FrontEvent, FrontRequest};
 use repriselogin::greeter::{
@@ -273,7 +272,6 @@ pub enum Effect {
     /// Replaces `FIRST_LAYOUT`.
     FirstLayout(Vec<FirstOutput>),
     Disallocate(u16),
-    Log(log::Level, String),
     ToFront(FrontEvent),
     /// Looks up `user`'s uid and whether it is a member of any of `groups`, answered by
     /// `Input::Member`.
@@ -765,15 +763,12 @@ impl Daemon {
                     }
                 }
                 (true, None) => {
-                    out.push(Effect::Log(Level::Warn, format!("autologin of {user}: {NO_VT}")))
+                    log::warn!("autologin of {user}: {NO_VT}")
                 }
-                (false, _) => out.push(Effect::Log(
-                    Level::Info,
-                    format!(
-                        "autologin_user {user:?} is not a login account (uid range, shell); \
+                (false, _) => log::info!(
+                    "autologin_user {user:?} is not a login account (uid range, shell); \
                      showing the login screen"
-                    ),
-                )),
+                ),
             }
         }
         self.spawn_greeter(out);
@@ -871,7 +866,7 @@ impl Daemon {
             }
             Input::PowerDone(Ok(())) => out.push(Effect::Reply(GreeterReply::Success)),
             Input::PowerDone(Err(text)) => {
-                out.push(Effect::Log(Level::Warn, format!("turning off or restarting: {text}")));
+                log::warn!("turning off or restarting: {text}");
                 out.push(Effect::Reply(error(ErrorKind::Failed, POWER_FAILED.into())));
             }
             Input::Timer(Timer::Refuse(conn)) => self.refuse_delay_over(now, conn, &mut out),
@@ -951,15 +946,12 @@ impl Daemon {
         if listed || !acted {
             return Input::Worker(worker, FromWorker::Started { session_id, uid });
         }
-        out.push(Effect::Log(
-            Level::Warn,
-            format!(
-                "worker {} reported session {session_id}, which logind does not list as uid \
+        log::warn!(
+            "worker {} reported session {session_id}, which logind does not list as uid \
                  {want}'s{}; ending its login",
-                worker.0,
-                vt.map_or(String::new(), |vt| format!(" on VT {vt}"))
-            ),
-        ));
+            worker.0,
+            vt.map_or(String::new(), |vt| format!(" on VT {vt}"))
+        );
         out.push(Effect::Kill(worker));
         let text = UNCONFIRMED.into();
         Input::Worker(worker, FromWorker::Failed { kind: ErrorKind::Failed, text })
@@ -1085,10 +1077,7 @@ impl Daemon {
             .is_some_and(|at| now.saturating_duration_since(at) < HIGH_CONTRAST_EVERY)
         {
             if !std::mem::replace(&mut self.high_contrast_warned, true) {
-                out.push(Effect::Log(
-                    log::Level::Warn,
-                    "login screen: High Contrast switch dropped, too soon after the last".into(),
-                ));
+                log::warn!("login screen: High Contrast switch dropped, too soon after the last");
             }
             return;
         }
@@ -1364,20 +1353,14 @@ impl Daemon {
                 continue;
             }
             if s.closing {
-                out.push(Effect::Log(
-                    Level::Info,
-                    format!("ending {user}'s leftover session {} before a new one", s.id),
-                ));
+                log::info!("ending {user}'s leftover session {} before a new one", s.id);
                 out.push(Effect::StopSession(s.id.clone()));
             } else if live.is_none() && s.seat == "seat0" && s.class == "user" {
                 live = Some(s.clone());
             }
         }
         let s = live?;
-        out.push(Effect::Log(
-            Level::Info,
-            format!("{user}'s session {} was not in the table; taking it in", s.id),
-        ));
+        log::info!("{user}'s session {} was not in the table; taking it in", s.id);
         self.sessions.insert(SessionEntry::new(s.id.clone(), s.user, s.uid, s.vt, None));
         Some((s.id, s.vt))
     }
@@ -1395,10 +1378,7 @@ impl Daemon {
         if let Some(s) = self.stalled.iter().find(|s| s.worker == worker) {
             if let FromWorker::Started { session_id, .. } = msg {
                 let vt = s.vt;
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!("session {session_id} opened after its start timed out; ending it"),
-                ));
+                log::warn!("session {session_id} opened after its start timed out; ending it");
                 out.push(Effect::TerminateSession(session_id));
                 // Its worker activated `vt` before opening the session; a start under way
                 // has the console now.
@@ -1431,10 +1411,11 @@ impl Daemon {
                 g.started = true;
                 g.session = Some(session_id);
             }
-            FromWorker::Failed { text, .. } if is_greeter => out
-                .push(Effect::Log(Level::Warn, format!("the login screen did not start: {text}"))),
+            FromWorker::Failed { text, .. } if is_greeter => {
+                log::warn!("the login screen did not start: {text}")
+            }
             FromWorker::Failed { text, .. } if autologin => {
-                out.push(Effect::Log(Level::Warn, format!("autologin did not start: {text}")))
+                log::warn!("autologin did not start: {text}")
             }
             _ => {}
         }
@@ -1474,13 +1455,10 @@ impl Daemon {
             }
             FromWorker::Started { session_id, uid } => {
                 let Phase::Starting { vt } = c.phase else {
-                    out.push(Effect::Log(
-                        Level::Warn,
-                        format!(
-                            "a login worker reported session {session_id} before its start; \
+                    log::warn!(
+                        "a login worker reported session {session_id} before its start; \
                          ending it"
-                        ),
-                    ));
+                    );
                     out.push(Effect::TerminateSession(session_id));
                     return self.fail_conversation(ErrorKind::Failed, STARTED_EARLY.into(), out);
                 };
@@ -1513,7 +1491,7 @@ impl Daemon {
             return self.admin_authenticated(now, worker, user, uid, out);
         }
         if uid == 0 {
-            out.push(Effect::Log(Level::Warn, "a login as root was refused".into()));
+            log::warn!("a login as root was refused");
             return self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);
         }
         let route = match self.sessions.by_uid(uid) {
@@ -1521,10 +1499,7 @@ impl Daemon {
             None => Route::Start,
         };
         if let (Route::Start, Some(id)) = (&route, self.unread_of(uid)) {
-            out.push(Effect::Log(
-                Level::Warn,
-                format!("a login of {user} waits: logind has not described their session {id}"),
-            ));
+            log::warn!("a login of {user} waits: logind has not described their session {id}");
             return self.fail_conversation(ErrorKind::Failed, UNREAD.into(), out);
         }
         let c = self.conversation.as_mut().expect("conversation");
@@ -1563,10 +1538,7 @@ impl Daemon {
             let id = existing.id.clone();
             out.push(Effect::TerminateSession(entry.id));
             if greeter.is_none() {
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!("autologin of {}: the account has a session already", entry.user),
-                ));
+                log::warn!("autologin of {}: the account has a session already", entry.user);
                 return self.bring_greeter(out);
             }
             let phase = self.unlock(id, out);
@@ -1664,12 +1636,12 @@ impl Daemon {
         } else if self.autologin.as_ref().is_some_and(|a| a.worker == worker) {
             let a = self.autologin.take().expect("autologin worker");
             out.push(Effect::Kill(worker));
-            out.push(Effect::Log(Level::Warn, format!("autologin of {}: {text}", a.user)));
+            log::warn!("autologin of {}: {text}", a.user);
             self.stalled.push(Stalled { worker, vt: a.vt });
             self.bring_greeter(out);
         } else if (self.greeter.as_ref()).is_some_and(|g| g.worker == worker && !g.started) {
             out.push(Effect::Kill(worker));
-            out.push(Effect::Log(Level::Warn, format!("the login screen: {text}")));
+            log::warn!("the login screen: {text}");
             self.stalled.push(Stalled { worker, vt: GREETER_VT });
             self.greeter_exited(out);
         }
@@ -1723,7 +1695,7 @@ impl Daemon {
         }
         if self.autologin.as_ref().is_some_and(|a| a.worker == worker) {
             let a = self.autologin.take().expect("autologin worker");
-            out.push(Effect::Log(Level::Warn, format!("autologin of {}: {WORKER_ENDED}", a.user)));
+            log::warn!("autologin of {}: {WORKER_ENDED}", a.user);
             return self.bring_greeter(out);
         }
         if let Some(at) = self.session_workers.iter().position(|s| s.worker == worker) {
@@ -1744,13 +1716,10 @@ impl Daemon {
         self.greeter_failures = self.greeter_failures.saturating_add(1);
         if self.greeter_failures >= MAX_FAILURES {
             out.push(Effect::SwitchTo(TEXT_LOGIN_VT));
-            out.push(Effect::Log(
-                Level::Warn,
-                format!(
-                    "the login screen failed {MAX_FAILURES} times in a row; \
+            log::warn!(
+                "the login screen failed {MAX_FAILURES} times in a row; \
                      the text login on VT {TEXT_LOGIN_VT} takes over"
-                ),
-            ));
+            );
         } else if self.conversation.is_none() {
             self.spawn_greeter(out);
         }
@@ -1905,10 +1874,9 @@ impl Daemon {
             let after = TERMINATE_RETRY * 2u32.pow(o.failed - 1);
             return out.push(Effect::Arm { timer: Timer::Terminate(id), after });
         }
-        out.push(Effect::Log(
-            Level::Warn,
-            format!("greeter session {id} of an earlier start did not end; showing the login screen anyway"),
-        ));
+        log::warn!(
+            "greeter session {id} of an earlier start did not end; showing the login screen anyway"
+        );
         self.orphan_gone(world, &id, seat_active, out);
     }
 
@@ -1925,10 +1893,9 @@ impl Daemon {
         e.failed += 1;
         if e.failed >= TERMINATE_TRIES {
             self.endings.remove(&id);
-            return out.push(Effect::Log(
-                Level::Warn,
-                format!("session {id} did not end after {TERMINATE_TRIES} tries; leaving it"),
-            ));
+            return log::warn!(
+                "session {id} did not end after {TERMINATE_TRIES} tries; leaving it"
+            );
         }
         let after = TERMINATE_RETRY * 2u32.pow(e.failed - 1);
         match e.reason {
@@ -1962,12 +1929,9 @@ impl Daemon {
             return;
         };
         if self.locked.contains(&id) {
-            out.push(Effect::Log(
-                Level::Info,
-                format!(
-                    "session {id} did not unlock within {UNLOCK_WAIT:?}; switching to it anyway"
-                ),
-            ));
+            log::info!(
+                "session {id} did not unlock within {UNLOCK_WAIT:?}; switching to it anyway"
+            );
         }
         out.push(Effect::SwitchTo(vt));
         self.bring_to_console(&id);
@@ -2039,10 +2003,7 @@ impl Daemon {
         let Some(g) = self.greeter.as_ref().filter(|g| g.worker == worker) else {
             return;
         };
-        out.push(Effect::Log(
-            Level::Warn,
-            format!("the login screen did not end within {KILL_WAIT:?}; killing it"),
-        ));
+        log::warn!("the login screen did not end within {KILL_WAIT:?}; killing it");
         if let Some(id) = &g.session {
             out.push(Effect::KillSession(id.clone()));
         }

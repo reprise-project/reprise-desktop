@@ -3,7 +3,6 @@
 
 use std::time::Instant;
 
-use log::Level;
 use repriselogin::Interface;
 use repriselogin::machine::ShownOutput;
 
@@ -55,10 +54,7 @@ impl Daemon {
         };
         let (id, interface, outputs) = (e.id.clone(), e.interface, e.outputs.clone());
         if e.background {
-            out.push(Effect::Log(
-                Level::Info,
-                format!("{}'s background session {id} is on the console", e.user),
-            ));
+            log::info!("{}'s background session {id} is on the console", e.user);
             self.bring_to_console(&id);
         }
         if let Some(interface) = interface {
@@ -88,10 +84,7 @@ impl Daemon {
         if e.background || world.active_vt == 0 || world.active_vt == e.vt {
             return;
         }
-        out.push(Effect::Log(
-            Level::Info,
-            format!("{}'s session {} is in the background with a remote client", e.user, e.id),
-        ));
+        log::info!("{}'s session {} is in the background with a remote client", e.user, e.id);
         let id = e.id.clone();
         self.sessions.set_background(&id, true);
         if !self.remote.viewers.contains_key(&uid) {
@@ -105,10 +98,7 @@ impl Daemon {
         let Some(e) = self.sessions.by_id(id).filter(|e| e.uid == uid) else {
             return;
         };
-        out.push(Effect::Log(
-            Level::Warn,
-            format!("{}'s session {id} lost its login worker; ending it", e.user),
-        ));
+        log::warn!("{}'s session {id} lost its login worker; ending it", e.user);
         self.ending(id, EndReason::Orphaned);
         out.push(Effect::TerminateSession(id.into()));
     }

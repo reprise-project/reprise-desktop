@@ -79,11 +79,7 @@ fn an_administrators_password_shuts_down() {
     assert_eq!(run.exited(2), vec![], "the check worker ends by itself");
     assert_eq!(
         run.on(member(Some(1000), true)),
-        vec![
-            Effect::Log(Level::Info, "anna turns the computer off as an administrator".into()),
-            Effect::Reply(GreeterReply::Success),
-            Effect::Power(PowerAction::PowerOff),
-        ],
+        vec![Effect::Reply(GreeterReply::Success), Effect::Power(PowerAction::PowerOff),],
         "Success goes out before the power action"
     );
     assert_eq!(run.on(Input::PowerDone(Ok(()))), reply(GreeterReply::Success));
@@ -115,10 +111,9 @@ fn fire(run: &mut Run) -> Vec<Effect> {
 /// The refusal the effects of a correct password hold back: the worker ends, no reply goes
 /// out, and the error waits for `REFUSE_DELAY` after the answer, 0.1 s ago.
 fn assert_held(effects: &[Effect]) {
-    let rest: Vec<_> = (effects.iter()).filter(|e| !matches!(e, Effect::Log(..))).collect();
     assert_eq!(
-        rest,
-        [&Effect::Kill(CHECK), &refuse_timer(REFUSE_DELAY - Duration::from_millis(100))]
+        effects,
+        [Effect::Kill(CHECK), refuse_timer(REFUSE_DELAY - Duration::from_millis(100))]
     );
 }
 
@@ -179,10 +174,7 @@ fn a_slow_wrong_password_is_answered_when_it_comes() {
     let mut run = answered_as("anna");
     let wrong = FromWorker::Failed { kind: ErrorKind::Auth, text: AUTH_FAILED.into() };
     let effects = after(&mut run, Duration::from_secs(4)).worker(2, wrong);
-    assert!(
-        matches!(effects.as_slice(), [Effect::Log(Level::Debug, _), e] if *e == auth_failed()),
-        "{effects:?}"
-    );
+    assert_eq!(effects, [auth_failed()]);
     assert!(run.d.conversation.is_none());
 }
 

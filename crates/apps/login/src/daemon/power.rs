@@ -3,7 +3,6 @@
 
 use std::time::Instant;
 
-use log::Level;
 use repriselogin::greeter::{ErrorKind, GreeterReply, PowerAction};
 
 use super::{
@@ -25,11 +24,9 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) {
         if uid == 0 {
-            out.push(Effect::Log(
-                Level::Warn,
+            log::warn!(
                 "root was refused as the administrator to turn the computer off or restart it"
-                    .into(),
-            ));
+            );
             return self.refuse_admin(now, worker, out);
         }
         let c = self.conversation.as_mut().expect("conversation");
@@ -65,10 +62,7 @@ impl Daemon {
             return;
         }
         if !(member && uid == Some(pam_uid)) {
-            out.push(Effect::Log(
-                Level::Info,
-                format!("{user} is not an administrator; the computer stays on"),
-            ));
+            log::info!("{user} is not an administrator; the computer stays on");
             return self.refuse_admin(now, worker, out);
         }
         let c = self.conversation.take().expect("conversation");
@@ -79,7 +73,7 @@ impl Daemon {
             PowerAction::PowerOff => "turns the computer off",
             PowerAction::Reboot => "restarts the computer",
         };
-        out.push(Effect::Log(Level::Info, format!("{} {what} as an administrator", c.user)));
+        log::info!("{} {what} as an administrator", c.user);
         if self.greeter_runs(c.greeter) {
             out.push(Effect::Reply(GreeterReply::Success));
         }
@@ -101,13 +95,10 @@ impl Daemon {
                 after: REFUSE_DELAY - waited,
             });
         }
-        out.push(Effect::Log(
-            Level::Debug,
-            format!(
-                "an administrator check was slow: {waited:?}, past the \
+        log::debug!(
+            "an administrator check was slow: {waited:?}, past the \
                  {REFUSE_DELAY:?} a refusal waits"
-            ),
-        ));
+        );
         self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);
     }
 

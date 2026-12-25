@@ -54,12 +54,12 @@ fn turning_remote_off_stops_the_front_and_denies_pending_logins_but_keeps_connec
         member: false,
         failed: false,
     };
-    assert_eq!(quiet(run.on(unknown)), []);
+    assert_eq!(run.on(unknown), []);
 
     let off = MachineRemote { enabled: false, ..remote };
     let effects = run.on(Input::ConfigReloaded(config(off)));
     assert_eq!(
-        quiet(effects),
+        effects,
         [
             Effect::Front(FrontUnit::Stop),
             front(FrontEvent::Denied { conn: 7, backoff_s: 0 }),
@@ -74,7 +74,7 @@ fn turning_remote_off_stops_the_front_and_denies_pending_logins_but_keeps_connec
     assert_eq!(run.fire(gen1), []);
     assert_eq!(run.on(member(7, BERT)), [], "a denied login is forgotten");
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(9)), []);
-    assert_eq!(quiet(run.on(tls(10, "anna", "pw"))), armed(10));
+    assert_eq!(run.on(tls(10, "anna", "pw")), armed(10));
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(10)), denied(10, 0), "logins stay off");
     assert_eq!(
         run.viewers(ANNA, 0),

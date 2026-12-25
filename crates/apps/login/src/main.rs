@@ -842,7 +842,6 @@ impl Runtime {
                 }
             }
             Effect::Disallocate(vt) => vt::disallocate(vt),
-            Effect::Log(level, text) => log::log!(level, "{text}"),
             Effect::ToFront(event) => self.front.borrow_mut().send(&event),
             Effect::LookUp { key, user, groups } => {
                 let events = self.events.clone();

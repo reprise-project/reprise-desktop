@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use log::Level;
 use repriselogin::account::{
     AccountRefusal, AccountReply, AccountRequest, MIN_REMOTE_PASSWORD, RemoteAccess,
     RemotePassword, nt_hash, refusal,
@@ -79,10 +78,7 @@ impl Daemon {
             AccountRequest::ClearRemotePassword { login_password } => (login_password, None),
         };
         if self.remote.accounts.unreadable {
-            out.push(Effect::Log(
-                Level::Warn,
-                format!("{user}'s Remote Desktop password change refused: the store is unreadable"),
-            ));
+            log::warn!("{user}'s Remote Desktop password change refused: the store is unreadable");
             return refuse(link, AccountRefusal::Failed, out);
         }
         let changes = &mut self.remote.accounts.changes;
@@ -241,13 +237,10 @@ impl Daemon {
                 self.store_next(out);
             }
             FromWorker::Failed { kind: ErrorKind::Auth, .. } => {
-                out.push(Effect::Log(
-                    Level::Info,
-                    format!(
-                        "{}'s login password was wrong for a Remote Desktop password change",
-                        c.user
-                    ),
-                ));
+                log::info!(
+                    "{}'s login password was wrong for a Remote Desktop password change",
+                    c.user
+                );
                 self.remote.accounts.changes.remove(&link);
                 refuse(link, AccountRefusal::WrongPassword, out);
             }
@@ -270,10 +263,7 @@ impl Daemon {
         let Some(c) = self.remote.accounts.changes.remove(&link) else {
             return;
         };
-        out.push(Effect::Log(
-            Level::Warn,
-            format!("{}'s Remote Desktop password change failed: {why}", c.user),
-        ));
+        log::warn!("{}'s Remote Desktop password change failed: {why}", c.user);
         refuse(link, AccountRefusal::Failed, out);
     }
 
@@ -349,22 +339,17 @@ impl Daemon {
         };
         let Some(link) = link else {
             if !ok {
-                out.push(Effect::Log(
-                    Level::Warn,
+                log::warn!(
                     "the Remote Desktop passwords of accounts that are gone stay stored until \
                      the next write"
-                        .into(),
-                ));
+                );
             }
             return self.store_next(out);
         };
         if let Some(c) = self.remote.accounts.changes.remove(&link) {
             if ok {
                 let what = if c.nt_hash.is_some() { "set" } else { "cleared" };
-                out.push(Effect::Log(
-                    Level::Info,
-                    format!("{} {what} their Remote Desktop password", c.user),
-                ));
+                log::info!("{} {what} their Remote Desktop password", c.user);
                 answer(link, AccountReply::Done, out);
                 let all = self.with_change(&c);
                 out.extend(self.set_remote_passwords(all));
@@ -373,10 +358,7 @@ impl Daemon {
                     self.look_up_listed(out);
                 }
             } else {
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!("{}'s Remote Desktop password was not stored", c.user),
-                ));
+                log::warn!("{}'s Remote Desktop password was not stored", c.user);
                 refuse(link, AccountRefusal::Failed, out);
             }
         }

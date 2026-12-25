@@ -109,7 +109,6 @@ fn a_login_waiting_on_a_reopen_that_gives_up_is_refused() {
     );
     run.after(REFUSE_DELAY);
     let effects = run.on(Input::IntakeLost { uid: ANNA });
-    assert!(!(effects.iter()).any(|e| matches!(e, Effect::Log(Level::Warn, _))), "{effects:?}");
     assert!(effects.contains(&front(FrontEvent::Denied { conn: 8, backoff_s: 0 })), "{effects:?}");
     assert_eq!(run.fire(Timer::Handover(8)), [], "nothing left to deny");
 }
@@ -155,7 +154,7 @@ fn a_ready_for_a_login_whose_session_ended_is_denied_and_not_forwarded() {
     run.on(Input::IntakeOpen { uid: ANNA });
     run.removed("c2", Some("g1"));
     assert_eq!(
-        quiet(run.on(ready(7, "anna"))),
+        run.on(ready(7, "anna")),
         [front(FrontEvent::Denied { conn: 7, backoff_s: 0 }), Effect::DropConn { conn: 7 },]
     );
     assert_eq!(run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7)), [], "nothing left to deny");
@@ -184,7 +183,7 @@ fn a_link_closing_as_its_unviewed_session_ends_logs_and_arms_nothing() {
     let ended = run
         .after(Duration::from_secs(30 * 60))
         .fire(Timer::Disconnected { id: "c2".into(), generation: 1 });
-    assert_eq!(quiet(ended), [Effect::TerminateSession("c2".into())]);
+    assert_eq!(ended, [Effect::TerminateSession("c2".into())]);
     assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), []);
 }
 

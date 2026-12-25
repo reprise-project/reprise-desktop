@@ -11,15 +11,7 @@ fn a_session_logind_could_not_describe_at_recovery_gets_no_session_beside_it_unt
     assert_eq!(run.d.recover(vec![], None), vec![]);
     run.start();
     let effects = run.verify(7, 2, "anna", ANNA);
-    assert!(
-        (effects.iter())
-            .any(|e| matches!(e, Effect::Log(Level::Warn, text) if text.contains("session c1"))),
-        "{effects:?}"
-    );
-    assert_eq!(
-        quiet(effects),
-        [front(FrontEvent::Verified { conn: 7 }), to_worker(2, ToWorker::Cancel),]
-    );
+    assert_eq!(effects, [front(FrontEvent::Verified { conn: 7 }), to_worker(2, ToWorker::Cancel),]);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
     run.removed("c1", Some("g1"));
     run.anna_in_background(8, 3);
@@ -55,7 +47,7 @@ fn a_console_login_for_a_user_whose_session_logind_could_not_describe_starts_non
     run.d.recover(vec![], None);
     assert_eq!(run.start(), greeter_spawn(1));
     assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
-    let effects = quiet(run.worker(2, authed("anna", ANNA)));
+    let effects = run.worker(2, authed("anna", ANNA));
     assert!(
         matches!(
             effects.as_slice(),
@@ -79,12 +71,7 @@ fn a_session_read_after_recovery_never_replaces_its_users_session_in_the_table()
         session: logind("c1", "anna", ANNA, 7, "user", "reprise-login"),
         seat_active: Some("c9".into()),
     };
-    let effects = run.on(read);
-    assert!(
-        (effects.iter())
-            .any(|e| matches!(e, Effect::Log(Level::Warn, text) if text.contains("c1"))),
-        "{effects:?}"
-    );
+    run.on(read);
     assert_eq!(run.d.sessions.by_uid(ANNA).map(|e| e.id.as_str()), Some("c9"));
     assert!(run.d.sessions.by_id("c1").is_none());
 }
@@ -157,7 +144,7 @@ fn a_seat0_session_read_after_recovery_joins_the_table_and_is_linked() {
     assert_eq!(run.on(read("c1")), [], "a second read changes nothing");
     assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), [], "nothing waits on the link");
     assert_eq!(
-        quiet(run.verify(7, 2, "anna", ANNA)),
+        run.verify(7, 2, "anna", ANNA),
         [
             front(FrontEvent::Verified { conn: 7 }),
             to_worker(2, ToWorker::Cancel),
@@ -365,13 +352,8 @@ fn a_recovered_background_session_ends_once_its_server_reports_no_client_or_neve
     let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login-remote")];
     run.d.recover(found, Some("g1"));
     let effects = run.on(Input::IntakeLost { uid: ANNA });
-    assert!(
-        (effects.iter())
-            .any(|e| matches!(e, Effect::Log(Level::Warn, text) if text.contains("c1"))),
-        "{effects:?}"
-    );
     assert_eq!(
-        quiet(effects),
+        effects,
         [disconnect_arm("c1", 1, 30)],
         "a server that never reports counts as no client"
     );
