@@ -25,7 +25,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use repriseapp::keys::{dialog_input, form_holds_back};
+use repriseapp::keys::dialog_input;
 use repriseapp::{App, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
 use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
@@ -509,12 +509,6 @@ impl repriseapp::Extended for PolkitApp {
         let a = self.active.as_ref().filter(|_| win == self.runas())?;
         let asked = a.request.asked.filter(|a| a.unlock)?;
         Some(Asker::process(asked.pid))
-    }
-
-    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let mine = win == self.runas();
-        let a = self.active.as_mut().filter(|_| mine);
-        a.is_some_and(|a| form_holds_back(&mut a.dialog.form, ev))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

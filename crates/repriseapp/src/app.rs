@@ -1,7 +1,7 @@
 //! What a program implements: the [`App`] trait and the windows it names.
 
-use crate::oneshot;
 use crate::{Ctx, DropForm, Event, FileDrop, Reader, ReaderForm, Reply, Waker};
+use crate::{keys, oneshot};
 use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
 use reprisekit::controls::hosted::Hosted;
@@ -267,10 +267,13 @@ pub trait Extended {
     fn drop_file_dialog(&mut self, _win: WinId) -> Option<FileDrop<'_>> {
         None
     }
-    /// Whether window `win`'s prompt holds `ev` back ([`keys::armed`](crate::keys::armed)), from
-    /// the host's own edit menu, clipboard keys and drops too.
-    fn holds_back(&mut self, _win: WinId, _ev: &Event) -> bool {
-        false
+    /// Whether window `win`'s prompt holds `ev` back, from the host's edit menu, clipboard keys and
+    /// drops too. Defaults to what [`Extended::reader_form`]'s form does ([`keys::armed`]).
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        match self.reader_form(win) {
+            Some(ReaderForm::Form(d)) => keys::form_holds_back(d.form, ev),
+            _ => false,
+        }
     }
     /// A modal child mapped over window `win`, which will see no pointer event until it closes,
     /// the release included: whatever `win` holds lets go. Its popups closed just before
