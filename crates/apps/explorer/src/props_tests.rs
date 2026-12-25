@@ -886,12 +886,16 @@ fn the_sheets_writes_land_on_disk() {
     std::fs::create_dir_all(&empty).unwrap();
     assert!(folder_has_contents(&full));
     assert!(!folder_has_contents(&empty));
-    reprisefs::props::set_read_only_tree(&full, true).unwrap();
+    let set = |on| {
+        let moves = reprisefs::props::AttrMoves { read_only: Some(on), ..Default::default() };
+        reprisefs::props::write_item(&full, &moves, None, true).unwrap();
+    };
+    set(true);
     assert!(
         reprisefs::props::inspect(&full.join("2026"), "2026", &[]).unwrap().read_only,
         "the tree write reaches the subfolder"
     );
-    reprisefs::props::set_read_only_tree(&full, false).unwrap();
+    set(false);
     std::fs::remove_dir_all(&base).unwrap();
 }
 
@@ -3114,7 +3118,7 @@ fn a_folder_opened_some_other_way_passes_its_choice_on_once_that_is_picked_again
     p.follow_rights();
     let moves = p.attrs();
     assert!(moves.allow.is_some(), "the shown choice, picked again");
-    reprisefs::props::write_attrs(dir.path(), &moves, false).expect("written");
+    reprisefs::props::write_item(dir.path(), &moves, None, false).expect("written");
     std::fs::write(dir.path().join("list"), "milk").expect("a new file");
     assert_eq!(mode_of(&dir.path().join("list")) & 0o007, 0o006);
 }

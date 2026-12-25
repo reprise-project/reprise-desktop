@@ -331,7 +331,8 @@ pub struct Same {
 }
 
 impl Same {
-    /// `src` and `dest`, if both hold the same bytes ([`same_contents`]).
+    /// None also when it was not found out whether the bytes are the same: past [`SAME_MAX`] or
+    /// [`SAME_WITHIN`], stopped, no regular file, or one that changed. `run` makes each read.
     pub fn of(
         src: &Path,
         dest: &Path,
@@ -1017,11 +1018,11 @@ pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
     }
 }
 
-/// The largest files [`same_contents`] reads, and for how long.
+/// The largest files [`Same::of`] reads, and for how long.
 const SAME_MAX: u64 = 256 << 20;
 const SAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// One of the two files [`same_contents`] compares, handed from one read of it to the next.
+/// One of the two files [`Same::of`] compares, handed from one read of it to the next.
 pub struct Part {
     file: std::fs::File,
     seen: Seen,
@@ -1029,22 +1030,8 @@ pub struct Part {
     bytes: Vec<u8>,
 }
 
-/// One read of one file, for [`same_contents`]'s `run` to make.
+/// One read of one file, for [`Same::of`]'s `run` to make.
 pub type PartRead = Box<dyn FnOnce() -> std::io::Result<Part> + Send>;
-
-/// Whether the files at `a` and `b` hold the same bytes, by reading both. False also when that was
-/// not found out: over [`SAME_MAX`] or [`SAME_WITHIN`], `stop` set, a link or anything else that is
-/// no regular file, or a file that changed meanwhile or ended before its length. `run` makes each
-/// read, given its file.
-pub fn same_contents(
-    a: &Path,
-    b: &Path,
-    stop: &std::sync::atomic::AtomicBool,
-    run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
-) -> bool {
-    let read = same_within(a, b, stop, (SAME_MAX, SAME_WITHIN), run);
-    matches!(read, Ok(Bytes::Same(_)))
-}
 
 /// Whether each of a photo's `files`, an item's number with the file coming in and the one there,
 /// holds the same bytes as that one, for [`Asker::compared`]. One is left out where [`SAME_WITHIN`]
@@ -1075,7 +1062,6 @@ enum Bytes {
     Unread,
 }
 
-/// [`same_contents`] reading at most `most` bytes for at most `within`.
 fn same_within(
     a: &Path,
     b: &Path,
@@ -1949,8 +1935,8 @@ mod tests {
         std::os::unix::fs::symlink(&a, &link).unwrap();
         let go = AtomicBool::new(false);
         let run = |_: &Path, read: PartRead| read();
-        assert!(same_contents(&a, &b, &go, run));
-        assert!(same_contents(&file("e", b""), &file("f", b""), &go, run));
+        assert!(Same::of(&a, &b, &go, run).is_some());
+        assert!(Same::of(&file("e", b""), &file("f", b""), &go, run).is_some());
         for (p, why) in [
             (&other, "the last byte differs"),
             (&short, "a shorter file"),
@@ -1958,8 +1944,8 @@ mod tests {
             (&t.path().join("gone"), "no file"),
             (&t.path().to_path_buf(), "a folder"),
         ] {
-            assert!(!same_contents(&a, p, &go, run), "{why}");
-            assert!(!same_contents(p, &a, &go, run), "{why}");
+            assert!(Same::of(&a, p, &go, run).is_none(), "{why}");
+            assert!(Same::of(p, &a, &go, run).is_none(), "{why}");
         }
         let gone = t.path().join("gone");
         let files = [&b, &other, &short, &gone].map(|p| [a.clone(), p.clone()]);
@@ -1975,7 +1961,7 @@ mod tests {
         assert!(within(len, time));
         assert!(!within(len - 1, time), "over the size read");
         assert!(!within(len, Duration::ZERO), "out of time");
-        assert!(!same_contents(&a, &b, &AtomicBool::new(true), run), "stopped");
+        assert!(Same::of(&a, &b, &AtomicBool::new(true), run).is_none(), "stopped");
 
         let ends_early = |_: &Path, read: PartRead| {
             use std::io::Seek;
@@ -1986,7 +1972,7 @@ mod tests {
             Ok(part)
         };
         assert!(
-            !same_contents(&a, &other, &go, ends_early),
+            Same::of(&a, &other, &go, ends_early).is_none(),
             "reads that end before the byte that differs"
         );
 
@@ -1995,8 +1981,8 @@ mod tests {
             true => Err(std::io::ErrorKind::TimedOut.into()),
             false => read().inspect(|part| assert_eq!(Some(part.seen), Seen::of(&a))),
         };
-        assert!(!same_contents(&a, &b, &go, hung));
-        assert!(!same_contents(&b, &a, &go, hung));
+        assert!(Same::of(&a, &b, &go, hung).is_none());
+        assert!(Same::of(&b, &a, &go, hung).is_none());
     }
 
     /// `src` and `dest` as they are, taken for the same.

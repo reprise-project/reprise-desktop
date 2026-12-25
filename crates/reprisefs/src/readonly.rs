@@ -118,10 +118,7 @@ fn sealed(held: &File, at: &Path, taken: u32, (mode, gid): (u32, u32)) -> io::Re
 /// accounts and groups, 8 bytes each with the tag first.
 fn acl_beside_mode(at: &Path) -> io::Result<Vec<u8>> {
     const IN_MODE: [u8; 3] = [0x01, 0x10, 0x20]; // the owner, the mask, everyone else
-    let acl = match meta::get_bytes(at, "system.posix_acl_access") {
-        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => None,
-        read => read?,
-    };
+    let acl = crate::rights::own_list(at)?;
     let entries = acl.as_deref().and_then(|a| a.get(4..)).unwrap_or_default();
     Ok((entries.chunks(8)).filter(|e| !IN_MODE.contains(&e[0])).flatten().copied().collect())
 }
@@ -197,12 +194,16 @@ mod tests {
         let files: Vec<_> =
             (modes.iter()).map(|m| file(&t.path().join("sub"), &format!("{m:o}"), *m)).collect();
         chmod(&t.path().join("sub"), 0o775);
-        crate::props::set_read_only_tree(&t.path().join("sub"), true).unwrap();
+        let set = |on| {
+            let moves = crate::props::AttrMoves { read_only: Some(on), ..Default::default() };
+            crate::props::write_item(&t.path().join("sub"), &moves, None, true).unwrap();
+        };
+        set(true);
         for (f, m) in files.iter().zip(modes) {
             assert_eq!(mode(f), m & !0o222, "{m:o} read-only");
         }
         assert_eq!(mode(&t.path().join("sub")), 0o555);
-        crate::props::set_read_only_tree(&t.path().join("sub"), false).unwrap();
+        set(false);
         for (f, m) in files.iter().zip(modes) {
             assert_eq!(mode(f), m, "{m:o} given back");
             assert_eq!(meta::get(f, TAKEN).unwrap(), None, "no note stays");
