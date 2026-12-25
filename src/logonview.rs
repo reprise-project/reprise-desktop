@@ -191,7 +191,7 @@ pub fn decode_with(
     let Some((v, _)) = (host.view)(state) else {
         return Vec::new();
     };
-    let busy = v.model.busy;
+    let busy = v.model.busy && !v.model.typing_ahead();
     if busy || v.composing != v.model.focus {
         v.composing = v.model.focus;
         v.end_sequence();

@@ -511,7 +511,7 @@ mod tests {
     const LIVED: [Step; 20] = [
         ("busy", |m| m.set_busy(true)),
         ("ring turned", |m| m.spin = 7),
-        ("failed", |m| m.fail(tr!("logon-incorrect"))),
+        ("failed", |m| drop(m.fail(tr!("logon-incorrect")))),
         ("enter", |m| {
             m.key(LogonKey::Enter);
         }),
@@ -540,7 +540,7 @@ mod tests {
         ("admin", |m| m.admin(crate::logon::PowerAction::PowerOff)),
         ("admin busy", |m| m.set_busy(true)),
         ("going down", |m| m.going_down()),
-        ("admin failed", |m| m.fail(tr!("logon-power-failed"))),
+        ("admin failed", |m| drop(m.fail(tr!("logon-power-failed")))),
     ];
 
     /// The screens to start [`LIVED`] from, each with its badge.
@@ -610,7 +610,7 @@ mod tests {
 
     const MOVING: [Step; 5] = [
         ("busy", |m| m.set_busy(true)),
-        ("failed", |m| m.fail(tr!("logon-incorrect"))),
+        ("failed", |m| drop(m.fail(tr!("logon-incorrect")))),
         ("enter", |m| {
             m.key(LogonKey::Enter);
         }),

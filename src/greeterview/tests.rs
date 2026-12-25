@@ -263,6 +263,18 @@ fn an_incorrect_password_says_so_and_empties_the_field() {
 }
 
 #[test]
+fn a_password_typed_and_sent_during_a_refused_login_starts_the_next_one() {
+    let (mut h, mut d) = logged_in();
+    tap(&mut h, &[KEY_4, KEY_2, ENTER]);
+    let text = "Authentication failure".into();
+    d.says(&mut h, GreeterReply::Error { kind: ErrorKind::Auth, text });
+    let next = repriselogin::greeter::GreeterRequest::CreateSession { user: "anna".into() };
+    assert_eq!(d.heard(), next);
+    d.says(&mut h, secret("Password:"));
+    assert_eq!(d.heard(), answered("42"));
+}
+
+#[test]
 fn a_lockout_note_stays_on_screen_after_the_failure() {
     let (mut h, mut d) = logged_in();
     let locked = "The account is locked due to 3 failed logins.";
