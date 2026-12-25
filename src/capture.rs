@@ -1529,14 +1529,18 @@ fn asked(session: &SessionRef) -> &Asked {
     session.user_data().get::<Asked>().expect("inserted above")
 }
 
-/// Marks a session the portal captures on for an app (`ClientState::capture_app`).
+/// Marks a session the portal captures on for an app ([`ClientState::serves`]).
 struct AppCast;
 
 fn is_app_cast(session: &SessionRef) -> bool {
-    session.client().is_some_and(|c| {
-        c.get_data::<ClientState>()
-            .is_some_and(|d| d.capture_app.get().is_some() && sharer_of_client(d).is_some())
-    })
+    serves(session, |to| matches!(to, Some(Sharer::App(_))))
+}
+
+/// Whether the portal named `session`'s client, and one that serves whom `is` takes.
+fn serves(session: &SessionRef, is: impl FnOnce(&Option<Sharer>) -> bool) -> bool {
+    session
+        .client()
+        .is_some_and(|c| c.get_data::<ClientState>().and_then(|d| d.serves.get()).is_some_and(is))
 }
 
 /// Whether `session` is a share rather than a screenshot. The portal's cast for an app is one from
@@ -1573,19 +1577,12 @@ fn sharer_of(session: &SessionRef) -> Option<Sharer> {
 
 /// None for the screen recorder's connection, which the tray's recording cell stops.
 fn sharer_of_client(d: &ClientState) -> Option<Sharer> {
-    if d.recorder_capture.load(Ordering::Relaxed) {
-        None
-    } else if d.remote_capture.load(Ordering::Relaxed) {
-        Some(Sharer::RemoteDesktop)
-    } else {
-        Some(Sharer::App(d.capture_app.get().cloned().unwrap_or_default()))
-    }
+    d.serves.get().cloned().unwrap_or_else(|| Some(Sharer::App(String::new())))
 }
 
 /// Whether this client captures without the portal.
 fn is_direct(d: &ClientState) -> bool {
-    let own = [&d.remote_capture, &d.recorder_capture];
-    d.capture_app.get().is_none() && !own.iter().any(|mark| mark.load(Ordering::Relaxed))
+    d.serves.get().is_none()
 }
 
 /// Hands `each` the client of every ongoing ext session and wlr recording; `true` for a window.
@@ -1684,15 +1681,11 @@ fn screencopy_stopped(client: &Client) -> bool {
 }
 
 fn for_remote_desktop(session: &SessionRef) -> bool {
-    session.client().is_some_and(|c| {
-        c.get_data::<ClientState>().is_some_and(|d| d.remote_capture.load(Ordering::Relaxed))
-    })
+    serves(session, |to| *to == Some(Sharer::RemoteDesktop))
 }
 
 fn for_recorder(session: &SessionRef) -> bool {
-    session.client().is_some_and(|c| {
-        c.get_data::<ClientState>().is_some_and(|d| d.recorder_capture.load(Ordering::Relaxed))
-    })
+    serves(session, Option::is_none)
 }
 
 fn wlr_key(screencopy: &Screencopy) -> WlrKey {
