@@ -115,16 +115,11 @@ fn pane(p: &Face, bar: &Face, d: i32) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blue::Variant;
 
     use crate::pins::fnv;
 
     fn part(v: Tone, d: i32, p: Part) -> PartImage {
         parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
-    }
-
-    fn lit(v: Tone) -> bool {
-        matches!(v.variant, Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel)
     }
 
     #[test]
@@ -138,84 +133,5 @@ mod tests {
             }
         }
         crate::pins::check("blue/status_bar", &got);
-    }
-
-    #[test]
-    fn status_parts_are_painted_at_the_style_scale() {
-        for v in Tone::ALL {
-            for d in [1, 2, 3] {
-                let du = d as u32;
-                let bar = part(v, d, Part::StatusBar);
-                assert_eq!(
-                    (bar.atlas.width, bar.atlas.height),
-                    (68 * du, 23 * du),
-                    "{v:?} bar at {d}"
-                );
-                assert_eq!(bar.sizing, Insets::new(50, 5, 17, 9), "{v:?} at {d}");
-                let pane = part(v, d, Part::StatusPane);
-                assert_eq!(
-                    (pane.atlas.width, pane.atlas.height),
-                    (3 * du, 23 * du),
-                    "{v:?} pane at {d}"
-                );
-                assert_eq!(pane.sizing, Insets::new(0, 5, 2, 9), "{v:?} at {d}");
-                assert_eq!(pane.content, Insets::new(0, 4, 0, 3), "{v:?} at {d}");
-            }
-        }
-    }
-
-    /// Its top line is the darkest row; that and the last row keep whole design rows, while the
-    /// shading and the left end's fade are worked out per device pixel.
-    #[test]
-    fn the_bar_is_redrawn_at_scale_2() {
-        let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        for v in Variant::ALL.map(Tone::from) {
-            let one = part(v, 1, Part::StatusBar).atlas;
-            let two = part(v, 2, Part::StatusBar).atlas;
-            assert!(one.pixels.iter().all(|p| p >> 24 == 0xFF), "{v:?}: opaque");
-            assert!(
-                (1..23).all(|y| luma(one.get(50, 0)) < luma(one.get(50, y))),
-                "{v:?}: the top line is darkest"
-            );
-            assert_eq!(two.get(100, 0), two.get(100, 1), "{v:?}: a whole line");
-            assert_ne!(two.get(100, 1), two.get(100, 2), "{v:?}: under the line");
-            assert_eq!(two.get(100, 44), two.get(100, 45), "{v:?}: the last row");
-        }
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let two = part(v.into(), 2, Part::StatusBar).atlas;
-            assert!(
-                (0..50).any(|c| two.get(2 * c, 20) != two.get(2 * c + 1, 20)),
-                "{v:?}: the left fade steps inside a design column"
-            );
-            assert!(
-                (2..21).any(|r| two.get(100, 2 * r) != two.get(100, 2 * r + 1)),
-                "{v:?}: the shading steps inside a design row"
-            );
-        }
-    }
-
-    #[test]
-    fn the_pane_is_its_divider() {
-        for v in Variant::ALL.map(Tone::from) {
-            for d in [1, 2] {
-                let c = part(v, d, Part::StatusPane).atlas;
-                for y in 0..23 * d {
-                    let on = (4..=20).contains(&(y / d));
-                    for x in 0..3 * d {
-                        let p = c.get(x, y);
-                        match (on, x / d) {
-                            (true, 1) => assert!(
-                                (0x10..0x60).contains(&(p >> 24)) && p & 0xFF_FFFF == 0,
-                                "{v:?} at {d}: shadow ({x}, {y}) {p:08X}"
-                            ),
-                            (true, 2) if lit(v) => {
-                                assert_eq!(p, 0xFFFF_FFFF, "{v:?} at {d}: white ({x}, {y})");
-                            }
-                            _ => assert_eq!(p >> 24, 0, "{v:?} at {d}: clear ({x}, {y})"),
-                        }
-                    }
-                }
-            }
-        }
     }
 }

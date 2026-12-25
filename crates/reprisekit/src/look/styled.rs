@@ -59,8 +59,9 @@ pub(crate) fn field_state(enabled: bool, focused: bool, ptr: Interaction) -> Sta
 #[cfg(test)]
 pub(crate) mod fixture {
     use crate::raster::{Canvas, Rect};
-    use crate::style::{Part, PartImage, Style, TextSpec};
+    use crate::style::{Part, PartImage, State, Style, TextSpec};
     use crate::theme::{Color, ColorScheme, FontConfig, Metrics};
+    use std::sync::Arc;
 
     pub fn blue_pixel(part: Part, state: crate::style::State, x: i32, y: i32) -> u32 {
         let st = crate::blue::style();
@@ -183,6 +184,69 @@ pub(crate) mod fixture {
                 .map_err(|e| format!("{state:?} #{nth} at {w}x{h}: {e}"))?;
         }
         Ok(())
+    }
+
+    pub fn clear_corner(c: &Canvas) -> bool {
+        let (r, b) = (c.width as i32 - 1, c.height as i32 - 1);
+        [(0, 0), (r, 0), (0, b), (r, b)].iter().any(|&(x, y)| c.get(x, y) >> 24 < 8)
+    }
+
+    /// Whether some pixel is partly covered.
+    pub fn soft_edge(c: &Canvas) -> bool {
+        let most = c.pixels.iter().map(|p| p >> 24).max().unwrap();
+        c.pixels.iter().any(|p| (8..most).contains(&(p >> 24)))
+    }
+
+    /// The parts of a look that a rule of [`broken_rules`] leaves out.
+    pub struct Exceptions<'a> {
+        /// Painted at scale 1 and magnified by the draw.
+        pub magnified: &'a [Part],
+        pub square: &'a dyn Fn(Part) -> bool,
+        /// Clear corners without a soft curve.
+        pub cut: &'a [Part],
+        pub twins: &'a dyn Fn(Part, State, State) -> bool,
+    }
+
+    /// Where a part is not the same design at scale 2, draws two states alike, or has no clear
+    /// corner beside a soft curve.
+    pub fn broken_rules(st: &Arc<Style>, but: &Exceptions) -> Vec<String> {
+        let two = st.at_scale(2);
+        let mut broken = Vec::new();
+        let design = |p: &PartImage| {
+            let size = [p.atlas.width, p.atlas.height].map(|v| v as i32 / p.scale);
+            let p = PartImage { atlas: Canvas::new(1, 1), scale: 1, ..p.clone() };
+            let fields = format!("{p:?}");
+            format!("{size:?} {}", &fields[fields.find("states").unwrap()..])
+        };
+        for part in st.part_keys() {
+            let (a, b) = (st.part(part).unwrap(), two.part(part).unwrap());
+            let scale = if but.magnified.contains(&part) { 1 } else { 2 };
+            if (a.scale, b.scale) != (1, scale) || design(a) != design(b) {
+                broken.push(format!("{part:?} at 1 {}, at {} {}", design(a), b.scale, design(b)));
+            }
+            let mut frames = b.frames();
+            frames.retain(|(_, c)| c.pixels.iter().any(|p| p >> 24 > 0));
+            for (i, (s, first)) in frames.iter().enumerate() {
+                for (t, _) in frames[i + 1..].iter().filter(|(_, c)| c == first) {
+                    if !(but.twins)(part, *s, *t) {
+                        broken.push(format!("{part:?} draws {s:?} and {t:?} alike"));
+                    }
+                }
+            }
+            if scale == 1 || frames.is_empty() {
+                continue;
+            }
+            let round: Vec<_> = frames.iter().filter(|(_, c)| clear_corner(c)).collect();
+            if round.is_empty() != (but.square)(part) {
+                broken.push(format!("{part:?} has a clear corner: {}", !round.is_empty()));
+            } else if !round.is_empty()
+                && !but.cut.contains(&part)
+                && !round.iter().any(|(_, c)| soft_edge(c))
+            {
+                broken.push(format!("{part:?} has no soft curve"));
+            }
+        }
+        broken
     }
 
     /// Whether every frame of `part` at `s = 2` is its `s = 1` draw with each pixel a 2x2 block.

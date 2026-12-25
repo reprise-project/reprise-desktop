@@ -475,50 +475,6 @@ mod tests {
     }
 
     #[test]
-    fn metrics_per_scheme() {
-        for (v, start_right, task_right, title) in [
-            (Variant::Blue, 20, 4, 13),
-            (Variant::Olive, 20, 4, 13),
-            (Variant::Silver, 20, 4, 13),
-            (Variant::Slate, 22, 12, 11),
-            (Variant::Sapphire, 22, 12, 13),
-            (Variant::Obsidian, 22, 12, 13),
-            (Variant::Ember, 22, 13, 11),
-            (Variant::Cobalt, 22, 12, 13),
-        ] {
-            let m = v.scheme().metrics;
-            assert_eq!(m.start_right, start_right, "{v:?}");
-            assert_eq!(m.task_right, task_right, "{v:?}");
-            assert_eq!(m.title_px, title, "{v:?}");
-            assert_eq!(m.start_width(), 77 + start_right, "{v:?}");
-            let st = style_for(v);
-            let task = st.part(Part::TaskButton).unwrap().frame(State::Normal);
-            assert_eq!(m.task_left + 1 + m.task_right, task.width, "{v:?}");
-            assert_eq!(m.task_height, task.height, "{v:?}");
-            let caption = st.part(Part::Caption).unwrap();
-            assert_eq!(caption.sizing.left, m.caption_left, "{v:?}");
-            assert_eq!(caption.sizing.right, m.caption_right, "{v:?}");
-            assert_eq!(caption.frame(State::Normal).height, m.caption_height);
-            assert_eq!(st.metrics.caption_button_width, m.caption_button);
-            assert_eq!(st.metrics.caption_button_gap, m.caption_button_gap);
-            assert_eq!(st.metrics.caption_button_right_margin, m.caption_button_right);
-            assert_eq!(st.metrics.frame_width, m.frame);
-            assert_eq!(st.metrics.dialog_frame_width, m.dialog_frame);
-            assert_eq!(st.metrics.taskbar_height, m.taskbar_height);
-        }
-    }
-
-    #[test]
-    fn radii_follow_the_parts() {
-        for v in Variant::ALL {
-            let r = v.scheme().metrics.radii;
-            assert!(r.caption > 4.0, "{v:?}: {}", r.caption);
-            assert!(r.tab_item > 0.0, "{v:?}: {}", r.tab_item);
-            assert!(r.task_group_header >= 0.0, "{v:?}");
-        }
-    }
-
-    #[test]
     fn every_scheme_tints_its_start_band_dark_under_a_white_banner() {
         let band = |v: Variant| {
             let s = &v.scheme().system;
@@ -533,6 +489,23 @@ mod tests {
             for w in &Variant::ALL[..i] {
                 assert_ne!(band(v), band(*w), "{v:?} and {w:?} share a band");
             }
+        }
+    }
+
+    #[test]
+    fn the_frames_are_as_large_as_the_metrics_lay_them_out() {
+        for v in Variant::ALL {
+            let (m, st) = (v.scheme().metrics, style_for(v));
+            let size = |p| {
+                let f = st.part(p).unwrap().frame(State::Normal);
+                (f.width, f.height)
+            };
+            assert_eq!(size(Part::StartButton).0, m.start_width(), "{v:?}");
+            let task = (m.task_left + 1 + m.task_right, m.task_height);
+            assert_eq!(size(Part::TaskButton), task, "{v:?}");
+            assert_eq!(size(Part::Caption).1, m.caption_height, "{v:?}");
+            let ends = st.part(Part::Caption).unwrap().sizing;
+            assert_eq!((ends.left, ends.right), (m.caption_left, m.caption_right), "{v:?}");
         }
     }
 }

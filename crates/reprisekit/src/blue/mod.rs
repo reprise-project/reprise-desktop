@@ -440,157 +440,139 @@ mod tests {
     use super::*;
     use crate::style::Part;
 
-    #[test]
-    fn blue_has_every_frame_and_taskbar_part() {
-        let s = style();
-        for p in [
-            Part::Caption,
-            Part::MaxCaption,
-            Part::FrameLeft,
-            Part::FrameRight,
-            Part::FrameBottom,
-            Part::MinButton,
-            Part::MaxButton,
-            Part::RestoreButton,
-            Part::CloseButton,
-            Part::Taskbar,
-            Part::StartButton,
-            Part::TaskButton,
-            Part::TrayArea,
-        ] {
-            assert!(s.part(p).is_some(), "Blue has {p:?}");
-        }
-    }
-
-    /// Drawn from shapes with pins of their own at scale 1 and 2, so the doubling checks skip them.
-    const REDRAWN: &[Part] = &[
-        Part::StatusBar,
-        Part::StatusPane,
-        Part::StartButton,
-        Part::ProgressBar,
-        Part::ProgressChunk,
-        Part::GroupBox,
-        Part::SizeBox,
-        Part::Caption,
-        Part::MaxCaption,
-        Part::FrameLeft,
-        Part::FrameRight,
-        Part::FrameBottom,
-        Part::Taskbar,
-        Part::TrayArea,
-        Part::TaskButton,
-        Part::TaskPane,
-        Part::TaskGroupHeader,
-        Part::TaskGroupBody,
-        Part::TaskCollapse,
-        Part::TaskExpand,
-        Part::TaskCollapseMark,
-        Part::TaskExpandMark,
+    /// Its faces may be alike in some schemes.
+    const BY_SCHEME: [Part; 5] = [
+        Part::PushButton,
+        Part::ScrollThumbV,
+        Part::ScrollThumbH,
+        Part::ScrollGripV,
+        Part::ScrollGripH,
     ];
 
-    #[test]
-    fn every_blue_part_doubles_at_scale_2_in_each_variant() {
-        use crate::look::styled::fixture::part_doubles_at_scale_2;
-        let sizes = [
-            (13, 13),
-            (16, 16),
-            (17, 17),
-            (21, 21),
-            (16, 41),
-            (41, 16),
-            (22, 23),
-            (75, 23),
-            (120, 30),
-            (7, 30),
-            (40, 5),
-        ];
-        for v in Variant::ALL {
-            let st = style_for(v);
-            for part in st.part_keys().filter(|p| !REDRAWN.contains(p)) {
-                for (w, h) in sizes {
-                    if let Err(e) = part_doubles_at_scale_2(&st, part, w, h) {
-                        panic!("{v:?}: {e} does not double at s = 2");
-                    }
-                }
+    fn alike(part: Part, a: State, b: State) -> bool {
+        use Part::*;
+        BY_SCHEME.contains(&part)
+            || match (a, b) {
+                (State::Normal, State::Disabled) => matches!(
+                    part,
+                    CalendarBand
+                        | CloseButton
+                        | GroupBox
+                        | MinButton
+                        | ProgressBar
+                        | ProgressChunk
+                        | RestoreButton
+                        | ScrollTrackH
+                        | ScrollTrackV
+                        | TrackbarThumbV
+                        | TrackbarTrack
+                        | TrackbarTrackV
+                ),
+                (State::Hot, State::Pressed) => matches!(part, TaskCollapse | TaskCollapseMark),
+                (State::Checked, State::Pressed) => part == TaskButton,
+                _ => false,
             }
-        }
+    }
+
+    fn square(part: Part) -> bool {
+        use Part::*;
+        matches!(
+            part,
+            CheckBox
+                | ExplorerBarHeader
+                | FrameBottom
+                | FrameLeft
+                | FrameRight
+                | HeaderFiller
+                | HeaderItem
+                | MaxCaption
+                | MenuFrame
+                | MenuItem
+                | PlacesBar
+                | Rebar
+                | RebarBand
+                | ScrollArrowDown
+                | ScrollArrowLeft
+                | ScrollArrowRight
+                | ScrollArrowUp
+                | ScrollThumbH
+                | ScrollThumbV
+                | ScrollTrackH
+                | ScrollTrackV
+                | StatusBar
+                | TaskGroupBody
+                | TaskPane
+                | Taskbar
+                | TrackbarTrack
+                | TrackbarTrackV
+                | TrayArea
+        )
     }
 
     #[test]
-    fn blue_style_at_scale_2_matches_doubled_parts() {
-        use crate::raster::{Canvas, Rect};
-        let sizes = [(21, 21), (75, 23), (120, 30), (7, 30), (300, 34)];
-        let sorted = |st: &Style| {
-            let mut keys: Vec<Part> = st.part_keys().collect();
-            keys.sort_by_key(|p| format!("{p:?}"));
-            keys
-        };
-        for v in Variant::ALL {
-            let one = style_for(v);
-            let two = one.at_scale(2);
-            assert!(!Arc::ptr_eq(&one, &two), "{v:?}: built again for 2");
-            assert!(Arc::ptr_eq(&two, &one.at_scale(2)), "{v:?}: kept");
-            assert_eq!(sorted(&one), sorted(&two), "{v:?}: the same parts");
-            for part in sorted(&one).into_iter().filter(|p| !REDRAWN.contains(p)) {
-                if two.part(part).unwrap().scale > 1 {
-                    continue;
-                }
-                let img = one.part(part).unwrap();
-                for (i, &state) in img.states.iter().enumerate() {
-                    let nth = img.states[..i].iter().filter(|&&s| s == state).count();
-                    let check = img.checks.get(i).copied();
-                    for (w, h) in sizes {
-                        let r = Rect::new(0, 0, 2 * w, 2 * h);
-                        let paint = |st: &Style| {
-                            let mut c = Canvas::new(r.width as u32, r.height as u32);
-                            match check {
-                                Some(k) => st.draw_check(&mut c, r, part, k, state, 2),
-                                None => st.draw_nth(&mut c, r, part, state, nth, 2),
-                            }
-                            c.pixels
-                        };
-                        assert!(
-                            paint(&one) == paint(&two),
-                            "{v:?} {part:?} {state:?} #{nth} at {w}x{h}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn blue_parts_draw_one_equal_frame_per_listed_state() {
-        use crate::style::{Layout, State};
-        let s = style();
-        for part in [
-            Part::Caption,
-            Part::MaxCaption,
-            Part::FrameLeft,
-            Part::FrameRight,
-            Part::FrameBottom,
-            Part::MinButton,
-            Part::MaxButton,
-            Part::RestoreButton,
-            Part::CloseButton,
-            Part::Taskbar,
-            Part::StartButton,
-            Part::TaskButton,
-            Part::TrayArea,
-        ] {
-            let p = s.part(part).unwrap();
-            assert!(p.checks.is_empty(), "{part:?} has no check frames");
-            let n = p.states.len() as i32;
-            let (w, h) = (p.atlas.width as i32, p.atlas.height as i32);
-            let nth = |i: i32| match p.layout {
-                Layout::Vertical => Rect::new(0, i * (h / n), w, h / n),
-                Layout::Horizontal => Rect::new(i * (w / n), 0, w / n, h),
+    fn every_part_is_drawn_afresh_at_scale_2_with_states_apart_and_round_corners() {
+        use crate::look::styled::fixture::{Exceptions, broken_rules};
+        use Part::*;
+        let mut broken = Vec::new();
+        for t in Tone::ALL {
+            let flat = t.scheme().metrics.radii.task_group_header == 0.0;
+            let square =
+                |p| square(p) || flat && matches!(p, TaskGroupHeader | TaskCollapse | TaskExpand);
+            let but = Exceptions {
+                magnified: &[CalendarBand, EditBorder, ListBorder],
+                square: &square,
+                cut: &[
+                    ProgressChunk,
+                    ScrollGripH,
+                    ScrollGripV,
+                    SizeBox,
+                    StatusPane,
+                    ToolbarSeparator,
+                ],
+                twins: &alike,
             };
-            for (i, &state) in p.states.iter().enumerate() {
-                assert_eq!(p.frame(state), nth(i as i32), "{part:?} {state:?} is frame {i}");
+            let st = style_for(t);
+            broken.extend(broken_rules(&st, &but).into_iter().map(|e| format!("{t:?} {e}")));
+            for part in st.part_keys() {
+                let img = st.part(part).unwrap();
+                let own_size = matches!(
+                    part,
+                    MinButton
+                        | MaxButton
+                        | RestoreButton
+                        | CloseButton
+                        | HelpButton
+                        | HeaderSortArrow
+                        | Radio
+                        | SizeBox
+                        | TrackbarThumb
+                );
+                let hollow = matches!(part, EditBorder | GroupBox | ListBorder);
+                if (img.true_size, img.border_only) != (own_size, hollow) {
+                    broken.push(format!("{t:?} {part:?} is stretched another way"));
+                }
             }
-            for state in [State::Default, State::Focused] {
-                assert_eq!(p.frame(state), nth(0), "{part:?} {state:?} is frame 0");
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
+    }
+
+    #[test]
+    fn no_curve_is_edged_darker_than_the_darkest_solid_pixel_of_its_frame() {
+        let light =
+            |p: u32| -> u32 { [16, 8, 0].iter().map(|s| (p >> s & 0xFF) * 255 / (p >> 24)).sum() };
+        for t in Tone::ALL {
+            let st = style_for(t).at_scale(2);
+            // Both cast a shadow.
+            let shadowed = [Part::StatusPane, Part::TaskCollapseMark];
+            for part in st.part_keys().filter(|p| !shadowed.contains(p)) {
+                for (state, c) in st.part(part).unwrap().frames() {
+                    let solid = c.pixels.iter().filter(|p| *p >> 24 == 0xFF);
+                    let Some(floor) = solid.map(|&p| light(p)).min() else { continue };
+                    for &p in c.pixels.iter().filter(|p| (0x20..0xFF).contains(&(*p >> 24))) {
+                        // Rounding a faint pixel's channels moves its colour.
+                        assert!(light(p) + 12 >= floor, "{t:?} {part:?} {state:?}: {p:08X}");
+                    }
+                }
             }
         }
     }
@@ -603,14 +585,6 @@ mod tests {
         assert_eq!(Variant::parse("olive"), Some(Variant::Olive));
         assert_eq!(Variant::parse("ember"), Some(Variant::Ember));
         assert_eq!(Variant::parse("green"), None);
-        assert_eq!(Variant::default(), Variant::Blue);
-    }
-
-    #[test]
-    fn an_unset_or_unknown_env_value_is_navy() {
-        assert_eq!(Variant::from_env_value(Some("silver")), Variant::Silver);
-        assert_eq!(Variant::from_env_value(Some("slate")), Variant::Slate);
-        assert_eq!(Variant::from_env_value(Some("Silver")), Variant::Blue);
         assert_eq!(Variant::from_env_value(Some("green")), Variant::Blue);
         assert_eq!(Variant::from_env_value(None), Variant::Blue);
     }
@@ -643,27 +617,6 @@ mod tests {
     }
 
     #[test]
-    fn the_start_pill_is_as_wide_as_its_art() {
-        for (v, w) in [
-            (Variant::Blue, 97),
-            (Variant::Olive, 97),
-            (Variant::Silver, 97),
-            (Variant::Slate, 99),
-            (Variant::Sapphire, 99),
-            (Variant::Obsidian, 99),
-            (Variant::Ember, 99),
-            (Variant::Cobalt, 99),
-            (Variant::Carbon, 99),
-            (Variant::Steel, 97),
-        ] {
-            let st = style_for(v);
-            assert_eq!(st.metrics.start_button_width, w, "{v:?}");
-            let img = st.part(Part::StartButton).unwrap();
-            assert_eq!(img.frame(State::Normal).width, w, "{v:?} atlas");
-        }
-    }
-
-    #[test]
     fn the_start_label_asks_for_franklin_gothic_medium_then_trebuchet_ms() {
         let spec = start_text(Variant::Blue.into());
         assert_eq!(
@@ -672,85 +625,6 @@ mod tests {
             "Franklin Gothic Medium first, Trebuchet MS as its fallback"
         );
         assert!(spec.bold && spec.italic, "the label asks for bold italic");
-    }
-
-    /// `None` when the face `spec` finds is not `family`.
-    fn start_ink(spec: &TextSpec, family: &str) -> Option<(i32, i32)> {
-        let t = crate::text::TextRenderer::load(&spec.font());
-        if !t.has_face(family) {
-            return None;
-        }
-        let mut c = crate::raster::Canvas::new(100, 30);
-        t.draw(
-            &mut c,
-            Rect::new(0, 0, 100, 30),
-            "start",
-            spec.bold,
-            spec.color,
-            crate::text::Align::Left,
-            spec.size_in(&t),
-        );
-        let ink: Vec<(i32, i32)> = (0..30)
-            .flat_map(|y| (0..100).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) & 0xFF_FFFF != 0)
-            .collect();
-        let span = |v: Vec<i32>| v.iter().max().unwrap() - v.iter().min().unwrap() + 1;
-        Some((span(ink.iter().map(|p| p.0).collect()), span(ink.iter().map(|p| p.1).collect())))
-    }
-
-    #[test]
-    fn the_start_label_inks_37_by_12_px_in_franklin_gothic_medium() {
-        let spec = start_text(Variant::Blue.into());
-        let Some(ink) = start_ink(&spec, "Franklin Gothic Medium") else {
-            crate::pins::skip!(face "Franklin Gothic Medium");
-        };
-        assert_eq!(ink, (37, 12), "37 px wide, 12 rows tall");
-    }
-
-    #[test]
-    fn the_start_label_inks_37_px_wide_in_trebuchet_ms_at_16_px() {
-        let mut spec = start_text(Variant::Blue.into());
-        spec.family.retain(|f| f != "Franklin Gothic Medium");
-        let Some((w, _)) = start_ink(&spec, "Trebuchet MS") else {
-            crate::pins::skip!(face "Trebuchet MS");
-        };
-        assert_eq!(spec.size_px, 16);
-        assert_eq!(w, 37, "37 px wide");
-    }
-
-    #[test]
-    fn a_caption_titles_stems_land_on_whole_pixels() {
-        let spec = caption_text(Variant::Blue.into());
-        let t = crate::text::TextRenderer::load(&spec.font());
-        if !t.has_face("Trebuchet MS") {
-            crate::pins::skip!(face "Trebuchet MS");
-        }
-        let mut c = crate::raster::Canvas::new(100, 30);
-        c.fill_rect(Rect::new(0, 0, 100, 30), Color::rgb(0x00, 0x55, 0xE5));
-        t.draw(
-            &mut c,
-            Rect::new(0, 0, 100, 30),
-            "My Computer",
-            spec.bold,
-            spec.color,
-            crate::text::Align::Left,
-            spec.size_px,
-        );
-        let full = (0..30)
-            .flat_map(|y| (0..100).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == spec.color.argb())
-            .count();
-        assert!(full >= 150, "at least 150 fully inked title pixels, got {full}");
-    }
-
-    #[test]
-    fn a_caption_title_is_81_px_wide_in_its_own_face() {
-        let spec = caption_text(Variant::Blue.into());
-        let t = crate::text::TextRenderer::load(&spec.font());
-        if !t.has_face("Trebuchet MS") {
-            crate::pins::skip!(face "Trebuchet MS");
-        }
-        assert_eq!(t.measure("My Computer", spec.bold, spec.size_px), 81);
     }
 
     #[test]

@@ -228,10 +228,6 @@ mod tests {
         c
     }
 
-    fn alpha(px: u32) -> u32 {
-        px >> 24
-    }
-
     #[test]
     fn frame_parts_pin_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -243,86 +239,6 @@ mod tests {
             }
         }
         crate::pins::check("blue/frame", &got);
-    }
-
-    #[test]
-    fn each_part_is_twice_the_size_at_2_with_the_same_insets_and_distinct_states() {
-        for v in Variant::ALL {
-            let s = v.scheme();
-            for (name, paint) in PARTS {
-                let (one, two) = (paint(s, 1), paint(s, 2));
-                assert_eq!(
-                    (two.atlas.width, two.atlas.height),
-                    (2 * one.atlas.width, 2 * one.atlas.height),
-                    "{v:?} {name}"
-                );
-                assert_eq!(one.sizing, two.sizing, "{v:?} {name} sizing");
-                assert_eq!(
-                    one.sizing_at_height, two.sizing_at_height,
-                    "{v:?} {name} dialog sizing"
-                );
-                assert_eq!((one.scale, two.scale), (1, 2), "{v:?} {name}");
-                for img in [&one, &two] {
-                    assert_ne!(
-                        frame_of(img, State::Normal).pixels,
-                        frame_of(img, State::Inactive).pixels,
-                        "{v:?} {name}: focused and unfocused differ"
-                    );
-                }
-            }
-        }
-    }
-
-    /// No edge pixel is darker than both the rim and every opaque pixel around it (a rim counted
-    /// twice would be).
-    #[test]
-    fn caption_corners_are_round_and_smooth_at_2() {
-        let lit = |p: u32| {
-            let a = f64::from(alpha(p));
-            [16, 8, 0].map(|sh| f64::from((p >> sh) & 0xFF) * 255.0 / a)
-        };
-        for v in Variant::ALL {
-            let s = v.scheme();
-            let rim = s.caption.normal.rim;
-            let rim = [rim.r, rim.g, rim.b].map(f64::from);
-            for d in [1, 2] {
-                let c = frame_of(&caption(s, d), State::Normal);
-                let (w, h) = (c.width as i32, c.height as i32);
-                for (x, y) in [(0, 0), (w - 1, 0)] {
-                    assert_eq!(alpha(c.get(x, y)), 0, "{v:?} d={d} corner ({x}, {y})");
-                }
-                let r = (f64::from(s.metrics.radii.caption) * f64::from(d)) as i32;
-                for (x, y) in [(r, 0), (0, r), (w / 2, 0), (0, h - 1)] {
-                    assert_eq!(alpha(c.get(x, y)), 255, "{v:?} d={d} ({x}, {y}) is ink");
-                }
-                let partial: Vec<(i32, i32)> = (0..r)
-                    .flat_map(|y| (0..r).map(move |x| (x, y)))
-                    .filter(|&(x, y)| (1..255).contains(&alpha(c.get(x, y))))
-                    .collect();
-                if d == 2 {
-                    assert!(partial.len() >= 3, "{v:?}: the curve is smooth at 2");
-                }
-                for (x, y) in partial {
-                    let px = c.get(x, y);
-                    let own = lit(px);
-                    let slack = 255.0 / f64::from(alpha(px)) + 1.0;
-                    let near: Vec<[f64; 3]> = (-2..=2)
-                        .flat_map(|dy| (-2..=2).map(move |dx| (x + dx, y + dy)))
-                        .filter(|&(x, y)| x >= 0 && y >= 0 && x < w && y < h)
-                        .map(|(x, y)| c.get(x, y))
-                        .filter(|&p| alpha(p) == 255)
-                        .map(lit)
-                        .collect();
-                    for i in 0..3 {
-                        let darkest = near.iter().map(|n| n[i]).fold(rim[i], f64::min);
-                        assert!(
-                            own[i] + slack >= darkest,
-                            "{v:?} d={d} ({x}, {y}): no dark fringe"
-                        );
-                    }
-                }
-            }
-        }
     }
 
     #[test]

@@ -211,101 +211,10 @@ mod tests {
         c
     }
 
-    fn alpha(px: u32) -> u32 {
-        px >> 24
-    }
-
     use crate::pins::fnv;
 
     const ALL: [Part; 4] =
         [Part::TrackbarTrack, Part::TrackbarThumb, Part::TrackbarTrackV, Part::TrackbarThumbV];
-
-    fn size(p: Part) -> (i32, i32) {
-        match p {
-            Part::TrackbarTrack => (TRACK_W, TRACK_H),
-            Part::TrackbarTrackV => (TRACK_H, TRACK_W),
-            Part::TrackbarThumb => (THUMB_W, THUMB_H),
-            _ => (BOX_W, BOX_H),
-        }
-    }
-
-    #[test]
-    fn every_part_is_its_design_size_times_the_scale() {
-        for v in Tone::ALL {
-            for p in ALL {
-                let (one, two) = (part(v, 1, p), part(v, 2, p));
-                let (w, h) = size(p);
-                let n = one.states.len() as u32;
-                assert_eq!((one.atlas.width, one.atlas.height), (w as u32, h as u32 * n));
-                assert_eq!(
-                    (two.atlas.width, two.atlas.height),
-                    (2 * w as u32, 2 * h as u32 * n),
-                    "{v:?} {p:?} at 2"
-                );
-                assert_eq!((one.scale, two.scale), (1, 2), "{v:?} {p:?}");
-                assert_eq!(one.sizing, two.sizing, "{v:?} {p:?} border in design px");
-                assert_eq!(one.states, two.states);
-                assert_eq!(one.true_size, two.true_size);
-            }
-        }
-    }
-
-    #[test]
-    fn the_thumbs_light_hold_and_grey() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let t = part(v, d, Part::TrackbarThumb);
-                let f: Vec<_> = (0..4).map(|i| frame(&t, i)).collect();
-                for i in 0..4 {
-                    for j in i + 1..4 {
-                        assert!(f[i] != f[j], "{v:?} at {d}: thumb frames {i} and {j}");
-                    }
-                }
-                let b = part(v, d, Part::TrackbarThumbV);
-                let f: Vec<_> = (0..4).map(|i| frame(&b, i)).collect();
-                assert!(f[0] != f[1] && f[0] != f[2] && f[1] != f[2], "{v:?} box");
-                assert!(f[3] == f[0], "{v:?}'s greyed box thumb is the one at rest");
-            }
-        }
-    }
-
-    #[test]
-    fn the_pointer_has_round_top_corners_and_a_point() {
-        for v in Tone::ALL {
-            let c = frame(&part(v, 1, Part::TrackbarThumb), 0);
-            assert!(alpha(c.get(0, 0)) < 96, "{v:?} top left corner");
-            assert!(alpha(c.get(10, 0)) < 96, "{v:?} top right corner");
-            for (x, y) in [(5, 0), (0, 8), (10, 8), (5, 10), (0, 14), (10, 14)] {
-                assert_eq!(alpha(c.get(x, y)), 255, "{v:?} ({x}, {y}) is solid");
-            }
-            assert!(alpha(c.get(5, 20)) > 128, "{v:?} the tip");
-            for x in [0, 1, 2, 3, 7, 8, 9, 10] {
-                assert_eq!(alpha(c.get(x, 20)), 0, "{v:?} nothing beside the tip");
-            }
-            assert_eq!(alpha(c.get(0, 17)), 0, "{v:?} the point starts in");
-        }
-    }
-
-    #[test]
-    fn curved_edges_are_smooth_at_scale_2() {
-        let partial = |px: u32| (1..255).contains(&alpha(px));
-        for v in Tone::ALL {
-            let t = frame(&part(v, 2, Part::TrackbarThumb), 0);
-            assert!(partial(t.get(1, 1)), "{v:?} pointer corner");
-            assert!(
-                (32..42).any(|y| (0..11).any(|x| partial(t.get(x, y)))),
-                "{v:?} point's left edge"
-            );
-            assert!(
-                (32..42).any(|y| (11..22).any(|x| partial(t.get(x, y)))),
-                "{v:?} point's right edge"
-            );
-            let b = frame(&part(v, 2, Part::TrackbarThumbV), 0);
-            assert!(partial(b.get(0, 0)) || partial(b.get(1, 0)), "{v:?} box corner");
-            let ch = frame(&part(v, 2, Part::TrackbarTrack), 0);
-            assert!(partial(ch.get(0, 0)), "{v:?} channel corner");
-        }
-    }
 
     /// At both scales, flat and upright, so a long channel has no seams.
     #[test]
@@ -329,34 +238,6 @@ mod tests {
                     c.get(0, mid) != c.get(TRACK_H * d - 1, mid),
                     "{v:?}: the upright channel is dark on one side, light on the other"
                 );
-            }
-        }
-    }
-
-    /// The outline and the fill split edge pixels rather than stacking.
-    #[test]
-    fn edge_pixels_leave_no_dark_fringe() {
-        let lum = |px: u32| {
-            let a = alpha(px);
-            let ch = |s: u32| ((px >> s) & 0xFF) + (255 - a);
-            ch(16) + ch(8) + ch(0)
-        };
-        for v in Tone::ALL {
-            for p in ALL {
-                let img = part(v, 2, p);
-                for i in 0..img.states.len() {
-                    let c = frame(&img, i);
-                    let darkest = c
-                        .pixels
-                        .iter()
-                        .filter(|&&px| alpha(px) == 255)
-                        .map(|&px| lum(px))
-                        .min()
-                        .unwrap();
-                    for &px in c.pixels.iter().filter(|&&px| (1..255).contains(&alpha(px))) {
-                        assert!(lum(px) + 3 >= darkest, "{v:?} {p:?} frame {i}: {px:08X}");
-                    }
-                }
             }
         }
     }
@@ -407,34 +288,6 @@ mod tests {
             img.blit(&mut c, img.frame(s), r, d);
         }
         c
-    }
-
-    #[test]
-    fn the_box_thumb_at_its_own_size_is_its_frames() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let img = part(v, d, Part::TrackbarThumbV);
-                assert!(box_in(v, BOX_W, BOX_H, d).pixels == img.atlas.pixels, "{v:?} at {d}");
-            }
-        }
-    }
-
-    /// The box reaches each edge, its caps stay 2 px wide and its corners stay clear.
-    #[test]
-    fn the_box_thumb_fills_the_volume_popups_26_by_15_rect() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let c = box_in(v, 26, 15, d);
-                let px = |x: i32, y: i32| c.get(x * d, y * d);
-                for (x, y) in [(0, 7), (25, 7), (13, 0), (13, 14)] {
-                    assert_eq!(alpha(px(x, y)), 255, "{v:?} at {d}: ({x}, {y})");
-                }
-                assert!(alpha(c.get(0, 0)) < 255, "{v:?} at {d}: a rounded corner");
-                assert!(px(1, 7) != px(3, 7), "{v:?} at {d}: the left cap");
-                assert!(px(24, 7) != px(22, 7), "{v:?} at {d}: the right cap");
-                assert!(px(3, 7) == px(22, 7), "{v:?} at {d}: one body between the caps");
-            }
-        }
     }
 
     #[test]

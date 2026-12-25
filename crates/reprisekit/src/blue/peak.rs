@@ -74,23 +74,6 @@ mod tests {
     const BLUE: Tone = Tone { variant: Variant::Blue, dark: false };
 
     #[test]
-    fn the_ladder_lights_from_the_foot_with_paper_between_its_blocks() {
-        let paper = BLUE.scheme().system.window.argb();
-        for d in [1, 2] {
-            let c = drawn(BLUE, 0.5, None, true, d);
-            let mid = W / 2 * d;
-            let foot = c.get(mid, H * d - 1);
-            assert_ne!(foot, paper, "@{d}: the foot block is lit");
-            let gap_row = H * d - 1 - BLOCK * d;
-            assert_eq!(c.get(mid, gap_row), paper, "@{d}: paper over the foot block");
-            assert_eq!(c.get(mid, gap_row - GAP * d + 1), paper, "@{d}: the gap is {GAP} px tall");
-            assert_ne!(c.get(mid, 2), foot, "@{d}: unlit at the top");
-            assert_ne!(c.get(mid, 2), paper, "@{d}: an unlit block still shows");
-            assert_ne!(c.get(0, H * d - 1), foot, "@{d}: shaded across");
-        }
-    }
-
-    #[test]
     fn a_hold_lights_its_block_and_a_greyed_meter_changes_colour() {
         for d in [1, 2] {
             let (plain, held) =

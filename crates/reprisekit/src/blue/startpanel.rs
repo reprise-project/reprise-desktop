@@ -512,8 +512,7 @@ mod tests {
             .collect();
         let got: Vec<Vec<u64>> = cases.iter().map(|&(v, d)| hashes(v, d)).collect();
         for h in &got {
-            let mut seen = h.clone();
-            seen.dedup();
+            let seen: std::collections::HashSet<_> = h.iter().collect();
             assert_eq!(seen.len(), STATES.len(), "every state differs");
         }
         assert_ne!(got[0], got[2], "Olive draws its own colours");

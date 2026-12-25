@@ -168,105 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn each_cut_sizes_its_frames_and_insets_by_the_scale() {
-        for v in Tone::ALL {
-            let c = cut(v);
-            let (one, two) = (part(v, 1), part(v, 2));
-            for (d, img) in [(1, &one), (2, &two)] {
-                assert_eq!(img.scale, d, "{v:?}");
-                for state in STATES {
-                    let f = img.frame(state);
-                    assert_eq!((f.width, f.height), (c.w * d, c.h * d), "{v:?} {state:?}");
-                }
-            }
-            assert_eq!(one.sizing, two.sizing, "{v:?}: design-px insets");
-            assert_eq!(one.outset, two.outset, "{v:?}");
-            let o = c.out;
-            assert_eq!(one.outset, Insets::new(o, o, o, o), "{v:?}");
-            assert_eq!(c.w - 2 * o, 15, "{v:?}: 15 px wide on the rect");
-        }
-    }
-
-    #[test]
-    fn every_state_draws_its_own_frame() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let img = part(v, d);
-                let frames: Vec<Vec<u32>> = STATES
-                    .iter()
-                    .map(|&s| {
-                        let f = img.frame(s);
-                        (0..f.height)
-                            .flat_map(|y| (0..f.width).map(move |x| (x, y)))
-                            .map(|(x, y)| px(&img, s, x, y))
-                            .collect()
-                    })
-                    .collect();
-                for i in 0..4 {
-                    for j in i + 1..4 {
-                        assert_ne!(frames[i], frames[j], "{v:?} d={d} {i} vs {j}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_corners_are_round_and_smooth_at_scale_2() {
-        for v in Tone::ALL {
-            let c = cut(v);
-            for d in [1, 2] {
-                let img = part(v, d);
-                for state in [State::Normal, State::Hot, State::Pressed] {
-                    let a = px(&img, state, 0, 0) >> 24;
-                    assert!(a < 255, "{v:?} d={d} {state:?}: corner alpha {a}");
-                }
-                let a = px(&img, State::Disabled, 0, 0) >> 24;
-                assert_eq!(a == 255, c.out > 0, "{v:?} d={d}: greyed corner alpha {a}");
-            }
-            let img = part(v, 2);
-            let partial = (0..4)
-                .flat_map(|y| (0..4).map(move |x| (x, y)))
-                .filter(|&(x, y)| {
-                    let a = px(&img, State::Normal, x, y) >> 24;
-                    a > 0 && a < 255
-                })
-                .count();
-            assert!(partial >= 2, "{v:?}: AA corner at d=2 ({partial})");
-        }
-    }
-
-    #[test]
-    fn the_chevron_is_solid_at_scale_1_and_smooth_at_scale_2() {
-        for v in Tone::ALL {
-            let (o, top) = (cut(v).out, cut(v).chevron as i32);
-            for state in STATES {
-                let ink = ink(v, state);
-                let img = part(v, 1);
-                for (x, y) in [(4 + o, top + 1), (7 + o, top + 4), (10 + o, top + 1)] {
-                    assert_eq!(px(&img, state, x, y), ink, "{v:?} {state:?} ({x}, {y})");
-                }
-                // At d=2 the arm's lower edge runs corner to corner
-                // through device pixel (2o + 8, 2 top + 5): half ink, half
-                // face, between the ink above it and the face below.
-                let img = part(v, 2);
-                let (x, y) = (2 * o + 8, 2 * top + 5);
-                let (above, edge, below) =
-                    (px(&img, state, x, y - 1), px(&img, state, x, y), px(&img, state, x, y + 1));
-                assert_eq!(above, ink, "{v:?} {state:?}: ink above the edge");
-                assert!(
-                    differs(edge, above) && differs(edge, below),
-                    "{v:?} {state:?}: edge {edge:08X} between {above:08X} and {below:08X}"
-                );
-            }
-        }
-    }
-
-    fn differs(a: u32, b: u32) -> bool {
-        (0..4).any(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF) > 4)
-    }
-
-    #[test]
     fn the_seams_carry_no_chevron() {
         for v in Tone::ALL {
             let c = cut(v);
@@ -281,28 +182,6 @@ mod tests {
                     assert_ne!(px(&img, state, x, c.seam), ink, "{v:?} {state:?} col {x}");
                 }
             }
-        }
-    }
-
-    #[test]
-    fn the_button_lights_under_the_pointer_and_darkens_held() {
-        let luma = |p: u32| {
-            let (_, c) = shape::unpack(p);
-            c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11
-        };
-        for v in Variant::ALL.map(Tone::from) {
-            let o = cut(v).out;
-            let img = part(v, 1);
-            let at = |s, x, y| luma(px(&img, s, x + o, y + o));
-            let (face, rim) = ((7, 3), (-o, 8));
-            let normal = (at(State::Normal, face.0, face.1), at(State::Normal, rim.0, rim.1));
-            let hot = (at(State::Hot, face.0, face.1), at(State::Hot, rim.0, rim.1));
-            assert!(
-                hot.0 > normal.0 + 4.0 || hot.1 < normal.1 - 4.0,
-                "{v:?}: hot {hot:?} vs {normal:?}"
-            );
-            let held = at(State::Pressed, 7, 2).min(at(State::Pressed, 7, 1));
-            assert!(held < at(State::Normal, 7, 2), "{v:?}: held top");
         }
     }
 

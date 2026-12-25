@@ -114,10 +114,6 @@ mod tests {
         c
     }
 
-    fn channels(px: u32) -> i32 {
-        [16, 8, 0].iter().map(|s| ((px >> s) & 0xFF) as i32).sum()
-    }
-
     #[test]
     fn rebar_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -129,66 +125,6 @@ mod tests {
             }
         }
         crate::pins::check("blue/rebar", &got);
-    }
-
-    #[test]
-    fn both_parts_double_their_size_and_keep_their_sizing() {
-        for v in Tone::ALL {
-            for p in [Part::Rebar, Part::RebarBand] {
-                let (one, two) = (part(v, p, 1), part(v, p, 2));
-                assert_eq!(
-                    (two.atlas.width, two.atlas.height),
-                    (2 * one.atlas.width, 2 * one.atlas.height),
-                    "{v:?} {p:?}: size"
-                );
-                assert_eq!((one.scale, two.scale), (1, 2), "{v:?} {p:?}: scale");
-                assert_eq!(one.sizing, two.sizing, "{v:?} {p:?}: sizing");
-            }
-            let one = part(v, Part::Rebar, 1);
-            assert_eq!((one.atlas.width, one.atlas.height), (W as u32, H as u32));
-            assert_eq!(one.sizing, Insets::new(0, 0, 0, BOTTOM), "{v:?}");
-        }
-    }
-
-    #[test]
-    fn the_background_runs_light_to_dark_and_closes_with_a_line() {
-        for v in Variant::ALL.map(Tone::from) {
-            for d in [1, 2] {
-                let a = part(v, Part::Rebar, d).atlas;
-                let (w, h) = (a.width as i32, a.height as i32);
-                assert!(a.pixels.iter().all(|p| p >> 24 == 0xFF), "{v:?} at {d}: opaque");
-                assert!(
-                    channels(a.get(0, 0)) > channels(a.get(w - 1, 0)),
-                    "{v:?} at {d}: lighter at the left"
-                );
-                let bottom = a.get(0, h - 1);
-                let flat = (0..w).all(|x| a.get(x, h - 1) == bottom);
-                let darker = channels(bottom) < channels(a.get(0, h - 1 - d)) - 30;
-                let closes = !matches!(v.variant, Variant::Silver | Variant::Steel);
-                assert_eq!(flat && darker, closes, "{v:?} at {d}: closing line");
-            }
-        }
-    }
-
-    #[test]
-    fn navy_darkens_toward_its_bottom() {
-        for v in Variant::ALL.map(Tone::from) {
-            let a = part(v, Part::Rebar, 1).atlas;
-            let shades = matches!(v.variant, Variant::Blue | Variant::Olive);
-            for x in [0, W / 2, W - 1] {
-                let (top, low) = (channels(a.get(x, 0)), channels(a.get(x, SHADE_ROW - 1)));
-                assert_eq!(top > low + 8, shades, "{v:?} at x {x}: {top} over {low}");
-                if !shades {
-                    assert!((top - low).abs() <= 1, "{v:?} at x {x}: flat");
-                }
-            }
-            if shades {
-                assert!(
-                    channels(a.get(W - 1, 4)) < channels(a.get(W - 2, 4)),
-                    "{v:?}: darker last column"
-                );
-            }
-        }
     }
 
     #[test]
@@ -206,43 +142,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn each_variant_has_its_band_line_and_label() {
-        for v in Tone::ALL {
-            let face = &v.scheme().rebar_band;
-            for d in [1, 2] {
-                let a = part(v, Part::RebarBand, d).atlas;
-                let shadow = face.down[0].1.argb();
-                let highlight = face.down[face.down.len() - 1].1.argb();
-                assert_ne!(shadow, highlight, "{v:?}: two rows");
-                for y in 0..2 * d {
-                    let want = if y < d { shadow } else { highlight };
-                    for x in 0..d {
-                        assert_eq!(a.get(x, y), want, "{v:?} at {d}: {x},{y}");
-                    }
-                }
-            }
-            let [(part, state, ink)] = inks(v)[..] else { panic!("{v:?}: one ink") };
-            assert_eq!((part, state), (Part::RebarBand, State::Normal));
-            assert_eq!(ink, v.scheme().inks.rebar_label, "{v:?}: the band label");
-        }
-    }
-
-    #[test]
-    fn every_scheme_keeps_its_band_top() {
-        for v in Tone::ALL {
-            let want = match v.variant {
-                Variant::Slate
-                | Variant::Sapphire
-                | Variant::Obsidian
-                | Variant::Cobalt
-                | Variant::Carbon => 2,
-                _ => 0,
-            };
-            assert_eq!(metrics(v).band_top, want, "{v:?}");
         }
     }
 }

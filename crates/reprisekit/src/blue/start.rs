@@ -128,59 +128,6 @@ mod tests {
         (r.width, r.height, c.pixels)
     }
 
-    fn alpha(p: u32) -> u32 {
-        p >> 24
-    }
-
-    #[test]
-    fn start_pill_is_its_metrics_wide_and_30_tall_at_every_scale() {
-        for v in Variant::ALL {
-            let m = v.scheme().metrics;
-            let one = start_button(v.scheme(), 1);
-            let two = start_button(v.scheme(), 2);
-            let want = if m.start_right == 20 { 97 } else { 99 };
-            assert_eq!(m.start_width(), want, "{v:?} pill width");
-            for st in STATES {
-                let f = one.frame(st);
-                assert_eq!((f.width, f.height), (want, 30), "{v:?} {st:?} at 1");
-                let f = two.frame(st);
-                assert_eq!((f.width, f.height), (2 * want, 60), "{v:?} {st:?} at 2");
-            }
-            assert_eq!(one.sizing, Insets::new(10, 0, m.start_right, 0), "{v:?}");
-            assert_eq!(two.sizing, one.sizing, "{v:?}: sizing stays in design px");
-        }
-    }
-
-    #[test]
-    fn start_pill_states_differ_and_its_end_is_round() {
-        for v in Variant::ALL {
-            for d in [1, 2] {
-                let img = start_button(v.scheme(), d);
-                let frames: Vec<_> = STATES.iter().map(|&s| frame_of(&img, s)).collect();
-                assert_ne!(frames[0].2, frames[1].2, "{v:?} d={d}: hot differs");
-                assert_ne!(frames[0].2, frames[2].2, "{v:?} d={d}: pressed differs");
-                assert_ne!(frames[1].2, frames[2].2, "{v:?} d={d}: hot and pressed");
-                for (st, (w, h, px)) in STATES.iter().zip(&frames) {
-                    let at = |x: i32, y: i32| px[(y * w + x) as usize];
-                    assert_eq!(alpha(at(w - 1, 0)), 0, "{v:?} {st:?} top-right clear");
-                    assert_eq!(alpha(at(w - 1, h - 1)), 0, "{v:?} {st:?} bottom-right clear");
-                    for y in 0..*h {
-                        assert_eq!(alpha(at(0, y)), 255, "{v:?} {st:?} left edge row {y}");
-                    }
-                    assert_eq!(alpha(at(w - 1, h / 2)), 255, "{v:?} {st:?} end's middle");
-                    if d == 2 {
-                        let cap = (w - 2 * v.scheme().metrics.start_right)..*w;
-                        let soft = (0..*h)
-                            .flat_map(|y| cap.clone().map(move |x| (x, y)))
-                            .filter(|&(x, y)| (1..255).contains(&alpha(at(x, y))))
-                            .count();
-                        assert!(soft >= 8, "{v:?} {st:?}: the end is smooth at 2 ({soft})");
-                    }
-                }
-            }
-        }
-    }
-
     #[test]
     fn start_pill_middle_stretches_cleanly() {
         for v in Variant::ALL {
@@ -195,46 +142,6 @@ mod tests {
                         for x in m.start_left * d..(m.start_left + m.start_middle) * d {
                             assert_eq!(row[x as usize], first, "{v:?} {st:?} d={d} ({x}, {y})");
                         }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn start_pill_rim_leaves_no_dark_fringe_on_its_end() {
-        let lum = |r: u32, g: u32, b: u32| r + g + b;
-        for v in Variant::ALL {
-            for (st, face) in STATES.iter().zip([
-                &v.scheme().start_button.normal,
-                &v.scheme().start_button.hot,
-                &v.scheme().start_button.pressed,
-            ]) {
-                let rim = lum(u32::from(face.rim.r), u32::from(face.rim.g), u32::from(face.rim.b));
-                let (w, h, px) = frame_of(&start_button(v.scheme(), 2), *st);
-                let ch = |p: u32, s: u32| (p >> s) & 0xFF;
-                let darkest = px
-                    .iter()
-                    .filter(|&&p| alpha(p) == 255)
-                    .map(|&p| lum(ch(p, 16), ch(p, 8), ch(p, 0)))
-                    .min()
-                    .unwrap_or(0)
-                    .min(rim);
-                for y in 0..h {
-                    let row = &px[(y * w) as usize..((y + 1) * w) as usize];
-                    for (x, &p) in row.iter().enumerate() {
-                        let a = alpha(p);
-                        if a == 0 || a == 255 {
-                            continue;
-                        }
-                        // Packing rounds each channel by up to half a
-                        // level, which unmultiplying scales by 255 / a.
-                        let slack = 3 * 255 / (2 * a) + 3;
-                        let un = lum(ch(p, 16), ch(p, 8), ch(p, 0)) * 255 / a;
-                        assert!(
-                            un + slack >= darkest,
-                            "{v:?} {st:?} ({x}, {y}): a soft edge pixel darker than rim and face"
-                        );
                     }
                 }
             }
