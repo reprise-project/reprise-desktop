@@ -16,27 +16,22 @@ Each scheme maps a well-known editor palette onto the system colours:
   background    the theme's darkest surface, for the desktop
   info_bk       a lifted surface for tooltips
   hot_light     the lighter accent, for links on the face
-  menu_hilight / menu_bar  the accent and the surface, as a flat menu's lit
-                row and bar would take them (Classic menus draw `hilight`
-                and `button_face` and never read these)
+`shared` in schemes.rs gives the colours that every Classic scheme repeats.
 """
 import re
 
 FIELDS = [
     "active_title", "gradient_active_title", "inactive_title",
     "gradient_inactive_title", "title_text", "inactive_title_text",
-    "button_face", "button_hilight", "button_light", "button_shadow",
-    "button_dk_shadow", "button_text", "background", "window",
-    "window_frame", "window_text", "hilight", "hilight_text", "gray_text",
-    "menu", "menu_text", "menu_band", "menu_band_top", "gradient_menu_band",
-    "menu_band_text", "desktop_text", "info_bk", "info_text", "hot_light",
-    "menu_hilight", "menu_bar",
+    "button_face", "button_hilight", "button_shadow", "button_dk_shadow",
+    "button_text", "background", "window", "window_frame", "hilight",
+    "hilight_text", "gray_text", "menu_band", "gradient_menu_band",
+    "menu_band_text", "desktop_text", "info_bk", "hot_light",
 ]
 
 
 def scheme(name, *, fg, fg_dim, comment, base, surface, lift, shadow, dark,
-           accent, accent2, accent_text, inactive, inactive2, info=None,
-           frame=None):
+           accent, accent2, accent_text, inactive, inactive2, info=None):
     """fg: text. base: window. surface: face/menu. lift: bevel highlight.
     shadow/dark: bevel shadows (shadow doubles as the desktop, dark as the frame).
     accent -> accent2: caption gradient and Start band; accent_text on it."""
@@ -50,29 +45,21 @@ def scheme(name, *, fg, fg_dim, comment, base, surface, lift, shadow, dark,
         "inactive_title_text": fg_dim,
         "button_face": surface,
         "button_hilight": lift,
-        "button_light": surface,
         "button_shadow": shadow,
         "button_dk_shadow": dark,
         "button_text": fg,
         "background": shadow,
         "window": base,
-        "window_frame": frame or dark,
-        "window_text": fg,
+        "window_frame": dark,
         "hilight": accent,
         "hilight_text": accent_text,
         "gray_text": comment,
-        "menu": surface,
-        "menu_text": fg,
         "menu_band": accent,
-        "menu_band_top": dark,
         "gradient_menu_band": accent2,
         "menu_band_text": accent_text,
         "desktop_text": fg,
         "info_bk": info or lift,
-        "info_text": fg,
         "hot_light": accent2,
-        "menu_hilight": accent,
-        "menu_bar": surface,
     }
 
 
@@ -163,11 +150,11 @@ SCHEMES = [
 
 
 def entry(name, cols):
-    lines = [f'    (\n        "{name}",\n        ColorScheme {{']
+    lines = [f'    (\n        "{name}",\n        shared(ColorScheme {{']
     for f in FIELDS:
         r, g, b = rgb(cols[f])
         lines.append(f"            {f}: Color::rgb({r}, {g}, {b}),")
-    lines.append("        },\n    ),")
+    lines.append("            ..ColorScheme::DEFAULT\n        }),\n    ),")
     return "\n".join(lines)
 
 
