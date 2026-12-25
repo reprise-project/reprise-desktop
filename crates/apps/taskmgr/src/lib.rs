@@ -1056,9 +1056,7 @@ impl TaskMgr {
                     elevated::Failure::NotAllowed => {
                         Some(reprisekit::kit_tr!("polkit-not-allowed"))
                     }
-                    elevated::Failure::NoPkexec(why)
-                    | elevated::Failure::NoGreeting(why)
-                    | elevated::Failure::Other(why) => {
+                    elevated::Failure::NotRun(why) | elevated::Failure::Other(why) => {
                         log::warn!("no details helper: {why}");
                         Some(tr!("all-details-failed"))
                     }

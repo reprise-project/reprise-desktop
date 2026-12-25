@@ -37,11 +37,10 @@ const REPLY_WAIT: Duration =
 
 #[derive(Debug)]
 pub enum Failure {
-    NoPkexec(String),
+    /// Nothing was signalled: pkexec did not start, or the helper ended before its greeting.
+    NotRun(String),
     Dismissed,
     NotAllowed,
-    /// The helper exited 1 or 2 without greeting, so it signalled nothing.
-    NoGreeting(String),
     Other(String),
 }
 
@@ -76,7 +75,7 @@ impl Helper {
             launch(cmd)
         });
         let (conn, mut child) =
-            started.map_err(|e| Failure::NoPkexec(format!("{}: {e}", pkexec::PATH)))?;
+            started.map_err(|e| Failure::NotRun(format!("{}: {e}", pkexec::PATH)))?;
         match Helper::over(conn) {
             Ok(mut h) => {
                 h.child = Some(child);
@@ -584,9 +583,9 @@ fn failure(code: Option<i32>, e: io::Error) -> Failure {
         Some(pkexec::DISMISSED) => Failure::Dismissed,
         Some(pkexec::FAILED) => Failure::NotAllowed,
         Some(1) if e.kind() == io::ErrorKind::UnexpectedEof => {
-            Failure::NoGreeting("the helper could not confine itself (exit 1)".into())
+            Failure::NotRun("the helper could not confine itself (exit 1)".into())
         }
-        Some(2) if e.kind() == io::ErrorKind::UnexpectedEof => Failure::NoGreeting(
+        Some(2) if e.kind() == io::ErrorKind::UnexpectedEof => Failure::NotRun(
             "the helper refused its command line (exit 2); an installed helper of another \
              version than Task Manager's does"
                 .into(),
@@ -610,7 +609,7 @@ fn outcome(ends: &Ends, came: Result<Vec<io::Result<Ended>>, Failure>) -> Option
             log::info!("End Process {pids:?}: not allowed");
             return all(false);
         }
-        Err(Failure::NoPkexec(why) | Failure::NoGreeting(why)) => {
+        Err(Failure::NotRun(why)) => {
             log::warn!("End Process {pids:?}: {why}");
             return all(false);
         }
@@ -1059,7 +1058,7 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(exited(127, unsaid()), Some(vec![false; 3]), "not allowed");
-        assert_eq!(came(Err(Failure::NoPkexec("pkexec: not found".into()))), Some(vec![false; 3]));
+        assert_eq!(came(Err(Failure::NotRun("pkexec: not found".into()))), Some(vec![false; 3]));
         assert_eq!(exited(126, unsaid()), None, "dismissed");
     }
 
