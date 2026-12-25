@@ -422,9 +422,9 @@ fn run_now_starts_the_timers_unit() {
     let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
-        act(&conn, &Cmd::Run("backup.service".into())).await.unwrap();
+        run_now(&conn, "backup.service").await.unwrap();
         assert_eq!(*lock(&calls), ["StartUnit backup.service replace"]);
-        let refused = act(&conn, &Cmd::Run("refused.service".into())).await;
+        let refused = run_now(&conn, "refused.service").await;
         assert_eq!(
             refused.as_ref().map_err(told),
             Err("Interactive authentication required.".to_string())

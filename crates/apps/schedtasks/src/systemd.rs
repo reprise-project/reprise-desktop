@@ -192,7 +192,11 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                 Cmd::Turn { timer, file_state, .. } => {
                     reprisebus::wait(enable(&conn, folders.as_ref(), timer, file_state))
                 }
-                cmd => reprisebus::wait(act(&conn, cmd)),
+                Cmd::Run(service) => reprisebus::wait(run_now(&conn, service)),
+                Cmd::Stop(service) => {
+                    reprisebus::wait(call(&conn, "StopUnit", &(service, "replace"))).map(drop)
+                }
+                Cmd::Refresh | Cmd::Output(_) | Cmd::End => continue,
             };
             if let Err(e) = done {
                 // Not the whole command: a task's arguments may hold a password.
@@ -405,26 +409,10 @@ fn command(exec: &Props) -> String {
         .join("\n")
 }
 
-/// Run Now on a service that is not running forgets its runs this boot ([`forget_runs`]), so it
-/// runs.
-pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
-    match cmd {
-        Cmd::Refresh
-        | Cmd::Output(_)
-        | Cmd::Create { .. }
-        | Cmd::Edit { .. }
-        | Cmd::Delete(_)
-        | Cmd::Turn { .. }
-        | Cmd::End => {}
-        Cmd::Run(service) => {
-            forget_runs(conn, service, true).await;
-            call(conn, "StartUnit", &(service, "replace")).await?;
-        }
-        Cmd::Stop(service) => {
-            call(conn, "StopUnit", &(service, "replace")).await?;
-        }
-    }
-    Ok(())
+/// A service that is not running forgets its runs this boot ([`forget_runs`]), so it runs.
+async fn run_now(conn: &Connection, service: &str) -> zbus::Result<()> {
+    forget_runs(conn, service, true).await;
+    call(conn, "StartUnit", &(service, "replace")).await.map(drop)
 }
 
 /// A log-on task New Task made starts under a [`units::Hold`], to run at the next log on and not
