@@ -815,6 +815,8 @@ impl State {
     }
 
     fn activate_by_bus(&mut self, w: WindowId) {
+        // The menu whose row asked for this may still hold the keyboard.
+        crate::popupgrab::dismiss(self);
         match self.focused != Some(w) && self.held_under_prompt(w) {
             true => self.wait_under_prompt(w),
             false => self.activate_listed(w),
