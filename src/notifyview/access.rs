@@ -15,7 +15,7 @@ use super::stack::Item;
 /// Its first tree goes out as the bare root (`access::staged`), so the alert is announced.
 pub fn access(state: &State) -> reprisekit::access::Tree {
     use reprisekit::access::{ROOT, accesskit::Role};
-    let name = tr!("notify-balloons-name");
+    let name = tr!("notify-center-name");
     let v = &state.notify;
     let Some(output) = state.first_output().filter(|_| !v.stack.is_empty()) else {
         return crate::access::root(Role::Window, &name, Rect::default());

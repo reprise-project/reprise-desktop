@@ -263,7 +263,6 @@ title-save-as = Save As
 title-copy-to = Copy To
 title-paste-from = Paste From
 open-button = &Open
-save-button = &Save
 filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.jxl;*.avif;*.heic;*.heif)
 filter-all = All Files (*.*)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
@@ -403,7 +402,6 @@ scan-missing = Scanning needs SANE's scanimage, which is not installed.
 scan-failed = The scanner reported a problem: { $error }
 scan-timeout = The scanner stopped answering.
 scan-cancelled = The scan was cancelled.
-scan-open = &Open...
 scan-camera = Open... shows the pictures on { $camera }.
 scan-opening-camera = Opening the camera...
 scan-camera-failed = The camera could not be opened.

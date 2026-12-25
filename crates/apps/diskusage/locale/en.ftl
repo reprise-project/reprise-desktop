@@ -23,7 +23,6 @@ commandbar-back = &Back
 
 ## An entry's shortcut menu
 menu-open = &Open
-menu-explore = Open in &Explorer
 menu-trash = Move to &Recycle Bin
 
 ## The list and the status line
@@ -53,7 +52,6 @@ unreadable = The folder cannot be read.
 
 ## Browse...'s folder dialog
 title-browse = Browse for Folder
-ok = OK
 
 ## Message boxes
 title-delete-failed = Error Deleting File or Folder

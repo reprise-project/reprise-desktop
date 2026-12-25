@@ -188,7 +188,7 @@ impl Explorer {
             self.take_up();
         }
         let reply = self.message_box(
-            &tr!("favorites-take-favorites-failed-favorites"),
+            &tr!("folder-tree-favorites"),
             tr!(
                 "favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e",
                 e = e.to_string()

@@ -1,8 +1,5 @@
 # Printers: the folder, the printer properties and the Add Printer wizard.
 
-# The list of printers, as a screen reader calls it
-folder-list = Printers
-
 ## Printers folder: context menu
 folder-open = &Open
 folder-set-default = Set as De&fault Printer
@@ -41,7 +38,6 @@ folder-detail-location = Location: { $location }
 folder-printers = Printers
 folder-no-printers = There are no printers yet. Add one to print.
 folder-system-folder = System Folder
-folder-group-printers = Printers
 folder-group-scanners = Scanners
 folder-task-scanner-properties = View scanner properties
 folder-scanner-maker = Manufacturer: { $value }
@@ -111,7 +107,6 @@ props-conn-implicit = Printer shared by another computer
 props-conn-other = Other
 props-location = &Location:
 props-comment = &Comment:
-props-model = Model:
 props-features = Features
 props-test-page = Print &Test Page
 props-sharing-about = You can share this printer with other computers on your network.
@@ -158,7 +153,6 @@ wizard-have-disk = &Have Disk...
 wizard-driver-title = Install printer software
 wizard-driver-subtitle = Pick the printer's maker and model, or a driver file.
 wizard-name = Printer &name:
-wizard-location = &Location:
 wizard-name-hint = Spaces in the name become underscores.
 wizard-default = Set as the &default printer
 wizard-test-page = Print a &test page
@@ -204,7 +198,6 @@ cups-gone = { $old } is no longer there.
 cups-rename-default-failed = { $old } is now called { $new }, but { $new } could not be made the default printer.
 
 ## Printer and job states, device kinds, setting choices
-printer-not-accepting = Not accepting documents
 printer-ready = Ready
 printer-printing = Printing
 printer-printing-message = Printing: { $message }
@@ -225,15 +218,12 @@ device-local-serial = connected to this computer, serial number { $serial }
 device-label = { $name } ({ $how })
 
 ## Print queue
-# What a screen reader calls the list of a printer's documents.
-queue-list = Documents
 queue-untitled = Untitled
 queue-pause = &Pause
 queue-resume = &Resume
 queue-restart = Res&tart
 queue-cancel = &Cancel
 queue-column-document = Document Name
-queue-column-status = Status
 queue-column-owner = Owner
 queue-column-pages = Pages
 queue-column-size = Size
@@ -243,16 +233,9 @@ queue-status =
         [one] 1 document in queue
        *[other] { NUMBER($count, useGrouping: "false") } documents in queue
     }
-queue-set-default = Set as De&fault Printer
-queue-resume-printing = Resume &Printing
-queue-pause-printing = Pa&use Printing
-queue-cancel-all = Ca&ncel All Documents
-queue-sharing = S&haring...
-queue-properties = P&roperties
 queue-close = &Close
 
 ## Tray
-tray-title = Printers
 tray-could-not-print = { $name } could not be printed
 tray-could-not-print-many = { NUMBER($count, useGrouping: "false") } documents could not be printed
 tray-printing = Printing { $name }
@@ -289,7 +272,6 @@ delete-text =
     Are you sure you want to delete the printer { $printer }?
     Documents waiting on it are cancelled.
 have-disk-title = Have Disk
-have-disk-open = Open
 have-disk-filter-ppd = Printer Drivers (*.ppd)
 have-disk-filter-all = All Files (*.*)
 wizard-window-title = Add Printer Wizard
@@ -312,7 +294,6 @@ fail-pause-job = Could not pause the document
 fail-resume-job = Could not resume the document
 fail-restart-job = Could not restart the document
 fail-add = Could not add the printer
-fail-generic = Printers
 
 ## cups-pk-helper
 pkhelper-failed = cups-pk-helper could not make the change.

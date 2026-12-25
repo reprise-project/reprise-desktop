@@ -129,7 +129,7 @@ impl EapDialog {
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
-                &tr!("eap-connect"),
+                &tr!("folder-connect"),
                 false,
                 true,
             ),

@@ -879,7 +879,7 @@ impl Folder {
             tree,
             ROOT,
             "printers",
-            &tr!("folder-list"),
+            &tr!("folder-printers"),
         );
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.or(pane).unwrap_or(row));

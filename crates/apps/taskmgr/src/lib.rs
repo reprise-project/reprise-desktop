@@ -1349,13 +1349,13 @@ impl TaskMgr {
         let v = &mut self.apps.view;
         v.rows.rows = TreeRows(rows);
         v.groups = [
-            (at.background > 0).then(|| Group { title: tr!("section-applications"), first: 0 }),
+            (at.background > 0).then(|| Group { title: tr!("tab-applications"), first: 0 }),
             (at.background < at.reprise)
                 .then(|| Group { title: tr!("section-background"), first: at.background }),
             (at.reprise < at.others)
                 .then(|| Group { title: tr!("section-reprise"), first: at.reprise }),
             (at.others < self.lines.len())
-                .then(|| Group { title: tr!("section-processes"), first: at.others }),
+                .then(|| Group { title: tr!("tab-processes"), first: at.others }),
         ]
         .into_iter()
         .flatten()
@@ -1391,8 +1391,9 @@ impl TaskMgr {
         };
         for (col, &c) in self.apps.view.columns.iter_mut().zip(&self.app_cols) {
             col.title = tree_title(c);
-            col.figure = total(c)
-                .map(|f| tr!("column-total", percent = ((f * 100.0).round() as u64).to_string()));
+            col.figure = total(c).map(|f| {
+                tr!("details-percent", percent = ((f * 100.0).round() as u64).to_string())
+            });
         }
         let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
@@ -2639,10 +2640,10 @@ const NAME_MIN: i32 = 120;
 
 fn tree_title(c: TreeCol) -> String {
     match c {
-        TreeCol::Name => tr!("col-program-name"),
+        TreeCol::Name => tr!("details-col-name"),
         TreeCol::Pid => tr!("col-pid"),
         TreeCol::Cpu => tr!("col-cpu"),
-        TreeCol::Memory => tr!("col-program-memory"),
+        TreeCol::Memory => tr!("device-memory"),
         TreeCol::Swap => tr!("col-swap"),
         TreeCol::Disk => tr!("col-disk"),
         TreeCol::Gpu => tr!("col-gpu"),

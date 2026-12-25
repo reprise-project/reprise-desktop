@@ -66,8 +66,8 @@ impl DatePick {
                 }),
             )
             .named(tr!("date-title")),
-            button(OK, right - 2 * BUTTON_W - 6, &tr!("date-ok"), true),
-            button(CANCEL, right - BUTTON_W, &tr!("new-cancel"), false),
+            button(OK, right - 2 * BUTTON_W - 6, &kit_tr!("ok"), true),
+            button(CANCEL, right - BUTTON_W, &kit_tr!("cancel"), false),
         ]);
         form.set_combo(MONTH, mo as usize - 1);
         form.focus_id(GRID);

@@ -52,7 +52,7 @@ impl SaverDialog {
         };
         if kind != Kind::Photos {
             items.push(label("speed_label", y, &tr!("saverdlg-speed")));
-            items.push(Item::label_at("slow", FIELD_X, y, 26, &tr!("saverdlg-slow")));
+            items.push(Item::label_at("slow", FIELD_X, y, 26, &tr!("pages-input-slow")));
             let steps = (Options::SPEED.1 - Options::SPEED.0 + 1) as usize;
             items.push(
                 Item::new(
@@ -62,7 +62,7 @@ impl SaverDialog {
                 )
                 .named(tr!("saverdlg-speed-slider")),
             );
-            items.push(Item::label_at("fast", FIELD_X + 142, y, 26, &tr!("saverdlg-fast")));
+            items.push(Item::label_at("fast", FIELD_X + 142, y, 26, &tr!("pages-input-fast")));
             y += 36;
         }
         match kind {
@@ -133,14 +133,14 @@ impl SaverDialog {
         items.push(Item::button(
             OK,
             Rect::new(cancel_x - BUTTON_GAP - BUTTON_W, by, BUTTON_W, BUTTON_H),
-            &tr!("saverdlg-ok"),
+            &kit_tr!("ok"),
             true,
             true,
         ));
         items.push(Item::button(
             CANCEL,
             Rect::new(cancel_x, by, BUTTON_W, BUTTON_H),
-            &tr!("saverdlg-cancel"),
+            &kit_tr!("cancel"),
             true,
             false,
         ));

@@ -528,7 +528,7 @@ impl SettingsApp {
         // first event primed it and the box draws without a column.
         let icon = self.err_icon.clone();
         let over = self.dialog_up().unwrap_or(repriseapp::MAIN);
-        (self.error).list_over(over, &tr!("apply-reprise-settings"), reason, icon);
+        (self.error).list_over(over, &tr!("lib-reprise-settings"), reason, icon);
     }
 
     pub(crate) fn error_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {

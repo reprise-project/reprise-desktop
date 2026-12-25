@@ -55,7 +55,7 @@ impl Tab {
     fn label(self) -> String {
         match self {
             Tab::General => tr!("details-tab-general"),
-            Tab::Performance => tr!("details-tab-performance"),
+            Tab::Performance => tr!("tab-performance"),
             Tab::Threads => tr!("details-tab-threads"),
             Tab::Files => tr!("details-tab-files"),
         }
@@ -458,7 +458,7 @@ fn performance_page() -> Form {
         ("user_time_l", "user_time", tr!("details-user-time")),
         ("system_time_l", "system_time", tr!("details-system-time")),
     ];
-    let y = group(&mut items, "cpu_g", 40, tr!("details-group-cpu"), cpu);
+    let y = group(&mut items, "cpu_g", 40, tr!("col-cpu"), cpu);
     let memory = vec![
         ("resident_l", "resident", tr!("details-resident")),
         ("private_l", "private", tr!("details-private")),
@@ -467,7 +467,7 @@ fn performance_page() -> Form {
         ("swap_l", "swap", tr!("details-swap")),
         ("peak_l", "peak", tr!("details-peak")),
     ];
-    let y = group(&mut items, "memory_g", y, tr!("details-group-memory"), memory);
+    let y = group(&mut items, "memory_g", y, tr!("device-memory"), memory);
     let activity = vec![
         ("faults_l", "faults", tr!("details-faults")),
         ("disk_read_l", "disk_read", tr!("details-disk-read")),

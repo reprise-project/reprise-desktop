@@ -986,7 +986,7 @@ fn button_labels(n: &Notification) -> Vec<Cow<'_, str>> {
 pub fn action_label<'a>(key: &'a str, label: &'a str) -> Cow<'a, str> {
     match (label.is_empty(), key) {
         (false, _) => label.into(),
-        (true, DEFAULT_ACTION) => tr!("notify-action-open").into(),
+        (true, DEFAULT_ACTION) => tr!("recording-action-open").into(),
         (true, INLINE_REPLY) => tr!("notify-action-reply").into(),
         (true, _) => key.into(),
     }

@@ -40,7 +40,7 @@ pub fn settings_heading() -> String {
     tr!("launcher-settings-heading")
 }
 pub fn search() -> String {
-    tr!("launcher-search")
+    tr!("searchfield-cue")
 }
 
 #[derive(Clone, Debug, PartialEq)]

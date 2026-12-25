@@ -327,7 +327,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     items.push(Item::button(
         COPY,
         Rect::new(ok_x - BUTTON_SPACE - BUTTON_W, by, BUTTON_W, BUTTON_H),
-        &tr!("about-copy"),
+        &tr!("edit-copy"),
         true,
         false,
     ));

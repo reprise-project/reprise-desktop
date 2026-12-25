@@ -56,7 +56,7 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
     }
     let [kind, space, capacity] = DRIVE_BLOCKS;
     let rows: [(&'static str, &'static str, String, &str, i32); 6] = [
-        ("l_type", "v_type", tr!("filesheet-drive-type"), &facts.type_name, kind),
+        ("l_type", "v_type", tr!("filesheet-general-type"), &facts.type_name, kind),
         (
             "l_fs",
             "v_fs",

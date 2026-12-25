@@ -515,10 +515,7 @@ pub enum Row {
 
 fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
     if !enabled {
-        return (
-            vec![MenuItem::item(&tr!("night-light-menu-settings"))],
-            vec![Some(Row::Settings)],
-        );
+        return (vec![MenuItem::item(&tr!("layout-menu-settings"))], vec![Some(Row::Settings)]);
     }
     let (mut items, mut rows) = match paused_until {
         Some(t) => (
@@ -540,7 +537,7 @@ fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<
             vec![Some(Row::Pause(Pause::Hour)), Some(Row::Pause(Pause::Tomorrow))],
         ),
     };
-    items.extend([MenuItem::Separator, MenuItem::item(&tr!("night-light-menu-settings"))]);
+    items.extend([MenuItem::Separator, MenuItem::item(&tr!("layout-menu-settings"))]);
     rows.extend([None, Some(Row::Settings)]);
     (items, rows)
 }

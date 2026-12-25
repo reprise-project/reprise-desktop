@@ -357,14 +357,8 @@ fn walk_icons(
 /// are read off the host's loop: a symlink among them may point into a mount that never answers.
 pub fn build(tree: &mut TreeView, places: &mut Places, icons: &mut IconCache) {
     *places = Places { px: places.px, targets_only: places.targets_only, ..Places::default() };
-    let mut root = tree_node(
-        places,
-        &tr!("folder-tree-build-desktop"),
-        Place::Desktop,
-        true,
-        &Own::None,
-        icons,
-    );
+    let mut root =
+        tree_node(places, &tr!("place-title-desktop"), Place::Desktop, true, &Own::None, icons);
     root.expanded = true;
     tree.roots = vec![root];
     tree.selected = Some(vec![0]);

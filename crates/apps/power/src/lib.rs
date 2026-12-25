@@ -542,7 +542,7 @@ impl PowerApp {
 
     fn fail(&mut self, text: String) {
         let icon = self.error_icon.icon().cloned();
-        self.error.show(&tr!("error-title"), text, icon);
+        self.error.show(&tr!("pane-heading"), text, icon);
     }
 
     /// On a thread; a change while one runs shows the known limit again.
@@ -655,7 +655,7 @@ impl PowerApp {
             }
             sheet::Outcome::Go(t) if panel::unknown(&t) => {
                 let icon = self.error_icon.icon().cloned();
-                self.error.show(&tr!("error-title"), panel::not_found(&t), icon);
+                self.error.show(&tr!("pane-heading"), panel::not_found(&t), icon);
                 if let Some(s) = &mut self.sheet {
                     s.sheet.retype(&t);
                 }

@@ -568,14 +568,14 @@ pub fn installed_balloon(restart: Restart, skipped: Skipped) -> (String, String)
         Restart::System => tr!("balloon-installed-restart"),
         Restart::Session => tr!("balloon-installed-logoff"),
         Restart::None if skipped.packages => tr!("balloon-installed-none-found"),
-        Restart::None => tr!("balloon-installed-none"),
+        Restart::None => tr!("headline-up-to-date"),
     };
     (tr!("balloon-installed-title"), body)
 }
 
 pub fn restart_balloon(due: Due) -> (String, String) {
     match due {
-        Due::System => (tr!("balloon-due-system-title"), tr!("balloon-due-system")),
+        Due::System => (tr!("tip-due-system"), tr!("balloon-due-system")),
         Due::Reprise => (tr!("balloon-due-reprise-title"), tr!("balloon-due-reprise")),
     }
 }

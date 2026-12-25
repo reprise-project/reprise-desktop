@@ -542,7 +542,7 @@ fn spoken_name(id: &str) -> String {
         BACK => tr!("toolbar-back"),
         FORWARD => tr!("toolbar-forward"),
         UP => tr!("toolbar-up"),
-        FOLDERS => tr!("toolbar-folders"),
+        FOLDERS => tr!("filedlg-navigation"),
         VIEWS => tr!("toolbar-views"),
         "newfolder" => tr!("toolbar-create-new-folder"),
         other => other.to_string(),

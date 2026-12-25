@@ -1004,7 +1004,7 @@ impl Sheet {
         page.set_enabled(ids.volume_label, on);
         if let Some(item) = page.item_mut(ids.mute) {
             item.control = Control::Check {
-                label: tr!("mute"),
+                label: tr!("menu-mute"),
                 checked: mute && on,
                 enabled: on,
                 mixed: None,
@@ -1098,7 +1098,7 @@ impl Sheet {
         page.set_enabled(APP_VOLUME_LABEL, on);
         if let Some(item) = page.item_mut(APP_MUTE) {
             item.control = Control::Check {
-                label: tr!("mute"),
+                label: tr!("menu-mute"),
                 checked: mute && on,
                 enabled: on,
                 mixed: None,
@@ -1143,7 +1143,7 @@ fn app_items() -> Vec<Item> {
         Item::new(
             APP_MUTE,
             Rect::new(290, APP_TRACK_Y + 8, 13, 13),
-            Control::Check { label: tr!("mute"), checked: false, enabled: true, mixed: None },
+            Control::Check { label: tr!("menu-mute"), checked: false, enabled: true, mixed: None },
         ),
     ]
 }
@@ -1255,7 +1255,7 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         Item::new(
             ids.mute,
             Rect::new(290, y + TRACK_DY + 8, 13, 13),
-            Control::Check { label: tr!("mute"), checked: false, enabled: true, mixed: None },
+            Control::Check { label: tr!("menu-mute"), checked: false, enabled: true, mixed: None },
         ),
     ]
 }

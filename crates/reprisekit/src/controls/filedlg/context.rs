@@ -100,7 +100,7 @@ fn opens_sub(items: &[MenuItem], row: usize) -> bool {
 fn label(key: &str) -> String {
     match key {
         "select" => tr!("filedlg-menu-select"),
-        "delete" => tr!("filedlg-menu-delete"),
+        "delete" => tr!("edit-delete"),
         "rename" => tr!("filedlg-menu-rename"),
         "view" => tr!("filedlg-menu-view"),
         "refresh" => tr!("filedlg-menu-refresh"),
@@ -109,8 +109,8 @@ fn label(key: &str) -> String {
         "open" => tr!("filedlg-menu-open"),
         "pin" => tr!("filedlg-menu-pin"),
         "unpin" => tr!("filedlg-menu-unpin"),
-        "up" => tr!("filedlg-menu-move-up"),
-        "down" => tr!("filedlg-menu-move-down"),
+        "up" => tr!("columnpick-move-up"),
+        "down" => tr!("columnpick-move-down"),
         _ => tr!("filedlg-menu-new-folder"),
     }
 }

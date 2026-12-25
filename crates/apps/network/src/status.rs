@@ -230,7 +230,7 @@ pub fn status_word(d: &nm::Device) -> String {
         return tr!("status-cable-unplugged");
     }
     match d.state {
-        nm::State::Connected => tr!("status-connected"),
+        nm::State::Connected => tr!("folder-connected"),
         nm::State::Connecting => tr!("status-acquiring"),
         nm::State::Failed => tr!("status-limited"),
         _ => tr!("status-not-connected"),
@@ -340,7 +340,7 @@ fn support_page() -> Form {
     items.extend([
         Item::button_at("details", 75, 162, BTN_W, &tr!("status-details"), false),
         Item::lines_at("note", 25, 214, 230, &["", "", ""]),
-        Item::button_at("repair", 256, 214, BTN_W, &tr!("status-repair"), true),
+        Item::button_at("repair", 256, 214, BTN_W, &tr!("folder-repair"), true),
     ]);
     Form::new(items)
 }

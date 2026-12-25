@@ -305,7 +305,7 @@ impl Scan {
             f.hand_on_parked();
         }
         let scan = match camera {
-            Some(_) => tr!("scan-open"),
+            Some(_) => tr!("menu-open"),
             None => tr!("scan-scan"),
         };
         f.set_text(SCAN, &scan);
@@ -730,7 +730,7 @@ mod tests {
         scan.sync(f);
         assert_eq!(scan.phase, Phase::Ready);
         assert!(scan.request(f, None).is_none(), "a camera is not scanned");
-        assert_eq!(label(f, SCAN), tr!("scan-open"));
+        assert_eq!(label(f, SCAN), tr!("menu-open"));
         assert!(enabled(f, SCAN) && enabled(f, DEVICE));
         for id in [SOURCE, MODE, DPI, PREVIEW] {
             assert!(!enabled(f, id), "{id} greys for a camera");

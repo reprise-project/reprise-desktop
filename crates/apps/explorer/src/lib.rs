@@ -1511,7 +1511,7 @@ impl Explorer {
             search_run: reprisefs::search::try_run,
             search_begun: 0,
             explorer_bar: ExplorerBar {
-                title: tr!("explorer-unopened-folders"),
+                title: tr!("folders"),
                 width: settings.bar_width,
                 hot_close: false,
                 greyed: false,
@@ -1705,7 +1705,7 @@ impl Explorer {
             opening: Vec::new(),
             picks: Vec::new(),
             launches: Default::default(),
-            printing: Printing::new(&tr!("print-errors-title")),
+            printing: Printing::new(&tr!("explorer")),
             pins: (!cfg!(test)).then(|| {
                 let wake = ctx.wake.clone();
                 reprisefs::pins::Pins::start(move || wake.wake())
@@ -4309,12 +4309,12 @@ impl Explorer {
             Opened::Runs => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let text = tr!("archive-runs", name = &*name);
-                self.message_box(&tr!("archive-copy-failed-title"), text, ctx)
+                self.message_box(&tr!("archive-open-failed-title"), text, ctx)
             }
             Opened::NotCopied(why) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let text = tr!("archive-copy-failed", name = &*name, why = why);
-                self.message_box(&tr!("archive-copy-failed-title"), text, ctx)
+                self.message_box(&tr!("archive-open-failed-title"), text, ctx)
             }
             Opened::Run(argv, scope, how) => {
                 self.launches.push_back(Launch::Run(path.to_path_buf(), argv, scope, how));

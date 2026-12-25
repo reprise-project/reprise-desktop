@@ -299,7 +299,7 @@ undo-held-undo = Another undo is still running.
 undo-held-rotate = Pictures are still being rotated.
 undo-held-room = The Recycle Bin is still making room for deleted files.
 # An Undo of a move to another drive that put back what it could. $folder and $kept are paths;
-# $items is one line per item under $kept, from undo-kept-taken or the left-out-* messages below.
+# $items is one line per item under $kept, from the left-out-* messages below.
 undo-move-part-title = Some Items Were Not Put Back
 undo-move-part =
     Undo put the moved items back in { $folder }, except these, which stay in { $kept }:
@@ -312,7 +312,6 @@ undo-move-stopped =
     These stay in { $kept }:
 
     { $items }
-undo-kept-taken = { $path } (an item of that name is there already)
 # $items is one line per item: its path, a colon and undo-rights-changed or another reason.
 undo-rights-part =
     Undo put the permissions back, except for these:
@@ -351,15 +350,13 @@ undo-restore-why-failed = it could not be moved
 # Why an Undo of a Restore's merge waits, after "Cannot undo: "; it can be tried again.
 undo-restore-drive-away = the drive the restored folder is on is not connected
 # An Undo, or a Redo when $what is redo, that could not take back everything. $items is one line per
-# item, from undo-stays or undo-binned-stays.
+# item, from left-out-failed or undo-binned-stays.
 undo-part = { $what ->
     [redo] Redo did everything but these again:
    *[undo] Undo put everything back but these:
 }
 
     { $items }
-# $path is the item's folder and name; $why says what kept it, with no full stop.
-undo-stays = { $path }: { $why }
 # A deleted or replaced file whose name another one holds.
 undo-binned-stays = { $path } stays in the Recycle Bin: an item of that name is there now
 undo-not-a-folder = '{ $name }' is no longer a folder
@@ -488,6 +485,7 @@ left-out-stopped = { $path } (the operation stopped before it)
 left-out-taken = { $path } (an item of that name is there already)
 # A file answered Yes at the replace prompt.
 left-out-kept = { $path } (the one there has changed since you were asked, so it was not replaced)
+# $path is the item's folder and name; $why says what kept it, with no full stop.
 left-out-failed = { $path }: { $why }
 left-out-linked = { $path } (it was moved, but it also stays where it was)
 # $why is why the drive did not let it go.
@@ -1155,7 +1153,6 @@ item-menu-extract-to = Extr&act to { $folder }
 item-menu-add-password = Add a Pass&word...
 item-menu-remove-password = Remove Pass&word...
 item-menu-change-password = Chan&ge Password...
-item-menu-allow-launching = Allow &Launching
 item-menu-add-to-start = Add to Start Men&u
 item-menu-remove-from-start = Remove from Start Men&u
 item-menu-compress-to = Compr&ess to '{ $archive }'
@@ -1282,8 +1279,8 @@ rights-another = another item has this name now
 
 ## The box after a change of who can open everything inside a folder
 rights-kept-title = Some Items Keep Their Permissions
-# $items is one line per item, its path, a colon and one of the reasons below, or a rights-kept-many
-# line over the names of those that share a reason.
+# $items is one line per item, its path, a colon and one of the reasons below, or a
+# left-out-failed-many line over the names of those that share a reason.
 rights-kept =
     { $count ->
         [one] 1 item was not changed, or only in part:
@@ -1291,11 +1288,6 @@ rights-kept =
     }
 
     { $items }
-rights-kept-many =
-    { $count ->
-        [one] 1 item: { $why }
-       *[other] { $count } items: { $why }
-    }
 # The folder "snap" in the home folder.
 rights-kept-programs = Programs keep their own data in it
 rights-kept-linked-at-home = A link among the hidden items in your home folder leads to it

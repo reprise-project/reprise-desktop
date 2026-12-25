@@ -169,7 +169,7 @@ impl Words {
 
     fn restore(self) -> String {
         match self.wording {
-            Wording::Classic => tr!("traycustomize-restore-classic"),
+            Wording::Classic => tr!("filesheet-customize-restore-defaults"),
             Wording::Glass => tr!("traycustomize-restore-glass"),
         }
     }
@@ -178,7 +178,7 @@ impl Words {
     fn system(self) -> String {
         match self.wording {
             Wording::Classic => tr!("traycustomize-system-button"),
-            Wording::Glass => tr!("traycustomize-system-link"),
+            Wording::Glass => tr!("traycustomize-heading-system"),
         }
     }
 }

@@ -6,8 +6,6 @@ wizard-title = Add Bluetooth Device Wizard
 ## The Devices sheet
 devices-tab-devices = Devices
 devices-tab-options = Options
-# What a screen reader calls the list of devices on the Devices tab.
-devices-list = Devices
 devices-add = &Add...
 devices-remove = &Remove
 devices-connect = &Connect
@@ -188,7 +186,6 @@ failure-airplane-on = Could not turn airplane mode on
 failure-airplane-off = Could not turn airplane mode off
 failure-receive = Could not turn on receiving files
 failure-stop-receiving = Could not stop the file
-failure-other = Bluetooth
 
 ## BlueZ errors in plain words
 error-pairing-refused = The device did not accept the pairing.

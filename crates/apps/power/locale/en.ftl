@@ -2,7 +2,6 @@
 
 ## Window
 title = Power Options Properties
-error-title = Power Options
 
 ## Tabs
 tab-schemes = Power Schemes

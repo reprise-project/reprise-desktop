@@ -77,7 +77,7 @@ impl Printer {
 
     pub fn status_word(&self) -> String {
         if !self.accepting && self.state != PrinterState::Printing {
-            return tr!("printer-not-accepting");
+            return tr!("props-not-accepting");
         }
         match self.state {
             PrinterState::Idle => tr!("printer-ready"),

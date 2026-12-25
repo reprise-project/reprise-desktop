@@ -43,10 +43,10 @@ fn kind_name(k: Kind) -> String {
     match k {
         Kind::Program => tr!("programs-kind-program"),
         Kind::Command => tr!("programs-kind-command"),
-        Kind::Flatpak(Installation::System) => tr!("programs-kind-flatpak"),
+        Kind::Flatpak(Installation::System) => tr!("update-group-flatpak"),
         Kind::Flatpak(Installation::User) => tr!("programs-kind-flatpak-user"),
-        Kind::Snap => tr!("programs-kind-snap"),
-        Kind::AppImage => tr!("programs-kind-appimage"),
+        Kind::Snap => tr!("installer-source-snap"),
+        Kind::AppImage => tr!("installer-source-appimage"),
         Kind::Wine => tr!("programs-kind-wine"),
     }
 }
@@ -112,7 +112,7 @@ struct ProgramList {
 
 impl ProgramList {
     fn new() -> ProgramList {
-        let titles = [tr!("programs-name"), tr!("programs-kind"), tr!("programs-size")];
+        let titles = [tr!("column-name"), tr!("programs-kind"), tr!("programs-size")];
         let mut form = Form::new(items(false));
         form.set_focus(None);
         ProgramList {

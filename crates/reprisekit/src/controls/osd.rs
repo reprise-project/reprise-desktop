@@ -82,8 +82,8 @@ pub fn layout(u: TextUnits, device: bool) -> Layout {
 
 pub fn lock_key(key: LockKey, on: bool) -> Osd {
     let name = match key {
-        LockKey::Caps => tr!("osd-caps-lock"),
-        LockKey::Num => tr!("osd-num-lock"),
+        LockKey::Caps => tr!("key-caps-lock"),
+        LockKey::Num => tr!("key-num-lock"),
     };
     Osd {
         title: if on {

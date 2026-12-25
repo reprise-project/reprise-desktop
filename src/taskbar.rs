@@ -67,7 +67,7 @@ pub fn taskbar_menu(
         Some((tr!("bar-menu-task-manager"), None, true, false, TaskManager)),
         None,
         Some((tr!("bar-menu-lock-taskbar"), Some(locked), true, false, LockTaskbar)),
-        Some((tr!("bar-menu-properties"), None, true, false, Properties)),
+        Some((tr!("desk-menu-properties"), None, true, false, Properties)),
     ];
     let mut rows = rows.to_vec();
     if let Some(u) = undo {
@@ -94,10 +94,10 @@ pub fn start_button_menu() -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
     let row = |label: &str, bold: bool| menu_row(label, None, true, false).bold(bold);
     (
         vec![
-            row(&tr!("bar-start-open"), true),
-            row(&tr!("bar-start-explore"), false),
+            row(&tr!("desk-menu-open"), true),
+            row(&tr!("desk-menu-explore"), false),
             MenuItem::Separator,
-            row(&tr!("bar-start-properties"), false),
+            row(&tr!("desk-menu-properties"), false),
         ],
         vec![Some(OpenPrograms), Some(ExplorePrograms), None, Some(StartProperties)],
     )
@@ -137,7 +137,7 @@ pub fn quick_menu() -> (Vec<MenuItem>, Vec<Option<QuickCommand>>) {
     };
     (
         vec![
-            entry(&tr!("bar-quick-open"), true),
+            entry(&tr!("desk-menu-open"), true),
             MenuItem::Separator,
             entry(&tr!("bar-quick-delete"), false),
         ],

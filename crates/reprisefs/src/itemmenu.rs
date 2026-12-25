@@ -281,7 +281,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
             None => {}
         }
         if f.allow_launching && f.kind == Kind::File {
-            m.push(live(tr!("item-menu-allow-launching"), !f.in_set, Verb::AllowLaunching));
+            m.push(live(tr!("ask-allow-launching"), !f.in_set, Verb::AllowLaunching));
         }
     }
     m.push(sep());

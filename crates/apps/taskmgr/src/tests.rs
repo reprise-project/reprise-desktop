@@ -2587,7 +2587,7 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
             (inner.x, pages::button_row(&ctx, inner, inner.x, 300, 0, &svc)),
             (
                 inner.x + pages::check_w(&ctx, &all),
-                pages::processes_row(&ctx, inner, 300, &all, doubled(tr!("end-process"))),
+                pages::processes_row(&ctx, inner, 300, &all, doubled(tr!("menu-end-process"))),
             ),
         ];
         let english = pages::button_row(

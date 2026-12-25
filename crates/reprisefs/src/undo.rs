@@ -803,7 +803,9 @@ impl Undoable {
         out.passed.push(Passed {
             line: match binned {
                 true => tr!("undo-binned-stays", path = shown.as_ref()),
-                false => tr!("undo-stays", path = shown.as_ref(), why = why.trim_end_matches('.')),
+                false => {
+                    tr!("left-out-failed", path = shown.as_ref(), why = why.trim_end_matches('.'))
+                }
             },
             again: (!binned && !settled(&e)).then(|| self.clone()),
         });
@@ -1596,7 +1598,7 @@ fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Mes
             let path = path.to_string_lossy();
             on_a_line(&match why {
                 Some(why) => why.line(&path),
-                None => tr!("undo-kept-taken", path = path.as_ref()),
+                None => tr!("left-out-taken", path = path.as_ref()),
             })
         })
         .collect();

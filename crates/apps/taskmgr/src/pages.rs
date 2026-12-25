@@ -116,7 +116,7 @@ impl RowLabels {
             filter: tr!("svc-filter"),
             failed: tr!("svc-failed-only"),
             system: tr!("system-services"),
-            svc_buttons: [tr!("start"), tr!("stop"), tr!("restart")],
+            svc_buttons: [tr!("menu-start"), tr!("menu-stop"), tr!("menu-restart")],
             net: [tr!("net-hide-listening"), tr!("net-hide-loopback"), tr!("net-group-by-process")],
         }
     }
@@ -386,7 +386,9 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
             ));
             items
         }
-        Page::Processes => processes_row(ctx, inner, by, &tr!("all-users"), tr!("end-process")),
+        Page::Processes => {
+            processes_row(ctx, inner, by, &tr!("all-users"), tr!("menu-end-process"))
+        }
         Page::Performance => {
             perf::form_items(lay.perf.as_ref().expect("the Performance layout"), u)
         }
@@ -628,11 +630,11 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
     let mut focus = tabs.get(t.tabs.open).copied();
     if let Some(r) = lay.list {
         let (key, name) = match t.page() {
-            Page::Applications => ("programs", tr!("list-applications")),
-            Page::Services => ("services", tr!("list-services")),
-            Page::Users => ("users", tr!("list-users")),
-            Page::Networking => ("connections", tr!("list-networking")),
-            _ => ("processes", tr!("list-processes")),
+            Page::Applications => ("programs", tr!("tab-applications")),
+            Page::Services => ("services", tr!("tab-services")),
+            Page::Users => ("users", tr!("tab-users")),
+            Page::Networking => ("connections", tr!("col-connections")),
+            _ => ("processes", tr!("tab-processes")),
         };
         focus = Some(match t.page() {
             Page::Applications => {

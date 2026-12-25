@@ -203,10 +203,7 @@ impl Explorer {
                         ex.raise(Dialog::Question {
                             title,
                             text,
-                            choices: vec![
-                                tr!("volumes-eject-device-anyway"),
-                                reprisekit::kit_tr!("cancel"),
-                            ],
+                            choices: vec![tr!("eject"), reprisekit::kit_tr!("cancel")],
                             about: Asking::Eject(d),
                             focus: None,
                         })
@@ -833,8 +830,7 @@ const DRIVE_ICON: &str = "drive-removable-media";
 fn tell_removal(disk: &str, told: Told, notice: &mut Option<u32>) {
     match told {
         Told::Writing => {
-            let (app, (summary, body)) =
-                (tr!("copy-ended-explorer"), udisks::writing_balloon(disk));
+            let (app, (summary, body)) = (tr!("explorer"), udisks::writing_balloon(disk));
             match reprisebus::notify::notify_urgent(&app, DRIVE_ICON, &summary, &body) {
                 Ok(id) => *notice = Some(id),
                 Err(e) => log::warn!("explorer: the slow removal's balloon: {e}"),
@@ -850,7 +846,7 @@ fn tell_removal(disk: &str, told: Told, notice: &mut Option<u32>) {
 }
 
 fn removed_balloon((summary, body): (String, String)) {
-    let app = tr!("copy-ended-explorer");
+    let app = tr!("explorer");
     if let Err(e) = reprisebus::notify::notify(&app, DRIVE_ICON, &summary, &body) {
         log::warn!("explorer: the removal's balloon: {e}");
     }

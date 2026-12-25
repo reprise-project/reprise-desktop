@@ -745,7 +745,7 @@ fn file_notice(state: &mut State, summary: &str, body: &str, path: &Path) {
     let actions = vec![
         (crate::tray::notify::DEFAULT_ACTION.to_string(), String::new(), open.clone()),
         ("open".to_string(), tr!("recording-action-open"), open),
-        ("folder".to_string(), tr!("recording-action-folder"), folder),
+        ("folder".to_string(), tr!("screenshot-action-folder"), folder),
     ];
     crate::notifyview::notice_with_actions(state, Own::Recording, summary, body, actions);
     state.record_recent(vec![path.to_path_buf()], None);
@@ -756,9 +756,9 @@ fn file_notice(state: &mut State, summary: &str, body: &str, path: &Path) {
 fn make_file(secs: i64) -> Result<(std::fs::File, Made), String> {
     let videos = reprisefs::places::user_dir("VIDEOS", "Videos").filter(|p| p.is_dir());
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let dir = folder(videos, home).ok_or_else(|| tr!("recording-no-home"))?;
+    let dir = folder(videos, home).ok_or_else(|| tr!("screenshot-no-home"))?;
     std::fs::create_dir_all(&dir).map_err(|e| {
-        tr!("recording-cannot-make", path = dir.display().to_string(), error = e.to_string())
+        tr!("screenshot-cannot-make", path = dir.display().to_string(), error = e.to_string())
     })?;
     let name = file_name(&reprisefs::locale::localtime(secs));
     let cannot = |e: std::io::Error| {

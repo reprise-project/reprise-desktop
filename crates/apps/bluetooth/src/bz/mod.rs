@@ -553,7 +553,7 @@ pub fn failure_title(cmd: &Cmd) -> String {
         | Cmd::EndLink(_)
         | Cmd::FindObex
         | Cmd::Quit => {
-            tr!("failure-other")
+            tr!("tray-title")
         }
     }
 }

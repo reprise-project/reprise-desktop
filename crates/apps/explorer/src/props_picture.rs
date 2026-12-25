@@ -96,8 +96,8 @@ impl Explorer {
         let mut host = self.dialog_host();
         host.icons.prime(&mut ctx.icons);
         let fields = Fields {
-            title: tr!("props-picture-browse"),
-            accept_label: tr!("props-picture-open"),
+            title: tr!("browse"),
+            accept_label: tr!("open"),
             filters: filters(),
             mode: DlgMode::Open,
             multiple: false,
@@ -121,7 +121,7 @@ impl Explorer {
         let b = self.picture_browse()?;
         Some(Child {
             id: PICTURE_BROWSE,
-            title: tr!("props-picture-browse"),
+            title: tr!("browse"),
             size: b.dlg.client(),
             fixed: false,
             modal: true,

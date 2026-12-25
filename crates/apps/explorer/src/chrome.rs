@@ -74,7 +74,7 @@ impl Explorer {
             toolbar::Item::Button {
                 id: toolbar::FOLDERS,
                 icon: folders,
-                label: Some(tr!("chrome-build-toolbar-folders")),
+                label: Some(tr!("folders")),
                 enabled: true,
             },
             toolbar::Item::Separator,
@@ -144,12 +144,8 @@ impl Explorer {
     /// The address drop's rows, their places and the row of the place shown. The folders from the
     /// deepest place the list holds down to the place shown hang under that place's row.
     fn address_rows(&mut self, ctx: &mut Ctx) -> (Vec<ListItem>, Vec<Place>, usize) {
-        let mut shell: Vec<(String, Place, i32, Vec<&'static str>)> = vec![(
-            tr!("chrome-address-rows-desktop"),
-            Place::Desktop,
-            0,
-            vec![Place::Desktop.icon_name()],
-        )];
+        let mut shell: Vec<(String, Place, i32, Vec<&'static str>)> =
+            vec![(tr!("place-title-desktop"), Place::Desktop, 0, vec![Place::Desktop.icon_name()])];
         for p in crate::place::desktop_places() {
             let computer = p == Place::Computer;
             let icon = p.icon_name();
@@ -279,7 +275,7 @@ impl Explorer {
             self.items.len(),
             chosen.len(),
             bytes,
-            &tr!("chrome-refresh-chrome-computer"),
+            &tr!("place-title-computer"),
             zone,
         );
         if chosen.is_empty()
@@ -912,7 +908,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                 rows.push(plain(tr!("commandbar-properties"), Command::Properties));
                 match eject {
                     Some(true) => rows.push(plain(tr!("commandbar-disconnect"), Command::Eject)),
-                    Some(false) => rows.push(plain(tr!("commandbar-eject"), Command::Eject)),
+                    Some(false) => rows.push(plain(tr!("eject"), Command::Eject)),
                     None => {}
                 }
             }

@@ -437,7 +437,7 @@ impl Devices {
             tree,
             panel,
             "devices",
-            &tr!("devices-list"),
+            &tr!("devices-tab-devices"),
         );
         if self.list_focus {
             tree.set_focus(row);

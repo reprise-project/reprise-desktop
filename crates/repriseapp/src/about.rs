@@ -254,7 +254,7 @@ impl SystemFacts {
                 Some(b) => {
                     tr!("system-version-build", version = self.version.as_str(), build = b.as_str())
                 }
-                None => tr!("system-version", version = self.version.as_str()),
+                None => tr!("about-version", version = self.version.as_str()),
             }),
             some(&self.interface).map(|i| tr!("system-interface", interface = i)),
             (self.renderer.as_ref()).map(|r| match &self.software {

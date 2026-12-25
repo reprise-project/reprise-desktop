@@ -114,7 +114,7 @@ impl Queue {
             icon: None,
             list: List::new(vec![
                 Column::new(&tr!("queue-column-document"), DOC_W),
-                Column::new(&tr!("queue-column-status"), STATUS_W),
+                Column::new(&tr!("folder-column-status"), STATUS_W),
                 Column::new(&tr!("queue-column-owner"), OWNER_W),
                 Column::new(&tr!("queue-column-pages"), PAGES_W),
                 Column::new(&tr!("queue-column-size"), SIZE_W),
@@ -194,21 +194,21 @@ impl Queue {
         let pr = self.prompts.for_queue(&self.jobs, &self.user);
         let printer_rows: Vec<(MenuItem, Option<Outcome>)> = vec![
             (
-                item(&tr!("queue-set-default"), !is_default).shield(pr.set_default),
+                item(&tr!("folder-set-default"), !is_default).shield(pr.set_default),
                 (!is_default).then_some(Outcome::SetDefault),
             ),
             if stopped {
-                (item(&tr!("queue-resume-printing"), true).shield(pr.any), Some(Outcome::Resume))
+                (item(&tr!("folder-resume"), true).shield(pr.any), Some(Outcome::Resume))
             } else {
-                (item(&tr!("queue-pause-printing"), true).shield(pr.any), Some(Outcome::Pause))
+                (item(&tr!("folder-pause"), true).shield(pr.any), Some(Outcome::Pause))
             },
             (
-                item(&tr!("queue-cancel-all"), !self.jobs.is_empty()).shield(pr.cancel_all),
+                item(&tr!("folder-cancel-all"), !self.jobs.is_empty()).shield(pr.cancel_all),
                 (!self.jobs.is_empty()).then_some(Outcome::CancelAll),
             ),
-            (item(&tr!("queue-sharing"), true), Some(Outcome::Sharing)),
+            (item(&tr!("folder-sharing"), true), Some(Outcome::Sharing)),
             (MenuItem::Separator, None),
-            (item(&tr!("queue-properties"), true), Some(Outcome::Properties)),
+            (item(&tr!("folder-properties"), true), Some(Outcome::Properties)),
             (MenuItem::Separator, None),
             (item(&tr!("queue-close"), true), Some(Outcome::Close)),
         ];
@@ -459,7 +459,8 @@ impl Queue {
         let menus = self.bar.access(&blay, tree, ROOT);
         let r = self.list_rect(ctx);
         let lay = self.list.layout(r, ctx);
-        let row = self.list.view.access(&lay, tree, ROOT, "documents", &tr!("queue-list"));
+        let row =
+            self.list.view.access(&lay, tree, ROOT, "documents", &tr!("folder-column-documents"));
         let (sb, sr) = self.status_bar(ctx);
         statusbar::access(&sb, sr, ctx.theme.text, tree, ROOT);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));

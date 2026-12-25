@@ -31,7 +31,6 @@ system-displays =
        *[other] Displays:
     }
 system-session = Session:
-system-version = Version { $version }
 system-version-build = Version { $version } (build { $build })
 system-interface = { $interface } interface
 system-renderer = { $renderer } renderer

@@ -279,7 +279,7 @@ pub fn layout(
             height,
         );
         let eb = explorerbar::ExplorerBar {
-            title: tr!("status-layout-folders"),
+            title: tr!("folders"),
             width: bar_width,
             hot_close: false,
             greyed: false,
@@ -714,7 +714,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
             tree,
             pane,
             "navigation",
-            &tr!("navigation-tree"),
+            &tr!("folders"),
         ));
     }
     if let Some(r) = sl.details {
@@ -960,10 +960,10 @@ pub fn bin_status_text(it: &Item, is_12h: bool) -> String {
     if let Some(dir) = it.trashed.as_ref().and_then(|t| t.original.parent()) {
         facts.push(tr!("status-bin-original-location", dir = crate::place::shown(dir)));
     }
-    facts.push(tr!("status-bin-type", kind = it.kind.as_str()));
+    facts.push(tr!("status-infotip-type", kind = it.kind.as_str()));
     if let Some(secs) = it.modified {
         facts.push(tr!(
-            "status-bin-date-modified",
+            "status-infotip-date-modified",
             when = reprisefs::listing::date_text(secs, is_12h)
         ));
     }
@@ -995,8 +995,8 @@ pub fn details_text(
             out.push((folder.to_string(), true));
             use crate::place::FolderKind;
             let kind = match kind {
-                FolderKind::File => tr!("status-details-text-file-folder"),
-                FolderKind::System => tr!("status-details-text-system-folder"),
+                FolderKind::File => tr!("place-build-computer-file-folder"),
+                FolderKind::System => tr!("place-row-item-system-folder"),
                 FolderKind::Compressed => tr!("status-details-text-compressed-folder"),
             };
             out.push((kind.to_string(), false));
@@ -1008,14 +1008,14 @@ pub fn details_text(
             out.push((it.kind.clone(), false));
             let modified = it.modified.map(|secs| {
                 let when = reprisefs::props::format_pane_time(secs, is_12h);
-                tr!("status-details-text-date-modified-when", when = when)
+                tr!("status-infotip-date-modified", when = when)
             });
             let size = crate::place::sized(it)
-                .then(|| tr!("status-details-size", size = short_size(it.size)));
+                .then(|| tr!("status-infotip-size", size = short_size(it.size)));
             let groups = match dims {
                 Some((w, h)) => [
                     Some(tr!(
-                        "status-details-text-dimensions-w-x-h",
+                        "status-infotip-lines-dimensions-w-x-h",
                         w = w.to_string(),
                         h = h.to_string()
                     )),
@@ -1048,7 +1048,7 @@ pub fn details_text(
             out.push((tr!("status-details-items-selected", count = many.len().to_string()), true));
             let bytes: u64 = many.iter().filter(|i| crate::place::sized(i)).map(|i| i.size).sum();
             out.push((String::new(), false));
-            out.push((tr!("status-details-size", size = short_size(bytes)), false));
+            out.push((tr!("status-infotip-size", size = short_size(bytes)), false));
         }
     }
     out

@@ -176,7 +176,7 @@ impl Explorer {
         }
         match self.selected_archives()?.as_slice() {
             [it] => Some(extract::folder_label(&it.path)),
-            _ => Some(tr!("extracting-extract-label-folders")),
+            _ => Some(tr!("folders")),
         }
     }
 
@@ -293,7 +293,7 @@ impl Explorer {
         let make = move |_: &reprisefs::deadline::Gate| {
             Scratch::beside(&dest).or_else(|_| Scratch::new(&store))
         };
-        let action = crate::acting::Action::changes(tr!("archive-copy-failed-title"));
+        let action = crate::acting::Action::changes(tr!("archive-open-failed-title"));
         self.act(ctx, action, make, move |ex, scratch, ctx| {
             ex.copy_out_in(scratch, picks, then, ctx)
         })
@@ -319,7 +319,7 @@ impl Explorer {
     pub(crate) fn copy_out_failed(&mut self, archive: &Path, why: String, ctx: &mut Ctx) -> Reply {
         let name = archive.file_name().unwrap_or_default().to_string_lossy();
         let text = tr!("archive-copy-out-failed", name = name.into_owned(), why = why);
-        self.message_box(&tr!("archive-copy-failed-title"), text, ctx)
+        self.message_box(&tr!("archive-open-failed-title"), text, ctx)
     }
 
     /// Lets go of the copies the puts held ([`Explorer::put_all`]) once no put is running,
@@ -641,7 +641,7 @@ impl Explorer {
                 let name = ex.progress.from.clone();
                 let text =
                     text.within(|why| tr!("archive-copy-out-failed", name = name, why = why));
-                (tr!("archive-copy-failed-title"), text)
+                (tr!("archive-open-failed-title"), text)
             }
             _ => (extract::failure_title(), text),
         };

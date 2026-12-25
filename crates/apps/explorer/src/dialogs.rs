@@ -741,7 +741,7 @@ impl Explorer {
             edit.select_all();
         }
         let text = place::not_found_text(typed);
-        self.message_box(&tr!("dialogs-not-found-explorer"), text, ctx)
+        self.message_box(&tr!("explorer"), text, ctx)
     }
 
     pub fn advanced_attributes(
@@ -765,7 +765,7 @@ impl Explorer {
 
     pub fn about_box(&mut self, ctx: &mut Ctx) -> Reply {
         let icon = IconSlot::chrome(&mut ctx.icons, &["system-file-manager"], 32);
-        let fields = repriseapp::about::fields(&tr!("dialogs-about-box-explorer"), icon.icon());
+        let fields = repriseapp::about::fields(&tr!("explorer"), icon.icon());
         let form = repriseapp::about::form(&fields, &ctx.text, &self.forms);
         self.raise(Dialog::About(form, icon))
     }
@@ -1297,7 +1297,7 @@ impl Explorer {
         if let Some(b) = self.dialogs.up().and_then(crate::newshortcut::picker_of) {
             out.push(Child {
                 id: PROGRAM_BROWSE,
-                title: tr!("dialogs-children-browse"),
+                title: tr!("browse"),
                 size: b.dlg.client(),
                 fixed: false,
                 modal: true,

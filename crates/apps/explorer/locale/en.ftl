@@ -48,12 +48,10 @@ menu-sort-columns-album = Al&bum
 menu-sort-columns-length = Lengt&h
 menu-sort-columns-taken = Date &Taken
 menu-sort-columns-dimensions = &Dimensions
-menu-bin-sort-columns-name = &Name
 menu-bin-sort-columns-original-location = &Original Location
 menu-bin-sort-columns-date-deleted = &Date Deleted
 menu-bin-sort-columns-size = &Size
 menu-bin-sort-columns-type = &Type
-menu-bin-sort-columns-modified = &Modified
 menu-new-folder = &Folder
 menu-new-shortcut = &Shortcut...
 menu-new-text-document = &Text Document
@@ -133,21 +131,21 @@ menu-go-to-home = Ho&me
 menu-go-to-computer = &Computer
 menu-go-to-network = &Network
 menu-open-with-choose-program = C&hoose Program...
-menu-bar-restore = R&estore
+menu-restore = R&estore
 menu-bar-empty-recycle-bin = &Empty Recycle Bin
-menu-bar-new = Ne&w
-menu-bar-extract-all = Extract A&ll...
+menu-new = Ne&w
+menu-extract-all = Extract A&ll...
 menu-bar-create-shortcut = Create &Shortcut
 menu-bar-delete = &Delete
-menu-bar-rename = Rena&me
-menu-bar-properties = P&roperties
+menu-rename = Rena&me
+menu-properties = P&roperties
 menu-bar-connect-to-server = Connect to Ser&ver...
 menu-bar-new-window = &New Window
 menu-bar-close = &Close
 menu-bar-cut = Cu&t
 menu-bar-copy = &Copy
 menu-bar-paste = &Paste
-menu-bar-paste-shortcut = Paste &Shortcut
+menu-paste-shortcut = Paste &Shortcut
 menu-bar-copy-to-folder = Copy To &Folder...
 menu-bar-move-to-folder = Mo&ve To Folder...
 menu-bar-select-all = Select &All
@@ -155,7 +153,7 @@ menu-bar-invert-selection = &Invert Selection
 menu-bar-toolbars = &Toolbars
 menu-bar-status-bar = Status &Bar
 menu-bar-explorer-bar = &Explorer Bar
-menu-bar-arrange-icons-by = Arrange &Icons By
+menu-arrange-icons-by = Arrange &Icons By
 menu-bar-hidden-items = Hidden Ite&ms
 menu-bar-choose-details = Ch&oose Details...
 choose-details-intro = Pick the details folders show.
@@ -171,44 +169,30 @@ menu-bar-help-and-support = &Help and Support
 menu-bar-about-explorer = &About Explorer
 menu-bar-file = &File
 menu-bar-edit = &Edit
-menu-bar-view = &View
+menu-view = &View
 menu-bar-favorites = F&avorites
 menu-bar-tools = &Tools
 menu-bar-help = &Help
-menu-item-open = &Open
+menu-open = &Open
 print-no-default = There is no default printer. Set one in Printers.
 print-no-printer = There is no printer. Add one in Printers.
 print-why-cups = { $file } did not print: { $why }
-print-errors-title = Explorer
-menu-item-extract-all = Extract A&ll...
 menu-item-extract = E&xtract
 # $folder is the name of the folder the items picked in a compressed folder come out into.
 menu-item-extract-to = E&xtract to { $folder }
 menu-item-copy = &Copy
 menu-item-delete = &Delete
-menu-item-rename = Rena&me
-menu-shell-row-open = &Open
 menu-shell-row-open-in-new-tab = Open in New Ta&b
 menu-shell-row-open-in-new-window = Open in New &Window
 menu-shell-row-explore = E&xplore
-menu-shell-row-properties = P&roperties
-menu-bin-item-restore = R&estore
 menu-bin-item-cut = Cu&t
 menu-bin-item-copy-as-path = Cop&y as Path
 menu-bin-item-delete = &Delete
-menu-bin-item-properties = P&roperties
-menu-background-extract-all = Extract A&ll...
-menu-background-view = &View
-menu-background-arrange-icons-by = Arrange &Icons By
 menu-background-refresh = R&efresh
 menu-background-customize-this-folder = Customize This &Folder...
 menu-background-paste = &Paste
-menu-background-paste-shortcut = Paste &Shortcut
-menu-background-new = Ne&w
-menu-background-properties = P&roperties
 menu-tree-collapse = Co&llapse
 menu-tree-expand = E&xpand
-menu-tree-open = &Open
 # Its key is not the file list's: every letter of Collapse is taken but the L.
 menu-tree-open-in-terminal = Open &in Terminal
 menu-tree-sharing-and-security = Sharing and Security...
@@ -216,8 +200,6 @@ menu-tree-send-to = Se&nd To
 menu-tree-cut = Cu&t
 menu-tree-copy = &Copy
 menu-tree-delete = &Delete
-menu-tree-rename = Rena&me
-menu-tree-properties = P&roperties
 menu-drop-copy-here = &Copy Here
 menu-drop-move-here = &Move Here
 menu-drop-create-shortcuts-here = Create &Shortcuts Here
@@ -231,13 +213,8 @@ pane-tasks-change-a-setting = Change a setting
 pane-tasks-network-tasks = Network Tasks
 pane-tasks-connect-to-a-server = Connect to a server
 pane-tasks-recycle-bin-tasks = Recycle Bin Tasks
-pane-tasks-empty-the-recycle-bin = Empty the Recycle Bin
-pane-tasks-restore-all-items = Restore all items
-pane-tasks-restore-the-selected-items = Restore the selected items
-pane-tasks-restore-this-item = Restore this item
 pane-tasks-file-and-folder-tasks = File and Folder Tasks
 pane-tasks-folder-tasks = Folder Tasks
-pane-tasks-extract-all-files = Extract all files
 pane-folder-tasks-make-a-new-folder = Make a new folder
 pane-folder-tasks-publish-this-folder-to-the-web = Publish this folder to the Web
 pane-folder-tasks-share-this-folder = Share this folder
@@ -261,8 +238,6 @@ pane-picture-tasks-view-as-a-slide-show = View as a slide show
 pane-picture-tasks-set-as-desktop-background = Set as desktop background
 pane-picture-tasks-edit-this-picture = Edit this picture
 pane-music-tasks = Music Tasks
-pane-music-tasks-play-all = Play all
-pane-music-tasks-play-selection = Play selection
 pane-video-tasks = Video Tasks
 pane-other-places-other-places = Other Places
 pane-pinned-pinned = Pinned
@@ -312,7 +287,7 @@ volumes-mount-device-and-open-could-not-open-name = Could not open { $name }
 volumes-eject-device-problem-ejecting-name = Problem Ejecting { $name }
 volumes-eject-device-title = Eject { $name }
 volumes-eject-device-in-use = '{ $name }' could not be ejected. It may be in use. Eject it anyway? Anything still being copied to or from it stops.
-volumes-eject-device-anyway = Eject
+eject = Eject
 volumes-eject-selected-problem-ejecting-name = Problem Ejecting { $name }
 
 ## Why gio could not disconnect a share, or open or eject a phone or camera; $name is the share or device
@@ -341,9 +316,8 @@ dialogs-title-copy-items = Copy Items
 dialogs-title-extract-all = Extract Compressed (Zipped) Folders
 dialogs-title-rename = Rename
 sort-photos-title = Sort into Folders by Date
-dialogs-not-found-explorer = Explorer
-dialogs-about-box-explorer = Explorer
-dialogs-children-browse = Browse
+explorer = Explorer
+browse = Browse
 launcher-allow-failed-title = Allow Launching
 launcher-allow-failed = Cannot allow { $name } to launch: { $error }
 
@@ -415,8 +389,6 @@ browse-prompt-copy = Copy
 browse-prompt-extract = Pick the folder to extract { $what } to, then click Extract. A new folder named after each archive holds its files.
 browse-prompt-pick-the-folder-to-verb-what = Pick the folder to { $verb } { $what } to, then click { $button }.
 new-folder-name = New Folder
-browse-items-move = Move
-browse-items-copy = Copy
 browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
@@ -435,7 +407,6 @@ fileops-new-from-template-new = New
 fileops-item-made-error-creating-file-or-folder = Error Creating File or Folder
 fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
-fileops-choose-program-for-open-with = Open With
 # The file opened, but "Always use the selected program" could not be saved. $why is the system's reason.
 fileops-default-not-kept = { $program } could not be kept as the program for this kind of file: { $why }
 fileops-undo-last-error = Error
@@ -497,7 +468,6 @@ undo-failed = Cannot undo: { $e }.
 redo-failed = Cannot redo: { $e }.
 
 ## copy
-copy-ended-explorer = Explorer
 copy-holds-off-copying-files = Copying files
 copy-holds-off-moving-files = Moving files
 copy-holds-off-deleting-files = Deleting files
@@ -518,14 +488,11 @@ copy-holds-off-password = { $doing ->
 shares-login-title-connect-to-host = Connect to { $host }
 shares-connect-answered-that-is-not-a-server-address = That is not a server address. Start it with smb://, sftp://, ftp:// or dav://.
 shares-connect-answered-connecting = Connecting...
-shares-unmount-share-disconnect = Disconnect
 
 ## chrome
 chrome-build-toolbar-back = Back
-chrome-build-toolbar-folders = Folders
-chrome-address-rows-desktop = Desktop
+folders = Folders
 chrome-crumb-menu-empty = (Empty)
-chrome-refresh-chrome-computer = Computer
 
 ## removing
 removing-poll-removal-error-restoring-file-or-folder = Error Restoring File or Folder
@@ -544,8 +511,7 @@ removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recy
 removing-poll-removal-cannot-delete-name-error = Cannot delete { $name }: { $error }
 
 ## new-shortcut
-new-shortcut-answered-browse = Browse
-new-shortcut-answered-open = Open
+open = Open
 new-shortcut-answered-all-files = All Files
 new-shortcut-write-shortcut-a-shortcut-cannot-hold-that-name = A shortcut cannot hold that name or location.
 new-shortcut-write-shortcut-new-shortcut = New Shortcut
@@ -556,17 +522,12 @@ bin-props-title-recycle-bin-properties = Recycle Bin Properties
 bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings = Cannot save the Recycle Bin settings in config.toml: { $e }
 
 ## status
-status-layout-folders = Folders
 status-panels-objects-selected =
     { $selected ->
         [one] { NUMBER($selected, useGrouping: "false") } object selected
        *[other] { NUMBER($selected, useGrouping: "false") } objects selected
     }
-status-details-text-system-folder = System Folder
-status-details-text-file-folder = File Folder
 status-details-text-compressed-folder = Compressed (zipped) Folder
-status-details-text-date-modified-when = Date Modified: { $when }
-status-details-text-dimensions-w-x-h = Dimensions: { $w } x { $h }
 status-details-title = Title: { $title }
 status-details-artist = Artist: { $artist }
 status-details-album = Album: { $album }
@@ -602,18 +563,15 @@ checksums-start-checksums-cannot-calculate-the-checksums-e = Cannot calculate th
 checksums-take-checksums-cannot-read-the-file-e = Cannot read the file: { $e }
 
 ## folder-tree
-folder-tree-build-desktop = Desktop
 folder-tree-favorites = Favorites
 
 ## favorites
-favorites-take-favorites-failed-favorites = Favorites
 favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e = 
     Explorer cannot save your Favorites.
     
     { $e }
 
 ## extracting
-extracting-extract-label-folders = Folders
 extracting-to-clipboard = Clipboard
 
 ## props
@@ -626,7 +584,6 @@ props-glanced-properties = Properties
 props-open-bin-item-properties-properties = Properties
 props-bin-glanced-properties = Properties
 props-build-bin-props-general = General
-props-drive-general = General
 props-volume-locked = Encrypted (locked)
 props-open-set-properties-properties = Properties
 # The caption of one Properties sheet for several items: the first one's name, maybe cut short.
@@ -648,7 +605,6 @@ props-attrs-written-properties = Properties
 props-finish-props-properties = Properties
 
 ## explorer
-explorer-unopened-folders = Folders
 
 ## manual
 shares-connecting-to-host = Connecting to { $host }...
@@ -691,14 +647,11 @@ status-objects-links =
        *[other] { NUMBER($links, useGrouping: "false") } links not shown; Extract All brings them out
     })
 status-bin-original-location = Original Location: { $dir }
-status-bin-type = Type: { $kind }
-status-bin-date-modified = Date Modified: { $when }
 status-shortcut-location = Location: { $dir }
 # After Add to Start Menu on an AppImage; $folder is the Start menu's folder the entry is in.
 start-menu-added = '{ $name }' was added to the Start menu, in { $folder }.
 # The title of the box that says it where there is no status bar.
 start-menu-added-title = Add to Start Menu
-status-details-size = Size: { $size }
 status-details-items-selected = { $count } items selected
 status-in-folder = In Folder: { $dir }
 status-infotip-type = Type: { $kind }
@@ -765,8 +718,6 @@ props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
 props-choice-differs = Differs between the items
 # The size of a folder the user may not open.
 props-size-not-known = Not known
-# What such a folder holds.
-props-contains-denied = Access is denied
 props-change-failed = Cannot change { $name }: { $e }
 props-dialog-title = { $caption } Properties
 browse-prompt-selected-items = the { $count } selected items
@@ -796,14 +747,11 @@ zipkey-another = Some files in it need another password.
 zipkey-breaks = A password cannot hold a line break.
 # most is the longest password bsdtar reads, in bytes.
 zipkey-too-long = A password can be at most { NUMBER($most, useGrouping: "false") } bytes long.
-archive-copy-failed-title = Compressed (zipped) Folders
 archive-copy-failed = Cannot open { $name } from the compressed folder: { $why }
 archive-runs = { $name } is a program, and programs do not run from inside a compressed folder. Extract the folder first, then run it from there.
 archive-copy-out-failed = Cannot copy from { $name }: { $why }
 
 ## props_picture.rs
-props-picture-browse = Browse
-props-picture-open = Open
 props-picture-all-pictures = All Pictures ({ $globs })
 props-picture-all-files = All Files (*.*)
 # The file picked in Change Icon's Browse... for a shortcut is not a picture.
@@ -820,7 +768,6 @@ commandbar-play-selection = Play selection
 commandbar-play-all = Play all
 commandbar-new-folder = New folder
 commandbar-properties = Properties
-commandbar-eject = Eject
 commandbar-disconnect = Disconnect
 commandbar-system-properties = System properties
 commandbar-connect-to-server = Connect to server
@@ -834,8 +781,6 @@ organize-menu-bar = &Menu bar
 organize-details-pane = &Details pane
 organize-preview-pane = Pre&view pane
 organize-navigation-pane = &Navigation pane
-# What a screen reader calls the folder tree in the navigation pane.
-navigation-tree = Folders
 organize-folder-and-search-options = Folder and &search options
 organize-close = Clos&e
 

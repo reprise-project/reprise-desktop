@@ -97,7 +97,7 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
     items.push(Item::button(
         COPY,
         Rect::new(copy_x, COPY_Y, BUTTON_W, BUTTON_H),
-        &tr!("charmap-copy"),
+        &tr!("edit-copy"),
         true,
         false,
     ));

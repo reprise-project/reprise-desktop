@@ -172,7 +172,7 @@ fn general(icon: Option<Canvas>) -> Form {
         Item::edit(LOCATION, Rect::new(VALUE_X, 102, VALUE_W, 21), "", true),
         Item::label_at("comment_label", LABEL_X, 134, 80, &tr!("props-comment")),
         Item::edit(COMMENT, Rect::new(VALUE_X, 130, VALUE_W, 21), "", true),
-        Item::label_at("model_label", LABEL_X, 164, 80, &tr!("props-model")),
+        Item::label_at("model_label", LABEL_X, 164, 80, &tr!("folder-fact-model")),
         Item::label_at(MODEL, VALUE_X, 164, VALUE_W, ""),
         Item::group("features_group", Rect::new(LABEL_X, 190, FULL_W, 100), &tr!("props-features")),
     ];

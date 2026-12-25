@@ -583,7 +583,7 @@ impl State {
         let desks = self.desks();
         let first = desks.first().map(|d| d.area).unwrap_or_default();
         let area = (desks.iter()).fold(first, |a, d| a.union(&d.area));
-        let name = reprisekit::tr!("desk-pane");
+        let name = reprisekit::tr!("desk-icons");
         let mut tree = crate::access::root(reprisekit::access::accesskit::Role::Pane, &name, area);
         let kinds: Vec<String> = (view.entries.iter()).map(desktop::kind_text).collect();
         let icons: Vec<desktop::AccessIcon<desktop::IconId>> = (view.entries.iter())

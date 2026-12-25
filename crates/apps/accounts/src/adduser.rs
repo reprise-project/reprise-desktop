@@ -131,20 +131,23 @@ impl AddUser {
         let intro = tr!("add-account-intro");
         let items = vec![
             Item::lines_at("intro", X, 12, CLIENT.0 - 2 * X, &intro.lines().collect::<Vec<_>>()),
-            Item::label_at("full_l", X, 52, 100, &tr!("add-account-full-name")),
+            Item::label_at("full_l", X, 52, 100, &tr!("props-full-name")),
             field(FULL, 48, false),
             Item::label_at("login_l", X, 80, 100, &tr!("add-account-user-name")),
             field(LOGIN, 76, false),
-            Item::group("kind_g", Rect::new(X, gy, CLIENT.0 - 2 * X, 94), &tr!("add-account-type")),
-            Item::radio("standard", X + 12, gy + 18, &tr!("add-account-standard"), "kind")
-                .checked(true),
+            Item::group(
+                "kind_g",
+                Rect::new(X, gy, CLIENT.0 - 2 * X, 94),
+                &tr!("props-account-type"),
+            ),
+            Item::radio("standard", X + 12, gy + 18, &tr!("props-standard"), "kind").checked(true),
             desc(STANDARD_D, gy + 36, &tr!("props-standard-desc")),
-            Item::radio(ADMIN, X + 12, gy + 54, &tr!("add-account-admin"), "kind"),
+            Item::radio(ADMIN, X + 12, gy + 54, &tr!("props-admin"), "kind"),
             desc(ADMIN_D, gy + 72, &tr!("props-admin-desc")),
             Item::group(
                 "password_g",
                 Rect::new(X, py, CLIENT.0 - 2 * X, 92),
-                &tr!("add-account-password-group"),
+                &tr!("props-tab-password"),
             ),
             Item::label_at("password_l", X + 12, py + 22, 96, &tr!("add-account-password")),
             Item::new(
@@ -191,7 +194,7 @@ impl AddUser {
 
     pub fn problem(&self) -> Option<String> {
         if self.text(FULL).contains([':', ',']) {
-            return Some(tr!("add-account-full-name-chars"));
+            return Some(tr!("props-name-chars"));
         }
         if let Some(p) = login_problem(self.text(LOGIN), &self.taken) {
             return Some(p);

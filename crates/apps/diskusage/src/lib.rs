@@ -332,7 +332,7 @@ impl DiskUsage {
     fn browse(&mut self, ctx: &Ctx) {
         let fields = filedlg::Fields {
             title: tr!("title-browse"),
-            accept_label: tr!("ok"),
+            accept_label: kit_tr!("ok"),
             mode: DlgMode::Folder,
             multiple: false,
             filters: Vec::new(),
@@ -796,7 +796,7 @@ impl DiskUsage {
         let trashable = line.kind != Kind::Mount;
         let rows = vec![
             (item(&tr!("menu-open"), line.opens()), line.opens().then(|| Act::Open(path.clone()))),
-            (item(&tr!("menu-explore"), true), Some(Act::Explore(path.clone()))),
+            (item(&tr!("explore"), true), Some(Act::Explore(path.clone()))),
             (MenuItem::Separator, None),
             (item(&tr!("menu-trash"), trashable), trashable.then_some(Act::Trash(path))),
         ];

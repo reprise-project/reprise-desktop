@@ -184,14 +184,14 @@ impl RuleDialog {
         items.push(Item::button(
             OK,
             Rect::new(cancel_x - BUTTON_GAP - BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H),
-            &tr!("ruledlg-ok"),
+            &kit_tr!("ok"),
             true,
             true,
         ));
         items.push(Item::button(
             CANCEL,
             Rect::new(cancel_x, BUTTON_Y, BUTTON_W, BUTTON_H),
-            &tr!("ruledlg-cancel"),
+            &kit_tr!("cancel"),
             true,
             false,
         ));

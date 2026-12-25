@@ -219,7 +219,7 @@ impl NewTaskBox {
                 Control::Time(TimeField::hm(9, 0, twelve)),
             ),
             Item::check(MISSED, FIELD_X, my, &tr!("run-missed")),
-            label("setting_label", my + CHECK_PITCH, &tr!("new-setting")),
+            label("setting_label", my + CHECK_PITCH, &tr!("props-schedule")),
             Item::label_at(SETTING, FIELD_X, my + CHECK_PITCH + 4, FIELD_W, ""),
             Item::label(HINT, Rect::new(X, by - 22, CLIENT.0 - 2 * X, 13), ""),
             Item::button(
@@ -234,7 +234,7 @@ impl NewTaskBox {
                 CLIENT.0 - X - BUTTON_W,
                 by,
                 BUTTON_W,
-                &tr!("new-cancel"),
+                &kit_tr!("cancel"),
                 true,
             ),
         ];
@@ -269,7 +269,7 @@ impl NewTaskBox {
         b.editing = Some((timer.to_string(), was.clone()));
         if let Some(Control::Button { label, .. }) = b.form.item_mut(CREATE).map(|i| &mut i.control)
         {
-            *label = tr!("edit-ok");
+            *label = kit_tr!("ok");
         }
         b.filled(task)
     }

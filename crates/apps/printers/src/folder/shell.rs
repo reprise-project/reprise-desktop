@@ -508,7 +508,7 @@ impl Folder {
         view.rows.extend(scanner_rows);
         view.groups = match self.shown_scanners.len() {
             0 => Vec::new(),
-            _ => [(printers > 0).then(|| (tr!("folder-group-printers"), 0))]
+            _ => [(printers > 0).then(|| (tr!("folder-printers"), 0))]
                 .into_iter()
                 .flatten()
                 .chain([(tr!("folder-group-scanners"), printers)])
@@ -580,7 +580,7 @@ impl Folder {
             tree,
             ROOT,
             "printers",
-            &tr!("folder-list"),
+            &tr!("folder-printers"),
         );
         for (i, (r, text, _)) in self.down_lines(sl.list, ctx).into_iter().enumerate() {
             let node = reprisekit::access::static_text(r, &text.text, true);

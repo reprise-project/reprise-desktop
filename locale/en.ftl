@@ -72,7 +72,6 @@ pow-not-opened-unfinished = Your programs from last time were not opened, becaus
 pow-not-opened-late = Your programs from last time were not opened, because the list of programs took too long to load.
 pow-open-them = Open Them
 
-
 ## Desktop context menus
 desk-menu-new = Ne&w
 desk-menu-arrange-icons-by = Arrange &Icons By
@@ -147,10 +146,8 @@ desk-background-failed =
     { $error }
 
 ## Desktop system icons
-# What a screen reader calls the desktop's icons.
+# What a screen reader calls the desktop and its icons.
 desk-icons = Desktop
-# What a screen reader calls the desktop itself, around its icons.
-desk-pane = Desktop
 # What a screen reader says a desktop icon is, after its name.
 desk-kind-system-folder = System Folder
 desk-place-documents = Documents
@@ -191,7 +188,6 @@ desk-calendar-window = Calendar
 
 ## Start menu places
 start-recent-items = Recent Items
-start-computer = Computer
 start-control-panel = Control Panel
 start-printers = Printers
 start-run = Run...
@@ -203,12 +199,8 @@ start-tip-on-desktop = The desktop already holds a copy of this program.
 start-tip-no-packagekit = Uninstalling a program from the system's packages needs PackageKit.
 
 ## Place context menu
-start-place-open = &Open
-start-place-explore = E&xplore
-start-place-properties = P&roperties
 
 ## Program context menu
-start-open = &Open
 start-open-location = Open f&ile location
 start-unpin-taskbar = Unpin from Tas&kbar
 start-pin-taskbar = Pin to Tas&kbar
@@ -221,10 +213,8 @@ start-jump-unpin = Unpi&n from this list
 start-uninstall = U&ninstall...
 # Takes an AppImage's entry out of the Start menu; the file stays.
 start-remove-entry = Re&move from Start Menu
-start-properties = P&roperties
 
 ## A Start menu row's own menu
-start-row-rename = Rena&me
 start-row-delete = &Delete
 
 ## Shut down options
@@ -319,16 +309,11 @@ bar-menu-undo = { $arrange ->
 bar-menu-show-desktop = &Show the Desktop
 bar-menu-task-manager = Tas&k Manager
 bar-menu-lock-taskbar = &Lock the Taskbar
-bar-menu-properties = P&roperties
 bar-menu-quick-launch = &Quick Launch
 
 ## Start button menu
-bar-start-open = &Open
-bar-start-explore = E&xplore
-bar-start-properties = P&roperties
 
 ## Quick Launch button menu
-bar-quick-open = &Open
 bar-quick-delete = &Delete
 
 ## Jump lists
@@ -362,7 +347,6 @@ bar-tip-more-windows = Show more windows
 bar-tip-network-speed = Network speed
 
 ## Notification bell tip
-bar-bell-none = Notifications
 bar-bell-unseen =
     { $count ->
         [one] 1 new notification
@@ -449,7 +433,6 @@ dlg-pin-wine-left =
     { $names }
 
     Do you want to remove all of them?
-dlg-pin-remove = &Remove
 # A shortcut or menu entry opens this file.
 dlg-file-gone = Cannot open "{ $file }": the file is not there. It was moved, renamed or deleted, or its drive is not connected.
 # The box for a program that ended with an error right after its start, without a window.
@@ -531,7 +514,6 @@ dlg-key-aid-mouse-login-text =
 
     Turn on MouseKeys?
     To leave it off, click No.
-dlg-key-aid-settings = &Settings...
 dlg-high-contrast-title = High Contrast
 dlg-high-contrast-on-text =
     Pressing Super, Alt and H together is the shortcut for High Contrast. With High Contrast, the desktop and programs use strongly contrasting colors that are easier to read.
@@ -577,21 +559,17 @@ dlg-job-undo = Undo
 dlg-job-rotate-failed = Error Rotating Pictures
 dlg-job-new-shortcut = New Shortcut
 dlg-job-explorer-failed = Cannot start Explorer: { $error }
-dlg-menu-open-file-location = Open f&ile location
 
 ## The keyboard shortcut sheet
 dlg-keys-run = Run { $command }
 dlg-keys-start = Start { $app }
-dlg-keys-start-menu = Start menu
 dlg-keys-separator = {", "}
 # A program's global shortcut: its name, then what the shortcut does.
 dlg-keys-global = { $program }: { $what }
 
 ## Desktop file actions
-dlg-edit-paste = Paste
 dlg-edit-rename = Rename
 dlg-edit-rename-failed = Cannot rename { $name }: { $error }
-dlg-edit-undo = Undo
 dlg-edit-undo-failed = Cannot undo: { $error }
 dlg-edit-error = Error
 
@@ -663,9 +641,6 @@ recording-library-missing = A library the recorder needs did not load.
 recording-status = The recorder stopped with status { $code }.
 recording-killed = The recorder was killed.
 recording-action-open = Open
-recording-action-folder = Show in Folder
-recording-no-home = There is no home folder to save it in.
-recording-cannot-make = Cannot make { $path }: { $error }
 recording-cannot-write = Cannot write in { $path }: { $error }
 recording-tip-finishing = Finishing the recording...
 recording-tip-overdue =
@@ -726,7 +701,6 @@ night-light-off = Off
 night-light-panel-paused = Paused until { $time }
 night-light-panel-until = until { $time }
 night-light-panel-from = from { $time }
-night-light-menu-settings = &Settings...
 night-light-menu-resume = &Resume Night Light
 night-light-menu-resumes-at = Resumes at { $time }
 night-light-menu-disable-hour = Disable for 1 &hour
@@ -758,15 +732,12 @@ drop-brought-nothing =
 
 ## Notifications
 notify-center-name = Notifications
-notify-balloons-name = Notifications
 notify-more = { $count } more notifications
 notify-age-now = now
 notify-age-minutes = { $minutes } min ago
 notify-age-hours = { $hours } h ago
 # The button that sends an inline reply.
 notify-reply-send = Send
-# A notification's action the sending program gave no label: the one a click on it runs.
-notify-action-open = Open
 # A notification's inline reply action the sending program gave no label.
 notify-action-reply = Reply
 # { $count } balloons from the app { $app }.

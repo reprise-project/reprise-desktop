@@ -89,7 +89,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, trusted: &[String]) -> bool {
     };
     let items: Vec<String> = match rows {
         Some(rows) => rows.iter().map(|r| r.name.clone()).collect(),
-        None => vec![tr!("clipaccess-loading")],
+        None => vec![tr!("pages-lists-loading")],
     };
     let renamed = list.items != items;
     if renamed {
@@ -102,7 +102,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, trusted: &[String]) -> bool {
     list.detail = rows
         .iter()
         .map(|r| match (r.installed, r.name == r.id) {
-            (false, _) => tr!("clipaccess-not-installed"),
+            (false, _) => tr!("import-not-installed"),
             (true, false) => r.id.clone(),
             (true, true) => String::new(),
         })

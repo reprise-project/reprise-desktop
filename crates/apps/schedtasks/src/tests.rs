@@ -1193,7 +1193,7 @@ fn the_buttons_fit_their_labels() {
     let over = reprisekit::interfaces::form_overflows(|_, _, _| {
         let mut form = Form::new(buttons(false));
         if let Some(Control::Button { label, .. }) = form.item_mut(TOGGLE).map(|i| &mut i.control) {
-            *label = tr!("enable");
+            *label = tr!("menu-enable");
         }
         vec![
             ("window".to_string(), Form::new(buttons(false))),

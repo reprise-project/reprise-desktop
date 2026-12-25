@@ -324,7 +324,7 @@ pub fn save(path: &Path, name: &str, keys: &OutputKeys) -> Result<(), String> {
         }
         Err(e) => {
             log::warn!("write {}: {e}", path.display());
-            Err(tr!("outputwrite-config-toml-could-not-be-written"))
+            Err(tr!("apply-config-toml-could-not-be-written"))
         }
     }
 }

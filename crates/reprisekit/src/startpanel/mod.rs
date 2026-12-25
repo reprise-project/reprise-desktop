@@ -14,10 +14,10 @@ pub fn all_programs() -> String {
     tr!("startpanel-all-programs")
 }
 pub fn back() -> String {
-    tr!("startpanel-back")
+    tr!("toolbar-back")
 }
 pub fn shut_down() -> String {
-    tr!("startpanel-shut-down")
+    tr!("logon-power-off")
 }
 /// What the Glass panel's power button does and says; its arrow's menu holds the rest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,7 +61,7 @@ pub fn lock() -> String {
     tr!("startpanel-power-lock")
 }
 pub fn shut_down_options() -> String {
-    tr!("startpanel-shut-down-options")
+    tr!("logon-power-options")
 }
 /// Takes no access key, so a typed word starting with its letter reaches the search.
 pub fn log_off() -> String {
@@ -69,20 +69,20 @@ pub fn log_off() -> String {
 }
 /// Keyless like [`log_off`].
 pub fn turn_off() -> String {
-    tr!("startpanel-turn-off")
+    tr!("endsession-title-turn-off")
 }
 pub fn search_cue() -> String {
     tr!("startpanel-search-cue")
 }
 pub fn clear() -> String {
-    tr!("startpanel-clear")
+    tr!("searchfield-clear")
 }
 /// The program the user picture opens.
 pub fn user_accounts() -> String {
     tr!("startpanel-user-accounts")
 }
 pub fn no_results() -> String {
-    tr!("startpanel-no-results")
+    tr!("shellview-no-match")
 }
 pub fn see_more() -> String {
     tr!("startpanel-see-more")

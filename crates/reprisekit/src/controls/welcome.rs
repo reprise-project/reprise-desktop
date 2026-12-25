@@ -403,7 +403,7 @@ impl Welcome {
                 Rect::new(lx, BACKGROUND_Y, list_w, list_h),
                 Control::ListBox { list: w.list.clone(), icons: w.icons.clone() },
             )
-            .named(tr!("welcome-background-pictures")),
+            .named(tr!("welcome-picture-pictures")),
             Item::button_at(
                 BROWSE,
                 lx + list_w - BUTTON_W,

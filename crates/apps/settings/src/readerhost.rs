@@ -118,7 +118,7 @@ impl SettingsApp {
             // A close held for the write shows the sheet again, under its box.
             self.closing = false;
             self.close_by = None;
-            self.fail(&tr!("readerhost-the-autostart-entry-could-not-be"));
+            self.fail(&tr!("apply-the-autostart-entry-could-not-be"));
         }
         if self.writes.reader_logon_out() > 0 {
             return;

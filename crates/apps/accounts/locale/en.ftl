@@ -4,12 +4,7 @@
 add-account-intro =
     Type the person's name. The user name is what they
     log on with; it cannot be changed later.
-add-account-full-name = &Full name:
 add-account-user-name = &User name:
-add-account-type = Account type
-add-account-standard = &Standard user
-add-account-admin = &Administrator
-add-account-password-group = Password
 add-account-password = &Password:
 add-account-confirm = C&onfirm:
 add-account-at-login = As&k for a new password at the first log on
@@ -18,7 +13,6 @@ add-account-type-name = Type a user name.
 add-account-name-too-long = The user name is longer than 32 characters.
 add-account-name-rules = Use small letters, digits, - and _, starting with a letter.
 add-account-name-taken = That user name is taken.
-add-account-full-name-chars = A full name cannot hold a colon or a comma.
 add-account-type-password = Type a password for the account.
 add-account-passwords-differ = The passwords do not match.
 

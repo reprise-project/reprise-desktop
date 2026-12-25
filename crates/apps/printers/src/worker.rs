@@ -347,7 +347,7 @@ fn title(cmd: &Cmd) -> String {
         | Cmd::Options(_)
         | Cmd::Devices { .. }
         | Cmd::Network(_)
-        | Cmd::Ppds => tr!("fail-generic"),
+        | Cmd::Ppds => tr!("folder-printers"),
     }
 }
 

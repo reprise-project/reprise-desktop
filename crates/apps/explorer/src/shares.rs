@@ -633,7 +633,7 @@ impl Explorer {
                             title,
                             text,
                             choices: vec![
-                                tr!("shares-unmount-share-disconnect"),
+                                tr!("commandbar-disconnect"),
                                 reprisekit::kit_tr!("cancel"),
                             ],
                             about: Asking::Disconnect(share),

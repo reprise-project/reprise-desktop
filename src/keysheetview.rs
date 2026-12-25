@@ -136,7 +136,7 @@ fn held(mods: u32) -> hotkey::Mods {
 /// their program's name.
 pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeySheet {
     let mut rows: Vec<(&'static str, String, Vec<String>)> =
-        vec![(LAUNCH, tr!("dlg-keys-start-menu"), vec![reprisekit::keycap::shown_chord("Super")])];
+        vec![(LAUNCH, tr!("start-panel-name"), vec![reprisekit::keycap::shown_chord("Super")])];
     let mut add = |group: &'static str, what: String, keys: String| match rows
         .iter_mut()
         .find(|r| r.0 == group && r.1 == what)

@@ -225,7 +225,6 @@ filedlg-view-icons = Icons
 filedlg-view-list = List
 filedlg-view-details = Details
 filedlg-menu-select = &Select
-filedlg-menu-delete = &Delete
 filedlg-menu-rename = Rena&me
 filedlg-menu-view = &View
 filedlg-menu-refresh = R&efresh
@@ -235,12 +234,9 @@ filedlg-menu-new-folder = &Folder
 filedlg-menu-open = &Open
 filedlg-menu-pin = P&in to Places
 filedlg-menu-unpin = Unp&in from Places
-filedlg-menu-move-up = Move &Up
-filedlg-menu-move-down = Move &Down
 filedlg-organize = Organize
 filedlg-new-folder-command = New folder
 filedlg-menu-organize-new-folder = &New folder
-filedlg-menu-select-all = Select &All
 filedlg-menu-layout = &Layout
 filedlg-menu-navigation-pane = &Navigation pane
 filedlg-favorites = Favorites
@@ -266,7 +262,6 @@ colordlg-lum-bar = Luminosity
 colordlg-well = Color { NUMBER($n, useGrouping: "false") }: { $color }
 
 ## About boxes
-about-copy = &Copy
 # The About banner's copyright, drawn on two lines: this one, then about-banner-holder.
 about-banner-years = Copyright (C) 2026
 about-banner-holder = The Reprise authors
@@ -296,8 +291,6 @@ endsession-outro-critical = The battery is critically low, so Reprise ends these
 endsession-end-now = End &Now
 
 ## The Log Off and Turn Off Computer panels
-powerpanel-title-log-off = Log Off Reprise
-powerpanel-title-turn-off = Turn Off Computer
 powerpanel-switch-user = &Switch User
 powerpanel-switch-user-tip = Lets another user log on while your programs and files remain open.
 powerpanel-lock = L&ock
@@ -439,7 +432,6 @@ charmap-search = S&earch:
 charmap-all-blocks = All blocks
 charmap-to-copy = Characters to c&opy:
 charmap-select = &Select
-charmap-copy = &Copy
 charmap-grid = Characters
 # Where the picked character's name goes, when the search finds nothing in the block shown.
 charmap-none = No character here matches the search.
@@ -565,7 +557,6 @@ welcome-picture-subtitle = Pick a picture. User Accounts changes it later.
 welcome-picture-pictures = Pictures
 welcome-background-title = Desktop background
 welcome-background-subtitle = Pick a picture. Settings > Background changes it later.
-welcome-background-pictures = Pictures
 # Its access key differs from Back's.
 welcome-browse = B&rowse...
 welcome-ready-title = Reprise is ready
@@ -594,7 +585,6 @@ browsefolder-hint = { $expander ->
         [arrow] Click a folder to see the folders inside.
        *[box] Click a plus sign to see the folders inside.
     }
-browsefolder-tree = Folders
 browsefolder-new-folder-label = &Make New Folder
 
 ## fingerprints
@@ -716,7 +706,6 @@ openwith-always = { $target ->
         [untyped] The name has no ending a program can be kept for
        *[file] &Always use the selected program to open this kind of file
     }
-openwith-browse = &Browse...
 
 ## newshortcut
 newshortcut-title = Create Shortcut
@@ -744,7 +733,6 @@ tooltip-notify-more-name = More actions
 launcher-windows-heading = Windows
 launcher-programs-heading = Programs
 launcher-settings-heading = Settings
-launcher-search = Search
 # What a screen reader calls the list of matches under the search field.
 launcher-results = Results
 
@@ -783,28 +771,20 @@ mixer-default = Default
 volumepopup-volume = Volume
 # A volume slider's level, drawn under it and read as its value.
 volumepopup-level = { NUMBER($percent, useGrouping: "false") }%
-volumepopup-mute = Mute
 volumepopup-output = Output:
 volumepopup-input = Input:
 volumepopup-now-playing = Now Playing
 volumepopup-settings = Sound settings...
-volumepopup-default = Default
 volumepopup-no-device = No audio device
 
 ## startpanel
 startpanel-all-programs = All Programs
-startpanel-back = Back
-startpanel-shut-down = Shut down
-startpanel-shut-down-options = Shut down options
 startpanel-power-log-off = Log off
 startpanel-power-lock = Lock
 startpanel-power-restart = Restart
 startpanel-log-off = Log Off
-startpanel-turn-off = Turn Off Computer
 startpanel-search-cue = Search programs and files
-startpanel-clear = Clear
 startpanel-user-accounts = User Accounts
-startpanel-no-results = No items match your search.
 startpanel-see-more = See more results
 
 ## colorbutton
@@ -932,21 +912,15 @@ filesheet-attrs-apply-changes-to-the-selected-items = Apply changes to the selec
 filesheet-attrs-apply-changes-to-the-selected-items-2 = Apply changes to the selected items, subfolders and files
 
 ## filesheet-bin
-filesheet-bin-type = Type:
 filesheet-bin-origin = Origin:
-filesheet-bin-size = Size:
 filesheet-bin-deleted = Deleted:
-filesheet-bin-created = Created:
 filesheet-bin-attributes = Attributes
-filesheet-bin-read-only = &Read-only
-filesheet-bin-hidden = &Hidden
 filesheet-bin-archive = Archi&ve
 filesheet-bin-compressed = Co&mpressed
 filesheet-bin-encrypt-contents = &Encrypt contents
 filesheet-bin-restore = Restore
 
 ## filesheet-drive
-filesheet-drive-type = Type:
 filesheet-drive-file-system = File system:
 filesheet-drive-used-space = Used space:
 filesheet-drive-free-space = Free space:
@@ -957,8 +931,7 @@ filesheet-drive-eject = &Eject
 ## filesheet-checksums
 filesheet-checksums-sha256 = SHA-256:
 filesheet-checksums-md5 = MD5:
-# The SHA-256 sum's Copy button; the MD5 one takes another access key.
-filesheet-checksums-copy = &Copy
+# The SHA-256 sum's Copy button is edit-copy; this one takes another access key.
 filesheet-checksums-copy-md5 = Co&py
 filesheet-checksums-calculate = C&alculate
 filesheet-checksums-compare-with = Co&mpare with:
@@ -978,7 +951,6 @@ filesheet-customize-folder-icons = Folder icons
 filesheet-customize-for-all-views-except-thumbnails-you = For all views except Thumbnails, you can change the standard
 filesheet-customize-change-icon = Change &Icon...
 filesheet-customize-look-for-icons-in-this-file = &Look for icons in this file:
-filesheet-customize-browse = &Browse...
 # The screen-reader name of an icon in that list that is a picture file, which has no name of its own.
 iconlist-picture-from-a-file = Picture from a file
 filesheet-customize-select-an-icon-from-the-list = &Select an icon from the list below:
@@ -1065,7 +1037,6 @@ filesheet-summary-simple = << &Simple
 filesheet-general = General
 
 ## folderopts
-folderopts-restore-defaults = Restore &Defaults
 folderopts-browse-folders = Browse folders
 folderopts-open-each-folder-in-the-same = Open each folder in the s&ame window
 folderopts-open-each-folder-in-its-own = Open each folder in its o&wn window
@@ -1118,7 +1089,6 @@ traycustomize-heading = Choose which icons and notifications appear on the taskb
 traycustomize-prompt-classic = Select an item, then choose how it behaves:
 traycustomize-prompt-glass = Select an item, then choose its behavior:
 traycustomize-restore-glass = Restore default icon behaviors
-traycustomize-system-link = Turn system icons on or off
 traycustomize-system-button = &System Icons...
 traycustomize-title-system = System Icons
 traycustomize-heading-system = Turn system icons on or off
@@ -1131,11 +1101,9 @@ traycustomize-off = Off
 
 ## systemicon
 systemicon-clock = Clock
-systemicon-volume = Volume
 systemicon-network = Network
 systemicon-power = Power
 systemicon-layout = Keyboard Layout
-systemicon-notifications = Notifications
 
 ## filesheet-summary
 filesheet-summary-author = A&uthor:
@@ -1173,8 +1141,6 @@ classic-taskbar-start = Start
 ## arrange
 arrange-monitor-arrangement = Display arrangement
 
-
-
 ## A view's column picker: Task Manager's Select Columns, Explorer's Choose Details
 columnpick-move-up = Move &Up
 columnpick-move-down = Move &Down
@@ -1182,27 +1148,19 @@ columnpick-width = &Width of selected column (in pixels):
 
 ## favorites
 favorites-favorites-shared-with-gtk-programs-file = &Favorites, shared with GTK programs' file dialogs:
-favorites-delete = &Delete
-favorites-move-up = Move &Up
 favorites-move-down = Move Do&wn
 favorites-name = &Name:
 favorites-rename = &Rename
 favorites-address = Address:
 
-
-
-
-
 ## fontview
 fontview-face = &Face:
 fontview-this-file-is-not-a-font = This file is not a font Reprise can read.
-
 
 ## locationprompt
 locationprompt-remember-my-choice-for-this-program = &Remember my choice for this program
 locationprompt-allow = &Allow
 locationprompt-deny = &Deny
-
 
 ## mixer
 mixer-output = Output
@@ -1218,7 +1176,6 @@ netconnect-password = &Password:
 
 ## newshortcut
 newshortcut-type-the-location-of-the-item = Type the &location of the item, or a command:
-newshortcut-browse = B&rowse...
 newshortcut-or-pick-a-program = Or pick a &program:
 newshortcut-what-do-you-want-the-shortcut = What do you want the shortcut to open?
 newshortcut-type-a-name-for-this-shortcut = &Type a name for this shortcut:
@@ -1228,7 +1185,6 @@ newshortcut-what-do-you-want-to-call = What do you want to call it?
 newshortcut-name-has-a-slash = A name cannot contain a slash (/).
 newshortcut-name-is-dots = A name cannot be . or .. alone.
 newshortcut-name-too-long = This name is too long for a file name.
-
 
 ## openwith
 # Before the name of a file, or the address of a link.
@@ -1241,7 +1197,6 @@ openwith-file = { $target ->
 
 ## pagelist
 pagelist-pages = Pages
-pagelist-no-match = No items match your search.
 
 ## propsheet
 # Under the name of a page list row that starts a program of its own, while the keyboard rests on it.
@@ -1264,8 +1219,6 @@ replacebox-with-this-one = with this one?
 replacebox-for-good = The existing file is deleted permanently. This and earlier actions cannot be undone.
 
 ## The window switchers (Alt+Tab's panel and the 3D stack)
-# What a screen reader calls the list of windows to switch to.
-switcher-windows = Windows
 
 ## tabstrip
 tabstrip-close-tab = Close Tab
@@ -1282,23 +1235,18 @@ toolbox-tools = Tools
 peakmeter-level = Level
 
 ## volumepopup-access_tree
-volumepopup-access_tree-output = Output
 volumepopup-access_tree-input = Input
 
 ## wizard
 wizard-back = < &Back
 wizard-finish = Finish
 wizard-next = &Next >
-# The round Back button at a wizard page's top left, for screen readers.
-wizard-back-orb = Back
-
 
 ## startpanel-access
 startpanel-access-start-menu = Start Menu
 
 ## taskbar-access
 taskbar-access-start = Start
-taskbar-access-desktops = Desktops
 taskbar-access-quick-launch = Quick Launch
 taskbar-access-running-applications = Running Applications
 taskbar-access-show-more-windows = Show more windows
@@ -1457,7 +1405,6 @@ taskbar-desktop-n = Desktop { NUMBER($n, useGrouping: "false") }
 toolbar-back = Back
 toolbar-forward = Forward
 toolbar-up = Up
-toolbar-folders = Folders
 toolbar-views = Views
 toolbar-create-new-folder = Create New Folder
 
@@ -1502,8 +1449,6 @@ netconnect-remember = &Remember this password
 netconnect-remember-keyring = &Remember this password (needs a keyring)
 filesheet-checksums-working = Calculating... { NUMBER($percent, useGrouping: "false") }%
 filesheet-customize-folder-icon = "folder" icon to another icon.
-osd-caps-lock = Caps Lock
-osd-num-lock = Num Lock
 osd-lock-on = { $name } On
 osd-lock-off = { $name } Off
 # Under a link, before the host it leads to, as in "Opens: example.org".
@@ -1519,8 +1464,6 @@ notifyhistory-dnd-until = { $dnd } until { $time }
 ## A ribbon: its name, the quick access toolbar, a split command's arrow
 ribbon-name = Ribbon
 ribbon-quick-access = Quick Access Toolbar
-# command is the name of the command the arrow belongs to.
-ribbon-options = { $command } options
 
 ## filesheet general: the Attributes label
 filesheet-general-attributes = Attributes:
@@ -1626,13 +1569,10 @@ copyprogress-done-what =
 copyprogress-done-copy = Copied { $items }
 copyprogress-done-copy-body = { $what } to { $to }
 copyprogress-done-move = Moved { $items }
-copyprogress-done-move-body = { $what } to { $to }
 copyprogress-done-delete = Deleted { $items }
 copyprogress-done-delete-body = { $what } from { $from }
 copyprogress-done-restore = Restored { $items }
-copyprogress-done-restore-body = { $what } from { $from }
 copyprogress-done-extract = Extracted { $items }
-copyprogress-done-extract-body = { $what } to { $to }
 copyprogress-done-compress = Compressed { $items }
 copyprogress-done-compress-body = Into { $to }
 copyprogress-shortcuts =
@@ -1645,7 +1585,6 @@ copyprogress-done-shortcut-body = { $what } in { $to }
 copyprogress-done-rotate = Rotated { $items }
 copyprogress-done-rotate-body = { $what } in { $from }
 copyprogress-done-rights = Changed the permissions of { $items }
-copyprogress-done-rights-body = { $what } in { $from }
 copyprogress-done-password = { $doing ->
     [remove] Password removed
     [change] Password changed
@@ -1685,7 +1624,6 @@ copyprogress-verb-password = { $doing ->
 copyprogress-lead = { $verb } { $items } from
 copyprogress-lead-size = { $verb } { $items } ({ $size }) from
 copyprogress-to = to
-copyprogress-calculating = Calculating...
 copyprogress-finishing-to = Finishing: writing to { $to }...
 copyprogress-finishing = Finishing...
 copyprogress-paused = Paused
@@ -1744,7 +1682,6 @@ copyprogress-hours =
 copyprogress-hours-minutes = { $hours } and { $minutes }
 
 ## folderopts tabs
-folderopts-tab-general = General
 folderopts-tab-view = View
 folderopts-tab-file-types = File Types
 
@@ -1764,7 +1701,6 @@ overview-desktops = Desktops
 notifyhistory-group = { $name } ({ NUMBER($count, useGrouping: "false") })
 
 ## Restore Defaults with an access key
-traycustomize-restore-classic = &Restore Defaults
 filesheet-customize-restore-defaults = &Restore Defaults
 
 ## A call that may open a password prompt, as reprisebus reports it
@@ -1781,8 +1717,6 @@ addfinger-title = Add a Fingerprint
 addfinger-pick = Pick the finger to add. The fingers you've already added are greyed.
 addfinger-waiting = Waiting for the fingerprint reader...
 addfinger-start = &Start
-addfinger-cancel = Cancel
-addfinger-close = Close
 addfinger-retry = &Try Again
 addfinger-scans = Scans
 addfinger-count = { NUMBER($done, useGrouping: "false") } of { NUMBER($of, useGrouping: "false") } scans

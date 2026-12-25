@@ -198,7 +198,7 @@ impl SvcCol {
 
     pub fn title(self) -> String {
         match self {
-            SvcCol::Name => tr!("col-svc-name"),
+            SvcCol::Name => tr!("details-col-name"),
             SvcCol::Description => tr!("col-svc-description"),
             SvcCol::Status => tr!("column-status"),
             SvcCol::Startup => tr!("col-svc-startup"),

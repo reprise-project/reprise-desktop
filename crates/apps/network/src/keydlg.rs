@@ -290,7 +290,7 @@ impl KeyDialog {
         }
         self.form.set_enabled("remember", keyed && !self.shared);
         let word =
-            if security == Security::Enterprise { tr!("key-next") } else { tr!("key-connect") };
+            if security == Security::Enterprise { tr!("key-next") } else { tr!("folder-connect") };
         if let Some(Control::Button { enabled, label, .. }) =
             self.form.item_mut("connect").map(|i| &mut i.control)
         {
@@ -377,7 +377,7 @@ fn connect_button(enabled: bool) -> Item {
     Item::new(
         "connect",
         Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
-        Control::Button { label: tr!("key-connect"), enabled, default: true },
+        Control::Button { label: tr!("folder-connect"), enabled, default: true },
     )
 }
 

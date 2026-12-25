@@ -104,7 +104,7 @@ pub fn set_reader_at_logon(
     }
     let e = Entry {
         id: READER.into(),
-        name: tr!("autostart-screen-reader"),
+        name: tr!("magnifierpage-screen-reader"),
         exec: screenreader::PROGRAM.into(),
         exec_line: screenreader::PROGRAM.into(),
         hidden: false,

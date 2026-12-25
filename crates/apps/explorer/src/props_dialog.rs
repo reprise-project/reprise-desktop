@@ -65,7 +65,7 @@ fn size_text(size: String, partial: bool, denied: bool) -> String {
 
 fn contains_text(files: u64, folders: u64, partial: bool, denied: bool) -> String {
     match denied {
-        true => tr!("props-contains-denied"),
+        true => tr!("status-folder-tip-text-denied"),
         false => format_contains(files, folders, partial),
     }
 }

@@ -99,7 +99,7 @@ pub fn volume() -> String {
     tr!("volumepopup-volume")
 }
 pub fn mute() -> String {
-    tr!("volumepopup-mute")
+    tr!("mixer-mute")
 }
 pub fn output() -> String {
     tr!("volumepopup-output")
@@ -115,7 +115,7 @@ pub fn settings() -> String {
 }
 /// The program follows the default output.
 pub fn default() -> String {
-    tr!("volumepopup-default")
+    tr!("mixer-default")
 }
 /// Greyed in a device combo with no device to pick.
 pub fn no_device() -> String {

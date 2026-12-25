@@ -232,8 +232,8 @@ impl Explorer {
             Err(job) => walking = Some((walk_to, job)),
         }
         let accept = match pick {
-            Pick::Move => tr!("browse-items-move"),
-            Pick::Copy => tr!("browse-items-copy"),
+            Pick::Move => tr!("browse-prompt-move"),
+            Pick::Copy => tr!("browse-prompt-copy"),
             Pick::Extract => tr!("browse-items-extract"),
         };
         let archive_picks = (pick == Pick::Copy).then(|| self.archive_picks(&items)).flatten();

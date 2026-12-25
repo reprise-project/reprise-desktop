@@ -1265,12 +1265,13 @@ impl App for SettingsApp {
             kids.push(Child {
                 id: ADD_WIN,
                 title: match self.add_for {
-                    Pick::Autostart => tr!("lib-add"),
-                    Pick::Wallpaper | Pick::LoginBackground => tr!("lib-browse"),
-                    Pick::SlideFolder | Pick::SaverFolder => tr!("lib-browse-for-folder"),
-                    Pick::Program | Pick::Prompt => tr!("lib-browse"),
-                    Pick::Export => tr!("lib-export"),
-                    Pick::Import => tr!("lib-import"),
+                    Pick::Autostart => tr!("filepick-add"),
+                    Pick::SlideFolder | Pick::SaverFolder => tr!("filepick-browse-for-folder"),
+                    Pick::Wallpaper | Pick::LoginBackground | Pick::Program | Pick::Prompt => {
+                        tr!("filepick-browse")
+                    }
+                    Pick::Export => tr!("filepick-export"),
+                    Pick::Import => tr!("filepick-import"),
                 },
                 size: self.add.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
                 fixed: false,
@@ -1360,7 +1361,7 @@ impl App for SettingsApp {
                 id: CHOOSER_WIN,
                 title: match c.purpose {
                     Choosing::Default(_) => openwith::title(),
-                    Choosing::Startup(_) => tr!("lib-add"),
+                    Choosing::Startup(_) => tr!("filepick-add"),
                 },
                 size: self.units.size(openwith::CLIENT),
                 fixed: true,

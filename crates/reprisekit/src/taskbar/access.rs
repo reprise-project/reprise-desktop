@@ -82,7 +82,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
     // The bands read in the order they are drawn.
     let tools = |tree: &mut Tree, mark: &mut dyn FnMut(TaskbarHit, NodeId)| {
         if !layout.pager.is_empty() {
-            let id = bar(tree, "pager", &layout.pager, &tr!("taskbar-access-desktops"));
+            let id = bar(tree, "pager", &layout.pager, &tr!("overview-desktops"));
             for (i, r) in layout.pager.iter().enumerate() {
                 let name = (names.pager.get(i).cloned())
                     .unwrap_or_else(|| tr!("taskbar-desktop-n", n = (i + 1) as i64));
