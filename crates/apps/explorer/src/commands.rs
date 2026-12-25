@@ -18,7 +18,7 @@ pub enum Command {
     Open,
     /// Run or Run in Terminal on a script, standing in for Open.
     Run(reprisefs::program::ScriptOpen),
-    OpenWith(usize),
+    OpenWith(reprisefs::apps::DesktopId),
     ChooseProgram,
     Print,
     /// The selected files in their editor: Paint for a picture it saves, else the text editor.
@@ -676,7 +676,7 @@ impl Explorer {
             Command::ExtractEntries => self.extract_entries(ctx),
             Command::Drop(op) => self.drop_pending(op, ctx),
             Command::DropCancel => self.cancel_pending_drop(),
-            Command::OpenWith(i) => self.open_with(i, ctx),
+            Command::OpenWith(app) => self.open_with(&app, ctx),
             Command::ChooseProgram => self.choose_program(ctx),
             Command::Print => self.print_selected(ctx),
             Command::Edit => self.edit_selected(ctx),

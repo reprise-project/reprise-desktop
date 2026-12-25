@@ -440,14 +440,19 @@ fn a_printable_file_has_print_under_open() {
     assert_eq!(label(m.items(), 1), "Open With", "no Print row without print");
 }
 
+fn notepad() -> OpenWithRow {
+    ("notepad.desktop".parse().unwrap(), "Notepad".into(), None)
+}
+
 #[test]
 fn the_context_menus_answer_for_their_submenu_rows() {
     let s = MenuState::default();
-    let apps = [("Notepad".to_string(), None), ("Browser".to_string(), None)];
+    let browser: reprisefs::apps::DesktopId = "browser.desktop".parse().unwrap();
+    let apps = [notepad(), (browser.clone(), "Browser".to_string(), None)];
     let m = item_menu(&s, ItemKind::File, &apps, &[("Desktop".to_string(), true, None)]);
     assert_eq!(label(m.items(), 1), "Open With");
-    assert_eq!(m.command(&[1, 0]), Command::OpenWith(0));
-    assert_eq!(m.command(&[1, 1]), Command::OpenWith(1));
+    assert_eq!(m.command(&[1, 0]), Command::OpenWith(notepad().0));
+    assert_eq!(m.command(&[1, 1]), Command::OpenWith(browser));
     assert_eq!(m.command(&[1, 3]), Command::ChooseProgram);
     assert_eq!(label(m.items(), 3), "Send To");
     assert_eq!(m.command(&[3, 0]), Command::SendTo(0));
@@ -593,7 +598,7 @@ fn a_folders_menu_explores_and_a_files_opens_with() {
     assert_eq!(label(m.items(), 5), "Disk Usage");
     assert_eq!(m.command(&[5]), Command::DiskUsage);
     assert_eq!(label(m.items(), 7), "Sharing and Security...");
-    let m = item_menu(&s, ItemKind::File, &[("Notepad".into(), None)], &[]);
+    let m = item_menu(&s, ItemKind::File, &[notepad()], &[]);
     assert_eq!(label(m.items(), 1), "Open With");
     assert!(enabled(m.items(), 1));
 }
@@ -671,7 +676,7 @@ fn file_starts_with_the_selected_files_own_rows_then_its_own() {
         compress: Some("notes.zip".into()),
         item: Some(ItemRows {
             kind: ItemKind::File,
-            open_with: vec![("Notepad".into(), None)],
+            open_with: vec![notepad()],
             send_to: vec![("Desktop".into(), true, None)],
         }),
         ..MenuState::default()
@@ -698,7 +703,7 @@ fn file_starts_with_the_selected_files_own_rows_then_its_own() {
     ];
     assert_eq!(rows[..want.len()], want);
     assert_eq!(file.command(&[0]), Command::Open);
-    assert_eq!(file.command(&[3, 0]), Command::OpenWith(0));
+    assert_eq!(file.command(&[3, 0]), Command::OpenWith(notepad().0));
     assert_eq!(file.command(&[6, 0]), Command::SendTo(0));
     assert_eq!(file.command(&[8]), Command::CopyAsPath);
 
@@ -840,8 +845,7 @@ fn a_disk_images_menu_mounts_by_default_and_still_opens() {
 #[test]
 fn a_launcher_has_paste_under_copy_and_no_open_with() {
     let s = MenuState { selection: 1, can_paste: true, read_only: true, ..Default::default() };
-    let m =
-        item_menu(&s, ItemKind::Launcher { takes_files: true }, &[("Notepad".into(), None)], &[]);
+    let m = item_menu(&s, ItemKind::Launcher { takes_files: true }, &[notepad()], &[]);
     let labels: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
     assert_eq!(
         labels,
@@ -924,7 +928,7 @@ fn send_to_rows_carry_their_icons() {
 #[test]
 fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
     let s = MenuState { selection: 1, ..Default::default() };
-    let open_with = [("R&D Viewer".to_string(), None)];
+    let open_with = [(notepad().0, "R&D Viewer".to_string(), None)];
     let send_to = [("R&D share".to_string(), true, None)];
     let m = item_menu(&s, ItemKind::File, &open_with, &send_to);
     let sub = |name: &str| {
@@ -983,7 +987,7 @@ fn the_file_menu_ejects_a_removable_drive() {
 #[test]
 fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
     let s = MenuState { read_only: true, selection: 1, bin: Some(2), ..Default::default() };
-    let m = item_menu(&s, ItemKind::File, &[("Notepad".into(), None)], &[]);
+    let m = item_menu(&s, ItemKind::File, &[notepad()], &[]);
     let rows = m.items();
     let labels: Vec<&str> = (0..rows.len()).map(|i| label(rows, i)).collect();
     assert_eq!(labels, ["Restore", "", "Cut", "Copy as Path", "", "Delete", "", "Properties"]);
@@ -1315,7 +1319,7 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             ..MenuState::default()
         },
     ];
-    let apps = [("Notepad".to_string(), None)];
+    let apps = [notepad()];
     let targets = [("Desktop".to_string(), true, None)];
     let looks = [false, true].map(|shell| states.clone().map(|s| MenuState { shell, ..s }));
     let mut found = Vec::new();

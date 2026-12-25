@@ -367,6 +367,8 @@ fileops-new-from-template-new = New
 fileops-item-made-error-creating-file-or-folder = Error Creating File or Folder
 # The file opened, but "Always use the selected program" could not be saved. $why is the system's reason.
 fileops-default-not-kept = { $program } could not be kept as the program for this kind of file: { $why }
+# A program picked in Open With that was uninstalled while the menu or the window was open.
+fileops-program-gone = This program is no longer installed. Choose another one.
 fileops-undo-last-error = Error
 # The caption of a box over Add to Playlist on the desktop's songs or videos.
 play-enqueue-title = Add to Playlist
