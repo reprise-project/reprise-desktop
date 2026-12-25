@@ -22,6 +22,7 @@ use crate::wayland::{
     Asked, CaptureBuffer, CaptureError, Constraints, CursorInfo, DmaBuffer, Gbm, Rect, ShmBuffer,
     Target, Wayland, fourcc_of_shm_format, shm_format_of_fourcc,
 };
+use memmap2::Mmap;
 use pipewire::spa;
 use pipewire::spa::pod::deserialize::PodDeserializer;
 use pipewire::spa::pod::{self, Pod};
@@ -298,7 +299,7 @@ impl Buffer {
 struct CursorPlane {
     buf: ShmBuffer,
     /// The buffer mapped once; each frame's image is read out of it.
-    map: crate::wayland::ShmMap,
+    map: Mmap,
     format: wl_shm::Format,
     /// The last id stamped; a new one tells the consumer the bitmap
     /// changed (the image is re-sent every frame, so it always does).
@@ -1535,7 +1536,7 @@ unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
     if answer.is_some() || !info.entered {
         plane.asked = None;
     }
-    keep_cursor_image(&mut plane.image, answer, info.entered, plane.map.as_slice());
+    keep_cursor_image(&mut plane.image, answer, info.entered, &plane.map);
     if info.entered && plane.asked.is_none() {
         plane.asked = d.wl.ask_cursor(&d.session, &plane.buf);
     }
@@ -1558,20 +1559,20 @@ unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
     );
 }
 
-/// A fresh `answer` copies `pixels`, a failed one or a pointer off the source clears the image, and
-/// none yet keeps the last.
+/// A fresh `answer` copies `map`, which the compositor may write until then. A failed one or a
+/// pointer off the source clears the image, and none yet keeps the last.
 fn keep_cursor_image(
     image: &mut Option<Vec<u8>>,
     answer: Option<Result<(), CaptureError>>,
     entered: bool,
-    pixels: &[u8],
+    map: &Mmap,
 ) {
     match answer {
         _ if !entered => *image = None,
         Some(Ok(())) => {
             let v = image.get_or_insert_with(Vec::new);
             v.clear();
-            v.extend_from_slice(pixels);
+            v.extend_from_slice(map);
         }
         Some(Err(e)) => {
             log::debug!("cursor capture: {e:?}");
@@ -2080,27 +2081,33 @@ mod tests {
         assert_eq!(&out[cur + bml..], &px[..]);
     }
 
+    fn mapped(bytes: [u8; 2]) -> Mmap {
+        let mut map = memmap2::MmapMut::map_anon(bytes.len()).unwrap();
+        map.copy_from_slice(&bytes);
+        map.make_read_only().unwrap()
+    }
+
     #[test]
     fn the_cursor_image_waits_for_no_answer() {
         let mut image = None;
-        keep_cursor_image(&mut image, Some(Ok(())), true, &[1, 2]);
+        keep_cursor_image(&mut image, Some(Ok(())), true, &mapped([1, 2]));
         assert_eq!(image.as_deref(), Some(&[1, 2][..]), "an answer is copied");
-        keep_cursor_image(&mut image, None, true, &[9, 9]);
+        keep_cursor_image(&mut image, None, true, &mapped([9, 9]));
         assert_eq!(
             image.as_deref(),
             Some(&[1, 2][..]),
             "with the next frame out, the last image stays and the buffer is not read"
         );
-        keep_cursor_image(&mut image, Some(Ok(())), true, &[3, 4]);
+        keep_cursor_image(&mut image, Some(Ok(())), true, &mapped([3, 4]));
         assert_eq!(image.as_deref(), Some(&[3, 4][..]));
-        keep_cursor_image(&mut image, None, false, &[3, 4]);
+        keep_cursor_image(&mut image, None, false, &mapped([3, 4]));
         assert_eq!(image, None, "a pointer off the source has no image");
-        keep_cursor_image(&mut image, Some(Ok(())), true, &[5, 6]);
+        keep_cursor_image(&mut image, Some(Ok(())), true, &mapped([5, 6]));
         keep_cursor_image(
             &mut image,
             Some(Err(CaptureError::Failed(FailureReason::Unknown))),
             true,
-            &[5, 6],
+            &mapped([5, 6]),
         );
         assert_eq!(image, None, "a failed frame has no image");
     }

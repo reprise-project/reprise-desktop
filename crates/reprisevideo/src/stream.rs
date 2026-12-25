@@ -2,6 +2,7 @@
 //! out of the stream, away from the producer, until its last reference drops.
 
 use bytes::Bytes;
+use memmap2::{Mmap, MmapOptions};
 use pipewire::spa;
 use pipewire::spa::pod::deserialize::PodDeserializer;
 use pipewire::spa::pod::{self, Pod};
@@ -293,7 +294,7 @@ fn out(held: &[Held], buf: usize) -> bool {
 }
 
 enum Memory {
-    Shm(Arc<Mapping>),
+    Shm(Arc<Mmap>),
     Dmabuf {
         objects: Vec<Arc<OwnedFd>>,
         /// Each data plane's index in `objects`.
@@ -560,7 +561,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
     let stride = chunk.stride.max(0) as u32;
     let (start, len) = (chunk.offset as usize, stride as usize * format.size.1 as usize);
     if let Memory::Shm(map) = &d.held[i].memory
-        && start + len > map.len
+        && start + len > map.len()
     {
         return false;
     }
@@ -631,11 +632,16 @@ fn held_index(
     // and duplicate.
     let fd = |data: &spa_sys::spa_data| unsafe { BorrowedFd::borrow_raw(data.fd as i32) };
     let memory = match data.type_ {
-        spa_sys::SPA_DATA_MemFd => Memory::Shm(Arc::new(
-            Mapping::new(fd(data), data.mapoffset, data.maxsize)
+        spa_sys::SPA_DATA_MemFd => {
+            let mut part = MmapOptions::new();
+            part.offset(data.mapoffset.into()).len(data.maxsize as usize);
+            // SAFETY: the portal seals the file against shrinking, and writes to it only while
+            // the stream has the buffer back.
+            let map = unsafe { part.map(&fd(data)) }
                 .map_err(|e| log::warn!("screen stream: map: {e}"))
-                .ok()?,
-        )),
+                .ok()?;
+            Memory::Shm(Arc::new(map))
+        }
         spa_sys::SPA_DATA_DmaBuf => {
             if datas.iter().any(|data| data.fd < 0) {
                 return None;
@@ -783,60 +789,9 @@ fn read_cursor(meta: &[u8]) -> Option<Cursor> {
     Some(Cursor { position: (cur.position.x, cur.position.y), image })
 }
 
-/// A memfd mapped read-only for as long as frames point into it.
-struct Mapping {
-    /// `len` bytes from the buffer's offset, inside the page-aligned mapping `base`/`base_len`.
-    ptr: *mut libc::c_void,
-    len: usize,
-    base: *mut libc::c_void,
-    base_len: usize,
-}
-
-// SAFETY: the mapping is read-only memory owned by this value; any thread may read it.
-unsafe impl Send for Mapping {}
-// SAFETY: as for Send: shared reads only.
-unsafe impl Sync for Mapping {}
-
-impl Mapping {
-    fn new(fd: BorrowedFd, offset: u32, len: u32) -> std::io::Result<Mapping> {
-        // SAFETY: sysconf has no preconditions.
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u32;
-        let delta = offset % page;
-        let base_len = len as usize + delta as usize;
-        // SAFETY: a fresh shared read-only mapping of `fd`; the result is checked below.
-        let base = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                base_len,
-                libc::PROT_READ,
-                libc::MAP_SHARED,
-                fd.as_raw_fd(),
-                libc::off_t::from(offset - delta),
-            )
-        };
-        if base == libc::MAP_FAILED {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(Mapping {
-            // SAFETY: `delta` lies inside the `base_len` bytes just mapped.
-            ptr: unsafe { base.add(delta as usize) },
-            len: len as usize,
-            base,
-            base_len,
-        })
-    }
-}
-
-impl Drop for Mapping {
-    fn drop(&mut self) {
-        // SAFETY: `base`/`base_len` are this value's own mapping, unmapped once.
-        unsafe { libc::munmap(self.base, self.base_len) };
-    }
-}
-
-/// A frame's rows in a [`Mapping`], keeping the frame's buffer out of the stream.
+/// A frame's rows in a mapped buffer, keeping the frame's buffer out of the stream.
 struct ShmView {
-    map: Arc<Mapping>,
+    map: Arc<Mmap>,
     start: usize,
     len: usize,
     _lease: Arc<Lease>,
@@ -844,9 +799,7 @@ struct ShmView {
 
 impl AsRef<[u8]> for ShmView {
     fn as_ref(&self) -> &[u8] {
-        // SAFETY: `start + len` was checked against the mapping's length, which lives as long
-        // as `map`.
-        unsafe { std::slice::from_raw_parts((self.map.ptr as *const u8).add(self.start), self.len) }
+        &self.map[self.start..][..self.len]
     }
 }
 
@@ -1010,21 +963,6 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_buffer_at_an_offset_inside_a_page_maps_from_that_offset() {
-        use std::io::Write;
-        use std::os::fd::{AsFd, FromRawFd};
-        // SAFETY: a fresh memfd, owned from here on.
-        let mut file =
-            unsafe { std::fs::File::from_raw_fd(libc::memfd_create(c"frame".as_ptr(), 0)) };
-        let data: Vec<u8> = (0..3 * 4096u32).map(|i| (i % 251) as u8).collect();
-        file.write_all(&data).unwrap();
-        let map = Mapping::new(file.as_fd(), 4096 + 100, 300).unwrap();
-        // SAFETY: `ptr` maps `len` readable bytes while `map` lives.
-        let got = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, map.len) };
-        assert_eq!(got, &data[4196..4496]);
-    }
 
     /// Each pod's `maxFramerate` range as (default, max) in frames a second.
     fn offered_rates(pods: &[OwnedPod]) -> Vec<(u32, u32)> {

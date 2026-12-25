@@ -1,11 +1,11 @@
 use super::EncodeError;
+use memmap2::{Mmap, MmapOptions};
 use std::os::fd::{AsRawFd, OwnedFd};
 
 /// A dma-buf mapped for reading, inside a CPU access window the driver keeps coherent.
 pub struct DmabufRead<'a> {
     fd: &'a OwnedFd,
-    ptr: *mut libc::c_void,
-    len: usize,
+    map: Mmap,
 }
 
 /// `struct dma_buf_sync` and `DMA_BUF_IOCTL_SYNC` from linux/dma-buf.h.
@@ -19,31 +19,15 @@ const DMA_BUF_SYNC_END: u64 = 4;
 
 impl<'a> DmabufRead<'a> {
     pub fn new(fd: &'a OwnedFd, len: usize) -> Result<DmabufRead<'a>, EncodeError> {
-        // SAFETY: a fresh read-only shared mapping of the dma-buf; the result is checked.
-        let ptr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                len,
-                libc::PROT_READ,
-                libc::MAP_SHARED,
-                fd.as_raw_fd(),
-                0,
-            )
-        };
-        if ptr == libc::MAP_FAILED {
-            return Err(EncodeError(format!("dma-buf map: {}", std::io::Error::last_os_error())));
-        }
-        if let Err(e) = sync(fd, DMA_BUF_SYNC_READ) {
-            // SAFETY: the mapping made above, which nothing else holds.
-            unsafe { libc::munmap(ptr, len) };
-            return Err(EncodeError(format!("dma-buf sync: {e}")));
-        }
-        Ok(DmabufRead { fd, ptr, len })
+        // SAFETY: a dma-buf keeps its size, and the driver keeps the window coherent.
+        let map = unsafe { MmapOptions::new().len(len).map(fd) }
+            .map_err(|e| EncodeError(format!("dma-buf map: {e}")))?;
+        sync(fd, DMA_BUF_SYNC_READ).map_err(|e| EncodeError(format!("dma-buf sync: {e}")))?;
+        Ok(DmabufRead { fd, map })
     }
 
     pub fn bytes(&self) -> &[u8] {
-        // SAFETY: `ptr` maps `len` readable bytes until drop.
-        unsafe { std::slice::from_raw_parts(self.ptr as *const u8, self.len) }
+        &self.map
     }
 }
 
@@ -61,13 +45,12 @@ fn sync(fd: &OwnedFd, flags: u64) -> std::io::Result<()> {
     }
 }
 
+/// Runs before `map` is unmapped.
 impl Drop for DmabufRead<'_> {
     fn drop(&mut self) {
         if let Err(e) = sync(self.fd, DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END) {
             log::warn!("dma-buf sync end: {e}");
         }
-        // SAFETY: this value's own mapping, unmapped once.
-        unsafe { libc::munmap(self.ptr, self.len) };
     }
 }
 
