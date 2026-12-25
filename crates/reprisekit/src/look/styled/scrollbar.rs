@@ -9,44 +9,16 @@ use crate::pointer::{Interaction, Lit, lit_of};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 
-#[expect(clippy::too_many_arguments)]
-pub fn draw_scrollbar(
+/// `view` is the first shown, how many show and how many there are.
+pub fn draw(
     st: &Style,
     c: &mut Canvas,
     p: &Paint,
     sb: Rect,
-    top: usize,
-    visible: usize,
-    total: usize,
-    lit: Lit<ScrollHit>,
-) -> bool {
-    bar(st, c, p, sb, (top, visible, total), lit, false)
-}
-
-#[expect(clippy::too_many_arguments)]
-pub fn draw_hscrollbar(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    sb: Rect,
-    left: usize,
-    visible: usize,
-    total: usize,
-    lit: Lit<ScrollHit>,
-) -> bool {
-    bar(st, c, p, sb, (left, visible, total), lit, true)
-}
-
-fn bar(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    sb: Rect,
-    view: (usize, usize, usize),
+    (pos, visible, total): (usize, usize, usize),
     lit: Lit<ScrollHit>,
     horizontal: bool,
 ) -> bool {
-    let (pos, visible, total) = view;
     let (track, back, forward, thumb, grip) = if horizontal {
         (
             Part::ScrollTrackH,

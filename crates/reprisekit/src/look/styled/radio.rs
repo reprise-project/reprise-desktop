@@ -1,5 +1,4 @@
 use crate::look::Paint;
-use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Check, Part, State, Style};
 
@@ -9,16 +8,8 @@ pub fn draw_radio(
     p: &Paint,
     b: Rect,
     checked: bool,
-    ptr: Interaction,
+    state: State,
 ) -> bool {
-    radio(st, c, p, b, checked, super::state(true, ptr))
-}
-
-pub fn draw_radio_disabled(st: &Style, c: &mut Canvas, p: &Paint, b: Rect, checked: bool) -> bool {
-    radio(st, c, p, b, checked, State::Disabled)
-}
-
-fn radio(st: &Style, c: &mut Canvas, p: &Paint, b: Rect, checked: bool, state: State) -> bool {
     if st.part(Part::Radio).is_none() {
         return false;
     }

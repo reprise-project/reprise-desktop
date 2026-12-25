@@ -2,7 +2,6 @@
 
 use crate::classic::widgets::CheckState;
 use crate::look::Paint;
-use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Check, Part, State, Style};
 
@@ -11,60 +10,19 @@ pub fn draw_checkbox(
     c: &mut Canvas,
     p: &Paint,
     b: Rect,
-    checked: bool,
-    ptr: Interaction,
-) -> bool {
-    let state = if checked { CheckState::On } else { CheckState::Off };
-    draw_checkbox_state(st, c, p, b, state, ptr)
-}
-
-pub fn draw_checkbox_disabled(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    b: Rect,
-    checked: bool,
-) -> bool {
-    let state = if checked { CheckState::On } else { CheckState::Off };
-    draw_checkbox_state_disabled(st, c, p, b, state)
-}
-
-pub fn draw_checkbox_state_disabled(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    b: Rect,
-    state: CheckState,
+    check: CheckState,
+    state: State,
 ) -> bool {
     if st.part(Part::CheckBox).is_none() {
         return false;
     }
-    st.draw_check(c, b, Part::CheckBox, check(state), State::Disabled, p.s);
-    true
-}
-
-pub fn draw_checkbox_state(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    b: Rect,
-    state: CheckState,
-    ptr: Interaction,
-) -> bool {
-    if st.part(Part::CheckBox).is_none() {
-        return false;
-    }
-    let frame = super::state(true, ptr);
-    st.draw_check(c, b, Part::CheckBox, check(state), frame, p.s);
-    true
-}
-
-fn check(state: CheckState) -> Check {
-    match state {
+    let check = match check {
         CheckState::Off => Check::Unchecked,
         CheckState::On => Check::Checked,
         CheckState::Mixed => Check::Mixed,
-    }
+    };
+    st.draw_check(c, b, Part::CheckBox, check, state, p.s);
+    true
 }
 
 #[cfg(test)]

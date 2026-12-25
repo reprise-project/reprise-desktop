@@ -69,7 +69,19 @@ pub fn draw_shield_button(
     let label = &*p.label(label);
     if let Some(st) = p.look.style()
         && styled::button::draw_button(
-            st, c, text, p, r, label, shield, default, ptr, enabled, focus, px,
+            st,
+            Part::PushButton,
+            c,
+            text,
+            p,
+            r,
+            label,
+            shield,
+            default,
+            ptr,
+            enabled,
+            focus,
+            px,
         )
     {
         return;
@@ -127,7 +139,7 @@ pub fn draw_calc_key(
     };
     let focus = focus && enabled;
     if let Some(st) = p.look.style()
-        && styled::button::draw_part_button(
+        && styled::button::draw_button(
             st,
             part,
             c,
@@ -250,15 +262,11 @@ pub fn draw_menu_row_lit(c: &mut Canvas, p: &Paint, r: Rect) {
 }
 
 pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Interaction) {
-    let look = p.choice_look(c, b);
-    let p = &p.small(&look);
-    if let Some(st) = p.look.style()
-        && styled::checkbox::draw_checkbox(st, c, p, b, checked, ptr)
-    {
-        return;
-    }
-    let state = if checked { CheckState::On } else { CheckState::Off };
-    classic::widgets::draw_checkbox_held(c, p, b, state, ptr == Interaction::Pressed)
+    draw_checkbox_state(c, p, b, on_or_off(checked), ptr)
+}
+
+fn on_or_off(checked: bool) -> CheckState {
+    if checked { CheckState::On } else { CheckState::Off }
 }
 
 /// Classic's is a flat box.
@@ -266,7 +274,7 @@ pub fn draw_list_check(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
-        && styled::checkbox::draw_checkbox(st, c, p, b, checked, Interaction::Idle)
+        && styled::checkbox::draw_checkbox(st, c, p, b, on_or_off(checked), State::Normal)
     {
         return;
     }
@@ -274,14 +282,7 @@ pub fn draw_list_check(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
 }
 
 pub fn draw_checkbox_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
-    let look = p.choice_look(c, b);
-    let p = &p.small(&look);
-    if let Some(st) = p.look.style()
-        && styled::checkbox::draw_checkbox_disabled(st, c, p, b, checked)
-    {
-        return;
-    }
-    classic::widgets::draw_checkbox_disabled(c, p, b, checked)
+    draw_checkbox_state_disabled(c, p, b, on_or_off(checked))
 }
 
 pub fn draw_checkbox_state(
@@ -294,7 +295,7 @@ pub fn draw_checkbox_state(
     let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
-        && styled::checkbox::draw_checkbox_state(st, c, p, b, state, ptr)
+        && styled::checkbox::draw_checkbox(st, c, p, b, state, styled::state(true, ptr))
     {
         return;
     }
@@ -306,7 +307,7 @@ pub fn draw_checkbox_state_disabled(c: &mut Canvas, p: &Paint, b: Rect, state: C
     let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
-        && styled::checkbox::draw_checkbox_state_disabled(st, c, p, b, state)
+        && styled::checkbox::draw_checkbox(st, c, p, b, state, State::Disabled)
     {
         return;
     }
@@ -317,7 +318,7 @@ pub fn draw_radio(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Intera
     let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
-        && styled::radio::draw_radio(st, c, p, b, checked, ptr)
+        && styled::radio::draw_radio(st, c, p, b, checked, styled::state(true, ptr))
     {
         return;
     }
@@ -328,7 +329,7 @@ pub fn draw_radio_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
-        && styled::radio::draw_radio_disabled(st, c, p, b, checked)
+        && styled::radio::draw_radio(st, c, p, b, checked, State::Disabled)
     {
         return;
     }
@@ -374,7 +375,7 @@ pub fn draw_scrollbar(
     lit: Lit<ScrollHit>,
 ) {
     if let Some(st) = p.look.style()
-        && styled::scrollbar::draw_scrollbar(st, c, p, sb, top, visible, total, lit)
+        && styled::scrollbar::draw(st, c, p, sb, (top, visible, total), lit, false)
     {
         return;
     }
@@ -391,7 +392,7 @@ pub fn draw_hscrollbar(
     lit: Lit<ScrollHit>,
 ) {
     if let Some(st) = p.look.style()
-        && styled::scrollbar::draw_hscrollbar(st, c, p, sb, left, visible, total, lit)
+        && styled::scrollbar::draw(st, c, p, sb, (left, visible, total), lit, true)
     {
         return;
     }
@@ -1177,7 +1178,7 @@ pub fn draw_workspace(c: &mut Canvas, p: &Paint, r: Rect) {
 
 pub fn draw_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64, enabled: bool) {
     if let Some(st) = p.look.style()
-        && styled::progress::draw_progress(st, c, p, r, fraction, enabled)
+        && styled::progress::draw_bar(st, c, p, r, fraction, enabled, Part::ProgressChunk)
     {
         return;
     }
@@ -1188,7 +1189,7 @@ pub fn draw_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64, enabled:
 /// [`draw_progress`].
 pub fn draw_share_bar(c: &mut Canvas, p: &Paint, r: Rect, share: f64, enabled: bool) {
     if let Some(st) = p.look.style()
-        && styled::progress::draw_share_bar(st, c, p, r, share, enabled)
+        && styled::progress::draw_bar(st, c, p, r, share, enabled, Part::ShareChunk)
     {
         return;
     }
