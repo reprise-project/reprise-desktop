@@ -78,7 +78,7 @@ pub enum Error {
 impl Error {
     pub fn text(&self) -> String {
         match self {
-            Error::NotRunning => tr!("cups-not-running"),
+            Error::NotRunning => repriseapp::print::cups::Error::NotRunning.text(),
             Error::Denied => tr!("cups-denied"),
             Error::NeedsHelper => tr!("cups-needs-helper", denied = Error::Denied.text()),
             Error::NotAuthorized => tr!("cups-not-authorized"),

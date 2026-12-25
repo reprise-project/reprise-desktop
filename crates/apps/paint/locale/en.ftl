@@ -3,9 +3,6 @@
 name = Paint
 untitled = Untitled
 window-title = { $name } - Paint
-# The file's name in the title while the picture has unsaved changes: the mark comes first, where a
-# narrow task button still shows it.
-unsaved-name = *{ $name }
 
 ## The menu bar
 menu-file = &File
@@ -196,7 +193,6 @@ tip-group-show-hide = YH
 ## The status bar
 status-position = { $x },{ $y }
 status-size = { $w }x{ $h }
-status-zoom = { NUMBER($percent, useGrouping: "false") }%
 status-zoom-slider = Zoom
 status-saving = Saving the picture...
 status-applying = Applying the effect...
@@ -260,17 +256,13 @@ fonts-opaque = &Opaque background
 
 ## Files
 title-open = Open
-title-save-as = Save As
 title-copy-to = Copy To
 title-paste-from = Paste From
 open-button = &Open
 filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.jxl;*.avif;*.heic;*.heif)
-filter-all = All Files (*.*)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The picture has unsaved changes
 logout-unsaved-in = The picture in { $folder } has unsaved changes
-logout-saving = The picture is still being saved
-logout-save-unread = A message about saving the picture has not been read
 # $name is the picture's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->
@@ -284,16 +276,10 @@ recovered-untitled = Untitled ({ $when })
 recycled-name = { $name } (recovered)
 # No on the recovery question, and the Recycle Bin refused the file; $name as in recovered.
 recycle-failed = The unsaved picture { $name } could not go to the Recycle Bin: { $error }. Paint keeps it and offers it again at the next start.
-overwrite = { $path } already exists.
-    Do you want to replace it?
 # Save As or Copy To onto the recovery file the picture was opened from.
 saveas-recovery-file =
     { $path } holds this unsaved picture until it is saved to another file.
     Choose another name.
-# Another program wrote the picture's file; $name is the file's name.
-changed-on-disk =
-    { $name } has changed on disk since you opened it.
-    Save anyway?
 # Before the first save over the file the picture was opened from, when the save loses some of what
 # the file says about the picture. $text is a title, keywords and the like that programs keep in the
 # file. $frames: the file is an animation; $depth: its colors have 16 bits a channel.
@@ -336,8 +322,6 @@ update-archive =
     Do you want to update { $archive } with your changes?
 save-failed = Paint cannot save { $path }.
     { $error }
-# save-failed's reason when the program's own save job broke off.
-save-stopped = The picture stopped encoding before it was done.
 # A save while an earlier one of the same file, cancelled too late, has not ended.
 save-still-writing =
     An earlier save is still writing { $name }.

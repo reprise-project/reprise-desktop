@@ -478,7 +478,10 @@ impl DrivesApp {
                 self.open_after.remove(volume);
                 if let Some(why) = reprisefs::udisks::mount_failed_text(Mounting::Drive, &e) {
                     log::warn!("mounting {volume}: {e}");
-                    self.notify((tr!("mount-failed", name = name.as_str()), why));
+                    self.notify((
+                        reprisekit::kit_tr!("could-not-mount", name = name.as_str()),
+                        why,
+                    ));
                 }
             }
         }

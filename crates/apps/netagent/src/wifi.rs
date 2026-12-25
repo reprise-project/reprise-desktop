@@ -416,7 +416,7 @@ impl WifiBox {
             !text.is_empty() && !f.secret.valid(text)
         });
         let rule = match wrong.map(|(f, _)| f.secret) {
-            Some(Secret::Psk) => Some(tr!("netagent-psk-rule")),
+            Some(Secret::Psk) => Some(kit_tr!("wpa-key-rule")),
             Some(Secret::SimPin) => Some(tr!("netagent-pin-rule")),
             Some(Secret::MacsecCak) => Some(tr!("netagent-cak-rule")),
             _ => None,
@@ -430,7 +430,7 @@ impl WifiBox {
         };
         let retyped = (self.retyped).then(|| tr!("netagent-retype", what = what));
         let lines: Vec<String> =
-            [caps.then(|| tr!("netagent-caps")), retyped, rule].into_iter().flatten().collect();
+            [caps.then(|| kit_tr!("caps-lock-on")), retyped, rule].into_iter().flatten().collect();
         self.form.set_lines("status", &lines);
     }
 

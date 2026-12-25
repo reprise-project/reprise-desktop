@@ -111,7 +111,11 @@ impl Viewer {
             return [String::new(), String::new()];
         };
         [
-            tr!("status-page", page = (self.current + 1).min(n).to_string(), count = n.to_string()),
+            reprisekit::kit_tr!(
+                "printpreview-page",
+                page = (self.current + 1).min(n).to_string(),
+                pages = n.to_string()
+            ),
             tr!("zoom", percent = (ratio * 100.0).round().to_string()),
         ]
     }

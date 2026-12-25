@@ -787,7 +787,7 @@ impl WelcomeApp {
             _ => BrowseFor::Picture,
         };
         let pictures = match for_ {
-            BrowseFor::Picture => reprisekit::tr!("browse-filter-pictures"),
+            BrowseFor::Picture => reprisekit::kit_tr!("filter-pictures"),
             BrowseFor::Wallpaper => settings::filter(),
         };
         let fields = Fields {

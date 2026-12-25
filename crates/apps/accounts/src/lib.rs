@@ -1255,10 +1255,7 @@ impl AccountsApp {
             accept_label: tr!("accounts-browse-open"),
             mode: DlgMode::Open,
             multiple: false,
-            filters: vec![
-                tr!("accounts-browse-filter-pictures"),
-                tr!("accounts-browse-filter-all"),
-            ],
+            filters: vec![kit_tr!("filter-pictures"), kit_tr!("filter-all-files")],
         };
         self.browse_host.first_view = Some(Mode::Thumbnails);
         self.browse = Some(self.browse_host.open_last(

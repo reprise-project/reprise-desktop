@@ -54,7 +54,7 @@ impl Notepad {
             accept_label: tr!("title-open"),
             mode: DlgMode::Open,
             multiple: false,
-            filters: vec![tr!("filter-text"), tr!("filter-all")],
+            filters: vec![tr!("filter-text"), reprisekit::kit_tr!("filter-all-files")],
         });
         let names: Vec<String> = std::iter::once(tr!("encoding-auto"))
             .chain(READ_AS.iter().map(|&(key, _)| shown_encoding(key)))
@@ -74,11 +74,11 @@ impl Notepad {
 
     pub(crate) fn saveas_dialog(&mut self) {
         let mut dlg = self.open_at_start(Fields {
-            title: tr!("title-save-as"),
+            title: reprisekit::kit_tr!("save-as"),
             accept_label: tr!("save-button"),
             mode: DlgMode::Save,
             multiple: false,
-            filters: vec![tr!("filter-text"), tr!("filter-all")],
+            filters: vec![tr!("filter-text"), reprisekit::kit_tr!("filter-all-files")],
         });
         let names = ENCODINGS.map(|(key, _, _)| shown_encoding(key));
         let names = names.each_ref().map(String::as_str);
@@ -293,9 +293,9 @@ impl Notepad {
     /// No is the default; it, Escape and the close box go back to Save As with the file untouched.
     pub(crate) fn overwrite_box(&self, path: &Path) -> MsgBox {
         MsgBox::new(
-            tr!("title-save-as"),
+            reprisekit::kit_tr!("save-as"),
             msgbox::Fields {
-                text: tr!("overwrite", path = path.display().to_string()),
+                text: reprisekit::kit_tr!("already-exists", path = path.display().to_string()),
                 icon: self.warn_icon.clone(),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 1,

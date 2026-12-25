@@ -6,15 +6,10 @@ untitled = Untitled
 window-title = { $name } - Notepad
 # The title of a file over the open limit, shown a page at a time and never edited.
 window-title-read-only = { $name } (Read-only) - Notepad
-# The file's name in both titles while its text is not saved: the mark comes first, where a narrow
-# task button still shows it.
-unsaved-name = *{ $name }
 # What a screen reader calls the text area.
 edit-name = Text editor
 # The status bar; line and column are plain digits.
 status-position = Ln { $line }, Col { $column }
-# The page of a file shown a page at a time; plain digits.
-status-page = Page { $page } of { $pages }
 # The line ends a save writes; $end is crlf, cr or lf.
 status-line-end =
     { $end ->
@@ -22,7 +17,6 @@ status-line-end =
         [cr] CR
        *[lf] LF
     }
-status-zoom = { NUMBER($percent, useGrouping: "false") }%
 
 ## The menu bar
 menu-file = &File
@@ -65,7 +59,6 @@ title-go-to = Go To Line
 title-replace = Replace
 title-about = About Notepad
 title-open = Open
-title-save-as = Save As
 go-to-line-number = &Line Number:
 go-to-past-end = The line number is beyond the total number of lines.
 # After Replace All: how many places in the text it changed.
@@ -98,7 +91,6 @@ encoding-name =
     }
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-text = Text Documents (*.txt)
-filter-all = All Files (*.*)
 
 ## Message boxes
 # Why Notepad holds off a log off, beside its window's title in the list of programs that must close.
@@ -113,9 +105,6 @@ logout-words = { $kept ->
         [yes] Kept by Notepad: "{ $words }"
        *[no] Not saved: "{ $words }"
     }
-changed-on-disk =
-    { $name } has changed on disk since you opened it.
-    Save anyway?
 # A button beside Yes and No of changed-on-disk: saves nothing and opens the file as it is now in a
 # second window.
 show-other-text = &Show Other Text
@@ -181,9 +170,6 @@ locked-archive =
 archive-still-reading =
     { $name } came out of the compressed folder { $archive }, which Reprise is still reading.
     Try saving again in a moment, or click OK to save your changes under another name or in another folder.
-overwrite =
-    { $path } already exists.
-    Do you want to replace it?
 open-not-found =
     { $path }
     File not found.

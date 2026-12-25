@@ -18,7 +18,7 @@ impl Viewer {
             accept_label: tr!("open-button"),
             mode: DlgMode::Open,
             multiple: false,
-            filters: vec![tr!("filter-pdf"), tr!("filter-all")],
+            filters: vec![tr!("filter-pdf"), reprisekit::kit_tr!("filter-all-files")],
         };
         let units = self.forms.text;
         let dir = self.path.as_deref().and_then(Path::parent);

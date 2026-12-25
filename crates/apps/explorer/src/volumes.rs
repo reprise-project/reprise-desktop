@@ -156,10 +156,7 @@ impl Explorer {
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
                 Ok(at) => ex.open_mounted(at, ctx),
                 Err(e) => ex.message_box(
-                    &tr!(
-                        "volumes-mount-device-and-open-could-not-open-name",
-                        name = d.name.as_str()
-                    ),
+                    &reprisekit::kit_tr!("could-not-open", name = d.name.as_str()),
                     crate::shares::gio_problem_text(&e, &d.name),
                     ctx,
                 ),
@@ -233,7 +230,7 @@ impl Explorer {
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
                 Ok(at) => ex.go(Place::Folder(at), ctx),
                 Err(e) => ex.udisks_failed(
-                    &tr!("volumes-mount-and-open-could-not-open-name", name = name),
+                    &reprisekit::kit_tr!("could-not-open", name = name),
                     Mounting::Drive,
                     &e,
                     ctx,
@@ -322,7 +319,7 @@ impl Explorer {
                 let reply = match done {
                     Ok(Ok(at)) => self.go(Place::Folder(at), ctx),
                     Ok(Err(e)) => self.udisks_failed(
-                        &tr!("volumes-unlocked-could-not-open-name", name = name),
+                        &reprisekit::kit_tr!("could-not-open", name = name),
                         Mounting::Drive,
                         &e,
                         ctx,
@@ -401,7 +398,7 @@ impl Explorer {
     /// [`Explorer::mount_image`] for the disk image at `path`.
     pub(crate) fn mount_image_at(&mut self, path: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let title = tr!("volumes-mount-image-at-could-not-mount-name", name = name);
+        let title = reprisekit::kit_tr!("could-not-mount", name = name);
         let Some(udisks) = self.udisks.clone() else {
             return self.udisks_failed(&title, Mounting::Image, &Error::no_service(), ctx);
         };

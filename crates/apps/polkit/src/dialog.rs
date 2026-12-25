@@ -50,12 +50,12 @@ const OK_X: i32 = 208;
 const CANCEL_X: i32 = 287;
 
 pub fn failed() -> String {
-    tr!("run-as-failed")
+    kit_tr!("logon-incorrect")
 }
 
 /// The status area's first line while Caps Lock is on.
 fn caps_lock() -> String {
-    tr!("run-as-caps-lock")
+    kit_tr!("caps-lock-on")
 }
 
 /// The label of [`Prompt::password`], with its access key.

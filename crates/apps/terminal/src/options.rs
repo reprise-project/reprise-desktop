@@ -278,7 +278,7 @@ impl Options {
         let page = &mut self.sheet.pages[APPEARANCE];
         let on = page.checked("see_through").unwrap_or(false);
         let pct = page.track_pos("opacity").unwrap_or(0) + OPACITY_MIN;
-        page.set_text("opacity_pct", &tr!("opacity-percent", percent = pct as i64));
+        page.set_text("opacity_pct", &kit_tr!("percent", percent = pct as i64));
         for id in ["opacity_label", "opacity", "opacity_pct"] {
             page.set_enabled(id, on);
         }

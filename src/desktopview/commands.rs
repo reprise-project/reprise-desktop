@@ -466,7 +466,7 @@ impl State {
                     if let Some(why) = udisks::mount_failed_text(udisks::Mounting::Image, &e) {
                         log::info!("mounting a disk image: {e}");
                         let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        let title = tr!("desk-mount-failed-title", name = name.as_ref());
+                        let title = reprisekit::kit_tr!("could-not-mount", name = name.as_ref());
                         state.open_dialog(Dialog::error(&title, why));
                     }
                 }
@@ -793,7 +793,7 @@ impl State {
 
     fn create_failed(&mut self, what: &str, e: std::io::Error) {
         log::warn!("desktop: could not create a {what}: {e}");
-        let text = tr!("desk-create-failed", what = what, error = e.to_string());
+        let text = reprisekit::kit_tr!("cannot-create", name = what, why = e.to_string());
         self.open_dialog(crate::dialog::Dialog::error(what, text));
     }
 
@@ -828,7 +828,11 @@ impl State {
                     Ok(None) => return,
                     Ok(Some(a)) => Dialog::notice(
                         &tr!("desk-start-menu-added-title"),
-                        tr!("desk-start-menu-added", name = a.name.as_str(), folder = a.folder),
+                        reprisekit::kit_tr!(
+                            "start-menu-added",
+                            name = a.name.as_str(),
+                            folder = a.folder
+                        ),
                     ),
                     Err(e) => {
                         let (title, text) = reprisefs::appimage::failed_box(&path, &e);
@@ -936,7 +940,7 @@ impl State {
                 self.desktop_menu_at,
             ),
             Dc::NewCompressedFolder => self.new_file(
-                tr!("desk-new-compressed-folder"),
+                reprisekit::kit_tr!("new-compressed-folder"),
                 "New Compressed (zipped) Folder.zip",
                 &reprisefs::zipwrite::EMPTY_ZIP,
                 self.desktop_menu_at,

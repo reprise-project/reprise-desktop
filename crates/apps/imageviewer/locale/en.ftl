@@ -72,14 +72,10 @@ title-open = Open
 open-button = &Open
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-pictures = All Pictures ({ $globs })
-filter-all = All Files (*.*)
 
 ##
 
-title-save-as = Save As
 save-button = &Save
-replace = { $path } already exists.
-    Do you want to replace it?
 # Save As onto the picture it was opened on, saying what is lost: $why by coding it again, $lost and
 # $text of what the file says about the picture. $text is a title, keywords and the like that
 # programs keep in the file.
@@ -138,10 +134,7 @@ title-about = About Image Viewer
 ## The picture area and the status bar
 no-picture = No picture is open.
 cannot-open = This picture cannot be shown.
-not-found = This file cannot be found. It may have been moved or deleted.
 too-large = This picture is too large to show.
-# An iPhone's picture with libde265, its optional decoder, missing.
-no-heic-decoder = To show HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
 # The shown picture's place in its folder; both are plain digits.
 position = { $at } of { $count }
 # Width and height in pixels, plain digits.
@@ -172,8 +165,6 @@ turned-on-screen =
 ## Message boxes
 # Why Image Viewer holds off a log off, beside its window's title in the list of programs that must close.
 logout-turned = The picture is turned on screen only and not saved
-logout-saving = The picture is still being saved
-logout-save-unread = A message about saving the picture has not been read
 # Before leaving a picture turned on screen only. Yes opens Save As, No goes on without the turn.
 save-turn = { $name } is turned on screen only. Do you want to save the turned picture?
 # Before leaving a PNG turned on screen only that a save over its file keeps whole. Yes saves it
@@ -195,7 +186,6 @@ save-turn-copy = Do you want to save the turned picture under a name you choose?
 # Why a turned PNG was not saved over its file, after "Cannot save { $name }:".
 turn-not-whole = Coding it again would change its pixels.
 turn-unreadable = The file could not be read again.
-delete-failed = Cannot delete { $name }: { $error }
 save-failed = Cannot save { $name }: { $error }
 # After Save As wrote a JPEG XL whose encoder refused the picture's color profile.
 saved-without-profile = { $name } was saved without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.

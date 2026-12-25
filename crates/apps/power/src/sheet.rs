@@ -791,7 +791,7 @@ fn set_track(page: &mut Form, id: &str, level: i64, enabled: bool) {
 }
 
 fn level_percent(level: i64) -> String {
-    tr!("alarm-percent", percent = level)
+    reprisekit::kit_tr!("percent", percent = level)
 }
 
 fn set_text(page: &mut Form, id: &str, value: &str, on: bool) {

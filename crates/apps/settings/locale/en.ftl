@@ -1136,9 +1136,6 @@ backuphost-it-removes = It removes:
 backuphost-remove-startup-question = Remove '{ $name }' from the programs that start when you log on?
 backuphost-remove = &Remove
 backuphost-import-question = Import { $name }? { $lists }The current files are kept in { $kept }.
-backuphost-replace-question =
-    { $path } already exists.
-    Do you want to replace it?
 backuphost-exported = Exported to { $path }.
 backuphost-imported = Imported { $path }.
 

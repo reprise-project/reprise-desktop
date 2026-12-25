@@ -48,7 +48,7 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
 impl SettingsApp {
     /// The box comes up once the questions before it are answered.
     pub(crate) fn ask(&mut self, said: Message, then: Then) {
-        self.question(said, kit_tr!("ok"), 0, then);
+        self.question(said, reprisekit::kit_tr!("ok"), 0, then);
     }
 
     /// Asks whether to remove the Startup entry `id`, called `name`: Remove and Cancel, which is
@@ -68,7 +68,7 @@ impl SettingsApp {
                 text,
                 lists,
                 icon: self.display.icon.clone(),
-                buttons: vec![yes, kit_tr!("cancel")],
+                buttons: vec![yes, reprisekit::kit_tr!("cancel")],
                 default,
                 max_w: repriseapp::dialog_max_w(),
                 ..Default::default()
@@ -110,7 +110,7 @@ impl SettingsApp {
     pub(crate) fn backup_picked(&mut self, pick: Pick, path: PathBuf) {
         match pick {
             Pick::Export if path.exists() => {
-                let text = tr!("backuphost-replace-question", path = path.display().to_string());
+                let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
                 self.ask(text.into(), Then::Export(path));
             }
             Pick::Export => self.export(&path),

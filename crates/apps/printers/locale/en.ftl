@@ -163,7 +163,6 @@ wizard-denied-title = Ask an administrator
 wizard-denied-subtitle = Only an administrator can add a printer to this computer.
 
 ## CUPS errors
-cups-not-running = The printing service (CUPS) is not running.
 cups-denied = You are not allowed to change printers. Only an administrator can.
 cups-print-denied = You are not allowed to print on this printer. An administrator decides who may print on it.
 cups-job-denied = You are not allowed to change this document. Only the account that printed it or an administrator can.

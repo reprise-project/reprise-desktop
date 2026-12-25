@@ -200,7 +200,7 @@ pub fn cannot_open() -> String {
 }
 
 pub fn not_found() -> String {
-    tr!("not-found")
+    reprisekit::kit_tr!("file-not-found")
 }
 
 pub fn too_large() -> String {
@@ -277,7 +277,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     let d = Decoders::viewer_set().decode_to_save(bytes, budget).map_err(|e| match e {
         Unread::TooLarge => too_large(),
         Unread::Unreadable => cannot_open(),
-        Unread::NoDecoder => tr!("no-heic-decoder"),
+        Unread::NoDecoder => reprisekit::kit_tr!("no-heic-decoder"),
     })?;
     Ok(Picture {
         path: PathBuf::new(),

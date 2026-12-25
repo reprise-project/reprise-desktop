@@ -18,5 +18,4 @@ link-import = &Import from Another Desktop
 ## Browse... on the picture and background pages
 browse-title = Browse
 browse-open = Open
-browse-filter-pictures = Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.jxl;*.avif)
 browse-filter-all = All Files (*.*)

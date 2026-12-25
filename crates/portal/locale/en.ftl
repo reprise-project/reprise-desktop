@@ -121,14 +121,10 @@ chooser-select-folder = &Select Folder
 chooser-open = &Open
 chooser-save = &Save
 chooser-title-open = Open
-chooser-title-save = Save As
 chooser-title-select-folder = Select Folder
 chooser-cannot-save-here = These files cannot be saved here.
 chooser-one-name = Type one file name.
 chooser-type-name = Type a file name.
-chooser-replace =
-    { $path } already exists.
-    Do you want to replace it?
 chooser-all-files = All Files
 # A program's extra choice in the file dialog, a label before its list; $label is the program's text.
 choice-label = { $label }:

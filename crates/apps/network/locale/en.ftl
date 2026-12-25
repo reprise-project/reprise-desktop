@@ -30,7 +30,6 @@ network-choose-file-title = Choose File
 network-open = Open
 network-filter-vpn = VPN Files (*.conf;*.ovpn;*.pcf)
 network-filter-keys = Certificates and Keys (*.crt;*.pem;*.key)
-network-filter-all = All Files (*.*)
 network-import-commands = NetworkManager cannot run these lines of the file: { $lines }. A firewall rule or kill switch in them is not set up.
 network-import-too-big = { $path } is too large for a connection file.
 network-import-unreadable = { $path } could not be read: { $why }.
@@ -304,7 +303,6 @@ key-security-sae = WPA3-SAE
 key-security-enterprise = Enterprise (802.1X)
 key-next = &Next >
 key-remember = &Remember this key
-key-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 key-wep-rule = A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits.
 key-wep-passphrase-rule = A WEP passphrase is at most 64 characters.
 

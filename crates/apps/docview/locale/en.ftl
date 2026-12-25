@@ -86,13 +86,10 @@ title-open = Open
 open-button = &Open
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-pdf = PDF Documents (*.pdf)
-filter-all = All Files (*.*)
 
 ## The password box of a protected document
 password-title = Password Needed
-password-message = '{ $name }' is password-protected. Type its password to open it.
 password-label = &Password:
-password-wrong = The password is not correct.
 
 ## Help > About
 title-about = About Document Viewer
@@ -103,11 +100,8 @@ no-document = No document is open.
 protected = This document is protected by a password. Press Enter to type it.
 unsupported = This document is protected in a way that Document Viewer can't open.
 unreadable = Document Viewer can't open this file. It isn't a PDF, or it's damaged.
-not-found = This file cannot be found. It may have been moved or deleted.
 lost = Document Viewer couldn't read this file.
 page-failed = This page couldn't be shown.
 # A page's name to a screen reader; plain digits.
 page-name = Page { $number }
-# The current page and the count, plain digits.
-status-page = Page { $page } of { $count }
 zoom = { $percent }%

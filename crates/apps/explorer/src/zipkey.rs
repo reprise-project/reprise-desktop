@@ -57,7 +57,7 @@ fn words(zip: &Path, extract: bool) -> Words {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
     let message = match extract {
         true => tr!("zipkey-extract", name = &*name),
-        false => tr!("zipkey-open", name = &*name),
+        false => reprisekit::kit_tr!("password-to-open", name = &*name),
     };
     Words { title: tr!("zipkey-title"), message, label: tr!("zipkey-label"), confirm: None }
 }
@@ -110,7 +110,7 @@ pub(crate) fn locked_note() -> shellview::Note {
 }
 
 fn wrong() -> String {
-    tr!("zipkey-wrong")
+    reprisekit::kit_tr!("password-wrong")
 }
 
 fn asked_again(ask: Ask) -> Option<String> {

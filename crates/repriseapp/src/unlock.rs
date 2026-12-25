@@ -369,7 +369,7 @@ impl Unlock {
         }
         self.caps_lock = on;
         let said = match on {
-            true => reprisekit::tr!("unlock-caps-lock"),
+            true => reprisekit::kit_tr!("caps-lock-on"),
             false => String::new(),
         };
         self.form.set_text("caps_lock", &said);

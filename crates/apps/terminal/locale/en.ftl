@@ -102,8 +102,6 @@ scheme-dark = Dark
 background-group = Background
 see-through = S&ee-through under Glass
 opacity = &Opacity:
-# The opacity beside its slider, read as the slider's value.
-opacity-percent = { NUMBER($percent, useGrouping: "false") }%
 profiles-intro = Each profile adds a New Tab menu entry for its command.
 profile-add = &Add...
 profile-edit = &Edit...

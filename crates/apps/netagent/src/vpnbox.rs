@@ -218,7 +218,7 @@ impl VpnBox {
                 let what = if self.secrets().count() == 1 { "password" } else { "passwords" };
                 Some(tr!("netagent-retype", what = what))
             }
-            (false, caps) => caps.then(|| tr!("netagent-caps")),
+            (false, caps) => caps.then(|| kit_tr!("caps-lock-on")),
         };
         let lines: Vec<String> = status.into_iter().collect();
         self.form.set_lines("status", &lines);
@@ -312,7 +312,7 @@ mod tests {
         let note = tr!("netagent-retype", what = "password");
         assert_eq!(status(&b), [note], "the note stands in for Caps Lock's");
         type_into(&mut b, "row1", "h");
-        assert_eq!(status(&b), [tr!("netagent-caps")]);
+        assert_eq!(status(&b), [kit_tr!("caps-lock-on")]);
     }
 
     fn connect_enabled(b: &VpnBox) -> bool {

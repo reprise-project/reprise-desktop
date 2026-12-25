@@ -16,8 +16,6 @@ run-as-following-user = The following user:
 run-as-only-user = Type the password of this user:
 run-as-user-name = &User name:
 run-as-password = &Password:
-run-as-failed = The user name or password is incorrect.
-run-as-caps-lock = Caps Lock is on.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 run-as-retype = Some keys were typed before this box was ready, so the password was cleared.
 

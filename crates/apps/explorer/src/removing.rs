@@ -106,7 +106,7 @@ pub(crate) struct Removing {
 /// The box of an Empty Recycle Bin that could not erase everything.
 fn empty_failure(error: &std::io::Error) -> (String, String) {
     (
-        tr!("removing-poll-removal-error-deleting-file-or-folder"),
+        reprisekit::kit_tr!("error-deleting"),
         tr!(
             "removing-poll-removal-cannot-empty-the-recycle-bin-error",
             error = reprisekit::ioerr::why(error)
@@ -537,11 +537,10 @@ impl Explorer {
                             ),
                         ),
                         _ => (
-                            tr!("removing-poll-removal-error-deleting-file-or-folder"),
-                            tr!(
-                                "removing-poll-removal-cannot-delete-name-error",
-                                name = name,
-                                error = reprisekit::ioerr::why(&error)
+                            reprisekit::kit_tr!("error-deleting"),
+                            reprisefs::dialogops::delete_failed(
+                                name,
+                                &reprisekit::ioerr::why(&error),
                             ),
                         ),
                     };

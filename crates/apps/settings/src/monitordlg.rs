@@ -41,8 +41,20 @@ impl MonitorDialog {
                 ],
             ),
             Item::label_at(COUNTDOWN, 11, 76, 160, &countdown_text(seconds)),
-            Item::button(YES, Rect::new(182, 64, BUTTON_W, BUTTON_H), &kit_tr!("yes"), true, false),
-            Item::button(NO, Rect::new(263, 64, BUTTON_W, BUTTON_H), &kit_tr!("no"), true, true),
+            Item::button(
+                YES,
+                Rect::new(182, 64, BUTTON_W, BUTTON_H),
+                &reprisekit::kit_tr!("yes"),
+                true,
+                false,
+            ),
+            Item::button(
+                NO,
+                Rect::new(263, 64, BUTTON_W, BUTTON_H),
+                &reprisekit::kit_tr!("no"),
+                true,
+                true,
+            ),
         ];
         let mut form = Form::new(items);
         form.focus_id(NO);

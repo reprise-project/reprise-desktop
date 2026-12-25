@@ -316,7 +316,7 @@ pub fn device_balloon(name: &str) -> (String, String) {
 
 pub fn open_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
     let failed = || tr!("open-problem-failed", disk = disk);
-    (tr!("open-device-failed", disk = disk), problem_body(disk, problem, failed))
+    (reprisekit::kit_tr!("could-not-open", name = disk), problem_body(disk, problem, failed))
 }
 
 pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {

@@ -183,7 +183,7 @@ impl Pick {
                 Reply::redraw()
             }
             Decision::Confirm(p) => {
-                let text = tr!("chooser-replace", path = p.display().to_string());
+                let text = reprisekit::kit_tr!("already-exists", path = p.display().to_string());
                 self.message(text, "dialog-warning", true, Some(p), ctx)
             }
             Decision::Error(text) => self.message(text, "dialog-error", false, None, ctx),

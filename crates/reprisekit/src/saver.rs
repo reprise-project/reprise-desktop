@@ -411,7 +411,7 @@ impl Saver {
     /// Photos found only HEICs and their optional decoder is not installed: the line says what to
     /// install.
     pub fn no_heic_decoder(&mut self, text: &TextRenderer) {
-        self.say(text, &tr!("saver-no-heic-decoder"));
+        self.say(text, &tr!("no-heic-decoder"));
     }
 
     fn say(&mut self, text: &TextRenderer, line: &str) {

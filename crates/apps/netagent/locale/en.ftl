@@ -59,7 +59,6 @@ netagent-no-keyring = { $what ->
    *[password] No keyring is running, so this password can't be remembered.
 }
 netagent-no-sim = This connection isn't tied to one SIM card, so its PIN can't be remembered.
-netagent-caps = Caps Lock is on.
 # Enter came after keys typed before the box was ready; $what as in netagent-remember,
 # "passwords" in a VPN box asking several, or "typed" in an 802.1X box asking several.
 netagent-retype = { $what ->
@@ -70,7 +69,6 @@ netagent-retype = { $what ->
     [typed] Keys came too early, so what you typed was cleared.
    *[password] Keys came too early, so the password was cleared.
 }
-netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 netagent-pin-rule = A PIN is 4 to 8 digits.
 netagent-cak-rule = A MACsec key is 32 hexadecimal digits.
 # "Half a minute" is the agent's repeat window, counted from the answer (answered::REPEAT_WITHIN).

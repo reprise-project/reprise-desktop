@@ -20,7 +20,7 @@ fn filters() -> Vec<String> {
         .chain(&repriseapp::decode::HEIC_EXTS)
         .map(|e| format!("*.{e}"))
         .collect();
-    vec![tr!("filter-pictures", globs = globs.join(";")), tr!("filter-all")]
+    vec![tr!("filter-pictures", globs = globs.join(";")), reprisekit::kit_tr!("filter-all-files")]
 }
 
 impl Viewer {
@@ -149,7 +149,7 @@ impl Viewer {
             Err(e) => {
                 log::warn!("delete {}: {e}", path.display());
                 let name = reprisefs::bincap::label(path);
-                self.fail(&tr!("delete-failed", name = name, error = e));
+                self.fail(&reprisefs::dialogops::delete_failed(&name, &e));
             }
         }
     }

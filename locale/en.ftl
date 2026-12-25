@@ -80,20 +80,6 @@ desk-menu-refresh = R&efresh
 desk-menu-paste = &Paste
 desk-menu-paste-shortcut = Paste &Shortcut
 desk-menu-undo = &Undo
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
-desk-menu-undo-kind = { $kind ->
-    [move] &Undo Move
-    [rename] &Undo Rename
-    [delete] &Undo Delete
-    [copy] &Undo Copy
-    [extract] &Undo Extract
-    [new] &Undo New
-    [rotate] &Undo Rotate
-    [rights] &Undo Permissions
-    [shortcut] &Undo Create Shortcut
-    [sort] &Undo Sort
-   *[restore] &Undo Restore
-}
 desk-menu-reprise-settings = Reprise Se&ttings
 desk-menu-about-reprise = &About Reprise
 desk-menu-next-desktop-background = Next Desktop &Background
@@ -113,7 +99,6 @@ desk-menu-create-shortcuts-here = Create &Shortcuts Here
 desk-menu-cancel = C&ancel
 desk-menu-open = &Open
 desk-start-menu-added-title = Add to Start Menu
-desk-start-menu-added = '{ $name }' was added to the Start menu, in { $folder }.
 desk-menu-explore = E&xplore
 desk-extract-folders = Folders
 desk-menu-copy = &Copy
@@ -132,13 +117,10 @@ desk-mail-no-program = No mail program is set. Choose one in Default Programs, t
 desk-mail-web-browser = The default mail program, { $name }, is a web browser, which cannot attach files. Choose a mail program in Default Programs, then try again.
 desk-allow-launching = Allow Launching
 desk-allow-launching-failed = Cannot allow { $name } to launch: { $error }
-desk-mount-failed-title = Could not mount { $name }
 desk-paste = Paste
 desk-paste-picture-failed = Cannot save the pasted picture: { $error }
 desk-new-folder = New Folder
 desk-new-text-document = New Text Document
-desk-new-compressed-folder = New Compressed (zipped) Folder
-desk-create-failed = Cannot create { $what }: { $error }
 desk-background-failed-title = Error Setting Desktop Background
 desk-background-failed =
     The picture could not be set as the desktop background.
@@ -552,7 +534,6 @@ dlg-browse-programs = Programs
 dlg-browse-all-files = All Files
 
 ## File jobs
-dlg-job-delete-failed = Error Deleting File or Folder
 dlg-job-undo = Undo
 dlg-job-rotate-failed = Error Rotating Pictures
 dlg-job-new-shortcut = New Shortcut
