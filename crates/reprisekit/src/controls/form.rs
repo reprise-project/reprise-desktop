@@ -182,12 +182,9 @@ pub enum Control {
     },
     /// The square that keys a share of the pie.
     PieKey(crate::pieart::Slice),
-    /// The Appearance preview, or with `themes` the Themes sample with the Recycle Bin `icon`. The
-    /// preview lies on `desktop`, a resolved built-in wallpaper, else on `theme`'s desktop colour.
+    /// The Appearance preview. `desktop` is a resolved wallpaper; None shows the desktop colour.
     Sample {
-        themes: bool,
         theme: Theme,
-        icon: Option<Canvas>,
         desktop: Option<crate::wallpapers::Builtin>,
     },
     /// A swatch picked reports `Changed`, Other... in its popup `Pressed`.

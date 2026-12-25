@@ -1,6 +1,6 @@
-//! The Appearance and Themes tabs' preview. A skinned look hands in its own frame painter
-//! ([`Frames`]); coordinates count from the sunken box's inner top-left. The Appearance sample is
-//! laid out in 100% px grown by the theme's [`TextUnits`]; the Themes sample keeps its size.
+//! The Appearance tab's preview. A skinned look hands in its own frame painter ([`Frames`]);
+//! coordinates count from the sunken box's inner top-left, in 100% px grown by the theme's
+//! [`TextUnits`].
 
 use crate::art::glyph::Glyph;
 use crate::classic::frame::{Chrome, caption_buttons};
@@ -21,16 +21,14 @@ use std::cell::RefCell;
 
 pub type Frames<'a> = &'a dyn Fn(&mut Canvas, Rect, &str, bool, Chrome) -> Rect;
 
-#[allow(clippy::too_many_arguments)]
-pub fn draw_window(
+/// Only the active window has a menu bar and a client area.
+fn draw_window(
     c: &mut Canvas,
     theme: &Theme,
     text: &TextRenderer,
     frame: Rect,
     title: &str,
     active: bool,
-    menubar: bool,
-    client: bool,
     frames: Option<Frames>,
 ) {
     let m = &theme.metrics;
@@ -53,9 +51,8 @@ pub fn draw_window(
             Rect::new(caption.x, top, caption.width, f.bottom() - b - top)
         }
     };
-    let mut y = inner.y;
-    if menubar {
-        let bar = Rect::new(inner.x, y, inner.width, u(19));
+    if active {
+        let bar = Rect::new(inner.x, inner.y, inner.width, u(19));
         c.fill_rect(bar, cs.menu);
         let row = |x: i32| Rect::new(x, bar.y + u(2), u(80), u(13));
         let (normal, disabled, selected) =
@@ -69,9 +66,7 @@ pub fn draw_window(
         let lit = Rect::new(x - u(SELECTED_PAD), bar.y + u(1), w, u(17));
         let ink = draw_selected(c, p, lit);
         text.draw(c, row(x), &selected, false, ink, Align::Left, px);
-        y = bar.bottom();
-    }
-    if client {
+        let y = bar.bottom();
         let cl = Rect::new(inner.x, y, inner.width, inner.bottom() - y);
         c.fill_rect(cl, cs.window);
         draw_field_frame(c, p, cl, cs.window);
@@ -210,7 +205,6 @@ const MESSAGE_W: i32 = 207;
 const OK_X: i32 = 67;
 
 pub const APPEARANCE_SIZE: (i32, i32) = (346, 184);
-pub const THEMES_SIZE: (i32, i32) = (346, 218);
 
 /// `size` is in logical px, no lower than [`APPEARANCE_SIZE`] grown; narrower, the windows narrow
 /// down to what keeps the message box whole. `message_w` is the box's least width, so `frames`
@@ -252,8 +246,6 @@ pub fn draw_appearance(
         grown(Rect::new(16, 8, 305, 139), dw, dh),
         &tr!("sample-inactive-window"),
         false,
-        false,
-        false,
         frames,
     );
     draw_window(
@@ -262,8 +254,6 @@ pub fn draw_appearance(
         text,
         grown(Rect::new(20, 31, 323, 121), dw, dh),
         &tr!("sample-active-window"),
-        true,
-        true,
         true,
         frames,
     );
@@ -293,33 +283,6 @@ fn desktop_picture(b: Builtin, w: u32, h: u32) -> Canvas {
         kept.insert(0, hit);
         kept[0].1.clone()
     })
-}
-
-pub fn draw_themes(
-    theme: &Theme,
-    text: &TextRenderer,
-    icon: Option<&Canvas>,
-    frames: Option<Frames>,
-) -> Canvas {
-    let s = theme.scale.max(1);
-    let (w, h) = THEMES_SIZE;
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), theme.colors.background);
-    draw_window(
-        &mut c,
-        theme,
-        text,
-        Rect::new(22, 31, 231, 113),
-        &tr!("sample-active-window"),
-        true,
-        true,
-        true,
-        frames,
-    );
-    if let Some(ic) = icon {
-        c.blit_over(294 * s, 178 * s, ic);
-    }
-    c
 }
 
 #[cfg(test)]

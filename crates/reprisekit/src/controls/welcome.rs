@@ -251,12 +251,7 @@ impl Welcome {
             Item::new(
                 SAMPLE,
                 SAMPLE_RECT,
-                Control::Sample {
-                    themes: false,
-                    theme: self.sample.clone(),
-                    icon: None,
-                    desktop: None,
-                },
+                Control::Sample { theme: self.sample.clone(), desktop: None },
             )
         };
         let (header, items) = match page {

@@ -535,18 +535,10 @@ pub fn draw_only(
                 }
                 crate::classic::assets::with_monitor(cs, s, |m| c.blit_over(r.x, r.y, m));
             }
-            Control::Sample { themes, theme, icon, desktop } => {
+            Control::Sample { theme, desktop } => {
                 let size = (placed.width - 4, placed.height - 4);
                 let pic = form.rendered.get(i, s, size, &it.control, || {
-                    vec![crate::look::draw_sample_at(
-                        *themes,
-                        theme,
-                        s,
-                        text,
-                        icon.as_ref(),
-                        size,
-                        *desktop,
-                    )]
+                    vec![crate::look::draw_sample(theme, s, text, size, *desktop)]
                 });
                 draw_well(c, p, r, EdgeStyle::ButtonSunken);
                 c.with_clip(r.inset(2 * s), |c| c.blit_canvas(r.x + 2 * s, r.y + 2 * s, &pic[0]));

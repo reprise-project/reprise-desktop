@@ -273,8 +273,8 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         c.fill_rect(Rect::new(0, 9575, 950, 238), cs.background);
-        c.blit_canvas(10, 9585, &look::draw_sample(false, &blue_theme, 1, text, None));
-        c.blit_canvas(370, 9585, &look::draw_sample(true, &blue_theme, 1, text, None));
+        let size = look::sample::APPEARANCE_SIZE;
+        c.blit_canvas(10, 9585, &look::draw_sample(&blue_theme, 1, text, size, None));
     }
 
     {

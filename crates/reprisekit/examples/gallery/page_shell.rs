@@ -23,8 +23,8 @@ use reprisekit::controls::{
     notifyhistory, osd, regionselect, replacebox, switcher, taskpreview, tooltip, updown, wizard,
 };
 use reprisekit::interface::Interface;
+use reprisekit::look;
 use reprisekit::look::widgets::draw_sunken_field;
-use reprisekit::look::{self, sample};
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
@@ -483,7 +483,6 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             c.blit_canvas(x, 4630, &adv_c);
         }
     }
-    c.blit_canvas(400, 4346, &sample::draw_themes(theme, text, None, None));
 
     let bar = StatusBar {
         panels: vec![

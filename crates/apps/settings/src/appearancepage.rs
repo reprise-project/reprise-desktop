@@ -276,12 +276,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         Item::new(
             SAMPLE,
             Rect { width: SAMPLE_RECT.width - a.under_min(), ..SAMPLE_RECT },
-            Control::Sample {
-                themes: false,
-                theme: theme(s),
-                icon: None,
-                desktop: sample_desktop(s, mode_dark(s)),
-            },
+            Control::Sample { theme: theme(s), desktop: sample_desktop(s, mode_dark(s)) },
         ),
         Item::label_at(FACE_LABEL, X, FACE_Y, 72, &tr!("appearancepage-preview")),
         Item::radio(FACE_LIGHT, X + 76, FACE_Y, &tr!("appearancepage-preview-light"), FACE)
@@ -463,8 +458,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
 }
 
 fn show_face(form: &mut Form, s: &Settings, dark: bool) {
-    if let Some(Control::Sample { theme, desktop, .. }) =
-        form.item_mut(SAMPLE).map(|i| &mut i.control)
+    if let Some(Control::Sample { theme, desktop }) = form.item_mut(SAMPLE).map(|i| &mut i.control)
     {
         *theme = face_theme(s, dark);
         *desktop = sample_desktop(s, dark);

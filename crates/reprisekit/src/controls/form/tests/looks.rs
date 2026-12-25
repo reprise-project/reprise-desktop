@@ -158,7 +158,7 @@ fn a_sample_in_other_glass_art_renders_afresh() {
         })),
         ..sky.clone()
     };
-    let sample = |theme: Theme| Control::Sample { themes: false, theme, icon: None, desktop: None };
+    let sample = |theme: Theme| Control::Sample { theme, desktop: None };
     assert_ne!(sample(sky.clone()), sample(ruby.clone()));
     let mut f = Form::new(vec![Item::new("sample", Rect::new(0, 0, 350, 188), sample(sky))]);
     let shot = |f: &Form| {
@@ -185,7 +185,7 @@ fn monitor_and_sample_render_once_per_input() {
         Item::new(
             "sample",
             Rect::new(200, 0, 350, 188),
-            Control::Sample { themes: false, theme: Theme::default(), icon: None, desktop: None },
+            Control::Sample { theme: Theme::default(), desktop: None },
         ),
     ]);
     let shot = |f: &Form, s: i32| {

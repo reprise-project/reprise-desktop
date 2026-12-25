@@ -79,7 +79,7 @@ pub fn render_backgrounds() -> Canvas {
         items.push(Item::new(
             id,
             Rect::new(10 + 360 * i as i32, 198, 350, 188),
-            Control::Sample { themes: false, theme: t, icon: None, desktop },
+            Control::Sample { theme: t, desktop },
         ));
     }
     form::draw(&mut c, &text, &theme.paint(), &form::Form::new(items), false, px);
