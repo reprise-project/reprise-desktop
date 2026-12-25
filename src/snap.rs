@@ -116,26 +116,6 @@ pub fn tiled_sides(r: Rect, work: Rect, neighbours: &[Rect]) -> Edges {
     on
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SnapTraits {
-    pub mapped: bool,
-    pub fullscreen: bool,
-    pub tab_hidden: bool,
-    /// See `Window::can_minimize`.
-    pub minimizable: bool,
-    /// See `Window::can_maximize`.
-    pub maximizable: bool,
-}
-
-pub fn snappable(t: SnapTraits) -> bool {
-    t.mapped && !t.fullscreen && t.maximizable && !t.tab_hidden
-}
-
-/// By Super+Down, when neither maximized nor snapped.
-pub fn down_minimizes(t: SnapTraits) -> bool {
-    t.mapped && !t.fullscreen && t.minimizable && !t.tab_hidden
-}
-
 pub fn commit_size(client: (i32, i32), limits: SizeLimits) -> (i32, i32) {
     let fit = |v: i32, min: i32, max: Option<i32>| {
         let v = v.max(min);
@@ -175,10 +155,7 @@ fn layouts_of(work: Rect, specs: &[&str]) -> Vec<ZoneLayout> {
 
 /// Zone order: top-left, bottom-left, top-right, bottom-right.
 pub fn quarters() -> ZoneLayout {
-    static QUARTERS: std::sync::LazyLock<ZoneLayout> = std::sync::LazyLock::new(|| {
-        ZoneLayout::parse("1:2|1:2").expect("the quarters' spec parses")
-    });
-    QUARTERS.clone()
+    ZoneLayout { columns: true, bands: vec![(1.0, 2); 2] }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -478,19 +455,7 @@ impl Splits {
 
     pub fn zones(&mut self, work: Rect) -> &[Rect] {
         if work != self.work {
-            let (o, n) = (self.base.0, work);
-            let scale = |v: i32, o0: i32, olen: i32, n0: i32, nlen: i32| {
-                let olen = i64::from(olen.max(1));
-                n0 + ((i64::from(v - o0) * i64::from(nlen) + olen / 2) / olen) as i32
-            };
-            let sx = |v| scale(v, o.x, o.width, n.x, n.width);
-            let sy = |v| scale(v, o.y, o.height, n.y, n.height);
-            self.zones = (self.base.1.iter())
-                .map(|z| {
-                    let (x0, x1, y0, y1) = (sx(z.x), sx(z.right()), sy(z.y), sy(z.bottom()));
-                    Rect::new(x0, y0, x1 - x0, y1 - y0)
-                })
-                .collect();
+            self.zones = self.base.1.iter().map(|&z| carried(z, self.base.0, work)).collect();
             self.work = work;
         }
         &self.zones
@@ -845,33 +810,6 @@ mod tests {
             "the outer bottom side moved too"
         );
         assert!(!lone_side(left, left, Edges::LEFT, &[]), "a press on the edge that moved nothing");
-    }
-
-    #[test]
-    fn only_a_mapped_window_the_title_bar_could_maximize_that_is_no_hidden_tab_snaps() {
-        let ok = SnapTraits { mapped: true, maximizable: true, ..SnapTraits::default() };
-        assert!(snappable(ok));
-        assert!(!snappable(SnapTraits { mapped: false, ..ok }), "unmapped");
-        assert!(!snappable(SnapTraits { fullscreen: true, ..ok }), "fullscreen");
-        assert!(
-            !snappable(SnapTraits { maximizable: false, ..ok }),
-            "a fixed-size window or a dialog"
-        );
-        assert!(
-            !snappable(SnapTraits { tab_hidden: true, ..ok }),
-            "a hidden tab: snap assist offers its group's shown tab only"
-        );
-    }
-
-    #[test]
-    fn super_down_minimizes_a_restored_window_the_title_bar_could_minimize() {
-        let ok = SnapTraits { mapped: true, minimizable: true, ..SnapTraits::default() };
-        assert!(down_minimizes(ok), "a fixed-size window");
-        assert!(down_minimizes(SnapTraits { maximizable: true, ..ok }));
-        assert!(!down_minimizes(SnapTraits { minimizable: false, ..ok }), "a dialog");
-        assert!(!down_minimizes(SnapTraits { fullscreen: true, ..ok }), "fullscreen");
-        assert!(!down_minimizes(SnapTraits { mapped: false, ..ok }), "unmapped");
-        assert!(!down_minimizes(SnapTraits { tab_hidden: true, ..ok }), "a hidden tab");
     }
 
     #[test]

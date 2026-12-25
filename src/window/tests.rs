@@ -4321,11 +4321,13 @@ fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
     h.state.join_tabs(b.id, a.id, usize::MAX, false);
     h.state.select_tab(a.id);
     h.roundtrip(&mut c);
-    assert!(h.state.win(b.id).expect("the tab").tab_hidden);
+    let tab = h.state.win(b.id).expect("the tab");
+    assert!(tab.tab_hidden && !tab.snappable());
     assert!(h.state.task_window(b.id.raw(), WindowAct::Close, None));
     h.roundtrip(&mut c);
     let save = h.map_modal(&mut c, "test.b", b, (200, 100));
-    assert!(!h.state.win(b.id).expect("the tab").tab_hidden, "its tab is picked");
+    let tab = h.state.win(b.id).expect("the tab");
+    assert!(!tab.tab_hidden && tab.snappable(), "its tab is picked");
     assert!(h.state.scene.enabled(h.state.win(save.id).expect("the box").tree));
     assert_eq!(h.state.focused, Some(save.id), "the save box has the keys");
 }

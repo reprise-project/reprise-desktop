@@ -905,7 +905,7 @@ impl State {
         let restored =
             !win.maximized && win.snapped.is_none() && self.wm.snap.group_of(w).is_none();
         if dir == Dir::Down && restored {
-            if crate::snap::down_minimizes(win.snap_traits()) {
+            if win.down_minimizes() {
                 self.cancel_interaction_for(w);
                 self.set_minimized(w, true);
             }
@@ -993,9 +993,7 @@ impl State {
                 }
             }
             KeyStep::Unsnap => self.unsnap(w),
-            KeyStep::Minimize
-                if self.win(w).is_some_and(|x| crate::snap::down_minimizes(x.snap_traits())) =>
-            {
+            KeyStep::Minimize if self.win(w).is_some_and(|x| x.down_minimizes()) => {
                 self.set_minimized(w, true)
             }
             KeyStep::Minimize | KeyStep::Nothing => {}
