@@ -361,7 +361,8 @@ mod tests {
 
     #[test]
     fn header_bar_popovers_keep_their_own_text_colours() {
-        let css = gtk4_theme_css(&ColorScheme::default(), Interface::Classic, 100);
+        let css = gtk4_theme_css(&ColorScheme::default(), Interface::Classic, 100)
+            .replace(":not(#x)", "");
         let rule = |sel: &str| {
             let at = css.find(sel).unwrap_or_else(|| panic!("no rule for {sel}"));
             let open = at + css[at..].find('{').unwrap();
