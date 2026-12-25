@@ -287,7 +287,7 @@ impl repriseapp::Extended for Choose {
     }
 
     fn modal(&self) -> bool {
-        self.input.modal
+        true
     }
 
     /// The chooser has the dialog caption with the ? box, and no taskbar

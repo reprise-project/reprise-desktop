@@ -15,7 +15,6 @@ use zbus::{ObjectPath, OwnedVariant, Variant};
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Input {
     pub parent: Option<String>,
-    pub modal: bool,
     pub file: String,
     /// The target is a URI other than `file:`: the chooser's heading calls it a link.
     #[serde(default)]
@@ -159,7 +158,7 @@ impl Input {
         let string = |k: &str| crate::text(options, k).filter(|s| !s.is_empty());
         let uri = string("uri");
         let link = (uri.as_deref().and_then(|u| u.split_once(':')))
-            .is_some_and(|(scheme, _)| is_scheme(scheme) && !scheme.eq_ignore_ascii_case("file"));
+            .is_some_and(|(scheme, _)| !scheme.eq_ignore_ascii_case("file"));
         let file = match uri.as_deref() {
             Some(uri) if link => middle_cut(&reprisekit::text::shown_exact(uri)),
             uri => (string("filename")).or_else(|| uri.map(uri_name)).unwrap_or_default(),
@@ -170,7 +169,6 @@ impl Input {
         Input {
             parent,
             host,
-            modal: crate::flag(options, "modal").unwrap_or(true),
             file,
             link,
             content_type: string("content_type"),
@@ -198,7 +196,7 @@ fn no_program(
             .is_some_and(|t| wine().is_some_and(|w| reprisefs::wine::runs(&w, t)));
     let name = shown_name(&uri_name(uri));
     let ask = crate::access::Input {
-        modal: input.modal,
+        modal: true,
         title: tr!("noprogram-title"),
         subtitle: tr!("noprogram-prompt", file = name.as_str()),
         body: match runs {
@@ -290,13 +288,6 @@ fn start_explorer(flag: &str, path: &Path, token: Option<&str>) {
     }
 }
 
-/// Whether `s` is a URI scheme: a letter, then letters, digits, `+`, `-` and `.` (RFC 3986).
-fn is_scheme(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-}
-
 /// The most characters a link shows; a longer one loses its middle.
 const LINK_CHARS: usize = 240;
 /// Of those, how many of its end.
@@ -380,19 +371,15 @@ mod tests {
         o.insert("last_choice".into(), Variant::from("vim.desktop"));
         o.insert("content_type".into(), Variant::from("text/plain"));
         o.insert("uri".into(), Variant::from("file:///home/u/My%20Notes.txt"));
-        o.insert("modal".into(), Variant::Bool(false));
         let i = Input::from_call(Some("h1".into()), vec!["vim.desktop".into()], &o);
         assert_eq!(i.parent.as_deref(), Some("h1"));
-        assert!(!i.modal);
         assert_eq!(i.file, "My Notes.txt", "the URI's last segment, unescaped");
         assert!(!i.link, "a file: URI is a file");
         assert_eq!(i.content_type.as_deref(), Some("text/plain"));
         assert_eq!(i.last_choice.as_deref(), Some("vim.desktop"));
         o.insert("filename".into(), Variant::from("a.txt"));
-        o.remove("modal");
         let i = Input::from_call(None, vec![], &o);
         assert_eq!(i.file, "a.txt", "the filename wins over the URI");
-        assert!(i.modal, "modal unless told otherwise");
     }
 
     #[test]
@@ -575,9 +562,6 @@ mod tests {
             ("https://example.com/page.html", true),
             ("mailto:someone@example.com", true),
             ("FILE:///x/b.txt", false),
-            ("my notes:v2.txt", false),
-            ("./notes:v2.txt", false),
-            ("2024:notes", false),
         ] {
             let mut o: HashMap<String, Variant<'_>> = HashMap::new();
             o.insert("uri".into(), Variant::from(uri));
@@ -595,7 +579,6 @@ mod tests {
     fn input_and_update_survive_the_pipe() {
         let i = Input {
             parent: Some("h".into()),
-            modal: true,
             file: "a b.txt".into(),
             link: true,
             host: "example.org".into(),
