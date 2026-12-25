@@ -172,13 +172,8 @@ impl Agent {
         let transfer = offer.transfer.clone();
         *lock(&self.shared.waiting) = Some(transfer.clone());
         self.poster.post(BzMsg::Offer(offer));
-        let answer = match zruntime::SharedRuntime::current() {
-            Ok(rt) => matches!(rt.timeout(ANSWER_WITHIN, wait.recv()).await, Ok(Ok(true))),
-            Err(e) => {
-                log::warn!("no timer to bound the offer with ({e}); refusing it");
-                false
-            }
-        };
+        let accepted = async { Ok(wait.recv().await == Ok(true)) };
+        let answer = reprisebus::within(ANSWER_WITHIN, accepted).await.unwrap_or(false);
         {
             let mut waiting = lock(&self.shared.waiting);
             if waiting.as_ref() == Some(&transfer) {

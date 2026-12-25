@@ -50,13 +50,10 @@ pub struct PropsSheet {
     pub sheet: PropSheet,
     /// The device as BlueZ last reported it; the title follows it.
     device: Settings,
-    /// Values sent from the sheet. Until BlueZ answers them and a snapshot read after the answer
+    /// Values sent from the sheet. Until BlueZ answers them and a snapshot
     /// follows, a field holding its sent value is unedited and no snapshot rewrites it.
     sent: Change,
     pending: Settings,
-    /// The `answer` of the last change BlueZ answered for this device: a snapshot read before
-    /// it keeps `sent`.
-    answered: u64,
     busy: bool,
     /// The sheet closes once BlueZ answers every change, and stays if one fails.
     pub leaving: bool,
@@ -96,12 +93,11 @@ impl PropsSheet {
             device: s.clone(),
             sent: Change::default(),
             pending: s,
-            answered: 0,
             busy: false,
             leaving: false,
         };
         set_edit(&mut p.sheet.pages[0], NAME, &d.alias);
-        p.refresh(d, 0);
+        p.refresh(d);
         p
     }
 
@@ -131,15 +127,14 @@ impl PropsSheet {
         self.name_dirty() || self.trusted_dirty()
     }
 
-    /// Read once BlueZ had answered `answered` commands. A field with an unapplied edit, or a sent
-    /// value not answered before this read began, stays. The name is rewritten only when it
-    /// changed, so its caret and text survive other updates.
-    pub fn refresh(&mut self, d: &Device, answered: u64) {
+    /// A field with an unapplied edit, or a sent value not answered yet, stays. The name is
+    /// rewritten only when it changed, so its caret and text survive other updates.
+    pub fn refresh(&mut self, d: &Device) {
         let name_dirty = self.name_dirty();
         let trusted_dirty = self.trusted_dirty();
         let base = self.base_alias().to_string();
         self.device = Settings { alias: d.alias.clone(), trusted: d.trusted };
-        if !self.busy && answered >= self.answered {
+        if !self.busy {
             self.sent = Change::default();
         }
         if self.base_alias() != base && !name_dirty {
@@ -168,10 +163,6 @@ impl PropsSheet {
             *label = if d.connected { tr!("devices-disconnect") } else { tr!("devices-connect") };
         }
         self.sync();
-    }
-
-    pub fn answered(&mut self, answer: u64) {
-        self.answered = answer;
     }
 
     pub fn set_busy(&mut self, busy: bool) {
@@ -311,7 +302,7 @@ mod tests {
     #[test]
     fn a_missing_battery_hides_its_row() {
         let mut p = sheet();
-        p.refresh(&Device { battery: None, ..cans() }, 0);
+        p.refresh(&Device { battery: None, ..cans() });
         assert_eq!(label(&p, BATTERY_LABEL), "");
         assert_eq!(label(&p, BATTERY), "");
     }
@@ -336,7 +327,7 @@ mod tests {
             p.event(propsheet::Event::Page(0, form::Event::Pressed(CONNECT))),
             Outcome::Toggle
         );
-        p.refresh(&Device { connected: false, ..cans() }, 0);
+        p.refresh(&Device { connected: false, ..cans() });
         assert_eq!(label(&p, CONNECT), "&Connect");
         assert_eq!(label(&p, STATUS), "Not connected");
     }
@@ -346,7 +337,7 @@ mod tests {
         let mut p = sheet();
         set_edit(&mut p.sheet.pages[0], NAME, "Bu");
         p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
-        p.refresh(&cans(), 0);
+        p.refresh(&cans());
         assert_eq!(p.sheet.pages[0].edit_text(NAME), "Bu");
     }
 
@@ -355,7 +346,7 @@ mod tests {
         let mut p = sheet();
         p.sheet.pages[0].set_check(AUTO, false);
         p.event(propsheet::Event::Page(0, form::Event::Changed(AUTO)));
-        p.refresh(&Device { alias: "Buds".into(), ..cans() }, 0);
+        p.refresh(&Device { alias: "Buds".into(), ..cans() });
         assert_eq!(
             p.event(propsheet::Event::Ok),
             Outcome::ApplyAndClose(Change { alias: None, trusted: Some(false) })
@@ -368,7 +359,7 @@ mod tests {
         let mut p = sheet();
         set_edit(&mut p.sheet.pages[0], NAME, "Cans ");
         p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
-        p.refresh(&Device { battery: Some(70), ..cans() }, 0);
+        p.refresh(&Device { battery: Some(70), ..cans() });
         assert_eq!(p.sheet.pages[0].edit_text(NAME), "Cans ");
     }
 
