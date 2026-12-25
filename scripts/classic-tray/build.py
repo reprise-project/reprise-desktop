@@ -1,13 +1,9 @@
-# Draws Classic's notification-area pictures and writes one strip per picture:
-#   crates/reprisekit/src/art/icons/classic/<name>.png
+# Draws Classic's notification-area pictures into crates/reprisekit/src/art/icons/classic/<name>.png,
+# one `art::icons::Strip` each.
 #
-# Each strip holds the picture at every size in SIZES, side by side from the left, each cell
-# top-aligned in a strip as tall as the largest; `art::icons::Strip` slices them. Badges are
-# pictures too, drawn in the full cell over the corner they sit in.
-#
-# The pictures are pixel art on PALETTE, every pixel opaque or clear. At 16 px each is a
-# character grid drawn by hand, one character per pixel; from 20 to 48 px it is drawn from
-# shapes at its own size (`Draw`); past 48 it is a whole-pixel enlargement (`SOURCE`).
+# The pictures are pixel art on PALETTE, every pixel opaque or clear. At 16 px each is a character
+# grid drawn by hand, one character per pixel; from 20 to 48 px it is drawn from shapes at its own
+# size (`Draw`); past 48 it is a whole-pixel enlargement (`SOURCE`).
 #
 # Run from the repository root (needs Pillow):
 #   python3 -I scripts/classic-tray/build.py [--out DIR]

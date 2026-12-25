@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/desktop-validate
-# Runs desktop-file-validate over every desktop entry Reprise installs and fails
-# on any error or warning, except two: OnlyShowIn=reprise is not in the
-# menu-spec registry (registering the name or renaming it to X-Reprise is still
-# open), and DesktopNames is the display managers' session key, which the
-# validator does not know.
+# Fails on any error or warning in a desktop entry Reprise installs. Two messages pass:
+# OnlyShowIn=reprise is no registered name, DesktopNames is the display managers' key.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 out=$(desktop-file-validate data/reprise.desktop data/apps/*.desktop data/autostart/*.desktop 2>&1)

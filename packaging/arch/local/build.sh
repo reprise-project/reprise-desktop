@@ -1,17 +1,9 @@
 #!/bin/sh
-# makepkg on this checkout without makepkg touching it: the PKGBUILD and
-# its install script are copied into a scratch startdir, so pkgver()'s
-# result is written to the copy, and the build tree and the package land
-# under the cache directory rather than beside the source. Arguments go to
-# makepkg:
-#
-#     packaging/arch/local/build.sh -si
-#
-# REPRISE_MAKEPKG_DIR moves the scratch somewhere else.
-#
-# The build tree keeps cargo's target/ between runs. Cargo never deletes a
-# unit, so a new rustc or Cargo.lock would leave the old copy of every
-# dependency there: target/ is removed when either changed since the last run.
+# packaging/arch/local/build.sh [makepkg arguments, e.g. -si]
+# Runs makepkg from a scratch folder: it writes pkgver() back and builds beside the PKGBUILD.
+# REPRISE_MAKEPKG_DIR moves the scratch.
+# cargo's target/ stays there between runs, but cargo never deletes a unit: it goes when rustc or
+# Cargo.lock changed since the last run.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)

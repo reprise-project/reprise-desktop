@@ -2,12 +2,8 @@
 #   data/icons/hicolor/{scalable,16x16,24x24,32x32,48x48}/apps/reprise.*
 #   crates/reprisekit/src/art/logo/r{16,24,32,48}.png (coverage masks)
 #   docs/logo/reprise-lockup{,-white}.svg
-#
-# The mark is an R drawn as one ribbon: stem, top bar and bowl, whose lower
-# stroke folds over into the leg, with a thin gap along the leg's top edge
-# where it lies over the bowl. The master is drawn on a 64-unit grid; each
-# icon size has its own spec with strokes and the gap on whole pixels, and
-# 16 px is drawn by hand (HAND_16) so the gap stays a clean stair-step.
+# Each icon size has its own spec with strokes and the gap on whole pixels; 16 px is drawn by hand
+# (HAND_16).
 #
 # Run from the repository root (needs rsvg-convert):
 #   uv run --with shapely --with fonttools --with pillow python -I scripts/logo/build.py

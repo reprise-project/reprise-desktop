@@ -1,4 +1,5 @@
-# The pen, the shapes and the strip writer of scripts/blue-tray and scripts/glass-tray.
+# The pen, the shapes and the strip writer of scripts/blue-tray and scripts/glass-tray. Pictures are
+# drawn on a 16-unit grid; at each size a straight edge snaps to a whole device pixel.
 import math
 import re
 import subprocess

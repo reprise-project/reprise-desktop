@@ -1,15 +1,9 @@
 #!/usr/bin/env -S python3 -I
 """Usage: scripts/pseudo-locale [--out DIR] [--report-only]
 
-Checks how Reprise's text fits a longer language and what text skips the .ftl files. It writes
-a pseudo translation, en-XA, of every domain's locale/en.ftl to DIR/locale/en-XA/ (each message
-accented, about 35% longer and wrapped in ⟦ ⟧; placeables, selectors, & access keys, strftime
-fields and (*.ext) filters kept), renders the gallery and the ignored preview tests under it as
-scripts/pixels-unchanged.sh does, and writes DIR/report.md from the text they drew
-(reprisekit's REPRISE_TEXT_LOG): English left inline, text ellipsized, overflowing its rect or
-missing its end marker. The PNGs are copied to DIR/png/. DIR defaults to tmp/pseudo-locale.
---report-only rewrites the report from DIR/log/. Preview tests that fail under the pseudo
-locale are listed, not fatal. Not run in CI."""
+Checks how Reprise's text fits a longer language and what text skips the .ftl files
+(docs/i18n.md). DIR defaults to tmp/pseudo-locale; --report-only rewrites the report from
+DIR/log/."""
 import collections
 import os
 import pathlib
