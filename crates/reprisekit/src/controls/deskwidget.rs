@@ -91,52 +91,6 @@ pub fn next_tick(seconds: bool, since_epoch: Duration) -> Duration {
     Duration::from_millis((period - into) as u64) + LATE
 }
 
-/// In clock ticks, from the `cpu` line of `/proc/stat`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CpuTimes {
-    pub busy: u64,
-    pub total: u64,
-}
-
-impl CpuTimes {
-    /// Idle and iowait are the idle part. Guest time is already in user and nice, so it is left
-    /// out.
-    pub fn parse(stat: &str) -> Option<CpuTimes> {
-        let line = stat.lines().find(|l| l.starts_with("cpu "))?;
-        let fields: Vec<u64> = line
-            .split_whitespace()
-            .skip(1)
-            .take(8)
-            .map(str::parse)
-            .collect::<Result<_, _>>()
-            .ok()?;
-        if fields.len() < 4 {
-            return None;
-        }
-        let total: u64 = fields.iter().sum();
-        let idle = fields[3] + fields.get(4).copied().unwrap_or(0);
-        Some(CpuTimes { busy: total - idle, total })
-    }
-}
-
-/// 0..=1; None when no time passed.
-pub fn cpu_share(before: CpuTimes, after: CpuTimes) -> Option<f64> {
-    let total = after.total.checked_sub(before.total)?;
-    let busy = after.busy.saturating_sub(before.busy);
-    (total > 0).then(|| (busy as f64 / total as f64).clamp(0.0, 1.0))
-}
-
-/// 0..=1: what `MemAvailable` leaves of `MemTotal` in `/proc/meminfo`'s text.
-pub fn memory_share(meminfo: &str) -> Option<f64> {
-    let field = |name: &str| -> Option<u64> {
-        let line = meminfo.lines().find(|l| l.starts_with(name))?;
-        line[name.len()..].split_whitespace().next()?.parse().ok()
-    };
-    let total = field("MemTotal:")?;
-    let available = field("MemAvailable:")?;
-    (total > 0).then(|| (1.0 - available as f64 / total as f64).clamp(0.0, 1.0))
-}
-
 /// One a second, so the graph spans a minute.
 pub const HISTORY: usize = 60;
 

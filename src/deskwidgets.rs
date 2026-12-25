@@ -8,12 +8,11 @@ mod tests;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use reprisefs::sysinfo::{CpuTimes, busy, mem_available_kb, mem_total_kb, parse_cpu};
 use reprisekit::access::Tree;
 use reprisekit::access::accesskit::Role;
 use reprisekit::controls::calendar::Calendar;
-use reprisekit::controls::deskwidget::{
-    self, Clock, Content, CpuTimes, Face, Kind, Meter, MeterStyle, Spot,
-};
+use reprisekit::controls::deskwidget::{self, Clock, Content, Face, Kind, Meter, MeterStyle, Spot};
 use reprisekit::look::panel;
 use reprisekit::tr;
 use reprisescene::{BufferId, Input, TreeId};
@@ -441,16 +440,15 @@ impl State {
         if w.cpu_before.is_some_and(|(at, _)| now - at < SAMPLE) {
             return;
         }
-        let times = std::fs::read_to_string("/proc/stat").ok().and_then(|t| CpuTimes::parse(&t));
+        let times = std::fs::read_to_string("/proc/stat").ok().and_then(|t| Some(parse_cpu(&t)?.0));
         let memory = std::fs::read_to_string("/proc/meminfo")
             .ok()
-            .and_then(|t| deskwidget::memory_share(&t));
+            .and_then(|t| Some((mem_total_kb(&t)?, mem_available_kb(&t)?)))
+            .map(|(total, available)| 1.0 - available as f64 / total as f64);
         // A first reading, or one after the desktop was covered a while, has nothing recent to
         // measure against.
         let cpu = match (w.cpu_before, times) {
-            (Some((at, before)), Some(after)) if now - at < 3 * SAMPLE => {
-                deskwidget::cpu_share(before, after)
-            }
+            (Some((at, before)), Some(after)) if now - at < 3 * SAMPLE => busy(before, after),
             _ => None,
         };
         w.cpu_before = times.map(|t| (now, t));

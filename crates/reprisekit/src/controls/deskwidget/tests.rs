@@ -2,11 +2,6 @@ use super::*;
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
 
-const STAT: &str = "cpu  100 20 50 800 30 0 0 0 0 0\ncpu0 50 10 25 400 15 0 0 0 0 0\n";
-const STAT_LATER: &str = "cpu  160 20 80 880 40 0 0 0 0 0\n";
-const MEMINFO: &str =
-    "MemTotal:       16000000 kB\nMemFree:         2000000 kB\nMemAvailable:    12000000 kB\n";
-
 #[test]
 fn the_clock_ticks_on_the_next_second_or_minute() {
     let at = Duration::from_millis(1_000_000_250);
@@ -30,25 +25,6 @@ fn a_clock_keeps_only_what_its_face_draws() {
     let d = Clock::new(Face::Digital, false, (9, 30, 15), "9:30", "Monday");
     assert_eq!(d, Clock::new(Face::Digital, false, (1, 2, 3), "9:30", "Monday"));
     assert_ne!(d, Clock::new(Face::Digital, false, (9, 30, 15), "9:31", "Monday"));
-}
-
-#[test]
-fn cpu_share_is_the_busy_part_of_the_time_between_two_readings() {
-    let before = CpuTimes::parse(STAT).unwrap();
-    assert_eq!(before, CpuTimes { busy: 170, total: 1000 });
-    let after = CpuTimes::parse(STAT_LATER).unwrap();
-    // 90 more busy ticks and 90 more idle ones.
-    assert_eq!(cpu_share(before, after), Some(0.5));
-    assert_eq!(cpu_share(after, after), None, "no time passed");
-    assert_eq!(cpu_share(after, before), None, "the counters went back");
-    assert_eq!(CpuTimes::parse("intr 1 2 3\n"), None);
-    assert_eq!(CpuTimes::parse("cpu  1 x 3 4\n"), None);
-}
-
-#[test]
-fn memory_share_is_what_available_leaves_of_the_total() {
-    assert_eq!(memory_share(MEMINFO), Some(0.25));
-    assert_eq!(memory_share("MemTotal: 100 kB\n"), None);
 }
 
 #[test]

@@ -180,6 +180,43 @@ pub fn mem_available_kb(meminfo: &str) -> Option<u64> {
     field(meminfo, "MemAvailable")?.split_whitespace().next()?.parse().ok()
 }
 
+/// `idle` counts the ticks spent waiting on I/O too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CpuTimes {
+    pub total: u64,
+    pub idle: u64,
+}
+
+pub fn parse_cpu(s: &str) -> Option<(CpuTimes, Vec<CpuTimes>)> {
+    let mut all = None;
+    let mut cores = Vec::new();
+    for line in s.lines() {
+        let mut f = line.split_whitespace();
+        let Some(name) = f.next().filter(|n| n.starts_with("cpu")) else {
+            continue;
+        };
+        // guest and guest_nice are already inside user and nice.
+        let v: Vec<u64> = f.take(8).filter_map(|x| x.parse().ok()).collect();
+        if v.len() < 5 {
+            continue;
+        }
+        let t = CpuTimes { total: v.iter().sum(), idle: v[3] + v[4] };
+        if name == "cpu" {
+            all = Some(t);
+        } else {
+            cores.push(t);
+        }
+    }
+    Some((all?, cores))
+}
+
+/// The share of the time from `prev` to `now` not spent idle, 0 to 1; None when no time passed.
+pub fn busy(prev: CpuTimes, now: CpuTimes) -> Option<f64> {
+    let total = now.total.checked_sub(prev.total).filter(|&t| t > 0)?;
+    let idle = now.idle.saturating_sub(prev.idle).min(total);
+    Some(1.0 - idle as f64 / total as f64)
+}
+
 pub fn uptime_secs(proc_uptime: &str) -> Option<u64> {
     let secs: f64 = proc_uptime.split_whitespace().next()?.parse().ok()?;
     (secs >= 0.0).then_some(secs as u64)
@@ -623,6 +660,28 @@ mod tests {
         assert_eq!(mem_available_kb("MemTotal: 1 kB\n"), None);
         assert_eq!(uptime_secs("11523.62 89021.10\n"), Some(11523));
         assert_eq!(uptime_secs(""), None);
+    }
+
+    #[test]
+    fn the_cpu_lines_count_iowait_as_idle_and_leave_out_guest_time() {
+        let text = "cpu  100 5 50 800 20 3 2 0 40 0\n\
+                    cpu0 60 5 25 400 10 2 1 0 40 0\n\
+                    cpu1 40 0 25 400 10 1 1 0 0 0\n\
+                    intr 12345\n";
+        let (all, cores) = parse_cpu(text).unwrap();
+        assert_eq!(all, CpuTimes { total: 980, idle: 820 });
+        assert_eq!(cores.len(), 2);
+        assert_eq!(cores[1].idle, 410);
+        assert_eq!(parse_cpu("intr 1\n"), None);
+    }
+
+    #[test]
+    fn load_is_the_share_not_spent_idle_between_two_readings() {
+        let t = |total, idle| CpuTimes { total, idle };
+        assert_eq!(busy(t(1000, 800), t(1400, 900)), Some(0.75));
+        assert_eq!(busy(t(1000, 800), t(1000, 800)), None, "no time passed");
+        assert_eq!(busy(t(1400, 900), t(1000, 800)), None, "the counters went back");
+        assert_eq!(busy(t(1000, 800), t(1100, 950)), Some(0.0), "idle past total is clamped");
     }
 
     #[test]
