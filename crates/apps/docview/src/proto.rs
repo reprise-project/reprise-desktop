@@ -355,14 +355,15 @@ pub fn read_opened(r: &mut impl Read) -> Result<Result<Opened, NotOpened>, Bad> 
     Ok(Ok(Opened { pages, outline }))
 }
 
-/// A slice at a time, so no copy of the whole picture is held.
+/// Bytes of a picture written or read at once, so no second copy of the whole is held.
+const SLICE: usize = 64 << 10;
+
 pub fn write_picture(
     out: &mut impl Write,
     w: u32,
     h: u32,
     argb: impl IntoIterator<Item = u32>,
 ) -> io::Result<()> {
-    const SLICE: usize = 64 << 10;
     let mut b = Vec::with_capacity(SLICE);
     b.push(REPLY_PICTURE);
     b.extend(w.to_le_bytes());
@@ -542,9 +543,15 @@ pub fn read_picture(r: &mut impl Read, ask: &Ask) -> Result<Result<Vec<u32>, Str
     if [w, h] != [ask.rect[2], ask.rect[3]] || ask.area() > MAX_AREA {
         return Err(Bad::Cap("the picture's size"));
     }
-    let mut bytes = vec![0; ask.area() as usize * 4];
-    r.read_exact(&mut bytes)?;
-    Ok(Ok(bytes.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect()))
+    let area = ask.area() as usize;
+    let mut px = Vec::with_capacity(area);
+    let mut slice = vec![0; SLICE.min(area * 4)];
+    while px.len() < area {
+        let part = &mut slice[..SLICE.min((area - px.len()) * 4)];
+        r.read_exact(part)?;
+        px.extend(part.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)));
+    }
+    Ok(Ok(px))
 }
 
 fn write_text(out: &mut impl Write, tag: u8, text: &str) -> io::Result<()> {
@@ -686,15 +693,14 @@ mod tests {
 
     #[test]
     fn a_picture_reply_must_be_the_size_asked() {
-        let ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 2, 1], turn: Turn::UP };
+        // More than one slice, the last not full.
+        let ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 131, 127], turn: Turn::UP };
+        let px: Vec<u32> = (0..131 * 127).collect();
         let mut b = Vec::new();
-        write_picture(&mut b, 2, 1, [0xFF00_0000, 0xFFFF_FFFF]).unwrap();
-        assert_eq!(
-            read_picture(&mut b.as_slice(), &ask).unwrap().unwrap(),
-            vec![0xFF00_0000, 0xFFFF_FFFF]
-        );
+        write_picture(&mut b, 131, 127, px.iter().copied()).unwrap();
+        assert_eq!(read_picture(&mut b.as_slice(), &ask).unwrap().unwrap(), px);
         let mut other = Vec::new();
-        write_picture(&mut other, 1, 2, [0, 0]).unwrap();
+        write_picture(&mut other, 127, 131, px).unwrap();
         assert!(matches!(read_picture(&mut other.as_slice(), &ask), Err(Bad::Cap(_))));
         let short = &b[..b.len() - 1];
         assert!(matches!(read_picture(&mut &short[..], &ask), Err(Bad::Io(_))));

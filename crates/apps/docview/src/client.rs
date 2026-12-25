@@ -3,7 +3,7 @@
 //! over: the caller starts another for the next page. It dies with the thread that started it.
 
 use std::ffi::OsString;
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::ops::Range;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -44,6 +44,8 @@ pub struct Deadlines {
 pub const DEADLINES: Deadlines =
     Deadlines { open: Duration::from_secs(30), page: Duration::from_secs(20) };
 
+/// A pipe's own capacity.
+const OUTPUT_BUFFER: usize = 64 << 10;
 /// How often a wait asks whether its page is still wanted.
 const STOP_POLL: Duration = Duration::from_millis(50);
 
@@ -78,7 +80,8 @@ pub enum PageError {
 pub struct Session {
     child: Child,
     input: ChildStdin,
-    output: ChildStdout,
+    /// Kept over the session: a reply may come together with the start of the next.
+    output: BufReader<ChildStdout>,
     /// The end of the renderer's stderr, read until it closes.
     said: Option<JoinHandle<String>>,
     pub doc: Opened,
@@ -133,7 +136,7 @@ impl Session {
         let mut s = Session {
             child,
             input,
-            output,
+            output: BufReader::with_capacity(OUTPUT_BUFFER, output),
             said,
             doc: Opened::default(),
             page_deadline: deadlines.page,
@@ -341,14 +344,16 @@ fn ready(fd: RawFd, events: i16, end: Instant, stop: Option<&AtomicBool>) -> io:
 
 /// The renderer's stdout, read until `end` (past it a read is `TimedOut`) or until `stop`.
 struct Timed<'a> {
-    out: &'a mut ChildStdout,
+    out: &'a mut BufReader<ChildStdout>,
     end: Instant,
     stop: Option<&'a AtomicBool>,
 }
 
 impl Read for Timed<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        ready(self.out.as_raw_fd(), libc::POLLIN, self.end, self.stop)?;
+        if self.out.buffer().is_empty() {
+            ready(self.out.get_ref().as_raw_fd(), libc::POLLIN, self.end, self.stop)?;
+        }
         self.out.read(buf)
     }
 }

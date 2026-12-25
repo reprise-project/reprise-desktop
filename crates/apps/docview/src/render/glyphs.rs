@@ -41,12 +41,15 @@ const ADVANCE: f64 = 500.0;
 const STRAY_INK: f64 = 10.0;
 
 /// Boxes in points on the page as it shows; at most [`MAX_GLYPHS`].
-pub fn glyphs(page: &Page<'_>, settings: &InterpreterSettings) -> Vec<Glyph> {
-    let cache = InterpreterCache::new();
+pub fn glyphs<'a>(
+    page: &Page<'a>,
+    cache: &InterpreterCache<'a>,
+    settings: &InterpreterSettings,
+) -> Vec<Glyph> {
     let shown = page.initial_transform(true).to_kurbo();
     let (w, h) = page.render_dimensions();
     let bounds = Rect::new(0.0, 0.0, f64::from(w), f64::from(h));
-    let mut ctx = Context::new(shown, bounds, &cache, page.xref(), settings.clone());
+    let mut ctx = Context::new(shown, bounds, cache, page.xref(), settings.clone());
     let mut out = Collect::default();
     interpret_page(page, &mut ctx, &mut out);
     out.glyphs
@@ -242,10 +245,14 @@ mod tests {
     use crate::fixture;
     use hayro::hayro_interpret::hayro_syntax::Pdf;
 
+    fn first_page(pdf: &Pdf) -> Vec<Glyph> {
+        glyphs(&pdf.pages()[0], &InterpreterCache::new(), &InterpreterSettings::default())
+    }
+
     #[test]
     fn a_line_of_text_gives_a_glyph_per_letter_left_to_right_on_its_line() {
         let pdf = Pdf::new(fixture::pages(&[(612, 792)])).unwrap();
-        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        let g = first_page(&pdf);
         let text: String = g.iter().map(|g| g.text.as_str()).collect();
         assert_eq!(text, "Page 1");
         // 24 pt Helvetica, its baseline 60 pt below the top of the page.
@@ -267,7 +274,7 @@ mod tests {
         let noto = std::fs::read(reprisekit::pins::fonts().join("NotoSans-Regular.ttf")).unwrap();
         let content = "BT /F2 24 Tf 30 732 Td (Ag) Tj ET";
         let pdf = Pdf::new(fixture::truetype(&noto, false, content)).unwrap();
-        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        let g = first_page(&pdf);
         assert_eq!(g.len(), 2);
         // Noto Sans rises 1.069 em and falls 0.293 em; the baseline is 60 pt down.
         for g in &g {
@@ -281,7 +288,7 @@ mod tests {
         let noto = std::fs::read(reprisekit::pins::fonts().join("NotoSans-Regular.ttf")).unwrap();
         let content = "BT /F2 20 Tf 300 700 Td <00240025> Tj ET";
         let pdf = Pdf::new(fixture::truetype(&noto, true, content)).unwrap();
-        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        let g = first_page(&pdf);
         assert_eq!(g.len(), 2);
         assert!(g.iter().all(|g| g.vertical), "{g:?}");
         assert!(g[1].rect[1] >= g[0].rect[3] - 0.01, "the second below the first: {g:?}");
@@ -294,7 +301,7 @@ mod tests {
         let boxes = |matrix: &str, width: u32, glyph: &str, size: u32| -> Vec<[f32; 4]> {
             let content = format!("BT /F3 {size} Tf 100 400 Td (aa) Tj ET");
             let pdf = Pdf::new(fixture::type3(matrix, &[(width, glyph)], &content)).unwrap();
-            let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+            let g = first_page(&pdf);
             assert_eq!(g.len(), 2);
             g.iter().map(|g| g.rect).collect()
         };
@@ -320,7 +327,7 @@ mod tests {
             content,
         );
         let pdf = Pdf::new(pdf).unwrap();
-        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        let g = first_page(&pdf);
         let text: String = g.iter().map(|g| g.text.as_str()).collect();
         assert_eq!(text, "abcca");
         for (k, g) in g.iter().enumerate() {
@@ -337,7 +344,7 @@ mod tests {
     fn filled_and_stroked_text_is_read_once_but_a_stroked_run_after_a_fill_is_kept() {
         let text = |content: &str| -> String {
             let pdf = Pdf::new(fixture::drawing(content)).unwrap();
-            let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+            let g = first_page(&pdf);
             g.iter().map(|g| g.text.as_str()).collect()
         };
         assert_eq!(text("BT /F1 24 Tf 30 700 Td 2 Tr (abc) Tj ET"), "abc");
