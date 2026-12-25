@@ -206,7 +206,7 @@ impl DateTimeApp {
                 a.then = Then::Leave;
                 Reply::none()
             }
-            None => Reply { quit: true, ..Reply::none() },
+            None => Reply::quit(),
         }
     }
 

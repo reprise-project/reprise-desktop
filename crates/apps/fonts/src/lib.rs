@@ -226,7 +226,7 @@ impl Viewer {
 
     fn answer(&mut self, ev: form::Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            form::Event::Cancel => Reply { quit: true, ..Default::default() },
+            form::Event::Cancel => Reply::quit(),
             form::Event::Pressed(fontview::INSTALL) if self.install.removes() => {
                 self.start_remove(ctx)
             }
@@ -249,7 +249,7 @@ impl Viewer {
 
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            Event::CloseRequest => Reply { quit: true, ..Default::default() },
+            Event::CloseRequest => Reply::quit(),
             Event::Wake => self.landed(),
             ev => {
                 self.form(ctx);

@@ -1027,7 +1027,7 @@ impl AccountsApp {
                 self.close_add();
                 Reply::redraw_all()
             }
-            users::Outcome::Close => Reply { quit: true, ..Reply::none() },
+            users::Outcome::Close => Reply::quit(),
             users::Outcome::Add => {
                 self.open_add();
                 Reply::redraw_all()

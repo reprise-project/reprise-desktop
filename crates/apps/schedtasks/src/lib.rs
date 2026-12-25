@@ -782,9 +782,7 @@ impl SchedTasks {
         }
         let mut bar_lit = false;
         match &ev {
-            Event::CloseRequest => {
-                return Reply { quit: true, ..Reply::none() };
-            }
+            Event::CloseRequest => return Reply::quit(),
             Event::Resized => {
                 let r = self.list_rect(ctx);
                 self.list.follow(r, ctx);

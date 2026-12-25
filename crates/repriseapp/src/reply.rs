@@ -330,6 +330,9 @@ impl Reply {
     pub fn redraw_all() -> Reply {
         Reply { redraw_all: true, ..Default::default() }
     }
+    pub fn quit() -> Reply {
+        Reply { quit: true, ..Default::default() }
+    }
     pub fn resize() -> Reply {
         Reply { resize: true, ..Default::default() }
     }

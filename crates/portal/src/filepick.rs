@@ -130,7 +130,7 @@ impl Pick {
             filter: (!self.input.filters.is_empty()).then(|| self.dlg.filter()),
             choices,
         };
-        Reply { quit: true, ..Default::default() }
+        Reply::quit()
     }
 
     fn dress_box(&mut self, ctx: &Ctx) {
@@ -257,9 +257,7 @@ impl App for Pick {
         );
         self.host.follow_view(&mut self.dlg, &mut ctx.icons);
         let reply = match step {
-            Step::Closed | Step::Out(FileEvent::Cancel) => {
-                Reply { quit: true, ..Default::default() }
-            }
+            Step::Closed | Step::Out(FileEvent::Cancel) => Reply::quit(),
             Step::Redraw => Reply::redraw(),
             Step::Resize => Reply::resize(),
             Step::Refit => Reply::refit(),

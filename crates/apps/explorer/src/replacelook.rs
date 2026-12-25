@@ -255,7 +255,7 @@ impl Explorer {
             r.focus = None;
             r.comparing = Some(Comparing { choice: c, job, done, of, stop });
         }
-        Reply { redraw_all: true, ..Reply::none() }
+        Reply::redraw_all()
     }
 
     /// A comparison that broke off asks about every file.
@@ -277,7 +277,7 @@ impl Explorer {
             Err(TryRecvError::Empty) => {
                 let now = Some((c.done.load(Ordering::Relaxed), c.of));
                 let moved = std::mem::replace(&mut r.fields.comparing, now) != now;
-                return moved.then(|| Reply { redraw_all: true, ..Reply::none() });
+                return moved.then(Reply::redraw_all);
             }
         };
         let choice = c.choice;

@@ -114,7 +114,7 @@ impl Paint {
             return Reply::redraw_all();
         }
         if self.late.is_empty() && self.home.as_ref().is_none_or(Worker::idle) {
-            return Reply { quit: true, ..Reply::none() };
+            return Reply::quit();
         }
         if !std::mem::replace(&mut self.closing, true) {
             log::warn!("a drive does not answer; Paint ends once its files are written");

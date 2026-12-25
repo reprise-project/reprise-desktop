@@ -64,7 +64,7 @@ impl App for Controls {
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            Event::CloseRequest => Reply { quit: true, ..Default::default() },
+            Event::CloseRequest => Reply::quit(),
             Event::Blink => {
                 self.form.blink(ctx.caret_on);
                 Reply::redraw()

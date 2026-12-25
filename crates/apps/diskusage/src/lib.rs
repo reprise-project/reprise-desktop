@@ -941,7 +941,7 @@ impl DiskUsage {
             Event::Wake => return self.wake(),
             Event::CloseRequest => {
                 self.scan = None;
-                return Reply { quit: true, ..Reply::none() };
+                return Reply::quit();
             }
             Event::Resized => {
                 let r = self.list_rect(ctx);

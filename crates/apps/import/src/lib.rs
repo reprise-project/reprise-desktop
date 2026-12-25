@@ -95,7 +95,7 @@ impl ImportApp {
                 self.import(ctx);
                 Reply::redraw()
             }
-            Outcome::Close => Reply { quit: true, ..Reply::none() },
+            Outcome::Close => Reply::quit(),
         }
     }
 

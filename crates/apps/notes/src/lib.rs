@@ -507,7 +507,7 @@ impl Notes {
         }
         // In this order: a write that failed since the last wake is told once `home` is idle.
         if self.home.idle() && lock(&self.late).written.is_empty() {
-            return Reply { quit: true, ..Reply::none() };
+            return Reply::quit();
         }
         log::warn!("the notes folder does not answer; Notes ends once its notes are written");
         self.closing = true;

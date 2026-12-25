@@ -402,9 +402,7 @@ impl WelcomeApp {
         }
         let shown = match self.login.as_ref().map(|flag| lock(flag).take()) {
             Some(Some(true)) => self.login.take().is_some(),
-            Some(Some(false)) => {
-                return Reply { quit: true, ..Reply::none() };
-            }
+            Some(Some(false)) => return Reply::quit(),
             Some(None) | None => false,
         };
         let pictures = self.take_picture_thumbs();
@@ -473,7 +471,7 @@ impl WelcomeApp {
     fn close(&mut self) -> Reply {
         self.browse = None;
         if self.home.idle() {
-            return Reply { quit: true, ..Reply::none() };
+            return Reply::quit();
         }
         if !std::mem::replace(&mut self.closing, true) {
             log::warn!("home does not answer; Welcome ends once it does");

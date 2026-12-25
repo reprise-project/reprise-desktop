@@ -96,7 +96,7 @@ impl App for Demo {
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            Event::CloseRequest => Reply { quit: true, ..Default::default() },
+            Event::CloseRequest => Reply::quit(),
             Event::Pointer(PointerInput::Press { x, y, button, .. })
                 if (button == BTN_LEFT || button == BTN_RIGHT) && tile().contains(x, y) =>
             {

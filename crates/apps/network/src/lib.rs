@@ -968,7 +968,7 @@ impl NetApp {
         if let Some(h) = &self.nm {
             h.quit();
         }
-        Reply { quit: true, ..Reply::none() }
+        Reply::quit()
     }
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         if self.folder.follow_look(&self.snapshot, ctx) {

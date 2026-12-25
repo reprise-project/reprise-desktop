@@ -622,7 +622,7 @@ impl PrintersApp {
     }
 
     fn quit(&mut self) -> Reply {
-        Reply { quit: true, ..Reply::none() }
+        Reply::quit()
     }
 
     fn close_main(&mut self) -> Reply {

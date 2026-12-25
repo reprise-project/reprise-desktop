@@ -313,7 +313,7 @@ impl App for CharMapWindow {
         let mut reply = match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
-            Event::CloseRequest => Reply { quit: true, ..Reply::none() },
+            Event::CloseRequest => Reply::quit(),
             Event::Resized | Event::Focus(_) => Reply::redraw(),
             Event::Wake => self.looked(ctx),
             _ => match form_input(&mut self.form, &ev, ctx) {

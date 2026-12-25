@@ -61,7 +61,7 @@ impl App for TwoWin {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let main = win == MAIN;
         if ev == Event::CloseRequest && main {
-            return Reply { quit: true, ..Default::default() };
+            return Reply::quit();
         }
         let form = if main { &mut self.main } else { &mut self.dialog };
         match form_input(form, &ev, ctx) {

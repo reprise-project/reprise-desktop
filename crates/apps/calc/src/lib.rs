@@ -360,7 +360,7 @@ impl App for Calculator {
                 }
                 Reply::redraw()
             }
-            Event::CloseRequest => Reply { quit: true, ..Reply::none() },
+            Event::CloseRequest => Reply::quit(),
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();

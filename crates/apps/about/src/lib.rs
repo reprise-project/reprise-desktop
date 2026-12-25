@@ -64,7 +64,7 @@ impl AboutBox {
     fn answer(&self, ev: form::Event) -> Reply {
         match ev {
             form::Event::Default | form::Event::Cancel | form::Event::Pressed(aboutbox::OK) => {
-                Reply { quit: true, ..Default::default() }
+                Reply::quit()
             }
             form::Event::Pressed(aboutbox::COPY) => {
                 Reply { copy: Some(self.facts.copy_text()), redraw: true, ..Default::default() }
@@ -92,7 +92,7 @@ impl AboutBox {
                 self.form(ctx);
                 Reply::redraw()
             }
-            Event::CloseRequest => Reply { quit: true, ..Default::default() },
+            Event::CloseRequest => Reply::quit(),
             Event::Key(k) => {
                 let Some(key) = dialog_key(&k) else {
                     return Reply::none();
