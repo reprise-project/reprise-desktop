@@ -238,6 +238,16 @@ impl Viewer {
         Reply { redraw: self.copying.is_some(), ..r }
     }
 
+    /// How far a search or a copy that waits on the pages' text is.
+    pub(crate) fn text_job(&self) -> Option<String> {
+        let count = self.page_count();
+        match (&self.seek, &self.copying) {
+            (Some(s), _) => Some(tr!("searching", page = s.page + 1, count = count)),
+            (None, Some(c)) => Some(tr!("copying", page = c.next + 1, count = count)),
+            (None, None) => None,
+        }
+    }
+
     /// The copy once its last page is in, pages a line break apart; none when it holds no text. One
     /// past `copy_bytes`, or short of a page that could not be read, says so in a box.
     pub(crate) fn copied(&mut self) -> Reply {

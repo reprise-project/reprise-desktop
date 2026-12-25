@@ -95,6 +95,9 @@ password-label = &Password:
 title-about = About Document Viewer
 
 ## The page area and the status bar
+opening = Opening { $name }...
+searching = Searching page { $page } of { $count }... Esc stops it.
+copying = Copying the text of page { $page } of { $count }...
 no-document = No document is open.
 # Enter is the key; a click on the page asks too.
 protected = This document is protected by a password. Press Enter to type it.

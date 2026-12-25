@@ -490,14 +490,14 @@ fn closing_find_stops_its_search() {
     v.open_find();
     v.last_find.text = "missing".into();
     v.find_next();
-    assert!(v.seek.is_some(), "waits on the pages' text");
+    assert_eq!(status(&mut v, &ctx)[0], tr!("searching", page = 1, count = 3));
     v.event(FIND, Event::CloseRequest, &mut ctx);
     assert!(v.find.is_none() && v.seek.is_none());
     settle(&mut v, &mut ctx, 1);
     assert!(!v.error.is_shown(), "no late answer");
     v.find_next();
     key(&mut v, keysym::ESCAPE, false, &mut ctx);
-    assert!(v.seek.is_none(), "Escape stops it too");
+    assert_eq!(status(&mut v, &ctx)[0], "Page 1 of 3", "Escape stops it too");
 }
 
 /// Upright point `(x, y)` of page `i`, where the page shows in the window.
@@ -888,6 +888,7 @@ fn f3_that_only_opens_find_keeps_a_waiting_copy() {
     key(&mut v, 0x63, true, &mut ctx);
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.find.is_some());
+    assert_eq!(status(&mut v, &ctx)[0], tr!("copying", page = 1, count = 3));
     assert_eq!(wake(&mut v, &mut ctx).copy.as_deref(), Some("Page 1\nPage 2\nPage 3"));
 }
 
@@ -1664,6 +1665,7 @@ fn a_hidden_window_keeps_the_pictures_it_shows_alone() {
 fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     let mut v = Viewer::new(Some("/docs/locked.pdf".into()));
     v.load();
+    assert_eq!(v.blank_text(), tr!("opening", name = "locked.pdf"));
     v.handle(Msg::Opened {
         generation: v.generation,
         doc: Err(OpenError::Unsupported),
@@ -1728,6 +1730,7 @@ fn a_file_that_fails_to_open_leaves_the_document_shown() {
     key(&mut v, keysym::END, false, &mut ctx);
     settle(&mut v, &mut ctx, 1);
     v.show("/docs/truncated.pdf".into());
+    assert_eq!(status(&mut v, &ctx)[0], tr!("opening", name = "truncated.pdf"));
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
     assert!(v.wants.is_empty(), "nothing asked of the file opening");
@@ -1741,6 +1744,7 @@ fn a_file_that_fails_to_open_leaves_the_document_shown() {
     assert_eq!(v.page_count(), 3);
     assert_eq!(v.current, 2, "on the page it was on");
     settle(&mut v, &mut ctx, 1);
+    assert_eq!(status(&mut v, &ctx)[0], "Page 3 of 3");
 }
 
 #[test]
