@@ -8,9 +8,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_interpret::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::hayro_interpret::util::TransformExt;
+use hayro::hayro_interpret::{InterpreterCache, InterpreterSettings};
 use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{self, Pixmap, RenderContext};
@@ -108,8 +108,8 @@ pub fn main(args: &[OsString]) -> i32 {
     }
 }
 
-/// Pages one render cache serves, so its glyphs and images do not pile up over a long document.
-const CACHE_PAGES: u32 = 32;
+/// Asks the caches serve, so glyphs, images and fonts do not pile up over a long document.
+const CACHE_ASKS: u32 = 32;
 
 pub fn serve(
     input: &mut impl Read,
@@ -166,8 +166,13 @@ pub fn serve(
     };
     let pages = pdf.pages();
     let mut cache = RenderCache::new();
+    let mut texts = InterpreterCache::new();
     let mut served = 0;
     while let Some(request) = Request::read(input)? {
+        if served == CACHE_ASKS {
+            (cache, texts, served) = (RenderCache::new(), InterpreterCache::new(), 0);
+        }
+        served += 1;
         let ask = match request {
             Request::Draw(ask) => ask,
             Request::Text(page) => {
@@ -176,9 +181,12 @@ pub fn serve(
                     proto::write_failed(output, "no such page")?;
                     continue;
                 };
-                match catch_unwind(AssertUnwindSafe(|| glyphs::glyphs(page, &settings))) {
+                match catch_unwind(AssertUnwindSafe(|| glyphs::glyphs(page, &texts, &settings))) {
                     Ok(g) => proto::write_glyphs(output, &g)?,
-                    Err(_) => proto::write_failed(output, "the page's text panicked")?,
+                    Err(_) => {
+                        texts = InterpreterCache::new();
+                        proto::write_failed(output, "the page's text panicked")?;
+                    }
                 }
                 continue;
             }
@@ -200,11 +208,6 @@ pub fn serve(
             proto::write_failed(output, "past the picture limits")?;
             continue;
         }
-        if served == CACHE_PAGES {
-            cache = RenderCache::new();
-            served = 0;
-        }
-        served += 1;
         let page = &pages[ask.page as usize];
         let drawn = catch_unwind(AssertUnwindSafe(|| {
             #[cfg(debug_assertions)]
@@ -346,7 +349,11 @@ mod tests {
         };
         assert!(job.page(&page));
         let job = Pdf::new(job.finish().unwrap()).expect("the job reads without a password");
-        let glyphs = glyphs::glyphs(&job.pages()[0], &InterpreterSettings::default());
+        let glyphs = glyphs::glyphs(
+            &job.pages()[0],
+            &InterpreterCache::new(),
+            &InterpreterSettings::default(),
+        );
         glyphs.iter().map(|g| g.text.as_str()).collect()
     }
 
