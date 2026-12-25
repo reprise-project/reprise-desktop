@@ -12,7 +12,7 @@ mod spool;
 mod topdf;
 
 pub use doc::{Doc, JpegFile, PageCopier, PageDrawer, SameFile, TextFont};
-pub use topdf::{Saved, follow_saved};
+pub use topdf::follow_saved;
 
 use crate::keys::form_input;
 use crate::oneshot::{self, NoticeBox};

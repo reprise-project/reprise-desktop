@@ -151,13 +151,18 @@ fn event(m: &zbus::Message) -> Option<Event> {
     }
 }
 
-/// Shows `b` and gives `pressed` each action key invoked on it, with the activation token that
-/// came with it, until it closes or the server changes hands. Blocks, so for a thread of its own.
-pub fn follow(b: &Balloon<'_>, mut pressed: impl FnMut(&str, Option<String>)) -> zbus::Result<()> {
+/// Shows `b`, calls `shown` once the server has it, and gives `pressed` each action key with its
+/// activation token, until it closes or the server changes hands. Blocks.
+pub fn follow(
+    b: &Balloon<'_>,
+    shown: impl FnOnce(),
+    mut pressed: impl FnMut(&str, Option<String>),
+) -> zbus::Result<()> {
     let conn = crate::session()?;
     zbus::block_on(async {
         let mut events = events(&conn).await;
         let id = send(&conn, b).await?;
+        shown();
         let mut token = None;
         while let Some(ev) = events.next().await {
             match ev {

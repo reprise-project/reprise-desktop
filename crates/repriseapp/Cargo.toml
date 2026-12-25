@@ -35,9 +35,6 @@ flate2 = "1"
 # Subsets the fonts a printed text embeds in its PDF.
 subsetter = { version = "0.2", default-features = false }
 reprisebus = { path = "../reprisebus" }
-# The balloon helper's input, for Save as PDF.
-serde = { workspace = true, features = ["derive"] }
-toml.workspace = true
 repriseaudio = { path = "../repriseaudio" }
 
 [dev-dependencies]
