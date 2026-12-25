@@ -148,155 +148,83 @@ impl Pointers {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Caps {
-    pub tap_fingers: u32,
-    pub accel: bool,
-    pub accel_profiles: Vec<AccelProfile>,
-    pub scroll_methods: Vec<ScrollMethod>,
-    pub natural: bool,
-    pub dwt: bool,
-    pub middle: bool,
-    pub left_handed: bool,
-    pub send_events: SendEventsMode,
-    pub click_methods: Vec<ClickMethod>,
-    pub click_default: Option<ClickMethod>,
+#[derive(Debug, PartialEq)]
+struct Plan {
+    speed: f64,
+    profile: AccelProfile,
+    natural: bool,
+    middle: bool,
+    left_handed: bool,
+    pad: Option<PadPlan>,
 }
 
-impl Caps {
-    pub fn is_touchpad(&self) -> bool {
-        self.tap_fingers > 0
-    }
-
-    fn of(d: &Device) -> Caps {
-        Caps {
-            tap_fingers: d.config_tap_finger_count(),
-            accel: d.config_accel_is_available(),
-            accel_profiles: d.config_accel_profiles(),
-            scroll_methods: d.config_scroll_methods(),
-            natural: d.config_scroll_has_natural_scroll(),
-            dwt: d.config_dwt_is_available(),
-            middle: d.config_middle_emulation_is_available(),
-            left_handed: d.config_left_handed_is_available(),
-            send_events: d.config_send_events_modes(),
-            click_methods: d.config_click_methods(),
-            click_default: d.config_click_default_method(),
-        }
-    }
+#[derive(Debug, PartialEq)]
+struct PadPlan {
+    tap: bool,
+    tap_map: TapButtonMap,
+    scroll: ScrollMethod,
+    dwt: bool,
+    /// None is the pad's own default.
+    click: Option<ClickMethod>,
+    send_events: SendEventsMode,
 }
 
-#[derive(Debug, Default, PartialEq)]
-pub struct Plan {
-    pub speed: Option<f64>,
-    pub profile: Option<AccelProfile>,
-    pub natural: Option<bool>,
-    pub tap: Option<bool>,
-    pub tap_map: Option<TapButtonMap>,
-    pub scroll: Option<ScrollMethod>,
-    pub dwt: Option<bool>,
-    pub middle: Option<bool>,
-    pub left_handed: Option<bool>,
-    pub send_events: Option<SendEventsMode>,
-    pub click: Option<ClickMethod>,
-}
-
-pub fn plan(cfg: &Config, caps: &Caps) -> Plan {
-    let pointer: &PointerConfig =
-        if caps.is_touchpad() { &cfg.touchpad.pointer } else { &cfg.mouse };
-    let mut plan = Plan::default();
-    if caps.accel {
-        plan.speed = Some(pointer.speed);
-        let want = if pointer.acceleration { AccelProfile::Adaptive } else { AccelProfile::Flat };
-        if caps.accel_profiles.contains(&want) {
-            plan.profile = Some(want);
-        }
-    }
-    if caps.natural {
-        plan.natural = Some(pointer.natural_scroll);
-    }
-    if caps.middle {
-        plan.middle = Some(pointer.middle_emulation);
-    }
-    if caps.left_handed {
-        plan.left_handed = Some(pointer.left_handed);
-    }
-    if caps.is_touchpad() {
-        let tp = &cfg.touchpad;
-        let want = if !tp.enabled {
-            SendEventsMode::DISABLED
-        } else if tp.disable_with_mouse {
-            SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE
-        } else {
-            SendEventsMode::ENABLED
-        };
-        // ENABLED is no bit, so every device takes it.
-        plan.send_events = if caps.send_events.contains(want) {
-            Some(want)
-        } else {
-            tp.enabled.then_some(SendEventsMode::ENABLED)
-        };
-        let click = match tp.click_method {
-            config::ClickMethod::Default => caps.click_default,
-            config::ClickMethod::Areas => Some(ClickMethod::ButtonAreas),
-            config::ClickMethod::Clickfinger => Some(ClickMethod::Clickfinger),
-        };
-        plan.click = click.filter(|m| caps.click_methods.contains(m));
-        plan.tap = Some(tp.tap_to_click);
-        if caps.tap_fingers >= 2 {
-            plan.tap_map = Some(if tp.two_finger_tap_right_click {
+fn plan(cfg: &Config, pad: bool) -> Plan {
+    let tp = &cfg.touchpad;
+    let pointer: &PointerConfig = if pad { &tp.pointer } else { &cfg.mouse };
+    Plan {
+        speed: pointer.speed,
+        profile: if pointer.acceleration { AccelProfile::Adaptive } else { AccelProfile::Flat },
+        natural: pointer.natural_scroll,
+        middle: pointer.middle_emulation,
+        left_handed: pointer.left_handed,
+        pad: pad.then_some(PadPlan {
+            tap: tp.tap_to_click,
+            tap_map: if tp.two_finger_tap_right_click {
                 TapButtonMap::LeftRightMiddle
             } else {
                 TapButtonMap::LeftMiddleRight
-            });
-        }
-        let want = if tp.two_finger_scroll { ScrollMethod::TwoFinger } else { ScrollMethod::Edge };
-        if caps.scroll_methods.contains(&want) {
-            plan.scroll = Some(want);
-        }
-        if caps.dwt {
-            plan.dwt = Some(tp.disable_while_typing);
-        }
+            },
+            scroll: if tp.two_finger_scroll { ScrollMethod::TwoFinger } else { ScrollMethod::Edge },
+            dwt: tp.disable_while_typing,
+            click: match tp.click_method {
+                config::ClickMethod::Default => None,
+                config::ClickMethod::Areas => Some(ClickMethod::ButtonAreas),
+                config::ClickMethod::Clickfinger => Some(ClickMethod::Clickfinger),
+            },
+            send_events: if !tp.enabled {
+                SendEventsMode::DISABLED
+            } else if tp.disable_with_mouse {
+                SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE
+            } else {
+                SendEventsMode::ENABLED
+            },
+        }),
     }
-    plan
 }
 
+/// libinput refuses each setting that `d` lacks and leaves it as it was.
 fn apply(cfg: &Config, d: &mut Device) {
-    let caps = Caps::of(d);
-    let plan = plan(cfg, &caps);
-    if let Some(v) = plan.speed {
-        let _ = d.config_accel_set_speed(v);
+    let plan = plan(cfg, d.config_tap_finger_count() > 0);
+    let _ = d.config_accel_set_speed(plan.speed);
+    let _ = d.config_accel_set_profile(plan.profile);
+    let _ = d.config_scroll_set_natural_scroll_enabled(plan.natural);
+    let _ = d.config_middle_emulation_set_enabled(plan.middle);
+    let _ = d.config_left_handed_set(plan.left_handed);
+    if let Some(pad) = &plan.pad {
+        let _ = d.config_tap_set_enabled(pad.tap);
+        let _ = d.config_tap_set_button_map(pad.tap_map);
+        let _ = d.config_scroll_set_method(pad.scroll);
+        let _ = d.config_dwt_set_enabled(pad.dwt);
+        if let Some(click) = pad.click.or_else(|| d.config_click_default_method()) {
+            let _ = d.config_click_set_method(click);
+        }
+        // A pad that cannot tell a mouse is plugged in stays on.
+        if d.config_send_events_set_mode(pad.send_events).is_err() && cfg.touchpad.enabled {
+            let _ = d.config_send_events_set_mode(SendEventsMode::ENABLED);
+        }
     }
-    if let Some(v) = plan.profile {
-        let _ = d.config_accel_set_profile(v);
-    }
-    if let Some(v) = plan.natural {
-        let _ = d.config_scroll_set_natural_scroll_enabled(v);
-    }
-    if let Some(v) = plan.tap {
-        let _ = d.config_tap_set_enabled(v);
-    }
-    if let Some(v) = plan.tap_map {
-        let _ = d.config_tap_set_button_map(v);
-    }
-    if let Some(v) = plan.scroll {
-        let _ = d.config_scroll_set_method(v);
-    }
-    if let Some(v) = plan.dwt {
-        let _ = d.config_dwt_set_enabled(v);
-    }
-    if let Some(v) = plan.middle {
-        let _ = d.config_middle_emulation_set_enabled(v);
-    }
-    if let Some(v) = plan.left_handed {
-        let _ = d.config_left_handed_set(v);
-    }
-    if let Some(v) = plan.click {
-        let _ = d.config_click_set_method(v);
-    }
-    if let Some(v) = plan.send_events {
-        let _ = d.config_send_events_set_mode(v);
-    }
-    log::info!("{} {}: {plan:?}", if caps.is_touchpad() { "touchpad" } else { "mouse" }, d.name());
+    log::info!("{} {}: {plan:?}", if plan.pad.is_some() { "touchpad" } else { "mouse" }, d.name());
 }
 
 /// A finger's scroll takes the touchpad's `scroll_speed`, a wheel's or a button scroll the mouse's.
@@ -586,195 +514,80 @@ mod tests {
         assert_eq!(small, 2, "four of 0.4");
     }
 
-    fn touchpad() -> Caps {
-        Caps {
-            tap_fingers: 3,
-            accel: true,
-            accel_profiles: vec![AccelProfile::Flat, AccelProfile::Adaptive],
-            scroll_methods: vec![ScrollMethod::TwoFinger, ScrollMethod::Edge],
-            natural: true,
-            dwt: true,
-            middle: false,
-            left_handed: true,
-            send_events: SendEventsMode::DISABLED | SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE,
-            click_methods: vec![ClickMethod::ButtonAreas, ClickMethod::Clickfinger],
-            click_default: Some(ClickMethod::ButtonAreas),
-        }
-    }
-
-    fn mouse() -> Caps {
-        Caps {
-            tap_fingers: 0,
-            accel: true,
-            accel_profiles: vec![AccelProfile::Flat, AccelProfile::Adaptive],
-            scroll_methods: Vec::new(),
-            natural: true,
-            dwt: false,
-            middle: true,
-            left_handed: true,
-            send_events: SendEventsMode::DISABLED,
-            click_methods: Vec::new(),
-            click_default: None,
-        }
-    }
-
     #[test]
-    fn defaults_are_tap_two_finger_scroll_and_adaptive() {
-        let cfg = Config::default();
-        assert_eq!(
-            plan(&cfg, &touchpad()),
-            Plan {
-                speed: Some(0.0),
-                profile: Some(AccelProfile::Adaptive),
-                natural: Some(false),
-                tap: Some(true),
-                tap_map: Some(TapButtonMap::LeftRightMiddle),
-                scroll: Some(ScrollMethod::TwoFinger),
-                dwt: Some(true),
-                middle: None,
-                left_handed: Some(false),
-                send_events: Some(SendEventsMode::ENABLED),
-                click: Some(ClickMethod::ButtonAreas),
-            }
-        );
-        assert_eq!(
-            plan(&cfg, &mouse()),
-            Plan {
-                speed: Some(0.0),
-                profile: Some(AccelProfile::Adaptive),
-                natural: Some(false),
-                middle: Some(false),
-                left_handed: Some(false),
-                ..Plan::default()
-            }
-        );
-    }
-
-    #[test]
-    fn a_mouse_takes_its_own_section() {
+    fn a_mouse_and_a_touchpad_take_their_own_sections() {
         let mut cfg = Config::default();
-        cfg.mouse.speed = -0.5;
-        cfg.mouse.acceleration = false;
-        cfg.mouse.natural_scroll = true;
+        cfg.mouse = PointerConfig {
+            speed: -0.5,
+            acceleration: false,
+            natural_scroll: true,
+            middle_emulation: true,
+            left_handed: true,
+            ..cfg.mouse
+        };
         cfg.touchpad.pointer.speed = 0.5;
-        let m = plan(&cfg, &mouse());
-        assert_eq!(m.speed, Some(-0.5));
-        assert_eq!(m.profile, Some(AccelProfile::Flat));
-        assert_eq!(m.natural, Some(true));
-        let t = plan(&cfg, &touchpad());
-        assert_eq!(t.speed, Some(0.5));
-        assert_eq!(t.profile, Some(AccelProfile::Adaptive));
-        assert_eq!(t.natural, Some(false));
-        cfg.touchpad.pointer.natural_scroll = true;
-        assert_eq!(plan(&cfg, &touchpad()).natural, Some(true));
+        let [mouse, pad] = [
+            Plan {
+                speed: -0.5,
+                profile: AccelProfile::Flat,
+                natural: true,
+                middle: true,
+                left_handed: true,
+                pad: None,
+            },
+            Plan {
+                speed: 0.5,
+                profile: AccelProfile::Adaptive,
+                natural: false,
+                middle: false,
+                left_handed: false,
+                pad: None,
+            },
+        ];
+        assert_eq!(plan(&cfg, false), mouse);
+        assert_eq!(Plan { pad: None, ..plan(&cfg, true) }, pad);
+        let base = &mut cfg.base;
+        std::mem::swap(&mut base.mouse, &mut base.touchpad.pointer);
+        assert_eq!(plan(&cfg, false), pad);
+        assert_eq!(Plan { pad: None, ..plan(&cfg, true) }, mouse);
     }
 
     #[test]
-    fn gestures_off_pick_the_other_libinput_option() {
+    fn each_switch_of_the_touchpad_picks_its_libinput_option() {
         let mut cfg = Config::default();
+        assert_eq!(
+            plan(&cfg, true).pad,
+            Some(PadPlan {
+                tap: true,
+                tap_map: TapButtonMap::LeftRightMiddle,
+                scroll: ScrollMethod::TwoFinger,
+                dwt: true,
+                click: None,
+                send_events: SendEventsMode::ENABLED,
+            })
+        );
         cfg.touchpad.tap_to_click = false;
         cfg.touchpad.two_finger_scroll = false;
         cfg.touchpad.two_finger_tap_right_click = false;
         cfg.touchpad.disable_while_typing = false;
-        let t = plan(&cfg, &touchpad());
-        assert_eq!(t.tap, Some(false));
-        assert_eq!(t.tap_map, Some(TapButtonMap::LeftMiddleRight));
-        assert_eq!(t.scroll, Some(ScrollMethod::Edge));
-        assert_eq!(t.dwt, Some(false));
-    }
-
-    #[test]
-    fn unsupported_options_are_left_alone() {
-        let mut cfg = Config::default();
-        cfg.touchpad.two_finger_scroll = false;
-        cfg.mouse.acceleration = false;
-        let caps = Caps {
-            tap_fingers: 1,
-            accel: true,
-            accel_profiles: vec![AccelProfile::Flat, AccelProfile::Adaptive],
-            scroll_methods: vec![ScrollMethod::TwoFinger],
-            natural: false,
-            dwt: false,
-            middle: false,
-            left_handed: false,
-            send_events: SendEventsMode::empty(),
-            click_methods: Vec::new(),
-            click_default: None,
-        };
-        let t = plan(&cfg, &caps);
-        assert_eq!(t.tap_map, None, "one finger has no map");
-        assert_eq!(t.scroll, None, "no edge scrolling to fall back on");
-        assert_eq!(t.dwt, None, "no keyboard paired with the pad");
-        let caps = Caps { accel_profiles: vec![AccelProfile::Adaptive], ..mouse() };
-        assert_eq!(plan(&cfg, &caps).profile, None);
-        let caps =
-            Caps { accel: false, natural: false, middle: false, left_handed: false, ..mouse() };
-        assert_eq!(plan(&cfg, &caps), Plan::default());
-        cfg.touchpad.enabled = false;
         cfg.touchpad.click_method = config::ClickMethod::Clickfinger;
-        let pad = Caps { tap_fingers: 1, send_events: SendEventsMode::empty(), ..caps };
-        let t = plan(&cfg, &pad);
-        assert_eq!(t.send_events, None, "a pad libinput cannot turn off stays on");
-        assert_eq!(t.click, None, "a pad without clickfinger keeps its click");
-    }
-
-    #[test]
-    fn a_touchpad_turned_off_or_off_beside_a_mouse_picks_its_send_events_mode() {
-        let mut cfg = Config::default();
         cfg.touchpad.disable_with_mouse = true;
         assert_eq!(
-            plan(&cfg, &touchpad()).send_events,
-            Some(SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE)
+            plan(&cfg, true).pad,
+            Some(PadPlan {
+                tap: false,
+                tap_map: TapButtonMap::LeftMiddleRight,
+                scroll: ScrollMethod::Edge,
+                dwt: false,
+                click: Some(ClickMethod::Clickfinger),
+                send_events: SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE,
+            })
         );
-        cfg.touchpad.enabled = false;
-        assert_eq!(
-            plan(&cfg, &touchpad()).send_events,
-            Some(SendEventsMode::DISABLED),
-            "off wins over off beside a mouse"
-        );
-        assert_eq!(plan(&cfg, &mouse()).send_events, None, "a mouse stays on");
-        cfg.touchpad.enabled = true;
-        let only_off = Caps { send_events: SendEventsMode::DISABLED, ..touchpad() };
-        assert_eq!(
-            plan(&cfg, &only_off).send_events,
-            Some(SendEventsMode::ENABLED),
-            "a pad that cannot tell a mouse is plugged in stays on"
-        );
-    }
-
-    #[test]
-    fn the_click_method_is_set_or_goes_back_to_the_pads_default() {
-        let mut cfg = Config::default();
-        cfg.touchpad.click_method = config::ClickMethod::Clickfinger;
-        assert_eq!(plan(&cfg, &touchpad()).click, Some(ClickMethod::Clickfinger));
         cfg.touchpad.click_method = config::ClickMethod::Areas;
-        let apple = Caps { click_default: Some(ClickMethod::Clickfinger), ..touchpad() };
-        assert_eq!(plan(&cfg, &apple).click, Some(ClickMethod::ButtonAreas));
-        cfg.touchpad.click_method = config::ClickMethod::Default;
-        assert_eq!(plan(&cfg, &apple).click, Some(ClickMethod::Clickfinger));
-    }
-
-    #[test]
-    fn middle_emulation_follows_each_section() {
-        let mut cfg = Config::default();
-        cfg.mouse.middle_emulation = true;
-        let pad = Caps { middle: true, ..touchpad() };
-        assert_eq!(plan(&cfg, &mouse()).middle, Some(true));
-        assert_eq!(plan(&cfg, &pad).middle, Some(false));
-        cfg.touchpad.pointer.middle_emulation = true;
-        assert_eq!(plan(&cfg, &pad).middle, Some(true));
-    }
-
-    #[test]
-    fn left_handed_follows_each_section_on_a_device_that_can_swap() {
-        let mut cfg = Config::default();
-        cfg.mouse.left_handed = true;
-        assert_eq!(plan(&cfg, &mouse()).left_handed, Some(true));
-        assert_eq!(plan(&cfg, &touchpad()).left_handed, Some(false));
-        cfg.touchpad.pointer.left_handed = true;
-        assert_eq!(plan(&cfg, &touchpad()).left_handed, Some(true));
-        let fixed = Caps { left_handed: false, ..mouse() };
-        assert_eq!(plan(&cfg, &fixed).left_handed, None, "a device without the swap is left alone");
+        cfg.touchpad.enabled = false;
+        let pad = plan(&cfg, true).pad.unwrap();
+        assert_eq!(pad.click, Some(ClickMethod::ButtonAreas));
+        assert_eq!(pad.send_events, SendEventsMode::DISABLED, "off wins over off beside a mouse");
     }
 
     #[test]
