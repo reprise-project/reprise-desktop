@@ -4736,7 +4736,7 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     t.answered(ask, Some(0), &ctx);
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400)], libc::SIGTERM)]);
     assert!(t.ending.is_empty(), "nothing is waited on until the prompt is answered");
-    t.signalled.0.send((0, (300, 400), true)).unwrap();
+    t.signalled.0.send((0, vec![(300, 400)])).unwrap();
     t.take_signalled();
     assert_eq!(t.ending.len(), 1, "once signalled, End Now is offered if it outlives the wait");
 }
@@ -4752,15 +4752,10 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
     let tree = vec![root(300, 400), root(301, 401)];
     t.answered(Ask::EndProcess { name: "sshd".into(), procs: tree.clone() }, Some(0), &ctx);
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400), (301, 401)], libc::SIGTERM)]);
-    t.signalled.0.send((7, (301, 401), true)).unwrap();
-    t.signalled.0.send((0, (300, 400), true)).unwrap();
+    t.signalled.0.send((7, vec![(301, 401)])).unwrap();
     t.take_signalled();
-    assert!(
-        t.ending.is_empty(),
-        "another call's report is none of this End's, and the End waits until the helper told \
-         of each process"
-    );
-    t.signalled.0.send((0, (301, 401), true)).unwrap();
+    assert!(t.ending.is_empty(), "another call's report is none of this End's");
+    t.signalled.0.send((0, vec![(300, 400), (301, 401)])).unwrap();
     t.take_signalled();
     assert_eq!(
         (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
@@ -4775,10 +4770,9 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
         call: 1,
         name: "ark".into(),
         own: own.clone(),
-        others: vec![(root(300, 400), None), (root(301, 401), None)],
+        others: vec![root(300, 400), root(301, 401)],
     });
-    t.signalled.0.send((1, (300, 400), false)).unwrap();
-    t.signalled.0.send((1, (301, 401), true)).unwrap();
+    t.signalled.0.send((1, vec![(301, 401)])).unwrap();
     t.take_signalled();
     assert_eq!(
         (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
@@ -4815,7 +4809,7 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
     }
     t.take(s.clone(), &mut ctx);
     assert!(!end_now_up(&t), "no End Now while the password prompt is up");
-    t.signalled.0.send((0, (300, 400), false)).unwrap();
+    t.signalled.0.send((0, Vec::new())).unwrap();
     t.take_signalled();
     assert!(t.ending.is_empty() && t.ending_elevated.is_empty());
     t.take(s, &mut ctx);

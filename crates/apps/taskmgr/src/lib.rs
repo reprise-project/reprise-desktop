@@ -396,14 +396,13 @@ type Started = Result<elevated::Helper, elevated::Failure>;
 /// Signals other users' processes through the helper ([`elevated::end_all`]).
 type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Sender<elevated::Signalled>, repriseapp::Waker);
 
-/// One End Process's processes the helper was asked to end, until it has told of each.
+/// One End Process's processes the helper was asked to end, until it answers.
 struct EndingElevated {
     call: u64,
     name: String,
     /// The user's own processes, already waited on.
     own: Vec<Held>,
-    /// Each process given the helper, and once told, whether it was signalled.
-    others: Vec<(Held, Option<bool>)>,
+    others: Vec<Held>,
 }
 
 /// `pointer` is where the pointer is now, so a re-sort or scroll that puts another process under it
@@ -1783,12 +1782,7 @@ impl TaskMgr {
                 if !others.is_empty() {
                     let keys = others.iter().map(|h| (h.pid, h.start)).collect();
                     let call = self.signal_elevated(keys, SIGTERM);
-                    self.ending_elevated.push(EndingElevated {
-                        call,
-                        name,
-                        own,
-                        others: others.into_iter().map(|h| (h, None)).collect(),
-                    });
+                    self.ending_elevated.push(EndingElevated { call, name, own, others });
                 }
             }
             Ask::EndNow(Target::Client { window, pid, start }) => {
@@ -1821,7 +1815,7 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    /// Returns the call's number, which the helper's reports carry.
+    /// Returns the call's number, which the helper's report carries.
     fn signal_elevated(&mut self, procs: Vec<(i32, u64)>, sig: i32) -> u64 {
         let call = self.next_call;
         self.next_call += 1;
@@ -1830,34 +1824,23 @@ impl TaskMgr {
         call
     }
 
-    /// Once the helper has told of every process of one End, those it signalled are waited on with
-    /// that End's own processes, so it offers one End Now.
+    /// Once the helper has answered one End, the processes it signalled are waited on with that
+    /// End's own, so it offers one End Now.
     fn take_signalled(&mut self) {
         let told: Vec<elevated::Signalled> = self.signalled.1.try_iter().collect();
-        for (call, key, signalled) in told {
-            let Some(end) = self.ending_elevated.iter_mut().find(|e| e.call == call) else {
+        for (call, keys) in told {
+            let Some(i) = self.ending_elevated.iter().position(|e| e.call == call) else {
                 continue;
             };
-            if let Some((_, s)) =
-                (end.others.iter_mut()).find(|(h, s)| s.is_none() && (h.pid, h.start) == key)
-            {
-                *s = Some(signalled);
-            }
-        }
-        let (done, left) = std::mem::take(&mut self.ending_elevated)
-            .into_iter()
-            .partition(|e| e.others.iter().all(|(_, s)| s.is_some()));
-        self.ending_elevated = left;
-        for end in done {
+            let mut end = self.ending_elevated.remove(i);
+            end.others.retain(|h| keys.contains(&(h.pid, h.start)));
             self.wait_elevated(end);
         }
     }
 
     /// Joins its own processes' wait while that has offered nothing yet, the time starting over.
     fn wait_elevated(&mut self, end: EndingElevated) {
-        let hit: Vec<Held> =
-            (end.others.into_iter()).filter(|(_, s)| *s == Some(true)).map(|(h, _)| h).collect();
-        if hit.is_empty() {
+        if end.others.is_empty() {
             return;
         }
         let own = (!end.own.is_empty()).then_some(Target::Processes(end.own));
@@ -1866,11 +1849,11 @@ impl TaskMgr {
         match waiting {
             Some(e) => {
                 if let Target::Processes(procs) = &mut e.target {
-                    procs.extend(hit);
+                    procs.extend(end.others);
                 }
                 e.since = Instant::now();
             }
-            None => self.wait_for(Target::Processes(hit), end.name),
+            None => self.wait_for(Target::Processes(end.others), end.name),
         }
     }
 
