@@ -1,26 +1,15 @@
 //! reprise-record: records a screen, or an area of it, and with `--sound` what plays (with
 //! `--microphone` the default source mixed in), into an MP4 file the compositor made and handed it
-//! open, until SIGINT or SIGTERM or until the screen goes.
-//! On failure, or exiting [`ENDED_EARLY`] or [`SOUND_STOPPED`], its last line on stderr is the
-//! reason; exiting [`MICROPHONE_STOPPED`], the saved notice's line. Its settings are `[recording]`.
-//!
-//! Exits: 0 once the file is closed; [`ENDED_EARLY`] when the recording stopped by itself after
-//! its file was started (the screen changed size or format, the encoder or a write failed, the
-//! file could not be closed, or frames the encoder cannot read lasted `UNREADABLE_FOR`), the file
-//! playable up to there; [`SOUND_STOPPED`] when a `--sound` recording ran to its end and closed
-//! its file but the capture of what plays stopped before; [`MICROPHONE_STOPPED`] likewise when the
-//! microphone's did, or never opened; [`STOPPED_UNSTARTED`] when a stop came before its file was
-//! started, the file left empty; 1 on any other failure, before the file was started.
+//! open, until SIGINT or SIGTERM or until the screen goes. Its settings are `[recording]`. The
+//! last line on stderr of a recording that failed, ended early or has a note is for the person.
 //!
 //! The file is written as fragments of [`FRAGMENT`] and becomes a plain MP4, its index at the
 //! end, as it closes: one never closed, its recorder killed or its disk full, plays up to its last
 //! whole fragment. When the screen goes still, its last picture is repeated until the encoder has
 //! given it out and a fragment has it; from then on only the sound goes on.
 //!
-//! `--probe` prints what codes here and exits 0, or 1 when FFmpeg fails to start: a `video CODEC
-//! ENCODER` line for each encoder choice that codes a test frame in that codec (`video h265
-//! vaapi`), then an `audio CODEC` line for each audio codec the MP4 muxer takes (`audio opus`).
-//! Settings greys what it leaves out.
+//! `--probe` prints a `video CODEC ENCODER` line for each encoder choice that codes a test frame
+//! in that codec, then an `audio CODEC` line for each audio codec the MP4 muxer takes.
 
 mod args;
 mod fallback;
@@ -82,13 +71,9 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::from(ENDED_EARLY)
         }
-        Ok(Outcome::SoundStopped(e)) => {
-            eprintln!("{e}");
-            ExitCode::from(SOUND_STOPPED)
-        }
-        Ok(Outcome::MicrophoneStopped(e)) => {
-            eprintln!("{e}");
-            ExitCode::from(MICROPHONE_STOPPED)
+        Ok(Outcome::SavedWithNote(note)) => {
+            eprintln!("{note}");
+            ExitCode::from(SAVED_WITH_NOTE)
         }
         Ok(Outcome::Stopped) => {
             log::info!("stopped before the recording started");
@@ -152,20 +137,17 @@ enum End {
 /// The exit status of a recording that stopped by itself after its file was started; the file
 /// plays up to there.
 const ENDED_EARLY: u8 = 3;
-/// Saved whole, but the capture of what plays stopped before the end.
-const SOUND_STOPPED: u8 = 4;
+/// Saved whole, but without all of the sound.
+const SAVED_WITH_NOTE: u8 = 4;
 /// Stopped before its file was started; nothing was written.
 const STOPPED_UNSTARTED: u8 = 5;
-/// Saved whole, but the microphone stopped before the end or never opened.
-const MICROPHONE_STOPPED: u8 = 6;
 
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Saved,
     EndedEarly(String),
-    SoundStopped(String),
     /// The saved notice's line.
-    MicrophoneStopped(String),
+    SavedWithNote(String),
     /// A stop came before the file was started.
     Stopped,
 }
@@ -259,8 +241,8 @@ fn outcome(
         (true, true, _, Err(e)) | (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
         (true, true, Ok(End::StreamEnded), Ok(())) => Ok(Outcome::EndedEarly(tr!("screen-gone"))),
         (true, true, Ok(End::Stopped), Ok(())) => Ok(match lost {
-            (Some(why), _) => Outcome::SoundStopped(why),
-            (None, Some(why)) => Outcome::MicrophoneStopped(why),
+            (Some(why), _) => Outcome::SavedWithNote(tr!("sound-stopped", reason = why)),
+            (None, Some(why)) => Outcome::SavedWithNote(why),
             (None, None) => Outcome::Saved,
         }),
     }
@@ -1314,18 +1296,19 @@ mod tests {
             Ok(Outcome::EndedEarly(unplugged.into()))
         );
         let gone = "PipeWire ended the capture.";
+        let without_sound = "The sound stopped: PipeWire ended the capture.";
         assert_eq!(
             outcome(true, true, stop(), (Some(gone.into()), None), Ok(())),
-            Ok(Outcome::SoundStopped(gone.into()))
+            Ok(Outcome::SavedWithNote(without_sound.into()))
         );
         let mic = "No microphone was found.";
         assert_eq!(
             outcome(true, true, stop(), (None, Some(mic.into())), Ok(())),
-            Ok(Outcome::MicrophoneStopped(mic.into()))
+            Ok(Outcome::SavedWithNote(mic.into()))
         );
         assert_eq!(
             outcome(true, true, stop(), (Some(gone.into()), Some(mic.into())), Ok(())),
-            Ok(Outcome::SoundStopped(gone.into())),
+            Ok(Outcome::SavedWithNote(without_sound.into())),
             "what plays outranks the microphone"
         );
         assert_eq!(
