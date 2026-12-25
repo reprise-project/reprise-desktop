@@ -15,7 +15,7 @@ use reprisebus::instance::Handoff;
 use reprisefs::apps::{AppEntry, AppId, DesktopId, file_gone};
 use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
-use reprisekit::controls::form::{Event as FormEvent, Form};
+use reprisekit::controls::form::{self, Event as FormEvent, Form};
 use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
@@ -2155,7 +2155,7 @@ impl App for Installer {
         let paint = Paint { s: 1, ..forms.paint() };
         self.form(ctx);
         if let Some(f) = &self.form {
-            installsheet::draw(c, &ctx.text, &paint, f, px);
+            form::draw_on_face(c, &ctx.text, &paint, f, px);
         }
     }
 }

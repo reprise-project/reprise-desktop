@@ -2,8 +2,7 @@
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
-use crate::controls::form::{self, CANCEL, CLOSE, Control, Event, Form, Item};
-use crate::look::Paint;
+use crate::controls::form::{CANCEL, CLOSE, Control, Event, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, escape_mnemonic};
 use crate::theme::TextUnits;
@@ -394,11 +393,6 @@ pub fn shows_whole(s: &Sheet, f: &Form, word: &str) -> bool {
     };
     (s.facts.iter().zip(FACT_IDS)).all(|((_, value), (_, id))| whole(id, value))
         && whole(NOTE, &s.note)
-}
-
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, px: u32) {
-    c.fill_rect(c.bounds(), p.cs.button_face);
-    form::draw(c, text, p, f, true, px);
 }
 
 /// Returns the focused node.
