@@ -100,7 +100,8 @@ pub const TASK_ATTENTION: Face = Face {
     ..Face::BLANK
 };
 
-pub const TASK_ATTENTION_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
+/// Text on a saturated or dark face, white in every scheme and twin.
+pub const LIT_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// The frame pixel a dialog's thinner frame leaves out, per border: `left`
 /// counts outside in, `right` inside out, `bottom` and `caption` top down.
@@ -150,14 +151,9 @@ pub struct Inks {
     pub title: Color,
     pub title_inactive: Color,
     pub title_shadow: Color,
-    pub start_label: Color,
     pub start_shadow: Color,
     pub bar_text: Color,
     pub task_normal: Color,
-    pub task_hot: Color,
-    pub task_checked: Color,
-    pub task_checked_hot: Color,
-    pub task_pressed: Color,
     pub greyed_label: Color,
     pub group_label: Color,
     pub calendar_letters: Color,
@@ -387,7 +383,6 @@ pub struct Scheme {
     pub welcome_field: Color,
     pub welcome_glow: Color,
     pub welcome_rule: Color,
-    pub welcome_text: Color,
     /// The band behind a hot or open user tile, and the frame round each user's picture.
     pub welcome_tile_hot: Color,
     pub welcome_tile_frame: Color,
@@ -438,14 +433,14 @@ mod tests {
             i.title,
             i.title_inactive,
             i.title_shadow,
-            i.start_label,
+            LIT_INK,
             i.start_shadow,
             i.bar_text,
             i.task_normal,
-            i.task_hot,
-            i.task_checked,
-            i.task_checked_hot,
-            i.task_pressed,
+            i.task_normal,
+            LIT_INK,
+            LIT_INK,
+            LIT_INK,
             i.greyed_label,
             i.group_label,
             i.calendar_letters,

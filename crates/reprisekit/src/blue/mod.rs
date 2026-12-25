@@ -283,11 +283,11 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_text_color(Part::CalendarBand, State::Normal, inks.calendar_letters)
     .with_text_color(Part::CalendarBand, State::Disabled, inks.calendar_letters)
     .with_text_color(Part::TaskButton, State::Normal, inks.task_normal)
-    .with_text_color(Part::TaskButton, State::Hot, inks.task_hot)
-    .with_text_color(Part::TaskButton, State::Checked, inks.task_checked)
-    .with_text_color(Part::TaskButton, State::CheckedHot, inks.task_checked_hot)
-    .with_text_color(Part::TaskButton, State::Pressed, inks.task_pressed)
-    .with_text_color(Part::TaskButton, State::Attention, scheme::TASK_ATTENTION_INK)
+    .with_text_color(Part::TaskButton, State::Hot, inks.task_normal)
+    .with_text_color(Part::TaskButton, State::Checked, scheme::LIT_INK)
+    .with_text_color(Part::TaskButton, State::CheckedHot, scheme::LIT_INK)
+    .with_text_color(Part::TaskButton, State::Pressed, scheme::LIT_INK)
+    .with_text_color(Part::TaskButton, State::Attention, scheme::LIT_INK)
     .with_painted(Part::Caption, move || frame::caption(v.scheme(), scale))
     .with_painted(Part::MaxCaption, move || frame::max_caption(v.scheme(), scale))
     .with_painted(Part::FrameLeft, move || frame::frame_left(v.scheme(), scale))
@@ -443,7 +443,6 @@ fn caption_text(v: Tone) -> TextSpec {
 /// Either family inks "start" 37 px wide. The pill never goes inactive, so `inactive` is the same
 /// ink.
 fn start_text(v: Tone) -> TextSpec {
-    let inks = v.scheme().inks;
     TextSpec {
         family: vec!["Franklin Gothic Medium".into(), "Trebuchet MS".into(), "DejaVu Sans".into()],
         size_px: 16,
@@ -452,10 +451,10 @@ fn start_text(v: Tone) -> TextSpec {
         italic: true,
         antialias: true,
         full_hinting: true,
-        color: inks.start_label,
-        inactive: inks.start_label,
+        color: scheme::LIT_INK,
+        inactive: scheme::LIT_INK,
         shadow: Some(Shadow {
-            color: inks.start_shadow,
+            color: v.scheme().inks.start_shadow,
             dx: 1,
             dy: 1,
             soft: Some(SoftShadow { size: 4, gain: (3, 2) }),

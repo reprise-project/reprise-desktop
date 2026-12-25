@@ -25,7 +25,7 @@ pub(super) fn twin(v: Variant) -> &'static Scheme {
         let mut s = darken(scheme(v), tuning(v));
         if v == Variant::Silver {
             // The held glyph lights up.
-            s.min_button.pressed.mark = Some(Color::rgb(0xFF, 0xFF, 0xFF));
+            s.min_button.pressed.mark = Some(LIT_INK);
         }
         s
     })
@@ -632,14 +632,9 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
             title: d.ink(i.title),
             title_inactive: d.ink(i.title_inactive),
             title_shadow: d.shadow(i.title_shadow),
-            start_label: d.ink(i.start_label),
             start_shadow: d.shadow(i.start_shadow),
             bar_text: d.ink(i.bar_text),
             task_normal: d.ink(i.task_normal),
-            task_hot: d.ink(i.task_hot),
-            task_checked: d.ink(i.task_checked),
-            task_checked_hot: d.ink(i.task_checked_hot),
-            task_pressed: d.ink(i.task_pressed),
             calendar_letters: title.ink(i.calendar_letters),
             toolbar_pressed: lit(i.toolbar_pressed, t),
             greyed_label: ink(i.greyed_label),
@@ -885,7 +880,6 @@ mod tests {
             assert_eq!(a, b, "{what} is kept");
         }
         assert_eq!(dark.inks.title, light.inks.title);
-        assert_eq!(dark.inks.start_label, light.inks.start_label);
         assert_eq!(dark.inks.task_normal, light.inks.task_normal);
         assert_eq!(dark.metrics, light.metrics);
     }
@@ -1108,12 +1102,12 @@ mod tests {
         ] {
             assert!(l(b) < l(a), "the {what} is deeper");
             assert!((angle(a) - angle(b)).abs() < 0.05, "the {what} keeps its hue");
-            assert!(d.welcome_text.contrast(b) >= 4.5, "text reads on the {what}");
+            assert!(LIT_INK.contrast(b) >= 4.5, "text reads on the {what}");
         }
         assert!(l(d.welcome_glow) > l(d.welcome_field), "the glow still lights the field");
         assert_eq!(
-            (d.welcome_text, d.welcome_rule, d.welcome_tile_frame),
-            (light.welcome_text, light.welcome_rule, light.welcome_tile_frame)
+            (d.welcome_rule, d.welcome_tile_frame),
+            (light.welcome_rule, light.welcome_tile_frame)
         );
     }
 }

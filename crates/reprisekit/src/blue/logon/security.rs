@@ -8,7 +8,7 @@ use super::{
 };
 use crate::blue::Tone;
 use crate::blue::powerpanel::{self, Hue, Mark, TileState};
-use crate::blue::scheme::Scheme;
+use crate::blue::scheme::{LIT_INK, Scheme};
 use crate::logon::text as logon;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
@@ -78,7 +78,7 @@ fn state_of(m: &Security, part: Part) -> TileState {
 
 /// The words of an item the machine cannot do: halfway from the text to the field.
 fn greyed(sc: &Scheme) -> Color {
-    let (a, b) = (sc.welcome_text, sc.welcome_field);
+    let (a, b) = (LIT_INK, sc.welcome_field);
     let mid = |x: u8, y: u8| ((u16::from(x) + u16::from(y)) / 2) as u8;
     Color::rgb(mid(a.r, b.r), mid(a.g, b.g), mid(a.b, b.b))
 }
@@ -96,8 +96,7 @@ pub fn draw(
     let o = l.output;
     let title = powerpanel::title_renderer();
     let px = design_px(theme) * s as u32;
-    let mut pen =
-        Pen { s, u: theme.text, o, text, title: &title, px, name_px: px, ink: sc.welcome_text };
+    let mut pen = Pen { s, u: theme.text, o, text, title: &title, px, name_px: px, ink: LIT_INK };
     c.blit_canvas(0, 0, &cached_backdrop(sc, o.width, o.height, s, true));
     draw_logo(c, &frame(o), lines(theme.text), &pen);
     for &(part, r) in &l.parts {
@@ -124,7 +123,7 @@ pub fn draw(
         };
         pen.ink = match state {
             TileState::Disabled => greyed(sc),
-            _ => sc.welcome_text,
+            _ => LIT_INK,
         };
         draw_tile_button(c, (hue, mark, state), &words, Some(m.underlined), row, &pen);
         if part == Part::Power && state == TileState::Focus {

@@ -147,11 +147,11 @@ fn the_focused_badge_wears_a_soft_ring_in_every_scheme() {
         let sc = v.scheme();
         for s in [1, 2] {
             let rest = badge_box(sc.welcome_band, None, s);
-            let focused = badge_box(sc.welcome_band, Some(sc.welcome_text), s);
+            let focused = badge_box(sc.welcome_band, Some(LIT_INK), s);
             assert_ne!(fnv(&rest), fnv(&focused), "{v:?} @{s}: the focus shows");
             assert!(alpha(focused.get(0, 0)) < 16, "{v:?} @{s}: clear corner");
             let mid = BADGE * s / 2;
-            assert_eq!(focused.get(mid, 0), sc.welcome_text.argb(), "{v:?} @{s}: ring");
+            assert_eq!(focused.get(mid, 0), LIT_INK.argb(), "{v:?} @{s}: ring");
             assert_eq!(focused.get(mid, mid), sc.welcome_band.argb(), "{v:?} @{s}: fill");
             if s == 2 {
                 let soft = (0..BADGE * s).any(|i| (1..255).contains(&alpha(focused.get(i, i))));
@@ -301,7 +301,7 @@ fn every_schemes_text_is_4_5_to_1_on_the_glow_the_field_and_a_hot_tile() {
             ("field", sc.welcome_field),
             ("hot tile", sc.welcome_tile_hot),
         ] {
-            let ratio = sc.welcome_text.contrast(ground);
+            let ratio = LIT_INK.contrast(ground);
             assert!(ratio >= 4.5, "{v:?}: the text is 4.5:1 on the {what}, got {ratio:.2}");
         }
     }
@@ -312,7 +312,7 @@ fn over_a_bright_or_dark_picture_the_text_reads_with_no_dark_rim() {
     crate::pins::fonts();
     let mut m = Logon::new(Interface::Blue, users(), true, None);
     m.over_picture = true;
-    let ink = Variant::Blue.scheme().welcome_text.argb();
+    let ink = LIT_INK.argb();
     let mut got = Vec::new();
     for (name, picture) in
         [("bright", Color::rgb(0xFF, 0xF4, 0xC8)), ("dark", Color::rgb(0x18, 0x20, 0x30))]
