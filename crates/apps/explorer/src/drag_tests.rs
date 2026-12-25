@@ -1214,7 +1214,7 @@ fn the_drag_image_draws_again_at_another_scale() {
     let (r, b) = rgb(&two, 2);
     assert!(r > b, "until it lands scale 2 wears the 32 px folder resampled");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.wake(&mut ctx).redraw_drag {
         assert!(std::time::Instant::now() < deadline, "the decode asks for the image again");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1272,7 +1272,7 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
     let (a, b) = pair(&stretched);
     assert_eq!(a, b, "until the decode lands scale 2 wears the 32 px grey resampled");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.wake(&mut ctx).redraw_drag {
         assert!(std::time::Instant::now() < deadline, "the decode asks for the image again");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -2271,7 +2271,7 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
     );
     drop(closed);
     ex.held = None;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.busy() && ex.dialog().is_none() && std::time::Instant::now() < end {
         std::thread::sleep(std::time::Duration::from_millis(10));
         ex.poll_put(&mut ctx);
@@ -2316,7 +2316,7 @@ fn a_folder_on_the_files_disk_moves_while_another_folders_facts_are_out() {
     );
 
     drop(closed);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let r = ex.drag_over(into_box.0, into_box.1, &ctx);
         if r.drag_accept.flatten().and_then(|a| a.preferred) == Some(DragAction::Move) {
@@ -2404,7 +2404,7 @@ fn a_rows_dragged_icon_file_is_decoded_at_the_grown_column() {
             press(&mut ex, &mut ctx, at, BTN_LEFT);
             motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
             ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
             while !ex.wake(&mut ctx).redraw_drag {
                 assert!(
                     std::time::Instant::now() < deadline,

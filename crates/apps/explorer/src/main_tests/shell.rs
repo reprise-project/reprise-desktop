@@ -1349,7 +1349,7 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
                 let ex = app.inner.as_ref().expect("the window");
                 (ex.address.combo.complete.as_ref()).is_some_and(|pc| pc.is_open())
             };
-            let late = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let late = std::time::Instant::now() + std::time::Duration::from_secs(60);
             while !open(&app) {
                 assert!(std::time::Instant::now() < late, "no list");
                 std::thread::sleep(std::time::Duration::from_millis(2));

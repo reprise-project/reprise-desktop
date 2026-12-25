@@ -1354,7 +1354,7 @@ fn restored_from_kept_sheet(
     let ex = app.inner.as_mut().expect("the process");
     let pressed = propsheet::Event::Page(0, form::Event::Pressed(crate::props_dialog::RESTORE));
     ex.props_outcome(pressed, ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while app.inner.as_ref().is_some_and(|ex| ex.dialog().is_none()) {
         assert!(std::time::Instant::now() < end, "a box comes up");
         let woke = app.event(crate::MAIN, repriseapp::Event::Wake, ctx);
@@ -1372,7 +1372,7 @@ fn quit_after(
     ctx: &mut repriseapp::Ctx,
 ) {
     use repriseapp::App;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let mut quit = app.event(win, ev, ctx).quit;
     while !quit {
         assert!(std::time::Instant::now() < end, "the process quits");

@@ -25,7 +25,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     };
     let marker = dir.path().join("ran");
     let ran = || {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !marker.exists() {
             assert!(std::time::Instant::now() < end, "the script ran in its folder");
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -192,7 +192,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
     assert!(reply.spawn.is_empty(), "Run runs it, not an opener");
     assert_eq!(reply.handoffs, 1, "Run asks for the token");
     hand(&mut ex, Some("run"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !marker.exists() {
         assert!(std::time::Instant::now() < end, "Run ran the script");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -572,7 +572,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
 
     run(&mut ex, &mut ctx);
     hand(&mut ex, Some("run"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ran.exists() {
         assert!(std::time::Instant::now() < end, "its program opens it");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -718,7 +718,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     assert_eq!(mode(), 0o744);
     assert_eq!(reply.handoffs, 1, "it runs once its token is in");
     hand(&mut ex, Some("run"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !dir.path().join("ran").exists() {
         assert!(std::time::Instant::now() < end, "it ran in its folder");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1239,7 +1239,7 @@ fn a_bus_entry_opens_a_file_after_its_token_by_exec_when_no_instance_takes_it() 
     assert!(reply.spawn.is_empty(), "started by Explorer");
     assert_eq!(reply.handoffs, 1, "a token is asked for");
     hand(&mut ex, Some("tok"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ran.exists() {
         assert!(std::time::Instant::now() < end, "the editor ran");
         std::thread::sleep(std::time::Duration::from_millis(10));

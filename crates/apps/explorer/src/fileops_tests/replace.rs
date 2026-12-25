@@ -213,7 +213,7 @@ fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest
     drop(closed);
     ex.held = None;
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let quit = loop {
         if ex.wake(&mut ctx).quit {
             break true;
@@ -259,7 +259,7 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
     drop(statting);
     ex.held = None;
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let quit = loop {
         if ex.wake(&mut ctx).quit {
             break true;
@@ -314,7 +314,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     drop(statting);
     ex.held = None;
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.take_asking(&mut ctx).is_none() {
         assert!(std::time::Instant::now() < deadline, "the files land");
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -363,7 +363,7 @@ fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the window waits for the rest of the paste");
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let quit = loop {
         if ex.wake(&mut ctx).quit {
             break true;

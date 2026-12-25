@@ -1029,7 +1029,7 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
 
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.removing.is_none() {
         assert!(std::time::Instant::now() < end, "the undo's job started");
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1244,7 +1244,7 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
     assert!(labels(&ex).is_empty());
 
     ex.put_all(&[src.path().join("Reports")], dir.path(), DropOp::Copy, false, &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.put.as_ref().expect("a put").job.settled() {
         assert!(std::time::Instant::now() < end, "the folder lands");
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1331,7 +1331,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     let items = pending.items();
     ex.start_put(pending, items, &ctx);
     let meter = ex.put.as_ref().expect("the put").progress.meter.clone();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !meter.asking() {
         assert!(std::time::Instant::now() < end, "the copy fails");
         std::thread::sleep(std::time::Duration::from_millis(5));

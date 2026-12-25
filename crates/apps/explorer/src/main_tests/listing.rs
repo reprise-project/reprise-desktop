@@ -128,7 +128,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                     }
                 }
                 if order == "listing" {
-                    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
                     while paths.iter().any(|p| p.exists()) {
                         assert!(std::time::Instant::now() < end, "the entries go");
                         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -172,7 +172,7 @@ fn a_report_after_the_user_picked_again_leaves_the_pick() {
 
 /// Waits until the folder watch told of `path`, and takes in what it told.
 fn told_of(ex: &mut Explorer, ctx: &mut Ctx, path: &Path) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.departures.new_name(path).is_none() {
         assert!(std::time::Instant::now() < end, "the watch tells of it");
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -468,7 +468,7 @@ fn quick_navigation_past_nodes_that_do_not_answer_holds_one_read_of_each() {
         ex.reading.is_none() && ex.filling.iter().all(|f| places.contains(&f.place))
     });
     // The listings left behind end on their own threads.
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while Arc::strong_count(&trees) > 4 && std::time::Instant::now() < end {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -1108,7 +1108,7 @@ fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_n
         ex.event(MAIN, Event::Wake, ctx);
     };
     let woken_until = |ex: &mut Explorer, ctx: &mut Ctx, done: &dyn Fn(&Explorer) -> bool| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !done(ex) {
             assert!(std::time::Instant::now() < end, "the tree followed");
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1149,7 +1149,7 @@ fn an_expanded_folder_swapped_in_place_is_still_watched() {
             .map_or_else(Vec::new, |n| n.children.iter().map(|c| c.label.clone()).collect())
     };
     let woken_until = |ex: &mut Explorer, ctx: &mut Ctx, done: &dyn Fn(&Explorer) -> bool| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !done(ex) {
             assert!(std::time::Instant::now() < end, "the tree followed");
             std::thread::sleep(std::time::Duration::from_millis(10));

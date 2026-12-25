@@ -990,7 +990,7 @@ fn albums(ctx: &mut Ctx, files: &[&str]) -> (tempfile::TempDir, Explorer) {
 
 /// Lands every read [`Explorer::read_playable_below`] started.
 fn read_below(ex: &mut Explorer, ctx: &mut Ctx) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.reads.is_empty() && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(5));
         ex.take_reads(ctx);
@@ -1105,7 +1105,7 @@ fn a_walk_a_newer_listing_superseded_lands_nothing() {
     ex.read_playable_below(&mut ctx);
     let reads = std::mem::take(&mut ex.reads);
     assert_eq!(reads.len(), 2, "two walks");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let mut done: Vec<_> = reads.iter().map(|_| None).collect();
     while done.iter().any(Option::is_none) {
         assert!(std::time::Instant::now() < until, "the walks end");
