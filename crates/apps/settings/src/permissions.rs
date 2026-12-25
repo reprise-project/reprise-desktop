@@ -345,29 +345,10 @@ impl SettingsApp {
         };
         let (answer, name) = (answer.clone(), row.cells[0].clone());
         let (job, file) = (answer.clone(), self.location_file.clone());
-        let done = self.start_forget(move || forget(&job, &file));
+        let done = self.spawn_or_run(move || forget(&job, &file));
         self.forgetting = Some(Forgetting { answer, name, done });
         self.sync_apply();
         Reply::redraw()
-    }
-
-    #[cfg(not(test))]
-    fn start_forget(
-        &self,
-        job: impl FnOnce() -> Result<bool, String> + Send + 'static,
-    ) -> Receiver<Result<bool, String>> {
-        self.spawn(job)
-    }
-
-    /// Tests run the job on their own thread, where [`FORGOTTEN`] records it.
-    #[cfg(test)]
-    fn start_forget(
-        &self,
-        job: impl FnOnce() -> Result<bool, String> + Send + 'static,
-    ) -> Receiver<Result<bool, String>> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = tx.send(job());
-        rx
     }
 
     /// True when the page changed.

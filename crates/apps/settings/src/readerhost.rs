@@ -3,7 +3,8 @@
 
 use crate::homeread::Then;
 use crate::registry::{self, Page};
-use crate::{SettingsApp, autostart, magnifierpage, take};
+use crate::wake::landed;
+use crate::{SettingsApp, autostart, magnifierpage};
 use reprisefs::screenreader;
 use reprisekit::tr;
 use std::time::Duration;
@@ -42,36 +43,35 @@ fn switch(on: bool) -> Reading {
 }
 
 impl SettingsApp {
-    /// [`SettingsApp::reader_done`] goes on polling while the page stays open.
     pub(crate) fn ensure_reader(&mut self) {
-        if registry::open(&self.sheet) == Page::MagnifierFilters && self.reader_job.is_none() {
-            self.start_reader(|| Reading { reader: read(), failed: None });
+        if self.reader_job.is_none() {
+            self.read_reader(Duration::ZERO);
         }
     }
 
-    /// Polls again while the page is open. True when the page changed.
+    /// After `delay`, while the page is open.
+    fn read_reader(&mut self, delay: Duration) {
+        if registry::open(&self.sheet) == Page::MagnifierFilters {
+            self.reader_job = self.spawn_outside(move || {
+                std::thread::sleep(delay);
+                Reading { reader: read(), failed: None }
+            });
+        }
+    }
+
+    /// True when the page changed.
     pub(crate) fn reader_done(&mut self) -> bool {
-        let Some(rx) = &self.reader_job else {
+        let lost = || Reading { reader: self.reader, failed: None };
+        let Some(done) = landed(&mut self.reader_job, lost) else {
             return false;
         };
-        let done = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(r)) => r,
-            Err(()) => Reading { reader: self.reader, failed: None },
-        };
-        self.reader_job = None;
         self.reader_switching = false;
         if let Some(why) = &done.failed {
             self.fail(why);
         }
         self.reader = done.reader;
         let changed = self.show_reader();
-        if registry::open(&self.sheet) == Page::MagnifierFilters {
-            self.start_reader(|| {
-                std::thread::sleep(POLL);
-                Reading { reader: read(), failed: None }
-            });
-        }
+        self.read_reader(POLL);
         changed
     }
 
@@ -86,7 +86,7 @@ impl SettingsApp {
         let on = page.checked(magnifierpage::READER) == Some(true);
         self.reader.running = on;
         self.reader_switching = true;
-        self.start_reader(move || switch(on));
+        self.reader_job = self.spawn_outside(move || switch(on));
     }
 
     /// Hides or shows the reader's autostart entry; [`SettingsApp::reader_logon_set`] takes the
@@ -140,13 +140,4 @@ impl SettingsApp {
             at_logon,
         )
     }
-
-    #[cfg(not(test))]
-    fn start_reader(&mut self, job: impl FnOnce() -> Reading + Send + 'static) {
-        self.reader_job = Some(self.spawn(job));
-    }
-
-    /// Tests feed `reader_job` themselves, so nothing walks `/proc` or starts a reader.
-    #[cfg(test)]
-    fn start_reader(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
 }

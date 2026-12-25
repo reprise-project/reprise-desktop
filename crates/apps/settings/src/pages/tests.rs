@@ -621,7 +621,7 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
     for a in [Area::MIN, wide] {
         for (p, id) in notes {
             let mut form = registry::build(p, &src, a);
-            show_contents(&mut form, Some(true));
+            show_contents(&mut form, true);
             let it = form.item(id).unwrap();
             let r = it.rect;
             let Control::Lines(lines) = &it.control else {

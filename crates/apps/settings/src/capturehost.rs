@@ -1,8 +1,9 @@
 //! The Screen Capture page's probe, `reprise-record --probe`, run off the loop once a run.
 
+use crate::SettingsApp;
 use crate::capturepage::{self, ProbeState};
 use crate::registry::{self, Page};
-use crate::{SettingsApp, take};
+use crate::wake::landed;
 use repriseconf::recording::Probed;
 use std::ffi::OsStr;
 use std::process::{Command, Stdio};
@@ -37,22 +38,18 @@ impl SettingsApp {
             && self.capture_probe == ProbeState::Unknown
         {
             self.capture_probe = ProbeState::Checking;
-            self.start_capture();
+            // Long enough for every encoder of every codec, each tried for at most 5 s.
+            const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+            self.capture_job = self.spawn_outside(|| run_probe(OsStr::new(PROGRAM), PROBE_TIMEOUT));
         }
         self.show_capture();
     }
 
     /// True when it ended.
     pub(crate) fn capture_done(&mut self) -> bool {
-        let Some(rx) = &self.capture_job else {
+        let Some(state) = landed(&mut self.capture_job, || ProbeState::Failed) else {
             return false;
         };
-        let state = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(state)) => state,
-            Err(()) => ProbeState::Failed,
-        };
-        self.capture_job = None;
         self.capture_probe = state;
         self.show_capture();
         true
@@ -63,17 +60,6 @@ impl SettingsApp {
         let page = &mut self.sheet.pages[Page::ScreenCapture.index()];
         capturepage::show_probe(page, &self.want, &self.capture_probe);
     }
-
-    #[cfg(not(test))]
-    fn start_capture(&mut self) {
-        // Long enough for every encoder of every codec, each tried for at most 5 s.
-        const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
-        self.capture_job = Some(self.spawn(|| run_probe(OsStr::new(PROGRAM), PROBE_TIMEOUT)));
-    }
-
-    /// Tests feed `capture_job` themselves, so no recorder runs.
-    #[cfg(test)]
-    fn start_capture(&mut self) {}
 }
 
 #[cfg(test)]

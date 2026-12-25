@@ -363,10 +363,8 @@ fn the_content_search_note_and_check_grey_without_localsearch() {
     assert_eq!(note(&a), (String::new(), true), "blank until read");
     assert!(check(&a), "lit until read");
     let read = |a: &mut SettingsApp, installed| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(installed).unwrap();
-        a.contents.job = Some(rx);
-        assert!(a.contents_done());
+        a.contents.job = answered(installed);
+        assert!(a.installed_done());
     };
     read(&mut a, false);
     assert_eq!(
@@ -384,7 +382,7 @@ fn the_content_search_note_and_check_grey_without_localsearch() {
         )
     );
     assert!(check(&a));
-    assert!(!a.contents_done(), "nothing more to read");
+    assert!(!a.installed_done(), "nothing more to read");
     let mut off = a.want.clone();
     off.launcher_files = false;
     crate::pages::follow(&mut a.sheet, &off);
@@ -413,9 +411,8 @@ fn the_program_results_list_ticks_and_orders_the_providers() {
         name: name.into(),
         icon: None,
     };
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(vec![installed("f.desktop", "Files"), installed("c.desktop", "Calculator")]).unwrap();
-    a.providers.job = Some(rx);
+    a.providers.job =
+        answered(vec![installed("f.desktop", "Files"), installed("c.desktop", "Calculator")]);
     assert!(a.providers_done());
     assert_eq!(list(&a), (vec!["Calculator".into(), "Files".into()], vec![true, true]));
     assert!(!a.dirty(), "listing writes nothing");
@@ -455,8 +452,8 @@ fn the_files_provider_greys_until_content_search_is_on() {
     let mut a = app("providers-held");
     a.open_page(Page::Search, None);
     let at = Page::Search.index();
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(vec![Installed {
+    a.ensure_providers();
+    a.providers.job = answered(vec![Installed {
         provider: reprisefs::searchproviders::Provider {
             desktop_id: "org.gnome.Nautilus.desktop".into(),
             bus_name: "org.gnome.Nautilus".into(),
@@ -465,10 +462,7 @@ fn the_files_provider_greys_until_content_search_is_on() {
         },
         name: "Files".into(),
         icon: None,
-    }])
-    .unwrap();
-    a.ensure_providers();
-    a.providers.job = Some(rx);
+    }]);
     assert!(a.providers_done());
     let row = |a: &SettingsApp| match &a.sheet.pages[at].item(LIST).unwrap().control {
         form::Control::ListBox { list, .. } => {
@@ -503,10 +497,8 @@ fn the_calendar_events_row_greys_without_evolution_data_server() {
     };
     assert_eq!(row(&a, "taskbar_events_note"), (String::new(), true));
     let read = |a: &mut SettingsApp, installed| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(installed).unwrap();
-        a.events.job = Some(rx);
-        assert!(a.events_done());
+        a.events.job = answered(installed);
+        assert!(a.installed_done());
     };
     read(&mut a, false);
     assert_eq!(
@@ -521,9 +513,7 @@ fn the_calendar_events_row_greys_without_evolution_data_server() {
 
 /// True when the page asks to be drawn again.
 fn reader_read(a: &mut SettingsApp, reader: readerhost::Reader, failed: Option<String>) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(readerhost::Reading { reader, failed }).unwrap();
-    a.reader_job = Some(rx);
+    a.reader_job = answered(readerhost::Reading { reader, failed });
     a.reader_done()
 }
 
@@ -540,16 +530,12 @@ fn the_first_read_without_orca_redraws_the_screen_reader_boxes() {
 #[test]
 fn two_failures_in_one_wake_show_two_boxes_in_turn() {
     let mut a = app("twofailures");
-    let (tx, rx) = std::sync::mpsc::channel();
     let failed = Some("Remote Desktop could not be turned on.".into());
     let remote = remotehost::Remote::default();
-    tx.send(remotehost::Reading { remote, failed }).unwrap();
-    a.remote_job = Some(rx);
-    let (tx, rx) = std::sync::mpsc::channel();
+    a.remote_job = answered(remotehost::Reading { remote, failed });
     let failed = Some("The screen reader could not be started.".into());
     let reader = readerhost::Reader::default();
-    tx.send(readerhost::Reading { reader, failed }).unwrap();
-    a.reader_job = Some(rx);
+    a.reader_job = answered(readerhost::Reading { reader, failed });
     a.wake();
     let up = |a: &SettingsApp| a.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(up(&a).as_deref(), Some("Remote Desktop could not be turned on."));
@@ -605,9 +591,7 @@ fn the_screen_reader_boxes_follow_the_reads_and_grey_without_orca() {
 }
 
 fn airplane_read(a: &mut SettingsApp, state: Option<Mode>, failed: Option<String>) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(crate::airplanehost::Reading { state, failed }).unwrap();
-    a.airplane.job = Some(rx);
+    a.airplane.job = answered(crate::airplanehost::Reading { state, failed });
     assert!(a.airplane_done());
 }
 
@@ -661,17 +645,14 @@ fn region_ready(a: &mut SettingsApp, user: reprisefs::region::Choice, system_lan
         ("de_DE.UTF-8".to_string(), "Deutsch (Deutschland)".to_string()),
         ("en_US.UTF-8".into(), "English (United States)".into()),
     ];
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(crate::regionhost::Reading {
+    a.region_read = answered(crate::regionhost::Reading {
         locales,
         user,
         system: crate::regionpage::System::Read {
             locale: vec![("LANG".into(), system_lang.into())],
             may_set: true,
         },
-    })
-    .unwrap();
-    a.region_read = Some(rx);
+    });
     assert!(a.region_done());
 }
 
@@ -680,14 +661,11 @@ fn localed_unread_is_read_again_when_the_page_opens_again() {
     use crate::regionpage::System;
     let mut a = app("region-reread");
     a.sheet.tabs.open = Page::RegionLanguage.index();
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(crate::regionhost::Reading {
+    a.region_read = answered(crate::regionhost::Reading {
         locales: Vec::new(),
         user: reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None },
         system: System::Unread,
-    })
-    .unwrap();
-    a.region_read = Some(rx);
+    });
     a.ensure_region();
     assert!(a.region_done());
     a.ensure_region();
@@ -697,10 +675,8 @@ fn localed_unread_is_read_again_when_the_page_opens_again() {
     a.sheet.tabs.open = Page::RegionLanguage.index();
     a.ensure_region();
     assert!(a.region.as_ref().unwrap().reread.is_some(), "opened again");
-    let (tx, rx) = std::sync::mpsc::channel();
     let read = System::Read { locale: vec![("LANG".into(), "de_DE.UTF-8".into())], may_set: true };
-    tx.send(read.clone()).unwrap();
-    a.region.as_mut().unwrap().reread = Some(rx);
+    a.region.as_mut().unwrap().reread = answered(read.clone());
     assert!(a.region_done());
     assert_eq!(a.region.as_ref().unwrap().system, read);
 }
@@ -788,9 +764,7 @@ fn after_apply_writes_locale_conf_the_note_says_changes_and_the_clock_wait_for_t
 }
 
 fn region_set(a: &mut SettingsApp, set: crate::regionhost::Set) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(set).unwrap();
-    a.region_set = Some(rx);
+    a.region_set = answered(set);
     assert!(a.region_done());
 }
 
@@ -847,9 +821,7 @@ fn region_and_language_saves_locale_conf_on_apply_and_sets_the_system_at_once() 
 }
 
 fn thunderbolt_read(a: &mut SettingsApp, found: Option<Found>, failed: Option<String>) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(crate::thunderbolthost::Reading { found, failed }).unwrap();
-    a.thunderbolt.job = Some(rx);
+    a.thunderbolt.job = answered(crate::thunderbolthost::Reading { found, failed });
     assert!(a.thunderbolt_done());
 }
 
@@ -1002,13 +974,11 @@ fn the_capture_status_reads_checking_then_the_codec_missing() {
     assert_eq!(capture_status(&a), "Checking encoders...");
     assert_eq!(codec_rows_greyed(&a), [false; 3], "nothing known yet");
 
-    let (tx, rx) = std::sync::mpsc::channel();
     let h264 = Probed {
         video: vec![(Codec::H264, repriseconf::remote::EncoderChoice::Software)],
         audio: vec![AudioCodec::Aac],
     };
-    tx.send(capturepage::ProbeState::Done(h264.clone())).unwrap();
-    a.capture_job = Some(rx);
+    a.capture_job = answered(capturepage::ProbeState::Done(h264.clone()));
     assert!(a.capture_done());
     assert_eq!(capture_status(&a), "No AV1 encoder works here.");
     assert_eq!(codec_rows_greyed(&a), [false, true, true]);
@@ -1027,8 +997,6 @@ fn paired_devices_and_notifying_programs_show_once_their_read_answers() {
     let mut ctx = test_ctx();
     a.sheet.tabs.open = Page::ScreenSaverLock.index();
     a.event(MAIN, Event::Blink, &mut ctx);
-    let (tx, rx) = std::sync::mpsc::channel();
-    a.away_reading = Some(rx);
     let phone = reprisebus::bluez::Device {
         path: "/org/bluez/hci0/dev_00_11".into(),
         address: "00:11:22:33:44:55".into(),
@@ -1036,7 +1004,7 @@ fn paired_devices_and_notifying_programs_show_once_their_read_answers() {
         paired: true,
         connected: false,
     };
-    tx.send(vec![phone]).unwrap();
+    a.away_reading = answered(vec![phone]);
     assert!(a.event(MAIN, Event::Wake, &mut ctx).redraw);
     let away = &a.sheet.pages[Page::ScreenSaverLock.index()];
     let rows = match &away.item(saverpage::AWAY).unwrap().control {
@@ -1047,9 +1015,7 @@ fn paired_devices_and_notifying_programs_show_once_their_read_answers() {
 
     a.sheet.tabs.open = Page::Notifications.index();
     a.event(MAIN, Event::Blink, &mut ctx);
-    let (tx, rx) = std::sync::mpsc::channel();
-    a.notify_reading = Some(rx);
-    tx.send(vec![("org.example.Mail".into(), "Mail".into())]).unwrap();
+    a.notify_reading = answered(vec![("org.example.Mail".into(), "Mail".into())]);
     assert!(a.event(MAIN, Event::Wake, &mut ctx).redraw);
     let names: Vec<&str> = a.notify_programs.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Mail"]);

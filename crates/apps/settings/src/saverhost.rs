@@ -1,4 +1,5 @@
 use crate::registry::Page;
+use crate::wake::landed;
 use crate::{SettingsApp, saverdlg, saverpage, take, wallpapers};
 use repriseapp::decode::Decoders;
 use repriseapp::keys::form_input;
@@ -151,15 +152,10 @@ impl SettingsApp {
     }
 
     pub(crate) fn away_done(&mut self) -> bool {
-        let Some(rx) = &self.away_reading else {
+        let Some(found) = landed(&mut self.away_reading, Vec::new) else {
             return false;
         };
-        self.away_devices = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(found)) => found,
-            Err(()) => Vec::new(),
-        };
-        self.away_reading = None;
+        self.away_devices = found;
         self.follow_away();
         true
     }

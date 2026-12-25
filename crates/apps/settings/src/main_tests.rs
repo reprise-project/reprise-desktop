@@ -195,10 +195,15 @@ fn holders(a: &SettingsApp) -> [bool; 4] {
 const SIDE_LIST: [bool; 4] = [false, true, false, false];
 const PAGE: [bool; 4] = [false, false, false, true];
 
-fn remote_read(a: &mut SettingsApp, remote: remotehost::Remote, failed: Option<String>) {
+/// A finished job's slot.
+pub(super) fn answered<T>(answer: T) -> Option<std::sync::mpsc::Receiver<T>> {
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(remotehost::Reading { remote, failed }).unwrap();
-    a.remote_job = Some(rx);
+    tx.send(answer).unwrap();
+    Some(rx)
+}
+
+fn remote_read(a: &mut SettingsApp, remote: remotehost::Remote, failed: Option<String>) {
+    a.remote_job = answered(remotehost::Reading { remote, failed });
     assert!(a.remote_done());
 }
 

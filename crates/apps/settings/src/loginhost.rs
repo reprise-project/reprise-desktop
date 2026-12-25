@@ -2,6 +2,7 @@
 //! saves them on Apply through `pkexec reprise-login-settings`, off the loop.
 
 use crate::registry::{self, Page};
+use crate::wake::landed;
 use crate::{Reply, SettingsApp, pages, take};
 use repriseapp::heads::Head;
 use reprisebus::mutex::lock;
@@ -365,7 +366,7 @@ impl SettingsApp {
         });
         self.show_login();
         let source = self.login_source;
-        self.login_users = Some(self.login_spawn(move || {
+        self.login_users = Some(self.spawn_or_run(move || {
             let user = |e: PasswdEntry| pages::AutoUser::new(e.name.clone(), e.full_name());
             source().listed().into_iter().map(user).collect()
         }));
@@ -378,7 +379,7 @@ impl SettingsApp {
             return;
         }
         let path = self.login_files.fingerprint.clone();
-        self.login_poll = Some(self.login_spawn(move || {
+        self.login_poll = Some(self.spawn_or_run(move || {
             if !cfg!(test) {
                 std::thread::sleep(POLL);
             }
@@ -388,21 +389,12 @@ impl SettingsApp {
 
     /// Polls again. True when the page changed.
     pub(crate) fn login_poll_done(&mut self) -> bool {
-        let Some(rx) = &self.login_poll else {
+        let shown = self.login.as_ref().and_then(|l| l.fingerprint.clone());
+        let Some(now) = landed(&mut self.login_poll, || shown) else {
             return false;
         };
-        let read = take(rx);
-        if matches!(read, Ok(None)) {
-            return false;
-        }
-        self.login_poll = None;
-        let changed = match (&mut self.login, read) {
-            (Some(l), Ok(Some(now))) if l.fingerprint != now => {
-                l.fingerprint = now;
-                true
-            }
-            _ => false,
-        };
+        let l = self.login.as_mut().filter(|l| l.fingerprint != now);
+        let changed = l.map(|l| l.fingerprint = now).is_some();
         if changed {
             self.show_login();
         }
@@ -412,15 +404,9 @@ impl SettingsApp {
 
     /// True when the page changed.
     pub(crate) fn login_users_done(&mut self) -> bool {
-        let Some(rx) = &self.login_users else {
+        let Some(users) = landed(&mut self.login_users, Vec::new) else {
             return false;
         };
-        let users = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(users)) => users,
-            Err(()) => Vec::new(),
-        };
-        self.login_users = None;
         if let Some(l) = &mut self.login {
             l.users = users;
         }
@@ -570,7 +556,7 @@ impl SettingsApp {
         let picked = l.picked.clone();
         let withdraw = Withdraw::default();
         let w = withdraw.clone();
-        let rx = self.login_spawn(move || {
+        let rx = self.spawn_or_run(move || {
             let picture = match picked.as_deref().map(read_picture).transpose() {
                 Ok(p) => p,
                 Err(why) => return Ended::Failed(why),
@@ -676,18 +662,5 @@ impl SettingsApp {
             l.fingerprint = fingerprint(&self.login_files.fingerprint);
         }
         self.show_login();
-    }
-
-    /// Tests run it at once.
-    pub(crate) fn login_spawn<T: Send + 'static>(
-        &self,
-        job: impl FnOnce() -> T + Send + 'static,
-    ) -> Receiver<T> {
-        if cfg!(test) {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let _ = tx.send(job());
-            return rx;
-        }
-        self.spawn(job)
     }
 }

@@ -15,6 +15,17 @@ use repriseapp::{App, Reply, Waker};
 const CLOSE_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::CLOSE_WAIT };
 
+/// What the job in `slot` answered, or `lost` when it ended without an answer; empties the slot.
+/// None while it runs.
+pub(crate) fn landed<T>(slot: &mut Option<Receiver<T>>, lost: impl FnOnce() -> T) -> Option<T> {
+    let answer = match take(slot.as_ref()?) {
+        Ok(answer) => answer?,
+        Err(()) => lost(),
+    };
+    *slot = None;
+    Some(answer)
+}
+
 impl SettingsApp {
     /// Run `job` on a thread; `Event::Wake` fires when its result is in or the thread ended without one.
     pub(crate) fn spawn<T: Send + 'static>(
@@ -40,6 +51,28 @@ impl SettingsApp {
             let _ = tx.send(job());
         });
         rx
+    }
+
+    /// [`Self::spawn`] for a job that reaches a bus, `/proc` or another program. None under test: a
+    /// test fills the slot itself.
+    pub(crate) fn spawn_outside<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<Receiver<T>> {
+        (!cfg!(test)).then(|| self.spawn(job))
+    }
+
+    /// [`Self::spawn`] for a job on files or functions that a test gave: under test it runs at once.
+    pub(crate) fn spawn_or_run<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Receiver<T> {
+        if cfg!(test) {
+            let (tx, rx) = channel();
+            let _ = tx.send(job());
+            return rx;
+        }
+        self.spawn(job)
     }
 
     /// Takes in what finished jobs left; a second start opens its page unless a dialog is up.
@@ -70,21 +103,10 @@ impl SettingsApp {
             changed |= self.request(&req);
             activate = Some((repriseapp::MAIN, req.handoff));
         }
-        if let Some(rx) = &self.scan {
-            let found = match take(rx) {
-                Ok(None) => None,
-                Ok(Some(found)) => Some(found),
-                Err(()) => {
-                    log::warn!("the picture scan ended without a result");
-                    Some(Vec::new())
-                }
-            };
-            if let Some(found) = found {
-                self.scan = None;
-                self.wallpapers = wallpapers::add_missing(found, &self.wallpapers);
-                self.fill_wallpapers();
-                changed = true;
-            }
+        if let Some(found) = landed(&mut self.scan, Vec::new) {
+            self.wallpapers = wallpapers::add_missing(found, &self.wallpapers);
+            self.fill_wallpapers();
+            changed = true;
         }
         if let Some((folder, rx)) = &self.listing {
             let found = match take(rx) {
@@ -100,54 +122,26 @@ impl SettingsApp {
                 changed = true;
             }
         }
-        if let Some(rx) = &self.thumbing {
-            let drawn = match take(rx) {
-                Ok(None) => None,
-                Ok(Some(t)) => Some(t),
-                Err(()) => Some(Vec::new()),
-            };
-            if let Some(t) = drawn {
-                self.thumbing = None;
-                self.thumbs = t.into_iter().map(|(b, c)| (b, Rc::new(c))).collect();
-                if !backgroundpage::slideshow(&self.bg()) {
-                    backgroundpage::set_thumbs(
-                        &mut self.sheet.pages[Page::Background.index()],
-                        &self.list_rows,
-                        &self.thumbs,
-                    );
-                }
-                changed = true;
+        if let Some(t) = landed(&mut self.thumbing, Vec::new) {
+            self.thumbs = t.into_iter().map(|(b, c)| (b, Rc::new(c))).collect();
+            if !backgroundpage::slideshow(&self.bg()) {
+                backgroundpage::set_thumbs(
+                    &mut self.sheet.pages[Page::Background.index()],
+                    &self.list_rows,
+                    &self.thumbs,
+                );
             }
+            changed = true;
         }
         changed |= self.take_picture_thumbs();
         changed |= self.take_localed();
-        if let Some(rx) = &self.reading_permissions {
-            let found = match take(rx) {
-                Ok(found) => found,
-                Err(()) => {
-                    log::warn!("the permission list read ended without a result");
-                    Some(PermissionList::default())
-                }
-            };
-            if let Some(found) = found {
-                self.reading_permissions = None;
-                self.show_permissions(found);
-                changed = true;
-            }
+        if let Some(found) = landed(&mut self.reading_permissions, PermissionList::default) {
+            self.show_permissions(found);
+            changed = true;
         }
-        if let Some(rx) = &self.clip_reading {
-            let found = match take(rx) {
-                Ok(found) => found,
-                Err(()) => {
-                    log::warn!("the Flatpak program read ended without a result");
-                    Some(Vec::new())
-                }
-            };
-            if let Some(found) = found {
-                self.clip_reading = None;
-                self.show_clip_apps(found);
-                changed = true;
-            }
+        if let Some(found) = landed(&mut self.clip_reading, Vec::new) {
+            self.show_clip_apps(found);
+            changed = true;
         }
         changed |= self.forget_done();
         changed |= self.away_done();
@@ -159,8 +153,7 @@ impl SettingsApp {
         changed |= self.reader_done();
         changed |= self.airplane_done();
         changed |= self.region_done();
-        changed |= self.contents_done();
-        changed |= self.events_done();
+        changed |= self.installed_done();
         changed |= self.sensor_done();
         changed |= self.thunderbolt_done();
         changed |= self.providers_done();
@@ -188,18 +181,7 @@ impl SettingsApp {
             quit |= close;
         }
         let quit = self.quit_now(quit || self.closed());
-        let cleared = match &self.clearing {
-            Some(rx) => match take(rx) {
-                Ok(c) => c.map(pages::Clearing::Done),
-                Err(()) => {
-                    log::warn!("the thumbnail cache clear ended without a result");
-                    Some(pages::Clearing::Failed)
-                }
-            },
-            None => None,
-        };
-        if let Some(ended) = cleared {
-            self.clearing = None;
+        if let Some(ended) = landed(&mut self.clearing, || pages::Clearing::Failed) {
             pages::show_clearing(&mut self.sheet.pages[Page::Advanced.index()], ended);
             changed = true;
         }

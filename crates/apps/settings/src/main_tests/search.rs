@@ -281,10 +281,8 @@ fn enter_on_the_remote_logins_box_lands_on_login_manager_where_it_sets_them() {
     for answered_first in [true, false] {
         let (mut a, mut ctx) = (app("search-managed"), test_ctx());
         let answer = |a: &mut SettingsApp| {
-            let (tx, rx) = std::sync::mpsc::channel();
             let remote = remotehost::Remote { manager: true, ..remotehost::Remote::default() };
-            tx.send(remotehost::Reading { remote, failed: None }).unwrap();
-            a.remote_job = Some(rx);
+            a.remote_job = answered(remotehost::Reading { remote, failed: None });
             assert!(a.remote_done());
         };
         if answered_first {

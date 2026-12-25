@@ -4,6 +4,7 @@
 use crate::SettingsApp;
 use crate::model::Settings;
 use crate::registry::{self, Page};
+use crate::wake::landed;
 use repriseapp::Reply;
 use reprisefs::searchproviders::{self, Provider};
 use reprisekit::controls::form::{Control, Form};
@@ -184,15 +185,9 @@ impl SettingsApp {
 
     /// True when the read finished.
     pub(crate) fn providers_done(&mut self) -> bool {
-        let Some(rx) = &self.providers.job else {
+        let Some(found) = landed(&mut self.providers.job, Vec::new) else {
             return false;
         };
-        let found = match crate::take(rx) {
-            Ok(None) => return false,
-            Ok(Some(found)) => found,
-            Err(()) => Vec::new(),
-        };
-        self.providers.job = None;
         self.providers.installed = Some(found);
         self.show_providers(None);
         true

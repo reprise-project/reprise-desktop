@@ -12,6 +12,7 @@ use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Output};
 use std::time::Duration;
+use tests::answered;
 
 fn tmp(tag: &str) -> PathBuf {
     let p =
@@ -909,9 +910,7 @@ fn the_login_manager_row_shows_only_where_reprise_login_is_installed() {
 }
 
 fn remote_read(a: &mut SettingsApp, remote: remotehost::Remote) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(remotehost::Reading { remote, failed: None }).unwrap();
-    a.remote_job = Some(rx);
+    a.remote_job = answered(remotehost::Reading { remote, failed: None });
     assert!(a.remote_done());
 }
 

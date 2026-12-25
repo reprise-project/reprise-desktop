@@ -1,5 +1,6 @@
 use crate::registry::Page;
-use crate::{SettingsApp, notifypage, registry, take};
+use crate::wake::landed;
+use crate::{SettingsApp, notifypage, registry};
 use repriseapp::Reply;
 use repriseconf::config::same_program;
 
@@ -12,15 +13,12 @@ impl SettingsApp {
         }
         if !self.notify_fresh {
             self.notify_fresh = true;
-            // Tests leave the session bus alone.
-            if !cfg!(test) {
-                self.notify_reading = Some(self.spawn(|| {
-                    reprisebus::tray::notification_programs().unwrap_or_else(|e| {
-                        log::warn!("notification programs: {e}");
-                        Vec::new()
-                    })
-                }));
-            }
+            self.notify_reading = self.spawn_outside(|| {
+                reprisebus::tray::notification_programs().unwrap_or_else(|e| {
+                    log::warn!("notification programs: {e}");
+                    Vec::new()
+                })
+            });
             self.name_unseen();
         }
         let names = &self.notify_names;
@@ -34,15 +32,10 @@ impl SettingsApp {
     }
 
     pub(crate) fn notify_seen_done(&mut self) -> bool {
-        let Some(rx) = &self.notify_reading else {
+        let Some(seen) = landed(&mut self.notify_reading, Vec::new) else {
             return false;
         };
-        self.notify_seen = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(seen)) => seen,
-            Err(()) => Vec::new(),
-        };
-        self.notify_reading = None;
+        self.notify_seen = seen;
         self.name_unseen();
         true
     }

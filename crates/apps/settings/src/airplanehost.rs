@@ -2,7 +2,8 @@
 //! [`POLL`], and the check box carried out at once.
 
 use crate::registry::{self, Page};
-use crate::{SettingsApp, pages, take};
+use crate::wake::landed;
+use crate::{SettingsApp, pages};
 use reprisebus::airplane::{self, Mode};
 use reprisekit::tr;
 use std::time::Duration;
@@ -48,8 +49,18 @@ fn set(on: bool) -> Reading {
 
 impl SettingsApp {
     pub(crate) fn ensure_airplane(&mut self) {
-        if registry::open(&self.sheet) == Page::Network && self.airplane.job.is_none() {
-            self.start_airplane(|| Reading { state: read(), failed: None });
+        if self.airplane.job.is_none() {
+            self.read_airplane(Duration::ZERO);
+        }
+    }
+
+    /// After `delay`, while the page is open.
+    fn read_airplane(&mut self, delay: Duration) {
+        if registry::open(&self.sheet) == Page::Network {
+            self.airplane.job = self.spawn_outside(move || {
+                std::thread::sleep(delay);
+                Reading { state: read(), failed: None }
+            });
         }
     }
 
@@ -64,20 +75,15 @@ impl SettingsApp {
         let shown = if on { Mode::On } else { Mode::Off };
         pages::show_airplane(page, Some(shown), true);
         self.airplane.acting = true;
-        self.start_airplane(move || set(on));
+        self.airplane.job = self.spawn_outside(move || set(on));
     }
 
     /// True when the page changed.
     pub(crate) fn airplane_done(&mut self) -> bool {
-        let Some(rx) = &self.airplane.job else {
+        let lost = || Reading { state: self.airplane.state, failed: None };
+        let Some(done) = landed(&mut self.airplane.job, lost) else {
             return false;
         };
-        let done = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(r)) => r,
-            Err(()) => Reading { state: self.airplane.state, failed: None },
-        };
-        self.airplane.job = None;
         let acted = std::mem::take(&mut self.airplane.acting);
         if let Some(why) = &done.failed {
             self.fail(why);
@@ -89,21 +95,7 @@ impl SettingsApp {
             let page = &mut self.sheet.pages[Page::Network.index()];
             pages::show_airplane(page, done.state, false);
         }
-        if registry::open(&self.sheet) == Page::Network {
-            self.start_airplane(|| {
-                std::thread::sleep(POLL);
-                Reading { state: read(), failed: None }
-            });
-        }
+        self.read_airplane(POLL);
         changed
     }
-
-    #[cfg(not(test))]
-    fn start_airplane(&mut self, job: impl FnOnce() -> Reading + Send + 'static) {
-        self.airplane.job = Some(self.spawn(job));
-    }
-
-    /// Tests feed `airplane.job` themselves, so nothing reaches the system bus or rfkill.
-    #[cfg(test)]
-    fn start_airplane(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
 }

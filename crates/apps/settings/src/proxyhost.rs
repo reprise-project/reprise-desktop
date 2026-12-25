@@ -2,7 +2,8 @@
 //! systemd user manager, so programs started afterwards use them.
 
 use crate::registry::Page;
-use crate::{SettingsApp, pages, take};
+use crate::wake::landed;
+use crate::{SettingsApp, pages};
 use reprisefs::proxy;
 use reprisekit::tr;
 use std::path::PathBuf;
@@ -169,36 +170,13 @@ impl SettingsApp {
         self.proxy.sending = self.proxy.vars.clone();
         let publish = self.proxy.publish;
         let job = move || (publish)(&change).map_err(|e| refused(&change, &e));
-        self.proxy.job = Some(self.start_publish(job));
-    }
-
-    #[cfg(not(test))]
-    fn start_publish(
-        &mut self,
-        job: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) -> Receiver<Result<(), String>> {
-        self.spawn(job)
-    }
-
-    /// Tests run the call at once, against the `Publish` they gave.
-    #[cfg(test)]
-    fn start_publish(
-        &mut self,
-        job: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) -> Receiver<Result<(), String>> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = tx.send(job());
-        rx
+        self.proxy.job = Some(self.spawn_or_run(job));
     }
 
     /// Some(true) when the sheet waited on the call to close.
     pub(crate) fn proxy_done(&mut self) -> Option<bool> {
-        let done = match take(self.proxy.job.as_ref()?) {
-            Ok(None) => return None,
-            Ok(Some(r)) => r,
-            Err(()) => Err("the user manager call ended without a result".into()),
-        };
-        self.proxy.job = None;
+        let lost = || Err("the user manager call ended without a result".into());
+        let done = landed(&mut self.proxy.job, lost)?;
         let sending = std::mem::take(&mut self.proxy.sending);
         if let Err(e) = done {
             log::warn!("{e}");

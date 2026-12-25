@@ -12,7 +12,8 @@ use crate::displaypage::{self, Display};
 use crate::homeread::HOME_WAIT;
 use crate::monitordlg::{self, Outcome};
 use crate::registry::{self, Page};
-use crate::{SettingsApp, outputwrite, take};
+use crate::wake::landed;
+use crate::{SettingsApp, outputwrite};
 use reprisekit::tr;
 
 pub const MONITOR_WIN: WinId = WinId::named("monitor");
@@ -178,15 +179,9 @@ impl SettingsApp {
     }
 
     pub(crate) fn profiles_done(&mut self) -> bool {
-        let Some(rx) = &self.display.profile_scan else {
+        let Some((found, gone)) = landed(&mut self.display.profile_scan, Default::default) else {
             return false;
         };
-        let (found, gone) = match crate::take(rx) {
-            Ok(None) => return false,
-            Ok(Some(scan)) => scan,
-            Err(()) => Default::default(),
-        };
-        self.display.profile_scan = None;
         self.display.model.set_profiles(found, gone);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         true
@@ -204,37 +199,22 @@ impl SettingsApp {
             && d.model.sensor.is_none()
             && d.sensor_job.is_none()
         {
-            self.start_sensor();
+            self.display.sensor_job = self.spawn_outside(|| {
+                reprisebus::system()
+                    .is_ok_and(|c| reprisebus::wait(reprisebus::sensorproxy::has_accelerometer(&c)))
+            });
         }
     }
 
     /// True when the page changed.
     pub(crate) fn sensor_done(&mut self) -> bool {
-        let Some(rx) = &self.display.sensor_job else {
+        let Some(found) = landed(&mut self.display.sensor_job, || false) else {
             return false;
         };
-        let found = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(f)) => f,
-            Err(()) => false,
-        };
-        self.display.sensor_job = None;
         self.display.model.sensor = Some(found);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         true
     }
-
-    #[cfg(not(test))]
-    fn start_sensor(&mut self) {
-        self.display.sensor_job = Some(self.spawn(|| {
-            reprisebus::system()
-                .is_ok_and(|c| reprisebus::wait(reprisebus::sensorproxy::has_accelerometer(&c)))
-        }));
-    }
-
-    /// Tests feed `sensor_job` themselves, so nothing reaches the system bus.
-    #[cfg(test)]
-    fn start_sensor(&mut self) {}
 
     /// Off the loop, since the call waits on the compositor.
     pub(crate) fn identify(&self) -> Reply {
@@ -370,12 +350,7 @@ impl SettingsApp {
     /// After a failure the primary goes back to the one held before the pick, else the layouts read
     /// as saved. Some(close) once done, close when OK waited for it.
     pub(crate) fn primary_done(&mut self) -> Option<bool> {
-        let done = match take(self.display.primary_job.as_ref()?) {
-            Ok(None) => return None,
-            Ok(Some(r)) => r,
-            Err(()) => Err(no_answer()),
-        };
-        self.display.primary_job = None;
+        let done = landed(&mut self.display.primary_job, || Err(no_answer()))?;
         let quit = std::mem::take(&mut self.display.quit_after_primary);
         let close = match done {
             Ok(()) => {

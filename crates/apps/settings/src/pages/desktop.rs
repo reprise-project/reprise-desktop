@@ -492,20 +492,12 @@ pub fn search(a: Area) -> Form {
 }
 
 /// Blank until `installed` is read.
-pub fn show_contents(page: &mut Form, installed: Option<bool>) {
-    let note = match installed {
-        None => "",
-        Some(true) => &tr!("pages-desktop-the-first-search-starts-localsearch-which"),
-        Some(false) => &tr!("pages-desktop-install-localsearch-to-find-files-by"),
-    };
-    let lines = match note.is_empty() {
-        true => Vec::new(),
-        false => vec![note.to_string()],
-    };
+pub fn show_contents(page: &mut Form, installed: bool) {
     if let Some(it) = page.item_mut(CONTENTS_NOTE) {
-        it.control = match installed {
-            Some(false) => Control::GreyedLines(lines),
-            _ => Control::Lines(lines),
+        it.control = if installed {
+            Control::Lines(vec![tr!("pages-desktop-the-first-search-starts-localsearch-which")])
+        } else {
+            Control::GreyedLines(vec![tr!("pages-desktop-install-localsearch-to-find-files-by")])
         };
     }
     let files = page.checked("launcher_files") != Some(false);
@@ -519,14 +511,11 @@ pub(super) fn follow_contents(page: &mut Form, files: bool) {
 }
 
 /// Blank while evolution-data-server is installed.
-pub fn show_events(page: &mut Form, installed: Option<bool>) {
-    let note = match installed {
-        Some(false) => &tr!("pages-desktop-install-evolution-data-server"),
-        _ => "",
-    };
-    page.set_text(EVENTS_NOTE, note);
-    page.set_enabled(EVENTS_NOTE, installed != Some(false));
-    page.set_enabled(EVENTS_CHECK, installed != Some(false));
+pub fn show_events(page: &mut Form, installed: bool) {
+    let missing = tr!("pages-desktop-install-evolution-data-server");
+    page.set_text(EVENTS_NOTE, if installed { "" } else { &missing });
+    page.set_enabled(EVENTS_NOTE, installed);
+    page.set_enabled(EVENTS_CHECK, installed);
 }
 
 /// Also the shorter wording, which leaves out that the Start menu's search follows the checks.
