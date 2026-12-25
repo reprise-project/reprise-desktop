@@ -140,12 +140,6 @@ pub enum Input {
         id: String,
         vt: u16,
     },
-    /// logind described a session it could not at recovery; `seat_active` is seat0's active
-    /// session then.
-    SessionRead {
-        session: LogindSession,
-        seat_active: Option<String>,
-    },
     /// Session `id` of `uid` lost its login worker while logind keeps it open.
     SessionOrphaned {
         id: String,
@@ -272,6 +266,8 @@ pub enum Effect {
     /// Replaces `FIRST_LAYOUT`.
     FirstLayout(Vec<FirstOutput>),
     Disallocate(u16),
+    /// Watches the leader of a session no worker here started; its exit is a `SessionRemoved`.
+    FollowLeader(String),
     ToFront(FrontEvent),
     /// Looks up `user`'s uid and whether it is a member of any of `groups`, answered by
     /// `Input::Member`.
@@ -335,15 +331,6 @@ pub struct LogindSession {
     pub closing: bool,
 }
 
-/// A session logind's `ListSessions` lists whose properties could not be read.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Unread {
-    pub id: String,
-    pub uid: u32,
-    pub user: String,
-    pub seat: String,
-}
-
 /// What the backend reads from logind, NSS and the console; main's `reads_world` says when it is
 /// read again.
 #[derive(Clone, Debug, PartialEq)]
@@ -359,6 +346,8 @@ pub struct World {
     /// logind's sessions of class `user` on any seat, text and ssh logins included, and those
     /// it could not describe.
     pub user_sessions: u32,
+    /// Some of them are sessions it could not describe.
+    pub undescribed: bool,
     /// Every session logind lists, closing ones included.
     pub login_sessions: Vec<LogindSession>,
 }
@@ -371,7 +360,6 @@ const NO_VT: &str = "no free VT for a session";
 const NO_SESSION: &str = "the account has no session to resume";
 const WORKER_ENDED: &str = "the login ended unexpectedly";
 const SESSION_ENDED: &str = "the session ended";
-const UNREAD: &str = "the account's running session is not known yet; try again shortly";
 const STARTED_EARLY: &str = "the session started before it was asked to";
 const AUTH_TIMED_OUT: &str = "the login waited too long and was cancelled";
 const UNCONFIRMED: &str = "logind does not list the session the login reported";
@@ -553,7 +541,7 @@ pub struct Daemon {
     /// The ids of the sessions the last run of the daemon counted a client in, each kept only
     /// until recovery passes it over or the link it opened first reports.
     viewed_before: BTreeSet<String>,
-    /// seat0 showed no session when `recover` ran.
+    /// seat0 showed no session logind described when `recover` ran.
     seat_empty: bool,
     /// The session seat0 last showed and its VT.
     shown: Option<(String, u16)>,
@@ -656,8 +644,6 @@ impl Daemon {
     pub fn acts_on_removal(&self, id: &str) -> bool {
         self.orphans.iter().any(|o| o.id == id)
             || self.sessions.by_id(id).is_some()
-            || self.remote.unread.contains_key(id)
-            || self.remote.left_out.contains(id)
             || self.stalled.iter().any(|s| s.vt != GREETER_VT)
             || (self.seat_idle() && self.shown.as_ref().is_some_and(|(s, _)| s == id))
     }
@@ -688,7 +674,7 @@ impl Daemon {
     /// sessions are background ones. No logind lock: it would lock remote clients out.
     pub fn recover(&mut self, found: Vec<LogindSession>, seat_active: Option<&str>) -> Vec<Effect> {
         let mut out = Vec::new();
-        self.seat_empty = seat_active.is_none();
+        self.seat_empty = seat_active.is_none_or(|a| found.iter().all(|s| s.id != a));
         for s in found {
             if let Some(entry) = table_entry(&s, seat_active, self.background_before.as_ref()) {
                 self.sessions.insert(entry);
@@ -698,23 +684,23 @@ impl Daemon {
             }
         }
         self.open_intakes(&mut out);
-        let (sessions, unread) = (&self.sessions, &self.remote.unread);
+        let sessions = &self.sessions;
         let linked = |id: &String| sessions.by_id(id).is_some_and(|e| !e.background);
         let enabled = self.config.remote.enabled;
-        (self.viewed_before).retain(|id| unread.contains_key(id) || (!enabled && linked(id)));
+        (self.viewed_before).retain(|id| !enabled && linked(id));
         self.update_inhibit(&mut out);
         out
     }
 
-    /// After recovery, sessions logind could not describe included, only a greeter starts, and only
-    /// when seat0 shows no session. An orphaned greeter was on screen, so this waits for it to go.
+    /// After recovery only a greeter starts, and only when seat0 shows no session or one logind
+    /// did not describe. An orphaned greeter was on screen, so this waits for it to go.
     pub fn start(&mut self, world: &World) -> Vec<Effect> {
         let mut out = vec![self.front_unit()];
         if !self.orphans.is_empty() {
             self.after_orphans = AfterOrphans::Replace;
             return out;
         }
-        if !self.sessions.is_empty() || !self.remote.unread.is_empty() {
+        if !self.sessions.is_empty() {
             if self.seat_empty {
                 self.bring_greeter(&mut out);
             }
@@ -725,7 +711,9 @@ impl Daemon {
     }
 
     fn autologin_or_greeter(&mut self, world: &World, out: &mut Vec<Effect>) {
-        if let Some(user) = self.config.login.autologin_user.clone() {
+        // A session logind did not describe may be this user's, and a second one would hide it.
+        let user = self.config.login.autologin_user.clone().filter(|_| !world.undescribed);
+        if let Some(user) = user {
             let listed = world.users.iter().any(|u| u.name == user);
             let vt = vt::pick(&self.taken_vts(), world.kernel_open, world.active_vt);
             match (listed, vt) {
@@ -798,9 +786,6 @@ impl Daemon {
                 self.session_closed(world, &id, seat_active, &mut out)
             }
             Input::SeatShows { id, vt } => self.shown = Some((id, vt)),
-            Input::SessionRead { session, seat_active } => {
-                self.session_read(session, seat_active.as_deref(), &mut out)
-            }
             Input::SessionOrphaned { id, uid } => self.session_orphaned(&id, uid, &mut out),
             Input::LockedHint { id, locked: true } => {
                 self.locked.insert(id);
@@ -1313,7 +1298,8 @@ impl Daemon {
     }
 
     /// Login-service sessions of `uid` (of the name `user` when None) on a VT the table lacks:
-    /// closing ones stop so none runs beside a new one, a live one on seat0 joins the table.
+    /// closing ones stop so none runs beside a new one, a live one on seat0 joins the table,
+    /// but for one whose start is still in flight.
     fn take_leftovers(
         &mut self,
         world: &World,
@@ -1322,6 +1308,7 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) -> Option<(String, u16)> {
         let mut live = None;
+        let taken = self.taken_vts();
         for s in &world.login_sessions {
             let theirs = uid.map_or(s.user == user, |uid| s.uid == uid);
             if !theirs
@@ -1334,12 +1321,17 @@ impl Daemon {
             if s.closing {
                 log::info!("ending {user}'s leftover session {} before a new one", s.id);
                 out.push(Effect::StopSession(s.id.clone()));
-            } else if live.is_none() && s.seat == "seat0" && s.class == "user" {
+            } else if live.is_none()
+                && s.seat == "seat0"
+                && s.class == "user"
+                && !taken.contains(&s.vt)
+            {
                 live = Some(s.clone());
             }
         }
         let s = live?;
         log::info!("{user}'s session {} was not in the table; taking it in", s.id);
+        out.push(Effect::FollowLeader(s.id.clone()));
         self.sessions.insert(SessionEntry::new(s.id.clone(), s.user, s.uid, s.vt, None));
         Some((s.id, s.vt))
     }
@@ -1455,9 +1447,8 @@ impl Daemon {
         }
     }
 
-    /// Routes the login by PAM's account: a uid with a session resumes it, any other starts one,
-    /// unless logind could not describe a session of it at recovery. Root never logs in here, and
-    /// is told so in a wrong password's words.
+    /// Routes the login by PAM's account: a uid with a session resumes it, any other starts one.
+    /// Root never logs in here, and is told so in a wrong password's words.
     fn authenticated(
         &mut self,
         now: Instant,
@@ -1477,10 +1468,6 @@ impl Daemon {
             Some(e) => Route::Resume { id: e.id.clone(), vt: e.vt },
             None => Route::Start,
         };
-        if let (Route::Start, Some(id)) = (&route, self.unread_of(uid)) {
-            log::warn!("a login of {user} waits: logind has not described their session {id}");
-            return self.fail_conversation(ErrorKind::Failed, UNREAD.into(), out);
-        }
         let c = self.conversation.as_mut().expect("conversation");
         let reauth = matches!(c.route, Route::Resume { .. });
         match (reauth, &route) {
@@ -1743,17 +1730,12 @@ impl Daemon {
         let read = seat_active.is_ok();
         // A closing session can still be seat0's active one; nothing else is on screen then.
         let seat_active = seat_active.unwrap_or_default().filter(|a| a != id);
-        let unread = self.remote.unread.remove(id).is_some() | self.remote.left_out.remove(id);
         self.locked.remove(id);
         if self.orphans.iter().any(|o| o.id == id) {
             return self.orphan_gone(world, id, seat_active, out);
         }
         self.viewed_before.remove(id);
         let Some(entry) = self.sessions.remove(id) else {
-            // It may have been on screen, as recovery could not tell.
-            if unread && seat_active.is_none() {
-                return self.bring_greeter(out);
-            }
             // Likely a timed-out worker's session, leaving its VT on screen; or a text login
             // seat0 showed while this daemon had only background sessions or none.
             let stalled = self.stalled.iter().any(|s| s.vt != GREETER_VT);

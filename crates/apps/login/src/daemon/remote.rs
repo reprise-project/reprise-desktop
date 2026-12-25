@@ -20,8 +20,8 @@ use zeroize::Zeroizing;
 
 use super::account::Accounts;
 use super::{
-    Conversation, Daemon, Effect, GREETER_VT, Job, LogindSession, NO_VT, Phase, START_WAIT,
-    SessionWorker, Timer, Unread, WORKER_ENDED, WorkerId, World, table_entry,
+    Conversation, Daemon, Effect, GREETER_VT, Job, NO_VT, Phase, START_WAIT, SessionWorker, Timer,
+    WORKER_ENDED, WorkerId, World,
 };
 use crate::table::SessionEntry;
 use crate::vt;
@@ -140,10 +140,6 @@ pub(super) struct Remote {
     reopening: HashSet<u32>,
     /// Background sessions with no viewer, by session id.
     pub(super) disconnects: HashMap<String, Unviewed>,
-    /// Sessions logind could not describe at recovery, by id, with their uids.
-    pub(super) unread: HashMap<String, u32>,
-    /// Sessions read after recovery but left out of the table, as their user had one there.
-    pub(super) left_out: HashSet<String>,
     generations: u32,
     inhibit: Inhibit,
     gate_log: GateLog,
@@ -254,59 +250,6 @@ struct Starting {
 }
 
 impl Daemon {
-    /// Returned to be read again. Until each reads or is removed, a remote login for its uid is
-    /// refused.
-    pub fn recover_unread(&mut self, unread: Vec<Unread>) -> Vec<Unread> {
-        let kept: Vec<Unread> = unread.into_iter().filter(|u| u.seat == "seat0").collect();
-        self.remote.unread = kept.iter().map(|u| (u.id.clone(), u.uid)).collect();
-        kept
-    }
-
-    /// Joins the table as recovery would have taken it, unless its user has a session there
-    /// already.
-    pub(super) fn session_read(
-        &mut self,
-        s: LogindSession,
-        seat_active: Option<&str>,
-        out: &mut Vec<Effect>,
-    ) {
-        if self.remote.unread.remove(&s.id).is_none() {
-            return;
-        }
-        let viewed = self.viewed_before.remove(&s.id);
-        if s.closing {
-            if seat_active.is_none_or(|a| a == s.id) {
-                self.bring_greeter(out);
-            }
-            return;
-        }
-        let Some(entry) = table_entry(&s, seat_active, self.background_before.as_ref()) else {
-            return;
-        };
-        let (uid, user) = (entry.uid, entry.user.clone());
-        if let Some(e) = (self.sessions.by_uid(uid)).or_else(|| self.sessions.by_user(&user)) {
-            self.remote.left_out.insert(s.id.clone());
-            return log::warn!(
-                "logind described session {} at last, but {user}'s session {} is in the \
-                     table; leaving {} out",
-                s.id,
-                e.id,
-                s.id
-            );
-        }
-        // Linked from the last run's list, the id stays there until the link first reports.
-        let listed = viewed && !self.config.remote.enabled && !entry.background;
-        if listed {
-            self.viewed_before.insert(s.id.clone());
-        }
-        let (clients, wanted) = (entry.background || listed, entry.background || viewed);
-        self.sessions.insert(entry);
-        if wanted && !self.remote.linked.contains(&uid) {
-            self.open_intake(uid, user, clients, out);
-        }
-        self.update_inhibit(out);
-    }
-
     pub fn set_remote_passwords(&mut self, passwords: Vec<StoredPassword>) -> Vec<Effect> {
         self.remote.listed.retain(|&uid| passwords.iter().any(|p| p.uid == uid));
         self.remote.passwords = passwords;
@@ -545,10 +488,6 @@ impl Daemon {
             true => FrontUnit::Start { port: self.config.remote.port },
             false => FrontUnit::Stop,
         })
-    }
-
-    pub(super) fn unread_of(&self, uid: u32) -> Option<&str> {
-        (self.remote.unread.iter()).find_map(|(id, &u)| (u == uid).then_some(id.as_str()))
     }
 
     pub(super) fn is_remote_worker(&self, worker: WorkerId) -> bool {
@@ -890,6 +829,10 @@ impl Daemon {
             l.backoff_s = 0;
         }
         let cancel = Effect::ToWorker { worker, msg: ToWorker::Cancel };
+        let starting = self.remote.starting.contains_key(&uid);
+        if !starting && self.sessions.by_uid(uid).is_none() {
+            self.take_leftovers(world, &user, Some(uid), out);
+        }
         if let Some(e) = self.sessions.by_uid(uid) {
             out.push(cancel);
             if e.background && !self.remote.viewers.contains_key(&uid) {
@@ -899,14 +842,9 @@ impl Daemon {
             self.ask_link(uid, out);
             return self.link(conn, uid, out);
         }
-        if self.remote.starting.contains_key(&uid) {
+        if starting {
             out.push(cancel);
             return self.set_step(conn, Step::Starting { uid });
-        }
-        if let Some(id) = self.unread_of(uid) {
-            let why = format!("logind has not described the user's running session {id}");
-            out.push(cancel);
-            return self.refuse_at(Level::Warn, now, conn, &why, out);
         }
         let most = self.config.remote.max_sessions as usize;
         if self.sessions.len() + self.remote.starting.len() >= most {
@@ -1042,19 +980,8 @@ impl Daemon {
     /// `Denied` waits until `REFUSE_DELAY` after the `Authenticate`, so a refusal takes as long as
     /// a wrong password. The caller ends the login's worker.
     fn refuse(&mut self, now: Instant, conn: u64, why: &str, out: &mut Vec<Effect>) {
-        self.refuse_at(Level::Info, now, conn, why, out);
-    }
-
-    fn refuse_at(
-        &mut self,
-        level: Level,
-        now: Instant,
-        conn: u64,
-        why: &str,
-        out: &mut Vec<Effect>,
-    ) {
         if let Some(l) = self.remote.logins.get(&conn) {
-            log::log!(level, "a remote login from {} was refused: {why}", l.peer);
+            log::info!("a remote login from {} was refused: {why}", l.peer);
         }
         self.refuse_unlogged(now, conn, out);
     }

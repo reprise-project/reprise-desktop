@@ -144,6 +144,40 @@ fn a_login_for_a_user_with_a_session_hands_over_to_it_on_screen_or_not() {
 }
 
 #[test]
+fn a_remote_login_takes_in_a_live_session_the_table_lacks_and_stops_a_closing_one() {
+    let mut run = remote_run(enabled());
+    let c9 = logind("c9", "anna", ANNA, 7, "user", Mode::Login.service());
+    run.world.login_sessions = vec![closing(c9.clone())];
+    let effects = run.verify(7, 2, "anna", ANNA);
+    assert_eq!(effects[1], Effect::StopSession("c9".into()));
+    assert_eq!(effects[2..], background_start(2, 7), "a new one starts");
+
+    let mut run = remote_run(enabled());
+    run.world.login_sessions = vec![c9];
+    assert_eq!(
+        run.verify(7, 2, "anna", ANNA),
+        [
+            front(FrontEvent::Verified { conn: 7 }),
+            Effect::FollowLeader("c9".into()),
+            to_worker(2, ToWorker::Cancel),
+            Effect::OpenIntake { uid: ANNA },
+        ]
+    );
+}
+
+#[test]
+fn a_remote_login_leaves_a_session_the_login_screen_is_starting_to_it() {
+    let mut run = remote_run(enabled());
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", ANNA));
+    run.greeter(GreeterRequest::StartSession);
+    run.world.login_sessions = vec![logind("c2", "anna", ANNA, 7, "user", Mode::Login.service())];
+    let mut want = vec![front(FrontEvent::Verified { conn: 7 })];
+    want.extend(background_start(3, 8));
+    assert_eq!(run.verify(7, 3, "anna", ANNA), want);
+}
+
+#[test]
 fn two_logins_for_one_user_while_their_session_starts_share_it() {
     let mut run = remote_run(enabled());
     run.on(tls(7, "anna", "pw"));

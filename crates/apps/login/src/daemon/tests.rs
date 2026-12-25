@@ -19,6 +19,7 @@ fn world() -> World {
         kernel_open: 0,
         active_vt: 1,
         user_sessions: 0,
+        undescribed: false,
         login_sessions: Vec::new(),
     }
 }
@@ -1364,7 +1365,8 @@ fn the_seat_is_not_idle_while_an_autologin_a_console_start_or_an_orphan_is_pendi
 fn a_table_of_background_sessions_still_brings_the_greeter() {
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
     let remote = logind("c4", "bert", 1001, 8, "user", Mode::Remote.service());
-    run.d.recover(vec![remote], Some("tty3-session"));
+    let text = logind("tty3-session", "carl", 1002, 3, "user", "login");
+    run.d.recover(vec![remote, text], Some("tty3-session"));
     assert_eq!(run.start(), vec![]);
     run.shows("tty3-session", 3);
     assert_eq!(run.removed("tty3-session", None), greeter_spawn(1));
@@ -2161,6 +2163,7 @@ fn a_login_first_ends_its_users_closing_sessions_the_table_does_not_hold() {
 #[test]
 fn a_live_session_the_table_missed_is_adopted_and_never_stopped() {
     let stops = |e: &[Effect]| e.iter().any(|e| matches!(e, Effect::StopSession(_)));
+    let followed = Effect::FollowLeader("c9".into());
     let mut run = Run::booted();
     run.world.login_sessions = vec![logind("c9", "anna", 1000, 8, "user", "reprise-login")];
     run.greeter(create("anna"));
@@ -2172,6 +2175,7 @@ fn a_live_session_the_table_missed_is_adopted_and_never_stopped() {
         effects.contains(&Effect::UnlockSession("c9".into())),
         "anna's login resumes c9: {effects:?}"
     );
+    assert!(effects.contains(&followed), "its end is heard: {effects:?}");
     assert_eq!(run.greeting().users[0].note, Some(Note::LoggedOn));
 
     let mut run = Run::new(autologin("anna"), Remembered::default());
@@ -2179,6 +2183,7 @@ fn a_live_session_the_table_missed_is_adopted_and_never_stopped() {
         vec![logind("c9", "anna", 1000, 8, "user", "reprise-login-autologin")];
     let started = run.start();
     assert!(!stops(&started), "{started:?}");
+    assert!(started.contains(&followed), "{started:?}");
     assert!(started.ends_with(&greeter_spawn(1)), "no autologin beside c9: {started:?}");
 }
 
