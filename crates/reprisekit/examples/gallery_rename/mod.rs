@@ -2,13 +2,13 @@
 //! stem up and down.
 
 use crate::interfaces;
+use crate::layout::{form_box, named_rows};
 use reprisekit::controls::batchrename::{self, Fields, Row, Scheme};
 use reprisekit::controls::form;
 use reprisekit::controls::sortphotos;
 use reprisekit::controls::tooltip::{self, Stem};
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::raster::Canvas;
+use reprisekit::theme::Theme;
 
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
@@ -131,42 +131,18 @@ fn forms() -> Vec<form::Form> {
 }
 
 pub fn render(s: i32) -> Canvas {
-    let (cw, ch) = batchrename::CLIENT;
-    let looks = looks();
     let forms = forms();
-    let label_w = 90;
-    let balloons_x = label_w + forms.len() as i32 * (cw + 10);
-    let (w, h) = (balloons_x + 360, looks.len() as i32 * (ch + 10));
-    let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    for (i, (name, base)) in looks.iter().enumerate() {
-        let y = i as i32 * (ch + 10);
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, label_w - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
-        let theme = base.scaled(s);
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        for (j, f) in forms.iter().enumerate() {
-            let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32);
-            d.fill_rect(d.bounds(), p.cs.button_face);
-            form::draw(&mut d, &text, &p, f, true, theme.fonts.size_px);
-            c.blit_canvas((label_w + j as i32 * (cw + 10)) * s, y * s, &d);
-        }
+    named_rows(s, 90, &looks(), |theme, text| {
+        let one = |f| form_box(theme, text, batchrename::CLIENT, f);
+        let mut balloons = Canvas::new(350 * s as u32, (batchrename::CLIENT.1 * s) as u32);
         let (title, body) =
             ("Name too long", "This drive's name can be at most 11 characters long.");
-        let mut by = y;
+        let mut y = 0;
         for stem in [Stem::Up, Stem::Down] {
-            let b = tooltip::draw_balloon_tip_at(&theme, &text, title, body, 1, stem);
-            c.blit_over(balloons_x * s, by * s, &b);
-            by += b.height as i32 / s + 10;
+            let b = tooltip::draw_balloon_tip_at(theme, text, title, body, 1, stem);
+            balloons.blit_over(0, y, &b);
+            y += (b.height as i32 / s + 10) * s;
         }
-    }
-    c
+        forms.iter().map(one).chain([balloons]).collect()
+    })
 }

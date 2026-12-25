@@ -1,4 +1,5 @@
 use super::cued;
+use super::layout::{dialog, property_sheet};
 use super::popups::monitor_icon;
 // Classic helpers with no look::widgets twin.
 use crate::interfaces;
@@ -249,10 +250,9 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
         sheet.fit_list(&text, theme.fonts.size_px / scale as u32);
         let (sw, sh) = sheet.size;
         let sh = sh + sheet.row_height();
-        let mut sc = Canvas::new((sw * scale) as u32, (sh * scale) as u32);
-        sc.fill_rect(sc.bounds(), theme.colors.button_face);
-        let px = theme.fonts.size_px;
-        propsheet::draw(&mut sc, &text, &theme.paint(), &sheet, true, px);
+        let sc = dialog(&theme, (sw, sh), |c, p, px| {
+            propsheet::draw(c, &text, p, &sheet, true, px);
+        });
         c.blit_canvas((5 + k as i32 * w) * scale, 5 * scale, &sc);
     }
     c
@@ -307,12 +307,8 @@ fn render_list_sheets_at(
         prep(&mut sheet);
         sheet.drawn_with(&theme.paint());
         sheet.fit_list(&text, theme.fonts.size_px / scale as u32);
-        let (w, h) = sheet.size;
-        let mut sc = Canvas::new((w * scale) as u32, (h * scale) as u32);
-        sc.fill_rect(sc.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut sc, &text, &theme.paint(), &sheet, true, theme.fonts.size_px);
-        c.blit_canvas(10 * scale, y * scale, &sc);
-        y += h + 10;
+        c.blit_canvas(10 * scale, y * scale, &property_sheet(&theme, &text, &sheet));
+        y += sheet.size.1 + 10;
     }
     c
 }
@@ -446,14 +442,10 @@ pub fn render_customize_page(scale: i32) -> Canvas {
                 page.set_enabled(RESTORE_PICTURE, true);
                 page.set_picture(CUSTOM_PREVIEW, photo);
             }
-            let (w, h) = sheet.size;
-            let mut sheet_c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut sheet_c, &text, &theme.paint(), &sheet, true, theme.fonts.size_px);
             c.blit_canvas(
                 col as i32 * (cw + 10 * scale) + 5 * scale,
                 row as i32 * ch + 5 * scale,
-                &sheet_c,
+                &property_sheet(&theme, &text, &sheet),
             );
         }
     }

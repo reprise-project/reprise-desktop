@@ -1,3 +1,4 @@
+use super::layout::{form_box, property_sheet};
 use super::page_files::{page_blue, page_files};
 use super::page_shell::{page_desk, page_shell};
 use reprisekit::art::glyph::Glyph;
@@ -11,7 +12,7 @@ use reprisekit::classic::widgets::{
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::iconview::{self, CellMark};
 use reprisekit::controls::menu::{MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
-use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::controls::{
     aboutbox, addressbar, colorbutton, combo, dlgtemplate, explorerbar, filedlg, finddlg, infotip,
@@ -405,10 +406,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     };
     let about_form = aboutbox::form(&about, text, px);
     let (aw, ah) = aboutbox::CLIENT;
-    let mut about_c = Canvas::new(aw as u32, ah as u32);
-    about_c.fill_rect(about_c.bounds(), cs.button_face);
-    form::draw(&mut about_c, text, &p, &about_form, true, px);
-    c.blit_canvas(10, 510, &about_c);
+    c.blit_canvas(10, 510, &form_box(theme, text, (aw, ah), &about_form));
 
     let places = placesbar::PlacesBar {
         places: ["Recent Items", "user's Home", "Desktop", "Documents", "Downloads"]
@@ -444,20 +442,14 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
 
     let find = finddlg::FindFields { query: "hello".into(), match_case: false, down: true };
     let (fw, fh) = finddlg::FIND_CLIENT;
-    let mut find_c = Canvas::new(fw as u32, fh as u32);
-    find_c.fill_rect(find_c.bounds(), cs.button_face);
     let find_form = finddlg::find_form(&find);
-    form::draw(&mut find_c, text, &p, &find_form, true, px);
-    c.blit_canvas(10, 870, &find_c);
+    c.blit_canvas(10, 870, &form_box(theme, text, (fw, fh), &find_form));
 
     let replace =
         finddlg::ReplaceFields { query: "hello".into(), with: "world".into(), match_case: false };
     let (rw, rh) = finddlg::REPLACE_CLIENT;
-    let mut replace_c = Canvas::new(rw as u32, rh as u32);
-    replace_c.fill_rect(replace_c.bounds(), cs.button_face);
     let replace_form = finddlg::replace_form(&replace);
-    form::draw(&mut replace_c, text, &p, &replace_form, true, px);
-    c.blit_canvas(400, 870, &replace_c);
+    c.blit_canvas(400, 870, &form_box(theme, text, (rw, rh), &replace_form));
 
     let notice = msgbox::Fields {
         text: "Cannot find \"hello\"".into(),
@@ -467,11 +459,8 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         ..Default::default()
     };
     let (mw, mh) = msgbox::client(&notice, text, px, theme.text);
-    let mut msg_c = Canvas::new(mw as u32, mh as u32);
-    msg_c.fill_rect(msg_c.bounds(), cs.button_face);
     let msg_form = msgbox::form(&notice, text, px, theme.text);
-    form::draw(&mut msg_c, text, &p, &msg_form, true, px);
-    c.blit_canvas(10, 990, &msg_c);
+    c.blit_canvas(10, 990, &form_box(theme, text, (mw, mh), &msg_form));
 
     {
         let buttons = ["&Yes".to_string(), "&No".to_string()];
@@ -492,10 +481,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(Rect::new(4, 2, 24, 28), Color::rgb(80, 193, 255));
         let f = dlgtemplate::form(&lay, Some(icon), &buttons, 0);
-        let mut box_c = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
-        box_c.fill_rect(box_c.bounds(), cs.button_face);
-        form::draw(&mut box_c, text, &p, &f, true, px);
-        c.blit_canvas(480, 3018, &box_c);
+        c.blit_canvas(480, 3018, &form_box(theme, text, (lay.size.0, lay.size.1), &f));
     }
 
     c
@@ -991,11 +977,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     );
     sheet.set_apply_enabled(true);
     sheet.set_restore(0, true);
-    let (sw, sh) = sheet.size;
-    let mut sheet_c = Canvas::new(sw as u32, sh as u32);
-    sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-    propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-    c.blit_canvas(20, 2570, &sheet_c);
+    c.blit_canvas(20, 2570, &property_sheet(theme, text, &sheet));
 
     let seven = [
         "General",
@@ -1009,11 +991,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let mut wide = PropSheet::new(&seven, seven.iter().map(|_| sheet_page()).collect(), (361, 424));
     wide.tabs.open = 1;
     wide.fit_tabs(text, px);
-    let (sw, sh) = wide.size;
-    let mut wide_c = Canvas::new(sw as u32, sh as u32);
-    wide_c.fill_rect(wide_c.bounds(), cs.button_face);
-    propsheet::draw(&mut wide_c, text, &p, &wide, true, px);
-    c.blit_canvas(420, 2570, &wide_c);
+    c.blit_canvas(420, 2570, &property_sheet(theme, text, &wide));
 
     c
 }

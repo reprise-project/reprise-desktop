@@ -4,6 +4,7 @@ use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::shellview;
 use reprisekit::interface::Interface;
 use reprisekit::look;
+use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig};
@@ -456,102 +457,81 @@ pub fn render_grid_drag(scale: i32) -> Canvas {
     c
 }
 
-/// Tiles over Details, then Details with a band dragged up onto the header, a column per interface.
+/// `views` of `size` px one below the other, a column per interface.
+fn shell_views(
+    size: (i32, i32),
+    scale: i32,
+    views: impl Fn(&ControlMetrics) -> Vec<(shellview::ShellView, Rect)>,
+) -> Canvas {
+    let (cw, ch) = ((size.0 + 8) * scale, (size.1 + 8) * scale);
+    let columns = [Interface::Classic, Interface::Blue, Interface::Glass].map(|look| {
+        let base = interfaces::theme_for(look);
+        let theme = base.scaled(scale);
+        let text = TextRenderer::load(&theme.fonts);
+        let draw = |(sv, r): (shellview::ShellView, Rect)| {
+            let lay = shellview::layout(&sv, r, &base.controls());
+            let mut c = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
+            shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, theme.fonts.size_px);
+            c
+        };
+        views(&base.controls()).into_iter().map(draw).collect::<Vec<_>>()
+    });
+    let mut out = Canvas::new(3 * cw as u32, columns[0].len() as u32 * ch as u32);
+    for (x, column) in (0..).step_by(cw as usize).zip(&columns) {
+        for (y, c) in (0..).step_by(ch as usize).zip(column) {
+            out.blit_canvas(x, y, c);
+        }
+    }
+    out
+}
+
+/// Tiles over Details, then Details with a band dragged up onto the header.
 pub fn render_drives(scale: i32) -> Canvas {
-    let (w, h) = (520, 200);
-    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let rows = [
         (shellview::Mode::Tiles, None),
         (shellview::Mode::Details, None),
         (shellview::Mode::Details, Some(Rect::new(40, 4, 160, 90))),
     ];
-    let mut out = Canvas::new(
-        ((w + 8) * looks.len() as i32 * scale) as u32,
-        ((h + 8) * rows.len() as i32 * scale) as u32,
-    );
-    for (col, look) in looks.into_iter().enumerate() {
-        let base = interfaces::theme_for(look);
-        let theme = base.scaled(scale);
-        let text = TextRenderer::load(&theme.fonts);
-        for (row, (mode, band)) in rows.into_iter().enumerate() {
-            let mut sv = shellview::drives_sample(mode);
-            sv.marquee = band;
-            let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());
-            let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-            let px = theme.fonts.size_px;
-            shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-            out.blit_canvas(col as i32 * (w + 8) * scale, row as i32 * (h + 8) * scale, &c);
-        }
-    }
-    out
+    shell_views((520, 200), scale, |_| {
+        let one = |(mode, marquee)| {
+            let sv = shellview::ShellView { marquee, ..shellview::drives_sample(mode) };
+            (sv, Rect::new(0, 0, 520, 200))
+        };
+        rows.map(one).into()
+    })
 }
 
-/// Details, Icons, Tiles and List, then List scrolled sideways, a column per interface.
+/// Details, Icons, Tiles and List, then List scrolled sideways.
 pub fn render_grouped_views(scale: i32) -> Canvas {
-    let (w, h) = (420, 240);
-    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
-    let modes = [
-        shellview::Mode::Details,
-        shellview::Mode::Icons,
-        shellview::Mode::Tiles,
-        shellview::Mode::List,
-    ];
-    let rows = modes.len() as i32 + 1;
-    let mut out =
-        Canvas::new(((w + 8) * looks.len() as i32 * scale) as u32, ((h + 8) * rows * scale) as u32);
-    for (col, look) in looks.into_iter().enumerate() {
-        let base = interfaces::theme_for(look);
-        let theme = base.scaled(scale);
-        let text = TextRenderer::load(&theme.fonts);
-        let views = modes.map(|mode| (shellview::sample(mode, true), Rect::new(0, 0, w, h)));
-        let scrolled = shellview::scrolled_list_sample(&base.controls());
-        for (row, (sv, r)) in views.into_iter().chain([scrolled]).enumerate() {
-            let lay = shellview::layout(&sv, r, &base.controls());
-            let mut c = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
-            let px = theme.fonts.size_px;
-            shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-            out.blit_canvas(col as i32 * (w + 8) * scale, row as i32 * (h + 8) * scale, &c);
-        }
-    }
-    out
+    use shellview::Mode::{Details, Icons, List, Tiles};
+    shell_views((420, 240), scale, |cm| {
+        let one = |mode| (shellview::sample(mode, true), Rect::new(0, 0, 420, 240));
+        let modes = [Details, Icons, Tiles, List].map(one);
+        modes.into_iter().chain([shellview::scrolled_list_sample(cm)]).collect()
+    })
 }
 
 /// A compressed folder's password note, then a search miss's note with two buttons.
 pub fn render_view_note(scale: i32) -> Canvas {
-    let (w, h) = (360, 120);
-    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
-    let mut out =
-        Canvas::new(((w + 8) * looks.len() as i32 * scale) as u32, ((h + 8) * 3 * scale) as u32);
-    for (col, look) in looks.into_iter().enumerate() {
-        let base = interfaces::theme_for(look);
-        let theme = base.scaled(scale);
-        let text = TextRenderer::load(&theme.fonts);
-        for (row, mode) in
-            [shellview::Mode::List, shellview::Mode::Details, shellview::Mode::Details]
-                .into_iter()
-                .enumerate()
-        {
-            let note = match row {
-                2 => shellview::Note {
-                    text: "No items match your search.".into(),
-                    labels: vec!["Search &Computer".into(), "Search H&ome".into()],
-                    button: Default::default(),
-                },
-                _ => shellview::Note {
-                    text: "This folder is password-protected.".into(),
-                    labels: vec!["&Enter Password...".into()],
-                    button: Default::default(),
-                },
+    let locked = ("This folder is password-protected.", vec!["&Enter Password..."]);
+    let missed = ("No items match your search.", vec!["Search &Computer", "Search H&ome"]);
+    let rows = [
+        (shellview::Mode::List, &locked),
+        (shellview::Mode::Details, &locked),
+        (shellview::Mode::Details, &missed),
+    ];
+    shell_views((360, 120), scale, |_| {
+        let one = |(mode, (text, labels)): (shellview::Mode, &(&str, Vec<&str>))| {
+            let note = shellview::Note {
+                text: text.to_string(),
+                labels: labels.iter().map(|l| l.to_string()).collect(),
+                button: Default::default(),
             };
             let sv = shellview::ShellView { mode, note: Some(note), ..Default::default() };
-            let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());
-            let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-            let px = theme.fonts.size_px;
-            shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-            out.blit_canvas(col as i32 * (w + 8) * scale, row as i32 * (h + 8) * scale, &c);
-        }
-    }
-    out
+            (sv, Rect::new(0, 0, 360, 120))
+        };
+        rows.map(one).into()
+    })
 }
 
 /// Five steps of the rings' animation, over a light and a dark tile, a row per interface.

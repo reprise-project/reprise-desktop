@@ -92,6 +92,8 @@ mod glass_panes;
 mod glass_shell;
 #[path = "gallery/interfaces.rs"]
 mod interfaces;
+#[path = "gallery/layout.rs"]
+mod layout;
 #[path = "gallery/page.rs"]
 mod page;
 #[path = "gallery/page_files.rs"]

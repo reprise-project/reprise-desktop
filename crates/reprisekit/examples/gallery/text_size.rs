@@ -1,4 +1,5 @@
 use super::cued;
+use super::layout::{desktop, dialog, form_box};
 use crate::interfaces;
 use reprisekit::art::viewsicon;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
@@ -86,15 +87,12 @@ pub fn render_text_size(pct: u32) -> Canvas {
         let px = theme.fonts.size_px;
         let x = 10 + i as i32 * col;
         let (bw, bh) = u.size(msgbox::client(&notice, &text, px, u));
-        let mut box_c = Canvas::new(bw as u32, bh as u32);
-        box_c.fill_rect(box_c.bounds(), theme.colors.button_face);
         let f = msgbox::form(&notice, &text, px, u);
-        form::draw(&mut box_c, &text, &theme.paint(), &f, true, px);
-        c.blit_canvas(x, 10, &box_c);
+        c.blit_canvas(x, 10, &form_box(theme, &text, (bw, bh), &f));
         let sheet = PropSheet::new(&["General"], vec![page()], sheet_size);
-        let mut sheet_c = Canvas::new(sw as u32, sh as u32);
-        sheet_c.fill_rect(sheet_c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut sheet_c, &text, &theme.paint(), &sheet, true, px);
+        let sheet_c = dialog(theme, (sw, sh), |c, p, px| {
+            propsheet::draw(c, &text, p, &sheet, true, px);
+        });
         c.blit_canvas(x, mh + 20, &sheet_c);
         c.blit_canvas(x, mh + sh + 30, &text_size_controls(theme, &text));
         c.blit_canvas(x, mh + sh + ch + 40, &text_size_panes(theme, &text));
@@ -692,24 +690,25 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
         }
         drawn.push(parts);
     }
-    let w = (drawn.iter())
-        .map(|r| r.iter().map(|p| p.width as i32 + 10).sum::<i32>())
-        .max()
-        .unwrap_or(0);
-    let heights: Vec<i32> =
-        (drawn.iter()).map(|r| r.iter().map(|p| p.height as i32 + 10).max().unwrap_or(0)).collect();
-    let mut c = Canvas::new((w + 10) as u32, (heights.iter().sum::<i32>() + 10) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    packed(&drawn)
+}
+
+/// `rows` on the desktop, each picture 10 px after the one before it.
+fn packed(rows: &[Vec<Canvas>]) -> Canvas {
+    let width = |r: &Vec<Canvas>| r.iter().map(|c| c.width as i32 + 10).sum::<i32>();
+    let height = |r: &Vec<Canvas>| r.iter().map(|c| c.height as i32 + 10).max().unwrap_or(0);
+    let w = rows.iter().map(width).max().unwrap_or(0);
+    let mut out = desktop(w + 10, rows.iter().map(height).sum::<i32>() + 10);
     let mut y = 10;
-    for (parts, h) in drawn.iter().zip(heights) {
+    for row in rows {
         let mut x = 10;
-        for p in parts {
-            c.blit_canvas(x, y, p);
-            x += p.width as i32 + 10;
+        for picture in row {
+            out.blit_canvas(x, y, picture);
+            x += picture.width as i32 + 10;
         }
-        y += h;
+        y += height(row);
     }
-    c
+    out
 }
 
 /// Ticked, at rest, focused, greyed, and two volume sliders past 100%, a look a row.
@@ -748,24 +747,7 @@ pub fn render_trackbars(pct: u32) -> Canvas {
         }
         rows.push(parts);
     }
-    let w = (rows.iter())
-        .map(|r| r.iter().map(|p| p.width as i32 + 10).sum::<i32>())
-        .max()
-        .unwrap_or(0);
-    let heights: Vec<i32> =
-        (rows.iter()).map(|r| r.iter().map(|p| p.height as i32 + 10).max().unwrap_or(0)).collect();
-    let mut c = Canvas::new((w + 10) as u32, (heights.iter().sum::<i32>() + 10) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    let mut y = 10;
-    for (parts, h) in rows.iter().zip(heights) {
-        let mut x = 10;
-        for p in parts {
-            c.blit_canvas(x, y, p);
-            x += p.width as i32 + 10;
-        }
-        y += h;
-    }
-    c
+    packed(&rows)
 }
 
 /// Explorer's Views button over a task pane's fold chevrons, open and folded, a look a row.

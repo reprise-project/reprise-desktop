@@ -1,6 +1,7 @@
 //! The ribbon at rest, lit, with key tips, narrow with folded groups, and minimized.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
 use reprisekit::controls::menu::{MenuCtx, MenuItem};
 use reprisekit::controls::ribbon::{
@@ -8,8 +9,8 @@ use reprisekit::controls::ribbon::{
 };
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::{Color, Theme};
 
 const WIDE: i32 = 620;
 const NARROW: i32 = 300;
@@ -203,19 +204,15 @@ pub fn render(s: i32) -> Canvas {
     let col_w = LABEL_W + WIDE + 16;
     let (w, h) = (looks.len() as i32 * col_w, 20 + n * row_h);
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    let white = Color::rgb(0xFF, 0xFF, 0xFF);
     for (j, (name, base)) in looks.iter().enumerate() {
         let x0 = j as i32 * col_w;
-        let r = Rect::new(x0 + LABEL_W, 2, WIDE, 16).scaled(s);
-        head.draw(&mut c, r, name, true, white, Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(x0 + LABEL_W, 2, WIDE, 16), name);
         let one = TextRenderer::load(&base.fonts);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
-        for (i, (label, rb, rw)) in states(base, &one, s).into_iter().enumerate() {
+        for (i, (state, rb, rw)) in states(base, &one, s).into_iter().enumerate() {
             let y = 20 + i as i32 * row_h;
-            let r = Rect::new(x0 + 4, y + 6, LABEL_W - 8, 16).scaled(s);
-            head.draw(&mut c, r, label, true, white, Align::Left, 11 * s as u32);
+            label(&mut c, s, Rect::new(x0 + 4, y + 6, LABEL_W - 8, 16), state);
             let l = lay(&rb, rw, base, &one);
             let mut tile = Canvas::new((WIDE * s) as u32, ((l.bounds.height + BELOW) * s) as u32);
             ribbon::draw(&mut tile, &text, &theme.paint(), &rb, &l, theme.fonts.size_px);

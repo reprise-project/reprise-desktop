@@ -1,14 +1,15 @@
 //! The administrator shield on each control that draws it, in every look.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::controls::commandbar::{self, Commandbar, Drop};
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::menu::{MenuItem, MenuLayout, MenuStyle, draw_menu};
 use reprisekit::controls::msgbox;
 use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::Color;
 
 const LABEL_W: i32 = 110;
 const LINKS: (i32, i32) = (170, 60);
@@ -29,7 +30,6 @@ fn delete_account() -> msgbox::Fields {
 
 pub fn render(s: i32) -> Canvas {
     let looks = interfaces::every_look();
-    let head = TextRenderer::load(&FontConfig::default());
     let box_w = (looks.iter())
         .map(|(_, t)| {
             let text = TextRenderer::load(&t.fonts);
@@ -43,15 +43,7 @@ pub fn render(s: i32) -> Canvas {
     c.fill_rect(c.bounds(), Color::rgb(0x40, 0x40, 0x40));
     for (i, (name, base)) in looks.iter().enumerate() {
         let y = i as i32 * row_h;
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, LABEL_W - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
+        label(&mut c, s, Rect::new(4, y + 4, LABEL_W - 8, 16), name);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);

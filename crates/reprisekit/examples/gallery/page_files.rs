@@ -1,4 +1,5 @@
 use super::cued;
+use super::layout::property_sheet;
 use super::popups::monitor_icon;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
 // Classic helpers with no look::widgets twin.
@@ -6,7 +7,7 @@ use crate::interfaces;
 use reprisekit::classic::widgets::{CheckState, draw_label};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::iconview;
-use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::controls::replacebox;
 use reprisekit::controls::{
     colorbutton, combo, filesheet, shellview, switcher, taskpreview, updown,
@@ -71,11 +72,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let page = filesheet::bin_page(&facts, "readme.txt", None);
         let sheet =
             PropSheet::new(&["General"], vec![page], (filesheet::SHEET_W, filesheet::BIN_SHEET_H));
-        let (w, h) = sheet.size;
-        let mut sheet_c = Canvas::new(w as u32, h as u32);
-        sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-        c.blit_canvas(10, 9823, &sheet_c);
+        c.blit_canvas(10, 9823, &property_sheet(theme, text, &sheet));
     }
 
     {
@@ -118,11 +115,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             let (page, height) =
                 filesheet::general_page(&filesheet::set_rows(&facts), "", icon, None);
             let sheet = PropSheet::new(&["General"], vec![page], (filesheet::SHEET_W, height));
-            let (w, h) = sheet.size;
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-            c.blit_canvas(x, 10253, &sheet_c);
+            c.blit_canvas(x, 10253, &property_sheet(theme, text, &sheet));
         }
     }
 
@@ -143,11 +136,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             let (page, height) = rows(true);
             let mut sheet = filesheet::sheet(page, height, &[tab], |_| unreachable!());
             sheet.open_tab(1);
-            let (w, h) = sheet.size;
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-            c.blit_canvas(x, 10741, &sheet_c);
+            c.blit_canvas(x, 10741, &property_sheet(theme, text, &sheet));
         }
         let values: [String; 6] =
             ["Report", "", "Ann", "", "q3", "First draft\nfor review"].map(String::from);
@@ -161,21 +150,13 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 filesheet::summary_page(values, &photo)
             });
             sheet.open_tab(1);
-            let (w, h) = sheet.size;
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-            c.blit_canvas(x, 11229, &sheet_c);
+            c.blit_canvas(x, 11229, &property_sheet(theme, text, &sheet));
         }
         let (page, height) = rows(true);
         let mut sheet =
             filesheet::sheet(page, height, &[filesheet::Tab::Customize], |_| unreachable!());
         sheet.open_tab(1);
-        let (w, h) = sheet.size;
-        let mut sheet_c = Canvas::new(w as u32, h as u32);
-        sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-        c.blit_canvas(10, 11717, &sheet_c);
+        c.blit_canvas(10, 11717, &property_sheet(theme, text, &sheet));
         let names: Vec<String> =
             filesheet::FOLDER_ICON_NAMES.iter().map(|n| n.to_string()).collect();
         let swatches = (0..names.len())
@@ -230,11 +211,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             &filesheet::sheet_tabs(filesheet::Over::Launcher),
             |_| filesheet::shortcut_page(&facts, None),
         );
-        let (w, h) = sheet.size;
-        let mut sheet_c = Canvas::new(w as u32, h as u32);
-        sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-        c.blit_canvas(10, 12171, &sheet_c);
+        c.blit_canvas(10, 12171, &property_sheet(theme, text, &sheet));
         let mut list = reprisekit::controls::iconlist::IconList::new(
             vec!["firefox".into(), "web-browser".into()],
             vec![None, None],
@@ -755,11 +732,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                     filesheet::Tab::WebDocument => filesheet::web_page(&web, None),
                     _ => filesheet::shortcut_page(&link, None),
                 });
-            let (w, h) = sheet.size;
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-            c.blit_canvas(x, band_y + 8, &sheet_c);
+            c.blit_canvas(x, band_y + 8, &property_sheet(theme, text, &sheet));
         }
     }
 
@@ -783,11 +756,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             vec![page],
             (filesheet::SHEET_W, filesheet::DRIVE_SHEET_H),
         );
-        let (w, h) = sheet.size;
-        let mut sheet_c = Canvas::new(w as u32, h as u32);
-        sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
-        c.blit_canvas(10, band_y + 8, &sheet_c);
+        c.blit_canvas(10, band_y + 8, &property_sheet(theme, text, &sheet));
 
         let side = |size: &str, dims| {
             Box::new(replacebox::Side {

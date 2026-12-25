@@ -1,10 +1,10 @@
 //! The picture strip in each state, and narrow enough to keep only Previous, Slide Show and Next.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::controls::picturebar::{self, Button, PictureBar};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::theme::{Color, Theme};
 
 const STRIP_W: i32 = 460;
 const NARROW_W: i32 = 220;
@@ -63,19 +63,16 @@ pub fn render(s: i32) -> Canvas {
     let col_w = LABEL_W + STRIP_W + 16;
     let (w, h) = (looks.len() as i32 * col_w, 20 + states.len() as i32 * row_h);
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
     let white = Color::rgb(0xFF, 0xFF, 0xFF);
     for (j, (name, base)) in looks.iter().enumerate() {
         let x0 = j as i32 * col_w;
-        let r = Rect::new(x0 + LABEL_W, 2, STRIP_W, 16).scaled(s);
-        head.draw(&mut c, r, name, true, white, Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(x0 + LABEL_W, 2, STRIP_W, 16), name);
         let theme = base.scaled(s);
         let p = theme.paint();
         let ground = picturebar::ground(&p).unwrap_or(white);
-        for (i, (label, bar, bar_w)) in states.iter().enumerate() {
+        for (i, (state, bar, bar_w)) in states.iter().enumerate() {
             let y = 20 + i as i32 * row_h;
-            let r = Rect::new(x0 + 4, y + GROUND_H + 22, LABEL_W - 8, 16).scaled(s);
-            head.draw(&mut c, r, label, true, white, Align::Left, 11 * s as u32);
+            label(&mut c, s, Rect::new(x0 + 4, y + GROUND_H + 22, LABEL_W - 8, 16), state);
             let area = Rect::new(x0 + LABEL_W, y, *bar_w, GROUND_H + picturebar::HEIGHT);
             c.fill_rect(Rect::new(area.x, area.y, area.width, GROUND_H).scaled(s), ground);
             let l = picturebar::layout(area);

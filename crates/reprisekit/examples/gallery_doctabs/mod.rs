@@ -1,11 +1,12 @@
 //! Document tab strips in every look, Blue scheme and state.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::controls::tabstrip::{self, AdderPart, ArrowPart, DocHit, Drag, TabStrip};
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, TextUnits, Theme};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::{Color, TextUnits, Theme};
 
 const STRIP_W: i32 = 330;
 const ROW_H: i32 = 40;
@@ -103,15 +104,12 @@ pub fn render(s: i32) -> Canvas {
     let strip_w = looks.iter().map(|l| l.1.text.len(STRIP_W)).max().unwrap_or(STRIP_W);
     let (w, h) = (label_w + states.len() as i32 * (strip_w + 10), 20 + looks.len() as i32 * row_h);
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
     for (j, (name, _)) in states.iter().enumerate() {
-        let r = Rect::new(label_w + j as i32 * (strip_w + 10), 2, strip_w, 16).scaled(s);
-        head.draw(&mut c, r, name, true, Color::rgb(0xFF, 0xFF, 0xFF), Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(label_w + j as i32 * (strip_w + 10), 2, strip_w, 16), name);
     }
     for (i, (name, base, on_glass)) in looks.iter().enumerate() {
         let y = 20 + i as i32 * row_h;
-        let r = Rect::new(4, y, label_w - 8, 22).scaled(s);
-        head.draw(&mut c, r, name, true, Color::rgb(0xFF, 0xFF, 0xFF), Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(4, y, label_w - 8, 22), name);
         let one = TextRenderer::load(&base.fonts);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);

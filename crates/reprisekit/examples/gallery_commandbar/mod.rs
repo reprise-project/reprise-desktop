@@ -1,12 +1,13 @@
 //! The command bar in each state, and its menus' rows with their glyphs.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
 use reprisekit::controls::commandbar::{self, Commandbar, Drop, Hit, Item, RightItem};
 use reprisekit::controls::menu::{ContextBitmaps, MenuItem, MenuLayout, MenuStyle, draw_menu};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::Theme;
 
 const BAR_W: i32 = 560;
 const NARROW_W: i32 = 260;
@@ -79,20 +80,16 @@ pub fn render_in(style: reprisekit::glass::Style, s: i32) -> Canvas {
     let col_w = LABEL_W + BAR_W + 16;
     let (w, h) = (looks.len() as i32 * col_w, 20 + states.len() as i32 * row_h);
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    let white = Color::rgb(0xFF, 0xFF, 0xFF);
     for (j, (name, base)) in looks.iter().enumerate() {
         let x0 = j as i32 * col_w;
-        let r = Rect::new(x0 + LABEL_W, 2, BAR_W, 16).scaled(s);
-        head.draw(&mut c, r, name, true, white, Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(x0 + LABEL_W, 2, BAR_W, 16), name);
         let one = TextRenderer::load(&base.fonts);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
-        for (i, (label, bar, bar_w)) in states.iter().enumerate() {
+        for (i, (state, bar, bar_w)) in states.iter().enumerate() {
             let y = 20 + i as i32 * row_h;
-            let r = Rect::new(x0 + 4, y + 6, LABEL_W - 8, 16).scaled(s);
-            head.draw(&mut c, r, label, true, white, Align::Left, 11 * s as u32);
+            label(&mut c, s, Rect::new(x0 + 4, y + 6, LABEL_W - 8, 16), state);
             let cm = base.controls();
             let area = Rect::new(x0 + LABEL_W, y, *bar_w, commandbar::height(&cm));
             let l = commandbar::layout(bar, area, &one, base.fonts.size_px, &cm);
@@ -133,12 +130,9 @@ pub fn render_menus(s: i32) -> Canvas {
     let col_w = 420;
     let (w, h) = (looks.len() as i32 * col_w, 300);
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    let white = Color::rgb(0xFF, 0xFF, 0xFF);
     for (j, (name, base)) in looks.iter().enumerate() {
         let x0 = j as i32 * col_w + 8;
-        let r = Rect::new(x0, 2, col_w, 16).scaled(s);
-        head.draw(&mut c, r, name, true, white, Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(x0, 2, col_w, 16), name);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&base.fonts);
         let style = MenuStyle { width: 180, ..MenuStyle::context(base, ContextBitmaps::Icons) };

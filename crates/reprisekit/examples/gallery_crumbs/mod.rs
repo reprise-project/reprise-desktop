@@ -1,6 +1,7 @@
 //! The breadcrumb address in each state on the frame's glass, light and dark.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::controls::breadcrumb::{self, Breadcrumb, Crumb, Hit, Part};
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
@@ -109,8 +110,7 @@ pub fn render_in(style: reprisekit::glass::Style, s: i32) -> Canvas {
     let white = Color::rgb(0xFF, 0xFF, 0xFF);
     for (i, (name, base)) in looks.iter().enumerate() {
         let x0 = i as i32 * col_w;
-        let r = Rect::new(x0 + 4, 2, col_w - 8, 16).scaled(s);
-        head.draw(&mut c, r, name, true, white, Align::Left, 11 * s as u32);
+        label(&mut c, s, Rect::new(x0 + 4, 2, col_w - 8, 16), name);
         let one = TextRenderer::load(&base.fonts);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);

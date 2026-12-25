@@ -1,9 +1,10 @@
 //! Calculator, Character Map and the Color dialog in each look.
 
 use crate::interfaces;
+use crate::layout::{dialog, label, named_rows};
 use reprisekit::controls::calculator::{self, Calc, Input, Mode};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
+use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
 
 fn looks() -> Vec<(String, Theme)> {
@@ -77,18 +78,9 @@ pub fn calculator(s: i32) -> Canvas {
     let w = label_w + widths.iter().map(|w| w + 10).sum::<i32>() + KEYS_W;
     let h = looks.len() as i32 * (ch + 10);
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
     for (i, (name, base)) in looks.iter().enumerate() {
         let y = i as i32 * (ch + 10);
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, label_w - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
+        label(&mut c, s, Rect::new(4, y + 4, label_w - 8, 16), name);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
@@ -122,19 +114,10 @@ pub fn charmap(s: i32) -> Canvas {
     let rows = looks.len().div_ceil(cols) as i32;
     let (w, h) = (cols as i32 * (label_w + cw + 10), rows * (ch + 10));
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
     for (i, (name, base)) in looks.iter().enumerate() {
         let x = (i % cols) as i32 * (label_w + cw + 10);
         let y = (i / cols) as i32 * (ch + 10);
-        head.draw(
-            &mut c,
-            Rect::new(x + 4, y + 4, label_w - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
+        label(&mut c, s, Rect::new(x + 4, y + 4, label_w - 8, 16), name);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
@@ -157,38 +140,12 @@ pub fn colordlg(s: i32) -> Canvas {
     let mut wide = ColorDlg::new(BASIC[0], custom);
     wide.expand();
     wide.pick(Well { grid: Grid::Custom, i: 1 });
-    let label_w = 90;
-    let (nw, ch) = colordlg::CLIENT_NARROW;
-    let ww = colordlg::CLIENT_WIDE.0;
-    let looks = looks();
-    let w = label_w + nw + 10 + ww + 10;
-    let h = looks.len() as i32 * (ch + 10);
-    let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    for (i, (name, base)) in looks.iter().enumerate() {
-        let y = i as i32 * (ch + 10);
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, label_w - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
-        let theme = base.scaled(s);
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        let mut x = label_w;
-        for dlg in [&narrow, &wide] {
-            let (dw, dh) = colordlg::client(dlg);
-            let f = colordlg::form(dlg);
-            let mut d = Canvas::new((dw * s) as u32, (dh * s) as u32);
-            d.fill_rect(d.bounds(), p.cs.button_face);
-            colordlg::draw_window(&mut d, &text, &p, &f, dlg, theme.fonts.size_px);
-            c.blit_canvas(x * s, y * s, &d);
-            x += dw + 10;
-        }
-    }
-    c
+    named_rows(s, 90, &looks(), |theme, text| {
+        let one = |dlg| {
+            dialog(theme, colordlg::client(dlg), |c, p, px| {
+                colordlg::draw_window(c, text, p, &colordlg::form(dlg), dlg, px)
+            })
+        };
+        [&narrow, &wide].map(one).into()
+    })
 }
