@@ -28,8 +28,6 @@ use reprisebus::instance::Handoff;
 pub const ITEM_PATH: &str = "/StatusNotifierItem";
 pub const MENU_PATH: &str = "/MenuBar";
 
-const ITEM_IFACE: &str = "org.kde.StatusNotifierItem";
-const MENU_IFACE: &str = "com.canonical.dbusmenu";
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const NOTIFY_NAME: &str = "org.freedesktop.Notifications";
@@ -649,18 +647,28 @@ fn hand_token(handoff: &Token, token: String) {
 
 /// What a Reprise host gets beside the SNI interface, which carries only a token: the whole
 /// [`Handoff`], and the icon's [`Icon::Art`].
-struct Handoffs(Token, Arc<Mutex<State>>);
+struct Handoffs(Shared);
 
 #[zbus::interface(name = "org.reprise.TrayItem")]
 impl Handoffs {
     fn provide_platform_data(&self, platform_data: HashMap<String, OwnedVariant>) {
-        *lock(&self.0) = Some(Handoff::from_platform_data(&platform_data));
+        *lock(&self.0.token) = Some(Handoff::from_platform_data(&platform_data));
+    }
+
+    /// From a second start. This copy says which row that opens: another version's rows have other
+    /// ids.
+    fn raise(&self, platform_data: HashMap<String, OwnedVariant>) {
+        self.provide_platform_data(platform_data);
+        self.0.send(match self.0.config.raise {
+            Raise::Activate => Msg::Activate(0, 0),
+            Raise::MenuRow(id) => Msg::Clicked(id),
+        });
     }
 
     /// Empty when the icon carries no art.
     #[zbus(property)]
     fn art(&self) -> String {
-        lock(&self.1).shown.icon.art().to_string()
+        self.0.with(|s| s.shown.icon.art().to_string())
     }
 }
 
@@ -852,45 +860,36 @@ fn raises_running<S: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item = S>) 
     !args.into_iter().any(|a| a.as_ref() == "--tray")
 }
 
-/// Hands our [`Handoff`] over before the raise, so the window takes focus, with its cues out after
-/// a start by key.
 async fn activate_existing(conn: &Connection, config: &Config) {
-    let handoff = Handoff::from_env();
-    if handoff != Handoff::default()
-        && let Ok(proxy) = Proxy::new(conn, config.bus_name, ITEM_PATH, ITEM_INTERFACE).await
-        && let Err(e) = proxy.call_method("ProvidePlatformData", &(handoff.platform_data(),)).await
-    {
-        log::debug!("tray: ProvidePlatformData failed: {e}");
-    }
-    let bus = Some(config.bus_name);
-    let result = match config.raise {
-        Raise::Activate => {
-            let body = (0i32, 0i32);
-            conn.call_method(bus, ITEM_PATH, Some(ITEM_IFACE), "Activate", &body).await
-        }
-        Raise::MenuRow(id) => {
-            let body = (id, "clicked", Variant::from(0u32), 0u32);
-            conn.call_method(bus, MENU_PATH, Some(MENU_IFACE), "Event", &body).await
-        }
-    };
-    if let Err(e) = result {
+    let body = (Handoff::from_env().platform_data(),);
+    let to = Some(config.bus_name);
+    let raised = conn.call_method(to, ITEM_PATH, Some(ITEM_INTERFACE), "Raise", &body).await;
+    if let Err(e) = raised {
         log::warn!("could not raise the running {}: {e}", config.id);
     }
 }
 
-async fn publish(conn: &Connection, state: &Arc<Mutex<State>>) {
-    let (revision, active) = {
-        let s = lock(state);
-        (s.revision, s.shown.active)
-    };
+/// Signals only what differs: a host reads the item again at each signal and may mute one that
+/// sends too many.
+async fn publish(conn: &Connection, old: &Shown, new: &Shown, revision: u32) {
     if let Ok(item) = conn.object_server().interface::<_, Item>(ITEM_PATH).await {
         let e = item.signal_emitter();
-        let _ = Item::new_icon(e).await;
-        let _ = Item::new_overlay_icon(e).await;
-        let _ = Item::new_tool_tip(e).await;
-        let _ = Item::new_status(e, if active { "Active" } else { "Passive" }).await;
+        if old.icon != new.icon {
+            let _ = Item::new_icon(e).await;
+        }
+        if old.icon.badge() != new.icon.badge() {
+            let _ = Item::new_overlay_icon(e).await;
+        }
+        if old.tip != new.tip {
+            let _ = Item::new_tool_tip(e).await;
+        }
+        if old.active != new.active {
+            let _ = Item::new_status(e, if new.active { "Active" } else { "Passive" }).await;
+        }
     }
-    if let Ok(menu) = conn.object_server().interface::<_, Menu>(MENU_PATH).await {
+    if old.nodes != new.nodes
+        && let Ok(menu) = conn.object_server().interface::<_, Menu>(MENU_PATH).await
+    {
         let _ = Menu::layout_updated(menu.signal_emitter(), revision, 0).await;
     }
 }
@@ -1124,12 +1123,14 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
     while let Some(wake) = streams.next().await {
         match wake {
             Wakeup::Cmd(Cmd::Set(shown)) => {
-                {
+                let (old, revision) = {
                     let mut s = lock(&state);
-                    s.shown = shown;
-                    s.revision = s.revision.wrapping_add(1);
-                }
-                publish(&conn, &state).await;
+                    if s.shown.nodes != shown.nodes {
+                        s.revision = s.revision.wrapping_add(1);
+                    }
+                    (std::mem::replace(&mut s.shown, shown.clone()), s.revision)
+                };
+                publish(&conn, &old, &shown, revision).await;
             }
             Wakeup::Cmd(Cmd::Notify {
                 summary,
@@ -1175,7 +1176,7 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
 async fn serve_item(conn: &Connection, shared: &Shared) -> zbus::Result<bool> {
     let server = conn.object_server();
     server.at(ITEM_PATH, Item(shared.clone())).await?;
-    server.at(ITEM_PATH, Handoffs(shared.token.clone(), shared.state.clone())).await?;
+    server.at(ITEM_PATH, Handoffs(shared.clone())).await?;
     server.at(MENU_PATH, Menu(shared.clone())).await?;
     let owned =
         conn.request_name_with_flags(shared.config.bus_name, RequestNameFlags::DO_NOT_QUEUE).await;
@@ -1307,6 +1308,7 @@ pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::{CEILING, bus_with_no_services, connect, serve, serve_to};
 
     #[derive(Clone, Debug, Hash, PartialEq)]
     enum Row {
@@ -1336,9 +1338,9 @@ mod tests {
         assert_eq!(art.name(), under.name());
         assert_eq!(art.badge(), under.badge());
         assert_eq!(under.art(), "", "an icon without art serves none");
-        let state = test_shared().state;
-        lock(&state).shown.icon = art;
-        assert_eq!(Handoffs(Token::default(), state).art(), "volume-none");
+        let shared = test_shared(Raise::Activate).0;
+        lock(&shared.state).shown.icon = art;
+        assert_eq!(Handoffs(shared).art(), "volume-none");
     }
 
     fn menu(items: usize) -> Rows<Row> {
@@ -1450,13 +1452,7 @@ mod tests {
 
     #[test]
     fn a_balloon_takes_the_items_art_unless_it_wears_its_own_icon() {
-        let config = Config {
-            bus_name: "reprise.test",
-            id: "reprise-printers",
-            title: "Printers".into(),
-            notify_icon: "printer",
-            raise: Raise::Activate,
-        };
+        let config = Config { notify_icon: "printer", ..test_config(Raise::Activate) };
         let error = Icon::Art("printer+error".into(), Box::new(Icon::Name("printer".into())));
         let look = |icon: Option<&str>, art: Option<&str>, shown: &Icon| {
             balloon_look(&config, icon.map(Into::into), art.map(Into::into), shown.art())
@@ -1474,47 +1470,115 @@ mod tests {
         assert_eq!(Handoffs::name().as_str(), ITEM_INTERFACE);
     }
 
-    fn test_shared() -> Shared {
-        let config = Config {
+    fn test_config(raise: Raise) -> Config {
+        Config {
             bus_name: "reprise.test",
             id: "reprise-test",
             title: "Test".into(),
             notify_icon: "",
-            raise: Raise::Activate,
+            raise,
+        }
+    }
+
+    /// With the messages it sends.
+    fn test_shared(raise: Raise) -> (Shared, Receiver<Msg>) {
+        let shown = Shown {
+            icon: Icon::Name(String::new()),
+            tip: String::new(),
+            active: false,
+            nodes: Vec::new(),
         };
-        let state = Arc::new(Mutex::new(State {
-            shown: Shown {
-                icon: Icon::Name(String::new()),
-                tip: String::new(),
-                active: false,
-                nodes: Vec::new(),
-            },
-            revision: 1,
-        }));
-        Shared { state, token: Token::default(), msgs: channel().0, wake: Arc::new(|| {}), config }
+        let state = Arc::new(Mutex::new(State { shown, revision: 1 }));
+        let (msgs, sent) = channel();
+        let (token, config) = (Token::default(), test_config(raise));
+        (Shared { state, token, msgs, wake: Arc::new(|| {}), config }, sent)
+    }
+
+    /// The item's end and a host's.
+    async fn peers() -> (Connection, Connection) {
+        let (a, b) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let server = zbus::connection::Builder::unix_stream(a).server(zbus::Guid::generate());
+        let client = zbus::connection::Builder::unix_stream(b);
+        let ends = futures_util::join!(server.p2p().build(), client.p2p().build());
+        (ends.0.expect("p2p connection"), ends.1.expect("p2p connection"))
     }
 
     #[test]
     fn the_bus_loop_ends_once_its_connection_closes_so_it_can_connect_again() {
-        let (a, b) = std::os::unix::net::UnixStream::pair().expect("socket pair");
         let (done_tx, done_rx) = channel();
         let (_handle, cmd_rx) = async_channel::unbounded::<Cmd>();
         std::thread::spawn(move || {
             zbus::block_on(async move {
-                let (server, client) = futures_util::future::join(
-                    zbus::connection::Builder::unix_stream(a)
-                        .server(zbus::Guid::generate())
-                        .p2p()
-                        .build(),
-                    zbus::connection::Builder::unix_stream(b).p2p().build(),
-                )
-                .await;
-                client.expect("p2p connection").close().await.expect("closed");
-                run(server.expect("p2p connection"), test_shared(), cmd_rx).await;
+                let (server, client) = peers().await;
+                client.close().await.expect("closed");
+                run(server, test_shared(Raise::Activate).0, cmd_rx).await;
                 let _ = done_tx.send(());
             })
         });
-        assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(()));
+        assert_eq!(done_rx.recv_timeout(CEILING), Ok(()));
+    }
+
+    #[test]
+    fn a_change_signals_only_what_it_changed() {
+        let (shared, _msgs) = test_shared(Raise::Activate);
+        let first = lock(&shared.state).shown.clone();
+        let tip = Shown { tip: "Volume: 40%".into(), ..first.clone() };
+        let nodes = Shown { nodes: vec![Node::row(3, "Open")], ..tip.clone() };
+        let icon = Shown { icon: Icon::Name("audio-volume-low".into()), ..nodes.clone() };
+        let badge = vec![(8, vec![1; 256])].into();
+        let badged =
+            Shown { icon: Icon::Badged(Box::new(icon.icon.clone()), badge), ..icon.clone() };
+        let active = Shown { active: true, ..badged.clone() };
+        let (commands, cmd_rx) = async_channel::unbounded();
+        for shown in [first, tip, nodes, icon, badged, active] {
+            commands.send_blocking(Cmd::Set(shown)).unwrap();
+        }
+        let sent: Vec<(String, Option<u32>)> = zbus::block_on(async {
+            let (server, client) = peers().await;
+            serve_to(&server, &client, ITEM_PATH, Item(shared.clone())).await;
+            serve_to(&server, &client, MENU_PATH, Menu(shared.clone())).await;
+            let signals = zbus::MessageStream::from(&client).filter_map(|m| async move {
+                let m = m.ok()?;
+                let member = m.header().member()?.to_string();
+                let signal = m.message_type() == zbus::message::Type::Signal;
+                let revision = m.body().deserialize::<(u32, i32)>().ok().map(|b| b.0);
+                signal.then_some((member, revision))
+            });
+            let six = signals.take(6).collect();
+            let running = async {
+                run(server, shared, cmd_rx).await;
+                Vec::new()
+            };
+            let (six, running) = (std::pin::pin!(six), std::pin::pin!(running));
+            futures_util::future::select(six, running).await.factor_first().0
+        });
+        let signal = |member: &str| (member.to_string(), None);
+        assert_eq!(
+            sent,
+            [
+                signal("NewToolTip"),
+                ("LayoutUpdated".into(), Some(2)),
+                signal("NewIcon"),
+                signal("NewIcon"),
+                signal("NewOverlayIcon"),
+                signal("NewStatus"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_start_opens_what_the_running_copy_raises() {
+        let bus = bus_with_no_services();
+        let (shared, msgs) = test_shared(Raise::MenuRow(7));
+        zbus::block_on(async {
+            let running = connect(&bus.1).await;
+            serve(&running, ITEM_PATH, Handoffs(shared.clone())).await;
+            serve(&running, MENU_PATH, Menu(shared.clone())).await;
+            running.request_name(shared.config.bus_name).await.unwrap();
+            activate_existing(&connect(&bus.1).await, &test_config(Raise::MenuRow(9))).await;
+        });
+        assert_eq!(msgs.try_iter().collect::<Vec<_>>(), [Msg::Clicked(7)]);
+        assert_eq!(*lock(&shared.token), Some(Handoff::from_env()));
     }
 
     fn sent(h: &Handoff) -> HashMap<String, OwnedVariant> {
@@ -1526,13 +1590,15 @@ mod tests {
 
     #[test]
     fn a_second_instances_key_mark_waits_for_the_raise_and_a_pointer_token_drops_it() {
-        let token = Token::default();
+        let shared = test_shared(Raise::Activate).0;
+        let token = shared.token.clone();
         let handle = TrayHandle { commands: async_channel::unbounded().0, token: token.clone() };
+        let handoffs = Handoffs(shared);
         let by_key = Handoff { token: Some("t-key".into()), by_key: true };
-        Handoffs(token.clone(), test_shared().state).provide_platform_data(sent(&by_key));
+        handoffs.provide_platform_data(sent(&by_key));
         assert_eq!(handle.take_handoff(), Some(by_key.clone()));
         assert_eq!(handle.take_handoff(), None, "taken once");
-        Handoffs(token.clone(), test_shared().state).provide_platform_data(sent(&by_key));
+        handoffs.provide_platform_data(sent(&by_key));
         hand_token(&token, "t-click".into());
         assert_eq!(
             handle.take_handoff(),
