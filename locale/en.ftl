@@ -183,7 +183,8 @@ desk-widget-graph = &Graph
 desk-widget-remove = &Remove
 desk-widgets-pane = Desktop widgets
 
-## Calendar
+##
+
 desk-calendar-window = Calendar
 
 ## Start menu places
@@ -197,8 +198,6 @@ start-tip-run = Opens a program, folder, document or web site by its name.
 start-tip-help = Opens the Reprise project page.
 start-tip-on-desktop = The desktop already holds a copy of this program.
 start-tip-no-packagekit = Uninstalling a program from the system's packages needs PackageKit.
-
-## Place context menu
 
 ## Program context menu
 start-open-location = Open f&ile location
@@ -310,8 +309,6 @@ bar-menu-show-desktop = &Show the Desktop
 bar-menu-task-manager = Tas&k Manager
 bar-menu-lock-taskbar = &Lock the Taskbar
 bar-menu-quick-launch = &Quick Launch
-
-## Start button menu
 
 ## Quick Launch button menu
 bar-quick-delete = &Delete
@@ -538,7 +535,8 @@ dlg-high-contrast-login-off-text =
     Turn off High Contrast?
     To leave it on, click No.
 
-## End Program
+##
+
 dlg-end-program-title = End Program - { $program }
 dlg-end-program-text =
     This program has stopped responding.
@@ -687,7 +685,8 @@ prompt-notice-own-input = Use this computer's own mouse or keyboard.
 osd-layout-access = Keyboard layout: { $name }
 media-brightness = Brightness
 
-## Screen reader
+##
+
 screen-reader-on = Screen reader on
 screen-reader-off = Screen reader off
 screen-reader-missing = No screen reader installed
@@ -696,7 +695,8 @@ screen-reader-failed = The screen reader did not start
 ## Keyboard layout menu
 layout-menu-settings = &Settings...
 
-## Night light
+##
+
 night-light-off = Off
 night-light-panel-paused = Paused until { $time }
 night-light-panel-until = until { $time }

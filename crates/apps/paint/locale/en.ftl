@@ -202,7 +202,8 @@ status-saving = Saving the picture...
 status-applying = Applying the effect...
 status-resizing = Resizing the picture...
 
-## Attributes
+##
+
 title-attributes = Attributes
 attr-width = &Width:
 attr-height = &Height:

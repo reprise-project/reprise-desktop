@@ -566,20 +566,18 @@ welcome-skip = S&kip
 ## An account picture picker
 userpicture-browse = &Browse...
 
-## addressbar
+##
+
 addressbar-address = Address
 addressbar-go = Go
 
-## breadcrumb
 breadcrumb-overflow = Earlier Locations
 breadcrumb-chevron = Folders in { $name }
 breadcrumb-history = Previous Locations
 breadcrumb-refresh = Refresh
 
-## calendar
 calendar-settings = Date and Time settings...
 
-## browsefolder
 # $expander is what the tree draws on a folder with folders inside: box (a plus sign) or arrow
 browsefolder-hint = { $expander ->
         [arrow] Click a folder to see the folders inside.
@@ -587,7 +585,6 @@ browsefolder-hint = { $expander ->
     }
 browsefolder-new-folder-label = &Make New Folder
 
-## fingerprints
 fingerprints-about = Your fingerprints can unlock the screen and answer administrator password prompts in place of your password.
 fingerprints-looking = Looking for a fingerprint reader...
 fingerprints-no-service = Fingerprints need fprintd, which isn't installed on this computer.
@@ -598,28 +595,22 @@ fingerprints-none-added = You haven't added a fingerprint yet. Click Add to add 
 fingerprints-all-added = All ten fingers are added. Delete one to add it again.
 fingerprints-not-yours = Each user adds their own fingerprints. You can only change yours.
 
-## displaypanel
 displaypanel-settings = Settings...
 displaypanel-night-light = Night light
 
-## favorites
 favorites-add-title = Add Favorite
 favorites-organize-title = Organize Favorites
 
-## fontsample
 fontsample-pangram = The quick brown fox jumps over the lazy dog. 1234567890
 
-## filesheet
 filesheet-calculating = Calculating...
 filesheet-name-field = Name
 
-## netconnect
 netconnect-connect-title = Connect to Server
 netconnect-login-title = Connect As
 netconnect-connect-message = Type the address of a shared folder or a server, for example smb://server/share or sftp://user@server/folder.
 netconnect-wrong = The user name or password is not correct.
 
-## remotepassword
 remotepassword-title = Remote Desktop password
 remotepassword-has-one = You have a Remote Desktop password. Clients that use Network Level Authentication log on with it.
 remotepassword-has-none = You have no Remote Desktop password. Clients log on with your login password over TLS.
@@ -631,15 +622,12 @@ remotepassword-root = The root account can't log on remotely, so it has no Remot
 remotepassword-not-in-group = You can't set a Remote Desktop password because you aren't in the { $group } group. An administrator can add you.
 remotepassword-too-short = Your Remote Desktop password may be too short to be safe. Change it to a longer one.
 
-## trayflyout
 trayflyout-link = Customize...
 
-## searchfield
 searchfield-cue = Search
 searchfield-cue-in = Search { $name }
 searchfield-clear = Clear
 
-## navbuttons
 navbuttons-bar = Navigation
 navbuttons-recent = Recent Pages
 # $place is the folder Back goes to.
@@ -647,15 +635,12 @@ navbuttons-back-to = Back to { $place }
 # $place is the folder Forward goes to.
 navbuttons-forward-to = Forward to { $place }
 
-## navrow
 navrow-splitter = Resize the search box
 
-## cliphistory
 cliphistory-empty = Nothing has been copied yet.
 cliphistory-filter = Filter
 cliphistory-list = Clipboard items
 
-## emojipicker
 emojipicker-no-match = No emoji match.
 emojipicker-tabs = Categories
 emojipicker-search = Search emoji
@@ -671,7 +656,6 @@ emojipicker-tab-objects = Objects
 emojipicker-tab-symbols = Symbols
 emojipicker-tab-flags = Flags
 
-## notifyhistory
 notifyhistory-dnd-label = Do not disturb
 notifyhistory-clear-label = Clear All
 notifyhistory-group-clear-label = Clear
@@ -680,7 +664,6 @@ notifyhistory-list = Notifications
 notifyhistory-replied-label = Replied
 notifyhistory-no-app = Other
 
-## openwith
 openwith-title = Open With
 # $target is what the program is for: opening a link (a web address) or a file, or starting at log on.
 openwith-prompt = { $target ->
@@ -707,36 +690,28 @@ openwith-always = { $target ->
        *[file] &Always use the selected program to open this kind of file
     }
 
-## newshortcut
 newshortcut-title = Create Shortcut
 
-## attrs
 attrs-attr-intro = You have chosen to make the following attribute changes:
 attrs-attr-question = Do you want to apply this change to this folder only, or do you want to apply it to all subfolders and files as well?
 attrs-set-attr-question = Do you want to apply this change to the selected items only, or do you want to apply it to all subfolders and files as well?
 
-## locationprompt
 locationprompt-title = Location
 locationprompt-detail-text = A remembered choice can be forgotten on the Privacy page of Reprise Settings.
 
-## osd
 osd-not-adjustable = Not adjustable
 
-## access
 access-attention = Wants attention
 access-quick-more-name = Show more Quick Launch buttons
 
-## tooltip
 tooltip-notify-more-name = More actions
 
-## launcher
 launcher-windows-heading = Windows
 launcher-programs-heading = Programs
 launcher-settings-heading = Settings
 # What a screen reader calls the list of matches under the search field.
 launcher-results = Results
 
-## replacebox
 # $files is what becomes of the files that both folders have: a question follows for each ("asked"), for each but those found to be the same ("asked-unless-same"), or for none, as an answer was given for all files ("answered"), or only for those that would not go to the Recycle Bin ("answered-unless-gone"). In the two "answered-unless-same" ones the user chose to skip the files that are the same. "replaced" is a folder in a zip, where no question follows and no Recycle Bin keeps the old file, so Undo ends there. A restore has none of those three.
 replacebox-merge-text = { $op ->
     [restore] { $files ->
@@ -756,18 +731,15 @@ replacebox-merge-text = { $op ->
     }
 }
 
-## traycustomize
 traycustomize-all-icons = &Always show all icons and notifications on the taskbar
 traycustomize-current = Current Items
 traycustomize-past = Past Items
 
-## mixer
 mixer-balance = Balance:
 mixer-volume = Volume:
 mixer-advanced = Advanced
 mixer-default = Default
 
-## volumepopup
 volumepopup-volume = Volume
 # A volume slider's level, drawn under it and read as its value.
 volumepopup-level = { NUMBER($percent, useGrouping: "false") }%
@@ -777,7 +749,6 @@ volumepopup-now-playing = Now Playing
 volumepopup-settings = Sound settings...
 volumepopup-no-device = No audio device
 
-## startpanel
 startpanel-all-programs = All Programs
 startpanel-power-log-off = Log off
 startpanel-power-lock = Lock
@@ -787,10 +758,8 @@ startpanel-search-cue = Search programs and files
 startpanel-user-accounts = User Accounts
 startpanel-see-more = See more results
 
-## colorbutton
 colorbutton-other-label = &Other...
 
-## sample
 sample-message = Message Text
 sample-message-title = Message Box
 sample-inactive-window = Inactive Window
@@ -884,7 +853,8 @@ batchrename-date-modified = Use the date m&odified (2024-07-15 20.05.00)
 batchrename-keep-extensions = Keep &extensions
 batchrename-preview = &Preview:
 
-## binsheet
+##
+
 binsheet-do-not-move-files-to-the =
     Do not move files to the &Recycle Bin.
     Remove files immediately when deleted
@@ -899,7 +869,6 @@ binsheet-space-reserved = Space reserved:
 binsheet-maximum-size-of-recycle-bin-percent = &Maximum size of Recycle Bin (percent of drive)
 binsheet-global = Global
 
-## filesheet-attrs
 filesheet-attrs-choose-the-settings-you-want-for = Choose the settings you want for the selected items
 filesheet-attrs-archive-and-index-attributes = Archive and Index attributes
 filesheet-attrs-compress-or-encrypt-attributes = Compress or Encrypt attributes
@@ -911,7 +880,6 @@ filesheet-attrs-apply-changes-to-this-folder-subfolders = Apply changes to this 
 filesheet-attrs-apply-changes-to-the-selected-items = Apply changes to the selected items only
 filesheet-attrs-apply-changes-to-the-selected-items-2 = Apply changes to the selected items, subfolders and files
 
-## filesheet-bin
 filesheet-bin-origin = Origin:
 filesheet-bin-deleted = Deleted:
 filesheet-bin-attributes = Attributes
@@ -920,7 +888,6 @@ filesheet-bin-compressed = Co&mpressed
 filesheet-bin-encrypt-contents = &Encrypt contents
 filesheet-bin-restore = Restore
 
-## filesheet-drive
 filesheet-drive-file-system = File system:
 filesheet-drive-used-space = Used space:
 filesheet-drive-free-space = Free space:
@@ -928,7 +895,6 @@ filesheet-drive-capacity = Capacity:
 filesheet-drive-device = Device:
 filesheet-drive-eject = &Eject
 
-## filesheet-checksums
 filesheet-checksums-sha256 = SHA-256:
 filesheet-checksums-md5 = MD5:
 # The SHA-256 sum's Copy button is edit-copy; this one takes another access key.
@@ -936,7 +902,6 @@ filesheet-checksums-copy-md5 = Co&py
 filesheet-checksums-calculate = C&alculate
 filesheet-checksums-compare-with = Co&mpare with:
 
-## filesheet-customize
 filesheet-customize-what-kind-of-folder-do-you = What kind of folder do you want?
 filesheet-customize-use-this-folder-type-as-a = Use this folder type as a &template:
 filesheet-customize-also-apply-this-template-to-all = Also apply this template to all &subfolders
@@ -955,7 +920,6 @@ filesheet-customize-look-for-icons-in-this-file = &Look for icons in this file:
 iconlist-picture-from-a-file = Picture from a file
 filesheet-customize-select-an-icon-from-the-list = &Select an icon from the list below:
 
-## filesheet-general
 filesheet-general-type = Type:
 filesheet-general-type-of-file = Type of file:
 filesheet-general-description = Description:
@@ -978,7 +942,6 @@ filesheet-general-allow-inside = Also &for everything inside
 filesheet-general-executable = &Executable
 filesheet-general-hidden-items-show-with-view-hidden = Hidden items show with View > Hidden Items.
 
-## filesheet-inert
 filesheet-inert-local-sharing-and-security = Local sharing and security
 filesheet-inert-no-folder-is-shared = Reprise does not share folders between users.
 # "General" is the sheet's first tab.
@@ -1005,7 +968,6 @@ filesheet-inert-input-settings = Input settings
 filesheet-inert-turn-off-advanced-text-services-for = Turn off advanced text services for this program
 filesheet-inert-learn-more-about-program-compatibility = Learn more about program compatibility.
 
-## filesheet-links
 filesheet-links-normal-window = Normal window
 filesheet-links-minimized = Minimized
 filesheet-links-maximized = Maximized
@@ -1020,7 +982,6 @@ filesheet-links-change-icon = &Change Icon...
 filesheet-links-visits = Visits:
 filesheet-links-unknown = Unknown
 
-## filesheet-summary
 filesheet-summary-title = &Title:
 filesheet-summary-subject = &Subject:
 filesheet-summary-category = &Category:
@@ -1033,10 +994,8 @@ filesheet-summary-advanced = Ad&vanced >>
 filesheet-summary-there-are-no-summary-properties-in = There are no summary properties in common among the selected
 filesheet-summary-simple = << &Simple
 
-## filesheet
 filesheet-general = General
 
-## folderopts
 folderopts-browse-folders = Browse folders
 folderopts-open-each-folder-in-the-same = Open each folder in the s&ame window
 folderopts-open-each-folder-in-its-own = Open each folder in its o&wn window
@@ -1052,7 +1011,6 @@ folderopts-do-not-cache-thumbnails = Do not cache &thumbnails
 folderopts-types-about = The program that opens each type of file is picked in Default Programs.
 folderopts-default-programs = Default &Programs...
 
-## importsheet
 importsheet-changes = Changes
 importsheet-list = Settings found
 importsheet-shortcuts = Shortcuts: set them on the Shortcuts page in Settings
@@ -1065,7 +1023,6 @@ importsheet-import-from = Import &from:
 importsheet-import = &Import
 importsheet-imported = Imported
 
-## traycustomize
 traycustomize-name = Name
 traycustomize-behavior = Behavior
 traycustomize-icons = Icons
@@ -1099,13 +1056,13 @@ traycustomize-prompt-system = Select an icon, then turn it on or off:
 traycustomize-on = On
 traycustomize-off = Off
 
-## systemicon
+##
+
 systemicon-clock = Clock
 systemicon-network = Network
 systemicon-power = Power
 systemicon-layout = Keyboard Layout
 
-## filesheet-summary
 filesheet-summary-author = A&uthor:
 
 ## filesheet tabs
@@ -1135,10 +1092,10 @@ filesheet-attrs-index =
     } to be &indexed for fast searching
 filesheet-attrs-subfolders-asked = When you apply these changes you will be asked whether they should reach all subfolders and files as well.
 
-## classic-taskbar
+##
+
 classic-taskbar-start = Start
 
-## arrange
 arrange-monitor-arrangement = Display arrangement
 
 ## A view's column picker: Task Manager's Select Columns, Explorer's Choose Details
@@ -1146,35 +1103,30 @@ columnpick-move-up = Move &Up
 columnpick-move-down = Move &Down
 columnpick-width = &Width of selected column (in pixels):
 
-## favorites
+##
+
 favorites-favorites-shared-with-gtk-programs-file = &Favorites, shared with GTK programs' file dialogs:
 favorites-move-down = Move Do&wn
 favorites-name = &Name:
 favorites-rename = &Rename
 favorites-address = Address:
 
-## fontview
 fontview-face = &Face:
 fontview-this-file-is-not-a-font = This file is not a font Reprise can read.
 
-## locationprompt
 locationprompt-remember-my-choice-for-this-program = &Remember my choice for this program
 locationprompt-allow = &Allow
 locationprompt-deny = &Deny
 
-## mixer
 mixer-output = Output
 
-## namebox
 namebox-name = &Name:
 
-## netconnect
 netconnect-address = &Address:
 netconnect-user-name = &User name:
 netconnect-domain = &Domain:
 netconnect-password = &Password:
 
-## newshortcut
 newshortcut-type-the-location-of-the-item = Type the &location of the item, or a command:
 newshortcut-or-pick-a-program = Or pick a &program:
 newshortcut-what-do-you-want-the-shortcut = What do you want the shortcut to open?
@@ -1186,30 +1138,21 @@ newshortcut-name-has-a-slash = A name cannot contain a slash (/).
 newshortcut-name-is-dots = A name cannot be . or .. alone.
 newshortcut-name-too-long = This name is too long for a file name.
 
-## openwith
 # Before the name of a file, or the address of a link.
 openwith-file = { $target ->
         [link] Link:
        *[file] File:
     }
 
-## osd
-
-## pagelist
 pagelist-pages = Pages
 
-## propsheet
 # Under the name of a page list row that starts a program of its own, while the keyboard rests on it.
 propsheet-link-hint = Press { $enter } to open this program.
 # In place of propsheet-link-hint once a click or Enter on the row started the program.
 propsheet-link-opened = This program opened in its own window.
 
-## palette
 palette-colors = Colors
 
-## remotepassword
-
-## replacebox
 replacebox-would-you-like-to-replace-the = { $op ->
     [restore] Would you like to move the existing file to the Recycle Bin and replace it
    *[put] Would you like to replace the existing file
@@ -1218,34 +1161,25 @@ replacebox-with-this-one = with this one?
 # Under the question, where the existing file does not go to a Recycle Bin: its drive has none, or one too small for it and the others replaced with it, or too little room to keep it, or it is in a zip.
 replacebox-for-good = The existing file is deleted permanently. This and earlier actions cannot be undone.
 
-## The window switchers (Alt+Tab's panel and the 3D stack)
-
-## tabstrip
 tabstrip-close-tab = Close Tab
 tabstrip-new-tab = New Tab
 tabstrip-new-tab-menu = New Tab Menu
 tabstrip-scroll-back = Scroll Tabs Left
 tabstrip-scroll-forward = Scroll Tabs Right
 
-## toolbox
 toolbox-tools = Tools
 
-## peakmeter
 # A peak meter beside a volume slider, for screen readers.
 peakmeter-level = Level
 
-## volumepopup-access_tree
 volumepopup-access_tree-input = Input
 
-## wizard
 wizard-back = < &Back
 wizard-finish = Finish
 wizard-next = &Next >
 
-## startpanel-access
 startpanel-access-start-menu = Start Menu
 
-## taskbar-access
 taskbar-access-start = Start
 taskbar-access-quick-launch = Quick Launch
 taskbar-access-running-applications = Running Applications
@@ -1256,7 +1190,6 @@ taskbar-access-notification-area = Notification Area
 taskbar-access-network-speed = Network speed
 taskbar-access-show-desktop = Show desktop
 
-## remotepassword
 remotepassword-no-manager = Reprise's login manager isn't running. Remote Desktop passwords need it.
 remotepassword-not-yours = Each user sets their own Remote Desktop password. You can only change yours.
 
@@ -1712,7 +1645,8 @@ thunderbolt-device = Thunderbolt device
 ## What a reader adds to a push button with the administrator shield
 shield-button-description = Needs an administrator's password
 
-## addfinger
+##
+
 addfinger-title = Add a Fingerprint
 addfinger-pick = Pick the finger to add. The fingers you've already added are greyed.
 addfinger-waiting = Waiting for the fingerprint reader...
@@ -1782,7 +1716,6 @@ finger-name-mid =
        *[right-little-finger] right little finger
     }
 
-## detailspane
 detailspane-name = Details pane
 # name ends with its own colon ("Size:"); value is its value ("4.2 KB").
 detailspane-fact = { $name } { $value }

@@ -235,7 +235,8 @@ queue-status =
     }
 queue-close = &Close
 
-## Tray
+##
+
 tray-could-not-print = { $name } could not be printed
 tray-could-not-print-many = { NUMBER($count, useGrouping: "false") } documents could not be printed
 tray-printing = Printing { $name }

@@ -74,7 +74,8 @@ open-button = &Open
 filter-pictures = All Pictures ({ $globs })
 filter-all = All Files (*.*)
 
-## Save As
+##
+
 title-save-as = Save As
 save-button = &Save
 replace = { $path } already exists.

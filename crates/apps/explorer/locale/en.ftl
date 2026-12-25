@@ -1,6 +1,5 @@
 # Explorer. An & marks the next letter as the access key.
 
-## menu
 # The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
 menu-undo-row-undo-kind = { $kind ->
     [move] &Undo Move
@@ -205,7 +204,6 @@ menu-drop-move-here = &Move Here
 menu-drop-create-shortcuts-here = Create &Shortcuts Here
 menu-drop-cancel = C&ancel
 
-## pane
 pane-tasks-system-tasks = System Tasks
 pane-tasks-view-system-information = View system information
 pane-tasks-add-or-remove-programs = Add or remove programs
@@ -243,7 +241,6 @@ pane-other-places-other-places = Other Places
 pane-pinned-pinned = Pinned
 pane-build-taskpane-details = Details
 
-## place
 place-title-desktop = Desktop
 place-title-documents = Documents
 place-title-computer = Computer
@@ -259,7 +256,6 @@ place-build-computer-devices-with-removable-storage = Devices with Removable Sto
 place-build-computer-portable-devices = Portable Devices
 place-build-computer-network-locations = Network Locations
 
-## volumes
 volumes-mount-and-open-could-not-open-name = Could not open { $name }
 volumes-unlock-event-removable-disk = Removable Disk
 volumes-unlocked-could-not-open-name = Could not open { $name }
@@ -300,7 +296,8 @@ gio-problem-no-folder = '{ $name }' is mounted, but gvfs gives it no folder.
 # $detail is the file system's own error text
 gio-problem-other = Something went wrong with '{ $name }' ({ $detail }).
 
-## dialogs
+##
+
 dialogs-failed-buttons-skip = &Skip
 dialogs-failed-buttons-skip-all = Skip &All
 dialogs-failed-buttons-retry = &Retry
@@ -321,11 +318,9 @@ browse = Browse
 launcher-allow-failed-title = Allow Launching
 launcher-allow-failed = Cannot allow { $name } to launch: { $error }
 
-## folder-options
 folder-options-title-folder-options = Folder Options
 folder-options-save-folders-cannot-save-the-folder-options-in = Cannot save the folder options in config.toml: { $e }
 
-## rename
 rename-begin-rename-rename = Rename
 rename-to-rename = Rename
 rename-done-rename = Rename
@@ -381,7 +376,8 @@ open-many-unmounted =
        *[other] { NUMBER($count, useGrouping: "false") } drives are not mounted, so they were not opened. Open each alone to mount it.
     }
 
-## browse
+##
+
 browse-rename-error-title-error-renaming-file-or-folder = Error Renaming File or Folder
 browse-make-error-title-error-creating-folder = Error Creating Folder
 browse-prompt-move = Move
@@ -392,7 +388,6 @@ new-folder-name = New Folder
 browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
-## fileops
 fileops-delete-title-error-deleting-file-or-folder = Error Deleting File or Folder
 fileops-write-pasted-paste = Paste
 fileops-write-pasted-the-pasted-picture = the pasted picture
@@ -467,7 +462,6 @@ redo-failed-title = Error Redoing File Operation
 undo-failed = Cannot undo: { $e }.
 redo-failed = Cannot redo: { $e }.
 
-## copy
 copy-holds-off-copying-files = Copying files
 copy-holds-off-moving-files = Moving files
 copy-holds-off-deleting-files = Deleting files
@@ -484,17 +478,14 @@ copy-holds-off-password = { $doing ->
    *[add] Adding a password
 }
 
-## shares
 shares-login-title-connect-to-host = Connect to { $host }
 shares-connect-answered-that-is-not-a-server-address = That is not a server address. Start it with smb://, sftp://, ftp:// or dav://.
 shares-connect-answered-connecting = Connecting...
 
-## chrome
 chrome-build-toolbar-back = Back
 folders = Folders
 chrome-crumb-menu-empty = (Empty)
 
-## removing
 removing-poll-removal-error-restoring-file-or-folder = Error Restoring File or Folder
 removing-poll-removal-cannot-restore-name-error = Cannot restore { $name }: { $error }
 removing-poll-removal-error-changing-permissions = Error Changing Permissions
@@ -510,18 +501,15 @@ removing-poll-removal-error-deleting-file-or-folder = Error Deleting File or Fol
 removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recycle Bin: { $error }
 removing-poll-removal-cannot-delete-name-error = Cannot delete { $name }: { $error }
 
-## new-shortcut
 open = Open
 new-shortcut-answered-all-files = All Files
 new-shortcut-write-shortcut-a-shortcut-cannot-hold-that-name = A shortcut cannot hold that name or location.
 new-shortcut-write-shortcut-new-shortcut = New Shortcut
 new-shortcut-write-shortcut-the-shortcut = the shortcut
 
-## bin-props
 bin-props-title-recycle-bin-properties = Recycle Bin Properties
 bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings = Cannot save the Recycle Bin settings in config.toml: { $e }
 
-## status
 status-panels-objects-selected =
     { $selected ->
         [one] { NUMBER($selected, useGrouping: "false") } object selected
@@ -541,14 +529,12 @@ status-folder-tip-text-denied = Access is denied
 status-folder-tip-text-folders = Folders
 status-folder-tip-text-files = Files
 
-## send-to
 send-to-send-not-responding-send-to = Send To
 send-to-mail-recipient = Mail Recipient
 send-to-mail-no-xdg-email = Reprise sends files by mail through xdg-email, which is not installed. Install xdg-utils, then try again.
 send-to-mail-no-program = No mail program is set. Choose one in Default Programs, then try again.
 send-to-mail-web-browser = The default mail program, { $name }, is a web browser, which cannot attach files. Choose a mail program in Default Programs, then try again.
 
-## drag
 # The box after a drop from another program (a browser, say) that brought nothing to put in the folder.
 drag-brought-nothing-title = Drop
 drag-brought-nothing =
@@ -558,23 +544,18 @@ drag-brought-nothing =
 drag-write-links-cannot-create-name-e = Cannot create { $name }: { $e }
 drag-write-links-cannot-create-name-every-name-is = Cannot create { $name }: every name is taken
 
-## checksums
 checksums-start-checksums-cannot-calculate-the-checksums-e = Cannot calculate the checksums: { $e }
 checksums-take-checksums-cannot-read-the-file-e = Cannot read the file: { $e }
 
-## folder-tree
 folder-tree-favorites = Favorites
 
-## favorites
 favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e = 
     Explorer cannot save your Favorites.
     
     { $e }
 
-## extracting
 extracting-to-clipboard = Clipboard
 
-## props
 props-properties-properties = Properties
 props-open-properties-properties = Properties
 props-open-path-properties-properties = Properties
@@ -604,9 +585,6 @@ props-write-props-rename = Rename
 props-attrs-written-properties = Properties
 props-finish-props-properties = Properties
 
-## explorer
-
-## manual
 shares-connecting-to-host = Connecting to { $host }...
 shares-problem-disconnecting = Problem Disconnecting { $name }
 shares-disconnect-title = Disconnect { $name }
@@ -751,7 +729,8 @@ archive-copy-failed = Cannot open { $name } from the compressed folder: { $why }
 archive-runs = { $name } is a program, and programs do not run from inside a compressed folder. Extract the folder first, then run it from there.
 archive-copy-out-failed = Cannot copy from { $name }: { $why }
 
-## props_picture.rs
+##
+
 props-picture-all-pictures = All Pictures ({ $globs })
 props-picture-all-files = All Files (*.*)
 # The file picked in Change Icon's Browse... for a shortcut is not a picture.

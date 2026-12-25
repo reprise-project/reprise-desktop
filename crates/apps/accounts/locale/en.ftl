@@ -1,6 +1,5 @@
 # User Accounts: the list, the property sheet and the dialogs.
 
-## Add Account
 add-account-intro =
     Type the person's name. The user name is what they
     log on with; it cannot be changed later.
