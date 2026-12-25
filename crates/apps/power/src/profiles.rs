@@ -8,11 +8,9 @@ use zbus::{Connection, Proxy};
 use reprisebus::follow::{self, Feed, Run, follow};
 use reprisebus::{Changed, On, PROPERTIES, Props, prop, props};
 
-/// Current first; older daemons own only the second. Each name is also the interface at its path.
-const DAEMONS: [(&str, &str); 2] = [
-    ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
-    ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
-];
+/// Also the interface at [`PATH`].
+const NAME: &str = "org.freedesktop.UPower.PowerProfiles";
+const PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 
 pub const SAVER: &str = "power-saver";
 
@@ -45,39 +43,34 @@ fn fold(props: &Props, owner: &str) -> Profiles {
     Profiles { available, active, owner: owner.into() }
 }
 
-async fn find(conn: &Connection) -> Option<(&'static str, &'static str, Props)> {
-    for (name, path) in DAEMONS {
-        if let Ok(all) = props(conn, name, path, name).await {
-            return Some((name, path, all));
-        }
-    }
-    None
+async fn all_props(conn: &Connection) -> zbus::Result<Props> {
+    props(conn, NAME, PATH, NAME).await
 }
 
 async fn run(feed: &mut Feed<Profiles>) -> Run {
     let Ok(conn) = Connection::system().await else {
         return feed.unavailable();
     };
-    let Some((name, path, mut store)) = find(&conn).await else {
+    let Ok(mut store) = all_props(&conn).await else {
         feed.unavailable_because(format_args!(
             "power-profiles-daemon is not answering; no profiles to show"
         ));
-        return follow::until_owned(&conn, &DAEMONS.map(|(name, _)| name)).await;
+        return follow::until_owned(&conn, NAME).await;
     };
-    let on = On::signal(path, PROPERTIES, "PropertiesChanged");
-    let mut signals = reprisebus::signals(&conn, name, &[on]).await;
+    let on = On::signal(PATH, PROPERTIES, "PropertiesChanged");
+    let mut signals = reprisebus::signals(&conn, NAME, &[on]).await;
     // Read again after subscribing, so a change in between is not lost.
-    if let Ok(all) = props(&conn, name, path, name).await {
+    if let Ok(all) = all_props(&conn).await {
         store = all;
     }
-    let owner = reprisebus::name_owner(&conn, name).await.unwrap_or_default();
+    let owner = reprisebus::name_owner(&conn, NAME).await.unwrap_or_default();
     feed.send(fold(&store, &owner));
     while let Some(signal) = signals.next().await {
         match signal {
             reprisebus::Signal::Message(m) => match Changed::of(&m) {
                 Some(c) if c.gone.is_empty() => store.extend(c.props),
                 _ => {
-                    if let Ok(all) = props(&conn, name, path, name).await {
+                    if let Ok(all) = all_props(&conn).await {
                         store = all;
                     }
                 }
@@ -145,18 +138,18 @@ async fn switch(conn: zbus::Result<Connection>, pick: Pick) -> Result<(), (Strin
             return Err((tr!("profile-no-answer"), pick.before));
         }
     };
-    let Some((name, path, _)) = find(&conn).await else {
+    if all_props(&conn).await.is_err() {
         return Err((tr!("profile-no-answer"), pick.before));
-    };
+    }
     let value = zbus::Variant::from(pick.profile.as_str());
-    let body = (name, "ActiveProfile", value);
-    let Err(e) = conn.call_method(Some(name), path, Some(PROPERTIES), "Set", &body).await else {
+    let body = (NAME, "ActiveProfile", value);
+    let Err(e) = conn.call_method(Some(NAME), PATH, Some(PROPERTIES), "Set", &body).await else {
         return Ok(());
     };
     log::warn!("power-profiles-daemon refused {}: {e}", pick.profile);
-    let state = match props(&conn, name, path, name).await {
+    let state = match all_props(&conn).await {
         Ok(all) => {
-            let owner = reprisebus::name_owner(&conn, name).await;
+            let owner = reprisebus::name_owner(&conn, NAME).await;
             fold(&all, &owner.unwrap_or_default())
         }
         Err(_) => pick.before,
@@ -218,8 +211,7 @@ impl Hold {
 
 async fn take_hold() -> Option<(Proxy<'static>, u32)> {
     let conn = Connection::system().await.ok()?;
-    let (name, path, _) = find(&conn).await?;
-    let daemon: Proxy<'static> = Proxy::new(&conn, name, path, name).await.ok()?;
+    let daemon: Proxy<'static> = Proxy::new(&conn, NAME, PATH, NAME).await.ok()?;
     let cookie = daemon
         .call_method("HoldProfile", &(SAVER, "Low battery", "reprise.power"))
         .await
@@ -323,9 +315,8 @@ mod tests {
         let (set, gate) = (Arc::default(), Arc::default());
         let (asked, asks) = std::sync::mpsc::channel();
         let served = Daemon { set: Arc::clone(&set), asked, gate: Arc::clone(&gate) };
-        let (name, path) = DAEMONS[0];
-        reprisebus::wait(testbus::serve(&daemon, path, served));
-        reprisebus::wait(daemon.request_name(name)).unwrap();
+        reprisebus::wait(testbus::serve(&daemon, PATH, served));
+        reprisebus::wait(daemon.request_name(NAME)).unwrap();
         let (tx, _states) = std::sync::mpsc::channel();
         let setter = Setter::start(move || Ok(me.clone()), tx, repriseapp::Waker::noop());
         let pick = |p: &str| assert!(setter.set(p.into(), Profiles::default()));

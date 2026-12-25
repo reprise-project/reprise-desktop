@@ -401,16 +401,10 @@ async fn accept(l: UnixListener, kind: Listener, s: Rc<Server>) {
     }
 }
 
-/// The pid to look up for `stream`'s peer, with its pidfd when the kernel gives one.
-fn peer_process(stream: &UnixStream) -> Option<(u32, Option<OwnedFd>)> {
-    match reprisebus::pidfd::peer(stream) {
-        Ok(fd) => Some((reprisebus::pidfd::pid_of(&fd).ok()??, Some(fd))),
-        Err(e) if e.raw_os_error() == Some(libc::ENOPROTOOPT) => {
-            let pid = stream.peer_cred().ok()?.pid()?;
-            Some((u32::try_from(pid).ok()?, None))
-        }
-        Err(_) => None,
-    }
+/// None when the peer is gone.
+fn peer_process(stream: &UnixStream) -> Option<(u32, OwnedFd)> {
+    let fd = reprisebus::pidfd::peer(stream).ok()?;
+    Some((reprisebus::pidfd::pid_of(&fd).ok()??, fd))
 }
 
 /// Checks the peer and starts its reader; a refused peer's stream is dropped, closing it.
@@ -420,7 +414,7 @@ async fn admit(stream: UnixStream, uid: u32, kind: Listener, s: &Rc<Server>) -> 
     };
     let session = (s.session_of)(pid).await;
     // A peer that exited during the lookup may have left its pid to another process.
-    let session = session.filter(|_| fd.as_ref().is_none_or(pidfd::alive));
+    let session = session.filter(|_| pidfd::alive(&fd));
     match kind {
         Listener::Greeter => admit_greeter(stream, uid, session, s).await,
         Listener::Session => admit_session(stream, uid, session, s),

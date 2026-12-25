@@ -4,7 +4,7 @@
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use futures_util::stream::{SelectAll, StreamExt};
+use futures_util::stream::{BoxStream, StreamExt};
 
 pub const RETRY_MIN: Duration = Duration::from_secs(2);
 pub const RETRY_MAX: Duration = Duration::from_secs(60);
@@ -97,39 +97,25 @@ pub fn follow<T: Clone + Default + PartialEq + Send + 'static>(
     });
 }
 
-/// For a run none of `names` answered: [`Run::Owned`] once one gets an owner. A name owned already
-/// (it answered wrong) or a bus that cannot tell leaves it to the timed retry.
-pub async fn until_owned(conn: &zbus::Connection, names: &[&'static str]) -> Run {
-    let changes = owner_changes(conn, names).await;
-    owned_after(conn, names, changes).await
+/// For a run `name` did not answer: [`Run::Owned`] once it gets an owner. A name owned already (it
+/// answered wrong) or a bus that cannot tell leaves it to the timed retry.
+pub async fn until_owned(conn: &zbus::Connection, name: &'static str) -> Run {
+    let changes = crate::signals(conn, name, &[]).await;
+    owned_after(conn, name, changes).await
 }
 
-type Changes = SelectAll<futures_util::stream::BoxStream<'static, crate::Signal>>;
-
-async fn owner_changes(conn: &zbus::Connection, names: &[&'static str]) -> Changes {
-    let mut changes = SelectAll::new();
-    for name in names {
-        changes.push(crate::signals(conn, name, &[]).await);
-    }
-    changes
-}
-
-async fn owned_after(conn: &zbus::Connection, names: &[&'static str], mut changes: Changes) -> Run {
+async fn owned_after(
+    conn: &zbus::Connection,
+    name: &str,
+    mut changes: BoxStream<'static, crate::Signal>,
+) -> Run {
     let retry = Run::Ended { delivered: false };
-    let owned = async || {
-        for name in names {
-            if crate::name_owner(conn, name).await.is_some() {
-                return true;
-            }
-        }
-        false
-    };
-    // Subscribed before the owners are read, so one that comes in between is seen.
-    if owned().await {
+    // Subscribed before the owner is read, so one that comes in between is seen.
+    if crate::name_owner(conn, name).await.is_some() {
         return retry;
     }
     while changes.next().await.is_some() {
-        if owned().await {
+        if crate::name_owner(conn, name).await.is_some() {
             return Run::Owned;
         }
     }
@@ -170,10 +156,10 @@ mod tests {
         let bus = crate::testbus::bus();
         const NAME: &str = "org.reprise.Test.Followed";
         let conn = zbus::block_on(crate::testbus::connect(&bus.1));
-        let changes = zbus::block_on(owner_changes(&conn, &[NAME]));
+        let changes = zbus::block_on(crate::signals(&conn, NAME, &[]));
         let (done, ended) = channel();
         std::thread::spawn(move || {
-            let _ = done.send(zbus::block_on(owned_after(&conn, &[NAME], changes)));
+            let _ = done.send(zbus::block_on(owned_after(&conn, NAME, changes)));
         });
         assert!(
             ended.recv_timeout(Duration::from_millis(300)).is_err(),
@@ -188,7 +174,7 @@ mod tests {
         );
         let conn = zbus::block_on(crate::testbus::connect(&bus.1));
         assert_eq!(
-            zbus::block_on(until_owned(&conn, &[NAME])),
+            zbus::block_on(until_owned(&conn, NAME)),
             Run::Ended { delivered: false },
             "a service on the bus that answered wrong is retried on the timer"
         );

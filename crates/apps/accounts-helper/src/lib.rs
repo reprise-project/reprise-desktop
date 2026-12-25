@@ -700,24 +700,7 @@ fn chmod(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     let rc = unsafe {
         libc::syscall(libc::SYS_fchmodat2, fd.as_raw_fd(), c"".as_ptr(), mode, libc::AT_EMPTY_PATH)
     };
-    if rc == 0 {
-        return Ok(());
-    }
-    let e = io::Error::last_os_error();
-    // A kernel before 6.6 answers ENOSYS; a seccomp filter that predates fchmodat2, EPERM.
-    match e.raw_os_error() {
-        Some(libc::ENOSYS | libc::EPERM) => chmod_reopened(fd, mode),
-        _ => Err(e),
-    }
-}
-
-/// `O_NOFOLLOW` would refuse the `/proc/self/fd` link, which leads to the very file `fd` holds.
-fn chmod_reopened(fd: &OwnedFd, mode: u32) -> io::Result<()> {
-    let link = std::ffi::CString::new(format!("/proc/self/fd/{}", fd.as_raw_fd()))
-        .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
-    let open = open_at(libc::AT_FDCWD, &link, libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY)?;
-    // SAFETY: `open` is open.
-    cvt(unsafe { libc::fchmod(open.as_raw_fd(), mode) }).map(drop)
+    if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 struct Entries(*mut libc::DIR);

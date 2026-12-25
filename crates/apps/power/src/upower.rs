@@ -174,7 +174,7 @@ async fn run(feed: &mut Feed<Power>) -> Run {
         },
         Err(e) => {
             feed.unavailable_because(format_args!("UPower unavailable ({e}); no battery to show"));
-            return follow::until_owned(&conn, &[NAME]).await;
+            return follow::until_owned(&conn, NAME).await;
         }
     };
     let limit = charge::find(&conn).await;

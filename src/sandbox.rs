@@ -135,7 +135,7 @@ impl ClientSandbox {
             .ok()
             .map(|c| c.pid.as_raw_nonzero().get())
             .filter(|&p| p > 0);
-        let pidfd = pid.and_then(|p| peer_pidfd(stream, p));
+        let pidfd = pidfd::peer(stream).ok();
         let (process, app_id) = match (pid, &pidfd) {
             (Some(p), Some(fd)) => inspect(fd.as_fd(), p),
             _ => (Process::Unknown, None),
@@ -215,18 +215,6 @@ fn inspect(pidfd: std::os::fd::BorrowedFd<'_>, pid: i32) -> (Process, Option<Str
         }
         Placement::Snap { app_id } => (Process::Snap, app_id),
         Placement::Unknown => (Process::Unknown, None),
-    }
-}
-
-/// A pidfd for `stream`'s peer: `SO_PEERPIDFD`, or on a kernel without it `pidfd_open` of the
-/// `SO_PEERCRED` pid, which a pid reused before this call fools. None when the peer is gone.
-fn peer_pidfd(stream: &UnixStream, pid: i32) -> Option<OwnedFd> {
-    match pidfd::peer(stream) {
-        Ok(fd) => Some(fd),
-        Err(e) if e.raw_os_error() == Some(libc::ENOPROTOOPT) => {
-            pidfd::open(u32::try_from(pid).ok()?).ok()
-        }
-        Err(_) => None,
     }
 }
 

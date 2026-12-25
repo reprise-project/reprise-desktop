@@ -1094,8 +1094,8 @@ pub(crate) fn copy_meta(
     gadget: Option<u32>,
 ) -> io::Result<()> {
     use std::os::fd::AsFd;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    if !leaves_drive(mount_id(from), || Some(from_meta.dev()), to) {
+    use std::os::unix::fs::PermissionsExt;
+    if !leaves_drive(mount_id(from), to) {
         copy_xattrs_from(XattrSource::Open(from.as_fd()), to, trust.then_some(from));
     }
     let mut mode = from_meta.permissions();
@@ -1299,36 +1299,15 @@ pub(super) fn euid() -> u32 {
 /// Copy `from`'s extended attributes (no link followed) onto `to`, best effort: never file
 /// capabilities or the trust marker, and nothing off a drive.
 pub fn copy_xattrs(from: &Path, to: &std::fs::File) {
-    copy_xattrs_as(from, to, from_drive(from, to), None);
+    copy_xattrs_as(from, to, leaves_drive(path_mount_id(from), to), None);
 }
 
-/// Whether `from` is on a drive and `to` is on another mount ([`off_a_drive`]), by mount id: a
-/// btrfs file's device number is its subvolume's, which the mount table never lists. Without
-/// mount ids (a kernel before 5.8), one device counts as one mount.
-fn from_drive(from: &Path, to: &std::fs::File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let from_dev = || std::fs::symlink_metadata(from).ok().map(|m| m.dev());
-    leaves_drive(path_mount_id(from), from_dev, to)
-}
-
-/// [`from_drive`] for a source on mount `src`, whose device `from_dev` gives.
-fn leaves_drive(
-    src: Option<u64>,
-    from_dev: impl FnOnce() -> Option<u64>,
-    to: &std::fs::File,
-) -> bool {
+/// Whether mount `src` is a drive's and `to` is on another mount ([`off_a_drive`]). By mount id: a
+/// btrfs file's device number is its subvolume's, which the mount table never lists.
+fn leaves_drive(src: Option<u64>, to: &std::fs::File) -> bool {
     let dst = mount_id(to);
-    if src.is_some() && src == dst {
-        return false;
-    }
-    if src.is_none() && dst.is_none() {
-        use std::os::unix::fs::MetadataExt;
-        let from_dev = from_dev();
-        if from_dev.is_some() && from_dev == to.metadata().ok().map(|m| m.dev()) {
-            return false;
-        }
-    }
-    off_a_drive(mountinfo().as_deref(), src, dst)
+    // Asked for each file: a copy within one mount reads no mount table.
+    (src.is_none() || src != dst) && off_a_drive(mountinfo().as_deref(), src, dst)
 }
 
 /// The id of the mount `file` is on, as mountinfo's first field names it.

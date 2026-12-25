@@ -238,12 +238,11 @@ fn diag_msg(m: &[u8], proto: Proto) -> Option<Socket> {
     Some(s)
 }
 
-/// Offsets as in `linux/tcp.h`. A kernel before 4.19 gives no `bytes_sent`; the bytes the peer
-/// acknowledged stand in for it.
+/// Offsets as in `linux/tcp.h`.
 fn tcp_info(b: &[u8]) -> Option<TcpInfo> {
     let u32_or = |at: usize| b.get(at..at + 4).map_or(0, |_| u32_at(b, at));
     Some(TcpInfo {
-        bytes_sent: u64_at(b, 200).or_else(|| u64_at(b, 120))?,
+        bytes_sent: u64_at(b, 200)?,
         bytes_received: u64_at(b, 128)?,
         rtt_us: u32_or(68),
         retransmits: u32_or(100),

@@ -514,22 +514,14 @@ fn first_names(listed: zbus::fdo::Result<Vec<zbus::names::OwnedBusName>>) -> Vec
     std::iter::once(reprisebus::tray::NAME.to_string()).chain(views).collect()
 }
 
-/// From the bus's `ProcessFD`, else (an older dbus-daemon) a pidfd opened for the pid, which a pid
-/// reused meanwhile fools.
+/// None once the owner is gone.
 async fn owner_process(
     dbus: &zbus::fdo::DBusProxy<'_>,
     name: zbus::names::BusName<'_>,
 ) -> Option<(u32, OwnedFd)> {
-    let creds = dbus.get_connection_credentials(name.clone()).await.ok();
-    if let Some(fd) = creds.as_ref().and_then(|c| c.process_fd()) {
-        let pid = reprisebus::pidfd::pid_of(fd).ok()??;
-        return Some((pid, fd.as_fd().try_clone_to_owned().ok()?));
-    }
-    let pid = match creds.and_then(|c| c.process_id()) {
-        Some(pid) => pid,
-        None => dbus.get_connection_unix_process_id(name).await.ok()?,
-    };
-    Some((pid, crate::hang::process_pidfd(i32::try_from(pid).ok()?).ok()?))
+    let creds = dbus.get_connection_credentials(name).await.ok()?;
+    let fd = creds.process_fd()?;
+    Some((reprisebus::pidfd::pid_of(fd).ok()??, fd.as_fd().try_clone_to_owned().ok()?))
 }
 
 /// None unless `p` is this program in another of the user's sessions, or outside every session.

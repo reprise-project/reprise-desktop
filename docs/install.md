@@ -159,7 +159,7 @@ Read remote login logs with:
 
 ### To run
 
-- **systemd and libseat:** systemd 254 or later (logind, `pam_systemd`, user manager, timedated, localed, sysusers, tmpfiles) and libseat (from seatd).
+- **Linux, systemd and libseat:** Linux 6.6 or later and systemd 257 or later (logind, `pam_systemd`, user manager, timedated, localed, sysusers, tmpfiles), which the session as a whole needs and not only single features, and libseat (from seatd).
 - **Login manager:** PAM files `reprise-login`, `reprise-login-greeter`, `reprise-login-autologin`, and `reprise-login-check`, plus user `reprise-greeter` (`/var/lib/reprise-greeter`).
 - **Remote logins:** PAM files `reprise-login-remote` and `reprise-login-remote-nla`, user `reprise-login-rdp`, group `reprise-remote`, Linux 6.14 or later, and the `tls` module (`CONFIG_TLS`). Landlock (`CONFIG_SECURITY_LANDLOCK`) is optional and blocks outbound TCP from the front.
 - **Graphics and input:** libudev, libinput 1.26 or later, libdrm, Mesa (GBM, EGL, OpenGL ES), libglvnd, libdisplay-info, libxkbcommon, and xkeyboard-config.
@@ -169,7 +169,7 @@ Read remote login logs with:
 - **Xwayland:** 23.1 or later, needed for X11 programs.
 - **Fonts and icons:** A UI font and an icon theme. Classic and Blue are sized for Wine's Tahoma. On Arch, install `ttf-tahoma` from the AUR: the `wine` package keeps its copy outside the fontconfig path. On Ubuntu, the `.deb` recommends `fonts-wine`; its Tahoma is a link out of the font folders Flatpak shares with its sandboxes, so GTK programs, Flatpak or not, are handed DejaVu Sans. To have Tahoma there too, copy `/usr/share/wine/fonts/tahoma*.ttf` into `~/.local/share/fonts` and log in again. Without Tahoma, Reprise uses DejaVu Sans, which is wider. See [assets](assets.md#fonts) and [assets](assets.md#icons). Ubuntu's `.deb` also recommends `adwaita-icon-theme-legacy`.
 - **Desktop file system:** A file system with `user.` extended attributes (ext4, btrfs, xfs, or tmpfs) for desktop `.desktop` files marked `user.reprise.trusted`.
-- **Kernel features:** Linux 6.4 or later for non-blocking pipe writes, so other programs can paste what Reprise and its programs copied. Linux 6.6 or later for opening and copying files out of a zip on an encrypted drive (`user.` extended attributes on the tmpfs of `$XDG_RUNTIME_DIR`), and with DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
+- **Kernel features:** `user.` extended attributes on the tmpfs of `$XDG_RUNTIME_DIR`, for opening and copying files out of a zip on an encrypted drive, and DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
 
 ### Optional
 
@@ -182,7 +182,7 @@ Missing packages disable only their feature.
 - **pipewire-audio:** `pw-play` and `pw-record` on Arch, for notification balloon and desktop event sounds and the level meters in Volume Control under Glass. Ubuntu's `pipewire` brings them in `pipewire-bin`.
 - **sound-theme-freedesktop:** Notification balloon and desktop event sounds.
 - **UPower:** Battery icon, power alarms, battery idle timeouts, and charge limit (UPower 1.90 or later).
-- **power-profiles-daemon:** Power profiles in Power Options and battery menu, plus low-battery power saver.
+- **power-profiles-daemon:** 0.20 or later. Power profiles in Power Options and battery menu, plus low-battery power saver.
 - **BlueZ:** Bluetooth icon (with an adapter), Bluetooth Devices, and `[lock] away_device`.
 - **BlueZ OBEX:** `bluez-obex` on Arch or `bluez-obexd` on Ubuntu, for receiving Bluetooth files.
 - **KDE Connect (`kdeconnect`):** Phone icon (battery, Ring phone, Send files) and phones in Send To.
