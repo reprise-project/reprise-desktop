@@ -101,17 +101,6 @@ pub struct Status {
     pub current: String,
     /// Jobs queued behind this one.
     pub waiting: usize,
-    /// When the job last began copying or came out of a hold; a dialog that comes up mid-copy
-    /// measures its rate from there.
-    pub resumed: Option<Mark>,
-}
-
-/// A moment of the job, on [`CopyProgress::update`]'s clock, and its counts then.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Mark {
-    pub at_ms: u64,
-    pub bytes: u64,
-    pub items: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,8 +113,6 @@ pub enum Outcome {
     Cancel,
 }
 
-/// A rate is shown once the copy has run this long.
-const SETTLE_MS: u64 = 1000;
 /// The least time a rate is read over.
 const RATE_MS: u64 = 500;
 /// The hours would take three figures past it, so a longer estimate (a stalled copy's) reads as
@@ -148,7 +135,6 @@ pub struct CopyProgress {
     pub details: bool,
     rate: f64,
     last: Option<(u64, u64)>,
-    copying_since: Option<u64>,
     clock: Option<u64>,
     anim_ms: u64,
     samples: Vec<f32>,
@@ -245,7 +231,6 @@ impl CopyProgress {
             details: true,
             rate: 0.0,
             last: None,
-            copying_since: None,
             clock: None,
             anim_ms: 0,
             samples: vec![0.0; STEPS + 1],
@@ -295,26 +280,12 @@ impl CopyProgress {
 
     /// [`CopyProgress::measure`] a second, once the job has run long enough to tell.
     pub fn rate(&self) -> Option<f64> {
-        let settled = matches!((self.copying_since, self.clock), (Some(t), Some(now)) if now >= t + SETTLE_MS);
-        (self.rate > 0.0 && settled).then_some(self.rate)
+        (self.rate > 0.0).then_some(self.rate)
     }
 
     /// `now_ms` counts from the job's start; true when the dialog draws differently.
     pub fn update(&mut self, status: Status, now_ms: u64) -> bool {
         let running = status.phase == Phase::Copying && !status.paused && !status.asking;
-        // A dialog first updated mid-copy measures from when the job began or resumed copying, so
-        // what it copied before counts towards the rate.
-        let joined = (self.clock.is_none() && running)
-            .then_some(status.resumed)
-            .flatten()
-            .filter(|m| m.at_ms <= now_ms)
-            .map(|m| {
-                let done = if self.kind.by_items() { m.items } else { m.bytes };
-                (m.at_ms, done)
-            });
-        if running && self.copying_since.is_none() {
-            self.copying_since = Some(joined.map_or(now_ms, |(t, _)| t));
-        }
         let dt = self.clock.map_or(0, |c| now_ms.saturating_sub(c));
         let frame = self.anim_ms / FRAME_MS;
         // A frame flies only when the job ran at both its ends: the host stops ticking a job held
@@ -332,7 +303,7 @@ impl CopyProgress {
                     self.last = Some((now_ms, done));
                 }
                 Some(_) => {}
-                None => self.last = Some(joined.unwrap_or((now_ms, done))),
+                None => self.last = Some((now_ms, done)),
             }
         } else {
             self.last = None;
@@ -1131,35 +1102,15 @@ mod tests {
     }
 
     #[test]
-    fn the_rate_waits_a_second_then_follows_the_bytes() {
+    fn the_rate_waits_half_a_second_from_the_first_look_then_follows_the_bytes() {
         let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
-        cp.update(copying(0, 100_000_000), 0);
-        cp.update(copying(4_000_000, 100_000_000), 500);
+        cp.update(copying(40_000_000, 100_000_000), 20_000);
+        cp.update(copying(43_200_000, 100_000_000), 20_400);
         assert_eq!(cp.remaining(), "Calculating...", "too soon to tell");
-        cp.update(copying(8_000_000, 100_000_000), 1000);
-        let rate = cp.rate().expect("a rate after a second");
+        cp.update(copying(44_000_000, 100_000_000), 20_500);
+        let rate = cp.rate().expect("a rate after half a second");
         assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
-        assert_eq!(cp.remaining(), "About 15 seconds remaining");
-    }
-
-    #[test]
-    fn a_dialog_shown_mid_copy_measures_from_where_the_job_last_went_on() {
-        for (case, from, resumed) in [
-            ("from the start", 0, Mark::default()),
-            ("after a question", 20_000, Mark { at_ms: 20_000, bytes: 1_000_000, items: 1 }),
-        ] {
-            let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
-            let at = |ms: u64| Status {
-                resumed: Some(resumed),
-                ..copying(resumed.bytes + ms * 8000, 100_000_000)
-            };
-            cp.update(at(100), from + 100);
-            assert_eq!(cp.remaining(), "Calculating...", "{case}: too soon to tell");
-            cp.update(at(1000), from + 1000);
-            let rate = cp.rate().expect(case);
-            assert!((rate - 8.0e6).abs() < 1.0, "{case}: 8 MB a second, not {rate}");
-            assert_eq!(cp.remaining(), "About 15 seconds remaining", "{case}");
-        }
+        assert_eq!(cp.remaining(), "About 10 seconds remaining");
     }
 
     #[test]

@@ -59,7 +59,7 @@ impl Progress {
     fn tick(&mut self, waiting: usize) -> bool {
         let ms = self.started.elapsed().as_millis() as u64;
         self.parked = self.meter.parked();
-        let st = status(self.meter.snapshot(), waiting, self.started);
+        let st = status(self.meter.snapshot(), waiting);
         self.shown.as_mut().is_some_and(|s| s.cp.update(st, ms))
     }
 
@@ -183,7 +183,7 @@ impl Explorer {
                 };
                 p.shown.as_ref().is_some_and(|s| {
                     !s.cp.wants_ticks()
-                        && status(p.meter.snapshot(), self.waiting(win), p.started) != s.cp.status
+                        && status(p.meter.snapshot(), self.waiting(win)) != s.cp.status
                 })
             })
             .collect()
@@ -447,7 +447,7 @@ mod tests {
         let p = &ex.put.as_ref().expect("the paste").progress;
         assert_eq!(
             *shown(&ex),
-            super::status(p.meter.snapshot(), 0, p.started),
+            super::status(p.meter.snapshot(), 0),
             "the window shows the held job"
         );
         assert!(shown(&ex).paused && !shown(&ex).asking);
