@@ -56,6 +56,7 @@ impl Entry {
 #[derive(Debug, Default)]
 pub struct Log {
     pub entries: Vec<Entry>,
+    /// Of `entries`, the first so many.
     pub unseen: usize,
     pub dnd: bool,
     /// Seconds since the epoch; None while off or on for good.
@@ -107,7 +108,7 @@ impl Log {
         looking: bool,
         icon_sizes: &[i32],
     ) -> Vec<u32> {
-        self.entries.retain(|e| e.n.id != n.id);
+        self.take(n.id);
         let image = match n.picture {
             Some(_) => Vec::new(),
             None => drawn_from(&n.image, icon_sizes),
@@ -133,7 +134,7 @@ impl Log {
             },
         );
         if !looking {
-            self.unseen = (self.unseen + 1).min(self.entries.len());
+            self.unseen += 1;
         }
         let mut dropped = Vec::new();
         let mine: Vec<usize> = (self.entries.iter().enumerate())
@@ -142,14 +143,13 @@ impl Log {
             .collect();
         if mine.len() > MAX_PER_PROGRAM {
             let i = self.evictee(&mine);
-            dropped.push(self.entries.remove(i));
+            dropped.push(self.take_at(i));
         }
         while self.entries.len() > MAX_ENTRIES {
             let all: Vec<usize> = (0..self.entries.len()).collect();
             let i = self.evictee(&all);
-            dropped.push(self.entries.remove(i));
+            dropped.push(self.take_at(i));
         }
-        self.unseen = self.unseen.min(self.entries.len());
         dropped.into_iter().filter(|e| e.open).map(|e| e.n.id).collect()
     }
 
@@ -187,13 +187,19 @@ impl Log {
         }
     }
 
+    fn take_at(&mut self, i: usize) -> Entry {
+        self.unseen -= usize::from(i < self.unseen);
+        self.entries.remove(i)
+    }
+
+    fn take(&mut self, id: u32) -> Option<Entry> {
+        let i = self.entries.iter().position(|e| e.n.id == id)?;
+        Some(self.take_at(i))
+    }
+
+    /// True when it was open.
     pub fn remove(&mut self, id: u32) -> bool {
-        let Some(i) = self.entries.iter().position(|e| e.n.id == id) else {
-            return false;
-        };
-        let e = self.entries.remove(i);
-        self.unseen = self.unseen.min(self.entries.len());
-        e.open
+        self.take(id).is_some_and(|e| e.open)
     }
 
     /// Returns the ids still open, which the user dismissed.
@@ -204,12 +210,9 @@ impl Log {
 
     /// Returns the ids still open, which the user dismissed.
     pub fn clear_app(&mut self, key: &str) -> Vec<u32> {
-        let (gone, kept) = std::mem::take(&mut self.entries)
-            .into_iter()
-            .partition::<Vec<Entry>, _>(|e| e.n.key == key);
-        self.entries = kept;
-        self.unseen = self.unseen.min(self.entries.len());
-        gone.into_iter().filter(|e| e.open).map(|e| e.n.id).collect()
+        let ids: Vec<u32> =
+            self.entries.iter().filter(|e| e.n.key == key).map(|e| e.n.id).collect();
+        ids.into_iter().filter(|&id| self.remove(id)).collect()
     }
 
     pub fn sender_gone(&mut self, sender: &str) {
@@ -327,8 +330,17 @@ mod tests {
         log.unseen = 0;
         log.record(&note(3), 0, false, &[16]);
         assert_eq!(log.unseen, 1);
+        log.record(&note(3), 0, false, &[16]);
+        assert_eq!(log.unseen, 1, "shown anew in its own place");
+        log.remove(1);
+        assert_eq!(log.unseen, 1, "a seen one goes");
         log.remove(3);
-        assert_eq!(log.unseen, 1.min(log.entries.len()));
+        assert_eq!(log.unseen, 0, "the unseen one goes, a seen one stays");
+        for (id, app) in [(4, "Mail"), (5, "Chat"), (6, "Mail")] {
+            log.record(&Notification { key: app.into(), ..note(id) }, 0, false, &[16]);
+        }
+        log.clear_app("Mail");
+        assert_eq!(log.unseen, 1, "the program's go, another's and a seen one stay");
     }
 
     #[test]
