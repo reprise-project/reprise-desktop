@@ -2588,18 +2588,14 @@ async fn connect(system: bool, outage: &mut Outage) -> Option<zbus::Connection> 
     } else {
         zbus::connection::Builder::session()
     };
-    let built = async { b.method_timeout(CALL_TIMEOUT).build().await.map(Some) };
-    let late = async {
-        async_io::Timer::after(CALL_TIMEOUT).await;
-        Ok(None)
-    };
-    let why = match futures_lite::future::or(built, late).await {
-        Ok(Some(c)) => {
+    let built = b.method_timeout(CALL_TIMEOUT).build();
+    let why = match reprisebus::or_late(CALL_TIMEOUT, built).await {
+        Some(Ok(c)) => {
             outage.over();
             return Some(c);
         }
-        Ok(None) => format!("no answer in {CALL_TIMEOUT:?}"),
-        Err(e) => e.to_string(),
+        None => format!("no answer in {CALL_TIMEOUT:?}"),
+        Some(Err(e)) => e.to_string(),
     };
     outage.failed(format_args!("bus: {why}"));
     None
@@ -2657,12 +2653,7 @@ async fn heard_from_end<C>(
     end: &async_channel::Receiver<ClosingStarted>,
     asker: Option<&mut PortalAsker<C>>,
 ) -> bool {
-    let heard = futures_lite::future::or(async { Some(end.recv().await) }, async {
-        async_io::Timer::after(POLL).await;
-        None
-    })
-    .await;
-    match heard {
+    match reprisebus::or_late(POLL, end.recv()).await {
         Some(Ok(ClosingStarted)) if !end.is_closed() => {
             if let Some(a) = asker {
                 a.closing = true;

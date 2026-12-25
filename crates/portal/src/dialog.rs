@@ -244,11 +244,7 @@ impl Parent {
         let Some(export) = crate::inputlink::live(link).and_then(|l| l.export_x11(xid, pid)) else {
             return ownerless();
         };
-        let timeout = async {
-            async_io::Timer::after(EXPORT_WAIT).await;
-            None
-        };
-        match futures_lite::future::or(export.answer(), timeout).await {
+        match reprisebus::or_late(EXPORT_WAIT, export.answer()).await.flatten() {
             Some(h) => Parent { handle: Some(h), _export: Some(export) },
             None => ownerless(),
         }

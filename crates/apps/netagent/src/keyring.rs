@@ -513,11 +513,7 @@ async fn read(
         }
         Ok::<_, secrets::Error>(out)
     };
-    let late = async {
-        async_io::Timer::at(due).await;
-        None
-    };
-    let Some(found) = futures_lite::future::or(async { Some(read.await) }, late).await else {
+    let Some(found) = reprisebus::by(due, read).await else {
         log::warn!("{uuid} {setting}: the keyring didn't answer in time");
         blocking::unblock(move || zbus::block_on(s.close())).detach();
         return None;

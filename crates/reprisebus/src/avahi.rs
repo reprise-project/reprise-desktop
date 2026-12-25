@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
+use crate::by;
 use futures_lite::FutureExt;
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
@@ -278,16 +279,6 @@ pub fn with_system_bus<T: Default>(
     let found = crate::wait(browse(&conn, deadline));
     let _ = crate::wait(conn.close());
     found
-}
-
-/// None once `deadline` has passed.
-async fn by<T>(deadline: Instant, fut: impl Future<Output = T>) -> Option<T> {
-    async { Some(fut.await) }
-        .or(async {
-            async_io::Timer::at(deadline).await;
-            None
-        })
-        .await
 }
 
 /// The services of `types` avahi-daemon finds over `proto` ([`UNSPEC`] or [`IPV4`]), each

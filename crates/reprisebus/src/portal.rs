@@ -164,12 +164,7 @@ impl Asked {
     ) -> Result<R, Error> {
         let next = self.responses.next();
         let answer = match wait {
-            Some(wait) => futures_lite::future::or(async { Some(next.await) }, async {
-                async_io::Timer::after(wait).await;
-                None
-            })
-            .await
-            .ok_or(Error::NoAnswer(wait))?,
+            Some(wait) => crate::or_late(wait, next).await.ok_or(Error::NoAnswer(wait))?,
             None => next.await,
         };
         let (code, results): (u32, R) = answer.ok_or(Error::Closed)??.body().deserialize()?;

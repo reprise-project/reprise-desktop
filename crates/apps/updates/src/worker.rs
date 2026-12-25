@@ -291,15 +291,10 @@ fn is_metered(value: u32) -> bool {
 /// Whether NetworkManager calls the primary connection metered; without it, or without an answer
 /// in [`METERED_WAIT`], not.
 async fn metered(conn: &Connection) -> bool {
-    let asked = std::pin::pin!(ask_metered(conn));
-    let late = std::pin::pin!(async_io::Timer::after(METERED_WAIT));
-    match futures_util::future::select(asked, late).await {
-        futures_util::future::Either::Left((metered, _)) => metered,
-        futures_util::future::Either::Right(_) => {
-            log::info!("NetworkManager did not say whether the connection is metered");
-            false
-        }
-    }
+    reprisebus::or_late(METERED_WAIT, ask_metered(conn)).await.unwrap_or_else(|| {
+        log::info!("NetworkManager did not say whether the connection is metered");
+        false
+    })
 }
 
 async fn ask_metered(conn: &Connection) -> bool {

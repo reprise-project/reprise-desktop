@@ -676,11 +676,7 @@ async fn retried<T, F: Future<Output = Option<T>>>(
 ) -> T {
     let mut pause = None;
     loop {
-        let late = async {
-            async_io::Timer::after(READ_LIMIT).await;
-            None
-        };
-        if let Some(v) = futures_lite::future::or(read(), late).await {
+        if let Some(v) = reprisebus::or_late(READ_LIMIT, read()).await.flatten() {
             return v;
         }
         post(None);
@@ -850,13 +846,8 @@ async fn follow_expected(
         while kicked.recv().await.is_ok() {
             let mut pause = None;
             while !lock(expected).uuids().is_empty() {
-                let late = async {
-                    async_io::Timer::after(READ_LIMIT).await;
-                    None
-                };
-                if let Some(now) =
-                    futures_lite::future::or(active_uuids(conn, &[ACTIVATING]), late).await
-                {
+                let read = active_uuids(conn, &[ACTIVATING]);
+                if let Some(now) = reprisebus::or_late(READ_LIMIT, read).await.flatten() {
                     lock(expected).read(&now, Instant::now());
                     break;
                 }
@@ -882,26 +873,12 @@ async fn follow_expected(
 /// the write's thread.
 const HOME_WAIT: Duration = Duration::from_secs(5);
 
-/// None once `limit` passes; the thread finishes on its own.
-async fn off_thread<T: Send + 'static>(
-    limit: Duration,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let late = async {
-        async_io::Timer::after(limit).await;
-        None
-    };
-    futures_lite::future::or(async { Some(blocking::unblock(work).await) }, late).await
-}
-
 /// Waits up to [`HOME_WAIT`] for marks queued on a [`seen_shared::Writer`]; a write that takes
 /// longer keeps them in memory, and the next look at their profiles queues them again.
 async fn written(done: async_channel::Receiver<()>) {
-    let late = async {
-        async_io::Timer::after(HOME_WAIT).await;
+    if reprisebus::or_late(HOME_WAIT, done.recv()).await.is_none() {
         log::warn!("the shared-profile marks are not written yet; the reply goes on");
-    };
-    futures_lite::future::or(async { _ = done.recv().await }, late).await
+    }
 }
 
 /// Whether `uuid` counts as shared ([`Expected::counts_shared`]). A mark is queued at each call, so
@@ -1535,7 +1512,8 @@ impl Agent {
         let noted = match (typed.unproven).then(|| self.unproven.get().cloned()).flatten() {
             Some(at) => {
                 let (to, p) = (at.clone(), note.clone());
-                let done = off_thread(HOME_WAIT, move || unproven::note(&to, &p)).await;
+                let write = blocking::unblock(move || unproven::note(&to, &p));
+                let done = reprisebus::or_late(HOME_WAIT, write).await;
                 if done.is_none() {
                     log::warn!("{at}: the PIN note is not written yet; the reply goes on");
                 }
@@ -1871,11 +1849,7 @@ async fn settled(system: &zbus::Connection, path: &str) -> Settled {
             async_io::Timer::after(SETTLE_CHECK).await;
         }
     };
-    let late = async {
-        async_io::Timer::after(SETTLE_MAX).await;
-        Settled::Unknown
-    };
-    futures_lite::future::or(read, late).await
+    reprisebus::or_late(SETTLE_MAX, read).await.unwrap_or(Settled::Unknown)
 }
 
 /// Read as a box is answered, they are the activation it answers. None when they can't be read.
@@ -1974,11 +1948,7 @@ async fn settled_from(system: &zbus::Connection, path: &str, pinned: Pinned) -> 
             async_io::Timer::after(SETTLE_CHECK).await;
         }
     };
-    let late = async {
-        async_io::Timer::after(SETTLE_MAX).await;
-        Settled::Unknown
-    };
-    futures_lite::future::or(read, late).await
+    reprisebus::or_late(SETTLE_MAX, read).await.unwrap_or(Settled::Unknown)
 }
 
 /// Ok(None) once it is gone.
@@ -2359,13 +2329,9 @@ impl Kept {
             }
         })
         .detach();
-        let late = async {
-            async_io::Timer::after(wait).await;
-            None
-        };
-        match reprisebus::wait(futures_lite::future::or(async { rx.recv().await.ok() }, late)) {
-            Some(state) => Ok(self.apply(state)),
-            None => Err(rx),
+        match reprisebus::wait(reprisebus::or_late(wait, rx.recv())) {
+            Some(Ok(state)) => Ok(self.apply(state)),
+            _ => Err(rx),
         }
     }
 }
@@ -2472,11 +2438,9 @@ fn resume_at_start(
         }
     };
     blocking::unblock(move || zbus::block_on(task)).detach();
-    let late = async {
-        async_io::Timer::after(RESUME_FIRST).await;
+    if reprisebus::wait(reprisebus::or_late(RESUME_FIRST, first.recv())).is_none() {
         log::info!("the noted PINs are tried again after registering");
-    };
-    reprisebus::wait(futures_lite::future::or(async { _ = first.recv().await }, late));
+    }
 }
 
 impl Agent {
@@ -2488,10 +2452,7 @@ impl Agent {
         let now = Instant::now();
         let until = now + end.saturating_duration_since(now) / 3;
         let done = async {
-            futures_lite::future::or(turn.wait(), async {
-                async_io::Timer::at(until).await;
-            })
-            .await;
+            reprisebus::by(until, turn.wait()).await;
             true
         };
         let ended = async {
@@ -3005,21 +2966,17 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     // NetworkManager asks for an autoconnect's secrets as soon as an agent registers: before the
     // state is known it gets no balloon, and before the scan a save isn't checked against its mark.
     let known_or_late = async move {
-        let late = async {
-            async_io::Timer::after(STATE_WAIT).await;
-            log::warn!("the session's state is still unknown; registering anyway");
-        };
         let read = async {
-            let _ = first_read.recv().await;
+            if reprisebus::or_late(STATE_WAIT, first_read.recv()).await.is_none() {
+                log::warn!("the session's state is still unknown; registering anyway");
+            }
         };
         let scan = async {
-            let late = async {
-                async_io::Timer::after(SCAN_FIRST).await;
+            if reprisebus::or_late(SCAN_FIRST, first_scan.recv()).await.is_none() {
                 log::warn!("the shared profiles are still being read; registering anyway");
-            };
-            futures_lite::future::or(async { _ = first_scan.recv().await }, late).await
+            }
         };
-        futures_lite::future::zip(futures_lite::future::or(read, late), scan).await;
+        futures_lite::future::zip(read, scan).await;
     };
     std::thread::Builder::new()
         .name("reprise-netagent-bus".into())

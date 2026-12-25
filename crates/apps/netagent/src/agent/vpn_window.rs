@@ -95,15 +95,9 @@ impl Agent {
 
 /// None when `session` gives none within [`A11Y_MAX`].
 async fn a11y_address(session: &zbus::Connection) -> Option<String> {
-    let asked = async {
-        (reprisebus::a11y::address(session).await)
-            .inspect_err(|e| log::info!("accessibility bus: {e}"))
-            .ok()
-    };
-    let late = async {
-        async_io::Timer::after(A11Y_MAX).await;
+    let asked = reprisebus::or_late(A11Y_MAX, reprisebus::a11y::address(session)).await;
+    if asked.is_none() {
         log::info!("accessibility bus: no address within {A11Y_MAX:?}");
-        None
-    };
-    futures_lite::future::or(asked, late).await
+    }
+    asked?.inspect_err(|e| log::info!("accessibility bus: {e}")).ok()
 }

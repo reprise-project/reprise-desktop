@@ -287,7 +287,7 @@ async fn asked<T>(
     let start = std::time::Instant::now();
     let ending = Ending::new(flight, &withdraw);
     let mut call = std::pin::pin!(call);
-    let mut answer = answered(limits.call, call.as_mut()).await;
+    let mut answer = crate::or_late(limits.call, call.as_mut()).await;
     let dropped =
         matches!(&answer, Some(Err(e)) if no_reply(e)) && start.elapsed() >= limits.service;
     let mut withdrawn = false;
@@ -297,7 +297,7 @@ async fn asked<T>(
     {
         withdrawn = n > 0;
         if answer.is_none() {
-            answer = answered(limits.last, call).await;
+            answer = crate::or_late(limits.last, call).await;
         }
     }
     let answer = match answer {
@@ -308,15 +308,6 @@ async fn asked<T>(
     };
     ending.end(matches!(&answer, Err(e) if gave_up(e)));
     (answer, withdrawn)
-}
-
-/// `call`'s output; None once `limit` passes.
-async fn answered<T>(limit: Duration, call: impl Future<Output = T>) -> Option<T> {
-    let late = async {
-        async_io::Timer::after(limit).await;
-        None
-    };
-    futures_lite::future::or(async { Some(call.await) }, late).await
 }
 
 /// The calls under way that may prompt, and whether one that ended left its prompt open.

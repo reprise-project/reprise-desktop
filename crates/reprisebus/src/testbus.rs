@@ -112,11 +112,7 @@ async fn pinged(
     path: &ObjectPath<'_>,
 ) -> bool {
     let ping = peer.call_method(to, path, Some("org.freedesktop.DBus.Peer"), "Ping", &());
-    let late = async {
-        async_io::Timer::after(Duration::from_millis(50)).await;
-        false
-    };
-    futures_lite::future::or(async { ping.await.is_ok() }, late).await
+    matches!(crate::or_late(Duration::from_millis(50), ping).await, Some(Ok(_)))
 }
 
 /// A `dbus-daemon`, its address, and the folder of its socket. Drop kills the daemon, which then

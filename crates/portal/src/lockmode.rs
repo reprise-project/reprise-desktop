@@ -73,11 +73,7 @@ pub async fn begin(
     };
     lock.set_clients(&clients);
     let events = lock.events();
-    let first = futures_lite::future::or(async { events.recv().await.ok() }, async {
-        async_io::Timer::after(SCREENS_WAIT).await;
-        None
-    });
-    match first.await {
+    match reprisebus::or_late(SCREENS_WAIT, events.recv()).await.and_then(Result::ok) {
         Some(LockEvent::Screens(screens)) if !screens.is_empty() => {
             log::info!("lock mode: casting {screens:?}");
             Ok(Some(Locked { lock, screens, updates: Some(updates) }))
@@ -148,12 +144,8 @@ async fn console_layout(
 /// [`SCREENS_WAIT`].
 async fn read_clients(props: &zbus::fdo::PropertiesProxy<'_>) -> Option<Vec<IpAddr>> {
     let iface = zbus::names::InterfaceName::from_static_str_unchecked(SERVER);
-    let read = async { Some(props.get(iface, "Clients").await) };
-    let late = async {
-        async_io::Timer::after(SCREENS_WAIT).await;
-        None
-    };
-    let listed = match futures_lite::future::or(read, late).await {
+    let read = props.get(iface, "Clients");
+    let listed = match reprisebus::or_late(SCREENS_WAIT, read).await {
         Some(Ok(value)) => Vec::<(String, String, u64)>::try_from(value).ok()?,
         Some(Err(e)) => {
             log::info!("{SERVER}: no Clients: {e}");
@@ -445,11 +437,7 @@ pub(crate) mod tests {
     }
 
     async fn within<T>(f: impl Future<Output = T>) -> T {
-        futures_lite::future::or(f, async {
-            async_io::Timer::after(Duration::from_secs(5)).await;
-            panic!("not within 5 s")
-        })
-        .await
+        reprisebus::or_late(Duration::from_secs(5), f).await.expect("within 5 s")
     }
 
     type Begun = Result<Pick, NotBegun>;

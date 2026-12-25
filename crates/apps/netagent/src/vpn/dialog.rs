@@ -311,15 +311,12 @@ pub async fn run(
         Ok(buf)
     };
     let ran = futures_lite::future::or(read, write);
-    let late = async {
-        async_io::Timer::after(RUN_MAX).await;
-        Err(Failed::TimedOut)
-    };
     let stopped = async {
         stop.await;
         Err(Failed::Stopped)
     };
-    futures_lite::future::or(ran, futures_lite::future::or(stopped, late)).await
+    let ended = futures_lite::future::or(ran, stopped);
+    reprisebus::or_late(RUN_MAX, ended).await.unwrap_or(Err(Failed::TimedOut))
 }
 
 #[cfg(test)]
