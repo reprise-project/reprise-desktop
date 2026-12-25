@@ -18,7 +18,6 @@ use repriselogin::session::SessionRequest;
 use repriselogin::throttle::{Attempt, Throttle};
 use repriselogin::{GREETER_USER, Interface, frame};
 
-use crate::greeterruns::{AfterGreeter, GreeterRuns, MAX_FAILURES};
 use crate::remembered::Remembered;
 use crate::table::{Route, SessionEntry, Sessions};
 use crate::vt::{self, GREETER_VT, TEXT_LOGIN_VT};
@@ -35,6 +34,8 @@ pub use remote::{
     REFUSE_DELAY, StoredPassword,
 };
 
+/// Unclean greeter ends in a row before the text login takes over.
+const MAX_FAILURES: u8 = 3;
 /// A session that ends sooner than this after its start brings the greeter back with a notice.
 pub const EARLY_END: Duration = Duration::from_secs(10);
 /// How long a resumed session gets to drop its lock before the switch happens anyway.
@@ -555,7 +556,8 @@ pub struct Daemon {
     config: MachineConfig,
     remembered: Remembered,
     sessions: Sessions,
-    runs: GreeterRuns,
+    /// Unclean greeter ends since one left by itself or a session started.
+    greeter_failures: u8,
     greeter: Option<Greeter>,
     conversation: Option<Conversation>,
     autologin: Option<Autologin>,
@@ -611,7 +613,7 @@ impl Daemon {
             config,
             remembered,
             sessions: Sessions::default(),
-            runs: GreeterRuns::default(),
+            greeter_failures: 0,
             greeter: None,
             conversation: None,
             autologin: None,
@@ -691,7 +693,7 @@ impl Daemon {
     /// Nothing of this daemon is on seat0, and the text login has not taken over.
     fn seat_idle(&self) -> bool {
         self.greeter.is_none()
-            && !self.runs.gave_up()
+            && self.greeter_failures < MAX_FAILURES
             && self.conversation.is_none()
             && self.autologin.is_none()
             && self.orphans.is_empty()
@@ -1615,7 +1617,7 @@ impl Daemon {
             out.push(Effect::Reply(GreeterReply::Success));
         }
         self.remember_user(user, out);
-        self.runs.reset();
+        self.greeter_failures = 0;
         if told {
             self.greeter_leaves();
         }
@@ -1760,25 +1762,24 @@ impl Daemon {
         let g = self.greeter.take().expect("greeter");
         self.drop_conversation(out);
         if g.leaving {
-            self.runs.ended(true);
+            self.greeter_failures = 0;
             if g.relaunch {
                 self.spawn_greeter(out);
             }
             return;
         }
-        match self.runs.ended(false) {
-            AfterGreeter::TextLogin => {
-                out.push(Effect::SwitchTo(TEXT_LOGIN_VT));
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!(
-                        "the login screen failed {MAX_FAILURES} times in a row; \
+        self.greeter_failures = self.greeter_failures.saturating_add(1);
+        if self.greeter_failures >= MAX_FAILURES {
+            out.push(Effect::SwitchTo(TEXT_LOGIN_VT));
+            out.push(Effect::Log(
+                Level::Warn,
+                format!(
+                    "the login screen failed {MAX_FAILURES} times in a row; \
                      the text login on VT {TEXT_LOGIN_VT} takes over"
-                    ),
-                ));
-            }
-            AfterGreeter::Again if self.conversation.is_some() => {}
-            AfterGreeter::Again => self.spawn_greeter(out),
+                ),
+            ));
+        } else if self.conversation.is_none() {
+            self.spawn_greeter(out);
         }
     }
 

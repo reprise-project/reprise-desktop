@@ -1211,6 +1211,30 @@ fn three_greeter_exits_in_a_row_switch_to_the_text_login_vt() {
         vec![],
         "the last greeter's session ending leaves the text login on screen"
     );
+    run.shows("tty2-session", 2);
+    assert_eq!(run.removed("tty2-session", None), vec![], "so does the text login's own end");
+
+    let mut run = Run::anna_switched(Remembered::default());
+    assert_eq!(run.exited(1), greeter_spawn(2));
+    assert_eq!(run.exited(2), greeter_spawn(3));
+    assert_eq!(run.greeter(create("anna")), spawn(4, Mode::Reauth, "anna"));
+    run.worker(4, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.on(unlocked("c1"));
+    assert_eq!(run.exited(3), vec![], "left for the session");
+    assert_eq!(run.session("c1", SessionRequest::SwitchUser), greeter_spawn(5));
+    assert_eq!(run.exited(5), greeter_spawn(6), "a greeter that left by itself ends the row");
+
+    let mut run = Run::booted();
+    assert_eq!(run.exited(1), greeter_spawn(2));
+    assert_eq!(run.exited(2), greeter_spawn(3));
+    assert_eq!(run.greeter(create("anna")), spawn(4, Mode::Login, "anna"));
+    run.worker(4, authed("anna", 1000));
+    assert_eq!(run.greeter(GreeterRequest::StartSession), start_on(4, 7));
+    run.exited(3);
+    run.worker(4, started("c4", 1000));
+    assert_eq!(run.removed("c4", None), greeter_spawn(5));
+    assert_eq!(run.exited(5), greeter_spawn(6), "a session that started ends the row");
 }
 
 #[test]
