@@ -2066,24 +2066,36 @@ fn a_pick_after_no_that_fails_keeps_the_text_and_the_next_pick_asks_nothing() {
 
 #[test]
 fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_nothing() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (mut np, kept) = recovered_old(tmp.path());
-    np.confirm_then(PendingAction::OpenFile(tmp.path().to_path_buf()));
-    np.answer_box(Some(1));
-    assert!(matches!(np.asks.up(), Some((_, Ask::Error))), "the open failed");
-    kept_unsaved(&np, &kept);
+    for pasted in [true, false] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (mut np, kept) = recovered_old(tmp.path());
+        np.confirm_then(PendingAction::OpenFile(tmp.path().to_path_buf()));
+        np.answer_box(Some(1));
+        assert!(matches!(np.asks.up(), Some((_, Ask::Error))), "the open failed");
+        kept_unsaved(&np, &kept);
 
-    let bad = tmp.path().join("bad.txt");
-    std::fs::write(&bad, b"\xEF\xBB\xBFcaf\xe9").expect("write");
-    np.answer_box(Some(0));
-    np.confirm_then(PendingAction::OpenFile(bad));
-    np.answer_box(Some(1));
-    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
-    kept_unsaved(&np, &kept);
-    np.answer_box(Some(0));
-    assert!(np.asks.is_empty(), "Yes to the copy asks nothing again");
-    assert_eq!(np.edit.text(), "caf\u{fffd}");
-    assert!(!kept.exists());
+        let bad = tmp.path().join("bad.txt");
+        std::fs::write(&bad, b"\xEF\xBB\xBFcaf\xe9").expect("write");
+        np.answer_box(Some(0));
+        np.confirm_then(PendingAction::OpenFile(bad));
+        np.answer_box(Some(1));
+        assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
+        kept_unsaved(&np, &kept);
+        if pasted {
+            np.event(MAIN, Event::Pasted("new ".into()), &mut test_ctx());
+            np.answer_box(Some(0));
+            assert!(
+                matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
+                "the paste is asked about"
+            );
+            assert!(np.edit.text().contains("new "));
+            continue;
+        }
+        np.answer_box(Some(0));
+        assert!(np.asks.is_empty(), "Yes to the copy asks nothing again");
+        assert_eq!(np.edit.text(), "caf\u{fffd}");
+        assert!(!kept.exists());
+    }
 }
 
 #[test]
@@ -5054,7 +5066,7 @@ fn reading_the_file_again_asks_about_unsaved_changes_first() {
         let Some((_, Ask::SaveChanges(asked))) = np.asks.up() else {
             panic!("Save changes is not up");
         };
-        let asked = asked.clone();
+        let asked = *asked;
         np.asks.withdraw(|_| true);
         np.savechanges_answered(asked, button);
         assert_eq!(np.edit.text(), text, "{button:?}");

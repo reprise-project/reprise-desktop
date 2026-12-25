@@ -21,20 +21,6 @@ pub enum PendingAction {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pending(Option<PendingAction>);
 
-/// The text a Save changes box was asked over. Its No stands only while the text is unchanged.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Discard(Vec<String>);
-
-impl Discard {
-    pub fn of(lines: &[String]) -> Discard {
-        Discard(lines.to_vec())
-    }
-
-    pub fn covers(&self, lines: &[String]) -> bool {
-        self.0 == lines
-    }
-}
-
 impl Pending {
     /// On a clean document the action comes back to run at once; on a dirty one it waits and the
     /// caller opens the prompt.

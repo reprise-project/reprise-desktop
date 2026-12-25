@@ -6,12 +6,13 @@ use crate::file::MeantFor;
 /// What a box in `Notepad::asks` asks, and what its answer acts on.
 pub(crate) enum Ask {
     /// Holds the text as the box opened on it.
-    SaveChanges(crate::pending::Discard),
+    /// Over the text of these [`MultiEdit::edits`]: its No stands for no other.
+    SaveChanges(u64),
     /// The file changed on disk. Holds it as the box is about it, None when removed.
     Changed(Option<Seen>),
     /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named,
     /// and asks nothing more while the No answered before the open stands.
-    Lossy(String, Option<Claim>, Option<crate::pending::Discard>),
+    Lossy(String, Option<Claim>, Option<u64>),
     /// The claim on a recovery file and the name its prompt gave it.
     Recovered(reprisefs::recovery::Claim, String),
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, or with
@@ -162,7 +163,7 @@ impl Notepad {
             Ask::Changed(seen) => self.changed_answered(seen, button),
             Ask::Lossy(text, recovered, no) if button == Some(0) => {
                 let lossy = PendingAction::Lossy(text, recovered);
-                if no.is_some_and(|no| no.covers(self.edit.lines())) {
+                if no == Some(self.edit.edits()) {
                     self.forget_rescued();
                     return self.run_pending(lossy);
                 }

@@ -29,7 +29,7 @@ use document::{
 };
 use drop::Hover;
 use menu::menus;
-use pending::{Discard, Pending, PendingAction};
+use pending::{Pending, PendingAction};
 use repriseapp::about::AboutBox;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
@@ -178,7 +178,7 @@ struct Notepad {
     opening: Option<opening::Opening>,
     /// No on Save changes, held while the Open dialog is up: the text goes once a file shows, and
     /// stays through a Cancel or a failure.
-    discarding: Option<Discard>,
+    discarding: Option<u64>,
     /// Holds the next open's read until a test sends.
     #[cfg(test)]
     open_gate: Option<std::sync::mpsc::Receiver<()>>,

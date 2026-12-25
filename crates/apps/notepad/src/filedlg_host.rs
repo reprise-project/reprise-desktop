@@ -126,8 +126,7 @@ impl Notepad {
             }
         };
         let read_as = self.read_as();
-        let no = self.discarding.as_ref();
-        if no.is_some_and(|no| no.covers(self.edit.lines())) {
+        if self.discarding == Some(self.edit.edits()) {
             return self.open_picked(path, read_as);
         }
         self.confirm_then(PendingAction::Pick(path, read_as))

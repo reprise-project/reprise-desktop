@@ -3,7 +3,6 @@
 
 use crate::document::{Encoding, Format, MAX_OPEN_BYTES, read_text_as};
 use crate::paged::{PAGE_BYTES, Page, Paged};
-use crate::pending::Discard;
 use crate::{Ask, Notepad, Reply, WinId};
 use repriseapp::stamp::Stamp;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
@@ -39,7 +38,7 @@ pub(crate) struct Opening {
     /// The window the open's boxes cover.
     over: WinId,
     /// The No that discarded the document shown.
-    discarding: Option<Discard>,
+    discarding: Option<u64>,
     ended: Receiver<Landed>,
 }
 
@@ -146,7 +145,7 @@ impl Notepad {
     }
 
     /// The Open dialog, while up, keeps the No for its next pick.
-    pub(crate) fn keep_discarding(&mut self, no: Option<Discard>) {
+    pub(crate) fn keep_discarding(&mut self, no: Option<u64>) {
         if no.is_some() && self.open.is_some() {
             self.discarding = no;
         }
@@ -159,12 +158,7 @@ impl Notepad {
 
     /// With `discarding` the document shown goes once the file shows, and its recovery file unless
     /// that is the file shown.
-    pub(crate) fn land(
-        &mut self,
-        path: PathBuf,
-        (read, stamp): Landed,
-        discarding: Option<Discard>,
-    ) {
+    pub(crate) fn land(&mut self, path: PathBuf, (read, stamp): Landed, discarding: Option<u64>) {
         let shown = match read {
             Ok(Read::Whole(text, format)) => {
                 self.show_document(&text, format, Some(path.clone()), stamp);
