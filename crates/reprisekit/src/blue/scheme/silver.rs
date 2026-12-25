@@ -1101,33 +1101,9 @@ pub const SILVER: Scheme = Scheme {
         shading: Shading::Lit,
         chevron: OUTLINED,
         states: [
-            lit(
-                [
-                    Color::rgb(0xF6, 0xF8, 0xF8),
-                    Color::rgb(0x98, 0x98, 0xA4),
-                    Color::rgb(0x84, 0x86, 0xA6),
-                ],
-                Color::rgb(0xFF, 0xFF, 0xFF),
-                Color::rgb(0x7A, 0x7C, 0x96),
-            ),
-            lit(
-                [
-                    Color::rgb(0xFF, 0xFF, 0xFF),
-                    Color::rgb(0xBB, 0xBC, 0xC8),
-                    Color::rgb(0xA4, 0xA6, 0xCA),
-                ],
-                Color::rgb(0xFF, 0xFF, 0xFF),
-                Color::rgb(0x7A, 0x7C, 0x96),
-            ),
-            lit(
-                [
-                    Color::rgb(0xDF, 0xE0, 0xE0),
-                    Color::rgb(0x86, 0x86, 0x94),
-                    Color::rgb(0x6D, 0x6F, 0x91),
-                ],
-                Color::rgb(0xF8, 0xFA, 0xFA),
-                Color::rgb(0x5A, 0x66, 0x70),
-            ),
+            lit([0xF6F8F8, 0x9898A4, 0x8486A6], 0xFFFFFF, 0x7A7C96),
+            lit([0xFFFFFF, 0xBBBCC8, 0xA4A6CA], 0xFFFFFF, 0x7A7C96),
+            lit([0xDFE0E0, 0x868694, 0x6D6F91], 0xF8FAFA, 0x5A6670),
         ],
     },
     start_menu: StartMenu {

@@ -1084,33 +1084,9 @@ pub const NAVY: Scheme = Scheme {
         shading: Shading::Lit,
         chevron: BOLD,
         states: [
-            lit(
-                [
-                    Color::rgb(0x92, 0xD8, 0xF8),
-                    Color::rgb(0x12, 0xA4, 0xF0),
-                    Color::rgb(0x06, 0x70, 0xE8),
-                ],
-                Color::rgb(0xFF, 0xFF, 0xFF),
-                Color::rgb(0xFF, 0xFF, 0xFF),
-            ),
-            lit(
-                [
-                    Color::rgb(0xC6, 0xE6, 0xF8),
-                    Color::rgb(0x62, 0xBD, 0xF0),
-                    Color::rgb(0x0E, 0x96, 0xE6),
-                ],
-                Color::rgb(0xFF, 0xFF, 0xFF),
-                Color::rgb(0xFF, 0xFF, 0xFF),
-            ),
-            lit(
-                [
-                    Color::rgb(0x8A, 0xCB, 0xEC),
-                    Color::rgb(0x04, 0x90, 0xD6),
-                    Color::rgb(0x00, 0x4E, 0xC2),
-                ],
-                Color::rgb(0x6E, 0xCA, 0xF6),
-                Color::rgb(0x6E, 0xCA, 0xF6),
-            ),
+            lit([0x92D8F8, 0x12A4F0, 0x0670E8], 0xFFFFFF, 0xFFFFFF),
+            lit([0xC6E6F8, 0x62BDF0, 0x0E96E6], 0xFFFFFF, 0xFFFFFF),
+            lit([0x8ACBEC, 0x0490D6, 0x004EC2], 0x6ECAF6, 0x6ECAF6),
         ],
     },
     start_menu: StartMenu {
