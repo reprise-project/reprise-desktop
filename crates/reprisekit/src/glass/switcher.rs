@@ -398,7 +398,8 @@ mod tests {
         for y in 0..l.rect.height {
             for x in 0..l.rect.width {
                 let (sx, sy) = (x + PANEL_AT.0, y + PANEL_AT.1);
-                let px = streak::at(f64::from(sx) - STREAK_SLOPE * f64::from(sy));
+                let u = f64::from(sx) - STREAK_SLOPE * f64::from(sy);
+                let px = streak::layer_at(crate::glass::Style::Glass, u, 1.0);
                 let keep = f64::from(255 - (px >> 24)) / 255.0;
                 let ch =
                     |shift: u32| (f64::from((px >> shift) & 0xFF) + 128.0 * keep).round() as u8;

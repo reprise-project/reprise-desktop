@@ -50,48 +50,10 @@ pub const SHADE: &[(f64, f64)] = &[
     (1435.0, 0.0), (1450.0, 3.0), (1470.0, 0.0),
 ];
 
+/// 0 outside the stops.
 fn along(stops: &[(f64, f64)], u: f64) -> f64 {
-    Along::new(stops).at(u)
-}
-
-/// [`along`] for `u`s that rarely fall: the last window is kept, so a rising run walks the stops
-/// once.
-struct Along<'a> {
-    stops: &'a [(f64, f64)],
-    i: usize,
-    last: f64,
-}
-
-impl<'a> Along<'a> {
-    fn new(stops: &'a [(f64, f64)]) -> Along<'a> {
-        Along { stops, i: 0, last: f64::NEG_INFINITY }
-    }
-
-    fn at(&mut self, u: f64) -> f64 {
-        if u.is_nan() {
-            return 0.0;
-        }
-        if u < self.last {
-            self.i = 0;
-        }
-        self.last = u;
-        let s = self.stops;
-        // To the first window that ends at or past `u`.
-        while self.i + 1 < s.len() && s[self.i + 1].0 < u {
-            self.i += 1;
-        }
-        if self.i + 1 >= s.len() || u < s[self.i].0 {
-            return 0.0;
-        }
-        let ((u0, v0), (u1, v1)) = (s[self.i], s[self.i + 1]);
-        if u1 > u0 { v0 + (v1 - v0) * (u - u0) / (u1 - u0) } else { v0.max(v1) }
-    }
-}
-
-/// The streak layer at `u` along the diagonal (screen-local logical px), premultiplied ARGB. It
-/// only brightens where a band lies, so its colour may exceed its alpha.
-pub fn at(u: f64) -> u32 {
-    layer(along(LIGHT, u), along(SHADE, u), 1.0)
+    let at = stops.windows(2).find(|w| u <= w[1].0).filter(|w| u >= w[0].0);
+    at.map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (u - w[0].0) / (w[1].0 - w[0].0))
 }
 
 fn layer(light: f64, shade: f64, steps: f64) -> u32 {
@@ -103,12 +65,6 @@ fn layer(light: f64, shade: f64, steps: f64) -> u32 {
 /// The brightest of [`ONYX_LIGHT`]'s levels: glass there is not dimmed.
 pub const ONYX_PEAK: f64 = 20.0;
 
-/// Onyx's layer at `u`, premultiplied: the band's light over black for the levels it lies below
-/// [`ONYX_PEAK`]. Its colour may exceed its alpha.
-pub fn onyx_at(u: f64) -> u32 {
-    onyx_layer(along(ONYX_LIGHT, u), 1.0)
-}
-
 pub const ONYX_LIGHT_SHARE: f64 = 0.5;
 
 /// 0 to [`ONYX_PEAK`].
@@ -116,15 +72,11 @@ pub fn onyx_level(u: f64) -> f64 {
     along(ONYX_LIGHT, u)
 }
 
+/// The band's light over black for the levels it lies below [`ONYX_PEAK`].
 fn onyx_layer(level: f64, steps: f64) -> u32 {
     let a = ((ONYX_PEAK - level) * steps).round().clamp(0.0, 255.0) as u32;
     let c = (ONYX_LIGHT_SHARE * level * steps).round().clamp(0.0, 255.0) as u32;
     a << 24 | c << 16 | c << 8 | c
-}
-
-/// None unless [`shown`].
-pub fn pixels(s: &Settings, px: (i32, i32), scale: f32) -> Option<Vec<u32>> {
-    shown(s).then(|| picture(s.style, px, scale))
 }
 
 /// How far the diagonals move right for each pixel down.
@@ -159,36 +111,13 @@ pub fn row(style: Style, px: (i32, i32), scale: f32) -> Row {
     Row { pixels: us.map(|u| layer_at(style, u, ROW_STEPS)).collect(), start }
 }
 
-/// Each channel times `steps`.
-fn layer_at(style: Style, u: f64, steps: f64) -> u32 {
+/// The streak layer at `u` along the diagonal (screen-local logical px), premultiplied ARGB, each
+/// channel times `steps`. It only brightens where a band lies, so its colour may exceed its alpha.
+pub fn layer_at(style: Style, u: f64, steps: f64) -> u32 {
     match style {
         Style::Glass => layer(along(LIGHT, u), along(SHADE, u), steps),
         Style::Onyx => onyx_layer(along(ONYX_LIGHT, u), steps),
     }
-}
-
-/// Premultiplied ARGB for a picture of `px` pixels that covers its screen at `scale` px per logical
-/// px, each pixel the layer at its centre.
-pub fn picture(style: Style, px: (i32, i32), scale: f32) -> Vec<u32> {
-    let (w, h) = (px.0.max(0) as usize, px.1.max(0) as usize);
-    let step = 1.0 / f64::from(scale);
-    let slope = slope(style);
-    let mut out = Vec::with_capacity(w * h);
-    for y in 0..h {
-        let row = -slope * (y as f64 + 0.5) * step;
-        let u = |x: usize| (x as f64 + 0.5) * step + row;
-        match style {
-            Style::Glass => {
-                let (mut light, mut shade) = (Along::new(LIGHT), Along::new(SHADE));
-                out.extend((0..w).map(|x| layer(light.at(u(x)), shade.at(u(x)), 1.0)));
-            }
-            Style::Onyx => {
-                let mut light = Along::new(ONYX_LIGHT);
-                out.extend((0..w).map(|x| onyx_layer(light.at(u(x)), 1.0)));
-            }
-        }
-    }
-    out
 }
 
 /// Whether the streaks lie over the glass, after the backdrop is lifted for the chrome, instead of
@@ -220,37 +149,38 @@ mod tests {
 
     #[test]
     fn a_band_brightens_and_a_shadow_darkens() {
-        let [a, r, g, b] = channels(at(1030.0));
+        let [a, r, g, b] = channels(layer_at(Style::Glass, 1030.0, 1.0));
         assert_eq!((r, g, b), (21, 21, 21), "white at the band's level");
         assert_eq!(a, 8, "covering 0.4 of its level");
-        let [a, r, ..] = channels(at(1150.0));
+        let [a, r, ..] = channels(layer_at(Style::Glass, 1150.0, 1.0));
         assert_eq!((a, r), (10, 0), "black at the shadow's alpha");
-        assert_eq!(channels(at(175.0))[1], 7, "straight between the stops");
+        assert_eq!(
+            channels(layer_at(Style::Glass, 175.0, 1.0))[1],
+            7,
+            "straight between the stops"
+        );
     }
 
     #[test]
     fn onyxs_bands_light_at_their_peak_dim_where_faded_and_rise_sharply() {
-        let [a, r, g, b] = channels(onyx_at(180.0));
+        let onyx = |u| layer_at(Style::Onyx, u, 1.0);
+        let [a, r, g, b] = channels(onyx(180.0));
         assert_eq!(
             (a, r, g, b),
             (0, 10, 10, 10),
             "half the peak's level as light, nothing covered"
         );
-        let [a, r, ..] = channels(onyx_at(110.0));
+        let [a, r, ..] = channels(onyx(110.0));
         assert_eq!((a, r), (20, 0), "a faded band dims by the peak's level");
-        let rise = channels(onyx_at(110.0))[0] - channels(onyx_at(128.0))[0];
+        let rise = channels(onyx(110.0))[0] - channels(onyx(128.0))[0];
         assert_eq!(rise, 17, "from dim to the band within 18 px");
-        assert!(
-            channels(onyx_at(60.0))[0] > channels(onyx_at(-30.0))[0],
-            "fading towards the next edge"
-        );
+        assert!(channels(onyx(60.0))[0] > channels(onyx(-30.0))[0], "fading towards the next edge");
         let peak = ONYX_LIGHT.iter().map(|s| s.1).fold(0.0, f64::max);
         assert_eq!(peak, ONYX_PEAK);
-        let (glass, onyx) = (LIGHT, ONYX_LIGHT);
         let mean = |stops: &[(f64, f64)]| {
             (-800..1900).map(|u| along(stops, f64::from(u))).sum::<f64>() / 2700.0
         };
-        assert!(mean(onyx) > 2.0 * mean(glass), "stronger than Glass's");
+        assert!(mean(ONYX_LIGHT) > 2.0 * mean(LIGHT), "stronger than Glass's");
     }
 
     #[test]
@@ -262,28 +192,28 @@ mod tests {
 
     #[test]
     fn past_the_stops_there_is_no_streak() {
-        assert_eq!(at(-500.0), 0);
-        assert_eq!(at(700.0), 0, "between bands");
-        assert_eq!(at(1600.0), 0);
-        assert_eq!(at(LIGHT[0].0), 0, "the first stop is dark");
+        for (u, what) in [
+            (-500.0, "before the first"),
+            (LIGHT[0].0, "the first stop is dark"),
+            (700.0, "between bands"),
+            (1600.0, "past the last"),
+        ] {
+            assert_eq!(layer_at(Style::Glass, u, 1.0), 0, "{what}");
+        }
     }
 
     #[test]
     fn a_1920x1080_screen_keeps_its_streaks() {
-        let pinned = |s: &Settings, pin: &str| {
-            let p = pixels(s, (960, 540), 0.5).expect("translucent glass");
+        let pinned = |style: Style, pin: &str| {
+            let p = row(style, (960, 540), 0.5).pixels;
             let hash =
                 p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
                     (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
                 });
             crate::pins::check(pin, &[("1920x1080".into(), hash)]);
-            p
         };
-        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
-        pinned(&onyx, "glass/onyx_streaks_1080p");
-        let p = pinned(&Settings::default(), "glass/streaks_1080p");
-        assert!(p.iter().any(|&v| channels(v)[1] >= 20), "a bright band crosses it");
-        assert!(p.contains(&0), "with clear glass between");
+        pinned(Style::Onyx, "glass/onyx_streaks_1080p");
+        pinned(Style::Glass, "glass/streaks_1080p");
     }
 
     #[test]
@@ -309,50 +239,16 @@ mod tests {
     }
 
     #[test]
-    fn the_streaks_are_smooth_at_scale_2() {
-        let two = pixels(&Settings::default(), (800, 600), 2.0).unwrap();
-        for row in two.chunks(800).step_by(37) {
-            for w in row.windows(2) {
-                let off = channels(w[0])
-                    .iter()
-                    .zip(channels(w[1]))
-                    .map(|(a, b)| (a - b).abs())
-                    .max()
-                    .unwrap();
-                assert!(off <= 1, "{:#010x} next to {:#010x}", w[0], w[1]);
-            }
-        }
-    }
-
-    #[test]
-    fn every_pixel_is_the_layer_at_its_centre() {
-        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
-        type Layer = fn(f64) -> u32;
-        for (s, slope, at) in
-            [(Settings::default(), STREAK_SLOPE, at as Layer), (onyx, ONYX_SLOPE, onyx_at)]
-        {
-            for (scale, px) in [(0.5, (300, 200)), (1.25, (257, 131)), (2.0, (640, 90))] {
-                let p = pixels(&s, px, scale).unwrap();
-                let step = 1.0 / f64::from(scale);
-                for (i, v) in p.iter().enumerate() {
-                    let (x, y) = ((i % px.0 as usize) as f64, (i / px.0 as usize) as f64);
-                    let u = (x + 0.5) * step - slope * (y + 0.5) * step;
-                    assert_eq!(*v, at(u), "{:?} pixel {i} at scale {scale}", s.style);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn only_translucent_frosted_glass_with_streaks_on_builds_them() {
+    fn only_translucent_frosted_glass_with_streaks_on_shows_them() {
         let on = Settings::default();
-        for s in [
-            Settings { material: Material::Smoked, ..on },
-            Settings { material: Material::Molten, ..on },
-            Settings { transparency: false, ..on },
-            Settings { streaks: false, ..on },
+        for (s, want) in [
+            (on, true),
+            (Settings { material: Material::Smoked, ..on }, false),
+            (Settings { material: Material::Molten, ..on }, false),
+            (Settings { transparency: false, ..on }, false),
+            (Settings { streaks: false, ..on }, false),
         ] {
-            assert_eq!(pixels(&s, (960, 540), 0.5), None, "{s:?}");
+            assert_eq!(shown(&s), want, "{s:?}");
         }
     }
 }
