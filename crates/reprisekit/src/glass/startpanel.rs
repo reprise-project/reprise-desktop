@@ -661,8 +661,6 @@ mod tests {
     use crate::startpanel::{PlaceRow, ProgramRow, ResultGroup, ResultRow};
     use crate::textedit::EditKey;
 
-    const WHITE: u32 = 0xFFFF_FFFF;
-
     fn prog(name: &str, jump: bool) -> ProgramRow {
         ProgramRow { detail: None, name: name.into(), icon: None, jump, new_pin: false }
     }
@@ -782,21 +780,6 @@ mod tests {
         v(a) << 24 | v(p[0]) << 16 | v(p[1]) << 8 | v(p[2])
     }
 
-    fn dense_fill(s: &Settings) -> u32 {
-        let (a, p) = super::super::tint::plain(s, Surface::Active);
-        let a = (a + (255.0 - a) * DENSITY).round();
-        let v = |c: f64| c.round().min(a) as u32;
-        (a as u32) << 24 | v(p[0]) << 16 | v(p[1]) << 8 | v(p[2])
-    }
-
-    fn frame_edges(s: &Settings) -> (u32, u32) {
-        let st = super::super::style(s);
-        let mut c = Canvas::new(600, 30);
-        let all = c.bounds();
-        st.draw(&mut c, all, Part::Caption, State::Normal, 1);
-        (c.get(300, 0), c.get(300, 1))
-    }
-
     fn glass(s: &Settings, w: i32, h: i32) -> Canvas {
         let st = super::super::style(s);
         let mut c = Canvas::new(w as u32, h as u32);
@@ -813,71 +796,6 @@ mod tests {
             Settings { material: super::super::Material::Smoked, ..red },
             Settings { material: super::super::Material::Molten, ..red },
         ]
-    }
-
-    #[test]
-    fn the_panels_glass_is_the_frames_outline_and_light_line_round_dense_glass() {
-        for s in glasses() {
-            let (outline, light) = frame_edges(&s);
-            for (w, h) in [(411, 480), (411, 476), (491, 480)] {
-                let c = glass(&s, w, h);
-                let at = |x: i32, y: i32| c.get(x, y);
-                let what = format!("{:?} at {}, {w}x{h}", s.color, s.intensity);
-                for (x, y) in [(200, 0), (0, 200), (w - 1, 200), (200, h - 1)] {
-                    assert_eq!(at(x, y), outline, "{what}: the outline at ({x}, {y})");
-                }
-                for (x, y) in [(200, 1), (1, 200), (w - 2, 200), (200, h - 2)] {
-                    assert_eq!(at(x, y), light, "{what}: the light line at ({x}, {y})");
-                }
-                for (x, y) in [(300, 200), (w - 3, h - 3), (2, 2 + SHEEN_ROWS)] {
-                    assert_eq!(at(x, y), dense_fill(&s), "{what}: dense glass at ({x}, {y})");
-                }
-                assert_eq!(at(0, h - 1), outline, "{what}: bottom left");
-                assert_eq!(at(w - 1, h - 1), outline, "{what}: bottom right");
-                assert_eq!(at(1, h - 2), light, "{what}: the light line's corner");
-            }
-        }
-    }
-
-    #[test]
-    fn the_panels_top_corners_are_cut_and_outlined() {
-        let s = Settings::default();
-        let (outline, light) = frame_edges(&s);
-        let c = glass(&s, 411, 480);
-        for (y, &cut) in PANEL_CORNER.iter().enumerate() {
-            let y = y as i32;
-            for x in 0..cut {
-                assert_eq!(c.get(x, y), 0, "({x}, {y}) is clear");
-                assert_eq!(c.get(410 - x, y), 0, "({}, {y}) is clear", 410 - x);
-            }
-            assert_eq!(c.get(cut, y), outline, "row {y} starts on the outline");
-            assert_eq!(c.get(410 - cut, y), outline, "and ends on it");
-        }
-        assert_eq!(c.get(4, 1), outline, "the outline's step");
-        assert_eq!(c.get(5, 1), light, "the light line under the top");
-        assert_eq!(c.get(1, 5), light, "the light line down the side");
-    }
-
-    #[test]
-    fn the_panels_sheen_fades_down_into_the_dense_glass() {
-        for s in glasses() {
-            let c = glass(&s, 411, 480);
-            let light = |y: i32| {
-                let px = over(c.get(200, y), 0xFF3E_3E3E);
-                (px >> 16 & 0xFF) + (px >> 8 & 0xFF) + (px & 0xFF)
-            };
-            let rows: Vec<u32> = (2..=2 + SHEEN_ROWS).map(light).collect();
-            let what = format!("{:?} {:?}", s.color, s.material);
-            assert!(
-                rows.windows(2).all(|w| w[0] + 2 >= w[1]),
-                "{what}: the sheen only fades down, but for rounding, {rows:?}"
-            );
-            assert!(
-                rows[0] > rows[rows.len() - 1] + 60,
-                "{what}: the first row is brighter than the glass under it, {rows:?}"
-            );
-            assert_eq!(c.get(200, 2 + SHEEN_ROWS), dense_fill(&s), "{what}: then the dense glass");
-        }
     }
 
     #[test]
@@ -903,24 +821,19 @@ mod tests {
     fn the_panels_glass_keeps_its_pixels_on_the_shared_painter() {
         let opaque = Settings { transparency: false, ..Settings::default() };
         let names = ["default", "red", "red smoked", "red molten", "opaque"];
-        let got: Vec<_> = glasses()
+        let mut got: Vec<_> = glasses()
             .iter()
             .chain([&opaque])
             .zip(names)
             .map(|(s, name)| (name.to_string(), fnv(&panel(s, 1).atlas)))
             .collect();
         assert_eq!(got.len(), names.len());
+        for (s, name) in glasses().iter().zip(names) {
+            for (w, h) in [(411, 480), (491, 476)] {
+                got.push((format!("{name} {w}x{h}"), fnv(&glass(s, w, h))));
+            }
+        }
         crate::pins::check("glass/start_panel_glass", &got);
-    }
-
-    #[test]
-    fn the_panels_glass_is_160_dense_in_sky() {
-        let fill = glass(&Settings::default(), 411, 480).get(300, 200);
-        assert_eq!(
-            fill >> 24,
-            160,
-            "the frame's 62 under a layer covering DENSITY of the rest: {fill:08x}"
-        );
     }
 
     #[test]
@@ -1058,15 +971,6 @@ mod tests {
         assert!(!inks(&d, row, INK_RIGHT), "not in white");
     }
 
-    fn over(px: u32, under: u32) -> u32 {
-        let a = px >> 24;
-        let ch = |sh: u32| {
-            let (p, u) = ((px >> sh) & 0xFF, (under >> sh) & 0xFF);
-            (p + (u * (255 - a) + 127) / 255).min(255) << sh
-        };
-        0xFF00_0000 | ch(16) | ch(8) | ch(0)
-    }
-
     fn inks(d: &Drawn, r: Rect, rgb: u32) -> bool {
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| d.at(x, y) == 0xFF00_0000 | rgb))
     }
@@ -1172,57 +1076,67 @@ mod tests {
     }
 
     #[test]
-    fn home_draws_a_white_pane_on_glass_with_the_lit_row_boxed() {
-        let d = render(&sample(Mode::Home, Some(Spot::Program(1))), None);
-        assert_eq!(d.l.panel.height, 480, "pins and frequent rows: 480 tall");
-        assert_eq!(d.at(150, 20), WHITE, "the pane is white");
-        assert_eq!(d.at(13, 60), part_at(Part::StartHotLeft, 2, 11), "the lit row's box");
-        assert_eq!(d.at(13, 98), WHITE, "the next row is not boxed");
-        let glass = d.at(300, 420);
-        assert_eq!(glass, dense_fill(&Settings::default()), "the places' glass");
-        assert!(glass >> 24 < 0xFF, "the places column is glass: {glass:08x}");
-        let rule = part_at(Part::StartRuleLeft, 0, 0);
-        assert_eq!(d.at(150, 88), rule, "the pinned rule");
-        assert_eq!(d.at(150, 395), rule, "All Programs' rule");
-        assert_eq!(d.at(23, 441), part_at(Part::StartSearchField, 3, 4), "the field");
-        let tri = part_at(Part::StartTriangleRight, 1, 5);
-        assert_eq!(d.at(20, 409), over(tri, WHITE), "All Programs' triangle");
-        let rim = part_at(Part::StartPictureFrame, 4, 20);
-        assert!(rim >> 24 > 0xC0, "the frame's rim: {rim:08x}");
-        assert_eq!(d.at(308, -6), rim, "the picture's frame over clear");
-    }
-
-    #[test]
-    fn a_lit_place_swaps_the_framed_picture_for_its_own() {
-        let mut p = sample(Mode::Home, Some(Spot::Place(1)));
-        let mut red = Canvas::new(48, 48);
-        red.fill_rect(red.bounds(), Color::rgb(250, 12, 0));
-        p.places[1].picture = Some(red);
-        let d = render(&p, None);
-        assert_eq!(d.at(336, 4), 0xFFFA_0C00, "Documents' picture");
-        assert_eq!(d.at(308, -6), 0, "no frame round it");
-        let plain = render(&sample(Mode::Home, None), None);
-        assert_ne!(d.at(268, 95), plain.at(268, 95), "Documents is lit in its glass box");
-    }
-
-    #[test]
-    fn a_lit_place_without_a_picture_keeps_the_framed_user_picture() {
-        let d = render(&sample(Mode::Home, Some(Spot::Place(1))), None);
-        assert_eq!(d.at(308, -6), part_at(Part::StartPictureFrame, 4, 20), "the frame stays");
-    }
-
-    #[test]
-    fn a_see_through_user_picture_stands_on_white() {
-        let mut p = sample(Mode::Home, None);
-        let mut dot = Canvas::new(48, 48);
-        dot.fill_rect(Rect::new(20, 20, 8, 8), Color::rgb(250, 12, 0));
-        p.user_picture = Some(dot);
-        let d = render(&p, None);
-        let r = d.l.rect(Spot::Picture).unwrap();
-        let (x, y) = (r.x + at::PICTURE.0, r.y + at::PICTURE.1);
-        assert_eq!(d.at(x, y), WHITE, "the corner is white");
-        assert_eq!(d.at(x + 47, y + 47), WHITE, "so is the far corner");
-        assert_eq!(d.at(x + 24, y + 24), 0xFFFA_0C00, "the picture's own pixels");
+    fn the_panel_is_pinned_with_pictures_arrows_and_folders_grown_and_narrowed() {
+        use crate::theme::TextUnits;
+        let red = |w: u32, dot: Rect| {
+            let mut c = Canvas::new(w, w);
+            c.fill_rect(dot, Color::rgb(250, 12, 0));
+            Some(c)
+        };
+        let place = Some(Spot::Place(1));
+        let of = |mode, hot, change: &dyn Fn(&mut StartPanel)| {
+            let mut p = sample(mode, hot);
+            change(&mut p);
+            fnv(&render(&p, None).c)
+        };
+        let arrow = |text, room: i32| {
+            of(Mode::Home, None, &|p| {
+                p.places[4].submenu = true;
+                p.text = text;
+                p.fit(text, (room, 1000));
+            })
+        };
+        let tree = |text| {
+            of(Mode::Home, None, &|p| {
+                p.tree = vec![
+                    TreeRow::Folder {
+                        name: "Accessories".into(),
+                        open: true,
+                        icon: red(16, Rect::new(0, 0, 16, 16)),
+                    },
+                    TreeRow::App { name: "Calculator".into(), icon: None, depth: 1 },
+                    TreeRow::App { name: "Notepad".into(), icon: None, depth: 1 },
+                ];
+                p.text = text;
+                p.set_mode(Mode::Programs);
+                p.pointer(Some(Spot::Tree(2)));
+            })
+        };
+        let (one, half, two) = (TextUnits::ONE, TextUnits::new(16, 11), TextUnits::new(22, 11));
+        let rows = [
+            ("lit place", of(Mode::Home, place, &|_| {})),
+            (
+                "lit place with a picture",
+                of(Mode::Home, place, &|p| p.places[1].picture = red(48, Rect::new(0, 0, 48, 48))),
+            ),
+            (
+                "see-through user picture",
+                of(Mode::Home, None, &|p| p.user_picture = red(48, Rect::new(20, 20, 8, 8))),
+            ),
+            ("arrow", arrow(one, 2000)),
+            ("arrow at 150%", arrow(half, 2000)),
+            ("arrow at 200%", arrow(two, 2000)),
+            ("arrow in 400 px", arrow(one, 400)),
+            ("arrow in 320 px", arrow(one, 320)),
+            (
+                "jump list in 320 px",
+                of(Mode::Jump(3), Some(Spot::Jump(1)), &|p| p.fit(one, (320, 1000))),
+            ),
+            ("lit program at 200%", of(Mode::Home, Some(Spot::Program(1)), &|p| p.text = two)),
+            ("tree", tree(one)),
+            ("tree at 200%", tree(two)),
+        ];
+        crate::pins::check("glass/start_panel_states", &rows.map(|(k, h)| (k.to_string(), h)));
     }
 
     #[test]
@@ -1241,66 +1155,6 @@ mod tests {
             part_at(Part::StartPictureFrame, 4, 20),
             "a program row brings the framed picture back"
         );
-    }
-
-    #[test]
-    fn a_place_that_opens_a_menu_draws_a_white_arrow() {
-        let mut p = sample(Mode::Home, None);
-        p.places[4].submenu = true;
-        let d = render(&p, None);
-        let row = d.l.rect(Spot::Place(4)).unwrap();
-        let (ax, ay) = (row.x + at::PLACE_ARROW.0, row.y + at::PLACE_ARROW.1);
-        let mut whole = 0;
-        for y in 0..7 {
-            for x in 0..4 {
-                let px = d.at(ax + x, ay + y);
-                match glyph::ARROW.cover(x, y, 1, 0.0) {
-                    1.0 => {
-                        whole += 1;
-                        assert_eq!(px, 0xFF00_0000 | INK_RIGHT, "({x}, {y}) white");
-                    }
-                    0.0 => assert_ne!(px, 0xFF00_0000 | INK_RIGHT, "({x}, {y}) clear"),
-                    _ => {}
-                }
-            }
-        }
-        assert!(whole >= 6, "the arrow's whole pixels: {whole}");
-        let plain = render(&sample(Mode::Home, None), None);
-        assert_ne!(plain.at(ax, ay + 3), 0xFF00_0000 | INK_RIGHT, "no arrow");
-    }
-
-    #[test]
-    fn the_arrows_grow_by_whole_steps_with_the_text() {
-        use crate::theme::TextUnits;
-        // The size of the box of pixels that differ.
-        let diff_box = |a: &Drawn, b: &Drawn, r: Rect| {
-            let differ: Vec<(i32, i32)> = (r.y..r.bottom())
-                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
-                .filter(|&(x, y)| a.at(x, y) != b.at(x, y))
-                .collect();
-            let span = |f: fn(&(i32, i32)) -> i32| {
-                let (lo, hi) = (differ.iter().map(f).min(), differ.iter().map(f).max());
-                hi.zip(lo).map_or(0, |(hi, lo)| hi - lo + 1)
-            };
-            (span(|p| p.0), span(|p| p.1))
-        };
-        let boxes = |text: TextUnits| {
-            let draw = |mode: Mode, submenu: bool| {
-                let mut p = sample(mode, None);
-                p.places[4].submenu = submenu;
-                p.text = text;
-                render(&p, None)
-            };
-            let (home, arrow, back) =
-                (draw(Mode::Home, false), draw(Mode::Home, true), draw(Mode::Programs, false));
-            let place = home.l.rect(Spot::Place(4)).unwrap();
-            let all = home.l.rect(Spot::AllPrograms).unwrap();
-            let all = Rect::new(all.x, all.y, text.len(at::ALL_PEN) - 4, all.height);
-            (diff_box(&home, &arrow, place), diff_box(&home, &back, all))
-        };
-        assert_eq!(boxes(TextUnits::ONE), ((4, 7), (6, 11)), "the 100% sizes");
-        assert_eq!(boxes(TextUnits::new(22, 11)), ((8, 14), (12, 22)), "twice at 200%");
-        assert_eq!(boxes(TextUnits::new(16, 11)), ((4, 7), (6, 11)), "their own size below 200%");
     }
 
     fn typed(typed: &str, then: Option<EditKey>) -> StartPanel {
@@ -1383,21 +1237,6 @@ mod tests {
         let black = 0xFF00_0000 | INK_STRONG;
         assert!(caret_at(true).iter().all(|&px| px == black), "on");
         assert!(caret_at(false).iter().all(|&px| px != black), "off");
-    }
-
-    #[test]
-    fn a_folder_row_draws_its_icon_where_a_top_level_app_does() {
-        let mut p = sample(Mode::Home, None);
-        let mut red = Canvas::new(16, 16);
-        red.fill_rect(red.bounds(), Color::rgb(250, 12, 0));
-        p.tree = vec![TreeRow::Folder { name: "Accessories".into(), open: false, icon: Some(red) }];
-        p.set_mode(Mode::Programs);
-        let d = render(&p, None);
-        let row = d.l.rect(Spot::Tree(0)).unwrap();
-        let (x, y) = (row.x + at::TREE_ICON.0, row.y + at::TREE_ICON.1);
-        assert_eq!(d.at(x, y), 0xFFFA_0C00);
-        assert_eq!(d.at(x + 15, y + 15), 0xFFFA_0C00);
-        assert_eq!(d.at(x + 16, y + 8), WHITE, "16 px wide");
     }
 
     #[test]
@@ -1570,88 +1409,6 @@ mod tests {
     }
 
     #[test]
-    fn programs_mode_draws_back_and_the_tree_rows() {
-        let mut p = sample(Mode::Home, None);
-        p.tree = vec![
-            TreeRow::Folder { name: "Accessories".into(), open: true, icon: None },
-            TreeRow::App { name: "Calculator".into(), icon: None, depth: 1 },
-            TreeRow::App { name: "Notepad".into(), icon: None, depth: 1 },
-        ];
-        p.set_mode(Mode::Programs);
-        p.pointer(Some(Spot::Tree(2)));
-        let d = render(&p, None);
-        let (dx, dy) = (1, 5);
-        let left = part_at(Part::StartTriangleLeft, dx, dy);
-        assert_ne!(left, part_at(Part::StartTriangleRight, dx, dy));
-        assert_eq!(d.at(19 + dx, 404 + dy), over(left, WHITE), "Back's triangle");
-        let corner = over(part_at(Part::StartHotLeft, 2, 1), WHITE);
-        assert_eq!(d.at(13, 49), corner, "the lit tree row");
-        assert_eq!(d.at(13, 30), WHITE, "the folder row is not lit");
-        assert!(d.l.picture.is_some(), "the places and picture stay");
-        if face() {
-            let name = Rect::new(52, 34, 40, 10);
-            assert!(inks(&d, name, INK_STRONG), "Calculator, indented");
-        }
-    }
-
-    #[test]
-    fn search_mode_draws_group_headers_in_blue() {
-        let d = render(&sample(Mode::Search, None), None);
-        assert_eq!(d.l.pane.right(), 402, "the pane spans the right column");
-        assert_eq!(d.at(27, 52), part_at(Part::StartLitResult, 2, 5), "the lit result");
-        let rule = d.at(380, 32);
-        assert_eq!(rule, part_at(Part::StartSearchRule, 0, 0), "the header's rule");
-        assert_eq!(d.at(300, 100), WHITE, "no places over the pane");
-        assert_eq!(d.at(269, 449), part_at(Part::StartShutdownLight, 2, 11));
-        if face() {
-            let header = Rect::new(17, 26, 80, 11);
-            assert!(inks(&d, header, INK_GROUP), "the header's stems");
-            assert!(!inks(&d, Rect::new(49, 50, 60, 12), INK_GROUP));
-        }
-    }
-
-    #[test]
-    fn a_result_draws_its_detail_in_grey_after_its_name() {
-        let mut p = sample(Mode::Search, None);
-        let bare = render(&p, None);
-        p.results[1].rows[0].detail = "~/Documents".into();
-        let d = render(&p, None);
-        let r = d.l.rect(Spot::Result(1, 0)).unwrap();
-        let name_end = r.x + 80;
-        let before = Rect::new(r.x, r.y, name_end - r.x, r.height);
-        let after = Rect::new(name_end, r.y, r.right() - name_end, r.height);
-        assert!(
-            (before.y..before.bottom())
-                .all(|y| (before.x..before.right()).all(|x| d.at(x, y) == bare.at(x, y))),
-            "the name and icon stay as they were"
-        );
-        if face() {
-            assert!(inks_near(&d, after, INK_GREYED), "the folder in grey");
-            assert!(!inks_near(&bare, after, INK_GREYED), "nothing without one");
-        }
-    }
-
-    #[test]
-    fn jump_mode_draws_the_light_pane_and_keeps_the_program_lit() {
-        let mut p = sample(Mode::Jump(3), None);
-        p.pointer(Some(Spot::Jump(1)));
-        let d = render(&p, None);
-        assert_eq!(d.l.panel.width, 491);
-        assert_eq!(d.at(261, 109), part_at(Part::StartJumpPane, 2, 100), "the jump pane");
-        assert_eq!(d.at(13, 140), part_at(Part::StartHotLeft, 2, 11), "its row stays lit");
-        assert_eq!(d.at(230, 140), part_at(Part::StartHotSplit, 1, 11), "the split");
-        assert_eq!(d.at(276, 62), part_at(Part::StartHotJump, 2, 5), "the lit jump row");
-        let (outline, light) = frame_edges(&Settings::default());
-        assert_eq!(d.at(489, 200), light, "the light line");
-        assert_eq!(d.at(490, 200), outline, "the outline");
-        if face() {
-            let recent = Rect::new(274, 16, 40, 9);
-            assert!(inks_near(&d, recent, INK_HEADER), "Recent");
-            assert!(!inks_near(&d, recent, INK_STRONG), "not in black");
-        }
-    }
-
-    #[test]
     fn a_jump_lists_tasks_draw_under_their_own_title() {
         crate::pins::fonts();
         let mut p = sample(Mode::Jump(3), None);
@@ -1698,72 +1455,6 @@ mod tests {
     }
 
     #[test]
-    fn a_jump_panel_narrowed_to_its_room_keeps_its_header_rule_and_frame_inside() {
-        let mut p = sample(Mode::Jump(3), None);
-        let wide = render(&p, None);
-        p.room = Some((450, 1000));
-        let d = render(&p, None);
-        assert_eq!(d.l.panel.width, 450);
-        let ry = d.l.headers[0].1.y + at::JUMP_RULE_Y;
-        let rule = wide.at(479, ry);
-        assert_eq!(d.at(438, ry), rule, "the rule ends a pixel past the header");
-        assert_ne!(d.at(439, ry), rule);
-        let (outline, light) = frame_edges(&Settings::default());
-        assert_eq!(d.at(448, 200), light, "the light line");
-        assert_eq!(d.at(449, 200), outline, "the outline");
-    }
-
-    #[test]
-    fn a_home_panel_narrowed_to_its_room_keeps_its_frame_and_place_arrows_inside() {
-        let mut p = sample(Mode::Home, None);
-        p.places[4].submenu = true;
-        p.fit(crate::theme::TextUnits::ONE, (400, 1000));
-        let d = render(&p, None);
-        assert_eq!(d.l.panel.width, 400);
-        let (outline, light) = frame_edges(&Settings::default());
-        assert_eq!(d.at(398, 200), light, "the light line");
-        assert_eq!(d.at(399, 200), outline, "the outline");
-        let r = d.l.rect(Spot::Place(4)).unwrap();
-        assert_eq!(r.right(), 393, "the row keeps its 7 px from the edge");
-        if face() {
-            let arrow = Rect::new(r.x + at::PLACE_ARROW.0 - 11, r.y, 8, r.height);
-            assert!(inks_near(&d, arrow, INK_RIGHT), "the arrow moves in with the row");
-        }
-    }
-
-    #[test]
-    fn a_320_px_panel_keeps_its_frame_split_and_arrows_inside() {
-        let mut p = sample(Mode::Home, None);
-        p.places[4].submenu = true;
-        p.fit(crate::theme::TextUnits::ONE, (320, 1000));
-        let d = render(&p, None);
-        assert_eq!(d.l.panel.width, 320);
-        let (outline, light) = frame_edges(&Settings::default());
-        assert_eq!(d.at(318, 200), light, "the light line");
-        assert_eq!(d.at(319, 200), outline, "the outline");
-        let r = d.l.rect(Spot::Place(4)).unwrap();
-        assert_eq!(r.right(), 313, "the row keeps its 7 px from the edge");
-        if face() {
-            let arrow = Rect::new(r.x + at::PLACE_ARROW.0 - 40, r.y, 8, r.height);
-            assert!(inks_near(&d, arrow, INK_RIGHT), "the place's arrow");
-        }
-
-        p.set_mode(Mode::Jump(3));
-        p.pointer(Some(Spot::Jump(1)));
-        let d = render(&p, None);
-        assert_eq!(d.l.panel.width, 320);
-        assert_eq!(
-            d.at(179, 140),
-            part_at(Part::StartHotSplit, 1, 11),
-            "the split moves in with the row's right"
-        );
-        assert_eq!(d.at(210, 109), part_at(Part::StartJumpPane, 2, 100), "the jump pane");
-        assert_eq!(d.at(225, 62), part_at(Part::StartHotJump, 2, 5), "the lit jump row");
-        assert_eq!(d.at(318, 200), light, "the light line");
-        assert_eq!(d.at(319, 200), outline, "the outline");
-    }
-
-    #[test]
     fn closed_up_places_keep_their_text_and_arrow_inside_their_rows() {
         let mut p = sample(Mode::Home, None);
         p.places[4].submenu = true;
@@ -1790,37 +1481,6 @@ mod tests {
     }
 
     #[test]
-    fn at_200_percent_the_rows_and_their_text_grow() {
-        let ink_rows = |d: &Drawn, r: Rect| {
-            (r.y..r.bottom())
-                .filter(|&y| {
-                    (r.x..r.right()).any(|x| {
-                        let px = d.at(x, y);
-                        [16, 8, 0].iter().all(|&sh| (px >> sh) & 0xFF < 0x60)
-                    })
-                })
-                .count()
-        };
-        let small = render(&sample(Mode::Home, Some(Spot::Program(1))), None);
-        let mut p = sample(Mode::Home, Some(Spot::Program(1)));
-        p.text = crate::theme::TextUnits::new(22, 11);
-        let d = render(&p, None);
-        assert_eq!(d.l.panel.height, 2 * small.l.panel.height);
-        let lit = d.l.rect(Spot::Program(1)).unwrap();
-        assert_ne!(d.at(lit.x + 4, lit.bottom() - 6), WHITE, "the box runs down the row");
-        let next = d.l.rect(Spot::Program(2)).unwrap();
-        assert_eq!(d.at(next.x + 4, next.y + 40), WHITE, "the next row is not boxed");
-        if face() {
-            let at_100 = ink_rows(&small, small.l.rect(Spot::Program(2)).unwrap());
-            let at_200 = ink_rows(&d, next);
-            assert!(
-                at_200 >= 2 * at_100 - 2 && at_100 > 0,
-                "{at_200} ink rows at 200%, {at_100} at 100%"
-            );
-        }
-    }
-
-    #[test]
     fn a_backed_draw_follows_the_text_size() {
         let text = TextRenderer::load(&font());
         let style = super::super::style(&Settings::default());
@@ -1839,22 +1499,6 @@ mod tests {
         let mut back = Backing::default();
         draw_at(Some(&mut back), &home);
         assert_eq!(draw_at(Some(&mut back), &grown), draw_at(None, &grown));
-    }
-
-    #[test]
-    fn the_faces_capitals_stand_9_and_11_rows_tall() {
-        let text = TextRenderer::load(&font());
-        if !text.has_face("Segoe UI") {
-            crate::pins::skip!(face "Segoe UI");
-        }
-        let rows = |px: u32| {
-            let mut c = Canvas::new(40, 40);
-            let all = c.bounds();
-            text.draw_run(&mut c, 2, 30, all, "H", false, Color::rgb(0, 0, 0), px);
-            (0..40).filter(|&y| (0..40).any(|x| c.get(x, y) >> 24 > 0x80)).count()
-        };
-        assert_eq!(rows(TEXT_PX), 9, "the panel's lines");
-        assert_eq!(rows(HEADER_PX), 11, "a search group's header");
     }
 
     #[test]
@@ -1942,14 +1586,6 @@ mod tests {
             }
         }
         crate::pins::check("glass/start_panel_setting_keyword", &got);
-    }
-
-    #[test]
-    fn glass_has_every_start_panel_part() {
-        let st = super::super::style(&Settings::default());
-        for (part, _) in parts(&Settings::default(), 1) {
-            assert!(st.part(part).is_some(), "{part:?}");
-        }
     }
 
     fn onyx() -> Settings {

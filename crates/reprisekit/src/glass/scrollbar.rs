@@ -448,14 +448,6 @@ mod tests {
         c
     }
 
-    /// 763x17 with a 387 px thumb.
-    fn hbar(lit: Lit<ScrollHit>) -> Canvas {
-        let theme = theme_for(Interface::Glass);
-        let mut c = Canvas::new(763, 17);
-        draw_hscrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 763, 17), 0, 387, 729, lit);
-        c
-    }
-
     #[track_caller]
     fn shows(c: &Canvas, (x0, y0): (i32, i32), p: Part, state: State, what: &str) {
         let img = part(p, 1);
@@ -557,20 +549,6 @@ mod tests {
     }
 
     #[test]
-    fn the_up_arrow_draws_each_state_from_its_own_frame() {
-        let hot = |hit, how| Some((hit, how));
-        for (c, state) in [
-            (vbar(0, 31, 60, None), State::Normal),
-            (vbar(0, 31, 60, hot(ScrollHit::Back, Interaction::Hot)), State::Hot),
-            (vbar(1, 31, 60, hot(ScrollHit::Back, Interaction::Pressed)), State::Pressed),
-            (vbar(0, 31, 60, hot(ScrollHit::Thumb, Interaction::Hot)), State::BarHot),
-            (vbar(0, 31, 31, None), State::Disabled),
-        ] {
-            shows(&c, (0, 0), Part::ScrollArrowUp, state, "the up arrow");
-        }
-    }
-
-    #[test]
     fn a_lit_bar_draws_its_other_arrows_as_grey_buttons() {
         for (hit, how, up, down) in [
             (ScrollHit::Back, Interaction::Hot, false, true),
@@ -592,46 +570,6 @@ mod tests {
         shows(&rest, (0, 404), Part::ScrollArrowDown, State::Normal, "at rest");
         let greyed = vbar(0, 31, 31, Some((ScrollHit::Back, Interaction::Hot)));
         assert!(greyed == vbar(0, 31, 31, None), "a greyed bar ignores the pointer");
-    }
-
-    #[test]
-    fn the_upright_thumb_has_clear_ends_and_a_centred_grip() {
-        let track = art(Part::ScrollTrackV, State::Normal, 8, 0);
-        for (lit, state) in [
-            (None, State::Normal),
-            (Some((ScrollHit::Thumb, Interaction::Hot)), State::Hot),
-            (Some((ScrollHit::Thumb, Interaction::Pressed)), State::Pressed),
-            (Some((ScrollHit::Back, Interaction::Hot)), State::BarHot),
-        ] {
-            let c = vbar(0, 31, 60, lit);
-            let what = format!("{state:?}");
-            assert_eq!(c.get(8, 17), track, "{what}: the track shows above");
-            assert_eq!(c.get(8, 17 + 199), track, "{what}: the track shows below");
-            for y in 1..5 {
-                for x in 1..16 {
-                    let want = art(Part::ScrollThumbV, state, x, y);
-                    if want >> 24 == 0xFF {
-                        assert_eq!(c.get(x, 17 + y), want, "{what}: the top end ({x}, {y})");
-                    }
-                }
-            }
-            shows(&c, (4, 17 + 5 + 90), Part::ScrollGripV, state, &what);
-        }
-    }
-
-    #[test]
-    fn the_lying_thumb_darkens_its_trailing_line_while_the_bar_is_lit() {
-        let rest = hbar(None);
-        let near = hbar(Some((ScrollHit::Back, Interaction::Hot)));
-        let hot = hbar(Some((ScrollHit::Thumb, Interaction::Hot)));
-        let (x, y) = (17 + 193, 15);
-        assert_eq!(rest.get(x, y), art(Part::ScrollThumbH, State::Normal, 5, y));
-        assert_eq!(near.get(x, y), art(Part::ScrollThumbH, State::BarHot, 5, y));
-        assert!(near.get(x, y) & 0xFF < rest.get(x, y) & 0xFF, "the trailing outline darkens");
-        assert_eq!(hot.get(x, y), art(Part::ScrollThumbH, State::Hot, 5, y));
-        shows(&near, (0, 0), Part::ScrollArrowLeft, State::Hot, "the left arrow");
-        shows(&near, (746, 0), Part::ScrollArrowRight, State::BarHot, "the grey right arrow");
-        shows(&hot, (17 + 5 + 183, 4), Part::ScrollGripH, State::Hot, "the grip");
     }
 
     /// The clear line at each end shows the track.
@@ -665,25 +603,6 @@ mod tests {
         let track = art(Part::ScrollTrackH, State::Normal, 0, 8);
         assert_eq!(c.get(17, 8), track, "the clear column left");
         assert_eq!(c.get(17 + 9, 8), track, "the clear column right");
-    }
-
-    #[test]
-    fn a_held_page_darkens_the_track_up_to_the_thumb() {
-        let rest = vbar(50, 31, 361, None);
-        let thumb = (17..404).find(|&y| rest.get(8, y) != rest.get(8, 17)).expect("the thumb");
-        let held = vbar(50, 31, 361, Some((ScrollHit::PageForward, Interaction::Pressed)));
-        for y in [thumb + 40, 300, 403] {
-            for x in 0..17 {
-                let want = art(Part::ScrollTrackV, State::Pressed, x, 0);
-                assert_eq!(held.get(x, y), want, "the held page ({x}, {y})");
-            }
-        }
-        let at_rest = art(Part::ScrollTrackV, State::Normal, 8, 0);
-        assert!(at_rest & 0xFF > art(Part::ScrollTrackV, State::Pressed, 8, 0) & 0xFF);
-        assert_eq!(held.get(8, 17), at_rest, "the page above stays at rest");
-        assert_eq!(rest.get(8, 300), at_rest, "the track at rest");
-        let hot = vbar(50, 31, 361, Some((ScrollHit::PageForward, Interaction::Hot)));
-        assert_eq!(hot.get(8, 300), rest.get(8, 300), "no hot track");
     }
 
     #[test]

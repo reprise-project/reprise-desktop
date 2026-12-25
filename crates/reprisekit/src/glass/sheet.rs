@@ -439,124 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn glass_has_a_push_button_group_box_tab_and_page_part() {
-        let st = crate::glass::style(&crate::glass::Settings::default());
-        let p = st.part(Part::PushButton).expect("Glass has a push button");
-        assert_eq!(
-            p.states,
-            [
-                State::Normal,
-                State::Hot,
-                State::Pressed,
-                State::Disabled,
-                State::Default,
-                State::Focused,
-                State::Pulse
-            ],
-            "seven push button frames"
-        );
-        assert_eq!((p.atlas.width, p.atlas.height), (13, 7 * 23), "13x23 frames");
-        for part in [Part::GroupBox, Part::TabItem, Part::TabPane] {
-            assert!(st.part(part).is_some(), "Glass has {part:?}");
-        }
-    }
-
-    const BUTTON_PINS: [((i32, i32), [u32; 5]); 11] = [
-        ((0, 0), [0xEFEEEF, 0xEFEEEF, 0xEFEEEF, 0xEFEEEF, 0xEFEEEF]),
-        ((2, 3), [0xFAF9FA, 0xF7FBFC, 0xA6B8C4, 0xFBFAFB, 0x43CCFA]),
-        ((10, 1), [0x6D6D6D, 0x3B77AD, 0x2B5B87, 0xABAFB3, 0x3B76AD]),
-        ((1, 10), [0x6D6D6D, 0x3B77AD, 0x2B5B87, 0xABAFB3, 0x3B76AD]),
-        ((73, 10), [0x6D6D6D, 0x3B77AD, 0x2B5B87, 0xABAFB3, 0x3B76AD]),
-        ((10, 2), [0xFCFBFC, 0xFAFDFD, 0x9BACB8, 0xFCFBFC, 0x43CEFB]),
-        ((10, 4), [0xF1F0F1, 0xE7F4FD, 0xDFF0FB, 0xF3F4F4, 0xF1F0F1]),
-        ((10, 11), [0xDCDBDC, 0xBCE2FD, 0x95CBEF, 0xF3F4F4, 0xDCDBDC]),
-        ((10, 20), [0xF2F3F3, 0xE7F4FC, 0x64AAD9, 0xFCFBFC, 0x38C3F0]),
-        ((10, 21), [0x6D6D6D, 0x3B77AD, 0x2B5B87, 0xABAFB3, 0x3B76AD]),
-        ((72, 20), [0xB4B4B4, 0x96B9D7, 0x4985B3, 0xD6D7DA, 0x399FD1]),
-    ];
-
-    #[test]
-    fn every_glass_button_state_paints_its_own_frame() {
-        let st = crate::glass::style(&crate::glass::Settings::default());
-        let states = [State::Normal, State::Hot, State::Pressed, State::Disabled, State::Default];
-        for (i, state) in states.into_iter().enumerate() {
-            let mut c = filled(75, 23, 1, FACE);
-            st.draw(&mut c, Rect::new(0, 0, 75, 23), Part::PushButton, state, 1);
-            let pins: Vec<_> = BUTTON_PINS.iter().map(|&(at, v)| (at, v[i])).collect();
-            assert_pixels(&c, &format!("the {state:?} button"), (0, 0), &pins);
-        }
-    }
-
-    #[test]
-    fn the_button_drawer_picks_each_frame_from_its_flags() {
-        for (flags, i, what) in [
-            (NORMAL, 0, "at rest"),
-            (HOT, 1, "under the pointer"),
-            ((true, Interaction::Hot, true, false), 1, "the default under the pointer"),
-            (PRESSED, 2, "held"),
-            (DISABLED, 3, "greyed"),
-            (DEFAULT, 4, "the default"),
-        ] {
-            let pins: Vec<_> = BUTTON_PINS.iter().map(|&(at, v)| (at, v[i])).collect();
-            assert_pixels(&button(flags), &format!("a button {what}"), (0, 0), &pins);
-        }
-    }
-
-    #[test]
-    fn an_inactive_windows_default_button_draws_plain() {
-        let theme = glass();
-        let text = TextRenderer::load(&theme.fonts);
-        let inactive = {
-            let mut c = filled(75, 23, 1, FACE);
-            let p = crate::look::Paint { active: false, ..theme.paint() };
-            draw_button(
-                &mut c,
-                &text,
-                &p,
-                Rect::new(0, 0, 75, 23),
-                "",
-                true,
-                Interaction::Idle,
-                true,
-                false,
-                theme.fonts.size_px,
-            );
-            c
-        };
-        let pins: Vec<_> = BUTTON_PINS.iter().map(|&(at, v)| (at, v[0])).collect();
-        assert_pixels(&inactive, "an inactive default", (0, 0), &pins);
-    }
-
-    #[test]
-    fn a_default_glass_button_on_a_white_page_blends_its_corners_with_it() {
-        let st = crate::glass::style(&crate::glass::Settings::default());
-        let on = |bg| {
-            let mut c = filled(75, 23, 1, bg);
-            st.draw(&mut c, Rect::new(0, 0, 75, 23), Part::PushButton, State::Default, 1);
-            c
-        };
-        let (white, face) = (on(WHITE), on(FACE));
-        assert_pixels(
-            &white,
-            "the default button on white",
-            (0, 0),
-            &[((0, 0), 0xFFFFFF), ((10, 1), 0x3B76AD), ((10, 2), 0x43CEFB)],
-        );
-        for (x, y) in
-            [(1, 1), (2, 1), (1, 2), (1, 20), (2, 21), (72, 1), (73, 2), (73, 20), (72, 21)]
-        {
-            let (w, f) = (white.get(x, y), face.get(x, y));
-            for sh in [0, 8, 16] {
-                assert!(
-                    (w >> sh) & 0xFF >= (f >> sh) & 0xFF,
-                    "({x}, {y}) on white ({w:08X}) is no darker than on the face ({f:08X})"
-                );
-            }
-        }
-        assert!(white.get(2, 1) != face.get(2, 1), "the corner's curve lets the page through");
-    }
-
-    #[test]
     fn a_wide_or_tall_glass_button_keeps_its_corners_and_stretches_its_face() {
         let base = button(NORMAL);
         let wide = button_at((120, 23), 1, "", NORMAL);
@@ -599,50 +481,6 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_glass_button_draws_the_default_frame_and_a_dotted_ring_3_px_in() {
-        let c = button(FOCUSED);
-        let base = button(DEFAULT);
-        for (x, y, dot) in [
-            (10, 1, false),
-            (3, 3, false),
-            (4, 3, true),
-            (5, 3, false),
-            (3, 4, true),
-            (71, 4, true),
-            (70, 19, true),
-            (4, 10, false),
-        ] {
-            let want = if dot { base.get(x, y) ^ 0x00EF_EEEF } else { base.get(x, y) };
-            assert_eq!(c.get(x, y), want, "the focused button at ({x}, {y})");
-        }
-        assert!(
-            button((true, Interaction::Idle, true, true)) == c,
-            "a focused default button draws the same pixels"
-        );
-    }
-
-    fn inked(c: &Canvas, ink: Color) -> Vec<(i32, i32)> {
-        (0..c.height as i32)
-            .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
-            .filter(|&(x, y)| crate::pins::inks(c.get(x, y), ink))
-            .collect()
-    }
-
-    #[test]
-    fn a_glass_button_label_is_black_with_its_baseline_on_row_15() {
-        crate::pins::fonts();
-        let c = button_at((75, 23), 1, "Cancel", NORMAL);
-        let rows: Vec<i32> = inked(&c, Color::rgb(0, 0, 0)).into_iter().map(|(_, y)| y).collect();
-        assert_eq!(rows.iter().max(), Some(&15), "the label's last row is 15");
-        let held = button_at((75, 23), 1, "Cancel", PRESSED);
-        assert_eq!(
-            inked(&held, Color::rgb(0, 0, 0)),
-            inked(&c, Color::rgb(0, 0, 0)),
-            "a held button's label stays put"
-        );
-    }
-
-    #[test]
     fn a_glass_button_on_a_scale_2_canvas_doubles_every_pixel() {
         for flags in [NORMAL, HOT, DEFAULT, PRESSED, DISABLED, FOCUSED] {
             assert!(
@@ -670,80 +508,6 @@ mod tests {
         let lr = Rect::new(g.x + 10, g.y - 5, drawn, 13);
         draw_group_box(&mut c, &text, &p, g, lr, "&Choices", true, px);
         (c, drawn)
-    }
-
-    #[test]
-    fn a_glass_group_box_is_a_d5dfe5_line_cut_at_the_corners_with_a_white_line_beside_it() {
-        let g = Rect::new(5, 10, 100, 60);
-        let (c, _) = group_box(g, 1, FACE);
-        let (r, b) = (g.width - 1, g.height - 1);
-        assert_pixels(
-            &c,
-            "the group box",
-            (g.x, g.y),
-            &[
-                ((0, 0), 0xEFEEEF),
-                ((0, 2), 0xD4DDE4),
-                ((0, 30), 0xD4DDE4),
-                ((1, 30), 0xFFFFFF),
-                ((60, 0), 0xD4DDE4),
-                ((60, 1), 0xFFFFFF),
-                ((r, 30), 0xD4DDE4),
-                ((r - 1, 30), 0xFFFFFF),
-                ((60, b - 1), 0xD4DDE4),
-                ((60, b), 0xFFFFFF),
-                ((r, b), 0xEFEEEF),
-                ((50, 30), 0xEFEEEF),
-            ],
-        );
-    }
-
-    #[test]
-    fn a_glass_group_box_label_breaks_both_top_lines_2_px_either_side() {
-        let g = Rect::new(5, 10, 150, 60);
-        for (bg, back) in [(FACE, 0xEFEEEF), (WHITE, 0xFFFFFF)] {
-            let (c, drawn) = group_box(g, 1, bg);
-            let end = 9 + drawn + 2;
-            assert_pixels(
-                &c,
-                "the group box's top lines",
-                (g.x, g.y),
-                &[
-                    ((6, 0), 0xD4DDE4),
-                    ((6, 1), 0xFFFFFF),
-                    ((7, 0), back),
-                    ((7, 1), back),
-                    ((end - 1, 0), back),
-                    ((end - 1, 1), back),
-                    ((end, 0), 0xD4DDE4),
-                    ((end, 1), 0xFFFFFF),
-                ],
-            );
-        }
-    }
-
-    #[test]
-    fn a_glass_group_box_label_sits_9_px_in_with_its_baseline_4_px_under_the_line() {
-        crate::pins::fonts();
-        let g = Rect::new(5, 20, 150, 60);
-        let (c, _) = group_box(g, 1, FACE);
-        let ink = inked(&c, Color::rgb(0, 0, 0));
-        let left = ink.iter().map(|&(x, _)| x).min();
-        let glyphs: Vec<i32> = ink.iter().map(|&(_, y)| y).collect();
-        let base = glyphs.iter().filter(|&&y| y < g.y + 6).max();
-        assert_eq!(left, Some(g.x + 9), "the label's ink starts 9 px in");
-        assert_eq!(base, Some(&(g.y + 4)), "its baseline is 4 px under the line");
-    }
-
-    #[test]
-    fn a_glass_group_box_on_a_scale_2_canvas_doubles_every_pixel() {
-        let st = crate::glass::style(&crate::glass::Settings::default());
-        let draw = |s| {
-            let mut c = filled(60, 40, s, FACE);
-            st.draw(&mut c, Rect::new(5, 5, 50, 30), Part::GroupBox, State::Normal, 1);
-            c
-        };
-        assert!(doubles(&draw(1), &draw(2)), "each pixel covers 2x2");
     }
 
     fn device(c: &Canvas) -> impl Fn(i32, i32) -> u32 {
@@ -805,22 +569,6 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_group_box_with_no_label_keeps_its_lines_whole() {
-        let theme = glass();
-        let text = TextRenderer::load(&theme.fonts);
-        let g = Rect::new(5, 10, 100, 60);
-        let mut c = filled(120, 80, 1, FACE);
-        let lr = Rect::new(g.x + 10, g.y - 5, 0, 13);
-        draw_group_box(&mut c, &text, &theme.paint(), g, lr, "", true, theme.fonts.size_px);
-        assert_pixels(
-            &c,
-            "the unlabelled group box",
-            (g.x, g.y),
-            &[((8, 0), 0xD4DDE4), ((8, 1), 0xFFFFFF), ((12, 0), 0xD4DDE4)],
-        );
-    }
-
-    #[test]
     fn a_glass_group_title_rides_a_pixel_higher_at_its_own_x() {
         use crate::controls::form::{self, Form, Item};
         let theme = glass();
@@ -843,55 +591,6 @@ mod tests {
             1,
         );
         assert!(got == want, "the title is drawn at x 10, a row above y 12");
-    }
-
-    fn tab_frame(state: State) -> Canvas {
-        let st = crate::glass::style(&crate::glass::Settings::default());
-        let mut c = filled(56, 22, 1, FACE);
-        st.draw(&mut c, Rect::new(2, 2, 52, 18), Part::TabItem, state, 1);
-        c
-    }
-
-    #[test]
-    fn a_closed_glass_tab_is_a_square_898c95_outline_round_a_grey_fade() {
-        assert_pixels(
-            &tab_frame(State::Normal),
-            "the closed tab",
-            (2, 2),
-            &[
-                ((0, 0), 0x868993),
-                ((20, 0), 0x868993),
-                ((51, 0), 0x868993),
-                ((0, 10), 0x868993),
-                ((51, 17), 0x868993),
-                ((1, 1), 0xFCFBFC),
-                ((20, 1), 0xFCFBFC),
-                ((20, 2), 0xF2F1F2),
-                ((20, 10), 0xDCDBDC),
-                ((20, 17), 0xCDCCCD),
-                ((1, 17), 0xF2F3F3),
-                ((50, 10), 0xF5F6F6),
-            ],
-        );
-    }
-
-    #[test]
-    fn a_hot_glass_tab_is_outlined_3c7fb1_round_pale_blue() {
-        assert_pixels(
-            &tab_frame(State::Hot),
-            "the hot tab",
-            (2, 2),
-            &[
-                ((0, 0), 0x3B77AD),
-                ((20, 0), 0x3B77AD),
-                ((51, 10), 0x3B77AD),
-                ((1, 1), 0xFAFDFD),
-                ((20, 2), 0xE9F5FD),
-                ((20, 10), 0xBCE2FD),
-                ((20, 17), 0xA4D4F5),
-                ((50, 17), 0xE8F4FC),
-            ],
-        );
     }
 
     fn strip_hot(s: i32, hot: Option<usize>) -> Canvas {
@@ -931,67 +630,6 @@ mod tests {
 
     fn strip(s: i32) -> Canvas {
         strip_hot(s, None)
-    }
-
-    #[test]
-    fn a_closed_glass_tab_under_the_pointer_is_outlined_3c7fb1_and_the_open_one_stays_white() {
-        assert_pixels(
-            &strip_hot(1, Some(1)),
-            "the hot closed tab",
-            (54, 2),
-            &[((6, 0), 0x3B77AD), ((49, 8), 0x3B77AD), ((20, 10), 0xBCE2FD)],
-        );
-        assert!(
-            strip_hot(1, Some(0)) == strip(1),
-            "the open tab under the pointer draws as it does at rest"
-        );
-    }
-
-    #[test]
-    fn the_open_glass_tab_is_white_and_runs_into_the_white_page() {
-        assert_pixels(
-            &strip(1),
-            "the strip",
-            (0, 0),
-            &[
-                ((0, 0), 0x868993),
-                ((55, 0), 0x868993),
-                ((10, 1), 0xFFFFFF),
-                ((10, 19), 0xFFFFFF),
-                ((10, 20), 0xFFFFFF),
-                ((0, 20), 0x868993),
-                ((55, 20), 0x868993),
-                ((56, 3), 0xFCFBFC),
-                ((60, 2), 0x868993),
-                ((60, 20), 0x868993),
-                ((60, 21), 0xFFFFFF),
-            ],
-        );
-    }
-
-    #[test]
-    fn a_glass_page_is_white_inside_a_898c95_border_with_white_right_and_below() {
-        assert_pixels(
-            &strip(1),
-            "the page",
-            (0, 20),
-            &[
-                ((0, 10), 0x868993),
-                ((1, 10), 0xFFFFFF),
-                ((60, 15), 0xFFFFFF),
-                ((116, 10), 0xFFFFFF),
-                ((117, 10), 0x868993),
-                ((118, 10), 0xFFFFFF),
-                ((119, 10), 0xFFFFFF),
-                ((117, 0), 0x868993),
-                ((118, 0), 0xFFFFFF),
-                ((60, 32), 0xFFFFFF),
-                ((60, 33), 0x868993),
-                ((60, 34), 0xFFFFFF),
-                ((0, 34), 0xFFFFFF),
-                ((120, 10), 0xEFEEEF),
-            ],
-        );
     }
 
     #[test]

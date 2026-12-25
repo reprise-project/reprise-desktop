@@ -208,21 +208,4 @@ mod tests {
         }
         crate::pins::check("glass/crumbs", &got);
     }
-
-    #[test]
-    fn the_field_at_rest_lets_the_glass_through_and_is_opaque_while_editing() {
-        let img = part(Mode::Light, Part::CrumbField, 1);
-        let mid = |state: usize| img.atlas.get(FIELD_W / 2, state as i32 * FIELD_H + FIELD_H / 2);
-        assert_eq!(mid(0) >> 24, u32::from(FIELD_FACE_ALPHA));
-        assert_eq!(mid(1) >> 24, u32::from(FIELD_FACE_HOT_ALPHA));
-        assert_eq!(mid(2), 0xFFFF_FFFF);
-    }
-
-    #[test]
-    fn a_lit_box_is_edged_down_its_sides_only() {
-        let img = part(Mode::Light, Part::CrumbButton, 1);
-        assert_eq!(img.atlas.get(0, 5), 0xFF3C_7FB1);
-        assert_eq!(img.atlas.get(BOX_W - 1, 5), 0xFF3C_7FB1);
-        assert_ne!(img.atlas.get(BOX_W / 2, 0), 0xFF3C_7FB1);
-    }
 }

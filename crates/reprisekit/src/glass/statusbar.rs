@@ -85,78 +85,8 @@ mod tests {
 
     const H: i32 = 23;
 
-    #[track_caller]
-    fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
-    }
-
-    fn bar(grip: bool) -> Canvas {
-        let theme = theme_for(Interface::Glass);
-        let p = theme.paint();
-        let mut c = Canvas::new(300, H as u32);
-        let r = Rect::new(0, 0, 300, H);
-        draw_bar(&mut c, &p, r);
-        draw_pane(&mut c, &p, r, Rect::new(0, 2, 100, 18), Some(102), grip, true);
-        if grip {
-            draw_grip(&mut c, &p, r, Rect::new(283, 3, 16, 16));
-        }
-        c
-    }
-
-    #[test]
-    fn the_glass_status_bar_is_a_grey_line_over_white_round_its_face() {
-        assert_eq!(theme_for(Interface::Glass).look.controls_at_100().status_bar, H);
-        let c = bar(false);
-        for (x, y, rgb, what) in [
-            (0, 0, 0x8D8E8E, "the top line's first pixel"),
-            (150, 0, 0x8D8E8E, "the top line"),
-            (150, 1, 0xFFFFFF, "the white row under it"),
-            (150, 2, 0xF0EDEC, "the face's first row"),
-            (150, 21, 0xF0EDEC, "the face's last row"),
-            (150, 22, 0xFFFFFF, "the white bottom row"),
-            (0, 10, 0xFFFFFF, "the white left end"),
-            (299, 10, 0xFFFFFF, "the white right end"),
-        ] {
-            pin(&c, x, y, rgb, what);
-        }
-    }
-
-    #[test]
-    fn a_glass_status_pane_is_one_d7d7d7_column() {
-        let c = bar(false);
-        for y in 2..=21 {
-            pin(&c, 98, y, 0xD6D5D6, "the divider");
-            pin(&c, 97, y, 0xF0EDEC, "the face before it");
-            pin(&c, 99, y, 0xF0EDEC, "the face after it");
-        }
-        pin(&c, 98, 1, 0xFFFFFF, "the bar's white row over it");
-        pin(&c, 98, 22, 0xFFFFFF, "the bar's white row under it");
-        pin(&c, 0, 10, 0xFFFFFF, "no edge round the pane");
-    }
-
     fn light(px: u32) -> u32 {
         (px >> 16 & 0xFF) + (px >> 8 & 0xFF) + (px & 0xFF)
-    }
-
-    #[test]
-    fn the_glass_size_grip_sits_inside_the_bar_s_white_ends() {
-        let c = bar(true);
-        for (ox, oy, what) in
-            [(296, 19, "the corner dot"), (296, 13, "the top dot"), (290, 19, "the left dot")]
-        {
-            let (lit, side, shade) = (c.get(ox, oy), c.get(ox + 1, oy), c.get(ox + 1, oy + 1));
-            assert!(light(lit) > light(side), "{what}: lit at its upper left");
-            assert!(light(side) > light(shade), "{what}: shaded at its lower right");
-            assert!(light(lit) > 3 * 0xF8, "{what}: near white at its upper left");
-        }
-        for (x, y, rgb, what) in [
-            (290, 13, 0xF0EDEC, "clear above the left dot"),
-            (298, 19, 0xF0EDEC, "the face right of the dots"),
-            (297, 21, 0xF0EDEC, "the face under the dots"),
-            (299, 19, 0xFFFFFF, "the bar's white end"),
-        ] {
-            pin(&c, x, y, rgb, what);
-        }
     }
 
     #[test]

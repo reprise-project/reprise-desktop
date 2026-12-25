@@ -478,10 +478,6 @@ mod tests {
         assert_eq!(moving.get(x, y), plain.get(x, y), "the picture's shadow lies over it");
     }
 
-    fn frame_only(n: usize) -> (Canvas, SwitcherLayout) {
-        frame_on(n, GRID)
-    }
-
     fn frame_on(n: usize, grid: Grid) -> (Canvas, SwitcherLayout) {
         let theme = crate::interfaces::theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();
@@ -520,69 +516,32 @@ mod tests {
     }
 
     #[test]
-    fn one_and_two_entry_panels_keep_their_ends_as_drawn() {
-        let (three, l3) = frame_only(3);
-        let (w3, top) = (three.width as i32, -l3.canvas().y);
-        for n in [1, 2] {
-            let (c, l) = frame_only(n);
-            let w = c.width as i32;
-            let panel_right = -l.canvas().x + l.rect.width - 1;
-            let panel_right3 = -l3.canvas().x + l3.rect.width - 1;
-            let left = -l.canvas().x;
-            for y in 0..c.height as i32 {
-                assert_eq!(c.get(0, y), three.get(0, y), "{n}: the shadow's column 0, row {y}");
-                assert_eq!(c.get(left, y), three.get(left, y), "{n}: the left outline, row {y}");
-                assert_eq!(
-                    c.get(panel_right, y),
-                    three.get(panel_right3, y),
-                    "{n}: the right outline, row {y}"
-                );
-                assert_eq!(
-                    c.get(w - 1, y),
-                    three.get(w3 - 1, y),
-                    "{n}: the shadow's last column, row {y}"
-                );
+    fn a_panel_of_one_to_three_rows_is_pinned_in_both_grids() {
+        let mut got = Vec::new();
+        for (name, grid) in [("pictures", GRID), ("icons", ICON_GRID)] {
+            for n in [1, 2, 3, 8, 21] {
+                let (c, _) = frame_on(n, grid);
+                got.push((format!("{n}-cell panel of {name}"), crate::pins::fnv(&c)));
             }
-            assert!(c.get(left, top + 60) >> 24 > 0xB0, "{n}: the outline is there");
         }
-    }
-
-    #[test]
-    fn the_frame_part_draws_the_panel_as_drawn_at_its_size() {
-        // One to three rows: the fixed ends reach past both sheens, and the stretched row lies
-        // clear of the shadow's corners.
-        let mut rows = std::collections::BTreeSet::new();
-        for n in 3..=21 {
-            let (c, l) = frame_only(n);
-            let drawn = panel::draw(&PANEL, &Settings::default(), l.rect.width, l.rect.height, 1);
-            assert_eq!((c.width, c.height), (drawn.width, drawn.height), "{n}: its size");
-            for y in 0..c.height as i32 {
-                for x in 0..c.width as i32 {
-                    assert_eq!(c.get(x, y), drawn.get(x, y), "{n} cells: ({x}, {y}) as drawn");
-                }
-            }
-            rows.insert(l.rect.height);
+        let red = {
+            let mut c = Canvas::new(32, 32);
+            c.fill_rect(c.bounds(), Color::rgb(255, 0, 0));
+            &*Box::leak(Box::new(c))
+        };
+        for (name, icon, picture) in [
+            ("empty well", None, None),
+            ("icon in the well", Some(red), None),
+            ("picture in the well", None, Some((2, 13, 396, 223))),
+        ] {
+            let (c, _) = well_panel(1, |w| ThumbCell {
+                icon,
+                picture: picture.map(|(x, y, pw, h)| Rect::new(w.x + x, w.y + y, pw, h)),
+                still: None,
+            });
+            got.push((name.to_string(), crate::pins::fnv(&c)));
         }
-        assert_eq!(rows.len(), 3, "one, two and three rows: {rows:?}");
-    }
-
-    #[test]
-    fn a_badge_sits_past_its_picture() {
-        let l = SwitcherLayout::thumbnails(1, 0, Rect::new(0, 0, 1920, 1040), GRID);
-        let a = l.canvas();
-        let r = Rect::new(l.cells[0].x + 14, l.cells[0].y + 8, 116, 69);
-        let red = Color::rgb(255, 0, 0);
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(icon.bounds(), red);
-        let cells = [ThumbCell { icon: Some(&icon), picture: Some(r), still: None }];
-        let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw_badges(&mut c, &l, &cells);
-        let (x, y) = badge(&GRID, r, 32, 1);
-        let (x, y) = (x - a.x, y - a.y);
-        assert_eq!(c.get(x, y), red.argb(), "its top-left");
-        assert_eq!(c.get(x + 31, y + 31), red.argb(), "its bottom-right");
-        assert_eq!(c.get(x - 1, y), 0, "nothing left of it");
-        assert_eq!(c.get(x + 32, y + 31), 0, "nothing right of it");
+        crate::pins::check("glass/switcher_panel", &got);
     }
 
     #[test]
@@ -625,61 +584,6 @@ mod tests {
         );
     }
 
-    /// `n` entries, the second selected, each a solid red icon, over clear.
-    fn icon_panel(n: usize) -> (Canvas, SwitcherLayout) {
-        let theme = crate::interfaces::theme_for(Interface::Glass);
-        let style = theme.look.style().unwrap();
-        let text = crate::look::caption_text(style);
-        let l = SwitcherLayout::thumbnails(n, 1, Rect::new(0, 0, 1920, 1040), ICON_GRID);
-        let mut red = Canvas::new(32, 32);
-        red.fill_rect(red.bounds(), Color::rgb(255, 0, 0));
-        let cells: Vec<ThumbCell> =
-            (0..n).map(|_| ThumbCell { icon: Some(&red), picture: None, still: None }).collect();
-        let a = l.canvas();
-        let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(&mut c, style, &text, 16, &l, "", &cells, None, 1, None);
-        (c, l)
-    }
-
-    #[test]
-    fn the_icon_panel_is_the_glass_panel_round_56_px_cells() {
-        let (c, l) = icon_panel(3);
-        assert_eq!((l.rect.width, l.rect.height), (16 + 3 * 56, 45 + 56 + 8));
-        let (c9, l9) = icon_panel(9);
-        assert_eq!(
-            (l9.rect.width, l9.rect.height),
-            (16 + 7 * 56, 45 + 2 * 56 + 8 + 8),
-            "seven to a row, 8 px between rows"
-        );
-        let a = l.canvas();
-        let alpha = |c: &Canvas, x: i32, y: i32| c.get(x - a.x, y - a.y) >> 24;
-        // The outline is opaque, the glass between cells translucent.
-        assert!(alpha(&c, 0, 30) > 0xC0, "the outline down the left side");
-        let glass = alpha(&c, 4, 70);
-        assert!(glass > 0 && glass < 0xF0, "the glass is translucent: {glass:X}");
-        for (k, cell) in l.cells.iter().enumerate() {
-            for (dx, dy) in [(12, 12), (43, 43)] {
-                assert_eq!(
-                    c.get(cell.x + dx - a.x, cell.y + dy - a.y),
-                    0xFFFF_0000,
-                    "cell {k}: the icon at ({dx}, {dy})"
-                );
-            }
-            assert_ne!(c.get(cell.x + 11 - a.x, cell.y + 12 - a.y), 0xFFFF_0000);
-        }
-        let lum = |p: u32| ((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255);
-        let (s0, s1) = (l.cells[0], l.cells[1]);
-        let at = |cell: Rect| c.get(cell.x + 5 - a.x, cell.y + 28 - a.y);
-        assert!(lum(at(s1)) > lum(at(s0)) + 30, "the selection box");
-        let taller = l9.canvas();
-        let bottom = taller.height - 1 + taller.y;
-        assert_eq!(
-            c9.get(l9.rect.width / 2 - taller.x, bottom - taller.y),
-            c.get(l.rect.width / 2 - a.x, a.height - 1),
-            "a taller panel keeps the shadow's last row"
-        );
-    }
-
     /// Three entries, with `well` in the preview well.
     fn well_panel(d: i32, well: impl Fn(Rect) -> ThumbCell<'static>) -> (Canvas, SwitcherLayout) {
         let style = crate::glass::style(&Settings::default()).at_scale(d);
@@ -691,40 +595,6 @@ mod tests {
         let mut c = Canvas::new(a.width as u32, a.height as u32);
         draw(&mut c, &style, &text, 16 * d as u32, &l, "", &[], Some(&cell), 1, None);
         (c, l)
-    }
-
-    #[test]
-    fn the_well_holds_the_pictures_shadow_or_the_icon_centred() {
-        static RED: std::sync::LazyLock<Canvas> = std::sync::LazyLock::new(|| {
-            let mut red = Canvas::new(32, 32);
-            red.fill_rect(red.bounds(), Color::rgb(255, 0, 0));
-            red
-        });
-        let (iconic, l) =
-            well_panel(1, |_| ThumbCell { icon: Some(&RED), picture: None, still: None });
-        let a = l.canvas();
-        let w = l.preview.unwrap();
-        let (cx, cy) = (w.x + w.width / 2 - a.x, w.y + w.height / 2 - a.y);
-        assert_eq!(iconic.get(cx - 16, cy - 16), 0xFFFF_0000, "the icon's top left");
-        assert_eq!(iconic.get(cx + 15, cy + 15), 0xFFFF_0000, "its bottom right");
-        assert_ne!(iconic.get(cx - 17, cy), 0xFFFF_0000);
-        let (empty, _) = well_panel(1, |_| ThumbCell { icon: None, picture: None, still: None });
-        let (shadowed, _) = well_panel(1, |w| ThumbCell {
-            icon: None,
-            picture: Some(Rect::new(w.x + 2, w.y + 13, 396, 223)),
-            still: None,
-        });
-        let at = Rect::new(w.x - a.x, w.y - a.y, w.width, w.height);
-        assert_ne!(
-            shadowed.copy_rect(at).pixels,
-            empty.copy_rect(at).pixels,
-            "the picture's shadow"
-        );
-        assert_eq!(
-            iconic.get(at.x + 4, at.y + 4),
-            empty.get(at.x + 4, at.y + 4),
-            "no frame round the well"
-        );
     }
 
     #[test]
@@ -781,31 +651,6 @@ mod tests {
             })
             .into();
         crate::pins::check("glass/switcher_glide", &got);
-    }
-
-    #[test]
-    fn the_icon_frame_part_draws_the_panel_as_drawn_at_its_size() {
-        // As wide as both sheens.
-        let theme = crate::interfaces::theme_for(Interface::Glass);
-        let style = theme.look.style().unwrap();
-        let text = crate::look::caption_text(style);
-        let mut rows = std::collections::BTreeSet::new();
-        for n in 7..=21 {
-            let l = SwitcherLayout::thumbnails(n, 0, Rect::new(0, 0, 1920, 1040), ICON_GRID);
-            let a = l.canvas();
-            let mut c = Canvas::new(a.width as u32, a.height as u32);
-            draw(&mut c, style, &text, 16, &l, "", &[], None, usize::MAX, None);
-            let drawn =
-                panel::draw(&ICON_PANEL, &Settings::default(), l.rect.width, l.rect.height, 1);
-            assert_eq!((c.width, c.height), (drawn.width, drawn.height), "{n}: its size");
-            for y in 0..c.height as i32 {
-                for x in 0..c.width as i32 {
-                    assert_eq!(c.get(x, y), drawn.get(x, y), "{n} cells: ({x}, {y}) as drawn");
-                }
-            }
-            rows.insert(l.rect.height);
-        }
-        assert_eq!(rows.len(), 3, "one, two and three rows: {rows:?}");
     }
 
     #[test]

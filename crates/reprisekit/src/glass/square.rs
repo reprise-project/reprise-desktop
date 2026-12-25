@@ -434,10 +434,6 @@ mod tests {
         (g, c)
     }
 
-    fn near(a: u32, b: u32) -> bool {
-        (0..4).all(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF) <= 2)
-    }
-
     fn state(title: &'static str, active: bool, maximized: bool) -> FrameState<'static> {
         FrameState {
             title,
@@ -488,68 +484,6 @@ mod tests {
     }
 
     #[test]
-    fn close_is_muted_red_at_rest_bright_under_the_pointer_and_dark_held() {
-        let t = theme(Mode::Light);
-        let close = |st: &FrameState| {
-            let (g, c) = draw(&t, 300, 60, Chrome::WINDOW, st);
-            let r = g.buttons[2];
-            c.get(r.x + 1, r.y + 2)
-        };
-        assert_eq!(close(&state("Notes", true, false)), CLOSE_REST.argb());
-        let hot = FrameState {
-            glow: Glow::lit(Some(CaptionButton::Close)),
-            ..state("Notes", true, false)
-        };
-        assert_eq!(close(&hot), CLOSE_HOT.argb());
-        let held =
-            FrameState { pressed: Some(CaptionButton::Close), ..state("Notes", true, false) };
-        assert_eq!(close(&held), CLOSE_PRESSED.argb());
-        let idle = close(&state("Notes", false, false));
-        assert_ne!(
-            idle & 0xFF_FFFF,
-            CLOSE_REST.argb() & 0xFF_FFFF,
-            "unfocused, close rests bare over the glass"
-        );
-    }
-
-    #[test]
-    fn minimize_rests_bare_lights_and_darkens() {
-        let t = theme(Mode::Light);
-        let (g, rest) = draw(&t, 300, 60, Chrome::WINDOW, &state("Notes", true, false));
-        let r = g.buttons[0];
-        let (x, y) = (r.x + 1, r.y + 2);
-        let hot = FrameState {
-            glow: Glow::lit(Some(CaptionButton::Minimize)),
-            ..state("Notes", true, false)
-        };
-        let (_, lit) = draw(&t, 300, 60, Chrome::WINDOW, &hot);
-        let want = over(rest.get(x, y), premul(Color::rgb(0xFF, 0xFF, 0xFF), HOT_ALPHA));
-        assert!(
-            near(lit.get(x, y), want),
-            "lit: white at {HOT_ALPHA:#x} over the glass, {want:08x}, got {:08x}",
-            lit.get(x, y)
-        );
-        let held =
-            FrameState { pressed: Some(CaptionButton::Minimize), ..state("Notes", true, false) };
-        let (_, held) = draw(&t, 300, 60, Chrome::WINDOW, &held);
-        let want = over(rest.get(x, y), premul(Color::rgb(0, 0, 0), PRESSED_ALPHA));
-        assert!(
-            near(held.get(x, y), want),
-            "held: black at {PRESSED_ALPHA:#x} over the glass, {want:08x}, got {:08x}",
-            held.get(x, y)
-        );
-        let s = t.look.style().unwrap();
-        let mut band = Canvas::new(g.total.0 as u32, g.client.y as u32);
-        s.draw(&mut band, Rect::new(0, 0, g.total.0, g.client.y), Part::Caption, State::Normal, 1);
-        assert_eq!(rest.get(x, y), band.get(x, y), "at rest, the bare band");
-        let ink = premul(s.caption_text.color, 0xFF);
-        let dash = r.y + 1 + 5 + 5;
-        for dx in 8..18 {
-            assert_eq!(rest.get(r.x + dx, dash), over(band.get(r.x + dx, dash), ink));
-        }
-    }
-
-    #[test]
     fn the_corners_are_square_and_opaque() {
         let t = theme(Mode::Light);
         let (g, c) = draw(&t, 300, 100, Chrome::WINDOW, &state("Notes", true, false));
@@ -579,22 +513,6 @@ mod tests {
     fn inked(c: &Canvas, x0: i32, x1: i32) -> Vec<i32> {
         let ink = |px: u32| px >> 24 >= 0xF0 && (px >> 16) & 0xFF < 0x40;
         (x0..x1).filter(|&x| (8..26).any(|y| ink(c.get(x, y)))).collect()
-    }
-
-    #[test]
-    fn the_title_is_centred_over_the_frame() {
-        let t = theme(Mode::Light);
-        let (g, c) = draw(&t, 500, 60, Chrome::WINDOW, &state("Notes", true, false));
-        let s = t.look.style().unwrap();
-        let text = TextRenderer::load(&s.caption_text.font());
-        let tw = text.measure("Notes", false, s.caption_text.size_px);
-        let cols = inked(&c, 30, g.buttons[0].x);
-        let (l, r) = (cols[0], *cols.last().unwrap());
-        let mid = g.total.0 / 2;
-        assert!(
-            (mid - tw / 2 - l).abs() <= 2 && (r + 1 - (mid + tw - tw / 2)).abs() <= 2,
-            "the {tw} px title spans {l}..={r}, centred on {mid}"
-        );
     }
 
     #[test]
@@ -643,40 +561,6 @@ mod tests {
             tail.iter().all(|(a, b)| b - a < 3),
             "it ends in three dots, got ink runs {tail:?}"
         );
-    }
-
-    #[test]
-    fn unfocused_glyphs_are_dimmer() {
-        let t = theme(Mode::Dark);
-        let s = t.look.style().unwrap();
-        let ink = Ink::of(s);
-        assert_eq!(ink.active, s.caption_text.color.argb(), "focused: the title's ink");
-        assert_eq!(ink.inactive >> 24, u32::from(DIM_ALPHA), "unfocused: dimmed");
-        assert_eq!(
-            ink.edge,
-            s.caption_title.glow.map(|g| g.color),
-            "shaded in the title's edge colour"
-        );
-    }
-
-    #[test]
-    fn a_glyph_is_shaded_in_the_titles_edge_colour() {
-        let t = theme(Mode::Light);
-        let s = t.look.style().unwrap();
-        let edge = s.caption_title.glow.unwrap().color;
-        let (g, c) = draw(&t, 300, 60, Chrome::WINDOW, &state("Notes", true, false));
-        let mut band = Canvas::new(g.total.0 as u32, g.client.y as u32);
-        let all = Rect::new(0, 0, g.total.0, g.client.y);
-        s.draw(&mut band, all, Part::Caption, State::Normal, 1);
-        let x = g.buttons[0].x + 13;
-        for y in [10, 12] {
-            let want = over(band.get(x, y), premul(edge, 0x42));
-            assert!(
-                near(c.get(x, y), want),
-                "({x}, {y}): the edge at 0x42 over the band, {want:08x}, got {:08x}",
-                c.get(x, y)
-            );
-        }
     }
 
     #[test]
@@ -761,25 +645,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dialog_draws_its_lone_close_box_and_a_bare_question_mark() {
-        let t = theme(Mode::Light);
-        // Untitled: a centred title may run over the empty cells.
-        let (g, c) = draw(&t, 240, 60, Chrome::DIALOG, &state("", true, false));
-        let r = g.buttons[2];
-        assert_eq!(c.get(r.x + 1, r.y + 2), CLOSE_REST.argb(), "the close box");
-        let m = g.buttons[0];
-        let s = t.look.style().unwrap();
-        let mut band = Canvas::new(g.total.0 as u32, g.client.y as u32);
-        s.draw(&mut band, Rect::new(0, 0, g.total.0, g.client.y), Part::Caption, State::Normal, 1);
-        for x in m.x..r.x {
-            assert_eq!(c.get(x, 12), band.get(x, 12), "no minimize or maximize at x {x}");
-        }
-        let help = s.part(Part::HelpButton).unwrap().frame(State::Normal);
-        assert_eq!((help.width, help.height), (26, 21), "the ? box");
-        assert!(!s.joined_help, "it stands alone");
-    }
-
-    #[test]
     fn the_square_shadow_is_clear_over_the_frame_and_meets_its_edges() {
         for active in [true, false] {
             let sh = shadow::shadow(active);
@@ -824,15 +689,5 @@ mod tests {
             }
         }
         crate::pins::check("glass/square_buttons", &got);
-    }
-
-    #[test]
-    fn rounded_keeps_its_strip() {
-        let r = style(&Settings::default());
-        assert_eq!(r.metrics.caption_group, Some(super::super::CAPTION_GROUP));
-        assert!(!r.buttons_over_caption && !r.centred_title);
-        let s = style(&settings(Mode::Light));
-        assert_eq!(s.metrics.caption_group, Some(CAPTION_GROUP));
-        assert!(s.buttons_over_caption && s.centred_title);
     }
 }

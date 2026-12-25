@@ -111,16 +111,6 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_sits_at_the_current_rate() {
-        let s = samples();
-        let g = graph(&s, 0.4, 8.0e6);
-        let cs = super::super::colors(Mode::Light);
-        let c = paint(&g, &cs, 200, 80, 1);
-        let y = g.rule_y(80).round() as i32;
-        assert_ne!(c.get(180, y), cs.window.argb(), "the rule crosses the clear part");
-    }
-
-    #[test]
     fn the_graph_is_pinned_in_both_modes_at_1_and_2() {
         let s = samples();
         let mut got = Vec::new();

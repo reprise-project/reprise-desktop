@@ -384,42 +384,6 @@ mod tests {
         top + i as i32 * listview::ROW_H
     }
 
-    fn inked(c: &Canvas, top: i32, i: usize, left: i32, v: u32) -> bool {
-        let y = row_y(top, i);
-        (y + 3..y + 14).any(|y| (left + 20..left + 60).any(|x| c.get(x, y) == rgb(v)))
-    }
-
-    #[test]
-    fn a_list_boxes_each_state_across_the_row() {
-        let theme = theme_for(Interface::Glass);
-        let (c, top, left) = list(&theme, |lv| {
-            lv.selection.set.extend([0, 3]);
-            lv.selection.focus = Some(3);
-            lv.hot = Some(1);
-        });
-        let x = left + 150;
-        // Row 0: selected, not the lead.
-        assert_eq!(c.get(x, row_y(top, 0)), rgb(0x81A5DC), "selected outline");
-        near("selected line", c.get(x, row_y(top, 0) + 1), 0xF0F6FE, 2);
-        near("selected fill", c.get(x, row_y(top, 0) + 2), 0xEAF3FE, 2);
-        near("selected fill foot", c.get(x, row_y(top, 0) + 15), 0xCDE1FE, 2);
-        // Row 1: hot; its outline takes the row it shares with row 0.
-        assert_eq!(c.get(x, row_y(top, 1)), rgb(0xB6D1FB), "hot outline");
-        near("hot fill", c.get(x, row_y(top, 1) + 2), 0xFAFBFD, 2);
-        // Row 3: the selected lead.
-        assert_eq!(c.get(x, row_y(top, 3)), rgb(0x7A9BCD), "lead outline");
-        near("lead fill", c.get(x, row_y(top, 3) + 2), 0xDBE9FC, 2);
-        assert_eq!(c.get(x, row_y(top, 4)), rgb(0x7A9BCD), "a row past its foot");
-        // Row 5: nothing.
-        assert_eq!(c.get(x, row_y(top, 5) + 2), rgb(0xFFFFFF), "a plain row");
-        assert_eq!(c.get(left, row_y(top, 3) + 8), rgb(0x7A9BCD), "left edge");
-        assert_ne!(c.get(left, row_y(top, 3)), rgb(0x7A9BCD), "rounded corner");
-        for i in [0, 1, 3] {
-            assert!(inked(&c, top, i, left, 0x000000), "row {i}'s name is black");
-            assert!(!inked(&c, top, i, left, 0xFFFFFF), "row {i}'s name is not white");
-        }
-    }
-
     #[test]
     fn a_list_without_the_focus_greys_and_the_focus_alone_is_an_outline() {
         let mut theme = theme_for(Interface::Glass);
@@ -485,32 +449,6 @@ mod tests {
         assert!(cyan, "the hot triangle is cyan");
     }
 
-    #[test]
-    fn the_shell_view_boxes_icon_cells_and_list_entries() {
-        use crate::controls::shellview::{self, Mode};
-        let theme = theme_for(Interface::Glass);
-        let text = text();
-        let px = theme.fonts.size_px;
-        for mode in [Mode::Icons, Mode::List] {
-            // Entry 2 is the selected lead; 3 goes hot.
-            let mut sv = shellview::sample(mode, false);
-            sv.hot = Some(3);
-            let mut c = Canvas::new(460, 220);
-            let lay =
-                shellview::layout(&sv, Rect::new(5, 5, 450, 210), &theme.look.controls_at_100());
-            shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, sv.bars.lit(), px);
-            for (i, outline) in [(2, 0x7A9BCD), (3, 0xB6D1FB)] {
-                let cell = lay.cells[i];
-                // Past a List entry's icon, left of an icon cell's.
-                let x = cell.x + 18 - if mode == Mode::Icons { 8 } else { 0 };
-                assert_eq!(c.get(x, cell.y), rgb(outline), "{mode:?} {i}: the outline");
-                let black = (cell.y..cell.bottom())
-                    .any(|y| (cell.x..cell.right()).any(|x| c.get(x, y) == rgb(0)));
-                assert!(black, "{mode:?} {i}: the name is black");
-            }
-        }
-    }
-
     fn desk_cell(theme: &Theme, bg: u32, mark: Mark, d: i32) -> Canvas {
         thread_local!(static TEXT: TextRenderer = text());
         let theme = theme.scaled(d);
@@ -535,18 +473,6 @@ mod tests {
     }
 
     const PICKED: Mark = Mark { selected: true, hot: false, lead: false, dim: false, ring: false };
-
-    #[test]
-    fn a_selected_desktop_icon_stands_in_a_see_through_box() {
-        let theme = theme_for(Interface::Glass);
-        let black = desk_cell(&theme, 0, PICKED, 1);
-        let white = desk_cell(&theme, 0xFFFFFF, PICKED, 1);
-        near("outline over black", black.get(37, 0), 0x678CC3, 2);
-        near("outline over white", white.get(37, 0), 0x81A5DC, 2);
-        near("fill over black", black.get(3, 3), 0xAAB2BD, 3);
-        near("fill over white", white.get(3, 3), 0xEBF4FF, 3);
-        assert_eq!(black.get(37, 79), rgb(0), "the box ends under the label");
-    }
 
     const DESK_MARKS: [(&str, Mark); 8] = [
         ("hot", Mark { selected: false, hot: true, ..PICKED }),

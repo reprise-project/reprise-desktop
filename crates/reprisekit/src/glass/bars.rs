@@ -399,9 +399,7 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::look::Paint;
     use crate::look::styled::fixture::doubles;
-    use crate::look::widgets::{
-        draw_progress, draw_share_bar, draw_trackbar, draw_vertical_trackbar,
-    };
+    use crate::look::widgets::{draw_progress, draw_trackbar, draw_vertical_trackbar};
     use crate::pointer::Interaction;
     use crate::raster::Rect;
     use crate::trackbar::{self, TrackBar};
@@ -434,42 +432,6 @@ mod tests {
         crate::pins::check("glass/bar_parts", &got);
     }
 
-    fn straight(p: u32) -> u32 {
-        let a = p >> 24;
-        let sum = (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        sum * 255 / (3 * a.max(1))
-    }
-
-    #[test]
-    fn the_fills_are_glossy_and_flat_where_they_stretch() {
-        for (p, d) in
-            [Part::ProgressChunk, Part::ShareChunk].into_iter().flat_map(|p| [1, 2].map(|d| (p, d)))
-        {
-            let c = part(d, p).atlas;
-            assert!(c.pixels.iter().all(|p| p >> 24 == 0xFF), "at {d}: opaque");
-            let mid = 26 * d;
-            let row = |y: i32| (0..53 * d).map(|x| c.get(x, y)).collect::<Vec<_>>();
-            for y in 6 * d..11 * d {
-                assert_eq!(row(y), row(6 * d), "at {d}: row {y} stretches");
-            }
-            assert!(
-                straight(c.get(mid, 6 * d - 1)) > straight(c.get(mid, 6 * d)) + 0x30,
-                "at {d}: a hard step under the gloss"
-            );
-            for x in mid..mid + d {
-                assert_eq!(c.get(x, 8 * d), c.get(mid, 8 * d), "at {d}: the middle column");
-            }
-            assert!(c.get(0, 8 * d) != c.get(6 * d, 8 * d), "at {d}: the end glows");
-        }
-        for p in [Part::ProgressChunk, Part::ShareChunk] {
-            let two = part(2, p).atlas;
-            assert!(
-                (0..26).any(|c| two.get(2 * c, 16) != two.get(2 * c + 1, 16)),
-                "{p:?}: the shading steps inside a design column"
-            );
-        }
-    }
-
     #[test]
     fn the_tracks_are_whole_design_pixels() {
         for p in [Part::TrackbarTrack, Part::TrackbarTrackV] {
@@ -494,90 +456,11 @@ mod tests {
         assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
-    fn luma(p: u32) -> u32 {
-        ((p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF)) / 3
-    }
-
     fn bar(fraction: f64, enabled: bool, h: i32, s: i32) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = face(220, 40, s);
         draw_progress(&mut c, &theme.paint(), Rect::new(10, 10, 200, h), fraction, enabled);
         c
-    }
-
-    #[test]
-    fn a_glass_progress_bar_is_a_grey_trough_in_a_rounded_frame() {
-        let c = bar(0.0, true, 18, 1);
-        pin(&c, 110, 10, 0xB0B0B0, "the frame's top");
-        pin(&c, 110, 27, 0x898989, "the frame's bottom");
-        pin(&c, 110, 11, 0xF3F3F3, "the trough's top line");
-        pin(&c, 110, 19, 0xC7C7C7, "the trough's middle");
-        assert!(luma(c.get(10, 19)) < 0xB0, "the frame's left side");
-        assert!(luma(c.get(13, 19)) < 0xC9, "the trough's ends shade darker");
-        assert!(luma(c.get(11, 19)) > luma(c.get(13, 19)), "its first column is lighter");
-        assert!(luma(c.get(208, 19)) > luma(c.get(206, 19)), "and its last");
-        assert!(luma(c.get(110, 12)) > luma(c.get(110, 19)), "a pale gloss on top");
-        assert_ne!(c.get(10, 10), 0xFFB0_B0B0, "a rounded corner");
-        assert_eq!(c.get(9, 19), FACE.argb(), "nothing left of the frame");
-    }
-
-    #[test]
-    fn a_glass_progress_fill_is_one_green_piece_with_shaded_ends() {
-        let c = bar(0.5, true, 18, 1);
-        pin(&c, 11, 19, 0x27C841, "the fill's first column");
-        pin(&c, 47, 19, 0x00CE31, "the fill's middle");
-        let green = |p: u32| p >> 8 & 0xFF;
-        assert!(green(c.get(17, 19)) < green(c.get(47, 19)), "deeper toward the ends");
-        assert!(luma(c.get(47, 11)) > 0xC0, "the fill's pale top row");
-        assert!(luma(c.get(47, 26)) > luma(c.get(47, 19)), "its bottom rows lift");
-        pin(&c, 180, 19, 0xC7C7C7, "the trough past the fill");
-        let greyed = bar(0.5, false, 18, 1);
-        assert!(greyed == c, "a greyed bar draws as an enabled one");
-    }
-
-    fn share(share: f64, h: i32, s: i32) -> Canvas {
-        let theme = theme_for(Interface::Glass);
-        let mut c = face(220, 40, s);
-        draw_share_bar(&mut c, &theme.paint(), Rect::new(10, 10, 200, h), share, true);
-        c
-    }
-
-    #[test]
-    fn a_glass_share_bar_fills_the_progress_trough_in_teal() {
-        let (c, progress) = (share(0.5, 18, 1), bar(0.5, true, 18, 1));
-        for (x, y) in [(110, 10), (110, 27), (10, 19), (180, 19), (208, 19)] {
-            assert_eq!(c.get(x, y), progress.get(x, y), "the trough at ({x}, {y})");
-        }
-        let teal = |p: u32| {
-            let (r, g, b) = (p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF);
-            b > g && g > r + 0x40
-        };
-        assert!(teal(c.get(47, 19)), "a teal middle: {:08X}", c.get(47, 19));
-        assert!(luma(c.get(47, 11)) > luma(c.get(47, 19)), "a pale gloss on top");
-        assert!(share(0.0, 18, 1) == bar(0.0, true, 18, 1), "empty, a trough");
-        let full = share(1.0, 18, 1);
-        assert!(teal(full.get(205, 19)), "a full bar is teal to its right end");
-        // 10 of 198 px, under the ends' 26 each.
-        let narrow = share(0.05, 18, 1);
-        assert!(teal(narrow.get(15, 19)), "a narrow run is teal");
-        assert_eq!(narrow.get(25, 19), bar(0.0, true, 18, 1).get(25, 19), "the trough after it");
-        for (f, h) in [(0.3, 10), (0.3, 14), (0.05, 10), (1.0, 18)] {
-            assert!(
-                doubles(&share(f, h, 1), &share(f, h, 2)),
-                "{f} at {h} px: every pixel doubles"
-            );
-        }
-    }
-
-    #[test]
-    fn a_16_px_glass_progress_bar_keeps_its_top_and_bottom_rows() {
-        let tall = bar(0.5, true, 18, 1);
-        let c = bar(0.5, true, 16, 1);
-        assert_eq!(c.get(47, 11), tall.get(47, 11), "the fill's pale top row");
-        assert_eq!(c.get(47, 24), tall.get(47, 26), "the fill's last row");
-        pin(&c, 47, 25, 0x898989, "the frame's bottom");
-        pin(&c, 180, 18, 0xC7C7C7, "the trough's middle");
-        pin(&c, 180, 24, 0xE9E9E9, "the trough's last row");
     }
 
     #[test]

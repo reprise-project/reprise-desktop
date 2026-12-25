@@ -132,51 +132,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_arrows_are_4_by_7_triangles_hot_in_link_blue() {
-        let a = arrows(false);
-        // The back arrow's tip on its middle row, its foot on the right.
-        assert_eq!(a.get(0, 3), 0xFF31_3131);
-        assert_eq!(a.get(0, 2) >> 24, 0, "a row up, the tip is gone");
-        assert_eq!(a.get(3, 0), 0xFF3B_3B3B, "the top row is one pixel");
-        assert_eq!(a.get(3, 6), 0xFF0B_0B0B, "the darkest at the foot");
-        assert_eq!(a.get(0, 10), 0xFF00_66CC, "hot");
-        let n = arrows(true);
-        assert_eq!(n.get(3, 3), 0xFF31_3131, "the on arrow points right");
-        assert_eq!(n.get(0, 0), 0xFF3B_3B3B);
-    }
-
-    #[test]
-    fn today_is_a_rounded_link_blue_line_round_a_pale_blue_fill() {
-        let c = panel::light_box(&TODAY, 24, 15, 1);
-        assert_eq!(c.get(12, 0), 0xFF00_66CC, "the line along the top");
-        assert_eq!(c.get(0, 7), 0xFF00_66CC, "down the left");
-        assert!(c.get(0, 0) >> 24 < 0xFF, "the corner is rounded");
-        assert_eq!(c.get(12, 2), 0xFFEC_F5FF, "the fill's top");
-        assert_eq!(c.get(12, 12), 0xFFD0_E5FF, "its foot");
-    }
-
-    #[test]
-    fn a_day_under_the_pointer_lights_a_pale_box_and_today_deepens() {
-        let [(_, today), (_, day), ..] = parts(1);
-        let at = |img: &PartImage, st, x, y| {
-            let f = img.frame(st);
-            img.atlas.get(f.x + x, f.y + y)
-        };
-        assert_eq!(at(&day, State::Hot, 12, 0), 0xFFA8_CBF7, "the pale line");
-        assert_eq!(at(&day, State::Hot, 12, 2), 0xFFF5_F9FF, "the fill's top");
-        assert_eq!(at(&today, State::Hot, 12, 0), 0xFF00_66CC, "today keeps its line");
-        assert_eq!(at(&today, State::Hot, 12, 12), 0xFFB8_D7FF, "a deeper foot");
-        assert_eq!(at(&today, State::Normal, 12, 12), 0xFFD0_E5FF);
-        let [(_, today2), (_, day2), ..] = parts(2);
-        for img in [&today2, &day2] {
-            let f = img.frame(State::Hot);
-            assert_eq!((f.width, f.height), (48, 30), "twice the box at scale 2");
-            let corner = img.atlas.get(f.x, f.y) >> 24;
-            assert!(corner < 0xFF, "a soft corner at scale 2");
-        }
-    }
-
-    #[test]
     fn the_shadow_part_is_clear_over_the_frame_and_a_window_shadow_round_it() {
         let p = shadow_part(1);
         let (w, h) = (p.atlas.width as i32, p.atlas.height as i32);

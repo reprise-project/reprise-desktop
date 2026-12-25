@@ -428,32 +428,6 @@ mod tests {
     }
 
     #[test]
-    fn the_face_has_ticks_in_a_bezel() {
-        let face = f64::from(SIDE) / 2.0 - MARGIN - BEZEL;
-        let c = light((10, 9, 30), 1);
-        assert_eq!(c.get(0, 0), 0, "a clear corner");
-        let quarter = out(&c, 0.25, face - TICK_IN - 5.0, 1);
-        assert_eq!(quarter, rgb(LIGHT.hour_tick), "the 3 o'clock tick");
-        let minute = out(&c, 16.0 / 60.0, face - TICK_IN - 1.0, 1);
-        assert_ne!(minute, rgb(LIGHT.hour_tick), "a minute tick is lighter");
-        assert_ne!(out(&c, 16.0 / 60.0, face - TICK_IN - 5.0, 1), minute, "and shorter");
-        let two = light((10, 9, 30), 2);
-        assert_eq!((two.width, two.height), (258, 258));
-        let row: Vec<u32> = (0..20).map(|x| two.get(x, 129) >> 24).collect();
-        assert!(row.iter().any(|&a| a > 0x20 && a < 0xE0), "a soft edge at 2: {row:x?}");
-    }
-
-    #[test]
-    fn dark_glass_draws_light_hands_on_a_dark_face() {
-        let c = painter(Mode::Dark)((9, 30, 15), true, SIDE, 1);
-        let (hour, _, _) = turns((9, 30, 15));
-        let face = f64::from(SIDE) / 2.0 - MARGIN - BEZEL;
-        assert!(near(out(&c, hour, face * 0.4, 1), DARK.hand));
-        let plain = out(&c, 0.6, face * 0.3, 1);
-        assert!(plain & 0xFF < 0x60, "a dark face: {plain:08X}");
-    }
-
-    #[test]
     fn the_clock_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {

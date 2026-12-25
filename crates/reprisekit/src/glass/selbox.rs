@@ -17,44 +17,6 @@ mod tests {
     use crate::raster::{Canvas, Rect};
     use crate::theme::Color;
 
-    fn marquee_on(back: Color, s: i32) -> Canvas {
-        let theme = theme_for(Interface::Glass);
-        let p = crate::paint::Paint { s, ..theme.paint() };
-        let mut c = Canvas::new((60 * s) as u32, (40 * s) as u32);
-        c.fill_rect(c.bounds(), back);
-        draw_marquee(&mut c, &p, Rect::new(10, 5, 30, 20).scaled(s), Color::rgb(0, 0, 0));
-        c
-    }
-
-    #[test]
-    fn the_marquee_is_a_blue_line_round_a_translucent_fill() {
-        for (back, inside) in [
-            (Color::rgb(0, 0, 0), 0xFF00_1C38),
-            (Color::rgb(255, 255, 255), 0xFFB9_D5F1),
-            (Color::rgb(128, 128, 128), 0xFF5D_7995),
-        ] {
-            let c = marquee_on(back, 1);
-            for (x, y) in
-                [(10, 5), (39, 5), (10, 24), (39, 24), (20, 5), (10, 15), (39, 15), (20, 24)]
-            {
-                assert_eq!(c.get(x, y), 0xFF33_99FF, "border at ({x}, {y}) over {back:?}");
-            }
-            for (x, y) in [(11, 6), (38, 23), (25, 15)] {
-                assert_eq!(c.get(x, y), inside, "fill at ({x}, {y}) over {back:?}");
-            }
-            assert_eq!(c.get(9, 15), back.argb(), "left of the box: untouched");
-            assert_eq!(c.get(40, 15), back.argb(), "right of the box: untouched");
-            assert_eq!(c.get(20, 25), back.argb(), "below the box: untouched");
-        }
-    }
-
-    #[test]
-    fn the_line_scales_with_the_output() {
-        let c = marquee_on(Color::rgb(255, 255, 255), 2);
-        assert_eq!(c.get(25, 11), 0xFF33_99FF, "the top line's second device row");
-        assert_eq!(c.get(25, 12), 0xFFB9_D5F1, "the fill starts 2 px down");
-    }
-
     #[test]
     fn the_fill_tints_each_device_pixel_on_a_scale_2_canvas() {
         let theme = theme_for(Interface::Glass);

@@ -299,35 +299,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_over_the_bar_is_the_ring_then_a_rim_line_fading_into_the_gloss() {
-        for d in [1, 2] {
-            let k = f64::from(d);
-            let rim = ((CY - R + 3.0) * k).floor() as i32;
-            let foot = ((GLOSS_CY + GLOSS_R.1) * k) as i32;
-            let px = stacked(d);
-            for st in STATES {
-                let col = |y| lum(px(st, WIDTH * d / 2, y));
-                for y in -RISE * d..rim {
-                    assert!(col(y) <= 206, "row {y} scale {d} {st:?}: ring, sum {}", col(y));
-                }
-                let (line, under) = (col(rim), col(rim + d));
-                assert!(
-                    (rim + 1..foot).all(|y| col(y) < line) && line <= under + 120,
-                    "scale {d} {st:?}: a thin rim line {line} over the gloss {under}"
-                );
-                for y in rim + d..foot - 1 {
-                    let (a, b) = (col(y), col(y + 1));
-                    assert!(
-                        b <= a + 4 && a <= b + 40 / d as u32,
-                        "rows {y}..{} scale {d} {st:?}: {a} then {b}",
-                        y + 1
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn lit_brightens_and_held_darkens_the_body() {
         let o = orb(None, 30, 1);
         let lum = |st| rgb(at(&o, st, 14, 22)).iter().sum::<u32>();

@@ -3,3 +3,11 @@ red ed26ce2554db3d72
 red smoked f91786c6f80d6d52
 red molten e9bee006d80e65f5
 opaque 5793de5125152c84
+default 411x480 40effd43520f2788
+default 491x476 c278f03e28f27e54
+red 411x480 7cfdce53730d7509
+red 491x476 73aab4a4f673c395
+red smoked 411x480 ddeb4dd86f69cb16
+red smoked 491x476 d75fec8bf5c0167a
+red molten 411x480 a9db980f51dc5a0c
+red molten 491x476 55a717b0fe5b2730

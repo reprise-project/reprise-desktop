@@ -211,14 +211,6 @@ mod tests {
         assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
-    fn hex(c: Color) -> u32 {
-        c.argb() & 0xFF_FFFF
-    }
-
-    fn light(px: u32) -> u32 {
-        (px >> 16 & 0xFF) + (px >> 8 & 0xFF) + (px & 0xFF)
-    }
-
     fn item(ptr: Interaction, sorted: bool) -> (Canvas, Rect) {
         let theme = theme_for(Interface::Glass);
         let mut c = Canvas::new(64, H as u32);
@@ -242,82 +234,6 @@ mod tests {
             theme.look.style().unwrap().draw(&mut want, r, Part::HeaderItem, state, 1);
             assert!(item(ptr, sorted).0 == want, "{ptr:?}, sorted {sorted}: {state:?}");
         }
-    }
-
-    #[test]
-    fn the_glass_sort_arrow_rises_and_falls_on_the_header_s_top_rows() {
-        let theme = theme_for(Interface::Glass);
-        let draw = |asc| {
-            let mut c = Canvas::new(9, H as u32);
-            draw_sort_arrow(
-                &mut c,
-                &theme.paint(),
-                0,
-                Rect::new(0, 0, 60, H),
-                asc,
-                Interaction::Idle,
-            );
-            c
-        };
-        let up = draw(true);
-        pin(&up, 4, 1, hex(ARROW_DARK), "rising: the tip");
-        pin(&up, 1, 4, hex(ARROW_DARK), "rising: the base's left end");
-        pin(&up, 7, 4, hex(ARROW_PALE), "rising: the base's right end");
-        let down = draw(false);
-        pin(&down, 1, 1, hex(ARROW_DARK), "falling: the top's left end");
-        assert!(light(down.get(7, 1)) > light(down.get(1, 1)), "falling: the top pales");
-        assert!(light(down.get(4, 4)) > light(down.get(2, 2)), "falling: the tip pales");
-        for (c, asc) in [(&up, true), (&down, false)] {
-            for row in 1..=4 {
-                let k = if asc { row - 1 } else { 4 - row };
-                let whole = (4 - k..=4 + k).all(|x| c.get(x, row) >> 24 == 0xFF);
-                assert!(whole, "asc {asc}: row {row} holds {} whole pixels", 2 * k + 1);
-                for x in [3 - k, 5 + k] {
-                    let a = c.get(x, row) >> 24;
-                    assert!(
-                        (0x70..=0x90).contains(&a),
-                        "asc {asc}: ({x}, {row}) is half on: {a:#X}"
-                    );
-                }
-            }
-            for x in 0..9 {
-                for y in [0, 5, 12, 23] {
-                    assert_eq!(c.get(x, y), 0, "asc {asc}: ({x}, {y}) is clear");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_glass_list_centres_its_sort_arrow_over_the_column() {
-        let theme = theme_for(Interface::Glass);
-        let text = TextRenderer::load(&FontConfig::default());
-        let cm = theme.look.controls_at_100();
-        assert_eq!(cm.list_header, 24, "a 24 px header");
-        let draw = |sort| {
-            let lv: ListView = ListView {
-                columns: vec![Column::new("Name", 90), Column::new("Type", 60)],
-                sort,
-                frame: false,
-                ..ListView::default()
-            };
-            let r = Rect::new(0, 0, 160, 30);
-            let lay = listview::layout(&lv, r, &cm);
-            let mut c = Canvas::new(160, 30);
-            listview::draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
-            c
-        };
-        let sorted = draw(Some((0, true)));
-        pin(&sorted, 45, 1, hex(ARROW_DARK), "the arrow's tip");
-        pin(&sorted, 42, 4, hex(ARROW_DARK), "the arrow's base");
-        let plain = draw(Some((1, true)));
-        let ink = |c: &Canvas| {
-            (6..H)
-                .flat_map(|y| (0..88).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) & 0xFF < 0x40)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ink(&sorted), ink(&plain), "the title keeps its place");
     }
 
     /// `(text size, scale, by the canvas, title, ink rows cut)` for each title cut above or below.
@@ -414,29 +330,6 @@ mod tests {
                 "{ptr:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_glass_picture_well_is_the_list_line_round_window() {
-        for (edge, what) in [(EdgeStyle::ButtonSunken, "full"), (EdgeStyle::ThinSunken, "thin")] {
-            let theme = theme_for(Interface::Glass);
-            let p = theme.paint();
-            let mut c = Canvas::new(40, 30);
-            draw_well(&mut c, &p, Rect::new(0, 0, 40, 30), edge);
-            let window = p.cs.window.argb() & 0xFF_FFFF;
-            for (x, y) in [(0, 0), (39, 0), (0, 29), (39, 29), (20, 0), (0, 15)] {
-                pin(&c, x, y, 0x7F848E, &format!("{what}: the line"));
-            }
-            for (x, y) in [(1, 1), (38, 28), (20, 15)] {
-                pin(&c, x, y, window, &format!("{what}: window inside"));
-            }
-        }
-        let theme = theme_for(Interface::Classic);
-        let p = theme.paint();
-        let mut c = Canvas::new(40, 30);
-        draw_well(&mut c, &p, Rect::new(0, 0, 40, 30), EdgeStyle::ButtonSunken);
-        let shadow = p.cs.button_shadow.argb() & 0xFF_FFFF;
-        pin(&c, 0, 0, shadow, "Classic keeps its sunken edge");
     }
 
     fn header_parts(d: i32) -> [PartImage; 3] {

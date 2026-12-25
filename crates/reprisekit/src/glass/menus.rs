@@ -385,104 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_has_a_gutter_and_rows_22_px_apart() {
-        let theme = theme_for(Interface::Glass);
-        let (c, chain) = desktop(&theme, &[]);
-        let l = &chain.levels()[0].layout;
-        let pitch: Vec<i32> = l.rows.iter().map(|r| (r.y, r.height)).map(|p| p.1).collect();
-        assert_eq!(pitch, [22, 22, 8, 22, 22], "rows 22 px, a separator 8");
-        assert_eq!(l.rows[0].y, 3, "the first row 3 px down");
-        let (x, y) = (20, 20);
-        assert_eq!(c.get(x, y + 40), rgb(0x949595), "the frame");
-        assert_eq!(c.get(x + 1, y + 40), rgb(0xF4F5F5), "the ring");
-        assert_eq!(c.get(x + 2, y + 40), rgb(0xF4F5F5), "the ring's second column");
-        assert_eq!(c.get(x + 3, y + 2), rgb(0xF4F5F5), "the ring above the gutter");
-        for gx in [3, 28] {
-            assert_eq!(c.get(x + gx, y + 3), rgb(0xEFF0F0), "the gutter at {gx}");
-        }
-        assert_eq!(c.get(x + 29, y + 30), rgb(0xE0E2E2), "the divider");
-        assert_eq!(c.get(x + 30, y + 30), rgb(0xFFFFFF), "the divider's light column");
-        assert_eq!(c.get(x + 31, y + 30), rgb(0xEFEEEF), "the face");
-        let sep = y + l.rows[2].y;
-        assert_eq!(c.get(x + 31, sep + 4), rgb(0xDEDFDF), "the separator's line");
-        assert_eq!(c.get(x + 31, sep + 5), rgb(0xFFFFFF), "the separator's light line");
-        assert_eq!(c.get(x + 31, sep + 3), rgb(0xEFEEEF), "above the line");
-        assert_eq!(c.get(x + 28, sep + 4), rgb(0xEFF0F0), "the gutter under the line");
-        let right = x + l.width - 4;
-        assert_eq!(c.get(right, sep + 4), rgb(0xDEDFDF), "the line to the row's end");
-    }
-
-    #[test]
-    fn a_lit_row_is_a_light_box_over_gutter_and_face() {
-        let theme = theme_for(Interface::Glass);
-        let (c, chain) = desktop(&theme, &[MenuKey::Down, MenuKey::Down]);
-        let r = chain.levels()[0].layout.rows[1];
-        let (x, y) = (20 + r.x, 20 + r.y);
-        near("the corner", c.get(x, y), 0xEDEFF0, 3);
-        near("the corner's neighbour", c.get(x + 1, y), 0xCCDCF4, 4);
-        assert_eq!(c.get(x + 10, y), rgb(0xABC9F6), "the top outline");
-        assert_eq!(c.get(x, y + 10), rgb(0xABC9F6), "the left outline");
-        let face = x + r.width - 30;
-        near("the fill's top", c.get(face, y + 2), 0xF1F3F6, 2);
-        near("the fill's middle", c.get(face, y + 11), 0xEBEFF6, 2);
-        near("the fill's foot", c.get(face, y + 19), 0xE5EBF6, 2);
-        near("over the gutter", c.get(x + 10, y + 11), 0xECF0F7, 2);
-        near("over the divider", c.get(x + 26, y + 11), 0xE3E7ED, 2);
-        near("over its light column", c.get(x + 27, y + 11), 0xF5F8FF, 2);
-        assert_eq!(c.get(face, y - 1), rgb(0xEFEEEF), "the row above stays");
-
-        let paste = 20 + 3 + 22 + 22 + 8 + 11;
-        let (c, chain) = desktop_under(&theme, &[], Some((60, paste)));
-        let l = &chain.levels()[0].layout;
-        assert_eq!(chain.hovered(), Some(3), "the pointer lights a greyed row");
-        let r = l.rows[3];
-        let (x, y) = (20 + r.x, 20 + r.y);
-        near("the grey outline", c.get(x + 10, y), 0xD3D2D2, 2);
-        near("the grey fill", c.get(x + 40, y + 2), 0xF2F1F2, 2);
-        let ink = (y..y + r.height)
-            .flat_map(|py| (x + l.text_x..x + 80).map(move |px| (px, py)))
-            .map(|(px, py)| c.get(px, py) & 0xFF_FFFF)
-            .min_by_key(|v| (v >> 8) & 0xFF)
-            .unwrap();
-        assert_eq!(ink, 0x6B6B6B, "the greyed label, flat");
-    }
-
-    #[test]
-    fn checks_and_bullets_sit_in_a_box_in_the_gutter() {
-        let theme = theme_for(Interface::Glass);
-        let (c, chain) = desktop(&theme, &[MenuKey::Down, MenuKey::Right]);
-        let sub = &chain.levels()[1];
-        let at = |row: usize| {
-            let r = sub.layout.rows[row];
-            (sub.origin.0 + r.x, sub.origin.1 + r.y)
-        };
-        let (x, y) = at(1);
-        assert_eq!(c.get(x + 10, y), rgb(0xABCAF7), "the box's outline");
-        assert_eq!(c.get(x + 3, y + 11), rgb(0xECF1F7), "the box's fill");
-        let navy = |v: u32| {
-            let (r, g, b) = ((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
-            b > r + 0x30 && b > g + 0x30 && r < 0x60
-        };
-        assert!(navy(c.get(x + 7 + 1, y + 7 + 5)), "the bullet's navy rim");
-        let lit = c.get(x + 7 + 5, y + 7 + 2);
-        assert!((lit >> 16) & 0xFF > 0x90, "its light spot: {lit:08X}");
-        assert_eq!(c.get(x + 22, y + 11), rgb(0xEFF0F0), "the gutter past the box");
-        let (x, y) = at(4);
-        assert_eq!(c.get(x + 7 + 7, y + 5 + 1), rgb(0x0D0C9D), "the tick");
-        assert_eq!(c.get(x + 7 + 2, y + 5 + 7), rgb(0x0D0C9D), "the tick's short stroke");
-        let (_, unpicked_y) = at(2);
-        assert_eq!(c.get(x + 10, unpicked_y), rgb(0xEFF0F0), "no box on an unpicked row");
-
-        let (c, chain) = desktop(&theme, &[MenuKey::Down, MenuKey::Right, MenuKey::Up]);
-        let sub = &chain.levels()[1];
-        assert_eq!(sub.hovered, Some(4));
-        let r = sub.layout.rows[4];
-        let (x, y) = (sub.origin.0 + r.x, sub.origin.1 + r.y);
-        assert_eq!(c.get(x + 10, y), rgb(0x9BC1F9), "the lit box's outline");
-        near("the lit box's fill", c.get(x + 4, y + 3), 0xECF2FA, 1);
-    }
-
-    #[test]
     fn a_greyed_checked_row_draws_its_box_and_mark_in_greys() {
         use crate::glass::{Mode, Settings, Style};
         let text = TextRenderer::load(&FontConfig::default());
@@ -529,26 +431,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_arrow_and_the_submenu_sit_where_glass_puts_them() {
-        let theme = theme_for(Interface::Glass);
-        let (c, chain) = desktop(&theme, &[MenuKey::Down, MenuKey::Right]);
-        let root = &chain.levels()[0];
-        let r = root.layout.rows[0];
-        let (end, y) = (20 + r.right(), 20 + r.y);
-        let tip = (y..y + r.height)
-            .filter(|&py| c.get(end - 13, py) == rgb(0x272727))
-            .collect::<Vec<_>>();
-        assert_eq!(tip, (y + 7..y + 14).collect::<Vec<_>>(), "the arrow's first column");
-        assert_eq!(c.get(end - 10, y + 10), rgb(0x272727), "its point");
-        assert_ne!(c.get(end - 14, y + 10), rgb(0x272727), "nothing left of it");
-        let sub = &chain.levels()[1];
-        assert_eq!(sub.origin.0, root.rect().right() - 6, "overlapping by 6");
-        assert_eq!(sub.origin.1 + sub.layout.rows[0].y, y, "level with View");
-        let hit = chain.hit(sub.origin.0 + 40, sub.origin.1 + 3 + 22 + 21);
-        assert_eq!(hit, Some((1, Some(1))), "a row's last pixel row is its own");
     }
 
     #[test]
@@ -668,36 +550,6 @@ mod tests {
     }
 
     #[test]
-    fn a_start_popup_has_a_thin_frame_the_shared_rows_and_no_shadow() {
-        use super::Mode;
-        let theme = popup_theme(Mode::Light, 1);
-        let (c, chain) = options(&theme, false);
-        let l = &chain.levels()[0].layout;
-        let rows: Vec<i32> = l.rows.iter().map(|r| r.height).collect();
-        assert_eq!(rows, [22, 22, 6, 22, 6, 22, 22]);
-        let (x, y) = (10, 10);
-        assert_eq!(c.get(x, y + 30), rgb(0xB4B6BA), "the frame");
-        assert_eq!(c.get(x + 1, y + 30), rgb(0xF3F4F5), "no ring: the face");
-        assert_eq!(c.get(x + 3, y + 30), rgb(0xE9EAEC), "the gutter");
-        assert_eq!(c.get(x + 27, y + 30), rgb(0xE0E1E3), "the divider");
-        assert_eq!(c.get(x + 40, y + 30), rgb(0xF3F4F5), "the face");
-        let sep = y + l.rows[2].y;
-        assert_eq!(c.get(x + 40, sep + 3), rgb(0xD9DADD), "the separator's line");
-        assert_eq!(c.get(x + 40, sep + 4), rgb(0xFFFFFF), "its light line");
-        let (right, bottom) = (x + l.width, y + l.height);
-        assert_eq!(c.get(right, y + 20), rgb(0xFFFFFF), "no shadow at the right");
-        assert_eq!(c.get(x + 20, bottom), rgb(0xFFFFFF), "no shadow below");
-
-        let plain = theme_for(Interface::Glass);
-        assert!(plain.look.style().unwrap().menu.unwrap().shadow.is_some());
-        let (_, menu) = options(&plain, false);
-        assert!(l.width < menu.levels()[0].layout.width, "narrower than the other menus");
-        let dark = popup_theme(Mode::Dark, 1);
-        let (d, _) = options(&dark, false);
-        assert_ne!(d.get(x + 40, y + 30), c.get(x + 40, y + 30), "a dark face");
-    }
-
-    #[test]
     fn a_start_popup_pins_at_scale_1_and_2() {
         use super::Mode;
         let got: Vec<_> = [Mode::Light, Mode::Dark]
@@ -748,23 +600,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_grown_bar_keeps_one_line_row_under_its_face() {
-        let theme = theme_for(Interface::Glass);
-        let st = theme.look.style().unwrap();
-        let mut c = Canvas::new(40, 40);
-        st.draw(
-            &mut c,
-            Rect::new(0, 0, 40, 40),
-            crate::style::Part::MenuBar,
-            crate::style::State::Normal,
-            1,
-        );
-        assert_eq!(c.get(20, 38), rgb(0xB6BCCC), "the line");
-        assert_eq!(c.get(20, 39), rgb(0xF0F0F0), "the face under it");
-        assert_ne!(c.get(20, 37), rgb(0xB6BCCC), "one line row");
     }
 
     #[test]

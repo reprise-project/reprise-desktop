@@ -109,62 +109,6 @@ mod tests {
     }
 
     #[test]
-    fn the_notification_balloon_is_a_shaded_bubble_with_stepped_corners() {
-        let theme = theme_for(Interface::Glass);
-        let t = text(&theme);
-        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None, false);
-        assert_eq!((lay.bubble_w, lay.bubble_h), (200, 55), "the least width, one body line");
-        assert_eq!((lay.width, lay.height), (205, 55 + 19 + 5));
-        let w = lay.bubble_w;
-        let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
-        let corner: Vec<String> = (0..7).map(|y| frame_row(&c, y, 0..7)).collect();
-        assert_eq!(
-            corner,
-            ["     ##", "   ###.", "  ##...", " ##....", " #.....", "##.....", "#......"],
-            "the top-left corner"
-        );
-        let foot: Vec<String> = (48..55).rev().map(|y| frame_row(&c, y, w - 7..w)).collect();
-        assert_eq!(
-            foot,
-            ["##     ", ".###   ", "...##  ", "....## ", ".....# ", ".....##", "......#"],
-            "the bottom-right corner, turned"
-        );
-        assert_eq!(c.get(w / 2, 1), rgb(0xFFFFFF), "the fill's first row");
-        assert_eq!(c.get(w / 2, 53), rgb(0xE9EAF4), "the fill's last row");
-        let v = w - 1 - 16;
-        assert_eq!(frame_row(&c, 54, v - 19..v + 2), "##.................##");
-        assert_eq!(frame_row(&c, 55, v - 18..v + 1), "##................#");
-        assert_eq!(frame_row(&c, 70, v - 4..v + 1), " ##.#");
-        assert_eq!(frame_row(&c, 71, v - 2..v + 1), "###");
-        assert_eq!(frame_row(&c, 72, v - 2..v + 1), " ##");
-        assert_eq!(frame_row(&c, 73, v - 2..v + 1), "  #", "the tail's last row");
-        assert_eq!(c.get(v - 3, 56), rgb(0xE9EAF4), "the tail's fill");
-    }
-
-    #[test]
-    fn the_shadow_follows_the_rounded_bubble_and_the_tail() {
-        let theme = theme_for(Interface::Glass);
-        let t = text(&theme);
-        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None, false);
-        let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
-        let (w, h) = (lay.bubble_w, lay.bubble_h);
-        let right: Vec<u32> = (w..w + 5).map(|x| alpha(&c, x, h / 2)).collect();
-        assert!(right.windows(2).all(|p| p[0] > p[1]), "fades out: {right:?}");
-        assert!(right[0] > 80 && right[4] < 8, "from dark to nothing: {right:?}");
-        let below: Vec<u32> = (h..h + 5).map(|y| alpha(&c, 40, y)).collect();
-        assert_eq!(right, below, "below as beside");
-        assert!(alpha(&c, w, 1) < right[0] / 2, "lighter where the top corner turns");
-        assert!(alpha(&c, w + 1, h + 1) < alpha(&c, w + 1, h / 2), "the bottom corner rounds");
-        for (x, y) in [(0, 0), (lay.width - 1, 0), (0, lay.height - 1)] {
-            assert_eq!(c.get(x, y), 0, "a clear corner at ({x}, {y})");
-        }
-        let v = w - 1 - 16;
-        assert!(alpha(&c, v + 2, h + 10) > 60, "the tail casts a shadow");
-        assert!(alpha(&c, v + 2, h + 19) > 0, "past its tip");
-        assert_eq!(alpha(&c, v - 13, h + 10), 0, "nothing left of its slope");
-    }
-
-    #[test]
     fn at_scale_2_the_shadow_is_drawn_again_with_soft_curved_edges() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);

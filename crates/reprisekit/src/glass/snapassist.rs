@@ -114,28 +114,16 @@ mod tests {
                 got.push((format!("{zone} {s}"), crate::pins::fnv(&c)));
             }
         }
-        crate::pins::check("glass/snap_assist_narrow", &got);
-    }
-
-    #[test]
-    fn glass_draws_every_cards_sheet_and_a_lit_one_lighter() {
-        let s = super::super::style(&Settings::default());
-        let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
-        let cells: Vec<Cell> = ["Notepad", "Terminal"]
-            .iter()
-            .map(|&title| Cell { title, icon: None, picture: None, stand_in: None })
-            .collect();
+        let cells = ["Notepad", "Terminal"].map(|title| Cell {
+            title,
+            icon: None,
+            picture: None,
+            stand_in: None,
+        });
         let mut c = Canvas::new(480, 400);
-        draw(&mut c, &s, &text, 12, &l, &cells, None, Some(0));
-        assert_eq!(c.get(5, 5) >> 24, 0, "the margin is clear");
-        let (a, b) = (l.cells[0], l.cells[1]);
-        let panel = c.get(b.right() + 4, b.y + b.height / 2);
-        assert_ne!(panel >> 24, 0, "the panel");
-        // Under the picture, in the frame round it: (x + 2, bottom - 3)
-        // would sit outside the card's 8 px rounded corner.
-        let below = |r: Rect| c.get(r.x + r.width / 2, r.bottom() - 3);
-        assert_ne!(below(b), panel, "an unlit card's sheet");
-        assert_ne!(below(a), below(b), "the lit card stands out");
+        draw(&mut c, &st, &text, 12, &l, &cells, None, Some(0));
+        got.push(("the first of two lit".to_string(), crate::pins::fnv(&c)));
+        crate::pins::check("glass/snap_assist_narrow", &got);
     }
 }
