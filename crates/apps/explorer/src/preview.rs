@@ -6,6 +6,7 @@ use crate::icons::IconSlot;
 use crate::place::Place;
 use repriseapp::listjob::Job;
 use repriseapp::{BTN_LEFT, Child, Ctx, Event, MAIN, PointerInput, Reply, WinId};
+use reprisefs::thumbnailers::{MAX_SIDE, RunError, Runner, Thumbnailer};
 use reprisefs::thumbnails::Thumbnails;
 use reprisekit::controls::filepreview::{
     self, Action, Body, Facts, FilePreview, PAD, Route, SNIFF_BYTES, TEXT_BYTES,
@@ -111,7 +112,7 @@ pub(crate) fn read_picture(
 /// Draws a font's sample and a JPEG XL's or AVIF's picture in the thumbnailers' jail, so none of
 /// them is parsed in Explorer. No runner draws none.
 pub(crate) struct Jailed {
-    pub runner: Option<reprisefs::thumbnailers::Runner>,
+    pub runner: Option<Runner>,
     pub exe: std::path::PathBuf,
 }
 
@@ -119,25 +120,32 @@ impl Jailed {
     /// Explorer's own program on `PATH`, which an upgrade replaces under a running Explorer,
     /// jailed as the thumbnailers are; no runner without bubblewrap.
     pub(crate) fn installed() -> Jailed {
-        Jailed {
-            runner: reprisefs::thumbnailers::Runner::jailed(),
-            exe: reprisefs::thumbpipe::PROGRAM.into(),
-        }
+        Jailed { runner: Runner::jailed(), exe: reprisefs::thumbpipe::PROGRAM.into() }
     }
 
     pub(crate) fn sample(&self, path: &Path, max: (u32, u32), scale: i32) -> Option<Canvas> {
-        use reprisefs::thumbnailers::{MAX_SIDE, Thumbnailer};
-        let runner = self.runner.as_ref()?;
+        self.sampled(max, scale, |runner, t| runner.run(t, path, 0))
+    }
+
+    /// [`Jailed::sample`] of a font file held in memory.
+    pub(crate) fn sample_of(&self, bytes: &[u8], max: (u32, u32), scale: i32) -> Option<Canvas> {
+        self.sampled(max, scale, |runner, t| runner.run_bytes(t, bytes, 0))
+    }
+
+    fn sampled(
+        &self,
+        max: (u32, u32),
+        scale: i32,
+        run: impl FnOnce(&Runner, &Thumbnailer) -> Result<Vec<u8>, RunError>,
+    ) -> Option<Canvas> {
         let (w, h) = (max.0.min(MAX_SIDE), max.1.min(MAX_SIDE));
         let exe = reprisefs::apps::exec_quote(self.exe.to_str()?);
         let t = Thumbnailer::command(
             "font-sample",
             format!("{exe} {FONT_SAMPLE} {w} {h} {scale} %i %o"),
         );
-        let png = (runner.run(&t, path, 0))
-            .map_err(|e| log::debug!("font sample {}: {e:?}", path.display()))
-            .ok()?;
-        let c = reprisekit::icontheme::png_to_canvas(&png, MAX_SIDE).ok()?;
+        let png = run(self.runner.as_ref()?, &t).map_err(|e| log::debug!("font sample: {e:?}"));
+        let c = reprisekit::icontheme::png_to_canvas(&png.ok()?, MAX_SIDE).ok()?;
         Some(c.at_scale(scale))
     }
 }

@@ -474,12 +474,22 @@ pub fn picture_in(
     }))
     .map_err(|e| log::debug!("picture {}: {e}", path.display()))
     .ok()?;
-    if crate::decode::helper_format(&bytes).is_none() {
-        let d = Decoders::built_in().decode(&bytes, max, budget).ok()?;
-        return Some(d.canvas);
+    picture_of(runner, helper, &bytes, max)
+}
+
+/// A picture held in memory, in a format of `helper`'s too, fitted inside `max`.
+pub fn picture_of(
+    runner: Option<&Runner>,
+    helper: &std::path::Path,
+    bytes: &[u8],
+    max: (u32, u32),
+) -> Option<Canvas> {
+    if crate::decode::helper_format(bytes).is_none() {
+        let budget = crate::decode::Budget::THUMBNAIL;
+        return Some(Decoders::built_in().decode(bytes, max, budget).ok()?.canvas);
     }
-    let png = (runner?.run(&decode_helper(helper)?, path, max.0.max(max.1)))
-        .map_err(|e| log::debug!("decoding {}: {e:?}", path.display()))
+    let png = (runner?.run_bytes(&decode_helper(helper)?, bytes, max.0.max(max.1)))
+        .map_err(|e| log::debug!("decoding a picture: {e:?}"))
         .ok()?;
     let c = reprisekit::icontheme::png_to_canvas(&png, reprisefs::thumbnailers::MAX_SIDE).ok()?;
     let (w, h) = reprisekit::raster::fit_size(c.width, c.height, max);
@@ -1675,7 +1685,7 @@ mod tests {
             let asked = std::fs::read_to_string(&runs).unwrap();
             let asked = asked.lines().last().unwrap();
             assert!(asked.starts_with(DECODE_FLAG), "{asked}");
-            assert!(asked.contains(&format!(" 60 {} ", photo.display())), "{asked}");
+            assert!(asked.contains(" 60 "), "{asked}");
             assert!(picture_in(None, &helper, &photo, (60, 60)).is_none());
         }
         let c = picture_in(None, &helper, &wide, (60, 60)).expect("decoded here");
