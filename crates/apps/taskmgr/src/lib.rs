@@ -41,7 +41,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::ctxmenu::{self, Popup};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::headermenu::HeaderAct;
-use repriseapp::keys::AltArm;
+use repriseapp::keys::{AltArm, dialog_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{
@@ -979,31 +979,27 @@ impl TaskMgr {
         let Some(p) = &mut self.pick else {
             return Reply::none();
         };
-        if ev == Event::CloseRequest {
-            self.pick = None;
-            return Reply::redraw_all();
-        }
-        match repriseapp::keys::form_input(&mut p.form, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(form::CANCEL)) => {
+        match dialog_input(&mut p.form, &ev, ctx) {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.pick = None;
                 Reply::redraw_all()
             }
-            Some(form::Event::Default | form::Event::Pressed(form::OK)) => {
+            form::Event::Default | form::Event::Pressed(form::OK) => {
                 let picked = p.picked();
                 self.pick = None;
                 self.set_cols(self.pick_for, picked, ctx);
                 Reply::redraw_all()
             }
-            Some(form::Event::Pressed(id @ (selectcols::UP | selectcols::DOWN))) => {
+            form::Event::Pressed(id @ (selectcols::UP | selectcols::DOWN)) => {
                 p.move_picked(id == selectcols::UP);
                 Reply::redraw()
             }
-            Some(form::Event::Changed(selectcols::LIST)) => {
+            form::Event::Changed(selectcols::LIST) => {
                 p.follow();
                 Reply::redraw()
             }
-            Some(form::Event::None) | None => Reply::none(),
-            Some(_) => Reply::redraw(),
+            form::Event::None => Reply::none(),
+            _ => Reply::redraw(),
         }
     }
 
