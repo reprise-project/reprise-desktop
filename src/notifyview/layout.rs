@@ -224,7 +224,7 @@ pub(super) fn sheet_glass(lay: &SheetLayout, look: &NotifyLook, scale: i32) -> P
 
 /// `None` for a look without sheets, `Some(None)` for a grey icon or none.
 pub(super) fn sheet_tint(theme: &Theme, app_icon: NoticeIcon, scale: i32) -> Option<Option<Color>> {
-    let look = notify_look(theme)?;
+    notify_look(theme)?;
     let icon = app_icon.at(reprisekit::interfaces::interface_of(theme), TINT_PX * scale);
-    Some(icon.and_then(|icon| (look.colour)(&icon)))
+    Some(icon.and_then(|icon| reprisekit::icon::dominant_colour(&icon)))
 }

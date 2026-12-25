@@ -2,7 +2,6 @@
 //! glows in. Pixels are premultiplied over the blurred backdrop.
 
 use crate::glass::{Settings, bar, orb, taskbutton};
-use crate::raster::Canvas;
 use crate::style::{GlowMask, Part, PartImage, TaskGlow, TitleGlow};
 use crate::theme::Color;
 use reprisexdg::mutex::lock;
@@ -11,40 +10,12 @@ use std::sync::{Arc, Mutex};
 
 /// Task buttons glow in their icon's colour.
 pub fn task_glow(_s: &Settings) -> Option<TaskGlow> {
-    Some(TaskGlow {
-        colour: dominant_colour,
-        label_edges: Some(super::taskbutton::glowing_label_edge),
-    })
+    Some(TaskGlow { label_edges: Some(super::taskbutton::glowing_label_edge) })
 }
 
 /// [`task_glow`] without labelled pairs.
 pub(crate) fn small_task_glow(_s: &Settings) -> Option<TaskGlow> {
-    Some(TaskGlow { colour: dominant_colour, label_edges: None })
-}
-
-/// The saturation-weighted mean of `icon`'s saturated, mostly opaque pixels. None for a grey icon,
-/// which lights a spot without a hue.
-pub fn dominant_colour(icon: &Canvas) -> Option<Color> {
-    let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
-    for &px in &icon.pixels {
-        let a = px >> 24;
-        if a < 200 {
-            continue;
-        }
-        let rgb = [16, 8, 0].map(|sh| (((px >> sh) & 0xFF) * 255) as f32 / a as f32);
-        let hi = rgb[0].max(rgb[1]).max(rgb[2]);
-        let lo = rgb[0].min(rgb[1]).min(rgb[2]);
-        if hi <= 0.0 || (hi - lo) / hi < 0.25 {
-            continue;
-        }
-        let sat = (hi - lo) / hi;
-        for (s, v) in sum.iter_mut().zip(rgb) {
-            *s += v * sat;
-        }
-        weight += sat;
-    }
-    let ch = |i: usize| (sum[i] / weight).round().min(255.0) as u8;
-    (weight > 0.0).then(|| Color::rgb(ch(0), ch(1), ch(2)))
+    Some(TaskGlow { label_edges: None })
 }
 
 /// For `[taskbar] small_icons`.
@@ -819,49 +790,6 @@ mod tests {
         let (last, tile) = parts.last().unwrap();
         assert_eq!((*last, tile.sizing), (Part::PagerTile, Insets::new(4, 3, 4, 3)));
         assert_eq!(parts[5].1.sizing, Insets::new(bar::TRAY_RAMP, 2, 0, 0));
-    }
-
-    /// 16x16; `alpha` is the left half's.
-    fn two_halves(left: Color, alpha: u8, right: Color) -> Canvas {
-        let mut c = Canvas::new(16, 16);
-        let pre = |v: u8| (u32::from(v) * u32::from(alpha) + 127) / 255;
-        let l = u32::from(alpha) << 24 | pre(left.r) << 16 | pre(left.g) << 8 | pre(left.b);
-        for y in 0..16 {
-            for x in 0..8 {
-                c.put_raw(x, y, l);
-            }
-        }
-        c.fill_rect(Rect::new(8, 0, 8, 16), right);
-        c
-    }
-
-    #[test]
-    fn an_icons_colour_is_the_mean_of_its_saturated_opaque_pixels() {
-        let grey = Color::rgb(0x80, 0x80, 0x80);
-        let red = Color::rgb(0xFF, 0, 0);
-        assert_eq!(dominant_colour(&two_halves(grey, 255, grey)), None);
-        assert_eq!(
-            dominant_colour(&two_halves(Color::rgb(0xC0, 0xA0, 0xA0), 255, grey)),
-            None,
-            "a pink under 0.25 saturation counts as grey"
-        );
-        assert_eq!(dominant_colour(&two_halves(red, 255, grey)), Some(red), "half red, half grey");
-        assert_eq!(
-            dominant_colour(&two_halves(red, 199, grey)),
-            None,
-            "a red under alpha 200 does not count"
-        );
-        assert_eq!(
-            dominant_colour(&two_halves(red, 220, grey)),
-            Some(red),
-            "a mostly opaque red counts at its own colour"
-        );
-        // Saturation 1 against about 0.5: the mean leans two to one toward the red.
-        let pale = Color::rgb(0xFF, 0x80, 0x80);
-        assert_eq!(
-            dominant_colour(&two_halves(red, 255, pale)),
-            Some(Color::rgb(0xFF, 0x2B, 0x2B))
-        );
     }
 
     #[test]

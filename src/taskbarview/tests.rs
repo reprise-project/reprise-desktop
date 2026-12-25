@@ -12,7 +12,6 @@ fn a_full_glow_cache_drops_the_least_recently_used_icon() {
         WORKED_OUT.fetch_add(1, Ordering::Relaxed);
         None
     }
-    let glow = TaskGlow { colour, label_edges: None };
     let icon = |i: usize| {
         let mut c = Canvas::new(1, 1);
         c.pixels[0] = i as u32;
@@ -20,7 +19,7 @@ fn a_full_glow_cache_drops_the_least_recently_used_icon() {
     };
     let ask = |i: usize| {
         let before = WORKED_OUT.load(Ordering::Relaxed);
-        glow_colour(glow, &icon(i));
+        glow_colour(&icon(i), colour);
         WORKED_OUT.load(Ordering::Relaxed) > before
     };
     for i in 0..GLOW_KEEP {

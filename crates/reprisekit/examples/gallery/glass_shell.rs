@@ -449,7 +449,7 @@ pub fn render_glass_spots() -> Canvas {
             theme.look = look::Look::Styled(small.clone());
         }
         let style = theme.look.style().unwrap();
-        let glow = style.task_glow.expect("Glass buttons glow").colour;
+        let glow = reprisekit::icon::dominant_colour;
         let counts = TaskbarCounts { tasks: stacks.len(), ..TaskbarCounts::default() };
         let clock = "3:45 PM";
         let clock_w = text.measure(clock, false, theme.fonts.size_px);

@@ -9,7 +9,6 @@ use std::{
 use reprisekit::{
     anim::{HoverFade, Tween},
     icontheme::IconCache,
-    style::TaskGlow,
 };
 use reprisescene::{BufferId, NodeId, TreeId};
 use smithay::{output::Output, reexports::calloop::timer::TimeoutAction};
@@ -404,17 +403,17 @@ pub(crate) fn quick_icon(
 
 const GLOW_KEEP: usize = 256;
 
-type GlowKey = (usize, u32, u32, u64);
+type GlowKey = (u32, u32, u64);
 
 type GlowKept = (HashMap<GlowKey, (Option<Color>, u64)>, u64);
 
-pub(crate) fn glow_colour(glow: TaskGlow, icon: &Canvas) -> Option<Color> {
+pub(crate) fn glow_colour(icon: &Canvas, work_out: fn(&Canvas) -> Option<Color>) -> Option<Color> {
     thread_local! {
         static KEPT: RefCell<GlowKept> = RefCell::new((HashMap::new(), 0));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     icon.pixels.hash(&mut h);
-    let key = (glow.colour as usize, icon.width, icon.height, h.finish());
+    let key = (icon.width, icon.height, h.finish());
     KEPT.with_borrow_mut(|(kept, tick)| {
         *tick += 1;
         if let Some((c, used)) = kept.get_mut(&key) {
@@ -427,7 +426,7 @@ pub(crate) fn glow_colour(glow: TaskGlow, icon: &Canvas) -> Option<Color> {
                 kept.remove(&k);
             }
         }
-        let c = (glow.colour)(icon);
+        let c = work_out(icon);
         kept.insert(key, (c, *tick));
         c
     })

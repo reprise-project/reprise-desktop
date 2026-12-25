@@ -267,8 +267,6 @@ pub struct NotifyLook {
     pub close: fn(&NotifyLook, State, d: i32) -> Canvas,
     /// The "+N more" chip's background; the control draws its text.
     pub chip: fn(&NotifyLook, (i32, i32), State, d: i32) -> Canvas,
-    /// The colour an icon reads as, if it has one.
-    pub colour: fn(&Canvas) -> Option<Color>,
 }
 
 /// Painters fill `r`, device px at `d` per design px.

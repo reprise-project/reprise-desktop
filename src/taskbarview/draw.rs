@@ -250,9 +250,10 @@ impl State {
             },
         );
         let task_px = shape.task_icon * scale;
-        let task_glow = base.look.style().and_then(|s| s.task_glow);
+        let glows = base.look.style().is_some_and(|s| s.task_glow.is_some());
         let glow_of = |icon: &Option<Arc<Canvas>>| {
-            task_glow.zip(icon.as_deref()).and_then(|(g, ic)| glow_colour(g, ic))
+            let icon = icon.as_deref().filter(|_| glows)?;
+            glow_colour(icon, reprisekit::icon::dominant_colour)
         };
         let index = &self.app_index;
         let wins = &self.windows;
