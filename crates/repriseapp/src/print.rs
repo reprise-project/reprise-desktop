@@ -973,9 +973,9 @@ fn draw_pages(laid: &Laid, wanted: &Receiver<(u32, (u32, u32))>, out: impl Fn(u3
             want = later;
         }
         let (page, size) = want;
-        laid.draw(Range::Pages(page + 1, page + 1), |_, c, at| {
-            out(page, printpreview::sheet(c, at, paper, size));
-        });
+        if let Some((c, at)) = laid.draw(page) {
+            out(page, printpreview::sheet(&c, at, paper, size));
+        }
     }
 }
 
