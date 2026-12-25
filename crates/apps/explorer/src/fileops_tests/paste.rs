@@ -1501,7 +1501,7 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
     };
     let items = pending.items();
     ex.start_put(pending, items, &ctx);
-    ex.put.as_mut().expect("the put").job = PutJob::replaying(1, events);
+    ex.put.as_mut().expect("the put").job = PutJob::replaying(events);
     ex.poll_put(&mut ctx);
     assert!(ex.put.is_none(), "the put ended");
     match ex.dialog() {
