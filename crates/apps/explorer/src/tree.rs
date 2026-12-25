@@ -4,7 +4,7 @@ use crate::menus;
 use crate::place::Place;
 use crate::sortphotos::Files;
 use crate::window::Popup;
-use crate::{Explorer, Follow, LIST_WAIT, TREE_WAIT};
+use crate::{Explorer, Follow, LIST_WAIT};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
@@ -15,6 +15,7 @@ use reprisefs::sendto::SendTo;
 use reprisefs::subfolderwatch::SubfolderWatch;
 use reprisekit::controls::treeview::{self, TreeView};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 /// What a Folders tree menu opened without waiting on ([`Explorer::open_node_menu`]).
 pub(crate) struct NodeMenuReads {
@@ -194,16 +195,6 @@ impl Explorer {
             }
         }
         LIST_WAIT
-    }
-
-    /// [`TREE_WAIT`] for each node on a listing's way, or not at all while a test holds those
-    /// reads.
-    pub(crate) fn tree_wait(&self) -> std::time::Duration {
-        #[cfg(test)]
-        if self.held_trees.is_some() {
-            return std::time::Duration::ZERO;
-        }
-        TREE_WAIT
     }
 
     /// Waits [`LIST_WAIT`]; a later answer (a dead mount) comes back as the job, for a wake to
@@ -682,46 +673,27 @@ impl Explorer {
         }
     }
 
-    /// An unread node on the way that takes longer than [`LIST_WAIT`] fills on a later wake, and
-    /// the tree follows then ([`Explorer::chasing`]).
+    /// The unread nodes on the way have one [`LIST_WAIT`] together. The one it ends on fills on a
+    /// later wake, and the tree follows then ([`Explorer::chasing`]).
     pub fn tree_follow(&mut self, place: &Place, ctx: &mut Ctx) {
-        self.tree_follow_with(place, Vec::new(), None, ctx);
-    }
-
-    /// `read` holds the children a listing read of the places on the way; `late`, the read it did
-    /// not wait for, stands as that node's fill.
-    pub(crate) fn tree_follow_with(
-        &mut self,
-        place: &Place,
-        mut read: Vec<(Place, Kids)>,
-        late: Option<(Place, Job<Kids>)>,
-        ctx: &mut Ctx,
-    ) {
-        let mut late = late.filter(|(p, _)| !self.filling.iter().any(|f| f.place == *p));
-        if let Some(kids) = late.as_ref().and_then(|(_, job)| job.take()) {
-            read.extend(late.take().map(|(p, _)| (p, kids)));
-        }
-        // A listing that read a node itself makes the fills listings started for it moot.
-        (self.filling).retain(|f| !(f.listing && read.iter().any(|(p, _)| *p == f.place)));
+        let until = Instant::now() + self.list_wait();
         // A node read within the wait fills here and the walk goes on, each node once.
         let mut tried = Vec::new();
-        while let Some(path) = self.walk_to(place, std::mem::take(&mut read), ctx) {
+        while let Some(path) = self.walk_to(place, ctx) {
             let Some(at) = self.place_of(&path).filter(|_| !tried.contains(&path)) else {
                 break;
             };
             tried.push(path.clone());
-            let late = late.take().filter(|(p, _)| *p == at);
             let job = if self.filling.iter().any(|f| f.is(&at, &path)) {
                 None
-            } else if let Some((_, job)) = late {
-                Some(job)
             } else {
-                match self.read_job(ctx, self.kids_reader(&path, at.clone())) {
-                    Ok(kids) => match self.fill_read(&at, &path, kids, ctx) {
+                let job = self.spawn_read(ctx, self.kids_reader(&path, at.clone()));
+                match job.wait(until.saturating_duration_since(Instant::now())) {
+                    Some(kids) => match self.fill_read(&at, &path, kids, ctx) {
                         Some(_) => continue,
                         None => break,
                     },
-                    Err(job) => Some(job),
+                    None => Some(job),
                 }
             };
             self.chasing = Some((place.clone(), Some(at.clone())));
@@ -732,12 +704,7 @@ impl Explorer {
     }
 
     /// The path of the node the walk stopped at unread.
-    fn walk_to(
-        &mut self,
-        place: &Place,
-        read: Vec<(Place, Kids)>,
-        ctx: &mut Ctx,
-    ) -> Option<Vec<usize>> {
+    fn walk_to(&mut self, place: &Place, ctx: &mut Ctx) -> Option<Vec<usize>> {
         let inp = Inputs {
             show_hidden: self.folders.show_hidden,
             drives: &self.drives,
@@ -748,7 +715,7 @@ impl Explorer {
             archives: Some(foldertree::Archives { globs: &self.globs, listings: &self.archives }),
         };
         let (tree, places, icons) = (&mut self.tree, &mut self.tree_places, &mut ctx.icons);
-        let (filled, unread) = foldertree::follow_read(tree, places, place, &inp, icons, read);
+        let (filled, unread) = foldertree::follow_read(tree, places, place, &inp, icons);
         for (p, art) in filled {
             self.note_art(&p, art);
         }

@@ -1135,7 +1135,7 @@ pub(crate) mod tests {
             let place = Place::Folder(dir.path().to_path_buf());
             let mut ex = test_explorer(Place::Computer, &mut ctx);
             ex.run(crate::commands::Command::AddressFocus, &mut ctx);
-            let read = ex.reader(place.clone(), &ctx).0;
+            let read = ex.reader(place.clone(), &ctx);
             let (answer, gate) = std::sync::mpsc::channel::<()>();
             ex.reading = Some(crate::Reading {
                 key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
