@@ -27,8 +27,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::Airplane(_)
         | Cmd::Refresh
         | Cmd::LoadKeys
-        | Cmd::RemoveKeys(_)
-        | Cmd::Quit => None,
+        | Cmd::RemoveKeys(_) => None,
     }
 }
 

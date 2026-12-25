@@ -1,6 +1,6 @@
 use super::act::{
-    Asked, Write, act, added_uuid, claim_import, hotspot_on, hotspot_settings, import_error,
-    import_of, join_wifi, once_more, own_hotspot, save_ip4, save_wifi, told, vpn_asked,
+    Asked, Write, added_uuid, claim_import, hotspot_on, hotspot_settings, import_error, import_of,
+    join_wifi, once_more, own_hotspot, save_ip4, save_wifi, told, vpn_asked,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -1178,18 +1178,6 @@ fn a_rekey_keeps_the_profiles_key_mgmt() {
     assert_eq!(rekey_mgmt("none", "wpa-psk"), "wpa-psk", "a WEP profile");
 }
 
-#[test]
-fn quit_returns_at_once_with_no_thread() {
-    let (cmds, rx) = async_channel::unbounded::<Cmd>();
-    drop(rx);
-    cmds.close();
-    let (_done_tx, done) = channel();
-    let handle = NmHandle { cmds, done };
-    let start = std::time::Instant::now();
-    handle.quit();
-    assert!(start.elapsed() < QUIT_WAIT, "quit waited for the timeout");
-}
-
 #[derive(Clone, Default)]
 struct Calls(
     std::sync::Arc<std::sync::Mutex<Vec<(&'static str, bool)>>>,
@@ -1985,7 +1973,7 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
             conn_path: HOME.into(),
             name: "Office".into(),
         };
-        act(&client, &rename).await.unwrap();
+        command(&client, &rename, &async_channel::unbounded().0).await.unwrap();
     });
     assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
 }

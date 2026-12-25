@@ -29,16 +29,12 @@ const IP6_IFACE: &str = "org.freedesktop.NetworkManager.IP6Config";
 const DHCP4_IFACE: &str = "org.freedesktop.NetworkManager.DHCP4Config";
 const LOGIND: &str = "org.freedesktop.login1";
 
-/// So a wedged daemon cannot hold up exit.
-const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// A call that may open a password prompt has its own limit ([`call::call_auth`]).
 const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Debug)]
 pub struct NmHandle {
     cmds: async_channel::Sender<Cmd>,
-    done: Receiver<()>,
 }
 
 impl NmHandle {
@@ -51,29 +47,19 @@ impl NmHandle {
     #[cfg(test)]
     pub fn channel() -> (NmHandle, async_channel::Receiver<Cmd>) {
         let (cmds, rx) = async_channel::unbounded();
-        (NmHandle { cmds, done: channel().1 }, rx)
-    }
-
-    pub fn quit(&self) {
-        if self.cmds.send_blocking(Cmd::Quit).is_err() {
-            return;
-        }
-        if let Err(e) = self.done.recv_timeout(QUIT_WAIT) {
-            log::warn!("the NetworkManager thread did not answer ({e}); exiting anyway");
-        }
+        (NmHandle { cmds }, rx)
     }
 }
 
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<NmMsg>, NmHandle) {
     let (tx, rx) = channel();
-    let (done_tx, done_rx) = channel();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
     if !reprisebus::thread::start("reprise-network-nm", move || {
-        zbus::block_on(run(tx, waker, cmd_rx, done_tx))
+        zbus::block_on(run(tx, waker, cmd_rx))
     }) {
         cmd_tx.close();
     }
-    (rx, NmHandle { cmds: cmd_tx, done: done_rx })
+    (rx, NmHandle { cmds: cmd_tx })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,7 +81,6 @@ enum Wake {
         error: Option<String>,
         reply: Option<Box<NmMsg>>,
     },
-    Quit,
 }
 
 /// A radio's bitrate and scan stamp and an access point's strength are patched in place; anything
@@ -162,12 +147,7 @@ fn patch_link(snapshot: &mut Snapshot, path: &str, kbit: Option<u32>, scan: Opti
     true
 }
 
-async fn run(
-    tx: Sender<NmMsg>,
-    waker: repriseapp::Waker,
-    cmds: async_channel::Receiver<Cmd>,
-    done: Sender<()>,
-) {
+async fn run(tx: Sender<NmMsg>, waker: repriseapp::Waker, cmds: async_channel::Receiver<Cmd>) {
     let send = |m: NmMsg| {
         if tx.send(m).is_ok() {
             waker.wake();
@@ -180,10 +160,6 @@ async fn run(
             log::info!("no system bus ({e}); no network to show");
             send(NmMsg::Snapshot(Snapshot::default()));
             while let Ok(cmd) = cmds.recv().await {
-                if cmd == Cmd::Quit {
-                    let _ = done.send(());
-                    return;
-                }
                 log::warn!("no system bus; dropping {}", logged(&cmd));
                 if let Some(refused) = save_answer(&cmd, Some(tr!("nm-save-no-bus")), None) {
                     send(refused);
@@ -212,7 +188,6 @@ async fn run(
         send(NmMsg::Snapshot(snapshot.clone()));
         let Ok(first) = wake_rx.recv().await else {
             log::warn!("nothing left to watch; the network store stops here");
-            let _ = done.send(());
             return;
         };
         // A wireless scan fires a signal per access point; drain what is pending so ten cost one
@@ -251,10 +226,6 @@ async fn run(
                         });
                     }
                 }
-                Wake::Quit => {
-                    let _ = done.send(());
-                    return;
-                }
             }
         }
     }
@@ -280,11 +251,10 @@ fn commands(
     zruntime::spawn(async move {
         while let Ok(cmd) = cmds.recv().await {
             let wake = match cmd {
-                Cmd::Quit => Wake::Quit,
                 Cmd::Refresh => Wake::Settings,
                 _ => ran(&cmd, command(&bus, &cmd, &wakes).await),
             };
-            if wakes.send(wake).await.is_err() || cmd == Cmd::Quit {
+            if wakes.send(wake).await.is_err() {
                 return;
             }
         }
@@ -295,7 +265,7 @@ fn commands(
 fn logged(cmd: &Cmd) -> String {
     match cmd_device(cmd) {
         Some(device) => format!("{} on {device}", cmd.name()),
-        None => cmd.name().to_string(),
+        None => cmd.name(),
     }
 }
 

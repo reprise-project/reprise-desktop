@@ -110,13 +110,18 @@ fn rows(d: &nm::Device, when: &dyn Fn(i64) -> String) -> Vec<(String, String)> {
     out.push((tr!("details-dns"), dns.next().cloned().unwrap_or_default()));
     out.extend(dns.map(|s| (String::new(), s.clone())));
     for a in &d.ip6 {
-        let label = match a.link_local() {
+        let label = match link_local(a) {
             true => tr!("details-ip6-link-local"),
             false => tr!("details-ip6"),
         };
-        out.push((label, a.addr.clone()));
+        out.push((label, a.clone()));
     }
     out
+}
+
+/// An address in fe80::/10.
+fn link_local(addr: &str) -> bool {
+    addr.parse::<std::net::Ipv6Addr>().is_ok_and(|a| a.segments()[0] & 0xffc0 == 0xfe80)
 }
 
 fn yes_no(on: bool) -> String {
@@ -151,10 +156,7 @@ mod tests {
                     server: "192.168.1.1".into(),
                 }),
             }),
-            ip6: vec![
-                nm::Ip6 { addr: "2001:db8::241".into(), prefix: 64 },
-                nm::Ip6 { addr: "fe80::5054:ff:fe12:3456".into(), prefix: 64 },
-            ],
+            ip6: vec!["2001:db8::241".into(), "fe80::5054:ff:fe12:3456".into()],
             ..nm::Device::default()
         }
     }
@@ -225,7 +227,7 @@ mod tests {
             ip.gateway = "192.168.100.254".into();
             ip.dns = vec!["192.168.100.254".into()];
         }
-        d.ip6[0].addr = "2a02:8109:b6c0:1d00:a5b4:c3d2:e1f0:9876".into();
+        d.ip6[0] = "2a02:8109:b6c0:1d00:a5b4:c3d2:e1f0:9876".into();
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             vec![("details".to_string(), Details::new(&d).form)]
         });

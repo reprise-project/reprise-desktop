@@ -12,7 +12,7 @@ use reprisekit::tr;
 
 use crate::nm::{self, Psk};
 use crate::ovpn;
-use crate::wg::{self, Field};
+use crate::wg;
 
 pub const CLIENT: (i32, i32) = (420, 384);
 pub fn tabs() -> [String; 2] {
@@ -402,18 +402,8 @@ impl WgSheet {
         Some(Outcome::Problem(tr!("wg-check-keepalive", number = number)))
     }
 
-    fn focus_field(&mut self, field: Field) {
-        let (tab, id, peer) = match field {
-            Field::Name => (TAB_IFACE, "name", None),
-            Field::Iface => (TAB_IFACE, "iface", None),
-            Field::PrivateKey => (TAB_IFACE, "key", None),
-            Field::Addresses => (TAB_IFACE, "addr", None),
-            Field::Dns => (TAB_IFACE, "dns", None),
-            Field::PublicKey(i) => (TAB_PEERS, "pk", Some(i)),
-            Field::PresharedKey(i) => (TAB_PEERS, "psk", Some(i)),
-            Field::Endpoint(i) => (TAB_PEERS, "endpoint", Some(i)),
-            Field::AllowedIps(i) => (TAB_PEERS, "allowed", Some(i)),
-        };
+    fn focus_field(&mut self, (id, peer): (&'static str, Option<usize>)) {
+        let tab = if peer.is_some() { TAB_PEERS } else { TAB_IFACE };
         if let Some(i) = peer {
             self.show_peer(Some(i));
             self.sync_list();
@@ -1126,19 +1116,30 @@ mod tests {
 
     #[test]
     fn a_bad_field_keeps_the_sheet_open_on_it() {
-        let mut s = WgSheet::new(&cfg(), None);
-        set_field(&mut s.sheet.pages[TAB_PEERS], "endpoint", "nowhere");
-        s.take_peer_fields();
-        let out = s.event(propsheet::Event::Ok);
-        assert_eq!(
-            out,
-            Outcome::Problem(
-                "Peer 1's endpoint must be host:port, such as vpn.example.org:51820.".into()
-            )
-        );
-        assert_eq!(s.sheet.tabs.open, TAB_PEERS);
-        let f = &s.sheet.pages[TAB_PEERS];
-        assert_eq!(f.focus(), f.index_of("endpoint"));
+        type Row = (usize, &'static str, fn(&mut wg::Config));
+        let rows: [Row; 9] = [
+            (TAB_IFACE, "name", |c| c.name.clear()),
+            (TAB_IFACE, "iface", |c| c.iface = "a/b".into()),
+            (TAB_IFACE, "key", |c| c.private_key = Psk::new("nope")),
+            (TAB_IFACE, "addr", |c| c.addresses = vec!["nope".into()]),
+            (TAB_IFACE, "dns", |c| c.dns = vec!["10.0.0.1 nope".into()]),
+            (TAB_PEERS, "pk", |c| c.peers[0].public_key = "nope".into()),
+            (TAB_PEERS, "psk", |c| c.peers[0].preshared_key = Psk::new("nope")),
+            (TAB_PEERS, "endpoint", |c| c.peers[0].endpoint = "nope".into()),
+            (TAB_PEERS, "allowed", |c| c.peers[0].allowed_ips = vec!["nope".into()]),
+        ];
+        for (tab, id, spoil) in rows {
+            let mut c = cfg();
+            spoil(&mut c);
+            let mut s = WgSheet::new(&c, None);
+            s.sheet.open_tab(TAB_IFACE + TAB_PEERS - tab);
+            s.sheet.pages[TAB_IFACE].focus_id("port");
+            s.sheet.pages[TAB_PEERS].focus_id("keepalive");
+            let out = s.event(propsheet::Event::Ok);
+            assert!(matches!(out, Outcome::Problem(_)), "{id}: {out:?}");
+            let f = &s.sheet.pages[tab];
+            assert_eq!((s.sheet.tabs.open, f.focus()), (tab, f.index_of(id)), "{id}");
+        }
     }
 
     #[test]

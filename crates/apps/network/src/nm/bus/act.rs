@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::call::{Failure, activate, auth_failure, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
-use super::snapshot::{get_all, object, saved};
+use super::snapshot::{get_all, object, object_paths, saved};
 use super::wifi::{
     ap_flags, connection_for, connections_for, forgets, key_flags, login_name, new_flags,
     new_key_mgmt, new_owner, new_uuid, radio_of, rekey, retyped_flags, uuid_of, wifi_settings,
@@ -54,12 +54,7 @@ pub(super) fn hotspot_on<'a>(
     device: &str,
     hotspots: &HashMap<String, String>,
 ) -> Option<&'a str> {
-    let on_device = |props: &Props| {
-        props
-            .get("Devices")
-            .and_then(|v| Vec::<zbus::OwnedObjectPath>::try_from(v.clone()).ok())
-            .is_some_and(|d| d.iter().any(|p| p.as_str() == device))
-    };
+    let on_device = |props: &Props| object_paths(props, "Devices").iter().any(|p| p == device);
     actives
         .iter()
         .find(|(_, props)| {
@@ -67,69 +62,6 @@ pub(super) fn hotspot_on<'a>(
                 && object(props, "Connection").is_some_and(|c| hotspots.contains_key(&c))
         })
         .map(|(path, _)| path.as_str())
-}
-
-/// Run `cmd`; a join, VPN or hotspot NetworkManager accepted is followed until it settles, and its
-/// failure comes back on `wakes`.
-pub(super) async fn command(
-    conn: &Connection,
-    cmd: &Cmd,
-    wakes: &async_channel::Sender<Wake>,
-) -> Result<Option<NmMsg>, Failure> {
-    match cmd {
-        Cmd::LoadVpn(conn_path) => load_vpn(conn, conn_path).await.map(|e| Some(NmMsg::Vpn(e))),
-        Cmd::Connect { device, ssid, .. } => {
-            let (active, asked) = join_wifi(conn, cmd).await?;
-            let joining = Joining::Wifi { ssid: ssid.clone(), asked };
-            follow(conn, active, Some(device.clone()), joining, wakes.clone());
-            Ok(None)
-        }
-        Cmd::VpnUp(connection) => {
-            let mut agent_asks = false;
-            if let Ok(s) = settings_of(conn, connection).await {
-                let wireguard =
-                    (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
-                let asked = match wireguard {
-                    true if wireguard_agent_key(&s) => {
-                        Asked::WireGuard { unsaved: wireguard_unsaved_keys(&s) }
-                    }
-                    false if vpn_agent_secret(&s) => Asked::Vpn,
-                    _ => Asked::Nothing,
-                };
-                let boxes = expect(&uuid_of(&s), asked).await?;
-                let dialog = boxes
-                    && !wireguard
-                    && (s.get("vpn")).is_some_and(|v| {
-                        crate::vpnplugin::Plugins::default()
-                            .find(&text(v, "service-type"))
-                            .is_some_and(|p| p.auth_dialog.is_some())
-                    });
-                agent_asks = vpn_asked(asked, boxes, dialog);
-            }
-            let active = activate(conn, connection, "/", "/").await?;
-            let joining = Joining::Vpn { asked: agent_asks };
-            follow(conn, active, None, joining, wakes.clone());
-            Ok(None)
-        }
-        Cmd::Hotspot { .. } => hotspot(conn, cmd, wakes).await.map(|()| None),
-        Cmd::SaveWifi { .. } => {
-            let note = save_wifi(conn, cmd).await?;
-            Ok(save_answer(cmd, None, note))
-        }
-        Cmd::SaveWireGuard { conn_path, cfg, .. } => {
-            let note = save_wireguard(conn, conn_path.as_deref(), cfg).await?;
-            Ok(save_answer(cmd, None, note))
-        }
-        Cmd::SavePluginVpn { .. } => {
-            let note = save_plugin_vpn(conn, cmd).await?;
-            Ok(save_answer(cmd, None, note))
-        }
-        Cmd::LoadKeys | Cmd::RemoveKeys(_) => {
-            super::keys::run(conn, cmd, wakes.clone());
-            Ok(None)
-        }
-        cmd => act(conn, cmd).await.map(|()| None),
-    }
 }
 
 /// The active connection's path, and whether the key is the secret agent's to ask.
@@ -890,8 +822,67 @@ pub(super) async fn update(
     call_auth(&p, "Update", &(settings,)).await
 }
 
-pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
-    match cmd {
+/// Run `cmd`; a join, VPN or hotspot NetworkManager accepted is followed until it settles, and its
+/// failure comes back on `wakes`.
+pub(super) async fn command(
+    conn: &Connection,
+    cmd: &Cmd,
+    wakes: &async_channel::Sender<Wake>,
+) -> Result<Option<NmMsg>, Failure> {
+    let done: Result<(), Failure> = match cmd {
+        Cmd::LoadVpn(conn_path) => {
+            return load_vpn(conn, conn_path).await.map(|e| Some(NmMsg::Vpn(e)));
+        }
+        Cmd::Connect { device, ssid, .. } => {
+            let (active, asked) = join_wifi(conn, cmd).await?;
+            let joining = Joining::Wifi { ssid: ssid.clone(), asked };
+            follow(conn, active, Some(device.clone()), joining, wakes.clone());
+            Ok(())
+        }
+        Cmd::VpnUp(connection) => {
+            let mut agent_asks = false;
+            if let Ok(s) = settings_of(conn, connection).await {
+                let wireguard =
+                    (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
+                let asked = match wireguard {
+                    true if wireguard_agent_key(&s) => {
+                        Asked::WireGuard { unsaved: wireguard_unsaved_keys(&s) }
+                    }
+                    false if vpn_agent_secret(&s) => Asked::Vpn,
+                    _ => Asked::Nothing,
+                };
+                let boxes = expect(&uuid_of(&s), asked).await?;
+                let dialog = boxes
+                    && !wireguard
+                    && (s.get("vpn")).is_some_and(|v| {
+                        crate::vpnplugin::Plugins::default()
+                            .find(&text(v, "service-type"))
+                            .is_some_and(|p| p.auth_dialog.is_some())
+                    });
+                agent_asks = vpn_asked(asked, boxes, dialog);
+            }
+            let active = activate(conn, connection, "/", "/").await?;
+            let joining = Joining::Vpn { asked: agent_asks };
+            follow(conn, active, None, joining, wakes.clone());
+            Ok(())
+        }
+        Cmd::Hotspot { .. } => hotspot(conn, cmd, wakes).await,
+        Cmd::SaveWifi { .. } => {
+            let note = save_wifi(conn, cmd).await?;
+            return Ok(save_answer(cmd, None, note));
+        }
+        Cmd::SaveWireGuard { conn_path, cfg, .. } => {
+            let note = save_wireguard(conn, conn_path.as_deref(), cfg).await?;
+            return Ok(save_answer(cmd, None, note));
+        }
+        Cmd::SavePluginVpn { .. } => {
+            let note = save_plugin_vpn(conn, cmd).await?;
+            return Ok(save_answer(cmd, None, note));
+        }
+        Cmd::LoadKeys | Cmd::RemoveKeys(_) => {
+            super::keys::run(conn, cmd, wakes.clone());
+            Ok(())
+        }
         Cmd::Disconnect(device) => disconnect(conn, device).await,
         Cmd::Disable(device) => {
             if let Err(e) = disconnect(conn, device).await {
@@ -980,18 +971,8 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 .map(|_| ())
                 .map_err(clean)
         }
-        Cmd::LoadVpn(_)
-        | Cmd::Connect { .. }
-        | Cmd::VpnUp(_)
-        | Cmd::Hotspot { .. }
-        | Cmd::SaveWifi { .. }
-        | Cmd::SaveWireGuard { .. }
-        | Cmd::SavePluginVpn { .. }
-        | Cmd::LoadKeys
-        | Cmd::RemoveKeys(_) => {
-            unreachable!("`command` answers {} itself", cmd.name())
-        }
         Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on).await.map_err(Failure::from),
-        Cmd::Quit | Cmd::Refresh => unreachable!("`commands` turns {} into a wake", cmd.name()),
-    }
+        Cmd::Refresh => unreachable!("`commands` turns Refresh into a wake"),
+    };
+    done.map(|()| None)
 }
