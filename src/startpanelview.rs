@@ -77,10 +77,6 @@ pub struct StartPanelView {
 }
 
 impl StartPanelView {
-    pub(crate) fn jump_files(&self) -> impl Iterator<Item = &PathBuf> {
-        self.jumps.iter().flat_map(|(files, _)| files)
-    }
-
     /// Global `(x, y)` in layout coordinates.
     fn local(&self, x: f64, y: f64) -> (i32, i32) {
         (x.floor() as i32 - self.at.0 - self.shift.0, y.floor() as i32 - self.at.1 - self.shift.1)
@@ -243,7 +239,6 @@ impl State {
         }
         crate::tooltip::hover_start_panel(self, None);
         self.close_menu();
-        crate::recentwatch::lists_closed(self);
         v.search.stop(&self.handle);
         if self.editor().is_some() {
             self.restart_caret();

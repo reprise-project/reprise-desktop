@@ -121,6 +121,7 @@ impl State {
             buffer,
             picked_waits: false,
         });
+        self.refresh_recent();
         self.restart_caret();
         self.redraw_launcher();
     }

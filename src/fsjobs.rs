@@ -371,17 +371,6 @@ impl Reads {
         Some(self.next)
     }
 
-    /// None while [`MAX_READS`] are in flight.
-    pub fn retry_in(&self, now: Instant) -> Option<Duration> {
-        if self.running.len() >= MAX_READS {
-            return None;
-        }
-        let Some(newest) = self.running.iter().map(|(_, t)| *t).max() else {
-            return Some(Duration::ZERO);
-        };
-        Some(STUCK.saturating_sub(now.saturating_duration_since(newest)))
-    }
-
     /// False when a newer read landed first: the answer is stale.
     pub fn land(&mut self, id: u64) -> bool {
         self.running.retain(|(i, _)| *i != id);
@@ -784,12 +773,10 @@ mod tests {
         let mut r = Reads::default();
         let a = r.start(t0).unwrap();
         assert_eq!(r.start(t0 + STUCK / 2), None, "the first read runs fresh");
-        assert_eq!(r.retry_in(t0 + STUCK / 2), Some(STUCK / 2));
         let b = r.start(t0 + STUCK).expect("the first read is stuck");
         assert_eq!(r.start(t0 + STUCK), None, "the second read runs fresh");
         let c = r.start(t0 + STUCK * 2).unwrap();
         assert_eq!(r.start(t0 + STUCK * 9), None, "{MAX_READS} reads in flight");
-        assert_eq!(r.retry_in(t0 + STUCK * 9), None);
         assert!(r.land(b), "the newest landing read is current");
         assert!(!r.land(a), "an older read landing after a newer one is stale");
         assert!(r.start(t0 + STUCK * 9).is_some(), "a slot came back");

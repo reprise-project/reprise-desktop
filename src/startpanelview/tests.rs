@@ -2605,10 +2605,11 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     h.state.launches.pin(&mail.id);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
     crate::fsjobs::setup(&mut h.state);
-    h.state.refresh_recent();
-    h.until("the check read the folders", |s| {
+    h.state.toggle_launcher();
+    h.until("the launcher's check read the folders", |s| {
         s.recent.is_document_dir(&papers) && s.recent.current(10).len() == 2
     });
+    h.state.toggle_launcher();
 
     std::fs::remove_file(&user_dirs).expect("remove");
     let made = std::process::Command::new("mkfifo").arg(&user_dirs).status();

@@ -1112,66 +1112,6 @@ fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_o
 }
 
 #[test]
-fn a_documents_menu_of_files_on_a_stopped_drive_leaves_file_jobs_their_threads() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    if !crate::harness::in_child_with_mounts(
-        "menuview::tests::a_documents_menu_of_files_on_a_stopped_drive_leaves_file_jobs_their_threads",
-    ) {
-        return;
-    }
-    let dir = crate::harness::scratch().join("documents-stopped");
-    let drive = dir.join("drive");
-    let marks: String = (0..=crate::fsjobs::MAX_THREADS)
-        .map(|i| {
-            let folder = drive.join(i.to_string());
-            std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(folder.join("a.txt"), "").unwrap();
-            format!("<bookmark href=\"file://{}/a.txt\"></bookmark>\n", folder.display())
-        })
-        .collect();
-    let xbel = dir.join("recently-used.xbel");
-    std::fs::write(&xbel, format!("<xbel>{marks}</xbel>")).unwrap();
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
-    crate::fsjobs::setup(&mut h.state);
-    crate::recentwatch::setup(&mut h.state);
-    h.state.refresh_recent();
-    h.until("the recent files", |s| {
-        s.recent.current(usize::MAX).len() > crate::fsjobs::MAX_THREADS
-    });
-    let bar = h.state.bars[0].tree;
-    h.state.toggle_start(bar);
-    let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
-        panic!("a Classic Start menu");
-    };
-    let row = (entries.iter())
-        .position(|e| {
-            matches!(e, crate::config::MenuEntry::Item { target, .. }
-                if *target == crate::config::MenuTarget::Documents)
-        })
-        .expect("a Documents row");
-    let stopped = crate::harness::StoppedMount::over(&drive);
-    h.state.open_submenu(0, row);
-    let MenuKind::Documents { paths, .. } = &h.state.menus[1].kind else {
-        panic!("the Documents menu");
-    };
-    let listed = paths.iter().flatten().filter(|p| p.starts_with(&drive));
-    assert_eq!(listed.count(), crate::fsjobs::MAX_THREADS + 1);
-    crate::recentwatch::follow_recent(&mut h.state);
-    let landed = Arc::new(AtomicBool::new(false));
-    let lands = landed.clone();
-    h.state.spawn_fs_job(move || {
-        lands.store(true, Ordering::Release);
-        Box::new(|_| {})
-    });
-    h.until("a file job lands", |_| landed.load(Ordering::Acquire));
-    drop(stopped);
-}
-
-#[test]
 fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
     let dir = crate::harness::scratch().join("documents-room");
     std::fs::create_dir_all(&dir).unwrap();
