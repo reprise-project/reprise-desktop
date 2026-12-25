@@ -22,6 +22,22 @@ pub struct SessionEntry {
     pub outputs: Vec<ShownOutput>,
 }
 
+impl SessionEntry {
+    /// On the console, with nothing heard from it yet.
+    pub fn new(id: String, user: String, uid: u32, vt: u16, started: Option<Instant>) -> Self {
+        SessionEntry {
+            id,
+            user,
+            uid,
+            vt,
+            started,
+            background: false,
+            interface: None,
+            outputs: Vec::new(),
+        }
+    }
+}
+
 /// Every running user session, at most one per user.
 #[derive(Debug, Default)]
 pub struct Sessions {
@@ -124,16 +140,7 @@ mod tests {
     use super::*;
 
     fn entry(id: &str, user: &str, vt: u16) -> SessionEntry {
-        SessionEntry {
-            id: id.into(),
-            user: user.into(),
-            uid: 1000 + vt as u32,
-            vt,
-            started: Some(Instant::now()),
-            background: false,
-            interface: None,
-            outputs: Vec::new(),
-        }
+        SessionEntry::new(id.into(), user.into(), 1000 + vt as u32, vt, Some(Instant::now()))
     }
 
     fn table() -> Sessions {

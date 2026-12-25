@@ -993,14 +993,8 @@ impl Daemon {
                     out.push(Effect::TerminateSession(session_id));
                 } else {
                     self.sessions.insert(SessionEntry {
-                        id: session_id.clone(),
-                        user: s.user,
-                        uid,
-                        vt: s.vt,
-                        started: Some(now),
                         background: true,
-                        interface: None,
-                        outputs: Vec::new(),
+                        ..SessionEntry::new(session_id.clone(), s.user, uid, s.vt, Some(now))
                     });
                     self.arm_disconnected(now, session_id, out);
                 }

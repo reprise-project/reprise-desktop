@@ -28,7 +28,7 @@ mod power;
 mod remote;
 mod switching;
 
-pub use power::{ADMIN_GROUPS, ADMIN_REFUSE_DELAY};
+pub use power::ADMIN_GROUPS;
 pub use remote::{
     FrontUnit, GONE_CHECK, HANDOVER_DEADLINE, Inhibit, LookUpKey, MAX_LOGINS, MAX_REMOTE_CHECKS,
     REFUSE_DELAY, StoredPassword,
@@ -1378,16 +1378,7 @@ impl Daemon {
             Level::Info,
             format!("{user}'s session {} was not in the table; taking it in", s.id),
         ));
-        self.sessions.insert(SessionEntry {
-            id: s.id.clone(),
-            user: s.user,
-            uid: s.uid,
-            vt: s.vt,
-            started: None,
-            background: false,
-            interface: None,
-            outputs: Vec::new(),
-        });
+        self.sessions.insert(SessionEntry::new(s.id.clone(), s.user, s.uid, s.vt, None));
         Some((s.id, s.vt))
     }
 
@@ -1432,16 +1423,7 @@ impl Daemon {
             }
             FromWorker::Started { session_id, uid } if autologin => {
                 let a = self.autologin.take().expect("autologin worker");
-                let entry = SessionEntry {
-                    id: session_id,
-                    user: a.user,
-                    uid,
-                    vt: a.vt,
-                    started: Some(now),
-                    background: false,
-                    interface: None,
-                    outputs: Vec::new(),
-                };
+                let entry = SessionEntry::new(session_id, a.user, uid, a.vt, Some(now));
                 self.session_started(now, worker, entry, None, out);
             }
             FromWorker::Started { session_id, .. } if is_greeter => {
@@ -1503,16 +1485,7 @@ impl Daemon {
                     return self.fail_conversation(ErrorKind::Failed, STARTED_EARLY.into(), out);
                 };
                 let c = self.conversation.take().expect("conversation");
-                let entry = SessionEntry {
-                    id: session_id,
-                    user: c.user,
-                    uid,
-                    vt,
-                    started: Some(now),
-                    background: false,
-                    interface: None,
-                    outputs: Vec::new(),
-                };
+                let entry = SessionEntry::new(session_id, c.user, uid, vt, Some(now));
                 self.session_started(now, worker, entry, c.greeter, out);
             }
             FromWorker::Failed { kind, text } => {
@@ -2113,15 +2086,9 @@ fn table_entry(
         return None;
     }
     Some(SessionEntry {
-        id: s.id.clone(),
-        user: s.user.clone(),
-        uid: s.uid,
-        vt: s.vt,
-        started: None,
         background: seat_active != Some(&s.id)
             && before.map_or(remote_service(&s.service), |ids| ids.contains(&s.id)),
-        interface: None,
-        outputs: Vec::new(),
+        ..SessionEntry::new(s.id.clone(), s.user.clone(), s.uid, s.vt, None)
     })
 }
 
