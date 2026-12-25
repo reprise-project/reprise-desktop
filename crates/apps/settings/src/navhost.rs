@@ -102,10 +102,6 @@ impl SettingsApp {
         self.nav_open(panel::row_place(text), text)
     }
 
-    fn nav_pick(&mut self, text: &str) -> Reply {
-        self.nav_open(Target::parse(text), text)
-    }
-
     fn nav_open(&mut self, target: Option<Target>, text: &str) -> Reply {
         let first = |pages: &mut dyn Iterator<Item = Page>| pages.next();
         match target {
@@ -191,7 +187,7 @@ impl SettingsApp {
                 self.nav.menu = None;
                 self.sheet.menu_closed();
                 match pick {
-                    Some(Pick::Go(t)) => self.nav_pick(&t),
+                    Some(Pick::Go(t)) => self.nav_open(Target::parse(&t), &t),
                     Some(Pick::Step(n)) => {
                         let ev = self.sheet.history_step(n);
                         self.sheet_event(ev)

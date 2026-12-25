@@ -185,8 +185,8 @@ impl AddItemDialog {
     }
 
     pub fn value(&self) -> Option<NewItem> {
-        let name = self.field(NAME).trim();
-        let command = self.field(COMMAND).trim();
+        let name = self.form.edit_text(NAME).trim();
+        let command = self.form.edit_text(COMMAND).trim();
         if name.is_empty() || command.is_empty() {
             return None;
         }
@@ -206,10 +206,6 @@ impl AddItemDialog {
             Some(Control::ListBox { list, .. }) => self.apps.get(list.selected?),
             _ => None,
         }
-    }
-
-    fn field(&self, id: &str) -> &str {
-        self.form.edit_text(id)
     }
 
     fn set_field(&mut self, id: &str, text: &str) {

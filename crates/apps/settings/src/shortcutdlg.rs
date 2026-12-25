@@ -7,7 +7,7 @@ use reprisekit::raster::Rect;
 
 use repriseconf::keybind::NONE;
 
-use crate::model::{ACTIONS, Shortcut, action_text, check_keys, check_program_keys, default_chord};
+use crate::model::{ACTIONS, Shortcut, action_text, check_program_keys, default_chord};
 use reprisekit::tr;
 
 pub const CLIENT: (i32, i32) = (330, 160);
@@ -144,7 +144,7 @@ impl ShortcutDialog {
         Shortcut {
             keys: self.hotkey().map(HotKey::keys).unwrap_or_default(),
             command: if action == "spawn" {
-                self.field("command").trim().to_string()
+                self.form.edit_text("command").trim().to_string()
             } else {
                 String::new()
             },
@@ -166,7 +166,7 @@ impl ShortcutDialog {
         if self.program {
             return check_program_keys(&v.keys, "").is_ok() && self.conflict().is_none();
         }
-        check_keys(&v.keys).is_ok()
+        repriseconf::keybind::check(&v.keys).is_ok()
             && self.conflict().is_none()
             && (v.action != "spawn" || !v.command.is_empty())
             && (v.action != NONE || default_chord(&v.keys))
@@ -187,8 +187,11 @@ impl ShortcutDialog {
             ];
         }
         let keys = self.value().keys;
-        let checked =
-            if self.program { check_program_keys(&keys, &shown) } else { check_keys(&keys) };
+        let checked = if self.program {
+            check_program_keys(&keys, &shown)
+        } else {
+            repriseconf::keybind::check(&keys)
+        };
         match checked {
             Err(why) if !keys.is_empty() => [why, String::new()],
             Ok(()) if !self.program && self.action() == NONE && !default_chord(&keys) => [
@@ -237,10 +240,6 @@ impl ShortcutDialog {
             }
             _ => String::new(),
         }
-    }
-
-    fn field(&self, id: &str) -> &str {
-        self.form.edit_text(id)
     }
 }
 

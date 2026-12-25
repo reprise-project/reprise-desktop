@@ -4,8 +4,7 @@ use super::shortcuts::{
     program_tables, read_programs, read_shortcuts, shortcut_tables,
 };
 use super::{
-    ACTIONS, ProgramShortcut, Settings, Shortcut, check_keys, check_program_keys, default_chord,
-    glass_swatch,
+    ACTIONS, ProgramShortcut, Settings, Shortcut, check_program_keys, default_chord, glass_swatch,
 };
 use repriseconf::config::parse_hhmm;
 use repriseconf::fields::words;
@@ -312,7 +311,7 @@ pub fn validate(s: &Settings, base: &Settings) -> Result<(), String> {
         return Err(tr!("model-io-the-quiet-hours-from-and-to"));
     }
     for sc in &s.shortcuts {
-        check_keys(&sc.keys)?;
+        repriseconf::keybind::check(&sc.keys)?;
         if sc.action == repriseconf::keybind::NONE && default_chord(&sc.keys) {
             continue;
         }

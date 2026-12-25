@@ -40,10 +40,6 @@ impl SettingsApp {
         hand_focus(&mut self.sheet, &mut self.permissions, &mut self.permissions_focus, on);
     }
 
-    pub(crate) fn on_page(&self, r: Rect) -> Rect {
-        self.sheet.on_page(r)
-    }
-
     /// None while the page list rests on a link and the page shows only its buttons. Keys and Tab
     /// go by [`Self::side_list`].
     pub(crate) fn side_list_shown(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
@@ -62,9 +58,10 @@ impl SettingsApp {
 
     pub(crate) fn side_list(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
         let a = self.area();
-        let (list, shortcuts) = (self.on_page(pages::list(a)), self.on_page(pages::shortcuts(a)));
+        let (list, shortcuts) =
+            (self.sheet.on_page(pages::list(a)), self.sheet.on_page(pages::shortcuts(a)));
         let types = self.types_rect();
-        let permissions = self.on_page(pages::permissions(a));
+        let permissions = self.sheet.on_page(pages::permissions(a));
         match registry::open(&self.sheet) {
             Page::Startup => Some((&mut self.list, list, &mut self.list_focus)),
             Page::Shortcuts => Some((&mut self.shortcuts, shortcuts, &mut self.shortcuts_focus)),

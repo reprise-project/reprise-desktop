@@ -442,7 +442,7 @@ fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
     app.draw(MAIN, &mut c, &ctx);
     let bar = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).bar;
     let bar = bar.expect("the page scrolls");
-    let list = app.on_page(pages::shortcuts(app.area()));
+    let list = app.sheet.on_page(pages::shortcuts(app.area()));
     let y = bar.bottom() - 4;
     assert!(list.contains(bar.x + 2, y), "{list:?} runs under the down arrow of {bar:?}");
     let selected = app.shortcuts.selection.focus;

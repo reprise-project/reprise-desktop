@@ -132,16 +132,12 @@ pub fn replace(s: &mut Settings, i: usize, mut sc: Shortcut) {
     }
 }
 
-pub fn check_keys(keys: &str) -> Result<(), String> {
-    repriseconf::keybind::check(keys)
-}
-
 /// Empty keys are fine: unassigned. `shown` names the keys in the reason.
 pub fn check_program_keys(keys: &str, shown: &str) -> Result<(), String> {
     if keys.is_empty() {
         return Ok(());
     }
-    check_keys(keys)?;
+    repriseconf::keybind::check(keys)?;
     if repriseconf::keybind::mouse(keys).is_some() {
         return Err(tr!("model-shortcuts-program-mouse"));
     }

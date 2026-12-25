@@ -18,10 +18,10 @@ impl SettingsApp {
     pub(crate) fn fit_columns(&mut self, forms: &Theme, text: &TextRenderer) {
         let (px, u) = (forms.fonts.size_px, forms.text);
         let a = self.area();
-        let shortcuts = self.on_page(pages::shortcuts(a));
+        let shortcuts = self.sheet.on_page(pages::shortcuts(a));
         let types = self.types_rect();
-        let permissions = self.on_page(pages::permissions(a));
-        let list = self.on_page(pages::list(a));
+        let permissions = self.sheet.on_page(pages::permissions(a));
+        let list = self.sheet.on_page(pages::list(a));
         let half = u.within(shortcuts.width / 2);
         (self.shortcuts).fit_cells(0, text, px, u, half);
         let third = u.within(permissions.width / 3);
@@ -147,11 +147,11 @@ impl SettingsApp {
             let page = self.sheet.page_clip(&ctx.text, form_px);
             c.with_clip(page.unwrap_or(c.bounds()), |c| {
                 if open == Page::Startup.index() {
-                    let r = self.on_page(pages::list(self.area()));
+                    let r = self.sheet.on_page(pages::list(self.area()));
                     pages::draw_list(c, &ctx.text, &forms, &self.list, r, form_px, 1);
                 }
                 if open == Page::Shortcuts.index() {
-                    let r = self.on_page(pages::shortcuts(self.area()));
+                    let r = self.sheet.on_page(pages::shortcuts(self.area()));
                     pages::draw_list(c, &ctx.text, &forms, &self.shortcuts, r, form_px, 1);
                 }
                 if open == Page::DefaultPrograms.index() {
@@ -159,7 +159,7 @@ impl SettingsApp {
                     pages::draw_list(c, &ctx.text, &forms, &self.types, r, form_px, 1);
                 }
                 if open == Page::Privacy.index() {
-                    let r = self.on_page(pages::permissions(self.area()));
+                    let r = self.sheet.on_page(pages::permissions(self.area()));
                     pages::draw_list(c, &ctx.text, &forms, &self.permissions, r, form_px, 1);
                 }
             });

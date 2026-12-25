@@ -6,6 +6,7 @@ use repriseconf::pages::Hit;
 use reprisekit::classic::widgets::BarHit;
 use reprisekit::controls::{form, listview, pagelist, propsheet};
 use reprisekit::frame::{Chrome, FrameGeometry};
+use reprisekit::icontheme::IconTheme;
 use reprisekit::interface::Interface;
 use reprisekit::textedit::keysym;
 use reprisekit::theme::FontConfig;

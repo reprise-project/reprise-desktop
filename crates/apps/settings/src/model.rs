@@ -21,9 +21,8 @@ pub use io::{
 };
 pub(crate) use repriseconf::fields::text_to_list;
 pub use shortcuts::{
-    ACTIONS, KEYBINDS, ProgramShortcut, Row, Shortcut, action_text, and_list, check_keys,
-    check_program_keys, chord_text, default_chord, default_shortcuts, forget, keys_for,
-    program_text, replace, row,
+    ACTIONS, KEYBINDS, ProgramShortcut, Row, Shortcut, action_text, and_list, check_program_keys,
+    chord_text, default_chord, default_shortcuts, forget, keys_for, program_text, replace, row,
 };
 
 /// One `[[outputs]]` entry's own wallpaper keys; "" leaves a key out.
