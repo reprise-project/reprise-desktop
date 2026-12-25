@@ -1,7 +1,7 @@
 //! systemd-timedated over the system bus. The setters block until polkit is answered: run
 //! [`apply`] off the event loop.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -146,18 +146,13 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
             }
         }
         changed = match signals.next().await {
-            Some(reprisebus::Signal::Message(m)) => names_zone(&m),
+            Some(reprisebus::Signal::Message(m)) => {
+                reprisebus::Changed::of(&m).is_some_and(|c| c.names(TIMEZONE))
+            }
             Some(reprisebus::Signal::OwnerChanged) => false,
             None => return,
         };
     }
-}
-
-fn names_zone(m: &zbus::Message) -> bool {
-    type Changed = (String, HashMap<String, zbus::OwnedVariant>, Vec<String>);
-    m.body().deserialize::<Changed>().is_ok_and(|(_, changed, invalidated)| {
-        changed.contains_key(TIMEZONE) || invalidated.iter().any(|p| p == TIMEZONE)
-    })
 }
 
 /// Network time goes off before a time is set (timedated refuses one while it is on) and on after
@@ -327,6 +322,7 @@ fn message(e: zbus::Error) -> String {
 mod tests {
     use super::*;
     use reprisebus::error::reply as error;
+    use std::collections::HashMap;
 
     #[test]
     fn the_zone_list_holds_the_tables_zones_and_utc_without_aliases() {

@@ -2,7 +2,7 @@
 //! `[bluetooth] receive_files` is on. docs/security.md covers what it refuses and where files go.
 
 use reprisebus::mutex::lock;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::stream::StreamExt;
 use zbus::message::Header;
-use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant};
+use zbus::{Connection, ObjectPath, OwnedObjectPath};
 
 use super::bus::{Poster, SET_TIMEOUT, error_of};
 use super::{BzMsg, Cmd, Objects, Offer, Transfer, device_at, label};
@@ -541,9 +541,7 @@ impl Obex {
         let Some(path) = hdr.path().map(|p| p.to_string()) else {
             return;
         };
-        let Ok((_, changed, _)) =
-            m.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
-        else {
+        let Some(reprisebus::Changed { props: changed, .. }) = reprisebus::Changed::of(m) else {
             return;
         };
         if let Some(got) = prop::<u64>(&changed, "Transferred") {

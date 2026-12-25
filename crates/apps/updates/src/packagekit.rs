@@ -352,8 +352,7 @@ async fn transaction_within(
                 };
             }
             (PROPERTIES, "PropertiesChanged") => {
-                let Ok((_, changed, _)) =
-                    body.deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
+                let Some(reprisebus::Changed { props: changed, .. }) = reprisebus::Changed::of(&m)
                 else {
                     continue;
                 };

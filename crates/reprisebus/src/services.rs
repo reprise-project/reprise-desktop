@@ -49,7 +49,7 @@ pub struct UnitFile {
 
 /// Name, description, load, active and sub state, followed unit, object path, job id, job type
 /// and job path.
-type Listed =
+pub type Listed =
     (String, String, String, String, String, String, OwnedObjectPath, u32, String, OwnedObjectPath);
 
 /// Whether `name` is a service unit's name: systemd's unit name characters only, so it is no

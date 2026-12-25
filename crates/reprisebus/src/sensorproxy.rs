@@ -41,9 +41,8 @@ pub fn rules() -> Vec<OwnedMatchRule> {
 
 /// The accelerometer part of a `PropertiesChanged` body; None for another interface's.
 pub fn change(m: &Message) -> Option<Change> {
-    let (iface, changed, _): (String, HashMap<String, OwnedVariant>, Vec<String>) =
-        crate::bounded::decode(m).ok()?;
-    change_of(&iface, &changed)
+    let changed = crate::Changed::of(m)?;
+    change_of(&changed.iface, &changed.props)
 }
 
 fn change_of(iface: &str, changed: &HashMap<String, OwnedVariant>) -> Option<Change> {

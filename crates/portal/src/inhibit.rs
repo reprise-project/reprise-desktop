@@ -819,11 +819,10 @@ async fn follow_hint(
         let hint = match sig {
             reprisebus::Signal::OwnerChanged => None,
             reprisebus::Signal::Message(m) => {
-                type Changed = (String, HashMap<String, zbus::OwnedVariant>, Vec<String>);
-                let Ok((iface, changed, invalidated)) = m.body().deserialize::<Changed>() else {
+                let Some(c) = reprisebus::Changed::of(&m) else {
                     continue;
                 };
-                match locked_hint_change(&iface, &changed, &invalidated) {
+                match locked_hint_change(&c.iface, &c.props, &c.gone) {
                     Some(hint) => hint,
                     None => continue,
                 }

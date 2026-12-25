@@ -5,7 +5,6 @@
 //! asks for a look no sooner than an hour after the last one, or five minutes after one that found
 //! no place; time asleep counts.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -190,11 +189,9 @@ fn network_moved(s: &reprisebus::Signal) -> Option<Wake> {
         reprisebus::Signal::OwnerChanged => return Some(Wake::Network),
         reprisebus::Signal::Message(m) => m,
     };
-    let (iface, props, _) =
-        msg.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>().ok()?;
-    let primary = props.get("PrimaryConnection")?;
-    let path = OwnedObjectPath::try_from(primary.try_clone().ok()?).ok()?;
-    connected(&iface, path.as_str()).then_some(Wake::Network)
+    let changed = reprisebus::Changed::of(msg)?;
+    let path = reprisebus::prop::<OwnedObjectPath>(&changed.props, "PrimaryConnection")?;
+    connected(&changed.iface, path.as_str()).then_some(Wake::Network)
 }
 
 fn connected(iface: &str, primary: &str) -> bool {

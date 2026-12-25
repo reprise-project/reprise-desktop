@@ -2,13 +2,11 @@
 
 use futures_util::stream::StreamExt;
 use reprisekit::tr;
-use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender};
-use zbus::OwnedVariant;
 use zbus::{Connection, Proxy};
 
 use reprisebus::follow::{self, Feed, Run, follow};
-use reprisebus::{Props, prop, props};
+use reprisebus::{Changed, Props, prop, props};
 
 /// Current first; older daemons own only the second. Each name is also the interface at its path.
 const DAEMONS: [(&str, &str); 2] = [
@@ -47,8 +45,6 @@ fn fold(props: &Props, owner: &str) -> Profiles {
     let active = prop(props, "ActiveProfile").unwrap_or_default();
     Profiles { available, active, owner: owner.into() }
 }
-
-type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
 
 async fn find(conn: &Connection) -> Option<(&'static str, &'static str, Props)> {
     for (name, path) in DAEMONS {
@@ -97,8 +93,8 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
     }
     while let Some(signal) = signals.next().await {
         match signal {
-            reprisebus::Signal::Message(m) => match m.body().deserialize::<Changed>() {
-                Ok((_, changed, invalidated)) if invalidated.is_empty() => store.extend(changed),
+            reprisebus::Signal::Message(m) => match Changed::of(&m) {
+                Some(c) if c.gone.is_empty() => store.extend(c.props),
                 _ => {
                     if let Ok(all) = props(&conn, name, path, name).await {
                         store = all;
@@ -272,7 +268,9 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<Profiles>, Setter) {
 mod tests {
     use super::*;
     use reprisebus::testbus;
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
+    use zbus::OwnedVariant;
     use zbus::Variant;
 
     /// A change waits for `gate` after `asked` names it.

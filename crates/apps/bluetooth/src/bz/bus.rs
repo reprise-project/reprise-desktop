@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::Connection;
-use zbus::{ObjectPath, OwnedVariant, Variant};
+use zbus::{ObjectPath, Variant};
 
 pub(super) const NAME: &str = "org.bluez";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
@@ -549,9 +549,9 @@ fn wake_of(m: &zbus::Message) -> Option<Wake> {
         return Some(Wake::Objects);
     }
     let path = hdr.path()?.to_string();
-    let (iface, changed, invalidated): (String, HashMap<String, OwnedVariant>, Vec<String>) =
-        m.body().deserialize().ok()?;
-    Some(Wake::Changed(Change { path, iface, changed: changed.into_keys().collect(), invalidated }))
+    let reprisebus::Changed { iface, props, gone } = reprisebus::Changed::of(m)?;
+    let changed = props.into_keys().collect();
+    Some(Wake::Changed(Change { path, iface, changed, invalidated: gone }))
 }
 
 #[cfg(test)]
@@ -559,6 +559,7 @@ mod tests {
     use super::*;
     use crate::bz::obex::tests::{bus, connect};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use zbus::OwnedVariant;
 
     const DEVICE: &str = "/org/bluez/hci0/dev_AA";
 

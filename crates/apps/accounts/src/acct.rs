@@ -410,10 +410,7 @@ fn told_by(m: &zbus::Message) -> Option<Told> {
 }
 
 fn names(m: &zbus::Message, property: &str) -> bool {
-    type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
-    m.body().deserialize::<Changed>().is_ok_and(|(_, changed, invalidated)| {
-        changed.contains_key(property) || invalidated.iter().any(|p| p == property)
-    })
+    reprisebus::Changed::of(m).is_some_and(|c| c.names(property))
 }
 
 /// None under test, so nothing reaches the system bus or `passwd`.
