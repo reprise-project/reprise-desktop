@@ -49,7 +49,8 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             switcher::ThumbCell { icon: Some(&icon), picture: pic(1), still: None },
             switcher::ThumbCell { icon: Some(&icon), picture: None, still: None },
         ];
-        switcher::draw_thumbnails(&mut panel, theme, text, &l, "Terminal", &cells, 1, Some(2));
+        switcher::draw_thumbnails(&mut panel, theme, &l, &cells, 1, Some(2));
+        switcher::draw_title(&mut panel, theme, text, &l, "Terminal");
         for r in cells.iter().filter_map(|c| c.picture) {
             panel.fill_rect(r, Color::rgb(255, 255, 255));
         }

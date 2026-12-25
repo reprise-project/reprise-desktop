@@ -28,13 +28,10 @@ pub const CLASSIC: Grid = Grid {
 
 /// `canvas` is sized to `layout.rect`. `icons` is indexed by shown cell; `None` draws the fallback
 /// glyph. A preview well is empty, or holds `well_icon` when the host has no live picture.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
     theme: &Theme,
-    text: &TextRenderer,
     layout: &SwitcherLayout,
-    title: &str,
     icons: &[Option<Canvas>],
     selected: usize,
     hot: Option<usize>,
@@ -71,18 +68,14 @@ pub fn draw(
     if let Some(well) = layout.preview {
         crate::controls::taskpreview::draw_well(canvas, theme, well, well_icon);
     }
-    draw_field(canvas, theme, text, layout.field, title);
 }
 
 /// `canvas` is sized to `layout.canvas()` and `cells` indexed by shown cell. The host lays live
 /// pictures over the result, then [`draw_badges`], which draws the selection frame mid-glide.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_thumbnails(
     canvas: &mut Canvas,
     theme: &Theme,
-    text: &TextRenderer,
     layout: &SwitcherLayout,
-    title: &str,
     cells: &[ThumbCell],
     selected: usize,
     hot: Option<usize>,
@@ -92,7 +85,6 @@ pub fn draw_thumbnails(
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, cs.button_face);
     canvas.edge_t(all, EdgeStyle::WindowRaised, cs, s);
-    draw_band_title(canvas, theme, text, layout, title);
     let mut fallback: Option<Canvas> = None;
     for (k, (cell, well)) in layout.cells.iter().zip(&layout.wells).enumerate() {
         let c = cells.get(k);
@@ -120,7 +112,7 @@ pub fn draw_thumbnails(
     }
 }
 
-/// The title alone, over a panel drawn with an empty one.
+/// Over the drawn panel; the icons' one also gets its sunken field here.
 pub fn draw_title(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -251,7 +243,7 @@ pub fn access<S: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{FontConfig, TextUnits};
+    use crate::theme::TextUnits;
 
     #[test]
     fn the_selected_entry_has_the_focus_and_other_pages_no_bounds() {
@@ -311,12 +303,11 @@ mod tests {
     fn a_gliding_selection_frames_its_rect_and_not_the_selected_cell() {
         let theme = Theme::default();
         let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
         let mut l = SwitcherLayout::compute(2, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
         let (c0, sel) = (l.cells[0], l.cells[1]);
         let paint = |l: &SwitcherLayout| {
             let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-            draw(&mut c, &theme, &text, l, "Two", &[None, None], 1, None, None);
+            draw(&mut c, &theme, l, &[None, None], 1, None, None);
             c
         };
         let settled = paint(&l);
@@ -342,7 +333,8 @@ mod tests {
             let l = l.scaled(s);
             let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
             let icons = [Some(icon.clone()), None, None];
-            draw(&mut c, &theme, &text, &l, "Two", &icons, 1, Some(2), None);
+            draw(&mut c, &theme, &l, &icons, 1, Some(2), None);
+            draw_title(&mut c, &theme, &text, &l, "Two");
             got.push((format!("icons {s}"), crate::pins::fnv(&c)));
             let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), CLASSIC);
             let l = l.scaled(s);
@@ -356,7 +348,8 @@ mod tests {
                 ThumbCell { icon: None, picture: None, still: None },
             ];
             let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-            draw_thumbnails(&mut c, &theme, &text, &l, "Two", &cells, 1, Some(2));
+            draw_thumbnails(&mut c, &theme, &l, &cells, 1, Some(2));
+            draw_title(&mut c, &theme, &text, &l, "Two");
             draw_badges(&mut c, &theme, &l, &cells);
             got.push((format!("thumbnails {s}"), crate::pins::fnv(&c)));
         }
@@ -366,14 +359,13 @@ mod tests {
     #[test]
     fn a_later_page_draws_one_icon_per_shown_cell() {
         let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
         let l = SwitcherLayout::compute(25, 22, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
         let red = crate::theme::Color::rgb(255, 0, 0);
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), red);
         let icons = vec![Some(icon); l.cells.len()];
         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(&mut c, &theme, &text, &l, "Window 23", &icons, 22, None, None);
+        draw(&mut c, &theme, &l, &icons, 22, None, None);
         let first = l.cells[0];
         assert_eq!(c.get(first.x + 5, first.y + 5), red.argb());
         let sel = l.cells[1];
@@ -399,17 +391,7 @@ mod tests {
                         let l = l.scaled(s);
                         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
                         let ((), cuts) = crate::pins::clipped_ink(|| {
-                            draw(
-                                &mut c,
-                                &theme,
-                                &text,
-                                &l,
-                                "Quarterly [jpg] (final)|",
-                                &[None, None, None],
-                                1,
-                                None,
-                                None,
-                            );
+                            draw_title(&mut c, &theme, &text, &l, "Quarterly [jpg] (final)|");
                         });
                         cut.extend(
                             cuts.into_iter()
@@ -443,7 +425,6 @@ mod tests {
     fn a_gliding_thumbnail_frame_goes_over_the_pictures() {
         let theme = Theme::default();
         let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
         let mut l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), CLASSIC);
         let (c0, sel) = (l.cells[0], l.cells[1]);
         let at = Rect::new(c0.x + c0.width / 2, c0.y, c0.width, c0.height);
@@ -455,7 +436,7 @@ mod tests {
         });
         let (w, h) = (l.rect.width as u32, l.rect.height as u32);
         let mut panel = Canvas::new(w, h);
-        draw_thumbnails(&mut panel, &theme, &text, &l, "Two", &cells, 1, None);
+        draw_thumbnails(&mut panel, &theme, &l, &cells, 1, None);
         let mut over = Canvas::new(w, h);
         draw_badges(&mut over, &theme, &l, &cells);
         let (x, y) = (sel.x + 2, sel.y + 30);
@@ -467,29 +448,6 @@ mod tests {
             (0..w as i32).all(|x| panel.get(x, at.y) != cs.hilight.argb()),
             "the panel under the pictures draws no frame"
         );
-    }
-
-    #[test]
-    fn a_title_drawn_alone_over_an_untitled_panel_is_the_panel_drawn_with_it() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let area = Rect::new(0, 0, 1920, 1040);
-        let icons = SwitcherLayout::compute(2, 1, area, false, TextUnits::ONE);
-        let thumbs = SwitcherLayout::thumbnails(2, 1, area, CLASSIC);
-        for l in [icons, thumbs] {
-            let paint = |title: &str| {
-                let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-                match l.grid {
-                    Some(_) => draw_thumbnails(&mut c, &theme, &text, &l, title, &[], 1, None),
-                    None => draw(&mut c, &theme, &text, &l, title, &[None, None], 1, None, None),
-                }
-                c
-            };
-            let mut split = paint("");
-            draw_title(&mut split, &theme, &text, &l, "Two");
-            assert_eq!(split, paint("Two"), "{:?}", l.grid.is_some());
-            assert_ne!(split, paint(""));
-        }
     }
 
     #[test]

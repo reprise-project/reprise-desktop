@@ -142,14 +142,10 @@ const GLOW_TOP: i32 = 2;
 /// Draws the panel into `canvas`, sized to `layout.canvas()` at `layout.scale`. `cells[0]` is entry
 /// `layout.first`; a cell without a picture shows its icon. Mid-glide the selection box lies at
 /// `layout.gliding`, under every picture. Live pictures and their badges are the host's.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
     style: &Style,
-    text: &TextRenderer,
-    size_px: u32,
     layout: &SwitcherLayout,
-    title: &str,
     cells: &[ThumbCell],
     well: Option<&ThumbCell>,
     selected: usize,
@@ -200,10 +196,9 @@ pub fn draw(
             picture(canvas, c, *well);
         }
     }
-    draw_panel_title(canvas, style, text, size_px, layout, title);
 }
 
-/// Over a panel drawn with an empty title.
+/// Over the drawn panel.
 pub fn draw_panel_title(
     canvas: &mut Canvas,
     style: &Style,
@@ -348,7 +343,8 @@ mod tests {
                 let panel = |title: &str| {
                     let mut c = Canvas::new(a.width as u32, a.height as u32);
                     let px = grid.title_px;
-                    draw(&mut c, &style, &text, px, &l, title, &[], None, 1, None);
+                    draw(&mut c, &style, &l, &[], None, 1, None);
+                    draw_panel_title(&mut c, &style, &text, px, &l, title);
                     c
                 };
                 let (with, without) = (panel("Type"), panel(""));
@@ -407,7 +403,8 @@ mod tests {
             ThumbCell { icon: None, picture: pic(1, 14, 116), still: None },
             ThumbCell { icon: None, picture: pic(2, 11, 122), still: None },
         ];
-        draw(&mut c, style, &text, 16, &l, "Untitled - Notepad", &shown, None, 1, hot);
+        draw(&mut c, style, &l, &shown, None, 1, hot);
+        draw_panel_title(&mut c, style, &text, 16, &l, "Untitled - Notepad");
         (c, l)
     }
 
@@ -474,11 +471,10 @@ mod tests {
     fn frame_on(n: usize, grid: Grid) -> (Canvas, SwitcherLayout) {
         let theme = crate::interfaces::theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();
-        let text = crate::look::caption_text(style);
         let l = SwitcherLayout::thumbnails(n, 0, Rect::new(0, 0, 1920, 1040), grid);
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(&mut c, style, &text, 16, &l, "", &[], None, usize::MAX, None);
+        draw(&mut c, style, &l, &[], None, usize::MAX, None);
         (c, l)
     }
 
@@ -541,7 +537,6 @@ mod tests {
     fn a_panel_at_scale_2_is_its_scale_1_design_twice_over() {
         let style = crate::glass::style(&Settings::default());
         let style2 = style.at_scale(2);
-        let text = crate::look::caption_text(&style);
         let one = SwitcherLayout::thumbnails(2, 1, Rect::new(0, 0, 1920, 1040), GRID);
         let two = one.scaled(2);
         let pic = one.cells[0];
@@ -551,11 +546,11 @@ mod tests {
             ThumbCell { icon: None, picture: None, still: None },
         ];
         let cells2 = [ThumbCell { picture: Some(pic.scaled(2)), ..cells[0] }, cells[1]];
-        let draw_at = |st: &Style, l: &SwitcherLayout, cells: &[ThumbCell], size: u32| {
+        let draw_at = |st: &Style, l: &SwitcherLayout, cells: &[ThumbCell]| {
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
             c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-            draw(&mut c, st, &text, size, l, "", cells, None, 1, Some(0));
+            draw(&mut c, st, l, cells, None, 1, Some(0));
             c
         };
         let a = two.canvas();
@@ -566,8 +561,8 @@ mod tests {
         let picture = at(pic.scaled(2));
         panel::assert_twice_over(
             "Alt+Tab",
-            &draw_at(&style, &one, &cells, 16),
-            &draw_at(&style2, &two, &cells2, 32),
+            &draw_at(&style, &one, &cells),
+            &draw_at(&style2, &two, &cells2),
             |x, y| {
                 panel::in_corner(panel, 7.0, x, y)
                     || panel::beside(panel, x, y)
@@ -580,13 +575,12 @@ mod tests {
     /// Three entries, with `well` in the preview well.
     fn well_panel(d: i32, well: impl Fn(Rect) -> ThumbCell<'static>) -> (Canvas, SwitcherLayout) {
         let style = crate::glass::style(&Settings::default()).at_scale(d);
-        let text = crate::look::caption_text(&style);
         let area = Rect::new(0, 0, 1024, 728);
         let l = SwitcherLayout::thumbnails_with_well(3, 1, area, ICON_GRID).scaled(d);
         let cell = well(l.preview.unwrap());
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(&mut c, &style, &text, 16 * d as u32, &l, "", &[], Some(&cell), 1, None);
+        draw(&mut c, &style, &l, &[], Some(&cell), 1, None);
         (c, l)
     }
 
@@ -606,40 +600,17 @@ mod tests {
     }
 
     #[test]
-    fn the_title_drawn_alone_over_an_untitled_panel_is_the_panel_drawn_with_it() {
-        for d in [1, 2] {
-            let style = crate::glass::style(&Settings::default()).at_scale(d);
-            let text = crate::look::caption_text(&style);
-            let area = Rect::new(0, 0, 1024, 728);
-            let l = SwitcherLayout::thumbnails(3, 1, area, GRID).scaled(d);
-            let a = l.canvas();
-            let size = 16 * d as u32;
-            let paint = |title: &str| {
-                let mut c = Canvas::new(a.width as u32, a.height as u32);
-                c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-                draw(&mut c, &style, &text, size, &l, title, &[], None, 1, None);
-                c
-            };
-            let mut split = paint("");
-            draw_panel_title(&mut split, &style, &text, size, &l, "Untitled - Notepad");
-            assert_eq!(split, paint("Untitled - Notepad"), "scale {d}");
-            assert_ne!(split, paint(""));
-        }
-    }
-
-    #[test]
     fn a_gliding_selection_pins_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
             .map(|d| {
                 let style = crate::glass::style(&Settings::default()).at_scale(d);
-                let text = crate::look::caption_text(&style);
                 let area = Rect::new(0, 0, 1024, 728);
                 let mut l = SwitcherLayout::thumbnails(3, 1, area, ICON_GRID).scaled(d);
                 let (c0, c1) = (l.cells[0], l.cells[1]);
                 l.gliding = Some(Rect::new((c0.x + c1.x) / 2, c0.y, c0.width, c0.height));
                 let a = l.canvas();
                 let mut c = Canvas::new(a.width as u32, a.height as u32);
-                draw(&mut c, &style, &text, 16 * d as u32, &l, "", &[], None, 1, None);
+                draw(&mut c, &style, &l, &[], None, 1, None);
                 (format!("s{d}"), crate::pins::fnv(&c))
             })
             .into();
@@ -661,14 +632,13 @@ mod tests {
     #[test]
     fn the_selection_and_hot_boxes_read_on_light_and_dark_glass() {
         let style = crate::glass::style(&Settings::default());
-        let text = crate::look::caption_text(&style);
         let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
         let a = l.canvas();
         for back in [Color::rgb(250, 250, 250), Color::rgb(16, 20, 28)] {
             let paint = |selected: usize, hot: Option<usize>| {
                 let mut c = Canvas::new(a.width as u32, a.height as u32);
                 c.fill_rect(c.bounds(), back);
-                draw(&mut c, &style, &text, 16, &l, "", &[], None, selected, hot);
+                draw(&mut c, &style, &l, &[], None, selected, hot);
                 c
             };
             let (boxed, plain) = (paint(1, Some(2)), paint(usize::MAX, None));
@@ -718,13 +688,12 @@ mod tests {
     #[test]
     fn the_selection_lights_the_panels_glass_without_colouring_it() {
         let style = crate::glass::style(&Settings::default());
-        let text = crate::look::caption_text(&style);
         let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
         let a = l.canvas();
         let paint = |selected: usize| {
             let mut c = Canvas::new(a.width as u32, a.height as u32);
             c.fill_rect(c.bounds(), Color::rgb(64, 96, 160));
-            draw(&mut c, &style, &text, 16, &l, "", &[], None, selected, None);
+            draw(&mut c, &style, &l, &[], None, selected, None);
             c
         };
         let (lit, plain) = (paint(1), paint(usize::MAX));

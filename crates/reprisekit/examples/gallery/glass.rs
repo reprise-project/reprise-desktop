@@ -317,17 +317,8 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
         .collect();
     let a = l.canvas();
     let mut panel = Canvas::new(a.width as u32, a.height as u32);
-    interfaces::draw_switcher(
-        &mut panel,
-        &two,
-        text,
-        &l,
-        "Untitled - Notepad",
-        &cells,
-        None,
-        1,
-        Some(2),
-    );
+    interfaces::draw_switcher(&mut panel, &two, &l, &cells, None, 1, Some(2));
+    interfaces::draw_switcher_title(&mut panel, &two, text, &l, "Untitled - Notepad");
     c.blit_over(20, y0 + 1100, &panel);
     let l = taskpreview::TaskPreviewLayout::compute(
         interfaces::task_preview_grid(&theme, &Default::default(), None).with_media(),

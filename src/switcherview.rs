@@ -823,30 +823,18 @@ impl State {
         layout.gliding = glide.map(|(r, ..)| r);
         let (w, h) = (layout.rect.width.max(1), layout.rect.height.max(1));
         let text = self.text.for_target(target);
-        let draw = |canvas: &mut Canvas, title: &str| {
-            switcher::draw(
-                canvas,
-                &theme,
-                text,
-                &layout,
-                title,
-                &icons,
-                sw.selected,
-                sw.hot,
-                well_still.as_deref().or(well_icon.as_ref()),
-            );
-        };
         let mut canvas = Canvas::new(w as u32, h as u32);
-        match self.outgoing_title(glide, &title) {
-            Some((was, level)) => {
-                draw(&mut canvas, "");
-                let mut old = canvas.clone();
-                switcher::draw_title(&mut canvas, &theme, text, &layout, &title);
-                switcher::draw_title(&mut old, &theme, text, &layout, &was);
-                let f = layout.field;
-                canvas.mix(&old, Rect::new(0, f.y, w, f.height), 1.0 - level);
-            }
-            None => draw(&mut canvas, &title),
+        let well = well_still.as_deref().or(well_icon.as_ref());
+        switcher::draw(&mut canvas, &theme, &layout, &icons, sw.selected, sw.hot, well);
+        let old = self.outgoing_title(glide, &title).map(|(was, level)| {
+            let mut old = canvas.clone();
+            switcher::draw_title(&mut old, &theme, text, &layout, &was);
+            (old, level)
+        });
+        switcher::draw_title(&mut canvas, &theme, text, &layout, &title);
+        if let Some((old, level)) = old {
+            let f = layout.field;
+            canvas.mix(&old, Rect::new(0, f.y, w, f.height), 1.0 - level);
         }
         let cell = (sw.selected.checked_sub(layout.first)).and_then(|k| layout.cells.get(k));
         if let (Some(&cell), Some(playing)) = (cell, self.switcher_media(selected)) {
@@ -983,30 +971,26 @@ impl State {
         let mut layout = layout;
         layout.gliding = glide.map(|(r, ..)| r);
         let text = self.text.for_target(target);
-        let draw = |canvas: &mut Canvas, title: &str| {
-            interfaces::draw_switcher(
-                canvas,
-                &theme,
-                text,
-                &layout,
-                title,
-                &cells,
-                well.as_ref(),
-                sw.selected,
-                sw.hot,
-            );
-        };
         let mut canvas = Canvas::new(w, h);
-        match self.outgoing_title(glide, &title) {
-            Some((was, level)) => {
-                draw(&mut canvas, "");
-                let mut old = canvas.clone();
-                interfaces::draw_switcher_title(&mut canvas, &theme, text, &layout, &title);
-                interfaces::draw_switcher_title(&mut old, &theme, text, &layout, &was);
-                let band = Rect::new(0, layout.field.y - area.y, area.width, layout.field.height);
-                canvas.mix(&old, band, 1.0 - level);
-            }
-            None => draw(&mut canvas, &title),
+        let (selected, hot) = (sw.selected, sw.hot);
+        interfaces::draw_switcher(
+            &mut canvas,
+            &theme,
+            &layout,
+            &cells,
+            well.as_ref(),
+            selected,
+            hot,
+        );
+        let old = self.outgoing_title(glide, &title).map(|(was, level)| {
+            let mut old = canvas.clone();
+            interfaces::draw_switcher_title(&mut old, &theme, text, &layout, &was);
+            (old, level)
+        });
+        interfaces::draw_switcher_title(&mut canvas, &theme, text, &layout, &title);
+        if let Some((old, level)) = old {
+            let band = Rect::new(0, layout.field.y - area.y, area.width, layout.field.height);
+            canvas.mix(&old, band, 1.0 - level);
         }
         let mut over = Canvas::new(w, h);
         interfaces::draw_switcher_badges(&mut over, &theme, &layout, &cells);
