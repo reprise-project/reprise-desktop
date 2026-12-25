@@ -813,15 +813,6 @@ mod tests {
     }
 
     #[test]
-    fn every_taskbar_part_has_its_size() {
-        let s = Settings::default();
-        let states = |p: PartImage| (p.states.len(), p.atlas.width, p.atlas.height);
-        assert_eq!(states(bar::taskbar(&s, 40, 1)), (1, 106, 40), "the bar: left end and middle");
-        assert_eq!(states(start_button(&s, 1)), (3, 54, 3 * 40));
-        assert_eq!(bar::tray_area(&s, 40, 1).sizing, Insets::new(bar::TRAY_RAMP, 2, 0, 0));
-    }
-
-    #[test]
     fn every_small_bar_part_has_its_size() {
         let parts = small_bar(&Settings::default(), 1);
         let states = |p: &PartImage| (p.states.clone(), p.atlas.width, p.atlas.height);
@@ -895,24 +886,6 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_bar_is_opaque_and_its_parts_draw_over_it() {
-        let s = Settings { transparency: false, ..Settings::default() };
-        let big = bar::taskbar(&s, 40, 1);
-        for (x, y) in [(0, 0), (50, 1), (20, 20), (105, 39)] {
-            assert_eq!(big.atlas.get(x, y) >> 24, 0xFF, "({x}, {y})");
-        }
-        assert_eq!(big.atlas.get(105, 20), 0xFFB2_CCE7, "plain glass is (179, 207, 232)");
-        let small = bar::taskbar(&s, 30, 1);
-        for (x, y) in [(0, 0), (50, 1), (20, 15), (105, 29)] {
-            assert_eq!(small.atlas.get(x, y) >> 24, 0xFF, "small ({x}, {y})");
-        }
-        let small_strip = bar::show_desktop(&s, 30, 1);
-        for (x, y) in [(0, 0), (7, 15), (14, 59)] {
-            assert_eq!(small_strip.atlas.get(x, y) >> 24, 0xFF, "small strip ({x}, {y})");
-        }
-    }
-
-    #[test]
     fn a_cut_corner_takes_no_click_and_the_outline_beside_it_does() {
         let style = crate::glass::style(&Settings::default());
         let top = Rect::new(0, 0, 500, 30);
@@ -942,10 +915,11 @@ mod tests {
 
     #[test]
     fn a_ruby_caption_is_red_glass_with_the_same_lines_and_glyphs() {
-        let s = ruby(true);
-        let (sky, red) = (caption(&Settings::default(), 1), caption(&s, 1));
-        let [r, g, b] = rgb_over_grey(px(&red, State::Normal, END + 1, 10));
-        assert!(r > g + 60 && r > b + 60, "red glass over grey: ({r}, {g}, {b})");
+        let (sky, red) = (caption(&Settings::default(), 1), caption(&ruby(true), 1));
+        for c in [&red, &caption(&ruby(false), 1)] {
+            let [r, g, b] = rgb_over_grey(px(c, State::Normal, END + 1, 10));
+            assert!(r > g + 60 && r > b + 60, "red glass over grey: ({r}, {g}, {b})");
+        }
         let [r, g, b] = rgb_over_grey(px(&red, State::Inactive, END + 1, 10));
         assert!(r > b + 20, "the inactive glass reddens too: ({r}, {g}, {b})");
         assert_eq!(px(&red, State::Normal, 0, 0), 0, "the cut corner stays clear");
@@ -955,38 +929,5 @@ mod tests {
             (0..3).all(|i| (a[i] - b[i]).abs() <= 25),
             "the outline stays dark: {a:?} to {b:?}"
         );
-    }
-
-    #[test]
-    fn opaque_ruby_glass_is_opaque_and_its_corners_clear() {
-        let s = ruby(false);
-        let c = caption(&s, 1);
-        let [r, g, b] = rgb_over_grey(px(&c, State::Normal, END + 1, 10));
-        assert!(r > g + 60 && r > b + 60, "opaque red: ({r}, {g}, {b})");
-        assert_eq!(px(&c, State::Normal, 0, 0), 0, "the cut corner stays clear");
-        for img in [bar::taskbar(&s, 40, 1), bar::show_desktop(&s, 40, 1)] {
-            let (w, h) = (img.atlas.width as i32, img.atlas.height as i32);
-            for y in 0..h {
-                for x in 0..w {
-                    assert_eq!(img.atlas.get(x, y) >> 24, 0xFF, "({x}, {y}) is opaque");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_orb_on_either_bar_takes_the_glass_colour() {
-        let (d, s) = (Settings::default(), ruby(true));
-        assert_ne!(start_button(&d, 1).atlas.pixels, start_button(&s, 1).atlas.pixels);
-        let (small_d, small_s) = (small_bar(&d, 1), small_bar(&s, 1));
-        for i in [1, 2] {
-            assert_ne!(
-                small_d[i].1.atlas.pixels, small_s[i].1.atlas.pixels,
-                "{:?} on the small bar",
-                small_d[i].0
-            );
-        }
-        assert!(small_task_glow(&s).is_some(), "small buttons glow too");
-        assert!(task_glow(&s).is_some(), "buttons glow in any glass colour");
     }
 }

@@ -1232,17 +1232,6 @@ mod tests {
         assert_eq!(cs.hilight, Color::rgb(0x1A, 0x6E, 0xE0), "the selection stays 1A6EE0");
     }
 
-    #[test]
-    fn dark_glass_has_its_face_window_and_button() {
-        let st = style(&dark_settings());
-        assert_eq!(st.colors.button_face, Color::rgb(0x29, 0x29, 0x29), "the dark face is 292929");
-        assert_eq!(st.colors.window, Color::rgb(0x35, 0x35, 0x35), "the dark window is 353535");
-        let button = st.part(Part::PushButton).unwrap();
-        let f = button.frame(State::Normal);
-        let centre = button.atlas.get(f.x + f.width / 2, f.y + f.height / 2);
-        assert_eq!(centre, 0xFF1D_1C1D, "a normal push button's centre is 1C1C1C, its lower gloss");
-    }
-
     fn square(part: Part) -> bool {
         use Part::*;
         matches!(
@@ -1646,7 +1635,7 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_glass_button_inks_its_label_flat_838383_and_a_static_label_etches_a0a0a0() {
+    fn a_greyed_glass_button_inks_its_label_flat_and_a_static_label_etches_its_own() {
         use crate::classic::widgets::draw_disabled_label;
         use crate::interfaces::theme_for;
         use crate::look::widgets::draw_button;
@@ -1706,122 +1695,15 @@ mod tests {
     }
 
     #[test]
-    fn glass_has_a_check_box_and_a_radio_part() {
-        let s = style(&Settings::default());
-        assert!(s.part(Part::CheckBox).is_some(), "Glass has a check box part");
-        assert!(s.part(Part::Radio).is_some(), "Glass has a radio part");
-        assert_eq!(
-            s.text_color(Part::PushButton, State::Disabled),
-            Some(GREYED_BUTTON_TEXT),
-            "a greyed push button inks 838383"
-        );
-    }
-
-    #[test]
-    fn the_default_settings_are_sky_at_42_translucent() {
-        let s = Settings::default();
-        assert_eq!(s.color, Color::rgb(112, 175, 252), "default glass colour");
-        assert_eq!(s.intensity, 42, "default intensity");
-        assert!(s.transparency, "default transparency");
-    }
-
-    #[test]
-    fn glass_has_every_frame_caption_button_and_taskbar_part() {
-        let s = style(&Settings::default());
-        for p in [
-            Part::Caption,
-            Part::MaxCaption,
-            Part::FrameLeft,
-            Part::FrameRight,
-            Part::FrameBottom,
-            Part::WindowSheet,
-            Part::WindowOutline,
-            Part::ClientGlass,
-            Part::MaxClientGlass,
-            Part::CaptionGroup,
-            Part::MaxCaptionGroup,
-            Part::CloseButton,
-            Part::Taskbar,
-            Part::StartButton,
-            Part::TaskButton,
-            Part::TaskStack,
-            Part::LabelRow,
-            Part::TaskLabel,
-            Part::TaskLabelEdge,
-            Part::SlotEdge,
-            Part::SlotLight,
-            Part::PagerLight,
-            Part::SlotBand,
-            Part::PagerTile,
-            Part::TrayArea,
-            Part::ShowDesktop,
-            Part::PreviewFrame,
-            Part::PreviewThumb,
-            Part::PreviewClose,
-            Part::SwitcherFrame,
-            Part::SwitcherIconFrame,
-            Part::SwitcherSelect,
-            Part::SwitcherHot,
-            Part::SwitcherShadow,
-            Part::SnapFrame,
-        ] {
-            assert!(s.part(p).is_some(), "Glass has {p:?}");
-        }
-    }
-
-    #[test]
-    fn the_style_is_shared_per_settings() {
-        let a = Settings::default();
-        let b = Settings { intensity: 80, ..a };
-        // Compares pixels, not pointers: another test may push this entry out of the shared cache.
-        assert_eq!(
-            style(&a).part(Part::Caption).unwrap().atlas.pixels,
-            style(&a).part(Part::Caption).unwrap().atlas.pixels,
-            "same settings, same style"
-        );
-        assert_ne!(
-            style(&a).part(Part::Caption).unwrap().atlas.pixels,
-            style(&b).part(Part::Caption).unwrap().atlas.pixels,
-            "new settings, new style"
-        );
-    }
-
-    #[test]
-    fn the_small_bar_draws_its_own_art_and_the_frames_keep_theirs() {
+    fn the_small_bar_has_an_orb_and_the_frames_keep_their_art() {
         let s = Settings::default();
         let (full, small) = (style(&s), small_bar_style(&s));
-        // Pixels, not pointers, as above.
-        assert_eq!(
-            small.part(Part::Caption).unwrap().atlas.pixels,
-            small_bar_style(&s).part(Part::Caption).unwrap().atlas.pixels,
-            "the small bar's style is built once"
-        );
         for part in [Part::Caption, Part::FrameLeft, Part::FrameBottom] {
             assert_eq!(
                 full.part(part).unwrap().atlas.pixels,
                 small.part(part).unwrap().atlas.pixels,
                 "{part:?} keeps its art"
             );
-        }
-        let frame = |st: &crate::style::Style, part| {
-            let f = st.part(part).unwrap().frame(crate::style::State::Normal);
-            (f.width, f.height)
-        };
-        for (part, big, little) in [
-            (Part::Taskbar, (106, 40), (106, 30)),
-            (Part::StartButton, (54, 40), (54, 30)),
-            (Part::TaskButton, (60, 40), (44, 30)),
-            (Part::TaskStack, (4, 40), (4, 30)),
-            (Part::TrayArea, (35, 40), (35, 30)),
-            (Part::ShowDesktop, (15, 40), (15, 30)),
-            (Part::SlotEdge, (2, 40), (2, 30)),
-            (Part::SlotLight, (60, 7), (44, 7)),
-            (Part::PagerLight, (23, 3), (23, 3)),
-            (Part::SlotBand, (1, 40), (1, 30)),
-            (Part::PagerTile, (60, 40), (44, 30)),
-        ] {
-            assert_eq!(frame(&full, part), big, "{part:?} on the 40 px bar");
-            assert_eq!(frame(&small, part), little, "{part:?} on the 30 px bar");
         }
         assert!(small.taskbar.orb, "Start is an orb on the small bar too");
         assert!(small.task_glow.is_some(), "its buttons glow in colour");

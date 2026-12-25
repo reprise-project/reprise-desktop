@@ -631,19 +631,18 @@ mod tests {
     #[test]
     fn the_orb_takes_the_glass_colours_hue() {
         let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap();
-        let (sky, red) =
-            (Settings::default(), Settings { color: ruby.color, ..Settings::default() });
-        let mid = |s: &Settings| {
-            let o = orb(s, Bar::Full, 1);
-            let p = o.atlas.get(27, 26);
-            [(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF]
-        };
-        let ([r0, _, b0], [r1, _, b1]) = (mid(&sky), mid(&red));
-        assert!(b0 > r0 + 60, "Sky's orb is blue");
-        assert!(r1 > b1 + 60, "Ruby's orb is red");
-        let grey = Settings { color: Color::rgb(128, 128, 128), ..Settings::default() };
-        let [r, g, b] = mid(&grey);
-        assert!(r == g && g == b, "grey orb: {r} {g} {b}");
+        for bar in [Bar::Full, Bar::Small] {
+            let mid = |color| {
+                let o = orb(&Settings { color, ..Settings::default() }, bar, 1);
+                let p = o.atlas.get(27, bar.cy() as i32 + 6);
+                [(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF]
+            };
+            let ([r0, _, b0], [r1, _, b1]) = (mid(Settings::default().color), mid(ruby.color));
+            assert!(b0 > r0 + 60, "Sky's orb is blue on the {bar:?} bar");
+            assert!(r1 > b1 + 60, "Ruby's orb is red on the {bar:?} bar");
+            let [r, g, b] = mid(Color::rgb(128, 128, 128));
+            assert!(r == g && g == b, "grey orb on the {bar:?} bar: {r} {g} {b}");
+        }
     }
 
     #[test]

@@ -496,58 +496,33 @@ mod tests {
             molten < frosted && frosted < smoked,
             "the tray over the bar, alpha {molten} < {frosted} < {smoked}"
         );
+        let s = Settings { material: Material::Smoked, intensity: 75, ..Settings::default() };
+        let densest = smoked.max(shades_over_the_bar(&s)[0].2 >> 24);
+        assert!(densest < 240, "a smoked tray stays lighter than black, alpha {densest}");
     }
 
     #[test]
-    fn a_smoked_tray_stays_lighter_than_black() {
-        for intensity in [42, 75] {
-            let s = Settings { material: Material::Smoked, intensity, ..Settings::default() };
-            let tray = shades_over_the_bar(&s)[0].2 >> 24;
-            assert!(
-                tray < 240,
-                "Smoked at {intensity}: the tray over the bar under alpha 240, got {tray}"
-            );
-        }
-    }
-
-    #[test]
-    fn with_transparency_off_the_bar_and_strip_are_opaque() {
-        for s in settings() {
-            let s = Settings { transparency: false, ..s };
-            for h in [40, 30] {
-                for d in [1, 2] {
-                    for img in [taskbar(&s, h, d), show_desktop(&s, h, d)] {
-                        assert!(
-                            img.atlas.pixels.iter().all(|&px| px >> 24 == 0xFF),
-                            "{:?} {:?} at {}, {h} px at scale {d}: every pixel opaque",
-                            s.color,
-                            s.material,
-                            s.intensity
-                        );
-                    }
+    fn the_bar_and_strip_are_opaque_only_with_transparency_off() {
+        for (s, transparency) in settings().into_iter().flat_map(|s| [(s, true), (s, false)]) {
+            let s = Settings { transparency, ..s };
+            let what = format!("{:?} {:?} at {}, {transparency}", s.color, s.material, s.intensity);
+            for (h, d) in [(40, 1), (40, 2), (30, 1), (30, 2)] {
+                for img in [taskbar(&s, h, d), show_desktop(&s, h, d)] {
+                    let mut alphas = img.atlas.pixels.iter().map(|&px| px >> 24);
+                    assert!(
+                        match transparency {
+                            true => alphas.all(|a| a < 0xFF),
+                            false => alphas.all(|a| a == 0xFF),
+                        },
+                        "{what}: {h} px at scale {d}"
+                    );
                 }
-                let bar = taskbar(&s, h, 1).atlas.get(LEFT + 1, 20);
-                let tray = tray_area(&s, h, 1).atlas.get(TRAY_RAMP + 1, 20);
-                assert_eq!(stack(tray, bar) >> 24, 0xFF, "the tray over it stays opaque");
             }
-        }
-    }
-
-    #[test]
-    fn with_transparency_on_the_bar_and_strip_stay_translucent() {
-        for s in settings() {
-            for h in [40, 30] {
-                for d in [1, 2] {
-                    for img in [taskbar(&s, h, d), show_desktop(&s, h, d)] {
-                        let densest = img.atlas.pixels.iter().map(|&px| px >> 24).max();
-                        assert!(
-                            densest < Some(0xFF),
-                            "{:?} {:?} at {}, {h} px at scale {d}: densest {densest:?}",
-                            s.color,
-                            s.material,
-                            s.intensity
-                        );
-                    }
+            if !transparency {
+                for h in [40, 30] {
+                    let bar = taskbar(&s, h, 1).atlas.get(LEFT + 1, 20);
+                    let tray = tray_area(&s, h, 1).atlas.get(TRAY_RAMP + 1, 20);
+                    assert_eq!(stack(tray, bar) >> 24, 0xFF, "{what}: the tray over it");
                 }
             }
         }

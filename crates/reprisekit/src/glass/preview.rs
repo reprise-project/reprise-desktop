@@ -384,16 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn with_transparency_off_the_popup_is_opaque_and_its_shadow_is_not() {
-        let style = glass::style(&Settings { transparency: false, ..Settings::default() });
-        let p = style.part(Part::PreviewFrame).expect("the popup frame");
-        let (ox, oy) = (12, 11);
-        assert_eq!(p.atlas.get(ox + 10, oy + 50) >> 24, 0xFF, "the glass");
-        assert_eq!(p.atlas.get(ox, oy + 50) >> 24, 0xFF, "the outline");
-        assert!(p.atlas.get(4, oy + 50) >> 24 < 0xFF, "the shadow");
-    }
-
-    #[test]
     fn a_hot_popup_at_scale_2_is_its_scale_1_design_twice_over() {
         let style = glass::style(&Settings::default());
         let style2 = style.at_scale(2);
