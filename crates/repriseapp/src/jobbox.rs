@@ -8,7 +8,6 @@ use reprisefs::progress::{Phase as JobPhase, Snapshot};
 use reprisekit::access::Tree;
 use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, Phase, SHOW_AFTER, Status};
 use reprisekit::raster::Canvas;
-use reprisekit::theme::Theme;
 use std::time::Instant;
 
 pub const JOB: WinId = WinId::named("job progress");
@@ -139,10 +138,9 @@ impl JobBox {
         win == JOB
     }
 
-    /// Sized in `forms`.
-    pub fn child(&self, forms: &Theme) -> Option<Child> {
+    pub fn child(&self, ctx: &Ctx) -> Option<Child> {
         let cp = self.0.as_ref()?.shown.as_ref()?;
-        Some(Child::modal(JOB, cp.title(), forms.text.size(cp.client())))
+        Some(Child::modal(JOB, cp.title(), ctx.form_units().size(cp.client())))
     }
 
     /// On `Event::Wake`; brings the box up once the job has run [`SHOW_AFTER`].

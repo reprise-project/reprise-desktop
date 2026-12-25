@@ -625,8 +625,8 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
 
 /// For a program's tests: whether the host hands `win` this `ev` over the windows `app` shows now.
 #[doc(hidden)]
-pub fn reaches(app: &impl crate::App, win: WinId, ev: &Event) -> bool {
-    let kids = app.children();
+pub fn reaches(app: &impl crate::App, win: WinId, ev: &Event, ctx: &crate::Ctx) -> bool {
+    let kids = app.children(ctx);
     let prompt = app.device_prompt(win) || app.takes_password(win);
     let beside =
         (kids.iter()).any(|c| c.id == win && stands_beside(app.caption(win), c.modal, prompt));

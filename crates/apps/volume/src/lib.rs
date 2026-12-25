@@ -830,11 +830,11 @@ impl App for Volume {
 
     /// Wide enough for the view's lines, tall enough for columns, menu bar and
     /// status line, in Classic's metrics until the first event brings the look's.
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.main_size
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.props.is_some() {
             kids.push(Child::modal(
@@ -857,7 +857,7 @@ impl App for Volume {
                 self.forms.text.size(dialogs::ADVANCED),
             ));
         }
-        kids.extend(self.about.child(&self.forms));
+        kids.extend(self.about.child(ctx));
         kids
     }
 
@@ -1185,7 +1185,7 @@ mod tests {
         };
         let mut v = Volume::new(View::Playback, snap.clone(), State::default());
         let ctx = test_ctx();
-        let (w, h) = v.initial_size();
+        let (w, h) = v.initial_size(&ctx);
         assert_eq!((w, h), v.main_size);
         assert_eq!(w, mixer::DEVICE_W + mixer::COL_W);
         v.snapshot.apps = playing(&["mpv", "vlc"]);
@@ -1234,7 +1234,7 @@ mod tests {
         };
         let mut v = Volume::new(View::Playback, snap, State::default());
         let mut ctx = test_ctx();
-        ctx.size = v.initial_size();
+        ctx.size = v.initial_size(&ctx);
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         v.draw(repriseapp::MAIN, &mut c, &ctx);
         reprisekit::raster::write_preview(&c, "volume-window.png");
@@ -1242,10 +1242,11 @@ mod tests {
 
     #[test]
     fn the_window_opens_to_fit_its_columns() {
+        let ctx = test_ctx();
         let v = Volume::new(View::Playback, Snapshot::default(), State::default());
         let title = fit::window(&v.mixer, &Theme::default(), None, "Volume Control").0;
         assert!(title > mixer::DEVICE_W, "one column is narrower than the title");
-        assert_eq!(v.initial_size(), (title, 20 + 225 + 21));
+        assert_eq!(v.initial_size(&ctx), (title, 20 + 225 + 21));
         assert!(v.fixed());
         let rec = Snapshot { sources: vec![device(50, "mic")], ..Snapshot::default() };
         let v = Volume::new(View::Recording, rec, State::default());
@@ -1255,7 +1256,7 @@ mod tests {
             reprisekit::frame::Chrome { resizable: false, ..reprisekit::frame::Chrome::WINDOW },
         );
         assert!(fit > mixer::MIN_W);
-        assert_eq!(v.initial_size().0, fit, "one column widens to the title");
+        assert_eq!(v.initial_size(&ctx).0, fit, "one column widens to the title");
     }
 
     #[test]
@@ -1265,7 +1266,7 @@ mod tests {
         let mut ctx = test_ctx();
         ctx.theme = Theme::default().with_text_size(200);
         let (w, h) = fit::window(&v.mixer, &ctx.theme, None, "Volume Control");
-        ctx.size = v.initial_size();
+        ctx.size = v.initial_size(&ctx);
         let reply = v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         assert_eq!(reply.size, Some((w, h)));
         ctx.size = (w, 400);
@@ -1327,7 +1328,7 @@ mod tests {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
             ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-            ctx.size = v.initial_size();
+            ctx.size = v.initial_size(&ctx);
             let (w, _) = v.event(repriseapp::MAIN, Event::Resized, &mut ctx).size.unwrap();
             ctx.size = (w, 400);
             let (w, _) = v.event(repriseapp::MAIN, Event::Resized, &mut ctx).size.unwrap();

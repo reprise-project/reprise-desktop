@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 
-use repriseapp::{App, Reply, Waker};
+use repriseapp::{Reply, Waker};
 
 /// Tests wait as long as it takes; one that checks a close past the wait moves `close_by` to now.
 const CLOSE_WAIT: std::time::Duration =
@@ -288,7 +288,11 @@ impl SettingsApp {
 
     pub(crate) fn request(&mut self, req: &instance::Request) -> bool {
         match &req.action {
-            Some((action, params)) if action == PAGE_ACTION && self.children().is_empty() => {
+            Some((action, params))
+                if action == PAGE_ACTION
+                    && self.dialog_up().is_none()
+                    && !self.error.is_shown() =>
+            {
                 let (name, focus) = match params.as_slice() {
                     [name] => (name, None),
                     [name, focus] => (name, Some(focus.as_str())),

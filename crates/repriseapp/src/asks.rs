@@ -8,7 +8,7 @@
 //! [`MsgBox`]es with a payload each on top of it.
 
 use crate::oneshot::{MsgBox, Outcome};
-use crate::{Child, Event, MAIN, WinId};
+use crate::{Child, Ctx, Event, MAIN, WinId};
 use reprisekit::access::Tree;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -260,9 +260,9 @@ impl<K> Asks<K> {
         self.queue.close().map(|(_, k, _)| k)
     }
 
-    pub fn child(&self, text: &TextRenderer, theme: &Theme) -> Option<Child> {
+    pub fn child(&self, ctx: &Ctx) -> Option<Child> {
         let (b, _, _) = self.queue.up()?;
-        Some(b.child(self.win()?, text, theme))
+        Some(b.child(self.win()?, &ctx.text, &ctx.forms()))
     }
 
     /// An event for the window of a box that closed is dropped.
@@ -505,9 +505,9 @@ mod tests {
         let mut a = Asks::new(WinId::named("ask"));
         a.ask(ok_box("first"), ());
         a.ask(ok_box("second"), ());
-        let first = a.child(&text, &theme).unwrap().id;
+        let first = a.win().unwrap();
         a.event(first, &enter(), &text, &theme);
-        let second = a.child(&text, &theme).unwrap().id;
+        let second = a.win().unwrap();
         assert_ne!(first, second);
         assert!(a.owns(first) && a.owns(second));
         assert_eq!(
@@ -540,7 +540,7 @@ mod tests {
         let theme = Theme::default();
         let mut p = Program::default();
         p.asks.ask(ok_box("question"), 7);
-        let win = p.asks.child(&text, &theme).unwrap().id;
+        let win = p.asks.win().unwrap();
         assert_eq!(p.asks.parent(win), Some(MAIN));
         let errors = crate::oneshot::NoticeBox::default();
         for w in p.asks.wins {

@@ -208,11 +208,11 @@ impl App for Pick {
         window_app_id(&self.input.app_id)
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.dlg.client()
     }
 
-    fn children(&self) -> Vec<repriseapp::Child> {
+    fn children(&self, _ctx: &Ctx) -> Vec<repriseapp::Child> {
         self.msg.iter().map(|(m, _)| m.child(MSGBOX, &self.text, &self.forms)).collect()
     }
 
@@ -300,7 +300,7 @@ impl App for Pick {
 }
 
 impl repriseapp::Extended for Pick {
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         (win == MAIN).then(|| self.dlg.min_client())
     }
 
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(pick.forms.fonts, ctx.forms().fonts);
         ctx.theme = Theme::default();
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        let (w, h) = pick.children()[0].size;
+        let (w, h) = pick.children(&ctx)[0].size;
         pick.draw(MSGBOX, &mut Canvas::new(w as u32, h as u32), &ctx);
         assert!(Rc::ptr_eq(&pick.text, &ctx.text));
         assert_eq!(pick.forms.fonts, ctx.forms().fonts);

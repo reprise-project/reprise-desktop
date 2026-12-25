@@ -3,9 +3,10 @@ use reprisekit::controls::form;
 
 #[test]
 fn the_window_resizes_and_its_size_is_kept() {
+    let ctx = test_ctx();
     let mut app = app("resize");
     assert!(!app.fixed());
-    let min = app.min_size(MAIN).unwrap();
+    let min = app.min_size(MAIN, &ctx).unwrap();
     assert_eq!(min, (556, 528));
     assert_eq!(app.sheet.size, min, "built at its smallest");
     let (w, h) = winstate::DEFAULT;
@@ -55,7 +56,7 @@ fn a_window_shorter_than_the_sheet_keeps_the_open_page_in_the_list() {
     app.sheet.tabs.open = Page::Advanced.index();
     app.sheet.reveal_open();
     let mut ctx = test_ctx();
-    let min = app.min_size(MAIN).unwrap();
+    let min = app.min_size(MAIN, &ctx).unwrap();
     ctx.size = (min.0, 300);
     app.event(MAIN, Event::Resized, &mut ctx);
     let lay = app.sheet.layout(&ctx.text, ctx.theme.fonts.size_px).list.expect("list mode");
@@ -77,8 +78,9 @@ fn a_window_shorter_than_the_sheet_keeps_the_open_page_in_the_list() {
 
 #[test]
 fn an_end_from_outside_keeps_the_size_and_page_like_a_close() {
+    let ctx = test_ctx();
     let mut app = app("emergency");
-    let min = app.min_size(MAIN).unwrap();
+    let min = app.min_size(MAIN, &ctx).unwrap();
     let state = tmp("emergency-state").join("settings.toml");
     app.state_path = Some(state.clone());
     let mut ctx = test_ctx();
@@ -94,8 +96,9 @@ fn an_end_from_outside_keeps_the_size_and_page_like_a_close() {
 /// At 200% on a 1080-line screen the window opens at its pick held to the work area.
 #[test]
 fn a_held_opening_size_is_not_kept() {
+    let ctx = test_ctx();
     let mut app = app("held");
-    let min = app.min_size(MAIN).unwrap();
+    let min = app.min_size(MAIN, &ctx).unwrap();
     let state = tmp("held-state").join("settings.toml");
     app.state_path = Some(state.clone());
     winstate::put(&state, |e| e.window((900, 700), 100)).unwrap();
@@ -128,7 +131,7 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(ctx.forms().text, u);
     ctx.size = (1000, 900);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.min_size(MAIN), Some(u.size((556, 528))));
+    assert_eq!(app.min_size(MAIN, &ctx), Some(u.size((556, 528))));
     let (w, h) = app.sheet.size;
     assert_eq!(app.sheet.client(), u.size((w, h)));
     assert!(u.len(w) <= 1000 && u.len(w + 1) > 1000, "{w} is the widest that fits");
@@ -139,7 +142,7 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(app.sheet.size, (556, 528), "no smaller than its smallest");
 
     app.rename = Some(renamedlg::NameBox::new("Name"));
-    let rename = app.children().into_iter().find(|c| c.id == RENAME_WIN);
+    let rename = app.children(&ctx).into_iter().find(|c| c.id == RENAME_WIN);
     assert_eq!(rename.map(|c| c.size), Some(u.size(renamedlg::CLIENT)));
 }
 
@@ -166,10 +169,10 @@ fn the_opening_size_follows_the_text_size() {
     ctx.text_size = 200;
     ctx.size = (1112, 1026);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.initial_size(), (1112, 1056));
+    assert_eq!(app.initial_size(&ctx), (1112, 1056));
     ctx.text_size = 100;
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.initial_size(), winstate::DEFAULT);
+    assert_eq!(app.initial_size(&ctx), winstate::DEFAULT);
 }
 
 /// On a 1920x1080 output: the work area less the frame and caption.
@@ -204,7 +207,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             _ => (556, 528),
         };
         let (sw, sh) = u.size(smallest);
-        assert_eq!(app.min_size(MAIN), Some((sw, sh + app.sheet.row_height())));
+        assert_eq!(app.min_size(MAIN, &ctx), Some((sw, sh + app.sheet.row_height())));
         assert_eq!(app.sheet.size.1, 528, "the pages keep their smallest height");
         let client = app.sheet.client();
         assert!(client.1 <= h, "{i:?}: {client:?} fits the window");
@@ -295,7 +298,7 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
         ctx.maximized = maximized;
         app.event(MAIN, Event::Resized, &mut ctx);
         if !maximized {
-            ctx.size = (app.initial_size().0.min(w), h);
+            ctx.size = (app.initial_size(&ctx).0.min(w), h);
             app.event(MAIN, Event::Resized, &mut ctx);
         }
         let (w, h) = ctx.size;
@@ -667,7 +670,7 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.size = (900, 700);
         app.event(MAIN, Event::Resized, &mut ctx);
-        let (w, min_h) = app.min_size(MAIN).unwrap();
+        let (w, min_h) = app.min_size(MAIN, &ctx).unwrap();
         let shown = |app: &mut SettingsApp, ctx: &mut Ctx, pg: Page| {
             app.sheet.tabs.open = pg.index();
             let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);

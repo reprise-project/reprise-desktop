@@ -136,7 +136,7 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
     let mut ctx = test_ctx();
     let p = Page::Background.index();
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed("background")));
-    assert!(a.children().iter().any(|c| c.id == COLOR_WIN));
+    assert!(a.children(&ctx).iter().any(|c| c.id == COLOR_WIN));
     let (d, ..) = a.color_dlg.as_mut().unwrap();
     d.dlg.pick(Well { grid: Grid::Basic, i: 28 });
     d.dlg.add_custom();
@@ -1371,7 +1371,7 @@ fn a_window_rule_added_and_removed_on_its_page_is_written_around_the_files_comme
         a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(id)));
     };
     press(&mut a, rulespage::ADD);
-    assert!(a.children().iter().any(|c| c.id == RULE_WIN));
+    assert!(a.children(&ctx).iter().any(|c| c.id == RULE_WIN));
     let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
     a.event(RULE_WIN, enter(), &mut ctx);
     assert!(a.rule_dlg.is_some(), "Enter with no app id leaves the dialog up");
@@ -1572,7 +1572,7 @@ fn under_a_schedule_the_sample_wears_the_sessions_look_now() {
         _ => panic!("a sample"),
     };
     let mut ctx = test_ctx();
-    ctx.size = a.initial_size();
+    ctx.size = a.initial_size(&ctx);
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     repriseapp::set_session_dark(true);
     a.draw(MAIN, &mut c, &ctx);
@@ -1668,7 +1668,7 @@ fn under_a_schedule_a_picked_preview_holds_while_the_session_turns() {
     let mut a = app("face-schedule");
     a.open_page(Page::Appearance, None);
     let mut ctx = test_ctx();
-    ctx.size = a.initial_size();
+    ctx.size = a.initial_size(&ctx);
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     repriseapp::set_session_dark(false);
     pick_mode(&mut a, 3);
@@ -1698,7 +1698,7 @@ fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
     let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
 
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(pages::FONT_BROWSE)));
-    assert!(a.children().iter().any(|c| c.id == FONT_WIN));
+    assert!(a.children(&ctx).iter().any(|c| c.id == FONT_WIN));
     let dlg = a.font_dlg.as_mut().unwrap();
     assert!(dlg.form.item(fontdlg::SIZE).is_none(), "family only");
     dlg.form.select_list(fontdlg::FAMILY_LIST, Some(first));
@@ -1929,7 +1929,7 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     click_at(&mut a, &mut ctx, add, 1000);
     assert_eq!(chooser_names(&a), ["Foo Tool"]);
     let title = |a: &SettingsApp| {
-        let kid = a.children().into_iter().find(|k| k.id == CHOOSER_WIN);
+        let kid = a.children(&ctx).into_iter().find(|k| k.id == CHOOSER_WIN);
         kid.map(|k| k.title)
     };
     assert_eq!(title(&a).as_deref(), Some("Add"));

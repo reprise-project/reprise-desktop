@@ -684,10 +684,10 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
         let mut e = NoticeBox::default();
-        assert_eq!(e.child(&text, &theme), None);
+        assert_eq!(e.win(), None);
         e.show("Sounds", "The device is gone.".into(), None);
         assert_eq!(e.shown().map(|b| b.fields.text.as_str()), Some("The device is gone."));
-        assert_eq!(e.child(&text, &theme).map(|c| c.id), Some(WinId::named("error")));
+        assert_eq!(e.win(), Some(WinId::named("error")));
         assert_eq!(e.shown().map(|b| b.fields.buttons.clone()), Some(vec!["OK".into()]));
         let win = e.win().unwrap();
         assert!(e.event(win, &enter(), &text, &theme).redraw_all);
@@ -715,7 +715,7 @@ mod tests {
         let first = e.win().unwrap();
         assert!(e.event(first, &enter(), &text, &theme).redraw_all);
         assert_eq!(text_up(&e).as_deref(), Some("b.png is read-only."));
-        let second = e.child(&text, &theme).expect("the second box").id;
+        let second = e.win().expect("the second box");
         assert_ne!(second, first, "a window of its own");
         assert!(e.owns(second));
         e.event(second, &enter(), &text, &theme);

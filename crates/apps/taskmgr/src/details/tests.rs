@@ -432,7 +432,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     );
     assert!(got.contains(&Sent::Gpu(true)), "GPU read while a sheet is open");
     assert!(got.contains(&Sent::Now), "read at once");
-    let kids = t.children();
+    let kids = t.children(&ctx);
     let kid = kids.iter().find(|c| c.id == win).expect("a window");
     assert_eq!(kid.title, format!("{} ({}) Details", p.name, p.pid));
     assert!(!kid.modal);

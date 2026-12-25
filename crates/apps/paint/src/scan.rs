@@ -792,7 +792,7 @@ mod tests {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(look);
             let mut p = opened(Backend { caps: feeder, ..FAKE }, &mut ctx);
-            let size = (p.children().into_iter()).find(|c| c.id == DIALOG).unwrap().size;
+            let size = (p.children(&ctx).into_iter()).find(|c| c.id == DIALOG).unwrap().size;
             ctx.size = size;
             p.draw(DIALOG, &mut Canvas::new(size.0 as u32, size.1 as u32), &ctx);
             let f = form(&p);
@@ -839,7 +839,7 @@ mod tests {
             pic.fill_rect(pic.bounds(), reprisekit::theme::Color::rgb(0x40, 0x80, 0xC0));
             scan.preview = Some(fitted(&pic));
             scan.sync(f);
-            let size = p.children().into_iter().find(|c| c.id == DIALOG).unwrap().size;
+            let size = p.children(&ctx).into_iter().find(|c| c.id == DIALOG).unwrap().size;
             ctx.size = size;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);

@@ -37,12 +37,12 @@ pub(crate) fn release(x: i32, y: i32, button: u32) -> Event {
 
 /// The main window's close box, which the host keeps from Paint under a modal child.
 pub(crate) fn press_close(p: &mut Paint, ctx: &mut Ctx) -> Reply {
-    assert!(close_reaches(p), "a modal child covers the main window");
+    assert!(close_reaches(p, ctx), "a modal child covers the main window");
     p.event(MAIN, Event::CloseRequest, ctx)
 }
 
-pub(crate) fn close_reaches(p: &Paint) -> bool {
-    repriseapp::reaches(p, MAIN, &Event::CloseRequest)
+pub(crate) fn close_reaches(p: &Paint, ctx: &Ctx) -> bool {
+    repriseapp::reaches(p, MAIN, &Event::CloseRequest, ctx)
 }
 
 fn alt(ch: char) -> Event {
@@ -1810,15 +1810,15 @@ fn a_close_and_a_log_off_wait_until_the_box_of_a_failed_copy_of_an_unchanged_pic
             let saving = "The picture is still being saved";
             assert_eq!(held(&p).as_deref(), Some(saving), "{name}");
             let cancel = p.prompt.win().expect("the save's box is up");
-            assert!(repriseapp::reaches(&p, cancel, &key(0xff1b, false)));
+            assert!(repriseapp::reaches(&p, cancel, &key(0xff1b, false), &ctx));
             match dialog {
-                true => assert!(!close_reaches(&p), "Save As closes first"),
+                true => assert!(!close_reaches(&p, &ctx), "Save As closes first"),
                 false => assert!(!press_close(&mut p, &mut ctx).quit),
             }
             assert!(!land_save(&mut p, &mut ctx).quit, "{name}");
             let text = prompt_text(&p).expect("the box is up");
             assert!(text.starts_with("Paint cannot save "), "{text}");
-            assert!(!close_reaches(&p), "{name}: not before it is read");
+            assert!(!close_reaches(&p, &ctx), "{name}: not before it is read");
             assert!(p.saveas.is_some() == dialog && !p.doc.dirty);
             let unread = "A message about saving the picture has not been read";
             assert_eq!(held(&p).as_deref(), Some(unread), "{name}");
@@ -2015,7 +2015,7 @@ fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
     let (dlg, _) = p.saveas.as_ref().expect("Copy To opens Save As");
     assert_eq!((dlg.title(), dlg.file_name()), ("Copy To", ""));
-    assert_eq!(p.children().last().unwrap().title, "Copy To");
+    assert_eq!(p.children(&ctx).last().unwrap().title, "Copy To");
 
     let part = dir.path().join("part.png");
     p.saveas_driven(Driven::Picked(dir.path().join("part")));
@@ -2482,12 +2482,12 @@ fn a_close_lets_go_of_an_open_that_does_not_end() {
         p.wait = std::time::Duration::ZERO;
         if dialog {
             p.open_dialog_files();
-            assert!(!close_reaches(&p), "Open closes first");
+            assert!(!close_reaches(&p, &test_ctx()), "Open closes first");
         }
         p.open_picked(picked.clone());
         assert!(p.loading.is_some());
         let cancel = p.prompt.win().expect("the open's box is up");
-        assert!(repriseapp::reaches(&p, cancel, &key(0xff1b, false)));
+        assert!(repriseapp::reaches(&p, cancel, &key(0xff1b, false), &test_ctx()));
         assert!(press_close(&mut p, &mut test_ctx()).quit);
     }
 }
@@ -2614,12 +2614,13 @@ fn a_narrow_status_bar_drops_the_zoom_slider() {
 
 #[test]
 fn at_text_150_the_first_window_and_the_status_fields_grow() {
+    let ctx = test_ctx();
     let mut p = Paint::new(None);
     p.forms = Theme::default().with_form_text(150);
-    assert_eq!(p.initial_size(), (989, 742), "17 px text over 11 px");
+    assert_eq!(p.initial_size(&ctx), (989, 742), "17 px text over 11 px");
     let mut ctx = test_ctx();
     ctx.theme = p.forms.clone();
-    ctx.size = p.initial_size();
+    ctx.size = p.initial_size(&ctx);
     p.doc.sel = Some(doc::Selection { rect: Rect::new(0, 0, 10, 10), mask: None, float: None });
     let l = p.lay(&ctx);
     let (bar, r) = p.status(&l, &ctx).unwrap();
@@ -2664,7 +2665,7 @@ fn every_tool_hint_fits_the_first_window_at_each_text_size_and_beside_a_size() {
             ctx.text = Rc::new(TextRenderer::load(&theme.fonts));
             let mut p = Paint::new(None);
             p.forms = theme.clone();
-            ctx.size = p.initial_size();
+            ctx.size = p.initial_size(&ctx);
             ctx.theme = theme;
             let px = ctx.theme.fonts.size_px;
             for tool in doc::TOOLS {
@@ -4425,7 +4426,7 @@ fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
             let mut p = Paint::new(None);
             p.draw(DIALOG, &mut Canvas::new(1, 1), &ctx);
             p.open_dialog(kind);
-            let size = p.children().into_iter().find(|c| c.id == DIALOG).unwrap().size;
+            let size = p.children(&ctx).into_iter().find(|c| c.id == DIALOG).unwrap().size;
             ctx.size = size;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);

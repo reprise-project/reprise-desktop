@@ -1081,13 +1081,12 @@ impl App for SchedTasks {
         "reprise.schedtasks".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         repriseapp::start_forms().text.size(CLIENT)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let forms = repriseapp::start_forms();
-        let text = repriseapp::start_text();
         let mut out = Vec::new();
         if let Some(p) = &self.props {
             out.push(Child::sheet(PROPS, p.title(), forms.text.size(props::CLIENT)));
@@ -1108,11 +1107,11 @@ impl App for SchedTasks {
         if self.date.is_some() {
             out.push(Child::modal(DATE, tr!("date-title"), forms.text.size(datepick::CLIENT)));
         }
-        out.extend(self.asking.child(&text, &forms));
+        out.extend(self.asking.child(ctx));
         if let Some(o) = &self.output {
             out.push(Child::sheet(OUTPUT, o.title(), forms.text.size(output::CLIENT)));
         }
-        out.extend(self.note.child(&text, &forms));
+        out.extend(self.note.child(ctx));
         out
     }
 
@@ -1163,7 +1162,7 @@ impl App for SchedTasks {
 }
 
 impl repriseapp::Extended for SchedTasks {
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match (win, &self.browse) {
             (MAIN, _) => Some((420, 200)),
             (BROWSE, Some(d)) => Some(d.min_client()),

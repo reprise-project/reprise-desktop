@@ -25,7 +25,7 @@ pub(crate) fn follow(app: &mut dyn App, owner: WinId, ctx: &mut Ctx) -> (Option<
         return (None, false);
     };
     let changed = f.host.prime_box(&mut ctx.icons);
-    (f.host.box_child(&ctx.text, &ctx.forms()), changed)
+    (f.host.box_child(ctx), changed)
 }
 
 pub(crate) fn event(app: &mut dyn App, owner: WinId, win: WinId, ev: &Event, ctx: &Ctx) -> Outcome {
@@ -52,7 +52,7 @@ pub(crate) fn parents_first(
 
 impl Host {
     pub(crate) fn children(&self) -> Vec<Child> {
-        let mut out = self.app.children();
+        let mut out = self.app.children(&self.ctx);
         if let Some((owner, c)) = &self.file_box
             && self.slots.iter().any(|s| s.id == *owner)
         {

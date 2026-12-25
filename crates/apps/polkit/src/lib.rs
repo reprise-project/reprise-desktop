@@ -454,11 +454,11 @@ impl App for PolkitApp {
         "reprise.polkit".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.active.as_ref().map_or(dialog::CLIENT, |a| self.units.size(a.dialog.size))
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
         self.active
             .iter()
             .map(|a| {
@@ -1462,15 +1462,16 @@ mod tests {
 
     #[test]
     fn each_request_gets_a_window_of_its_own_that_names_its_asker() {
+        let ctx = test_ctx();
         let mut app = PolkitApp::default();
         app.handle(Msg::Begin(unlocking("unlock", 41)));
         app.handle(Msg::Begin(following("mount", 41)));
         open(&mut app);
-        let first = app.children()[0].id;
+        let first = app.children(&ctx)[0].id;
         assert_eq!(app.asked_by(first), Some(Asker::process(41)));
         app.finish(Outcome::Cancelled);
         open(&mut app);
-        let second = app.children()[0].id;
+        let second = app.children(&ctx)[0].id;
         assert_ne!(first, second);
         let askers = (app.asked_by(first), app.asked_by(second));
         assert_eq!(askers, (None, None), "a mount opens over no passphrase box");
@@ -1572,13 +1573,14 @@ mod tests {
 
     #[test]
     fn the_dialog_is_the_only_window() {
+        let ctx = test_ctx();
         let mut app = PolkitApp::default();
         assert!(app.hidden());
-        assert!(app.children().is_empty());
+        assert!(app.children(&ctx).is_empty());
         let (a, _rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
-        let kids = app.children();
+        let kids = app.children(&ctx);
         assert_eq!(kids.len(), 1);
         assert_eq!(kids[0].id, RUNAS);
         assert!(kids[0].modal && kids[0].fixed);
@@ -1588,6 +1590,7 @@ mod tests {
 
     #[test]
     fn a_larger_text_size_grows_the_open_dialog() {
+        let ctx = test_ctx();
         let mut s = Seat::new();
         s.typed('x');
         let password = |s: &Seat| {
@@ -1599,10 +1602,10 @@ mod tests {
         s.ctx.theme = theme.with_text_size(200);
         s.send(Event::Resized);
         let twice = (2 * dialog::CLIENT.0, 2 * dialog::CLIENT.1);
-        assert_eq!(s.app.children()[0].size, twice);
+        assert_eq!(s.app.children(&ctx)[0].size, twice);
         assert_eq!(password(&s), "x", "what was typed stays");
         s.ctx.theme = theme;
         s.send(Event::Resized);
-        assert_eq!(s.app.children()[0].size, dialog::CLIENT);
+        assert_eq!(s.app.children(&ctx)[0].size, dialog::CLIENT);
     }
 }

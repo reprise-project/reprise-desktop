@@ -376,7 +376,7 @@ fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
         panic!("Delete asks before ending");
     };
     assert_eq!(procs[..], [held(42, 142)]);
-    assert_eq!(t.children().len(), 1, "the warning opens as a window");
+    assert_eq!(t.children(&ctx).len(), 1, "the warning opens as a window");
     t.asks.close();
     t.wait_for(Target::Processes(vec![held(42, 142)]), "helper".into());
     t.take(snapshot(), &mut ctx);
@@ -784,7 +784,7 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     open(&mut t, &mut ctx, Page::Processes);
     assert!(matches!(item(&t), MenuItem::Entry { enabled: true, .. }));
     t.act(Act::SelectColumns, &mut ctx);
-    let kids = t.children();
+    let kids = t.children(&ctx);
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns: Processes");
     let rows = t.pick.as_mut().unwrap().1.rows();
@@ -3651,7 +3651,7 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
     assert_eq!(LOGS.take(), [(Manager::User, "pipewire.service".to_string())]);
     let log = t.svc.log.as_ref().expect("the log window");
     assert_eq!(log.text(), "Reading the journal...");
-    assert!(t.children().iter().any(|c| c.id == LOG));
+    assert!(t.children(&ctx).iter().any(|c| c.id == LOG));
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     let refresh = form::Event::Pressed(servicelog::REFRESH);
     assert!(matches!(t.svc.log.as_mut().unwrap().event(refresh), servicelog::Outcome::None));
@@ -4653,7 +4653,7 @@ fn every_control_on_every_page_and_in_select_columns_has_a_name() {
     }
     open(&mut t, &mut ctx, Page::Processes);
     t.act(Act::SelectColumns, &mut ctx);
-    let children = t.children();
+    let children = t.children(&ctx);
     assert!(!children.is_empty(), "Select Columns is open");
     for c in children {
         let mut tree = Tree::window("Task Manager", ctx.size);
@@ -4674,7 +4674,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     a.mods.alt = false;
     t.event(MAIN, Event::Key(a), &mut ctx);
     let about = repriseapp::about::ABOUT;
-    let kids = t.children();
+    let kids = t.children(&ctx);
     let child = kids.iter().find(|k| k.id == about);
     assert_eq!(
         child.map(|k| k.title.as_str()),
@@ -4682,5 +4682,5 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         "Help > About opens the About box"
     );
     t.event(about, key(keysym::ESCAPE), &mut ctx);
-    assert!(t.children().iter().all(|k| k.id != about), "Esc closes the About box");
+    assert!(t.children(&ctx).iter().all(|k| k.id != about));
 }

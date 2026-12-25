@@ -41,11 +41,11 @@ impl App for TwoWin {
     fn app_id(&self) -> String {
         "reprise.twowin".into()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         (480, 320)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
         if !self.open {
             return Vec::new();
         }

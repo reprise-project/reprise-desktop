@@ -1695,11 +1695,11 @@ impl App for NetApp {
         "reprise.network".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.forms.text.size(folder::CLIENT)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let u = self.forms.text;
         let mut out = Vec::new();
         if let Some(c) = &self.chooser {
@@ -1747,9 +1747,7 @@ impl App for NetApp {
         if let Some(d) = &self.keys {
             out.push(Child::sheet(KEYS, savedkeys::SavedKeys::window_title(), u.size(d.client)));
         }
-        if let Some(text) = &self.dialog_text {
-            out.extend(self.notices.child(text, &self.forms));
-        }
+        out.extend(self.notices.child(ctx));
         out
     }
 
@@ -1934,7 +1932,7 @@ impl repriseapp::Extended for NetApp {
     }
 
     /// Under the shell layout the folder keeps its nav row whole.
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.import {
             Some((d, _)) if win == IMPORT => Some(d.min_client()),
             _ if win == repriseapp::MAIN => self.shell_min_w.map(|w| (w, 1)),
@@ -2682,7 +2680,7 @@ mod tests {
             "the chooser asks for a scan as it opens"
         );
         app.chooser_outcome(chooser::Outcome::Properties("k6ap".into()));
-        let child = app.children().into_iter().find(|c| c.id == PROPS);
+        let child = app.children(&ctx).into_iter().find(|c| c.id == PROPS);
         assert_eq!(child.map(|c| c.title).as_deref(), Some("k6ap Properties"));
         assert_eq!(app.parent(PROPS), Some(CHOOSER));
         app.event(PROPS, enter(), &mut ctx);
@@ -2888,7 +2886,7 @@ mod tests {
         };
         app.open_status("/dev/1");
         app.status_outcome(status::Outcome::Details);
-        let child = app.children().into_iter().find(|c| c.id == STATUS_BOX);
+        let child = app.children(&ctx).into_iter().find(|c| c.id == STATUS_BOX);
         assert_eq!(
             child.map(|c| (c.title, c.modal)),
             Some(("Network Connection Details".into(), true))
@@ -2898,7 +2896,7 @@ mod tests {
         assert!(app.status_box.is_none(), "Enter closes Details");
 
         app.status_outcome(status::Outcome::Properties);
-        let child = app.children().into_iter().find(|c| c.id == STATUS_BOX);
+        let child = app.children(&ctx).into_iter().find(|c| c.id == STATUS_BOX);
         assert_eq!(
             child.map(|c| c.title).as_deref(),
             Some("Internet Protocol (TCP/IP) Properties")
@@ -2940,7 +2938,7 @@ mod tests {
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.status_box.is_some(), "a refusal keeps what was typed");
-        let boxes = app.children().into_iter().filter(|c| app.notices.owns(c.id));
+        let boxes = app.children(&ctx).into_iter().filter(|c| app.notices.owns(c.id));
         assert_eq!(boxes.count(), 1, "under a box saying why");
         app.event(STATUS_BOX, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(save()), "typed while it waited: gone");
@@ -3106,7 +3104,7 @@ mod tests {
         let r = app.folder_outcome(folder::Outcome::SavedKeys, &ctx);
         assert_eq!(r.raise, None, "a new window maps itself");
         assert_eq!(sent.try_recv(), Ok(nm::Cmd::LoadKeys));
-        let child = app.children().into_iter().find(|c| c.id == KEYS);
+        let child = app.children(&ctx).into_iter().find(|c| c.id == KEYS);
         assert_eq!(child.map(|c| c.title).as_deref(), Some("Saved Network Keys"));
         let r = app.folder_outcome(folder::Outcome::SavedKeys, &ctx);
         assert_eq!(r.raise, Some(KEYS), "an open one comes forward");
@@ -3571,8 +3569,9 @@ mod tests {
             d.shell_name = name;
         }
         let mut app = NetApp { snapshot, ..NetApp::default() };
-        let title =
-            |app: &NetApp| app.children().into_iter().find(|c| c.id == CHOOSER).map(|c| c.title);
+        let title = |app: &NetApp| {
+            app.children(&ctx).into_iter().find(|c| c.id == CHOOSER).map(|c| c.title)
+        };
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/2".into()), &ctx);
         assert_eq!(title(&app).as_deref(), Some("Wireless Network Connection 2"));
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
@@ -3730,7 +3729,7 @@ mod tests {
         let mut app = NetApp::default();
         app.open_hotspot("/dev/1");
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        let child = app.children().into_iter().find(|c| c.id == HOTSPOT).unwrap();
+        let child = app.children(&ctx).into_iter().find(|c| c.id == HOTSPOT).unwrap();
         let u = reprisekit::theme::TextUnits::new(17, 11);
         assert_eq!(child.size, u.size(hotspot::CLIENT));
         assert_eq!(child.size, (556, 331));
@@ -3738,8 +3737,9 @@ mod tests {
 
     #[test]
     fn create_hotspot_on_a_joined_radio_warns_in_a_taller_window() {
+        let ctx = test_ctx(folder::CLIENT);
         let size = |app: &NetApp| {
-            let child = app.children().into_iter().find(|c| c.id == HOTSPOT);
+            let child = app.children(&ctx).into_iter().find(|c| c.id == HOTSPOT);
             child.unwrap().size
         };
         let mut bare = NetApp::default();
@@ -3773,7 +3773,7 @@ mod tests {
             needs_key: true,
         });
         let asked =
-            (app.children().into_iter()).find(|c| c.id == EAP).expect("the login dialog").size;
+            (app.children(&ctx).into_iter()).find(|c| c.id == EAP).expect("the login dialog").size;
         (app, ctx, asked)
     }
 
@@ -3995,12 +3995,12 @@ mod tests {
 
     #[test]
     fn the_window_opens_at_the_text_size_of_the_last_event() {
-        let mut app = NetApp::default();
-        assert_eq!(app.initial_size(), folder::CLIENT);
         let mut ctx = test_ctx(folder::CLIENT);
+        let mut app = NetApp::default();
+        assert_eq!(app.initial_size(&ctx), folder::CLIENT);
         ctx.text_size = 200;
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert_eq!(app.initial_size(), (2 * folder::CLIENT.0, 2 * folder::CLIENT.1));
+        assert_eq!(app.initial_size(&ctx), (2 * folder::CLIENT.0, 2 * folder::CLIENT.1));
     }
 
     #[test]
@@ -4044,7 +4044,7 @@ mod tests {
         app.open_import(ctx.forms().text);
         let mut found = Vec::new();
         let check = |app: &mut NetApp, found: &mut Vec<String>, opened: &[WinId]| {
-            let children: Vec<WinId> = app.children().into_iter().map(|c| c.id).collect();
+            let children: Vec<WinId> = app.children(&ctx).into_iter().map(|c| c.id).collect();
             for want in opened {
                 assert!(children.contains(want), "{want:?} is open");
             }

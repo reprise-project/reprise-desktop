@@ -18,7 +18,7 @@ fn raise_question(app: &mut SettingsApp, ctx: &mut Ctx, press: displayhost::Pres
     let r = app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: true }, ctx);
     assert!(r.tick, "the countdown runs on the main window's ticks");
     assert!(
-        app.children().iter().any(|c| c.id == displayhost::MONITOR_WIN),
+        app.children(ctx).iter().any(|c| c.id == displayhost::MONITOR_WIN),
         "Display Settings is up"
     );
 }
@@ -112,7 +112,7 @@ fn a_trial_the_compositor_put_back_takes_the_question_down_unanswered() {
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Reverted), &mut ctx);
     assert!(r.redraw_all && !r.quit);
     assert!(
-        !(app.children().iter()).any(|c| c.id == displayhost::MONITOR_WIN),
+        !(app.children(&ctx).iter()).any(|c| c.id == displayhost::MONITOR_WIN),
         "Display Settings is gone"
     );
     assert!(ctx.heads.take_trial().is_empty(), "nothing left to revert");
@@ -135,7 +135,7 @@ fn yes_after_ok_writes_the_output_and_quits() {
     assert!(!app.event(win, Event::Pointer(release), &mut ctx).quit);
     assert_eq!(ctx.heads.take_trial().last(), Some(&TrialAsk::Keep));
     assert!(
-        !(app.children().iter()).any(|c| c.id == displayhost::MONITOR_WIN),
+        !(app.children(&ctx).iter()).any(|c| c.id == displayhost::MONITOR_WIN),
         "the question closes at Yes"
     );
     assert!(!app.path.exists(), "written once the compositor kept the trial");
@@ -333,7 +333,7 @@ fn a_refused_vrr_on_ok_says_so_and_keeps_the_sheet() {
         text.as_deref(),
         Some(tr!("displayflow-this-monitor-did-not-accept-variable").as_str())
     );
-    assert!(app.children().iter().any(|c| app.error.owns(c.id)), "the error box is up");
+    assert!(app.children(&ctx).iter().any(|c| app.error.owns(c.id)), "the error box is up");
     assert_eq!(
         app.display.model.pick().unwrap().vrr,
         repriseconf::config::VrrPolicy::Off,

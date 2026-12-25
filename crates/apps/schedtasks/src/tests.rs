@@ -423,7 +423,7 @@ fn properties_opens_a_sheet_that_closes_with_its_timer() {
     w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
     w.pick("backup.timer");
     w.press(PROPERTIES);
-    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Copy the photos Properties"]);
     w.tell(Update::Tasks(Ok(vec![cleanup()])));
     assert!(w.app.props.is_none(), "the timer is gone");
@@ -487,7 +487,7 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
     std::fs::remove_file(&ours.file).unwrap();
     w.app.event(PROPS, alt("m"), &mut ctx());
     w.app.event(PROPS, key(keysym::RETURN, None), &mut ctx());
-    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Scheduled Tasks"], "the box that says why");
     assert_eq!(w.sent(), [Cmd::Refresh], "its files are not as New Task wrote them");
 }
@@ -684,7 +684,7 @@ fn view_output_shows_the_services_journal_read_only() {
     w.pick("backup.timer");
     w.press(VIEW_OUTPUT);
     assert_eq!(w.sent(), [Cmd::Output(latest("backup.service"))]);
-    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Copy the photos Output"]);
     let text = |w: &Window| w.app.output.as_ref().unwrap().text();
     assert_eq!(text(&w), "Reading the journal...");
@@ -754,7 +754,7 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
     w.tell(Update::Tasks(Ok(vec![backup()])));
     assert!(enabled(&w.app, NEW));
     w.app.open_new();
-    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["New Task"]);
     let d = w.app.new_task.as_mut().unwrap();
     d.form.show_edit_text(newtask::NAME, "Back up");
@@ -874,7 +874,7 @@ fn the_ready_copy_picks_the_folder_then_its_place_and_fills_the_task() {
     for (title, folder) in
         [("Choose the Folder to Copy", &letters), ("Choose Where the Copy Goes", &stick)]
     {
-        let child = w.app.children().into_iter().find(|c| c.id == BROWSE);
+        let child = w.app.children(&ctx).into_iter().find(|c| c.id == BROWSE);
         assert_eq!(child.expect("the box is up").title, title);
         let d = w.app.browse.as_mut().expect("the box is up");
         assert_eq!(d.mode(), DlgMode::Folder);
@@ -922,14 +922,14 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
     w.app.form.set_focus(None);
     w.pick("backup.timer");
     w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
-    assert!(w.app.children().is_empty(), "not a task New Task made");
+    assert!(w.app.children(&ctx()).is_empty(), "not a task New Task made");
     w.pick("reprise-task-back-up.timer");
     w.app.form.focus_id(PROPERTIES);
     w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
-    assert!(w.app.children().is_empty(), "a button has the keyboard");
+    assert!(w.app.children(&ctx()).is_empty(), "a button has the keyboard");
     w.app.form.set_focus(None);
     w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
-    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Delete Task"]);
     assert_eq!(w.sent(), [], "only asked");
     let (mut w, mut ctx) = in_glass(vec![made()]);
@@ -938,7 +938,7 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
     w.app.cmdbar.take_focus(&lay, false);
     assert!(w.app.cmdbar.focused());
     w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx);
-    assert!(w.app.children().is_empty(), "a command bar button has the keyboard");
+    assert!(w.app.children(&ctx).is_empty(), "a command bar button has the keyboard");
 }
 
 #[test]
@@ -960,7 +960,7 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     assert!(!enabled(&w.app, EDIT), "a timer New Task did not make");
     w.pick(&timer);
     w.press(EDIT);
-    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Edit Task"]);
     let d = w.app.new_task.as_mut().unwrap();
     d.form.show_edit_text(newtask::NAME, "Back up weekly");
@@ -1024,7 +1024,7 @@ fn a_refusal_is_told_in_a_box() {
         Cmd::Run("backup.service".into()),
         "Unit backup.service not found.".into(),
     ));
-    let children = w.app.children();
+    let children = w.app.children(&ctx());
     assert_eq!(children.len(), 1, "the error box");
     assert_eq!(children[0].title, "Scheduled Tasks");
 }

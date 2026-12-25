@@ -138,7 +138,7 @@ impl App for AboutBox {
         "reprise.about".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.asked
     }
 
@@ -255,11 +255,11 @@ mod tests {
         let system = aboutbox::system_size(&about.system());
         let at = |size| test_ctx(size).forms().text.size(system);
         assert_ne!(at(150), at(100));
-        assert_eq!(about.initial_size(), at(150), "the window maps at 150%");
+        assert_eq!(about.initial_size(&ctx), at(150), "the window maps at 150%");
 
         ctx.text_size = 200;
         let reply = about.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         assert_eq!(reply.size, Some(at(200)), "a live change to 200% grows it");
-        assert_eq!(about.initial_size(), at(200));
+        assert_eq!(about.initial_size(&ctx), at(200));
     }
 }

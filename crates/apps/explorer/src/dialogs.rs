@@ -1278,7 +1278,12 @@ impl Explorer {
                 modal: true,
             });
         }
-        out.extend(self.browse_errors.child(text, &self.forms));
+        out.extend(
+            self.browse_errors
+                .win()
+                .zip(self.browse_errors.up())
+                .map(|(w, (b, _))| b.child(w, text, &self.forms)),
+        );
         if let Some(b) = self.dialogs.up().and_then(crate::newshortcut::picker_of) {
             out.push(Child::resizable(PROGRAM_BROWSE, tr!("browse"), b.dlg.client()));
         }

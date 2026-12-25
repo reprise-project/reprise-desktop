@@ -677,11 +677,11 @@ impl App for Notes {
         "reprise.notes".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.forms.text.size(NOTE_SIZE)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         if self.closing {
             return Vec::new();
         }
@@ -695,9 +695,9 @@ impl App for Notes {
             })
             .collect();
         for n in &self.notes {
-            kids.extend(n.asks.child(&self.dialog_text, &self.forms));
+            kids.extend(n.asks.child(ctx));
             // Not modal: the note stays open to typing and to a close, which asks.
-            let told = n.error.child(&self.dialog_text, &self.forms);
+            let told = n.error.child(ctx);
             kids.extend(told.map(|c| Child { modal: false, ..c }));
         }
         kids
@@ -819,7 +819,7 @@ impl Extended for Notes {
         self.note(win).map(|n| format!("note-{}", n.id))
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         self.note(win).map(|_| MIN_NOTE)
     }
 

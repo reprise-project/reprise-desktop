@@ -439,7 +439,7 @@ impl App for Paint {
         "reprise.paint".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.forms.text.size(view::INITIAL_SIZE)
     }
 
@@ -454,7 +454,7 @@ impl App for Paint {
         Start::Continue
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.closing {
             return kids;
@@ -472,7 +472,7 @@ impl App for Paint {
         if let Some((d, _)) = &self.edit_colors {
             kids.push(d.child(COLORS, self.forms.text));
         }
-        kids.extend(self.about.child(&self.forms));
+        kids.extend(self.about.child(ctx));
         for id in [OPEN, SAVEAS] {
             if let Some(d) = self.file_dlg(id) {
                 kids.push(Child {
@@ -486,8 +486,8 @@ impl App for Paint {
             }
         }
         kids.extend(self.printing.children());
-        kids.extend(self.zip_save.child(&self.forms));
-        let asked = self.prompt.child(&self.dialog_text, &self.forms);
+        kids.extend(self.zip_save.child(ctx));
+        let asked = self.prompt.child(ctx);
         // A modal box would keep the close box from Paint, which refuses the other input itself.
         kids.extend(asked.map(|c| Child { modal: !self.is_working(c.id), ..c }));
         kids
@@ -678,7 +678,7 @@ impl Extended for Paint {
         Some(MAIN)
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         if win == MAIN {
             return Some(view::MIN_SIZE);
         }

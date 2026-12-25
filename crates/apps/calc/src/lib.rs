@@ -330,12 +330,12 @@ impl App for Calculator {
         "reprise.calc".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.asked
     }
 
-    fn children(&self) -> Vec<Child> {
-        self.about.child(&self.forms).into_iter().collect()
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        self.about.child(ctx).into_iter().collect()
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {

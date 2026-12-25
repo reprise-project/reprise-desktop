@@ -2070,7 +2070,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     });
     v.event(MAIN, a, &mut ctx);
     let about = repriseapp::about::ABOUT;
-    let kids = v.children();
+    let kids = v.children(&ctx);
     let child = kids.iter().find(|k| k.id == about);
     assert_eq!(
         child.map(|k| k.title.as_str()),
@@ -2080,7 +2080,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let esc =
         Event::Key(KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::default(), edit: None });
     v.event(about, esc, &mut ctx);
-    assert!(v.children().iter().all(|k| k.id != about), "Esc closes the About box");
+    assert!(v.children(&ctx).iter().all(|k| k.id != about));
 }
 
 fn drop_file(v: &mut Viewer, path: &str, ctx: &mut Ctx) -> Reply {
@@ -2616,7 +2616,8 @@ fn type_password(v: &mut Viewer, typed: &str, ctx: &mut Ctx) {
 }
 
 fn asks_password(v: &Viewer) -> bool {
-    v.children().iter().any(|c| c.id == PASSWORD && c.modal)
+    let ctx = test_ctx();
+    v.children(&ctx).iter().any(|c| c.id == PASSWORD && c.modal)
 }
 
 #[test]

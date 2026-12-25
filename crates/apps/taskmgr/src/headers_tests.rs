@@ -185,7 +185,7 @@ fn select_columns_names_its_list_and_greys_on_pages_without_one() {
         let enabled = matches!(item, MenuItem::Entry { enabled: true, .. });
         assert_eq!(enabled, title.is_some(), "{page:?}");
         t.act(Act::SelectColumns, &mut ctx);
-        let kid = t.children().into_iter().find(|k| k.id == crate::PICK);
+        let kid = t.children(&ctx).into_iter().find(|k| k.id == crate::PICK);
         assert_eq!(kid.map(|k| k.title).as_deref(), title, "{page:?}");
         t.event(crate::PICK, key(keysym::ESCAPE), &mut ctx);
     }

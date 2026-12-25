@@ -1772,7 +1772,7 @@ impl crate::App for Program {
     fn app_id(&self) -> String {
         String::new()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &crate::Ctx) -> (i32, i32) {
         CLIENT
     }
     fn event(&mut self, _: crate::WinId, ev: Event, ctx: &mut crate::Ctx) -> crate::Reply {

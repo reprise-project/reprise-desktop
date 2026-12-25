@@ -124,7 +124,7 @@ impl App for ImportApp {
         "reprise.import".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         Sheet::size(repriseapp::start_forms().text)
     }
 

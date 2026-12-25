@@ -4621,14 +4621,14 @@ impl App for Lazy {
         "reprise.explorer".to_string()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         match &self.inner {
             Some(ex) => ex.settings.window_at(ex.forms.text),
             None => Settings::load().window_at(self.units),
         }
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
         match &self.inner {
             Some(ex) => ex.children(),
             None => Vec::new(),
@@ -4807,7 +4807,7 @@ impl repriseapp::Extended for Lazy {
         win == MAIN && window::is_shell(theme)
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         self.inner.as_ref().and_then(|ex| ex.min_size(win))
     }
 

@@ -725,7 +725,7 @@ impl App for PowerApp {
         "reprise.power".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         // The tray keeps the sheet while the window is closed: a window opened again takes the
         // size it was last laid out for, in the look the tray follows now.
         if let Some(s) = &self.sheet {
@@ -739,11 +739,8 @@ impl App for PowerApp {
         forms.text.size(client)
     }
 
-    fn children(&self) -> Vec<Child> {
-        (self.dialog_text.as_ref())
-            .and_then(|text| self.error.child(text, &self.forms))
-            .into_iter()
-            .collect()
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        self.error.child(ctx).into_iter().collect()
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {

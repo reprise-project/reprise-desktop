@@ -338,7 +338,7 @@ fn typing_in_find_draws_its_field() {
             np.edit = MultiEdit::new("some text");
             np.sync_menus();
             np.open_finder(FIND);
-            let find = np.children().into_iter().find(|c| c.id == FIND);
+            let find = np.children(&ctx).into_iter().find(|c| c.id == FIND);
             ctx.size = find.expect("Find").size;
             let mut w = FrameCheck::new(&mut np, FIND, Target::plain(scale), &mut ctx);
             for (n, s) in ["a", "g", "j"].into_iter().enumerate() {
@@ -547,10 +547,11 @@ fn the_wheel_scrolls_the_font_dialogs_size_list() {
 
 #[test]
 fn go_to_opens_and_closes_as_a_child() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
-    assert!(np.children().is_empty(), "nothing is open to start with");
+    assert!(np.children(&ctx).is_empty(), "nothing is open to start with");
     np.goto = Some(goto_form("1"));
-    let kids = np.children();
+    let kids = np.children(&ctx);
     assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].id, GOTO);
     assert!(kids[0].modal, "Go To is modal");
@@ -558,7 +559,7 @@ fn go_to_opens_and_closes_as_a_child() {
     repriseapp::check_blink_for_tests(&mut np, GOTO, &mut ctx);
     assert!(kids[0].fixed, "and cannot be resized");
     np.goto = None;
-    assert!(np.children().is_empty());
+    assert!(np.children(&ctx).is_empty());
 }
 
 #[test]
@@ -1087,6 +1088,7 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
 
 #[test]
 fn the_not_found_box_is_its_own_child() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.finder = Some((
         FIND,
@@ -1098,13 +1100,13 @@ fn the_not_found_box_is_its_own_child() {
     ));
     let b = np.notfound_box("zzz");
     np.asks.ask(b, Ask::NotFound);
-    let ids: Vec<_> = np.children().iter().map(|c| c.id).collect();
+    let ids: Vec<_> = np.children(&ctx).iter().map(|c| c.id).collect();
     assert!(ids.contains(&FIND));
     assert!(ids.contains(&np.asks.win().unwrap()));
     let box_child =
-        np.children().into_iter().find(|c| Some(c.id) == np.asks.win()).expect("the box");
+        np.children(&ctx).into_iter().find(|c| Some(c.id) == np.asks.win()).expect("the box");
     assert!(box_child.modal, "the box is modal");
-    let find_child = np.children().into_iter().find(|c| c.id == FIND).expect("find");
+    let find_child = np.children(&ctx).into_iter().find(|c| c.id == FIND).expect("find");
     assert!(!find_child.modal, "Find is modeless");
 }
 
@@ -1214,10 +1216,11 @@ fn about_shows_notepads_product_row_and_icon() {
 
 #[test]
 fn about_opens_as_a_fixed_modal_child() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.command(title::HELP, row::ABOUT, &test_ctx());
     let kid = np
-        .children()
+        .children(&ctx)
         .into_iter()
         .find(|c| c.id == repriseapp::about::ABOUT)
         .expect("the about child");
@@ -1235,7 +1238,7 @@ fn dialogs_grow_with_the_text_size() {
     assert_eq!(np.forms.text, reprisekit::theme::TextUnits::new(17, 11));
     np.open_finder(FIND);
     np.goto = Some(goto_form("1"));
-    let size = |id| np.children().into_iter().find(|c| c.id == id).unwrap().size;
+    let size = |id| np.children(&ctx).into_iter().find(|c| c.id == id).unwrap().size;
     assert_eq!(size(FIND), (547, 158));
     assert_eq!(size(GOTO), (414, 147));
 }
@@ -1252,12 +1255,13 @@ fn rows_are_as_tall_as_the_edit_fonts_line() {
 
 #[test]
 fn the_window_opens_at_the_text_size() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
-    assert_eq!(np.initial_size(), (568, 328));
+    assert_eq!(np.initial_size(&ctx), (568, 328));
     let mut ctx = test_ctx();
     ctx.text_size = 200;
     np.follow(&ctx);
-    assert_eq!(np.initial_size(), (1136, 656));
+    assert_eq!(np.initial_size(&ctx), (1136, 656));
 }
 
 #[test]
@@ -1275,10 +1279,10 @@ fn the_bars_and_the_file_dialog_grow_with_the_text_size() {
     let panels = statusbar::layout(&bar, sr, ctx.theme.text);
     assert!(panels[1].width >= 280, "the caret's field grows with the text");
     np.open_dialog();
-    let kid = np.children().into_iter().find(|c| c.id == OPEN).unwrap();
+    let kid = np.children(&ctx).into_iter().find(|c| c.id == OPEN).unwrap();
     np.open = None;
     np.saveas_dialog();
-    let saveas = np.children().into_iter().find(|c| c.id == SAVEAS).unwrap();
+    let saveas = np.children(&ctx).into_iter().find(|c| c.id == SAVEAS).unwrap();
     assert_eq!(kid.size.0, 2 * CLIENT.0);
     assert_eq!(kid.size, saveas.size, "both have the Encoding row");
 }
@@ -1393,11 +1397,12 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
 
 #[test]
 fn new_on_a_dirty_document_prompts() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.edit.mark_unsaved();
-    let kids_before = np.children().len();
+    let kids_before = np.children(&ctx).len();
     np.confirm_then(PendingAction::New);
-    assert_eq!(np.children().len(), kids_before + 1);
+    assert_eq!(np.children(&ctx).len(), kids_before + 1);
     box_win(&np);
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
 }
@@ -1476,11 +1481,12 @@ fn cancel_on_the_prompt_abandons_the_action() {
 
 #[test]
 fn a_clean_document_exits_without_a_prompt() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
     assert!(!np.dirty());
     let reply = np.confirm_then(PendingAction::Quit);
     assert!(reply.quit, "a clean document quits immediately");
-    assert!(np.children().is_empty(), "no prompt opens");
+    assert!(np.children(&ctx).is_empty(), "no prompt opens");
 }
 
 pub(crate) fn test_ctx() -> Ctx {
@@ -1810,6 +1816,7 @@ fn save_as_cp1252_that_cannot_hold_the_text_asks_over_save_as() {
 
 #[test]
 fn failed_save_on_the_prompt_raises_the_box_and_drops_the_action() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.path = Some(std::env::temp_dir().join("reprise-no-such-dir/x.txt"));
     np.edit.mark_unsaved();
@@ -1819,7 +1826,7 @@ fn failed_save_on_the_prompt_raises_the_box_and_drops_the_action() {
     assert!(!np.pending.is_waiting());
     assert!(np.dirty());
     assert!(np.asks.up().is_some_and(|(b, _)| b.fields.text.starts_with("Cannot create the ")));
-    assert_eq!(np.children().last().expect("the box").id, np.asks.win().expect("the box"));
+    assert_eq!(np.children(&ctx).last().expect("the box").id, np.asks.win().expect("the box"));
 }
 
 #[test]
@@ -2374,10 +2381,11 @@ fn the_handle_table_resolves_folder_ids() {
 
 #[test]
 fn open_declares_its_child_window() {
+    let ctx = test_ctx();
     let mut np = Notepad::new(None);
-    assert!(np.children().is_empty());
+    assert!(np.children(&ctx).is_empty());
     np.open = Some(sample_filedlg());
-    let kids = np.children();
+    let kids = np.children(&ctx);
     assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].id, OPEN);
     assert_eq!(kids[0].size, reprisekit::controls::filedlg::CLIENT);
@@ -2745,7 +2753,7 @@ fn ctrl_plus_minus_and_zero_zoom_the_text_and_the_status_bar_shows_it() {
 /// Through the menu row and OK; `edit` changes the dialog's form.
 fn pick_font(np: &mut Notepad, ctx: &mut Ctx, edit: impl FnOnce(&mut Form)) {
     np.command(title::FORMAT, row::FONT, ctx);
-    assert!(np.children().iter().any(|c| c.id == FONT && c.modal));
+    assert!(np.children(ctx).iter().any(|c| c.id == FONT && c.modal));
     edit(np.font.as_mut().expect("Font is open"));
     np.font_event_out(form::Event::Pressed(form::OK), ctx);
     assert!(np.font.is_none(), "OK closes Font");
@@ -3943,8 +3951,9 @@ fn time_date_writes_the_time_then_the_locales_short_date() {
 
 /// The last child.
 fn box_win(np: &Notepad) -> WinId {
+    let ctx = test_ctx();
     let win = np.asks.win().expect("a box is up");
-    assert_eq!(np.children().last().map(|c| c.id), Some(win));
+    assert_eq!(np.children(&ctx).last().map(|c| c.id), Some(win));
     win
 }
 
@@ -4213,10 +4222,10 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
     let mut ctx = test_ctx();
     np.command(title::FILE, row::PAGE_SETUP, &ctx);
     let win = repriseapp::print::PAGE_SETUP;
-    assert!(np.children().iter().any(|c| c.id == win), "Page Setup opens as a child");
+    assert!(np.children(&ctx).iter().any(|c| c.id == win), "Page Setup opens as a child");
     np.event(win, typed(keysym::DOWN, None, false), &mut ctx);
     np.event(win, enter(), &mut ctx);
-    assert!(np.children().is_empty(), "OK closes it");
+    assert!(np.children(&ctx).is_empty());
     written(&np);
     let kept = settings::load(np.settings_path.as_ref().unwrap());
     assert_eq!(kept.page.as_ref(), Some(&np.printing.setup));

@@ -146,7 +146,7 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let win = app.inner.as_ref().expect("the window").dialog_win();
-    assert!(app.children().iter().any(|c| c.id == win), "the box shows");
+    assert!(app.children(&ctx).iter().any(|c| c.id == win), "the box shows");
     assert_eq!(app.caption(win), Caption::Fixed, "with a task button");
     assert!(!app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit);
     assert!(app.event(win, key_event_escape(), &mut ctx).quit);
@@ -187,7 +187,7 @@ fn a_properties_sheet_outlives_its_folder_window() {
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
     assert!(app.hidden(), "the folder window is gone");
-    assert!(app.children().iter().any(|c| c.id == PROPS), "the sheet stays");
+    assert!(app.children(&ctx).iter().any(|c| c.id == PROPS));
 
     let ex = app.inner.as_mut().expect("the process");
     (ex.props.as_mut().expect("the sheet").sheet.open_mut()).set_check(READ_ONLY, true);

@@ -3,7 +3,7 @@
 
 use crate::heads::Head;
 use crate::oneshot::{self, Shown, Step};
-use crate::{Child, Event, Reply, WinId};
+use crate::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::sysinfo::{cpu_model, mem_total_kb};
 use reprisekit::access::Tree;
 use reprisekit::controls::aboutbox::{self, Fields, Group};
@@ -77,9 +77,9 @@ impl AboutBox {
         win == ABOUT
     }
 
-    pub fn child(&self, theme: &Theme) -> Option<Child> {
+    pub fn child(&self, ctx: &Ctx) -> Option<Child> {
         let open = self.0.as_ref()?;
-        Some(Child::modal(ABOUT, open.title.clone(), theme.text.size(aboutbox::CLIENT)))
+        Some(Child::modal(ABOUT, open.title.clone(), ctx.form_units().size(aboutbox::CLIENT)))
     }
 
     pub fn event(&mut self, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {

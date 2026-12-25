@@ -2118,7 +2118,7 @@ impl App for Installer {
         "reprise.install".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.asked
     }
 
@@ -2223,7 +2223,7 @@ mod tests {
         let mut ctx = test_ctx(100);
         app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         let client = installsheet::client(&app.sheet);
-        assert_eq!(app.initial_size(), client);
+        assert_eq!(app.initial_size(&ctx), client);
 
         ctx.text_size = 200;
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);

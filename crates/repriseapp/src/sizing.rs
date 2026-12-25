@@ -1,6 +1,6 @@
 //! Window size arithmetic: clamps, bounds, minimums and what a configure leaves.
 
-use crate::{App, MAIN};
+use crate::{App, Ctx, MAIN};
 
 /// Logical px. The shm buffer's `h * w * 4` then stays within `i32` (2^30 at most).
 pub(crate) const MAX_SIDE: i32 = 16384;
@@ -71,12 +71,12 @@ fn held_side(held: bool, was: (i32, i32), (len, pick): (i32, i32), at: i32) -> b
 
 /// The main window's opening client size and its floor, which a size the program kept cannot go
 /// under.
-pub(crate) fn opening_size(app: &dyn App) -> ((i32, i32), (i32, i32)) {
-    let size = sane_size(app.initial_size());
+pub(crate) fn opening_size(app: &dyn App, ctx: &Ctx) -> ((i32, i32), (i32, i32)) {
+    let size = sane_size(app.initial_size(ctx));
     if app.fixed() {
         return (size, size);
     }
-    let min = app.min_size(MAIN).map_or(MIN_SIZE, sane_size);
+    let min = app.min_size(MAIN, ctx).map_or(MIN_SIZE, sane_size);
     ((size.0.max(min.0), size.1.max(min.1)), min)
 }
 
