@@ -724,28 +724,14 @@ mod tests {
                 adaptive_sync: None,
             }
         );
-    }
-
-    #[test]
-    fn a_driven_monitor_already_in_the_saved_mode_asks_no_modeset() {
-        let r = head_request(&saved("2560x1440@59.951", 0), &modes(), Some(0), true);
-        assert_eq!(r.mode, None);
-    }
-
-    #[test]
-    fn a_parked_monitor_always_asks_a_mode() {
-        let r = head_request(&saved("2560x1440@59.951", 0), &modes(), Some(0), false);
-        assert_eq!(r.mode, Some(0));
-    }
-
-    #[test]
-    fn a_saved_mode_the_connector_lacks_takes_the_preferred_one() {
-        let r = head_request(&saved("3840x2160@60", 0), &modes(), Some(2), true);
-        assert_eq!(r.mode, Some(0));
-    }
-
-    #[test]
-    fn a_saved_off_monitor_asks_to_leave() {
+        for (what, mode, current, driven, asked) in [
+            ("in the saved mode", "2560x1440@59.951", 0, true, None),
+            ("parked", "2560x1440@59.951", 0, false, Some(0)),
+            ("a mode it lacks", "3840x2160@60", 2, true, Some(0)),
+        ] {
+            let r = head_request(&saved(mode, 0), &modes(), Some(current), driven);
+            assert_eq!(r.mode, asked, "{what}");
+        }
         let off = MonitorLayout { enabled: false, mode: None, ..saved("1920x1080", 0) };
         assert!(!head_request(&off, &modes(), Some(0), true).enabled);
     }
@@ -891,13 +877,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reload_whose_mode_is_refused_saves_no_layout() {
-        let (h, out) = refused();
-        assert_eq!(h.state.saved_layout_of(&out), None);
-        assert!(!saved_under_outputs(&h), "no layout under the new [[outputs]]");
-    }
-
-    #[test]
     fn a_layout_skipped_while_the_state_folder_did_not_answer_runs_once_it_lands() {
         let (mut h, out) = one_head();
         h.state.saved_layouts.owed = true;
@@ -946,6 +925,8 @@ mod tests {
     #[test]
     fn a_later_reload_saves_nothing_while_the_pinned_mode_stays_refused() {
         let (mut h, out) = refused();
+        assert_eq!(h.state.saved_layout_of(&out), None);
+        assert!(!saved_under_outputs(&h), "no layout under the new [[outputs]]");
         let old = h.state.config.clone();
         h.state.config.outputs[0].position = Some((10, 0));
         h.state.apply_output_config(&old);

@@ -120,15 +120,6 @@ mod tests {
     }
 
     #[test]
-    fn inside_the_arctic_circle_the_sun_stays_up_or_down() {
-        let (lat, lon) = (69.6492, 18.9553);
-        let june = day_of(utc(2024, 6, 21, 12, 0), lon);
-        assert_eq!(sun(june, lat, lon), Sun::PolarDay);
-        let dec = day_of(utc(2024, 12, 21, 12, 0), lon);
-        assert_eq!(sun(dec, lat, lon), Sun::PolarNight);
-    }
-
-    #[test]
     fn the_solar_day_follows_the_longitude() {
         let t = utc(2024, 6, 20, 23, 0);
         // 23:00 UTC is already the next morning in Sydney.

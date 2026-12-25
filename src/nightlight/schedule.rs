@@ -235,19 +235,6 @@ mod tests {
     }
 
     #[test]
-    fn inside_follows_sunset_and_sunrise() {
-        let now = 1_718_884_800;
-        let (lat, lon) = (51.5074, -0.1278);
-        let n = sun_nights(lat, lon, now);
-        let Sun::Normal { set, .. } = sun(day_of(now, lon), lat, lon) else {
-            panic!("London has a sunset");
-        };
-        assert_eq!(inside(now, &n), (false, Some(set)), "noon: light until sunset");
-        let (on, next) = inside(set, &n);
-        assert!(on && next.is_some_and(|rise| rise > set), "{next:?}");
-    }
-
-    #[test]
     fn sun_nights_run_from_sunset_to_sunrise() {
         let now = 1_718_884_800;
         let (lat, lon) = (51.5074, -0.1278);

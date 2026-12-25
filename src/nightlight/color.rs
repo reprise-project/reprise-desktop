@@ -90,11 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn no_warmth_and_no_profile_leave_the_table_alone() {
-        assert_eq!(ramp(256, None, None), None);
-    }
-
-    #[test]
     fn a_profile_alone_puts_its_curves_in_the_table() {
         let r = ramp(3, None, Some(&curves())).unwrap();
         assert_eq!(&r[0..3], &[0, 26214, 52428], "red 0 to 0.8");

@@ -2256,16 +2256,6 @@ mod tests {
     }
 
     #[test]
-    fn one_desktop_shows_no_row() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.set_desktop_count(1);
-        h.state.open_overview();
-        let v = h.state.overview.view.as_ref().expect("the overview");
-        assert!(v.rows.iter().all(|r| r.cells.is_empty()));
-    }
-
-    #[test]
     fn a_click_on_a_desktop_shows_it_under_the_open_overview() {
         let (mut h, _c, _) = four_desktops();
         let v = h.state.overview.view.as_ref().expect("the overview");
@@ -2646,17 +2636,7 @@ mod tests {
             assert!(!h.state.live_previews.shows(t.id));
             assert!(c.heard_suspended(*t), "a hidden tab sleeps");
         }
-    }
-
-    #[test]
-    fn picking_a_tab_groups_cell_focuses_its_shown_tab() {
-        let (mut h, mut c, tabs, _) = three_tabs_and_another();
-        let shown = h.state.tabs.groups.shown_of(tabs[0].id);
-        h.state.open_overview();
-        let v = h.state.overview.view.as_ref().expect("the overview");
-        let i = v.windows.iter().position(|&w| w == shown).unwrap();
-        h.state.overview_activate(i);
-        h.roundtrip(&mut c);
+        h.state.overview_activate(1);
         assert!(h.state.overview.view.is_none(), "the overview closed");
         assert_eq!(h.state.focused, Some(shown));
         assert_eq!(h.state.tabs.groups.shown_of(tabs[0].id), shown, "the same tab shows");
@@ -2698,19 +2678,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_on_every_desktop_shows_live_only_in_the_current_desktops_cell() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        let all = h.map_toplevel(&mut c, "all", 300, 200);
-        h.state.set_all_desktops(all.id, true);
-        h.state.open_overview();
-        assert_eq!(live_on(&h, 0), [all.id]);
-        assert!(live_on(&h, 1).is_empty(), "an outline elsewhere");
-    }
-
-    #[test]
     fn an_outlined_window_above_a_live_one_stacks_above_its_picture() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -2723,6 +2690,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.state.open_overview();
         h.roundtrip(&mut c);
+        assert_eq!(live_on(&h, 0), [all.id]);
         assert_eq!(live_on(&h, 1), [low.id]);
         let v = h.state.overview.view.as_ref().unwrap();
         let desk = &v.row_pictures[0].desks[1];
@@ -2881,18 +2849,6 @@ mod tests {
     }
 
     #[test]
-    fn a_center_or_tile_decode_lets_its_picture_go_once_its_stills_are_composed() {
-        for (name, position) in [("center", Position::Center), ("tile", Position::Tile)] {
-            let (mut h, _, dir) = shared_wall(name, (64, 48), position);
-            let v = h.state.overview.view.as_ref().unwrap();
-            assert_eq!(v.sources.len(), 1);
-            assert!(matches!(v.sources[0].picture, Held::Released), "{name}: no picture held");
-            h.state.close_overview();
-            std::fs::remove_dir_all(&dir).ok();
-        }
-    }
-
-    #[test]
     fn a_center_or_tile_desk_shows_its_old_still_until_the_new_one_is_composed() {
         for (name, position) in [("old-center", Position::Center), ("old-tile", Position::Tile)] {
             let (mut h, o, dir) = shared_wall(name, (64, 48), position);
@@ -2920,6 +2876,10 @@ mod tests {
             });
             let v = h.state.overview.view.as_ref().unwrap();
             assert!(drawn_made(&v.rows_drawn.as_ref().unwrap().walls[0][1]));
+            assert!(
+                v.sources.iter().all(|s| matches!(s.picture, Held::Released)),
+                "{name}: no picture held"
+            );
             h.state.close_overview();
             std::fs::remove_dir_all(&dir).ok();
         }

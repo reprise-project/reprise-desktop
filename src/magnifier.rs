@@ -635,29 +635,17 @@ mod tests {
     }
 
     #[test]
-    fn reset_goes_back_to_one() {
-        let z = at(12, 400.0, 300.0).step(ZoomStep::Reset, (500.0, 400.0), SIZE);
-        assert_eq!(z, Zoom::OFF);
-    }
-
-    #[test]
     fn toggle_turns_the_zoom_on_at_two_and_any_level_off() {
         let p = (600.0, 300.0);
         let on = Zoom::OFF.step(ZoomStep::Toggle, p, SIZE);
         assert_eq!(on.level(), 2.0);
         assert_eq!(on.on_screen(p), p, "the pointer's point stays put");
+        let stepped = Zoom::OFF.step(ZoomStep::In, p, SIZE).step(ZoomStep::In, p, SIZE);
+        assert_eq!(stepped, on, "two steps in");
         assert_eq!(on.step(ZoomStep::Toggle, p, SIZE), Zoom::OFF);
-        let deep = at(12, 400.0, 300.0).step(ZoomStep::Toggle, p, SIZE);
-        assert_eq!(deep, Zoom::OFF, "6x turns off, not down to 2x");
-    }
-
-    #[test]
-    fn stepping_keeps_the_pointers_point_on_the_same_screen_spot() {
-        let p = (600.0, 300.0);
-        let z = Zoom::OFF.step(ZoomStep::In, p, SIZE).step(ZoomStep::In, p, SIZE);
-        assert_eq!(z.level(), 2.0);
-        assert_eq!(z.on_screen(p), p, "at 2x the pointer's point stays at 600,300");
-        assert_eq!((z.x, z.y), (300.0, 150.0));
+        let deep = at(12, 400.0, 300.0);
+        assert_eq!(deep.step(ZoomStep::Toggle, p, SIZE), Zoom::OFF, "6x turns off, not down to 2x");
+        assert_eq!(deep.step(ZoomStep::Reset, p, SIZE), Zoom::OFF);
     }
 
     #[test]

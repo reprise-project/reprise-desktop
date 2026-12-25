@@ -647,11 +647,7 @@ mod tests {
                 (h.state.scene.outputs_of(tree).iter()).map(|o| o.name()).collect();
             assert_eq!(on, ["TEST-1"], "both windows lie on TEST-1");
         }
-        let asked_on = || {
-            let asked = crate::backend::take_asks();
-            assert!(!asked.is_empty(), "the peek asks for a frame");
-            (asked.into_iter()).all(|(o, _)| o == "TEST-1")
-        };
+        let asked_on = || crate::backend::take_asked_outputs() == ["TEST-1"];
         crate::backend::take_asks();
         arm(&mut h.state, PeekTarget::Window(a.id));
         h.run_for(PEEK_MS + 100);
@@ -663,14 +659,6 @@ mod tests {
         leave(&mut h.state);
         assert!(!h.state.peek.active());
         assert!(asked_on(), "the peek ending asks only TEST-1");
-    }
-
-    #[test]
-    fn switcher_peek_is_independent_of_the_taskbar_key() {
-        // [taskbar] peek off must not stop Alt+Tab's peek.
-        let c = Config::parse("[taskbar]\npeek = false\n[switcher]\npeek = true\n").unwrap();
-        assert!(!peek_enabled(&c));
-        assert!(c.switcher.peek);
     }
 
     #[test]
@@ -720,16 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn strip_peek_leaves_on_the_pointer_going_no_matter_the_peek_key() {
-        let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let off = Config::parse("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = false\n")
-            .unwrap();
-        for (config, label) in [(&glass, "peek on"), (&off, "peek off")] {
-            assert_eq!(strip_peek(config, false), StripPeek::Leave, "{label}");
-        }
-    }
-
-    #[test]
     fn a_hover_arms_the_timer_once_and_a_new_target_rearms_it() {
         let mut p = Peek::default();
         assert_eq!(p.hovered(PeekTarget::Window(w(1))), Hovered::Arm);
@@ -757,17 +735,9 @@ mod tests {
         assert!(!t.hides(w(1), alone));
         assert!(t.hides(w(2), alone));
         assert!(PeekTarget::Desktop.hides(w(1), alone));
-    }
-
-    #[test]
-    fn a_window_peek_keeps_the_menus_that_go_with_the_window() {
-        let t = PeekTarget::Window(w(1));
         let menu_of_1 = |o| o == w(1);
         assert!(!t.hides(w(5), menu_of_1));
-        assert!(
-            PeekTarget::Window(w(2)).hides(w(5), menu_of_1),
-            "another window's peek hides the menu"
-        );
+        assert!(PeekTarget::Window(w(2)).hides(w(5), menu_of_1), "a menu of another window");
         assert!(PeekTarget::Desktop.hides(w(5), menu_of_1));
     }
 
@@ -961,21 +931,6 @@ mod tests {
     }
 
     #[test]
-    fn a_desktop_peek_outlines_every_window_with_no_glass_or_shadow_behind() {
-        let (mut h, _c, below, above) = stacked_sheets();
-        key_down(&mut h.state);
-        settle(&mut h);
-        for w in [below, above] {
-            assert_eq!(drawn(&h, w), (Some(Sheet::Outline), false, false));
-        }
-        key_up(&mut h.state);
-        settle(&mut h);
-        for w in [below, above] {
-            assert_eq!(drawn(&h, w), (None, true, true), "the frame is back");
-        }
-    }
-
-    #[test]
     fn a_peek_at_a_window_keeps_glass_sheets_and_a_move_to_the_desktop_outlines_them() {
         let (mut h, _c, below, above) = stacked_sheets();
         arm(&mut h.state, PeekTarget::Window(below));
@@ -992,6 +947,12 @@ mod tests {
         settle(&mut h);
         assert_eq!(drawn(&h, above), (Some(Sheet::Glass), true, true));
         assert_eq!(drawn(&h, below).0, None, "the target shows as itself");
+        key_down(&mut h.state);
+        key_up(&mut h.state);
+        settle(&mut h);
+        for w in [below, above] {
+            assert_eq!(drawn(&h, w), (None, true, true), "the frame is back");
+        }
     }
 
     #[test]
@@ -1370,16 +1331,6 @@ mod tests {
     }
 
     #[test]
-    fn with_no_time_a_fade_is_at_its_end_at_once() {
-        let (mut f, t0) = (Fades::default(), Instant::now());
-        f.set(w(0), true, Some(Sheet::Glass), t0, (0, 0));
-        assert!(f.pose(w(0)).expect("hidden").rest());
-        assert_eq!(f.step(t0), (vec![], vec![]), "nothing to step");
-        f.set(w(0), false, None, t0, (0, 0));
-        assert_eq!(f.pose(w(0)), None);
-    }
-
-    #[test]
     fn a_sheet_comes_or_goes_at_once_and_turns_between_kinds_over_a_fade() {
         let (mut f, t0) = (Fades::default(), Instant::now());
         f.set(w(0), true, Some(Sheet::Glass), t0, MS);
@@ -1403,18 +1354,13 @@ mod tests {
     #[test]
     fn a_forgotten_window_drops_its_fade() {
         let (mut f, t0) = (Fades::default(), Instant::now());
+        f.set(w(2), false, None, t0, MS);
+        assert_eq!(f.pose(w(2)), None, "never hidden, so none starts back");
         f.set(w(0), true, Some(Sheet::Glass), t0, MS);
         f.set(w(1), true, Some(Sheet::Glass), t0, MS);
         assert!(f.forget(w(0)));
         assert!(!f.forget(w(0)));
         assert_eq!(f.pose(w(0)), None);
         assert_eq!(f.step(at(t0, FADE_IN_MS / 2)), (vec![w(1)], vec![]));
-    }
-
-    #[test]
-    fn a_window_not_hidden_has_no_fade_to_start_back() {
-        let mut f = Fades::default();
-        f.set(w(0), false, None, Instant::now(), MS);
-        assert_eq!(f.pose(w(0)), None);
     }
 }

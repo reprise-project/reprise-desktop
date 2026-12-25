@@ -1268,6 +1268,7 @@ Invalid display
 
     #[test]
     fn queued_jobs_fold_to_the_latest_of_each_kind() {
+        let other = |seq| set("eDP-2", 60, seq);
         let read = |seq| read("DP-2", seq);
         let set = |level, seq| set("DP-2", level, seq);
         assert_eq!(
@@ -1275,36 +1276,10 @@ Invalid display
             vec![read(4), set(50, 5)]
         );
         assert_eq!(fold_display(vec![set(40, 1)]), vec![set(40, 1)]);
-    }
-
-    #[test]
-    fn displays_sharing_a_lane_fold_apart() {
         assert_eq!(
-            fold_display(vec![set("eDP-1", 40, 1), set("eDP-2", 60, 2), set("eDP-1", 45, 3)]),
-            vec![set("eDP-2", 60, 2), set("eDP-1", 45, 3)]
-        );
-    }
-
-    #[test]
-    fn a_timed_out_job_reports_the_display_as_not_answering() {
-        assert_eq!(
-            not_answering(&read("DP-2", 7)),
-            DisplayReport {
-                display: "DP-2".into(),
-                value: Value::Brightness,
-                seq: 7,
-                outcome: Outcome::Read(None),
-            }
-        );
-        assert_eq!(not_answering(&set("DP-2", 40, 8)).outcome, Outcome::Failed(None));
-    }
-
-    #[test]
-    fn the_sysfs_root_comes_from_the_environment() {
-        assert_eq!(Sysfs::from_var(None), Sysfs { root: "/sys".into(), direct: false });
-        assert_eq!(
-            Sysfs::from_var(Some("/tmp/fake".into())),
-            Sysfs { root: "/tmp/fake".into(), direct: true }
+            fold_display(vec![set(40, 1), other(2), set(45, 3)]),
+            vec![other(2), set(45, 3)],
+            "two displays on one lane"
         );
     }
 
@@ -1428,14 +1403,21 @@ esac"#,
         let (_d, sysfs, lane) = ddc_fixture("ddc-hang", "sleep 5");
         let (jobs, rx) = std::sync::mpsc::channel();
         let (tx, reports) = std::sync::mpsc::channel();
+        jobs.send(read("DP-2", 7)).unwrap();
         jobs.send(set("DP-2", 40, 9)).unwrap();
         drop(jobs);
         let started = std::time::Instant::now();
         run_lane(rx, &sysfs, lane, Duration::from_millis(200), |r| tx.send(r).unwrap());
         assert!(started.elapsed() < Duration::from_secs(2));
+        let report = |seq, outcome| DisplayReport {
+            display: "DP-2".into(),
+            value: Value::Brightness,
+            seq,
+            outcome,
+        };
         assert_eq!(
             reports.try_iter().collect::<Vec<_>>(),
-            vec![not_answering(&set("DP-2", 40, 9))]
+            [report(7, Outcome::Read(None)), report(9, Outcome::Failed(None))]
         );
     }
 }

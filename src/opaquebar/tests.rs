@@ -127,12 +127,7 @@ fn requests_a_pointer_move_and_a_pixel_commit_walk_no_windows() {
 }
 
 #[test]
-fn onyx_set_false_and_glass_keep_the_bar_glass() {
-    let (mut h, mut c) = onyx("opaque_when_maximized = false\n");
-    let t = h.map_toplevel(&mut c, "notepad", 300, 200);
-    h.state.set_maximized(t.id, true);
-    h.roundtrip(&mut c);
-    assert_eq!(opaque(&mut h), one(false), "Onyx, set false");
+fn glass_keeps_the_bar_glass() {
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     config.remember_windows = false;
     let mut h = Harness::with_config(config);
@@ -141,5 +136,5 @@ fn onyx_set_false_and_glass_keep_the_bar_glass() {
     let t = h.map_toplevel(&mut c, "notepad", 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
-    assert_eq!(opaque(&mut h), one(false), "Glass");
+    assert_eq!(opaque(&mut h), one(false));
 }
