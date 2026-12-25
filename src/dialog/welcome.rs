@@ -376,14 +376,13 @@ impl Dialog {
         layout.buttons.get(i).copied()
     }
 
-    /// The check box is checked only when it shows from the panel's first frame (`late` false).
     /// True when the dialog wants laying out again.
-    pub fn offer_updates(&mut self, prepared: bool, late: bool) -> bool {
+    pub fn offer_updates(&mut self, prepared: bool, unticked: bool) -> bool {
         let Style::Welcome(w) = &mut self.style else {
             return false;
         };
         w.settle();
-        if !w.updates || w.panel.offer_updates(prepared, !late) == Event::None {
+        if !w.updates || w.panel.offer_updates(prepared, !unticked) == Event::None {
             return false;
         }
         self.sync_welcome();
