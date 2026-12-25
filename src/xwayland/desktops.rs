@@ -175,15 +175,14 @@ mod tests {
 
     const ALL: u32 = 0xFFFF_FFFF;
 
-    /// A harness with three desktops, the first named "Work", and an X client; None without
-    /// Xwayland.
-    fn three_desktops() -> Option<(Harness, X11Client)> {
+    /// A harness with three desktops, the first named "Work", and an X client.
+    fn three_desktops() -> (Harness, X11Client) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.config.workspace_names = vec!["Work".into()];
         h.state.set_desktop_count(3);
-        let x = h.connect_x11()?;
-        Some((h, x))
+        let x = h.connect_x11();
+        (h, x)
     }
 
     fn atom(conn: &RustConnection, name: &str) -> u32 {
@@ -216,9 +215,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_reads_its_desktop_as_it_moves_and_the_all_value_on_every_desktop() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
         let id = xid(&h, w);
         let read = |want: u32, h: &mut Harness| {
@@ -235,9 +232,7 @@ mod tests {
 
     #[test]
     fn the_root_window_holds_the_desktop_count_the_shown_desktop_and_the_names() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         h.map_x11(&x, "test.desk", 200, 150);
         let root = x.root();
         h.state.switch_desktop(1);
@@ -272,9 +267,7 @@ mod tests {
 
     #[test]
     fn x11_is_told_a_new_desktop_name_a_reloads_names_and_an_owned_windows_desktop() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let owner = h.map_x11(&x, "test.desk", 200, 150);
         h.state.rename_desktop(1, "Chat".into());
         h.dispatch();
@@ -307,9 +300,7 @@ mod tests {
 
     #[test]
     fn an_x11_program_moves_its_window_and_shows_a_desktop_as_the_pager_does() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
         let id = xid(&h, w);
         ask(&x, id, "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
@@ -332,9 +323,7 @@ mod tests {
 
     #[test]
     fn an_x11_program_moving_its_asking_window_leaves_the_ask_on() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
         h.map_x11(&x, "test.other", 200, 150);
         h.state.ask_attention(w);
@@ -345,9 +334,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_opens_on_the_desktop_its_program_set_before_map() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[2]));
         assert_eq!(h.state.desktop_of(w), Some(2), "it opens on desktop 3");
         assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
@@ -364,9 +351,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_set_to_desktop_1_opens_there_while_desktop_2_shows() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         h.state.switch_desktop(1);
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[0]));
         assert_eq!(h.state.desktop_of(w), Some(0), "it opens on desktop 1");
@@ -375,9 +360,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_unset_or_set_past_the_last_desktop_opens_on_the_shown_desktop() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         h.state.switch_desktop(1);
         let w = h.map_x11(&x, "test.desk", 200, 150);
         assert_eq!(h.state.desktop_of(w), Some(1), "unset opens on desktop 2");
@@ -392,9 +375,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_withdrawn_and_mapped_again_opens_on_the_shown_desktop() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
         h.state.move_to_desktop(&[w], 2);
         let id = xid(&h, w);
@@ -409,9 +390,7 @@ mod tests {
 
     #[test]
     fn a_window_rule_s_desktop_wins_over_the_one_an_x11_program_set() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         h.state.config.window_rules = vec![crate::windowrules::WindowRule {
             app_id: "test.ruled".into(),
             desktop: Some(1),
@@ -425,9 +404,7 @@ mod tests {
 
     #[test]
     fn a_window_rule_s_sticky_false_wins_over_every_desktop_an_x11_program_set() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         h.state.config.window_rules = vec![crate::windowrules::WindowRule {
             app_id: "test.ruled".into(),
             sticky: Some(false),
@@ -439,9 +416,7 @@ mod tests {
 
     #[test]
     fn a_window_opened_on_another_desktop_is_unfocused_and_its_pager_button_asks_for_attention() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let here = h.map_x11(&x, "test.desk", 200, 150);
         assert_eq!(h.state.focused, Some(here));
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[2]));
@@ -453,9 +428,7 @@ mod tests {
 
     #[test]
     fn an_x11_dialog_takes_its_owner_s_desktop_whatever_its_program_set_and_keeps_it() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         // None: the owner is on every desktop. Desktop 1 stays shown throughout.
         for (owner_on, asked) in [(Some(0), 2), (Some(0), ALL), (Some(2), 1), (Some(2), ALL)]
             .into_iter()
@@ -484,9 +457,7 @@ mod tests {
 
     #[test]
     fn an_x11_dialog_whose_owner_moved_after_it_opened_stays_on_the_owner_s_last_desktop() {
-        let Some((mut h, x)) = three_desktops() else {
-            return;
-        };
+        let (mut h, x) = three_desktops();
         let owner = h.map_x11(&x, "test.desk", 300, 200);
         let owner_xid = xid(&h, owner);
         let prop = ("_NET_WM_DESKTOP", &[0][..]);

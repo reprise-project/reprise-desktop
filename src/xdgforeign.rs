@@ -568,9 +568,7 @@ mod tests {
     fn an_x11_window_exported_for_its_own_process_owns_the_import_until_the_export_goes() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let main = h.map_x11(&x, "test.app", 400, 300);
         let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
@@ -590,9 +588,7 @@ mod tests {
     fn an_x11_window_is_not_exported_for_another_process() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let main = h.map_x11(&x, "test.app", 400, 300);
         let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
@@ -606,9 +602,7 @@ mod tests {
     fn destroying_the_x11_window_unparents_its_import() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let main = h.map_x11(&x, "test.app", 400, 300);
         let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
@@ -629,9 +623,7 @@ mod tests {
     fn an_xdg_parent_set_since_does_not_bring_back_a_revoked_x11_parent() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let main = h.map_x11(&x, "test.app", 400, 300);
         let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
@@ -659,9 +651,7 @@ mod tests {
     fn xwayland_going_away_revokes_its_exports() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let main = h.map_x11(&x, "test.app", 400, 300);
         let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();

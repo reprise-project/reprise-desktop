@@ -5489,9 +5489,7 @@ mod tests {
     fn a_log_off_chosen_again_always_asks_an_x11_program() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "xeditor", 400, 300);
         asking(&mut h, Goal::LogOff);
         for _ in 0..2 {

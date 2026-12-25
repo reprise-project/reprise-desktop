@@ -184,9 +184,7 @@ fn a_press_or_a_wheel_in_the_turn_of_the_change_goes_to_what_came_under_the_poin
 #[test]
 fn an_x11_window_that_opens_under_a_resting_pointer_takes_it() {
     let mut r = Rest::new("");
-    let Some(x) = r.h.connect_x11() else {
-        return;
-    };
+    let x = r.h.connect_x11();
     let w = r.h.map_x11(&x, "x", 700, 500);
     r.h.until("the pointer enters it", |s| {
         let focus = s.seat.get_pointer().and_then(|p| p.current_focus());

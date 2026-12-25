@@ -109,9 +109,8 @@ jobs:
       CARGO_HOME: /home/builder/.cargo
       # A font-gated test fails instead of skipping; see CONTRIBUTING.md.
       REPRISE_TEST_STRICT: 1
-      # So does a stopped-mount test, and an X11 test.
+      # So does a stopped-mount test.
       REPRISE_TEST_MOUNTS: 1
-      REPRISE_TEST_XWAYLAND: 1
     steps:
       # Ubuntu's kernel gives an unprivileged user namespace no capabilities, so no mount.
       - run: |

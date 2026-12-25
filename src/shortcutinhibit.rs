@@ -585,9 +585,7 @@ mod tests {
     fn a_process_an_x11_program_started_counts_as_that_program() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let game = h.map_x11(&x, "test.game", 300, 200);
         let game = surface(&h, game);
         let started =
@@ -602,9 +600,7 @@ mod tests {
     fn an_x11_program_the_released_program_started_counts_as_that_program() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         // The X11 window is this test process's, a child of `parent`.
         let parent = i32::try_from(std::os::unix::process::parent_id()).expect("a pid");
         let mut a = h.connect_as(parent);
@@ -616,16 +612,16 @@ mod tests {
     }
 
     /// Also the X window it grabs the keyboard on.
-    fn x11_window_with_keyboard(h: &mut Harness) -> Option<(crate::harness::x11::X11Client, u32)> {
+    fn x11_window_with_keyboard(h: &mut Harness) -> (crate::harness::x11::X11Client, u32) {
         h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11()?;
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.paint", 300, 200);
         let held = surface(h, w);
         h.until("the keyboard on the X11 window", |s| {
             s.key_input.inhibit.focus().as_ref() == Some(&held)
         });
         let xid = (h.state.win(w)).and_then(|w| w.x11()).map(|s| s.window_id());
-        Some((x, xid.expect("an X window")))
+        (x, xid.expect("an X window"))
     }
 
     fn grab_x11_keyboard(h: &mut Harness, x: &crate::harness::x11::X11Client, xid: u32) {
@@ -658,9 +654,7 @@ mod tests {
     /// (`grab_on_it`) or on its main window.
     fn a_grab_beside_a_non_menu_shows_the_balloon(kind: Option<&str>, grab_on_it: bool) {
         let mut h = Harness::new();
-        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, xid) = x11_window_with_keyboard(&mut h);
         let or = h.map_x11_override(&x, 1, 1, kind);
         let or_xid = (h.state.win(or)).and_then(|w| w.x11()).map(|s| s.window_id());
         let grabbed = if grab_on_it { or_xid.expect("an X window") } else { xid };
@@ -684,9 +678,7 @@ mod tests {
     #[test]
     fn an_x11_grab_renewed_every_second_shows_the_balloon_after_the_wait() {
         let mut h = Harness::new();
-        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, xid) = x11_window_with_keyboard(&mut h);
         grab_x11_keyboard(&mut h, &x, xid);
         h.run_for(WAIT_MS / 2);
         ungrab_x11_keyboard(&mut h, &x);
@@ -702,9 +694,7 @@ mod tests {
     #[test]
     fn x11_grabs_handed_from_program_to_program_show_the_balloon_after_the_wait() {
         let mut h = Harness::new();
-        let Some((x, _)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, _) = x11_window_with_keyboard(&mut h);
         let mut before = None;
         for pid in [OTHER_PID, OTHER_PID + 1, OTHER_PID + 2] {
             let w = h.map_x11_override(&x, 1, 1, None);
@@ -728,9 +718,7 @@ mod tests {
     #[test]
     fn an_x11_menus_grab_ended_while_the_menu_shows_shows_no_balloon() {
         let mut h = Harness::new();
-        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, xid) = x11_window_with_keyboard(&mut h);
         let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
         grab_x11_keyboard(&mut h, &x, xid);
         h.run_for(2 * WAIT_MS);
@@ -743,9 +731,7 @@ mod tests {
     #[test]
     fn an_x11_grab_shows_its_balloon_once_the_programs_menu_closes() {
         let mut h = Harness::new();
-        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, xid) = x11_window_with_keyboard(&mut h);
         let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
         grab_x11_keyboard(&mut h, &x, xid);
         h.run_for(2 * WAIT_MS);
@@ -758,9 +744,7 @@ mod tests {
     #[test]
     fn an_x11_menus_grab_after_a_break_starts_a_new_wait() {
         let mut h = Harness::new();
-        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, xid) = x11_window_with_keyboard(&mut h);
         h.map_x11_override(&x, 120, 160, POPUP_MENU);
         grab_x11_keyboard(&mut h, &x, xid);
         let now = std::time::Instant::now();
@@ -775,9 +759,7 @@ mod tests {
     #[test]
     fn an_x11_grab_held_past_the_cap_shows_the_balloon_with_a_menu_open() {
         let mut h = Harness::new();
-        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
-            return;
-        };
+        let (x, xid) = x11_window_with_keyboard(&mut h);
         h.map_x11_override(&x, 120, 160, POPUP_MENU);
         grab_x11_keyboard(&mut h, &x, xid);
         h.run_for(CAP_MS - 1000);

@@ -1341,9 +1341,7 @@ fn a_window_near_the_far_corner_is_restored_from_maximized_where_it_was() {
 fn an_x11_window_near_the_far_corner_leaves_fullscreen_where_it_was() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1024, 768);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11(&x, "test.app", 300, 200);
     h.state.move_to(t, 700, 500);
     h.x11_settle(t);
@@ -1547,9 +1545,7 @@ fn an_x11_size_landing_before_the_release_clears_the_anchor() {
 fn escape_on_an_x11_keyboard_size_with_no_arrow_clears_the_anchor() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11(&x, "test.app", 400, 300);
     h.x11_settle(t);
     h.state.begin_key_size(t);
@@ -1568,9 +1564,7 @@ fn released_border_clears_the_anchor(x11: bool) {
     let b = h.output("B-1", 1920, 1080);
     let mut c = h.connect();
     let (t, _x) = if x11 {
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let t = h.map_x11(&x, "test.app", 400, 300);
         h.state.move_to(t, 2400, 300);
         h.x11_settle(t);
@@ -3044,9 +3038,7 @@ fn a_window_picked_on_another_desktop_hands_the_keyboard_to_its_dialog() {
 #[test]
 fn an_x11_window_picked_from_outside_hands_the_keyboard_to_its_question() {
     let mut h = forgetful();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let writer = h.map_x11(&x, "writer", 400, 300);
     let owner = h.x11_id(writer);
     let question = h.map_x11_owned_set(&x, "writer", (200, 100), owner, ("_NET_WM_DESKTOP", &[0]));
@@ -4716,9 +4708,7 @@ fn assert_fits_x11(h: &crate::harness::Harness, w: super::WindowId, out: &smitha
 fn an_x11_window_with_size_hints_mapping_taller_than_the_work_area_fits_it() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let hints = x11rb::properties::WmSizeHints::new();
     let w = h.map_x11_hinted(&x, "test.tall", (868, 1300), (0, 0), &hints);
     x11_drawn(&mut h, w, &out);
@@ -4730,9 +4720,7 @@ fn an_x11_window_with_size_hints_mapping_taller_than_the_work_area_fits_it() {
 fn an_x11_window_placing_itself_taller_than_the_work_area_fits_it_where_it_placed_itself() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let hints = x11rb::properties::WmSizeHints::new();
     let w = h.map_x11_hinted(&x, "test.tall", (868, 1300), (300, 400), &hints);
     x11_drawn(&mut h, w, &out);
@@ -4760,9 +4748,7 @@ fn x11_sets_minimum(
 fn an_x11_window_mapping_taller_than_the_work_area_before_its_size_hints_fits_it_once_they_come() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let w = h.map_x11(&x, "test.tall", 868, 1300);
     h.x11_settle(w);
     let area = h.state.usable_area(Some(&out));
@@ -4777,9 +4763,7 @@ fn an_x11_window_mapping_taller_than_the_work_area_before_its_size_hints_fits_it
 fn an_x11_window_placing_its_client_at_the_screen_top_gets_its_title_bar_on_screen() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let mut hints = x11rb::properties::WmSizeHints::new();
     hints.position = Some((x11rb::properties::WmSizeHintsSpecification::UserSpecified, 113, 14));
     let w = h.map_x11_hinted(&x, "test.top", (400, 300), (113, 14), &hints);
@@ -4798,9 +4782,7 @@ fn an_x11_window_placing_its_client_at_the_screen_top_gets_its_title_bar_on_scre
 fn an_x11_window_placing_itself_far_above_every_output_stays_there() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let hints = x11rb::properties::WmSizeHints::new();
     let w = h.map_x11_hinted(&x, "test.parked", (400, 300), (100, -5000), &hints);
     x11_drawn(&mut h, w, &out);
@@ -4812,9 +4794,7 @@ fn an_x11_window_placing_itself_far_above_every_output_stays_there() {
 fn an_x11_window_is_kept_with_the_user_size_its_program_asked() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let mut hints = x11rb::properties::WmSizeHints::new();
     hints.size = Some((x11rb::properties::WmSizeHintsSpecification::UserSpecified, 400, 300));
     let w = h.map_x11_hinted(&x, "test.asked", (400, 300), (0, 0), &hints);
@@ -4830,9 +4810,7 @@ fn an_x11_window_placing_itself_on_a_second_output_keeps_its_place_and_size_ther
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1920, 1080);
     let large = h.output("TEST-2", 2560, 1440);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let b = h.state.layout_box(Some(&large));
     let at = (b.x + 80, b.y + 60);
     let to = |v: i32| i16::try_from(v).expect("a place in range");
@@ -4857,9 +4835,7 @@ fn an_x11_window_placing_itself_on_a_second_output_keeps_its_place_and_size_ther
 fn an_x11_window_the_user_moved_before_its_size_hints_stays_where_it_was_put() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let w = h.map_x11(&x, "test.tall", 868, 1300);
     h.x11_settle(w);
     let area = h.state.usable_area(Some(&out));

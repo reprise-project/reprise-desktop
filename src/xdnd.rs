@@ -446,9 +446,7 @@ mod tests {
     fn an_x11_drag_starts_only_from_a_press_in_an_x11_window() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let mut c = h.connect();
         let target = h.map_toplevel(&mut c, "target.app", 300, 200);
         c.side.takes_drags = true;
@@ -479,9 +477,7 @@ mod tests {
     fn an_x11_drag_held_by_a_finger_drops_on_a_wayland_window() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let mut c = h.connect();
         let target = h.map_toplevel(&mut c, "target.app", 300, 200);
         c.side.takes_drags = true;
@@ -529,9 +525,7 @@ mod tests {
         for locks in [false, true] {
             let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
-            let Some(x) = h.connect_x11() else {
-                return;
-            };
+            let x = h.connect_x11();
             let source = h.map_x11(&x, "source", 300, 200);
             let other = h.map_x11(&x, "other", 300, 200);
             add_x11_touchscreen(&mut h, source);
@@ -618,9 +612,7 @@ mod tests {
     fn a_wayland_drag_held_by_a_finger_drops_on_an_x11_window() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let target = h.map_x11(&x, "target", 300, 200);
         let xid = h.x11_id(target);
         takes_x11_drags(&mut h, &x, xid);
