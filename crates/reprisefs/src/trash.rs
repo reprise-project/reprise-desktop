@@ -37,68 +37,15 @@ pub struct Trashed {
     pub deleted: Option<i64>,
 }
 
-/// Move `path` into the trash at `root` (the directory holding `files/`
-/// and `info/`; `places::trash_root()` for the user's). It lands as
-/// `files/STEM` beside `info/STEM.trashinfo`, STEM being the first of
-/// `candidates(NAME)` free in both. A folder holding a mount point is
-/// refused: in the trash, emptying it would empty the mounted drive. A
-/// path on another drive is refused with `CrossesDevices` (see
-/// [`recyclable_in`]): nothing is ever copied into a trash. A trash kept
-/// at a drive's top (`.Trash-$uid`, `.Trash/$uid`) records the path
-/// relative to that top, so the record holds wherever the drive mounts.
+/// Moves `path` into the trash at `root` as [`Bins::trash`] does, whatever its size and the rule of
+/// that trash. A drive's root is there already.
 pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
-    refuse_holding_mount(path)?;
-    if !recyclable_in(root, path) {
-        return Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")));
-    }
-    let files_dir = root.join("files");
-    let info_dir = root.join("info");
-    create_dir(&files_dir)?;
-    create_dir(&info_dir)?;
-
-    let original = absolutize(path)?;
-    let name = original
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
-        .to_string_lossy()
-        .into_owned();
-    let when = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let stored = topdir_of(root)
-        .and_then(|top| original.strip_prefix(top).ok())
-        .filter(|rel| !rel.as_os_str().is_empty())
-        .unwrap_or(&original);
-    let body = trashinfo(stored, when);
-
-    // The spec's claim: `info/STEM.trashinfo` made with O_EXCL owns STEM,
-    // and the move refuses a taken `files/STEM`, so a concurrent trasher
-    // on the same stem loses neither its info nor its file.
-    let mut stems = candidates(&name);
-    let (files, info) = loop {
-        let stem = stems.next().expect("candidates never ends");
-        let info = info_dir.join(format!("{stem}.trashinfo"));
-        let claim = match std::fs::OpenOptions::new().write(true).create_new(true).open(&info) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        };
-        let files = files_dir.join(&stem);
-        let moved =
-            bindir::write_record(claim, &body).and_then(|()| rename_free(&original, &files));
-        match moved {
-            Ok(()) => break (files, info),
-            Err(e) => {
-                let _ = std::fs::remove_file(&info);
-                if e.kind() != io::ErrorKind::AlreadyExists {
-                    return Err(e);
-                }
-            }
-        }
+    let path = match topdir_of(root) {
+        Some(_) => real(path)?,
+        None => absolutize(path)?,
     };
-
-    Ok(Trashed { original, name: name.clone(), files, info, deleted: Some(when) })
+    let id = crate::undo::file_id(&path).ok_or(io::ErrorKind::NotFound)?;
+    trash_at(root, &path, id)
 }
 
 /// `path` made absolute against the current directory, without
@@ -663,13 +610,12 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(PathBuf, Trashed)> {
+        use std::os::unix::fs::MetadataExt;
         // Trashed again, an item would lose its record and the place it came from.
         if within_bin(path) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
         }
-        let root = self
-            .bin_for(path, true)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")))?;
+        let root = self.bin_for(path, true).ok_or_else(no_bin)?;
         if self.rule_for(&root).remove_immediately {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -679,22 +625,16 @@ impl Bins {
         // By its real folder off the home trash's drive, so the record is
         // relative to the drive's top.
         let path = match root == self.home {
-            true => path.to_path_buf(),
+            true => absolutize(path)?,
             false => real(path)?,
         };
         // An item on another drive is refused before any walk or move.
         if !recyclable_in(&root, &path) {
             refuse_holding_mount(&path)?;
-            return Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")));
+            return Err(no_bin());
         }
         // Taken before the walk, so the item that moves is the one measured.
-        let drive_id = match topdir_of(&root) {
-            Some(_) if root != self.home => {
-                use std::os::unix::fs::MetadataExt;
-                Some(std::fs::symlink_metadata(&path).map(|m| (m.dev(), m.ino()))?)
-            }
-            _ => None,
-        };
+        let id = std::fs::symlink_metadata(&path).map(|m| (m.dev(), m.ino()))?;
         let cap = self.cap(&root);
         let size = match known.and_then(|m| m.still(&path)) {
             Some(size) => size,
@@ -710,10 +650,7 @@ impl Bins {
         // Moved before any purge, so a refused move leaves every item in the trash. A move
         // within the drive takes no space: the trash is over its cap only until the purge.
         let before = bincap::used(&root);
-        let t = match drive_id {
-            Some(id) => trash_on_drive(&root, &path, id)?,
-            None => trash_in(&root, &path)?,
-        };
+        let t = trash_at(&root, &path, id)?;
         bincap::took(&root, &t, size, before);
         Ok((root, t))
     }
@@ -971,21 +908,32 @@ impl Arrival {
     }
 }
 
-/// Move `path`, its folder's links resolved, into the drive trash at `root` through the open
-/// trash folders ([`take_into`]) while it is `id`. Its folder is opened from the drive's top
-/// through no link ([`bindir::open_beneath`]).
-fn trash_on_drive(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
-    use crate::ops::at::c_name;
+/// Moves the absolute `path` into the trash at `root` while it is `id` ([`take_into`]), making the
+/// home trash if need be. For a drive's trash the links in `path`'s folder are resolved already.
+fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
     use std::os::fd::AsFd;
     refuse_holding_mount(path)?;
     refuse_mount_point(path)?;
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"));
     };
-    let top = topdir_of(root).ok_or_else(bindir::outside)?;
-    let dir = bindir::open_beneath(top, dir)?;
-    let name = c_name(name)?;
-    take_into(root, (dir.as_fd(), &name), path, id)
+    let dir = folder_of(root, dir)?;
+    let name = crate::ops::at::c_name(name)?;
+    // Only the home trash: a drive that went away must not get folders at its mount point.
+    if topdir_of(root).is_none() {
+        create_dir(root)?;
+    }
+    take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)
+}
+
+/// Opens the folder `dir` of an item that goes into the trash at `root` or comes back out of it,
+/// for a drive's trash from the drive's top through no link.
+fn folder_of(root: &Path, dir: &Path) -> io::Result<std::os::fd::OwnedFd> {
+    use crate::ops::at::{c_path, cwd, open_at};
+    match topdir_of(root) {
+        Some(top) => bindir::open_beneath(top, dir),
+        None => open_at(cwd(), &c_path(dir)?, libc::O_PATH | libc::O_DIRECTORY),
+    }
 }
 
 fn no_bin() -> io::Error {
@@ -1567,13 +1515,7 @@ pub fn restore_over(
     let entry = crate::ops::at::c_name(name)?;
     let id = seen.id();
     let drive = topdir_of(root);
-    let at = match drive {
-        Some(top) => bindir::open_beneath(top, dir)?,
-        None => {
-            use crate::ops::at::{c_path, cwd, open_at};
-            open_at(cwd(), &c_path(dir)?, libc::O_PATH | libc::O_DIRECTORY)?
-        }
-    };
+    let at = folder_of(root, dir)?;
     let holder = (at.as_fd(), entry.as_c_str());
     // Its question said that no bin takes the file. Any other that a bin refuses stays.
     let gone = over.gone.contains(Path::new(""));
@@ -2903,6 +2845,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join(format!(".Trash-{}", uid()));
         fs::write(t.path().join("x.txt"), "x").unwrap();
+        create_bin(&root).unwrap();
         trash_in(&root, &t.path().join("x.txt")).unwrap();
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&root, &link).unwrap();
@@ -3125,7 +3068,8 @@ mod tests {
         let other = Path::new("/proc/version");
         assert!(!recyclable_in(&root, other));
 
-        let e = trash_in(&root, other).expect_err("another drive is refused");
+        let bins = Bins::new(root.clone(), Vec::new());
+        let e = bins.trash(other).expect_err("another drive is refused");
 
         assert_eq!(e.kind(), io::ErrorKind::CrossesDevices);
         assert!(other.exists());
@@ -3630,12 +3574,14 @@ mod tests {
         };
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
-        let tries: [&dyn Fn((u64, u64)) -> io::Result<Trashed>; 2] =
-            [&|id| bins.trash_held((dir.as_fd(), &name), &src, id), &|id| {
-                bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id)
-            }];
+        let home = Bins::new(drive.join("Trash"), Vec::new());
+        let tries: [(&Path, &dyn Fn((u64, u64)) -> io::Result<Trashed>); 3] = [
+            (&root, &|id| bins.trash_held((dir.as_fd(), &name), &src, id)),
+            (&root, &|id| bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id)),
+            (&home.home, &|_| home.trash_only(&src, None)),
+        ];
 
-        for (i, binned) in tries.iter().enumerate() {
+        for (i, (root, binned)) in tries.iter().enumerate() {
             fs::write(&src, "mine").unwrap();
             let id = crate::undo::file_id(&src).unwrap();
             swapping(&src, &aside);

@@ -652,7 +652,7 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
 /// the later move and an empty record when the drive goes away. A sync of each record would take
 /// fifty times as long. FAT and exFAT write a file's size on their own, later still after this call,
 /// so there the record goes when the file is closed (the `flush` mount option) or with the rest.
-pub(crate) fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
+fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
     use std::io::Write;
     record.write_all(body.as_bytes())?;
     if crate::ops::at::fs_type(&record).is_some_and(|fs| !crate::ops::unfit::FATS.contains(&fs)) {
