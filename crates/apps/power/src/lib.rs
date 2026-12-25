@@ -18,8 +18,6 @@ mod sheet;
 mod tray;
 mod upower;
 
-use std::time::{Duration, Instant};
-
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
 use repriseapp::navrow::{PlaceIcon, panel};
@@ -80,7 +78,9 @@ struct PowerApp {
     alarms: alarms::Alarms,
     saver: alarms::Saver,
     hold: Option<profiles::Hold>,
-    waiting: Option<Waiting>,
+    /// The balloon that waits for the hold's answer: the low alarm's percentage, or None for the
+    /// saver's own.
+    waiting: Option<Option<u8>>,
     tray_state: Option<reprisetray::Shown>,
     sheet: Option<sheet::Sheet>,
     menu: Option<Popup<Pick>>,
@@ -130,15 +130,6 @@ fn toggle(device: &str, on: bool) -> Charged {
         // Tests leave the system bus alone.
         limit: if cfg!(test) { None } else { charge::read() },
     }
-}
-
-/// Past it the low balloon goes out without power saver.
-const HOLD_WAIT: Duration = Duration::from_secs(3);
-
-struct Waiting {
-    /// The low alarm's percentage, or None for the saver's own balloon.
-    low: Option<u8>,
-    until: Instant,
 }
 
 /// An `alarm` is critical: it shows over a full-screen window too.
@@ -203,14 +194,14 @@ impl PowerApp {
         match self.alarms.feed(&self.power, low, critical) {
             None => {
                 if saving {
-                    self.wait_for_hold(None);
+                    self.waiting = Some(None);
                 }
                 None
             }
             Some(alarms::Alarm::Low(pct)) => {
                 log::info!("low battery: {pct}%");
                 if saving {
-                    self.wait_for_hold(Some(pct));
+                    self.waiting = Some(Some(pct));
                 } else {
                     self.notify(low_balloon(pct, false));
                 }
@@ -264,7 +255,7 @@ impl PowerApp {
         if !held {
             self.saver = alarms::Saver::default();
         }
-        match self.waiting.take()?.low {
+        match self.waiting.take()? {
             Some(pct) => Some(low_balloon(pct, held)),
             None => held.then(|| News {
                 title: tr!("saver-on-title"),
@@ -272,23 +263,6 @@ impl PowerApp {
                 alarm: false,
             }),
         }
-    }
-
-    fn wait_for_hold(&mut self, low: Option<u8>) {
-        self.waiting = Some(Waiting { low, until: Instant::now() + HOLD_WAIT });
-        if let Some(w) = self.waker.clone() {
-            reprisebus::thread::start("reprise-power-wait", move || {
-                std::thread::sleep(HOLD_WAIT);
-                w.wake();
-            });
-        }
-    }
-
-    /// The low balloon goes out without power saver, and the late answer shows nothing.
-    fn hold_overdue(&mut self, now: Instant) -> Option<News> {
-        let low = self.waiting.as_ref().filter(|w| now >= w.until)?.low;
-        self.waiting = None;
-        low.map(|pct| low_balloon(pct, false))
     }
 
     fn notify(&self, n: News) {
@@ -671,9 +645,6 @@ impl PowerApp {
             if let Some(balloon) = self.hold_answered(held) {
                 self.notify(balloon);
             }
-        }
-        if let Some(balloon) = self.hold_overdue(Instant::now()) {
-            self.notify(balloon);
         }
         let refused = (self.setter.as_ref()).map(profiles::Setter::failures);
         for why in refused.unwrap_or_default() {
@@ -1126,37 +1097,6 @@ mod tests {
         assert_eq!(app.saver, alarms::Saver::default());
     }
 
-    #[test]
-    fn a_hold_that_does_not_answer_lets_the_low_balloon_out_without_power_saver() {
-        let mut app = PowerApp {
-            power: Power {
-                lid: false,
-                available: true,
-                on_battery: true,
-                battery: Some(Battery {
-                    state: State::Discharging,
-                    percent: 8,
-                    ..Battery::default()
-                }),
-                limit: None,
-            },
-            profiles: profiles::Profiles {
-                available: vec!["power-saver".into(), "balanced".into()],
-                active: "balanced".into(),
-                ..profiles::Profiles::default()
-            },
-            ..PowerApp::default()
-        };
-        app.settings.battery_low = 10;
-        let saving = app.check_saver();
-        assert_eq!(app.check_alarms(saving), None);
-        let asked = Instant::now();
-        assert_eq!(app.hold_overdue(asked), None, "the balloon waits for the answer");
-        assert_eq!(app.hold_overdue(asked + HOLD_WAIT), Some(low_balloon(8, false)));
-        assert_eq!(app.hold_answered(true), None, "a late hold shows nothing");
-        assert_ne!(app.saver, alarms::Saver::default(), "and keeps power saver");
-    }
-
     /// On battery at 8%, the alarms at 10 and 3, with what goes to the tray.
     fn low_on_battery() -> (PowerApp, reprisetray::Sent) {
         let (tray, sent) = reprisetray::TrayHandle::recording();
@@ -1317,7 +1257,7 @@ mod tests {
         let saving = app.check_saver();
         assert!(saving);
         assert_eq!(app.check_alarms(saving), None);
-        assert_eq!(app.waiting.as_ref().map(|w| w.low), Some(Some(8)), "the low balloon waits");
+        assert_eq!(app.waiting, Some(Some(8)), "the low balloon waits");
         assert_eq!(
             app.hold_answered(false),
             Some(low_balloon(8, false)),
