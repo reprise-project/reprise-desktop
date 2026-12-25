@@ -297,7 +297,6 @@ pub(crate) async fn session_path(login1: &Proxy<'_>) -> zbus::Result<OwnedObject
 
 /// Whether a power off or reboot is under way, blocking: logind prepares one, or systemd queued
 /// `shutdown.target` (a `[power]` command going around logind). Both are read at once.
-#[cfg(not(test))]
 pub fn shutting_down() -> bool {
     match reprisebus::system() {
         Ok(conn) => {

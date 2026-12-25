@@ -28,32 +28,7 @@ const SUFFIX: &str = ".part";
 
 /// The folder of part records: `$XDG_STATE_HOME/reprise/parts`.
 fn records() -> Option<PathBuf> {
-    #[cfg(test)]
-    {
-        static DIR: OnceLock<PathBuf> = OnceLock::new();
-        Some(DIR.get_or_init(test_records).clone())
-    }
-    #[cfg(not(test))]
-    {
-        Some(reprisexdg::state_home()?.join("reprise/parts"))
-    }
-}
-
-/// Tests: the records folder in the temp dir, which must be this user's alone.
-#[cfg(test)]
-fn test_records() -> PathBuf {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    // SAFETY: geteuid has no preconditions.
-    let uid = unsafe { libc::geteuid() };
-    let dir = std::env::temp_dir().join(format!("reprise-test-parts-{uid}"));
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).unwrap();
-    let m = std::fs::symlink_metadata(&dir).unwrap();
-    assert!(
-        m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o077 == 0,
-        "{} is a folder only this user can reach",
-        dir.display()
-    );
-    dir
+    Some(reprisexdg::state_home()?.join("reprise/parts"))
 }
 
 /// This machine's id, else its host name.

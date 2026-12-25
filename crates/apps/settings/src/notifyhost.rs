@@ -67,9 +67,6 @@ impl SettingsApp {
 }
 
 fn entry_name(key: &str) -> Option<String> {
-    if cfg!(test) {
-        return None;
-    }
     let app = reprisefs::apps::AppId::new(key)?;
     let (path, id) = (app.desktop_ids().into_iter())
         .find_map(|id| Some((reprisefs::apps::find_file(&id)?, id)))?;
