@@ -284,13 +284,13 @@ impl Explorer {
             return self.commit_rename(ctx);
         }
         let ml = self.bar_layout(ctx);
-        let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
+        let px = ctx.theme.fonts.size_px;
         let shown = self.bar_shown(ctx);
         if shown && ml.hit(x, y).is_some() {
             self.fill_bar(ctx);
         }
         let bar = match shown {
-            true => self.bar.press(x, y, &ml, &ctx.text, &m, px),
+            true => self.bar.press(x, y, &ml, &ctx.text, &ctx.theme),
             false => Action::Ignored,
         };
         match bar {
@@ -1011,10 +1011,10 @@ impl Explorer {
             return if p.motion(x, y, ctx) { Reply::redraw() } else { Reply::none() };
         }
         let lay = self.layout(ctx);
-        let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
+        let px = ctx.theme.fonts.size_px;
         if self.bar.open.is_some() {
             let ml = self.bar_layout(ctx);
-            self.bar.motion(x, y, &ml, &ctx.text, &m, px);
+            self.bar.motion(x, y, &ml, &ctx.text, &ctx.theme);
             return Reply::redraw();
         }
         // The terms list lights the row under the pointer, and nothing under the list lights.

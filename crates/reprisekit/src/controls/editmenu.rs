@@ -328,12 +328,7 @@ mod tests {
     fn a_host_row_under_the_edit_rows_comes_back_as_its_own_index() {
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
         let theme = Theme::default();
-        let cx = MenuCtx {
-            text: &text,
-            theme: &theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 800, 600),
-        };
+        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 800, 600) };
         let extra = vec![MenuItem::item("&Green"), MenuItem::item("&Blue")];
         let mut m = Menu::open_with(Live::default(), extra, (10, 10), &cx, true);
         assert_eq!(m.tree().iter().count(), 12, "a separator and the two rows");
@@ -347,12 +342,7 @@ mod tests {
     fn a_menu_of_the_hosts_rows_opens_off_its_part_and_gives_back_their_index() {
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
         let theme = Theme::default();
-        let cx = MenuCtx {
-            text: &text,
-            theme: &theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 800, 600),
-        };
+        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 800, 600) };
         let part = Rect::new(20, 30, 100, 18);
         let rows = vec![MenuItem::heading("Colors"), MenuItem::item("&Undo")];
         let mut m = Menu::of_rows(rows, part, &cx);

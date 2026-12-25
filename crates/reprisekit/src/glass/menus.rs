@@ -358,7 +358,7 @@ mod tests {
         desk.push(MenuItem::item("&Undo Delete").shortcut(Some("Ctrl+Z".into())));
         let mut c = Canvas::new(500, 300);
         c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-        let cx = MenuCtx { text: &text, theme, px: theme.fonts.size_px, within: c.bounds() };
+        let cx = MenuCtx { text: &text, theme, within: c.bounds() };
         let mut chain = PopupMenu::open(&desk, (20, 20), &cx, false);
         for &k in keys {
             chain.key(&desk, k, &cx);
@@ -396,12 +396,7 @@ mod tests {
                 for lit in [None, Some(0), Some(1)] {
                     let mut c = Canvas::new(300, 120);
                     c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-                    let cx = MenuCtx {
-                        text: &text,
-                        theme: &theme,
-                        px: theme.fonts.size_px,
-                        within: c.bounds(),
-                    };
+                    let cx = MenuCtx { text: &text, theme: &theme, within: c.bounds() };
                     let mut chain = PopupMenu::open(&menu, (20, 20), &cx, false);
                     let at = |chain: &PopupMenu, row: usize| {
                         let level = &chain.levels()[0];
@@ -528,12 +523,7 @@ mod tests {
         let s = theme.scale;
         let mut c = Canvas::new(200 * s as u32, 200 * s as u32);
         c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-        let cx = MenuCtx {
-            text: &text,
-            theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 200, 200),
-        };
+        let cx = MenuCtx { text: &text, theme, within: Rect::new(0, 0, 200, 200) };
         let mut chain = PopupMenu::open(&tree, (10, 10), &cx, false);
         if lit {
             for _ in 0..3 {

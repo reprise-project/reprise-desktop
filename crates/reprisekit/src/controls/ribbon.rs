@@ -605,7 +605,7 @@ impl Ribbon {
             return;
         };
         let cm = cx.theme.controls();
-        let (text, px) = (cx.text, cx.px);
+        let (text, px) = (cx.text, cx.theme.fonts.size_px);
         let d = match group {
             Some(g) => {
                 let Some(b) = l.groups.get(g).map(|gl| gl.bounds) else {

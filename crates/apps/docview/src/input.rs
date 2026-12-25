@@ -144,8 +144,7 @@ impl Viewer {
     fn bar_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme, px) {
+        match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme) {
             Action::Chosen { title, path } => Some(self.command(title, path[0], ctx)),
             Action::Redraw => Some(Reply::redraw()),
             Action::Ignored | Action::Passed => None,
@@ -169,8 +168,7 @@ impl Viewer {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, px);
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
         Reply::redraw()
     }
 
@@ -180,9 +178,9 @@ impl Viewer {
 
     /// A toolbar or page arrow press hands the command bar's keyboard to the pages.
     fn press(&mut self, p: PointerInput, x: i32, y: i32, ctx: &Ctx) -> Reply {
-        let (blay, px) = (self.bar_layout(ctx), ctx.theme.fonts.size_px);
+        let blay = self.bar_layout(ctx);
         let on_menus =
-            (self.menu_shown(ctx)).then(|| self.bar.press(x, y, &blay, &ctx.text, &ctx.theme, px));
+            (self.menu_shown(ctx)).then(|| self.bar.press(x, y, &blay, &ctx.text, &ctx.theme));
         match on_menus.unwrap_or(Action::Ignored) {
             Action::Chosen { title, path } => return self.command(title, path[0], ctx),
             Action::Redraw => return Reply::redraw(),
@@ -293,10 +291,9 @@ impl Viewer {
 
     fn motion(&mut self, p: PointerInput, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let blay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
         let menus = self.menu_shown(ctx);
         if menus && self.bar.open.is_some() {
-            self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme, px);
+            self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme);
             return Reply::redraw();
         }
         if self.selecting.is_some() {

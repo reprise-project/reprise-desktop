@@ -209,12 +209,7 @@ impl Host {
             return false;
         }
         let within = self.menu_within(self.slots[i].size);
-        let cx = MenuCtx {
-            text: &self.ctx.text,
-            theme: &self.ctx.theme,
-            px: self.ctx.theme.fonts.size_px,
-            within,
-        };
+        let cx = MenuCtx { text: &self.ctx.text, theme: &self.ctx.theme, within };
         let paste = self.clipboard_text();
         let out = self.edit_menu.event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
         self.slots[i].dirty |= self.edit_menu.is_pending(win);

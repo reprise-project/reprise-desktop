@@ -442,8 +442,7 @@ impl Host {
                 *last_tip = tip;
             }
             let spot = canvas.take_spot();
-            let cx =
-                MenuCtx { text: &ctx.text, theme: &ctx.theme, px: ctx.theme.fonts.size_px, within };
+            let cx = MenuCtx { text: &ctx.text, theme: &ctx.theme, within };
             menu.drawn(id, spot.as_ref(), paste, &cx);
             spot
         });

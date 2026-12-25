@@ -242,13 +242,12 @@ impl Explorer {
     /// The menu bar's turn at a key: F10, Escape, its navigation while active, and Alt+letter access keys. `None` when it wanted nothing.
     fn bar_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Option<Reply> {
         let lay = self.bar_layout(ctx);
-        let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
         // The selection's rows are read only for a key that opens one of the bar's menus.
         if self.bar.opens(bar_key) {
             self.fill_bar(ctx);
         }
-        match self.bar.key(bar_key, &lay, &ctx.text, &m, px) {
+        match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme) {
             Action::Chosen { title, path } => {
                 let cmd = self.bar_command(title, &path);
                 Some(self.run(cmd, ctx))

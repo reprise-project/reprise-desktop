@@ -537,7 +537,6 @@ impl Volume {
     fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
         let lay = self.bar_layout(ctx);
         let m = &ctx.theme;
-        let px = ctx.theme.fonts.size_px;
         if k.sym == keysym::ALT_L || k.sym == keysym::ALT_R {
             self.alt_arm.press_alt(k.mods);
             return Reply::none();
@@ -545,7 +544,7 @@ impl Volume {
         self.alt_arm.interrupt();
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
-            match self.bar.key(bk, &lay, &ctx.text, m, px) {
+            match self.bar.key(bk, &lay, &ctx.text, m) {
                 Action::Chosen { title, path } => return self.command(title, path[0], ctx),
                 Action::Redraw => return Reply::redraw(),
                 Action::Ignored | Action::Passed => {}
@@ -577,7 +576,7 @@ impl Volume {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, ctx.theme.fonts.size_px);
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
         Reply::redraw()
     }
 
@@ -600,14 +599,13 @@ impl Volume {
     fn pointer_on(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
         let lay = self.bar_layout(ctx);
         let m = &ctx.theme;
-        let px = ctx.theme.fonts.size_px;
         let ml = self.mixer_layout(ctx);
         let placed = self.placed(ctx);
         // Columns scrolled under the menu bar or the status line take no pointer there.
         let hidden = |x: i32, y: i32| placed.scrolls() && !placed.view.clip.contains(x, y);
         let ev = match p {
             PointerInput::Press { x, y, button: BTN_LEFT, .. } => {
-                match self.bar.press(x, y, &lay, &ctx.text, m, px) {
+                match self.bar.press(x, y, &lay, &ctx.text, m) {
                     Action::Chosen { title, path } => return self.command(title, path[0], ctx),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
@@ -630,7 +628,7 @@ impl Volume {
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
-                    self.bar.motion(x, y, &lay, &ctx.text, m, px);
+                    self.bar.motion(x, y, &lay, &ctx.text, m);
                     return Reply::redraw();
                 }
                 let dragged = self.down.drag(&placed.frame, &placed.view, placed.thumb_min, x, y);

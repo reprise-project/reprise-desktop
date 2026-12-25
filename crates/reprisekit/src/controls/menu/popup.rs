@@ -92,7 +92,6 @@ impl std::ops::DerefMut for MenuTree {
 pub struct MenuCtx<'a> {
     pub text: &'a TextRenderer,
     pub theme: &'a Theme,
-    pub px: u32,
     pub within: Rect,
 }
 
@@ -170,8 +169,9 @@ struct Pending {
 
 /// A level taller than `within` wraps into columns, so every row stays on screen.
 fn level_layout(items: &[MenuItem], cx: &MenuCtx) -> MenuLayout {
+    let px = cx.theme.fonts.size_px;
     let room = (cx.within.width, cx.within.height);
-    MenuStyle::context_for(cx.theme, items).layout_within(cx.text, items, cx.px, room)
+    MenuStyle::context_for(cx.theme, items).layout_within(cx.text, items, px, room)
 }
 
 impl PopupMenu {

@@ -297,9 +297,8 @@ impl Queue {
             return self.popup_step(step);
         }
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
         if button == BTN_LEFT {
-            match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme, px) {
+            match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme) {
                 Action::Chosen { title, path } => return self.chosen(title, path[0], s),
                 Action::Redraw => return Outcome::Redraw,
                 Action::Passed => {
@@ -338,8 +337,7 @@ impl Queue {
         }
         let lay = self.bar_layout(ctx);
         if self.bar.open.is_some() {
-            let px = ctx.theme.fonts.size_px;
-            self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme, px);
+            self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
             return Outcome::Redraw;
         }
         let title = self.bar.hover(x, y, &lay) && ctx.styled();
@@ -389,8 +387,7 @@ impl Queue {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
             let lay = self.bar_layout(ctx);
-            let px = ctx.theme.fonts.size_px;
-            match self.bar.key(bk, &lay, &ctx.text, &ctx.theme, px) {
+            match self.bar.key(bk, &lay, &ctx.text, &ctx.theme) {
                 Action::Chosen { title, path } => return self.chosen(title, path[0], s),
                 Action::Redraw => return Outcome::Redraw,
                 Action::Ignored | Action::Passed => {}
@@ -427,8 +424,7 @@ impl Queue {
             return Outcome::None;
         }
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, px);
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
         Outcome::Redraw
     }
 

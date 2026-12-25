@@ -535,8 +535,7 @@ mod tests {
     }
 
     fn chain(t: &MenuTree, theme: &Theme, text: &TextRenderer) -> PopupMenu {
-        let cx =
-            MenuCtx { text, theme, px: theme.fonts.size_px, within: Rect::new(0, 0, 1920, 1080) };
+        let cx = MenuCtx { text, theme, within: Rect::new(0, 0, 1920, 1080) };
         let mut p = PopupMenu::open(t, (40, 30), &cx, true);
         p.key(t, MenuKey::Down, &cx);
         p.key(t, MenuKey::Right, &cx);

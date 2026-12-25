@@ -1781,9 +1781,8 @@ impl TaskMgr {
         self.alt_arm.interrupt();
         self.tip = None;
         let lay = pages::layout(self, ctx);
-        let px = ctx.theme.fonts.size_px;
         if button == BTN_LEFT {
-            match self.bar.press(x, y, &lay.bar, &ctx.text, &ctx.theme, px) {
+            match self.bar.press(x, y, &lay.bar, &ctx.text, &ctx.theme) {
                 Action::Chosen { title, path } => {
                     return match self.menu_act(title, &path) {
                         Some(a) => self.act(a, ctx),
@@ -1847,9 +1846,8 @@ impl TaskMgr {
     /// `ev` is the motion to `x`, `y`, for the form.
     fn motion(&mut self, ev: &Event, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         let lay = pages::layout(self, ctx);
-        let px = ctx.theme.fonts.size_px;
         if self.bar.open.is_some() {
-            self.bar.motion(x, y, &lay.bar, &ctx.text, &ctx.theme, px);
+            self.bar.motion(x, y, &lay.bar, &ctx.text, &ctx.theme);
             return Reply::redraw();
         }
         let title = self.bar.hover(x, y, &lay.bar) && ctx.styled();
@@ -1913,8 +1911,7 @@ impl TaskMgr {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
             let lay = pages::layout(self, ctx);
-            let px = ctx.theme.fonts.size_px;
-            match self.bar.key(bk, &lay.bar, &ctx.text, &ctx.theme, px) {
+            match self.bar.key(bk, &lay.bar, &ctx.text, &ctx.theme) {
                 Action::Chosen { title, path } => {
                     return match self.menu_act(title, &path) {
                         Some(a) => self.act(a, ctx),
@@ -2069,8 +2066,7 @@ impl TaskMgr {
             return Reply::none();
         }
         let lay = pages::layout(self, ctx);
-        let px = ctx.theme.fonts.size_px;
-        self.bar.key(Key::Activate, &lay.bar, &ctx.text, &ctx.theme, px);
+        self.bar.key(Key::Activate, &lay.bar, &ctx.text, &ctx.theme);
         Reply::redraw()
     }
 

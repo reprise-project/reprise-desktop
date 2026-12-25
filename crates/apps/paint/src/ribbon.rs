@@ -579,12 +579,7 @@ impl Paint {
     }
 
     pub(crate) fn menu_ctx<'a>(ctx: &'a Ctx) -> MenuCtx<'a> {
-        MenuCtx {
-            text: &ctx.text,
-            theme: &ctx.theme,
-            px: ctx.theme.fonts.size_px,
-            within: ctx.menu_within(),
-        }
+        MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
     }
 
     /// F10, Ctrl+F1 and Alt+letter reach the ribbon always, the rest but the window's Ctrl

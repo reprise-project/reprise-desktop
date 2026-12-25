@@ -7,7 +7,6 @@ impl Notepad {
     fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
         let lay = self.bar_layout(ctx);
         let m = &ctx.theme;
-        let px = ctx.theme.fonts.size_px;
         if self.context.is_some() {
             return self.context_key(&k, ctx);
         }
@@ -24,7 +23,7 @@ impl Notepad {
         }
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
-            match self.bar.key(bk, &lay, &ctx.text, m, px) {
+            match self.bar.key(bk, &lay, &ctx.text, m) {
                 Action::Chosen { title, path } => return self.chosen(title, &path, ctx),
                 Action::Redraw => return Reply::redraw(),
                 Action::Ignored | Action::Passed => {}
@@ -93,7 +92,7 @@ impl Notepad {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, ctx.theme.fonts.size_px);
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
         Reply::redraw()
     }
 
@@ -107,10 +106,9 @@ impl Notepad {
         }
         let lay = self.bar_layout(ctx);
         let m = &ctx.theme;
-        let px = ctx.theme.fonts.size_px;
         match p {
             PointerInput::Press { x, y, button: BTN_LEFT, time, mods } => {
-                match self.bar.press(x, y, &lay, &ctx.text, m, px) {
+                match self.bar.press(x, y, &lay, &ctx.text, m) {
                     Action::Chosen { title, path } => return self.chosen(title, &path, ctx),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
@@ -240,7 +238,7 @@ impl Notepad {
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
                     self.view.bars.leave();
-                    self.bar.motion(x, y, &lay, &ctx.text, m, px);
+                    self.bar.motion(x, y, &lay, &ctx.text, m);
                     return Reply::redraw();
                 }
                 let title = self.bar.hover(x, y, &lay);

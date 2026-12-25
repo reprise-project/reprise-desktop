@@ -902,7 +902,7 @@ pub(super) fn nested_tree() -> MenuTree {
 }
 
 pub(super) fn nested_ctx<'a>(theme: &'a Theme, text: &'a TextRenderer) -> MenuCtx<'a> {
-    MenuCtx { text, theme, px: theme.fonts.size_px, within: Rect::new(0, 0, 800, 600) }
+    MenuCtx { text, theme, within: Rect::new(0, 0, 800, 600) }
 }
 
 pub(super) fn row_point(p: &PopupMenu, lvl: usize, i: usize) -> (i32, i32) {
@@ -1286,12 +1286,7 @@ fn render_nested_menu() {
     view.push_sub(MenuItem::item("Arrange &Icons by"), arrange);
     view.push(MenuItem::Separator);
     view.push(MenuItem::item("R&efresh"));
-    let cx = MenuCtx {
-        text: &text,
-        theme: &theme,
-        px: theme.fonts.size_px,
-        within: Rect::new(0, 0, 400, 300),
-    };
+    let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 400, 300) };
     let mut p = PopupMenu::open(&view, (10, 10), &cx, false);
     p.key(&view, MenuKey::Down, &cx);
     p.key(&view, MenuKey::Down, &cx);
@@ -1311,12 +1306,7 @@ fn popup_levels_are_scaled_to_the_theme() {
     let mut view = MenuTree::new();
     view.push(MenuItem::item("&Open"));
     view.push(MenuItem::item("E&xit"));
-    let cx = MenuCtx {
-        text: &text,
-        theme: &wide_theme(),
-        px: wide_theme().fonts.size_px,
-        within: Rect::new(0, 0, 400, 300),
-    };
+    let cx = MenuCtx { text: &text, theme: &wide_theme(), within: Rect::new(0, 0, 400, 300) };
     let p = PopupMenu::open(&view, (10, 10), &cx, false);
     let level = p.levels[0].rect();
     let fill = crate::theme::Color::rgb(1, 2, 3);
@@ -1586,12 +1576,7 @@ fn a_submenu_in_columns_keeps_left_for_its_columns_and_closes_from_the_first() {
     let mut t = MenuTree::new();
     t.push_sub(MenuItem::entry("Programs"), MenuTree::flat(folders(32)));
     t.push(MenuItem::entry("Run..."));
-    let cx = MenuCtx {
-        text: &text,
-        theme: &theme,
-        px: theme.fonts.size_px,
-        within: Rect::new(0, 0, 720, 410),
-    };
+    let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 720, 410) };
     let mut p = PopupMenu::open(&t, (0, 0), &cx, true);
     p.key(&t, MenuKey::Right, &cx);
     assert_eq!(p.depth(), 2);
@@ -1906,12 +1891,7 @@ fn a_popup_scrolls_under_its_arrows_by_the_wheel_and_to_a_key_picked_row() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
     let tree = MenuTree::flat(long_programs(30));
-    let cx = MenuCtx {
-        text: &text,
-        theme: &theme,
-        px: theme.fonts.size_px,
-        within: Rect::new(0, 0, 300, 200),
-    };
+    let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 300, 200) };
     let mut p = PopupMenu::open(&tree, (0, 0), &cx, false);
     let first = |p: &PopupMenu| p.levels()[0].layout.scroll.expect("it scrolls").first;
     let (ox, oy) = p.levels()[0].origin;
