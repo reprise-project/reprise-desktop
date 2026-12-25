@@ -196,19 +196,23 @@ fn folder_ids(defaults: &[FileMenuEntry]) -> Vec<String> {
         if e.items.is_some() {
             folders.extend(e.id.clone());
         }
-        true
     });
     folders
 }
 
-/// Calls `f` on each default row, depth first, going into a folder's rows and a filled folder's
-/// fixed ones when `f` returns true.
-fn walk(rows: &[FileMenuEntry], f: &mut impl FnMut(&FileMenuEntry) -> bool) {
+/// Whether this build's default menu has a row `id`.
+pub(crate) fn is_default_row(id: &str) -> bool {
+    let mut found = false;
+    walk(&default_startmenu_entries(), &mut |e| found |= e.id.as_deref() == Some(id));
+    found
+}
+
+/// Calls `f` on each default row, depth first, a filled folder's fixed ones too.
+fn walk(rows: &[FileMenuEntry], f: &mut impl FnMut(&FileMenuEntry)) {
     for e in rows {
-        if f(e) {
-            walk(e.items.as_deref().unwrap_or_default(), f);
-            walk(e.fixed.as_deref().unwrap_or_default(), f);
-        }
+        f(e);
+        walk(e.items.as_deref().unwrap_or_default(), f);
+        walk(e.fixed.as_deref().unwrap_or_default(), f);
     }
 }
 
@@ -223,41 +227,6 @@ pub fn startmenu_changes_in(text: &str) -> Option<Vec<Option<FileMenuChange>>> {
             .map(|c| c.filter(|c| c.check().is_ok()))
             .collect(),
     )
-}
-
-/// Which of `changes` leave the menu built with the default rows `hidden` as it is: they name a row
-/// this build lacks or one inside a hidden folder, put a row into one, or hide a Control Panel page
-/// while the menu has no Control Panel row (`pages` false).
-pub fn idle_changes(changes: &[FileMenuChange], hidden: &[String], pages: bool) -> Vec<bool> {
-    idle_in(&default_startmenu_entries(), changes, hidden, pages)
-}
-
-fn idle_in(
-    defaults: &[FileMenuEntry],
-    changes: &[FileMenuChange],
-    hidden: &[String],
-    pages: bool,
-) -> Vec<bool> {
-    let folders = folder_ids(defaults);
-    let (mut reached, mut open) = (Vec::new(), Vec::new());
-    walk(defaults, &mut |e| {
-        let id = e.id.clone().unwrap_or_default();
-        reached.push(id.clone());
-        let shows = !hidden.contains(&id);
-        if shows && e.items.is_some() {
-            open.push(id);
-        }
-        shows
-    });
-    (changes.iter())
-        .map(|c| match (&c.default, c.folder.as_deref().unwrap_or("")) {
-            // A page change applies to every Control Panel row, wherever it is.
-            (Some(id), _) if page_of_row(id).is_some() => !pages,
-            (Some(id), _) => !reached.contains(id),
-            (None, "") => false,
-            (None, f) => folders.iter().any(|d| d == f) && !open.iter().any(|d| d == f),
-        })
-        .collect()
 }
 
 impl FileMenuChange {
@@ -422,7 +391,6 @@ mod tests {
             if e.id.as_deref() == Some("run") {
                 run = e.icon.clone();
             }
-            true
         });
         assert_eq!(run.as_deref(), Some(RUN_ICON));
         assert_eq!(shown_icon(Some("run"), Some("system-run")), Some(RUN_ICON));
@@ -549,8 +517,6 @@ after = "gone"
         let mine = menu.iter().find(|e| e.label.as_deref() == Some("Panel"));
         let fixed = mine.and_then(|e| e.fixed.as_ref());
         assert_eq!(fixed.map(Vec::len), Some(7), "a row of the user's own hides it too");
-        assert_eq!(idle_changes(&saved, &[], true), [false, false]);
-        assert_eq!(idle_changes(&saved, &[], false), [true, false]);
     }
 
     #[test]
@@ -570,10 +536,7 @@ after = "gone"
     #[test]
     fn default_ids_never_change_and_name_one_row_each() {
         let mut ids = Vec::new();
-        walk(&default_startmenu_entries(), &mut |e| {
-            ids.extend(e.id.clone());
-            true
-        });
+        walk(&default_startmenu_entries(), &mut |e| ids.extend(e.id.clone()));
         assert_eq!(
             ids,
             [
@@ -656,75 +619,6 @@ label = "Find"
             "[[startmenu_changes]]\ndefault = \"run\"\nafter = \"gone\"\n",
         ));
         assert_eq!(menu, default_startmenu_entries());
-    }
-
-    #[test]
-    fn changes_the_menu_does_not_show_are_idle() {
-        let saved = changes(
-            r#"
-[[startmenu_changes]]
-default = "gone"
-hidden = true
-
-[[startmenu_changes]]
-default = "search"
-hidden = true
-
-[[startmenu_changes]]
-default = "search-files"
-label = "Files"
-
-[[startmenu_changes]]
-label = "Mine"
-command = "mine"
-folder = "search"
-
-[[startmenu_changes]]
-label = "Lost"
-command = "lost"
-folder = "typo"
-
-[[startmenu_changes]]
-default = "printers"
-label = "Print"
-"#,
-        );
-        assert_eq!(
-            idle_changes(&saved, &["gone".into(), "search".into()], true),
-            [true, false, true, true, false, false],
-            "a row inside hidden Search or one this build lacks"
-        );
-        assert_eq!(
-            idle_changes(&saved, &[], true),
-            [true, false, false, false, false, false],
-            "Search shown by the changes being written"
-        );
-    }
-
-    #[test]
-    fn a_row_in_a_default_folder_inside_a_hidden_one_is_idle() {
-        let folder = |id: &str, items| FileMenuEntry {
-            label: Some(id.into()),
-            items: Some(items),
-            id: Some(id.into()),
-            ..FileMenuEntry::default()
-        };
-        let defaults = vec![folder("outer", vec![folder("inner", Vec::new())])];
-        let saved = changes(
-            r#"
-[[startmenu_changes]]
-default = "outer"
-hidden = true
-
-[[startmenu_changes]]
-label = "Mine"
-command = "mine"
-folder = "inner"
-"#,
-        );
-        assert_eq!(idle_in(&defaults, &saved, &["outer".into()], true), [false, true]);
-        assert_eq!(menu_with(defaults.clone(), &saved), [], "Start shows it nowhere");
-        assert_eq!(idle_in(&defaults, &saved, &[], true), [false, false]);
     }
 
     #[test]
