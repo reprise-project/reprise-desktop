@@ -191,12 +191,6 @@ fn accepted(resp: Response) -> Result<Response> {
     })
 }
 
-impl Default for Client {
-    fn default() -> Client {
-        Client::new()
-    }
-}
-
 /// `s` with the user name and password taken out of every URL in it (`smb://user:pass@host`
 /// reads `smb://host`), for the log and the message boxes.
 pub fn without_userinfo(s: &str) -> String {

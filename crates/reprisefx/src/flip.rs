@@ -116,12 +116,6 @@ struct Look {
     mipmapped: bool,
 }
 
-impl Default for FlipCard {
-    fn default() -> FlipCard {
-        FlipCard::new()
-    }
-}
-
 impl FlipCard {
     pub fn new() -> FlipCard {
         FlipCard {

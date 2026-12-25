@@ -14,12 +14,6 @@ pub struct RecentFiles {
     parsed: Vec<Bookmark>,
 }
 
-impl Default for RecentFiles {
-    fn default() -> RecentFiles {
-        RecentFiles::new()
-    }
-}
-
 pub fn xbel_path() -> Option<PathBuf> {
     reprisexdg::data_home().map(|d| d.join("recently-used.xbel"))
 }

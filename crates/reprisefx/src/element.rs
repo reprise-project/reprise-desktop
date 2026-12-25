@@ -203,12 +203,6 @@ struct Drawn {
     damage: DamageBag<i32, Physical>,
 }
 
-impl Default for Glass {
-    fn default() -> Glass {
-        Glass::new()
-    }
-}
-
 impl Glass {
     pub fn new() -> Glass {
         Glass {

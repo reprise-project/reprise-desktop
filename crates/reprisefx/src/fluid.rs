@@ -113,12 +113,6 @@ pub struct FluidPool {
     shown: Shown,
 }
 
-impl Default for FluidPool {
-    fn default() -> FluidPool {
-        FluidPool::new()
-    }
-}
-
 impl FluidPool {
     pub fn new() -> FluidPool {
         FluidPool {

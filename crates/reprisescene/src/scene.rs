@@ -86,12 +86,6 @@ struct Watch {
     calm: Vec<Shows>,
 }
 
-impl<R: Renderer, D> Default for Scene<R, D> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl<R: Renderer, D> Scene<R, D> {
     pub fn new() -> Self {
         let tag = NEXT_SCENE.fetch_add(1, Ordering::Relaxed);

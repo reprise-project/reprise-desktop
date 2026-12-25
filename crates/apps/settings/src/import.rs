@@ -332,12 +332,6 @@ impl Live {
     }
 }
 
-impl Default for Live {
-    fn default() -> Live {
-        Live::new()
-    }
-}
-
 impl System for Live {
     fn app(&self, id: &DesktopId) -> Option<(AppEntry, PathBuf)> {
         let a = self.apps.iter().find(|a| a.id == *id && a.shown)?;

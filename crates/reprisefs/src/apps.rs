@@ -1338,12 +1338,6 @@ impl MimeGlobs {
     }
 }
 
-impl Default for MimeGlobs {
-    fn default() -> MimeGlobs {
-        MimeGlobs::new()
-    }
-}
-
 /// A byte range of a [`GlobTable`]'s `text`.
 #[derive(Clone, Copy, Debug)]
 struct Span {

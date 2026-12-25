@@ -171,12 +171,6 @@ impl Held {
     }
 }
 
-impl Default for History {
-    fn default() -> Self {
-        History::new()
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub check: Rect,

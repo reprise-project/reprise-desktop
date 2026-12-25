@@ -7,12 +7,6 @@ pub struct Tabs<T> {
     pub strip: TabStrip,
 }
 
-impl<T> Default for Tabs<T> {
-    fn default() -> Tabs<T> {
-        Tabs::new()
-    }
-}
-
 impl<T> Tabs<T> {
     pub fn new() -> Tabs<T> {
         Tabs { list: Vec::new(), strip: TabStrip::document(Vec::new(), 0) }

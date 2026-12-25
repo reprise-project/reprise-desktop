@@ -168,12 +168,6 @@ fn refill<'a>(
     changed
 }
 
-impl Default for Launcher {
-    fn default() -> Self {
-        Launcher::new()
-    }
-}
-
 impl Launcher {
     pub fn new() -> Self {
         Launcher {
