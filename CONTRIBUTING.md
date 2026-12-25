@@ -24,6 +24,8 @@ CI tests a pull request from a fork or a bot on every push. A maintainer's pull 
 
 The stopped-mount tests mount FUSE in a user namespace of their own and skip where the host allows none. CI sets `REPRISE_TEST_MOUNTS=1`, which fails them instead. Set it too where `unshare --user --map-root-user --mount` works and `/dev/fuse` opens.
 
+The tests of the hardware video encoders and of kernel TLS never run in CI. After a change to either, run `scripts/hw-tests` on a computer with a graphics card, for kernel TLS after `modprobe tls`. It ends with what ran and what the computer lacks.
+
 New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(test)] reprisebus::test_session!();` at the crate root. It gives the test process empty folders and no bus, so code needs no guard of its own to keep a test from yours. `reprisekit` isolates its environment in `src/testsession.rs`.
 
 ## Run pixel and UI checks
