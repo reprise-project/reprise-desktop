@@ -126,7 +126,7 @@ impl From<TitleMark> for String {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedWindow {
     /// What it named through `reprise_window_v1`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reopen: Option<String>,
     /// Of its title.
     #[serde(default, skip_serializing_if = "TitleMark::is_empty")]
@@ -135,7 +135,7 @@ pub struct SavedWindow {
     #[serde(default)]
     pub desktop: usize,
     /// Its frame on the output it was on, and whether it was maximized.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Remembered>,
     #[serde(default, skip_serializing_if = "Place::is_loose")]
     pub place: Place,
@@ -344,7 +344,6 @@ pub struct SavedTabs {
     /// The virtual desktop the group was on, from 0.
     pub desktop: usize,
     /// The group's frame, on the output it was on.
-    #[serde(default)]
     pub frame: Option<Remembered>,
 }
 
