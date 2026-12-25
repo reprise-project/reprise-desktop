@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::form;
 
 #[test]
 fn new_folder_creates_the_folder_and_starts_a_rename() {

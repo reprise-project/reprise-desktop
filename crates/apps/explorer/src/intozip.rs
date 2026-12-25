@@ -295,7 +295,6 @@ impl PendingPut {
                 shortcut: Box::new(|_| None),
                 replace: None,
                 sub: None,
-                with: None,
             })
             .collect();
         let mut pending =

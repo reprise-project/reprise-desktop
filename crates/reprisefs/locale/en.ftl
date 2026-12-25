@@ -388,15 +388,6 @@ not-replaced-many =
         [one] 1 item has changed since you were asked, so it was not replaced. The new item is beside it under another name
        *[other] { $count } items have changed since you were asked, so they were not replaced. The new items are beside them under other names
     }
-# The same for an item that did not change itself: a photo and the files that go with it (its raw
-# file, its edits) are replaced together or not at all.
-not-replaced-with = { $path } was not replaced, because the folder holds a new or changed file with the name of another file of this photo since you were asked. The new item is beside it as { $name }.
-# Over the paths of the items.
-not-replaced-with-many =
-    { $count ->
-        [one] 1 item was not replaced, because the folder holds a new or changed file with the name of another file of the photo since you were asked. The new item is beside it under another name
-       *[other] { $count } items were not replaced, because the folder holds new or changed files with the names of other files of the photos since you were asked. The new items are beside them under other names
-    }
 # The file at $path was to be replaced, but the Recycle Bin did not take it or the operation was
 # cancelled, and another file took its name meanwhile. $name is the name it has now.
 old-beside-title = Existing File Kept Under Another Name
@@ -407,35 +398,15 @@ old-beside-many =
         [one] 1 existing file is still there, but another file holds its name now. It is beside that one under another name
        *[other] { $count } existing files are still there, but other files hold their names now. They are beside those under other names
     }
-# A photo was moved, but not with every file that belongs to it (its raw file, its edits).
-photo-file-title = Some Files Are Not With Their Photo
-photo-file-stays = { $path } could not go with its photo, so it stays where it was: { $why }
-# Over the paths of the files.
-photo-file-stays-many =
+# A photo or film with files that go with it (a raw file, edits, subtitles). $folder is the folder of
+# the year or month it sorts into.
+photo-stays = { $path } and the files that go with it stay where they are, because the folder { $folder } already has a file with the same name as one of them.
+# Over the paths of the photos and films.
+photo-stays-many =
     { $count ->
-        [one] 1 file could not go with its photo, so it stays where it was: { $why }
-       *[other] { $count } files could not go with their photos, so they stay where they were: { $why }
+        [one] 1 photo or film and the files that go with it stay where they are, because its folder already has a file with the same name as one of them
+       *[other] { $count } photos or films and the files that go with them stay where they are, because the folders for them already have files with the same names
     }
-# $path is the photo itself or a file that belongs to it.
-photo-file-renamed = { $path } was moved, but its name is now { $landed }, not that of the files it belongs with, because a name was taken in the meantime.
-# Over the new paths of the files.
-photo-file-renamed-many =
-    { $count ->
-        [one] 1 file was moved, but its name is no longer that of the files it belongs with, because a name was taken in the meantime
-       *[other] { $count } files were moved, but their names are no longer those of the files they belong with, because names were taken in the meantime
-    }
-# Files of a photo (the photo itself, its raw file, its edits) were skipped as the folder holds the
-# same ones, and its files that were not there yet were moved.
-photo-file-same = { $path } stays where it was, because the folder held a file with the same contents when they were compared. Other files of the photo were moved there.
-# Over the paths of the files.
-photo-file-same-many =
-    { $count ->
-        [one] 1 file stays where it was, because the folder held a file with the same contents when they were compared. Other files of the photo were moved there
-       *[other] { $count } files stay where they were, because the folder held files with the same contents when they were compared. Other files of the photos were moved there
-    }
-# The $why of photo-file-stays where such a file, or the one there, is no longer what was compared
-# when the photo's other files are about to move.
-photo-file-changed = A file of the photo has changed since it was compared
 left-out-move-title = Some Items Stay Where They Were
 left-out-copy-title = Some Items Were Not Copied
 # $items is one line per item, from the left-out-* messages below, or a left-out-*-many line over

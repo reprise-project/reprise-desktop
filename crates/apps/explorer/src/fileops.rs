@@ -13,7 +13,7 @@ use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
 use reprisefs::bincap::{BinLack, DeleteMode};
 use reprisefs::deadline::Gate;
-use reprisefs::jobs::{PutEvent, PutItem, PutJob, With};
+use reprisefs::jobs::{PutEvent, PutItem, PutJob};
 use reprisefs::names;
 use reprisefs::ops::{DropOp, Reason};
 use reprisefs::progress::{self, Look};
@@ -24,7 +24,6 @@ use reprisefs::stillfile;
 use reprisefs::trash::{Arrival, Bins};
 use reprisefs::undo::{Hold, Label, Undoable};
 use reprisekit::controls::copyprogress::Kind;
-use reprisekit::controls::form;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::openwith::{Check, OpenWith, Program, Target};
@@ -237,26 +236,8 @@ impl PendingPut {
             .collect()
     }
 
-    /// Tells the first file that moves of each photo with some skipped of those: the answers of a
-    /// photo's files differ only where the ones there are the same ([`Asker::skip_same`]).
-    fn note_there(&mut self, verdicts: &[Verdict]) {
-        let mut at = 0;
-        while at < self.items.len() {
-            let files = self.items[at + 1..].iter();
-            let unit = at..at + 1 + files.take_while(|it| it.goes_along()).count();
-            at = unit.end;
-            let (skipped, moved): (Vec<_>, Vec<_>) =
-                unit.partition(|&i| verdicts.get(i) == Some(&Verdict::Skip));
-            if let (Some(&first), false) = (moved.first(), skipped.is_empty()) {
-                let there = skipped.iter().map(|&i| self.items[i].src.clone());
-                self.items[first].with = Some(With::There(there.collect()));
-            }
-        }
-    }
-
     /// The batch as answered: skipped items dropped, kept-both ones moved last.
     pub(crate) fn apply(&mut self, verdicts: &[Verdict]) {
-        self.note_there(verdicts);
         let mut v = verdicts.iter();
         let mut folders = std::mem::take(&mut self.folders).into_iter();
         let mut beside = Vec::new();
@@ -1383,7 +1364,6 @@ impl Explorer {
                     }),
                     replace: None,
                     sub: None,
-                    with: None,
                 }
             })
             .collect();
@@ -1425,11 +1405,11 @@ impl Explorer {
         match step {
             Step::Cancelled => Reply::none(),
             Step::Ask { .. } if waits => self.raise(Dialog::Paste(Box::new((pending, asker)))),
-            Step::Ask { clash, .. } => {
-                let files: Vec<_> =
-                    (asker.asked().into_iter()).map(|at| (at.0, pending.files(&at))).collect();
+            Step::Ask { index, clash, inside } => {
+                let at = (index, inside);
+                let [src, dest] = pending.files(&at);
                 let held = pending.zip().cloned();
-                let ask = Asking { pending, asker, focus: None };
+                let ask = Asking { pending, asker, at, focus: None };
                 let read = move || {
                     let is_12h = reprisefs::locale::is_12h();
                     let existing = |path: PathBuf| match &held {
@@ -1450,14 +1430,7 @@ impl Explorer {
                         }
                         None => ReadSide::of(path, is_12h),
                     };
-                    (clash == Clash::File).then(|| AskedFiles {
-                        alike: replace::alike(&files),
-                        sides: (files.into_iter())
-                            .map(|(i, [src, dest])| {
-                                (i, [existing(dest), ReadSide::of(src, is_12h)])
-                            })
-                            .collect(),
-                    })
+                    (clash == Clash::File).then(|| [existing(dest), ReadSide::of(src, is_12h)])
                 };
                 match self.read_job(ctx, read) {
                     Ok(read) => self.open_replace(ask, read, ctx),
@@ -1494,18 +1467,11 @@ impl Explorer {
         }
     }
 
-    /// Raises the replace prompt for `ask` on its files as `read`, None for a folder's.
-    fn open_replace(&mut self, ask: Asking, read: Option<AskedFiles>, ctx: &mut Ctx) -> Reply {
-        let Asking { pending, mut asker, focus } = ask;
-        let mut sides = Vec::new();
-        if let Some(read) = read {
-            asker.compared(read.alike);
-            sides = read.sides;
-        }
-        let Step::Ask { index, inside, .. } = asker.step() else {
-            return self.ask_replace(pending, asker, ctx);
-        };
-        let sides = (sides.into_iter()).find_map(|(i, sides)| (i == index).then_some(sides));
+    /// Raises the replace prompt for `ask` on its two files as read, None for a folder's.
+    fn open_replace(&mut self, ask: Asking, sides: Option<[ReadSide; 2]>, ctx: &mut Ctx) -> Reply {
+        let Asking { pending, asker, at, focus } = ask;
+        let [_, dest] = pending.files(&at);
+        let (index, inside) = at;
         let folder = match inside.as_deref() {
             Some(under) => Some(replace::merge_folder(&pending.landing(index), under)),
             None => match &pending {
@@ -1515,16 +1481,6 @@ impl Explorer {
             },
         };
         let cancels = pending.cancels(inside.is_some());
-        let [_, dest] = pending.files(&(index, inside));
-        let (count, taken) = asker.others();
-        let (differ, unread) = asker.others_differing();
-        let differ = differ.into_iter();
-        let others = replacebox::Others {
-            count,
-            taken,
-            differ: differ.map(|i| file_label(&pending.landing(i))).collect(),
-            unread,
-        };
         let side = |s: ReadSide, ex: &Self, ctx: &mut Ctx| {
             let pick = crate::icons::file_pick(&ex.globs, &s.path, s.is_dir);
             let icon = IconSlot::new(&mut ctx.icons, pick, 32);
@@ -1565,7 +1521,6 @@ impl Explorer {
             folder,
             subject,
             icon: icon.icon(),
-            others,
             for_all: asker.repeats().then_some(false),
             skip_same,
             comparing: None,
@@ -1616,14 +1571,9 @@ impl Explorer {
         let Some(Dialog::Reading(r)) = self.take_up() else {
             return None;
         };
-        let (mut ask, ..) = *r;
+        let (ask, ..) = *r;
         if unasked {
             return Some(self.ask_replace(ask.pending, ask.asker, ctx));
-        }
-        if ask.asker.others().0 > 0 {
-            // The box comes up by itself once a photo's files are compared: an Enter typed before it
-            // is seen must not be its Yes.
-            ask.focus = Some(form::CANCEL);
         }
         Some(self.open_replace(ask, read, ctx))
     }
@@ -1702,14 +1652,8 @@ impl Explorer {
                 }
                 match &ev {
                     PutEvent::Unfinished { paths } => amiss.unfinished(paths),
-                    PutEvent::Beside { path, name, changed } => amiss.beside(path, name, *changed),
+                    PutEvent::Beside { path, name } => amiss.beside(path, name),
                     PutEvent::OldBeside { path, name } => amiss.old_beside(path, name),
-                    PutEvent::Apart { index, how } => {
-                        if let Some((src, ..)) = u.items.get(*index) {
-                            amiss.apart(src, &u.dir, how);
-                        }
-                    }
-                    PutEvent::StaysSame { src } => amiss.stays_same(src),
                     _ => {}
                 }
                 if let PutEvent::Made { sub, id } = ev {
@@ -1878,14 +1822,8 @@ impl Explorer {
                 PutEvent::Unflushed { error } => {
                     put.failed.get_or_insert(put.op.unflushed(&error));
                 }
-                PutEvent::Beside { path, name, changed } => {
-                    put.left_out.beside(&path, &name, changed)
-                }
+                PutEvent::Beside { path, name } => put.left_out.beside(&path, &name),
                 PutEvent::OldBeside { path, name } => put.left_out.old_beside(&path, &name),
-                PutEvent::Apart { index, how } => {
-                    put.left_out.apart(&put.items[index].0, &put.dir, &how);
-                }
-                PutEvent::StaysSame { src } => put.left_out.stays_same(&src),
                 PutEvent::Differs { src } => put.left_out.differs(&src),
                 PutEvent::Unchecked => {
                     put.failed.get_or_insert(DropOp::unchecked());
@@ -3683,19 +3621,14 @@ pub(crate) struct Clashing {
 }
 
 /// A replace prompt whose sides are still being read, and when the read gives up.
-pub(crate) type ReadingSides = (Asking, repriseapp::listjob::Job<Option<AskedFiles>>, Deadline);
-
-/// The files a question may be about ([`Asker::asked`]), read off the loop: by item its two sides,
-/// and what comparing them found ([`Asker::compared`]).
-pub(crate) struct AskedFiles {
-    alike: std::collections::BTreeMap<usize, bool>,
-    sides: Vec<(usize, [ReadSide; 2])>,
-}
+pub(crate) type ReadingSides = (Asking, repriseapp::listjob::Job<Option<[ReadSide; 2]>>, Deadline);
 
 /// A replace prompt waiting on its sides: the batch and its asker.
 pub(crate) struct Asking {
     pending: Pending,
     asker: Asker,
+    /// The item or the file in it that the prompt is about.
+    at: replace::FileAt,
     /// What has the focus once the prompt is up, in place of Yes.
     pub(crate) focus: Option<&'static str>,
 }
