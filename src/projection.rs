@@ -3,18 +3,12 @@
 //! saved as the connected set's layout. A side-by-side arrangement is saved before it is left, so
 //! the copy or Only saved over it keeps it to extend back to.
 
-use std::time::Duration;
-
 use repriseconf::projection::{self, Home, Mode, Projection, Screen};
 use smithay::utils::Transform;
 
 use crate::backend::HeadState;
 use crate::compositor::State;
 use crate::output::HeadRequest;
-
-/// How long a pick waits for modes to settle before it is dropped.
-const SETTLE_TRIES: u32 = 40;
-const SETTLE_STEP: Duration = Duration::from_millis(50);
 
 fn screen(h: &HeadState, home: Home) -> Screen {
     let o = &h.output;
@@ -80,25 +74,16 @@ impl State {
         self.save_layout();
     }
 
-    /// Run `p` on the connected monitors and save the result as their layout; a pick of what they
-    /// show already changes at most what the closed lid's panel does as it opens (`keep_only`).
+    /// Run `p` on the connected monitors and save the result as their layout. While modes settle
+    /// the last pick waits (`outputmgmt::release_held`).
     pub fn project(&mut self, p: Projection) {
-        self.project_when_settled(p, SETTLE_TRIES);
-    }
-
-    fn project_when_settled(&mut self, p: Projection, tries: u32) {
         if !crate::backend::session_active(self) {
             log::info!("display switcher: the session is off its seat, {p:?} is dropped");
             return;
         }
-        if !crate::backend::modes_settle(self) {
-            if tries == 0 {
-                log::warn!("display switcher: displays busy, {p:?} is dropped");
-                return;
-            }
-            crate::timers::once(&self.handle, SETTLE_STEP, move |state| {
-                state.project_when_settled(p, tries - 1)
-            });
+        let settle = crate::backend::modes_settle(self);
+        self.outputs_mgmt.pick = (!settle).then_some(p);
+        if !settle {
             return;
         }
         let heads = crate::backend::heads(self);
@@ -177,6 +162,18 @@ mod tests {
         assert_eq!(h.state.projection().0, Projection::Duplicate);
         assert_eq!(b.current_location(), a.current_location());
         assert_eq!(saved_places(&h), [(0, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn the_last_pick_made_while_modes_settle_runs_once_they_have() {
+        let (mut h, _, _) = pair((1920, 1080));
+        h.state.test_modes = crate::backend::fake::Modes::Busy;
+        project(&mut h, Projection::Only(0));
+        project(&mut h, Projection::Duplicate);
+        assert_eq!(h.state.projection().0, Projection::Extend);
+        crate::backend::fake::idle(&mut h.state);
+        assert_eq!(h.state.projection().0, Projection::Duplicate);
+        assert!(!h.state.outputs_mgmt.holds());
     }
 
     #[test]

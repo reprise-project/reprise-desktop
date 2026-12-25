@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use repriseconf::projection::Projection;
 use smithay::{
     reexports::{
         wayland_protocols_wlr::output_management::v1::server::{
@@ -97,6 +98,8 @@ pub struct OutputMgmt {
     heads: Vec<HeadState>,
     /// Applies waiting for modes to settle, answered by `release_held`.
     held: Vec<Pending>,
+    /// The display switcher's, waiting as `held` does (`State::project`).
+    pub pick: Option<Projection>,
     pub trial: crate::outputtrial::Trials,
 }
 
@@ -121,6 +124,7 @@ impl OutputMgmt {
             clients: HashMap::new(),
             heads: Vec::new(),
             held: Vec::new(),
+            pick: None,
             trial: crate::outputtrial::Trials::default(),
         }
     }
@@ -140,9 +144,9 @@ impl OutputMgmt {
         (self.clients.values()).any(|d| d.confs.get(conf).is_some_and(|c| !matches!(c, Conf::Used)))
     }
 
-    /// Whether an apply or a trial's put back waits for modes to settle.
+    /// Whether an apply, a pick or a trial's put back waits for modes to settle.
     pub fn holds(&self) -> bool {
-        !self.held.is_empty() || self.trial.waits()
+        !self.held.is_empty() || self.pick.is_some() || self.trial.waits()
     }
 
     /// Tells every client what changed from `self.heads` to `new`; configurations still being built
@@ -434,6 +438,9 @@ pub fn release_held(state: &mut State) {
             Some(w) => w.wait(p),
             None => answer(state, p),
         }
+    }
+    if let Some(p) = state.outputs_mgmt.pick.take() {
+        state.project(p);
     }
 }
 
