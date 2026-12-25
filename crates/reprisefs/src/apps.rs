@@ -1576,9 +1576,8 @@ pub fn open_with_in(
     tree: &MimeTree,
     mime: &str,
     default: Option<usize>,
-    removed: &dyn Fn(&DesktopId) -> bool,
 ) -> Vec<usize> {
-    let (mut picks, _, default) = chooser_groups_in(apps, tree, Some(mime), default, removed);
+    let (mut picks, _, default) = chooser_groups_in(apps, tree, Some(mime), default);
     if let Some(d) = default {
         picks.retain(|&i| i != d);
         picks.insert(0, d);
@@ -1697,23 +1696,14 @@ pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
     }
 }
 
-/// The pick a list of `picks` (indices into `apps`) shows `apps[i]` as: for a program no list shows
-/// (a `NoDisplay` default) its twin, the first listable pick of its name not `removed` (taken off
-/// the type by a mime-apps list); else `i`. Callers pass `picks` in [`sort_listed`]'s order, those
-/// declaring the type first, so every list picks the same twin.
-pub fn listed_as(
-    apps: &[AppEntry],
-    picks: &[usize],
-    i: usize,
-    removed: &dyn Fn(&DesktopId) -> bool,
-) -> usize {
+/// For a program no list shows (a `NoDisplay` default) the first listable pick of its name, else
+/// `i`. `picks` come in [`sort_listed`]'s order, so that every list takes the same one.
+pub fn listed_as(apps: &[AppEntry], picks: &[usize], i: usize) -> usize {
     if listable(&apps[i]) {
         return i;
     }
     let name = &apps[i].name;
-    (picks.iter().copied())
-        .find(|&j| listable(&apps[j]) && apps[j].name == *name && !removed(&apps[j].id))
-        .unwrap_or(i)
+    (picks.iter().copied()).find(|&j| listable(&apps[j]) && apps[j].name == *name).unwrap_or(i)
 }
 
 /// A list's row for a program the list gives no row of its own ([`listed_as`]). Picking the row
@@ -1800,9 +1790,8 @@ pub fn chooser_groups(
     apps: &[AppEntry],
     mime: Option<&str>,
     default: Option<usize>,
-    removed: &dyn Fn(&DesktopId) -> bool,
 ) -> (Vec<usize>, Vec<usize>, Option<usize>) {
-    chooser_groups_in(apps, &MimeTree::shared(), mime, default, removed)
+    chooser_groups_in(apps, &MimeTree::shared(), mime, default)
 }
 
 /// The Open With chooser's two groups, each in [`sort_listed`]'s order, and the pick that stands
@@ -1814,7 +1803,6 @@ pub fn chooser_groups_in(
     tree: &MimeTree,
     mime: Option<&str>,
     default: Option<usize>,
-    removed: &dyn Fn(&DesktopId) -> bool,
 ) -> (Vec<usize>, Vec<usize>, Option<usize>) {
     let by_name = |v: &mut Vec<usize>| sort_listed(apps, v);
     let mut recommended: Vec<usize> = mime.map(|m| declares_in(apps, tree, m)).unwrap_or_default();
@@ -1824,7 +1812,7 @@ pub fn chooser_groups_in(
         by_name(v);
     }
     let listed: Vec<usize> = (recommended.iter().chain(&related).chain(&shown)).copied().collect();
-    let default = default.map(|d| listed_as(apps, &listed, d, removed));
+    let default = default.map(|d| listed_as(apps, &listed, d));
     if let Some(d) =
         default.filter(|d| mime.is_some() && !recommended.contains(d) && !related.contains(d))
     {

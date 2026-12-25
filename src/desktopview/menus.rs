@@ -601,8 +601,7 @@ impl State {
         let lists = self.mime_lists.get();
         let index = &self.app_index;
         let default = lists.default_app(&mime, index);
-        let removed = |id: &apps::DesktopId| lists.removed(&mime, id);
-        let picks = apps::open_with_in(index, &lists.tree(), &mime, default, &removed);
+        let picks = apps::open_with_in(index, &lists.tree(), &mime, default);
         let names = apps::shown_names(index, &picks);
         (picks.iter().zip(names)).map(|(&i, name)| (index[i].id.clone(), name)).collect()
     }

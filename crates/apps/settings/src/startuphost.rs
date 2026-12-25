@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// The entries the Start menu shows, each with its desktop entry's file.
 pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
     let (apps, files) = reprisefs::apps::scan_files(dirs);
-    let (_, others, _) = reprisefs::apps::chooser_groups(&apps, None, None, &|_| false);
+    let (_, others, _) = reprisefs::apps::chooser_groups(&apps, None, None);
     (others.into_iter())
         .filter_map(|i| {
             let a = &apps[i];

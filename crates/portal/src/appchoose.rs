@@ -8,7 +8,7 @@ use repriseapp::keys::armed;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{App, Ctx, Event, Reply, Waker, WinId};
 use reprisebus::asker::Asker;
-use reprisefs::apps::{AppEntry, DesktopId};
+use reprisefs::apps::{AppEntry, DesktopId, listed_as};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::Arm;
 use reprisekit::controls::grouplist;
@@ -64,12 +64,6 @@ pub fn group(
 fn entry_of(apps: &[AppEntry], id: &str) -> Option<usize> {
     let full = DesktopId::named(id)?;
     apps.iter().position(|a| a.id == full)
-}
-
-/// [`reprisefs::apps::listed_as`] among the caller's choices: GIO's programs for the type, which
-/// leave out those a mime-apps list removes.
-fn listed_as(apps: &[AppEntry], picks: &[usize], i: usize) -> usize {
-    reprisefs::apps::listed_as(apps, picks, i, &|_| false)
 }
 
 fn picks(choices: &[String], apps: &[AppEntry]) -> Vec<usize> {

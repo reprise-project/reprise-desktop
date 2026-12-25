@@ -2849,9 +2849,7 @@ impl Explorer {
             Some(m) => {
                 let d = self.defaults(ctx);
                 let default = d.default_app(&m, &self.app_index);
-                let at = d.default_type(&m, &self.app_index);
-                let removed = |id: &reprisefs::apps::DesktopId| d.removed(&at, id);
-                reprisefs::apps::open_with_in(&self.app_index, &d.tree(), &m, default, &removed)
+                reprisefs::apps::open_with_in(&self.app_index, &d.tree(), &m, default)
             }
             None => Vec::new(),
         };
@@ -3070,16 +3068,8 @@ impl Explorer {
         let d = self.defaults(ctx);
         let apps = &self.app_index;
         let program_default = seen.as_deref().and_then(|m| d.default_app(m, apps));
-        let at = seen.as_deref().map(|m| d.default_type(m, apps));
-        let removed =
-            |id: &reprisefs::apps::DesktopId| at.as_ref().is_some_and(|m| d.removed(m, id));
-        let (recommended, others, default) = reprisefs::apps::chooser_groups_in(
-            apps,
-            &d.tree(),
-            seen.as_deref(),
-            program_default,
-            &removed,
-        );
+        let (recommended, others, default) =
+            reprisefs::apps::chooser_groups_in(apps, &d.tree(), seen.as_deref(), program_default);
         let stand_in = reprisefs::apps::StandIn::new(apps, program_default, default);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
         let names: std::collections::HashMap<usize, String> =
