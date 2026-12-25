@@ -26,10 +26,8 @@ fn premultiplied(px: &[u8; 4]) -> u32 {
     premultiply((px[3] as u32) << 24 | (px[0] as u32) << 16 | (px[1] as u32) << 8 | px[2] as u32)
 }
 
-/// A PNG decoded straight into the size `size(width, height)` picks (never larger than the PNG),
-/// the same box average as [`Canvas::resample_box`], holding only one output row's source rows. A
-/// large interlaced one reads only the Adam7 passes that fill that size, refused when their picture
-/// passes [`MAX_ICON_DIMENSION`] a side.
+/// [`Canvas::resample_box`] of a PNG at `size(width, height)`, never larger, holding one output
+/// row's source rows. An interlaced one decodes whole, up to [`MAX_ICON_DIMENSION`] a side.
 pub fn png_to_canvas_resampled(
     bytes: &[u8],
     max_side: u32,
@@ -45,11 +43,8 @@ pub fn png_to_canvas_resampled(
     let (w, h) = size(sw, sh);
     let (w, h) = (w.clamp(1, sw), h.clamp(1, sh));
     if reader.info().interlaced {
-        if sw.max(sh) > MAX_ICON_DIMENSION {
-            return adam7_resampled(&mut reader, (sw, sh), (w, h));
-        }
         drop(reader);
-        return Ok(png_to_canvas(bytes, max_side)?.resample_box(w, h));
+        return Ok(png_to_canvas(bytes, max_side.min(MAX_ICON_DIMENSION))?.resample_box(w, h));
     }
     let (color, _) = reader.output_color_type();
     let mut out = Canvas::new(w, h);
@@ -81,65 +76,6 @@ pub fn png_to_canvas_resampled(
         }
     }
     Ok(out)
-}
-
-/// Per pass, in the order its rows are stored: column step and offset, row step and offset.
-pub const ADAM7: [(u32, u32, u32, u32); 7] = [
-    (8, 0, 8, 0),
-    (8, 4, 8, 0),
-    (4, 0, 8, 4),
-    (4, 2, 4, 0),
-    (2, 0, 4, 2),
-    (2, 1, 2, 0),
-    (1, 0, 2, 1),
-];
-
-/// Column and row steps of the grid the passes up to each one fill.
-const ADAM7_GRID: [(u32, u32); 7] = [(8, 8), (4, 8), (4, 4), (2, 4), (2, 2), (1, 2), (1, 1)];
-
-/// From the grid of its first passes that is at least `w` x `h`; the rest is never read.
-fn adam7_resampled<R: std::io::BufRead + std::io::Seek>(
-    reader: &mut png::Reader<R>,
-    (sw, sh): (u32, u32),
-    (w, h): (u32, u32),
-) -> Result<Canvas, String> {
-    let last = (ADAM7_GRID.iter())
-        .position(|&(gx, gy)| sw.div_ceil(gx) >= w && sh.div_ceil(gy) >= h)
-        .unwrap_or(ADAM7_GRID.len() - 1);
-    let (gx, gy) = ADAM7_GRID[last];
-    let (gw, gh) = (sw.div_ceil(gx), sh.div_ceil(gy));
-    if gw.max(gh) > MAX_ICON_DIMENSION {
-        return Err(format!("refusing {gw}x{gh} of an interlaced png"));
-    }
-    let (color, _) = reader.output_color_type();
-    let mut grid = Canvas::new(gw, gh);
-    for (pass, &(xs, xo, ys, yo)) in ADAM7[..=last].iter().enumerate() {
-        let samples = sw.saturating_sub(xo).div_ceil(xs);
-        if samples == 0 {
-            continue;
-        }
-        for line in 0..sh.saturating_sub(yo).div_ceil(ys) {
-            let row = reader
-                .next_interlaced_row()
-                .map_err(|e| format!("png data: {e}"))?
-                .ok_or("png data shorter than its header")?;
-            let expected = png::Adam7Info::new(pass as u8 + 1, line, sw);
-            if !matches!(row.interlace(), png::InterlaceInfo::Adam7(i) if *i == expected) {
-                return Err("png rows out of Adam7 order".into());
-            }
-            let rgba = png_rgba(row.data(), color).ok_or("unsupported png color type")?;
-            let row = rgba.as_chunks::<4>().0;
-            if row.len() < samples as usize {
-                return Err("png row shorter than its header".into());
-            }
-            let at = ((yo + line * ys) / gy * gw) as usize;
-            for (i, px) in row[..samples as usize].iter().enumerate() {
-                let x = xo + i as u32 * xs;
-                grid.pixels[at + (x / gx) as usize] = premultiplied(px);
-            }
-        }
-    }
-    Ok(grid.resample_box(w, h))
 }
 
 /// Refuses a side past `max_side`.

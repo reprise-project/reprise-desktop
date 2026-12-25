@@ -954,86 +954,20 @@ fn a_resampled_png_decode_is_the_box_average_of_the_whole_picture() {
     }
 }
 
-#[path = "interlaced_png.rs"]
-mod interlaced_png;
-use interlaced_png::interlaced_png;
-
-/// The channels ramp across the picture, the alpha down it.
-fn ramp(w: u32, h: u32) -> Vec<u8> {
-    (0..w * h)
-        .flat_map(|i| {
-            let (x, y) = (i % w, i / w);
-            [
-                (x * 255 / w) as u8,
-                (y * 255 / h) as u8,
-                ((x + y) * 255 / (w + h)) as u8,
-                255 - (y * 128 / h) as u8,
-            ]
-        })
-        .collect()
-}
-
-fn rgba_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header().unwrap();
-    writer.write_image_data(rgba).unwrap();
-    writer.finish().unwrap();
-    out
-}
-
-fn channel_gap(a: &Canvas, b: &Canvas) -> u32 {
-    assert_eq!((a.width, a.height), (b.width, b.height));
-    (a.pixels.iter().zip(&b.pixels))
-        .flat_map(|(p, q)| {
-            (0..4).map(move |i| ((p >> (i * 8)) & 0xFF).abs_diff((q >> (i * 8)) & 0xFF))
-        })
-        .max()
-        .unwrap_or(0)
-}
-
 #[test]
-fn an_interlaced_png_over_1024_px_fits_close_to_the_box_average_of_its_whole_picture() {
-    for ((w, h), fit) in
-        [((2048, 1536), (32, 24)), ((2050, 1539), (40, 30)), ((1100, 1100), (500, 500))]
-    {
-        let rgba = ramp(w, h);
-        let got = png_to_canvas_resampled(&interlaced_png(w, h, 4, &rgba), 4096, |_, _| fit)
-            .unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
-        let whole = png_to_canvas_resampled(&rgba_png(w, h, &rgba), 4096, |_, _| fit).unwrap();
-        let gap = channel_gap(&got, &whole);
-        assert!(
-            gap <= 3,
-            "{w}x{h} at {fit:?}: every channel within 3 of the box average, got {gap}"
-        );
-    }
-}
-
-#[test]
-fn an_interlaced_png_whose_needed_passes_pass_1024_px_is_refused() {
-    let png = interlaced_png(1100, 1100, 4, &ramp(1100, 1100));
-    assert_eq!(
-        png_to_canvas_resampled(&png, 4096, |_, _| (700, 700)).unwrap_err(),
-        "refusing 1100x1100 of an interlaced png"
-    );
-}
-
-#[test]
-fn an_interlaced_png_up_to_1024_px_keeps_its_whole_decode() {
-    let (w, h) = (1024u32, 768u32);
-    // Neighbours differ, so a picture from fewer passes would not match.
-    let rgba: Vec<u8> = (0..w * h)
-        .flat_map(|i| {
-            let v = i.wrapping_mul(2_654_435_761) >> 8;
-            [v as u8, (v >> 8) as u8, (v >> 16) as u8, 255 - (i % 7) as u8 * 30]
-        })
-        .collect();
-    let png = interlaced_png(w, h, 4, &rgba);
-    let got = png_to_canvas_resampled(&png, 4096, |_, _| (40, 30)).unwrap();
-    let whole = png_to_canvas(&png, 1024).unwrap().resample_box(40, 30);
-    assert!(got.pixels == whole.pixels, "the whole picture's box average");
+fn an_interlaced_png_decodes_whole_and_is_refused_past_1024_px() {
+    // 3x3 greys from 10 to 90, in rows of 10, 20, 30.
+    let mut png = *b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x03\0\0\0\x03\x08\0\0\0\x01\x04\x44\xda\
+        \xf5\0\0\0\x17IDAT\x78\xda\x63\xe0\x62\x90\x63\x70\x8b\x62\x10\x61\x08\x60\xd0\x30\xb2\x01\
+        \0\x0b\x1d\x01\xc3\xf1\xe7\xf5\xcf\0\0\0\0IEND\xaeB\x60\x82";
+    let got = png_to_canvas_resampled(&png, 4096, |w, h| (w, h)).unwrap();
+    let greys: Vec<u32> = (1..=9).map(|n| 0xFF00_0000 | (n * 10 * 0x01_0101)).collect();
+    assert_eq!(got.pixels, greys);
+    png[16..20].copy_from_slice(&1025u32.to_be_bytes());
+    let crc = crc32(&png[12..29]);
+    png[29..33].copy_from_slice(&crc.to_be_bytes());
+    let refused = png_to_canvas_resampled(&png, 4096, |w, h| (w, h));
+    assert_eq!(refused.unwrap_err(), "refusing a 1025x3 png");
 }
 
 #[test]

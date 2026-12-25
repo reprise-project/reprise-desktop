@@ -12,7 +12,7 @@ mod tests;
 pub use cache::{IconCache, bare_name, grown_icon, load_icon, reads_home};
 pub(crate) use decode::png_rgba;
 pub use decode::{
-    ADAM7, MAX_ICON_BYTES, MAX_ICON_DIMENSION, SvgDecoder, SvgDrawn, canvas_from_rgba, decode,
+    MAX_ICON_BYTES, MAX_ICON_DIMENSION, SvgDecoder, SvgDrawn, canvas_from_rgba, decode,
     decode_bytes, decode_bytes_at, decode_file, is_icon_file, png_to_canvas,
     png_to_canvas_resampled, set_svg_decoder,
 };
