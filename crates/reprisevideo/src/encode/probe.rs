@@ -20,9 +20,9 @@ use repriseconf::remote::{EncoderChoice, Quality};
 use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wayland_client as wl;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -332,51 +332,14 @@ impl Found {
     }
 }
 
-/// Backends that are not there report errors. Calls may overlap across threads, a probe thread
-/// outliving the call that started it.
+/// Backends that are not there report errors.
 pub(crate) fn quietly<T>(f: impl FnOnce() -> T) -> T {
     use ffmpeg::util::log;
-    struct Leave;
-    impl Drop for Leave {
-        fn drop(&mut self) {
-            let mut hush = HUSH.lock().unwrap();
-            if let Some(level) = hush.leave() {
-                log::set_level(level);
-            }
-        }
-    }
-    let mut hush = HUSH.lock().unwrap();
-    hush.enter(log::get_level().unwrap_or(log::Level::Error));
+    let level = log::get_level().unwrap_or(log::Level::Error);
     log::set_level(log::Level::Quiet);
-    drop(hush);
-    let _leave = Leave;
-    f()
-}
-
-static HUSH: Mutex<Hush> = Mutex::new(Hush { callers: 0, level: None });
-
-/// The callers in [`quietly`], and the log level the first found, which the last gives back.
-struct Hush {
-    callers: usize,
-    level: Option<ffmpeg::util::log::Level>,
-}
-
-impl Hush {
-    fn enter(&mut self, level: ffmpeg::util::log::Level) {
-        if self.callers == 0 {
-            self.level = Some(level);
-        }
-        self.callers += 1;
-    }
-
-    /// The level to give back once the last caller is done.
-    fn leave(&mut self) -> Option<ffmpeg::util::log::Level> {
-        self.callers -= 1;
-        match self.callers {
-            0 => self.level.take(),
-            _ => None,
-        }
-    }
+    let done = f();
+    log::set_level(level);
+    done
 }
 
 /// Remote Desktop's test: its own H.264 encoder, with its low-latency options, codes the test
@@ -538,10 +501,8 @@ pub fn modifiers(backend: Backend, device: &Path) -> Vec<u64> {
         }
     }
     let mut painter = Painter::new(device);
-    quietly(|| {
-        mappable(&candidates, |format, modifier| {
-            converts(&devices, &gbm, &mut painter, format, modifier).is_ok()
-        })
+    mappable(&candidates, |format, modifier| {
+        converts(&devices, &gbm, &mut painter, format, modifier).is_ok()
     })
 }
 
@@ -964,6 +925,7 @@ fn in_formats(blob: &[u8], formats: &[u32]) -> Vec<u64> {
 mod tests {
     use super::*;
     use crate::testgpu::{Need, lacks};
+    use std::sync::Mutex;
 
     const Y_TILED: u64 = 0x0100_0000_0000_0002;
     const CCS: u64 = 0x0100_0000_0000_0006;
@@ -1129,18 +1091,6 @@ mod tests {
         assert!(got.contains(&(Codec::H264, Backend::Nvenc)), "{got:?}");
         assert!(!got.contains(&(Codec::H265, Backend::Nvenc)), "{got:?}");
         assert!(got.contains(&(Codec::H265, Backend::Vulkan)), "{got:?}");
-    }
-
-    #[test]
-    fn the_log_level_comes_back_after_the_last_quiet_caller() {
-        use ffmpeg::util::log::Level;
-        let mut hush = Hush { callers: 0, level: None };
-        hush.enter(Level::Error);
-        hush.enter(Level::Quiet);
-        assert_eq!(hush.leave(), None, "the probe returned; a late thread still runs");
-        assert_eq!(hush.leave(), Some(Level::Error));
-        hush.enter(Level::Warning);
-        assert_eq!(hush.leave(), Some(Level::Warning));
     }
 
     #[test]
