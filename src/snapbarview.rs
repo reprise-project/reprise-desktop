@@ -43,8 +43,6 @@ struct Bar {
     drawn: Option<Option<Zone>>,
     /// So a settled bar is not placed again every frame.
     placed: Option<Rect>,
-    /// For the shown and hidden log lines.
-    visible: bool,
     tree: TreeId,
     glass_tree: TreeId,
     glass: Backdrop,
@@ -57,25 +55,12 @@ struct Bar {
 /// which the caller outlines instead of any drop.
 pub fn motion(state: &mut State, w: WindowId, x: f64, y: f64) -> Option<Rect> {
     let snapping = &state.config.window_snapping;
-    let off = if !snapping.enabled {
-        Some("window_snapping off")
-    } else if !snapping.bar {
-        Some("window_snapping bar off")
-    } else if !matches!(state.interaction, Interaction::Move { window, bar: true, .. } if window == w)
-    {
-        Some("move without bar")
-    } else if !state.win(w).is_some_and(|x| x.snappable()) {
-        Some("window not snappable")
-    } else {
-        None
-    };
+    let on = snapping.enabled
+        && snapping.bar
+        && matches!(state.interaction, Interaction::Move { window, bar: true, .. } if window == w)
+        && state.win(w).is_some_and(|x| x.snappable());
     let (px, py) = (x.floor() as i32, y.floor() as i32);
-    let out = state.output_exactly_at(x, y).filter(|_| off.is_none());
-    match (off, &out) {
-        (Some(why), _) => log::debug!("motion {w:?} at {px},{py}: {why}"),
-        (None, None) => log::debug!("motion {w:?} at {px},{py}: no output there"),
-        _ => {}
-    }
+    let out = state.output_exactly_at(x, y).filter(|_| on);
     let now = Instant::now();
     if (state.snap_bar.shown.as_ref())
         .is_some_and(|b| b.window != w || Some(&b.output) != out.as_ref())
@@ -86,27 +71,12 @@ pub fn motion(state: &mut State, w: WindowId, x: f64, y: f64) -> Option<Rect> {
     if state.snap_bar.shown.is_none() {
         let work = state.usable_area(Some(&out));
         if !snapbar::wanted(work, py) {
-            log::debug!(
-                "motion {w:?} at {px},{py} on {} usable {}: below the top third",
-                out.name(),
-                area(work)
-            );
             return None;
         }
         create(state, w, &out, now);
     }
-    let Some(b) = state.snap_bar.shown.as_mut() else {
-        log::debug!("motion {w:?} at {px},{py} on {}: no bar", out.name());
-        return None;
-    };
-    let moved = b.model.motion(px, py, now);
-    log::debug!(
-        "motion {w:?} at {px},{py} on {} usable {}: {:?}{}",
-        out.name(),
-        area(b.work),
-        b.model.stage(),
-        if moved { " (changed)" } else { "" }
-    );
+    let b = state.snap_bar.shown.as_mut()?;
+    b.model.motion(px, py, now);
     let r = b.model.rect(now);
     b.live = b.model.live(now);
     let hot = b.live.then(|| b.layout.hit(px - r.x, py - r.y)).flatten();
@@ -170,7 +140,6 @@ fn leave(state: &mut State, now: Instant) {
     let Some(mut b) = state.snap_bar.shown.take() else {
         return;
     };
-    log::debug!("bar on {} leaves", b.output.name());
     if !state.scene.outputs().contains(&b.output) {
         state.destroy_redrawn(b.tree);
         return;
@@ -202,9 +171,7 @@ pub fn end(state: &mut State) {
         return;
     }
     b.hot = None;
-    if b.model.end(Instant::now()) {
-        log::debug!("bar on {} ends", out.name());
-    }
+    b.model.end(Instant::now());
     place(state);
     crate::backend::schedule(state, &out);
 }
@@ -274,7 +241,6 @@ pub fn forget_window(state: &mut State, w: WindowId) {
 fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
     let work = state.usable_area(Some(out));
     if work.width <= 0 || work.height <= 0 {
-        log::debug!("no bar on {}: usable area {} is empty", out.name(), area(work));
         return;
     }
     let (picks, specs): (Vec<PickCell>, Vec<CellSpec>) = cells_for(state, w, out, work, true);
@@ -289,14 +255,6 @@ fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
     let glass_tree = scene.tree_create(tree);
     let buffer = scene.buffer_create(tree);
     scene.set_input(buffer, Input::Passthrough);
-    log::debug!(
-        "bar created on {} usable {}, {} layouts, row {}x{}",
-        out.name(),
-        area(work),
-        picks.len(),
-        layout.width,
-        layout.height
-    );
     let mut model = SnapBar::new(work, (layout.width, layout.height), now);
     if state.config.effects.reduce_motion {
         model = model.still();
@@ -314,7 +272,6 @@ fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
         live: false,
         drawn: None,
         placed: None,
-        visible: false,
         tree,
         glass_tree,
         glass: Backdrop::new(&state.glass),
@@ -326,7 +283,6 @@ fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
 fn destroy(state: &mut State) {
     set_thumb(state, false);
     if let Some(b) = state.snap_bar.shown.take() {
-        log::debug!("bar on {} removed", b.output.name());
         state.destroy_redrawn(b.tree);
     }
 }
@@ -349,16 +305,8 @@ fn place_bar(state: &mut State, b: &mut Bar) {
     let visible = r.intersect(&b.work);
     let (tree, buffer, s) = (b.tree, b.buffer, b.scale);
     if visible.is_empty() {
-        if b.visible {
-            b.visible = false;
-            log::debug!("bar on {} hidden", b.output.name());
-        }
         state.scene.set_enabled(tree, false);
         return;
-    }
-    if !b.visible {
-        b.visible = true;
-        log::debug!("bar on {} shown at {}", b.output.name(), area(visible));
     }
     if b.drawn != Some(b.hot) {
         let theme = state.config.theme.scaled(s);
@@ -449,8 +397,4 @@ fn move_thumb(state: &mut State, x: i32, y: i32) {
     let r = Rect::new(x - THUMB_W / 2, y + THUMB_DY, THUMB_W, h);
     let outputs = state.scene.move_on_outputs(tree, r.x, r.y);
     crate::backend::schedule_on(state, &outputs, crate::backend::Ask::Scene);
-}
-
-fn area(r: Rect) -> String {
-    format!("{}x{}+{}+{}", r.width, r.height, r.x, r.y)
 }

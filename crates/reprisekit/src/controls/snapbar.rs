@@ -101,8 +101,8 @@ impl SnapBar {
     }
 
     /// The drag ended: slide out.
-    pub fn end(&mut self, now: Instant) -> bool {
-        self.go(Stage::Hidden, now)
+    pub fn end(&mut self, now: Instant) {
+        self.go(Stage::Hidden, now);
     }
 
     fn go(&mut self, next: Stage, now: Instant) -> bool {

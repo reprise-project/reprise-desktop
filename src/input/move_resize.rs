@@ -46,11 +46,6 @@ impl State {
         let below_top = (self.output_exactly_at(press.0, press.1))
             .is_none_or(|o| press.1.floor() as i32 > self.usable_area(Some(&o)).y);
         let start = MoveStart { rect, maximized, restore, free: free && below_top };
-        log::debug!(
-            target: "reprise::snapbarview",
-            "begin_move {w:?}: bar={bar} (title={title} free={free} buttons_down={})",
-            self.buttons_down
-        );
         // A snapped, maximized or fullscreen window keeps its rect until the cursor leaves the
         // press, so a click leaves it.
         self.stays_restored(w);
