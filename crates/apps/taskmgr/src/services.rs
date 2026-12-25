@@ -274,13 +274,10 @@ pub struct Post {
 }
 
 impl Post {
-    /// False once the receiver is gone.
-    pub fn send(&self, m: Msg) -> bool {
-        let sent = self.tx.send(m).is_ok();
-        if sent {
+    pub fn send(&self, m: Msg) {
+        if self.tx.send(m).is_ok() {
             self.wake.wake();
         }
-        sent
     }
 }
 

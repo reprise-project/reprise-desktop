@@ -781,54 +781,25 @@ fn failed(why: &str) -> zbus::Error {
     zbus::Error::FDO(Box::new(zbus::fdo::Error::Failed(why.into())))
 }
 
-/// Connects again after the bus or the manager goes; ends once the window is gone.
 fn follow_changes(tx: Sender<Cmd>, shown: Arc<Mutex<HashSet<String>>>) {
-    let mut pause = Duration::ZERO;
-    loop {
-        let start = Instant::now();
-        let gone = match reprisebus::session() {
-            Ok(conn) => reprisebus::wait(changes(&conn, &tx, &shown)),
-            Err(e) => {
-                log::info!("no session bus: {e}");
-                false
+    reprisebus::keep_following(reprisebus::session, async |conn, _| {
+        let rules = [
+            On::under(UNITS, PROPERTIES, "PropertiesChanged"),
+            On::signal(PATH, MANAGER, "UnitFilesChanged"),
+            On::signal(PATH, MANAGER, "Reloading"),
+        ];
+        let mut signals = reprisebus::signals(conn, DEST, &rules).await;
+        // The manager sends unit signals only while some client is subscribed.
+        if let Err(e) = call(conn, "Subscribe", &()).await {
+            log::info!("systemd Subscribe: {e}");
+        }
+        let _ = tx.send(Cmd::Refresh);
+        while let Some(Signal::Message(m)) = signals.next().await {
+            if relevant(&m, &lock(&shown)) {
+                let _ = tx.send(Cmd::Refresh);
             }
-        };
-        if gone {
-            return;
         }
-        pause = reprisebus::reconnect_pause(pause, start.elapsed());
-        std::thread::sleep(pause);
-        if tx.send(Cmd::Refresh).is_err() {
-            return;
-        }
-    }
-}
-
-/// True once the receiver is gone.
-async fn changes(conn: &Connection, tx: &Sender<Cmd>, shown: &Mutex<HashSet<String>>) -> bool {
-    let rules = [
-        On::under(UNITS, PROPERTIES, "PropertiesChanged"),
-        On::signal(PATH, MANAGER, "UnitFilesChanged"),
-        On::signal(PATH, MANAGER, "Reloading"),
-    ];
-    let mut signals = reprisebus::signals(conn, DEST, &rules).await;
-    // The manager sends unit signals only while some client is subscribed.
-    if let Err(e) = call(conn, "Subscribe", &()).await {
-        log::info!("systemd Subscribe: {e}");
-    }
-    if tx.send(Cmd::Refresh).is_err() {
-        return true;
-    }
-    while let Some(signal) = signals.next().await {
-        let refresh = match &signal {
-            Signal::OwnerChanged => return false,
-            Signal::Message(m) => relevant(m, &lock(shown)),
-        };
-        if refresh && tx.send(Cmd::Refresh).is_err() {
-            return true;
-        }
-    }
-    false
+    });
 }
 
 fn relevant(m: &Message, shown: &HashSet<String>) -> bool {

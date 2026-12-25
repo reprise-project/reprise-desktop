@@ -59,12 +59,9 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
         return feed.unavailable();
     };
     let Some((name, path, mut store)) = find(&conn).await else {
-        if feed.unavailable_because(format_args!(
+        feed.unavailable_because(format_args!(
             "power-profiles-daemon is not answering; no profiles to show"
-        )) == Run::Closed
-        {
-            return Run::Closed;
-        }
+        ));
         return follow::until_owned(&conn, &DAEMONS.map(|(name, _)| name)).await;
     };
     let on = On::signal(path, PROPERTIES, "PropertiesChanged");
@@ -74,9 +71,7 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
         store = all;
     }
     let owner = reprisebus::name_owner(&conn, name).await.unwrap_or_default();
-    if !feed.send(fold(&store, &owner)) {
-        return Run::Closed;
-    }
+    feed.send(fold(&store, &owner));
     while let Some(signal) = signals.next().await {
         match signal {
             reprisebus::Signal::Message(m) => match Changed::of(&m) {
@@ -92,9 +87,7 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
                 break;
             }
         }
-        if !feed.send(fold(&store, &owner)) {
-            return Run::Closed;
-        }
+        feed.send(fold(&store, &owner));
     }
     Run::Ended { delivered: true }
 }

@@ -1025,10 +1025,7 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
                         }
                     }
                     run = Run::Ended { delivered: true };
-                    if !feed.lock().unwrap().send(store.snapshot()) {
-                        run = Run::Closed;
-                        break;
-                    }
+                    feed.lock().unwrap().send(store.snapshot());
                 }
                 Err(err) => {
                     warn!("{program} output did not parse: {err}");

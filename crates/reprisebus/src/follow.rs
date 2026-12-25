@@ -9,7 +9,7 @@ use futures_util::stream::{SelectAll, StreamExt};
 pub const RETRY_MIN: Duration = Duration::from_secs(2);
 pub const RETRY_MAX: Duration = Duration::from_secs(60);
 
-/// `Closed` (the receiver is gone, or the source said to stop) ends the thread.
+/// `Closed` (the source is not there to follow, or said to stop) ends the thread.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Run {
     Ended {
@@ -34,17 +34,12 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
         Feed { tx, waker: Box::new(waker), last: None, down: false }
     }
 
-    /// False once the receiver is gone.
-    pub fn send(&mut self, value: T) -> bool {
-        if self.last.as_ref() == Some(&value) {
-            return true;
+    pub fn send(&mut self, value: T) {
+        if self.last.as_ref() != Some(&value) {
+            let _ = self.tx.send(value.clone());
+            self.last = Some(value);
+            (self.waker)();
         }
-        if self.tx.send(value.clone()).is_err() {
-            return false;
-        }
-        self.last = Some(value);
-        (self.waker)();
-        true
     }
 
     /// Logs `why` once per outage.
@@ -57,7 +52,8 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
 
     /// Send the default value, for a source that is not there.
     pub fn unavailable(&mut self) -> Run {
-        if self.send(T::default()) { Run::Ended { delivered: false } } else { Run::Closed }
+        self.send(T::default());
+        Run::Ended { delivered: false }
     }
 
     fn outage_starts(&mut self) -> bool {
@@ -162,14 +158,11 @@ mod tests {
         let (tx, rx) = channel();
         let (woke, wakes) = channel();
         let mut feed = Feed::new(tx, move || woke.send(()).unwrap());
-        assert!(feed.send(0));
-        assert!(feed.send(0));
-        assert!(feed.send(7));
+        feed.send(0);
+        feed.send(0);
+        feed.send(7);
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [0, 7]);
         assert_eq!(wakes.try_iter().count(), 2);
-        drop(rx);
-        assert!(!feed.send(1), "the receiver is gone");
-        assert_eq!(feed.unavailable(), Run::Closed);
     }
 
     #[test]

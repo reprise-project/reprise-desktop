@@ -164,22 +164,19 @@ async fn run(feed: &mut Feed<Power>) -> Run {
                 .unavailable_because(format_args!("no system bus ({e}); no battery to show"));
         }
     };
-    let device: String =
-        match conn.call_method(Some(NAME), PATH, Some(NAME), "GetDisplayDevice", &()).await {
-            Ok(reply) => match reply.body().deserialize::<zbus::OwnedObjectPath>() {
-                Ok(p) => p.as_str().to_string(),
-                Err(_) => return feed.unavailable(),
-            },
-            Err(e) => {
-                if feed.unavailable_because(format_args!(
-                    "UPower unavailable ({e}); no battery to show"
-                )) == Run::Closed
-                {
-                    return Run::Closed;
-                }
-                return follow::until_owned(&conn, &[NAME]).await;
-            }
-        };
+    let device: String = match conn
+        .call_method(Some(NAME), PATH, Some(NAME), "GetDisplayDevice", &())
+        .await
+    {
+        Ok(reply) => match reply.body().deserialize::<zbus::OwnedObjectPath>() {
+            Ok(p) => p.as_str().to_string(),
+            Err(_) => return feed.unavailable(),
+        },
+        Err(e) => {
+            feed.unavailable_because(format_args!("UPower unavailable ({e}); no battery to show"));
+            return follow::until_owned(&conn, &[NAME]).await;
+        }
+    };
     let limit = charge::find(&conn).await;
     let battery = limit.as_ref().map(|l| l.device.clone());
     // Only UPower's own broadcasts get through (see `reprisebus::signals`).
@@ -212,9 +209,7 @@ async fn run(feed: &mut Feed<Power>) -> Run {
         ..Store::default()
     };
     store.read_daemon(&conn).await;
-    if !feed.send(store.power()) {
-        return Run::Closed;
-    }
+    feed.send(store.power());
     while let Some(wake) = streams.next().await {
         match wake {
             // The signal carries what moved; only an invalidated key, or
@@ -243,9 +238,7 @@ async fn run(feed: &mut Feed<Power>) -> Run {
                 break;
             }
         }
-        if !feed.send(store.power()) {
-            return Run::Closed;
-        }
+        feed.send(store.power());
     }
     Run::Ended { delivered: true }
 }
@@ -363,12 +356,10 @@ mod tests {
         let (tx, rx) = channel();
         let mut feed = Feed::new(tx, || {});
         let on_battery = Power { on_battery: true, ..Power::default() };
-        assert!(feed.send(Power::default()));
-        assert!(feed.send(Power::default()));
-        assert!(feed.send(on_battery.clone()));
+        feed.send(Power::default());
+        feed.send(Power::default());
+        feed.send(on_battery.clone());
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [Power::default(), on_battery]);
-        drop(rx);
-        assert!(!feed.send(Power::default()), "the receiver is gone");
     }
 
     #[test]

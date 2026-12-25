@@ -148,55 +148,27 @@ pub fn reread(m: &zbus::Message) -> Option<Reread> {
     }
 }
 
-/// Calls `asked` with each [`Reread`] until it returns false; blocks. Reconnects after the bus or
-/// the manager goes, then asks [`Reread::Files`], as changes in between were missed.
-pub fn follow_rereads(mut asked: impl FnMut(Reread) -> bool) {
-    let mut pause = std::time::Duration::ZERO;
-    let mut again = false;
-    loop {
-        let start = std::time::Instant::now();
-        let gone = match crate::session() {
-            Ok(conn) => crate::wait(rereads(&conn, again, &mut asked)),
-            Err(e) => {
-                log::info!("no session bus: {e}");
-                false
-            }
-        };
-        if gone {
-            return;
-        }
-        again = true;
-        pause = crate::reconnect_pause(pause, start.elapsed());
-        std::thread::sleep(pause);
-    }
-}
-
-/// [`follow_rereads`] on `conn` until the manager leaves or the stream ends; true once `asked`
-/// returned false. `again` asks [`Reread::Files`] once subscribed.
-async fn rereads(conn: &Connection, again: bool, asked: &mut impl FnMut(Reread) -> bool) -> bool {
+/// Calls `asked` with each [`Reread`]; blocks. After the bus or the manager went it asks
+/// [`Reread::Files`], as changes in between were missed.
+pub fn follow_rereads(mut asked: impl FnMut(Reread)) {
     use futures_util::StreamExt as _;
-    let rules = ["UnitNew", "UnitRemoved", "UnitFilesChanged", "Reloading"];
-    let rules = rules.map(|member| crate::On::signal(PATH, MANAGER, member));
-    let mut signals = crate::signals(conn, DEST, &rules).await;
-    // The manager sends unit signals only while some client is subscribed.
-    if let Err(e) = call(conn, "Subscribe", &()).await {
-        log::info!("systemd Subscribe: {e}");
-    }
-    if again && !asked(Reread::Files) {
-        return true;
-    }
-    while let Some(signal) = signals.next().await {
-        let ask = match &signal {
-            crate::Signal::OwnerChanged => return false,
-            crate::Signal::Message(m) => reread(m),
-        };
-        if let Some(r) = ask
-            && !asked(r)
-        {
-            return true;
+    crate::keep_following(crate::session, async |conn, again| {
+        let rules = ["UnitNew", "UnitRemoved", "UnitFilesChanged", "Reloading"];
+        let rules = rules.map(|member| crate::On::signal(PATH, MANAGER, member));
+        let mut signals = crate::signals(conn, DEST, &rules).await;
+        // The manager sends unit signals only while some client is subscribed.
+        if let Err(e) = call(conn, "Subscribe", &()).await {
+            log::info!("systemd Subscribe: {e}");
         }
-    }
-    false
+        if again {
+            asked(Reread::Files);
+        }
+        while let Some(crate::Signal::Message(m)) = signals.next().await {
+            if let Some(r) = reread(&m) {
+                asked(r);
+            }
+        }
+    });
 }
 
 #[derive(Debug)]

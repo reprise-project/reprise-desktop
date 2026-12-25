@@ -210,13 +210,10 @@ pub struct Post {
 }
 
 impl Post {
-    /// False once the receiver is gone.
-    pub fn send(&self, m: Msg) -> bool {
-        let sent = self.tx.send(m).is_ok();
-        if sent {
+    pub fn send(&self, m: Msg) {
+        if self.tx.send(m).is_ok() {
             self.wake.wake();
         }
-        sent
     }
 }
 
@@ -240,14 +237,11 @@ fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
             log_off: reprisebus::sessions::may(reprisebus::sessions::MANAGE),
             lock: reprisebus::sessions::may(reprisebus::sessions::LOCK),
         };
-        if !post.send(Msg::Listed { rows, may }) {
-            return;
-        }
+        post.send(Msg::Listed { rows, may });
     }
 }
 
-/// Posts a [`Msg::Changed`] for each change logind or the Remote Desktop server signals, until the
-/// window is gone.
+/// Posts a [`Msg::Changed`] for each change logind or the Remote Desktop server signals.
 pub fn follow(post: Post) {
     let remote = post.clone();
     std::thread::spawn(move || {
