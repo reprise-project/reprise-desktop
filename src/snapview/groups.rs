@@ -4,7 +4,7 @@ use crate::raster::Rect;
 use crate::snap::{ActiveLayout, Arrangement, Splits, Suggestion, Target, ZoneLayout};
 use crate::window::WindowId;
 
-use super::{Group, KeyLanding, LeftGroups, MoveUndo, Partner, SizeEnd, Snapping, SuggestionPick};
+use super::{Group, KeyLanding, LeftGroups, Partner, SizeEnd, Snapping, SuggestionPick};
 
 impl Group {
     fn has_live(&self, live: &dyn Fn(WindowId) -> bool) -> bool {
@@ -457,39 +457,26 @@ impl Snapping {
 
     /// Remembers what Escape puts back.
     pub fn begin_move(&mut self, w: WindowId) {
-        self.move_undo = self.group_index(w).and_then(|i| {
-            let group = self.groups[i].clone();
-            let zone = group.members.iter().find(|m| m.1 == w)?.0;
-            let active = (self.active.get(&(group.output.clone(), group.desktop))).cloned();
-            Some(MoveUndo { window: w, group, zone, active })
-        });
+        self.move_undo = Some((w, self.noted(&[w])));
     }
 
     /// Escape: `w`, its group and the active layout come back.
     pub fn cancel_move(&mut self, w: WindowId) {
-        let Some(u) = self.move_undo.take().filter(|u| u.window == w) else {
-            return;
-        };
-        if let Some(o) = self.remove(w) {
-            self.drop_unheld_layout(&o);
+        if let Some((_, left)) = self.move_undo.take_if(|(u, _)| *u == w) {
+            self.put_back(left, &[w]);
         }
-        let id = u.group.id;
-        match self.groups.iter_mut().find(|g| g.id == id) {
-            Some(g) => {
-                g.members.retain(|&(z, _)| z != u.zone);
-                g.members.push((u.zone, w));
-            }
-            None => self.groups.push(Group { members: vec![(u.zone, w)], ..u.group.clone() }),
-        }
-        if let Some(a) = u.active {
-            let key = (u.group.output.clone(), u.group.desktop);
-            self.active.entry(key).or_insert(a);
-        }
-        self.record(id);
     }
 
     /// Returns what they left, for [`Self::put_back`].
     pub fn take_out(&mut self, ws: &[WindowId]) -> LeftGroups {
+        let left = self.noted(ws);
+        for &w in ws {
+            self.leave_group(w);
+        }
+        left
+    }
+
+    fn noted(&self, ws: &[WindowId]) -> LeftGroups {
         let mut left = LeftGroups::default();
         for g in (self.groups.iter()).filter(|g| g.members.iter().any(|m| ws.contains(&m.1))) {
             let key = (g.output.clone(), g.desktop);
@@ -497,9 +484,6 @@ impl Snapping {
                 left.active.push((key, a.clone()));
             }
             left.groups.push(g.clone());
-        }
-        for &w in ws {
-            self.leave_group(w);
         }
         left
     }
@@ -513,7 +497,7 @@ impl Snapping {
                 continue;
             }
             for &(_, w) in &back {
-                self.remove(w);
+                self.leave_group(w);
             }
             let id = saved.id;
             match self.groups.iter_mut().find(|g| g.id == id) {
@@ -629,12 +613,10 @@ impl Snapping {
     }
 
     pub fn forget_window(&mut self, w: WindowId) {
-        if let Some(output) = self.remove(w) {
-            self.drop_unheld_layout(&output);
-        }
+        self.leave_group(w);
         self.recents.forget_window(w);
         self.partners.retain(|p| p.window != w);
-        self.move_undo = self.move_undo.take().filter(|u| u.window != w);
+        self.move_undo.take_if(|(u, _)| *u == w);
     }
 
     pub fn group_output(&self, w: WindowId) -> Option<&str> {
