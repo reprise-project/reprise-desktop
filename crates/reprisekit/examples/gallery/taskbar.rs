@@ -1,17 +1,82 @@
+use super::layout::{desktop, grid};
 use super::{blurred_stripes, cued};
 use crate::interfaces;
 use reprisekit::classic::snapframe;
 use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::trayart::TrayArt;
 
+/// Each interface, then Glass with its small bar.
+fn bar_looks() -> [Theme; 4] {
+    let [classic, blue, glass] = interfaces::three_looks();
+    let mut small = glass.clone();
+    interfaces::small_bar(&mut small, &Default::default());
+    [classic, blue, glass, small]
+}
+
+pub fn task(title: &str, active: bool) -> TaskEntry {
+    TaskEntry {
+        title: title.into(),
+        active,
+        attention: Attention::None,
+        icon: None,
+        glow: None,
+        keep: 0,
+    }
+}
+
+/// `state` on a bottom bar `w` logical px long, at scale `n`.
+fn bar(
+    theme: &Theme,
+    text: &TextRenderer,
+    w: i32,
+    counts: TaskbarCounts,
+    state: &TaskbarState,
+    n: i32,
+) -> Canvas {
+    let clock = text.measure(&state.clock, false, theme.fonts.size_px);
+    let shape = theme.taskbar_shape();
+    let l = TaskbarLayout::compute(&theme.metrics, &shape, w, true, counts, clock);
+    paint_bar(&theme.scaled(n), text, &l.scaled(n), state)
+}
+
+pub fn paint_bar(
+    theme: &Theme,
+    text: &TextRenderer,
+    l: &TaskbarLayout,
+    state: &TaskbarState,
+) -> Canvas {
+    let start = theme.look.style().map(|s| s.start_text.font()).unwrap_or_default();
+    let mut bar = Canvas::new(l.width as u32, l.height as u32);
+    look::draw_taskbar(&mut bar, theme, text, &TextRenderer::load(&start), l, state);
+    bar
+}
+
+/// The bar at `at` of `c` with the orb's own buffer over it; also returns the bar alone.
+pub fn put_bar(
+    c: &mut Canvas,
+    at: (i32, i32),
+    theme: &Theme,
+    text: &TextRenderer,
+    l: &TaskbarLayout,
+    state: &TaskbarState,
+) -> Canvas {
+    let bar = paint_bar(theme, text, l, state);
+    c.blit_over(at.0, at.1, &bar);
+    if let Some(r) = l.start_orb(state.start_pressed) {
+        let mut orb = Canvas::new(r.width as u32, r.height as u32);
+        look::draw_start_above(&mut orb, theme, l, state);
+        c.blit_over(at.0 + r.x, at.1 + r.y, &orb);
+    }
+    bar
+}
+
 pub fn render_task_progress(scale: i32) -> Canvas {
-    use reprisekit::taskbar::{
-        TaskEntry, TaskProgress, TaskbarCounts, TaskbarLayout, TaskbarState,
-    };
+    use reprisekit::taskbar::TaskProgress;
     let text = TextRenderer::load(&FontConfig::default());
     let glass_dark = cued(interfaces::glass(&reprisekit::glass::Settings {
         mode: reprisekit::glass::Mode::Dark,
@@ -25,90 +90,41 @@ pub fn render_task_progress(scale: i32) -> Canvas {
         cued(interfaces::theme_for(Interface::Glass)),
         glass_dark,
     ];
-    let (w, gap) = (560, 10);
-    let rows: Vec<Canvas> = themes
-        .iter()
-        .map(|theme| {
-            let start_text = match theme.look.style() {
-                Some(s) => TextRenderer::load(&s.start_text.font()),
-                None => TextRenderer::load(&FontConfig::default()),
-            };
-            let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
-            let layout = TaskbarLayout::compute(
-                &theme.metrics,
-                &theme.taskbar_shape(),
-                w,
-                true,
-                counts,
-                text.measure("3:45 PM", false, theme.fonts.size_px),
-            );
-            let task = |title: &str| TaskEntry {
-                title: title.into(),
-                active: false,
-                attention: reprisekit::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            };
-            let state = TaskbarState {
-                tasks: vec![task("Copying..."), task("Moving..."), task("Notepad")],
-                task_progress: vec![
-                    Some(TaskProgress { fraction: 0.6, paused: false }),
-                    Some(TaskProgress { fraction: 0.35, paused: true }),
-                    None,
-                ],
-                task_badge: vec![None, Some(7), Some(128)],
-                clock: "3:45 PM".into(),
-                ..TaskbarState::default()
-            };
-            let scaled = theme.scaled(scale);
-            let mut bar = Canvas::new((w * scale) as u32, (layout.height * scale) as u32);
-            look::draw_taskbar(
-                &mut bar,
-                &scaled,
-                &text,
-                &start_text,
-                &layout.scaled(scale),
-                &state,
-            );
-            bar
-        })
-        .collect();
-    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
-    let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    let mut y = gap * scale;
-    for r in &rows {
-        c.blit_over(gap * scale, y, r);
-        y += r.height as i32 + gap * scale;
-    }
-    c
+    let state = TaskbarState {
+        tasks: vec![task("Copying...", false), task("Moving...", false), task("Notepad", false)],
+        task_progress: vec![
+            Some(TaskProgress { fraction: 0.6, paused: false }),
+            Some(TaskProgress { fraction: 0.35, paused: true }),
+            None,
+        ],
+        task_badge: vec![None, Some(7), Some(128)],
+        clock: "3:45 PM".into(),
+        ..TaskbarState::default()
+    };
+    let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
+    let rows = themes.map(|theme| vec![bar(&theme, &text, 560, counts, &state, scale)]);
+    grid(desktop, 10 * scale, &rows)
 }
 
 /// Halfway: a new button fading in, then a closed one fading out while the next slides into its
 /// place.
 pub fn render_task_fade(scale: i32) -> Canvas {
-    use reprisekit::taskbar::{TaskEntry, TaskGhost, TaskbarCounts, TaskbarLayout, TaskbarState};
+    use reprisekit::taskbar::TaskGhost;
     let text = TextRenderer::load(&FontConfig::default());
     let themes = [
         cued(interfaces::theme_for(Interface::Classic)),
         cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue)),
         cued(interfaces::theme_for(Interface::Glass)),
     ];
-    let (w, gap) = (560, 10);
-    let mut rows: Vec<Canvas> = Vec::new();
+    let mut rows = Vec::new();
     for theme in &themes {
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
         let scaled = theme.scaled(scale);
         let lay = |tasks: usize| {
             let counts = TaskbarCounts { tasks, ..TaskbarCounts::default() };
             TaskbarLayout::compute(
                 &theme.metrics,
                 &theme.taskbar_shape(),
-                w,
+                560,
                 true,
                 counts,
                 text.measure("3:45 PM", false, theme.fonts.size_px),
@@ -116,36 +132,23 @@ pub fn render_task_fade(scale: i32) -> Canvas {
             .scaled(scale)
         };
         let state = |titles: &[&str]| TaskbarState {
-            tasks: (titles.iter())
-                .map(|t| TaskEntry {
-                    title: (*t).into(),
-                    active: false,
-                    attention: reprisekit::taskbar::Attention::None,
-                    icon: None,
-                    glow: None,
-                    keep: 0,
-                })
-                .collect(),
+            tasks: titles.iter().map(|title| task(title, false)).collect(),
             clock: "3:45 PM".into(),
             ..TaskbarState::default()
         };
-        let draw = |layout: &TaskbarLayout, state: &TaskbarState| {
-            let mut bar = Canvas::new(layout.width as u32, layout.height as u32);
-            look::draw_taskbar(&mut bar, &scaled, &text, &start_text, layout, state);
-            bar
-        };
+        let draw = |l: &TaskbarLayout, state: &TaskbarState| paint_bar(&scaled, &text, l, state);
         let three = lay(3);
-        rows.push(draw(
+        rows.push(vec![draw(
             &three,
             &TaskbarState {
                 task_fade: vec![1.0, 1.0, 0.5],
                 ..state(&["Notepad", "Calculator", "Paint"])
             },
-        ));
+        )]);
         let before = draw(&three, &state(&["Notepad", "Calculator", "Paint"]));
         let two = lay(2);
         let step = three.tasks[2].x - two.tasks[1].x;
-        rows.push(draw(
+        rows.push(vec![draw(
             &two,
             &TaskbarState {
                 task_shift: vec![0, step / scale / 2],
@@ -156,25 +159,15 @@ pub fn render_task_fade(scale: i32) -> Canvas {
                 }],
                 ..state(&["Notepad", "Paint"])
             },
-        ));
+        )]);
     }
-    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
-    let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    let mut y = gap * scale;
-    for r in &rows {
-        c.blit_over(gap * scale, y, r);
-        y += r.height as i32 + gap * scale;
-    }
-    c
+    grid(desktop, 10 * scale, &rows)
 }
 
 /// At rest, lit (a flash's lit half, or steady), a flash's dark half, and active; Glass also as
 /// icon buttons.
 pub fn render_task_attention(scale: i32) -> Canvas {
-    use reprisekit::taskbar::{
-        Attention, TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState,
-    };
+    use reprisekit::taskbar::TaskRow;
     let text = TextRenderer::load(&FontConfig::default());
     let glass_with = |s: reprisekit::glass::Settings| cued(interfaces::glass(&s));
     let mut themes: Vec<_> = vec![cued(interfaces::theme_for(Interface::Classic))];
@@ -196,13 +189,8 @@ pub fn render_task_attention(scale: i32) -> Canvas {
             ..Default::default()
         }),
     ]);
-    let (w, gap) = (640, 10);
-    let mut rows: Vec<Canvas> = Vec::new();
+    let mut rows = Vec::new();
     for theme in &themes {
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
         let glass = theme.look.style().is_some_and(|s| s.glass.is_some());
         for icons in [false, true].into_iter().filter(|&i| !i || glass) {
             let counts = TaskbarCounts { tasks: 4, ..TaskbarCounts::default() };
@@ -210,7 +198,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
             let mut layout = TaskbarLayout::compute(
                 &theme.metrics,
                 &shape,
-                w,
+                640,
                 true,
                 counts,
                 text.measure("3:45 PM", false, theme.fonts.size_px),
@@ -219,14 +207,11 @@ pub fn render_task_attention(scale: i32) -> Canvas {
                 layout.lay_tasks(&theme.metrics, &shape, &[1, 2, 1, 1], TaskRow::Icons);
             }
             let task = |title: &str, active: bool, attention| TaskEntry {
-                title: title.into(),
-                active,
                 attention,
                 icon: Some(
                     crate::interfaces::tray_cell(theme, TrayArt::Sharing, theme.icon_size()).into(),
                 ),
-                glow: None,
-                keep: 0,
+                ..task(title, active)
             };
             let state = TaskbarState {
                 tasks: vec![
@@ -238,35 +223,16 @@ pub fn render_task_attention(scale: i32) -> Canvas {
                 clock: "3:45 PM".into(),
                 ..TaskbarState::default()
             };
-            let scaled = theme.scaled(scale);
-            let mut bar = Canvas::new((w * scale) as u32, (layout.height * scale) as u32);
-            look::draw_taskbar(
-                &mut bar,
-                &scaled,
-                &text,
-                &start_text,
-                &layout.scaled(scale),
-                &state,
-            );
-            rows.push(bar);
+            rows.push(vec![paint_bar(&theme.scaled(scale), &text, &layout.scaled(scale), &state)]);
         }
     }
-    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
-    let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    let mut y = gap * scale;
-    for r in &rows {
-        c.blit_over(gap * scale, y, r);
-        y += r.height as i32 + gap * scale;
-    }
-    c
+    grid(desktop, 10 * scale, &rows)
 }
 
 /// Light, dark and with transparency off: one bar with buttons at rest, hot, active and lit for
 /// attention, one held, active and hot, and in a flash's dark half.
 pub fn render_onyx_taskbar(scale: i32) -> Canvas {
     use reprisekit::glass::{Mode, Settings, Style};
-    use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
     let onyx = |s: Settings| {
         let mut t = cued(interfaces::glass(&s));
@@ -279,21 +245,13 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
         onyx(Settings { mode: Mode::Dark, ..base }),
         onyx(Settings { transparency: false, ..base }),
     ];
-    let (w, gap) = (640, 10);
     let task = |title: &str, active: bool, attention, theme: &Theme| TaskEntry {
-        title: title.into(),
-        active,
         attention,
         icon: Some(crate::interfaces::tray_cell(theme, TrayArt::Sharing, theme.icon_size()).into()),
-        glow: None,
-        keep: 0,
+        ..task(title, active)
     };
-    let mut rows: Vec<Canvas> = Vec::new();
+    let mut rows = Vec::new();
     for theme in &themes {
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
         let bars = [
             TaskbarState {
                 tasks: vec![
@@ -321,58 +279,19 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
         for state in bars {
             let counts =
                 TaskbarCounts { tasks: state.tasks.len(), tray: 1, ..TaskbarCounts::default() };
-            let layout = TaskbarLayout::compute(
-                &theme.metrics,
-                &theme.taskbar_shape(),
-                w,
-                true,
-                counts,
-                text.measure("3:45 PM", false, theme.fonts.size_px),
-            );
-            let scaled = theme.scaled(scale);
-            let mut bar = Canvas::new((w * scale) as u32, (layout.height * scale) as u32);
-            look::draw_taskbar(
-                &mut bar,
-                &scaled,
-                &text,
-                &start_text,
-                &layout.scaled(scale),
-                &state,
-            );
-            rows.push(bar);
+            rows.push(vec![bar(theme, &text, 640, counts, &state, scale)]);
         }
     }
-    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
-    let mut c = blurred_stripes((w + 2 * gap) * scale, height);
-    let mut y = gap * scale;
-    for r in &rows {
-        c.blit_over(gap * scale, y, r);
-        y += r.height as i32 + gap * scale;
-    }
-    c
+    grid(blurred_stripes, 10 * scale, &rows)
 }
 
 pub fn render_taskbar_top() -> Canvas {
-    use reprisekit::taskbar::{
-        Edge, PagerButton, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState,
-    };
+    use reprisekit::taskbar::{Edge, PagerButton};
     let text = TextRenderer::load(&FontConfig::default());
-    let mut small = cued(interfaces::theme_for(Interface::Glass));
-    small.metrics.taskbar_height = reprisekit::glass::SMALL_TASKBAR_HEIGHT;
-    small.look = look::Look::Styled(reprisekit::glass::small_bar_style(&Default::default()));
-    let themes = [
-        cued(interfaces::theme_for(Interface::Classic)),
-        cued(interfaces::theme_for(Interface::Blue)),
-        cued(interfaces::theme_for(Interface::Glass)),
-        small,
-    ];
+    let themes = bar_looks();
     let mut c = blurred_stripes(660, 200);
     let mut y = 10;
     for (i, theme) in themes.iter().enumerate() {
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
         let shape = theme.taskbar_shape();
         let meter_px = reprisekit::netmeter::font_px(
             &text,
@@ -399,46 +318,16 @@ pub fn render_taskbar_top() -> Canvas {
         )
         .on_edge(Edge::Top);
         let task = |title: &str, active: bool, icon: Canvas| TaskEntry {
-            title: title.into(),
-            active,
-            attention: reprisekit::taskbar::Attention::None,
             icon: Some(icon.into()),
-            glow: None,
-            keep: 0,
+            ..task(title, active)
         };
         let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
             start_hot: i == 2,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
             pager: vec![
                 PagerButton { occupied: true, ..PagerButton::default() },
                 PagerButton { current: true, attention: false, occupied: true },
             ],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
-            task_hot: None,
-            task_pressed: None,
-            task_hot_x: None,
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
-            show_desktop_hot: false,
-            more: Default::default(),
-            chevron: Default::default(),
             tasks: vec![
                 task(
                     "Untitled - Notepad",
@@ -457,15 +346,9 @@ pub fn render_taskbar_top() -> Canvas {
             ],
             meter: Some(["\u{2193} 2.4 MB/s".into(), "\u{2191} 120 KB/s".into()]),
             clock: clock.into(),
+            ..TaskbarState::default()
         };
-        let mut bar = Canvas::new(640, layout.height as u32);
-        look::draw_taskbar(&mut bar, theme, &text, &start_text, &layout, &state);
-        c.blit_over(10, y, &bar);
-        if let Some(r) = layout.start_orb(false) {
-            let mut orb = Canvas::new(r.width as u32, r.height as u32);
-            look::draw_start_above(&mut orb, theme, &layout, &state);
-            c.blit_over(10 + r.x, y + r.y, &orb);
-        }
+        put_bar(&mut c, (10, y), theme, &text, &layout, &state);
         y += layout.start_above.map_or(layout.height, |r| r.bottom()) + 8;
     }
     c
@@ -473,62 +356,21 @@ pub fn render_taskbar_top() -> Canvas {
 
 /// Each interface's bar along every edge, each followed by its hidden columns.
 pub fn render_taskbar_edges() -> Canvas {
-    use reprisekit::taskbar::{
-        Bands, BarSpan, ClockText, Edge, PagerButton, TaskEntry, TaskbarCounts, TaskbarLayout,
-        TaskbarState,
-    };
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, PagerButton};
     let text = TextRenderer::load(&FontConfig::default());
-    let mut small = cued(interfaces::theme_for(Interface::Glass));
-    small.metrics.taskbar_height = reprisekit::glass::SMALL_TASKBAR_HEIGHT;
-    small.look = look::Look::Styled(reprisekit::glass::small_bar_style(&Default::default()));
-    let themes = [
-        cued(interfaces::theme_for(Interface::Classic)),
-        cued(interfaces::theme_for(Interface::Blue)),
-        cued(interfaces::theme_for(Interface::Glass)),
-        small,
-    ];
+    let themes = bar_looks();
     let (time, date) = ("3:45 PM", "10/04/2026");
     let task = |title: &str, active: bool, icon: Canvas| TaskEntry {
-        title: title.into(),
-        active,
-        attention: reprisekit::taskbar::Attention::None,
         icon: Some(icon.into()),
-        glow: None,
-        keep: 0,
+        ..task(title, active)
     };
     let state = |quick: usize, two_lines: bool, icon_px: i32| TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
         quick_icons: vec![None; quick],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
         pager: vec![
             PagerButton::default(),
             PagerButton { current: true, attention: false, occupied: true },
         ],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
         tasks: vec![
             task(
                 "Untitled - Notepad",
@@ -544,26 +386,9 @@ pub fn render_taskbar_edges() -> Canvas {
         tray_icons: vec![Some(
             crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into(),
         )],
-        meter: None,
         clock: if two_lines { format!("{time}\n{date}") } else { time.into() },
+        ..TaskbarState::default()
     };
-    // Draws `l` in `theme` at `at` of `c` with the orb's buffer over it; returns the bar's canvas.
-    let draw =
-        |c: &mut Canvas, theme: &Theme, l: &TaskbarLayout, st: &TaskbarState, at: (i32, i32)| {
-            let start_text = match theme.look.style() {
-                Some(s) => TextRenderer::load(&s.start_text.font()),
-                None => TextRenderer::load(&FontConfig::default()),
-            };
-            let mut bar = Canvas::new(l.width as u32, l.height as u32);
-            look::draw_taskbar(&mut bar, theme, &text, &start_text, l, st);
-            c.blit_over(at.0, at.1, &bar);
-            if let Some(r) = l.start_orb(false) {
-                let mut orb = Canvas::new(r.width as u32, r.height as u32);
-                look::draw_start_above(&mut orb, theme, l, st);
-                c.blit_over(at.0 + r.x, at.1 + r.y, &orb);
-            }
-            bar
-        };
     let clock_of = |theme: &Theme| ClockText {
         time: text.measure(time, false, theme.fonts.size_px),
         date: text.measure(date, false, theme.fonts.size_px),
@@ -591,7 +416,14 @@ pub fn render_taskbar_edges() -> Canvas {
                 clock_of(theme),
                 Bands::default(),
             );
-            draw(&mut c, theme, &l, &state(0, l.clock_lines.is_some(), shape.task_icon), (10, y));
+            put_bar(
+                &mut c,
+                (10, y),
+                theme,
+                &text,
+                &l,
+                &state(0, l.clock_lines.is_some(), shape.task_icon),
+            );
             y += l.height + 22;
         }
     }
@@ -621,12 +453,13 @@ pub fn render_taskbar_edges() -> Canvas {
                 clock_of(theme),
                 Bands::default(),
             );
-            let bar = draw(
+            let bar = put_bar(
                 &mut c,
+                (x, top),
                 theme,
+                &text,
                 &l,
                 &state(3, l.clock_lines.is_some(), shape.task_icon),
-                (x, top),
             );
             c.blit_over(x + t + 4, top, &bar.copy_rect(l.reveal_line()));
             x += t + 16;
@@ -639,89 +472,34 @@ pub fn render_taskbar_edges() -> Canvas {
 /// The » and ^ cells at rest, lit and with their popup open; on the left bars » also shows a window
 /// behind it asking for attention.
 pub fn render_taskbar_cells() -> Canvas {
-    use reprisekit::taskbar::{
-        Bands, BarSpan, ClockText, Edge, PopupCell, TaskEntry, TaskbarCounts, TaskbarLayout,
-        TaskbarState,
-    };
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, PopupCell};
     let text = TextRenderer::load(&FontConfig::default());
-    let mut small = cued(interfaces::theme_for(Interface::Glass));
-    interfaces::small_bar(&mut small, &Default::default());
-    let themes = [
-        cued(interfaces::theme_for(Interface::Classic)),
-        cued(interfaces::theme_for(Interface::Blue)),
-        cued(interfaces::theme_for(Interface::Glass)),
-        small,
-    ];
+    let themes = bar_looks();
     let cells = [
         PopupCell::default(),
         PopupCell { hot: true, open: false, held: false, ..PopupCell::default() },
         PopupCell { hot: false, open: true, held: false, ..PopupCell::default() },
     ];
     let state = |tasks: usize, icon_px: i32, cell: PopupCell| TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
         quick_icons: vec![None; 2],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
         more: cell,
         chevron: cell,
         tasks: (0..tasks)
             .map(|i| TaskEntry {
-                title: "Untitled - Notepad".into(),
-                active: i == 0,
-                attention: reprisekit::taskbar::Attention::None,
                 icon: Some(
                     crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, icon_px)
                         .into(),
                 ),
-                glow: None,
-                keep: 0,
+                ..task("Untitled - Notepad", i == 0)
             })
             .collect(),
         tray_icons: vec![Some(
             crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into(),
         )],
-        meter: None,
         clock: "3:45 PM".into(),
+        ..TaskbarState::default()
     };
-    // Draws `l` in `theme` at `at` of `c` with the orb's buffer over it.
-    let draw =
-        |c: &mut Canvas, theme: &Theme, l: &TaskbarLayout, st: &TaskbarState, at: (i32, i32)| {
-            let start_text = match theme.look.style() {
-                Some(s) => TextRenderer::load(&s.start_text.font()),
-                None => TextRenderer::load(&FontConfig::default()),
-            };
-            let mut bar = Canvas::new(l.width as u32, l.height as u32);
-            look::draw_taskbar(&mut bar, theme, &text, &start_text, l, st);
-            c.blit_over(at.0, at.1, &bar);
-            if let Some(r) = l.start_orb(false) {
-                let mut orb = Canvas::new(r.width as u32, r.height as u32);
-                look::draw_start_above(&mut orb, theme, l, st);
-                c.blit_over(at.0 + r.x, at.1 + r.y, &orb);
-            }
-        };
     let lay = |theme: &Theme, span: BarSpan, tasks: usize| {
         let counts =
             TaskbarCounts { quick: 2, tasks, tray: 1, chevron: true, ..TaskbarCounts::default() };
@@ -746,7 +524,7 @@ pub fn render_taskbar_cells() -> Canvas {
                 thickness: theme.metrics.taskbar_height,
             };
             let l = lay(theme, span, 2);
-            draw(&mut c, theme, &l, &state(2, icon_px, cell), (10, y));
+            put_bar(&mut c, (10, y), theme, &text, &l, &state(2, icon_px, cell));
             y += l.height + 22;
         }
     }
@@ -756,12 +534,11 @@ pub fn render_taskbar_cells() -> Canvas {
         let icon_px = theme.taskbar_shape().task_icon;
         let clock = text.measure("3:45 PM", false, theme.fonts.size_px);
         let t = theme.taskbar_shape().side_width(&theme.metrics, 0, 1920, clock);
-        let asks =
-            PopupCell { attention: reprisekit::taskbar::Attention::Steady, ..PopupCell::default() };
+        let asks = PopupCell { attention: Attention::Steady, ..PopupCell::default() };
         for cell in cells.into_iter().chain([asks]) {
             let span = BarSpan { edge: Edge::Left, length: 360, thickness: t };
             let l = lay(theme, span, 12);
-            draw(&mut c, theme, &l, &state(12, icon_px, cell), (x, top));
+            put_bar(&mut c, (x, top), theme, &text, &l, &state(12, icon_px, cell));
             x += t + 10;
         }
         x += 14;
@@ -772,9 +549,7 @@ pub fn render_taskbar_cells() -> Canvas {
 /// A Quick Launch band shorter than its buttons, ending in its » at rest, lit and with its menu
 /// open.
 pub fn render_quick_more() -> Canvas {
-    use reprisekit::taskbar::{
-        Bands, BarSpan, ClockText, Edge, PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState,
-    };
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, PopupCell};
     let text = TextRenderer::load(&FontConfig::default());
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let cells = [
@@ -783,11 +558,6 @@ pub fn render_quick_more() -> Canvas {
         PopupCell { open: true, ..PopupCell::default() },
     ];
     let state = |cell: PopupCell| TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
         quick_icons: vec![
             Some(
@@ -795,32 +565,9 @@ pub fn render_quick_more() -> Canvas {
             );
             5
         ],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
         quick_more: cell,
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: vec![],
-        tray_icons: vec![],
-        meter: None,
         clock: "3:45 PM".into(),
+        ..TaskbarState::default()
     };
     let lay = |theme: &Theme, span: BarSpan| {
         let counts = TaskbarCounts { quick: 5, ..TaskbarCounts::default() };
@@ -836,12 +583,7 @@ pub fn render_quick_more() -> Canvas {
         )
     };
     let draw = |c: &mut Canvas, theme: &Theme, l: &TaskbarLayout, cell, at: (i32, i32)| {
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
-        let mut bar = Canvas::new(l.width as u32, l.height as u32);
-        look::draw_taskbar(&mut bar, theme, &text, &start_text, l, &state(cell));
+        let bar = paint_bar(theme, &text, l, &state(cell));
         c.blit_over(at.0, at.1, &bar);
     };
     let mut c = blurred_stripes(1060, 1570);
@@ -888,50 +630,19 @@ pub fn render_quick_more() -> Canvas {
 /// On Classic and Blue bars with one shown and two hidden icons: along the bottom, then down a left
 /// bar.
 pub fn render_tray_arrow() -> Canvas {
-    use reprisekit::taskbar::{
-        Bands, BarSpan, ClockText, Edge, PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState,
-        reveal_width,
-    };
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, PopupCell, reveal_width};
     let text = TextRenderer::load(&FontConfig::default());
     let state = |cell: PopupCell, icons: usize| TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
         chevron: cell,
-        tasks: vec![],
         tray_icons: vec![
             Some(
                 crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into()
             );
             icons
         ],
-        meter: None,
         clock: "3:45 PM".into(),
+        ..TaskbarState::default()
     };
     let cell = |hot, open, held| PopupCell { hot, open, held, ..PopupCell::default() };
     let themes = [Interface::Classic, Interface::Blue].map(|i| cued(interfaces::theme_for(i)));
@@ -1000,9 +711,7 @@ pub fn render_tray_arrow() -> Canvas {
 
 /// A row each, at `n` device px per design px.
 pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
-    use reprisekit::taskbar::{
-        PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState, reveal_width,
-    };
+    use reprisekit::taskbar::{PopupCell, reveal_width};
     let text = TextRenderer::load(&FontConfig::default());
     let cells = [
         PopupCell::default(),
@@ -1037,44 +746,16 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
             )
             .scaled(n);
             let state = TaskbarState {
-                start_pressed: false,
-                start_focus: false,
-                focus: None,
-                start_hot: false,
-                start_icon: None,
                 orb_glow: 100,
-                quick_icons: vec![],
-                quick_hot: None,
-                quick_pressed: None,
-                quick_drop: None,
-                tray_drag: None,
-                quick_more: Default::default(),
-                pager: vec![],
-                pager_hot: None,
-                pager_drop: None,
-                pager_mark: Default::default(),
-                task_hot: None,
-                task_pressed: None,
-                task_hot_x: None,
-                task_spot_fade: None,
-                task_shift: Vec::new(),
-                task_fade: Vec::new(),
-                task_ghosts: Vec::new(),
-                task_float: None,
-                task_progress: Vec::new(),
-                task_badge: Vec::new(),
-                show_desktop_hot: false,
-                more: Default::default(),
                 chevron: cell,
-                tasks: vec![],
                 tray_icons: vec![
                     Some(
                         crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()
                     );
                     l.tray.len()
                 ],
-                meter: None,
                 clock: "3:45 PM".into(),
+                ..TaskbarState::default()
             };
             let mut bar = Canvas::new(l.width as u32, l.height as u32);
             look::draw_taskbar(&mut bar, &theme, &text, &text, &l, &state);
@@ -1146,7 +827,6 @@ fn draw_orb_cell(
     icon: Option<Canvas>,
     (hot, held, glow): (bool, bool, u8),
 ) {
-    use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
     let theme = one.scaled(n);
     let shape = theme.taskbar_shape();
     let l = TaskbarLayout::compute(
@@ -1160,47 +840,13 @@ fn draw_orb_cell(
     .scaled(n);
     let state = TaskbarState {
         start_pressed: held,
-        start_focus: false,
-        focus: None,
         start_hot: hot,
         start_icon: icon.map(Into::into),
         orb_glow: glow,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: vec![],
-        tray_icons: vec![],
-        meter: None,
         clock: "3:45 PM".into(),
+        ..TaskbarState::default()
     };
-    let mut bar = Canvas::new(l.width as u32, l.height as u32);
-    look::draw_taskbar(&mut bar, &theme, text, text, &l, &state);
-    c.blit_over(x, y, &bar);
-    if let Some(r) = l.start_orb(held) {
-        let mut orb = Canvas::new(r.width as u32, r.height as u32);
-        look::draw_start_above(&mut orb, &theme, &l, &state);
-        c.blit_over(x + r.x, y + r.y, &orb);
-    }
+    put_bar(c, (x, y), &theme, text, &l, &state);
 }
 
 /// Four rounded panes: red, green, blue, yellow clockwise from the top left.
@@ -1233,7 +879,7 @@ fn four_colour_icon(px: i32) -> Canvas {
 
 /// The keyboard focus rings of Super+T.
 pub fn render_taskbar_keys() -> Canvas {
-    use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarHit, TaskbarLayout, TaskbarState};
+    use reprisekit::taskbar::TaskbarHit;
     let text = TextRenderer::load(&FontConfig::default());
     let spots = [
         TaskbarHit::Start,
@@ -1247,10 +893,6 @@ pub fn render_taskbar_keys() -> Canvas {
     let mut y = 20;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = cued(interfaces::theme_for(i));
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
         let counts = TaskbarCounts {
             quick: 2,
             tasks: 2,
@@ -1269,55 +911,24 @@ pub fn render_taskbar_keys() -> Canvas {
         let icon_px = theme.taskbar_shape().task_icon;
         for (n, spot) in spots.into_iter().enumerate() {
             let state = TaskbarState {
-                start_pressed: false,
-                start_focus: false,
                 focus: Some(spot),
-                start_hot: false,
-                start_icon: None,
                 orb_glow: 100,
                 quick_icons: vec![None; 2],
-                quick_hot: None,
-                quick_pressed: None,
-                quick_drop: None,
-                tray_drag: None,
-                quick_more: Default::default(),
-                pager: vec![],
-                pager_hot: None,
-                pager_drop: None,
-                pager_mark: Default::default(),
-                task_hot: None,
-                task_pressed: None,
-                task_hot_x: None,
-                task_spot_fade: None,
-                task_shift: Vec::new(),
-                task_fade: Vec::new(),
-                task_ghosts: Vec::new(),
-                task_float: None,
-                task_progress: Vec::new(),
-                task_badge: Vec::new(),
-                show_desktop_hot: false,
-                more: Default::default(),
-                chevron: Default::default(),
                 tasks: (0..2)
                     .map(|t| TaskEntry {
-                        title: "Untitled - Notepad".into(),
-                        active: t == 0,
-                        attention: reprisekit::taskbar::Attention::None,
                         icon: Some(
                             crate::interfaces::tray_cell(&theme, TrayArt::Sharing, icon_px).into(),
                         ),
-                        glow: None,
-                        keep: 0,
+                        ..task("Untitled - Notepad", t == 0)
                     })
                     .collect(),
                 tray_icons: vec![Some(
                     crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16).into(),
                 )],
-                meter: None,
                 clock: "3:45 PM".into(),
+                ..TaskbarState::default()
             };
-            let mut bar = Canvas::new(layout.width as u32, layout.height as u32);
-            look::draw_taskbar(&mut bar, &theme, &text, &start_text, &layout, &state);
+            let bar = paint_bar(&theme, &text, &layout, &state);
             let x = 10 + (n as i32 % 2) * 540;
             c.blit_over(x, y + (n as i32 / 2) * (layout.height + 12), &bar);
         }
@@ -1328,25 +939,13 @@ pub fn render_taskbar_keys() -> Canvas {
 
 /// The line an auto-hidden bar leaves on screen, along the bottom then the top.
 pub fn render_taskbar_hidden() -> Canvas {
-    use reprisekit::taskbar::{Edge, TaskbarCounts, TaskbarLayout, TaskbarState};
+    use reprisekit::taskbar::Edge;
     const BAND: i32 = 16;
     let text = TextRenderer::load(&FontConfig::default());
-    let mut small = cued(interfaces::theme_for(Interface::Glass));
-    small.metrics.taskbar_height = reprisekit::glass::SMALL_TASKBAR_HEIGHT;
-    small.look = look::Look::Styled(reprisekit::glass::small_bar_style(&Default::default()));
-    let themes = [
-        cued(interfaces::theme_for(Interface::Classic)),
-        cued(interfaces::theme_for(Interface::Blue)),
-        cued(interfaces::theme_for(Interface::Glass)),
-        small,
-    ];
+    let themes = bar_looks();
     let mut c = blurred_stripes(660, 20 + 8 * (BAND + 6));
     let mut y = 10;
     for theme in &themes {
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
         for edge in [Edge::Bottom, Edge::Top] {
             let counts = TaskbarCounts { tray: 1, ..TaskbarCounts::default() };
             let clock = "3:45 PM";
@@ -1361,44 +960,14 @@ pub fn render_taskbar_hidden() -> Canvas {
             )
             .on_edge(edge);
             let state = TaskbarState {
-                start_pressed: false,
-                start_focus: false,
-                focus: None,
-                start_hot: false,
-                start_icon: None,
                 orb_glow: 100,
-                quick_icons: vec![],
-                quick_hot: None,
-                quick_pressed: None,
-                quick_drop: None,
-                tray_drag: None,
-                quick_more: Default::default(),
-                pager: vec![],
-                pager_hot: None,
-                pager_drop: None,
-                pager_mark: Default::default(),
-                task_hot: None,
-                task_pressed: None,
-                task_hot_x: None,
-                task_spot_fade: None,
-                task_shift: Vec::new(),
-                task_fade: Vec::new(),
-                task_ghosts: Vec::new(),
-                task_float: None,
-                task_progress: Vec::new(),
-                task_badge: Vec::new(),
-                show_desktop_hot: false,
-                more: Default::default(),
-                chevron: Default::default(),
-                tasks: vec![],
                 tray_icons: vec![Some(
                     crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16).into(),
                 )],
-                meter: None,
                 clock: clock.into(),
+                ..TaskbarState::default()
             };
-            let mut bar = Canvas::new(640, layout.height as u32);
-            look::draw_taskbar(&mut bar, theme, &text, &start_text, &layout, &state);
+            let bar = paint_bar(theme, &text, &layout, &state);
             let line = bar.copy_rect(layout.reveal_line());
             let at = if edge == Edge::Bottom { y + BAND - line.height as i32 } else { y };
             c.blit_over(10, at, &line);
@@ -1434,7 +1003,7 @@ pub fn render_taskbar_drag() -> Canvas {
 
 /// The tray and its well run to the bar's end.
 pub fn render_taskbar_clock_off() -> Canvas {
-    use reprisekit::taskbar::{Bands, BarSpan, Edge, TaskbarCounts, TaskbarLayout, TaskbarState};
+    use reprisekit::taskbar::{Bands, BarSpan, Edge};
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(420, 160);
     let mut y = 10;
@@ -1459,12 +1028,7 @@ pub fn render_taskbar_clock_off() -> Canvas {
             ],
             ..TaskbarState::default()
         };
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
-        let mut bar = Canvas::new(l.width as u32, l.height as u32);
-        look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
+        let bar = paint_bar(&theme, &text, &l, &state);
         c.blit_over(10, y, &bar);
         y += l.height + 10;
     }
@@ -1474,7 +1038,7 @@ pub fn render_taskbar_clock_off() -> Canvas {
 /// The first icon dragged: past the third, dimmed with a line at the gap, then over the ^ cell or
 /// arrow, where a release hides it.
 pub fn render_tray_drag(n: i32) -> Canvas {
-    use reprisekit::taskbar::{PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState, TrayDrag};
+    use reprisekit::taskbar::{PopupCell, TrayDrag};
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(420 * n, 300 * n);
     let mut y = 10 * n;
@@ -1504,12 +1068,7 @@ pub fn render_tray_drag(n: i32) -> Canvas {
                 clock: "3:45 PM".into(),
                 ..TaskbarState::default()
             };
-            let start_text = match theme.look.style() {
-                Some(s) => TextRenderer::load(&s.start_text.font()),
-                None => TextRenderer::load(&FontConfig::default()),
-            };
-            let mut bar = Canvas::new(l.width as u32, l.height as u32);
-            look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
+            let bar = paint_bar(&theme, &text, &l, &state);
             c.blit_over(10 * n, y, &bar);
             y += l.height + 10 * n;
         }
@@ -1521,10 +1080,7 @@ pub fn render_tray_drag(n: i32) -> Canvas {
 /// the top row first.
 pub fn render_taskbar_rows(n: i32) -> Canvas {
     use reprisekit::glass;
-    use reprisekit::taskbar::{
-        Attention, Bands, BarSpan, ClockText, Edge, TaskEntry, TaskbarCounts, TaskbarLayout,
-        TaskbarState,
-    };
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
     let onyx = glass::Settings { style: glass::Style::Onyx, ..glass::Settings::default() };
     let mut small = interfaces::theme_for(Interface::Glass);
     interfaces::small_bar(&mut small, &glass::Settings::default());

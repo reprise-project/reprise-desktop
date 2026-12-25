@@ -9,6 +9,7 @@ use reprisekit::classic::frame::{
 use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
 use crate::interfaces;
+use crate::taskbar::paint_bar;
 use reprisekit::classic::widgets::{ROW_H, draw_edit};
 use reprisekit::classic::{indicator, snapframe};
 use reprisekit::controls::form::{self, Control, Item};
@@ -996,21 +997,12 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
         let bcs = &blue_theme.colors;
         let band = Rect::new(0, 9312, 950, 40);
         c.fill_rect(band, bcs.background);
-        let start_text = TextRenderer::load(&style.start_text.font());
         let layout = TaskbarLayout::compute(
             &blue_theme.metrics,
             &style.taskbar,
             800,
             true,
-            TaskbarCounts {
-                quick: 0,
-                pager: 0,
-                tasks: 3,
-                tray: 2,
-                show_desktop: false,
-                chevron: false,
-                ..TaskbarCounts::default()
-            },
+            TaskbarCounts { tasks: 3, tray: 2, ..TaskbarCounts::default() },
             text.measure("00:00", false, blue_theme.fonts.size_px),
         );
         let tasks = vec![
@@ -1040,45 +1032,17 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             },
         ];
         let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
-            start_hot: false,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
-            pager: vec![],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
             task_hot: Some(1),
-            task_pressed: None,
-            task_hot_x: None,
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
-            show_desktop_hot: false,
-            more: Default::default(),
-            chevron: Default::default(),
             tasks,
             tray_icons: vec![
                 Some(crate::interfaces::tray_cell(&blue_theme, TrayArt::Sharing, 16).into()),
                 Some(crate::interfaces::tray_cell(&blue_theme, TrayArt::Microphone, 16).into()),
             ],
-            meter: None,
             clock: "3:45 PM".into(),
+            ..TaskbarState::default()
         };
-        let mut bar = Canvas::new(800, 30);
-        look::draw_taskbar(&mut bar, &blue_theme, text, &start_text, &layout, &state);
+        let bar = paint_bar(&blue_theme, text, &layout, &state);
         c.blit_canvas(10, band.y + 5, &bar);
     }
 

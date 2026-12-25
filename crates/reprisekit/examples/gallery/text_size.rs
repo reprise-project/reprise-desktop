@@ -1,6 +1,7 @@
 use super::cued;
 use super::layout::{desktop, dialog, form_box};
 use crate::interfaces;
+use crate::taskbar::{paint_bar, task};
 use reprisekit::art::viewsicon;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form::{self, Control, Item};
@@ -125,64 +126,20 @@ pub fn render_text_size(pct: u32) -> Canvas {
 
 /// Four windows, their buttons as wide as `theme`'s text size lets them grow.
 fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
-    use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
-    let start_text = theme.look.style().map_or_else(
-        || TextRenderer::load(&theme.fonts),
-        |st| TextRenderer::load(&st.start_text.font()),
-    );
+    use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
     let counts = TaskbarCounts { tasks: 4, tray: 1, ..TaskbarCounts::default() };
     let clock_w = text.measure("3:45 PM", false, theme.fonts.size_px);
     let shape = theme.taskbar_shape();
     let layout = TaskbarLayout::compute(&theme.metrics, &shape, width, true, counts, clock_w);
     let titles = ["Reprise Settings", "Sounds and Audio", "Date and Time", "Notepad"];
     let state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: titles
-            .iter()
-            .map(|t| TaskEntry {
-                title: (*t).into(),
-                active: *t == "Notepad",
-                attention: Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            })
-            .collect(),
+        tasks: titles.iter().map(|t| task(t, *t == "Notepad")).collect(),
         tray_icons: vec![None],
-        meter: None,
         clock: "3:45 PM".into(),
+        ..TaskbarState::default()
     };
-    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-    look::draw_taskbar(&mut c, theme, text, &start_text, &layout, &state);
-    c
+    paint_bar(theme, text, &layout, &state)
 }
 
 const TEXT_SIZE_VIEWS: (i32, i32) = (700, 250);
