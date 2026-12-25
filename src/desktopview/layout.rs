@@ -7,7 +7,6 @@ use smithay::output::Output;
 
 use reprisekit::look::widgets::item::{self, Mark};
 use reprisekit::tr;
-use reprisescene::BufferId;
 
 use crate::{
     compositor::State,
@@ -17,7 +16,7 @@ use crate::{
     output::upload_scaled,
     outputset::MonitorId,
     raster::{Rect, Target},
-    textedit::{Caret, TextEdit},
+    textedit::Caret,
 };
 
 /// `wanted`, unless an icon is laid out there, a widget covers it (`blocked`) or an earlier answer
@@ -76,22 +75,6 @@ impl CellKey<'_> {
             ..self
         }
     }
-}
-
-struct Redraw {
-    index: usize,
-    node: BufferId,
-    cell: Rect,
-    target: Target,
-    label: String,
-    icon: String,
-    picture: Option<std::sync::Arc<reprisekit::raster::Canvas>>,
-    shortcut: bool,
-    broken: bool,
-    cut: bool,
-    mark: desktop::CellMark,
-    editing: Option<(TextEdit, Caret)>,
-    room: Option<Rect>,
 }
 
 /// A rename box laid out in device px at scale `s` over the layout (layout px times `s`), with
@@ -335,14 +318,15 @@ impl State {
             view.nodes.push(self.scene.buffer_create(view.tree));
         }
         let base = &self.config.theme;
-        if view.drawn_theme.as_ref().is_none_or(|(b, _)| b != base) {
-            view.drawn_theme = Some((base.clone(), BTreeMap::new()));
-            view.drawn.clear();
-        }
-        if let Some((_, themes)) = view.drawn_theme.as_mut() {
-            for d in &desks {
-                (themes.entry(d.scale)).or_insert_with(|| base.scaled(d.scale));
+        let themes = match &mut view.drawn_theme {
+            Some((b, themes)) if b == base => themes,
+            stale => {
+                view.drawn.clear();
+                &mut stale.insert((base.clone(), BTreeMap::new())).1
             }
+        };
+        for d in &desks {
+            (themes.entry(d.scale)).or_insert_with(|| base.scaled(d.scale));
         }
         view.drawn.resize(count, None);
         // Only a look with its own desktop box marks the icon under the pointer and greys the
@@ -350,7 +334,7 @@ impl State {
         let boxed = item::boxes_desktop(&base.paint());
         let keyed = boxed.then(|| self.desktop_has_keyboard());
         view.keyed = keyed;
-        let mut redraw = Vec::new();
+        let mut waiting = false;
         // A folder whose picture has not landed at this size wears its icon meanwhile.
         let mut unworn = false;
         let dropping = view.rename.as_ref().zip(view.rename_drop).map(|((_, e), at)| {
@@ -360,7 +344,8 @@ impl State {
         });
         for (i, (e, cell)) in view.entries.iter().zip(&view.cells).enumerate() {
             let target = desks.get(laid_on[i]).map_or(Target::plain(1), |d| d.target);
-            let px = ICON_PX * target.scale();
+            let scale = target.scale();
+            let px = ICON_PX * scale;
             let is_cut = cut.contains(&e.path);
             let editing =
                 view.rename.as_ref().filter(|(ri, _)| *ri == i).map(|(_, edit)| match &dropping {
@@ -396,83 +381,56 @@ impl State {
                 continue;
             }
             view.drawn[i] = Some(key.into_owned());
-            redraw.push(Redraw {
-                index: i,
-                node: view.nodes[i],
-                cell: *cell,
-                target,
-                label: e.label.clone(),
-                icon: e.icon.clone(),
-                picture: picture.map(|(_, c)| c),
-                shortcut: e.shortcut,
-                broken: e.broken,
-                cut: is_cut,
-                mark: desktop::CellMark { mark, origin: (cell.x, cell.y) },
-                editing: editing.map(|(ed, on)| (ed.clone(), on)),
-                room,
-            });
-        }
-        let mut waiting = false;
-        if let Some((_, themes)) = view.drawn_theme.as_ref() {
-            for r in &redraw {
-                let scale = r.target.scale();
-                let px = ICON_PX * scale;
-                let Some(theme) = themes.get(&scale) else {
-                    continue;
-                };
-                // An icon still decoding draws its cell again on landing.
-                let mut icon = if let Some(p) = &r.picture {
-                    Some(p.clone())
-                } else {
-                    let got = self.icons.get_unread(&r.icon, px);
-                    if got.is_none() {
-                        view.drawn[r.index] = None;
-                        waiting = true;
-                    }
-                    got.flatten()
-                };
-                if r.broken
-                    && let Some(ic) = icon.as_mut()
-                {
-                    reprisekit::art::brokenmark::put_on_at(std::sync::Arc::make_mut(ic), scale);
+            changed = true;
+            // An icon still decoding draws its cell again on landing.
+            let mut icon = if let Some((_, p)) = picture {
+                Some(p)
+            } else {
+                let got = self.icons.get_unread(&e.icon, px);
+                if got.is_none() {
+                    view.drawn[i] = None;
+                    waiting = true;
                 }
-                if r.cut
-                    && let Some(ic) = icon.as_mut()
-                {
-                    std::sync::Arc::make_mut(ic).fade(1, 2);
-                }
-                let text = self.text.for_target(r.target);
-                let (label, icon) = (&r.label, icon.as_deref());
-                let editing = r.editing.as_ref().map(|(ed, caret)| (ed, *caret));
-                let (mut canvas, (dx, dy)) = match editing {
-                    Some(rename) => desktop::draw_cell_in(
-                        theme,
-                        text,
-                        label,
-                        icon,
-                        r.shortcut,
-                        r.mark,
-                        rename,
-                        preedit.as_ref(),
-                        r.room.map(|room| room.scaled(scale)),
-                    ),
-                    None => {
-                        let c = desktop::draw_cell(
-                            theme, text, label, icon, r.shortcut, r.mark, None, None,
-                        );
-                        (c, (0, 0))
-                    }
-                };
-                let origin = (r.cell.x + dx, r.cell.y + dy);
-                self.scene.set_position(r.node, origin.0, origin.1);
-                if editing.is_some() {
-                    self.scene.raise_to_top(r.node);
-                    spot = Some((canvas.take_spot(), origin, scale));
-                }
-                upload_scaled(&mut self.scene, r.node, &canvas, scale);
+                got.flatten()
+            };
+            if e.broken
+                && let Some(ic) = icon.as_mut()
+            {
+                reprisekit::art::brokenmark::put_on_at(std::sync::Arc::make_mut(ic), scale);
             }
+            if is_cut && let Some(ic) = icon.as_mut() {
+                std::sync::Arc::make_mut(ic).fade(1, 2);
+            }
+            let (theme, text) = (&themes[&scale], self.text.for_target(target));
+            let (label, icon) = (&e.label, icon.as_deref());
+            let mark = desktop::CellMark { mark, origin: (cell.x, cell.y) };
+            let (mut canvas, (dx, dy)) = match editing {
+                Some(rename) => desktop::draw_cell_in(
+                    theme,
+                    text,
+                    label,
+                    icon,
+                    e.shortcut,
+                    mark,
+                    rename,
+                    preedit.as_ref(),
+                    room.map(|room| room.scaled(scale)),
+                ),
+                None => {
+                    let c =
+                        desktop::draw_cell(theme, text, label, icon, e.shortcut, mark, None, None);
+                    (c, (0, 0))
+                }
+            };
+            let origin = (cell.x + dx, cell.y + dy);
+            let node = view.nodes[i];
+            self.scene.set_position(node, origin.0, origin.1);
+            if editing.is_some() {
+                self.scene.raise_to_top(node);
+                spot = Some((canvas.take_spot(), origin, scale));
+            }
+            upload_scaled(&mut self.scene, node, &canvas, scale);
         }
-        changed |= !redraw.is_empty();
         self.desktop = Some(view);
         if unworn {
             self.ask_desktop_pictures();
