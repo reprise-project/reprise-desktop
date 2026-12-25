@@ -3,9 +3,8 @@
 use std::time::Instant;
 
 use repriseapp::heads::{Head, HeadRequests, TrialEnd};
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply, WinId};
-use reprisekit::raster::Canvas;
 
 use crate::displayflow::{Effect, Flow};
 use crate::displaypage::{self, Display};
@@ -62,7 +61,6 @@ pub struct DisplayHost {
     pub flow: Flow,
     /// The flow starts once the event is back in `App::event`, which has the `Ctx`.
     pub pending: Option<Press>,
-    pub icon: Option<Canvas>,
     /// Off the loop, once the page first opens.
     pub sensor_job: Option<std::sync::mpsc::Receiver<bool>>,
     /// Off the loop since colord may be asked.
@@ -287,8 +285,9 @@ impl SettingsApp {
     pub(crate) fn heads_applied(&mut self, serial: u32, ok: bool, req: &mut HeadRequests) -> Reply {
         let effects =
             self.display.flow.applied(serial, ok, &mut self.display.model, req, Instant::now());
-        if let (Some(q), Some(icon)) = (self.display.flow.question.as_mut(), &self.display.icon) {
-            q.dialog.form.set_picture(monitordlg::ICON, icon.clone());
+        if let Some(q) = self.display.flow.question.as_mut() {
+            let icon = repriseapp::box_icon(repriseapp::QUESTION_ICON);
+            q.dialog.form.set_picture(monitordlg::ICON, icon);
         }
         let mut r = self.display_effects(effects);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
@@ -328,13 +327,8 @@ impl SettingsApp {
         let Some(q) = self.display.flow.question.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => Outcome::Revert,
-            ev => match form_input(&mut q.dialog.form, &ev, ctx) {
-                Some(ev) => q.dialog.event(ev),
-                None => return Reply::none(),
-            },
-        };
+        let ev = dialog_input(&mut q.dialog.form, &ev, ctx);
+        let out = q.dialog.event(ev);
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),

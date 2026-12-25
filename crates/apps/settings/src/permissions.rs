@@ -378,7 +378,7 @@ impl SettingsApp {
                         _ => tr!("permissions-shares-on", name = name),
                     };
                     let over = self.dialog_up().unwrap_or(repriseapp::MAIN);
-                    let icon = self.info_icon.clone();
+                    let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
                     (self.error).inform_over(over, &tr!("lib-reprise-settings"), text, icon);
                 }
             }

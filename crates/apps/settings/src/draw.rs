@@ -1,16 +1,15 @@
 use crate::registry::Page;
 use crate::{
-    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
-    RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, displayhost, pages, registry,
+    ADD_ITEM_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN, RULE_WIN,
+    SAVER_WIN, SHORTCUT_WIN, SettingsApp, displayhost, pages, registry,
 };
 use repriseapp::oneshot;
 use repriseapp::{Ctx, WinId};
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::controls::form;
 use reprisekit::controls::listview;
 use reprisekit::controls::propsheet;
 use reprisekit::look::Paint;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 
@@ -43,100 +42,53 @@ impl SettingsApp {
         if !c.clipped() {
             self.fit_columns(&forms, &ctx.text);
         }
-        let cs = &ctx.theme.colors;
-        if self.error.owns(win) {
-            self.error.draw(c, &self.dialog_theme(&ctx.theme), &self.dialog_text);
-            return;
-        }
-        if self.asking.owns(win) {
-            self.asking.draw(c, &self.dialog_theme(&ctx.theme), &self.dialog_text);
-            return;
-        }
-        if win == COLOR_WIN {
-            if let Some((d, ..)) = &self.color_dlg {
-                let p = Paint { s: 1, ..forms.paint() };
-                d.draw(c, &ctx.text, &p, form_px);
+        match win {
+            _ if self.error.owns(win) => self.error.draw(c, &forms, &ctx.text),
+            _ if self.asking.owns(win) => self.asking.draw(c, &forms, &ctx.text),
+            COLOR_WIN => {
+                if let Some((d, ..)) = &self.color_dlg {
+                    d.draw(c, &ctx.text, &forms.paint(), form_px);
+                }
             }
-            return;
-        }
-        if win == FONT_WIN {
-            if let Some(d) = &self.font_dlg {
-                let p = Paint { s: 1, ..forms.paint() };
-                d.draw(c, &ctx.text, &p, form_px, ctx);
+            FONT_WIN => {
+                if let Some(d) = &self.font_dlg {
+                    d.draw(c, &ctx.text, &forms.paint(), form_px, ctx);
+                }
             }
-            return;
-        }
-        if win == SHORTCUT_WIN {
-            c.fill_rect(c.bounds(), cs.button_face);
-            if let Some((d, _)) = &self.shortcut {
-                form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &d.form, true, form_px);
+            SHORTCUT_WIN | ADD_ITEM_WIN | RENAME_WIN | SAVER_WIN | RULE_WIN | PROMPTS_WIN => {
+                repriseapp::draw_form_of(self, win, c, ctx)
             }
-            return;
-        }
-        if matches!(
-            win,
-            LAYOUT_WIN | ADD_ITEM_WIN | RENAME_WIN | SAVER_WIN | RULE_WIN | PROMPTS_WIN
-        ) {
-            c.fill_rect(c.bounds(), cs.button_face);
-            let dialog = match win {
-                LAYOUT_WIN => self.add_layout.as_ref().map(|d| &d.form),
-                ADD_ITEM_WIN => self.add_item.as_ref().map(|d| &d.form),
-                SAVER_WIN => self.saver_dlg.as_ref().map(|d| &d.form),
-                RULE_WIN => self.rule_dlg.as_ref().map(|(d, _)| &d.form),
-                PROMPTS_WIN => self.prompts_dlg.as_ref().map(|d| &d.form),
-                _ => self.rename.as_ref().map(|d| &d.form),
-            };
-            if let Some(f) = dialog {
-                let p = Paint { s: 1, ..forms.paint() };
-                form::draw(c, &ctx.text, &p, f, true, form_px);
+            LAYOUT_WIN => {
+                if let Some(d) = &self.add_layout {
+                    oneshot::draw_form(c, &d.form, ctx);
+                }
             }
-            return;
-        }
-        if win == displayhost::MONITOR_WIN {
-            c.fill_rect(c.bounds(), cs.button_face);
-            if let Some(q) = &self.display.flow.question {
-                let p = Paint { s: 1, ..forms.paint() };
-                form::draw(c, &ctx.text, &p, &q.dialog.form, true, form_px);
+            displayhost::MONITOR_WIN => {
+                if let Some(q) = &self.display.flow.question {
+                    oneshot::draw_form(c, &q.dialog.form, ctx);
+                }
             }
-            return;
-        }
-        if win == CHOOSER_WIN {
-            self.fit_chooser(ctx);
-            if let Some(ch) = &self.chooser {
-                let dt = self.dialog_theme(&ctx.theme);
-                let lay = ch.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
-                let rows: Vec<Option<&Canvas>> = ch.row_icons.iter().map(Option::as_ref).collect();
-                ch.ow.draw(
-                    c,
-                    &self.dialog_text,
-                    &Paint { s: 1, ..dt.paint() },
-                    &lay,
-                    ch.icon.as_ref(),
-                    &rows,
-                    ch.input.cues(),
-                    dt.fonts.size_px,
-                );
+            CHOOSER_WIN => {
+                self.fit_chooser(ctx);
+                if let Some(ch) = &self.chooser {
+                    let lay = ch.ow.layout(&ctx.text, form_px, (0, 0), &forms.controls());
+                    let rows: Vec<_> = ch.row_icons.iter().map(Option::as_ref).collect();
+                    let (paint, cues) = (forms.paint(), ch.input.cues());
+                    ch.ow.draw(c, &ctx.text, &paint, &lay, ch.icon.as_ref(), &rows, cues, form_px);
+                }
             }
-            return;
+            _ => self.paint_sheet(c, ctx, &forms),
         }
-        if win == ADD_WIN {
-            if let Some(d) = &self.add {
-                d.draw(
-                    c,
-                    &ctx.text,
-                    &Paint { s: 1, ..forms.paint() },
-                    Rect::new(0, 0, d.client().0, d.client().1),
-                    form_px,
-                );
-            }
-            return;
-        }
+    }
+
+    fn paint_sheet(&mut self, c: &mut Canvas, ctx: &Ctx, forms: &Theme) {
+        let (cs, form_px) = (&ctx.theme.colors, forms.fonts.size_px);
         if self.sheet.tabs.open == Page::Cursor.index() {
             self.refresh_preview((cs.window, cs.window_text), c.scale());
         }
         if self.sheet.tabs.open == Page::WindowBehavior.index() {
             let page = &mut self.sheet.pages[Page::WindowBehavior.index()];
-            pages::show_snap_preview(page, &forms, &self.want.snap_layouts, c.scale());
+            pages::show_snap_preview(page, forms, &self.want.snap_layouts, c.scale());
         }
         self.sync_trail();
         c.fill_rect(c.bounds(), cs.button_face);
@@ -148,19 +100,19 @@ impl SettingsApp {
             c.with_clip(page.unwrap_or(c.bounds()), |c| {
                 if open == Page::Startup.index() {
                     let r = self.sheet.on_page(pages::list(self.area()));
-                    pages::draw_list(c, &ctx.text, &forms, &self.list, r, form_px, 1);
+                    pages::draw_list(c, &ctx.text, forms, &self.list, r, form_px, 1);
                 }
                 if open == Page::Shortcuts.index() {
                     let r = self.sheet.on_page(pages::shortcuts(self.area()));
-                    pages::draw_list(c, &ctx.text, &forms, &self.shortcuts, r, form_px, 1);
+                    pages::draw_list(c, &ctx.text, forms, &self.shortcuts, r, form_px, 1);
                 }
                 if open == Page::DefaultPrograms.index() {
                     let r = self.types_rect();
-                    pages::draw_list(c, &ctx.text, &forms, &self.types, r, form_px, 1);
+                    pages::draw_list(c, &ctx.text, forms, &self.types, r, form_px, 1);
                 }
                 if open == Page::Privacy.index() {
                     let r = self.sheet.on_page(pages::permissions(self.area()));
-                    pages::draw_list(c, &ctx.text, &forms, &self.permissions, r, form_px, 1);
+                    pages::draw_list(c, &ctx.text, forms, &self.permissions, r, form_px, 1);
                 }
             });
         }
@@ -175,88 +127,46 @@ impl SettingsApp {
         let forms = ctx.forms();
         self.fit_columns(&forms, &ctx.text);
 
-        let px = ctx.theme.fonts.size_px;
-        let drawn = |f: &form::Form| f.units().px(px);
+        let px = forms.fonts.size_px;
         match win {
-            w if self.error.owns(w) => {
-                self.error.access(tree, &self.dialog_text, &self.dialog_theme(&ctx.theme))
-            }
-            w if self.asking.owns(w) => {
-                (self.asking).access(tree, &self.dialog_text, &self.dialog_theme(&ctx.theme))
-            }
+            _ if self.error.owns(win) => self.error.access(tree, &ctx.text, &forms),
+            _ if self.asking.owns(win) => self.asking.access(tree, &ctx.text, &forms),
             COLOR_WIN => {
                 if let Some((d, ..)) = &self.color_dlg {
-                    d.access(tree, &ctx.text, drawn(&d.form));
+                    d.access(tree, &ctx.text, px);
                 }
             }
-            SHORTCUT_WIN => {
-                if let Some((d, _)) = &self.shortcut {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
-                }
+            SHORTCUT_WIN | ADD_ITEM_WIN | RENAME_WIN | SAVER_WIN | RULE_WIN | PROMPTS_WIN => {
+                repriseapp::access_form_of(self, win, tree, ctx)
             }
             LAYOUT_WIN => {
                 if let Some(d) = &self.add_layout {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
-                }
-            }
-            ADD_ITEM_WIN => {
-                if let Some(d) = &self.add_item {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
-                }
-            }
-            RENAME_WIN => {
-                if let Some(d) = &self.rename {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
+                    oneshot::access_form(&d.form, tree, &ctx.text, px);
                 }
             }
             FONT_WIN => {
                 if let Some(d) = &self.font_dlg {
-                    d.access(tree, &ctx.text, drawn(&d.form));
-                }
-            }
-            SAVER_WIN => {
-                if let Some(d) = &self.saver_dlg {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
-                }
-            }
-            RULE_WIN => {
-                if let Some((d, _)) = &self.rule_dlg {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
-                }
-            }
-            PROMPTS_WIN => {
-                if let Some(d) = &self.prompts_dlg {
-                    oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
+                    d.access(tree, &ctx.text, px);
                 }
             }
             displayhost::MONITOR_WIN => {
                 if let Some(q) = &self.display.flow.question {
-                    let f = &q.dialog.form;
-                    oneshot::access_form(f, tree, &ctx.text, drawn(f));
+                    oneshot::access_form(&q.dialog.form, tree, &ctx.text, px);
                 }
             }
             CHOOSER_WIN => {
                 self.fit_chooser(ctx);
                 if let Some(ch) = &self.chooser {
-                    let dt = self.dialog_theme(&ctx.theme);
-                    let lay =
-                        ch.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
+                    let lay = ch.ow.layout(&ctx.text, px, (0, 0), &forms.controls());
                     ch.ow.access(tree, &lay);
                 }
             }
-            ADD_WIN => {
-                if let Some(d) = &self.add {
-                    let r = Rect::new(0, 0, d.client().0, d.client().1);
-                    d.access(tree, r, &ctx.text, ctx.forms().fonts.size_px);
-                }
-            }
             _ => {
-                let (panel, mut focus) =
-                    self.sheet.access(tree, ROOT, &ctx.text, drawn(self.sheet.open()));
+                let (panel, mut focus) = self.sheet.access(tree, ROOT, &ctx.text, px);
                 let name = self.side_list_name();
                 let held = self.side_held == Some(registry::open(&self.sheet));
                 if let Some((list, rect)) = self.side_list_shown() {
-                    let lay = listview::layout(list, rect, &ctx.forms().controls());
+                    let lay = listview::layout(list, rect, &forms.controls());
                     let up = tree.group_holding(panel, rect);
                     let row = list.access(
                         &lay,

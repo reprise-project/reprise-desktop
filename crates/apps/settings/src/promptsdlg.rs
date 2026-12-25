@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crate::SettingsApp;
 use crate::filepick::Pick;
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use repriseconf::config::{DEFAULT_PROMPTS, prompt_matches};
 use reprisefs::apps::{self, AppEntry};
@@ -258,18 +258,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn prompts_dlg_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.prompts_dlg.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => Outcome::Cancel,
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.prompts_dlg.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(ev);
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),

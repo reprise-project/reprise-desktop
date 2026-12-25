@@ -8,6 +8,7 @@ use reprisekit::controls::{form, listview, pagelist, propsheet};
 use reprisekit::frame::{Chrome, FrameGeometry};
 use reprisekit::icontheme::IconTheme;
 use reprisekit::interface::Interface;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use reprisekit::theme::FontConfig;
 use std::sync::atomic::Ordering;

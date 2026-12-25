@@ -238,14 +238,14 @@ impl SettingsApp {
 
     pub(crate) fn chooser_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         self.fit_chooser(ctx);
-        let dt = self.dialog_theme(&ctx.theme);
+        let dt = ctx.forms();
         let Some(c) = self.chooser.as_mut() else {
             return Reply::none();
         };
         let out = match ev {
             Event::CloseRequest => openwith::Event::Cancel,
             ev => {
-                let lay = c.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
+                let lay = c.ow.layout(&ctx.text, dt.fonts.size_px, (0, 0), &dt.controls());
                 c.input.event(&mut c.ow, &lay, &ev, &ctx.theme.metrics)
             }
         };
