@@ -7,13 +7,15 @@
 //! are left out, so nothing is counted twice.
 
 use reprisebus::mutex::lock;
+use reprisekit::names::natural_key;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 pub type NodeId = usize;
@@ -119,18 +121,17 @@ impl Tree {
         })
     }
 
-    /// Largest (or A) first, ties by name; the other way round when `flipped`.
+    /// Largest first, ties and names in a folder list's order; the other way round when `flipped`.
     pub fn sorted(&self, id: NodeId, by: Sort, flipped: bool) -> Vec<NodeId> {
         let mut out = self.nodes[id].children.clone();
-        let name = |c: NodeId| self.nodes[c].name.to_string_lossy().to_lowercase();
-        out.sort_by(|&a, &b| {
-            let (na, nb) = (&self.nodes[a], &self.nodes[b]);
-            let key = match by {
-                Sort::Name => std::cmp::Ordering::Equal,
-                Sort::Size => nb.size.cmp(&na.size),
-                Sort::Files => nb.files.cmp(&na.files),
+        out.sort_by_cached_key(|&c| {
+            let n = &self.nodes[c];
+            let first = match by {
+                Sort::Name => 0,
+                Sort::Size => n.size,
+                Sort::Files => n.files,
             };
-            key.then_with(|| name(a).cmp(&name(b)))
+            (Reverse(first), natural_key(&n.name.to_string_lossy()))
         });
         if flipped {
             out.reverse();
@@ -206,7 +207,8 @@ struct Work {
     cancel: AtomicBool,
     /// `(st_dev, st_ino)` of hard-linked files and of folders entered across a device change.
     seen: Mutex<HashSet<(u64, u64)>>,
-    mounts: Mounts,
+    /// Read as the folder itself is listed, whose real path they go by.
+    mounts: OnceLock<Mounts>,
     probe: Probe,
     root: Mutex<Option<Root>>,
     notified: Mutex<Instant>,
@@ -214,7 +216,12 @@ struct Work {
 }
 
 impl Work {
-    fn new(root: &Path, mounts: Mounts, probe: Probe, notify: Box<dyn Fn() + Send + Sync>) -> Work {
+    fn new(
+        root: &Path,
+        mounts: OnceLock<Mounts>,
+        probe: Probe,
+        notify: Box<dyn Fn() + Send + Sync>,
+    ) -> Work {
         Work {
             tree: Mutex::new(Tree::new(root.to_path_buf())),
             queue: Mutex::new(Queue {
@@ -307,15 +314,13 @@ pub struct Scan {
 impl Scan {
     /// `notify` is called from the scan's threads as sizes come in and once when the scan ends.
     pub fn start(root: &Path, threads: usize, notify: impl Fn() + Send + Sync + 'static) -> Scan {
-        let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
-        let mounts = Mounts::grouped(&table, root);
-        Scan::start_with(root, threads, mounts, subvolume, Box::new(notify))
+        Scan::start_with(root, threads, OnceLock::new(), subvolume, Box::new(notify))
     }
 
     fn start_with(
         root: &Path,
         threads: usize,
-        mounts: Mounts,
+        mounts: OnceLock<Mounts>,
         probe: Probe,
         notify: Box<dyn Fn() + Send + Sync>,
     ) -> Scan {
@@ -388,12 +393,14 @@ fn run(w: &Work) {
 
 /// Returns the subfolders to list.
 fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
+    let mut real = std::borrow::Cow::Borrowed(path);
     if id == ROOT {
-        match std::fs::metadata(path) {
-            Ok(m) => {
+        match std::fs::canonicalize(path).and_then(|p| Ok((std::fs::metadata(&p)?, p))) {
+            Ok((m, p)) => {
                 dev = m.dev();
                 lock(&w.seen).insert((m.dev(), m.ino()));
-                *lock(&w.root) = Some(Root { dev, fsid: btrfs_fsid(path).ok().flatten() });
+                *lock(&w.root) = Some(Root { dev, fsid: btrfs_fsid(&p).ok().flatten() });
+                real = p.into();
             }
             Err(_) => {
                 let mut t = lock(&w.tree);
@@ -403,16 +410,20 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
             }
         }
     }
+    let mounts = w.mounts.get_or_init(|| {
+        let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+        Mounts::grouped(&table, &real)
+    });
     let mut found = Vec::new();
     let mut unreadable = false;
-    match std::fs::read_dir(path) {
+    match std::fs::read_dir(&real) {
         Ok(rd) => {
             for e in rd.flatten() {
                 if w.cancel.load(Ordering::Acquire) {
                     break;
                 }
                 let name = e.file_name();
-                match entry(w, &e.path(), name.clone(), dev) {
+                match entry((w, mounts), &e.path(), name.clone(), dev) {
                     Ok(e) => found.push(e),
                     Err(e) if e.kind() == ErrorKind::NotFound => {}
                     // A folder that may be listed but not searched gives names alone.
@@ -444,15 +455,20 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
 type Found = (OsString, Kind, u64, Option<(PathBuf, u64)>);
 
 /// An entry of a folder on device `dev`.
-fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> std::io::Result<Found> {
-    if w.mounts.other.contains(path) {
+fn entry(
+    (w, mounts): (&Work, &Mounts),
+    path: &Path,
+    name: OsString,
+    dev: u64,
+) -> std::io::Result<Found> {
+    if mounts.other.contains(path) {
         return Ok((name, Kind::Mount, 0, None));
     }
     let m = std::fs::symlink_metadata(path)?;
     let ft = m.file_type();
     let size = m.blocks() * 512;
     if ft.is_dir() {
-        let own = w.mounts.own.get(path).copied();
+        let own = mounts.own.get(path).copied();
         if (own.is_some() || m.dev() != dev) && !joins(w, path, &m, own) {
             return Ok((name, Kind::Mount, 0, None));
         }
@@ -547,7 +563,7 @@ mod tests {
         let s = Scan::start_with(
             root,
             3,
-            mounts,
+            mounts.into(),
             probe,
             Box::new(move || {
                 let _ = lock(&tx).send(());
@@ -621,7 +637,7 @@ mod tests {
     fn a_folder_that_vanished_holds_nothing_and_one_that_cannot_be_searched_is_unreadable() {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
-        let work = Work::new(r, Mounts::default(), no_subvolumes, Box::new(|| {}));
+        let work = Work::new(r, Mounts::default().into(), no_subvolumes, Box::new(|| {}));
         let gone = lock(&work.tree).add(ROOT, Node::new("gone".into(), Some(ROOT), Kind::Dir, 0));
         assert!(list(&work, gone, &r.join("gone"), 0).is_empty());
         let t = lock(&work.tree);
@@ -665,12 +681,16 @@ mod tests {
         let r = d.path();
         fs::create_dir_all(r.join("media/stick")).unwrap();
         fs::write(r.join("media/stick/f"), vec![1u8; 9000]).unwrap();
-        let t = scan(r, &[r.join("media/stick")]);
-        let stick = named(&t, "media/stick");
-        assert_eq!(t.node(stick).kind, Kind::Mount);
-        assert_eq!(t.node(stick).size, 0);
-        assert!(t.node(stick).children.is_empty());
-        assert_eq!(t.node(ROOT).files, 0);
+        let link = r.join("link");
+        std::os::unix::fs::symlink(r.join("media"), &link).unwrap();
+        for root in [r.join("media"), link] {
+            let t = scan(&root, &[r.join("media/stick")]);
+            let stick = named(&t, "stick");
+            assert_eq!(t.node(stick).kind, Kind::Mount, "{root:?}");
+            assert_eq!(t.node(stick).size, 0);
+            assert!(t.node(stick).children.is_empty());
+            assert_eq!(t.node(ROOT).files, 0);
+        }
     }
 
     #[test]
@@ -786,16 +806,21 @@ mod tests {
         fs::create_dir(r.join("d")).unwrap();
         fs::write(r.join("d/1"), b"1").unwrap();
         fs::write(r.join("d/2"), b"2").unwrap();
+        for n in ["file10", "file2"] {
+            fs::write(r.join(n), b"").unwrap();
+        }
         let t = scan(r, &[]);
         let names = |ids: Vec<NodeId>| -> Vec<String> {
             ids.iter().map(|&i| t.node(i).name.to_string_lossy().into_owned()).collect()
         };
         assert_eq!(names(t.sorted(ROOT, Sort::Size, false))[..2], ["a", "b"]);
-        assert_eq!(names(t.sorted(ROOT, Sort::Name, false)), ["a", "b", "C", "d"]);
-        assert_eq!(names(t.sorted(ROOT, Sort::Name, true)), ["d", "C", "b", "a"]);
+        let by_name = ["a", "b", "C", "d", "file2", "file10"];
+        assert_eq!(names(t.sorted(ROOT, Sort::Name, false)), by_name);
+        assert_eq!(names(t.sorted(ROOT, Sort::Size, false))[4..], ["file2", "file10"]);
+        assert!(names(t.sorted(ROOT, Sort::Name, true)).iter().rev().eq(by_name));
         assert_eq!(names(t.sorted(ROOT, Sort::Files, false))[0], "d");
         let size_up = names(t.sorted(ROOT, Sort::Size, true));
-        assert_eq!(&size_up[2..], ["b", "a"], "smallest first");
+        assert_eq!(&size_up[4..], ["b", "a"], "smallest first");
     }
 
     #[test]
@@ -830,7 +855,8 @@ mod tests {
         for i in 0..50 {
             fs::create_dir_all(d.path().join(format!("{i}/x/y"))).unwrap();
         }
-        let s = Scan::start_with(d.path(), 2, Mounts::default(), no_subvolumes, Box::new(|| {}));
+        let s =
+            Scan::start_with(d.path(), 2, Mounts::default().into(), no_subvolumes, Box::new(|| {}));
         let work = Arc::downgrade(&s.work);
         drop(s);
         let until = Instant::now() + Duration::from_secs(5);
