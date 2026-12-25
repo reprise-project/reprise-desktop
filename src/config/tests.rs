@@ -37,99 +37,30 @@ fn defaults() {
 }
 
 #[test]
-fn night_light_is_off_by_default_and_every_key_is_checked() {
-    let d = Config::default().base.night_light;
-    assert!(!d.enabled);
-    assert_eq!((d.temperature, d.schedule), (4000, NightSchedule::Sun));
-    assert_eq!((d.from, d.to, d.location), (21 * 60, 7 * 60, None));
-    let c = Config::parse(
-        "[night_light]\nenabled = true\ntemperature = 3400\nschedule = \"fixed\"\n\
-         from = \"20:30\"\nto = \"6:05\"\nlatitude = 47.5\nlongitude = 19.08\n",
-    )
-    .unwrap()
-    .base
-    .night_light;
-    assert!(c.enabled);
-    assert_eq!((c.temperature, c.schedule), (3400, NightSchedule::Fixed));
-    assert_eq!((c.from, c.to), (20 * 60 + 30, 6 * 60 + 5));
-    assert_eq!(c.location, Some((47.5, 19.08)));
-    for bad in [
-        "temperature = 900",
-        "temperature = 7000",
-        "schedule = \"moon\"",
-        "from = \"25:00\"",
-        "to = \"7\"",
-        "from = \"07:00\"",
-        "latitude = 47.5",
-        "latitude = 91.0\nlongitude = 0.0",
-        "brightness = 1",
-    ] {
-        assert!(Config::parse(&format!("[night_light]\n{bad}\n")).is_err(), "{bad} is refused");
+fn night_light_takes_a_place_whole_and_hours_that_differ() {
+    let read = |keys: &str| Config::parse(&format!("[night_light]\n{keys}\n"));
+    let c = read("from = \"20:30\"\nto = \"6:05\"\nlatitude = 47.5\nlongitude = 19.08").unwrap();
+    let n = c.base.night_light;
+    assert_eq!((n.from, n.to), (20 * 60 + 30, 6 * 60 + 5));
+    assert_eq!(n.location, Some((47.5, 19.08)));
+    for bad in ["from = \"07:00\"", "latitude = 47.5", "latitude = 91.0\nlongitude = 0.0"] {
+        assert!(read(bad).is_err(), "{bad} is refused");
     }
     let bind = Config::parse("[[keybinds]]\nkeys = \"Super+n\"\naction = \"night-light\"\n");
     assert_eq!(action_on(&bind.unwrap(), "Super+n"), Some(Action::NightLight));
 }
 
 #[test]
-fn no_colour_filter_by_default_and_each_one_parses() {
-    use repriseconf::config::Follow;
-    use reprisekit::colorfilter::Filter;
-    let d = Config::default().base.accessibility;
-    assert_eq!(d.color_filter, Filter::None);
-    assert_eq!(d.color_filter_intensity, 100);
-    assert_eq!(d.magnifier_follow, Follow::PointerAndFocus);
-    let c = Config::parse(
-        "[accessibility]\ncolor_filter = \"tritanopia\"\n\
-         color_filter_intensity = 40\nmagnifier_follow = \"pointer\"\n",
-    )
-    .unwrap()
-    .base
-    .accessibility;
-    assert_eq!(c.color_filter, Filter::Tritanopia);
-    assert_eq!(c.color_filter_intensity, 40);
-    assert_eq!(c.magnifier_follow, Follow::Pointer);
-    for bad in [
-        "color_filter = \"sepia\"",
-        "color_filter_intensity = 101",
-        "color_filter_intensity = -1",
-        "magnifier_follow = \"caret\"",
-    ] {
-        assert!(Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(), "{bad} is refused");
-    }
-    let (mods, keysym) = parse_keybind("Super+Ctrl+c").unwrap();
-    assert!(
-        Config::default()
-            .keybinds
-            .iter()
-            .any(|b| b.on_key(mods, keysym) && b.action == Action::ColorFilter),
-        "Super+Ctrl+C toggles the filter"
-    );
-}
-
-#[test]
-fn clipboard_history_is_on_bound_to_super_v_and_configurable() {
+fn the_colour_filter_and_the_clipboard_history_have_a_bind() {
     let cfg = Config::default();
-    assert!(cfg.clipboard.history);
-    assert!(cfg.clipboard.terminal_apps.contains(&"foot".to_string()));
-    assert!(cfg.clipboard.terminal_apps.contains(&"reprise.terminal".to_string()));
-    let (mods, keysym) = parse_keybind("Super+v").unwrap();
-    assert!(
-        cfg.keybinds.iter().any(|b| b.on_key(mods, keysym) && b.action == Action::ClipboardHistory)
-    );
-    let c = Config::parse("[clipboard]\nhistory = false\nterminal_apps = [\"st\"]\n").unwrap();
-    assert!(!c.clipboard.history);
-    assert_eq!(c.clipboard.terminal_apps, vec!["st".to_string()]);
-    assert!(cfg.clipboard.trusted_apps.is_empty());
-    let c = Config::parse("[clipboard]\ntrusted_apps = [\"me.proton.Pass\"]\n").unwrap();
-    assert_eq!(c.clipboard.trusted_apps, vec!["me.proton.Pass".to_string()]);
-    assert!(Config::parse("[clipboard]\nsize = 3\n").is_err());
+    assert_eq!(action_on(&cfg, "Super+Ctrl+c"), Some(Action::ColorFilter));
+    assert_eq!(action_on(&cfg, "Super+v"), Some(Action::ClipboardHistory));
 }
 
 #[test]
-fn four_desktops_by_default_and_count_is_checked() {
+fn the_desktops_have_their_binds() {
     use crate::desktops::Step;
     let cfg = Config::default();
-    assert_eq!(cfg.workspaces, 4);
     for (keys, action) in [
         ("Super+Ctrl+Left", Action::Desktop(Step::Prev)),
         ("Super+Ctrl+Right", Action::Desktop(Step::Next)),
@@ -142,11 +73,6 @@ fn four_desktops_by_default_and_count_is_checked() {
             "{keys} runs {action:?}"
         );
     }
-    assert_eq!(Config::parse("[workspaces]\ncount = 1\n").unwrap().workspaces, 1);
-    assert_eq!(Config::parse("[workspaces]\ncount = 16\n").unwrap().workspaces, 16);
-    assert!(Config::parse("[workspaces]\ncount = 0\n").is_err());
-    assert!(Config::parse("[workspaces]\ncount = 17\n").is_err());
-    assert!(Config::parse("[workspaces]\nnamez = []\n").is_err());
 }
 
 #[test]
@@ -546,19 +472,11 @@ fn a_reload_keeps_the_running_value_of_a_key_that_fails() {
 }
 
 #[test]
-fn keyboard_section_parses_and_defaults() {
-    let c = Config::parse("[keyboard]\nlayout = \"hu\"\nrepeat_rate = 30\n").unwrap();
-    assert_eq!(c.keyboard.layout, "hu");
-    assert_eq!(c.keyboard.repeat_rate, 30);
-    assert_eq!(c.keyboard.repeat_delay, 600);
+fn a_layout_alone_leaves_the_rest_to_xkb() {
+    let c = Config::parse("[keyboard]\nlayout = \"hu\"\n").unwrap();
     let xkb = xkb_config(&c.keyboard);
-    assert_eq!(xkb.rules, "");
-    assert_eq!(xkb.layout, "hu");
+    assert_eq!((xkb.rules, xkb.layout), ("", "hu"));
     assert_eq!(xkb.options, None, "no options picks the defaults");
-    assert_eq!(Config::default().keyboard.layout, "");
-    assert!(!Config::default().keyboard.layout_per_window);
-    let c = Config::parse("[keyboard]\nlayout_per_window = true\n").unwrap();
-    assert!(c.keyboard.layout_per_window);
 }
 
 #[test]

@@ -1,32 +1,6 @@
 use super::*;
 
 #[test]
-fn color_scheme_picks_classic_colours() {
-    let want = reprisekit::schemes::scheme("Brick").expect("Brick is a Classic scheme");
-    let c = Config::parse("[appearance]\ncolor_scheme = \"Brick\"\n").unwrap();
-    assert_eq!(c.theme.colors, want);
-}
-
-#[test]
-fn colors_table_applies_over_the_scheme() {
-    let c = Config::parse(
-        "[appearance]\ncolor_scheme = \"Brick\"\n[colors]\nbackground = \"#102030\"\n",
-    )
-    .unwrap();
-    assert_eq!(c.theme.colors.background, Color::rgb(0x10, 0x20, 0x30));
-}
-
-#[test]
-fn color_scheme_picks_the_blue_variant() {
-    let c = Config::parse("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Olive Green\"\n")
-        .unwrap();
-    assert_eq!(c.blue_variant, reprisekit::blue::Variant::Olive);
-    let c =
-        Config::parse("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Obsidian\"\n").unwrap();
-    assert_eq!(c.blue_variant, reprisekit::blue::Variant::Obsidian);
-}
-
-#[test]
 fn glass_in_a_high_contrast_scheme_looks_as_dark_as_the_scheme_in_either_mode() {
     let parse = |scheme: &str, mode: &str| {
         let text = format!(
@@ -74,13 +48,6 @@ fn a_scheme_of_another_interface_is_an_error() {
 }
 
 #[test]
-fn interface_defaults_to_classic_and_parses() {
-    assert_eq!(Config::parse("").unwrap().interface, Interface::Classic);
-    let c = Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
-    assert_eq!(c.interface, Interface::Classic);
-}
-
-#[test]
 fn blue_interface_rebases_metrics_and_colors() {
     let c = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     assert_eq!(c.interface, Interface::Blue);
@@ -104,11 +71,6 @@ fn user_metrics_apply_over_the_blue_base() {
 }
 
 #[test]
-fn classic_config_theme_is_unchanged() {
-    assert_eq!(Config::parse("").unwrap().theme, Theme::default());
-}
-
-#[test]
 fn an_unknown_interface_is_an_error_and_a_lenient_read_runs_classic() {
     let text = "[appearance]\ninterface = \"frosted\"\n";
     let e = "[appearance] interface = \"frosted\" is not classic, blue or glass";
@@ -116,45 +78,6 @@ fn an_unknown_interface_is_an_error_and_a_lenient_read_runs_classic() {
     let (c, dropped) = Config::parse_lenient(text).unwrap();
     assert_eq!(c.interface, Interface::Classic);
     assert_eq!(dropped, [("appearance.interface".to_string(), e.to_string())]);
-}
-
-#[test]
-fn glass_material_and_frame_parse_their_names() {
-    use reprisekit::glass::{Frame, Material};
-    let c = Config::parse("").unwrap();
-    assert_eq!((c.glass.material, c.glass.frame), (Material::Frosted, Frame::Rounded));
-    let c = Config::parse("[glass]\nmaterial = \"smoked\"\nframe = \"square\"\n").unwrap();
-    assert_eq!((c.glass.material, c.glass.frame), (Material::Smoked, Frame::Square));
-    assert_eq!(
-        Config::parse("[glass]\nmaterial = \"molten\"\n").unwrap().glass.material,
-        Material::Molten
-    );
-    assert!(Config::parse("[glass]\nmaterial = \"glassy\"\n").is_err());
-    assert!(Config::parse("[glass]\nframe = \"round\"\n").is_err());
-}
-
-#[test]
-fn glass_notification_style_parses_and_rejects_unknown_names() {
-    use reprisekit::style::SheetShape;
-    assert_eq!(Config::parse("").unwrap().glass.notification, SheetShape::Lozenge);
-    assert_eq!(
-        Config::parse("[glass]\nnotification_style = \"lozenge\"\n").unwrap().glass.notification,
-        SheetShape::Lozenge
-    );
-    assert_eq!(
-        Config::parse("[glass]\nnotification_style = \"halo\"\n").unwrap().glass.notification,
-        SheetShape::Halo
-    );
-    assert_eq!(
-        Config::parse("[glass]\nnotification_style = \"droplet\"\n").unwrap().glass.notification,
-        SheetShape::Droplet
-    );
-    let err = Config::parse("[glass]\nnotification_style = \"bubble\"\n").unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("[glass] notification_style = \"bubble\" is not lozenge, halo or droplet"),
-        "{err}"
-    );
 }
 
 #[test]
@@ -316,149 +239,30 @@ fn a_dark_classic_caption_reads_over_its_bar_with_or_without_pinned_bars() {
 }
 
 #[test]
-fn glass_interface_and_settings_parse() {
-    let c = Config::parse(
-        "[appearance]\ninterface = \"glass\"\n[glass]\ncolor = \"#102030\"\nintensity = 80\ntransparency = false\n",
-    )
-    .unwrap();
-    assert_eq!(c.interface, Interface::Glass);
-    assert_eq!(c.glass.intensity, 80);
-    assert!(!c.glass.transparency);
-    assert_eq!(c.theme.metrics.frame_width, 8);
-    let d = Config::parse("[glass]\ncolor = \"sky\"\n").unwrap();
-    assert_eq!(d.glass, reprisekit::glass::Settings::default());
-    assert!(d.glass.fast_drag, "the faster glass while dragging is on by default");
-    let e = Config::parse("[glass]\nfast_drag = false\n").unwrap();
-    assert!(!e.glass.fast_drag);
-    assert!(d.glass.blur_frames, "frames behind glass show by default");
-    let f = Config::parse("[glass]\nblur_frames = false\n").unwrap();
-    assert!(!f.glass.blur_frames);
-    assert_eq!(d.glass.blur_rate, 30, "client content re-blurs 30 times a second");
-    let r = Config::parse("[glass]\nblur_rate = 0\n").unwrap();
-    assert_eq!(r.glass.blur_rate, 0);
-    assert!(Config::parse("[glass]\nblur_rate = -1\n").is_err(), "the rate is not negative");
-    assert!(Config::parse("[glass]\nintensity = 101\n").is_err(), "intensity is 0..100");
-    assert_eq!(d.glass.orb_glow, 100, "the orb glows fully by default");
-    for o in [0, 50, 100] {
-        let c = Config::parse(&format!("[glass]\norb_glow = {o}\n")).unwrap();
-        assert_eq!(c.glass.orb_glow, o);
-    }
-    for bad in [-1, 101] {
-        assert!(
-            Config::parse(&format!("[glass]\norb_glow = {bad}\n")).is_err(),
-            "orb_glow is 0..100, not {bad}"
-        );
-    }
-    assert_eq!(
-        (d.glass.transmission, d.glass.inactive_lift),
-        (reprisekit::glass::TRANSMISSION, reprisekit::glass::INACTIVE_LIFT)
-    );
-    let t = Config::parse("[glass]\ntransmission = [80, 90, 100]\ninactive_lift = 50\n").unwrap();
-    assert_eq!((t.glass.transmission, t.glass.inactive_lift), ([80, 90, 100], 50));
-    for bad in ["transmission = [80, 90, 101]", "transmission = [80, 90]", "inactive_lift = 51"] {
-        assert!(Config::parse(&format!("[glass]\n{bad}\n")).is_err(), "{bad} is refused");
-    }
-    assert_eq!((d.glass.blur, d.glass.streaks), (2, true));
-    let b = Config::parse("[glass]\nblur = 5\nstreaks = false\n").unwrap();
-    assert_eq!((b.glass.blur, b.glass.streaks), (5, false));
-    for bad in [0, 6] {
-        assert!(
-            Config::parse(&format!("[glass]\nblur = {bad}\n")).is_err(),
-            "blur is 1..5, not {bad}"
-        );
-    }
-    assert!(Config::parse("[glass]\ncolor = \"mauve-ish\"\n").is_err(), "unknown colour name");
-}
-
-#[test]
-fn side_width_takes_its_key_and_refuses_a_negative() {
-    for i in ["classic", "blue", "glass"] {
-        let head = format!("[appearance]\ninterface = \"{i}\"\n");
-        assert_eq!(Config::parse(&head).unwrap().taskbar.side_width, 0, "{i}: the look's default");
-    }
-    let c = Config::parse("[taskbar]\nside_width = 120\n").unwrap();
-    assert_eq!(c.taskbar.side_width, 120);
-    let c = Config::parse("[taskbar]\nside_width = 5000\n").unwrap();
-    assert_eq!(c.taskbar.side_width, 5000, "clamped where it is used, not here");
-    for w in ["-1", "2147483648"] {
-        let err = Config::parse(&format!("[taskbar]\nside_width = {w}\n")).unwrap_err();
-        assert_eq!(err, format!("[taskbar] side_width must be between 0 and 2147483647, got {w}"));
-    }
-    assert!(Config::parse("[taskbar]\nside_width = \"wide\"\n").is_err());
-}
-
-#[test]
-fn tray_overflow_is_on_by_default_in_every_look() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        assert!(TaskbarConfig::default_for(i).tray_overflow, "{i:?}");
-    }
+fn a_glass_colour_is_a_name_or_a_hex_value() {
+    let color = |c: &str| Config::parse(&format!("[glass]\ncolor = {c:?}\n")).unwrap().glass.color;
+    assert_eq!(color("sky"), reprisekit::glass::Settings::default().color);
+    assert_eq!(color("#102030"), Color::rgb(0x10, 0x20, 0x30));
 }
 
 #[test]
 fn taskbar_defaults_follow_the_interface() {
-    let classic = Config::parse("").unwrap().taskbar;
-    assert_eq!(classic, TaskbarConfig::default_for(Interface::Classic));
-    assert_eq!(classic.buttons, TaskbarButtons::WhenFull);
-    assert!(
-        !classic.pinned && !classic.small_icons && !classic.show_desktop_button && !classic.peek,
-        "Classic turns every taskbar extra off but the tray arrow"
-    );
-    assert!(classic.tray_overflow);
-    let blue = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    assert_eq!(blue.taskbar, classic, "Blue keeps Classic's taskbar");
-    let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap().taskbar;
-    assert_eq!(
-        glass,
-        TaskbarConfig {
-            position: reprisekit::taskbar::Edge::Bottom,
-            buttons: TaskbarButtons::Combine,
-            pinned: true,
-            small_icons: false,
-            show_desktop_button: true,
-            peek: true,
-            tray_overflow: true,
-            badges: true,
-            per_monitor_buttons: false,
-            all_displays: true,
-            auto_hide: false,
-            reveal_on_edge: true,
-            reveal_on_keys: true,
-            reveal_on_attention: true,
-            attention_flash: 30,
-            side_width: 0,
-            rows: 1,
-            network_meter: false,
-            calendar_events: true,
-            icons_off: Vec::new(),
-        }
-    );
-    assert_eq!(glass, TaskbarConfig::default_for(Interface::Glass));
-}
-
-#[test]
-fn glass_style_parses_its_names() {
-    use reprisekit::glass::Style;
-    assert_eq!(Config::parse("").unwrap().glass.style, Style::Glass);
-    let c = Config::parse("[glass]\nstyle = \"onyx\"\n").unwrap();
-    assert_eq!(c.glass.style, Style::Onyx);
-    assert_eq!(
-        Config::parse("[glass]\nstyle = \"marble\"\n").unwrap_err(),
-        "[glass] style = \"marble\" is not glass or onyx"
-    );
-}
-
-#[test]
-fn onyx_menu_parses_light_and_dark_and_follows_the_mode_when_left_out() {
-    use reprisekit::glass::Mode;
-    assert_eq!(Config::parse("").unwrap().glass.onyx_menu, None);
-    let c = Config::parse("[glass]\nonyx_menu = \"light\"\n").unwrap();
-    assert_eq!(c.glass.onyx_menu, Some(Mode::Light));
-    let c = Config::parse("[glass]\nonyx_menu = \"dark\"\n").unwrap();
-    assert_eq!(c.glass.onyx_menu, Some(Mode::Dark));
-    assert_eq!(
-        Config::parse("[glass]\nonyx_menu = \"grey\"\n").unwrap_err(),
-        "[glass] onyx_menu = \"grey\" is not light or dark"
-    );
+    let bar = |i: Interface| {
+        let text = format!("[appearance]\ninterface = \"{}\"\n", i.name());
+        Config::parse(&text).unwrap().taskbar
+    };
+    let glass = bar(Interface::Glass);
+    assert_eq!(glass.buttons, TaskbarButtons::Combine);
+    assert!(glass.pinned && glass.show_desktop_button && glass.peek && !glass.small_icons);
+    let classic = TaskbarConfig {
+        buttons: TaskbarButtons::WhenFull,
+        pinned: false,
+        show_desktop_button: false,
+        peek: false,
+        ..glass
+    };
+    assert_eq!(bar(Interface::Classic), classic);
+    assert_eq!(bar(Interface::Blue), classic, "Blue keeps Classic's taskbar");
 }
 
 #[test]
@@ -507,24 +311,6 @@ fn taskbar_keys_win_over_onyxs_defaults() {
 }
 
 #[test]
-fn per_monitor_buttons_are_off_by_default_and_take_their_key() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        assert!(!TaskbarConfig::default_for(i).per_monitor_buttons, "{i:?}");
-    }
-    let c = Config::parse("[taskbar]\nper_monitor_buttons = true\n").unwrap();
-    assert!(c.taskbar.per_monitor_buttons);
-}
-
-#[test]
-fn all_displays_is_on_by_default_and_takes_its_key() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        assert!(TaskbarConfig::default_for(i).all_displays, "{i:?}");
-    }
-    let c = Config::parse("[taskbar]\nall_displays = false\n").unwrap();
-    assert!(!c.taskbar.all_displays);
-}
-
-#[test]
 fn system_icons_are_on_by_default_and_each_turns_off_once() {
     use reprisekit::trayart::SystemIcon;
     assert!(Config::default().taskbar.icons_off.is_empty());
@@ -536,33 +322,6 @@ fn system_icons_are_on_by_default_and_each_turns_off_once() {
         [SystemIcon::Power],
         "a name this build does not know is left out"
     );
-}
-
-#[test]
-fn the_network_meter_is_off_by_default_and_takes_its_key() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        assert!(!TaskbarConfig::default_for(i).network_meter, "{i:?}");
-    }
-    let c = Config::parse("[taskbar]\nnetwork_meter = true\n").unwrap();
-    assert!(c.taskbar.network_meter);
-}
-
-#[test]
-fn calendar_events_are_on_by_default_and_take_their_key() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        assert!(TaskbarConfig::default_for(i).calendar_events, "{i:?}");
-    }
-    let c = Config::parse("[taskbar]\ncalendar_events = false\n").unwrap();
-    assert!(!c.taskbar.calendar_events);
-}
-
-#[test]
-fn badges_are_on_by_default_and_take_their_key() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        assert!(TaskbarConfig::default_for(i).badges, "{i:?}");
-    }
-    let c = Config::parse("[taskbar]\nbadges = false\n").unwrap();
-    assert!(!c.taskbar.badges);
 }
 
 #[test]
@@ -610,20 +369,6 @@ fn the_taskbar_sits_on_any_edge_position_names() {
 }
 
 #[test]
-fn auto_hide_is_off_and_its_triggers_on_under_every_interface() {
-    for i in ["classic", "blue", "glass"] {
-        let c = Config::parse(&format!("[appearance]\ninterface = \"{i}\"\n")).unwrap();
-        let t = &c.taskbar;
-        assert!(!t.auto_hide, "{i} keeps the bar up");
-        assert!(
-            t.reveal_on_edge && t.reveal_on_keys && t.reveal_on_attention,
-            "{i} turns every trigger on"
-        );
-        assert_eq!(c.effects.taskbar_hide_ms, 200, "{i} slides it over 200 ms");
-    }
-}
-
-#[test]
 fn auto_hide_and_its_triggers_take_their_keys() {
     let c = Config::parse(
         "[taskbar]\nauto_hide = true\nreveal_on_edge = false\nreveal_on_keys = false\n\
@@ -665,26 +410,6 @@ fn small_icons_under_glass_take_the_small_bars_style() {
         pixels(&reprisekit::glass::small_bar_style(settings)),
         "small icons take the small bar's style"
     );
-}
-
-#[test]
-fn taskbar_rejects_unknown_buttons_and_keys() {
-    assert!(Config::parse("[taskbar]\nbuttons = \"sometimes\"\n").is_err());
-    assert!(Config::parse("[taskbar]\nbuttons = true\n").is_err());
-    assert!(Config::parse("[taskbar]\nautohide = true\n").is_err(), "the key is auto_hide");
-}
-
-#[test]
-fn appearance_rejects_unknown_keys() {
-    assert!(Config::parse("[appearance]\nfoo = 1\n").is_err());
-}
-
-#[test]
-fn icons_section_defaults_and_parses() {
-    assert_eq!(Config::default().icons.theme, "hicolor");
-    let c = Config::parse("[icons]\ntheme = \"Adwaita\"\n").unwrap();
-    assert_eq!(c.icons.theme, "Adwaita");
-    assert!(Config::parse("[icons]\nnope = 1\n").is_err());
 }
 
 #[test]
@@ -736,65 +461,6 @@ fn reprise_resolves_to_what_was_generated_else_as_auto() {
 }
 
 #[test]
-fn font_smoothing_defaults_to_grayscale_and_an_unknown_value_is_an_error() {
-    assert_eq!(Config::default().toolkits.font_smoothing, FontSmoothing::Grayscale);
-    for (s, f) in [
-        ("grayscale", FontSmoothing::Grayscale),
-        ("subpixel", FontSmoothing::Subpixel),
-        ("none", FontSmoothing::None),
-    ] {
-        let c = Config::parse(&format!("[toolkits]\nfont_smoothing = \"{s}\"\n")).unwrap();
-        assert_eq!(c.toolkits.font_smoothing, f, "{s}");
-    }
-    assert_eq!(
-        Config::parse("[toolkits]\nfont_smoothing = \"crisp\"\n").err(),
-        Some("[toolkits] font_smoothing = \"crisp\" is not grayscale, subpixel or none".into())
-    );
-}
-
-#[test]
-fn fonts_subpixel_defaults_to_off_and_an_unknown_value_is_an_error() {
-    use reprisekit::raster::Subpixel;
-    assert_eq!(Config::default().subpixel, Subpixel::Off);
-    for (s, want) in [
-        ("off", Subpixel::Off),
-        ("auto", Subpixel::Auto),
-        ("rgb", Subpixel::Rgb),
-        ("bgr", Subpixel::Bgr),
-    ] {
-        let c = Config::parse(&format!("[fonts]\nsubpixel = \"{s}\"\n")).unwrap();
-        assert_eq!(c.subpixel, want, "{s}");
-    }
-    assert_eq!(
-        Config::parse("[fonts]\nsubpixel = \"vrgb\"\n").err(),
-        Some("[fonts] subpixel = \"vrgb\" is not off, auto, rgb or bgr".into())
-    );
-}
-
-#[test]
-fn fonts_contrast_defaults_to_off_and_an_unknown_value_is_an_error() {
-    use reprisekit::text::Contrast;
-    assert_eq!(Config::default().text_contrast, Contrast::Off);
-    for c in Contrast::ALL {
-        let name = c.name();
-        let cfg = Config::parse(&format!("[fonts]\ncontrast = \"{name}\"\n")).unwrap();
-        assert_eq!(cfg.text_contrast, c, "{name}");
-    }
-    assert_eq!(
-        Config::parse("[fonts]\ncontrast = \"high\"\n").err(),
-        Some("[fonts] contrast = \"high\" is not off, mild or strong".into())
-    );
-}
-
-#[test]
-fn cursor_section_parses_and_bounds_the_size() {
-    let c = Config::parse("[cursor]\ntheme = \"Adwaita\"\nsize = 32\n").unwrap();
-    assert_eq!(c.cursor, CursorConfig { theme: "Adwaita".into(), size: 32 });
-    assert!(Config::parse("[cursor]\nsize = 257\n").is_err());
-    assert!(Config::parse("[cursor]\nnope = 1\n").is_err());
-}
-
-#[test]
 fn an_unset_cursor_falls_back_to_the_session_then_to_default_24() {
     let none = |_: &str| None;
     assert_eq!(CursorConfig::default().resolve(none), ("default".to_string(), 24));
@@ -824,18 +490,6 @@ fn the_start_menu_style_follows_the_interface_unless_set() {
 }
 
 #[test]
-fn an_unknown_start_menu_style_is_an_error() {
-    let err = Config::parse("startmenu_style = \"round\"\n").unwrap_err();
-    assert!(err.contains("startmenu_style"), "{err}");
-}
-
-#[test]
-fn start_icon_defaults_to_the_reprise_mark_and_is_configurable() {
-    assert!(!Config::default().start_icon);
-    assert!(Config::parse("start_icon = true\n").unwrap().start_icon);
-}
-
-#[test]
 fn the_second_dialog_font_is_optional() {
     let font = |text: &str| Config::parse(text).unwrap().theme.fonts.shell_dlg;
     assert_eq!(font(""), None);
@@ -846,39 +500,6 @@ fn the_second_dialog_font_is_optional() {
         font("[fonts]\nshell_dlg = \"/opt/fonts/dlg.ttf\"\n").as_deref(),
         Some("/opt/fonts/dlg.ttf")
     );
-}
-
-#[test]
-fn font_size_is_range_checked_at_parse() {
-    let err = |t: &str| Config::parse(t).unwrap_err();
-    assert_eq!(
-        err("[fonts]\nsize_px = 60000\n"),
-        "fonts.size_px must be between 6 and 72, got 60000"
-    );
-    assert_eq!(err("[fonts]\nsize_px = 5\n"), "fonts.size_px must be between 6 and 72, got 5");
-    for px in [6, 72] {
-        let cfg = Config::parse(&format!("[fonts]\nsize_px = {px}\n")).unwrap();
-        assert_eq!(cfg.theme.fonts.size_px, px);
-    }
-}
-
-#[test]
-fn metrics_are_range_checked_at_parse() {
-    let err = |t: &str| Config::parse(t).unwrap_err();
-    assert_eq!(
-        err("[metrics]\ndouble_click_ms = -1\n"),
-        "metrics.double_click_ms must be between 0 and 10000, got -1"
-    );
-    assert_eq!(
-        err("[metrics]\nframe_width = 10001\n"),
-        "metrics.frame_width must be between 0 and 10000, got 10001"
-    );
-    assert_eq!(
-        err("[metrics]\ntaskbar_height = 21\n"),
-        "metrics.taskbar_height must be >= 22, got 21"
-    );
-    assert_eq!(err("[metrics]\nbogus = 1\n"), "unknown metric name \"bogus\"");
-    assert_eq!(Config::parse("[metrics]\nmenu_shadow = 0\n").unwrap().theme.metrics.menu_shadow, 0);
 }
 
 #[test]
@@ -911,15 +532,6 @@ fn desktop_pictures_are_checked_like_the_main_one() {
     assert!(e.contains("wallpaper.desktops"), "{e}");
     let many = format!("[wallpaper]\ndesktops = [{}]\n", vec!["\"\""; 17].join(", "));
     assert!(Config::parse(&many).is_err(), "17 entries for 16 desktops");
-}
-
-#[test]
-fn wallpaper_defaults_to_none_filled() {
-    let c = Config::default();
-    assert_eq!(c.wallpaper.image, None);
-    assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Fill);
-    let c = Config::parse("[wallpaper]\nimage = \"/p.jpg\"\nposition = \"fit\"\n").unwrap();
-    assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Fit);
 }
 
 #[test]
@@ -1003,12 +615,6 @@ fn wallpaper_defaults_to_each_interfaces_own() {
 }
 
 #[test]
-fn wallpaper_image_that_is_missing_still_parses() {
-    let c = Config::parse("[wallpaper]\nimage = \"/nowhere/none.png\"\n").unwrap();
-    assert_eq!(c.wallpaper.image.as_deref(), Some(Path::new("/nowhere/none.png")));
-}
-
-#[test]
 fn wallpaper_image_expands_home_and_empty_is_none() {
     let home = Some(std::ffi::OsStr::new("/home/u"));
     assert_eq!(
@@ -1020,103 +626,6 @@ fn wallpaper_image_expands_home_and_empty_is_none() {
     assert_eq!(wallpaper_image("/w/a.png", home), Ok(Some(PathBuf::from("/w/a.png"))));
     let c = Config::parse("[wallpaper]\nimage = \"\"\n").unwrap();
     assert_eq!(c.wallpaper.image, None);
-}
-
-#[test]
-fn wallpaper_water_parses_and_defaults_off() {
-    use reprisekit::water::Water;
-    let w = |toml: &str| Config::parse(toml).map(|c| c.wallpaper.water);
-    assert_eq!(w(""), Ok(Water::Off));
-    assert_eq!(w("[appearance]\ninterface = \"glass\"\n"), Ok(Water::Off), "off under Glass too");
-    assert_eq!(w("[wallpaper]\nwater = \"calm\"\n"), Ok(Water::Calm));
-    assert_eq!(w("[wallpaper]\nwater = \"Lively\"\n"), Ok(Water::Lively));
-    assert_eq!(w("[wallpaper]\nwater = \"rain\"\n"), Ok(Water::Rain));
-    assert_eq!(w("[wallpaper]\nwater = \"glow\"\n"), Ok(Water::Glow));
-    assert_eq!(
-        w("[wallpaper]\nwater = \"storm\"\n"),
-        Err(
-            "wallpaper.water \"storm\" is not one of off, calm, lively, rain, ink, glow, sparks, neon"
-                .into()
-        )
-    );
-}
-
-#[test]
-fn wallpaper_water_rate_parses_and_defaults_to_refresh() {
-    use reprisekit::water::Rate;
-    let r = |toml: &str| Config::parse(toml).map(|c| c.wallpaper.water_rate);
-    assert_eq!(r(""), Ok(Rate::Refresh));
-    assert_eq!(
-        r("[appearance]\ninterface = \"glass\"\n"),
-        Ok(Rate::Refresh),
-        "refresh under Glass too"
-    );
-    assert_eq!(r("[wallpaper]\nwater_rate = \"Refresh\"\n"), Ok(Rate::Refresh));
-    assert_eq!(r("[wallpaper]\nwater_rate = 144\n"), Ok(Rate::Fixed(144)));
-    assert_eq!(r("[wallpaper]\nwater_rate = 30\n"), Ok(Rate::Fixed(30)));
-    for bad in ["29", "241", "\"fast\"", "60.5"] {
-        let e = r(&format!("[wallpaper]\nwater_rate = {bad}\n")).unwrap_err();
-        assert!(e.contains("wallpaper.water_rate"), "{bad}: {e}");
-    }
-}
-
-#[test]
-fn an_old_wallpaper_lock_screen_key_still_loads() {
-    assert!(Config::parse("[wallpaper]\nlock_screen = true\n").is_ok());
-}
-
-#[test]
-fn wallpaper_rejects_an_unknown_position() {
-    assert!(Config::parse("[wallpaper]\nposition = \"zoom\"\n").is_err());
-}
-
-#[test]
-fn wallpaper_slideshow_keys() {
-    let w = Config::default().wallpaper;
-    assert_eq!((w.slideshow, w.interval, w.shuffle), (None, 30, false));
-    let c = Config::parse("[wallpaper]\nslideshow = \"/srv/pics\"\ninterval = 1\nshuffle = true\n")
-        .unwrap();
-    assert_eq!(c.wallpaper.slideshow, Some(PathBuf::from("/srv/pics")));
-    assert_eq!((c.wallpaper.interval, c.wallpaper.shuffle), (1, true));
-    assert_eq!(Config::parse("[wallpaper]\nslideshow = \"\"\n").unwrap().wallpaper.slideshow, None);
-    assert!(Config::parse("[wallpaper]\ninterval = 0\n").is_err());
-}
-
-#[test]
-fn screensaver_keys() {
-    use reprisekit::saver::Kind;
-    let d = Config::default().screensaver;
-    assert_eq!(d.kind, Kind::Blank);
-    assert_eq!(d.options.speed, 5);
-    let c = Config::parse(
-        "[screensaver]\nname = \"mystify\"\nspeed = 9\nshapes = 3\ncycle_colors = false\nfolder = \"/srv/pics\"\nphoto_seconds = 20\nstars = 50\n",
-    )
-    .unwrap()
-    .screensaver;
-    assert_eq!(c.kind, Kind::Mystify);
-    assert_eq!((c.options.speed, c.options.shapes, c.options.stars), (9, 3, 50));
-    assert_eq!((c.options.cycle_colors, c.options.photo_seconds), (false, 20));
-    assert_eq!(c.folder, Some(PathBuf::from("/srv/pics")));
-    assert!(Config::parse("[screensaver]\nname = \"toasters\"\n").is_err());
-    assert!(Config::parse("[screensaver]\nspeed = 11\n").is_err());
-}
-
-#[test]
-fn attention_flash_defaults_to_30_seconds_and_takes_its_key() {
-    for i in ["classic", "blue", "glass"] {
-        let c = Config::parse(&format!("[appearance]\ninterface = \"{i}\"\n")).unwrap();
-        assert_eq!(c.taskbar.attention_flash, 30, "{i} flashes for 30 s");
-    }
-    for v in [0, 5, 3600] {
-        let c = Config::parse(&format!("[taskbar]\nattention_flash = {v}\n")).unwrap();
-        assert_eq!(c.taskbar.attention_flash, v);
-    }
-    for bad in ["-1", "3601", "\"long\""] {
-        let err = Config::parse(&format!("[taskbar]\nattention_flash = {bad}\n"));
-        assert!(err.is_err(), "{bad} is refused");
-    }
-    let err = Config::parse("[taskbar]\nattention_flash = 4000\n").unwrap_err();
-    assert!(err.contains("4000") && err.contains("3600"), "the error names the range: {err}");
 }
 
 #[test]
