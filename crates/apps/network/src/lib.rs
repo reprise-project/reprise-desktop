@@ -39,9 +39,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{
-    form_clipboard, form_holds_back, form_input, has_password_field, sheet_input,
-};
+use repriseapp::keys::{form_holds_back, form_input, has_password_field, sheet_input};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{
@@ -1854,37 +1852,13 @@ impl App for NetApp {
         self.import_host.icons.prime(&mut ctx.icons);
         let reply = match win {
             CHOOSER => self.chooser_event(ev, ctx),
-            KEY => {
-                let field = self.key.as_ref().and_then(|k| k.form.focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.key_event(ev, ctx).with_clipboard(clip)
-            }
-            PROPS => {
-                let field = self.props.as_ref().and_then(|p| p.form.focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.props_event(ev, ctx).with_clipboard(clip)
-            }
-            EAP => {
-                let field = self.eap.as_ref().and_then(|d| d.form.focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.eap_event(ev, ctx).with_clipboard(clip)
-            }
+            KEY => self.key_event(ev, ctx),
+            PROPS => self.props_event(ev, ctx),
+            EAP => self.eap_event(ev, ctx),
             STATUS => self.status_event(ev, ctx),
-            STATUS_BOX => {
-                let field = self.status_box.as_ref().and_then(|b| b.form().focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.status_box_event(ev, ctx).with_clipboard(clip)
-            }
-            VPN => {
-                let field = self.vpn.as_ref().and_then(|w| w.sheet().open().focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.vpn_event(ev, ctx).with_clipboard(clip)
-            }
-            HOTSPOT => {
-                let field = self.hotspot.as_ref().and_then(|d| d.form.focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.hotspot_event(ev, ctx).with_clipboard(clip)
-            }
+            STATUS_BOX => self.status_box_event(ev, ctx),
+            VPN => self.vpn_event(ev, ctx),
+            HOTSPOT => self.hotspot_event(ev, ctx),
             KEYS => self.keys_event(ev, ctx),
             IMPORT => self.import_event(ev, ctx),
             w if self.notices.owns(w) => self.notice_event(w, ev),
@@ -2243,11 +2217,14 @@ mod tests {
                 edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
             })
         };
-        assert!(app.event(KEY, ctrl(b'v'), &mut ctx).paste);
+        app.event(KEY, ctrl(b'v'), &mut ctx);
+        assert!(repriseapp::keys::take_clipboard_for_tests().paste);
         app.event(KEY, Event::Pasted("hunter22".into()), &mut ctx);
         app.event(KEY, ctrl(b'a'), &mut ctx);
-        assert_eq!(app.event(KEY, ctrl(b'c'), &mut ctx).copy, None);
-        assert_eq!(app.event(KEY, ctrl(b'x'), &mut ctx).copy, None);
+        app.event(KEY, ctrl(b'c'), &mut ctx);
+        assert_eq!(repriseapp::keys::take_clipboard_for_tests().copy, None);
+        app.event(KEY, ctrl(b'x'), &mut ctx);
+        assert_eq!(repriseapp::keys::take_clipboard_for_tests().copy, None);
     }
 
     #[test]
