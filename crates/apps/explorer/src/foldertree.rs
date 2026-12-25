@@ -1436,9 +1436,7 @@ mod tests {
             label: None,
             removable,
             optical: false,
-            total: 1,
-            free: 1,
-            used: 0,
+            space: Default::default(),
             twin: false,
         };
         let drives =
@@ -1504,9 +1502,7 @@ mod tests {
             label: None,
             removable: true,
             optical: false,
-            total: 1,
-            free: 1,
-            used: 0,
+            space: Default::default(),
             twin: false,
         }
     }
@@ -1615,9 +1611,7 @@ mod tests {
             label: None,
             removable: false,
             optical: false,
-            total: 1,
-            free: 1,
-            used: 0,
+            space: Default::default(),
             twin: false,
         };
         let volumes = Snapshot::default();
@@ -1760,9 +1754,7 @@ mod tests {
             label: None,
             removable: false,
             optical: false,
-            total: 1,
-            free: 1,
-            used: 0,
+            space: Default::default(),
             twin: false,
         };
         let volumes = Snapshot::default();
@@ -1808,9 +1800,7 @@ mod tests {
             label: None,
             removable: false,
             optical: false,
-            total: 1,
-            free: 1,
-            used: 0,
+            space: Default::default(),
             twin: false,
         };
         let volumes = Snapshot::default();

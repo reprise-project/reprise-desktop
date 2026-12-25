@@ -364,9 +364,7 @@ impl Snapshot {
                     label: Some(v.name(None)),
                     removable: true,
                     optical: matches!(v.fs_type.as_str(), "iso9660" | "udf"),
-                    total: v.size,
-                    free: 0,
-                    used: 0,
+                    space: crate::places::Space { total: v.size, ..Default::default() },
                     twin: false,
                 })
             })
@@ -819,14 +817,7 @@ impl Udisks {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, Error> {
-        let reply = reprisebus::wait(self.conn.call_method(
-            Some(NAME),
-            ROOT,
-            Some(OBJECT_MANAGER),
-            "GetManagedObjects",
-            &(),
-        ))?;
-        Ok(fold(&reply.body().deserialize::<Objects>()?))
+        Ok(reprisebus::wait(read(&self.conn))?)
     }
 
     fn call<B>(
