@@ -118,7 +118,7 @@ pub enum Updates {
     Install,
     /// The user unticked the box: also takes back a trigger made elsewhere.
     Skip,
-    /// No box, or one the user never touched.
+    /// No box, or an unticked one the user never touched.
     Leave,
 }
 
@@ -215,8 +215,8 @@ impl Panel {
         }
     }
 
-    /// Shows the check box while an update is `prepared`. Only a box shown from the first frame may
-    /// start checked, so a late one never turns a press under way into an install.
+    /// Shows the check box while an update is `prepared`. A late one may start checked only over an
+    /// update that is set to install, so it never turns a press under way into an install.
     pub fn offer_updates(&mut self, prepared: bool, checked: bool) -> Event {
         if prepared == self.updates.is_some() {
             return Event::None;

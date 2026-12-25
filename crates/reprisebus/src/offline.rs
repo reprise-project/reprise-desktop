@@ -124,7 +124,7 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 pub fn trigger_now(after: After, interactive: bool) -> Result<(), Option<crate::polkit::Told>> {
     let call = async { trigger(&timed().await?, after, interactive).await };
     let answer = zbus::block_on(crate::polkit::asking(CALL_TIMEOUT, interactive, call));
-    settled(answer, interactive, |s| s.triggered, read, SETTLE).map_err(|e| {
+    answer.map_err(|e| {
         log::warn!("offline update: Trigger({}): {e}", after.action());
         to_tell(&e)
     })
@@ -134,40 +134,10 @@ pub fn trigger_now(after: After, interactive: bool) -> Result<(), Option<crate::
 pub fn cancel_now(interactive: bool) -> Result<(), Option<crate::polkit::Told>> {
     let call = async { cancel(&timed().await?, interactive).await };
     let answer = zbus::block_on(crate::polkit::asking(CALL_TIMEOUT, interactive, call));
-    settled(answer, interactive, |s| !s.triggered, read, SETTLE).map_err(|e| {
+    answer.map_err(|e| {
         log::warn!("offline update: Cancel: {e}");
         to_tell(&e)
     })
-}
-
-/// How long after a timed-out Trigger or Cancel PackageKit's state is read a second time: a
-/// password polkitd took just before the withdrawal reaches PackageKit a moment later.
-const SETTLE: Duration = Duration::from_secs(1);
-
-/// A Trigger or Cancel's `answer`. One that timed out counts as done when PackageKit's state, as
-/// `read` now or again after `pause`, shows it `done`.
-fn settled(
-    answer: zbus::Result<()>,
-    interactive: bool,
-    done: impl Fn(Status) -> bool,
-    read: impl Fn() -> Option<Status>,
-    pause: Duration,
-) -> zbus::Result<()> {
-    let Err(e) = answer else {
-        return Ok(());
-    };
-    if !(interactive && crate::error::timed_out(&e)) {
-        return Err(e);
-    }
-    let went_through = || read().is_some_and(&done);
-    if went_through() || {
-        std::thread::sleep(pause);
-        went_through()
-    } {
-        log::info!("offline update: done as its prompt was withdrawn: {e}");
-        return Ok(());
-    }
-    Err(e)
 }
 
 async fn timed() -> zbus::Result<Connection> {
@@ -271,29 +241,6 @@ mod tests {
             let e = trigger(&conn, After::Reboot, false).await.unwrap_err();
             assert!(crate::error::name(&e).is_some_and(|n| refused(&n)));
         });
-    }
-
-    #[test]
-    fn a_timed_out_trigger_that_went_through_a_moment_later_stands() {
-        let timed_out = || {
-            let e = std::io::Error::from(std::io::ErrorKind::TimedOut);
-            Err(zbus::Error::InputOutput(std::sync::Arc::new(e)))
-        };
-        let reads = std::cell::Cell::new(0);
-        let later = || {
-            reads.set(reads.get() + 1);
-            Some(Status { prepared: true, triggered: reads.get() > 1 })
-        };
-        let triggered = |s: Status| s.triggered;
-        let pause = Duration::from_millis(1);
-        assert!(settled(timed_out(), true, triggered, later, pause).is_ok());
-        assert_eq!(reads.get(), 2, "read again after the pause");
-        let never = || Some(Status::default());
-        assert!(settled(timed_out(), true, triggered, never, pause).is_err());
-        let unread = || -> Option<Status> { panic!("a refusal is not read again") };
-        let refused = Err(crate::error::reply("org.freedesktop.DBus.Error.AccessDenied", "no"));
-        assert!(settled(refused, true, triggered, unread, pause).is_err());
-        assert!(settled(timed_out(), false, triggered, unread, pause).is_err());
     }
 
     #[test]

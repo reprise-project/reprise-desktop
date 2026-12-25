@@ -4,13 +4,13 @@ use reprisekit::startpanel::{PowerButton, Shape, Spot};
 use reprisekit::taskbar::Edge;
 
 use crate::compositor::State;
-use crate::config::{Action, PowerAction};
+use crate::config::Action;
 use crate::dragview::{DragSource, DropOp};
-use crate::lockview::Origin;
 use crate::menuview::{MenuKind, RECENT_LEAST, Skin};
 use crate::raster::Rect;
 use crate::startmenu::{JumpFileRow, MenuItem, RecentFileRow, StartRow, place_popup};
 use reprisekit::controls::endsession::Goal;
+use reprisekit::powerpanel::Updates;
 
 /// Right of the row when it fits there, else left of `panel`, else left of the row over the
 /// panel's other column.
@@ -332,6 +332,18 @@ impl State {
         }
     }
 
+    fn end_from_start(&mut self, goal: Goal, updates: Updates) {
+        self.close_start_panel();
+        let power = &self.config.power;
+        let cmd = if goal == Goal::Restart { &power.reboot } else { &power.poweroff }.clone();
+        crate::sessionend::begin_updates(self, goal, cmd, updates);
+    }
+
+    /// A row without updates stands beside one that installs them, so it is the unticked box.
+    fn without_updates(&self) -> Updates {
+        if self.offline.known.prepared { Updates::Skip } else { Updates::Leave }
+    }
+
     pub(crate) fn start_row(&mut self, row: StartRow) {
         let entry = |s: &State, id: &str| s.app_index.iter().find(|a| a.id == id).cloned();
         match &row {
@@ -478,31 +490,10 @@ impl State {
                 self.close_start_panel();
                 self.run_action(&Action::Lock, 0);
             }
-            StartRow::ShutDown => {
-                self.close_start_panel();
-                crate::power::run_action(self, PowerAction::TurnOff, Origin::Desktop);
-            }
-            StartRow::Restart => {
-                self.close_start_panel();
-                let cmd = self.config.power.reboot.clone();
-                crate::sessionend::begin(
-                    self,
-                    reprisekit::controls::endsession::Goal::Restart,
-                    Some(cmd),
-                    Origin::Desktop,
-                );
-            }
+            StartRow::ShutDown => self.end_from_start(Goal::TurnOff, self.without_updates()),
+            StartRow::Restart => self.end_from_start(Goal::Restart, self.without_updates()),
             StartRow::RestartInto => {}
-            StartRow::InstallUpdates(goal) => {
-                let goal = *goal;
-                self.close_start_panel();
-                let cmd = match goal {
-                    Goal::Restart => self.config.power.reboot.clone(),
-                    Goal::TurnOff | Goal::LogOff => self.config.power.poweroff.clone(),
-                };
-                let install = reprisekit::powerpanel::Updates::Install;
-                crate::sessionend::begin_updates(self, goal, cmd, install);
-            }
+            StartRow::InstallUpdates(goal) => self.end_from_start(*goal, Updates::Install),
             StartRow::Sleep => {
                 self.close_start_panel();
                 let cmd = self.config.power.standby.clone();

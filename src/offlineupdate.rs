@@ -3,13 +3,10 @@
 //! The trigger is made on the power attempt's own thread ([`around`]), just before logind or the
 //! `[power]` command acts, so a session end that never gets there leaves nothing set. PackageKit
 //! restarts into the desktop once the update is in, whether it was a Turn Off or a Restart. A
-//! trigger made there is taken back when the action fails, and when the attempt is given up on
-//! while its action runs, by the next attempt or the session's end ([`Made`]), unless the computer
-//! is going down by then; a trigger another program made is taken back only when the user unticks a
-//! box that showed.
+//! trigger made there is taken back when the action fails; one whose action was given up on stays,
+//! until the user unticks the box of a later Turn Off or Restart.
 
-use reprisebus::mutex::lock;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reprisebus::offline::{After, Status};
@@ -19,10 +16,6 @@ use crate::compositor::State;
 
 /// How long an answer stands: reading PackageKit starts packagekitd when it is not running.
 const FRESH: Duration = Duration::from_secs(10);
-
-/// Past a take-back that got the lock (a 5 s shutdown read and a 30 s Cancel), under systemd's 90 s
-/// stop timeout.
-const TAKE_BACK_WITHIN: Duration = Duration::from_secs(40);
 
 /// A bus call's answer: the error is what to tell the user, None for a dismissed password prompt.
 pub type Answer = Result<(), Option<String>>;
@@ -93,9 +86,6 @@ pub struct Offline {
     read: Option<Instant>,
     reading: bool,
     pub(crate) bus: Arc<dyn Bus>,
-    pub(crate) made: Made,
-    /// What runs once the session end's take-back answers or [`TAKE_BACK_WITHIN`] passes.
-    pub(crate) ends: Option<fn(&mut State)>,
 }
 
 impl Default for Offline {
@@ -110,14 +100,7 @@ impl Default for Offline {
 
 impl Offline {
     pub fn on(bus: Arc<dyn Bus>) -> Offline {
-        Offline {
-            known: Status::default(),
-            read: None,
-            reading: false,
-            bus,
-            made: Made::default(),
-            ends: None,
-        }
+        Offline { known: Status::default(), read: None, reading: false, bus }
     }
 }
 
@@ -141,147 +124,15 @@ pub fn refresh(state: &mut State) {
 fn known(state: &mut State, status: Option<Status>) {
     let status = status.unwrap_or_default();
     if status != state.offline.known {
-        log::info!("offline update: {status:?}");
+        log::info!("{status:?}");
     }
     let o = &mut state.offline;
     (o.known, o.read, o.reading) = (status, Some(Instant::now()), false);
     for i in 0..state.dialogs.views.len() {
-        if state.dialogs.views[i].dialog.offer_updates(status.prepared, true) {
+        if state.dialogs.views[i].dialog.offer_updates(status.prepared, !status.triggered) {
             state.refit_dialog(i);
             state.redraw_dialog(i);
         }
-    }
-}
-
-/// The power attempt whose own trigger stands while its action runs. Locked across each Trigger
-/// and across each Cancel of an attempt's own trigger, so taking back a trigger an attempt left
-/// never meets one being made; Skip cancels another program's trigger unlocked.
-#[derive(Clone, Default)]
-pub struct Made(Arc<Mutex<Option<u64>>>);
-
-impl Made {
-    /// Blocking. Leaves attempt `but`'s own trigger.
-    pub fn take_back(&self, bus: &dyn Bus, but: Option<u64>) -> Left {
-        let (mut held, down) = lock_down(self, bus, |id| Some(id) != but);
-        left_behind(&mut held, bus, but, down)
-    }
-
-    /// Whether attempt `id`'s trigger stands; nothing takes it back after this. None while a
-    /// Trigger or Cancel holds the lock.
-    pub fn hand_over(&self, id: u64) -> Option<bool> {
-        let mut made = match self.0.try_lock() {
-            Ok(made) => made,
-            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        Some(made.take_if(|n| *n == id).is_some())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn by(&self) -> Option<u64> {
-        *lock(&self.0)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set(&self, by: Option<u64>) {
-        *lock(&self.0) = by;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn locked(&self) -> MutexGuard<'_, Option<u64>> {
-        lock(&self.0)
-    }
-}
-
-/// `made` locked, and whether the computer is going down while it holds a trigger `of` picks: a
-/// shutdown's SIGTERM, or its kill of a `[power]` command, must not take back its update. The read
-/// is made off the lock, and again under it when a trigger appeared in between.
-fn lock_down<'a>(
-    made: &'a Made,
-    bus: &dyn Bus,
-    of: impl Fn(u64) -> bool,
-) -> (MutexGuard<'a, Option<u64>>, bool) {
-    let read = lock(&made.0).is_some_and(&of);
-    let down = read && bus.shutting_down();
-    let held = lock(&made.0);
-    let down = match held.is_some_and(&of) && !read {
-        true => bus.shutting_down(),
-        false => down,
-    };
-    (held, down)
-}
-
-fn stays_down(id: u64) -> bool {
-    log::info!("offline update: the computer is going down; attempt {id}'s trigger stays");
-    false
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Left {
-    Nothing,
-    /// A trigger that would not cancel.
-    Stays,
-    /// A trigger kept for the shutdown under way, which installs it.
-    Down,
-}
-
-/// [`Made::take_back`] with its lock held, `down` read by [`lock_down`].
-fn left_behind(made: &mut Option<u64>, bus: &dyn Bus, but: Option<u64>, down: bool) -> Left {
-    let Some(id) = made.take_if(|id| Some(*id) != but) else {
-        return Left::Nothing;
-    };
-    if down {
-        stays_down(id);
-        return Left::Down;
-    }
-    match bus.cancel(false) {
-        Ok(()) => {
-            log::info!("offline update: took back the trigger attempt {id} left");
-            Left::Nothing
-        }
-        Err(why) => {
-            log::warn!("offline update: the trigger attempt {id} left stays ({why:?})");
-            Left::Stays
-        }
-    }
-}
-
-/// Off the loop, since a Trigger holding the lock may wait on a password prompt this compositor
-/// draws. `then` runs once.
-pub fn take_back_left(state: &mut State, then: fn(&mut State)) {
-    take_back_within(state, TAKE_BACK_WITHIN, then);
-}
-
-fn take_back_within(state: &mut State, within: Duration, then: fn(&mut State)) {
-    if state.offline.ends.replace(then).is_some() {
-        return;
-    }
-    let (bus, made) = (Arc::clone(&state.offline.bus), state.offline.made.clone());
-    let spawned = state.spawn_job(move || {
-        let took = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            made.take_back(&*bus, None);
-        }));
-        if took.is_err() {
-            log::error!("offline update: the take-back panicked");
-        }
-        Box::new(end)
-    });
-    if !spawned {
-        state.offline.made.take_back(&*state.offline.bus, None);
-        end(state);
-        return;
-    }
-    crate::timers::once(&state.handle, within, move |state| {
-        if state.offline.ends.is_some() {
-            log::warn!("offline update: no take-back within {within:?}; the session ends");
-        }
-        end(state);
-    });
-}
-
-fn end(state: &mut State) {
-    if let Some(then) = state.offline.ends.take() {
-        then(state);
     }
 }
 
@@ -294,123 +145,85 @@ pub enum Held<F> {
     NotSet(String),
     /// An update another program set to install could not be taken back.
     StillSet,
-    /// The power action failed so, and the trigger made for it could not be taken back.
+    /// The power action failed so, and the trigger made for it stays.
     Stays(F),
-    /// The attempt was given up on and its trigger could not be taken back.
-    GivenUpStays,
 }
 
-/// Runs `power`, attempt `id`'s logind call or `[power]` command, on its thread, first taking back
-/// a trigger an earlier attempt left. Install takes back its own trigger when the attempt was given
-/// up on (not `still` the newest) or `power` fails, unless the computer is going down. Skip takes
-/// back a trigger another program made first.
+/// Runs `power`, an attempt's logind call or `[power]` command, on its thread, unless the attempt
+/// is no longer `still` the newest.
 pub fn around<F>(
     bus: &dyn Bus,
-    made: &Made,
-    id: u64,
     updates: Updates,
     interactive: bool,
     still: &dyn Fn() -> bool,
     power: impl FnOnce() -> Option<F>,
 ) -> Result<Option<F>, Held<F>> {
-    match updates {
-        Updates::Leave => {
-            let left = made.take_back(bus, Some(id)) != Left::Nothing;
-            stays_if(left, power())
-        }
+    let made = match updates {
+        Updates::Leave => false,
         Updates::Skip => {
-            made.take_back(bus, Some(id));
             // Cancel succeeds with nothing triggered, so a status that did not come cancels too.
             if bus.status().is_none_or(|s| s.triggered) {
                 bus.cancel(interactive).map_err(|why| match why {
                     None => Held::Dismissed,
                     Some(_) => Held::StillSet,
                 })?;
-                log::info!("offline update: took back a trigger made elsewhere");
+                log::info!("took back a trigger");
             }
-            Ok(power())
+            false
         }
-        Updates::Install => install(bus, made, id, interactive, still, power),
+        Updates::Install => set(bus, interactive, still)?,
+    };
+    // A password prompt above may have been answered after the attempt was given up on.
+    if !still() {
+        if made {
+            take_back(bus);
+        }
+        return Err(Held::Dismissed);
+    }
+    match power() {
+        // Given up on by then, a newer attempt may count on the trigger.
+        Some(failed) if made && !(still() && take_back(bus)) => Err(Held::Stays(failed)),
+        done => Ok(done),
     }
 }
 
-fn install<F>(
-    bus: &dyn Bus,
-    made: &Made,
-    id: u64,
-    interactive: bool,
-    still: &dyn Fn() -> bool,
-    power: impl FnOnce() -> Option<F>,
-) -> Result<Option<F>, Held<F>> {
-    let (mut held, down) = lock_down(made, bus, |n| n != id);
-    let left = left_behind(&mut held, bus, Some(id), down) != Left::Nothing;
+/// Whether the trigger that stands after it is this attempt's own.
+fn set<F>(bus: &dyn Bus, interactive: bool, still: &dyn Fn() -> bool) -> Result<bool, Held<F>> {
+    let status = bus.status();
     if !still() {
         return Err(Held::Dismissed);
     }
-    let status = bus.status();
     match status {
         Some(s) if !s.prepared => {
-            log::info!("offline update: nothing is prepared any more; the action goes ahead");
-            drop(held);
-            return Ok(power());
+            log::info!("nothing is prepared any more; the action goes ahead");
+            return Ok(false);
         }
         Some(s) if s.triggered => {
-            log::info!("offline update: already set to install");
-            drop(held);
-            return stays_if(left, power());
+            log::info!("already set to install");
+            return Ok(false);
         }
         _ => {}
     }
     bus.trigger(After::Reboot, interactive)
         .map_err(|why| why.map_or(Held::Dismissed, Held::NotSet))?;
-    log::info!("offline update: triggered");
+    log::info!("triggered");
     // Over a status that did not come, the trigger may be another program's.
-    if status.is_none() {
-        drop(held);
-        return Ok(power());
-    }
-    *held = Some(id);
-    drop(held);
-    if !still() {
-        return Err(match take_own(made, bus, id) {
-            true => Held::Dismissed,
-            false => Held::GivenUpStays,
-        });
-    }
-    match power() {
-        None => {
-            lock(&made.0).take_if(|n| *n == id);
-            Ok(None)
-        }
-        Some(failed) if take_own(made, bus, id) => Ok(Some(failed)),
-        Some(failed) => Err(Held::Stays(failed)),
-    }
+    Ok(status.is_some())
 }
 
-/// A failure while an earlier attempt's trigger is `left` leaves the update set to install.
-fn stays_if<F>(left: bool, failed: Option<F>) -> Result<Option<F>, Held<F>> {
-    match failed {
-        Some(failed) if left => Err(Held::Stays(failed)),
-        failed => Ok(failed),
-    }
-}
-
-/// True when something already did; false when it stays.
-fn take_own(made: &Made, bus: &dyn Bus, id: u64) -> bool {
-    let (mut held, down) = lock_down(made, bus, |n| n == id);
-    if held.take_if(|n| *n == id).is_none() {
-        return true;
-    }
-    if down {
-        return stays_down(id);
+/// Whether the trigger is gone. A shutdown that kills a `[power]` command must not lose its update.
+fn take_back(bus: &dyn Bus) -> bool {
+    if bus.shutting_down() {
+        log::info!("the computer is going down; the trigger stays");
+        return false;
     }
     match bus.cancel(false) {
         Ok(()) => {
-            log::info!("offline update: took the trigger back");
+            log::info!("took the trigger back");
             true
         }
         Err(why) => {
-            log::warn!("offline update: the trigger stays ({why:?})");
+            log::warn!("the trigger stays ({why:?})");
             false
         }
     }

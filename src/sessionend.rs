@@ -1,23 +1,15 @@
-//! Ending the session: Log Off, Turn Off and Restart close programs first so nothing unsaved is lost without a word.
-//! An end asks the programs before it closes anything, then closes those that answer only by closing or with a
-//! question of their own, then Reprise's own, which answered the first question, then goes on. An end that asks no
-//! portal, or could not reach it, closes Reprise's own first, as they come back with their files. [`machine`] holds the stages and what each
-//! event does there. A Cancel starts again what closed because it was asked ([`cancel`]).
-//! The poll thread reports the holders: logind's block inhibitors and the
-//! portal's Logout holds, after `SessionEnd.Query(true)` moved its Inhibit monitors to query-end and their answers came
-//! (1 s at most). Once the programs close, the poll asks `SessionEnd.Closing()` instead, which moves the monitors on to ending.
-//! It moves them back to running on every way out, and the portal does too once the poll's bus name leaves.
-//! A program holding off log off while its windows close isn't asked until it lets go:
-//! closing its window could stop the work it holds for, as closing a copy's progress dialog cancels the copy.
-//! Turn Off and Restart ask logind first (a Restart Into for its target too), and a refusal before or after the programs close shows a message box;
-//! one that needs a password runs before the fade, so polkit's prompt shows over the desktop.
-//! Stand By and Hibernate close nothing; a refusal shows the same message box.
-//! A Restart Into sets logind's one-shot target just before its reboot and clears it when that fails. A target another program set
-//! stays, but for a firmware flag, which would win over the entry a Restart Into picks.
-//! Log Off, a critical battery and quitting give up a power action under way and withdraw its password prompts, so a password
-//! typed into one hidden under the fade runs nothing; they cannot stop a reboot logind already accepted.
-//! A Turn Off or Restart that installs PackageKit's offline update triggers it on the attempt's thread just before the
-//! action, and takes it back when the action fails (`offlineupdate`).
+//! Ending the session. Log Off, Turn Off and Restart ask the programs before anything closes, so
+//! nothing unsaved is lost without a word: they close those that answer only by closing, then
+//! Reprise's own, then go on. [`machine`] holds the stages.
+//! The poll thread reports who holds the end: logind's block inhibitors, and the holds of the
+//! portal, whose Inhibit monitors it moves to query-end, to ending as the programs close, and back
+//! to running on every way out.
+//! A power action that needs a password runs before the fade, so polkit's prompt shows over the
+//! desktop. One given up on has its prompts withdrawn, so a password typed under the fade runs
+//! nothing.
+//! A Restart Into sets logind's one-shot target just before its reboot and clears it when that
+//! fails. A target another program set stays, but for a firmware flag, which would win over the
+//! entry a Restart Into picks.
 
 use reprisebus::mutex::lock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -202,10 +194,8 @@ pub fn begin_critical(state: &mut State, cmd: String) {
     check(state, Goal::TurnOff, Some(cmd), None, Updates::Leave, true, Origin::Console);
 }
 
-/// Start the end once logind says the action and its restart target are allowed, and polkit an
-/// update's install, so a refusal closes nothing. A custom command has only its exit status to go
-/// by. An end joining one under way asks polkit only about the install, and a refusal leaves the end
-/// under way as it was.
+/// Start the end once logind and polkit allow what it does, so a refusal closes nothing, or join
+/// the one under way, which a refusal leaves as it was.
 fn check(
     state: &mut State,
     goal: Goal,
@@ -1250,13 +1240,7 @@ pub fn quit(state: &mut State) {
     }
     // A Turn Off fading out would still run its command at the black or on a repeat SIGINT.
     crate::sessionfade::drop_out_action(state);
-    fade_out(
-        state,
-        true,
-        true,
-        SAVE_SHOTS,
-        Box::new(|state| crate::offlineupdate::take_back_left(state, stop)),
-    );
+    fade_out(state, true, true, SAVE_SHOTS, Box::new(stop));
 }
 
 fn stop(state: &mut State) {
@@ -1279,7 +1263,7 @@ fn withdraw_prompts(state: &mut State, ending: bool) {
 
 fn act(state: &mut State, goal: Goal, cmd: Option<String>, into: Option<BootTarget>, how: Run) {
     let Some(cmd) = cmd else {
-        crate::offlineupdate::take_back_left(state, stop);
+        stop(state);
         return;
     };
     log::info!("session end: {goal:?} runs {cmd:?}");
@@ -1317,19 +1301,16 @@ pub struct Powering {
     /// The attempt waiting for its answer.
     under_way: Option<u64>,
     /// The Turn Off or Restart that answered it is done, until [`DOWN_WITHIN`] shows whether the
-    /// computer went down.
+    /// computer went down, or that ran [`late`], until its box shows.
     done: Option<u64>,
     /// Custom Stand By and Hibernate commands still running past [`ANSWER_WITHIN`] ([`late`]).
     lingering: Vec<u64>,
-    /// A refusal held back while the session ended ([`turned_down`], [`tell_when_back`]).
+    /// A refusal held back while the session ended ([`turned_down`]).
     untold: Option<(Act, Refused)>,
     /// A session end went on past its programs ([`go_on`]) and the desktop has not come back.
     pub(crate) went_on: bool,
     /// The processes of the windows in `session.returning`, still going ([`come_back`]).
     going: Vec<std::os::fd::OwnedFd>,
-    /// The attempt [`late`] gave up on without knowing whether its trigger stands, as a Trigger or
-    /// Cancel held the lock: its answer tells the user when the trigger stays.
-    late_unsure: Option<u64>,
 }
 
 impl Powering {
@@ -1440,39 +1421,44 @@ fn await_down(state: &mut State, id: u64, act: Act, updates: Updates) {
     });
 }
 
-/// An install's trigger is no longer in `offline.made` once its action answered, so PackageKit is
-/// asked whether it stands.
+/// The command has answered, so the session no longer counts as ending; the last list stands until
+/// a window is saved, as the desktop is empty.
 fn still_up(state: &mut State, id: u64, act: Act, updates: Updates) {
+    refuse_late(state, id, act, updates, |state| {
+        crate::crash::not_ending();
+        state.session.gave_up = true;
+        if state.ending.is_none() {
+            state.session.kept = false;
+            state.session.owe();
+        }
+    });
+}
+
+/// Refuse attempt `id` as late after `first`, unless a newer one or the session's end came before
+/// PackageKit said whether the update that it was to install is set.
+fn refuse_late(state: &mut State, id: u64, act: Act, updates: Updates, first: fn(&mut State)) {
+    let refused = move |state: &mut State, stays| {
+        if state.powering.done.take_if(|n| *n == id).is_none() {
+            return;
+        }
+        first(state);
+        let why = match stays {
+            true => Refused::Stays(Some(Box::new(Refused::Late))),
+            false => Refused::Late,
+        };
+        refuse(state, act, &why);
+    };
     if updates != Updates::Install {
-        return not_down(state, id, act, false);
+        return refused(state, false);
     }
     let bus = Arc::clone(&state.offline.bus);
     let spawned = state.spawn_job(move || {
         let stays = bus.status().is_some_and(|s| s.triggered);
-        Box::new(move |state: &mut State| not_down(state, id, act, stays))
+        Box::new(move |state: &mut State| refused(state, stays))
     });
     if !spawned {
-        not_down(state, id, act, false);
+        refused(state, false);
     }
-}
-
-/// The command has answered, so the session no longer counts as ending; the last list stands until
-/// a window is saved, as the desktop is empty.
-fn not_down(state: &mut State, id: u64, act: Act, update_stays: bool) {
-    if state.powering.done.take_if(|n| *n == id).is_none() {
-        return;
-    }
-    crate::crash::not_ending();
-    state.session.gave_up = true;
-    if state.ending.is_none() {
-        state.session.kept = false;
-        state.session.owe();
-    }
-    let why = match update_stays {
-        true => Refused::Stays(Some(Box::new(Refused::Late))),
-        false => Refused::Late,
-    };
-    refuse(state, act, &why);
 }
 
 /// Run `cmd` off the loop, on logind when it names a logind action, for a Restart `into` a target
@@ -1485,28 +1471,25 @@ fn attempt(state: &mut State, act: Act, cmd: String, into: Option<BootTarget>, h
     let id = state.powering.begin();
     let ticket = state.powering.ticket(id);
     let lingers = matches!(act, Act::StandBy | Act::Hibernate) && logind_verb(&cmd).is_none();
-    crate::timers::once(&state.handle, ANSWER_WITHIN, move |state| late(state, id, act, lingers));
-    let (bus, made) = (Arc::clone(&state.offline.bus), state.offline.made.clone());
+    crate::timers::once(&state.handle, ANSWER_WITHIN, move |state| {
+        late(state, id, act, how.updates, lingers)
+    });
+    let bus = Arc::clone(&state.offline.bus);
     let spawned = state.spawn_job(move || {
         let failed = unpanicked(|| {
-            // A prompt before it (an update's trigger) may have been answered after the attempt
-            // was given up on.
             let power = || match logind_verb(&cmd) {
-                _ if !ticket.still() => Some(Failed::Dismissed),
                 Some(verb) => zbus::block_on(call(verb, how.override_inhibitors, interactive)),
                 None => run(&cmd, &env, STDERR_AFTER_EXIT).map(Failed::Refused),
             };
             let still = || ticket.still();
-            let go = || updating(&*bus, &made, id, how.updates, interactive, &still, power);
+            let go = || updating(&*bus, how.updates, interactive, &still, power);
             let Some(boot) = into else {
                 return go();
             };
-            elsewhere(&*bus, &made, id, how.updates).or_else(|| {
-                match zbus::block_on(zbus::Connection::system()) {
-                    Ok(conn) => restart_into(&conn, &boot, interactive, &ticket, go),
-                    Err(e) => Some(Failed::Refused(Refused::Failed(e.to_string()))),
-                }
-            })
+            match zbus::block_on(zbus::Connection::system()) {
+                Ok(conn) => restart_into(&conn, &boot, interactive, &ticket, go),
+                Err(e) => Some(Failed::Refused(Refused::Failed(e.to_string()))),
+            }
         });
         Box::new(move |state: &mut State| {
             answered(state, id, act, how.updates, failed, how.wind_down_for)
@@ -1518,54 +1501,26 @@ fn attempt(state: &mut State, act: Act, cmd: String, into: Option<BootTarget>, h
     }
 }
 
-/// Before a Restart Into sets its target, take back a trigger an earlier attempt left: an update
-/// must not install into a boot that goes elsewhere, so one that stays holds the restart back. One
-/// kept for a shutdown under way stops the restart, as that shutdown installs it.
-fn elsewhere(
-    bus: &dyn crate::offlineupdate::Bus,
-    made: &crate::offlineupdate::Made,
-    id: u64,
-    updates: Updates,
-) -> Option<Failed> {
-    use crate::offlineupdate::Left;
-    if updates != Updates::Leave {
-        return None;
-    }
-    match made.take_back(bus, Some(id)) {
-        Left::Nothing => None,
-        Left::Stays => Some(updates_set()),
-        Left::Down => Some(Failed::Down),
-    }
-}
-
-/// [`crate::offlineupdate::around`] attempt `id`'s `power` with the prepared update as `updates`
+/// [`crate::offlineupdate::around`] an attempt's `power` with the prepared update as `updates`
 /// asks.
 fn updating(
     bus: &dyn crate::offlineupdate::Bus,
-    made: &crate::offlineupdate::Made,
-    id: u64,
     updates: Updates,
     interactive: bool,
     still: &dyn Fn() -> bool,
     power: impl FnOnce() -> Option<Failed>,
 ) -> Option<Failed> {
     use crate::offlineupdate::Held;
-    match crate::offlineupdate::around(bus, made, id, updates, interactive, still, power) {
+    match crate::offlineupdate::around(bus, updates, interactive, still, power) {
         Ok(failed) => failed,
         Err(Held::Dismissed) => Some(Failed::Dismissed),
         Err(Held::NotSet(why)) => Some(Failed::Refused(Refused::Failed(not_set(&why)))),
-        Err(Held::StillSet) => Some(updates_set()),
-        Err(Held::GivenUpStays) => Some(Failed::Refused(Refused::Stays(None))),
+        Err(Held::StillSet) => Some(Failed::Refused(Refused::Failed(tr!("pow-updates-set")))),
         Err(Held::Stays(failed)) => Some(Failed::Refused(Refused::Stays(match failed {
             Failed::Refused(why) => Some(Box::new(why)),
             _ => None,
         }))),
     }
-}
-
-/// An update set to install would not cancel.
-fn updates_set() -> Failed {
-    Failed::Refused(Refused::Failed(tr!("pow-updates-set")))
 }
 
 /// `work`'s answer, or a refusal when it panics, so the attempt still answers.
@@ -1576,13 +1531,9 @@ fn unpanicked(work: impl FnOnce() -> Option<Failed>) -> Option<Failed> {
     })
 }
 
-/// Attempt `id` ran past [`ANSWER_WITHIN`]: unless it answered, give up on it and refuse, saying
-/// so when the update's trigger it made stands, which then stays as another program's would
-/// ([`crate::offlineupdate::Made::hand_over`]); its answer says so when that was not yet known
-/// ([`answered`]). Its password prompts are withdrawn, as answering one would still run the
-/// action. One that `lingers`, a custom Stand By or Hibernate command, may wait on purpose (a
-/// locker, the resume): it only stops holding the next action back, and a failure still shows.
-fn late(state: &mut State, id: u64, act: Act, lingers: bool) {
+/// Attempt `id` ran past [`ANSWER_WITHIN`]. One that `lingers` may wait on purpose (a locker, the
+/// resume): it only stops holding the next action back, and a failure still shows.
+fn late(state: &mut State, id: u64, act: Act, updates: Updates, lingers: bool) {
     if state.powering.under_way != Some(id) {
         return;
     }
@@ -1592,21 +1543,14 @@ fn late(state: &mut State, id: u64, act: Act, lingers: bool) {
         return;
     }
     state.powering.give_up();
+    // Answering one would still run the action.
     withdraw_prompts(state, false);
-    let why = match state.offline.made.hand_over(id) {
-        Some(true) => Refused::Stays(Some(Box::new(Refused::Late))),
-        Some(false) => Refused::Late,
-        None => {
-            state.powering.late_unsure = Some(id);
-            Refused::Late
-        }
-    };
-    refuse(state, act, &why);
+    state.powering.done = Some(id);
+    refuse_late(state, id, act, updates, |_| {});
 }
 
-/// Set `boot`, then `reboot` unless the attempt was given up on. A reboot that does not happen
-/// clears it again, prompting as the set did unless given up on by then or its own prompt was
-/// dismissed; one that won't clear stays with logind.
+/// A reboot that does not happen clears `boot` again, with a prompt only while the person still
+/// waits for the attempt; one that won't clear stays with logind.
 fn restart_into(
     conn: &zbus::Connection,
     boot: &BootTarget,
@@ -1628,14 +1572,13 @@ fn restart_into(
     };
     let interactive = interactive && ticket.still() && failed != Failed::Dismissed;
     if let Err(e) = zbus::block_on(crate::restartinto::aim(conn, boot, false, interactive)) {
-        log::warn!("session end: clearing the restart target: {e}");
+        log::warn!("clearing the restart target: {e}");
     }
     Some(failed)
 }
 
-/// A refusal shows a message box; a dismissed password prompt brings the session back without
-/// one. An action under way winds the session down for `wind_down_for`. An attempt given up on
-/// answers nothing, but for a [`late`] one whose trigger turned out to stay.
+/// An action under way winds the session down for `wind_down_for`. An attempt given up on answers
+/// nothing.
 fn answered(
     state: &mut State,
     id: u64,
@@ -1646,12 +1589,6 @@ fn answered(
 ) {
     if !state.powering.answer(id) {
         log::info!("session end: {act:?} given up on answered {failed:?}");
-        let unsure = state.powering.late_unsure.take_if(|n| *n == id).is_some();
-        if let Some(Failed::Refused(why @ Refused::Stays(_))) = failed
-            && unsure
-        {
-            tell_when_back(state, act, why);
-        }
         return;
     }
     match failed {
@@ -1668,21 +1605,6 @@ fn answered(
             resume(state, act);
         }
         Some(Failed::Refused(why)) => refuse(state, act, &why),
-        // No box over the shutdown, and the session an earlier end saved stays saved.
-        Some(Failed::Down) => {
-            log::info!("session end: {act:?} stops: the computer is going down");
-            back_empty(state);
-        }
-    }
-}
-
-/// [`tell`] now, or once the desktop comes back ([`back`]) while a power action or a session end
-/// is under way or the screen fades out.
-fn tell_when_back(state: &mut State, act: Act, why: Refused) {
-    let p = &state.powering;
-    match p.busy() || p.went_on || state.ending.is_some() || state.session_fade.darkens() {
-        true => state.powering.untold = Some((act, why)),
-        false => tell(state, act, &why),
     }
 }
 
@@ -1734,8 +1656,6 @@ impl Act {
 enum Failed {
     Dismissed,
     Refused(Refused),
-    /// The computer is going down, and a trigger an earlier attempt left stays for it.
-    Down,
 }
 
 /// Why the computer stayed up.
@@ -1750,7 +1670,7 @@ enum Refused {
     /// Reprise itself failed: the attempt panicked, or its thread did not start.
     Internal,
     /// The action failed, for this reason when it was refused, and the update set to install for it
-    /// could not be taken back.
+    /// stays set.
     Stays(Option<Box<Refused>>),
 }
 
@@ -3313,7 +3233,7 @@ mod tests {
         struct Withdraws(std::sync::atomic::AtomicU8);
         impl crate::offlineupdate::Bus for Withdraws {
             fn status(&self) -> Option<reprisebus::offline::Status> {
-                None
+                Some(reprisebus::offline::Status { prepared: true, triggered: true })
             }
             fn trigger(
                 &self,
@@ -3337,13 +3257,11 @@ mod tests {
         let bus = Arc::new(Withdraws(Default::default()));
         h.state.offline = crate::offlineupdate::Offline::on(bus.clone());
         let id = h.state.powering.begin();
-        h.state.offline.made.set(Some(id));
         crate::crash::ending();
         h.state.session.kept = true;
-        late(&mut h.state, id, Act::Restart, false);
+        late(&mut h.state, id, Act::Restart, Updates::Install, false);
         let withdrawn = bus.0.load(Ordering::SeqCst);
         assert_eq!(withdrawn, 1, "its prompts are withdrawn, a retry's prompt is not");
-        assert_eq!(h.state.offline.made.by(), None, "nothing takes it back now");
         let d = &h.state.dialogs.views.last().expect("the refusal").dialog;
         assert_eq!(
             d.text,
@@ -3351,134 +3269,6 @@ mod tests {
              Updates will install the next time the computer starts."
         );
         assert!(crate::crash::is_ending() && h.state.session.kept, "it may still go through");
-        crate::crash::not_ending();
-    }
-
-    #[test]
-    fn a_late_power_action_whose_take_back_held_the_lock_says_when_its_trigger_stays() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let stays = || {
-            let why = Refused::Failed("signal 15".into());
-            Some(Failed::Refused(Refused::Stays(Some(Box::new(why)))))
-        };
-        let id = h.state.powering.begin();
-        h.state.offline.made.set(Some(id));
-        let made = h.state.offline.made.clone();
-        let held = made.locked();
-        late(&mut h.state, id, Act::Restart, false);
-        drop(held);
-        crate::crash::not_ending();
-        let open = dialogs(&h);
-        let text = |h: &crate::harness::Harness| {
-            let d = &h.state.dialogs.views.last().expect("a box").dialog;
-            d.text.clone()
-        };
-        assert_eq!(
-            text(&h),
-            "Reprise could not restart the computer.\n\nIt had not happened after 2 minutes."
-        );
-        answered(&mut h.state, id, Act::Restart, Updates::Leave, stays(), None);
-        assert_eq!(dialogs(&h), open + 1, "the trigger that stayed is told");
-        assert_eq!(
-            text(&h),
-            "Reprise could not restart the computer.\n\nsignal 15\n\n\
-             Updates will install the next time the computer starts."
-        );
-        let unsure = |h: &mut crate::harness::Harness| {
-            let id = h.state.powering.begin();
-            let made = h.state.offline.made.clone();
-            let held = made.locked();
-            late(&mut h.state, id, Act::Restart, false);
-            drop(held);
-            id
-        };
-        // A Log Off asking first leaves the boxes up, and an identical one would not open again.
-        h.state.close_all_dialogs();
-        let id = unsure(&mut h);
-        begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
-        cancel(&mut h.state);
-        crate::crash::not_ending();
-        let open = dialogs(&h);
-        answered(&mut h.state, id, Act::Restart, Updates::Leave, stays(), None);
-        assert_eq!(dialogs(&h), open + 1, "a Log Off cancelled in between still tells");
-        let id = unsure(&mut h);
-        quit(&mut h.state);
-        h.until("the fade", |s| s.session_fade.darkens());
-        crate::crash::not_ending();
-        let open = dialogs(&h);
-        answered(&mut h.state, id, Act::Restart, Updates::Leave, stays(), None);
-        assert_eq!(dialogs(&h), open, "no box over a session that quit");
-        assert!(h.state.powering.untold.is_some(), "told if the desktop comes back");
-    }
-
-    #[test]
-    fn a_restart_into_whose_left_trigger_will_not_come_back_asks_before_it_restarts() {
-        struct Stuck;
-        impl crate::offlineupdate::Bus for Stuck {
-            fn status(&self) -> Option<reprisebus::offline::Status> {
-                None
-            }
-            fn trigger(
-                &self,
-                _: reprisebus::offline::After,
-                _: bool,
-            ) -> crate::offlineupdate::Answer {
-                Err(Some("no".into()))
-            }
-            fn cancel(&self, _: bool) -> crate::offlineupdate::Answer {
-                Err(Some("no".into()))
-            }
-            fn shutting_down(&self) -> bool {
-                false
-            }
-        }
-        let made = crate::offlineupdate::Made::default();
-        made.set(Some(1));
-        let failed = elsewhere(&Stuck, &made, 2, Updates::Leave);
-        assert_eq!(failed, Some(updates_set()), "B not set");
-        assert_eq!(elsewhere(&Stuck, &made, 2, Updates::Leave), None, "none left");
-        made.set(Some(1));
-        assert_eq!(elsewhere(&Stuck, &made, 2, Updates::Skip), None, "Skip asks for itself");
-    }
-
-    #[test]
-    fn a_restart_into_while_the_computer_goes_down_with_a_left_trigger_opens_no_box() {
-        struct Down;
-        impl crate::offlineupdate::Bus for Down {
-            fn status(&self) -> Option<reprisebus::offline::Status> {
-                None
-            }
-            fn trigger(
-                &self,
-                _: reprisebus::offline::After,
-                _: bool,
-            ) -> crate::offlineupdate::Answer {
-                panic!("nothing to trigger");
-            }
-            fn cancel(&self, _: bool) -> crate::offlineupdate::Answer {
-                panic!("a trigger kept for the shutdown is not cancelled");
-            }
-            fn shutting_down(&self) -> bool {
-                true
-            }
-        }
-        let made = crate::offlineupdate::Made::default();
-        made.set(Some(1));
-        let failed = elsewhere(&Down, &made, 2, Updates::Leave);
-        assert_eq!(failed, Some(Failed::Down), "stopped before B is set");
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let open = dialogs(&h);
-        crate::crash::ending();
-        h.state.session.kept = true;
-        let id = h.state.powering.begin();
-        answered(&mut h.state, id, Act::Restart, Updates::Leave, failed, None);
-        assert_eq!(dialogs(&h), open, "no box over the shutdown");
-        assert!(
-            crate::crash::is_ending() && h.state.session.kept,
-            "the session an earlier end saved stays saved"
-        );
         crate::crash::not_ending();
     }
 
@@ -3704,7 +3494,7 @@ mod tests {
         let open = dialogs(&h);
         crate::crash::ending();
         h.state.session.kept = true;
-        late(&mut h.state, id, Act::Restart, false);
+        late(&mut h.state, id, Act::Restart, Updates::Leave, false);
         assert_eq!(dialogs(&h), open + 1);
         assert!(
             crate::crash::is_ending() && h.state.session.kept,
@@ -3722,7 +3512,7 @@ mod tests {
         );
         assert_eq!(dialogs(&h), open + 1, "the late answer shows nothing");
         let next = h.state.powering.begin();
-        late(&mut h.state, id, Act::Restart, false);
+        late(&mut h.state, id, Act::Restart, Updates::Leave, false);
         assert!(h.state.powering.busy(), "the old deadline leaves attempt {next}");
         assert_eq!(reason(Act::Restart, &Refused::Late), "It had not happened after 2 minutes.");
     }
@@ -3733,7 +3523,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let id = h.state.powering.begin();
         let open = dialogs(&h);
-        late(&mut h.state, id, Act::StandBy, true);
+        late(&mut h.state, id, Act::StandBy, Updates::Leave, true);
         assert_eq!(dialogs(&h), open, "no box at the deadline");
         assert!(!h.state.powering.busy());
         let next = h.state.powering.begin();
@@ -3741,7 +3531,7 @@ mod tests {
         answered(&mut h.state, id, Act::StandBy, Updates::Leave, failed.clone(), None);
         assert_eq!(dialogs(&h), open + 1, "a failure after it still shows");
         assert!(h.state.powering.busy(), "attempt {next} is under way");
-        late(&mut h.state, next, Act::StandBy, true);
+        late(&mut h.state, next, Act::StandBy, Updates::Leave, true);
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
         let shown = dialogs(&h);
         answered(&mut h.state, next, Act::StandBy, Updates::Leave, failed, None);
@@ -3752,7 +3542,7 @@ mod tests {
     fn a_lingering_sleep_command_failing_after_a_turn_off_began_brings_nothing_back() {
         let mut h = fading();
         let id = h.state.powering.begin();
-        late(&mut h.state, id, Act::StandBy, true);
+        late(&mut h.state, id, Act::StandBy, Updates::Leave, true);
         go_on(
             &mut h.state,
             Goal::TurnOff,
@@ -4868,7 +4658,7 @@ mod tests {
                     let failed = Some(Failed::Refused(Refused::NotAllowed));
                     answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
                 }
-                false => late(&mut h.state, id, Act::TurnOff, false),
+                false => late(&mut h.state, id, Act::TurnOff, Updates::Leave, false),
             }
             assert_eq!(crate::spawn::recorded().len(), 0, "critical: {critical}");
             assert!(h.state.session.returning.is_empty());
