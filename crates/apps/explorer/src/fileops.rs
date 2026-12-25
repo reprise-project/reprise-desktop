@@ -175,8 +175,6 @@ pub struct PendingPut {
     pub(crate) zip: Option<crate::intozip::IntoZip>,
     /// What stays out of that zip, as an earlier item of the batch has its name.
     pub(crate) taken: reprisefs::ops::LeftOut,
-    /// The files left out as the ones there hold the same contents ([`Asker::skip_same`]).
-    same: Vec<replace::Same>,
     label: Option<Label>,
     /// Where the files it replaces go, as read with its clashes.
     bins: Option<Box<Bins>>,
@@ -208,7 +206,6 @@ impl PendingPut {
             cut: None,
             zip,
             taken: Default::default(),
-            same: Vec::new(),
             bins: None,
         }
     }
@@ -1450,11 +1447,10 @@ impl Explorer {
                     }
                 };
                 pending.apply(&verdicts);
-                pending.same = asker.into_skipped();
                 if pending.zip.is_some() {
                     return self.start_zip_add(pending, ctx);
                 }
-                if !pending.items.is_empty() || !pending.same.is_empty() {
+                if !pending.items.is_empty() {
                     if self.put.is_some() {
                         self.put_queue.push_back(pending);
                     } else {
@@ -1580,14 +1576,11 @@ impl Explorer {
 
     pub(crate) fn start_put(&mut self, pending: PendingPut, items: Vec<Item>, ctx: &Ctx) {
         let wake = ctx.wake.clone();
-        let from = (items.first().map(|(src, ..)| src))
-            .or(pending.same.first().map(|s| &s.src))
-            .and_then(|src| src.parent())
+        let from = (items.first().and_then(|(src, ..)| src.parent()))
             .map(|p| self.title_of(&Place::from_path(p)))
             .unwrap_or_default();
         let batch = reprisefs::jobs::Batch {
             items: pending.items,
-            same: pending.same,
             bins: pending.bins.map(|b| *b),
             history: Some(self.undos.clone()),
         };
@@ -1824,10 +1817,6 @@ impl Explorer {
                 }
                 PutEvent::Beside { path, name } => put.left_out.beside(&path, &name),
                 PutEvent::OldBeside { path, name } => put.left_out.old_beside(&path, &name),
-                PutEvent::Differs { src } => put.left_out.differs(&src),
-                PutEvent::Unchecked => {
-                    put.failed.get_or_insert(DropOp::unchecked());
-                }
                 PutEvent::Unfinished { paths } => put.left_out.unfinished(&paths),
                 PutEvent::Undated => {
                     if put.landed.iter().any(Option::is_some) {

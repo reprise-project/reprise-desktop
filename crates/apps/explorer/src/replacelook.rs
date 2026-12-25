@@ -9,11 +9,11 @@ use repriseapp::listjob::Job;
 use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs};
 use repriseapp::{Ctx, Reply};
 use reprisebus::mutex::lock;
-use reprisefs::replace::{FileAt, PartRead, Same};
+use reprisefs::replace::{FileAt, PartRead, same_bytes};
 use reprisekit::controls::form;
 use reprisekit::controls::{replacebox, shellview};
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -31,7 +31,7 @@ pub(crate) struct Look {
 }
 
 /// The later files of a put that hold the same contents as the files there.
-pub(crate) type Sames = BTreeMap<FileAt, Same>;
+pub(crate) type Sames = BTreeSet<FileAt>;
 
 /// The later files being compared, and the answer that waits for them.
 pub(crate) struct Comparing {
@@ -237,8 +237,8 @@ impl Explorer {
                 if stopped.load(Ordering::Relaxed) {
                     break;
                 }
-                if let Some(s) = Same::of(&src, &dest, &stopped, read) {
-                    same.insert(at, s);
+                if same_bytes(&src, &dest, &stopped, read) {
+                    same.insert(at);
                 }
                 count.fetch_add(1, Ordering::Relaxed);
                 if shown.elapsed() >= SHOWN_EVERY {
@@ -299,7 +299,7 @@ fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job
     let wake = ctx.wake.clone();
     let read = move || {
         let read = |path: &Path, read: PartRead| read_in_turn(path, &stop, TURN_WITHIN, read);
-        let same = reprisefs::replace::Same::of(&a, &b, &stop, read).is_some();
+        let same = same_bytes(&a, &b, &stop, read);
         if tx.send(same).is_ok() {
             wake.wake();
         }
