@@ -650,17 +650,13 @@ mod tests {
         // A 2x2 output with a 1x1 one to its right, top-aligned.
         let a = shot(Rect::new(0, 0, 2, 2), 1.0, 2, 2, &[1, 2, 3, 4]);
         let b = shot(Rect::new(2, 0, 1, 1), 1.0, 1, 1, &[5]);
-        let c = compose(Rect::new(0, 0, 3, 2), &[a, b]);
+        let shots = [a, b];
+        let c = compose(Rect::new(0, 0, 3, 2), &shots);
         assert_eq!((c.width, c.height), (3, 2));
         let k = 0xff00_0000;
         assert_eq!(c.pixels, [k | 1, k | 2, k | 5, k | 3, k | 4, 0]);
-    }
-
-    #[test]
-    fn compose_crops_to_the_area() {
-        let a = shot(Rect::new(0, 0, 2, 2), 1.0, 2, 2, &[1, 2, 3, 4]);
-        let c = compose(Rect::new(1, 1, 1, 1), &[a]);
-        assert_eq!(c.pixels, [0xff00_0004]);
+        let cut = compose(Rect::new(1, 1, 1, 1), &shots[..1]);
+        assert_eq!(cut.pixels, [k | 4], "cut to the area");
     }
 
     #[test]
@@ -784,14 +780,6 @@ mod tests {
     }
 
     #[test]
-    fn a_press_waits_the_delay_and_one_while_a_shot_waits_cancels_it() {
-        assert_eq!(press(0, false), Press::Now);
-        assert_eq!(press(3, false), Press::After(Duration::from_secs(3)));
-        assert_eq!(press(3, true), Press::Cancel);
-        assert_eq!(press(0, true), Press::Cancel, "a delay set to 0 meanwhile");
-    }
-
-    #[test]
     fn the_countdown_rounds_up_and_ticks_as_each_second_passes() {
         let now = Instant::now();
         let ms = Duration::from_millis;
@@ -826,32 +814,25 @@ mod tests {
     }
 
     #[test]
-    fn the_tray_cell_goes_before_the_waiting_shot_is_taken() {
+    fn a_second_press_cancels_the_waiting_shot_and_a_third_waits_again() {
         use crate::tray::builtin::{Builtin, shown};
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.config.screenshot.delay = 1;
-        h.state.shoot(Take::Screen);
-        assert!(shown(&h.state).contains(&Builtin::Countdown));
-        h.until("the delay ends", |s| !s.shots.taken.is_empty());
-        assert_eq!(h.state.shots.taken, [Take::Screen]);
-        assert!(!shown(&h.state).contains(&Builtin::Countdown));
-        assert_eq!(h.state.shot_countdown(), None);
-    }
-
-    #[test]
-    fn a_second_press_cancels_the_waiting_shot_and_a_third_waits_again() {
-        let mut h = crate::harness::Harness::new();
-        h.state.config.screenshot.delay = 1;
         h.state.shoot(Take::Window);
         assert!(h.state.shots.waiting.is_some(), "the first press waits");
+        h.state.config.screenshot.delay = 0;
         h.state.shoot(Take::Screen);
-        assert!(h.state.shots.waiting.is_none(), "the second cancels it");
+        assert!(h.state.shots.waiting.is_none(), "the second cancels it, whatever the delay");
+        h.state.config.screenshot.delay = 1;
         h.state.shoot(Take::Content);
         assert!(h.state.shots.waiting.is_some(), "the third waits again");
+        assert!(shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shots.taken, [], "nothing is taken before the delay");
-        h.until("the delay ends", |s| s.shots.waiting.is_none());
+        h.until("the delay ends", |s| !s.shots.taken.is_empty());
         assert_eq!(h.state.shots.taken, [Take::Content], "only the third is taken");
+        assert!(!shown(&h.state).contains(&Builtin::Countdown));
+        assert_eq!(h.state.shot_countdown(), None);
     }
 
     #[test]

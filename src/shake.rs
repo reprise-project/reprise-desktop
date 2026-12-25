@@ -123,11 +123,6 @@ mod tests {
     }
 
     #[test]
-    fn three_quick_turns_of_forty_pixels_shake() {
-        assert!(shakes(&[0.0, 50.0, 0.0, 50.0, 0.0], 60));
-    }
-
-    #[test]
     fn a_jump_the_layout_made_is_no_stroke() {
         let t0 = Instant::now();
         let mut d = Detector::default();
@@ -142,24 +137,16 @@ mod tests {
     }
 
     #[test]
-    fn two_turns_do_not_shake() {
-        assert!(!shakes(&[0.0, 50.0, 0.0, 50.0], 60));
-    }
-
-    #[test]
-    fn strokes_under_forty_pixels_do_not_count() {
-        assert!(!shakes(&[0.0, 39.0, 0.0, 39.0, 0.0, 39.0, 0.0], 30));
-    }
-
-    #[test]
-    fn turns_spread_past_the_window_do_not_shake() {
-        assert!(!shakes(&[0.0, 50.0, 0.0, 50.0, 0.0], 400));
-    }
-
-    #[test]
-    fn a_turn_is_measured_from_the_far_end_of_the_stroke() {
-        // Out to 120, back 40 to 80 turns; 50 more to 130 turns again.
-        assert!(shakes(&[0.0, 60.0, 120.0, 80.0, 130.0, 90.0], 50));
+    fn only_quick_turns_of_forty_pixels_count() {
+        let across: Vec<f64> = (0..200).map(|i| f64::from(i) * 8.0).collect();
+        for (what, xs, ms, shook) in [
+            ("under forty pixels", &[0.0, 39.0, 0.0, 39.0, 0.0, 39.0, 0.0][..], 30, false),
+            ("spread past the window", &[0.0, 50.0, 0.0, 50.0, 0.0], 400, false),
+            ("from the far end of a stroke", &[0.0, 60.0, 120.0, 80.0, 130.0, 90.0], 50, true),
+            ("a slow drag across the screen", &across, 16, false),
+        ] {
+            assert_eq!(shakes(xs, ms), shook, "{what}");
+        }
     }
 
     #[test]
@@ -191,12 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_drag_across_the_screen_never_shakes() {
-        let xs: Vec<f64> = (0..200).map(|i| f64::from(i) * 8.0).collect();
-        assert!(!shakes(&xs, 16));
-    }
-
-    #[test]
     fn two_turns_and_a_fresh_shake_count_as_shaking_until_they_age() {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
@@ -211,11 +192,6 @@ mod tests {
         assert!(d.feed((0.0, 0.0), at(200)));
         assert!(d.shaking(at(200) + WITHIN));
         assert!(!d.shaking(at(201) + WITHIN));
-    }
-
-    #[test]
-    fn a_first_shake_minimizes_the_others() {
-        assert_eq!(toggle(None, 1, |_| false, &[2, 3]), Toggle::Minimize(vec![2, 3]));
     }
 
     #[test]

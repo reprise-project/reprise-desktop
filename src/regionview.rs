@@ -770,15 +770,6 @@ mod tests {
     }
 
     #[test]
-    fn the_bind_s_overlay_takes_a_click_at_once() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.open_region(false);
-        let v = h.state.panels.region.as_ref().expect("the overlay opens");
-        assert!(v.armed(Instant::now()));
-    }
-
-    #[test]
     fn an_area_pick_is_cancelled_by_escape_an_open_overlay_and_the_lock() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);

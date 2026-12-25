@@ -284,29 +284,27 @@ mod tests {
     }
 
     #[test]
-    fn classic_with_water_off_and_the_blank_saver_wants_no_effect() {
-        assert_eq!(wanted(&config("[appearance]\ninterface = \"classic\"")), []);
-        assert_eq!(wanted(&config("[appearance]\ninterface = \"blue\"")), []);
-    }
-
-    #[test]
-    fn glass_wants_its_blur_and_the_3d_switcher() {
+    fn a_config_wants_the_effects_it_can_show() {
+        use Effect::*;
         let glass = "[appearance]\ninterface = \"glass\"\n";
-        assert_eq!(wanted(&config(glass)), [Effect::Glass, Effect::Flip]);
-        let no_flip = config(&format!("{glass}[switcher]\nflip = false"));
-        assert_eq!(wanted(&no_flip), [Effect::Glass]);
-    }
-
-    #[test]
-    fn water_and_a_stroke_saver_are_wanted_under_any_interface() {
-        let calm = config("[wallpaper]\nwater = \"calm\"\n[screensaver]\nname = \"mystify\"");
-        assert_eq!(wanted(&calm), [Effect::Ripples, Effect::Strokes]);
-        let ink = config("[wallpaper]\nwater = \"ink\"\n[screensaver]\nname = \"starfield\"");
-        assert_eq!(
-            wanted(&ink),
-            [Effect::Ripples, Effect::Fluid, Effect::Strokes],
-            "a fluid desktop's lock cover ripples"
-        );
+        let no_flip = format!("{glass}[switcher]\nflip = false");
+        for (text, effects) in [
+            ("[appearance]\ninterface = \"classic\"", &[][..]),
+            ("[appearance]\ninterface = \"blue\"", &[]),
+            (glass, &[Glass, Flip]),
+            (&no_flip, &[Glass]),
+            (
+                "[wallpaper]\nwater = \"calm\"\n[screensaver]\nname = \"mystify\"",
+                &[Ripples, Strokes],
+            ),
+            // The lock cover of a fluid desktop ripples.
+            (
+                "[wallpaper]\nwater = \"ink\"\n[screensaver]\nname = \"starfield\"",
+                &[Ripples, Fluid, Strokes],
+            ),
+        ] {
+            assert_eq!(wanted(&config(text)), effects, "{text}");
+        }
     }
 
     #[test]

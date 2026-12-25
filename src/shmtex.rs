@@ -593,21 +593,14 @@ mod tests {
             assert_eq!(padded_width(w, w * 4), padded, "{w} px wide");
             assert_eq!(padded * 4 % 1024, PITCH_GUARD, "{w} px wide");
         }
-    }
-
-    #[test]
-    fn a_row_pitch_clear_of_a_kibibyte_multiple_keeps_its_width() {
         for w in [1, 16, 239, 1000, 2030, 2064, 2176, 3048, 3800] {
             assert_eq!(padded_width(w, w * 4), w, "{w} px wide");
         }
-    }
-
-    #[test]
-    fn a_driver_aligned_pitch_near_a_kibibyte_multiple_is_padded_past_it() {
-        for (w, pitch, padded) in [(200, 1024, 272), (1990, 8192, 2064), (3000, 12288, 3088)] {
+        for (w, pitch, padded) in
+            [(200, 1024, 272), (1990, 8192, 2064), (3000, 12288, 3088), (2000, 8448, 2000)]
+        {
             assert_eq!(padded_width(w, pitch), padded, "{w} px wide at {pitch} B");
         }
-        assert_eq!(padded_width(2000, 8448), 2000, "a pitch clear of the band keeps the width");
     }
 
     /// A driver that aligns pitches to 256 bytes and makes only the widths in `makes` (all when
@@ -630,11 +623,8 @@ mod tests {
         assert_eq!(padded_on_256_byte_pitches(200, true, &[]), (1280, 272, vec![200, 272]));
         assert_eq!(padded_on_256_byte_pitches(300, true, &[]), (1280, 300, vec![300]));
         assert_eq!(padded_on_256_byte_pitches(200, false, &[]), (1024, 200, vec![200]));
-    }
-
-    #[test]
-    fn a_failed_retry_keeps_the_first_buffer() {
-        assert_eq!(padded_on_256_byte_pitches(200, true, &[200]), (1024, 200, vec![200, 272]));
+        let failed = padded_on_256_byte_pitches(200, true, &[200]);
+        assert_eq!(failed, (1024, 200, vec![200, 272]), "a failed retry keeps the first buffer");
     }
 
     #[test]

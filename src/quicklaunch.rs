@@ -480,8 +480,9 @@ mod tests {
     fn pin_copies_the_desktop_file_and_unpin_removes_it() {
         let src = fixture("pin-src");
         let _c = Cleanup(src.clone());
-        std::fs::create_dir_all(&src).unwrap();
-        let app = src.join("vscode.desktop");
+        let folder = src.join("wine/Programs/Test");
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = folder.join("vscode.desktop");
         std::fs::write(
             &app,
             "[Desktop Entry]\nType=Application\nName=Code\nExec=code %F\nStartupWMClass=Code\n",
@@ -579,19 +580,6 @@ mod tests {
         let id = "go.desktop".parse().unwrap();
         assert!(parse(text, &id, "foot", false).is_some());
         assert_eq!(parse(text, &id, "foot", true), None);
-    }
-
-    #[test]
-    fn a_launcher_in_a_folder_below_an_application_folder_is_copied() {
-        let apps_dir = fixture("nested-apps");
-        let _c = Cleanup(apps_dir.clone());
-        let folder = apps_dir.join("wine/Programs/Test");
-        std::fs::create_dir_all(&folder).unwrap();
-        let app = folder.join("Test.desktop");
-        std::fs::write(&app, "[Desktop Entry]\nType=Application\nName=Test\nExec=true\n").unwrap();
-        let dir = fixture("nested-dst");
-        let _c2 = Cleanup(dir.clone());
-        assert_eq!(add_from(&dir, &app, &[apps_dir]).as_deref(), Some("Test.desktop"));
     }
 
     #[test]

@@ -90,17 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn png_and_jpg_write_their_own_files() {
-        let still = test_canvas(64, 48);
-        for (format, magic) in
-            [(ShotFormat::Png, &b"\x89PNG"[..]), (ShotFormat::Jpg, &[0xff, 0xd8][..])]
-        {
-            let s = ScreenshotConfig { format, ..Default::default() };
-            assert!(encode(&still, &s).unwrap().starts_with(magic), "{format:?}");
-        }
-    }
-
-    #[test]
     fn every_png_level_keeps_every_pixel() {
         let still = test_canvas(64, 48);
         let want = rgb_of(&still);

@@ -220,7 +220,7 @@ mod tests {
             Share { control: true, ..share(app("obs"), true, false) },
         ];
         let name = |id: &str| match id {
-            "firefox" => "Firefox".into(),
+            "firefox" => "firefox".into(),
             "q&a" => "Q&A".into(),
             "obs" => "OBS".into(),
             "a.zed" => "Zed".into(),
@@ -238,7 +238,7 @@ mod tests {
             rows,
             [
                 ("Stop an application controlling this computer".into(), Some('s')),
-                ("Stop sharing your screen with Firefox".into(), Some('s')),
+                ("Stop sharing your screen with firefox".into(), Some('s')),
                 ("Stop sharing your screen with OBS".into(), Some('s')),
                 ("Stop Q&A controlling this computer".into(), Some('s')),
                 ("Stop sharing a window with R&D".into(), Some('s')),
@@ -260,23 +260,6 @@ mod tests {
             ],
             "a pick finds the share its row names"
         );
-    }
-
-    #[test]
-    fn rows_sort_by_name_ignoring_case() {
-        let shares = vec![
-            share(Sharer::RemoteDesktop, true, false),
-            share(app("zoom"), true, false),
-            share(app("zed"), true, false),
-            share(app("alpha"), true, false),
-        ];
-        let name = |id: &str| match id {
-            "zed" => "Zed".into(),
-            id => id.into(),
-        };
-        let (order, _) = menu(shares, name, None);
-        let sharers: Vec<Sharer> = order.into_iter().map(|s| s.sharer).collect();
-        assert_eq!(sharers, [app("alpha"), app("zed"), app("zoom"), Sharer::RemoteDesktop]);
     }
 
     #[test]

@@ -425,101 +425,55 @@ mod tests {
     }
 
     #[test]
-    fn a_player_report_reads_as_a_sentence_without_a_meter() {
-        let (osd, icon) =
-            describe(&Report::Player { name: "Rhythmbox".into(), verb: "PlayPause" }, false)
-                .unwrap();
-        assert_eq!(osd.title, "Rhythmbox: Play / Pause");
-        assert_eq!(osd.meter, None);
-        assert_eq!(icon, "multimedia-player");
-    }
-
-    #[test]
-    fn the_mic_says_which_way_it_went_and_names_its_device_without_a_meter() {
-        let mic = |muted| Report::Mic { muted, device: Some("Built-in Microphone".into()) };
-        let (osd, icon) = describe(&mic(true), false).unwrap();
-        assert_eq!(osd.title, "Microphone muted");
-        assert_eq!(osd.meter, None);
-        assert_eq!(osd.device.as_deref(), Some("Built-in Microphone"));
-        assert_eq!(icon, "microphone-sensitivity-muted");
-        let (osd, icon) = describe(&mic(false), false).unwrap();
-        assert_eq!(osd.title, "Microphone on");
-        assert_eq!(osd.meter, None);
-        assert_eq!(icon, "microphone-sensitivity-high");
-    }
-
-    #[test]
-    fn the_keyboard_backlight_gets_a_live_meter() {
-        let (osd, icon) = describe(&Report::Kbd { level: 0.5 }, false).unwrap();
-        assert_eq!(osd.title, "Keyboard backlight");
-        assert_eq!(osd.meter, Some(Meter::new(0.5, true)));
-        assert_eq!(icon, "keyboard-brightness");
-    }
-
-    #[test]
-    fn the_radio_reads_on_off_or_held_by_hardware_without_a_meter() {
-        let wifi = |on, held| describe(&Report::Wifi(WifiTurn { on, held }), false).unwrap();
-        let (osd, icon) = wifi(true, false);
-        assert_eq!(osd.title, "Wireless on");
-        assert_eq!(osd.meter, None);
-        assert_eq!(icon, "network-wireless");
-        assert_eq!(wifi(false, false).0.title, "Wireless off");
-        assert_eq!(
-            wifi(true, true).0.title,
-            "Wireless held off by a hardware switch",
-            "only the soft block turned"
-        );
-        assert_eq!(wifi(false, true).0.title, "Wireless off");
-    }
-
-    #[test]
-    fn the_screen_reader_line_says_on_off_missing_or_not_started() {
+    fn each_report_reads_its_title_and_icon() {
         use crate::screenreader::Switched;
-        for (switched, title) in [
-            (Switched::On, "Screen reader on"),
-            (Switched::Off, "Screen reader off"),
-            (Switched::Missing, "No screen reader installed"),
-            (Switched::Failed, "The screen reader did not start"),
+        let player = Report::Player { name: "Rhythmbox".into(), verb: "PlayPause" };
+        let wifi = |on, held| Report::Wifi(WifiTurn { on, held });
+        let held = "Wireless held off by a hardware switch";
+        let reader = "preferences-desktop-accessibility";
+        for (report, title, icon) in [
+            (player, "Rhythmbox: Play / Pause", "multimedia-player"),
+            (wifi(true, false), "Wireless on", "network-wireless"),
+            (wifi(false, false), "Wireless off", "network-wireless"),
+            (wifi(true, true), held, "network-wireless"),
+            (wifi(false, true), "Wireless off", "network-wireless"),
+            (Report::ScreenReader(Switched::On), "Screen reader on", reader),
+            (Report::ScreenReader(Switched::Off), "Screen reader off", reader),
+            (Report::ScreenReader(Switched::Missing), "No screen reader installed", reader),
+            (Report::ScreenReader(Switched::Failed), "The screen reader did not start", reader),
+            (Report::Touchpad { on: true }, "Touchpad on", "input-touchpad"),
+            (Report::Touchpad { on: false }, "Touchpad off", "input-touchpad"),
+            (Report::Airplane(Mode::On), "Airplane mode on", "airplane-mode-symbolic"),
+            (Report::Airplane(Mode::Off), "Airplane mode off", "network-wireless"),
+            (
+                Report::Airplane(Mode::Killed),
+                "Turned off by a hardware switch",
+                "airplane-mode-symbolic",
+            ),
+            (Report::RotationLock { locked: true }, "Rotation lock on", "rotation-locked-symbolic"),
+            (
+                Report::RotationLock { locked: false },
+                "Rotation lock off",
+                "rotation-allowed-symbolic",
+            ),
         ] {
-            let (osd, icon) = describe(&Report::ScreenReader(switched), false).unwrap();
-            assert_eq!(osd.title, title);
-            assert_eq!(osd.meter, None);
-            assert_eq!(icon, "preferences-desktop-accessibility");
+            let (osd, shown) = describe(&report, false).unwrap();
+            assert_eq!((osd.title.as_str(), shown), (title, icon));
+            assert_eq!((osd.meter, osd.device), (None, None), "{title}");
         }
-    }
-
-    #[test]
-    fn the_touchpad_reads_on_or_off_without_a_meter() {
-        let (osd, icon) = describe(&Report::Touchpad { on: true }, false).unwrap();
-        assert_eq!(osd.title, "Touchpad on");
-        assert_eq!(osd.meter, None);
-        assert_eq!(icon, "input-touchpad");
-        let (osd, _) = describe(&Report::Touchpad { on: false }, false).unwrap();
-        assert_eq!(osd.title, "Touchpad off");
-    }
-
-    #[test]
-    fn airplane_mode_reads_on_off_or_held_by_hardware_without_a_meter() {
-        let (osd, icon) = describe(&Report::Airplane(Mode::On), false).unwrap();
-        assert_eq!(osd.title, "Airplane mode on");
-        assert_eq!(osd.meter, None);
-        assert_eq!(icon, "airplane-mode-symbolic");
-        let (osd, icon) = describe(&Report::Airplane(Mode::Off), false).unwrap();
-        assert_eq!(osd.title, "Airplane mode off");
-        assert_eq!(icon, "network-wireless");
-        let (osd, icon) = describe(&Report::Airplane(Mode::Killed), false).unwrap();
-        assert_eq!(osd.title, "Turned off by a hardware switch");
-        assert_eq!(icon, "airplane-mode-symbolic");
-    }
-
-    #[test]
-    fn the_rotation_lock_panel_says_whether_the_screen_is_held() {
-        let (osd, icon) = describe(&Report::RotationLock { locked: true }, false).unwrap();
-        assert_eq!((osd.title.as_str(), osd.meter), ("Rotation lock on", None));
-        assert_eq!(icon, "rotation-locked-symbolic");
-        let (osd, icon) = describe(&Report::RotationLock { locked: false }, false).unwrap();
-        assert_eq!(osd.title, "Rotation lock off");
-        assert_eq!(icon, "rotation-allowed-symbolic");
+        let device = Some("Built-in Microphone".to_string());
+        for (muted, title, icon) in [
+            (true, "Microphone muted", "microphone-sensitivity-muted"),
+            (false, "Microphone on", "microphone-sensitivity-high"),
+        ] {
+            let (osd, shown) =
+                describe(&Report::Mic { muted, device: device.clone() }, false).unwrap();
+            assert_eq!((osd.title.as_str(), shown), (title, icon));
+            assert_eq!((osd.meter, &osd.device), (None, &device), "{title}");
+        }
+        let (osd, icon) = describe(&Report::Kbd { level: 0.5 }, false).unwrap();
+        assert_eq!((osd.title.as_str(), icon), ("Keyboard backlight", "keyboard-brightness"));
+        assert_eq!(osd.meter, Some(Meter::new(0.5, true)));
     }
 
     #[test]
