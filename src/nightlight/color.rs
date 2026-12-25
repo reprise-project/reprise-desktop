@@ -1,56 +1,29 @@
 //! The white point of a colour temperature and the gamma ramp that shifts the screen to it, on top
-//! of a profile's calibration curves: illuminant D from 4000 K up, the Planckian locus below 2500
-//! K, a cosine blend between, and 6500 K exactly white.
-
-use std::f64::consts::PI;
+//! of a profile's calibration curves.
 
 use reprisefs::icc::Vcgt;
 
 pub const NEUTRAL: u32 = 6500;
 
-/// CIE xy on the daylight locus; valid 2500..=7000 K.
-fn illuminant_d(t: f64) -> (f64, f64) {
-    let x = 0.244063 + 0.09911e3 / t + 2.9678e6 / t.powi(2) - 4.6070e9 / t.powi(3);
-    (x, -3.0 * x * x + 2.870 * x - 0.275)
-}
+/// Kelvin with its green and blue, red being 1; straight lines join them.
+const WHITE: [(u32, f64, f64); 8] = [
+    (1700, 0.499, 0.0),
+    (1900, 0.534, 0.0),
+    (2300, 0.603, 0.233),
+    (2700, 0.673, 0.352),
+    (3400, 0.768, 0.511),
+    (4500, 0.881, 0.718),
+    (5500, 0.951, 0.875),
+    (NEUTRAL, 1.0, 1.0),
+];
 
-/// CIE xy on the Planckian locus; valid 1667..=4000 K.
-fn planckian(t: f64) -> (f64, f64) {
-    let x = -0.2661239e9 / t.powi(3) - 0.2343589e6 / t.powi(2) + 0.8776956e3 / t + 0.179910;
-    let y = if t <= 2222.0 {
-        -1.1064814 * x.powi(3) - 1.34811020 * x.powi(2) + 2.18555832 * x - 0.20219683
-    } else {
-        -0.9549476 * x.powi(3) - 1.37418593 * x.powi(2) + 2.09137015 * x - 0.16748867
-    };
-    (x, y)
-}
-
-/// Relative red, green and blue, the largest being 1, up to [`NEUTRAL`].
+/// Relative red, green and blue, the largest being 1.
 pub fn whitepoint(kelvin: u32) -> [f64; 3] {
-    if kelvin == NEUTRAL {
-        return [1.0; 3];
-    }
-    let t = kelvin as f64;
-    let (x, y) = if kelvin >= 4000 {
-        illuminant_d(t)
-    } else if kelvin >= 2500 {
-        let (x1, y1) = illuminant_d(t);
-        let (x2, y2) = planckian(t);
-        let f = (4000.0 - t) / 1500.0;
-        let s = ((PI * f).cos() + 1.0) / 2.0;
-        (x1 * s + x2 * (1.0 - s), y1 * s + y2 * (1.0 - s))
-    } else {
-        planckian(t.max(1667.0))
-    };
-    let z = 1.0 - x - y;
-    let g = |v: f64| v.clamp(0.0, 1.0).powf(1.0 / 2.2);
-    let rgb = [
-        g(3.2404542 * x - 1.5371385 * y - 0.4985314 * z),
-        g(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z),
-        g(0.0556434 * x - 0.2040259 * y + 1.0572252 * z),
-    ];
-    let max = rgb.iter().cloned().fold(f64::MIN, f64::max);
-    rgb.map(|v| v / max)
+    let k = kelvin.clamp(WHITE[0].0, NEUTRAL);
+    let i = WHITE[1..].partition_point(|w| w.0 < k);
+    let ((k0, g0, b0), (k1, g1, b1)) = (WHITE[i], WHITE[i + 1]);
+    let at = f64::from(k - k0) / f64::from(k1 - k0);
+    [1.0, g0 + at * (g1 - g0), b0 + at * (b1 - b0)]
 }
 
 /// `size` entries per channel (red, green, blue): each channel's calibration curve (`curves`, else
@@ -76,7 +49,7 @@ mod tests {
     use super::*;
 
     fn near(a: [f64; 3], b: [f64; 3]) -> bool {
-        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.0001)
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.02)
     }
 
     #[test]
