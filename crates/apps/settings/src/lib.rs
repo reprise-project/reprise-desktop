@@ -1467,7 +1467,7 @@ impl repriseapp::Extended for SettingsApp {
         if win == ADD_WIN && self.add_for == Pick::Prompt && self.prompts_dlg.is_some() {
             return Some(PROMPTS_WIN);
         }
-        if let Some(over) = self.error.parent(win) {
+        if let Some(over) = self.error.parent(win).or_else(|| self.asking.parent(win)) {
             if over == repriseapp::MAIN || self.dialogs_up().any(|w| w == over) {
                 return Some(over);
             }

@@ -184,6 +184,40 @@ fn a_box_raised_from_the_chooser_names_the_chooser_as_its_parent() {
 }
 
 #[test]
+fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut ctx = test_ctx();
+    let (dir, mut a) = (tmp("export-refused-files"), app("export-refused"));
+    let old = dir.join("old.toml");
+    std::fs::write(&old, "old").unwrap();
+    std::fs::set_permissions(&old, PermissionsExt::from_mode(0o444)).unwrap();
+    std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o555)).unwrap();
+    let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    a.open_add(Pick::Export);
+    let fields = filedlg::Fields {
+        title: "Export".into(),
+        accept_label: "Save".into(),
+        filters: vec!["All Files".into()],
+        mode: filedlg::DlgMode::Save,
+        multiple: false,
+    };
+    a.add = Some(a.add_host.open(&dir, fields, reprisekit::theme::TextUnits::ONE));
+    a.add.as_mut().unwrap().set_file_name("old.toml");
+    a.event(ADD_WIN, enter(), &mut ctx);
+    let question = a.asking.win().expect("it asks before it replaces the file");
+    assert_eq!(a.parent(question), Some(ADD_WIN));
+    a.event(question, enter(), &mut ctx);
+    let error = a.error.win().expect("it says why");
+    assert_eq!(a.parent(error), Some(ADD_WIN));
+    a.event(error, enter(), &mut ctx);
+    assert_eq!(a.add.as_ref().map(|d| d.file_name()), Some("old.toml"));
+    std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o755)).unwrap();
+    a.add.as_mut().unwrap().set_file_name("new.toml");
+    a.event(ADD_WIN, enter(), &mut ctx);
+    assert!(dir.join("new.toml").is_file() && a.add.is_none(), "a written file closes it");
+}
+
+#[test]
 fn the_chooser_wears_the_help_caption_and_its_browse_dialog_the_plain_one() {
     let mut ctx = test_ctx();
     let a = browsing_from_the_chooser("chooser-caption", &mut ctx);
