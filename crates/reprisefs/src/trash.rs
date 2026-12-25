@@ -1841,17 +1841,8 @@ fn listed_name(bin: &BinDir, root: &Path, name: &std::ffi::OsStr) -> std::ffi::O
 }
 
 pub fn trashinfo(original: &Path, when: i64) -> String {
-    let tm = locale::localtime(when);
-    format!(
-        "[Trash Info]\nPath={}\nDeletionDate={:04}-{:02}-{:02}T{:02}:{:02}:{:02}\n",
-        percent_encode(original),
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec,
-    )
+    let date = locale::strftime(&locale::localtime(when), c"%Y-%m-%dT%H:%M:%S");
+    format!("[Trash Info]\nPath={}\nDeletionDate={date}\n", percent_encode(original))
 }
 
 pub fn percent_encode(path: &Path) -> String {
