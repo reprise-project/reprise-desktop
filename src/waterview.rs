@@ -1440,7 +1440,7 @@ mod tests {
         ctx.configure(Water::Calm, ["DP-1".into()]);
         assert_eq!(ctx.pane_keys(), vec![("DP-1".to_string(), Pane::Desktop)]);
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
-        ctx.configure(Water::Off, []);
+        ctx.configure(Water::Off, ["DP-1".into()]);
         assert!(ctx.pane_keys().is_empty());
         assert_eq!(wants(&ctx, false), None, "nothing left to step");
     }
