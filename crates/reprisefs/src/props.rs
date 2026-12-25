@@ -1118,7 +1118,7 @@ pub fn generic_type_name(path: &Path) -> String {
     }
 }
 
-/// The default for `mime` in the mime-apps lists, else its nearest parent's ([`default_in_lists`]).
+/// The default for `mime` in the mime-apps lists, else its nearest parent's.
 pub fn default_app_entry<'a>(mime: &str, apps: &'a [AppEntry]) -> Option<&'a AppEntry> {
     default_app(mime, apps).map(|i| &apps[i])
 }
@@ -1206,11 +1206,14 @@ pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     Defaults::read().default_app(mime, apps)
 }
 
-/// The mime-apps lists, and at lookup the type tree ([`MimeTree::shared`]). A host reads the lists
-/// off its loop, as the user's lie under home; the read starts the tree's own too.
+/// The mime-apps lists and the type tree they are asked with. A host reads the lists off its loop,
+/// as the user's lie under home; the read starts the tree's own too.
 #[derive(Clone, Debug, Default)]
 pub struct Defaults {
-    lists: Vec<MimeList>,
+    /// In lookup order.
+    pub lists: Vec<MimeList>,
+    /// None asks [`MimeTree::shared`] at each lookup.
+    tree: Option<std::sync::Arc<MimeTree>>,
     /// How many of `lists`, which come first, are the user's own.
     own: usize,
 }
@@ -1225,9 +1228,9 @@ impl Defaults {
     }
 
     /// Defaults over the user's own `lists`, in lookup order.
-    pub fn from_lists(lists: Vec<MimeList>) -> Defaults {
+    pub fn from_lists(lists: Vec<MimeList>, tree: std::sync::Arc<MimeTree>) -> Defaults {
         let own = lists.len();
-        Defaults { lists, own }
+        Defaults { lists, tree: Some(tree), own }
     }
 
     /// Each of `lists` is a text and its file; those in the folder `config` are the user's own.
@@ -1240,6 +1243,7 @@ impl Defaults {
         Defaults {
             own: lists.iter().take_while(own).count(),
             lists: lists.iter().map(parse).collect(),
+            tree: None,
         }
     }
 
@@ -1250,8 +1254,31 @@ impl Defaults {
         Some(Defaults::of(lists, reprisexdg::config_home().as_deref()))
     }
 
+    /// [`default_of_names`] for the first type of the [`MimeTree::lineage`] that has one. NoDisplay
+    /// programs count too, as GIO picks.
     pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        default_in_lists(&self.lists, &self.tree(), mime, apps)
+        self.default_step(mime, apps).map(|(i, _)| i)
+    }
+
+    /// The type of `mime`'s lineage that [`Defaults::default_app`] is found on, else `mime`.
+    pub fn default_type(&self, mime: &str, apps: &[AppEntry]) -> String {
+        self.default_step(mime, apps).map_or_else(|| mime.to_string(), |(_, step)| step)
+    }
+
+    fn default_step(&self, mime: &str, apps: &[AppEntry]) -> Option<(usize, String)> {
+        let (lists, tree) = (refs(&self.lists), self.tree());
+        let mut seen: Vec<String> = Vec::new();
+        for step in tree.lineage(mime) {
+            let canonical = tree.canonical(&step);
+            if seen.contains(&canonical) {
+                continue;
+            }
+            seen.push(canonical);
+            if let Some(found) = default_of_names(&lists, &tree.names(&step), apps, |_| true) {
+                return Some((found, step));
+            }
+        }
+        None
     }
 
     /// The program that opens `path`: for no type the one kept for its ending
@@ -1268,7 +1295,7 @@ impl Defaults {
             let tree = self.tree();
             // Reprise's list is for the programs that read only the lists.
             let lists: Vec<&MimeList> = self.lists.iter().filter(|l| !l.shipped).collect();
-            let editor = || chosen_in_lists(&self.lists[..self.own], &tree, "text/plain", apps);
+            let editor = || chosen_in(&refs(&self.lists[..self.own]), &tree, "text/plain", apps);
             (mime.and_then(|m| script_app(&lists, &tree, m, apps)))
                 .or_else(editor)
                 .or_else(|| apps.iter().position(is_notepad))
@@ -1289,35 +1316,24 @@ impl Defaults {
     /// [`Defaults::default_app`] for `mime` itself, never a parent type's: a type with no program
     /// of its own (say text/calendar) gets none rather than the text editor.
     pub fn own_default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        own_default_in_lists(&self.lists, &self.tree(), mime, apps)
+        default_of_names(&refs(&self.lists), &self.tree().names(mime), apps, |_| true)
     }
 
+    /// The default the user chose, where [`Defaults::default_app`] also takes any program declaring
+    /// the type.
     pub fn chosen_default(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        chosen_in_lists(&self.lists, &self.tree(), mime, apps)
+        chosen_in(&refs(&self.lists), &self.tree(), mime, apps)
     }
 
     pub fn tree(&self) -> std::sync::Arc<MimeTree> {
-        MimeTree::shared()
+        self.tree.clone().unwrap_or_else(MimeTree::shared)
     }
 
-    pub fn default_type(&self, mime: &str, apps: &[AppEntry]) -> String {
-        default_type_in_lists(&self.lists, &self.tree(), mime, apps)
-    }
-
+    /// Whether the lists take `id` off `mime`. A twin standing in for a default asks this of
+    /// [`Defaults::default_type`].
     pub fn removed(&self, mime: &str, id: &apps::DesktopId) -> bool {
-        removed_in_lists(&self.lists, &self.tree(), mime, id)
+        removed_in(&refs(&self.lists), &self.tree().names(mime), id.as_str())
     }
-}
-
-/// Whether `lists` take `id` off `mime`, by [`default_in_lists`]'s rule. A twin standing in for a
-/// default asks this of [`default_type_in_lists`].
-pub fn removed_in_lists(
-    lists: &[MimeList],
-    tree: &MimeTree,
-    mime: &str,
-    id: &apps::DesktopId,
-) -> bool {
-    removed_in(&refs(lists), &tree.names(mime), id.as_str())
 }
 
 /// In the spec's order, then each applications folder's `mimeinfo.cache`, there or not.
@@ -1405,52 +1421,6 @@ impl MimeList {
         let key = (group.to_string(), mime.to_ascii_lowercase());
         self.ids.get(&key).map_or(&[], Vec::as_slice)
     }
-}
-
-/// [`default_app`] over `lists`, in precedence order. Walks the type's [`MimeTree::lineage`]; per
-/// type: the `[Default Applications]` ids, then `[Added Associations]`, then `mimeinfo.cache`'s,
-/// NoDisplay ones too, as GIO picks, then the first by name that declares it. Every step skips a
-/// program that a list's `[Removed Associations]` takes off the type, unless that list or one above
-/// names it.
-pub fn default_in_lists(
-    lists: &[MimeList],
-    tree: &MimeTree,
-    mime: &str,
-    apps: &[AppEntry],
-) -> Option<usize> {
-    default_step(lists, tree, mime, apps).map(|(i, _)| i)
-}
-
-/// The type of `mime`'s lineage that [`default_in_lists`] finds the default on, else `mime`.
-pub fn default_type_in_lists(
-    lists: &[MimeList],
-    tree: &MimeTree,
-    mime: &str,
-    apps: &[AppEntry],
-) -> String {
-    default_step(lists, tree, mime, apps).map_or_else(|| mime.to_string(), |(_, step)| step)
-}
-
-/// [`default_in_lists`]'s pick and the lineage step it was found on.
-fn default_step(
-    lists: &[MimeList],
-    tree: &MimeTree,
-    mime: &str,
-    apps: &[AppEntry],
-) -> Option<(usize, String)> {
-    let lists = refs(lists);
-    let mut seen: Vec<String> = Vec::new();
-    for step in tree.lineage(mime) {
-        let canonical = tree.canonical(&step);
-        if seen.contains(&canonical) {
-            continue;
-        }
-        seen.push(canonical);
-        if let Some(found) = default_of_names(&lists, &tree.names(&step), apps, |_| true) {
-            return Some((found, step));
-        }
-    }
-    None
 }
 
 fn refs(lists: &[MimeList]) -> Vec<&MimeList> {
@@ -1544,39 +1514,16 @@ fn listed_in(
         .find_map(|id| apps.iter().position(|a| a.id == *id && takes(a)))
 }
 
-/// [`Defaults::own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
-pub fn own_default_in_lists(
-    lists: &[MimeList],
-    tree: &MimeTree,
-    mime: &str,
-    apps: &[AppEntry],
-) -> Option<usize> {
-    default_of_names(&refs(lists), &tree.names(mime), apps, |_| true)
-}
-
-/// The default the user chose, where [`default_app`] also takes any program declaring the type.
 pub fn chosen_default(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     // None can be named, and the lists lie under home.
     if apps.is_empty() {
         return None;
     }
-    let lists: Vec<MimeList> = mimeapps_paths()
-        .iter()
-        .filter_map(|p| std::fs::read_to_string(p).ok())
-        .map(|t| MimeList::parse(&t))
-        .collect();
-    chosen_in_lists(&lists, &MimeTree::shared(), mime, apps)
+    Defaults::read().chosen_default(mime, apps)
 }
 
-/// [`chosen_default`] over `lists`, as [`default_in_lists`] is to [`default_app`].
-pub fn chosen_in_lists(
-    lists: &[MimeList],
-    tree: &MimeTree,
-    mime: &str,
-    apps: &[AppEntry],
-) -> Option<usize> {
-    let names = tree.names(mime);
-    listed_in(&refs(lists), "Default Applications", &names, apps, |_| true)
+fn chosen_in(lists: &[&MimeList], tree: &MimeTree, mime: &str, apps: &[AppEntry]) -> Option<usize> {
+    listed_in(lists, "Default Applications", &tree.names(mime), apps, |_| true)
 }
 
 /// Whether a file of `mime` gets Print: text, images and PDFs, when `lp` is installed.

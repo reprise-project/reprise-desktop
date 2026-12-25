@@ -1420,7 +1420,8 @@ fn a_user_folder_scanned_last_still_overrides_and_masks_the_system_s_programs() 
     let (_dir, mut ex) = watching_apps_scanned(vec![user, system], scan_user_last, &mut ctx);
     let cache = || {
         let list = "[MIME Cache]\ntext/plain=Gedit.desktop;\n";
-        reprisefs::props::Defaults::from_lists(vec![reprisefs::props::MimeList::parse(list)])
+        let lists = vec![reprisefs::props::MimeList::parse(list)];
+        reprisefs::props::Defaults::from_lists(lists, reprisefs::mimetree::MimeTree::shared())
     };
     ex.defaults_read = Some(repriseapp::listjob::Job::spawn(None, cache));
     offers_names(&mut ex, &mut ctx, &["Firefox", "Gedit"]);

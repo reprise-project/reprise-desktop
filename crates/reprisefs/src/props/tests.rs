@@ -276,9 +276,13 @@ fn app(id: &str, mimes: &[&str]) -> AppEntry {
     }
 }
 
+fn defaults(lists: &[&str], tree: &MimeTree) -> Defaults {
+    let lists = lists.iter().map(|s| MimeList::parse(s)).collect();
+    Defaults::from_lists(lists, std::sync::Arc::new(tree.clone()))
+}
+
 fn pick<'a>(lists: &[&str], tree: &MimeTree, mime: &str, apps: &'a [AppEntry]) -> Option<&'a str> {
-    let lists: Vec<MimeList> = lists.iter().map(|s| MimeList::parse(s)).collect();
-    default_in_lists(&lists, tree, mime, apps).map(|i| apps[i].id.as_str())
+    defaults(lists, tree).default_app(mime, apps).map(|i| apps[i].id.as_str())
 }
 
 #[test]
@@ -364,8 +368,7 @@ fn a_removal_hides_a_lower_list_s_default_but_not_one_at_or_above_it() {
         Some("micro.desktop"),
         "an add below the removal does not"
     );
-    let lists = [MimeList::parse(removed), MimeList::parse(chosen)];
-    assert_eq!(chosen_in_lists(&lists, &tree, text, &apps), None);
+    assert_eq!(defaults(&[removed, chosen], &tree).chosen_default(text, &apps), None);
 }
 
 #[test]
@@ -395,9 +398,9 @@ fn a_type_s_own_default_never_falls_back_to_a_parent() {
     let apps =
         vec![app("notepad.desktop", &["text/plain"]), app("calendar.desktop", &["text/calendar"])];
     let text = "[Default Applications]\ntext/plain=notepad.desktop\n";
-    let lists = [MimeList::parse(text)];
     let own = |apps: &[AppEntry]| {
-        own_default_in_lists(&lists, &tree, "text/calendar", apps).map(|i| apps[i].id.to_string())
+        let found = defaults(&[text], &tree).own_default_app("text/calendar", apps);
+        found.map(|i| apps[i].id.to_string())
     };
     assert_eq!(own(&apps).as_deref(), Some("calendar.desktop"));
     assert_eq!(own(&apps[..1]), None, "not the text editor");
@@ -410,8 +413,8 @@ fn a_chosen_default_is_only_one_a_default_applications_line_names() {
     let apps =
         vec![app("files.desktop", &["application/zip"]), app("ark.desktop", &["application/zip"])];
     let chosen = |list: &str| {
-        let lists = [MimeList::parse(list)];
-        chosen_in_lists(&lists, &tree, "application/zip", &apps).map(|i| apps[i].id.to_string())
+        let found = defaults(&[list], &tree).chosen_default("application/zip", &apps);
+        found.map(|i| apps[i].id.to_string())
     };
     assert_eq!(chosen(""), None, "declaring the type is no choice");
     assert_eq!(chosen("[Added Associations]\napplication/zip=ark.desktop\n"), None);
@@ -537,7 +540,7 @@ fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_it
         app("kate.desktop", &["text/plain"]),
     ];
     let opener = |list: &str, path: &Path, mime, apps: &[AppEntry]| {
-        let lists = Defaults::from_lists(vec![MimeList::parse(list)]);
+        let lists = defaults(&[list], &MimeTree::shared());
         (lists.opener(path, mime, apps)).map(|a| a.id.stem().to_string())
     };
     let notepad = Some("reprise-notepad".to_string());
@@ -1722,18 +1725,17 @@ fn a_twin_standing_in_for_a_parent_types_default_is_one_the_parent_keeps() {
             .map(|id| AppEntry { name: "Editor".into(), ..app(id, &["text/plain"]) })
             .collect();
     apps[0].shown = false;
-    let lists = [MimeList::parse(
-        "[Default Applications]\ntext/plain=editor.desktop\n\
-         [Removed Associations]\ntext/plain=editor_editor.desktop;\n",
-    )];
-    let at = default_type_in_lists(&lists, &tree, "text/x-csrc", &apps);
+    let list = "[Default Applications]\ntext/plain=editor.desktop\n\
+                [Removed Associations]\ntext/plain=editor_editor.desktop;\n";
+    let defaults = defaults(&[list], &tree);
+    let at = defaults.default_type("text/x-csrc", &apps);
     assert_eq!(at, "text/plain");
     assert_eq!(
-        default_type_in_lists(&lists, &tree, "image/png", &apps),
+        defaults.default_type("image/png", &apps),
         "image/png",
         "a type with no default is its own"
     );
-    let removed = |id: &apps::DesktopId| removed_in_lists(&lists, &tree, &at, id);
+    let removed = |id: &apps::DesktopId| defaults.removed(&at, id);
     assert_eq!(apps::listed_as(&apps, &[1, 2], 0, &removed), 2);
 }
 

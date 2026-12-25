@@ -291,10 +291,9 @@ pub struct FileType {
 
 pub struct Defaults {
     pub apps: Vec<AppEntry>,
-    tree: MimeTree,
-    /// Every list in lookup order, the user's with `edits` in it, then each applications folder's
-    /// `mimeinfo.cache` ([`props::mimeapps_paths`]).
-    parsed: Vec<props::MimeList>,
+    /// Of [`props::mimeapps_paths`], the user's list with `edits` in it, and a tree loaded with
+    /// them.
+    defaults: props::Defaults,
     user: usize,
     loaded: String,
     /// `loaded` with `edits` in it.
@@ -334,8 +333,10 @@ impl Defaults {
             text: loaded.clone(),
             loaded,
             apps,
-            tree,
-            parsed: lists.iter().map(|t| props::MimeList::parse(t)).collect(),
+            defaults: props::Defaults::from_lists(
+                lists.iter().map(|t| props::MimeList::parse(t)).collect(),
+                std::sync::Arc::new(tree),
+            ),
             user,
             edits: Vec::new(),
             types,
@@ -348,14 +349,13 @@ impl Defaults {
     }
 
     pub fn current(&self, mime: &str) -> Option<usize> {
-        props::default_in_lists(&self.parsed, &self.tree, mime, &self.apps)
+        self.defaults.default_app(mime, &self.apps)
     }
 
     /// Whether the lists take `id` off the type `mime`'s default is found on
-    /// ([`props::default_type_in_lists`]).
+    /// ([`props::Defaults::default_type`]).
     pub fn removed(&self, mime: &str, id: &reprisefs::apps::DesktopId) -> bool {
-        let at = props::default_type_in_lists(&self.parsed, &self.tree, mime, &self.apps);
-        props::removed_in_lists(&self.parsed, &self.tree, &at, id)
+        self.defaults.removed(&self.defaults.default_type(mime, &self.apps), id)
     }
 
     fn listed_as(&self, mime: &str, offer: &[usize], i: usize) -> usize {
@@ -365,11 +365,11 @@ impl Defaults {
     /// Before the edits: the program a picked shown twin stands for
     /// ([`reprisefs::apps::listed_as`]).
     pub fn loaded_current(&self, mime: &str) -> Option<usize> {
-        let mut lists = self.parsed.clone();
-        if let Some(user) = lists.get_mut(self.user) {
+        let mut loaded = self.defaults.clone();
+        if let Some(user) = loaded.lists.get_mut(self.user) {
             *user = props::MimeList::parse(&self.loaded);
         }
-        props::default_in_lists(&lists, &self.tree, mime, &self.apps)
+        loaded.default_app(mime, &self.apps)
     }
 
     /// A program file Browse... picked (its path) gets a desktop entry for `mime` in `dir` and
@@ -391,7 +391,7 @@ impl Defaults {
 
     /// For `mime` or a type folded into its row, edits included: what Restore Default takes away.
     pub fn user_set(&self, mime: &str) -> bool {
-        let list = self.parsed.get(self.user);
+        let list = self.defaults.lists.get(self.user);
         (self.row_mimes(mime).iter())
             .any(|m| list.is_some_and(|l| !l.ids("Default Applications", m).is_empty()))
     }
@@ -399,14 +399,14 @@ impl Defaults {
     /// Those with a type the user's list, edits included, sets to another program than the other
     /// lists.
     pub fn kinds_off_default(&self) -> Vec<&'static Kind> {
-        let Some(user) = self.parsed.get(self.user) else {
+        let Some(user) = self.defaults.lists.get(self.user) else {
             return Vec::new();
         };
-        let mut others = self.parsed.clone();
-        others[self.user] = props::MimeList::default();
+        let mut others = self.defaults.clone();
+        others.lists[self.user] = props::MimeList::default();
         let off = |m: &str| {
             !user.ids("Default Applications", m).is_empty()
-                && self.current(m) != props::default_in_lists(&others, &self.tree, m, &self.apps)
+                && self.current(m) != others.default_app(m, &self.apps)
         };
         KINDS.iter().filter(|k| k.types.iter().any(|m| off(m))).collect()
     }
@@ -416,7 +416,7 @@ impl Defaults {
     pub fn restore_kinds(&mut self, kinds: &[&Kind]) -> Vec<(String, Option<String>)> {
         let loaded = props::MimeList::parse(&self.loaded);
         let set = |d: &Defaults, m: &str| {
-            [Some(&loaded), d.parsed.get(d.user)]
+            [Some(&loaded), d.defaults.lists.get(d.user)]
                 .into_iter()
                 .flatten()
                 .any(|l| !l.ids("Default Applications", m).is_empty())
@@ -459,9 +459,9 @@ impl Defaults {
     fn rebuild_user(&mut self) {
         self.text = props::with_edits(&self.loaded, &self.edits);
         let parsed = props::MimeList::parse(&self.text);
-        match self.parsed.get_mut(self.user) {
+        match self.defaults.lists.get_mut(self.user) {
             Some(p) => *p = parsed,
-            None => self.parsed.push(parsed),
+            None => self.defaults.lists.push(parsed),
         }
     }
 
