@@ -168,12 +168,16 @@ impl Worker {
                 Err(_) => log::warn!("a {name} job panicked; its answer is dropped"),
             }
         });
-        if self.queue.send(job).is_err() {
+        let lost = self.queue.send(job).is_err();
+        if lost {
             // Counted as done, so a wait given up on after it can still end.
             self.state.done.fetch_add(1, Ordering::AcqRel);
             log::warn!("{} worker is not running; its job is dropped", self.name);
         }
         drop(sent);
+        if lost && let Some(wake) = &self.state.wake {
+            wake();
+        }
         Answer { rx, seq, state: self.state.clone() }
     }
 

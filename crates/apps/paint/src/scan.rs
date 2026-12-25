@@ -3,6 +3,7 @@
 //! camera and shows Open's dialog in its folder.
 
 use super::*;
+use repriseapp::Poster;
 use repriseapp::decode::Budget;
 use repriseapp::scan::{self as sane, Caps, Device, Error, Mode, Request};
 use reprisefs::netshare::Problem;
@@ -11,7 +12,7 @@ use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{CANCEL, Control, Item};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 pub const CLIENT: (i32, i32) = (420, 240);
 
@@ -76,22 +77,6 @@ pub(crate) enum Got {
     Folder(PathBuf),
 }
 
-/// Each send wakes the loop, so what lands shows before the job ends; its end wakes it again once
-/// the channel is closed.
-struct Out {
-    tx: Sender<Landed>,
-    waker: Option<Waker>,
-}
-
-impl Out {
-    fn send(&self, landed: Landed) {
-        let _ = self.tx.send(landed);
-        if let Some(w) = &self.waker {
-            w.wake();
-        }
-    }
-}
-
 /// Dropping it sets `cancel`, which ends a scan and leaves the rest to land on a channel no one
 /// reads.
 struct Job {
@@ -137,9 +122,9 @@ impl Scan {
         s.start(Phase::Looking, move |b, out, _| {
             let found = (b.list)();
             let first = found.as_ref().ok().and_then(|d| d.first()).map(|d| d.name.clone());
-            out.send(Landed::Devices(found, (b.cameras)()));
+            out.post(Landed::Devices(found, (b.cameras)()));
             if let Some(name) = first {
-                out.send(Landed::Caps((b.caps)(&name)));
+                out.post(Landed::Caps((b.caps)(&name)));
             }
         });
         s
@@ -148,19 +133,17 @@ impl Scan {
     fn start(
         &mut self,
         phase: Phase,
-        run: impl FnOnce(Backend, &Out, &AtomicBool) + Send + 'static,
+        run: impl FnOnce(Backend, &Poster<Landed>, &AtomicBool) + Send + 'static,
     ) {
-        let (tx, rx) = mpsc::channel();
+        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
+        let (out, rx) = Poster::channel(waker.clone());
         let cancel = Arc::new(AtomicBool::new(false));
-        let out = Out { tx, waker: self.waker.clone() };
         let (b, stop) = (self.backend, cancel.clone());
         std::thread::spawn(move || {
             run(b, &out, &stop);
-            let Out { tx, waker } = out;
-            drop(tx);
-            if let Some(w) = waker {
-                w.wake();
-            }
+            // Its end shows only once the channel is closed.
+            drop(out);
+            waker.wake();
         });
         self.job = Some(Job { rx, cancel });
         self.phase = phase;
@@ -196,7 +179,7 @@ impl Scan {
             return;
         };
         self.start(Phase::Reading, move |b, out, _| {
-            out.send(Landed::Caps((b.caps)(&name)));
+            out.post(Landed::Caps((b.caps)(&name)));
         });
     }
 
@@ -206,7 +189,7 @@ impl Scan {
             let cap = Budget::viewer().file as usize;
             let bytes = (b.scan)(&req, cap, cancel).map_err(|e| worded(&e));
             let pic = bytes.and_then(|b| file::decode_canvas(&Decoders::default_set(), &b));
-            out.send(if preview {
+            out.post(if preview {
                 Landed::Preview(pic.map(|p| fitted(&p)))
             } else {
                 Landed::Scan(pic.map(|p| Bitmap::from_canvas(&p)))
@@ -220,7 +203,7 @@ impl Scan {
         };
         self.start(Phase::Opening, move |b, out, _| {
             let at = (b.mount)(&uri).map_err(|e| camera_problem(&e));
-            out.send(Landed::Mounted(at));
+            out.post(Landed::Mounted(at));
         });
     }
 
@@ -264,8 +247,8 @@ impl Scan {
                     Ok(at) => got = Some(Got::Folder(at)),
                     Err(e) => self.error = Some(e),
                 },
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
                     self.job = None;
                     self.phase = Phase::Ready;
                 }
