@@ -240,10 +240,13 @@ impl Saver {
                 )
             }
             Kind::Logo => {
-                let word = wordmark(text, logo_size(h), 1);
-                let x = rng.range(0.0, (w as f32 - word.width as f32).max(0.0));
+                let word = wordmark(text, logo_size(w, h), 1);
+                let room = (w as f32 - word.width as f32).max(0.0);
+                let x = rng.range(0.0, room);
                 let y = rng.range(0.0, (h as f32 - word.height as f32).max(0.0));
-                let v = w.min(h) as f32 / 150.0 * opts.pace();
+                // Quick colour changes can bring on a seizure: 54 steps or more from side to side
+                // keep them to ten in ten seconds on every shape of screen.
+                let v = (w.min(h) as f32 / 150.0 * opts.pace()).min(room / 54.0);
                 Scene::Logo { word, at: (x, y), vel: (v, v * 0.75), color: 0 }
             }
             Kind::Photos => Scene::Photos(Box::default()),
@@ -256,7 +259,7 @@ impl Saver {
     pub fn at_scale(mut self, text: &TextRenderer, scale: i32) -> Saver {
         self.scale = scale.max(1);
         if let Scene::Logo { word, .. } = &mut self.scene {
-            *word = wordmark(text, logo_size(self.h), self.scale);
+            *word = wordmark(text, logo_size(self.w, self.h), self.scale);
         }
         self
     }
@@ -614,8 +617,8 @@ fn line(canvas: &mut Canvas, a: (f32, f32), b: (f32, f32), unit: i32, color: Col
     }
 }
 
-fn logo_size(h: u32) -> u32 {
-    (h / 9).max(8)
+fn logo_size(w: u32, h: u32) -> u32 {
+    (w.min(h) / 9).max(8)
 }
 
 /// `side` is the output's shorter side, in units.
@@ -904,6 +907,31 @@ mod tests {
             s.step();
         }
         assert_eq!(s.logo_color(), Some(0));
+    }
+
+    #[test]
+    fn the_logo_fits_every_screen_and_changes_colour_at_most_ten_times_in_ten_seconds() {
+        let ten_seconds = (10_000 / STEP_MS) as usize;
+        let shapes = [(1080, 2560), (1080, 1920), (1024, 1280), (1200, 1200), (1280, 1024)];
+        for ((w, h), speed) in shapes.into_iter().flat_map(|s| [(s, 5), (s, 10)]) {
+            let opts = Options { speed, ..Options::default() };
+            let mut s = Saver::new(Kind::Logo, &opts, w, h, 7, &text());
+            let word = s.logo().unwrap();
+            let mut changes = Vec::new();
+            for step in 0..3000 {
+                let before = s.logo_color();
+                s.step();
+                if s.logo_color() != before {
+                    changes.push(step);
+                }
+                let (x, y) = s.logo_at().unwrap();
+                assert!(x >= 0 && x + word.width as i32 <= w as i32, "{w}x{h}: at {x}");
+                assert!(y >= 0 && y + word.height as i32 <= h as i32, "{w}x{h}: at {y}");
+            }
+            for c in changes.windows(11) {
+                assert!(c[10] - c[0] > ten_seconds, "{w}x{h} at speed {speed}: {c:?}");
+            }
+        }
     }
 
     fn last_letter(word: &Canvas) -> Vec<(i32, i32, u32)> {
