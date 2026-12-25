@@ -1013,6 +1013,11 @@ mod tests {
         let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
         assert_eq!(by("run.sh").icon, "application-x-executable");
         assert_eq!(by("read.sh").icon, "application-x-shellscript");
+        let items = reprisefs::listing::try_read_dir(&dir, &globs).unwrap();
+        let run = items.into_iter().find(|it| it.name == "run.sh").unwrap();
+        let slow = Item { program: None, ..run };
+        let e = entry_of(slow, Look::default(), &globs, names::Extensions::Hide);
+        assert!(matches!(e.target, Target::Run(..)), "one the listing left unread");
         wear_file_icons(&mut list, &globs, &|n| n == "application-x-shellscript");
         assert_eq!(
             list.iter().find(|e| e.name == "run.sh").unwrap().icon,

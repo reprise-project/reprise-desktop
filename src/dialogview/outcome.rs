@@ -134,10 +134,6 @@ impl State {
                     crate::dialog::Pin::Leftovers(left) => self.recycle_leftovers(left),
                 }
             }
-            Outcome::UndoErase(entry) => {
-                self.close_dialog();
-                self.undo_icons(entry, true);
-            }
             Outcome::TurnOn(aid) => {
                 self.close_dialog();
                 self.set_aid(aid, true);

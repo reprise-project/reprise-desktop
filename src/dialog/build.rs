@@ -483,18 +483,6 @@ impl Dialog {
         }
     }
 
-    /// Desktop Undo would bin an item and its Recycle Bin refuses
-    /// ([`reprisefs::undo::NoBin::question`]): Yes undoes `entry` again and deletes the item for
-    /// good, No leaves it for a later Undo.
-    pub fn ask_undo_erase(text: String, entry: reprisefs::undo::EntryId) -> Dialog {
-        message(
-            tr!("dlg-confirm-file-delete-title"),
-            Some("text-x-generic"),
-            TemplateBox::confirm_delete(text),
-            vec![Outcome::UndoErase(entry), Outcome::Close],
-        )
-    }
-
     /// For a file whose name ended in `ending`; No, the default, goes back to what was `typed`.
     pub fn ask_new_ending(
         path: std::path::PathBuf,

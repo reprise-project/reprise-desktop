@@ -533,8 +533,6 @@ pub enum Outcome {
         path: std::path::PathBuf,
         allow: Option<Box<reprisefs::program::LauncherAsk>>,
     },
-    /// The desktop Undo question's Yes: undo this entry again, deleting its item for good.
-    UndoErase(reprisefs::undo::EntryId),
     /// Run what the user typed in the field: spawned like `Spawn`, and
     /// remembered in the Run history.
     Run(String),

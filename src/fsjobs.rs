@@ -413,23 +413,17 @@ pub struct Action {
     /// For an action that changes files: refreshes the view when a change already started lands
     /// past the deadline.
     pub late: Option<fn(&mut State)>,
-    /// Told whether the work had passed [`Gate::change`].
-    pub gave_up: Option<fn(&mut State, bool)>,
 }
 
 impl Action {
     /// A late answer is dropped.
     pub fn reads(title: impl Into<String>) -> Action {
-        Action { title: title.into(), late: None, gave_up: None }
+        Action { title: title.into(), late: None }
     }
 
     /// Its work changes files only after [`Gate::change`].
     pub fn changes(title: impl Into<String>, late: fn(&mut State)) -> Action {
-        Action { title: title.into(), late: Some(late), gave_up: None }
-    }
-
-    pub fn on_give_up(self, gave_up: fn(&mut State, bool)) -> Action {
-        Action { gave_up: Some(gave_up), ..self }
+        Action { title: title.into(), late: Some(late) }
     }
 
     /// `changing`: the work had passed [`Gate::change`].
@@ -548,14 +542,10 @@ impl State {
                 log::warn!("fsjobs: {} gave up after {deadline:?}", action.title);
                 let text = action.not_responding(changing);
                 state.open_dialog(crate::dialog::Dialog::error(&action.title, text));
-                if let Some(gave_up) = action.gave_up {
-                    gave_up(state, changing);
-                }
             }
         });
         let work = gated(gate, late, work);
         let spawned = (self.spawn_pooled(Queue::Actions, tx, work, None)).is_ok();
-        // The caller ends what it began when the spawn fails; a give-up would do it again.
         if !spawned {
             self.handle.remove(armed);
         }

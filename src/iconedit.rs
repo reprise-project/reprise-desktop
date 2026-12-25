@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use reprisefs::dropdata::Mark;
 use reprisefs::names::Ending;
-use reprisefs::undo::{EntryId, Hold, NoBin, SharedUndo, Undoable, item_id};
+use reprisefs::undo::{EntryId, Hold, SharedUndo, Undoable, item_id};
 use reprisekit::selection::Mods;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
@@ -543,10 +543,8 @@ impl State {
         sure: bool,
     ) {
         let history = self.desktop_history();
-        let action = Action::changes(tr!("dlg-edit-rename"), State::rescan_desktop)
-            .on_give_up(|state, _| state.desktop_rename_ended());
-        self.desktop_rename_started();
-        let spawned = self.spawn_fs_action(action, move |gate| {
+        let action = Action::changes(tr!("dlg-edit-rename"), State::rescan_desktop);
+        self.spawn_fs_action(action, move |gate| {
             if !sure && !entry.label_is_name_key() {
                 match desktop::new_ending(&entry, &typed, &ext, &reprisefs::apps::mime_globs()) {
                     Ending::Stays => {}
@@ -555,7 +553,7 @@ impl State {
                         return Box::new(move |state: &mut State| {
                             let name = format!("{typed}{ext}");
                             let ask = Dialog::ask_new_ending(entry.path, name, typed, &old);
-                            RenameEnds(state).open_dialog(ask);
+                            state.open_dialog(ask);
                         });
                     }
                 }
@@ -585,24 +583,19 @@ impl State {
                     id: item_id(to),
                 });
             }
-            Box::new(move |state: &mut State| {
-                let mut state = RenameEnds(state);
-                match done {
-                    Ok(Some(to)) => state.renamed(&entry.path, &to),
-                    Ok(None) => state.rescan_desktop(),
-                    Err(text) => {
-                        log::warn!("desktop: rename {}: {text}", entry.path.display());
-                        state.open_dialog(crate::dialog::Dialog::error(
-                            &tr!("dlg-edit-rename"),
-                            text,
-                        ));
+            Box::new(move |state: &mut State| match done {
+                Ok(to) => {
+                    if let Some((view, to)) = state.desktop.as_mut().zip(to) {
+                        follow_rename(view, &entry.path, &to);
                     }
+                    state.rescan_desktop();
+                }
+                Err(text) => {
+                    log::warn!("desktop: rename {}: {text}", entry.path.display());
+                    state.open_dialog(Dialog::error(&tr!("dlg-edit-rename"), text));
                 }
             })
         });
-        if !spawned {
-            self.desktop_rename_ended();
-        }
     }
 
     pub fn cancel_rename(&mut self) {
@@ -613,194 +606,63 @@ impl State {
         self.relayout_desktop();
     }
 
-    pub fn renamed(&mut self, from: &Path, to: &Path) {
-        if let Some(view) = self.desktop.as_mut() {
-            follow_rename(view, from, to);
-        }
-        self.rescan_desktop();
-    }
-
     /// For a file action's thread, which pushes its entry or, for an action Undo cannot reverse,
     /// clears the history once the change starts.
     pub(crate) fn desktop_history(&self) -> Option<SharedUndo> {
         self.desktop.as_ref().map(|v| v.undos.clone())
     }
 
-    /// On a file action or in Explorer; a desktop Rotate counts too.
-    pub(crate) fn desktop_undoing(&self) -> bool {
-        self.desktop.as_ref().is_some_and(|v| v.undoing) || self.undo_job_running()
-    }
-
-    /// Ctrl+Z on the desktop.
-    pub fn undo_icons_head(&mut self) {
-        if let Some((entry, _)) = self.desktop.as_ref().and_then(|v| v.undos.head()) {
-            self.undo_icons(entry, false);
-        }
-    }
-
     /// Only while `entry` tops the session's undo history, one undo at a time in the whole session.
-    ///
-    /// The history is read off the loop. A rename or New of the desktop's own items is reversed
-    /// there; what a failure leaves undone goes back on the stack and an error box says why, and an
-    /// item its Recycle Bin refuses asks to be deleted for good. Anything else runs in Explorer,
-    /// with its progress and Cancel. While one of the desktop's own renames has not landed, the
-    /// Undo waits for it ([`DesktopView::queued_undo`]).
-    pub fn undo_icons(&mut self, entry: EntryId, erase: bool) {
+    /// Runs in Explorer, with its questions, progress and Cancel.
+    pub fn undo_icons(&mut self, entry: EntryId) {
         if self.desktop_locked() || !self.config.desktop_icons {
             return;
         }
-        let held = self.desktop.as_ref().and_then(|v| v.undos.held_by_job());
-        if held == Some(Hold::Rotate)
+        let Some(view) = self.desktop.as_ref() else {
+            return;
+        };
+        if view.undos.held_by_job() == Some(Hold::Rotate)
             && let Some(why) = Hold::Rotate.why()
         {
             self.open_dialog(Dialog::error(&tr!("dlg-edit-error"), why));
             return;
         }
-        if self.desktop_undoing() {
+        if self.undo_job_running() {
             return;
         }
-        let Some(view) = self.desktop.as_mut() else {
-            return;
-        };
-        if view.renaming > 0 {
-            view.queued_undo = Some((entry, erase));
-            return;
-        }
-        let dir = view.dir.clone();
-        view.undoing = true;
-        let history = view.undos.clone();
-        let late = |state: &mut State| {
-            state.undo_ended();
-            state.rescan_desktop();
-        };
-        // Past `Gate::change` Undo stays greyed: the work may still hold the history.
-        let gave_up = |state: &mut State, changing: bool| {
-            state.desktop_rename_ended();
-            if !changing {
-                state.undo_ended();
-            }
-        };
-        let action = Action::changes(tr!("dlg-job-undo"), late).on_give_up(gave_up);
-        let reverse = move |gate: &crate::fsjobs::Gate| -> crate::fsjobs::OnLoop {
-            if !erase {
-                let top = history.top(|id, u| (id == entry, u.only_in(&dir), restored_in(u, &dir)));
-                match top {
-                    Some((true, true, _)) => {}
-                    Some((true, false, restored)) => {
-                        return Box::new(move |state: &mut State| {
-                            state.undo_ended();
-                            state.undo_in_explorer(entry, restored);
-                        });
+        let (dir, history) = (view.dir.clone(), view.undos.clone());
+        // Off the loop: another process may hold the history's lock.
+        self.spawn_fs_action(Action::reads(tr!("dlg-job-undo")), move |_| {
+            let top = history.top(|id, u| {
+                let renamed = match u {
+                    Undoable::Rename { from, to, .. } if from.parent() == Some(&dir) => {
+                        Some((to.clone(), from.clone()))
                     }
-                    _ => return Box::new(State::undo_ended),
-                }
-            }
-            if !gate.change(&dir) {
-                return Box::new(|_| {});
-            }
-            let Some((undo, running)) = history.take_entry(entry) else {
-                let hangs = history.held().filter(|held| *held == Hold::Room);
-                return Box::new(move |state: &mut State| {
-                    state.undo_ended();
-                    if let Some(why) = hangs.and_then(Hold::why) {
-                        state.open_dialog(Dialog::error(&tr!("dlg-edit-error"), why));
-                    }
-                });
-            };
-            let bins = reprisefs::trash::Bins::system();
-            let (done, error, reversed) = undo.reverse(bins.as_ref(), erase);
-            let renamed: Vec<(PathBuf, PathBuf)> = (undo.steps()[..done].iter())
-                .filter_map(|step| match step {
-                    Undoable::Rename { from, to, .. } => Some((to.clone(), from.clone())),
                     _ => None,
-                })
-                .collect();
-            let question = (error.as_ref()).and_then(NoBin::of).map(|n| n.question(false));
-            let filled = reversed.filled();
-            let gives_up = undo.gives_up(done, error.as_ref(), &reversed);
-            let left = history.put_back(undo, running, done, error.as_ref(), reversed);
-            if let Some(bins) = &bins {
-                history.make_room(bins, filled);
-            }
+                };
+                (id == entry).then(|| (restored_in(u, &dir), renamed))
+            });
             Box::new(move |state: &mut State| {
-                state.undo_ended();
-                if let Some(view) = state.desktop.as_mut() {
-                    for (from, to) in &renamed {
-                        follow_rename(view, from, to);
-                    }
+                if let Some((restored, renamed)) = top.flatten() {
+                    state.undo_in_explorer(entry, restored, renamed);
                 }
-                match (question.zip(left), error) {
-                    (Some((text, entry)), _) => {
-                        state.open_dialog(Dialog::ask_undo_erase(text, entry))
-                    }
-                    (None, Some(e)) => {
-                        let text = tr!("dlg-edit-undo-failed", error = e.to_string());
-                        let text = [text].into_iter().chain(gives_up);
-                        let text = text.collect::<Vec<_>>().join("\n\n");
-                        state.open_dialog(Dialog::error(&tr!("dlg-edit-error"), text));
-                    }
-                    (None, None) => {}
-                }
-                state.rescan_desktop();
             })
-        };
-        // Counts as one of the desktop's own renames, so no read overlaps it.
-        self.desktop_rename_started();
-        let spawned = self.spawn_fs_action(action, move |gate| {
-            let done = reverse(gate);
-            Box::new(move |state: &mut State| done(&mut RenameEnds(state)))
         });
-        if !spawned {
-            self.undo_ended();
-            self.desktop_rename_ended();
-        }
-    }
-
-    /// After the last of the desktop's own renames. The entry is no longer on top when the history
-    /// changed otherwise.
-    pub(crate) fn run_queued_undo(&mut self) {
-        if let Some((entry, erase)) = self.desktop.as_mut().and_then(|v| v.queued_undo.take()) {
-            self.undo_icons(entry, erase);
-        }
-    }
-
-    fn undo_ended(&mut self) {
-        if let Some(view) = self.desktop.as_mut() {
-            view.undoing = false;
-        }
     }
 }
 
-/// On drop, so a panic in the rename's landing still ends it.
-struct RenameEnds<'a>(&'a mut State);
-
-impl std::ops::Deref for RenameEnds<'_> {
-    type Target = State;
-    fn deref(&self) -> &State {
-        self.0
-    }
-}
-
-impl std::ops::DerefMut for RenameEnds<'_> {
-    fn deref_mut(&mut self) -> &mut State {
-        self.0
-    }
-}
-
-impl Drop for RenameEnds<'_> {
-    fn drop(&mut self) {
-        self.0.desktop_rename_ended();
-    }
-}
-
-/// The saved cell follows, so the next read, which matches icons by path, keeps the icon selected.
-fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &Path) {
+/// The icon goes on under the new name in its cell, also when a read has seen that name first and
+/// parked the cell.
+pub(crate) fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &Path) {
     let (old, name) = (reprisefs::names::of(from), reprisefs::names::of(to));
     if let Some(e) = view.entries.iter_mut().find(|e| e.path == from) {
-        e.name = name.clone();
-        e.path = to.to_path_buf();
+        (e.name, e.path) = (name.clone(), to.to_path_buf());
     }
-    move_cell(view, &old, &name);
+    let cell = view.positions.remove(&old).or_else(|| view.parked.remove(&old));
+    let screen = view.screens.remove(&old).or_else(|| view.parked_screens.remove(&old));
+    view.positions.extend(cell.map(|c| (name.clone(), c)));
+    view.screens.extend(screen.map(|s| (name, s)));
+    view.save();
 }
 
 /// Of the items reversing `undo` puts back in `dir`.
@@ -809,21 +671,6 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
         .filter(|p| p.parent() == Some(dir))
         .map(reprisefs::names::of)
         .collect()
-}
-
-/// With its output.
-fn move_cell(view: &mut crate::desktopview::DesktopView, from: &str, to: &str) {
-    let (cell, screen) = (view.positions.remove(from), view.screens.remove(from));
-    if cell.is_none() && screen.is_none() {
-        return;
-    }
-    if let Some(cell) = cell {
-        view.positions.insert(to.to_string(), cell);
-    }
-    if let Some(screen) = screen {
-        view.screens.insert(to.to_string(), screen);
-    }
-    view.save();
 }
 
 #[cfg(test)]
@@ -961,25 +808,34 @@ mod tests {
         let desk = crate::harness::scratch().join("rename-keeps-selection");
         std::fs::create_dir_all(&desk).unwrap();
         std::fs::write(desk.join("a.txt"), "").unwrap();
-        crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+        crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
         h.state.rescan_desktop();
         let listed = |s: &State, name: &str| {
             let view = s.desktop.as_ref().unwrap();
             (view.entries.iter()).position(|e| e.name == name && e.label.starts_with(&name[..1]))
         };
         h.until("a.txt listed", |s| listed(s, "a.txt").is_some());
+        h.state.place_icon("a.txt", (3, 3).into());
+        std::fs::write(desk.join("a.txt"), "saved since the listing").unwrap();
         h.state.begin_rename(listed(&h.state, "a.txt").unwrap());
         h.state.rename_paste("b");
         h.state.commit_rename();
         h.until("b.txt listed", |s| listed(s, "b.txt").is_some());
         let i = listed(&h.state, "b.txt").unwrap();
         let view = h.state.desktop.as_ref().unwrap();
+        assert_eq!(view.positions.get("b.txt"), Some(&(3, 3)));
         assert_eq!(view.selection.set, [i].into(), "b.txt is the selection");
         assert_eq!(view.selection.focus, Some(i), "b.txt has the focus");
         h.key(F2, true);
         h.key(F2, false);
         let renaming = h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0);
         assert_eq!(renaming, Some(i), "F2 renames b.txt again");
+
+        // A read that listed the new name first has parked the cell.
+        let view = h.state.desktop.as_mut().unwrap();
+        view.parked.insert("c.txt".into(), (4, 4));
+        follow_rename(view, &desk.join("c.txt"), &desk.join("d.txt"));
+        assert_eq!(view.positions.get("d.txt"), Some(&(4, 4)));
     }
 
     #[test]

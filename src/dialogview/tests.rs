@@ -545,10 +545,6 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
     let tray =
         TrayCustomize::new(Wording::of(t), Vec::new(), Vec::new(), None, t.look.controls_at_100());
     let tool = std::path::PathBuf::from("/srv/tool");
-    let mut undos = reprisefs::undo::UndoStack::default();
-    undos.push(reprisefs::undo::Undoable::New(tool.clone(), None));
-    let taken = undos.take().unwrap();
-    let entry = undos.put_back(taken, 0, None).unwrap();
     vec![
         ("end_session", Dialog::end_session(&ending, text, px, u)),
         ("location_prompt", Dialog::location_prompt(&maps, MAPS.into(), text, px, u)),
@@ -619,7 +615,6 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         ("file_gone", Dialog::file_gone(&tool)),
         ("ask_launcher", Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u)),
-        ("ask_undo_erase", Dialog::ask_undo_erase("Delete it?".into(), entry)),
         ("error", Dialog::error("Run", "Not found.".into())),
         ("notice", Dialog::notice("Start Menu", "Added.".into())),
         ("run_not_found", Dialog::run_not_found("nothing")),
@@ -1124,7 +1119,6 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_remove_uninstalled",
         "file_gone",
         "ask_launcher",
-        "ask_undo_erase",
         "error",
         "notice",
         "run_not_found",

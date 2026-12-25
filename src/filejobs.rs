@@ -5,7 +5,7 @@
 //! wizard alone knows its launcher's name, so the first new `.desktop` icon a scan finds counts as
 //! its.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -61,6 +61,8 @@ pub struct Job {
     pub args: Vec<OsString>,
     /// The desktop icons the job makes, each with its cell when it was put onto one.
     landings: Vec<(String, Option<DeskCell>)>,
+    /// Where the rename it undoes took an icon and from where, until the icon has its cell back.
+    renamed: Option<(PathBuf, PathBuf)>,
     /// New > Shortcut's launcher until it lands, with its cell.
     launcher: Option<Option<DeskCell>>,
     /// One of `landings` has landed, so the next joins the selection.
@@ -77,6 +79,8 @@ pub struct FileJobs {
     pub jobs: Vec<Job>,
     /// The selection after the last landing.
     landed: Option<BTreeSet<String>>,
+    /// Ctrl+Z was pressed while the Undo of this entry ran, and starts the next one at its end.
+    undo_after: Option<EntryId>,
 }
 
 impl FileJobs {
@@ -257,12 +261,27 @@ impl State {
         self.file_job(What::AddToZip, args, Vec::new(), Vec::new());
     }
 
-    /// The desktop icons named `restored` land selected.
-    pub(crate) fn undo_in_explorer(&mut self, entry: EntryId, restored: Vec<String>) {
+    /// Ctrl+Z on the desktop. One pressed while an Undo runs waits for its end.
+    pub fn undo_icons_head(&mut self) {
+        let undo = self.filejobs.running().find(|j| j.what == What::Undo);
+        if let Some(entry) = undo.and_then(|j| j.args.last()?.to_str()?.parse().ok()) {
+            self.filejobs.undo_after = Some(entry);
+        } else if let Some((entry, _)) = self.desktop.as_ref().and_then(|v| v.undos.head()) {
+            self.undo_icons(entry);
+        }
+    }
+
+    /// The icons `restored` land selected. `renamed` as [`Job::renamed`].
+    pub(crate) fn undo_in_explorer(
+        &mut self,
+        entry: EntryId,
+        restored: Vec<String>,
+        renamed: Option<(PathBuf, PathBuf)>,
+    ) {
         if !self.undo_job_running() {
             let args = vec!["--undo".into(), entry.to_string().into()];
-            let landings = restored.into_iter().map(|n| (n, None)).collect();
-            self.file_job(What::Undo, args, landings, Vec::new());
+            let landings = restored.into_iter().map(|name| (name, None)).collect();
+            self.file_job_at(What::Undo, args, landings, Vec::new(), None, renamed);
         }
     }
 
@@ -276,7 +295,7 @@ impl State {
         };
         let cell = at.and_then(|(x, y)| self.desk_cell_at(x, y));
         let args = vec!["--new-shortcut".into(), dir.into()];
-        self.file_job_at(What::NewShortcut, args, Vec::new(), Vec::new(), cell);
+        self.file_job_at(What::NewShortcut, args, Vec::new(), Vec::new(), cell, None);
     }
 
     /// A Rotate counts: its own entry comes on top of the history only at its end.
@@ -291,10 +310,10 @@ impl State {
         landings: Vec<(String, Option<DeskCell>)>,
         moving: Vec<PathBuf>,
     ) {
-        self.file_job_at(what, args, landings, moving, None);
+        self.file_job_at(what, args, landings, moving, None, None);
     }
 
-    /// `cell` is for New > Shortcut's launcher.
+    /// `cell` is for New > Shortcut's launcher, `renamed` for an Undo.
     fn file_job_at(
         &mut self,
         what: What,
@@ -302,6 +321,7 @@ impl State {
         landings: Vec<(String, Option<DeskCell>)>,
         moving: Vec<PathBuf>,
         cell: Option<DeskCell>,
+        renamed: Option<(PathBuf, PathBuf)>,
     ) {
         let argv: Vec<&std::ffi::OsStr> =
             std::iter::once(EXPLORER.as_ref()).chain(args.iter().map(|a| a.as_os_str())).collect();
@@ -324,6 +344,7 @@ impl State {
                     what,
                     args,
                     landings,
+                    renamed,
                     launcher,
                     selected: false,
                     picked,
@@ -344,6 +365,14 @@ impl State {
 
     /// A file still there after its move ended (cancelled or failed) stays cut.
     pub(crate) fn file_jobs_ended(&mut self) {
+        if !self.filejobs.running().any(|j| j.what == What::Undo)
+            && let Some(ended) = self.filejobs.undo_after.take()
+            && let Some((top, _)) = self.desktop.as_ref().and_then(|v| v.undos.head())
+            // One answered No is on top again, and one newer than the keypress was not meant.
+            && top.before(ended)
+        {
+            self.undo_icons(top);
+        }
         let moving: Vec<PathBuf> = (self.filejobs.jobs.iter_mut())
             .filter(|j| !crate::spawn::running(j.pid))
             .flat_map(|j| std::mem::take(&mut j.moving))
@@ -358,17 +387,31 @@ impl State {
         });
     }
 
-    /// The icons are selected only while the selection is the one their job started with, or the
-    /// one the last landing left: the user's own selection stays.
-    pub(crate) fn land_job_icons(&mut self, fresh: &[String]) {
+    /// The icons are selected only while the selection is the one their job started with, less the
+    /// icons gone since, or the one the last landing left: the user's own selection stays.
+    /// `present` as [`State::desktop_scanned`] has it.
+    pub(crate) fn land_job_icons(&mut self, fresh: &[String], present: Option<&HashSet<String>>) {
         self.file_jobs_ended();
+        // In the order they ran: an Undo before may give back the name that the next one moves on.
+        while let Some(j) = self.filejobs.jobs.iter_mut().find(|j| j.renamed.is_some())
+            && let Some((view, present)) = self.desktop.as_mut().zip(present)
+            && let Some((to, from)) =
+                j.renamed.take_if(|(to, _)| !present.contains(&reprisefs::names::of(to)))
+        {
+            crate::iconedit::follow_rename(view, &to, &from);
+        }
         let shown = self.desktop.as_ref().map(selected_names).unwrap_or_default();
         let ours = self.filejobs.landed.as_ref() == Some(&shown);
+        let entries = self.desktop.as_ref().map_or(&[][..], |v| &v.entries);
+        let listed = |name: &&String| entries.iter().any(|e| e.name == **name);
         let mut landed = Vec::new();
         let now = Instant::now();
         for j in &mut self.filejobs.jobs {
             let first = !j.selected;
-            let select = if first { j.picked == shown } else { ours };
+            let select = match first {
+                true => j.picked.iter().filter(listed).eq(&shown),
+                false => ours,
+            };
             j.landings.retain(|(name, cell)| {
                 let found = fresh.contains(name);
                 if found {
