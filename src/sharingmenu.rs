@@ -679,7 +679,7 @@ mod tests {
         h.run_for(20);
         assert_eq!(open_shares(&h), None, "the row was picked");
         assert!(!h.state.inputproto.keys.exists(keys));
-        let keyboard = h.state.seat.get_keyboard().unwrap();
+        let keyboard = h.state.keyboard();
         assert!(keyboard.pressed_keys().is_empty());
         assert!(!h.state.privacy.dot_shown());
     }

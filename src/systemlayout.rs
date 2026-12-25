@@ -189,10 +189,10 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.apply_keyboard();
-        assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
+        assert_eq!(h.state.keymap_layout(), "English (US)");
         let two = Keyboard { layout: "de,hu".into(), ..Keyboard::default() };
         h.state.system_layout_read(Some(two));
-        assert_eq!(h.state.keymap_layout().as_deref(), Some("German"));
+        assert_eq!(h.state.keymap_layout(), "German");
         assert_eq!(h.state.layout_badge().as_deref(), Some("DE"));
         assert_eq!(h.state.osd.layout(), None);
         h.state.set_layout(1);
@@ -200,7 +200,7 @@ mod tests {
         h.state.system_layout_read(same);
         assert_eq!(h.state.active_layout(), 1, "the same answer leaves it alone");
         h.state.system_layout_read(None);
-        assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
+        assert_eq!(h.state.keymap_layout(), "English (US)");
         assert_eq!(h.state.layout_badge(), None);
     }
 
@@ -211,12 +211,12 @@ mod tests {
         h.state.apply_keyboard();
         let read = |layout: &str| Some(Keyboard { layout: layout.into(), ..Keyboard::default() });
         h.state.system_layout_read(read("de,nosuch"));
-        assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
+        assert_eq!(h.state.keymap_layout(), "English (US)");
         assert_eq!(h.state.layout_badge(), None);
         h.state.system_layout_read(read("de,hu"));
         h.state.set_layout(1);
         h.state.system_layout_read(read("de,nosuch"));
-        assert_eq!(h.state.keymap_layout().as_deref(), Some("Hungarian"));
+        assert_eq!(h.state.keymap_layout(), "Hungarian");
         assert_eq!(h.state.layout_badge().as_deref(), Some("HU"));
     }
 

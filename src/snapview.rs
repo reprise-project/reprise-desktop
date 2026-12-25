@@ -562,7 +562,7 @@ impl State {
         let (x, y) = (cx.floor() as i32, cy.floor() as i32);
         let live = self.snap_live();
         let live = |m| live.contains(&m);
-        let shift = (self.seat.get_keyboard()).is_some_and(|k| k.modifier_state().shift);
+        let shift = self.keyboard().modifier_state().shift;
         let outputs: Vec<Rect> =
             (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
         let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);

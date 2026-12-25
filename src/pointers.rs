@@ -272,9 +272,7 @@ impl State {
         {
             return;
         }
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         let (kind, begins, ends) = match &event {
             InputEvent::GestureSwipeBegin { .. } => (Gesture::Swipe, true, false),
             InputEvent::GestureSwipeUpdate { .. } => (Gesture::Swipe, false, false),
@@ -371,9 +369,7 @@ impl State {
         let Some(kind) = self.pointers.client_gesture.take() else {
             return;
         };
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         let serial = SERIAL_COUNTER.next_serial();
         let time = smithay::backend::input::InputTime::now();
         let cancelled = true;

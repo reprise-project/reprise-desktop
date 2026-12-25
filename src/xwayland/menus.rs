@@ -118,9 +118,7 @@ pub fn dismiss(state: &mut State) {
     let Some((surface, origin)) = target else {
         return;
     };
-    let Some(pointer) = state.seat.get_pointer() else {
-        return;
-    };
+    let pointer = state.pointer();
     if pointer.is_grabbed() || state.desktop_locked() {
         return;
     }

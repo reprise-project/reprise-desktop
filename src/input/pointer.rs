@@ -108,18 +108,18 @@ impl State {
     /// The seat's own focus, not `pointers.focus`: a tablet tool or a drag moves the pointer
     /// without `pointer_motion`.
     fn focus_holds(&self, surface: Option<&WlSurface>) -> bool {
-        let seat = self.seat.get_pointer().and_then(|p| p.current_focus());
+        let seat = self.pointer().current_focus();
         seat.as_ref().and_then(|f| f.surface()) == surface
     }
 
     /// No interaction, grab, drag, lock, region overlay or popup (`Popup::owns_pointer`) holds it.
     pub(crate) fn pointer_free(&self) -> bool {
-        self.shell_leaves_pointer() && self.seat.get_pointer().is_some_and(|p| !p.is_grabbed())
+        self.shell_leaves_pointer() && !self.pointer().is_grabbed()
     }
 
     /// Kept by a held button.
     fn click_grab_surface(&self) -> Option<WlSurface> {
-        let pointer = self.seat.get_pointer()?;
+        let pointer = self.pointer();
         pointer
             .with_grab(|_, g| g.is::<ClickGrab<State>>())
             .unwrap_or(false)
@@ -160,8 +160,8 @@ impl State {
     /// Nothing but the scene decides what the pointer is over. A client menu's grab lets it into
     /// that client's surfaces.
     fn pointer_rests(&self) -> bool {
-        let grabbed = (self.seat.get_pointer())
-            .is_none_or(|p| p.is_grabbed() && crate::popupgrab::holding(&p).is_none());
+        let pointer = self.pointer();
+        let grabbed = pointer.is_grabbed() && crate::popupgrab::holding(&pointer).is_none();
         !grabbed
             && self.shell_leaves_pointer()
             && self.host != Host::Greeter
@@ -400,9 +400,7 @@ impl State {
         pos: Point<f64, Logical>,
         time: InputTime,
     ) {
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         // The same surface, origin and spot, as `settle_pointer` finds after `motion_only` sent it.
         if focus == self.pointers.focus
             && pos == pointer.current_location()

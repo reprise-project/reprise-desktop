@@ -335,7 +335,7 @@ impl State {
     }
 
     fn with_xkb<T>(&mut self, f: impl Fn(&xkb::State, &xkb::Keymap) -> Option<T>) -> Option<T> {
-        let keyboard = self.seat.get_keyboard()?;
+        let keyboard = self.keyboard();
         keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the state and keymap are only read; no reference outlives the lock.

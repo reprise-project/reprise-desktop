@@ -176,7 +176,7 @@ mod tests {
     /// nothing typed.
     fn untouched(h: &mut Harness, c: &mut TestClient) {
         assert!(h.state.console_locked(), "the session stays locked");
-        let kb = h.state.seat.get_keyboard().expect("a keyboard");
+        let kb = h.state.keyboard();
         assert_eq!(kb.current_focus(), None, "no client takes the keyboard");
         h.roundtrip(c);
         assert_eq!(c.side.keys, [], "the window behind hears no key");

@@ -660,14 +660,12 @@ impl WaylandDndGrabHandler for State {
             may_start(busy, focus.is_some_and(|f| source.same_client_as(f)), shut)
         };
         match type_ {
-            GrabType::Pointer => {
-                match seat.get_pointer().and_then(|p| crate::popupgrab::press_start(&p)) {
-                    Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
-                        return self.start_drag(source, icon, start, serial);
-                    }
-                    _ => {}
+            GrabType::Pointer => match crate::popupgrab::press_start(&self.pointer()) {
+                Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
+                    return self.start_drag(source, icon, start, serial);
                 }
-            }
+                _ => {}
+            },
             GrabType::Touch => match seat.get_touch().and_then(|t| t.grab_start_data()) {
                 Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
                     return self.start_touch_drag(source, icon, start, serial);
@@ -769,10 +767,7 @@ impl State {
         start: GrabStartData<State>,
         serial: Serial,
     ) {
-        let Some(pointer) = self.seat.get_pointer() else {
-            source.cancel();
-            return;
-        };
+        let pointer = self.pointer();
         let button = start.button;
         // A drag out of a menu: the menu's grab waits for the drag's end,
         // as one asked for during it does.
@@ -821,7 +816,7 @@ impl State {
         button: u32,
         touch: Option<(TouchSlot, Point<f64, Logical>)>,
     ) {
-        let mods = self.seat.get_keyboard().map_or(0, |k| keys::mask(&k.modifier_state()));
+        let mods = keys::mask(&self.keyboard().modifier_state());
         let icon = icon.map(|surface| {
             let node = self.scene.surface_create(self.layers.overlay, surface.clone());
             self.scene.set_input(node, Input::Passthrough);
@@ -957,10 +952,10 @@ impl State {
         pos: Point<f64, Logical>,
         time: InputTime,
     ) {
-        let (Some(pointer), Some(from)) = (self.seat.get_pointer(), self.x11_drag_from(slot))
-        else {
+        let Some(from) = self.x11_drag_from(slot) else {
             return;
         };
+        let pointer = self.pointer();
         let pressed = self.dnd.x11_press == Some(slot);
         if !pressed && pointer.is_grabbed() {
             return;
@@ -990,9 +985,8 @@ impl State {
             return;
         }
         self.x11_drag_button(ButtonState::Released, time);
-        if let Some(pointer) = self.seat.get_pointer() {
-            pointer.frame(self);
-        }
+        let pointer = self.pointer();
+        pointer.frame(self);
         self.handle.insert_idle(move |state| {
             state.repoint(at, InputTime::now());
             state.redraw_pointer();
@@ -1010,7 +1004,7 @@ impl State {
         let location = self.beside_x11_windows()?;
         let serial = SERIAL_COUNTER.next_serial();
         let to = MotionEvent { location, serial, time };
-        self.seat.get_pointer()?.motion(self, None, &to);
+        self.pointer().motion(self, None, &to);
         Some(location)
     }
 
@@ -1036,17 +1030,11 @@ impl State {
     }
 
     fn x11_drag_button(&mut self, state: ButtonState, time: InputTime) {
-        if let Some(pointer) = self.seat.get_pointer() {
-            pointer.button(
-                self,
-                &ButtonEvent {
-                    button: BTN_LEFT,
-                    state,
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time,
-                },
-            );
-        }
+        let pointer = self.pointer();
+        pointer.button(
+            self,
+            &ButtonEvent { button: BTN_LEFT, state, serial: SERIAL_COUNTER.next_serial(), time },
+        );
     }
 
     /// The pointer moved to `pos` during the drag: the surface under it
@@ -1228,9 +1216,7 @@ impl State {
         pos: Point<f64, Logical>,
         time: InputTime,
     ) {
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         pointer.motion(
             self,
             focus,
@@ -1316,7 +1302,8 @@ impl State {
             if let Some(touch) = self.seat.get_touch() {
                 touch.unset_grab(self);
             }
-        } else if let Some(pointer) = self.seat.get_pointer() {
+        } else {
+            let pointer = self.pointer();
             let serial = SERIAL_COUNTER.next_serial();
             // An X11 program ends its own side of its drag on the button's
             // release: while the button is held, the press's grab keeps
@@ -1553,10 +1540,8 @@ impl State {
         if let Some((grab, serial)) = self.dnd.held_popup.give_back() {
             self.set_popup_grab(grab, serial);
         }
-        if mods_changed
-            && let Some(keyboard) = self.seat.get_keyboard()
-            && let Some(focus) = keyboard.current_focus()
-        {
+        let keyboard = self.keyboard();
+        if mods_changed && let Some(focus) = keyboard.current_focus() {
             self.flush_motion();
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
@@ -1583,7 +1568,7 @@ mod tests {
         );
         h.button(crate::input::BTN_LEFT, true);
         h.roundtrip(&mut c);
-        let pointer = h.state.seat.get_pointer().expect("pointer");
+        let pointer = h.state.pointer();
         let start = crate::popupgrab::press_start(&pointer).expect("the press");
         let ours = start
             .focus
@@ -1599,7 +1584,7 @@ mod tests {
         crate::lockview::lock(&mut h.state);
         h.dispatch();
         h.roundtrip(&mut c);
-        let kb = h.state.seat.get_keyboard().expect("keyboard");
+        let kb = h.state.keyboard();
         assert_eq!(kb.current_focus(), None, "the lock holds the keyboard");
         assert!(!kb.is_grabbed(), "no popup grab came back");
         assert_eq!(c.side.keyboard_focus, None);
@@ -1623,7 +1608,7 @@ mod tests {
         h.pointer_to(px, py);
         h.button(crate::input::BTN_LEFT, true);
         h.roundtrip(&mut c);
-        let pointer = h.state.seat.get_pointer().expect("pointer");
+        let pointer = h.state.pointer();
         let start = crate::popupgrab::press_start(&pointer).expect("the press");
         let ours = (start.focus.as_ref())
             .and_then(|(f, _)| f.surface())

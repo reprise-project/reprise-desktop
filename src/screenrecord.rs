@@ -785,7 +785,7 @@ mod tests {
         let (h, _portal, _lock) = crate::console::tests::in_lock_mode();
         let remote = crate::virtualout::remote_outputs(&h.state)[0].name();
         for at in [(2000.0, 300.0), (500.0, 500.0), (-10.0, -10.0)] {
-            let pointer = h.state.seat.get_pointer().expect("a pointer");
+            let pointer = h.state.pointer();
             pointer.set_location(at.into());
             assert_eq!(named(&h), remote, "{at:?}");
         }

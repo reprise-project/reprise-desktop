@@ -58,9 +58,8 @@ impl State {
         // Every press ends the last.
         if state == ButtonState::Pressed {
             self.last_press.end();
-            let under = (self.seat.get_pointer())
-                .and_then(|p| p.current_focus())
-                .and_then(|f| f.surface().and_then(|s| s.client()));
+            let under =
+                self.pointer().current_focus().and_then(|f| f.surface().and_then(|s| s.client()));
             self.pressed_into(under.as_ref());
         }
         if self.capture_button(button, state) || self.mouse_bind_button(button, state) {
@@ -146,9 +145,7 @@ impl State {
                 self.start_panel_release();
             }
         }
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         // A press on Reprise's own drawing reaches no client, nor does its release: the seat hears
         // it with no focus, which its click grab keeps until the release. The focus can still be a
         // window's when a box opened by key under a resting pointer, or when the press put a window

@@ -41,11 +41,11 @@ fn last_layer_wl(h: &Harness) -> WlSurface {
 }
 
 fn keyboard(h: &Harness) -> Option<WlSurface> {
-    h.state.seat.get_keyboard()?.current_focus()
+    h.state.keyboard().current_focus()
 }
 
 fn pointer(h: &Harness) -> Option<WlSurface> {
-    h.state.seat.get_pointer()?.current_focus()?.surface().cloned()
+    h.state.pointer().current_focus()?.surface().cloned()
 }
 
 /// A window on REMOTE-1 the remote side clicked, so it holds the keyboard.

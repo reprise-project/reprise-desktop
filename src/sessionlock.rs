@@ -436,7 +436,7 @@ pub fn commit(state: &mut State, surface: &WlSurface) {
     if !newly {
         return;
     }
-    let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
+    let focused = state.keyboard().current_focus();
     if !focused.is_some_and(|f| is_lock_surface(state, &f)) {
         state.enter_keyboard(Some(surface.clone()));
     }
@@ -506,7 +506,7 @@ pub fn release(state: &mut State, mut c: ClientLock, finish: bool) {
 }
 
 fn ensure_keyboard(state: &mut State) {
-    let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
+    let focused = state.keyboard().current_focus();
     if focused.is_some_and(|f| is_lock_surface(state, &f)) {
         return;
     }
@@ -624,11 +624,11 @@ mod tests {
     }
 
     fn keyboard_focus(h: &crate::harness::Harness) -> Option<WlSurface> {
-        h.state.seat.get_keyboard().unwrap().current_focus()
+        h.state.keyboard().current_focus()
     }
 
     fn pointer_surface(h: &crate::harness::Harness) -> Option<WlSurface> {
-        let focus = h.state.seat.get_pointer().unwrap().current_focus();
+        let focus = h.state.pointer().current_focus();
         focus.and_then(|f| f.surface().cloned())
     }
 
@@ -684,7 +684,7 @@ mod tests {
             assert_eq!(keyboard_focus(h), None, "{when}: no client has the keyboard");
         };
         nothing_behind(&h, "with the button down");
-        let grabbed = h.state.seat.get_pointer().unwrap().is_grabbed();
+        let grabbed = h.state.pointer().is_grabbed();
         assert!(!grabbed, "the click grab ends with the locker");
         h.pointer_to(x + 10.0, y);
         nothing_behind(&h, "after a motion");
@@ -767,7 +767,7 @@ mod tests {
         l: &mut crate::harness::TestClient,
         surface: &wayland_client::protocol::wl_surface::WlSurface,
     ) {
-        let focus = h.state.seat.get_keyboard().unwrap().current_focus();
+        let focus = h.state.keyboard().current_focus();
         assert!(
             focus.is_some_and(|s| is_lock_surface(&h.state, &s)),
             "the lock surface keeps the keyboard"

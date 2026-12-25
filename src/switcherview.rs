@@ -451,9 +451,7 @@ impl State {
         if !self.switcher.taken.contains(&button) {
             self.switcher.taken.push(button);
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let focused = keyboard.current_focus();
         let pos = self.pointer_location();
         match self.scene_hit(pos) {
@@ -483,7 +481,7 @@ impl State {
         else {
             return;
         };
-        let held = self.seat.get_keyboard().map_or(0, |k| keys::mask(&k.modifier_state()));
+        let held = keys::mask(&self.keyboard().modifier_state());
         if held & mods == 0 {
             self.switcher_commit();
         }

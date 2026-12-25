@@ -477,7 +477,7 @@ mod tests {
     /// The cursor position hint of the pointer lock on `surface`, once it has one.
     fn lock_hint(s: &State, surface: &WlSurface) -> Option<Point<f64, Logical>> {
         use smithay::wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint};
-        let pointer = s.seat.get_pointer()?;
+        let pointer = s.pointer();
         with_pointer_constraint(surface, &pointer, |c| match c.as_deref() {
             Some(PointerConstraint::Locked(l)) => l.cursor_position_hint(),
             _ => None,

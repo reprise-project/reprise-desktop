@@ -384,9 +384,7 @@ impl State {
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let Some(focus) = keyboard.current_focus() else {
             return;
         };
@@ -862,7 +860,7 @@ pub(crate) mod tests {
         h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
         h.button(LEFT, true);
         h.roundtrip(c);
-        let pointer = h.state.seat.get_pointer().expect("pointer");
+        let pointer = h.state.pointer();
         let start = crate::popupgrab::press_start(&pointer).expect("the press");
         let on = (start.focus.as_ref())
             .and_then(|(f, _)| f.surface())

@@ -77,7 +77,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
         "no Shift reaches the window: {:?}",
         c.side.key_log
     );
-    let seat = h.state.seat.get_keyboard().unwrap();
+    let seat = h.state.keyboard();
     assert!(!seat.modifier_state().shift, "the seat holds no Shift");
 }
 
@@ -297,9 +297,9 @@ fn a_sticky_modifier_latched_at_lock_mode_start_never_reaches_the_remote() {
     h.state.aids_configured();
     h.key(SHIFT, true);
     h.key(SHIFT, false);
-    assert_ne!(h.state.xkb_mask().unwrap().0.latched, 0, "Shift latched");
+    assert_ne!(h.state.xkb_mask().0.latched, 0, "Shift latched");
     let (_portal, _lock) = lock_mode(&mut h);
-    let seat = h.state.seat.get_keyboard().unwrap();
+    let seat = h.state.keyboard();
     assert!(!seat.modifier_state().shift, "the seat holds no Shift");
     let (mut c, _) = remote_window(&mut h);
     h.remote_key(A, true);

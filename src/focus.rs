@@ -595,7 +595,7 @@ impl State {
             // Already active, but something may have taken the keyboard since; the seat
             // is the source of truth.
             let surface = self.win(w).map(|x| x.wl_surface().clone());
-            let held = self.seat.get_keyboard().and_then(|k| k.current_focus());
+            let held = self.keyboard().current_focus();
             if held != surface {
                 self.claim_keyboard(w);
             }
@@ -1118,7 +1118,7 @@ impl State {
         if self.desktop_locked() {
             let refused = match &surface {
                 Some(s) => !crate::sessionlock::is_lock_surface(self, s),
-                None => (self.seat.get_keyboard().and_then(|k| k.current_focus()))
+                None => (self.keyboard().current_focus())
                     .is_some_and(|f| crate::sessionlock::is_lock_surface(self, &f)),
             };
             if refused {
@@ -1131,30 +1131,29 @@ impl State {
         if surface.is_some() {
             self.end_bar_keys();
         }
-        if let Some(keyboard) = self.seat.get_keyboard() {
-            if keyboard.current_focus() != surface {
-                let to_x11 = surface.as_ref().map(|s| {
-                    self.window_for_surface(s)
-                        .and_then(|w| self.win(w))
-                        .is_some_and(|w| w.x11().is_some())
-                });
-                if crate::xwayland::menus::keyboard_move_closes(to_x11) {
-                    self.handle.insert_idle(crate::xwayland::menus::dismiss);
-                }
+        let keyboard = self.keyboard();
+        if keyboard.current_focus() != surface {
+            let to_x11 = surface.as_ref().map(|s| {
+                self.window_for_surface(s)
+                    .and_then(|w| self.win(w))
+                    .is_some_and(|w| w.x11().is_some())
+            });
+            if crate::xwayland::menus::keyboard_move_closes(to_x11) {
+                self.handle.insert_idle(crate::xwayland::menus::dismiss);
             }
-            self.flush_motion();
-            // Smithay reports no focus change to nothing.
-            if surface.is_none() {
-                self.keyboard_turn.left();
-                if keyboard.current_focus().is_some() {
-                    self.ime.vk.im_deactivated();
-                }
-            }
-            if let Some(w) = surface.as_ref().and_then(|s| self.window_for_surface(s)) {
-                self.close_menu_under_prompt(w);
-            }
-            keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }
+        self.flush_motion();
+        // Smithay reports no focus change to nothing.
+        if surface.is_none() {
+            self.keyboard_turn.left();
+            if keyboard.current_focus().is_some() {
+                self.ime.vk.im_deactivated();
+            }
+        }
+        if let Some(w) = surface.as_ref().and_then(|s| self.window_for_surface(s)) {
+            self.close_menu_under_prompt(w);
+        }
+        keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         // A surface taking the keyboard while Reprise holds the keys waits for them.
         self.follow_client_keyboard();
         self.follow_field_keyboard();

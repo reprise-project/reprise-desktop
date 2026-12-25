@@ -194,7 +194,7 @@ pub fn modifiers(state: &mut State) {
     if s.mods == 0 {
         return;
     }
-    let held = (state.seat.get_keyboard()).map_or(0, |k| keys::mask(&k.modifier_state()));
+    let held = keys::mask(&state.keyboard().modifier_state());
     if held & s.mods != 0 {
         return;
     }
@@ -319,7 +319,7 @@ mod tests {
         h.button(BTN_LEFT, false);
         h.roundtrip(&mut c);
         assert_eq!(c.side.buttons, [], "a hears neither the press nor the release");
-        let pointer = h.state.seat.get_pointer().expect("a pointer");
+        let pointer = h.state.pointer();
         assert!(!pointer.is_grabbed(), "no click grab is left");
     }
 }

@@ -738,9 +738,7 @@ pub fn is_mapped_layer(state: &State, surface: &WlSurface) -> bool {
 
 impl State {
     fn forget_pointer_focus(&mut self, surface: &WlSurface) {
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         if pointer.current_focus().is_some_and(|f| f == *surface) {
             let p = self.pointer_location();
             self.pointer_motion(None, p, smithay::backend::input::InputTime::now());
@@ -850,7 +848,7 @@ mod tests {
         h.map_exclusive_layer(&mut c, zwlr_layer_shell_v1::Layer::Background);
         h.state.focus_window(t.id);
         let want = h.state.win(t.id).map(|w| w.wl_surface().clone());
-        let got = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let got = h.state.keyboard().current_focus();
         assert_eq!(got, want, "the window holds the keyboard");
     }
 
@@ -861,9 +859,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         let window = h.state.win(t.id).map(|w| w.wl_surface().clone());
-        let held = |h: &crate::harness::Harness| {
-            h.state.seat.get_keyboard().and_then(|k| k.current_focus())
-        };
+        let held = |h: &crate::harness::Harness| h.state.keyboard().current_focus();
         for desktop in [false, true] {
             if desktop {
                 h.state.focus_desktop();
@@ -1083,7 +1079,7 @@ mod tests {
         applet.hang_up();
         h.dispatch();
         assert_eq!(h.state.focused, Some(t.id));
-        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let held = h.state.keyboard().current_focus();
         let window = h.state.win(t.id).map(|w| w.wl_surface().clone());
         assert_eq!(held, window, "the window has the keyboard again");
     }

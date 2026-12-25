@@ -103,15 +103,13 @@ impl<G: Popups> Held<G> {
 
 /// Through the pointer's grab or a running drag's.
 pub fn open(state: &State) -> bool {
-    state.seat.get_pointer().is_some_and(|p| holding(&p).is_some()) || state.dnd.holds_popup()
+    holding(&state.pointer()).is_some() || state.dnd.holds_popup()
 }
 
 /// As a press outside the client popups would: the keyboard goes back to the surface they opened
 /// on, and a drag that holds their grab drops it. False when no client popup holds the seat.
 pub fn dismiss(state: &mut State) -> bool {
-    let Some(pointer) = state.seat.get_pointer() else {
-        return false;
-    };
+    let pointer = state.pointer();
     let Some(mut popup) = holding(&pointer) else {
         // The drag took the keyboard grab off the popups when it took the
         // pointer (`PopupPointer::unset`), or they asked during the drag.
@@ -156,10 +154,7 @@ fn takes_input(surface: &WlSurface) -> bool {
 /// below it or, once none is left, to `root`; under the desktop's lock or to a surface under the
 /// console's lock in lock mode, to no client.
 pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
-    let (Some(keyboard), Some(pointer)) = (state.seat.get_keyboard(), state.seat.get_pointer())
-    else {
-        return;
-    };
+    let (keyboard, pointer) = (state.keyboard(), state.pointer());
     state.popups.cleanup();
     if holding(&pointer).is_some_and(|g| g.has_ended()) {
         pointer.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
@@ -625,7 +620,7 @@ mod tests {
         let window = c.side.shells[t.shell].surface.clone();
         let menu = h.map_popup(&mut c, t, 100, 80);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
-        let kb = h.state.seat.get_keyboard().expect("keyboard");
+        let kb = h.state.keyboard();
         let grab = Passthrough(smithay::input::keyboard::GrabStartData { focus: None });
         kb.set_grab(&mut h.state, grab, SERIAL_COUNTER.next_serial());
         c.hide_popup(&menu);

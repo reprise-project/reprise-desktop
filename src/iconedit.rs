@@ -344,9 +344,7 @@ impl State {
                 _ => {}
             }
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let Some(key) = crate::editkeys::from_keyboard(&keyboard, self, code) else {
             return;
         };
@@ -428,7 +426,7 @@ impl State {
         }
         let i = b.index_at(&self.text, lx, ly);
         let theme = &self.config.theme;
-        let shift = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift);
+        let shift = self.keyboard().modifier_state().shift;
         let click = theme.metrics.click(lx as i32, ly as i32, time_msec);
         let mut double = false;
         if let Some(d) = self.desktop.as_mut() {
@@ -925,7 +923,7 @@ mod tests {
         h.dispatch();
         assert!(h.state.layers_shell.surfaces.is_empty(), "the flyout is gone");
         assert!(h.state.focused.is_none(), "no window takes the keyboard");
-        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let held = h.state.keyboard().current_focus();
         assert!(held.is_none(), "the desktop holds the keyboard");
         h.until("drawn with it once the flyout goes", keyed);
         assert_eq!(typed(&h.state), "ab");

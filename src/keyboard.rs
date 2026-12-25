@@ -233,9 +233,7 @@ impl State {
         self.follow_field_keyboard();
         // A key the client takes finds it entered.
         self.follow_client_keyboard();
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         self.key_input.last_key_input = true;
         if pressed {
             self.key_input.menu_output = self.menu_output();
@@ -770,9 +768,7 @@ impl State {
         {
             return;
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let repeats = keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the keymap is only read here; no reference to it outlives the lock.
@@ -1188,9 +1184,9 @@ const MOD_NAMES: [&str; 8] = [
 impl State {
     /// The seat keyboard's xkb mask now, and the keymap's index of each
     /// `MOD_*` bit's modifier.
-    pub fn xkb_mask(&mut self) -> Option<(XkbMask, [u32; 8])> {
-        let keyboard = self.seat.get_keyboard()?;
-        Some(keyboard.with_xkb_state(self, |ctx| {
+    pub fn xkb_mask(&mut self) -> (XkbMask, [u32; 8]) {
+        let keyboard = self.keyboard();
+        keyboard.with_xkb_state(self, |ctx| {
             let x = ctx.xkb().lock().unwrap();
             // SAFETY: the state and keymap are only read; no reference
             // outlives the lock.
@@ -1204,26 +1200,24 @@ impl State {
                 layout_locked: s.serialize_layout(xkb::STATE_LAYOUT_LOCKED),
             };
             (mask, MOD_NAMES.map(|n| keymap.mod_get_index(n)))
-        }))
+        })
     }
 
     /// The seat keyboard's keymap as xkb text.
-    pub fn keymap_text(&mut self) -> Option<String> {
-        let keyboard = self.seat.get_keyboard()?;
-        Some(keyboard.with_xkb_state(self, |ctx| {
+    pub fn keymap_text(&mut self) -> String {
+        let keyboard = self.keyboard();
+        keyboard.with_xkb_state(self, |ctx| {
             let x = ctx.xkb().lock().unwrap();
             // SAFETY: the keymap is only read; no reference to it outlives
             // the lock.
             unsafe { x.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
-        }))
+        })
     }
 
     /// Put `m` on the seat keyboard's xkb state and tell the focused client, layout group
     /// included.
     pub fn set_xkb_mask(&mut self, m: XkbMask) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let update = |s: &mut xkb::State| {
             s.update_mask(
                 m.depressed,
@@ -1269,9 +1263,7 @@ impl State {
     pub fn tap_past_ime(&mut self, codes: impl IntoIterator<Item = u32>) {
         // A picker that took the keys has just closed, and its restoring idle has not run yet.
         self.follow_client_keyboard();
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         for code in codes {
             for state in [KeyState::Pressed, KeyState::Released] {
                 let code = Keycode::new(code);
@@ -1446,9 +1438,8 @@ impl State {
                         };
                         let (ax, ay) = edge_anchor(r, picked);
                         let at = (f64::from(ax), f64::from(ay)).into();
-                        if let Some(pointer) = self.seat.get_pointer() {
-                            pointer.set_location(at);
-                        }
+                        let pointer = self.pointer();
+                        pointer.set_location(at);
                         self.note_app_led();
                         crate::backend::schedule_pointer(self, at);
                         self.set_resize_edges(picked);
@@ -2218,10 +2209,10 @@ mod tests {
     #[test]
     fn a_mask_with_a_held_group_keeps_it_held_and_the_client_hears_it() {
         let (mut h, mut c) = crate::harness::Harness::on_second_layout();
-        let (mut mask, _) = h.state.xkb_mask().expect("the seat's mask");
+        let (mut mask, _) = h.state.xkb_mask();
         (mask.layout_depressed, mask.layout_locked) = (1, 0);
         h.state.set_xkb_mask(mask);
-        let (now, _) = h.state.xkb_mask().unwrap();
+        let (now, _) = h.state.xkb_mask();
         assert_eq!((now.layout_depressed, now.layout_locked), (1, 0));
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1));
     }

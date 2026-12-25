@@ -51,9 +51,7 @@ pub fn labels(kb: &crate::config::KeyboardConfig) -> Vec<Described> {
 impl State {
     /// Compile the keymap from [`State::keyboard_config`] and put it, with the repeat settings, on the seat's keyboard. Runs again when the config file changes.
     pub fn apply_keyboard(&mut self) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let kb = self.keyboard_config();
         let layout = if kb.layout.is_empty() { "default" } else { kb.layout.as_str() };
         self.ime.vk.forget_keymap();
@@ -92,16 +90,12 @@ impl State {
 
     /// How many layouts the keymap in force has.
     fn keymap_layouts(&mut self) -> usize {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return 0;
-        };
+        let keyboard = self.keyboard();
         keyboard.with_xkb_state(self, |ctx| ctx.xkb().lock().unwrap().layouts().count())
     }
 
     pub fn active_layout(&mut self) -> u32 {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return 0;
-        };
+        let keyboard = self.keyboard();
         keyboard.with_xkb_state(self, |ctx| ctx.xkb().lock().unwrap().active_layout().0)
     }
 
@@ -134,15 +128,15 @@ impl State {
 
     /// The layout a key locks; a key that switches only while held, or for the next key, leaves it.
     pub fn locked_layout(&mut self) -> u32 {
-        self.xkb_mask().map_or(0, |(mask, _)| mask.layout_locked)
+        self.xkb_mask().0.layout_locked
     }
 
-    pub fn keymap_layout(&mut self) -> Option<String> {
-        let keyboard = self.seat.get_keyboard()?;
-        Some(keyboard.with_xkb_state(self, |ctx| {
+    pub fn keymap_layout(&mut self) -> String {
+        let keyboard = self.keyboard();
+        keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             xkb.layout_name(xkb.active_layout()).to_string()
-        }))
+        })
     }
 
     /// After a switch the person made. The login screen has its own badge.
@@ -151,8 +145,8 @@ impl State {
             return;
         }
         let name = (self.key_input.layouts.active().map(|d| d.description.clone()))
-            .or_else(|| self.keymap_layout());
-        if let Some(name) = name.filter(|n| !n.is_empty()) {
+            .unwrap_or_else(|| self.keymap_layout());
+        if !name.is_empty() {
             self.show_osd(&crate::media::Report::Layout(name));
         }
     }
@@ -190,9 +184,7 @@ impl State {
     }
 
     pub fn set_layout(&mut self, idx: u32) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         keyboard
             .with_xkb_state(self, |mut ctx| ctx.set_layout(smithay::input::keyboard::Layout(idx)));
         self.ime_grab_modifiers();
@@ -291,7 +283,7 @@ mod tests {
             crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
         h.output("TEST-1", 1024, 768);
         h.state.layouts_configured();
-        assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
+        assert_eq!(h.state.keymap_layout(), "English (US)");
         assert_eq!(h.state.layout_badge(), None);
         assert!(!h.state.key_input.layouts.switchable());
     }

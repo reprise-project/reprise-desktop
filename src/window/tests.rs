@@ -3587,7 +3587,7 @@ fn a_family_alt_tab_hides_for_the_desktop_takes_the_keyboard_off_its_box() {
     let sheet = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let advanced = h.map_modal(&mut c, "test.app", sheet, (120, 60));
     let keyboard = |h: &crate::harness::Harness| {
-        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let held = h.state.keyboard().current_focus();
         h.state.windows.iter().find(|w| held.as_ref() == Some(w.wl_surface())).map(|w| w.id)
     };
     assert_eq!(keyboard(&h), Some(advanced.id));
@@ -3609,7 +3609,7 @@ fn a_task_button_whose_box_has_the_keyboard_minimizes_the_family_and_brings_it_b
     let sheet = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let advanced = h.map_modal(&mut c, "test.app", sheet, (120, 60));
     let keyboard = |h: &crate::harness::Harness| {
-        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let held = h.state.keyboard().current_focus();
         (h.state.windows.iter()).find(|w| held.as_ref() == Some(w.wl_surface())).map(|w| w.id)
     };
     assert_eq!(keyboard(&h), Some(advanced.id));
@@ -3625,7 +3625,7 @@ fn a_task_button_whose_box_has_the_keyboard_minimizes_the_family_and_brings_it_b
 
 /// The window holding the seat's keyboard.
 fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
-    let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+    let held = h.state.keyboard().current_focus();
     (h.state.windows.iter()).find(|w| held.as_ref() == Some(w.wl_surface())).map(|w| w.id)
 }
 

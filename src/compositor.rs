@@ -15,7 +15,11 @@ use std::{
 use smithay::{
     backend::renderer::gles::GlesRenderer,
     desktop::PopupManager,
-    input::{Seat, SeatState, keyboard::XkbConfig, pointer::CursorImageStatus},
+    input::{
+        Seat, SeatState,
+        keyboard::{KeyboardHandle, XkbConfig},
+        pointer::{CursorImageStatus, PointerHandle},
+    },
     reexports::{
         calloop::{
             Interest, LoopHandle, LoopSignal, Mode, PostAction,
@@ -1170,6 +1174,16 @@ impl State {
         now
     }
 
+    /// The seat has it from [`State::new`] on.
+    pub(crate) fn keyboard(&self) -> KeyboardHandle<State> {
+        self.seat.get_keyboard().expect("made in State::new, never removed")
+    }
+
+    /// As [`State::keyboard`].
+    pub(crate) fn pointer(&self) -> PointerHandle<State> {
+        self.seat.get_pointer().expect("made in State::new, never removed")
+    }
+
     /// Where the pointer is, or where a click the compositor makes for
     /// the keyboard or a screen reader lands while it runs
     /// (`access::click`).
@@ -1177,7 +1191,7 @@ impl State {
         if let Some(p) = self.access.click_at {
             return p;
         }
-        self.seat.get_pointer().map(|p| p.current_location()).unwrap_or_default()
+        self.pointer().current_location()
     }
 
     /// Ask every output for a new frame for a change on the scene.

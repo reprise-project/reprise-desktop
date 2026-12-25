@@ -363,7 +363,7 @@ impl State {
             && self.interaction == Interaction::Idle
             && Popup::open(self).next().is_none()
             && !self.panels.takes_pointer()
-            && !self.seat.get_pointer().is_some_and(|p| p.is_grabbed())
+            && !self.pointer().is_grabbed()
     }
 
     /// Focus what a press on `surface` lands on as a click does. False when

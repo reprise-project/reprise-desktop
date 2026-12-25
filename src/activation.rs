@@ -717,10 +717,9 @@ impl XdgActivationHandler for State {
         if held >= TOKENS_PER_CLIENT {
             return false;
         }
-        let keyboard = self.seat.get_keyboard();
         let focus_client = self.keyboard_client();
         let since = (self.keyboard_turn.since(focus_client.as_ref()))
-            .or_else(|| keyboard.as_ref().and_then(|k| k.last_enter()));
+            .or_else(|| self.keyboard().last_enter());
         let serial = (data.serial.as_ref())
             .filter(|(_, seat)| Seat::<State>::from_resource(seat).as_ref() == Some(&self.seat))
             .map(|(serial, _)| *serial);
@@ -972,10 +971,7 @@ impl State {
 
     /// The client whose surface has the keyboard.
     pub(crate) fn keyboard_client(&self) -> Option<ClientId> {
-        (self.seat.get_keyboard())
-            .and_then(|k| k.current_focus())
-            .and_then(|s| s.client())
-            .map(|c| c.id())
+        self.keyboard().current_focus().and_then(|s| s.client()).map(|c| c.id())
     }
 
     /// A token for a program started now, marked by key when the last input was a keystroke, on
@@ -4224,7 +4220,7 @@ pub(crate) mod tests {
         h.state.open_window_menu_below(chat.id, false);
         h.dispatch();
         h.roundtrip(&mut app);
-        let keyboard = h.state.seat.get_keyboard().expect("a keyboard");
+        let keyboard = h.state.keyboard();
         assert!(keyboard.is_withheld(), "the menu takes the keys");
         h.state.turns.input_to(None);
         let pick = crate::tray::TrayCommand::MenuEvent {

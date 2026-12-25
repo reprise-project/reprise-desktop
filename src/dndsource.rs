@@ -159,9 +159,8 @@ impl State {
             return false;
         }
         let Some(start) = self
-            .seat
-            .get_pointer()
-            .and_then(|p| p.grab_start_data())
+            .pointer()
+            .grab_start_data()
             // A press that went to no client: its click grab has no focus, and the drag takes
             // its start over.
             .filter(|s| s.focus.is_none() && s.button == d.button)

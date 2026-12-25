@@ -242,7 +242,7 @@ mod tests {
         h.state.config.accessibility.sticky_keys = true;
         h.state.aids_configured();
         assert_eq!(rang(&mut h), None);
-        assert_ne!(h.state.xkb_mask().unwrap().0.latched, 0, "Ctrl latched");
+        assert_ne!(h.state.xkb_mask().0.latched, 0, "Ctrl latched");
     }
 
     #[test]
