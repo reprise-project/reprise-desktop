@@ -1914,7 +1914,6 @@ fn a_sheets_box_covers_the_sheet_and_a_plain_box_the_folder_window() {
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     ex.advanced_attributes(FOLDER, None, &mut ctx);
     assert_eq!(ex.parent_of(crate::DIALOG), PROPS);
-    assert_eq!(ex.parent_of(crate::browse::ERROR), crate::DIALOG);
     assert_eq!(ex.parent_of(crate::PROGRAM_BROWSE), crate::DIALOG);
     assert_eq!(ex.parent_of(PROPS), MAIN);
 

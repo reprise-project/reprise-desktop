@@ -566,6 +566,7 @@ pub struct Explorer {
     pub(crate) send: sendreads::SendReads,
     /// The boxes: the one up and those waiting for it ([`Explorer::raise`]).
     pub(crate) dialogs: repriseapp::asks::Queue<Dialog>,
+    pub(crate) browse_errors: browse::Errors,
     /// The form the text box up drew last, and that box's number ([`Explorer::box_shown`]).
     box_shown: std::cell::RefCell<(Option<u64>, repriseapp::oneshot::Shown)>,
     /// The handler running took the box up to answer it, and nothing has taken its place yet
@@ -1561,6 +1562,7 @@ impl Explorer {
             send_to: Vec::new(),
             send: sendreads::SendReads::default(),
             dialogs: Default::default(),
+            browse_errors: browse::Errors::new(WinId::named("browse error")),
             box_shown: Default::default(),
             answered: false,
             answered_in: None,
@@ -4635,8 +4637,8 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     if win == props_picture::PICTURE_BROWSE {
         return ex.picture_browse_event(ev, ctx);
     }
-    if win == browse::ERROR {
-        return ex.browse_error_event(ev);
+    if ex.browse_errors.owns(win) {
+        return ex.browse_error_event(win, ev);
     }
     if win == PROPS {
         return ex.props_event(ev, ctx);
@@ -4916,8 +4918,8 @@ impl App for Lazy {
             ex.draw_picture_browse(c);
             return;
         }
-        if win == browse::ERROR {
-            ex.draw_browse_error(c, ctx);
+        if ex.browse_errors.owns(win) {
+            ex.browse_errors.draw(c, &ex.forms, &ex.dialog_text);
             return;
         }
         if win == PROPS {
@@ -5134,7 +5136,9 @@ impl repriseapp::Extended for Lazy {
             copydlg::COPY | copydlg::REMOVE | copydlg::EXTRACT => ex.access_progress(win, tree),
             PROGRAM_BROWSE => ex.access_program_browse(tree),
             props_picture::PICTURE_BROWSE => ex.access_picture_browse(tree),
-            browse::ERROR => ex.access_browse_error(tree),
+            w if ex.browse_errors.owns(w) => {
+                ex.browse_errors.access(tree, &ex.dialog_text, &ex.forms)
+            }
             preview::PREVIEW => ex.access_preview(tree, ctx),
             PROPS | bin_props::BIN_PROPS | folder_opts::FOLDER_OPTS => {
                 let sheet = match win {

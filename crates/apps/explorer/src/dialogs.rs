@@ -3,7 +3,7 @@
 //! One child at a time: a box raised while another is up waits for it ([`Explorer::raise`]). Two
 //! stack instead: the chooser's and the shortcut wizard's Browse... (`PROGRAM_BROWSE`), and the
 //! error box of a refused name or a failed Make New Folder in the Move/Copy picker
-//! (`browse::ERROR`). The message, question, confirm and replace boxes keep only their fields and
+//! (`browse::Errors`). The message, question, confirm and replace boxes keep only their fields and
 //! focused button: their [`Form`] is built again for each draw and key ([`Explorer::box_form`]),
 //! and the pointer acts on the form drawn last ([`Explorer::box_shown`]).
 
@@ -572,7 +572,8 @@ impl Explorer {
     /// The window `win` covers ([`repriseapp::Extended::parent`]).
     pub(crate) fn parent_of(&self, win: WinId) -> WinId {
         match win {
-            crate::browse::ERROR | PROGRAM_BROWSE => self.dialog_win(),
+            PROGRAM_BROWSE => self.dialog_win(),
+            w if self.browse_errors.owns(w) => self.dialog_win(),
             crate::props_picture::PICTURE_BROWSE => match self.dialog() {
                 Some(Dialog::ChangeIcon { .. }) => self.dialog_win(),
                 _ => crate::props_dialog::PROPS,
@@ -715,7 +716,7 @@ impl Explorer {
         })
     }
 
-    pub(crate) fn wear_error_icon(&mut self, ctx: &mut Ctx) {
+    fn wear_error_icon(&mut self, ctx: &mut Ctx) {
         if self.error_icon.is_none() {
             self.error_icon = Some(IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32));
         }
@@ -1226,7 +1227,7 @@ impl Explorer {
             crate::props_dialog::PROPS
             | crate::bin_props::BIN_PROPS
             | crate::folder_opts::FOLDER_OPTS => Caption::Help,
-            crate::browse::ERROR => Caption::Prompt,
+            w if self.browse_errors.owns(w) => Caption::Prompt,
             crate::copydlg::COPY | crate::copydlg::REMOVE | crate::copydlg::EXTRACT => {
                 Caption::Prompt
             }
@@ -1282,16 +1283,7 @@ impl Explorer {
                 modal: true,
             });
         }
-        if let Some(f) = self.browse_error_fields()
-            && let Some(Dialog::Browse(b)) = self.dialogs.up()
-            && let Some(r) = &b.refused
-        {
-            out.push(Child::modal(
-                crate::browse::ERROR,
-                r.title.clone(),
-                u.size(msgbox::client(&f, text, px, u)),
-            ));
-        }
+        out.extend(self.browse_errors.child(text, &self.forms));
         if let Some(b) = self.dialogs.up().and_then(crate::newshortcut::picker_of) {
             out.push(Child::resizable(PROGRAM_BROWSE, tr!("browse"), b.dlg.client()));
         }
@@ -1877,6 +1869,7 @@ impl Explorer {
             // should be.
             Dialog::AttrConfirm(_) => self.attrs_cancelled(),
             Dialog::Browse(b) => {
+                self.browse_errors.drain();
                 self.browse_left.extend(b.making);
                 Reply::none()
             }

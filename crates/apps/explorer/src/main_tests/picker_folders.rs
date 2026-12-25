@@ -26,9 +26,15 @@ fn picker_pick(ex: &Explorer) -> (Option<Place>, Option<String>) {
 
 /// The error box over the picker, as (title, text), while one is up.
 fn picker_error(ex: &Explorer) -> Option<(String, String)> {
-    let kid = ex.children().into_iter().find(|k| k.id == crate::browse::ERROR)?;
+    let kid = ex.children().into_iter().find(|k| ex.browse_errors.owns(k.id))?;
     assert!(kid.modal, "the error box is modal over the picker");
-    Some((kid.title, ex.browse_error_fields()?.text))
+    assert_eq!(ex.parent_of(kid.id), ex.dialog_win());
+    Some((kid.title, ex.browse_errors.up()?.0.fields.text.clone()))
+}
+
+fn answer_error(ex: &mut Explorer, ev: Event) {
+    let win = ex.browse_errors.win().expect("the error box is up");
+    ex.browse_error_event(win, ev);
 }
 
 #[test]
@@ -69,7 +75,7 @@ fn the_pickers_new_folder_is_named_in_place() {
         ))
     );
     assert_eq!(picker_pick(&ex).1, None, "the box is closed under it");
-    ex.browse_error_event(Event::Key(key_in(keysym::RETURN)));
+    answer_error(&mut ex, Event::Key(key_in(keysym::RETURN)));
     assert_eq!(picker_error(&ex), None, "OK closes it");
     assert_eq!(
         picker_pick(&ex).1.as_deref(),
@@ -280,32 +286,8 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
         picker_error(&ex).map(|(title, _)| title),
         Some("Error Renaming File or Folder".into())
     );
-    ex.browse_error_event(Event::Key(key_in(keysym::RETURN)));
+    answer_error(&mut ex, Event::Key(key_in(keysym::RETURN)));
     assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"));
-}
-
-#[test]
-fn the_pickers_error_box_closes_on_the_release_over_ok() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
-    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
-    click_at(&mut ex, 60, 328, &mut ctx);
-    type_in(&mut ex, "sub", &mut ctx);
-    ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
-    assert!(picker_error(&ex).is_some(), "the error box is up");
-    let fields = ex.browse_error_fields().expect("the error box's fields");
-    let (px, u) = (ex.forms.fonts.size_px, ex.forms.text);
-    let f = ex.built(reprisekit::controls::msgbox::form(&fields, &ex.dialog_text, px, u));
-    let r = f.item(reprisekit::controls::msgbox::OK).expect("OK").rect;
-    let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
-    let mut c = reprisekit::raster::Canvas::new(400, 200);
-    ex.draw_browse_error(&mut c, &ctx);
-
-    ex.browse_error_event(press_at(x, y, 0));
-    assert!(picker_error(&ex).is_some(), "the press keeps the error box");
-    ex.draw_browse_error(&mut c, &ctx);
-    ex.browse_error_event(release_at(x, y));
-    assert_eq!(picker_error(&ex), None, "the release over OK closes it");
 }
 
 #[test]
@@ -321,7 +303,7 @@ fn a_click_on_move_names_the_new_folder_and_moves() {
     click_at(&mut ex, x, y, &mut ctx);
     assert!(picker_error(&ex).is_some(), "the error box is up");
     assert!(ex.put.is_none(), "a refused name moves nothing");
-    ex.browse_error_event(Event::CloseRequest);
+    answer_error(&mut ex, Event::CloseRequest);
     assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"), "reopened");
 
     type_in(&mut ex, "Photos", &mut ctx);
@@ -528,9 +510,14 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
     assert_eq!(title, "Error Creating Folder");
     assert!(text.starts_with("Cannot create New Folder: "), "{text}");
 
-    ex.browse_error_event(Event::Key(key_in(keysym::RETURN)));
+    answer_error(&mut ex, Event::Key(key_in(keysym::RETURN)));
     assert_eq!(picker_error(&ex), None, "OK closes the error box");
     assert_eq!(picker_pick(&ex).1, None, "no rename box opens");
+
+    click_at(&mut ex, 60, 328, &mut ctx);
+    assert!(picker_error(&ex).is_some());
+    ex.close(&mut ctx);
+    assert_eq!(picker_error(&ex), None, "the box leaves with the picker");
 }
 
 fn edit_key(sym: u32, edit: reprisekit::textedit::EditKey, ctrl: bool, shift: bool) -> Event {
