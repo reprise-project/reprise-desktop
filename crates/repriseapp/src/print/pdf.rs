@@ -6,6 +6,7 @@ use flate2::write::ZlibEncoder;
 use font::{Font, Kind, TYPE3_GLYPHS};
 use reprisekit::raster::Canvas;
 use reprisekit::text::FaceFile;
+use reprisekit::tr;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io::Write;
@@ -444,14 +445,11 @@ impl<W: Write> Writer<W> {
             match &f.kind {
                 Kind::Subset { .. } => {
                     if let Some(&id) = f.ids.first() {
-                        let program = f.program();
-                        if program.is_none() {
-                            log::warn!(
-                                "print: cannot subset {}; its text names the font unembedded",
-                                f.face.0.display()
-                            );
-                        }
-                        self.embed(id, &f, program.as_deref());
+                        let program = f.program().ok_or_else(|| {
+                            log::warn!("print: cannot subset {}", f.face.0.display());
+                            std::io::Error::other(tr!("print-font-refused", font = f.facts().name))
+                        })?;
+                        self.embed(id, &f, &program);
                     }
                 }
                 Kind::Drawn { .. } => self.embed_drawn(&f),
@@ -477,14 +475,10 @@ impl<W: Write> Writer<W> {
     }
 
     /// A Type0 font with Identity-H. A TrueType subset is a FontFile2; a CFF one, CID-keyed by the
-    /// subsetter, a FontFile3 of subtype CIDFontType0C. With no program the font goes by its own
-    /// name.
-    fn embed(&mut self, id: usize, f: &Font, program: Option<&[u8]>) {
+    /// subsetter, a FontFile3 of subtype CIDFontType0C.
+    fn embed(&mut self, id: usize, f: &Font, program: &[u8]) {
         let facts = f.facts();
-        let name = match program {
-            Some(_) => format!("{}+{}", f.tag(), facts.name),
-            None => facts.name.clone(),
-        };
+        let name = format!("{}+{}", f.tag(), facts.name);
         let (cid_font, descriptor, cmap) = (self.reserve(), self.reserve(), self.reserve());
         let type0 = format!(
             "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H \
@@ -493,16 +487,7 @@ impl<W: Write> Writer<W> {
         self.object(id, type0.as_bytes());
         let widths: Vec<String> = f.cids.iter().map(|(_, w)| num(*w)).collect();
         let is_cff = f.is_cff();
-        let to_gid = match (is_cff, &f.kind) {
-            (true, _) => String::new(),
-            (false, Kind::Subset { glyphs }) if program.is_none() => {
-                let map: Vec<u8> = glyphs.remapped_gids().flat_map(u16::to_be_bytes).collect();
-                let map_id = self.reserve();
-                self.object(map_id, &stream("/Filter /FlateDecode ", &deflate(&map)));
-                format!(" /CIDToGIDMap {map_id} 0 R")
-            }
-            (false, _) => " /CIDToGIDMap /Identity".to_string(),
-        };
+        let to_gid = if is_cff { "" } else { " /CIDToGIDMap /Identity" };
         let cid = format!(
             "<< /Type /Font /Subtype /CIDFontType{} /BaseFont /{name} \
              /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
@@ -512,20 +497,17 @@ impl<W: Write> Writer<W> {
             to_gid,
         );
         self.object(cid_font, cid.as_bytes());
-        let file = program.map_or(String::new(), |program| {
-            let (key, dict) = match is_cff {
-                true => ("FontFile3", "/Subtype /CIDFontType0C /Filter /FlateDecode ".to_string()),
-                false => ("FontFile2", format!("/Length1 {} /Filter /FlateDecode ", program.len())),
-            };
-            let file_id = self.reserve();
-            self.object(file_id, &stream(&dict, &deflate(program)));
-            format!(" /{key} {file_id} 0 R")
-        });
+        let (key, dict) = match is_cff {
+            true => ("FontFile3", "/Subtype /CIDFontType0C /Filter /FlateDecode ".to_string()),
+            false => ("FontFile2", format!("/Length1 {} /Filter /FlateDecode ", program.len())),
+        };
+        let file = self.reserve();
+        self.object(file, &stream(&dict, &deflate(program)));
         let em = |v: f64| num(v * 1000.0 / facts.units_per_em);
         let flags = 4 | u32::from(facts.fixed_pitch) | u32::from(facts.italic) << 6;
         let desc = format!(
             "<< /Type /FontDescriptor /FontName /{name} /Flags {flags} /FontBBox [{}] \
-             /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80{file} >>",
+             /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80 /{key} {file} 0 R >>",
             facts.bbox.map(em).join(" "),
             num(facts.italic_angle),
             em(facts.ascent),
