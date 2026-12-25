@@ -325,10 +325,7 @@ pub struct State {
     pub workspaces: crate::workspaces::Workspaces,
     /// reprise_tabs_v1, advertised while `[windows] tabs` is on.
     pub tabs_global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
-    /// Each bound `reprise_on_top_v1`, told when a window of its client changes on top.
-    pub on_top_managers: Vec<crate::ontopproto::proto::reprise_on_top_v1::RepriseOnTopV1>,
-    /// Each bound `reprise_tool_window_v1` and the tool frames it heard.
-    pub tool_windows: crate::toolwinproto::ToolWindows,
+    pub window_managers: crate::windowproto::Managers,
     /// What the record dot and the microphone and camera indicators show
     /// (`privacy`).
     pub privacy: crate::privacy::Privacy,
@@ -767,10 +764,7 @@ impl State {
 
         let ime = crate::textinput::Ime::new(&dh, &seat);
         let tabs_global = crate::tabsproto::advertise(&dh, config.window_tabs, None);
-        crate::ontopproto::advertise(&dh);
-        crate::toolwinproto::advertise(&dh);
-        crate::reopenproto::advertise(&dh);
-        crate::captionproto::advertise(&dh);
+        crate::windowproto::advertise(&dh);
         crate::focusproto::advertise(&dh);
         crate::framedproto::advertise(&dh);
         crate::outputtrial::advertise(&dh);
@@ -872,8 +866,7 @@ impl State {
             desktop_wheel: Default::default(),
             mouse_binds: Default::default(),
             tabs_global,
-            on_top_managers: Vec::new(),
-            tool_windows: Default::default(),
+            window_managers: Default::default(),
             workspaces: crate::workspaces::Workspaces::new(
                 &dh,
                 crate::desktops::Desktops::new(config.workspaces),

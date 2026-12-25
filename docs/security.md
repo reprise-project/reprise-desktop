@@ -15,11 +15,12 @@ The trust boundary is the Wayland socket in `$XDG_RUNTIME_DIR`. Unsandboxed clie
 - **Session lock** (`ext_session_lock_manager_v1`): locks the screen ([The lock screen](#the-lock-screen)).
 - **Idle notifications** (`ext_idle_notifier_v1`): tells when the user stops and resumes using the computer. A client holds at most 16 notifications.
 - **Outputs and gamma** (`zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zwlr_gamma_control_manager_v1`, `reprise_output_trial_manager_v1`): changes display layout, power and gamma. Trials revert after at most 60 s and block saving display changes while active.
-- **On top** (`reprise_on_top_v1`): keeps a window above others, below [consent prompts](#consent-prompts).
-- **Reopen** (`reprise_reopen_v1`): registers up to 32 session-restore launch arguments per program in `$XDG_STATE_HOME/reprise/state.toml`.
-- **Caption** (`reprise_caption_v1`): leaves the window icon and title off a window's caption; the taskbar and Alt+Tab still name it.
+- **Own windows** (`reprise_window_v1`): what a program asks for and hears about its own windows, never another program's:
+  - `set_on_top` keeps a window above others, below [consent prompts](#consent-prompts).
+  - `set_reopen` registers up to 32 session-restore launch arguments per program in `$XDG_STATE_HOME/reprise/state.toml`.
+  - `set_caption` leaves the window icon and title off a window's caption; the taskbar and Alt+Tab still name it.
+  - `tool_frame` tells a program where its own tool windows sit relative to their owner when it owns that window too, never the global position or another client's window place.
 - **Focus** (`reprise_focus_v1`): while the magnifier zooms in and follows the focus, a program reports where the focused control sits in its own surfaces, and hears only whether to report. A program that does not bind it may have its focus read over the accessibility bus meanwhile: Reprise keeps a place only from the program whose window has the keyboard, and passes over one that takes more than half a second to answer.
-- **Tool windows** (`reprise_tool_window_v1`): tells a program where its own tool windows sit relative to their owner when it owns that window too, never the global position or another client's window place.
 
 A process holds at most 256 Wayland connections at once, and a sandboxed app (a Flatpak app, a snap, or the app a security context names) at most 256 across its processes and instances. Reprise closes a connection past that as soon as it comes in. The Wayland socket, and each socket a security context opens, takes at most 8 new connections per turn of the event loop. When an accept fails (Reprise is out of file descriptors), Reprise leaves that socket unread for 200 ms and the desktop runs on.
 

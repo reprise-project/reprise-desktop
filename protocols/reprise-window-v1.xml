@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="reprise_window_v1">
+  <copyright>
+    reprise private protocol: what a program asks for and hears about its own windows.
+  </copyright>
+
+  <interface name="reprise_window_v1" version="1">
+    <description summary="what a program's own toplevels ask for beyond xdg-shell">
+      One global. Each request and event names one toplevel of the client
+      that bound it; a request about another client's is ignored. What is
+      asked before a toplevel maps holds from the map on.
+    </description>
+
+    <enum name="caption">
+      <entry name="full" value="0" summary="the window icon and the title"/>
+      <entry name="bare" value="1" summary="neither the window icon nor the title"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        What was asked for stands. No more events are sent.
+      </description>
+    </request>
+
+    <request name="set_on_top">
+      <description summary="keep toplevel above the windows that are not on top, or not">
+        As the window menu's Always on Top does. A window rule overrides
+        what was asked before the map.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="on_top" type="uint" summary="1 to keep it on top, 0 not"/>
+    </request>
+
+    <request name="set_caption">
+      <description summary="choose what toplevel's caption shows">
+        For a window that names its place in its own client area. The title
+        still names the window everywhere else: its taskbar button, the
+        window switcher and screen readers. The caption buttons stay; where
+        the icon was is caption like the rest, moving the window on a drag
+        and maximizing it on a double click. The window menu still opens on
+        Alt+Space and on a right click on the caption. A window in a tab
+        group shows its tabs' titles whatever it asked for. An unknown
+        caption is full.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="caption" type="uint" enum="caption"/>
+    </request>
+
+    <request name="set_reopen">
+      <description summary="name the argument that opens toplevel again, or none">
+        The one command-line argument that opens the window again as it is
+        now: a file, a folder, a page. Session restore keeps it with the
+        session and, at the next login, starts the program's desktop entry
+        once per argument its windows named, the argument in place of the
+        entry's file field code, or after its command line when it has none.
+        Null, an empty string, one over 1024 bytes or one holding a control
+        character names none, and the window starts again as the entry
+        starts with no file.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="argument" type="string" allow-null="true"/>
+    </request>
+
+    <event name="on_top_changed">
+      <description summary="whether toplevel is on top">
+        Sent once toplevel maps, and on each change after that, whatever
+        made it: the window menu, a key, a window rule or set_on_top.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="on_top" type="uint" summary="1 on top, 0 not"/>
+    </event>
+
+    <event name="tool_frame">
+      <description summary="where the frame of a tool window is">
+        The frame of toplevel, a mapped tool window of this client (it has a
+        parent and is tagged tool-window with xdg-toplevel-tag), in logical
+        pixels relative to the top-left corner of its owner's window
+        geometry, so the owner can keep what it shows clear of it. Its owner
+        is the first mapped window up its parent chain. Sent once it maps
+        and whenever the rectangle changes after that: the tool window moved
+        or resized, or its owner moved or resized. Not sent for a tool
+        window without an owner, nor for one whose owner belongs to another
+        client (a parent set through xdg-foreign).
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+  </interface>
+</protocol>

@@ -1,14 +1,13 @@
 //! Connecting to the compositor and running the event loop.
 
-use crate::caption::reprise_caption_v1;
 use crate::deliver::blink_target;
 use crate::fielddrop::FILE_NAME;
 use crate::look::{Look, publish_look, publish_theme, sized, text_for};
 use crate::motion::Only;
-use crate::reopen::reprise_reopen_v1;
 use crate::reply::BY_REPRISE;
 use crate::sizing::opening_size;
 use crate::tabgroup::reprise_tabs_v1;
+use crate::windowproto::reprise_window_v1::{self, RepriseWindowV1};
 use crate::windows::TAB_GROUPS;
 use crate::{
     App, Ctx, Event, Host, MAIN, OnLoop, Waker, WinId, access, filedlg, hangup, outputmgmt, primary,
@@ -167,16 +166,12 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let tab_groups: Option<reprise_tabs_v1::RepriseTabsV1> = offered(&globals, &qh, NoEvents);
     TAB_GROUPS.store(tab_groups.is_some(), std::sync::atomic::Ordering::Relaxed);
-    let caption_manager: Option<reprise_caption_v1::RepriseCaptionV1> =
-        offered(&globals, &qh, NoEvents);
-    // Only Reprise offers reprise_caption_v1.
+    let window_manager: Option<RepriseWindowV1> = offered(&globals, &qh, OwnWindows);
+    // Only Reprise offers reprise_window_v1.
     BY_REPRISE.store(
-        app.starts_by_reprise() && caption_manager.is_some(),
+        app.starts_by_reprise() && window_manager.is_some(),
         std::sync::atomic::Ordering::Relaxed,
     );
-    // Bound for its events alone: the object lives on without its handle.
-    let _: Option<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1> =
-        offered(&globals, &qh, ToolFrames);
     // `sync_main` makes the main window's surface, so a program that starts hidden never gets one.
     let ((w, h), _) = opening_size(&*app);
     let started = reprisebus::instance::Handoff::from_env();
@@ -250,9 +245,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         system_bell: offered(&globals, &qh, NoEvents),
         effects: offered(&globals, &qh, BlurOffer),
         tab_groups,
-        on_top_manager: offered(&globals, &qh, OnTopOf),
-        reopen_manager: offered(&globals, &qh, NoEvents),
-        caption_manager,
+        window_manager,
         focus_reports: offered(&globals, &qh, crate::focusreport::Follow),
         focus_follow: false,
         on_top: false,
@@ -561,8 +554,6 @@ no_events!(
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
     zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
     reprise_tabs_v1::RepriseTabsV1,
-    reprise_reopen_v1::RepriseReopenV1,
-    reprise_caption_v1::RepriseCaptionV1,
     wp_viewporter::WpViewporter,
     wp_viewport::WpViewport,
     wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
@@ -579,29 +570,40 @@ impl ProvidesRegistryState for Host {
     registry_handlers![OutputState, SeatState,];
 }
 
-/// Follows where a tool window sits.
-pub(crate) struct ToolFrames;
+/// Follows what becomes of the program's own windows.
+pub(crate) struct OwnWindows;
 
-impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host> for ToolFrames {
+impl Dispatch2<RepriseWindowV1, Host> for OwnWindows {
     fn event(
         &self,
         host: &mut Host,
-        _: &crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1,
-        event: crate::toolwin::reprise_tool_window_v1::Event,
+        _: &RepriseWindowV1,
+        event: reprise_window_v1::Event,
         _: &Connection,
         _: &QueueHandle<Host>,
     ) {
-        let crate::toolwin::reprise_tool_window_v1::Event::Frame { toplevel, x, y, width, height } =
-            event;
+        use reprise_window_v1::Event::{OnTopChanged, ToolFrame};
+        let (OnTopChanged { toplevel, .. } | ToolFrame { toplevel, .. }) = &event;
         let Some(id) = (host.slots.iter())
-            .find(|s| s.window.toplevel().is_some_and(|w| *w.xdg_toplevel() == toplevel))
+            .find(|s| s.window.toplevel().is_some_and(|w| w.xdg_toplevel() == toplevel))
             .map(|s| s.id)
         else {
             return;
         };
-        let frame = reprisekit::raster::Rect::new(x, y, width, height);
-        let dirty = host.slots.iter_mut().map(|s| &mut s.dirty);
-        tool_frame(&mut host.ctx, id, frame, dirty);
+        match event {
+            ToolFrame { x, y, width, height, .. } => {
+                let frame = reprisekit::raster::Rect::new(x, y, width, height);
+                let dirty = host.slots.iter_mut().map(|s| &mut s.dirty);
+                tool_frame(&mut host.ctx, id, frame, dirty);
+            }
+            OnTopChanged { on_top, .. } if id == MAIN && host.on_top != (on_top != 0) => {
+                host.on_top = on_top != 0;
+                if host.app.on_top().is_some() {
+                    host.send(MAIN, Event::OnTop(host.on_top));
+                }
+            }
+            OnTopChanged { .. } => {}
+        }
     }
 }
 
@@ -615,28 +617,5 @@ pub(crate) fn tool_frame<'a>(
 ) {
     if ctx.tool_frame_moved(win, frame) {
         dirty.into_iter().for_each(|d| *d = true);
-    }
-}
-
-/// Tells the main window's on-top state to a program that keeps it.
-pub(crate) struct OnTopOf;
-
-impl Dispatch2<crate::ontop::reprise_on_top_v1::RepriseOnTopV1, Host> for OnTopOf {
-    fn event(
-        &self,
-        host: &mut Host,
-        _: &crate::ontop::reprise_on_top_v1::RepriseOnTopV1,
-        event: crate::ontop::reprise_on_top_v1::Event,
-        _: &Connection,
-        _: &QueueHandle<Host>,
-    ) {
-        let crate::ontop::reprise_on_top_v1::Event::Changed { toplevel, on_top } = event;
-        let main = (host.slots.iter()).find(|s| s.id == MAIN).and_then(|s| s.window.toplevel());
-        if main.is_some_and(|w| *w.xdg_toplevel() == toplevel) && host.on_top != (on_top != 0) {
-            host.on_top = on_top != 0;
-            if host.app.on_top().is_some() {
-                host.send(MAIN, Event::OnTop(host.on_top));
-            }
-        }
     }
 }
