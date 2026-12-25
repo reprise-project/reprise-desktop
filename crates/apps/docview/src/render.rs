@@ -17,7 +17,7 @@ use hayro::vello_cpu::{self, Pixmap, RenderContext};
 use hayro::{RenderCache, RenderSettings};
 
 use crate::fonts::{Face, Mapped};
-use crate::proto::{self, Ask, NotOpened, Opened, Request};
+use crate::proto::{self, Ask, NotOpened, Opened, Reply, Request};
 
 pub mod confine;
 mod copy;
@@ -122,7 +122,7 @@ pub fn serve(
     let mut bytes = Vec::new();
     if bytes.try_reserve_exact(len as usize).is_err() {
         let why = format!("no memory for {len} bytes");
-        return proto::write_not_opened(output, &NotOpened::Unreadable(why));
+        return proto::send(output, &Reply::NotOpened(NotOpened::Unreadable(why)));
     }
     input.take(len).read_to_end(&mut bytes)?;
     let read = catch_unwind(AssertUnwindSafe(|| Pdf::new_with_password(bytes, password.as_str())));
@@ -130,18 +130,18 @@ pub fn serve(
     let pdf = match read {
         Ok(Ok(pdf)) => pdf,
         Ok(Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected))) => {
-            return proto::write_not_opened(output, &NotOpened::Encrypted);
+            return proto::send(output, &Reply::NotOpened(NotOpened::Encrypted));
         }
         Ok(Err(LoadPdfError::Decryption(_))) => {
-            return proto::write_not_opened(output, &NotOpened::Unsupported);
+            return proto::send(output, &Reply::NotOpened(NotOpened::Unsupported));
         }
         Ok(Err(LoadPdfError::Invalid)) => {
             let why = "not a PDF this renderer reads, or damaged".to_string();
-            return proto::write_not_opened(output, &NotOpened::Unreadable(why));
+            return proto::send(output, &Reply::NotOpened(NotOpened::Unreadable(why)));
         }
         Err(_) => {
             let why = "the reader panicked".to_string();
-            return proto::write_not_opened(output, &NotOpened::Unreadable(why));
+            return proto::send(output, &Reply::NotOpened(NotOpened::Unreadable(why)));
         }
     };
     let opened = catch_unwind(AssertUnwindSafe(|| opened(&pdf)));
@@ -150,9 +150,10 @@ pub fn serve(
         false => Ok(d),
     }) else {
         let why = "no pages could be read".to_string();
-        return proto::write_not_opened(output, &NotOpened::Unreadable(why));
+        return proto::send(output, &Reply::NotOpened(NotOpened::Unreadable(why)));
     };
-    proto::write_opened(output, &doc)?;
+    let sizes = doc.pages.clone();
+    proto::send(output, &Reply::Opened(doc))?;
     let fonts = Arc::new(fonts);
     let settings = InterpreterSettings {
         font_resolver: Arc::new(move |q| Some(fonts.resolve(q))),
@@ -171,12 +172,12 @@ pub fn serve(
             Request::Draw(ask) => ask,
             Request::Text(page) => {
                 let i = page as usize;
-                let Some(page) = pages.get(i).filter(|_| i < doc.pages.len()) else {
+                let Some(page) = pages.get(i).filter(|_| i < sizes.len()) else {
                     proto::write_failed(output, "no such page")?;
                     continue;
                 };
                 match catch_unwind(AssertUnwindSafe(|| glyphs::glyphs(page, &texts, &settings))) {
-                    Ok(g) => proto::write_glyphs(output, &g)?,
+                    Ok(g) => proto::write_glyphs(output, g)?,
                     Err(_) => {
                         texts = InterpreterCache::new();
                         proto::write_failed(output, "the page's text panicked")?;
@@ -185,16 +186,16 @@ pub fn serve(
                 continue;
             }
             Request::Copy { from, to, first } => {
-                let count = doc.pages.len();
+                let count = sizes.len();
                 match catch_unwind(AssertUnwindSafe(|| copy::copy(&pdf, from..to, count, first))) {
-                    Ok(Ok(copied)) => proto::write_copied(output, &copied)?,
+                    Ok(Ok(copied)) => proto::write_copied(output, copied)?,
                     Ok(Err(why)) => proto::write_failed(output, &why)?,
                     Err(_) => proto::write_failed(output, "copying the pages panicked")?,
                 }
                 continue;
             }
         };
-        let Some(&size) = doc.pages.get(ask.page as usize) else {
+        let Some(&size) = sizes.get(ask.page as usize) else {
             proto::write_failed(output, "no such page")?;
             continue;
         };
@@ -307,7 +308,7 @@ mod tests {
         let mut input = proto::hello(&Password::default()).to_vec();
         input.extend_from_slice(file);
         for a in asks {
-            input.extend(a.to_bytes());
+            input.extend(proto::frame(&Request::Draw(*a)));
         }
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
@@ -319,8 +320,8 @@ mod tests {
         let file = fixture::pages(&[(200, 100), (100, 300)]);
         let mut input = proto::hello(&Password::default()).to_vec();
         input.extend_from_slice(&file);
-        input.extend(Request::Text(1).to_bytes());
-        input.extend(Request::Text(2).to_bytes());
+        input.extend(proto::frame(&Request::Text(1)));
+        input.extend(proto::frame(&Request::Text(2)));
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
         let mut r = out.as_slice();
@@ -357,7 +358,7 @@ mod tests {
         let mut input = proto::hello(&Password::default()).to_vec();
         input.extend_from_slice(&file);
         let copy = Request::Copy { from: 1, to: 4, first: 3 };
-        input.extend(copy.to_bytes());
+        input.extend(proto::frame(&copy));
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
         let mut r = out.as_slice();
@@ -435,7 +436,7 @@ mod tests {
         let asks = [
             Ask { page: 1, ..ok },
             Ask { rect: [0, 0, 101, 50], ..ok },
-            Ask { scale: f32::INFINITY, ..ok },
+            Ask { scale: 0.0, ..ok },
             ok,
         ];
         let out = run(&file, &asks);
@@ -479,7 +480,7 @@ mod tests {
             let opened = proto::read_opened(&mut replies(wrong, &[]).as_slice()).unwrap();
             assert_eq!(opened, Err(NotOpened::Encrypted), "{wrong:?}");
         }
-        let out = replies(fixture::PASSWORD, &Request::Text(0).to_bytes());
+        let out = replies(fixture::PASSWORD, &proto::frame(&Request::Text(0)));
         let mut r = out.as_slice();
         let doc = proto::read_opened(&mut r).unwrap().unwrap();
         assert_eq!(doc.pages, [(612.0, 792.0)]);
@@ -488,7 +489,7 @@ mod tests {
         assert_eq!(text, "Page 1");
 
         let copy = Request::Copy { from: 0, to: 1, first: 3 };
-        let out = replies(fixture::PASSWORD, &copy.to_bytes());
+        let out = replies(fixture::PASSWORD, &proto::frame(&copy));
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let copied = proto::read_copied(&mut r, 1).unwrap().unwrap();

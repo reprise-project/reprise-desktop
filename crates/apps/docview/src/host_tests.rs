@@ -39,7 +39,7 @@ fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
             Job::Draw(a) => proto::Request::Draw(a),
             Job::Text(page) => proto::Request::Text(page),
         };
-        input.extend(request.to_bytes());
+        input.extend(proto::frame(&request));
     }
     let mut out = Vec::new();
     render::serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
