@@ -3033,10 +3033,6 @@ mod tests {
         h.state.apply_wallpaper_config();
     }
 
-    fn asks_for_frames(h: &crate::harness::Harness, name: &str) -> bool {
-        h.state.water.next_step(&out(h, name)).is_some()
-    }
-
     #[test]
     fn water_on_an_output_set_to_none_shows_the_colour_while_another_fades() {
         let mut h = own_picture_on_b_in_water();
@@ -3050,7 +3046,7 @@ mod tests {
     }
 
     #[test]
-    fn water_waiting_for_a_fade_that_is_dropped_goes_still() {
+    fn water_waiting_for_a_fade_asks_for_no_frames_and_lets_its_old_picture_go_with_it() {
         let mut renderer = reprisefx::headless::renderer();
         let mut h = own_picture_on_b_in_water();
         set_own_on_b(&mut h, Some("reprise:fold/teal"));
@@ -3059,50 +3055,12 @@ mod tests {
         let landed = Canvas::new(320, 200);
         (h.state).water_wallpaper(&d, Pane::Desktop, &landed, None, true);
         h.state.water.import_panes(&mut renderer);
-        assert!(asks_for_frames(&h, "D-1"), "its picture waits for the fade");
+        assert!(h.state.water.fades_on("D-1"));
+        assert!(h.state.water.next_step(&d).is_none(), "the fade's own clock draws it");
         set_own_on_b(&mut h, None);
-        h.state.water.import_panes(&mut renderer);
         for name in ["A-1", "B-1", "D-1"] {
-            assert!(!asks_for_frames(&h, name), "{name}");
+            assert!(!h.state.water.fades_on(name), "{name}");
         }
-    }
-
-    #[test]
-    fn water_in_a_fade_another_output_cuts_short_goes_still() {
-        let mut renderer = reprisefx::headless::renderer();
-        let mut h = own_picture_on_b_in_water();
-        h.state.water.import_panes(&mut renderer);
-        h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
-        h.state.apply_wallpaper_config();
-        h.until("the fade runs", |s| s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some()));
-        h.state.water.import_panes(&mut renderer);
-        assert!(asks_for_frames(&h, "A-1"), "its picture fades in");
-        set_own_on_b(&mut h, None);
-        h.state.water.import_panes(&mut renderer);
-        for name in ["A-1", "B-1", "C-1"] {
-            assert!(!asks_for_frames(&h, name), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_picture_composed_for_a_fade_since_dropped_leaves_the_water_still() {
-        let mut renderer = reprisefx::headless::renderer();
-        let (mut h, dir) = file_shown("dropped-fade");
-        h.state.config.wallpaper.water = reprisekit::water::Water::Calm;
-        h.state.water_configured();
-        h.state.water.import_panes(&mut renderer);
-        let w = h.state.wallpaper.as_mut().unwrap();
-        let image = Arc::clone(w.pictures[0].image.held().expect("the decode"));
-        let node = &mut w.nodes[0].1;
-        let fit = node.fit.expect("the fit shown");
-        node.composing = Some(fit);
-        assert!(!node.fades);
-        let a = out(&h, "A-1");
-        (h.state).compose_wallpaper(a, fit, fit.size(), image, true);
-        h.until("the picture lands", settled);
-        h.state.water.import_panes(&mut renderer);
-        assert!(!asks_for_frames(&h, "A-1"));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

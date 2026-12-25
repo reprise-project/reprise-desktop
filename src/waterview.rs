@@ -576,9 +576,8 @@ impl WaterCtx {
         }
     }
 
-    /// A fade is due at once, a moving field at its next step, rain that nothing else stirred at
-    /// its next [`reprisekit::water::RAIN_FPS`] frame. None while every pane is still, covered or
-    /// failed.
+    /// A new picture is due at once, a moving field at its next step, rain alone at its next
+    /// [`reprisekit::water::RAIN_FPS`] frame. None while every pane is still, covered or failed.
     pub fn next_step(&self, output: &Output) -> Option<Instant> {
         self.next_step_named(&output.name(), Instant::now())
     }
@@ -590,7 +589,7 @@ impl WaterCtx {
             .iter()
             .filter(|((n, _), p)| n == name && !p.failed && !p.covered)
             .filter_map(|((_, pane), p)| {
-                if p.pending.is_some() || (p.previous.is_some() && p.fade < 1.0) {
+                if p.pending.is_some() {
                     return Some(now);
                 }
                 let rains = *pane == Pane::Desktop && rain;
@@ -613,6 +612,13 @@ impl WaterCtx {
         for p in self.panes.borrow_mut().values_mut() {
             p.import_pending(renderer).expect("the picture imports");
         }
+    }
+
+    /// Whether the picture before still shows under the desktop's.
+    #[cfg(test)]
+    pub fn fades_on(&self, name: &str) -> bool {
+        let panes = self.panes.borrow();
+        panes.get(&(name.to_string(), Pane::Desktop)).is_some_and(|p| p.previous.is_some())
     }
 
     #[cfg(test)]
