@@ -129,11 +129,13 @@ pub struct Cache {
     bytes: usize,
     cap: usize,
     clock: u64,
+    /// `clock` as the last draw began.
+    drawn: u64,
 }
 
 impl Cache {
     pub fn new(cap: usize) -> Cache {
-        Cache { pieces: Vec::new(), bytes: 0, cap, clock: 0 }
+        Cache { pieces: Vec::new(), bytes: 0, cap, clock: 0, drawn: 0 }
     }
 
     #[cfg(test)]
@@ -144,6 +146,17 @@ impl Cache {
     pub fn clear(&mut self) {
         self.pieces.clear();
         self.bytes = 0;
+    }
+
+    /// Before each draw of the window.
+    pub fn draws(&mut self) {
+        self.drawn = self.clock;
+    }
+
+    /// Drops the pieces the last draw did not use.
+    pub fn keep_drawn(&mut self) {
+        self.pieces.retain(|p| p.used > self.drawn);
+        self.bytes = self.pieces.iter().map(Piece::bytes).sum();
     }
 
     pub fn find(&mut self, page: u32, scale: f32, need: [u32; 4]) -> Option<&Piece> {
