@@ -726,10 +726,11 @@ async fn peers(timeout: Duration) -> (Connection, Connection) {
 /// A method call's name and arguments, from [`serve_items`].
 type Heard = Mutex<Vec<(String, String)>>;
 
-/// Items on `conn`: a `Title` read on `/answering` or `/changing` gets "B" and counts in `titles`,
-/// any other property there an error, any other call an empty reply noted in `heard`; other paths
-/// never answer. `/changing` sends `NewTitle` after its first `Title` read; `/menu_only` has a
-/// `Menu` and no `Activate`. `calls` must exist before the calls arrive.
+/// Items on `conn`: a `Title` read on `/answering`, `/changing` or `/late` gets "B" and counts in
+/// `titles`, any other property there an error, any other call an empty reply noted in `heard`;
+/// other paths never answer. `/changing` sends `NewTitle` after its first `Title` read, which
+/// `/late` leaves unanswered; `/menu_only` has a `Menu` and no `Activate`, `/no_item` nothing.
+/// `calls` must exist before the calls arrive.
 async fn serve_items(
     conn: Connection,
     mut calls: zbus::MessageStream,
@@ -741,7 +742,8 @@ async fn serve_items(
         let Some(path) = hdr.path().map(|p| p.as_str().to_string()) else {
             continue;
         };
-        if !["/answering", "/changing", "/menu_only"].contains(&path.as_str()) {
+        let known = ["/answering", "/changing", "/late", "/menu_only", "/no_item"];
+        if !known.contains(&path.as_str()) {
             continue;
         }
         if hdr.interface().is_some_and(|i| i != "org.freedesktop.DBus.Properties") {
@@ -769,8 +771,11 @@ async fn serve_items(
         let Ok((_, name)) = msg.body().deserialize::<(String, String)>() else {
             continue;
         };
-        if name == "Title" {
+        if name == "Title" && path != "/no_item" {
             let first = titles.fetch_add(1, Ordering::Relaxed) == 0;
+            if first && path == "/late" {
+                continue;
+            }
             let _ = conn.reply(&hdr, &Variant::from("B")).await;
             if first && path == "/changing" {
                 let changed = zbus::message::Message::signal("/changing", ITEM_IFACE, "NewTitle")
@@ -794,10 +799,16 @@ struct Harness {
     events: Receiver<TrayEvent>,
     titles: AtomicUsize,
     heard: Heard,
+    published: WatcherItems,
     item: Connection,
 }
 
 fn drive<T>(script: impl AsyncFnOnce(&Harness) -> T) -> T {
+    drive_with(Duration::from_secs(10), script)
+}
+
+/// `timeout` is how long a call of the loop waits for its reply.
+fn drive_with<T>(timeout: Duration, script: impl AsyncFnOnce(&Harness) -> T) -> T {
     let (tx, events) = std::sync::mpsc::channel();
     // SAFETY: eventfd takes no pointers; the result is checked below.
     let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
@@ -805,13 +816,15 @@ fn drive<T>(script: impl AsyncFnOnce(&Harness) -> T) -> T {
     // SAFETY: `fd` was just opened and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     zbus::block_on(async {
-        let (ours, item) = peers(Duration::from_secs(10)).await;
+        let (ours, item) = peers(timeout).await;
         let calls = zbus::MessageStream::from(&item);
         let mut lp = test_loop(ours, tx, fd.as_raw_fd());
         let (wakes, wake_rx) = async_channel::unbounded();
         lp.streams.push(wake_rx.boxed());
-        let h =
-            Harness { wakes, events, titles: AtomicUsize::new(0), heard: Heard::default(), item };
+        let published = WatcherItems::default();
+        lp.published = Some(published.clone());
+        let (titles, heard) = Default::default();
+        let h = Harness { wakes, events, titles, heard, published, item };
         let script = async {
             let out = script(&h).await;
             let _ = h.wakes.send(Wake::Command(TrayCommand::Shutdown)).await;
@@ -871,6 +884,28 @@ fn a_silent_item_does_not_hold_up_the_next() {
         }
     });
     assert_eq!(added.as_deref(), Some(":1.1/answering"));
+}
+
+#[test]
+fn a_busy_programs_item_waits_for_its_answer_and_a_path_without_an_item_goes_at_once() {
+    let (added, listed, titles) = drive_with(Duration::from_millis(100), async |h| {
+        let listed =
+            || -> Vec<String> { lock(&h.published).iter().map(|p| p.key.clone()).collect() };
+        for path in ["/no_item", "/late"] {
+            let key = format!(":1.1{path}");
+            lock(&h.published).push(Published { key, app: ":1.1".into() });
+            register(&h.wakes, path).await;
+        }
+        until("the path without an item is off the list", || listed().len() < 2).await;
+        let added = match next_event(&h.events, Duration::from_secs(2)).await {
+            Some(TrayEvent::Added(item)) => Some(item.id),
+            _ => None,
+        };
+        (added, listed(), h.titles.load(Ordering::Relaxed))
+    });
+    assert_eq!(added.as_deref(), Some(":1.1/late"));
+    assert_eq!(listed, [":1.1/late"]);
+    assert_eq!(titles, 3, "a read that timed out, one call that waited, and the read after it");
 }
 
 /// The item holds both by the time the click opens a window.
