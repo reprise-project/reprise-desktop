@@ -355,7 +355,7 @@ fn add_choices(dlg: &mut FileDlg, cs: &[choices::Choice], text: &TextRenderer, p
     if cs.is_empty() {
         return;
     }
-    let labels = choices::Labels::Column { x: filedlg::ROW_LABEL_X, taken: dlg.label_keys() };
+    let labels = choices::Labels { x: filedlg::ROW_LABEL_X, taken: dlg.label_keys() };
     let (items, bottom) = choices::labelled_rows(
         cs,
         (filedlg::FIELD_X, filedlg::EXTRA_Y),

@@ -86,7 +86,6 @@ fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::In
         grant_label: Some(tr!("account-share")),
         deny_label: Some(tr!("access-cancel")),
         more: Vec::new(),
-        choices: Vec::new(),
         person: Some(access::Person {
             name: me.name.clone(),
             login: me.login.clone(),
@@ -207,7 +206,6 @@ mod tests {
         assert_eq!(i.body, "To sign your recipes.");
         assert_eq!(i.grant_label.as_deref(), Some("_Share"));
         assert_eq!(i.deny_label.as_deref(), Some("_Cancel"));
-        assert!(i.choices.is_empty(), "no Remember");
         let p = i.person.unwrap();
         assert_eq!((p.name.as_str(), p.login.as_str()), ("Jane Doe", "jane"));
         assert_eq!(p.picture.as_deref(), Some("/p"));

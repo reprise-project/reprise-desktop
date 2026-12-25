@@ -199,7 +199,6 @@ fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
         grant_label: Some(tr!("launcher-install")),
         deny_label: Some(tr!("access-cancel")),
         more: Vec::new(),
-        choices: Vec::new(),
         person: None,
         launcher: Some(access::Launcher {
             name: ask.name.clone(),
@@ -288,7 +287,6 @@ mod tests {
         );
         assert_eq!(i.grant_label.as_deref(), Some("_Install"));
         assert_eq!(i.deny_label.as_deref(), Some("_Cancel"));
-        assert!(i.choices.is_empty(), "no Remember");
         let l = i.launcher.unwrap();
         assert_eq!((l.name.as_str(), l.editable), ("Maps", true));
         assert_eq!(l.icon, b"\x89PNG");
