@@ -99,11 +99,6 @@ impl SheetGlass {
     pub fn builds(&self) -> u32 {
         self.builds
     }
-
-    #[cfg(test)]
-    pub(super) fn bytes(&self) -> usize {
-        self.kept.iter().map(|(_, c)| c.pixels.len() * 4).sum()
-    }
 }
 
 pub(super) fn sheet_spec(lay: &SheetLayout, tint: Option<Color>, lit: bool, s: i32) -> SheetSpec {

@@ -199,29 +199,6 @@ fn an_up_wifi_adapter_without_a_sysfs_speed_shows_its_bitrate() {
     assert_eq!(speed("enp4s0"), None, "not Wi-Fi");
 }
 
-/// `cargo test -p reprise-taskmgr -- --ignored --nocapture this_machine`
-#[test]
-#[ignore = "prints this machine's devices, run by hand"]
-fn this_machine() {
-    let proc = Path::new("/proc");
-    let procs = || -> Vec<(i32, u64)> {
-        (crate::procfs::pids(proc).into_iter())
-            .filter_map(|pid| Some((pid, crate::procfs::read_process(proc, pid)?.stat.start)))
-            .collect()
-    };
-    let mut s = Sampler::new(Path::new("/"));
-    s.proc_gpu = true;
-    s.sample(Instant::now(), &procs());
-    std::thread::sleep(Duration::from_secs(1));
-    let mut r = s.sample(Instant::now(), &procs());
-    let busiest: Vec<(i32, f64)> = {
-        let mut v: Vec<(i32, f64)> = r.proc_gpu.drain().filter(|(_, u)| *u > 0.0).collect();
-        v.sort_by(|a, b| b.1.total_cmp(&a.1));
-        v
-    };
-    println!("{r:#?}\nGPU by process: {busiest:?}");
-}
-
 #[test]
 fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     let root = tempfile::tempdir().unwrap();

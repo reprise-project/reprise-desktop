@@ -77,7 +77,6 @@ const KEY_4: u32 = 5;
 const KEY_2: u32 = 3;
 const BACKSPACE: u32 = 14;
 const CAPSLOCK: u32 = 58;
-const LEFTSHIFT: u32 = 42;
 const POWER: u32 = 116;
 const DOWN: u32 = 108;
 const TAB: u32 = 15;
@@ -934,11 +933,11 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
             view(&mut h).model.set_busy(true);
             redraw(&mut h.state);
             in_part(&mut h, &format!("{at}: failed, nothing playing"), |h| {
-                logonview::UPLOADS.set((0, 0, 0));
+                logonview::UPLOADS.set(0);
                 view(h).model.fail(logon::text::incorrect());
                 logonview::update(&mut h.state, &HOST);
                 assert!(view(h).play.is_none(), "nothing plays");
-                let (rects, ..) = logonview::UPLOADS.get();
+                let rects = logonview::UPLOADS.get();
                 assert!(rects > 1, "the rects repainted are shown apart, not {rects}");
             });
             h.state.config.effects.logon_animation = true;
@@ -1055,194 +1054,6 @@ fn glass_tiles_picked_and_left_with_keys_typed_through_repaint_in_part() {
             tap(h, &[KEY_W]);
         });
         assert!(model(&h).password.text().ends_with('w'), "{at}: the key typed mid-pick");
-    }
-}
-
-/// Prints what each kind of change costs per greeter, at 1920x1080 and at 3840x2160 at scale 2,
-/// beside a second output: CPU time, device pixels changed, compared and damaged, outputs asked for
-/// a frame, and the same through a whole redraw. Run with `--ignored --nocapture`.
-#[test]
-#[ignore = "timing tool, run by hand"]
-fn typing_cost() {
-    const N: u32 = 40;
-    /// This thread's, which a busy machine inflates less than the wall clock.
-    fn cpu() -> std::time::Duration {
-        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-        // SAFETY: `t` is a valid timespec for the call to fill.
-        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
-        std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
-    }
-    fn cost(h: &mut Harness, change: impl FnMut(&mut Harness, u32)) -> String {
-        staged(h, |_| {}, change)
-    }
-    /// `prepare` is not timed.
-    fn staged(
-        h: &mut Harness,
-        mut prepare: impl FnMut(&mut Harness),
-        mut change: impl FnMut(&mut Harness, u32),
-    ) -> String {
-        let (mut spent, mut changed, mut asked) = (std::time::Duration::ZERO, 0, 0);
-        let (mut compared, mut damaged) = (0, 0);
-        for i in 0..N {
-            prepare(h);
-            let before = shown(h);
-            crate::backend::take_asks();
-            logonview::UPLOADS.set((0, 0, 0));
-            let t = cpu();
-            change(h, i);
-            spent += cpu() - t;
-            let (_, cmp, dmg) = logonview::UPLOADS.get();
-            (compared, damaged) = (compared + cmp, damaged + dmg);
-            asked += crate::backend::take_scene_outputs().len();
-            let r = before.differing_rect(&shown(h));
-            changed += r.width as u64 * r.height as u64;
-        }
-        let n = u64::from(N);
-        format!(
-            "{:?}, {} device px, uploaded in part: {} compared, {} damaged, {:.1} outputs",
-            spent / N,
-            changed / n,
-            compared / n,
-            damaged / n,
-            asked as f64 / f64::from(N),
-        )
-    }
-    /// Times the frames of what plays, one each 16 ms.
-    fn play_out(h: &mut Harness) -> std::time::Duration {
-        let t = cpu();
-        if view(h).play.is_some() {
-            let ms = play_ms(h);
-            for at in (0..=ms + 16).step_by(16) {
-                next_frame(h, Some(at));
-            }
-        }
-        cpu() - t
-    }
-    /// From a check in progress; the frames of what then plays are timed apart.
-    fn failed(h: &mut Harness, show: fn(&mut State, &logonview::Host)) -> String {
-        let mut played = std::time::Duration::ZERO;
-        let out = staged(
-            h,
-            |h| {
-                played += play_out(h);
-                view(h).model.set_busy(true);
-                view(h).model.take_motion();
-                redraw(&mut h.state);
-            },
-            |h, _| {
-                view(h).model.fail(logon::text::incorrect());
-                show(&mut h.state, &HOST);
-            },
-        );
-        played += play_out(h);
-        format!("{out}; frames after it {:?}", played / N)
-    }
-    /// Back to the list (Escape), then a tile opened (Enter), each from rest.
-    fn flights(h: &mut Harness) -> [String; 2] {
-        [ESC, ENTER].map(|key| {
-            let mut played = std::time::Duration::ZERO;
-            let out = staged(
-                h,
-                |h| {
-                    played += play_out(h);
-                    loop {
-                        let to = match model(h).screen {
-                            logon::Screen::Message => ENTER,
-                            logon::Screen::Tiles if key == ESC => ENTER,
-                            logon::Screen::Tile(_) if key == ENTER => ESC,
-                            _ => break,
-                        };
-                        tap(h, &[to]);
-                        play_out(h);
-                    }
-                },
-                |h, _| tap(h, &[key]),
-            );
-            played += play_out(h);
-            format!("{out}; frames after it {:?}", played / N)
-        })
-    }
-    /// 16 ms into the failure, which was begun untimed.
-    fn typed_while_failing(h: &mut Harness) -> String {
-        let out = staged(
-            h,
-            |h| {
-                if view(h).play.is_some() {
-                    settle(h);
-                }
-                view(h).model.set_busy(true);
-                view(h).model.take_motion();
-                redraw(&mut h.state);
-                view(h).model.fail(logon::text::incorrect());
-                logonview::update(&mut h.state, &HOST);
-                next_frame(h, Some(16));
-            },
-            |h, _| logonview::type_text(&mut h.state, &HOST, "p"),
-        );
-        if view(h).play.is_some() {
-            settle(h);
-        }
-        out
-    }
-    let two = || {
-        ["EN", "HU"]
-            .map(|short| reprisefs::xkb::Described {
-                short: short.into(),
-                description: short.into(),
-            })
-            .to_vec()
-    };
-    for interface in [
-        repriselogin::Interface::Classic,
-        repriselogin::Interface::Blue,
-        repriselogin::Interface::Glass,
-    ] {
-        for (w, hh, scale) in [(1920, 1080, 1.0), (3840, 2160, 2.0)] {
-            let (mut h, _d) = shown_at(interface, w, hh, scale);
-            h.output("TEST-2", 1024, 768);
-            on_password(&mut h, interface);
-            tap(&mut h, &[KEY_P, KEY_W]);
-            let whole = cost(&mut h, |h, _| redraw(&mut h.state));
-            let key = cost(&mut h, |h, i| match i % 2 {
-                0 => logonview::type_text(&mut h.state, &HOST, "p"),
-                _ => logonview::repeat_backspace(&mut h.state, &HOST),
-            });
-            let shift = cost(&mut h, |h, _| tap(h, &[LEFTSHIFT]));
-            let caps = cost(&mut h, |h, _| tap(h, &[CAPSLOCK]));
-            let message = cost(&mut h, |h, i| {
-                match i % 2 {
-                    0 => view(h).model.info("The login service did not answer.".into()),
-                    _ => view(h).model.message = None,
-                }
-                logonview::update(&mut h.state, &HOST);
-            });
-            let badge = cost(&mut h, |h, i| {
-                h.state.key_input.layouts.labels = if i % 2 == 0 { two() } else { Vec::new() };
-                logonview::update(&mut h.state, &HOST);
-            });
-            let fail = failed(&mut h, logonview::update);
-            let fail_whole = failed(&mut h, logonview::redraw);
-            let fail_typed = typed_while_failing(&mut h);
-            let [back, pick] = match interface {
-                repriselogin::Interface::Classic => Default::default(),
-                _ => flights(&mut h),
-            };
-            h.state.config.effects.logon_animation = false;
-            let fail_still = failed(&mut h, logonview::update);
-            let fail_still_whole = failed(&mut h, logonview::redraw);
-            view(&mut h).model.set_busy(false);
-            view(&mut h).model.admin(logon::PowerAction::PowerOff);
-            redraw(&mut h.state);
-            let admin_caps = cost(&mut h, |h, _| tap(h, &[CAPSLOCK]));
-            eprintln!(
-                "{interface:?} {w}x{hh} at scale {scale}:\n  whole redraw {whole}\n  key {key}\n  shift {shift}\n  \
-                 caps lock {caps}\n  message {message}\n  badge on/off {badge}\n  failed login {fail}\n  \
-                 failed login drawn whole {fail_whole}\n  key typed while it plays {fail_typed}\n  failed login, nothing playing {fail_still}\n  \
-                 failed login, nothing playing, drawn whole {fail_still_whole}\n  \
-                 back to the list {back}\n  tile opened {pick}\n  \
-                 caps lock on the administrator's form {admin_caps}"
-            );
-        }
     }
 }
 
@@ -1689,9 +1500,9 @@ fn the_login_screen_repaints_in_part_for_its_target_and_whole_for_a_new_one() {
     h.state.config.effects.logon_animation = false;
     redraw(&mut h.state);
     let typed = |h: &mut Harness| {
-        crate::logonview::UPLOADS.set((0, 0, 0));
+        crate::logonview::UPLOADS.set(0);
         crate::logonview::type_text(&mut h.state, &HOST, "x");
-        crate::logonview::UPLOADS.get().0
+        crate::logonview::UPLOADS.get()
     };
     assert!(typed(&mut h) > 0, "the same target repaints in part");
     h.state.config.subpixel = Subpixel::Auto;
