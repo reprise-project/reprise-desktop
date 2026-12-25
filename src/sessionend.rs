@@ -1111,14 +1111,13 @@ fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
     let server_ours = state.standby.rdp_on() || (powers_off && state.env.defers_user_units);
     let tells = crate::console::remote_side(state) || server_ours;
     let sounding = repriseaudio::sounds::playing();
-    let wait = fade_out(state, !tells, !sounding, SAVE_SHOTS, end);
+    fade_out(state, !tells, !sounding, SAVE_SHOTS, end);
     if sounding {
-        hear_out(state, &wait);
+        hear_out(state);
     }
     if !tells {
         return;
     }
-    let told = Arc::clone(&wait);
     let why = match powers_off {
         true => crate::console::ClientsEnd::PoweredOff,
         false => crate::console::ClientsEnd::LoggedOff,
@@ -1126,71 +1125,54 @@ fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
     crate::console::end_clients_then(
         state,
         why,
-        Box::new(move |state| arrive(&told, state, |w| w.told = true)),
+        Box::new(|state| arrive(state, |w| w.told = true)),
     );
-    let late = Arc::clone(&wait);
-    crate::timers::once(&state.handle, TELL_CLIENTS, move |state| {
-        arrive(&late, state, |w| w.told = true)
-    });
+    crate::timers::once(&state.handle, TELL_CLIENTS, |state| arrive(state, |w| w.told = true));
 }
 
 /// Wait for screenshot files under way (`saves` at most) with the desktop up, then fade out; `end`
 /// runs once the screen is black, the clients are `told` and the log off sound is `heard`.
-fn fade_out(
-    state: &mut State,
-    told: bool,
-    heard: bool,
-    saves: Duration,
-    end: OnLoop,
-) -> Arc<Mutex<Wait>> {
-    let wait = Arc::new(Mutex::new(Wait { faded: false, told, heard, end: Some(end) }));
-    let faded = Arc::clone(&wait);
+fn fade_out(state: &mut State, told: bool, heard: bool, saves: Duration, end: OnLoop) {
+    state.leaving = Some(Wait { faded: false, told, heard, end });
     crate::screenshot::when_saved(
         state,
         saves,
-        Box::new(move |state| {
-            crate::sessionfade::out(
-                state,
-                Box::new(move |state| arrive(&faded, state, |w| w.faded = true)),
-            );
+        Box::new(|state| {
+            crate::sessionfade::out(state, Box::new(|state| arrive(state, |w| w.faded = true)));
         }),
     );
-    wait
 }
 
 /// A session end waiting for its fade, for the remote clients to hear of it and for the log off
 /// sound to end.
-struct Wait {
+pub struct Wait {
     faded: bool,
     told: bool,
     heard: bool,
-    end: Option<OnLoop>,
+    end: OnLoop,
 }
 
 /// The longest a session end waits for the log off sound once the screen is black.
 const LOG_OFF_SOUND: Duration = Duration::from_secs(3);
 
-/// Mark `wait` heard once the sound playing now ends.
-fn hear_out(state: &mut State, wait: &Arc<Mutex<Wait>>) {
-    let heard = Arc::clone(wait);
-    let spawned = state.spawn_job(move || {
+/// Mark the wait heard once the sound playing now ends.
+fn hear_out(state: &mut State) {
+    let spawned = state.spawn_job(|| {
         repriseaudio::sounds::wait_quiet(LOG_OFF_SOUND);
-        Box::new(move |state| arrive(&heard, state, |w| w.heard = true))
+        Box::new(|state: &mut State| arrive(state, |w| w.heard = true))
     });
     if !spawned {
-        arrive(wait, state, |w| w.heard = true);
+        arrive(state, |w| w.heard = true);
     }
 }
 
 /// Mark what arrived, then end once everything has.
-fn arrive(wait: &Mutex<Wait>, state: &mut State, mark: impl FnOnce(&mut Wait)) {
-    let end = {
-        let mut w = lock(wait);
-        mark(&mut w);
-        if w.faded && w.told && w.heard { w.end.take() } else { None }
-    };
-    if let Some(end) = end {
-        end(state);
+fn arrive(state: &mut State, mark: impl FnOnce(&mut Wait)) {
+    if let Some(w) = &mut state.leaving {
+        mark(w);
+    }
+    if let Some(w) = state.leaving.take_if(|w| w.faded && w.told && w.heard) {
+        (w.end)(state);
     }
 }
 
@@ -1212,7 +1194,7 @@ pub fn quit(state: &mut State) {
         log::info!("session end: quitting gives up the power action under way");
         withdraw_prompts(state, true);
     }
-    // A Turn Off fading out would still run its command at the black or on a repeat SIGINT.
+    // The black of a Turn Off fading out would end the wait for a screenshot file under way.
     crate::sessionfade::drop_out_action(state);
     fade_out(state, true, true, SAVE_SHOTS, Box::new(stop));
 }
@@ -4101,20 +4083,20 @@ mod tests {
         for marks in [[faded, told, heard], [told, heard, faded], [heard, faded, told]] {
             let ends = Arc::new(AtomicUsize::new(0));
             let counted = Arc::clone(&ends);
-            let wait = Mutex::new(Wait {
+            h.state.leaving = Some(Wait {
                 faded: false,
                 told: false,
                 heard: false,
-                end: Some(Box::new(move |_| {
+                end: Box::new(move |_| {
                     counted.fetch_add(1, Ordering::Relaxed);
-                })),
+                }),
             });
-            arrive(&wait, &mut h.state, marks[0]);
-            arrive(&wait, &mut h.state, marks[1]);
+            arrive(&mut h.state, marks[0]);
+            arrive(&mut h.state, marks[1]);
             assert_eq!(ends.load(Ordering::Relaxed), 0, "two of the three arrived");
-            arrive(&wait, &mut h.state, marks[2]);
+            arrive(&mut h.state, marks[2]);
             assert_eq!(ends.load(Ordering::Relaxed), 1, "all three arrived");
-            arrive(&wait, &mut h.state, told);
+            arrive(&mut h.state, told);
             assert_eq!(ends.load(Ordering::Relaxed), 1, "the timer's late answer ends nothing");
         }
     }
