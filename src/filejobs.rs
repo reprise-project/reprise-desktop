@@ -44,9 +44,8 @@ impl What {
         match self {
             What::Put(op) => op.failure_title(),
             What::Delete | What::Empty => reprisekit::kit_tr!("error-deleting"),
-            What::Zip | What::AddToZip => reprisefs::compress::failure_title(),
+            What::Zip | What::AddToZip | What::ZipPassword => reprisefs::compress::failure_title(),
             What::Extract => reprisefs::extract::failure_title(),
-            What::ZipPassword => reprisefs::compress::failure_title(),
             What::Undo => tr!("dlg-job-undo"),
             What::Rotate => tr!("dlg-job-rotate-failed"),
             What::NewShortcut => tr!("dlg-job-new-shortcut"),
@@ -170,17 +169,20 @@ impl State {
         self.file_job(What::Put(op), args, landings, moving);
     }
 
-    /// `erase`: Shift+Delete.
-    pub(crate) fn delete_files(&mut self, paths: Vec<PathBuf>, erase: bool) {
+    /// Without a path there is no job.
+    fn paths_job(&mut self, what: What, flags: &[&str], paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
-        let mut args = vec![OsString::from("--delete")];
-        if erase {
-            args.push("--erase".into());
-        }
-        args.extend(paths.into_iter().map(OsString::from));
-        self.file_job(What::Delete, args, Vec::new(), Vec::new());
+        let paths = paths.into_iter().map(OsString::from);
+        let args = flags.iter().map(OsString::from).chain(paths).collect();
+        self.file_job(what, args, Vec::new(), Vec::new());
+    }
+
+    /// `erase`: Shift+Delete.
+    pub(crate) fn delete_files(&mut self, paths: Vec<PathBuf>, erase: bool) {
+        let flags = if erase { &["--delete", "--erase"][..] } else { &["--delete"] };
+        self.paths_job(What::Delete, flags, paths);
     }
 
     pub(crate) fn delete_job_window(&self, w: crate::window::WindowId) -> bool {
@@ -211,36 +213,16 @@ impl State {
     }
 
     pub(crate) fn zip_files(&mut self, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        let args =
-            std::iter::once("--zip".into()).chain(paths.into_iter().map(OsString::from)).collect();
-        self.file_job(What::Zip, args, Vec::new(), Vec::new());
+        self.paths_job(What::Zip, &["--zip"], paths);
     }
 
     pub(crate) fn extract_files(&mut self, at: reprisefs::extract::ExtractAt, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        let args = ["--extract".into(), at.name().into()]
-            .into_iter()
-            .chain(paths.into_iter().map(OsString::from))
-            .collect();
-        self.file_job(What::Extract, args, Vec::new(), Vec::new());
+        self.paths_job(What::Extract, &["--extract", at.name()], paths);
     }
 
     /// `cw`: clockwise.
     pub(crate) fn rotate_files(&mut self, paths: Vec<PathBuf>, cw: bool) {
-        if paths.is_empty() {
-            return;
-        }
-        let args = ["--rotate", if cw { "cw" } else { "ccw" }]
-            .into_iter()
-            .map(OsString::from)
-            .chain(paths.into_iter().map(OsString::from))
-            .collect();
-        self.file_job(What::Rotate, args, Vec::new(), Vec::new());
+        self.paths_job(What::Rotate, &["--rotate", if cw { "cw" } else { "ccw" }], paths);
     }
 
     pub(crate) fn zip_password(
@@ -303,6 +285,7 @@ impl State {
         (self.filejobs.running()).any(|j| matches!(j.what, What::Undo | What::Rotate))
     }
 
+    /// Only New > Shortcut has a `cell`, where its launcher lands.
     fn file_job(
         &mut self,
         what: What,
