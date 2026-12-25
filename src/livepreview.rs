@@ -79,6 +79,8 @@ pub struct LivePreviews {
     drawn: Option<Instant>,
     /// Read from the renderer once ([`sheet_cap`]).
     sheet_cap: Option<i32>,
+    /// Windows a picture of went within [`LET_GO`].
+    let_go: Vec<WindowId>,
 }
 
 struct Thumb {
@@ -104,6 +106,8 @@ struct Sheet {
     pages: Vec<Target>,
 }
 
+/// How long a hidden window stays awake after its picture goes, as the next view may show it.
+pub(crate) const LET_GO: Duration = Duration::from_secs(1);
 /// Device pixels left clear, so a filtered draw of one cell never samples its neighbour.
 const SHEET_GAP: i32 = 2;
 /// The widest and tallest a page grows, unless the renderer's `GL_MAX_TEXTURE_SIZE` is smaller.
@@ -187,6 +191,11 @@ impl LivePreviews {
     pub fn shows(&self, w: WindowId) -> bool {
         self.thumbs.iter().any(|t| t.window == w)
     }
+
+    /// Shown, or let go within [`LET_GO`].
+    pub fn keeps_awake(&self, w: WindowId) -> bool {
+        self.shows(w) || self.let_go.contains(&w)
+    }
 }
 
 impl State {
@@ -258,30 +267,12 @@ impl State {
     /// is dropped after.
     pub fn place_thumbs(
         &mut self,
-        old: Vec<Option<ThumbId>>,
+        mut old: Vec<Option<ThumbId>>,
         parent: TreeId,
         cells: &[Option<(WindowId, Rect)>],
         scale: i32,
         framing: Framing,
     ) -> Vec<Option<ThumbId>> {
-        let (thumbs, unused) = self.place_thumbs_keeping(old, parent, cells, scale, framing);
-        for id in unused {
-            self.thumb_drop(id);
-        }
-        thumbs
-    }
-
-    /// [`State::place_thumbs`] that returns what no cell kept, for a host placing several sets
-    /// whose windows may move between them.
-    pub fn place_thumbs_keeping(
-        &mut self,
-        old: Vec<Option<ThumbId>>,
-        parent: TreeId,
-        cells: &[Option<(WindowId, Rect)>],
-        scale: i32,
-        framing: Framing,
-    ) -> (Vec<Option<ThumbId>>, Vec<ThumbId>) {
-        let mut old = old;
         let mut thumbs = Vec::with_capacity(cells.len());
         let mut wants = Vec::new();
         for (i, &cell) in cells.iter().enumerate() {
@@ -304,7 +295,10 @@ impl State {
                 thumbs[i] = id;
             }
         }
-        (thumbs, old.into_iter().flatten().collect())
+        for id in old.into_iter().flatten() {
+            self.thumb_drop(id);
+        }
+        thumbs
     }
 
     /// Draws the first picture now, `px` in device pixels. None when the window has nothing to
@@ -366,9 +360,17 @@ impl State {
         if t.sheet.is_some() {
             self.sheet_forget_unused();
         }
-        if self.mark_suspended(t.window) {
-            self.send_configure(t.window);
+        let let_go = &mut self.live_previews.let_go;
+        if let_go.is_empty() {
+            crate::timers::once(&self.handle, LET_GO, |state| {
+                for w in std::mem::take(&mut state.live_previews.let_go) {
+                    if state.mark_suspended(w) {
+                        state.send_configure(w);
+                    }
+                }
+            });
         }
+        let_go.push(t.window);
     }
 
     pub fn thumb_shows(
@@ -948,6 +950,31 @@ mod tests {
                 assert!(x + cell.0 <= w && y + cell.1 <= h, "cell at ({x}, {y}) on its page");
             }
         }
+    }
+
+    #[test]
+    fn a_minimized_window_is_suspended_only_once_no_view_showed_it_for_the_wait() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "one", 300, 200);
+        h.state.set_minimized(a.id, true);
+        h.state.open_overview();
+        h.roundtrip(&mut c);
+        assert!(!c.heard_suspended(a), "its picture wakes it");
+        let heard = c.side.shells[a.shell].suspended.len();
+        let wait = LET_GO.as_millis() as u64;
+        h.state.close_overview();
+        h.run_for(wait / 2);
+        h.state.mark_all_suspended();
+        h.state.open_overview();
+        h.run_for(wait);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.shells[a.shell].suspended.len(), heard, "shown again in time");
+        h.state.close_overview();
+        h.run_for(wait);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.shells[a.shell].suspended[heard..], [true]);
     }
 
     #[test]

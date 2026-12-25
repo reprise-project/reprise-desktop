@@ -2093,8 +2093,8 @@ fn state_faults(h: &crate::harness::Harness, w: super::WindowId) -> Vec<&'static
         (max != win.maximized, "the client hears maximized as it is"),
         (full != win.fullscreen, "the client hears fullscreen as it is"),
         (
-            suspended != (s.minimized_along_chain(w) && !s.live_previews.shows(w)),
-            "the client hears a hidden window no live picture shows as suspended",
+            suspended != (s.minimized_along_chain(w) && !s.live_previews.keeps_awake(w)),
+            "the client hears a hidden window no live picture keeps awake as suspended",
         ),
         (
             s.minimized_along_chain(w) == s.scene.enabled(win.tree),

@@ -272,10 +272,7 @@ impl State {
         if !matches!(hit, Hit::Notification) && !press_at.edit_menu {
             crate::notifyview::blur(self);
         }
-        // A task button brings its window up after the press takes its preview panel down: the
-        // panel's pictures go once the taskbar is done with it.
         if let Hit::Taskbar { bar, hit: TaskbarHit::Task(i) } = hit {
-            crate::taskpreview::hold(self);
             crate::taskpreview::pressed(self, bar, i);
         }
         // The press then goes on to what it landed on.
@@ -411,10 +408,6 @@ impl State {
                 if !crate::autohideview::line_pressed(self, bar) {
                     let shift = mods & keys::MOD_SHIFT != 0;
                     self.taskbar_press(bar, hit, button, at, shift, closed);
-                }
-                // A held button does so when its press ends or is cancelled.
-                if !matches!(self.interaction, Interaction::TaskPress { .. }) {
-                    crate::taskpreview::release(self);
                 }
             }
             // A program row or a Start menu row of the file may be dragged, so it acts on the

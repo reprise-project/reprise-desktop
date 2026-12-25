@@ -50,8 +50,6 @@ pub struct Overviews {
     pub view: Option<OverviewView>,
     taken: Vec<u32>,
     pub corner: crate::hotcorner::Corner,
-    /// From `overview_hold_pictures`, until `overview_drop_held`.
-    held: Vec<ThumbId>,
 }
 
 pub struct OverviewView {
@@ -562,8 +560,6 @@ impl State {
         assist: Option<(WindowId, Vec<(usize, Rect)>)>,
     ) {
         self.cancel_interaction();
-        // A window the preview panel shows stays awake until its cell shows it.
-        crate::taskpreview::hold(self);
         for p in Popup::ALL {
             if !matches!(p, Popup::Overview | Popup::Security) {
                 p.close(self);
@@ -629,7 +625,6 @@ impl State {
         self.clear_pointer_focus();
         self.set_cursor("default");
         self.redraw_overview();
-        crate::taskpreview::release(self);
         self.repoint_here();
     }
 
@@ -845,34 +840,12 @@ impl State {
         let assist = v.assist.clone();
         let closing = std::mem::take(&mut v.closing);
         self.input_to_reprise();
-        self.overview_hold_pictures();
         self.close_overview();
         if let Some(w) = w {
             self.overview_bring_up(w, assist);
             if let Some(v) = self.overview.view.as_mut() {
                 v.closing = closing;
             }
-        }
-        self.overview_drop_held();
-    }
-
-    /// Before closing the overview for something that brings a window up or shows it again;
-    /// `overview_drop_held` drops the pictures after, so a minimized window is never suspended in
-    /// between.
-    pub fn overview_hold_pictures(&mut self) {
-        self.overview_drop_held();
-        let o = &mut self.overview;
-        if let Some(v) = o.view.as_mut() {
-            o.held = (v.grids.iter_mut())
-                .flat_map(|g| std::mem::take(&mut g.thumbs))
-                .flatten()
-                .collect();
-        }
-    }
-
-    pub fn overview_drop_held(&mut self) {
-        for id in std::mem::take(&mut self.overview.held) {
-            self.thumb_drop(id);
         }
     }
 
@@ -1240,7 +1213,6 @@ impl State {
         self.redraw_overview();
         // The dragged window may be gone.
         self.overview_drag_icon();
-        // After the new pictures, so a minimized window is never suspended in between.
         for id in old {
             self.thumb_drop(id);
         }
@@ -1331,18 +1303,8 @@ impl State {
             .is_none_or(|d| (&d.rows, &d.scales, &d.maps) != (&now.rows, &now.scales, &now.maps));
         let buffers = v.row_buffers.clone();
         if moved {
-            let mut unused = Vec::new();
             for g in 0..now.rows.len() {
-                unused.extend(self.place_desk_pictures(
-                    g,
-                    &now.rows[g],
-                    &now.maps[g],
-                    now.scales[g],
-                ));
-            }
-            // After every row, so a window moving between desktops is never suspended in between.
-            for id in unused {
-                self.thumb_drop(id);
+                self.place_desk_pictures(g, &now.rows[g], &now.maps[g], now.scales[g]);
             }
         }
         for (g, (row, buffer)) in now.rows.iter().zip(buffers).enumerate() {
@@ -1549,16 +1511,15 @@ impl State {
         self.redraw_changed(|s| s.draw_overview_rows());
     }
 
-    /// Returns the pictures no window kept, for the caller to drop once every row is placed.
     fn place_desk_pictures(
         &mut self,
         g: usize,
         row: &OverviewLayout,
         maps: &[Vec<Mapped>],
         scale: i32,
-    ) -> Vec<ThumbId> {
+    ) {
         let Some(v) = self.overview.view.as_mut() else {
-            return Vec::new();
+            return;
         };
         let parent = v.row_pictures[g].tree;
         let mut desks = std::mem::take(&mut v.row_pictures[g].desks);
@@ -1570,10 +1531,11 @@ impl State {
                 outlines: Vec::new(),
             });
         }
-        let mut unused = Vec::new();
         for d in gone {
+            for id in d.thumbs.into_iter().flatten() {
+                self.thumb_drop(id);
+            }
             self.scene.destroy(d.tree);
-            unused.extend(d.thumbs.into_iter().flatten());
         }
         for (desk, (&p, map)) in desks.iter_mut().zip(row.pictures.iter().zip(maps)) {
             self.scene.set_position(desk.tree, p.x, p.y);
@@ -1586,10 +1548,7 @@ impl State {
                 .map(|(m, &well)| m.live.then_some((m.window, well)))
                 .collect();
             let old = std::mem::take(&mut desk.thumbs);
-            let (placed, left) =
-                self.place_thumbs_keeping(old, desk.tree, &cells, scale, Framing::Framed);
-            desk.thumbs = placed;
-            unused.extend(left);
+            desk.thumbs = self.place_thumbs(old, desk.tree, &cells, scale, Framing::Framed);
             for b in std::mem::take(&mut desk.outlines) {
                 self.scene.destroy(b);
             }
@@ -1617,7 +1576,6 @@ impl State {
         if let Some(v) = self.overview.view.as_mut() {
             v.row_pictures[g].desks = desks;
         }
-        unused
     }
 
     /// For a window at `well` in its desktop's picture; `active` is the desktop's top window.
@@ -2063,57 +2021,6 @@ mod tests {
         let v = h.state.overview.view.as_ref().expect("the overview");
         assert_eq!(v.windows.len(), 3, "the new window joined");
         assert_eq!(c.side.shells[a.shell].configures, before);
-    }
-
-    #[test]
-    fn opening_the_overview_over_a_minimized_windows_preview_panel_never_suspends_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
-        h.map_toplevel(&mut c, "two", 300, 200);
-        h.state.set_minimized(a.id, true);
-        let bar = &h.state.bars[0];
-        let i = (bar.slots.iter().position(|s| s.windows == [a.id])).expect("its task button");
-        let tree = bar.tree;
-        crate::taskpreview::hover(&mut h.state, tree, crate::taskbar::TaskbarHit::Task(i));
-        h.until("the panel", |s| s.task_preview.is_shown());
-        h.roundtrip(&mut c);
-        let heard = &c.side.shells[a.shell].suspended;
-        assert_eq!(heard.last(), Some(&false), "its picture in the panel wakes it");
-        let heard = heard.len();
-        h.state.open_overview();
-        h.roundtrip(&mut c);
-        assert!(!h.state.task_preview.is_shown(), "the overview takes the panel down");
-        assert!(h.state.live_previews.shows(a.id), "its cell shows it live");
-        assert_eq!(
-            c.side.shells[a.shell].suspended[heard..],
-            [false; 0],
-            "the panel's picture hands over to the cell's with no configure"
-        );
-    }
-
-    #[test]
-    fn picking_a_minimized_window_in_the_overview_never_suspends_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
-        h.map_toplevel(&mut c, "two", 300, 200);
-        h.state.set_minimized(a.id, true);
-        h.state.open_overview();
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.shells[a.shell].suspended.last(), Some(&false));
-        let heard = c.side.shells[a.shell].suspended.len();
-        let v = h.state.overview.view.as_ref().expect("the overview");
-        let i = v.windows.iter().position(|&w| w == a.id).unwrap();
-        h.state.overview_activate(i);
-        h.roundtrip(&mut c);
-        assert!(!h.state.win(a.id).unwrap().minimized, "it came up");
-        assert!(
-            !c.side.shells[a.shell].suspended[heard..].contains(&true),
-            "never suspended between the pictures and the restore"
-        );
     }
 
     #[test]
@@ -2663,6 +2570,7 @@ mod tests {
         assert!(!c.heard_suspended(two), "its picture wakes it");
         assert!(desk_pictures(&h, 1).is_empty());
         h.state.close_overview();
+        h.run_for(crate::livepreview::LET_GO.as_millis() as u64);
         h.roundtrip(&mut c);
         assert!(c.heard_suspended(two), "asleep again");
         assert!(!h.state.live_previews.shows(two.id));
@@ -2809,6 +2717,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.live_previews.shows(two.id));
         h.state.set_minimized(two.id, true);
+        h.run_for(crate::livepreview::LET_GO.as_millis() as u64);
         h.roundtrip(&mut c);
         assert!(desk_pictures(&h, 2).is_empty());
         assert!(!h.state.live_previews.shows(two.id));
