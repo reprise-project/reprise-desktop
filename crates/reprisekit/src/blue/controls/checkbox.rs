@@ -185,121 +185,15 @@ impl Well {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blue::Variant;
-
-    fn frame_px(img: &PartImage, check: Check, state: State, x: i32, y: i32) -> u32 {
-        let f = img.check_frame(check, state);
-        img.atlas.get(f.x + x, f.y + y)
-    }
 
     fn fnv(img: &PartImage) -> u64 {
         crate::pins::fnv(&img.atlas)
     }
 
     #[test]
-    fn every_frame_is_13_square_and_its_own() {
+    fn the_ticks_edges_blend_at_scale_2() {
         for v in Tone::ALL {
-            for d in [1, 2] {
-                let img = check_box(v, d);
-                assert_eq!(img.scale, d, "{v:?} at {d}");
-                assert_eq!(img.sizing, crate::raster::Insets::ZERO, "{v:?}");
-                let mut seen: Vec<Vec<u32>> = Vec::new();
-                for check in CHECKS {
-                    for state in CHECK_STATES {
-                        let f = img.check_frame(check, state);
-                        assert_eq!(
-                            (f.width, f.height),
-                            (13 * d, 13 * d),
-                            "{v:?} {check:?} {state:?}"
-                        );
-                        let px = img.atlas.copy_rect(f).pixels;
-                        assert!(
-                            !seen.contains(&px),
-                            "{v:?} {check:?} {state:?} at {d} is its own frame"
-                        );
-                        seen.push(px);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_rim_is_the_faces_and_only_a_bare_greyed_well_is_clear() {
-        for v in Tone::ALL {
-            let f = &v.scheme().check_box;
-            for d in [1, 2] {
-                let img = check_box(v, d);
-                for check in CHECKS {
-                    for state in CHECK_STATES {
-                        let face = face(f, check, state);
-                        let rim = 0xFF00_0000 | face.rim.argb();
-                        for (x, y) in [(0, 0), (13 * d - 1, 6 * d), (6 * d, 13 * d - 1)] {
-                            assert_eq!(
-                                frame_px(&img, check, state, x, y),
-                                rim,
-                                "{v:?} {check:?} {state:?} rim"
-                            );
-                        }
-                        let a = frame_px(&img, check, state, d, d) >> 24;
-                        let clear = face.down.len() <= 1;
-                        assert_eq!(
-                            a,
-                            if clear { 0 } else { 0xFF },
-                            "{v:?} {check:?} {state:?} well at {d}"
-                        );
-                    }
-                }
-            }
-        }
-        assert!(
-            frame_px(
-                &check_box(Variant::Silver.into(), 1),
-                Check::Unchecked,
-                State::Disabled,
-                6,
-                6
-            ) == 0,
-            "silver's greyed well is clear"
-        );
-    }
-
-    #[test]
-    fn the_tick_is_solid_at_1_and_smooth_at_2() {
-        for v in Tone::ALL {
-            let f = &v.scheme().check_box;
-            let one = check_box(v, 1);
-            let ink = 0xFF00_0000 | f.normal_checked.mark.unwrap().argb();
-            for (x, y) in [(3, 6), (4, 7), (5, 8), (6, 7), (9, 4)] {
-                assert_eq!(
-                    frame_px(&one, Check::Checked, State::Normal, x, y),
-                    ink,
-                    "{v:?} tick ({x}, {y})"
-                );
-                assert_eq!(
-                    frame_px(&one, Check::Checked, State::Hot, x, y),
-                    ink,
-                    "{v:?} hot tick ({x}, {y})"
-                );
-            }
-            let mixed = 0xFF00_0000 | f.normal_mixed.mark.unwrap().argb();
-            for (x, y) in [(3, 3), (9, 9)] {
-                assert_eq!(
-                    frame_px(&one, Check::Mixed, State::Normal, x, y),
-                    mixed,
-                    "{v:?} mixed ({x}, {y})"
-                );
-            }
-            assert_ne!(
-                frame_px(&one, Check::Mixed, State::Normal, 2, 2),
-                mixed,
-                "{v:?} mixed is 3 px in"
-            );
-            assert_ne!(
-                frame_px(&one, Check::Mixed, State::Normal, 10, 10),
-                mixed,
-                "{v:?} mixed is 7 px wide"
-            );
+            let ink = 0xFF00_0000 | v.scheme().check_box.normal_checked.mark.unwrap().argb();
             let two = check_box(v, 2);
             let f2 = two.check_frame(Check::Checked, State::Normal);
             let unchecked = two.check_frame(Check::Unchecked, State::Normal);

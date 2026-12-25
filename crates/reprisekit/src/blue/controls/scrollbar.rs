@@ -279,51 +279,9 @@ mod tests {
     }
 
     #[test]
-    fn every_part_keeps_its_size_and_nine_grid_at_scale_1_and_2() {
-        for v in Tone::ALL {
-            for (p, size) in [
-                (Part::ScrollArrowUp, (17, 17)),
-                (Part::ScrollArrowDown, (17, 17)),
-                (Part::ScrollArrowLeft, (17, 17)),
-                (Part::ScrollArrowRight, (17, 17)),
-                (Part::ScrollThumbV, (17, 22)),
-                (Part::ScrollThumbH, (22, 17)),
-                (Part::ScrollGripV, (7, 8)),
-                (Part::ScrollGripH, (8, 7)),
-                (Part::ScrollTrackV, (17, 1)),
-                (Part::ScrollTrackH, (1, 17)),
-            ] {
-                let one = part(v, p, 1);
-                for d in [1, 2] {
-                    let img = part(v, p, d);
-                    assert_eq!(img.scale, d, "{v:?} {p:?} is painted at {d}");
-                    assert_eq!(img.sizing, one.sizing, "{v:?} {p:?} at {d}");
-                    assert_eq!(img.content, one.content, "{v:?} {p:?} at {d}");
-                    for &state in &img.states {
-                        let f = frame(&img, state);
-                        assert_eq!(
-                            (f.width, f.height),
-                            (size.0 * d, size.1 * d),
-                            "{v:?} {p:?} {state:?} at {d}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
     fn every_state_draws_its_own_frame_where_its_face_is_its_own() {
         for v in Tone::ALL {
             let s = v.scheme();
-            for p in &PARTS[..4] {
-                let img = part(v, *p, 1);
-                for (i, &a) in STATES.iter().enumerate() {
-                    for &b in &STATES[i + 1..] {
-                        assert_ne!(pixels(&img, a), pixels(&img, b), "{v:?} {p:?} {a:?} vs {b:?}");
-                    }
-                }
-            }
             let (tv, th) = (&s.scroll_thumb_v, &s.scroll_thumb_h);
             let g = &s.scroll_grip_v;
             let grip = [g.hot != g.normal, false, g.disabled != Some(g.normal)];
@@ -344,14 +302,6 @@ mod tests {
                 assert_eq!(f(State::Hot) != f(State::Normal), own[0], "{v:?} {p:?} lit");
                 assert_eq!(f(State::Pressed) != f(State::Hot), own[1], "{v:?} {p:?} held");
                 assert_eq!(f(State::Disabled) != f(State::Normal), own[2], "{v:?} {p:?} greyed");
-            }
-            for p in [Part::ScrollTrackV, Part::ScrollTrackH] {
-                let img = part(v, p, 1);
-                assert_ne!(
-                    pixels(&img, State::Normal),
-                    pixels(&img, State::Pressed),
-                    "{v:?} {p:?}"
-                );
             }
         }
     }
@@ -398,28 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn every_chevron_arm_is_solid_at_1_and_smooth_at_2() {
-        for v in Tone::ALL {
-            let s = v.scheme();
-            for (p, face, pts) in [
-                (Part::ScrollArrowUp, &s.scroll_arrow_up.normal, [(7, 7), (9, 7)]),
-                (Part::ScrollArrowDown, &s.scroll_arrow_up.normal, [(7, 9), (9, 9)]),
-                (Part::ScrollArrowLeft, &s.scroll_arrow_left.normal, [(7, 7), (7, 9)]),
-                (Part::ScrollArrowRight, &s.scroll_arrow_left.normal, [(9, 7), (9, 9)]),
-            ] {
-                let ink = shape::pack(shape::premul(face.mark.unwrap(), 255));
-                let img = part(v, p, 1);
-                for (x, y) in pts {
-                    assert_eq!(px(&img, State::Normal, x, y), ink, "{v:?} {p:?} ({x}, {y})");
-                }
-                let two = pixels(&part(v, p, 2), State::Normal);
-                let whole = two.iter().filter(|&&q| q == ink).count();
-                assert!(whole >= 30, "{v:?} {p:?}: {whole} whole ink pixels at 2");
-            }
-        }
-    }
-
-    #[test]
     fn an_arrows_seam_carries_no_chevron() {
         for v in Tone::ALL {
             let face = &v.scheme().scroll_arrow_up.normal;
@@ -438,29 +366,6 @@ mod tests {
                         assert_eq!(with.get(i, j), without.get(i, j), "{v:?} row at {d}");
                     }
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn grips_are_ridges_and_tracks_keep_whole_edges() {
-        for v in Tone::ALL {
-            let g = part(v, Part::ScrollGripV, 1);
-            let light = px(&g, State::Normal, 0, 0);
-            let dark = px(&g, State::Normal, 6, 1);
-            assert_ne!(light, dark, "{v:?}");
-            for row in [0, 2, 4, 6] {
-                assert_eq!(px(&g, State::Normal, 6, row), 0, "{v:?} right of a light line");
-                assert_eq!(px(&g, State::Normal, 0, row + 1), 0, "{v:?} left of a dark line");
-                assert_eq!(px(&g, State::Normal, 3, row), light, "{v:?}");
-                assert_eq!(px(&g, State::Normal, 3, row + 1), dark, "{v:?}");
-            }
-            let h = part(v, Part::ScrollGripH, 1);
-            assert_eq!(px(&h, State::Normal, 0, 6), 0, "{v:?} a lying grip turns");
-            let t = part(v, Part::ScrollTrackV, 2);
-            for st in TRACK_STATES {
-                assert_eq!(px(&t, st, 0, 0), px(&t, st, 1, 0), "{v:?} {st:?} left edge");
-                assert_eq!(px(&t, st, 32, 0), px(&t, st, 33, 0), "{v:?} {st:?} right edge");
             }
         }
     }

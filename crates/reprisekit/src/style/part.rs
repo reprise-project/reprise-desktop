@@ -441,6 +441,13 @@ impl PartImage {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn frames(&self) -> Vec<(State, Canvas)> {
+        let nth = |i: usize| self.states[..i].iter().filter(|&&s| s == self.states[i]).count();
+        let frame = |i, s| self.atlas.copy_rect(self.frame_nth(s, nth(i)));
+        self.states.iter().enumerate().map(|(i, &s)| (s, frame(i, s))).collect()
+    }
+
     fn target_at(&self, r: Rect, s: i32) -> Rect {
         if !self.true_size {
             let m = self.outset;

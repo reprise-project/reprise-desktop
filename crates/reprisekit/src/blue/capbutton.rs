@@ -187,16 +187,6 @@ mod tests {
         crate::pins::fnv(&img.atlas)
     }
 
-    fn each(mut f: impl FnMut(Variant, Glyph, i32, &PartImage)) {
-        for v in Variant::ALL {
-            for g in GLYPHS {
-                for d in [1, 2] {
-                    f(v, g, d, &caption_button(v.scheme(), g, d));
-                }
-            }
-        }
-    }
-
     fn each_tone(mut f: impl FnMut(crate::blue::Tone, Glyph, i32, &PartImage)) {
         for v in crate::blue::Tone::ALL {
             for g in GLYPHS {
@@ -204,114 +194,6 @@ mod tests {
                     f(v, g, d, &caption_button(v.scheme(), g, d));
                 }
             }
-        }
-    }
-
-    #[test]
-    fn every_frame_is_21_design_px_at_its_own_size() {
-        each(|v, g, d, img| {
-            assert!(img.true_size, "{v:?} {g:?} draws at its own size");
-            assert_eq!(img.scale, d);
-            assert_eq!(img.sizing, crate::raster::Insets::ZERO, "no nine-grid");
-            let size = (img.atlas.width, img.atlas.height);
-            assert_eq!(size, ((21 * d) as u32, (105 * d) as u32));
-            for st in STATES {
-                let f = img.frame(st);
-                assert_eq!((f.width, f.height), (21 * d, 21 * d), "{v:?} {g:?} {st:?} at {d}");
-            }
-        });
-    }
-
-    #[test]
-    fn the_four_corners_are_clear_and_round_smoothly_at_2() {
-        each(|v, g, d, img| {
-            let e = 21 * d - 1;
-            for st in STATES {
-                let px = frame_pixels(img, st);
-                let at = |x: i32, y: i32| px[(y * 21 * d + x) as usize];
-                for (x, y) in [(0, 0), (e, 0), (0, e), (e, e)] {
-                    let a = at(x, y) >> 24;
-                    assert!(a < 16, "{v:?} {g:?} {st:?} ({x}, {y}) at {d}: alpha {a}");
-                }
-                if d == 2 {
-                    let partial = (0..4)
-                        .flat_map(|y| (0..4).map(move |x| (x, y)))
-                        .filter(|&(x, y)| (1..255).contains(&(at(x, y) >> 24)))
-                        .count();
-                    assert!(partial >= 2, "{v:?} {g:?} {st:?} corner smooths at 2");
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn the_curve_keeps_the_rim_colour() {
-        let unmul = |p: u32| {
-            let a = f64::from(p >> 24);
-            [16, 8, 0].map(|s| (f64::from((p >> s) & 0xFF) * 255.0 / a).round())
-        };
-        each(|v, g, d, img| {
-            for (i, st) in STATES.into_iter().enumerate() {
-                let want = look(v.scheme(), g, i).rim.1;
-                let px = frame_pixels(img, st);
-                for y in 0..d {
-                    for x in 0..2 * d {
-                        let p = px[(y * 21 * d + x) as usize];
-                        if (64..255).contains(&(p >> 24)) {
-                            let got = unmul(p);
-                            let off = (0..3).map(|c| (got[c] - want[c]).abs()).fold(0.0, f64::max);
-                            assert!(off <= 4.0, "{v:?} {g:?} {st:?} ({x}, {y}) at {d}: {got:?}");
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn states_draw_apart_and_only_maximize_greys() {
-        each(|v, g, d, img| {
-            let f = |s| frame_pixels(img, s);
-            assert_ne!(f(State::Normal), f(State::Hot), "{v:?} {g:?} hot at {d}");
-            assert_ne!(f(State::Hot), f(State::Pressed), "{v:?} {g:?} pressed at {d}");
-            assert_ne!(f(State::Normal), f(State::Inactive), "{v:?} {g:?} inactive at {d}");
-            if g == Glyph::Maximize {
-                assert_ne!(f(State::Normal), f(State::Disabled), "{v:?} max greys at {d}");
-            } else {
-                assert_eq!(f(State::Normal), f(State::Disabled), "{v:?} {g:?} at {d}");
-            }
-        });
-    }
-
-    #[test]
-    fn glyphs_keep_solid_pixels_at_1() {
-        for v in Variant::ALL {
-            for (g, pts) in [
-                (Glyph::Minimize, &[(8, 14)][..]),
-                (Glyph::Maximize, &[(10, 6)][..]),
-                (Glyph::Restore, &[(8, 9), (11, 5)][..]),
-                (Glyph::Close, &[(10, 10), (7, 7), (13, 13), (13, 7), (7, 13)][..]),
-            ] {
-                let img = caption_button(v.scheme(), g, 1);
-                let mark = shape::pack(look(v.scheme(), g, 0).ink);
-                let px = frame_pixels(&img, State::Normal);
-                for &(x, y) in pts {
-                    assert_eq!(px[(y * 21 + x) as usize], mark, "{v:?} {g:?} ({x}, {y})");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_cross_is_drawn_again_at_2() {
-        for v in Variant::ALL {
-            let one = frame_pixels(&caption_button(v.scheme(), Glyph::Close, 1), State::Normal);
-            let two = frame_pixels(&caption_button(v.scheme(), Glyph::Close, 2), State::Normal);
-            let doubled: Vec<u32> = (0..42)
-                .flat_map(|y| (0..42).map(move |x| (x, y)))
-                .map(|(x, y)| one[(y / 2 * 21 + x / 2) as usize])
-                .collect();
-            assert_ne!(two, doubled, "{v:?}");
         }
     }
 

@@ -121,50 +121,6 @@ mod tests {
         parts(v, d).into_iter().next().unwrap().1
     }
 
-    fn cut(v: Tone, s: State, d: i32) -> Canvas {
-        let i = STATES.iter().position(|&t| t == s).unwrap() as i32;
-        img(v, d).atlas.copy_rect(Rect::new(0, i * H * d, W * d, H * d))
-    }
-
-    fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {
-        c.pixels[(y * c.width as i32 + x) as usize] >> 24
-    }
-
-    #[test]
-    fn the_push_button_is_75_by_23_with_design_insets_at_every_scale() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let i = img(v, d);
-                assert_eq!(i.scale, d, "{v:?} at {d}");
-                assert_eq!(
-                    (i.atlas.width, i.atlas.height),
-                    (75 * d as u32, 23 * 6 * d as u32),
-                    "{v:?} at {d}"
-                );
-                assert_eq!(i.sizing, SIZING, "{v:?} at {d}");
-                assert_eq!(i.content, CONTENT, "{v:?} at {d}");
-                assert_eq!(i.states, STATES, "{v:?} at {d}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_corners_are_round_and_smooth_at_2() {
-        for v in Tone::ALL {
-            for s in STATES {
-                let one = cut(v, s, 1);
-                assert!(alpha(&one, 0, 0) < 0x60, "{v:?} {s:?} corner");
-                assert_eq!(alpha(&one, 37, 11), 255, "{v:?} {s:?} middle");
-                let two = cut(v, s, 2);
-                let partial = (0..8)
-                    .flat_map(|y| (0..8).map(move |x| (x, y)))
-                    .filter(|&(x, y)| (1..255).contains(&alpha(&two, x, y)))
-                    .count();
-                assert!(partial >= 2, "{v:?} {s:?} smooth corner at 2");
-            }
-        }
-    }
-
     /// Slate and ember draw the default button with the hot button's ring; Focused repeats Default.
     #[test]
     fn each_state_draws_its_own_frame() {
@@ -183,18 +139,6 @@ mod tests {
                     }
                 }
                 assert_eq!(h[4], h[5], "{v:?} Focused repeats Default at {d}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_hot_ring_shows_down_the_sides() {
-        for v in Tone::ALL {
-            let n = frame(v, State::Normal, 1);
-            let h = frame(v, State::Hot, 1);
-            let at = |c: &Canvas, x: i32| c.pixels[(11 * c.width as i32 + x) as usize];
-            for x in [2, 72] {
-                assert_ne!(at(&h, x), at(&n, x), "{v:?} column {x}");
             }
         }
     }

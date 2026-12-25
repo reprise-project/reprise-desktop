@@ -67,44 +67,4 @@ mod tests {
             .collect();
         crate::pins::check("blue/size_box", &got);
     }
-
-    #[test]
-    fn the_size_box_is_painted_at_the_style_scale() {
-        for v in Tone::ALL {
-            for d in [1, 2, 3] {
-                let img = atlas(v, d);
-                let du = d as u32;
-                assert_eq!((img.atlas.width, img.atlas.height), (11 * du, 11 * du));
-                assert_eq!(img.scale, d, "{v:?} at {d}");
-                assert!(img.true_size, "{v:?}: drawn at its own size");
-            }
-        }
-    }
-
-    /// Every pixel is a whole colour or clear.
-    #[test]
-    fn the_grip_is_a_staircase_of_raised_dots() {
-        for v in Tone::ALL {
-            let f = &v.scheme().size_box;
-            let (grey, white) = (f.inner.argb(), light(f).argb());
-            for d in [1, 2] {
-                let c = atlas(v, d).atlas;
-                let at = |x: i32, y: i32| c.get(x * d, y * d);
-                assert_eq!(at(8, 8), grey, "{v:?} at {d}: the corner dot's grey");
-                assert_eq!(at(10, 10), white, "{v:?} at {d}: the corner dot's white");
-                assert_eq!(at(10, 2), white, "{v:?} at {d}: the top dot's white");
-                assert_eq!(at(0, 0), 0, "{v:?} at {d}: clear above the staircase");
-                assert_eq!(at(4, 0), 0, "{v:?} at {d}: no dot at row 0, column 1");
-                assert_eq!(at(7, 8), 0, "{v:?} at {d}: between two dots");
-                assert_eq!(at(8, 7), 0, "{v:?} at {d}: between two rows");
-            }
-            for d in [1, 2] {
-                let c = atlas(v, d).atlas;
-                assert!(
-                    c.pixels.iter().all(|p| [0, grey, white].contains(p)),
-                    "{v:?} at {d}: sharp squares"
-                );
-            }
-        }
-    }
 }

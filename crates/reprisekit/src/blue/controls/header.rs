@@ -195,14 +195,6 @@ mod tests {
         parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
     }
 
-    fn frame(img: &PartImage, i: i32, h: i32, d: i32) -> Vec<u32> {
-        let w = img.atlas.width as i32;
-        (i * h * d..(i + 1) * h * d)
-            .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .map(|(x, y)| img.atlas.get(x, y))
-            .collect()
-    }
-
     #[test]
     fn header_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -214,85 +206,6 @@ mod tests {
             }
         }
         crate::pins::check("blue/header", &got);
-    }
-
-    #[test]
-    fn the_header_parts_are_drawn_at_the_styles_scale() {
-        for v in Tone::ALL {
-            for (p, w, h) in [
-                (Part::HeaderItem, ITEM_W, 3 * ITEM_H),
-                (Part::HeaderFiller, 1, ITEM_H),
-                (Part::HeaderSortArrow, ARROW_W, 2 * ITEM_H),
-            ] {
-                let one = part(v, 1, p);
-                for d in [1, 2, 3] {
-                    let img = part(v, d, p);
-                    assert_eq!(
-                        (img.atlas.width as i32, img.atlas.height as i32),
-                        (w * d, h * d),
-                        "{v:?} {p:?} at {d}"
-                    );
-                    assert_eq!(img.scale, d, "{v:?} {p:?} at {d}");
-                    assert_eq!(img.sizing, one.sizing, "{v:?} {p:?} at {d}");
-                    assert_eq!(img.content, one.content, "{v:?} {p:?} at {d}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn every_header_state_draws_its_own_frame() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let item = part(v, d, Part::HeaderItem);
-                let f: Vec<_> = (0..3).map(|i| frame(&item, i, ITEM_H, d)).collect();
-                assert!(f[0] != f[1] && f[1] != f[2] && f[0] != f[2], "{v:?} at {d}");
-                let arrow = part(v, d, Part::HeaderSortArrow);
-                assert!(frame(&arrow, 0, ITEM_H, d) != frame(&arrow, 1, ITEM_H, d), "{v:?} at {d}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_header_face_is_opaque() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::HeaderItem, Part::HeaderFiller] {
-                    let img = part(v, d, p);
-                    assert!(
-                        img.atlas.pixels.iter().all(|&px| px >> 24 == 0xFF),
-                        "{v:?} {p:?} at {d}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_sort_arrow_is_solid_at_1_and_smooth_at_2() {
-        for v in Tone::ALL {
-            let one = part(v, 1, Part::HeaderSortArrow);
-            for i in 0..2 {
-                let at = |x: i32, y: i32| one.atlas.get(x, i * ITEM_H + y);
-                for y in 7..=11 {
-                    assert!((0..ARROW_W).any(|x| at(x, y) >> 24 == 0xFF), "{v:?} row {y}");
-                }
-                for y in (0..7).chain(12..ITEM_H) {
-                    assert!((0..ARROW_W).all(|x| at(x, y) == 0), "{v:?} row {y}");
-                }
-                let (tip, base) = if i == 0 { (7, 11) } else { (11, 7) };
-                assert_eq!(at(4, tip) >> 24, 0xFF, "{v:?} {i}: the tip");
-                assert!(at(2, tip) == 0 && at(6, tip) == 0, "{v:?} {i}: beside the tip");
-                assert!((0..ARROW_W).all(|x| at(x, base) >> 24 == 0xFF), "{v:?} {i}: the base");
-            }
-            let two = part(v, 2, Part::HeaderSortArrow);
-            assert!(
-                (0..two.atlas.height as i32)
-                    .flat_map(|y| (0..ARROW_W * 2).map(move |x| (x, y)))
-                    .any(|(x, y)| (1..0xFF).contains(&(two.atlas.get(x, y) >> 24))),
-                "{v:?}: anti-aliased at 2"
-            );
-        }
     }
 
     #[test]

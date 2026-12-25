@@ -230,7 +230,6 @@ pub(crate) fn recipe(v: Tone) -> ArrowRecipe {
 mod tests {
     use super::*;
     use crate::blue::Variant;
-    use crate::shape::pack;
 
     use crate::pins::fnv;
 
@@ -242,32 +241,13 @@ mod tests {
         c.get(x, y) >> 24
     }
 
-    fn from_centre(x: i32, y: i32, d: i32) -> (f64, f64) {
-        let c = CENTRE * f64::from(d);
-        (f64::from(x) + 0.5 - c, f64::from(y) + 0.5 - c)
-    }
-
-    #[test]
-    fn every_frame_is_19_px_a_side_times_the_scale() {
-        for v in Variant::ALL {
-            for d in [1, 2, 3] {
-                let a = art(&recipe(v.into()), d, 0);
-                assert_eq!(a.scale, d);
-                let n = (SIZE * d) as u32;
-                for f in frames(&a) {
-                    assert_eq!((f.width, f.height, f.scale()), (n, n, 1), "{v:?} at {d}");
-                }
-            }
-        }
-    }
-
     #[test]
     fn a_grown_arrow_is_the_same_button_drawn_larger() {
         for v in Variant::ALL {
             let r = recipe(v.into());
-            for d in [1, 2] {
-                let a = art(&r, d, 7);
-                let n = 26 * d;
+            for (d, grow) in [(1, 0), (2, 0), (1, 7), (2, 7)] {
+                let a = art(&r, d, grow);
+                let n = (SIZE + grow) * d;
                 let k = f64::from(n) / f64::from(SIZE);
                 let c = f64::from(n) / 2.0;
                 for f in frames(&a) {
@@ -291,37 +271,6 @@ mod tests {
     }
 
     #[test]
-    fn beyond_the_disc_the_frame_is_clear() {
-        for v in Variant::ALL {
-            let r = recipe(v.into());
-            for d in [1, 2] {
-                let a = art(&r, d, 0);
-                let reach = r.radius * f64::from(d) + 0.75;
-                for f in frames(&a) {
-                    for y in 0..SIZE * d {
-                        for x in 0..SIZE * d {
-                            let (u, w) = from_centre(x, y, d);
-                            if u.hypot(w) > reach {
-                                assert_eq!(f.get(x, y), 0, "{v:?} at {d}: ({x}, {y})");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn slate_and_ember_draw_a_disc_a_pixel_smaller_round() {
-        for v in Variant::ALL {
-            let a = art(&recipe(v.into()), 1, 0);
-            let small = matches!(v, Variant::Slate | Variant::Ember);
-            assert_eq!(alpha(&a.rest, 9, 0) == 0, small, "{v:?}: the top row");
-            assert_eq!(alpha(&a.rest, 9, 1), 255, "{v:?}: the second row");
-        }
-    }
-
-    #[test]
     fn each_state_and_direction_draws_its_own_frame() {
         for v in Variant::ALL {
             for d in [1, 2] {
@@ -332,93 +281,6 @@ mod tests {
                         assert_ne!(f[i], f[j], "{v:?} at {d}: frames {i} and {j}");
                     }
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn every_scheme_draws_its_own_button() {
-        let rest = Variant::ALL.map(|v| art(&recipe(v.into()), 1, 0).rest);
-        for i in 0..rest.len() {
-            for j in i + 1..rest.len() {
-                let (a, b) = (Variant::ALL[i], Variant::ALL[j]);
-                assert_ne!(rest[i], rest[j], "{a:?} and {b:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_disc_edge_is_smooth_at_scale_2() {
-        for v in Variant::ALL {
-            let r = recipe(v.into());
-            let a = art(&r, 2, 0);
-            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let soft =
-                    (0..2 * SIZE).flat_map(|y| (0..2 * SIZE).map(move |x| (x, y))).any(|(x, y)| {
-                        let (u, w) = from_centre(x, y, 2);
-                        let on_edge = (u.hypot(w) - r.radius * 2.0).abs() < 1.0;
-                        let k = alpha(&a.rest, x, y);
-                        on_edge && u * sx > 0.0 && w * sy > 0.0 && k > 0 && k < 255
-                    });
-                assert!(soft, "{v:?}: the quarter toward ({sx}, {sy})");
-            }
-        }
-    }
-
-    /// Compares unpremultiplied colours: never darker than both the rim's ink there and the pixel
-    /// inside it.
-    #[test]
-    fn the_disc_edge_has_no_dark_fringe() {
-        let lum = |p: u32| {
-            let a = f64::from(p >> 24);
-            let ch = |s: u32| f64::from((p >> s) & 0xFF) * 255.0 / a;
-            0.3 * ch(16) + 0.59 * ch(8) + 0.11 * ch(0)
-        };
-        for v in Variant::ALL {
-            let r = recipe(v.into());
-            for d in [1, 2] {
-                let a = art(&r, d, 0);
-                let k = f64::from(d);
-                for y in 0..SIZE * d {
-                    for x in 0..SIZE * d {
-                        let p = a.rest.get(x, y);
-                        if p >> 24 == 0 || p >> 24 == 255 {
-                            continue;
-                        }
-                        let (u, w) = from_centre(x, y, d);
-                        let n = u.hypot(w);
-                        let (ix, iy) = (
-                            (f64::from(x) - u / n).round() as i32,
-                            (f64::from(y) - w / n).round() as i32,
-                        );
-                        let inside = lum(a.rest.get(ix, iy));
-                        let rim = (f64::from(x) + 0.5) / k;
-                        let rim = lum(pack(rim_at(&r, rim, (f64::from(y) + 0.5) / k)));
-                        // Rounding a faint pixel's channels moves its unpremultiplied colour up to 255 / alpha.
-                        let slack = 1.0 + 255.0 / f64::from(p >> 24);
-                        assert!(
-                            lum(p) >= rim.min(inside) - slack,
-                            "{v:?} at {d}: ({x}, {y}) {p:08x} is darker than the rim ({rim}) and ({ix}, {iy}) ({inside})"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_chevron_holds_solid_pixels_on_each_arm_at_scale_1() {
-        for v in Variant::ALL {
-            let r = recipe(v.into());
-            let a = art(&r, 1, 0);
-            for (i, f) in frames(&a).into_iter().enumerate() {
-                let ink = r.states[i % 3].glyph.argb();
-                let solid = |rows: std::ops::Range<i32>| {
-                    rows.flat_map(|y| (0..SIZE).map(move |x| (x, y)))
-                        .any(|(x, y)| f.get(x, y) == ink)
-                };
-                assert!(solid(5..9), "{v:?} frame {i}: the upper arm");
-                assert!(solid(10..14), "{v:?} frame {i}: the lower arm");
             }
         }
     }

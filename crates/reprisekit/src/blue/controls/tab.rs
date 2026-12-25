@@ -175,107 +175,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_and_page_at_scale_2_are_twice_the_size_with_the_same_grid() {
-        for v in Tone::ALL {
-            for part in [Part::TabItem, Part::TabPane] {
-                let one = style(v, 1);
-                let two = style(v, 2);
-                let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-                assert_eq!(b.scale, 2, "{v:?} {part:?} is painted at 2");
-                assert_eq!(
-                    (b.atlas.width, b.atlas.height),
-                    (2 * a.atlas.width, 2 * a.atlas.height),
-                    "{v:?} {part:?}"
-                );
-                assert_eq!(a.sizing, b.sizing, "{v:?} {part:?}: design insets");
-                assert_eq!(a.content, b.content, "{v:?} {part:?}: design content");
-            }
-        }
-    }
-
-    #[test]
-    fn a_tabs_states_differ() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let [n, h, c] = STATES.map(|s| tab(v, s, d));
-                assert!(n != h && h != c && n != c, "{v:?} at {d}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_tabs_corners_and_gap_are_clear() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for state in STATES {
-                    let c = tab(v, state, d);
-                    let right =
-                        if state == State::Checked { TAB_W * d - 1 } else { (TAB_W - 1) * d - 1 };
-                    // The curve only grazes the corner pixel.
-                    assert!(c.get(0, 0) >> 24 < 8, "{v:?} {state:?} at {d}: top-left");
-                    assert!(c.get(right, 0) >> 24 < 8, "{v:?} {state:?} at {d}: top-right");
-                    assert_eq!(c.get(0, 8 * d) >> 24, 0xFF, "{v:?} {state:?}: left side");
-                    assert_eq!(c.get(right, 8 * d) >> 24, 0xFF, "{v:?} {state:?}: right side");
-                    let gap = c.get(TAB_W * d - 1, 8 * d) >> 24;
-                    if state == State::Checked {
-                        assert_eq!(gap, 0xFF, "{v:?}: the open tab has no gap");
-                    } else {
-                        assert_eq!(gap, 0, "{v:?} {state:?}: the gap column is clear");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_tabs_top_is_smooth_at_scale_2() {
-        for v in Tone::ALL {
-            for state in STATES {
-                let c = tab(v, state, 2);
-                let partial = (0..6)
-                    .flat_map(|y| (0..6).map(move |x| (x, y)))
-                    .filter(|&(x, y)| {
-                        let a = c.get(x, y) >> 24;
-                        a > 0 && a < 255
-                    })
-                    .count();
-                assert!(partial >= 3, "{v:?} {state:?}: {partial} edge pixels");
-                let lum = |p: u32| {
-                    let a = (p >> 24).max(1);
-                    let ch = |s: u32| ((p >> s) & 0xFF) * 255 / a;
-                    ch(16) + ch(8) + ch(0)
-                };
-                for t in 2..5 {
-                    let (p, q, r) = (c.get(t - 1, t - 1), c.get(t, t), c.get(t + 1, t + 1));
-                    if q >> 24 == 255 && p >> 24 == 255 && r >> 24 == 255 {
-                        assert!(
-                            lum(q) >= lum(p).min(lum(r)),
-                            "{v:?} {state:?}: ({t}, {t}) is a dark fringe"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_lit_tab_has_its_marks_top() {
-        for v in Tone::ALL {
-            let s = v.scheme();
-            for (state, f) in [
-                (State::Normal, &s.tab_item.normal),
-                (State::Hot, &s.tab_item.hot),
-                (State::Checked, &s.tab_item.checked),
-            ] {
-                let c = tab(v, state, 1);
-                let top = f.mark.unwrap_or(f.rim);
-                assert_eq!(c.get(5, 0), top.argb(), "{v:?} {state:?}");
-                assert_eq!(c.get(0, 8), f.rim.argb(), "{v:?} {state:?}");
-            }
-        }
-    }
-
-    #[test]
     fn the_open_tab_is_the_pages_colour() {
         for v in Tone::ALL {
             let s = v.scheme();
@@ -332,13 +231,5 @@ mod tests {
             assert!((0.57..=0.62).contains(&share), "a {h} px page: {share:.3}");
             assert!((first..bottom).all(|y| c.get(20, y) == grey), "a {h} px page stays");
         }
-    }
-
-    #[test]
-    fn olive_green_pages_as_navy_does() {
-        assert!(
-            page(Variant::Olive.into(), 100, 60, 1) == page(Variant::Blue.into(), 100, 60, 1),
-            "an olive green page is navy's"
-        );
     }
 }

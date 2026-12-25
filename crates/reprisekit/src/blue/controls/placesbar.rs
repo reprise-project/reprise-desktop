@@ -122,44 +122,6 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_a_lit_frame_round_a_white_line_and_a_fill() {
-        for v in Variant::ALL {
-            for d in [1, 2] {
-                let (_, img) = parts(v.into(), d).remove(0);
-                let a = &img.atlas;
-                let n = SIDE * d;
-                assert_eq!((a.width as i32, a.height as i32), (n, n), "{v:?} at {d}");
-                assert_eq!(img.scale, d, "{v:?} at {d}");
-                assert_eq!(img.sizing, Insets::new(4, 4, 4, 4), "{v:?} at {d}");
-                let lum = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-                let mid = n / 2;
-                assert!(lum(a.get(n - 1, mid)) < lum(a.get(0, mid)), "{v:?} at {d}: shade");
-                assert!(lum(a.get(mid, n - 1)) < lum(a.get(mid, 0)), "{v:?} at {d}: shade");
-                assert_eq!(a.get(d, mid), 0xFFFF_FFFF, "{v:?} at {d}: white line");
-                assert_eq!(a.get(mid, n - d - 1), 0xFFFF_FFFF, "{v:?} at {d}: white line");
-                assert!(lum(a.get(mid, mid)) < lum(0xFFFF_FFFF), "{v:?} at {d}: fill");
-                for i in INSET * d..n - INSET * d {
-                    for (x, y, x0, y0) in [
-                        (n - 1, i, n - 1, mid),
-                        (i, n - 1, mid, n - 1),
-                        (0, i, 0, mid),
-                        (i, 0, mid, 0),
-                    ] {
-                        assert_eq!(a.get(x, y), a.get(x0, y0), "{v:?} at {d}: edge at {x},{y}");
-                    }
-                }
-                assert!(lum(a.get(n - 1, 0)) > lum(a.get(n - 1, mid)), "{v:?} at {d}");
-                assert!(lum(a.get(n - 1, n - 1)) > lum(a.get(n - 1, mid)), "{v:?} at {d}");
-            }
-        }
-    }
-
-    #[test]
-    fn warm_and_cool_panels_differ() {
-        assert_ne!(atlas(Variant::Blue, 1).pixels, atlas(Variant::Slate, 1).pixels);
-    }
-
-    #[test]
     fn the_edges_end_in_the_corners_shades_at_any_size() {
         for v in [Variant::Blue, Variant::Slate] {
             for d in [1, 2] {

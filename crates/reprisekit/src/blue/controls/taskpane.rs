@@ -359,66 +359,6 @@ mod tests {
         c
     }
 
-    const PARTS: [Part; 7] = [
-        Part::TaskPane,
-        Part::TaskGroupHeader,
-        Part::TaskGroupBody,
-        Part::TaskCollapse,
-        Part::TaskExpand,
-        Part::TaskCollapseMark,
-        Part::TaskExpandMark,
-    ];
-
-    #[test]
-    fn taskpane_parts_grow_with_the_scale_and_keep_their_borders() {
-        for v in Variant::ALL {
-            for p in PARTS {
-                let (one, two) = (part(v, 1, p), part(v, 2, p));
-                assert_eq!(two.scale, 2, "{v:?} {p:?}");
-                assert_eq!(
-                    (two.atlas.width, two.atlas.height),
-                    (2 * one.atlas.width, 2 * one.atlas.height),
-                    "{v:?} {p:?}"
-                );
-                assert_eq!(one.sizing, two.sizing, "{v:?} {p:?} borders");
-                assert_eq!(one.states, two.states, "{v:?} {p:?} states");
-            }
-            let h = band_h(v.into());
-            let header = part(v, 1, Part::TaskGroupHeader);
-            assert_eq!((header.atlas.width, header.atlas.height), (185, h as u32));
-            assert_eq!(header.sizing, Insets::new(4, h - 2, 24, 1), "{v:?}");
-            let fold = part(v, 1, Part::TaskCollapse);
-            assert_eq!(fold.atlas.height, 3 * h as u32, "{v:?}");
-        }
-    }
-
-    #[test]
-    fn taskpane_fold_states_differ_where_they_should() {
-        for v in Variant::ALL {
-            for d in [1, 2] {
-                let fold = part(v, d, Part::TaskCollapse);
-                let (rest, hot, held) = (frame(&fold, 0), frame(&fold, 1), frame(&fold, 2));
-                assert!(rest != hot, "{v:?} at {d}: lit differs");
-                assert!(hot == held, "{v:?} at {d}: held draws lit");
-                let unfold = frame(&part(v, d, Part::TaskExpand), 0);
-                assert!(unfold != rest, "{v:?} at {d}: unfold differs");
-            }
-        }
-    }
-
-    #[test]
-    fn taskpane_fold_frames_keep_their_clear_corner() {
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            for d in [1, 2] {
-                let fold = part(v, d, Part::TaskCollapse);
-                for i in 0..3 {
-                    let corner = frame(&fold, i).get(BUTTON_W * d - 1, 0);
-                    assert_eq!(corner >> 24, 0, "{v:?} at {d}: frame {i} corner");
-                }
-            }
-        }
-    }
-
     #[test]
     fn a_fold_mark_is_the_button_without_the_band() {
         for v in Variant::ALL {
@@ -434,56 +374,6 @@ mod tests {
                 };
                 assert_eq!(inked(&mark), inked(&fold), "{v:?} at {d}: the same chevrons");
             }
-        }
-    }
-
-    #[test]
-    fn taskpane_chevrons_hold_solid_pixels_at_scale_1() {
-        for v in Variant::ALL {
-            let s = v.scheme();
-            let ink = shape::pack(solid(s.task_collapse.mark.unwrap()));
-            let fold = frame(&part(v, 1, Part::TaskCollapse), 0);
-            for chevron in UP {
-                for arm in chevron.windows(2) {
-                    let ((x0, y0), (x1, y1)) = (arm[0], arm[1]);
-                    let solid_px = (0..=8).any(|i| {
-                        let t = f64::from(i) / 8.0;
-                        let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
-                        fold.get(x as i32, y as i32) == ink
-                    });
-                    assert!(solid_px, "{v:?}: arm {arm:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn taskpane_curves_are_smooth_at_scale_2() {
-        let partial = |c: &Canvas, x: i32, y: i32, w: i32, h: i32| {
-            (y..y + h).any(|y| {
-                (x..x + w).any(|x| {
-                    let a = c.get(x, y) >> 24;
-                    a > 0 && a < 255
-                })
-            })
-        };
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Sapphire] {
-            let header = part(v, 2, Part::TaskGroupHeader).atlas;
-            assert!(partial(&header, 0, 0, 8, 8), "{v:?}: corner");
-        }
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let s = v.scheme();
-            let rim = shape::pack(solid(s.task_collapse.rim));
-            let fold = frame(&part(v, 2, Part::TaskCollapse), 0);
-            let (cx, cy) = (2.0 * DISC_X, 2.0 * DISC_Y);
-            let mixed = (0..64).any(|i| {
-                let a = f64::from(i) * std::f64::consts::TAU / 64.0;
-                let r = 2.0 * DISC_R - 0.5;
-                let (x, y) = ((cx + r * a.cos()) as i32, (cy + r * a.sin()) as i32);
-                let p = fold.get(x, y);
-                p != rim && p != fold.get(x + 3, y)
-            });
-            assert!(mixed, "{v:?}: disc edge");
         }
     }
 

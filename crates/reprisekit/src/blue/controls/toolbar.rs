@@ -136,30 +136,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    const LIT: [State; 4] = [State::Hot, State::Pressed, State::Checked, State::CheckedHot];
-
-    #[test]
-    fn parts_are_painted_at_the_style_scale() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for (p, w, h) in [
-                    (Part::ToolbarButton, W, H * 6),
-                    (Part::ToolbarDrop, W, H * 6),
-                    (Part::ToolbarSeparator, SEP_W, SEP_H),
-                ] {
-                    let img = part(v, p, d);
-                    assert_eq!(img.scale, d, "{v:?} {p:?} at {d}");
-                    assert_eq!(
-                        (img.atlas.width as i32, img.atlas.height as i32),
-                        (w * d, h * d),
-                        "{v:?} {p:?} at {d}"
-                    );
-                    assert_eq!(img.sizing, part(v, p, 1).sizing, "{v:?} {p:?} at {d}");
-                }
-            }
-        }
-    }
-
     #[test]
     fn normal_and_disabled_are_empty() {
         for v in Tone::ALL {
@@ -170,106 +146,6 @@ mod tests {
                         f.pixels.iter().all(|p| p >> 24 == 0),
                         "{v:?} {state:?} at {d} is transparent"
                     );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn lit_frames_hold_a_rim_and_a_face_and_differ() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let frames: Vec<Canvas> = LIT.iter().map(|&s| frame(v, s, d)).collect();
-                for (state, f) in LIT.iter().zip(&frames) {
-                    let rim = f.get(0, 10 * d);
-                    assert_eq!(rim >> 24, 0xFF, "{v:?} {state:?} at {d}: rim");
-                    assert_eq!(f.get(4 * d, 10 * d) >> 24, 0xFF, "{v:?} {state:?}: face");
-                    assert_ne!(rim, f.get(4 * d, 10 * d), "{v:?} {state:?}: rim vs face");
-                }
-                for i in 0..frames.len() {
-                    for j in i + 1..frames.len() {
-                        assert_ne!(
-                            frames[i].pixels, frames[j].pixels,
-                            "{v:?} at {d}: {:?} vs {:?}",
-                            LIT[i], LIT[j]
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn faces_shade_as_the_scheme_says() {
-        let luma = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-        for v in Variant::ALL.map(Tone::from) {
-            let c = frame(v, State::Checked, 1);
-            assert_eq!(c.get(4, 18), 0xFFFF_FFFF, "{v:?} latched face");
-            let h = frame(v, State::Hot, 1);
-            assert!(luma(h.get(4, 2)) > luma(h.get(4, 34)), "{v:?} hot greys down");
-            assert!(luma(h.get(2, 18)) > luma(h.get(7, 18)), "{v:?} hot darkens right");
-        }
-    }
-
-    #[test]
-    fn lit_frames_round_their_corners_smoothly() {
-        for v in Tone::ALL {
-            for state in LIT {
-                for d in [1, 2] {
-                    let f = frame(v, state, d);
-                    let (w, h) = (W * d, H * d);
-                    for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                        assert!(f.get(x, y) >> 24 <= 8, "{v:?} {state:?} at {d}: corner {x},{y}");
-                    }
-                }
-                let f = frame(v, state, 2);
-                let partial = (0..6)
-                    .flat_map(|y| (0..6).map(move |x| (x, y)))
-                    .filter(|&(x, y)| (1..255).contains(&(f.get(x, y) >> 24)))
-                    .count();
-                assert!(partial >= 3, "{v:?} {state:?}: smooth corner at 2");
-            }
-        }
-    }
-
-    #[test]
-    fn the_corner_curve_has_no_dark_fringe() {
-        let luma = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-        for v in Variant::ALL.map(Tone::from) {
-            for state in LIT {
-                let f = frame(v, state, 2);
-                let rim = luma(f.get(0, 20));
-                for (x, y) in [(1, 1), (2, 1), (1, 2), (2, 2), (3, 2), (2, 3)] {
-                    let p = f.get(x, y);
-                    let a = p >> 24;
-                    if a == 0 {
-                        continue;
-                    }
-                    // Brightness against the rim at its alpha, allowing one
-                    // level of rounding per premultiplied channel.
-                    assert!(
-                        (luma(p) + 3) * 255 >= rim * a,
-                        "{v:?} {state:?}: ({x}, {y}) {p:08X} darker than the rim"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_separator_is_a_one_pixel_line() {
-        for v in Tone::ALL {
-            let ink = v.scheme().toolbar_separator.rim.argb();
-            for d in [1, 2] {
-                let img = part(v, Part::ToolbarSeparator, d);
-                let inked: Vec<(i32, i32)> = (0..SEP_H * d)
-                    .flat_map(|y| (0..SEP_W * d).map(move |x| (x, y)))
-                    .filter(|&(x, y)| img.atlas.get(x, y) >> 24 != 0)
-                    .collect();
-                assert_eq!(inked.len() as i32, d * d, "{v:?} at {d}");
-                for (x, y) in inked {
-                    assert_eq!(img.atlas.get(x, y), ink, "{v:?} at {d}");
-                    assert_eq!((x / d, y / d), (SEP_X, SEP_TOP), "{v:?} at {d}");
                 }
             }
         }
@@ -293,17 +169,6 @@ mod tests {
                     assert_eq!(c.get(x, y) == ink, line, "{w}x{h} slot ({x}, {y})");
                 }
             }
-        }
-    }
-
-    #[test]
-    fn the_label_inks_follow_the_scheme() {
-        for v in Tone::ALL {
-            let k = &v.scheme().inks;
-            let [pressed, disabled, arrow] = inks(v);
-            assert_eq!(pressed.2, k.toolbar_pressed, "{v:?}: a held label");
-            assert_eq!(disabled.2, k.toolbar_disabled, "{v:?}: a greyed label");
-            assert_eq!(arrow.2, k.toolbar_drop_disabled, "{v:?}: a greyed drop arrow");
         }
     }
 

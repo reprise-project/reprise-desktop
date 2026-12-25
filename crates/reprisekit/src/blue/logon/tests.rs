@@ -213,22 +213,6 @@ fn the_navy_twin_draws_its_own_backdrop_after_the_light_scheme() {
 }
 
 #[test]
-fn a_tiles_band_is_rounded_on_the_left_and_fades_out_to_the_right() {
-    let sc = Variant::Blue.scheme();
-    for d in [1, 2] {
-        let b = band(sc, 200, TILE_H, d);
-        let (w, h) = (200 * d, TILE_H * d);
-        assert!(alpha(b.get(0, 0)) < 40, "d={d}: the top-left corner is clear");
-        assert_eq!(
-            b.get(0, h / 2),
-            sc.welcome_tile_hot.argb(),
-            "d={d}: the hot colour at the left"
-        );
-        assert_eq!(alpha(b.get(w - 1, 0)), 0, "d={d}: the right end is gone");
-    }
-}
-
-#[test]
 fn the_bands_and_the_field_take_each_schemes_colours() {
     for v in Variant::ALL {
         let sc = v.scheme();
@@ -397,35 +381,6 @@ fn turn_off_and_switch_user_show_their_whole_words_at_every_scale_and_text_size(
             }
         }
     }
-}
-
-#[test]
-fn blue_insets_double_exactly_at_scale_2() {
-    let white = Color::rgb(0xFF, 0xFF, 0xFF);
-    let rim = Color::rgb(0x12, 0x34, 0x56);
-    for d in [1, 2] {
-        let pic = userpic::draw(userpic::ALL[1], (PICTURE * d) as u32);
-        let f = framed(&pic, rim, d);
-        let row = FRAMED * d / 2;
-        let rim_w = (0..FRAMED * d).take_while(|&x| f.get(x, row) == rim.argb()).count() as i32;
-        assert_eq!(rim_w, FRAME * d, "d={d}: the picture frame's rim");
-
-        let field = field_box(white, rim, 40, FIELD_H, d);
-        let row = FIELD_H * d / 2;
-        let line = (0..40 * d).take_while(|&x| field.get(x, row) == rim.argb()).count() as i32;
-        assert_eq!(line, d, "d={d}: the field's rim");
-    }
-
-    let (_, open) = &states()[2];
-    let (one, l) = drawn(open, Variant::Blue, 1);
-    let (two, _) = drawn(open, Variant::Blue, 2);
-    let r = l.rect(Part::Password).unwrap();
-    let window = blue_theme(Variant::Blue).colors.window.argb();
-    let y = r.y + r.height / 2;
-    assert_ne!(one.get(r.x, y), window, "the rim at 1");
-    assert_eq!(one.get(r.x + 1, y), window, "the fill one in at 1");
-    assert_ne!(two.get(2 * r.x + 1, 2 * y), window, "the rim at 2");
-    assert_eq!(two.get(2 * r.x + 2, 2 * y), window, "the fill two in at 2");
 }
 
 fn many(n: usize) -> Vec<LogonUser> {

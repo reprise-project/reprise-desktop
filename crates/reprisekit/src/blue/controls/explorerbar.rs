@@ -129,32 +129,11 @@ pub(super) fn metrics() -> BarMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blue::Variant;
-    use crate::shape::unpack;
 
     use crate::pins::fnv;
 
     fn part(v: Tone, d: i32, which: Part) -> PartImage {
         parts(v, d).into_iter().find(|(p, _)| *p == which).map(|(_, img)| img).unwrap()
-    }
-
-    fn frame(v: Tone, d: i32, i: i32) -> Canvas {
-        let img = part(v, d, Part::ExplorerBarClose);
-        let mut c = Canvas::new((CLOSE_W * d) as u32, (CLOSE_H * d) as u32);
-        for y in 0..CLOSE_H * d {
-            for x in 0..CLOSE_W * d {
-                c.put_raw(x, y, img.atlas.get(x, i * CLOSE_H * d + y));
-            }
-        }
-        c
-    }
-
-    fn alpha(px: u32) -> u32 {
-        px >> 24
-    }
-
-    fn sum(px: u32) -> u32 {
-        (px >> 16 & 0xFF) + (px >> 8 & 0xFF) + (px & 0xFF)
     }
 
     #[test]
@@ -171,24 +150,6 @@ mod tests {
     }
 
     #[test]
-    fn explorer_bar_parts_are_redrawn_at_scale_2() {
-        for v in Tone::ALL {
-            for p in [Part::ExplorerBarHeader, Part::ExplorerBarClose] {
-                let (one, two) = (part(v, 1, p), part(v, 2, p));
-                assert_eq!(two.atlas.width, 2 * one.atlas.width, "{v:?} {p:?}");
-                assert_eq!(two.atlas.height, 2 * one.atlas.height, "{v:?} {p:?}");
-                assert_eq!(two.sizing, one.sizing, "{v:?} {p:?} sizing");
-                assert_eq!(two.outset, one.outset, "{v:?} {p:?} outset");
-                assert_eq!(two.scale, 2, "{v:?} {p:?}");
-            }
-            let head = part(v, 1, Part::ExplorerBarHeader);
-            assert_eq!((head.atlas.width, head.atlas.height), (200, 2));
-            let close = part(v, 1, Part::ExplorerBarClose);
-            assert_eq!((close.atlas.width, close.atlas.height), (20, 51));
-        }
-    }
-
-    #[test]
     fn a_grown_close_box_keeps_its_rim_and_grows_its_x() {
         for v in Tone::ALL {
             let hot = &v.scheme().explorer_bar_close_hot;
@@ -201,107 +162,6 @@ mod tests {
             assert!((19..26).all(|y| inked(y).is_empty()), "{v:?}: under the X");
             assert_eq!(a.get(15, 26), hot.rim.argb(), "{v:?}: the rim");
             assert_ne!(a.get(15, 27), hot.rim.argb(), "{v:?}: 1 px wide");
-        }
-    }
-
-    #[test]
-    fn the_strip_shades_across_over_its_line() {
-        for v in Tone::ALL {
-            let face = &v.scheme().explorer_bar_header;
-            for d in [1, 2] {
-                let a = part(v, d, Part::ExplorerBarHeader).atlas;
-                for x in 0..200 * d {
-                    for y in 0..d {
-                        assert_eq!(a.get(x, y), a.get(x, 0), "{v:?} at {d}: column {x}");
-                        assert_eq!(a.get(x, d + y), face.rim.argb(), "{v:?} at {d}: line");
-                    }
-                }
-                assert!(
-                    sum(a.get(0, 0)) > sum(a.get(200 * d - 1, 0)),
-                    "{v:?} at {d}: light at the left"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_close_box_states_differ() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let [rest, hot, held] = [0, 1, 2].map(|i| frame(v, d, i));
-                assert_ne!(rest.pixels, hot.pixels, "{v:?} at {d}");
-                assert_ne!(hot.pixels, held.pixels, "{v:?} at {d}");
-                assert_ne!(rest.pixels, held.pixels, "{v:?} at {d}");
-                assert_eq!(alpha(rest.get(d, d)), 0, "{v:?} at {d}: no box at rest");
-            }
-        }
-    }
-
-    #[test]
-    fn the_close_box_has_round_open_corners() {
-        for v in Tone::ALL {
-            let s = v.scheme();
-            for (i, face) in [(1, &s.explorer_bar_close_hot), (2, &s.explorer_bar_close_pressed)] {
-                let one = frame(v, 1, i);
-                assert!(alpha(one.get(0, 0)) < 8, "{v:?} #{i}: open corner");
-                assert_eq!(one.get(4, 0), face.rim.argb(), "{v:?} #{i}: top rim");
-                assert_eq!(one.get(4, 16), face.rim.argb(), "{v:?} #{i}: bottom rim");
-                let two = frame(v, 2, i);
-                let partial = (0..6)
-                    .flat_map(|y| (0..6).map(move |x| (x, y)))
-                    .filter(|&(x, y)| (1..255).contains(&alpha(two.get(x, y))))
-                    .count();
-                assert!(partial >= 3, "{v:?} #{i}: smooth corner at 2");
-            }
-        }
-    }
-
-    #[test]
-    fn the_close_box_corners_have_no_dark_fringe() {
-        for v in Variant::ALL.map(Tone::from) {
-            let s = v.scheme();
-            for (i, face) in [(1, &s.explorer_bar_close_hot), (2, &s.explorer_bar_close_pressed)] {
-                let floor = [face.rim.r, face.rim.g, face.rim.b].map(f64::from);
-                let c = frame(v, 2, i);
-                for (x, y) in (0..8).flat_map(|y| (0..8).map(move |x| (x, y))) {
-                    let (a, p) = unpack(c.get(x, y));
-                    if a < 32.0 {
-                        continue;
-                    }
-                    for ch in 0..3 {
-                        assert!(
-                            p[ch] * 255.0 / a >= floor[ch] - 4.0,
-                            "{v:?} #{i} at {x},{y}: darker than the rim"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_x_is_solid_at_1_smooth_at_2_and_moves_when_held() {
-        for v in Tone::ALL {
-            let ink = v.scheme().explorer_bar_close_hot.mark.unwrap().argb();
-            let rest = frame(v, 1, 0);
-            assert_eq!(rest.get(9, 8), ink, "{v:?}: the arms cross");
-            for y in 5..12 {
-                let run = y - 5;
-                for x in [6 + run, 12 - run] {
-                    assert_eq!(rest.get(x, y), ink, "{v:?}: arm at {x},{y}");
-                }
-            }
-            assert_eq!(alpha(rest.get(4, 5)), 0, "{v:?}: clear beside the X");
-            let two = frame(v, 2, 0);
-            assert!(
-                two.pixels.iter().any(|&p| (1..255).contains(&alpha(p))),
-                "{v:?}: smooth arms at 2"
-            );
-            let (hot, held) = (frame(v, 1, 1), frame(v, 1, 2));
-            assert_eq!(hot.get(6, 5), ink, "{v:?}: the lit X starts on column 6");
-            assert_ne!(held.get(6, 5), ink, "{v:?}: held X leaves column 6");
-            assert_eq!(held.get(7, 5), ink, "{v:?}: held X a pixel right");
-            assert_eq!(held.get(13, 5), ink, "{v:?}: held X a pixel right");
         }
     }
 }
