@@ -662,6 +662,7 @@ impl State {
         if answers {
             self.close_answered_by(w);
         }
+        self.end_task_answered_by(w);
         let shown = here && !self.minimized_along_chain(w);
         if let Some(tree) = self.win(w).map(|x| x.tree) {
             self.scene.set_enabled(tree, shown);
