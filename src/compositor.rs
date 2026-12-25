@@ -952,7 +952,7 @@ impl State {
                 &saved.launches,
                 saved.start_browser_unpinned,
             ),
-            jump_pins: crate::jumppins::JumpPins::from_saved(&saved.jump_pins),
+            jump_pins: saved.jump_pins.clone(),
             jump_list_at: None,
             apps_watch: crate::appindex::AppIndexWatch::new(scan_owed),
             config_watch: Default::default(),

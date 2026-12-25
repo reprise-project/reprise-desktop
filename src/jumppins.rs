@@ -1,30 +1,14 @@
 //! The files pinned to programs' jump lists, by desktop file id, in the order they were pinned.
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// `pin` keeps out a name that is not UTF-8, which TOML cannot hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JumpPins(BTreeMap<String, Vec<PathBuf>>);
 
 impl JumpPins {
-    pub fn from_saved(saved: &BTreeMap<String, Vec<String>>) -> JumpPins {
-        let pins = (saved.iter())
-            .filter(|(_, files)| !files.is_empty())
-            .map(|(id, files)| (id.clone(), files.iter().map(PathBuf::from).collect()))
-            .collect();
-        JumpPins(pins)
-    }
-
-    /// What `state.toml` keeps; a file name that is not UTF-8 is never pinned.
-    pub fn saved(&self) -> BTreeMap<String, Vec<String>> {
-        (self.0.iter())
-            .map(|(id, files)| {
-                let files = files.iter().filter_map(|f| f.to_str().map(String::from));
-                (id.clone(), files.collect())
-            })
-            .collect()
-    }
-
     pub fn of(&self, id: &str) -> &[PathBuf] {
         self.0.get(id).map_or(&[], Vec::as_slice)
     }
@@ -90,12 +74,10 @@ mod tests {
         assert!(!p.pin("mail.desktop", Path::new("/a")), "pinned once");
         assert_eq!(p.of("mail.desktop"), [PathBuf::from("/a"), "/b".into()]);
         assert!(p.of("paint.desktop").is_empty());
-        let back = JumpPins::from_saved(&p.saved());
-        assert_eq!(back, p);
         assert!(p.unpin("mail.desktop", Path::new("/a")));
         assert!(!p.unpin("mail.desktop", Path::new("/a")));
         assert!(p.unpin("mail.desktop", Path::new("/b")));
-        assert!(p.saved().is_empty(), "no program with an empty list");
+        assert_eq!(p, JumpPins::default(), "no program with an empty list");
     }
 
     #[test]
