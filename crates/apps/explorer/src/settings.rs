@@ -9,8 +9,9 @@ use reprisekit::controls::shellview::{self, Field, Mode};
 use reprisekit::controls::{explorerbar, folderopts, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 /// The width Glass's navigation pane opens at, its divider left out.
 pub const NAV_W: i32 = 158;
@@ -72,10 +73,10 @@ pub struct Settings {
     /// The main window's client size in 100% px, grown by the text size at open.
     pub window: (i32, i32),
     /// In 100% px. Keyed by [`Field::name`], so windows that save different columns merge.
-    #[serde(deserialize_with = "widths_by_key")]
+    #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub columns: BTreeMap<String, i32>,
     /// By [`Field::name`], Name first; empty means the built-in order.
-    #[serde(deserialize_with = "keys_or_none")]
+    #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub order: Vec<String>,
     /// By [`Field::name`], sorted. Saved as a table, so windows that hide different columns merge.
     #[serde(serialize_with = "keys_as_table", deserialize_with = "table_keys")]
@@ -363,36 +364,19 @@ impl Settings {
         }
     }
 
-    /// Queues on [`IO`] a write of the keys changed since `base` over the file's, so other folder
-    /// windows keep theirs; the answer is false when the write failed ([`Unsaved`]).
-    pub fn save(&self, base: &Settings, unsaved: &Unsaved) -> reprisexdg::worker::Answer<bool> {
-        let (now, base, unsaved) = (self.clone(), base.clone(), unsaved.clone());
-        IO.send(move || save_at(&repriseconf::statefile::path("explorer"), base, &now, &unsaved))
+    /// Queues a write of the keys that differ from `saved`, the state last written. One that fails
+    /// or never runs leaves `saved` as it was, so the next write carries its keys.
+    pub fn save(&self, saved: &Arc<Mutex<Settings>>) -> reprisexdg::worker::Answer<()> {
+        let (now, saved) = (self.clone(), saved.clone());
+        IO.send(move || save_at(&repriseconf::statefile::path("explorer"), &saved, now))
     }
 }
 
-/// The base of a window's earliest write that failed since one last landed: the next write takes
-/// the keys changed since it, so the keys of every failed write are written with it.
-pub(crate) type Unsaved = std::sync::Arc<std::sync::Mutex<Option<Settings>>>;
-
-fn save_at(path: &std::path::Path, base: Settings, now: &Settings, unsaved: &Unsaved) -> bool {
-    let earlier = lock(unsaved).clone();
-    let base = earlier.unwrap_or(base);
-    let written = repriseconf::statefile::save_changes(path, &base, now);
-    let mut slot = lock(unsaved);
-    match written {
-        true => *slot = None,
-        false => drop(slot.get_or_insert(base)),
+fn save_at(path: &std::path::Path, saved: &Mutex<Settings>, now: Settings) {
+    let mut saved = lock(saved);
+    if repriseconf::statefile::save_changes(path, &*saved, &now) {
+        *saved = now;
     }
-    written
-}
-
-/// Keeps `base` in `unsaved` for a write that never ran, in order with the writes.
-pub(crate) fn unwritten(base: Settings, unsaved: &Unsaved) {
-    let unsaved = unsaved.clone();
-    drop(IO.send(move || {
-        lock(&unsaved).get_or_insert(base);
-    }));
 }
 
 /// Answers once every settings read and write queued before it has run.
@@ -407,36 +391,6 @@ pub(crate) fn writes_stuck() -> bool {
 /// Reads and writes in order, off the loop: home may stop answering.
 static IO: std::sync::LazyLock<reprisexdg::worker::Worker> =
     std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("explorer-settings"));
-
-/// `columns` by field key, or as a file's older list in the built-in order.
-fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Widths {
-        Keyed(BTreeMap<String, i32>),
-        Listed(Vec<i32>),
-    }
-    Ok(match Widths::deserialize(d)? {
-        Widths::Keyed(w) => w,
-        Widths::Listed(w) => {
-            (shellview::details_fields().iter()).map(|f| f.name().to_string()).zip(w).collect()
-        }
-    })
-}
-
-/// Empty for any other value, so a broken one leaves the file's other keys alone.
-fn keys_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Keys {
-        Keys(Vec<String>),
-        Other(serde::de::IgnoredAny),
-    }
-    Ok(match Keys::deserialize(d)? {
-        Keys::Keys(keys) => keys,
-        Keys::Other(_) => Vec::new(),
-    })
-}
 
 pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
     a.len() == b.len() && b.iter().all(|f| a.contains(f))
@@ -532,23 +486,23 @@ mod tests {
         std::fs::write(dir.path().join("file"), "").expect("write");
         let (broken, file) = (dir.path().join("file/explorer"), dir.path().join("explorer"));
         let s0 = Settings::default();
-        assert!(save_at(&file, s0.clone(), &s0, &Unsaved::default()));
-        let unsaved = Unsaved::default();
+        let saved = Mutex::new(s0.clone());
+        save_at(&file, &saved, s0.clone());
         let s1 = Settings { mode: "details".into(), ..s0.clone() };
         let s2 = Settings { status_bar: !s0.status_bar, ..s1.clone() };
         let s3 = Settings { bar_width: s0.bar_width + 40, ..s2.clone() };
-        assert!(!save_at(&broken, s0.clone(), &s1, &unsaved));
-        assert!(!save_at(&broken, s1, &s2, &unsaved));
-        assert!(save_at(&file, s2, &s3, &unsaved));
+        save_at(&broken, &saved, s1);
+        save_at(&broken, &saved, s2);
+        assert_eq!(*lock(&saved), s0, "nothing was written");
+        save_at(&file, &saved, s3.clone());
         let read = repriseconf::statefile::load::<Settings>(&file);
         assert_eq!(read, s3, "the view, the status bar and the width are written");
-        assert_eq!(*lock(&unsaved), None, "nothing is left unsaved");
     }
 
     #[test]
     fn load_raises_zero_and_negative_sizes_to_their_minimums() {
         let s = toml::from_str::<Settings>(
-            "bar_width = -5\nwindow = [0, -300]\ncolumns = [0, -40, 180]\n",
+            "bar_width = -5\nwindow = [0, -300]\ncolumns = { name = 0, size = -40, type = 180 }\n",
         )
         .unwrap()
         .clamped();
@@ -608,13 +562,11 @@ mod tests {
         let mut back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap();
         back.follow_folder(Some("/home/u/Letters"));
         assert_eq!(back, s);
-        let older = toml::from_str::<Settings>("sort = [2, false]\ncolumns = [200, 80]\n").unwrap();
-        assert_eq!(older.sort, Settings::default().sort, "a sort for every folder is let go");
-        assert_eq!((older.width(Field::Name), older.width(Field::Size)), (Some(200), Some(80)));
-        assert_eq!(older.width(Field::Kind), None);
+        let partial = "mode = \"list\"\nsort = [2, false]\ncolumns = [200, 80]\norder = \"name\"\n";
         assert_eq!(
-            toml::from_str::<Settings>("mode = \"list\"\n").unwrap(),
-            Settings { mode: "list".to_string(), ..Settings::default() }
+            toml::from_str::<Settings>(partial).unwrap(),
+            Settings { mode: "list".to_string(), ..Settings::default() },
+            "a key that does not read costs only itself"
         );
         assert_eq!(toml::from_str::<Settings>("").unwrap(), Settings::default());
     }
