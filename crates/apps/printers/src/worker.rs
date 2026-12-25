@@ -62,8 +62,6 @@ pub enum Cmd {
     Resume(String),
     CancelAll(String),
     SetDefault(String),
-    /// Check the account may change printers before Delete asks Are you sure.
-    AskDelete(String),
     Delete(String),
     Rename {
         old: String,
@@ -125,8 +123,6 @@ pub enum Msg {
         ok: bool,
     },
     Options(String, cups::Result<Options>),
-    /// The account may try deleting this printer: ask Are you sure.
-    AskDelete(String),
     Devices(cups::Result<Vec<Device>>),
     /// The network printers avahi-daemon sees; `None` without avahi-daemon.
     Network(Option<Vec<Device>>),
@@ -322,7 +318,7 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Resume(_) => tr!("fail-resume"),
         Cmd::CancelAll(_) => tr!("fail-cancel-all"),
         Cmd::SetDefault(_) => tr!("fail-set-default"),
-        Cmd::AskDelete(_) | Cmd::Delete(_) => tr!("fail-delete"),
+        Cmd::Delete(_) => tr!("fail-delete"),
         Cmd::Rename { .. } => tr!("fail-rename"),
         Cmd::Modify { .. } => tr!("fail-modify"),
         Cmd::TestPage(_) => tr!("fail-test-page"),
@@ -583,13 +579,6 @@ impl State {
                 r
             }
             Cmd::SetDefault(p) => cups::set_default(c, p),
-            Cmd::AskDelete(p) => match cups::may_change(c) {
-                Err(e @ cups::Error::NeedsHelper) => Err(e),
-                _ => {
-                    self.poster.post(Msg::AskDelete(p.clone()));
-                    return false;
-                }
-            },
             Cmd::Delete(p) => {
                 let was_default =
                     (self.last.as_ref()).is_some_and(|s| s.default.as_ref() == Some(p));
@@ -872,7 +861,6 @@ fn printer<'a>(cmd: &'a Cmd, last: Option<&'a Snapshot>) -> Option<&'a str> {
         | Cmd::Resume(p)
         | Cmd::CancelAll(p)
         | Cmd::SetDefault(p)
-        | Cmd::AskDelete(p)
         | Cmd::Delete(p)
         | Cmd::TestPage(p)
         | Cmd::Rename { old: p, .. }
@@ -1787,18 +1775,6 @@ mod tests {
         };
         assert!(body.starts_with("You are not allowed to change this document."), "{body}");
         assert!(body.ends_with("Ask an administrator to make the change for you."), "{body}");
-    }
-
-    #[test]
-    fn delete_s_check_without_the_helper_is_refused_as_delete() {
-        let ask = Cmd::AskDelete("Office".into());
-        let Some(Msg::Failed { title, printer, .. }) =
-            failed(&ask, printer(&ask, None), &cups::Error::NeedsHelper)
-        else {
-            panic!("the refusal is told before the question");
-        };
-        assert_eq!(title, "Could not delete the printer");
-        assert_eq!(printer.as_deref(), Some("Office"));
     }
 
     #[test]

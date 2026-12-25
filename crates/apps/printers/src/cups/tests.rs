@@ -244,28 +244,14 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
 }
 
 #[test]
-fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_it() {
-    let cupsd = FakeCupsd::start(|_| refused(0x0403));
-    let mut c = cupsd.client();
-    assert_eq!(may_change(&c), Err(Error::NeedsHelper));
-    let h = Arc::new(pkhelper::fake::Fake::installed());
-    c.helper = h.clone();
-    assert_eq!(may_change(&c), Ok(()), "the helper may change printers");
-    assert!(h.calls().is_empty(), "the check runs nothing through the helper");
-    let get_devices = format!("0x{CUPS_GET_DEVICES:04x}");
-    assert_eq!(cupsd.requests(), [get_devices.clone(), get_devices]);
-    assert_eq!(cupsd.resources(), ["/admin/", "/admin/"]);
-    let schemes = cupsd.sent(CUPS_GET_DEVICES);
-    let schemes = schemes.first(OPERATION).and_then(|g| g.str("include-schemes"));
-    assert_eq!(schemes, Some("none"), "no backend searched");
-}
-
-#[test]
 fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_there() {
     let refusing = FakeCupsd::start(|_| refused(0x0403));
     let mut c = refusing.client();
     assert_eq!(refuses_admin(&c), Some(true));
-    let asked = refusing.requests().len();
+    assert_eq!(refusing.resources(), ["/admin/"]);
+    let asked = refusing.sent(CUPS_GET_DEVICES);
+    let schemes = asked.first(OPERATION).and_then(|g| g.str("include-schemes"));
+    assert_eq!(schemes, Some("none"), "no backend searched");
     assert_eq!(prompts(&c, true), Prompts::default(), "without a helper nothing prompts");
     c.pkexec = true;
     let pkexec = Prompts { any: true, set_default: false, cancel_all: true };
@@ -281,7 +267,7 @@ fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_
         Prompts::default(),
         "cupsd lets the account change printers itself"
     );
-    assert_eq!(refusing.requests().len(), asked, "cupsd is asked once");
+    assert_eq!(refusing.requests().len(), 1, "cupsd is asked once");
     let system_group = FakeCupsd::start(|_| ok());
     assert_eq!(refuses_admin(&system_group.client()), Some(false));
     let failing = FakeCupsd::start(|_| refused(0x0500));
