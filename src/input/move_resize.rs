@@ -501,9 +501,6 @@ impl State {
             r = top_below_top_bar(r, edges, &self.bar_placement(&o));
         }
         let r = self.hold_for_partners(r);
-        let Some(win) = self.win(w) else {
-            return;
-        };
         let m = &self.config.theme.metrics;
         let (cw, ch) =
             FrameGeometry::client_size_for_total(m, r.width, r.height, false, win.chrome());

@@ -234,14 +234,13 @@ impl State {
         let next = &mut self.hang.next_key;
         client
             .with_data(|d| {
-                d.insert_if_missing(|| {
+                d.get_or_insert(|| {
                     *next += 1;
                     ClientKey(*next)
-                });
-                d.get::<ClientKey>().map(|k| k.0)
+                })
+                .0
             })
             .ok()
-            .flatten()
     }
 
     fn ping_target(&mut self, w: WindowId) -> Option<Target> {

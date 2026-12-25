@@ -309,7 +309,7 @@ pub(crate) fn icons_landed(state: &mut State) {
 }
 
 fn redraw(state: &mut State) {
-    let Some(p) = state.snap_picker.shown.as_ref() else {
+    let Some(p) = state.snap_picker.shown.as_mut() else {
         return;
     };
     let scale = p.scale;
@@ -319,9 +319,6 @@ fn redraw(state: &mut State) {
         glass::wanted(&state.config).then(|| glass::sheet_pane(size, snappicker::PANEL_CORNER));
     let icons: Vec<(Zone, &Canvas)> = p.icons.iter().map(|(z, c)| (*z, c)).collect();
     let canvas = interfaces::draw_snap_picker(&theme, &p.layout.scaled(scale), &icons, p.model.hot);
-    let Some(p) = state.snap_picker.shown.as_mut() else {
-        return;
-    };
     let scene = &mut state.scene;
     upload_scaled(scene, p.buffer, &canvas, scale);
     p.glass.set(scene, &state.glass, p.glass_tree, pane);

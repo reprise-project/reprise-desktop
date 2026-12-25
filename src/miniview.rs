@@ -204,18 +204,15 @@ fn draw(state: &mut State, id: u64) {
     let (Some(frame), Some(controls)) = (m.frame, m.controls) else {
         return;
     };
-    let (hot, scale, margin) = (m.hot, m.scale, m.look.margin);
+    let (tree, hot, scale, margin) = (m.tree, m.hot, m.scale, m.look.margin);
     let canvas = miniview::draw_frame(&theme, &layout);
     upload_scaled(&mut state.scene, frame, &canvas, scale);
     state.scene.set_position(frame, -margin.left, -margin.top);
     let over = miniview::draw_controls(&theme, &layout);
     upload_scaled(&mut state.scene, controls, &over, scale);
     state.scene.set_enabled(controls, hot);
-    if let Some(m) = state.mini_views.get(id) {
-        let tree = m.tree;
-        let was = state.scene.outputs_of(tree);
-        state.redraw_nodes(was, &[tree.into()]);
-    }
+    let was = state.scene.outputs_of(tree);
+    state.redraw_nodes(was, &[tree.into()]);
 }
 
 pub fn close(state: &mut State, id: u64) {

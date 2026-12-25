@@ -198,9 +198,7 @@ fn store(state: &mut State, surface: &WlSurface, rect: Option<Rect>, source: Sou
     }
     let now = rect.map(|rect| (r.epoch, rect));
     let was = with_states(surface, |s| {
-        s.data_map.insert_if_missing(Reported::default);
-        let p = s.data_map.get::<Reported>().expect("inserted above");
-        p.cell(source).replace(now)
+        s.data_map.get_or_insert(Reported::default).cell(source).replace(now)
     });
     if was != now && state.client_hearing_keys().as_ref() == Some(surface) {
         let zoomed: Vec<_> =

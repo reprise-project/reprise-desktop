@@ -562,8 +562,8 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
         };
         match request {
             zwlr_output_configuration_v1::Request::EnableHead { id, head } => {
-                let name = head.data::<HeadData>().map(|d| d.0.clone());
-                let found = name.as_ref().and_then(|n| g.heads.iter().find(|h| h.name == *n));
+                let found =
+                    (head.data::<HeadData>()).and_then(|d| g.heads.iter().find(|h| h.name == d.0));
                 match (data.confs.get_mut(conf), found) {
                     (Some(Conf::Ongoing(asks)), Some(h)) => {
                         if asks.iter().any(|(n, _)| *n == h.name) {
@@ -583,8 +583,8 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
                 }
             }
             zwlr_output_configuration_v1::Request::DisableHead { head } => {
-                let name = head.data::<HeadData>().map(|d| d.0.clone());
-                let found = name.as_ref().and_then(|n| g.heads.iter().find(|h| h.name == *n));
+                let found =
+                    (head.data::<HeadData>()).and_then(|d| g.heads.iter().find(|h| h.name == d.0));
                 match (data.confs.get_mut(conf), found) {
                     (Some(Conf::Ongoing(asks)), Some(h)) => {
                         if asks.iter().any(|(n, _)| *n == h.name) {

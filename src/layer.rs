@@ -593,16 +593,7 @@ fn configure(state: &mut State, output: &Output) -> bool {
         let b = place(&placement, full, usable);
         state.scene.set_position(l.tree, b.x, b.y);
         l.surface.with_pending_state(|s| s.size = Some((b.width, b.height).into()));
-        let initial_sent = with_states(l.wl(), |s| {
-            s.data_map
-                .get::<LayerSurfaceData>()
-                .is_some_and(|d| d.lock().is_ok_and(|d| d.initial_configure_sent))
-        });
-        if initial_sent {
-            l.surface.send_pending_configure();
-        } else {
-            l.surface.send_configure();
-        }
+        l.surface.send_pending_configure();
         if l.mapped {
             usable = reserve(&placement, usable);
         }

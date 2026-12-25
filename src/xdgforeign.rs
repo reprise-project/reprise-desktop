@@ -113,10 +113,7 @@ impl State {
             let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>() else {
                 return;
             };
-            states.data_map.insert_if_missing_threadsafe(X11Parent::default);
-            let Some(x11) = states.data_map.get::<X11Parent>() else {
-                return;
-            };
+            let x11 = states.data_map.get_or_insert_threadsafe(X11Parent::default);
             let mut role = lock(data);
             let mut x11 = lock(&x11.0);
             let was = match (&role.parent, *x11) {

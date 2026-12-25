@@ -1426,15 +1426,13 @@ impl State {
     }
 
     fn drag_tick(&mut self) -> TimeoutAction {
-        let Some(d) = self.dnd.drag.as_ref() else {
+        let Some(d) = self.dnd.drag.as_mut() else {
             return TimeoutAction::Drop;
         };
         // A client gone mid-drag takes its source along. This timer ends
         // by returning Drop, not through `drag_ended`.
         if !d.source.alive() {
-            if let Some(d) = self.dnd.drag.as_mut() {
-                d.timer = None;
-            }
+            d.timer = None;
             self.cancel_drag();
             return TimeoutAction::Drop;
         }

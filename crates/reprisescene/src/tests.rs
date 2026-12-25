@@ -19,7 +19,7 @@ use smithay::{
     wayland::compositor::SurfaceData,
 };
 
-use crate::{CustomElement, CustomNode, Input, NodeId, NodeType, Scene, SceneElement, View};
+use crate::{CustomElement, CustomNode, Input, NodeId, Scene, SceneElement, View};
 
 // Smithay's DummyRenderer cannot import memory; this one can. `ImportAll` comes from Smithay's
 // blanket impl, which with its `use_system_lib` feature would also want `ImportEgl` here.
@@ -249,7 +249,6 @@ fn children_stack_bottom_first_in_creation_order() {
     assert_eq!(s.children(root), &[a.node(), b.node(), c.node()]);
     assert_eq!(s.parent(b), Some(root));
     assert_eq!(s.parent(root), None);
-    assert_eq!(s.node_type(c), Some(NodeType::Buffer));
 }
 
 #[test]
@@ -604,15 +603,6 @@ fn destroying_the_root_empties_it() {
     assert!(s.is_alive(root));
     assert!(!s.is_alive(a));
     assert!(s.children(root).is_empty());
-}
-
-#[test]
-#[should_panic(expected = "another scene")]
-fn a_node_of_another_scene_is_a_bug() {
-    let mut s1 = TestScene::new();
-    let s2 = TestScene::new();
-    let a = s1.tree_create(s1.root());
-    let _ = s2.is_alive(a);
 }
 
 #[test]

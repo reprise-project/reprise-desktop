@@ -27,11 +27,8 @@ const MOST_BETWEEN: usize = 32;
 
 /// The shader, kept with the renderer's context.
 pub fn dim_fx(renderer: &mut GlesRenderer) -> Option<DimFx> {
-    let kept: Rc<OnNeed<DimFx>> = {
-        let data = renderer.egl_context().user_data();
-        data.insert_if_missing(Rc::<OnNeed<DimFx>>::default);
-        Rc::clone(data.get().expect("inserted above"))
-    };
+    let kept = renderer.egl_context().user_data().get_or_insert(Rc::<OnNeed<DimFx>>::default);
+    let kept = Rc::clone(kept);
     kept.get(renderer, "dim", DimFx::new, |e| {
         log::warn!("dim: blended over the wallpaper, the shader did not compile: {e}")
     })

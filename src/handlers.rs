@@ -467,12 +467,6 @@ impl XdgShellHandler for State {
 }
 
 impl State {
-    /// The window at the root of popup `s`'s chain.
-    pub(crate) fn popups_window(&self, s: &WlSurface) -> Option<WindowId> {
-        let root = find_popup_root_surface(&self.popups.find_popup(s)?).ok()?;
-        self.window_for_surface(&root)
-    }
-
     /// Give a popup's `grab` (asked for with `serial`) the keyboard and the pointer, unless another
     /// grab holds them, the desktop is locked, the popup is under the console's lock or a prompt
     /// of another program has the keyboard ([`State::prompt_bars_menu`]).
@@ -696,10 +690,7 @@ impl KdeDecorationHandler for State {
         decoration.mode(mode);
         let csd = mode == KdeMode::Client;
         with_states(surface, |s| {
-            s.data_map.insert_if_missing(|| KdeClientSide(std::cell::Cell::new(false)));
-            if let Some(c) = s.data_map.get::<KdeClientSide>() {
-                c.0.set(csd);
-            }
+            s.data_map.get_or_insert(|| KdeClientSide(std::cell::Cell::new(false))).0.set(csd);
         });
         if let Some(w) = self.window_for_surface(surface) {
             self.set_csd(w, csd);

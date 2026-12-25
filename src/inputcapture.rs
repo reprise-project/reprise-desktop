@@ -34,40 +34,20 @@ impl Barrier {
 /// edge of column x: a rightward move stops on column x - 1, a leftward one on x. Horizontal is the
 /// same with rows.
 pub fn crossing(from: (f64, f64), to: (f64, f64), b: &Barrier) -> Option<(f64, f64)> {
-    if !b.is_valid() {
+    let level = b.x1 != b.x2;
+    let turned = |(x, y)| if level { (y, x) } else { (x, y) };
+    let ((fx, fy), (tx, ty)) = (turned(from), turned(to));
+    let ends = [(b.x1, b.y1), (b.x2, b.y2)].map(|(x, y)| turned((f64::from(x), f64::from(y))));
+    let x = ends[0].0;
+    let (lo, hi) = (ends[0].1.min(ends[1].1), ends[0].1.max(ends[1].1) + 1.0);
+    if (fx < x) == (tx < x) {
         return None;
     }
-    let (fx, fy) = from;
-    let (tx, ty) = to;
-    if b.x1 == b.x2 {
-        let x = b.x1 as f64;
-        let (lo, hi) = (b.y1.min(b.y2) as f64, b.y1.max(b.y2) as f64 + 1.0);
-        let (side_from, side_to) = (fx < x, tx < x);
-        if side_from == side_to {
-            return None;
-        }
-        let t = (x - fx) / (tx - fx);
-        let y = fy + t * (ty - fy);
-        if y < lo || y >= hi {
-            return None;
-        }
-        let cx = if tx > fx { x - 1.0 } else { x };
-        Some((cx, y))
-    } else {
-        let y = b.y1 as f64;
-        let (lo, hi) = (b.x1.min(b.x2) as f64, b.x1.max(b.x2) as f64 + 1.0);
-        let (side_from, side_to) = (fy < y, ty < y);
-        if side_from == side_to {
-            return None;
-        }
-        let t = (y - fy) / (ty - fy);
-        let x = fx + t * (tx - fx);
-        if x < lo || x >= hi {
-            return None;
-        }
-        let cy = if ty > fy { y - 1.0 } else { y };
-        Some((x, cy))
+    let y = fy + (x - fx) / (tx - fx) * (ty - fy);
+    if y < lo || y >= hi {
+        return None;
     }
+    Some(turned((if tx > fx { x - 1.0 } else { x }, y)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,10 +128,6 @@ impl CaptureState {
         let id = resource.id();
         (self.captures.iter()).filter(|c| c.resource.id().same_client_as(&id)).count()
     }
-
-    fn is_active(&self, cap: CaptureId) -> bool {
-        self.active.as_ref().is_some_and(|a| a.capture == cap)
-    }
 }
 
 /// Captures one client may hold and barriers one capture may carry; `capture_motion` walks all barriers on every pointer motion.
@@ -178,14 +154,11 @@ pub fn add_barrier(barriers: &mut Vec<Barrier>, b: Barrier) -> Added {
 
 /// An `activation_id` of None means "whatever is active".
 fn release_applies(
-    active: Option<(CaptureId, u32)>,
+    (active_cap, active_id): (CaptureId, u32),
     cap: CaptureId,
     activation_id: Option<u32>,
 ) -> bool {
-    let Some((active_cap, active_id)) = active else {
-        return false;
-    };
-    active_cap == cap && !activation_id.is_some_and(|id| id != active_id)
+    active_cap == cap && activation_id.is_none_or(|id| id == active_id)
 }
 
 fn hold(held: &mut Vec<u32>, code: u32, pressed: bool) {
@@ -228,9 +201,7 @@ impl State {
     }
 
     pub fn capture_destroy(&mut self, cap: CaptureId) {
-        if self.inputproto.capture.is_active(cap) {
-            self.capture_release(cap, None, None);
-        }
+        self.capture_release(cap, None, None);
         let receiver = self.inputproto.capture.get_mut(cap).and_then(|c| c.receiver.take());
         if let Some(r) = receiver {
             if let Some(c) = self.inputproto.eis.get_mut(r) {
@@ -245,18 +216,11 @@ impl State {
         if let Some(c) = self.inputproto.capture.get_mut(cap) {
             c.barriers.clear();
         }
-        if self.inputproto.capture.is_active(cap) {
-            self.capture_release(cap, None, None);
-        }
-        if let Some(c) = self.inputproto.capture.get_mut(cap) {
-            c.enabled = false;
-        }
+        self.capture_disable(cap);
     }
 
     pub fn capture_disable(&mut self, cap: CaptureId) {
-        if self.inputproto.capture.is_active(cap) {
-            self.capture_release(cap, None, None);
-        }
+        self.capture_release(cap, None, None);
         if let Some(c) = self.inputproto.capture.get_mut(cap) {
             c.enabled = false;
         }
@@ -357,7 +321,7 @@ impl State {
     ) {
         let st = &self.inputproto.capture;
         let active = st.active.as_ref().map(|a| (a.capture, a.activation_id));
-        let Some((_, id)) = active.filter(|_| release_applies(active, cap, activation_id)) else {
+        let Some((_, id)) = active.filter(|&now| release_applies(now, cap, activation_id)) else {
             return;
         };
         // A key left down on the receiver would stay down after the capture ends.
@@ -392,9 +356,7 @@ impl State {
     }
 
     pub fn capture_receiver_gone(&mut self, cap: CaptureId) {
-        if self.inputproto.capture.is_active(cap) {
-            self.capture_release(cap, None, None);
-        }
+        self.capture_release(cap, None, None);
         if let Some(c) = self.inputproto.capture.get_mut(cap) {
             c.receiver = None;
             // The devices went with the client; nothing is left to release on.
@@ -688,19 +650,18 @@ mod tests {
 
     #[test]
     fn a_release_with_a_stale_activation_id_is_ignored() {
-        assert!(!release_applies(Some((CaptureId(1), 32)), CaptureId(1), Some(16)));
-        assert!(release_applies(Some((CaptureId(1), 32)), CaptureId(1), Some(32)));
+        assert!(!release_applies((CaptureId(1), 32), CaptureId(1), Some(16)));
+        assert!(release_applies((CaptureId(1), 32), CaptureId(1), Some(32)));
     }
 
     #[test]
     fn a_release_without_an_id_forces_it() {
-        assert!(release_applies(Some((CaptureId(1), 32)), CaptureId(1), None));
-        assert!(!release_applies(None, CaptureId(1), None));
+        assert!(release_applies((CaptureId(1), 32), CaptureId(1), None));
     }
 
     #[test]
     fn a_release_for_another_capture_is_ignored() {
-        assert!(!release_applies(Some((CaptureId(1), 32)), CaptureId(2), None));
-        assert!(!release_applies(Some((CaptureId(1), 32)), CaptureId(2), Some(32)));
+        assert!(!release_applies((CaptureId(1), 32), CaptureId(2), None));
+        assert!(!release_applies((CaptureId(1), 32), CaptureId(2), Some(32)));
     }
 }

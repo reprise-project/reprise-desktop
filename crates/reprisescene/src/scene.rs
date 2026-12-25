@@ -1,9 +1,6 @@
 //! The tree and each node kind's setters.
 
-use std::{
-    cell::{Cell, RefCell},
-    sync::atomic::{AtomicU32, Ordering},
-};
+use std::cell::{Cell, RefCell};
 
 use smithay::{
     backend::{
@@ -24,8 +21,8 @@ use smithay::{
 };
 
 use crate::node::{
-    BufferId, BufferNode, Content, CustomId, CustomNode, Input, Node, NodeId, NodeType, Pixels,
-    RectId, RectNode, SurfaceId, SurfaceNode, TreeId,
+    BufferId, BufferNode, Content, CustomId, CustomNode, Input, Node, NodeId, Pixels, RectId,
+    RectNode, SurfaceId, SurfaceNode, TreeId,
 };
 use crate::{
     cover::{Memo, Seek, Shows},
@@ -53,17 +50,13 @@ impl Prepared {
     }
 }
 
-static NEXT_SCENE: AtomicU32 = AtomicU32::new(1);
-
 struct Slot<R: Renderer, D> {
     generation: u32,
     node: Option<Node<R, D>>,
 }
 
-/// A root tree, everything under it and the outputs it is shown on. A compositor holds several; a
-/// node belongs to one. `D` is the host's tag type for [`Scene::set_data`].
+/// A root tree, everything under it and the outputs it is shown on. `D` is the host's tag type for [`Scene::set_data`].
 pub struct Scene<R: Renderer, D = ()> {
-    tag: u32,
     slots: Vec<Slot<R, D>>,
     free: Vec<u32>,
     root: TreeId,
@@ -88,29 +81,13 @@ struct Watch {
 
 impl<R: Renderer, D> Scene<R, D> {
     pub fn new() -> Self {
-        let tag = NEXT_SCENE.fetch_add(1, Ordering::Relaxed);
-        let root = NodeId { scene: tag, index: 0, generation: 0 };
         Scene {
-            tag,
             slots: vec![Slot {
                 generation: 0,
-                node: Some(Node {
-                    parent: None,
-                    position: Point::default(),
-                    enabled: true,
-                    in_backdrop: true,
-                    in_pictures: true,
-                    opacity: 1.0,
-                    clip: None,
-                    kept_on: None,
-                    hidden_in: None,
-                    input: Input::All,
-                    data: None,
-                    content: Content::Tree(Vec::new()),
-                }),
+                node: Some(Node::new(None, Content::Tree(Vec::new()))),
             }],
             free: Vec::new(),
-            root: TreeId(root),
+            root: TreeId(NodeId { index: 0, generation: 0 }),
             outputs: Vec::new(),
             changes: 0,
             hoist: None,
@@ -125,10 +102,6 @@ impl<R: Renderer, D> Scene<R, D> {
     }
 
     pub(crate) fn node(&self, id: NodeId) -> Option<&Node<R, D>> {
-        debug_assert_eq!(id.scene, self.tag, "a node of another scene");
-        if id.scene != self.tag {
-            return None;
-        }
         let slot = self.slots.get(id.index as usize)?;
         if slot.generation != id.generation {
             return None;
@@ -260,10 +233,6 @@ impl<R: Renderer, D> Scene<R, D> {
 
     /// For bookkeeping that changes nothing drawn: not counted in `changes`.
     pub(crate) fn node_untracked(&mut self, id: NodeId) -> Option<&mut Node<R, D>> {
-        debug_assert_eq!(id.scene, self.tag, "a node of another scene");
-        if id.scene != self.tag {
-            return None;
-        }
         let slot = self.slots.get_mut(id.index as usize)?;
         if slot.generation != id.generation {
             return None;
@@ -273,9 +242,7 @@ impl<R: Renderer, D> Scene<R, D> {
 
     pub(crate) fn live(&self) -> impl Iterator<Item = (NodeId, &Node<R, D>)> {
         self.slots.iter().enumerate().filter_map(|(i, s)| {
-            s.node
-                .as_ref()
-                .map(|n| (NodeId { scene: self.tag, index: i as u32, generation: s.generation }, n))
+            s.node.as_ref().map(|n| (NodeId { index: i as u32, generation: s.generation }, n))
         })
     }
 
@@ -298,29 +265,16 @@ impl<R: Renderer, D> Scene<R, D> {
 
     fn insert(&mut self, parent: TreeId, content: Content<R>) -> NodeId {
         let alive = self.node(parent.0).is_some();
-        let node = Node {
-            parent: alive.then_some(parent),
-            position: Point::default(),
-            enabled: true,
-            in_backdrop: true,
-            in_pictures: true,
-            opacity: 1.0,
-            clip: None,
-            kept_on: None,
-            hidden_in: None,
-            input: Input::All,
-            data: None,
-            content,
-        };
+        let node = Node::new(alive.then_some(parent), content);
         let id = match self.free.pop() {
             Some(index) => {
                 let slot = &mut self.slots[index as usize];
                 slot.node = Some(node);
-                NodeId { scene: self.tag, index, generation: slot.generation }
+                NodeId { index, generation: slot.generation }
             }
             None => {
                 self.slots.push(Slot { generation: 0, node: Some(node) });
-                NodeId { scene: self.tag, index: self.slots.len() as u32 - 1, generation: 0 }
+                NodeId { index: self.slots.len() as u32 - 1, generation: 0 }
             }
         };
         if let Some(c) = self.children_mut(parent.0) {
@@ -379,16 +333,12 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(node.into()).is_some()
     }
 
-    pub fn node_type(&self, node: impl Into<NodeId>) -> Option<NodeType> {
-        self.node(node.into()).map(|n| n.content.node_type())
-    }
-
     pub fn as_tree(&self, node: NodeId) -> Option<TreeId> {
-        (self.node_type(node)? == NodeType::Tree).then_some(TreeId(node))
+        matches!(self.node(node)?.content, Content::Tree(_)).then_some(TreeId(node))
     }
 
     pub fn as_custom(&self, node: NodeId) -> Option<CustomId> {
-        (self.node_type(node)? == NodeType::Custom).then_some(CustomId(node))
+        matches!(self.node(node)?.content, Content::Custom(_)).then_some(CustomId(node))
     }
 
     pub fn parent(&self, node: impl Into<NodeId>) -> Option<TreeId> {

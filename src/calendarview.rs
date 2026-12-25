@@ -570,6 +570,7 @@ pub(crate) fn redraw(state: &mut State) {
         return;
     };
     let size = calendar::popup_size(&state.config.theme.controls(), v.model.agenda.is_some());
+    let target = state.target_at(Some(&v.output));
     // The list comes or goes with the first read: the popup grows or shrinks against the bar.
     if let Some((_, at)) = place(state, v.bar, size)
         && at != v.at
@@ -578,12 +579,11 @@ pub(crate) fn redraw(state: &mut State) {
         v.at = at;
         state.scene.set_position(v.tree, at.0, at.1);
     }
-    let Some(v) = state.calendar.view.as_ref() else {
+    let Some(v) = state.calendar.view.as_mut() else {
         return;
     };
     let tree = v.tree;
     let was = state.scene.outputs_of(tree);
-    let target = state.target_at(Some(&v.output));
     let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
     let base = calendar::draw_popup_base(&theme, state.text.for_target(target), &v.model, v.hot);
@@ -592,9 +592,6 @@ pub(crate) fn redraw(state: &mut State) {
         calendar::draw_popup_clock(&theme, &mut shown, &base, now);
     }
     let pane = glass::flyout_glass(&state.config, size);
-    let Some(v) = state.calendar.view.as_mut() else {
-        return;
-    };
     let scene = &mut state.scene;
     upload_scaled(scene, v.buffer, &shown, scale);
     v.drawn = Some(Drawn { shown, base, scale });

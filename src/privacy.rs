@@ -770,7 +770,7 @@ impl Graph {
     }
 
     fn recording(&self) -> Vec<String> {
-        self.consumers("Stream/Input/Audio", true, |o| Self::is_mic_source(&o.class))
+        self.consumers("Stream/Input/Audio", |o| Self::is_mic_source(&o.class))
     }
 
     /// The apps a Reprise screencast is shared with, by the cast node's `application.name` (only
@@ -802,23 +802,18 @@ impl Graph {
 
     /// Running video capture streams fed by a video source that is not a Reprise screencast.
     fn filming(&self) -> Vec<String> {
-        self.consumers("Stream/Input/Video", true, |o| o.class == "Video/Source" && !o.is_cast())
+        self.consumers("Stream/Input/Video", |o| o.class == "Video/Source" && !o.is_cast())
     }
 
-    /// Names of the `class` stream nodes (Running if `running`) fed by a
-    /// link from a node `from` accepts. One pass over the links.
-    fn consumers(
-        &self,
-        class: &str,
-        running: bool,
-        from: impl Fn(&NodeInfo) -> bool,
-    ) -> Vec<String> {
+    /// Names of the running `class` stream nodes fed by a link from a node `from` accepts. One pass
+    /// over the links.
+    fn consumers(&self, class: &str, from: impl Fn(&NodeInfo) -> bool) -> Vec<String> {
         let mut apps: Vec<String> = self
             .links
             .values()
             .filter(|(out, _)| self.nodes.get(out).is_some_and(&from))
             .filter_map(|(_, inp)| self.nodes.get(inp))
-            .filter(|n| n.class.starts_with(class) && (n.running || !running))
+            .filter(|n| n.class.starts_with(class) && n.running)
             .map(|n| self.consumer_name(n))
             .collect();
         apps.sort();
