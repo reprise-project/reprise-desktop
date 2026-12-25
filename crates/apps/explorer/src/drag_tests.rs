@@ -1673,20 +1673,20 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
 
     let open = tab_centre(&ex, &ctx, 0);
     let r = ex.drag_enter(open.0, open.1, FILES, true, &ctx);
-    assert!(!r.tick && ex.drop_tab.is_none(), "the open tab waits for nothing");
+    assert!(!r.tick && ex.resting.is_none(), "the open tab waits for nothing");
 
     let at = tab_centre(&ex, &ctx, 1);
     let r = ex.drag_over(at.0, at.1, &ctx);
     assert!(r.tick, "a closed tab waits to open");
-    let (_, since) = ex.drop_tab.expect("resting on tab 1");
-    let r = ex.drop_tab_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
+    let (_, since) = ex.resting.clone().expect("resting on tab 1");
+    let r = ex.rest_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
     assert!(r.tick, "still waiting");
     assert_eq!(ex.tabs.strip.open, 0);
 
-    let r = ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert_eq!(ex.tabs.strip.open, 1, "the tab opened");
     assert_eq!(ex.place, Place::Folder(boxed.clone()));
-    assert!(ex.drop_tab.is_none() && !r.tick);
+    assert!(ex.resting.is_none() && !r.tick);
     assert!(r.drag_accept.flatten().is_some(), "the drag is answered for the folder it opened");
 
     let paths = ex.drag.as_ref().expect("still dragging").paths.clone();
@@ -1703,17 +1703,17 @@ fn a_drag_moving_off_a_tab_stops_its_wait() {
     ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     let at = tab_centre(&ex, &ctx, 1);
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
-    let (_, since) = ex.drop_tab.expect("resting on tab 1");
+    let (_, since) = ex.resting.clone().expect("resting on tab 1");
     let bg = background(&ex, &ctx);
     ex.drag_over(bg.0, bg.1, &ctx);
-    assert!(ex.drop_tab.is_none() && ex.tabs.strip.hot.is_none());
-    let r = ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert!(ex.resting.is_none() && ex.tabs.strip.hot.is_none());
+    let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert!(!r.tick);
     assert_eq!(ex.tabs.strip.open, 0, "no tab opened");
 
     ex.drag_over(at.0, at.1, &ctx);
     ex.drag_leave();
-    assert!(ex.drop_tab.is_none() && ex.tabs.strip.hot.is_none());
+    assert!(ex.resting.is_none() && ex.tabs.strip.hot.is_none());
 }
 
 #[test]
@@ -1725,10 +1725,10 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
     ex.open_in_new_tab(Place::Folder(crate_dir.clone()), &mut ctx);
     let at = tab_centre(&ex, &ctx, 2);
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
-    let (_, since) = ex.drop_tab.expect("resting on tab 2");
+    let (_, since) = ex.resting.clone().expect("resting on tab 2");
 
     ex.close_tab(1, &mut ctx);
-    ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert_eq!(ex.tabs.strip.open, 1);
     assert_eq!(ex.place, Place::Folder(crate_dir), "the tab rested on opened");
 }
@@ -1782,8 +1782,8 @@ fn a_drag_keeps_its_image_when_another_tab_opens_under_it() {
 
     let at = tab_centre(&ex, &ctx, 1);
     ex.drag_enter(at.0, at.1, FILES, true, &ctx);
-    let (_, since) = ex.drop_tab.expect("resting on tab 1");
-    ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    let (_, since) = ex.resting.clone().expect("resting on tab 1");
+    ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert_eq!(ex.tabs.strip.open, 1);
     let (again, grab_again) = ex.drag_image(&mut ctx, 1).expect("still an image");
     assert_eq!(grab_again, grab);
@@ -2989,30 +2989,30 @@ fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
     assert!(!expanded(&ex), "Box starts collapsed");
 
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
-    let (_, since) = ex.drop_node.clone().expect("resting on Box");
+    let (_, since) = ex.resting.clone().expect("resting on Box");
     ex.drag_leave();
-    ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert!(!expanded(&ex), "a drag that left expands nothing");
 
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
-    let (_, since) = ex.drop_node.clone().expect("resting on Box");
+    let (_, since) = ex.resting.clone().expect("resting on Box");
     ex.tree.node_mut(&node).expect("Box's node").expanded = true;
-    ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert!(expanded(&ex), "a node opened while the drag rested stays open");
     ex.tree.node_mut(&node).expect("Box's node").expanded = false;
     ex.drag_leave();
 
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     assert!(r.tick, "a collapsed node waits to expand");
-    let (_, since) = ex.drop_node.clone().expect("resting on Box");
-    let r = ex.drop_node_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
+    let (_, since) = ex.resting.clone().expect("resting on Box");
+    let r = ex.rest_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
     assert!(r.tick && !expanded(&ex), "still waiting");
-    let r = ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert!(expanded(&ex), "Box expanded");
     assert!(r.redraw, "the pane shows Box's folders");
     let (at, _) = tree_point(&mut ex, &ctx, &boxed);
     ex.drag_over(at.0, at.1, &ctx);
-    assert!(ex.drop_node.is_none(), "an expanded node waits for nothing");
+    assert!(ex.resting.is_none(), "an expanded node waits for nothing");
 }
 
 /// The tree's Recycle Bin node lights under a drag of files and takes them as a move; the drop
