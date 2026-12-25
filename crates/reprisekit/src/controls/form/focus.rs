@@ -200,30 +200,28 @@ impl Form {
 
     /// [`Form::tab_no_wrap`] over only the stops `keep` takes, for a page cleared to its buttons.
     pub fn tab_among(&mut self, back: bool, keep: impl Fn(&Item) -> bool) -> bool {
-        let n = self.items.len();
-        let stop = |i: &usize| self.tab_stop(*i) && keep(&self.items[*i]);
-        let next = match (self.focus, back) {
-            (Some(start), true) => (0..start).rev().find(stop),
-            (Some(start), false) => (start + 1..n).find(stop),
-            (None, true) => (0..n).rev().find(stop),
-            (None, false) => (0..n).find(stop),
-        };
+        let next = self.stop_beyond(self.focus, back, keep);
         next.inspect(|&i| self.focus_by_key(i)).is_some()
     }
 
-    fn step_no_wrap(&mut self, start: usize, back: bool) -> bool {
-        let next = if back {
-            (0..start).rev().find(|&i| self.tab_stop(i))
-        } else {
-            (start + 1..self.items.len()).find(|&i| self.tab_stop(i))
-        };
-        match next {
-            Some(i) => {
-                self.focus_by_key(i);
-                true
-            }
-            None => false,
+    /// The next stop past `from`, or from the end of the form without one, that `keep` takes.
+    fn stop_beyond(
+        &self,
+        from: Option<usize>,
+        back: bool,
+        keep: impl Fn(&Item) -> bool,
+    ) -> Option<usize> {
+        let n = self.items.len();
+        let stop = |i: &usize| self.tab_stop(*i) && keep(&self.items[*i]);
+        match back {
+            true => (0..from.unwrap_or(n)).rev().find(stop),
+            false => (from.map_or(0, |i| i + 1)..n).find(stop),
         }
+    }
+
+    fn step_no_wrap(&mut self, start: usize, back: bool) -> bool {
+        let next = self.stop_beyond(Some(start), back, |_| true);
+        next.inspect(|&i| self.focus_by_key(i)).is_some()
     }
 
     /// Opens the form on `id`; Tab still runs in item order.
@@ -246,12 +244,7 @@ impl Form {
 
     /// For a host handing the focus back. `false` without a tab stop.
     pub fn focus_edge(&mut self, last: bool) -> bool {
-        let n = self.items.len();
-        let found = if last {
-            (0..n).rev().find(|&i| self.tab_stop(i))
-        } else {
-            (0..n).find(|&i| self.tab_stop(i))
-        };
+        let found = self.stop_beyond(None, last, |_| true);
         match found {
             Some(i) => self.focus_by_key(i),
             None => self.set_focus(None),
@@ -260,13 +253,7 @@ impl Form {
     }
 
     pub(super) fn focus_after(&mut self, i: usize) -> Event {
-        for j in i + 1..self.items.len() {
-            if self.tab_stop(j) {
-                self.focus_by_key(j);
-                return Event::Redraw;
-            }
-        }
-        Event::None
+        if self.step_no_wrap(i, false) { Event::Redraw } else { Event::None }
     }
 
     pub(super) fn changed(&self, i: usize, changed: bool) -> Event {
