@@ -728,7 +728,7 @@ async fn serve_items(
         let Some(path) = hdr.path().map(|p| p.as_str().to_string()) else {
             continue;
         };
-        let known = ["/answering", "/changing", "/late", "/menu_only", "/no_item"];
+        let known = ["/answering", "/changing", "/late", "/menu_only", "/no_item", "/no_reply"];
         if !known.contains(&path.as_str()) {
             continue;
         }
@@ -757,7 +757,7 @@ async fn serve_items(
         let Ok((_, name)) = msg.body().deserialize::<(String, String)>() else {
             continue;
         };
-        if name == "Title" && path != "/no_item" {
+        if name == "Title" && !["/no_item", "/no_reply"].contains(&path.as_str()) {
             let first = titles.fetch_add(1, Ordering::Relaxed) == 0;
             if first && path == "/late" {
                 continue;
@@ -774,7 +774,10 @@ async fn serve_items(
             let menu = zbus::ObjectPath::try_from("/MenuBar").unwrap();
             let _ = conn.reply(&hdr, &Variant::from(menu)).await;
         } else {
-            let err = "org.freedesktop.DBus.Error.UnknownProperty";
+            let err = match path.as_str() {
+                "/no_reply" => "org.freedesktop.DBus.Error.NoReply",
+                _ => "org.freedesktop.DBus.Error.UnknownProperty",
+            };
             let _ = conn.reply_error(&hdr, err, &name).await;
         }
     }
@@ -872,12 +875,12 @@ fn a_busy_programs_item_waits_for_its_answer_and_a_path_without_an_item_goes_at_
     let (added, listed, titles) = drive_with(Duration::from_millis(100), async |h| {
         let listed =
             || -> Vec<String> { lock(&h.published).iter().map(|p| p.key.clone()).collect() };
-        for path in ["/no_item", "/late"] {
+        for path in ["/no_item", "/no_reply", "/late"] {
             let key = format!(":1.1{path}");
             lock(&h.published).push(Published { key, app: ":1.1".into() });
             register(&h.wakes, path).await;
         }
-        until("the path without an item is off the list", || listed().len() < 2).await;
+        until("each path without an item is off the list", || listed().len() < 2).await;
         let added = match next_event(&h.events, Duration::from_secs(2)).await {
             Some(TrayEvent::Added(item)) => Some(item.id),
             _ => None,
@@ -1647,7 +1650,7 @@ fn names_a_starting_session_took_and_let_go_come_back_to_the_running_tray() {
 }
 
 #[test]
-fn names_another_program_holds_at_log_on_are_taken_once_it_ends_unless_the_session_defers() {
+fn a_name_held_at_log_on_is_taken_once_free_but_for_the_notifications_or_when_the_session_defers() {
     for defers in [false, true] {
         let bus = reprisebus::testbus::bus_with_no_services();
         zbus::block_on(async {
@@ -1666,17 +1669,19 @@ fn names_another_program_holds_at_log_on_are_taken_once_it_ends_unless_the_sessi
             let tray = setup(&kept, Some(&bus.1)).await.unwrap();
             let ours = tray.conn.unique_name().map(|n| n.to_string());
             let script = async {
-                holder.close().await.unwrap();
-                // Its event comes once the loop is past the release.
                 let server = observer(&bus).await;
-                server.request_name(reprisebus::remote::NAME).await.unwrap();
-                until("the loop hears of the later name", || {
-                    events.try_iter().any(|e| matches!(e, TrayEvent::RemoteServer(true)))
-                })
-                .await;
-                for name in names {
-                    let want = if defers { None } else { ours.clone() };
+                for (name, want) in
+                    [(NOTIFY_NAME, None), (WATCHER_NAME, ours.clone().filter(|_| !defers))]
+                {
+                    holder.release_name(name).await.unwrap();
+                    // Its event comes once the loop is past the release.
+                    server.request_name(reprisebus::remote::NAME).await.unwrap();
+                    until("the loop hears of the later name", || {
+                        events.try_iter().any(|e| matches!(e, TrayEvent::RemoteServer(true)))
+                    })
+                    .await;
                     assert_eq!(owner_of(&server, name).await, want, "{name}, defers {defers}");
+                    server.release_name(reprisebus::remote::NAME).await.unwrap();
                 }
                 commands.send(TrayCommand::Shutdown).await.unwrap();
             };
