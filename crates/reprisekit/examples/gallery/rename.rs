@@ -93,7 +93,7 @@ fn forms() -> Vec<form::Form> {
         }
     });
     batchrename::set_preview(&mut date, &rows, true);
-    batchrename::set_files(&mut date, 2, 1, 1);
+    batchrename::set_files(&mut date, 2, 1);
     let mut long = batchrename::form(&fields);
     let rows: Vec<Row> = (43..46)
         .map(|n| Row {
@@ -110,7 +110,6 @@ fn forms() -> Vec<form::Form> {
     let plan = sortphotos::Plan {
         folders: vec![("2024-07".into(), 12), ("2024-08".into(), 9)],
         along: 2,
-        loading: 1,
         ..Default::default()
     };
     sortphotos::set_plan(&mut bills, &plan);
@@ -124,7 +123,6 @@ fn forms() -> Vec<form::Form> {
         companions: 1,
         undated: ["IMG_0001.jpg", "scan.png", "clip.avi"].map(String::from).into(),
         placed: 0,
-        loading: 0,
     };
     sortphotos::set_plan(&mut sort, &plan);
     vec![replace, front, number, date, long, sort, bills]

@@ -87,7 +87,6 @@ impl SortPhotos {
             by_name: plan.by_name.into_iter().collect(),
             undated: plan.undated,
             placed: plan.placed,
-            loading: plan.loading,
         };
         sortbox::set_plan(&mut self.form, &shown);
     }
@@ -138,9 +137,10 @@ fn list(dir: &Path, globs: &MimeDb) -> io::Result<([Vec<PathBuf>; 2], Beside)> {
         }
         beside.files.push(name);
     }
-    let loading = bydate::downloads(&beside).into_keys().map(OsStr::to_owned);
-    let loading: Vec<OsString> = loading.collect();
-    beside.links.extend(loading);
+    // Some browsers hold the name of a file that is coming down with an empty one.
+    let coming = beside.files.iter().map(Path::new).filter(|name| bydate::is_loading(name));
+    let coming = coming.flat_map(|name| [Some(name.as_os_str()), name.file_stem()]);
+    beside.links.extend(coming.flatten().map(OsStr::to_owned));
     Ok(([pictures, films], beside))
 }
 
@@ -310,9 +310,8 @@ pub(crate) fn folders(
     Some(Ok(out))
 }
 
-/// The photos to sort with their dates, `picked` or else all in `dir`, or any files with the date
-/// they were `changed`, and what is beside them. Launchers of a folder stay in it. Each read has its
-/// own deadline. None once `stop` is set.
+/// The files to sort with their dates, and what is beside them; launchers and unfinished downloads
+/// are left out. Each read has its own deadline. None once `stop` is set.
 fn read(
     dir: &Path,
     picked: Option<Vec<(PathBuf, bool)>>,
@@ -342,20 +341,15 @@ fn read(
         }
         None => pictures.clone(),
     };
+    files.retain(|p| p.file_name().is_some_and(|name| !beside.links.contains(name)));
     if changed {
         files.sort();
         files = bydate::leaders(files, &pictures, &mut beside);
     }
-    let mut photos = match dates(files, changed, stop)? {
+    let photos = match dates(files, changed, stop)? {
         Ok(photos) => photos,
         Err(e) => return Some(Err(e)),
     };
-    // What holds the name of a photo that is coming down has only that name to say a date.
-    let downloads = bydate::downloads(&beside);
-    for p in &mut photos {
-        let name = p.path.file_name();
-        p.taken.take_if(|_| name.is_some_and(|name| downloads.contains_key(name)));
-    }
     for name in bydate::folder_names(&photos) {
         let at = dir.join(&name);
         match read_in_turn(dir, move || Ok(bydate::in_way(&at))) {
@@ -898,35 +892,22 @@ pub(crate) mod tests {
     fn launchers_and_unfinished_downloads_stay_picked_or_not() {
         let mut ctx = test_ctx();
         let t = tempfile::tempdir().unwrap();
-        for n in ["a.pdf", "b.pdf", "c.mkv", "c.mkv.part", "mail.desktop"] {
+        let names =
+            ["a.jpg", "a.nef", "a.nef.part", "b.pdf", "c.mkv", "c.mkv.part", "mail.desktop"];
+        for n in names {
             std::fs::write(t.path().join(n), n).unwrap();
             changed_in(&t.path().join(n), 2020);
         }
         let mut ex = opened(t.path(), &mut ctx);
         assert!(ex.items.iter().all(|it| it.shortcut.is_none()));
-        for picked in [&["a.pdf", "b.pdf", "c.mkv.part", "mail.desktop"][..], &[]] {
+        ex.settings.sort_photos_by_change = true;
+        for picked in [&["a.jpg", "b.pdf", "c.mkv.part", "mail.desktop"][..], &[]] {
             pick(&mut ex, picked);
             ex.run(Command::SortPhotosHere, &mut ctx);
             wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
             assert_eq!(shown(&ex).unwrap(), ["2020: 2 files"], "{picked:?}");
-            assert!(says(&ex, "1 download is not finished. It stays."));
             ex.dialog_outcome(form::Event::Cancel, &mut ctx);
         }
-    }
-
-    #[test]
-    fn a_photo_that_is_coming_down_is_not_sorted_by_the_date_in_its_name() {
-        let mut ctx = test_ctx();
-        let t = tempfile::tempdir().unwrap();
-        let name = "IMG_20230501_120010.jpg";
-        for n in [name, &format!("{name}.part"), "IMG_20220501_120010.jpg"] {
-            std::fs::write(t.path().join(n), "").unwrap();
-        }
-        let mut ex = opened(t.path(), &mut ctx);
-        assert_eq!(
-            sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
-            ["2022: 1 file".to_string(), format!("{name}: no date, stays")]
-        );
     }
 
     #[test]
@@ -1055,13 +1036,13 @@ pub(crate) mod tests {
         assert!(ex.offers_sort_files_here() && !ex.offers_sort_photos_here());
         ex.run(Command::SortPhotosHere, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
-        assert_eq!(shown(&ex).unwrap(), ["2020: 2 files", "2021: 1 file"]);
+        assert_eq!(shown(&ex).unwrap(), ["2020: 1 file", "2021: 2 files"]);
         let all = "All files of this folder go into these &folders:";
-        assert!(says(&ex, all) && says(&ex, "1 file goes along with the one it belongs to."));
+        assert!(says(&ex, all));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         assert_eq!(listed(t.path()), [".b.pdf", "2020", "2021", "link.pdf", "mail.desktop"]);
-        assert_eq!(listed(&t.path().join("2020")), ["a.pdf", "a.xmp"]);
+        assert_eq!(listed(&t.path().join("2021")), ["a.xmp", "b.pdf"]);
         assert!(!ex.settings_dirty, "a folder of photos opens as before");
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
