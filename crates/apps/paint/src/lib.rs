@@ -370,20 +370,6 @@ impl Paint {
         paint
     }
 
-    fn title(&self) -> String {
-        let name = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr!("untitled"));
-        let name = match self.unsaved_now() {
-            true => reprisekit::kit_tr!("unsaved-name", name = name),
-            false => name,
-        };
-        tr!("window-title", name = name)
-    }
-
     fn follow(&mut self, ctx: &Ctx) {
         self.forms = ctx.forms();
         self.screen = ctx.output_size;
@@ -433,13 +419,23 @@ impl Paint {
     }
 
     fn form_look(&self) -> Look<'_> {
-        Look { s: 1, ..self.forms.paint() }
+        self.forms.paint()
     }
 }
 
 impl App for Paint {
     fn title(&self) -> String {
-        Paint::title(self)
+        let name = self
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| tr!("untitled"));
+        let name = match self.unsaved_now() {
+            true => reprisekit::kit_tr!("unsaved-name", name = name),
+            false => name,
+        };
+        tr!("window-title", name = name)
     }
 
     fn app_id(&self) -> String {

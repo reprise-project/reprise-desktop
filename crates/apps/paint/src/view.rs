@@ -520,7 +520,7 @@ impl Paint {
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let l = self.lay(ctx);
-        let paint = Look { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let s = c.scale();
         let dev = Look { s, ..ctx.theme.paint() };
         c.fill_rect(c.bounds(), cs.button_face);
@@ -767,7 +767,7 @@ impl Paint {
         }
         let m = Map::new(f64::from(c.scale()), self.zoom, l.origin);
         let (lay, k) = self.device_handles(&m);
-        let one = Look { s: 1, ..ctx.theme.paint() };
+        let one = ctx.theme.paint();
         c.in_device_px(|d| sizehandles::draw(d, &one, &lay));
         if let Some(drag) = self.sizing {
             let to = m.device_rect(Rect::new(0, 0, drag.size.0, drag.size.1));
