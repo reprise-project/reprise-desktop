@@ -10,17 +10,17 @@ pub const COMBO_H: i32 = 21;
 /// A 13 px label sits 4 px into its field.
 const LABEL_DY: i32 = 4;
 const LABEL_H: i32 = 13;
+const LABEL_W: i32 = 64;
 
-/// The rows of a `client`-sized dialog whose labels are `label_w` wide.
+/// The rows of a `client`-sized dialog.
 #[derive(Clone, Copy, Debug)]
 pub struct Rows {
     pub client: (i32, i32),
-    pub label_w: i32,
 }
 
 impl Rows {
     pub const fn field_x(self) -> i32 {
-        MARGIN + self.label_w + 4
+        MARGIN + LABEL_W + 4
     }
 
     pub const fn field_w(self) -> i32 {
@@ -45,7 +45,7 @@ impl Rows {
 
     /// The label of the row whose field's top is `y`.
     pub fn label(self, id: &'static str, y: i32, text: &str) -> Item {
-        Item::label(id, Rect::new(MARGIN, y + LABEL_DY, self.label_w, LABEL_H), text)
+        Item::label(id, Rect::new(MARGIN, y + LABEL_DY, LABEL_W, LABEL_H), text)
     }
 
     /// The field of the row whose top is `y`, `h` tall.
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn fields_reach_the_right_margin_and_the_buttons_the_bottom_right_corner() {
-        let rows = Rows { client: (320, 104), label_w: 64 };
+        let rows = Rows { client: (320, 104) };
         assert_eq!(rows.field(12, EDIT_H), Rect::new(80, 12, 228, 20));
         assert_eq!(rows.label("l", 12, "&Name:").rect, Rect::new(12, 16, 64, 13));
         let [ok, cancel] = rows.ok_cancel();

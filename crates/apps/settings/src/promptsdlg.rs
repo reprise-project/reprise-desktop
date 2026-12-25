@@ -20,7 +20,7 @@ use reprisekit::{kit_tr, tr};
 
 pub const CLIENT: (i32, i32) = (340, 260);
 
-const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
+const ROWS: Rows = Rows { client: CLIENT };
 const NOTE: Rect = Rect::new(MARGIN, MARGIN, ROWS.inner_w(), 3 * LINE_H);
 const LIST_LABEL_Y: i32 = NOTE.y + NOTE.height + 8;
 const LIST: Rect =

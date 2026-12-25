@@ -8,7 +8,7 @@ use reprisekit::tr;
 
 pub const CLIENT: (i32, i32) = (320, 104);
 
-const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
+const ROWS: Rows = Rows { client: CLIENT };
 const ROW_Y: [i32; 2] = [MARGIN, MARGIN + 28];
 const DROP_ROWS: usize = 12;
 
