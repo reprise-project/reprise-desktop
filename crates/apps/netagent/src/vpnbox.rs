@@ -384,6 +384,9 @@ mod tests {
         assert_eq!(v, ["hunter22", "123456"]);
         assert_eq!(b.form.edit_text("row0"), "", "the fields are wiped");
         assert!(!format!("{:?}", Outcome::Connect(vec![Zeroizing::new("x".into())])).contains('x'));
+        assert!(
+            !format!("{:?}", row("password", "Password", "hunter22", true)).contains("hunter22")
+        );
     }
 
     #[test]
