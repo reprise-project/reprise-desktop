@@ -29,6 +29,11 @@ fn fast(on: bool) -> Settings {
     Settings { fast_drag: on, ..Settings::default() }
 }
 
+/// At the layout's origin, at scale 1.
+fn on(size: (i32, i32)) -> On {
+    On { area: Rectangle::from_size(size.into()), seen: size.into(), scale: 1.0 }
+}
+
 fn drag() -> Interaction {
     Interaction::Move {
         window: crate::window::WindowId::next(),
@@ -291,7 +296,7 @@ fn a_frames_glass_reads_its_ring_and_not_its_client() {
     let g = FrameGeometry::layout(&m, 400, 300, false, Chrome::WINDOW);
     let pass = Pass { settings: Settings::default(), ..Pass::default() };
     let at = Point::from((100.0, 50.0));
-    let reads = Reads::of(&frame_pane(&g, CORNER, false), at, (1000, 800).into(), 1.0, &pass);
+    let reads = Reads::of(&frame_pane(&g, CORNER, false), at, on((1000, 800)), &pass);
     let has = |rects: &[Rectangle<i32, Physical>], x: i32, y: i32| {
         rects.iter().any(|r| r.contains((x, y)))
     };
@@ -326,7 +331,7 @@ fn a_frames_glass_says_it_reads_beneath_its_ring_as_far_as_its_feed_and_not_its_
             };
             let said = reads_beneath(&pane, &pass, scale);
             let at = Point::from((60.0 * scale, 30.0 * scale));
-            let reads = Reads::of(&pane, at, pass.output, scale, &pass);
+            let reads = Reads::of(&pane, at, On { scale, ..on((1600, 1200)) }, &pass);
             let s = &pass.settings;
             let r = reprisefx::blur::reach(s.blur, material, quality, scale);
             for n in &reads.needed {
@@ -364,7 +369,7 @@ fn a_frames_glass_is_fed_from_past_what_its_blur_reads() {
                 quality,
                 ..Pass::default()
             };
-            let reads = Reads::of(&pane, (100.0, 50.0).into(), (1000, 800).into(), 1.0, &pass);
+            let reads = Reads::of(&pane, (100.0, 50.0).into(), on((1000, 800)), &pass);
             let feed = reads.feed.unwrap();
             let s = &pass.settings;
             let r = reprisefx::blur::reach(s.blur, material, quality, 1.0);
@@ -502,8 +507,7 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
     let _right = glass_window(&mut scene, &ctx, windows, (260, 160), (40, 30), None);
     let output = test_output_of(320, 200);
     ctx.begin(&output, Settings::default(), Quality::Full, Hold::No);
-    let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
-    let reads = ctx.reads_on(&scene, area, seen, 1.0, &[]);
+    let reads = ctx.reads_on(&scene, on((320, 200)), &[]);
     let cuts = pieces(reads.iter().filter_map(|r| r.feed).map(|f| reprisefx::shrink(f, 2)));
     assert_eq!(cuts.len(), 2, "the two glasses read apart: {cuts:?}");
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
@@ -752,12 +756,11 @@ fn own_beside_a_bar(maximized: bool) -> usize {
     let mut frame = Backdrop::new();
     frame.set(&mut scene, &ctx, chrome, Some(frame_pane(&g, CORNER, maximized)));
     let (_bar, _glass) = glass_window(&mut scene, &ctx, windows, (0, 170), (320, 30), None);
-    let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
     ctx.pass.set(Pass {
         settings: Settings { blur_frames: true, ..Settings::default() },
         ..Pass::default()
     });
-    ctx.drawn_beneath(&scene, area, seen, 1.0).len()
+    ctx.drawn_beneath(&scene, on((320, 200))).len()
 }
 
 #[test]
@@ -783,23 +786,22 @@ fn the_outputs_blur_reads_only_for_glass_drawn_from_it() {
     scene.rect_create(desktop, (320, 200), [1.0; 4]);
     let windows = scene.tree_create(root);
     let _lower = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
-    let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
     ctx.pass.set(Pass {
         settings: Settings { blur_frames: true, ..Settings::default() },
         ..Pass::default()
     });
-    let own = ctx.drawn_beneath(&scene, area, seen, 1.0);
+    let own = ctx.drawn_beneath(&scene, on((320, 200)));
     assert!(own.is_empty(), "glass alone draws from the output's blur");
-    let alone = ctx.reads_on(&scene, area, seen, 1.0, &own);
+    let alone = ctx.reads_on(&scene, on((320, 200)), &own);
     assert!(!alone.is_empty());
     let (upper, _upper) = glass_window(&mut scene, &ctx, windows, (100, 60), (120, 80), None);
-    let own = ctx.drawn_beneath(&scene, area, seen, 1.0);
+    let own = ctx.drawn_beneath(&scene, on((320, 200)));
     assert_eq!(own.len(), 2, "overlapping glass draws from backdrops of its own");
-    assert_eq!(ctx.reads_on(&scene, area, seen, 1.0, &own), Vec::new());
+    assert_eq!(ctx.reads_on(&scene, on((320, 200)), &own), Vec::new());
     scene.destroy(upper);
-    let own = ctx.drawn_beneath(&scene, area, seen, 1.0);
+    let own = ctx.drawn_beneath(&scene, on((320, 200)));
     assert!(own.is_empty(), "alone again");
-    assert_eq!(ctx.reads_on(&scene, area, seen, 1.0, &own), alone);
+    assert_eq!(ctx.reads_on(&scene, on((320, 200)), &own), alone);
 }
 
 #[test]
@@ -927,8 +929,7 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     };
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     assert!(own(&ctx), "under the upper glass");
-    let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
-    let own_now = ctx.drawn_beneath(&scene, area, seen, 1.0);
+    let own_now = ctx.drawn_beneath(&scene, on((320, 200)));
     let n = (own_now.iter())
         .find(|n| Rc::as_ptr(&n.glass) == lower)
         .expect("the lower glass draws from its own backdrop");
@@ -945,8 +946,11 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     let f = held_texel(&Settings::default(), 1.0);
     let r = reprisefx::shrink(held, f);
     let snapped = Rectangle::new(r.loc.upscale(f), r.size.upscale(f));
-    let texels =
-        reprisefx::shrink(snapped.intersection(Rectangle::from_size(seen)).unwrap(), 2).size;
+    let texels = reprisefx::shrink(
+        snapped.intersection(Rectangle::from_size((320, 200).into())).unwrap(),
+        2,
+    )
+    .size;
     assert_eq!(
         size(&ctx),
         (texels.w, texels.h).into(),
@@ -1967,7 +1971,7 @@ fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
         quality: Quality::Coarse,
         ..Pass::default()
     };
-    let feed = Reads::of(&sheet_pane((120, 80), &[]), (20.0, 20.0).into(), pass.output, 1.0, &pass)
+    let feed = Reads::of(&sheet_pane((120, 80), &[]), (20.0, 20.0).into(), on((320, 200)), &pass)
         .feed
         .unwrap();
     let past = (feed.loc.x + feed.size.w + LATE_LEAD / 2, 60);
@@ -2175,8 +2179,7 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
         quality: Quality::Coarse,
         ..Pass::default()
     };
-    let reads =
-        Reads::of(&sheet_pane((120, 80), &[]), (20.0, 20.0).into(), pass.output, 1.0, &pass);
+    let reads = Reads::of(&sheet_pane((120, 80), &[]), (20.0, 20.0).into(), on((320, 200)), &pass);
     let reach = reads.reach.iter().map(|r| r.loc.x + r.size.w).max().unwrap();
     // Moved inside the cut: one shown, hidden or moved into it damages all those behind it.
     let beside = scene.tree_create(scene.root());
