@@ -402,13 +402,9 @@ mod tests {
     }
 
     #[test]
-    fn a_first_popup_takes_the_press_that_opened_it() {
-        assert!(joins(s(7), None, s(7), s(7)));
-        assert!(!joins(s(3), None, s(7), s(7)));
-    }
-
-    #[test]
     fn a_submenu_joins_its_menu_after_a_press_on_the_menu() {
+        assert!(joins(s(7), None, s(7), s(7)), "a first popup, by the press that opened it");
+        assert!(!joins(s(3), None, s(7), s(7)));
         // The menu was opened with 7; a press on it (12) re-keyed the grab.
         assert!(joins(s(12), Some(s(7)), s(12), s(7)));
         // A submenu opened on hover names another serial (15).

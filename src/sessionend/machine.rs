@@ -364,6 +364,7 @@ mod tests {
         let rows: Vec<_> = rows.collect();
         for stage in every_stage(now - Duration::from_secs(2)) {
             let row = rows.iter().find(|row| row[0] == short(stage));
+            assert_eq!(stage.prompted(), short(stage).contains('p'), "{stage:?}");
             let got = EVENTS.map(|event| {
                 let (s, fx) = step(stage, event, now);
                 shown(s, &fx)
@@ -404,16 +405,11 @@ mod tests {
                     !fx.contains(&over) || stage.critical(),
                     "{stage:?} on {event:?} overrides"
                 );
+                assert!(
+                    !fx.contains(&Effect::EndAll) || stage.critical(),
+                    "{stage:?} on {event:?} ends every program"
+                );
             }
-        }
-    }
-
-    #[test]
-    fn end_now_ends_only_what_the_box_lists_unless_the_battery_is_critical() {
-        let now = Instant::now();
-        for stage in every_stage(now).into_iter().filter(|s| !s.critical()) {
-            let (_, fx) = step(stage, Event::EndNow, now);
-            assert!(!fx.contains(&Effect::EndAll), "{stage:?} ends every program");
         }
     }
 
@@ -438,16 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn a_joining_end_redraws_a_box_that_is_up() {
-        let now = Instant::now();
-        for clear in [false, true] {
-            let stage = Stage::Asking { prompted: true, clear, unchecked: false };
-            let (s, fx) = step(stage, Event::Start { critical: false }, now);
-            assert_eq!((s, fx), (stage, vec![Effect::Prompt]), "clear: {clear}");
-        }
-    }
-
-    #[test]
     fn a_closing_keeps_its_start_and_a_critical_battery_forces_at_its_deadline() {
         let since = Instant::now();
         let waiting = Stage::Closing { since, mode: Mode::Waiting };
@@ -463,44 +449,5 @@ mod tests {
             ),
             "past the deadline it forces on the next turn, not this one, its box kept up"
         );
-    }
-
-    #[test]
-    fn a_held_asking_settles_only_on_two_clear_reports_in_a_row() {
-        let now = Instant::now();
-        let report = |held| Event::Report { held, unchecked: false };
-        let (held, clear) = (report(true), report(false));
-        let mut s = Stage::Idle;
-        for (event, want) in [
-            (Event::Start { critical: false }, "A"),
-            (clear, "Ac"),
-            (held, "Ap"),
-            (clear, "Apc"),
-            (held, "Ap"),
-            (clear, "Apc"),
-            (clear, "Pw"),
-        ] {
-            s = step(s, event, now).0;
-            assert_eq!(short(s), want, "after {event:?}");
-        }
-    }
-
-    #[test]
-    fn only_a_box_that_is_up_waits() {
-        let now = Instant::now();
-        for (s, want) in [
-            (Stage::Idle, false),
-            (Stage::Asking { prompted: false, clear: true, unchecked: true }, false),
-            (Stage::Asking { prompted: true, clear: true, unchecked: false }, true),
-            (Stage::Closing { since: now, mode: Mode::Waiting }, false),
-            (Stage::Closing { since: now, mode: Mode::Prompted }, true),
-            (Stage::Closing { since: now, mode: Mode::Critical { shown: false } }, false),
-            (Stage::Closing { since: now, mode: Mode::Critical { shown: true } }, true),
-            (Stage::Parting { prompted: false }, false),
-            (Stage::Parting { prompted: true }, true),
-            (Stage::Ending, false),
-        ] {
-            assert_eq!(s.prompted(), want, "{s:?}");
-        }
     }
 }

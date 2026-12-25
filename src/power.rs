@@ -1216,19 +1216,13 @@ mod tests {
 
     #[test]
     fn a_logind_lock_locks_both_sides() {
-        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        report(&mut h.state, Report::Lock);
-        assert!(h.state.console_locked());
-        assert!(h.state.desktop_locked(), "the remote side locks too");
-    }
-
-    #[test]
-    fn a_logind_lock_away_from_the_seat_locks_both_sides() {
-        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        crate::lockview::seat_away(&mut h.state, true);
-        report(&mut h.state, Report::Lock);
-        assert!(h.state.console_locked());
-        assert!(h.state.desktop_locked(), "the remote side locks too");
+        for away in [false, true] {
+            let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+            crate::lockview::seat_away(&mut h.state, away);
+            report(&mut h.state, Report::Lock);
+            assert!(h.state.console_locked(), "away from the seat: {away}");
+            assert!(h.state.desktop_locked(), "the remote side, away from the seat: {away}");
+        }
     }
 
     #[test]

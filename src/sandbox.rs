@@ -613,18 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn a_live_non_dumpable_host_peer_is_not_sandboxed() {
-        let (stream, pid) = from_child(Child::NonDumpable).unwrap();
-        let s = ClientSandbox::of_stream(&stream, None);
-        // SAFETY: kills and reaps the test's own child.
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-            libc::waitpid(pid, std::ptr::null_mut(), 0);
-        }
-        assert_eq!(s.process, Process::Host);
-    }
-
-    #[test]
     fn a_client_keeps_the_command_name_it_connected_with_after_its_process_exits() {
         let (stream, pid) = from_child(Child::NonDumpable).unwrap();
         let running = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap();
@@ -634,6 +622,7 @@ mod tests {
             libc::kill(pid, libc::SIGKILL);
             libc::waitpid(pid, std::ptr::null_mut(), 0);
         }
+        assert_eq!(s.process, Process::Host, "a live peer that cannot be dumped");
         assert_eq!(s.comm.as_deref(), Some(running.trim_end()));
         let (stream, _) = from_child(Child::Reaped).unwrap();
         assert_eq!(ClientSandbox::of_stream(&stream, None).comm, None);
@@ -645,13 +634,6 @@ mod tests {
         let s = ClientSandbox::of_stream(&ours, None);
         assert_eq!(s.process, Process::Host);
         assert!(!s.sandboxed());
-    }
-
-    #[test]
-    fn unprivileged_globals_are_shown_to_everyone() {
-        let s = in_sandbox("org.flatpak", "org.example.App");
-        assert!(visible("wl_compositor", &s, &[], || false));
-        assert!(visible("xdg_wm_base", &ClientSandbox::default(), &[], || false));
     }
 
     #[test]

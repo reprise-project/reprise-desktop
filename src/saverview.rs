@@ -853,20 +853,14 @@ mod tests {
     }
 
     #[test]
-    fn photos_started_under_the_lock_show_blank() {
-        let mut h = photos_harness();
-        crate::lockview::lock(&mut h.state);
-        start(&mut h.state, Kind::Photos);
-        assert_eq!(kind(&h), Some(Kind::Blank));
-    }
-
-    #[test]
     fn the_lock_turns_running_photos_blank() {
         let mut h = photos_harness();
         start(&mut h.state, Kind::Photos);
         assert_eq!(kind(&h), Some(Kind::Photos));
         crate::lockview::lock(&mut h.state);
         assert_eq!(kind(&h), Some(Kind::Blank), "no picture shows above the lock");
+        start(&mut h.state, Kind::Photos);
+        assert_eq!(kind(&h), Some(Kind::Blank), "started under the lock");
         start(&mut h.state, Kind::Starfield);
         assert_eq!(kind(&h), Some(Kind::Starfield), "the other savers show no files");
     }
