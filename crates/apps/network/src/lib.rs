@@ -33,7 +33,6 @@ mod wifiprops;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
@@ -54,9 +53,8 @@ use reprisekit::controls::listview;
 
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::taskpane;
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::{TextUnits, Theme};
+use reprisekit::raster::Canvas;
+use reprisekit::theme::TextUnits;
 use reprisekit::trayart::TrayArt;
 use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
@@ -200,13 +198,6 @@ enum StatusBox {
 }
 
 impl StatusBox {
-    fn form(&self) -> &form::Form {
-        match self {
-            StatusBox::Details(b) => &b.form,
-            StatusBox::Ip4(p) => &p.form,
-        }
-    }
-
     fn form_mut(&mut self) -> &mut form::Form {
         match self {
             StatusBox::Details(b) => &mut b.form,
@@ -289,22 +280,12 @@ struct NetApp {
     hotspot: Option<hotspot::HotspotDialog>,
     keys: Option<savedkeys::SavedKeys>,
     notices: Asks<Notice>,
-    /// Loaded in `start`: `children` sizes the message box without a `Ctx`.
-    dialog_text: Option<Rc<TextRenderer>>,
-    /// `Ctx::forms` as of the last event, which `children` and `initial_size` size windows by.
-    forms: Theme,
     /// The icon theme's "network-vpn" at the rows' art size; see `read_icons`.
     vpn_icon: Option<Canvas>,
-    /// For the Forget and Remove questions and every OK box.
-    warn_icon: Option<Canvas>,
-    /// For the Delete question.
-    question_icon: Option<Canvas>,
     /// The rows' icon edge and the scale; 0 before the first fetch.
     icons_at: (i32, i32),
     /// The rows changed: the folder's next draw fits its last column and shows the selection.
     refit: bool,
-    /// As of the last draw; None outside the shell layout.
-    shell_min_w: Option<i32>,
     hidden: bool,
 }
 
@@ -356,7 +337,7 @@ impl NetApp {
         }
         let c = (self.snapshot.devices.iter())
             .find(|d| d.path == path && d.kind == nm::Kind::Wifi)
-            .map(|d| chooser::Chooser::new(d, self.forms.text))?;
+            .map(|d| chooser::Chooser::new(d, repriseapp::start_forms().text))?;
         let was_open = self.chooser.is_some();
         self.close_chooser();
         self.chooser = Some(c);
@@ -468,7 +449,10 @@ impl NetApp {
     }
 
     fn tell_over(&mut self, over: Over, title: &str, text: &str) {
-        self.raise_over(over, MsgBox::ask(title, text, self.warn_icon.clone()));
+        self.raise_over(
+            over,
+            MsgBox::ask(title, text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON))),
+        );
     }
 
     fn raise_over(&mut self, over: Over, b: MsgBox) {
@@ -541,7 +525,7 @@ impl NetApp {
         let b = MsgBox::ask(
             tr!("network-delete-title"),
             tr!("network-delete-text", name = name.as_str()),
-            self.question_icon.clone(),
+            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(0);
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
@@ -566,7 +550,12 @@ impl NetApp {
             profiles = row.profiles.len().max(1),
             shared = shared
         );
-        let b = MsgBox::warn(tr!("chooser-forget-title"), text, self.warn_icon.clone()).yes_no(1);
+        let b = MsgBox::warn(
+            tr!("chooser-forget-title"),
+            text,
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+        )
+        .yes_no(1);
         self.notices.ask_over(CHOOSER, b, Notice::Forget { device, ssid });
         Reply::redraw_all()
     }
@@ -1331,7 +1320,7 @@ impl NetApp {
                 let b = MsgBox::warn(
                     tr!("savedkeys-remove-title"),
                     savedkeys::ask(&k),
-                    self.warn_icon.clone(),
+                    Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
                 )
                 .yes_no(1)
                 .consent();
@@ -1377,11 +1366,8 @@ impl NetApp {
         }
     }
 
-    fn notice_event(&mut self, win: WinId, ev: Event) -> Reply {
-        let Some(text) = &self.dialog_text else {
-            return Reply::none();
-        };
-        match self.notices.event(win, &ev, text, &self.forms) {
+    fn notice_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
+        match self.notices.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::Closed(Notice::Delete(conn), Some(0)) => {
                 self.send(nm::Cmd::DeleteVpn(conn));
                 Reply::redraw_all()
@@ -1660,8 +1646,6 @@ impl NetApp {
         let pane_px = taskpane::icon_px(ctx.theme.text);
         self.folder.wear_icons(pane_px, |name, px| ctx.icons.get(name, px));
         self.icons_at = at;
-        self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-        self.question_icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
         self.folder.icon_px = at.0;
         self.folder.icon_scale = at.1;
         self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));
@@ -1694,12 +1678,12 @@ impl App for NetApp {
         "reprise.network".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.forms.text.size(folder::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(folder::CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let u = self.forms.text;
+        let u = ctx.form_units();
         let mut out = Vec::new();
         if let Some(c) = &self.chooser {
             out.push(Child::sheet(CHOOSER, c.name.clone(), u.size(chooser::CLIENT)));
@@ -1762,13 +1746,10 @@ impl App for NetApp {
         let (rx, handle) = nm::watch(waker);
         self.nm_rx = Some(rx);
         self.nm = Some(handle);
-        self.dialog_text = Some(repriseapp::start_text());
         repriseapp::Start::Continue
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dialog_text = Some(ctx.text.clone());
-        self.forms = ctx.forms();
         if matches!(ev, Event::Wake) {
             let reply = self.wake();
             self.withdraw_orphans();
@@ -1787,7 +1768,7 @@ impl App for NetApp {
             HOTSPOT => self.hotspot_event(ev, ctx),
             KEYS => self.keys_event(ev, ctx),
             IMPORT => self.import_event(ev, ctx),
-            w if self.notices.owns(w) => self.notice_event(w, ev),
+            w if self.notices.owns(w) => self.notice_event(w, ev, ctx),
             _ => self.folder_event(ev, ctx),
         };
         self.withdraw_orphans();
@@ -1795,11 +1776,7 @@ impl App for NetApp {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = Some(ctx.text.clone());
         self.follow_interface(&ctx.theme);
-        let cs = &ctx.theme.colors;
-        let forms = ctx.forms();
-        let form_px = forms.fonts.size_px;
         match win {
             CHOOSER => {
                 if let Some(ch) = &mut self.chooser {
@@ -1807,76 +1784,39 @@ impl App for NetApp {
                     ch.draw(c, ctx);
                 }
             }
-            KEY => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(k) = &self.key {
-                    form::draw(c, &ctx.text, &forms.paint(), &k.form, true, form_px);
-                }
-            }
-            PROPS => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(p) = &self.props {
-                    form::draw(c, &ctx.text, &forms.paint(), &p.form, true, form_px);
-                }
-            }
+            KEY | PROPS | STATUS_BOX | HOTSPOT => repriseapp::draw_form_of(self, win, c, ctx),
             EAP => {
-                c.fill_rect(c.bounds(), cs.button_face);
+                let forms = ctx.forms();
+                c.fill_rect(c.bounds(), forms.colors.button_face);
                 if let Some(d) = &mut self.eap {
                     follow_eap(d, ctx);
                     let paint = forms.paint();
-                    form::draw(c, &ctx.text, &paint, &d.form, true, form_px);
+                    form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
                     d.fit.draw(c, &paint, &d.form);
                 }
             }
             STATUS => {
-                c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(s) = &self.status {
-                    propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, form_px);
-                }
-            }
-            STATUS_BOX => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(b) = &self.status_box {
-                    form::draw(c, &ctx.text, &forms.paint(), b.form(), true, form_px);
+                    oneshot::draw_sheet(c, &s.sheet, ctx);
                 }
             }
             VPN => {
-                c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(w) = &self.vpn {
-                    propsheet::draw(c, &ctx.text, &forms.paint(), w.sheet(), true, form_px);
-                }
-            }
-            HOTSPOT => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.hotspot {
-                    form::draw(c, &ctx.text, &forms.paint(), &d.form, true, form_px);
+                    oneshot::draw_sheet(c, w.sheet(), ctx);
                 }
             }
             KEYS => {
-                c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &self.keys {
-                    form::draw(c, &ctx.text, &forms.paint(), &d.form, true, form_px);
+                    oneshot::draw_form(c, &d.form, ctx);
                 }
             }
-            IMPORT => {
-                if let Some((d, _)) = &self.import {
-                    d.draw(
-                        c,
-                        &ctx.text,
-                        &forms.paint(),
-                        Rect::new(0, 0, d.client().0, d.client().1),
-                        form_px,
-                    );
-                }
-            }
-            w if self.notices.owns(w) => self.notices.draw(c, &forms, &ctx.text),
+            w if self.notices.owns(w) => self.notices.draw(c, &ctx.forms(), &ctx.text),
             // Only the folder's own draw has a `Ctx` that means its window, for its last column's
             // width and whether the selection is in view.
             _ => {
                 if self.folder.follow_look(&self.snapshot, ctx) {
                     self.refit = true;
                 }
-                self.shell_min_w = folder::Folder::min_width(ctx);
                 if std::mem::take(&mut self.refit) {
                     self.folder.fit_columns(ctx);
                     self.folder.follow(ctx);
@@ -1931,10 +1871,10 @@ impl repriseapp::Extended for NetApp {
     }
 
     /// Under the shell layout the folder keeps its nav row whole.
-    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.import {
             Some((d, _)) if win == IMPORT => Some(d.min_client()),
-            _ if win == repriseapp::MAIN => self.shell_min_w.map(|w| (w, 1)),
+            _ if win == repriseapp::MAIN => folder::Folder::min_width(ctx).map(|w| (w, 1)),
             _ => None,
         }
     }
@@ -1945,24 +1885,14 @@ impl repriseapp::Extended for NetApp {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let forms = ctx.forms();
-        let form_px = forms.fonts.size_px;
+        let form_px = ctx.form_units().px(ctx.base_px());
         match win {
             CHOOSER => {
                 if let Some(ch) = &self.chooser {
                     ch.access(tree, ctx);
                 }
             }
-            KEY => {
-                if let Some(k) = &self.key {
-                    oneshot::access_form(&k.form, tree, &ctx.text, form_px);
-                }
-            }
-            PROPS => {
-                if let Some(p) = &self.props {
-                    oneshot::access_form(&p.form, tree, &ctx.text, form_px);
-                }
-            }
+            KEY | PROPS | STATUS_BOX | HOTSPOT => repriseapp::access_form_of(self, win, tree, ctx),
             EAP => {
                 if let Some(d) = &mut self.eap {
                     follow_eap(d, ctx);
@@ -1977,19 +1907,9 @@ impl repriseapp::Extended for NetApp {
                     oneshot::access_sheet(&s.sheet, tree, &ctx.text, form_px);
                 }
             }
-            STATUS_BOX => {
-                if let Some(b) = &self.status_box {
-                    oneshot::access_form(b.form(), tree, &ctx.text, form_px);
-                }
-            }
             VPN => {
                 if let Some(w) = &self.vpn {
                     oneshot::access_sheet(w.sheet(), tree, &ctx.text, form_px);
-                }
-            }
-            HOTSPOT => {
-                if let Some(d) = &self.hotspot {
-                    oneshot::access_form(&d.form, tree, &ctx.text, form_px);
                 }
             }
             KEYS => {
@@ -1997,13 +1917,7 @@ impl repriseapp::Extended for NetApp {
                     oneshot::access_form(&d.form, tree, &ctx.text, form_px);
                 }
             }
-            IMPORT => {
-                if let Some((d, _)) = &self.import {
-                    let r = Rect::new(0, 0, d.client().0, d.client().1);
-                    d.access(tree, r, &ctx.text, forms.fonts.size_px);
-                }
-            }
-            w if self.notices.owns(w) => self.notices.access(tree, &ctx.text, &forms),
+            w if self.notices.owns(w) => self.notices.access(tree, &ctx.text, &ctx.forms()),
             _ => self.folder.access(tree, ctx),
         }
     }
@@ -2078,17 +1992,14 @@ fn hotspot_clients(d: &nm::Device) -> Option<usize> {
 }
 
 pub fn main(args: Vec<std::ffi::OsString>) {
-    repriseapp::applet_main(&args, |hidden| NetApp {
-        hidden,
-        forms: repriseapp::start_forms(),
-        ..NetApp::default()
-    });
+    repriseapp::applet_main(&args, |hidden| NetApp { hidden, ..NetApp::default() });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use repriseapp::{Extended, KeyInput};
+    use reprisekit::theme::Theme;
 
     /// Skips the scans a chooser asks for as it opens.
     fn next_cmd(
@@ -2254,17 +2165,14 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let (mut app, _sent) = with_vpns(&["/conn/a"]);
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        let (warning, question) = (Canvas::new(32, 32), Canvas::new(16, 16));
-        app.warn_icon = Some(warning.clone());
-        app.question_icon = Some(question.clone());
         app.ask_delete("/conn/a");
         app.tell("Import", "unreadable");
         let icon = |app: &NetApp| app.notices.up().and_then(|(b, _)| b.fields.icon.clone());
-        assert_eq!(icon(&app), Some(question));
+        assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)));
         let (_, win) = shown(&app).unwrap();
         app.event(win, Event::CloseRequest, &mut ctx);
         assert_eq!(shown(&app).unwrap().0, "unreadable");
-        assert_eq!(icon(&app), Some(warning));
+        assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
     }
 
     #[test]
@@ -3209,12 +3117,7 @@ mod tests {
             }],
             ..nm::Wifi::default()
         });
-        let mut app = NetApp {
-            nm: Some(nm),
-            snapshot,
-            warn_icon: Some(Canvas::new(32, 32)),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm: Some(nm), snapshot, ..NetApp::default() };
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         let forget = || chooser::Outcome::Forget("k6ap".into());
@@ -4049,7 +3952,7 @@ mod tests {
             }
             for win in std::iter::once(repriseapp::MAIN).chain(children) {
                 let mut tree = Tree::window("Network Connections", ctx.size);
-                app.access(win, &mut tree, &ctx);
+                repriseapp::access_window(app, win, &mut tree, &ctx);
                 assert!(tree.pushed() > 1, "{win:?} pushes its controls");
                 found.extend(tree.unnamed().into_iter().map(|n| format!("{win:?}: {n}")));
             }
