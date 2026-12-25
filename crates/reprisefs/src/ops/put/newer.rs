@@ -262,6 +262,7 @@ impl Walk<'_> {
             gone: true,
             settled: true,
             bins: None,
+            any_size: false,
             most: (kind.is_file() && there.is_file()).then(|| there.mode()),
         };
         let over = &mut Over::default();

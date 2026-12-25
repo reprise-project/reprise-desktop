@@ -1,4 +1,3 @@
-mod beneath;
 mod newer;
 
 pub use newer::{CopyNote, copy_newer};
@@ -8,14 +7,14 @@ use super::left::{LeftOut, Stayed, Why};
 use super::links::{self, Elsewhere, Link};
 use super::parts::Part;
 use super::{
-    DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
+    DropOp, MAX_DEPTH, Mount, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
 };
 use crate::progress::{Cause, Decision, shown_as};
 use crate::replace::{Replacing, Seen};
 use crate::trash::Bins;
 use crate::trash::{Placed, Trashed};
-use crate::undo::{FileId, MergeStep, Undoable};
+use crate::undo::{FileId, Undoable};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io;
@@ -82,6 +81,8 @@ pub(super) struct Replace<'a> {
     pub settled: bool,
     /// Where it goes otherwise.
     pub bins: Option<&'a Bins>,
+    /// Past the limit of its bin too ([`Bins::room_beside`]).
+    pub any_size: bool,
     /// The mode whose rights of the group and others a copy over it keeps to.
     pub most: Option<u32>,
 }
@@ -107,7 +108,7 @@ impl Replace<'_> {
     fn bin(&self) -> io::Result<(PathBuf, PathBuf)> {
         let bins = self.bins.ok_or_else(crate::trash::no_trash)?;
         let (dir, name) = held_at(self.dest)?;
-        let (root, from) = bins.place_for((dir.as_fd(), &name), self.shown)?;
+        let (root, from) = bins.place_for((dir.as_fd(), &name), self.shown, self.any_size)?;
         Ok((root, from.with_file_name(crate::trash::own_name(self.dest))))
     }
 
@@ -583,7 +584,7 @@ thread_local! {
     /// Tests: a file system without `RENAME_EXCHANGE` (NFS, sshfs, CIFS).
     pub(crate) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without hard links (FAT, gvfs).
-    pub(super) static NO_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static NO_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: how the plain rename in [`swap_in`] answers ([`plain_rename`]).
     pub(super) static PLAIN_RENAME: std::cell::Cell<PlainRename> = const { std::cell::Cell::new(PlainRename::Answers) };
     /// Tests: every look at a path in [`id_at`] and [`went_through`] fails, as on a mount that stopped
@@ -1378,7 +1379,6 @@ fn replace_into(
     stop: &AtomicBool,
     did: &mut Over,
 ) -> Result<(Swap, LeftOut, Elsewhere), Unlanded> {
-    let files = &over.files;
     let from = std::fs::symlink_metadata(src)?;
     let to = std::fs::symlink_metadata(dest)?;
     if is_itself(src, &from, &to) {
@@ -1394,25 +1394,10 @@ fn replace_into(
     go_on(stop)?;
     match (from.is_dir(), to.is_dir()) {
         (true, true) => {
-            if moving {
-                refuse_holding_mount(src)?;
-            }
-            let crossing = moving && super::mounts::crosses_mounts(src, dest)?;
-            if crossing {
-                refuse_stuck_original(src)?;
-            }
-            let top = (files, Path::new(""));
-            preflight_merge(src, Some(dest), top, moving, crossing, stop)?;
-            let run = &mut Merging {
-                beside: over.beside.clone(),
-                skipped: over.skipped.clone(),
-                put: Some((bins.cloned(), over.gone.clone())),
-                ..Merging::default()
-            };
             let id = id_of(&from);
-            let ids = (id, id_of(&to));
-            let merged = merge_into((src, dest), ids, moving, top, stop, run);
-            *did = std::mem::take(&mut run.over);
+            let metas = (&from, &to);
+            let (run, merged) = merge_over((src, dest), metas, moving, (over, bins), None, stop)?;
+            *did = run.over;
             did.merge = true;
             let mut left = merged.map_err(|error| Unlanded {
                 error,
@@ -1422,7 +1407,7 @@ fn replace_into(
             if moving && crate::undo::file_id(src) == Some(id) {
                 left.stayed = Stayed::Part(id);
             }
-            Ok((Swap::Replaced, left, std::mem::take(&mut run.elsewhere)))
+            Ok((Swap::Replaced, left, run.elsewhere))
         }
         (false, false) => {
             let there = Replace {
@@ -1433,6 +1418,7 @@ fn replace_into(
                 gone: over.gone.contains(Path::new("")),
                 settled: false,
                 bins,
+                any_size: false,
                 most: None,
             };
             let (swap, left) = replace_file(src, &there, &from, link, moving, stop, did)?;
@@ -1668,7 +1654,8 @@ fn merge_held(
     let mut kept = false;
     let mut left = LeftOut::default();
     let mut names: Vec<_> = (super::entries_at(src.fd)?).into_iter().map(|(n, _)| n).collect();
-    names.sort();
+    // The list of hidden files last, so that an Undo takes it back before the files it names.
+    names.sort_by_cached_key(|n| (n.as_c_str() == c".hidden", n.clone()));
     let os = |n: &CString| OsStr::from_bytes(n.as_bytes()).to_os_string();
     let rest = |from: usize| names[from..].iter().map(os);
     for (i, entry) in names.iter().enumerate() {
@@ -1702,17 +1689,9 @@ fn merge_held(
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     let taken = taken_at(&to, &shown_to);
                     if moving {
-                        let moved = || match run.drive {
-                            Some(_) => beneath::move_in(src.fd, dest.fd, entry, &shown_to),
-                            None => crate::trash::move_whole_until(&from, &to, stop),
-                        };
+                        let moved = || crate::trash::move_whole_until(&from, &to, stop);
                         left = shown_as(&from, &shown_from, moved).map_err(taken)?;
                         kept = !left.is_empty();
-                        if run.bin.is_some() {
-                            let landed = crate::undo::landed(&to);
-                            let step = MergeStep::Came { landed, replaced: None };
-                            run.restored.steps.push((under.clone(), step));
-                        }
                         run.came(&shown_from, true, (&shown_to, &to), &left);
                     } else if kind.is_dir() {
                         let copied = || copy_dir_until(&from, Top::is(&meta), &to, stop);
@@ -1731,15 +1710,13 @@ fn merge_held(
                 }
                 Err(e) => return Err(e.into()),
                 Ok(there) if kind.is_dir() && there.is_dir() => {
-                    if run.bin.is_some() {
-                        let mode = meta.permissions().mode() & 0o7777;
-                        run.restored.modes.push((under.clone(), mode));
-                    }
-                    if run.drive.as_ref().is_some_and(|drive| drive.dev != id_of(&there).0) {
-                        return Err(super::mounts::mount_root_error(&shown_to).into());
-                    }
                     let inner_src = open_entry(src.fd, entry, libc::O_DIRECTORY, id_of(&meta))?;
                     let inner_dest = open_entry(dest.fd, entry, DEST_FOLDER, id_of(&there))?;
+                    if let Some(mount) = run.drive
+                        && Mount::of(inner_dest.as_fd())? != mount
+                    {
+                        return Err(super::mounts::mount_root_error(&shown_to).into());
+                    }
                     let inner = Folder { fd: inner_src.as_fd(), shown: &shown_from };
                     let into = Folder { fd: inner_dest.as_fd(), shown: &shown_to };
                     let gone = Some((src.fd, entry.as_c_str(), id_of(&meta)));
@@ -1781,65 +1758,9 @@ fn merge_held(
                         };
                         return Ok((left, true));
                     };
-                    // Deleted for good only once the one coming in has landed.
-                    let erases = run.gone.contains(&under);
-                    let drive = run.drive.as_ref().map(|drive| drive.root.as_path());
-                    if let Some(bins) = run.bin.as_ref().filter(|_| !erases || drive.is_some()) {
-                        // From the held folder, the bin keeping its own path as where it came
-                        // from; the id check fails it once another file holds the name.
-                        let at = (dest.fd, entry.as_c_str());
-                        let held = bins.make_way(drive, at, &shown_to, seen.id(), erases)?;
-                        #[cfg(test)]
-                        if let Some(then) = AFTER_BINNING.get() {
-                            then(&shown_to, stop);
-                        }
-                        let restored = &mut run.restored;
-                        let moved = match drive {
-                            Some(_) => beneath::move_in(src.fd, dest.fd, entry, &shown_to),
-                            None => crate::trash::move_to_free_until(&from, &to, stop),
-                        };
-                        return match moved {
-                            Ok(moved) if erases => {
-                                crate::trash::erase_held(&held);
-                                restored.gone = true;
-                                Ok((moved, false))
-                            }
-                            Ok(moved) => {
-                                let kept = !moved.is_empty();
-                                let landed = crate::undo::landed(&to);
-                                let step = MergeStep::Came { landed, replaced: Some(held) };
-                                restored.steps.push((under.clone(), step));
-                                Ok((moved, kept))
-                            }
-                            // Taken again since it went to the bin: what came in stays.
-                            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                restored.steps.push((under.clone(), MergeStep::Binned(held)));
-                                left.add(PathBuf::new(), Why::Taken);
-                                Ok((left, true))
-                            }
-                            // Told here: a Cancel ends the merge as having landed.
-                            Err(e) => {
-                                match crate::trash::put_back_beneath(&held, &e, dest.fd, entry) {
-                                    Ok(()) => {
-                                        let now = super::at::stat_at(dest.fd, entry).ok();
-                                        let now = now.map(|st| Seen::of_stat(&st));
-                                        run.took_back(under.clone(), seen, now);
-                                        Err(e.into())
-                                    }
-                                    Err(stays) => {
-                                        restored
-                                            .steps
-                                            .push((under.clone(), MergeStep::Binned(held)));
-                                        left.add(PathBuf::new(), Why::Failed(stays));
-                                        Ok((left, true))
-                                    }
-                                }
-                            }
-                        };
-                    }
                     let (bins, gone) = match &run.put {
                         Some((bins, gone)) => (bins.clone(), gone.contains(&under)),
-                        None => (None, erases),
+                        None => (None, false),
                     };
                     let there = Replace {
                         dest: &to,
@@ -1849,6 +1770,7 @@ fn merge_held(
                         gone,
                         settled: false,
                         bins: bins.as_ref(),
+                        any_size: run.drive.is_some(),
                         most: None,
                     };
                     let put = replace_file(&from, &there, &meta, None, moving, stop, &mut run.over);
@@ -1935,14 +1857,8 @@ struct Merging {
     merged: bool,
     /// The host answered Cancel about an entry that failed ([`crate::progress::entry_failed`]).
     declined: bool,
-    /// Where a file the merge puts another over goes first; None overwrites it.
-    bin: Option<crate::trash::Bins>,
-    /// With `bin`, the drive both folders are on when a drive's trash holds the one that merges.
-    drive: Option<Drive>,
-    /// With `bin`, the files inside that are deleted for good instead ([`Replacing::gone`]).
-    gone: BTreeSet<PathBuf>,
-    /// With `bin`, what the merge did, for its Undo.
-    restored: Restored,
+    /// The mount it does not leave, when a drive's bin holds the folder that merges.
+    drive: Option<Mount>,
     /// Files sent to the bin and taken back after the one coming in failed, as they are
     /// now, by path under the top: a Retry puts the file over them as their Yes did.
     put_back: BTreeMap<PathBuf, Seen>,
@@ -1958,43 +1874,20 @@ struct Merging {
     over: Over,
 }
 
-/// The drive a merge does not leave: the root of its trash, which takes what is replaced, and its
-/// device.
-struct Drive {
-    root: PathBuf,
-    dev: u64,
-}
-
-/// What a Restore's merge did, for its Undo ([`crate::undo::Undoable::Merged`]): what it did at
-/// each path under the folder, in order, and the mode of the bin folder and of each folder in it
-/// the merge went into.
-#[derive(Debug, Default)]
-pub(crate) struct Restored {
-    pub steps: Vec<(PathBuf, MergeStep)>,
-    pub mode: u32,
-    pub modes: Vec<(PathBuf, u32)>,
-    /// It deleted a file for good, so it cannot be undone.
-    pub gone: bool,
-    /// [`Over::kept`].
-    pub kept: Vec<(PathBuf, OsString)>,
-}
-
-/// Merges the bin's folder `src` into `dest`; each file `over.files` lists goes to `bins` first.
-/// `drive` is the trash's root and the drive's top. The outer error came before anything moved.
-pub(crate) fn merge_restoring(
+/// `drive` is the root and the top of the drive whose bin holds `src`. The outer error came before
+/// anything moved.
+fn merge_over(
     (src, dest): (&Path, &Path),
-    over: &Replacing,
-    bins: &crate::trash::Bins,
+    (from, to): (&std::fs::Metadata, &std::fs::Metadata),
+    moving: bool,
+    (over, bins): (&Replacing, Option<&Bins>),
     drive: Option<(&Path, &Path)>,
     stop: &AtomicBool,
-) -> Result<(Result<LeftOut, PutError>, Restored), PutError> {
-    let (to, bin) = (std::fs::symlink_metadata(dest)?, std::fs::symlink_metadata(src)?);
-    if !to.is_dir() || is_itself(src, &bin, &to) {
-        return Err(PutError::Occupied { folder: to.is_dir() });
+) -> Result<(Merging, Result<LeftOut, PutError>), PutError> {
+    if moving {
+        refuse_holding_mount(src)?;
     }
-    refuse_mount_point(src)?;
-    refuse_holding_mount(src)?;
-    let crossing = super::mounts::crosses_mounts(src, dest)?;
+    let crossing = moving && super::mounts::crosses_mounts(src, dest)?;
     if crossing {
         if drive.is_some() {
             return Err(crate::bindir::other_drive().into());
@@ -2002,25 +1895,60 @@ pub(crate) fn merge_restoring(
         refuse_stuck_original(src)?;
     }
     let top = (&over.files, Path::new(""));
-    preflight_merge(src, Some(dest), top, true, crossing, stop)?;
+    preflight_merge(src, Some(dest), top, moving, crossing, stop)?;
     let mut run = Merging {
-        bin: Some(bins.clone()),
-        gone: over.gone.clone(),
+        beside: over.beside.clone(),
         skipped: over.skipped.clone(),
+        put: Some((bins.cloned(), over.gone.clone())),
         ..Merging::default()
     };
-    let files = &over.files;
-    run.restored.mode = bin.permissions().mode() & 0o7777;
     let merged = match drive {
-        Some(drive) => beneath::merge((src, dest), drive, files, stop, &mut run)?,
-        None => {
-            let ids = (id_of(&bin), id_of(&to));
-            merge_into((src, dest), ids, true, top, stop, &mut run)
-        }
+        Some(drive) => merge_beneath((src, dest), drive, top, stop, &mut run)?,
+        None => merge_into((src, dest), (id_of(from), id_of(to)), moving, top, stop, &mut run),
     };
-    run.restored.gone |= run.over.gone;
-    run.restored.kept = std::mem::take(&mut run.over.kept);
-    Ok((merged, run.restored))
+    Ok((run, merged))
+}
+
+/// Merges the folder `src` of the drive bin at `root` into `dest` under the drive's `top`, both
+/// opened through no link; no folder in them on another mount is entered.
+fn merge_beneath(
+    (src, dest): (&Path, &Path),
+    (root, top): (&Path, &Path),
+    at: (&BTreeMap<PathBuf, Seen>, &Path),
+    stop: &AtomicBool,
+    run: &mut Merging,
+) -> Result<Result<LeftOut, PutError>, PutError> {
+    use super::at::{c_name, open_dir, stat_fd};
+    let dest_fd = crate::bindir::open_beneath(top, dest)?;
+    let bin = crate::bindir::BinDir::open(root)?;
+    let files = bin.files_fd()?;
+    let name = c_name(src.file_name().unwrap_or_default())?;
+    let src_fd = open_dir(files, &name, false)?;
+    let st = stat_fd(src_fd.as_fd())?;
+    let gone = (files, name.as_c_str(), (st.st_dev, st.st_ino));
+    run.drive = Some(Mount::of(dest_fd.as_fd())?);
+    let from = Folder { fd: src_fd.as_fd(), shown: src };
+    let into = Folder { fd: dest_fd.as_fd(), shown: dest };
+    Ok(merge_held((from, Some(gone)), into, true, at, stop, run))
+}
+
+/// Merges the bin's folder `src` into `dest`; each file `over.files` lists goes to `bins` first.
+/// `drive` and the outer error as [`merge_over`] has them.
+pub(crate) fn merge_restoring(
+    (src, dest): (&Path, &Path),
+    over: &Replacing,
+    bins: &Bins,
+    drive: Option<(&Path, &Path)>,
+    stop: &AtomicBool,
+) -> Result<(Result<LeftOut, PutError>, Over), PutError> {
+    let (to, from) = (std::fs::symlink_metadata(dest)?, std::fs::symlink_metadata(src)?);
+    if !to.is_dir() || is_itself(src, &from, &to) {
+        return Err(PutError::Occupied { folder: to.is_dir() });
+    }
+    refuse_mount_point(src)?;
+    let metas = (&from, &to);
+    let (run, merged) = merge_over((src, dest), metas, true, (over, Some(bins)), drive, stop)?;
+    Ok((merged, run.over))
 }
 
 /// A bin's file put over one that is deleted for good ([`put_restored`]).
@@ -2045,6 +1973,7 @@ pub(crate) fn put_restored(
         gone: true,
         settled: false,
         bins: None,
+        any_size: false,
         most: None,
     };
     let mut over = Over::default();

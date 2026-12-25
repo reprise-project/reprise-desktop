@@ -248,14 +248,15 @@ impl BinDir {
         crate::ops::read_opened(&std::fs::File::from(fd), SIZES_MAX).ok()
     }
 
-    /// Through a temp file and a rename, which replaces a link there and never writes through it.
     pub(crate) fn write_sizes(&self, bytes: &[u8]) -> io::Result<()> {
-        let tmp = write_temp(self.root.as_fd(), "directorysizes", bytes)?;
-        let written = rename_over(self.root.as_fd(), &tmp, c"directorysizes");
-        if written.is_err() {
-            let _ = crate::ops::unlink_at(self.root.as_fd(), &tmp, 0);
-        }
-        written
+        write_over(self.root.as_fd(), c"directorysizes", "directorysizes", bytes)
+    }
+
+    pub(crate) fn write_info(&self, name: &OsStr, body: &str) -> io::Result<()> {
+        let Sub::Dir(info) = &self.info else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        write_over(info.as_fd(), &c_name(name)?, "trashinfo", body.as_bytes())
     }
 
     /// [`BinDir::open`], making a missing `files` or `info` (0700), never the root itself.
@@ -295,20 +296,6 @@ impl BinDir {
                 Err(e)
             }
         }
-    }
-
-    /// For a record that lost its folder. `AlreadyExists` when the name is taken.
-    pub(crate) fn make_folder(&self, name: &OsStr, mode: u32) -> io::Result<()> {
-        match make_dir(self.files_fd()?, &c_name(name)?, mode)? {
-            true => Ok(()),
-            false => Err(io::ErrorKind::AlreadyExists.into()),
-        }
-    }
-
-    /// Remove the folder `files/NAME` while empty, and its record.
-    pub(crate) fn drop_entry(&self, name: &OsStr) -> io::Result<()> {
-        crate::ops::unlink_at(self.files_fd()?, &c_name(name)?, libc::AT_REMOVEDIR)?;
-        self.unlink_info(&crate::trash::info_name(name))
     }
 
     /// Moves `name` from the open folder `dir` into `files/` under the first of `stems` free there,
@@ -373,29 +360,18 @@ impl BinDir {
         unreachable!("stems never end")
     }
 
-    /// The folder `parts` under `files/NAME`, opened through no link, each missing one made with
-    /// the mode `mode` gives its index and noted in `made` with its parent. A folder without owner
-    /// write takes one for the moment it holds a folder made in it ([`with_owner_write`]).
-    pub(crate) fn folder_in(
-        &self,
-        name: &OsStr,
-        parts: &[std::ffi::CString],
-        mode: impl Fn(usize) -> u32,
-        made: &mut Vec<(OwnedFd, std::ffi::CString)>,
-    ) -> io::Result<OwnedFd> {
+    /// The folder `rel` under `files/NAME`, opened through no link, each missing one made, the last
+    /// with `mode`. One without owner write takes it for the moment it holds a folder made in it.
+    pub(crate) fn folder_in(&self, name: &OsStr, rel: &Path, mode: u32) -> io::Result<OwnedFd> {
         let mut at = open_dir(self.files_fd()?, &c_name(name)?, false)?;
-        for (i, part) in parts.iter().enumerate() {
-            if with_owner_write(at.as_fd(), || make_dir(at.as_fd(), part, mode(i)))? {
-                made.push((at.try_clone()?, part.clone()));
-            }
-            at = open_dir(at.as_fd(), part, false)?;
+        let mut parts = rel.iter().peekable();
+        while let Some(part) = parts.next() {
+            let (part, last) = (c_name(part)?, parts.peek().is_none());
+            let mode = if last { mode } else { 0o700 };
+            with_owner_write(at.as_fd(), || make_dir(at.as_fd(), &part, mode))?;
+            at = open_dir(at.as_fd(), &part, false)?;
         }
         Ok(at)
-    }
-
-    /// Whether `files` and `info` are both this user's folders.
-    pub(crate) fn whole(&self) -> bool {
-        matches!((&self.files, &self.info), (Sub::Dir(_), Sub::Dir(_)))
     }
 
     pub(crate) fn files_fd(&self) -> io::Result<BorrowedFd<'_>> {
@@ -675,6 +651,16 @@ fn aside_name(name: &OsStr) -> OsString {
     };
     aside.push(format!(".{tag:08x}"));
     aside
+}
+
+/// Through a temp file and a rename, which replaces a link there and never writes through it.
+fn write_over(dir: BorrowedFd, name: &CStr, stem: &str, bytes: &[u8]) -> io::Result<()> {
+    let tmp = write_temp(dir, stem, bytes)?;
+    let written = rename_over(dir, &tmp, name);
+    if written.is_err() {
+        let _ = crate::ops::unlink_at(dir, &tmp, 0);
+    }
+    written
 }
 
 /// A fresh `.STEM.TAG.tmp` in `dir` holding `bytes`, never written through a link; its name.

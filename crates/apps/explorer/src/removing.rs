@@ -293,9 +293,7 @@ impl PendingRemoval {
                 | Undoable::New(p, _)
                 | Undoable::InZip { zip: p, .. },
             ) => (if erase { Kind::Erase } else { Kind::Delete }, title(p), None),
-            Some(Undoable::Merged { from, rel, .. }) => {
-                (Kind::Delete, title(&from.bin.original.join(rel)), None)
-            }
+            Some(Undoable::FromBin(t, _)) => (Kind::Delete, title(&t.original), None),
             _ => (Kind::Delete, None, None),
         };
         PendingRemoval {

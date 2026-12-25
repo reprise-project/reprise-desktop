@@ -137,12 +137,11 @@ impl Removal {
                     | Undoable::Extracted(p, _)
                     | Undoable::Restored(p, _)
                     | Undoable::New(p, _) => (p, None),
-                    // A rename into the bin, which refuses another drive.
-                    Undoable::Merged { .. } => return Some(Totals { bytes: 0, items: 1 }),
                     Undoable::Turned { .. }
                     | Undoable::Allowed { .. }
                     | Undoable::Folder(..)
-                    | Undoable::Emptied(..) => {
+                    | Undoable::Emptied(..)
+                    | Undoable::FromBin(..) => {
                         return Some(Totals { bytes: 0, items: 1 });
                     }
                     // The zip's rewrite counts itself.
@@ -262,14 +261,15 @@ impl Removal {
                 let merged = std::mem::take(&mut back.merged);
                 let restored =
                     || Undoable::Restored(back.to.clone(), crate::undo::landed(&back.to));
+                let named = |steps| Undoable::Named(crate::undo::Label::Restore, steps);
                 let undo = match back.replaced.clone() {
                     _ if back.unrecorded || back.overtaken => None,
                     Some(old) if back.left.is_empty() => {
                         let at = back.to.clone();
-                        Some(Undoable::Batch(vec![Undoable::Binned { old, at }, restored()]))
+                        Some(named(vec![Undoable::Binned { old, at }, restored()]))
                     }
                     None if !back.merge && back.left.is_empty() => Some(restored()),
-                    _ => (!merged.is_empty()).then_some(Undoable::Batch(merged)),
+                    _ => (!merged.is_empty()).then(|| named(merged)),
                 };
                 let stays = std::fs::symlink_metadata(files).is_ok();
                 let back = Box::new(back);
@@ -1402,7 +1402,7 @@ mod tests {
         u.push_all(vec![(**undo).clone()]);
         assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         let (_, error, reversed) = u.take().expect("the restore").reverse(Some(&bins), false);
-        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
+        assert!(error.is_none() && reversed.passed.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(read(&dir.join("a.txt")), "new a");
         assert_eq!(read(&dir.join("b.txt")), "new b");
         assert!(!dir.join("c.txt").exists());

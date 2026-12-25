@@ -63,6 +63,7 @@ fn replace_file(
         gone: true,
         settled: false,
         bins: None,
+        any_size: false,
         most: None,
     };
     let over = &mut Over::default();
@@ -5559,6 +5560,7 @@ fn a_move_to_another_drive_bins_what_it_replaces_after_its_copy() {
 fn undo_of_a_merge_puts_both_folders_back_as_they_were() {
     for op in [DropOp::Copy, DropOp::Move] {
         let b = Binned::new();
+        b.write("src/R/.hidden", "a.txt\nin\n");
         b.write("src/R/a.txt", "new a");
         b.write("src/R/in/b.txt", "new b");
         b.write("src/R/in/only.txt", "only");
