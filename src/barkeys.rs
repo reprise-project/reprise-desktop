@@ -539,7 +539,6 @@ mod tests {
     #[test]
     fn enter_on_the_chevron_hands_the_keyboard_to_the_hidden_icons_flyout() {
         use crate::tray::{ClickKind, TrayCommand, TrayEvent, TrayItem};
-        use std::os::fd::AsRawFd;
         const KEY_B: u32 = 48;
         const KEY_ENTER: u32 = 28;
         const KEY_ESC: u32 = 1;
@@ -549,7 +548,7 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.pointer_to(500.0, 400.0);
-        let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+        let (events, heard) = crate::tray::headless(&mut h.state);
         let item = TrayItem {
             id: "a".into(),
             key: "a".into(),
@@ -559,10 +558,7 @@ mod tests {
             passive: true,
             ..Default::default()
         };
-        tx.send(TrayEvent::Added(item)).expect("send");
-        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-        let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        assert_eq!(wrote, 8);
+        events.emit(TrayEvent::Added(item));
         h.dispatch();
         let tap = |h: &mut crate::harness::Harness, code| {
             h.key(code, true);
@@ -724,7 +720,6 @@ mod tests {
     fn shift_f10_on_the_bar_opens_its_menu_with_the_default_or_first_row_lit() {
         use crate::tray::{Cell, MenuNode, TrayCommand, TrayEvent, TrayItem};
         use reprisekit::controls::menu::MenuItem;
-        use std::os::fd::AsRawFd;
         let (mut h, _c) = three_windows(&[]);
         let tree = h.state.bars[0].tree;
         let first = |h: &crate::harness::Harness| {
@@ -743,7 +738,7 @@ mod tests {
             assert_eq!(h.state.menus[0].hovered, first(&h), "{at:?}: its first row");
             h.state.close_menu();
         }
-        let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+        let (events, heard) = crate::tray::headless(&mut h.state);
         let item = TrayItem {
             id: "net".into(),
             key: "net".into(),
@@ -754,12 +749,9 @@ mod tests {
             ..Default::default()
         };
         let poke = |h: &mut crate::harness::Harness| {
-            // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-            let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-            assert_eq!(wrote, 8);
             h.dispatch();
         };
-        tx.send(TrayEvent::Added(item)).expect("send");
+        events.emit(TrayEvent::Added(item));
         poke(&mut h);
         let cells = h.state.bars[0].layout.tray.len();
         let cell = (0..cells)
@@ -782,7 +774,7 @@ mod tests {
             default,
         };
         let items = vec![node(1, "Disable", false), node(2, "Status", true)];
-        tx.send(TrayEvent::MenuLayout { id: "net".into(), parent: 0, items }).expect("send");
+        events.emit(TrayEvent::MenuLayout { id: "net".into(), parent: 0, items });
         poke(&mut h);
         let lit = (h.state.menus.first()).and_then(|m| m.hovered.map(|i| m.items[i].clone()));
         assert!(
@@ -794,19 +786,14 @@ mod tests {
     #[test]
     fn enter_on_an_item_with_a_menu_and_nothing_to_activate_asks_for_its_menu() {
         use crate::tray::{Cell, ClickKind, TrayCommand, TrayEvent, TrayItem};
-        use std::os::fd::AsRawFd;
         const KEY_ENTER: u32 = 28;
         let asks = |is_menu: bool| {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             let tree = h.state.bars[0].tree;
-            let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+            let (events, heard) = crate::tray::headless(&mut h.state);
             let tell = |h: &mut crate::harness::Harness, ev| {
-                tx.send(ev).expect("send");
-                // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-                let wrote =
-                    unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-                assert_eq!(wrote, 8);
+                events.emit(ev);
                 h.dispatch();
             };
             let item = TrayItem {

@@ -954,7 +954,7 @@ mod tests {
     fn tab_reaches_a_notifications_buttons_enter_runs_one_and_its_senders_exit_takes_them() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+        let (_, heard) = crate::tray::headless(&mut h.state);
         crate::notifyview::show(&mut h.state, backup(1, ":1.40"));
         crate::notifyview::show(&mut h.state, backup(2, ":1.41"));
         toggle_answering(&mut h.state);
@@ -991,7 +991,7 @@ mod tests {
     fn the_menu_key_lights_the_first_action_and_enter_runs_it_and_closes_the_history() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+        let (_, heard) = crate::tray::headless(&mut h.state);
         crate::notifyview::show(&mut h.state, backup(1, ":1.40"));
         toggle_answering(&mut h.state);
         key(&mut h.state, KEY_F10, MOD_SHIFT);

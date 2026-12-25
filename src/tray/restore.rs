@@ -230,7 +230,6 @@ mod tests {
     }
 
     mod clicks {
-        use std::os::fd::AsRawFd;
 
         use crate::harness::{Harness, TestClient, Toplevel};
         use crate::tray::{TrayCommand, TrayEvent, TrayItem};
@@ -265,11 +264,8 @@ mod tests {
 
         /// A primary click on tray `item`; the token it sends the item.
         fn click_on(h: &mut Harness, item: TrayItem) -> String {
-            let (tx, wake, heard) = crate::tray::headless(&mut h.state);
-            tx.send(TrayEvent::Added(item)).expect("send");
-            // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-            let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-            assert_eq!(n, 8);
+            let (events, heard) = crate::tray::headless(&mut h.state);
+            events.emit(TrayEvent::Added(item));
             h.dispatch();
             h.state.turns.input_to(None);
             let output = h.state.scene.outputs()[0].clone();

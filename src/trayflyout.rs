@@ -425,14 +425,9 @@ mod tests {
     /// Fills `h`'s tray with five passive items, so the ^ shows; the returned ends keep it.
     fn passive_items(
         h: &mut crate::harness::Harness,
-    ) -> (
-        std::sync::mpsc::Sender<crate::tray::TrayEvent>,
-        std::os::fd::OwnedFd,
-        async_channel::Receiver<crate::tray::TrayCommand>,
-    ) {
+    ) -> (crate::tray::dbus::Events, async_channel::Receiver<crate::tray::TrayCommand>) {
         use crate::tray::{TrayEvent, TrayItem};
-        use std::os::fd::AsRawFd;
-        let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+        let (events, heard) = crate::tray::headless(&mut h.state);
         for id in ["a", "b", "c", "d", "e"] {
             let item = TrayItem {
                 id: id.into(),
@@ -450,13 +445,10 @@ mod tests {
                 pid: None,
                 ..Default::default()
             };
-            tx.send(TrayEvent::Added(item)).expect("send");
+            events.emit(TrayEvent::Added(item));
         }
-        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-        let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        assert_eq!(wrote, 8);
         h.dispatch();
-        (tx, wake, heard)
+        (events, heard)
     }
 
     #[test]
@@ -487,18 +479,14 @@ mod tests {
     #[test]
     fn the_keyboard_keeps_its_stop_when_the_hidden_items_change() {
         use crate::tray::{TrayEvent, TrayItem};
-        use std::os::fd::AsRawFd;
         let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         let out = h.output("TEST-1", 1024, 768);
-        let (tx, wake, _heard) = passive_items(&mut h);
+        let (events, _heard) = passive_items(&mut h);
         open(&mut h.state, out);
         take_keys(&mut h.state);
         let send = |h: &mut crate::harness::Harness, e: TrayEvent| {
-            tx.send(e).expect("send");
-            // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-            let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-            assert_eq!(wrote, 8);
+            events.emit(e);
             h.dispatch();
         };
         let v = view(&mut h.state).expect("the flyout is open");

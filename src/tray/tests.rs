@@ -41,7 +41,7 @@ fn a_text_size_or_scale_change_sends_the_new_icon_sizes() {
     use smithay::output::Scale;
     let mut h = crate::harness::Harness::new();
     let output = h.output("TEST-1", 1024, 768);
-    let (_tx, _wake, heard) = headless(&mut h.state);
+    let (_, heard) = headless(&mut h.state);
     let sizes = || {
         std::iter::from_fn(|| heard.try_recv().ok())
             .filter_map(|c| match c {
@@ -722,10 +722,10 @@ fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     std::fs::create_dir_all(&dir).unwrap();
     h.state.config_path = dir.join("config.toml");
     std::fs::write(&h.state.config_path, "[taskbar]\nicons_off = [\"futurething\"]\n").unwrap();
-    let (tx, wake, _heard) = super::headless(&mut h.state);
+    let (events, _heard) = super::headless(&mut h.state);
     let mut volume = item("volume", false);
     volume.art = Some(TrayArt::Volume(Volume::High));
-    hand(&mut h, &tx, &wake, super::TrayEvent::Added(volume));
+    hand(&mut h, &events, super::TrayEvent::Added(volume));
     let tray = |h: &crate::harness::Harness| {
         let t = h.state.tray.as_ref().unwrap();
         (t.items.len(), t.off.len())
@@ -1244,8 +1244,8 @@ fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
     use smithay::input::pointer::AxisFrame;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (tx, wake, heard) = headless(&mut h.state);
-    hand(&mut h, &tx, &wake, TrayEvent::Added(item("volume", false)));
+    let (events, heard) = headless(&mut h.state);
+    hand(&mut h, &events, TrayEvent::Added(item("volume", false)));
     let tree = h.state.bars[0].tree;
     let y = 754.0;
     let bar = h.state.bar(tree).expect("bar");
@@ -1331,17 +1331,8 @@ fn the_system_lists_ok_names_the_icons_turned_off_in_their_order() {
 }
 
 /// Hands `ev` to the loop as the bus thread does, and dispatches it.
-fn hand(
-    h: &mut crate::harness::Harness,
-    tx: &std::sync::mpsc::Sender<TrayEvent>,
-    wake: &std::os::fd::OwnedFd,
-    ev: TrayEvent,
-) {
-    use std::os::fd::AsRawFd;
-    tx.send(ev).unwrap();
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
+fn hand(h: &mut crate::harness::Harness, events: &super::dbus::Events, ev: TrayEvent) {
+    events.emit(ev);
     h.dispatch();
 }
 
@@ -1359,9 +1350,9 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
         session: session.into(),
         reply: reply.clone(),
     };
-    let (tx, wake, _heard) = super::headless(&mut h.state);
+    let (events, _heard) = super::headless(&mut h.state);
     let ask = |h: &mut crate::harness::Harness, act, session: &str| {
-        hand(h, &tx, &wake, on_screen(act, session));
+        hand(h, &events, on_screen(act, session));
         answer.try_recv()
     };
     let another = "another";
@@ -1410,7 +1401,7 @@ fn opens_late(button: u32, mut meanwhile: impl FnMut(&mut crate::harness::Harnes
     let mut c = h.connect();
     let window = h.map_toplevel(&mut c, "test.app", 300, 200);
     assert_eq!(h.state.focused, Some(window.id));
-    let (_tx, _wake, heard) = headless(&mut h.state);
+    let (_, heard) = headless(&mut h.state);
     let mut chat = item("chat", false);
     chat.menu_path = Some("/Menu".into());
     handle_event(&mut h.state, TrayEvent::Added(chat));

@@ -342,7 +342,6 @@ pub fn step(state: &mut State, now: Instant) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::fd::AsRawFd;
     use std::sync::Arc;
 
     fn shape() -> TaskbarShape {
@@ -568,13 +567,10 @@ mod tests {
     fn hidden_two() -> (Harness, TreeId) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let (tx, wake, _) = crate::tray::headless(&mut h.state);
+        let (events, _) = crate::tray::headless(&mut h.state);
         for id in ["a", "b"] {
-            tx.send(TrayEvent::Added(passive(id))).expect("send");
+            events.emit(TrayEvent::Added(passive(id)));
         }
-        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-        let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        assert_eq!(n, 8);
         h.dispatch();
         assert_eq!(hidden(&h.state), 2, "both items wait behind the arrow");
         let tree = h.state.bars[0].tree;

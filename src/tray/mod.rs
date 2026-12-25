@@ -39,15 +39,14 @@ use place::{Change, merge_item};
 use crate::compositor::State;
 use crate::spawn::SessionEnv;
 use builtin::Builtin;
+use dbus::Events;
 use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
 use reprisescene::TreeId;
 use smithay::output::Output;
-use smithay::reexports::calloop::{
-    Interest, Mode, PostAction, RegistrationToken, generic::Generic,
-};
+use smithay::reexports::calloop::RegistrationToken;
+use smithay::reexports::calloop::ping::{Ping, PingSource};
 use std::collections::{BTreeMap, HashMap};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -486,7 +485,6 @@ pub struct Tray {
     pub choices: BTreeMap<String, Remembered>,
     order: Order,
     pub flyout: Option<crate::trayflyout::FlyoutView>,
-    pub events: Receiver<TrayEvent>,
     pub commands: async_channel::Sender<TrayCommand>,
     source: RegistrationToken,
     thread: Option<JoinHandle<()>>,
@@ -675,28 +673,10 @@ pub fn cell_at(state: &State, bar: TreeId, index: usize) -> Option<Cell> {
     row(state, bar).at(index)
 }
 
-fn tray_readable(state: &mut State, fd: BorrowedFd) {
-    let mut counter = 0u64;
-    // SAFETY: `fd` is the open eventfd and `counter` a live 8-byte local.
-    // The result is ignored: EAGAIN only means another wake drained it.
-    unsafe {
-        libc::read(fd.as_raw_fd(), &mut counter as *mut u64 as *mut libc::c_void, 8);
-    }
-    // Take the events out first: handling one may reach the tray again.
-    let mut pending = Vec::new();
-    if let Some(tray) = state.tray.as_ref() {
-        while pending.len() < EVENTS_PER_WAKE
-            && let Ok(ev) = tray.events.try_recv()
-        {
-            pending.push(ev);
-        }
-    }
+fn take_events(state: &mut State, ping: &Ping, events: &Receiver<TrayEvent>) {
+    let pending: Vec<TrayEvent> = events.try_iter().take(EVENTS_PER_WAKE).collect();
     if pending.len() == EVENTS_PER_WAKE {
-        // SAFETY: `fd` is the open eventfd and the buffer a live 8-byte local. A full counter
-        // (EAGAIN) is readable already.
-        unsafe {
-            libc::write(fd.as_raw_fd(), (&1u64 as *const u64).cast(), 8);
-        }
+        ping.ping();
     }
     crate::notifyview::hold(state, |state| {
         let mut redraw = false;
@@ -713,35 +693,23 @@ fn tray_readable(state: &mut State, fd: BorrowedFd) {
 /// shares the loop with input and frames.
 const EVENTS_PER_WAKE: usize = 64;
 
-fn new_eventfd() -> Option<OwnedFd> {
-    // SAFETY: plain syscall, no pointers.
-    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-    // SAFETY: `raw` is a fresh fd nothing else owns.
-    (raw >= 0).then(|| unsafe { OwnedFd::from_raw_fd(raw) })
-}
-
 pub fn setup(state: &mut State) {
-    let Some(eventfd) = new_eventfd() else {
-        log::warn!("tray: eventfd failed; tray disabled");
-        return;
+    let (events, source, arrived) = match Events::new() {
+        Ok(new) => new,
+        Err(e) => return log::warn!("tray: {e}; tray disabled"),
     };
-    // The thread gets a dup of its own: each side closes its own number.
-    let Ok(thread_fd) = eventfd.try_clone() else {
-        log::warn!("tray: dup failed; tray disabled");
-        return;
-    };
-    let (tx, rx) = std::sync::mpsc::channel::<TrayEvent>();
     let appearance = settings::Appearance::live(state);
     let icon_theme = state.icons.theme();
     let pads = state.devices.pads.shared();
     let sizes = drawn_sizes(state);
     let names = names(&state.env);
-    let started = dbus::start(tx, thread_fd, appearance, icon_theme, pads, sizes, names);
+    let ping = events.ping.clone();
+    let started = dbus::start(events, appearance, icon_theme, pads, sizes, names);
     let Some((commands, thread)) = started else {
         log::warn!("tray: could not start the D-Bus thread; tray disabled");
         return;
     };
-    install(state, eventfd, rx, commands, Some(thread));
+    install(state, ping, source, arrived, commands, Some(thread));
     send_apps(state);
 }
 
@@ -758,39 +726,33 @@ pub(crate) fn send_apps(state: &mut State) {
     send(state, TrayCommand::Apps(apps));
 }
 
-/// A tray with no D-Bus thread: events on the sender arrive once the eventfd is written, and the
-/// receiver hears the commands.
+/// A tray with no D-Bus thread; the receiver hears the commands.
 #[cfg(test)]
-pub fn headless(
-    state: &mut State,
-) -> (std::sync::mpsc::Sender<TrayEvent>, OwnedFd, async_channel::Receiver<TrayCommand>) {
-    let eventfd = new_eventfd().expect("eventfd");
-    let wake = eventfd.try_clone().expect("dup");
-    let (tx, rx) = std::sync::mpsc::channel::<TrayEvent>();
+pub fn headless(state: &mut State) -> (Events, async_channel::Receiver<TrayCommand>) {
+    let (events, source, arrived) = Events::new().expect("ping");
     let (commands, heard) = async_channel::unbounded();
-    install(state, eventfd, rx, commands, None);
-    (tx, wake, heard)
+    install(state, events.ping.clone(), source, arrived, commands, None);
+    (events, heard)
 }
 
 fn install(
     state: &mut State,
-    eventfd: OwnedFd,
-    events: std::sync::mpsc::Receiver<TrayEvent>,
+    ping: Ping,
+    source: PingSource,
+    events: Receiver<TrayEvent>,
     commands: async_channel::Sender<TrayCommand>,
     thread: Option<JoinHandle<()>>,
 ) {
     restore::cancel(state);
-    let source = Generic::new(eventfd, Interest::READ, Mode::Level);
-    let token = state.handle.insert_source(source, |_, fd, state| {
-        tray_readable(state, fd.as_fd());
-        Ok(PostAction::Continue)
-    });
+    let token = state
+        .handle
+        .insert_source(source, move |(), &mut (), state| take_events(state, &ping, &events));
     let source = match token {
         Ok(t) => t,
         Err(e) => {
             // Nothing would drain the event queue, so the thread must not
             // fill it.
-            log::warn!("tray: could not watch the eventfd ({}); tray disabled", e.error);
+            log::warn!("tray: could not wait for events ({}); tray disabled", e.error);
             let _ = commands.try_send(TrayCommand::Shutdown);
             return;
         }
@@ -803,7 +765,6 @@ fn install(
         choices: customize::trusted_icons(saved.tray_icons),
         order: Order::new(saved.tray_row),
         flyout: None,
-        events,
         commands,
         source,
         thread,
@@ -846,8 +807,7 @@ pub fn shutdown(state: &mut State) {
     };
     let _ = tray.commands.try_send(TrayCommand::Shutdown);
     state.handle.remove(tray.source);
-    // No join: the thread has its own eventfd dup and ends after Shutdown
-    // or with the process.
+    // No join: the thread ends after Shutdown or with the process.
     drop(tray.thread.take());
 }
 
