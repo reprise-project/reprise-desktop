@@ -141,94 +141,41 @@ fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server()
     );
 }
 
-const NONE: May = May { log_off: false, lock: false };
-
 #[test]
-fn only_the_compositor_s_session_goes_through_the_compositor() {
+fn log_off_and_disconnect_take_the_compositor_logind_or_are_not_offered() {
     let all = sessions();
     let (desk, emma, ssh) = (&all[0], &all[1], &all[2]);
-    for verb in [Verb::LogOff, Verb::Disconnect] {
-        assert_eq!(route(desk, verb, Some("2"), 1000), Route::Compositor);
-        assert_eq!(
-            route(ssh, verb, Some("2"), 1000),
-            Route::Logind,
-            "another session of the same user ends alone"
-        );
-        assert_eq!(route(emma, verb, Some("2"), 1000), Route::Logind);
-        assert_eq!(
-            route(ssh, verb, Some("12"), 1000),
-            Route::Compositor,
-            "Task Manager shown on a desktop over ssh"
-        );
+    let of = |s: &Session, id: &str, kind: &str, locked| Session {
+        id: id.into(),
+        kind: kind.into(),
+        locked,
+        ..s.clone()
+    };
+    let second = &of(desk, "70", "wayland", false);
+    let text = &of(desk, "70", "tty", false);
+    let unlocked = &of(emma, "5", "wayland", false);
+    let may = |log_off, lock| May { log_off, lock };
+    let (none, all) = (may(false, false), may(true, true));
+    let (own, ssh_own) = (Some("2"), Some("12"));
+    let (desktop, logind) = (Some(Route::Compositor), Some(Route::Logind));
+    for (s, own, may, want, why) in [
+        (desk, own, none, [desktop; 2], "the own session"),
+        (ssh, ssh_own, none, [desktop, None], "the own session, with no login screen to go to"),
+        (ssh, own, none, [logind; 2], "the user's own others, without polkit"),
+        (text, own, none, [logind; 2], "a text login of the user"),
+        (second, own, all, [None, logind], "another desktop of the user"),
+        (emma, own, all, [logind, None], "another user's, locked already"),
+        (emma, own, none, [None; 2], "polkit refuses both"),
+        (unlocked, own, none, [None; 2], "polkit refuses both"),
+        (unlocked, own, may(true, false), [logind, None], "polkit allows manage alone"),
+        (unlocked, own, may(false, true), [None, logind], "polkit allows lock-sessions alone"),
+        (desk, None, all, [None, logind], "the own session is unknown"),
+        (ssh, None, all, [None, logind], "the own session is unknown"),
+        (emma, None, all, [logind, None], "another user's, the own session unknown"),
+    ] {
+        let got = [Verb::LogOff, Verb::Disconnect].map(|v| route(s, v, own, 1000, may));
+        assert_eq!(got, want, "{why}");
     }
-    assert_eq!(
-        route(desk, Verb::LogOff, None, 1000),
-        Route::Refused,
-        "with the compositor's session unknown, any session of the user may be it"
-    );
-    assert_eq!(route(ssh, Verb::LogOff, None, 1000), Route::Refused);
-    assert_eq!(route(emma, Verb::LogOff, None, 1000), Route::Logind);
-    let second_desktop = Session { id: "70".into(), vt: 8, ..desk.clone() };
-    assert_eq!(
-        route(&second_desktop, Verb::LogOff, Some("2"), 1000),
-        Route::Refused,
-        "another desktop of the user holds work only its own compositor asks about"
-    );
-    assert_eq!(route(&second_desktop, Verb::Disconnect, Some("2"), 1000), Route::Logind);
-    let text_login = Session { kind: "tty".into(), ..second_desktop.clone() };
-    assert_eq!(
-        route(&text_login, Verb::LogOff, Some("2"), 1000),
-        Route::Logind,
-        "a text login of the user ends through logind"
-    );
-    assert_eq!(route(&second_desktop, Verb::LogOff, Some("70"), 1000), Route::Compositor);
-    assert_eq!(route(desk, Verb::Disconnect, None, 1000), Route::Logind, "locking loses nothing");
-}
-
-#[test]
-fn the_own_sessions_log_off_and_disconnect_others_need_polkit() {
-    let rows = rows(sessions(), full_name, None, None);
-    let (desk, emma, ssh) = (&rows[0], &rows[1], &rows[2]);
-    let own = Some("2");
-    assert_eq!(
-        allowed(desk, own, 1000, NONE),
-        Allowed { log_off: true, disconnect: true },
-        "a standard user leaves their own session"
-    );
-    assert_eq!(
-        allowed(ssh, Some("12"), 1000, NONE),
-        Allowed { log_off: true, disconnect: false },
-        "a session reprise-login did not open has no login screen to go to"
-    );
-    assert_eq!(
-        allowed(ssh, own, 1000, NONE),
-        Allowed { log_off: true, disconnect: true },
-        "logind lets a user end and lock their own other sessions"
-    );
-    assert_eq!(
-        allowed(emma, own, 1000, May::ALL),
-        Allowed { log_off: true, disconnect: false },
-        "an administrator logs off another user; a locked session is disconnected already"
-    );
-    let unlocked =
-        Row { session: Session { locked: false, ..emma.session.clone() }, ..emma.clone() };
-    let lock_only = May { log_off: false, lock: true };
-    assert_eq!(
-        allowed(&unlocked, own, 1000, lock_only),
-        Allowed { log_off: false, disconnect: true },
-        "Disconnect follows polkit's lock-sessions, Log Off its manage"
-    );
-    assert_eq!(
-        allowed(emma, own, 1000, NONE),
-        Allowed::default(),
-        "polkit lets this user touch no other user's session"
-    );
-    assert_eq!(
-        allowed(ssh, None, 1000, May::ALL),
-        Allowed { log_off: false, disconnect: true },
-        "no own session found: the user's sessions are not logged off"
-    );
-    assert!(allowed(emma, None, 1000, May::ALL).log_off);
 }
 
 #[test]

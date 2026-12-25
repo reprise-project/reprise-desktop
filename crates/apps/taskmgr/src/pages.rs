@@ -14,6 +14,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 use crate::focus::Stop;
+use crate::users::Verb;
 use crate::{Page, Reach, TaskMgr, perf};
 
 pub const CLIENT: (i32, i32) = (760, 560);
@@ -466,7 +467,8 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     );
     let svc_asks = svc.is_some_and(|s| t.asks_admin(Reach::Service(s.manager)));
     let (system, failed) = (t.svc.system, t.svc.failed_only);
-    let session = t.session_allowed();
+    let offered = |verb| t.session_route(verb).is_some();
+    let (disconnect, log_off) = (offered(Verb::Disconnect), offered(Verb::LogOff));
     let session_asks =
         (t.selected_session()).is_some_and(|r| t.asks_admin(Reach::Session { uid: r.session.uid }));
     let net = t.net.options;
@@ -503,8 +505,8 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
             f.set_check(GROUP, net.group);
         }
         Page::Users => {
-            f.set_enabled(DISCONNECT, session.disconnect);
-            f.set_enabled(LOG_OFF, session.log_off);
+            f.set_enabled(DISCONNECT, disconnect);
+            f.set_enabled(LOG_OFF, log_off);
             for id in [DISCONNECT, LOG_OFF] {
                 f.set_shield(id, session_asks);
             }
