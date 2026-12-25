@@ -149,7 +149,7 @@ impl Ctx {
         Rect::new(0, 0, w, h)
     }
 
-    /// The frame of tool window `win` ([`Extended::tool_window`](crate::Extended::tool_window)),
+    /// The frame of tool window `win` ([`Caption::Tool`](crate::Caption::Tool)),
     /// logical px relative to its owner's client area; `None` until the compositor tells.
     pub fn child_over(&self, win: WinId) -> Option<Rect> {
         (self.tool_frames.iter()).find_map(|&(w, r)| (w == win).then_some(r))

@@ -644,8 +644,11 @@ impl Extended for Viewer {
         }
     }
 
-    fn tool_window(&self, win: WinId) -> bool {
-        win == FIND
+    fn caption(&self, win: WinId) -> repriseapp::Caption {
+        match win {
+            FIND => repriseapp::Caption::Tool,
+            _ => repriseapp::Caption::Window,
+        }
     }
     fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
         if win == MAIN {

@@ -36,9 +36,8 @@ pub const TICK_MS: u64 = 50;
 impl Host {
     /// The newest over `win`'s own window.
     fn modal(&self, win: WinId) -> Option<WinId> {
-        let device = self.app.device_prompt(win);
         let beside = (self.slots.iter())
-            .any(|s| s.id == win && stands_beside(s.caption, s.modal, device || s.password));
+            .any(|s| s.id == win && stands_beside(s.caption, s.modal, s.password));
         let slots = self.slots.iter().map(|s| (s.id, s.modal));
         modal_over(win, beside, slots, |w| self.parent_of(w))
     }
@@ -576,8 +575,9 @@ fn over(id: WinId, win: WinId, parent: impl Fn(WinId) -> Option<WinId>) -> bool 
 
 /// Whether a window takes input beside a box over another window of its family. The compositor
 /// gives it the keyboard by the same facts.
-pub(crate) fn stands_beside(caption: crate::Caption, modal: bool, prompt: bool) -> bool {
-    prompt || caption == crate::Caption::Prompt && !modal
+pub(crate) fn stands_beside(caption: crate::Caption, modal: bool, password: bool) -> bool {
+    use crate::Caption::{Device, Prompt};
+    password || caption == Device || caption == Prompt && !modal
 }
 
 /// The newest, since each child maps over the ones before it.
@@ -631,9 +631,8 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
 #[doc(hidden)]
 pub fn reaches(app: &impl crate::App, win: WinId, ev: &Event, ctx: &crate::Ctx) -> bool {
     let kids = app.children(ctx);
-    let prompt = app.device_prompt(win) || app.takes_password(win);
-    let beside =
-        (kids.iter()).any(|c| c.id == win && stands_beside(app.caption(win), c.modal, prompt));
+    let (caption, password) = (app.caption(win), app.takes_password(win));
+    let beside = (kids.iter()).any(|c| c.id == win && stands_beside(caption, c.modal, password));
     let slots = kids.iter().map(|c| (c.id, c.modal));
     !input_blocked(ev, modal_over(win, beside, slots, |w| app.parent(w)), win, false)
 }

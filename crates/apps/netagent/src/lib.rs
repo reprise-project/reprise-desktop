@@ -36,7 +36,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use repriseapp::keys::dialog_input;
-use repriseapp::{App, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
+use repriseapp::{App, Caption, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form;
 use reprisekit::raster::Canvas;
@@ -367,16 +367,16 @@ impl repriseapp::Extended for NetAgent {
     }
 
     /// A box is a dialog of its own, with no Minimize: NetworkManager waits on it.
-    fn caption(&self, _win: WinId) -> repriseapp::Caption {
-        repriseapp::Caption::Fixed
+    fn caption(&self, win: WinId) -> Caption {
+        let shown = (self.shown.as_ref()).is_some_and(|(id, _)| win == box_win(*id));
+        match self.tagged && shown {
+            true => Caption::Device,
+            false => Caption::Fixed,
+        }
     }
 
     fn takes_password(&self, win: WinId) -> bool {
         (self.shown.as_ref()).is_some_and(|(id, _)| win == box_win(*id))
-    }
-
-    fn device_prompt(&self, win: WinId) -> bool {
-        self.tagged && self.shown.as_ref().is_some_and(|(id, _)| win == box_win(*id))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -543,7 +543,7 @@ mod tests {
         let waited = Instant::now() - TAG_WITHIN - Duration::from_secs(1);
         get(&mut app, 1, "u-1", waited);
         app.sync_box(&mut ctx);
-        assert!(!app.device_prompt(box_win(1)), "the box maps behind");
+        assert_eq!(app.caption(box_win(1)), Caption::Fixed, "the box maps behind");
         arm_passed(&mut app, &mut ctx);
         deliver(&mut app, &mut ctx, Event::Focus(true));
         typed(&mut app, &mut ctx, "x");
@@ -678,19 +678,23 @@ mod tests {
         get(&mut app, 2, "u-2", waited);
         get(&mut app, 3, "u-3", now);
         app.sync_box(&mut ctx);
-        assert!(app.device_prompt(box_win(1)), "box 1 takes the focus");
+        assert_eq!(app.caption(box_win(1)), Caption::Device, "box 1 takes the focus");
 
         let replies = app.requests.answered(Answer::UserCanceled);
         app.send(replies);
         app.sync_box(&mut ctx);
         assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(2));
-        assert!(!app.device_prompt(box_win(2)), "box 2 came too late");
+        assert_eq!(app.caption(box_win(2)), Caption::Fixed, "box 2 came too late");
 
         let replies = app.requests.answered(Answer::UserCanceled);
         app.send(replies);
         app.sync_box(&mut ctx);
         assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(3));
-        assert!(!app.device_prompt(box_win(3)), "box 3's connection is no longer expected");
+        assert_eq!(
+            app.caption(box_win(3)),
+            Caption::Fixed,
+            "box 3's connection is no longer expected"
+        );
     }
 
     #[test]
