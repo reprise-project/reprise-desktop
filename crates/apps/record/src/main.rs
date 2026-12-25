@@ -198,8 +198,6 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let screen = (cast.screen(&args.output).cloned())
         .ok_or_else(|| tr!("screen-not-shared", name = args.output.as_str()))?;
     let ((device, order), refresh) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
-    #[cfg(feature = "fallback-test")]
-    let (order, forced) = forced::order(order);
     let (_, modifiers) = first_encoder(&order, codec)?;
     let making = making(&settings, refresh, sound);
     let fd = cast.pipewire()?;
@@ -225,10 +223,6 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let mut file = File::new(&into, &device, order, args.area, screen.size, making);
     file.ask = Box::new(ask);
     file.stopping = stopping;
-    #[cfg(feature = "fallback-test")]
-    {
-        file.forced = forced;
-    }
     if args.sound {
         let played = capture_sound(tx.clone(), Source::Played)?;
         file.captures.push((Source::Played, played));
@@ -457,8 +451,9 @@ struct File<'a> {
     backends: Backends,
     /// Asks the screen's stream for other buffers.
     ask: Box<dyn FnMut(&Ask)>,
-    #[cfg(any(test, feature = "fallback-test"))]
-    forced: Option<Forced>,
+    /// Every hardware encoder fails to open.
+    #[cfg(test)]
+    fail_hardware: bool,
     area: Option<Area>,
     /// The screen's logical size, which the area is in.
     logical: (i32, i32),
@@ -514,8 +509,8 @@ impl<'a> File<'a> {
             device,
             backends: Backends::new(making.coding.codec, backends),
             ask: Box::new(|_| {}),
-            #[cfg(any(test, feature = "fallback-test"))]
-            forced: None,
+            #[cfg(test)]
+            fail_hardware: false,
             area,
             logical,
             coding: making.coding,
@@ -739,11 +734,7 @@ impl<'a> File<'a> {
             FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
         };
         loop {
-            #[cfg(any(test, feature = "fallback-test"))]
-            let forced = self.forced.as_ref();
-            #[cfg(not(any(test, feature = "fallback-test")))]
-            let forced = None;
-            let reads = |b, m: &[u64]| readable(forced, b, m, frame, at);
+            let reads = |b, m: &[u64]| reprisevideo::encode::reads_offered(Some(b), m, frame);
             let backend = match self.backends.next(at, reads) {
                 Step::Open(backend) => backend,
                 Step::Wait(ask) => {
@@ -755,10 +746,6 @@ impl<'a> File<'a> {
                                 ask.backend.label(self.coding.codec),
                                 frame.buffer.describe()
                             );
-                        }
-                        #[cfg(any(test, feature = "fallback-test"))]
-                        if let Some(f) = &mut self.forced {
-                            f.asked.get_or_insert_with(Instant::now);
                         }
                         (self.ask)(&ask);
                     }
@@ -795,8 +782,8 @@ impl<'a> File<'a> {
         size: (u32, u32),
         origin: (u32, u32),
     ) -> Result<Movie, reprisevideo::encode::EncodeError> {
-        #[cfg(any(test, feature = "fallback-test"))]
-        if self.forced.is_some() && backend.gpu().is_some() {
+        #[cfg(test)]
+        if self.fail_hardware && backend.gpu().is_some() {
             return Err(reprisevideo::encode::EncodeError("failing to open on purpose".into()));
         }
         let coding = &self.coding;
@@ -1003,61 +990,6 @@ fn area_pixels(area: Area, logical: (i32, i32), frame: (u32, u32)) -> Option<Cut
     let y1 = px(area.y + area.height).clamp(0, i64::from(frame.1));
     let (w, h) = ((x1 - x0) as u32 & !1, (y1 - y0) as u32 & !1);
     (w > 0 && h > 0).then_some(((w, h), (x0 as u32, y0 as u32)))
-}
-
-fn readable(
-    forced: Option<&Forced>,
-    backend: Backend,
-    modifiers: &[u64],
-    frame: &Frame,
-    at: Instant,
-) -> bool {
-    #[cfg(any(test, feature = "fallback-test"))]
-    if let Some(f) = forced
-        && f.buffers
-        && f.asked.is_none_or(|asked| at <= asked)
-    {
-        return backend.gpu().is_some();
-    }
-    #[cfg(not(any(test, feature = "fallback-test")))]
-    let _ = (forced, at);
-    reprisevideo::encode::reads_offered(Some(backend), modifiers, frame)
-}
-
-/// Hardware encoders fail to open; with `buffers`, frames from before the stream was asked for
-/// others count as buffers only a GPU reads.
-#[cfg(any(test, feature = "fallback-test"))]
-#[derive(Default)]
-struct Forced {
-    buffers: bool,
-    asked: Option<Instant>,
-}
-
-#[cfg(not(any(test, feature = "fallback-test")))]
-enum Forced {}
-
-/// `REPRISE_RECORD_FAIL_HARDWARE=1` in a build with the `fallback-test` feature: every hardware
-/// encoder fails to open, a Vulkan stand-in first when the probe found none.
-#[cfg(feature = "fallback-test")]
-mod forced {
-    use super::{Backend, Forced};
-    use reprisevideo::stream::DRM_FORMAT_MOD_LINEAR;
-
-    const Y_TILED: u64 = 0x0100_0000_0000_0002;
-
-    pub fn order(
-        mut order: Vec<(Backend, Vec<u64>)>,
-    ) -> (Vec<(Backend, Vec<u64>)>, Option<Forced>) {
-        if std::env::var_os("REPRISE_RECORD_FAIL_HARDWARE").is_none_or(|v| v != "1") {
-            return (order, None);
-        }
-        log::warn!("every hardware encoder fails to open (REPRISE_RECORD_FAIL_HARDWARE)");
-        if order.iter().all(|(b, _)| b.gpu().is_none()) {
-            order.insert(0, (Backend::Vulkan, vec![DRM_FORMAT_MOD_LINEAR, Y_TILED]));
-        }
-        let forced = Forced { buffers: true, asked: None };
-        (order, Some(forced))
-    }
 }
 
 fn block_stop_signals() -> libc::sigset_t {
@@ -2187,7 +2119,7 @@ mod tests {
             let asks = asks.clone();
             move |a: &Ask| asks.borrow_mut().push((a.backend, a.modifiers.clone(), a.again))
         });
-        file.forced = Some(Forced::default());
+        file.fail_hardware = true;
         let tiled = || {
             let fd = std::fs::File::open("/dev/null").unwrap();
             let buffer = FrameBuffer::Dmabuf {
