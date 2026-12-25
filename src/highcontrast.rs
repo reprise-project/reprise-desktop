@@ -59,12 +59,12 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
     let mut out = vec![(LAST, worn(cfg).and_then(|c| text(c.name())))];
     out.retain(|e| e.1.is_some());
     let still_worn = worn(cfg) == Some(a.high_contrast_scheme.unwrap_or(Contrast::ALL[0]));
-    match &a.high_contrast_restore {
-        Some((interface, scheme)) if still_worn && worn_by(*interface) == cfg.interface => {
-            if *interface != cfg.interface {
+    match a.high_contrast_restore {
+        Some(interface) if still_worn && worn_by(interface) == cfg.interface => {
+            if interface != cfg.interface {
                 out.push((INTERFACE, text(interface.name())));
             }
-            out.push((SCHEME, scheme.as_deref().and_then(text)));
+            out.push((SCHEME, a.high_contrast_restore_scheme.as_deref().and_then(text)));
         }
         _ => out.push((SCHEME, None)),
     }
@@ -108,10 +108,9 @@ mod tests {
         assert!(is_on(&on));
         assert_eq!(on.interface, Interface::Classic);
         assert_eq!(on.color_scheme.as_deref(), Some("High Contrast #1"));
-        assert_eq!(
-            on.accessibility.high_contrast_restore,
-            Some((Interface::Classic, Some("Brick".into())))
-        );
+        assert_eq!(on.accessibility.high_contrast_restore, Some(Interface::Classic));
+        let scheme = on.accessibility.high_contrast_restore_scheme.as_deref();
+        assert_eq!(scheme, Some("Brick"));
         let (text, off) = switched(&text, false);
         assert!(!is_on(&off));
         assert_eq!(off.color_scheme.as_deref(), Some("Brick"));
@@ -122,7 +121,8 @@ mod tests {
     #[test]
     fn the_default_classic_scheme_comes_back_as_no_color_scheme() {
         let (text, on) = switched("", true);
-        assert_eq!(on.accessibility.high_contrast_restore, Some((Interface::Classic, None)));
+        assert_eq!(on.accessibility.high_contrast_restore, Some(Interface::Classic));
+        assert_eq!(on.accessibility.high_contrast_restore_scheme, None);
         let (text, off) = switched(&text, false);
         assert_eq!(off.color_scheme, None);
         assert!(!text.contains("color_scheme ="), "{text}");
@@ -189,10 +189,9 @@ mod tests {
         );
         let cfg = Config::parse(&picked).unwrap();
         assert!(is_on(&cfg), "{picked}");
-        assert_eq!(
-            cfg.accessibility.high_contrast_restore,
-            Some((Interface::Blue, Some("Olive Green".into())))
-        );
+        assert_eq!(cfg.accessibility.high_contrast_restore, Some(Interface::Blue));
+        let scheme = cfg.accessibility.high_contrast_restore_scheme.as_deref();
+        assert_eq!(scheme, Some("Olive Green"));
         let (text, off) = switched(&picked, false);
         assert_eq!(
             (off.interface, off.color_scheme.as_deref()),
@@ -257,11 +256,9 @@ mod tests {
         chord(&mut h);
         yes(&mut h, "Turn on High Contrast?");
         assert!(is_on(&h.state.config));
-        assert_eq!(
-            h.state.config.accessibility.high_contrast_restore,
-            Some((Interface::Classic, Some("Brick".into()))),
-            "the look before is kept"
-        );
+        let kept = &h.state.config.accessibility;
+        assert_eq!(kept.high_contrast_restore, Some(Interface::Classic), "the look before is kept");
+        assert_eq!(kept.high_contrast_restore_scheme.as_deref(), Some("Brick"));
         chord(&mut h);
         yes(&mut h, "Turn off High Contrast?");
         assert!(!is_on(&h.state.config));

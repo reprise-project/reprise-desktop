@@ -1,5 +1,7 @@
+use super::read::{one_of, seconds_as_ms, within};
 use reprisekit::glass::contrast::Contrast;
 use reprisekit::interface::Interface;
+use serde::{Deserialize, Deserializer};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NightLightConfig {
@@ -34,9 +36,11 @@ impl Default for NightLightConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct AccessibilityConfig {
     pub color_filter: reprisekit::colorfilter::Filter,
+    #[serde(deserialize_with = "within::<0, 100, _, _>")]
     pub color_filter_intensity: u8,
     pub magnifier_follow: Follow,
     pub sticky_keys: bool,
@@ -44,21 +48,28 @@ pub struct AccessibilityConfig {
     pub sticky_two_keys_off: bool,
     pub slow_keys: bool,
     /// Milliseconds; the file gives seconds.
+    #[serde(deserialize_with = "seconds_as_ms::<300, 2000, _>")]
     pub slow_keys_delay: u32,
     pub bounce_keys: bool,
     /// Milliseconds; the file gives seconds.
+    #[serde(deserialize_with = "seconds_as_ms::<100, 2000, _>")]
     pub bounce_keys_delay: u32,
     pub shortcuts: bool,
     pub high_contrast_shortcut: bool,
     /// The High Contrast scheme the shortcut turns on: the last one it turned off.
     pub high_contrast_scheme: Option<Contrast>,
-    /// The interface and `color_scheme` the shortcut put High Contrast over, which it puts back.
-    pub high_contrast_restore: Option<(Interface, Option<String>)>,
+    /// The interface and `color_scheme` the shortcut put High Contrast over, which it puts back;
+    /// the scheme means nothing without the interface.
+    pub high_contrast_restore: Option<Interface>,
+    pub high_contrast_restore_scheme: Option<String>,
     pub mouse_keys: bool,
+    #[serde(deserialize_with = "within::<50, 2000, _, _>")]
     pub mouse_keys_speed: u32,
     /// Milliseconds; the file gives seconds.
+    #[serde(deserialize_with = "seconds_as_ms::<0, 5000, _>")]
     pub mouse_keys_acceleration: u32,
     pub mouse_keys_num_lock: bool,
+    #[serde(deserialize_with = "text_size")]
     pub text_size: u32,
     pub visual_bell: VisualBell,
     pub locate_pointer: bool,
@@ -81,6 +92,7 @@ impl Default for AccessibilityConfig {
             high_contrast_shortcut: true,
             high_contrast_scheme: None,
             high_contrast_restore: None,
+            high_contrast_restore_scheme: None,
             mouse_keys: false,
             mouse_keys_speed: 400,
             mouse_keys_acceleration: 1000,
@@ -98,16 +110,11 @@ impl AccessibilityConfig {
     }
 }
 
-pub const SLOW_KEYS_DELAY: std::ops::RangeInclusive<f64> = 0.3..=2.0;
+fn text_size<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    one_of(d, &TEXT_SIZES)
+}
 
-pub const BOUNCE_KEYS_DELAY: std::ops::RangeInclusive<f64> = 0.1..=2.0;
-
-pub const MOUSE_KEYS_SPEED: std::ops::RangeInclusive<u32> = 50..=2000;
-
-pub const MOUSE_KEYS_ACCELERATION: std::ops::RangeInclusive<f64> = 0.0..=5.0;
-
-pub const TEXT_SIZE: std::ops::RangeInclusive<u32> = 100..=200;
-pub const TEXT_SIZE_STEP: u32 = 25;
+pub const TEXT_SIZES: [u32; 5] = [100, 125, 150, 175, 200];
 
 pub const NIGHT_KELVIN: std::ops::RangeInclusive<u32> = 1000..=6500;
 

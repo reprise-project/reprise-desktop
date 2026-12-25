@@ -984,13 +984,7 @@ mod tests {
     }
 
     fn cfg(lock: u32, off: u32) -> IdleConfig {
-        IdleConfig {
-            lock_after: lock,
-            screen_off_after: off,
-            lock_fade: 0,
-            blank_after: 0,
-            suspend_after: 0,
-        }
+        IdleConfig { lock_after: lock, screen_off_after: off, ..IdleConfig::default() }
     }
 
     #[test]
@@ -1780,7 +1774,7 @@ mod tests {
         fn fading(on_mains: u32) -> Harness {
             let mut config = Config::default();
             config.idle.lock_after = on_mains;
-            config.idle_battery.lock_after = Some(60);
+            config.idle.battery.lock_after = Some(60);
             config.idle.lock_fade = 10;
             config.idle.blank_after = 0;
             config.idle.screen_off_after = 0;

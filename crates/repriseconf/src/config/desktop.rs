@@ -1,5 +1,8 @@
+use super::read::{clamped, within};
 use reprisefs::stillfile::PngLevel;
 use reprisekit::interface::Interface;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
 use std::str::FromStr;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,14 +46,6 @@ reprisexdg::names! {
     }
 }
 
-impl FromStr for ShotFormat {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, String> {
-        ShotFormat::named(s)
-            .ok_or_else(|| format!("screenshot.format {s:?} is not \"png\", \"jpg\" or \"jxl\""))
-    }
-}
-
 reprisexdg::names! {
     /// `[screenshot] screen`: what `PrtSc` takes.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,15 +57,8 @@ reprisexdg::names! {
     }
 }
 
-impl FromStr for ShotScreen {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, String> {
-        ShotScreen::named(s)
-            .ok_or_else(|| format!("screenshot.screen {s:?} is not \"all\" or \"pointer\""))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ScreenshotConfig {
     pub save: bool,
     pub record_sound: bool,
@@ -78,13 +66,17 @@ pub struct ScreenshotConfig {
     pub format: ShotFormat,
     pub png_compression: PngLevel,
     /// 1..=100.
+    #[serde(deserialize_with = "within::<1, 100, _, _>")]
     pub jpg_quality: u8,
     pub jxl_lossless: bool,
     /// 1..=100, used when `jxl_lossless` is off; 100 saves at 99.
+    #[serde(deserialize_with = "within::<1, 100, _, _>")]
     pub jxl_quality: u8,
     /// 1 (fastest) ..= 9 (smallest file).
+    #[serde(deserialize_with = "within::<1, 9, _, _>")]
     pub jxl_effort: u8,
     /// Seconds from a screenshot press to the picture, 0 ..= [`SHOT_DELAY_MAX`].
+    #[serde(deserialize_with = "clamped::<0, { SHOT_DELAY_MAX as i64 }, _, _>")]
     pub delay: u8,
     pub screen: ShotScreen,
 }
@@ -125,14 +117,16 @@ impl Default for ScreenshotConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct DebugConfig {
     pub overlay: bool,
     pub overlay_in_captures: bool,
 }
 
 /// `[osd]`: what shows the on-screen panel when it changes, besides the media keys.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct OsdConfig {
     pub caps_lock: bool,
     pub num_lock: bool,
@@ -146,7 +140,8 @@ impl Default for OsdConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct FoldersConfig {
     pub new_window: bool,
     pub single_click: bool,
@@ -167,9 +162,11 @@ impl Default for FoldersConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PreviewsConfig {
     pub taskbar: bool,
+    #[serde(deserialize_with = "within::<1, { PREVIEW_FPS_MAX as i64 }, _, _>")]
     pub fps: u32,
 }
 
@@ -194,15 +191,20 @@ reprisexdg::names! {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct GesturesConfig {
     pub enabled: bool,
+    #[serde(deserialize_with = "within::<3, 4, _, _>")]
     pub fingers: u32,
     /// libinput swipe units for the whole way.
+    #[serde(deserialize_with = "within::<100, 2000, _, _>")]
     pub distance: u32,
     /// Percent of the way past which a released swipe commits.
+    #[serde(deserialize_with = "within::<5, 95, _, _>")]
     pub commit_at: u32,
     /// Swipe units per second that make a release a flick.
+    #[serde(deserialize_with = "within::<50, 5000, _, _>")]
     pub flick_speed: u32,
 }
 
@@ -253,7 +255,8 @@ impl SwitcherConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SessionConfig {
     pub restore: bool,
     pub exclude: Vec<String>,
@@ -266,7 +269,8 @@ impl Default for SessionConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ClipboardConfig {
     pub history: bool,
     pub terminal_apps: Vec<String>,
@@ -300,7 +304,8 @@ impl Default for ClipboardConfig {
 /// `[focus] prompts`' default: the KDE wallet's and the KDE file transfers' password services.
 pub const DEFAULT_PROMPTS: &[&str] = &["ksecretd", "kiod6"];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct FocusConfig {
     /// Programs whose modal dialogs take the keyboard right after the user's input
     /// ([`prompt_matches`]).
@@ -331,15 +336,28 @@ pub fn prompt_matches(entry: &str, exe: &[u8]) -> bool {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct NotificationsConfig {
     pub sound: bool,
     /// (from, to) in minutes after local midnight; `to` before `from` runs past midnight.
+    #[serde(deserialize_with = "quiet_hours")]
     pub quiet_hours: Option<(u32, u32)>,
     pub auto_dnd: bool,
     /// Programs whose balloons stay in the history only, by desktop entry id or app name.
     pub no_balloons: Vec<String>,
     pub no_sounds: Vec<String>,
+}
+
+/// `["from", "to"]`, or `[]` for none.
+fn quiet_hours<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(u32, u32)>, D::Error> {
+    let hours = Vec::<String>::deserialize(d)?;
+    let times: Option<Vec<u32>> = hours.iter().map(|t| super::parse_hhmm(t)).collect();
+    match times.as_deref() {
+        Some([]) => Ok(None),
+        Some(&[from, to]) if from != to => Ok(Some((from, to))),
+        _ => Err(D::Error::custom("is [\"22:00\", \"07:00\"], two times apart, or [] for none")),
+    }
 }
 
 impl NotificationsConfig {
@@ -398,8 +416,10 @@ impl Default for NotificationsConfig {
 }
 
 /// `battery_warning` is a percentage, 0 for off, clamped to 0..=[`crate::BT_BATTERY_MAX`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct BluetoothConfig {
+    #[serde(deserialize_with = "clamped::<0, { crate::BT_BATTERY_MAX as i64 }, _, _>")]
     pub battery_warning: u8,
     pub receive_files: bool,
 }
@@ -410,14 +430,24 @@ impl Default for BluetoothConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SoundsConfig {
     /// An XDG sound theme name.
+    #[serde(deserialize_with = "sound_theme")]
     pub theme: String,
     pub bell: bool,
     pub events: bool,
     pub allow_boost: bool,
     pub on_connect: OnConnect,
+}
+
+fn sound_theme<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let t = String::deserialize(d)?;
+    if t.is_empty() || t.contains('/') || t.starts_with('.') {
+        return Err(D::Error::custom(format_args!("{t:?} is not a sound theme name")));
+    }
+    Ok(t)
 }
 
 impl Default for SoundsConfig {

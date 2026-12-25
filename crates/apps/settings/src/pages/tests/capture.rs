@@ -359,6 +359,6 @@ fn the_screen_switch_writes_values_the_config_parses() {
             _ => None,
         })
         .expect("the screen row is a switch");
-    assert_eq!(on.parse::<ShotScreen>(), Ok(ShotScreen::Pointer));
-    assert_eq!(off.parse::<ShotScreen>(), Ok(ShotScreen::All));
+    assert_eq!(ShotScreen::named(on), Some(ShotScreen::Pointer));
+    assert_eq!(ShotScreen::named(off), Some(ShotScreen::All));
 }

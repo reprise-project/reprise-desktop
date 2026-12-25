@@ -11,6 +11,7 @@ mod input;
 mod output;
 mod parse;
 mod power;
+pub(crate) mod read;
 mod startmenu;
 
 #[cfg(test)]
@@ -52,7 +53,6 @@ pub struct Config {
     pub touchscreen: TouchscreenConfig,
     pub tablets: Vec<TabletConfig>,
     pub idle: IdleConfig,
-    pub idle_battery: IdleOverrides,
     pub power: PowerConfig,
     pub lock: LockConfig,
     pub desktop_icons: bool,
@@ -165,7 +165,6 @@ impl Default for Config {
             touchscreen: TouchscreenConfig::default(),
             tablets: Vec::new(),
             idle: IdleConfig::default(),
-            idle_battery: IdleOverrides::default(),
             power: PowerConfig::default(),
             desktop_icons: true,
             folders: FoldersConfig::default(),
@@ -336,6 +335,14 @@ impl Config {
 
 impl Config {
     pub fn idle_for(&self, on_battery: bool) -> IdleConfig {
-        if on_battery { self.idle_battery.apply(&self.idle) } else { self.idle.clone() }
+        let mut idle = self.idle.clone();
+        if on_battery {
+            let b = &self.idle.battery;
+            idle.lock_after = b.lock_after.unwrap_or(idle.lock_after);
+            idle.screen_off_after = b.screen_off_after.unwrap_or(idle.screen_off_after);
+            idle.blank_after = b.blank_after.unwrap_or(idle.blank_after);
+            idle.suspend_after = b.suspend_after.unwrap_or(idle.suspend_after);
+        }
+        idle
     }
 }

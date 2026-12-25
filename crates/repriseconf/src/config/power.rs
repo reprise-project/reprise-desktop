@@ -1,3 +1,7 @@
+use super::read::within;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
+
 reprisexdg::names! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum PowerAction {
@@ -11,16 +15,8 @@ reprisexdg::names! {
     }
 }
 
-impl PowerAction {
-    pub fn parse(s: &str) -> Result<PowerAction, String> {
-        PowerAction::named(s).ok_or_else(|| {
-            let names = PowerAction::ALL.map(PowerAction::name);
-            format!("unknown power action {s:?}; one of {}", names.join(", "))
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PowerConfig {
     pub standby: String,
     pub poweroff: String,
@@ -30,8 +26,11 @@ pub struct PowerConfig {
     pub power_button: PowerAction,
     pub sleep_button: PowerAction,
     /// Percent. reprise-power raises the battery alarms; the compositor only carries these.
+    #[serde(deserialize_with = "within::<0, 100, _, _>")]
     pub battery_low: u32,
+    #[serde(deserialize_with = "within::<0, 100, _, _>")]
     pub battery_critical: u32,
+    #[serde(deserialize_with = "critical_action")]
     pub critical_action: PowerAction,
     /// reprise-power holds the power saver profile while the battery is at or under `battery_low`.
     pub low_battery_saver: bool,
@@ -62,12 +61,15 @@ impl Default for PowerConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct LockConfig {
     /// A Bluetooth address (upper case) or a BlueZ device object path; empty is off.
+    #[serde(deserialize_with = "away_device")]
     pub away_device: String,
     /// Seconds the device stays disconnected before the lock.
     pub away_after_s: u32,
+    #[serde(deserialize_with = "lock_media")]
     pub media: LockMedia,
 }
 
@@ -89,16 +91,44 @@ reprisexdg::names! {
     }
 }
 
-/// `v` as `[lock] away_device` stores it: trimmed, an address in upper case. None when it is
-/// neither an address like `AA:BB:CC:DD:EE:FF` nor an object path.
-pub fn away_device(v: &str) -> Option<String> {
-    let v = v.trim();
+/// Trimmed, an address in upper case. Anything but an address like `AA:BB:CC:DD:EE:FF`, an object
+/// path or nothing is an error.
+fn away_device<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    let v = text.trim();
     if v.is_empty() || (v.starts_with('/') && object_path_ok(v)) {
-        return Some(v.to_string());
+        return Ok(v.to_string());
     }
     let parts: Vec<&str> = v.split(':').collect();
     let hex = |p: &&str| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit());
-    (parts.len() == 6 && parts.iter().all(hex)).then(|| v.to_ascii_uppercase())
+    if parts.len() == 6 && parts.iter().all(hex) {
+        return Ok(v.to_ascii_uppercase());
+    }
+    Err(D::Error::custom(format_args!(
+        "{v:?} is neither a Bluetooth address like \"AA:BB:CC:DD:EE:FF\" nor a BlueZ object path"
+    )))
+}
+
+/// An unknown value reads as off, the least shown, rather than failing back to title.
+fn lock_media<'de, D: Deserializer<'de>>(d: D) -> Result<LockMedia, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    Ok(v.as_str().and_then(LockMedia::named).unwrap_or_else(|| {
+        log::warn!("config: lock.media {v} is not title, controls or off; reading off");
+        LockMedia::Off
+    }))
+}
+
+/// Not one that needs a person or keeps the battery draining.
+fn critical_action<'de, D: Deserializer<'de>>(d: D) -> Result<PowerAction, D::Error> {
+    match PowerAction::deserialize(d)? {
+        a @ (PowerAction::Ask | PowerAction::ScreenOff | PowerAction::Lock) => {
+            Err(D::Error::custom(format_args!(
+                "cannot be {:?}: nothing, standby, hibernate or turnoff",
+                a.name()
+            )))
+        }
+        a => Ok(a),
+    }
 }
 
 /// D-Bus object path syntax: `/`-separated non-empty `[A-Za-z0-9_]` elements.
@@ -110,7 +140,8 @@ fn object_path_ok(v: &str) -> bool {
 }
 
 /// Idle timeouts in seconds; zero disables the step. All pause while a client holds an idle inhibitor.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct IdleConfig {
     pub lock_after: u32,
     pub screen_off_after: u32,
@@ -119,6 +150,8 @@ pub struct IdleConfig {
     /// Seconds to dim before `lock_after`; any input brings it back. Zero locks
     /// without a dim; meaningless with `lock_after` 0.
     pub lock_fade: u32,
+    /// These in place of the above while on battery.
+    pub battery: IdleOverrides,
 }
 
 impl Default for IdleConfig {
@@ -129,26 +162,16 @@ impl Default for IdleConfig {
             blank_after: 0,
             suspend_after: 0,
             lock_fade: 0,
+            battery: IdleOverrides::default(),
         }
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct IdleOverrides {
     pub lock_after: Option<u32>,
     pub screen_off_after: Option<u32>,
     pub blank_after: Option<u32>,
     pub suspend_after: Option<u32>,
-}
-
-impl IdleOverrides {
-    pub(super) fn apply(&self, base: &IdleConfig) -> IdleConfig {
-        IdleConfig {
-            lock_after: self.lock_after.unwrap_or(base.lock_after),
-            screen_off_after: self.screen_off_after.unwrap_or(base.screen_off_after),
-            blank_after: self.blank_after.unwrap_or(base.blank_after),
-            suspend_after: self.suspend_after.unwrap_or(base.suspend_after),
-            lock_fade: base.lock_fade,
-        }
-    }
 }

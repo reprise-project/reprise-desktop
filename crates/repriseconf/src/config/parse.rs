@@ -2,12 +2,11 @@
 
 use super::file::{AutoFlag, FileAppearance, FileConfig, FileGlass};
 use super::{
-    CURSOR_SIZE_MAX, ClickMethod, Config, DIM_INACTIVE_MAX, EFFECTS_MS_MAX, EffectsConfig,
-    FontSmoothing, HIDDEN_FRAME_RATE_MAX, HotCorner, IdleOverrides, MAX_POSITION, MenuAnimation,
-    OnConnect, OutputConfig, OutputMode, PREVIEW_FPS_MAX, PointerConfig, PowerAction,
-    REPEAT_RATE_MAX, SNAP_DISTANCE_MAX, STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, ShortcutOverlay,
-    StartPlace, SwitchStyle, SwitcherConfig, TabletConfig, TaskbarButtons, TaskbarConfig,
-    TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, quarter_scale,
+    ClickMethod, Config, DIM_INACTIVE_MAX, EFFECTS_MS_MAX, EffectsConfig, HIDDEN_FRAME_RATE_MAX,
+    HotCorner, MAX_POSITION, MenuAnimation, OutputConfig, OutputMode, PointerConfig,
+    SNAP_DISTANCE_MAX, STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, StartPlace, SwitchStyle,
+    SwitcherConfig, TaskbarButtons, TaskbarConfig, TitleDoubleClick, Transform, VrrPolicy,
+    WORKSPACES_MAX, quarter_scale,
 };
 use reprisekit::interface::Interface;
 use reprisekit::theme::{Color, FontConfig};
@@ -410,7 +409,33 @@ impl Config {
     /// `global_shortcuts`, `startmenu`, `startmenu_changes`, `quicklaunch`, `window_rules`,
     /// `tablet_pads`) are left to it.
     pub fn from_file(file: FileConfig) -> Result<Config, String> {
-        let mut cfg = Config::default();
+        let mut cfg = Config {
+            keyboard: file.keyboard,
+            touchscreen: file.touchscreen,
+            idle: file.idle,
+            power: file.power,
+            folders: file.folders,
+            screenshot: file.screenshot,
+            previews: file.previews,
+            osd: file.osd,
+            lock: file.lock,
+            gestures: file.gestures,
+            clipboard: file.clipboard,
+            focus: file.focus,
+            notifications: file.notifications,
+            sounds: file.sounds,
+            debug: file.debug,
+            shortcut_overlay: file.shortcut_overlay,
+            accessibility: file.accessibility,
+            session: file.session,
+            icons: file.icons,
+            cursor: file.cursor,
+            toolkits: file.toolkits,
+            bluetooth: file.bluetooth,
+            thumbnail_cache: file.thumbnail_cache,
+            tablets: file.tablets,
+            ..Config::default()
+        };
         if let Some(t) = file.terminal {
             cfg.terminal = t;
         }
@@ -887,38 +912,6 @@ impl Config {
                 .map_err(|e| e.replace("wallpaper.image", "screensaver.folder"))?
                 .flatten();
         }
-        if let Some(i) = file.icons
-            && let Some(t) = i.theme
-        {
-            cfg.icons.theme = t;
-        }
-        if let Some(t) = file.toolkits {
-            if let Some(v) = t.gtk_theme {
-                cfg.toolkits.gtk_theme = v;
-            }
-            if let Some(v) = t.qt_platform_theme {
-                cfg.toolkits.qt_platform_theme = v;
-            }
-            if let Some(v) = t.gtk4_colors {
-                cfg.toolkits.gtk4_colors = v;
-            }
-            if let Some(s) = t.font_smoothing {
-                cfg.toolkits.font_smoothing = FontSmoothing::named(&s).ok_or_else(|| {
-                    format!("[toolkits] font_smoothing = {s:?} is not grayscale, subpixel or none")
-                })?;
-            }
-        }
-        if let Some(c) = file.cursor {
-            if let Some(t) = c.theme {
-                cfg.cursor.theme = t;
-            }
-            if let Some(v) = c.size {
-                if v > CURSOR_SIZE_MAX {
-                    return Err(format!("cursor.size must be 0 to {CURSOR_SIZE_MAX}"));
-                }
-                cfg.cursor.size = v;
-            }
-        }
         if let Some(v) = file.adaptive_sync {
             cfg.adaptive_sync = vrr_policy(v, "adaptive_sync")?;
         }
@@ -979,113 +972,6 @@ impl Config {
             }
             cfg.gpu = Some(path);
         }
-        if let Some(s) = file.screenshot {
-            if let Some(v) = s.save {
-                cfg.screenshot.save = v;
-            }
-            if let Some(v) = s.record_sound {
-                cfg.screenshot.record_sound = v;
-            }
-            if let Some(v) = s.record_microphone {
-                cfg.screenshot.record_microphone = v;
-            }
-            let shot = &mut cfg.screenshot;
-            if let Some(f) = s.format {
-                shot.format = f.parse()?;
-            }
-            if let Some(c) = s.png_compression {
-                shot.png_compression = reprisefs::stillfile::PngLevel::named(&c).ok_or_else(|| {
-                    format!(
-                        "screenshot.png_compression {c:?} is not \"fast\", \"default\" or \"best\""
-                    )
-                })?;
-            }
-            if let Some(v) = s.screen {
-                shot.screen = v.parse()?;
-            }
-            if let Some(v) = s.jxl_lossless {
-                shot.jxl_lossless = v;
-            }
-            let num = |key: &str, v: i64, (lo, hi): (u8, u8)| {
-                u8::try_from(v)
-                    .ok()
-                    .filter(|v| (lo..=hi).contains(v))
-                    .ok_or_else(|| format!("screenshot.{key} must be {lo} to {hi}, got {v}"))
-            };
-            if let Some(v) = s.jpg_quality {
-                shot.jpg_quality = num("jpg_quality", v, (1, 100))?;
-            }
-            if let Some(v) = s.jxl_quality {
-                shot.jxl_quality = num("jxl_quality", v, (1, 100))?;
-            }
-            if let Some(v) = s.jxl_effort {
-                shot.jxl_effort = num("jxl_effort", v, (1, 9))?;
-            }
-            if let Some(v) = s.delay {
-                shot.delay = v.clamp(0, i64::from(super::SHOT_DELAY_MAX)) as u8;
-            }
-        }
-        if let Some(l) = file.lock {
-            if let Some(v) = l.away_device {
-                cfg.lock.away_device = super::away_device(&v).ok_or_else(|| {
-                    format!(
-                        "lock.away_device {v:?} is neither a Bluetooth address like \"AA:BB:CC:DD:EE:FF\" nor a BlueZ object path"
-                    )
-                })?;
-            }
-            if let Some(s) = l.away_after_s {
-                cfg.lock.away_after_s = u32::try_from(s)
-                    .map_err(|_| format!("lock.away_after_s must be 0..={}, got {s}", u32::MAX))?;
-            }
-            // An unknown value reads as off, the least shown, rather than failing back to title.
-            if let Some(v) = l.media {
-                cfg.lock.media =
-                    (v.as_str().and_then(super::LockMedia::named)).unwrap_or_else(|| {
-                        log::warn!(
-                            "config: lock.media {v} is not title, controls or off; reading off"
-                        );
-                        super::LockMedia::Off
-                    });
-            }
-        }
-        if let Some(f) = file.folders {
-            let into = &mut cfg.folders;
-            for (v, at) in [
-                (f.new_window, &mut into.new_window),
-                (f.single_click, &mut into.single_click),
-                (f.show_hidden, &mut into.show_hidden),
-                (f.hide_extensions, &mut into.hide_extensions),
-                (f.tips, &mut into.tips),
-            ] {
-                if let Some(v) = v {
-                    *at = v;
-                }
-            }
-        }
-        if let Some(o) = file.osd {
-            if let Some(v) = o.caps_lock {
-                cfg.osd.caps_lock = v;
-            }
-            if let Some(v) = o.num_lock {
-                cfg.osd.num_lock = v;
-            }
-            if let Some(v) = o.layout {
-                cfg.osd.layout = v;
-            }
-        }
-        if let Some(p) = file.previews {
-            if let Some(v) = p.taskbar {
-                cfg.previews.taskbar = v;
-            }
-            if let Some(n) = p.fps {
-                if !(1..=PREVIEW_FPS_MAX as i64).contains(&n) {
-                    return Err(format!(
-                        "previews.fps must be between 1 and {PREVIEW_FPS_MAX}, got {n}"
-                    ));
-                }
-                cfg.previews.fps = n as u32;
-            }
-        }
         if let Some(s) = file.switcher {
             if let Some(v) = s.style {
                 cfg.switcher.style = v.parse()?;
@@ -1116,114 +1002,6 @@ impl Config {
                 )
             })?;
         }
-        if let Some(g) = file.gestures {
-            if let Some(v) = g.enabled {
-                cfg.gestures.enabled = v;
-            }
-            if let Some(n) = g.fingers {
-                if n != 3 && n != 4 {
-                    return Err(format!("gestures.fingers must be 3 or 4, got {n}"));
-                }
-                cfg.gestures.fingers = n as u32;
-            }
-            let ranged =
-                |key: &str, v: Option<i64>, lo: u32, hi: u32| -> Result<Option<u32>, String> {
-                    v.map(|n| {
-                        u32::try_from(n)
-                            .ok()
-                            .filter(|n| (lo..=hi).contains(n))
-                            .ok_or_else(|| format!("gestures.{key} must be {lo} to {hi}, got {n}"))
-                    })
-                    .transpose()
-                };
-            if let Some(n) = ranged("distance", g.distance, 100, 2000)? {
-                cfg.gestures.distance = n;
-            }
-            if let Some(n) = ranged("commit_at", g.commit_at, 5, 95)? {
-                cfg.gestures.commit_at = n;
-            }
-            if let Some(n) = ranged("flick_speed", g.flick_speed, 50, 5000)? {
-                cfg.gestures.flick_speed = n;
-            }
-        }
-        if let Some(c) = file.clipboard {
-            if let Some(v) = c.history {
-                cfg.clipboard.history = v;
-            }
-            if let Some(v) = c.terminal_apps {
-                cfg.clipboard.terminal_apps = v;
-            }
-            if let Some(v) = c.trusted_apps {
-                cfg.clipboard.trusted_apps = v;
-            }
-        }
-        if let Some(v) = file.focus.and_then(|f| f.prompts) {
-            cfg.focus.prompts = v;
-        }
-        if let Some(n) = file.notifications {
-            if let Some(v) = n.sound {
-                cfg.notifications.sound = v;
-            }
-            if let Some(v) = n.auto_dnd {
-                cfg.notifications.auto_dnd = v;
-            }
-            if let Some(v) = n.no_balloons {
-                cfg.notifications.no_balloons = v;
-            }
-            if let Some(v) = n.no_sounds {
-                cfg.notifications.no_sounds = v;
-            }
-            if let Some(q) = n.quiet_hours {
-                cfg.notifications.quiet_hours = match q.as_slice() {
-                    [] => None,
-                    [from, to] => {
-                        let time = |t: &str| {
-                            super::parse_hhmm(t).ok_or_else(|| {
-                                format!(
-                                    "notifications.quiet_hours {t:?} is not a time like \"22:00\""
-                                )
-                            })
-                        };
-                        let (from, to) = (time(from)?, time(to)?);
-                        if from == to {
-                            return Err("notifications.quiet_hours must start and end apart".into());
-                        }
-                        Some((from, to))
-                    }
-                    _ => {
-                        return Err(
-                            "notifications.quiet_hours is [\"from\", \"to\"], or [] for none"
-                                .into(),
-                        );
-                    }
-                };
-            }
-        }
-        if let Some(s) = file.sounds {
-            if let Some(t) = s.theme {
-                let ok = !t.is_empty() && !t.contains('/') && !t.starts_with('.');
-                if !ok {
-                    return Err(format!("sounds.theme {t:?} is not a sound theme name"));
-                }
-                cfg.sounds.theme = t;
-            }
-            if let Some(v) = s.bell {
-                cfg.sounds.bell = v;
-            }
-            if let Some(v) = s.events {
-                cfg.sounds.events = v;
-            }
-            if let Some(v) = s.allow_boost {
-                cfg.sounds.allow_boost = v;
-            }
-            if let Some(v) = s.on_connect {
-                cfg.sounds.on_connect = OnConnect::named(&v).ok_or_else(|| {
-                    format!(
-                        "sounds.on_connect {v:?} is not \"playback\", \"playback_and_recording\" or \"keep\""
-                    )
-                })?;
-            }
-        }
         if let Some(p) = file.privacy {
             if let Some(v) = p.recent_files {
                 cfg.recent_files = v;
@@ -1250,53 +1028,8 @@ impl Config {
         if let Some(v) = file.storage.and_then(|s| s.low_space_percent) {
             cfg.low_space_percent = v.clamp(0, i64::from(crate::LOW_SPACE_MAX)) as u8;
         }
-        if let Some(b) = file.bluetooth {
-            if let Some(v) = b.battery_warning {
-                cfg.bluetooth.battery_warning = v.clamp(0, i64::from(crate::BT_BATTERY_MAX)) as u8;
-            }
-            if let Some(v) = b.receive_files {
-                cfg.bluetooth.receive_files = v;
-            }
-        }
-        if let Some(t) = file.thumbnail_cache {
-            let c = &mut cfg.thumbnail_cache;
-            let mb = crate::ThumbnailCache::MAX_MB;
-            if let Some(v) = t.enabled {
-                c.enabled = v;
-            }
-            if let Some(v) = t.max_mb {
-                c.max_mb = v.clamp(i64::from(*mb.start()), i64::from(*mb.end())) as u32;
-            }
-            if let Some(v) = t.external_thumbnailers {
-                c.external_thumbnailers = v;
-            }
-        }
         if let Some(v) = file.time_zone.and_then(|t| t.automatic) {
             cfg.auto_time_zone = v;
-        }
-        if let Some(d) = file.debug {
-            if let Some(v) = d.overlay {
-                cfg.debug.overlay = v;
-            }
-            if let Some(v) = d.overlay_in_captures {
-                cfg.debug.overlay_in_captures = v;
-            }
-        }
-        if let Some(o) = file.shortcut_overlay {
-            if let Some(v) = o.enabled {
-                cfg.shortcut_overlay.enabled = v;
-            }
-            if let Some(ms) = o.delay_ms {
-                let range = ShortcutOverlay::DELAY_MS;
-                cfg.shortcut_overlay.delay_ms =
-                    u32::try_from(ms).ok().filter(|ms| range.contains(ms)).ok_or_else(|| {
-                        format!(
-                            "shortcut_overlay: delay_ms must be between {} and {}, got {ms}",
-                            range.start(),
-                            range.end()
-                        )
-                    })?;
-            }
         }
         if let Some(l) = file.launcher {
             if let Some(v) = l.search_files {
@@ -1451,9 +1184,6 @@ impl Config {
                 fx.window_scale = s;
             }
         }
-        if let Some(a) = file.accessibility {
-            a.apply(&mut cfg.accessibility)?;
-        }
         if let Some(w) = file.windows {
             if let Some(v) = w.remember {
                 cfg.remember_windows = v;
@@ -1491,17 +1221,6 @@ impl Config {
                     .ok_or_else(|| {
                         format!("[windows] hidden_frame_rate must be between 0 and {HIDDEN_FRAME_RATE_MAX}, got {r}")
                     })?;
-            }
-        }
-        if let Some(s) = file.session {
-            if let Some(v) = s.restore {
-                cfg.session.restore = v;
-            }
-            if let Some(v) = s.exclude {
-                cfg.session.exclude = v;
-            }
-            if let Some(v) = s.end_processes {
-                cfg.session.end_processes = v;
             }
         }
         if let Some(outs) = file.outputs {
@@ -1590,40 +1309,6 @@ impl Config {
                 })
                 .collect::<Result<Vec<_>, String>>()?;
         }
-        if let Some(k) = file.keyboard {
-            if let Some(v) = k.rules {
-                cfg.keyboard.rules = v;
-            }
-            if let Some(v) = k.model {
-                cfg.keyboard.model = v;
-            }
-            if let Some(v) = k.layout {
-                cfg.keyboard.layout = v;
-            }
-            if let Some(v) = k.variant {
-                cfg.keyboard.variant = v;
-            }
-            if let Some(v) = k.options {
-                cfg.keyboard.options = v;
-            }
-            if let Some(v) = k.repeat_rate {
-                if !(0..=REPEAT_RATE_MAX).contains(&v) {
-                    return Err(format!(
-                        "keyboard.repeat_rate must be 0 (off) to {REPEAT_RATE_MAX}, got {v}"
-                    ));
-                }
-                cfg.keyboard.repeat_rate = v;
-            }
-            if let Some(v) = k.repeat_delay {
-                if v < 0 {
-                    return Err("keyboard.repeat_delay must be >= 0".into());
-                }
-                cfg.keyboard.repeat_delay = v;
-            }
-            if let Some(v) = k.layout_per_window {
-                cfg.keyboard.layout_per_window = v;
-            }
-        }
         if let Some(m) = file.mouse {
             apply_pointer(
                 &mut cfg.mouse,
@@ -1675,112 +1360,6 @@ impl Config {
             }
             if let Some(v) = t.disable_while_typing {
                 cfg.touchpad.disable_while_typing = v;
-            }
-        }
-        if let Some(t) = file.touchscreen {
-            cfg.touchscreen.output = t.output.filter(|o| !o.is_empty());
-        }
-        if let Some(list) = file.tablets {
-            cfg.tablets = list
-                .into_iter()
-                .map(|t| TabletConfig {
-                    name: t.name.unwrap_or_else(|| "*".into()),
-                    output: t.output.filter(|o| !o.is_empty()),
-                    keep_aspect: t.keep_aspect.unwrap_or(false),
-                })
-                .collect();
-        }
-        if let Some(p) = file.power {
-            if let Some(v) = p.standby {
-                cfg.power.standby = v;
-            }
-            if let Some(v) = p.poweroff {
-                cfg.power.poweroff = v;
-            }
-            if let Some(v) = p.reboot {
-                cfg.power.reboot = v;
-            }
-            if let Some(v) = p.hibernate {
-                cfg.power.hibernate = v;
-            }
-            let action = |name: &str, v: Option<String>| -> Result<Option<PowerAction>, String> {
-                v.map(|s| PowerAction::parse(&s).map_err(|e| format!("power.{name}: {e}")))
-                    .transpose()
-            };
-            if let Some(a) = action("lid_close", p.lid_close)? {
-                cfg.power.lid_close = a;
-            }
-            if let Some(a) = action("power_button", p.power_button)? {
-                cfg.power.power_button = a;
-            }
-            if let Some(a) = action("sleep_button", p.sleep_button)? {
-                cfg.power.sleep_button = a;
-            }
-            if let Some(v) = p.lock_on_sleep {
-                cfg.power.lock_on_sleep = v;
-            }
-            if let Some(v) = p.locker {
-                cfg.power.locker = v;
-            }
-            if let Some(a) = action("critical_action", p.critical_action)? {
-                if matches!(a, PowerAction::Ask | PowerAction::ScreenOff | PowerAction::Lock) {
-                    return Err(format!(
-                        "power.critical_action cannot be {:?}: nothing, standby, hibernate or turnoff",
-                        a.name()
-                    ));
-                }
-                cfg.power.critical_action = a;
-            }
-            let percent = |name: &str, v: Option<i64>| -> Result<Option<u32>, String> {
-                match v {
-                    None => Ok(None),
-                    Some(s) if (0..=100).contains(&s) => Ok(Some(s as u32)),
-                    Some(s) => Err(format!("power.{name} must be 0..=100, got {s}")),
-                }
-            };
-            if let Some(v) = percent("battery_low", p.battery_low)? {
-                cfg.power.battery_low = v;
-            }
-            if let Some(v) = percent("battery_critical", p.battery_critical)? {
-                cfg.power.battery_critical = v;
-            }
-            if let Some(v) = p.low_battery_saver {
-                cfg.power.low_battery_saver = v;
-            }
-            if let Some(v) = p.always_show_icon {
-                cfg.power.always_show_icon = v;
-            }
-        }
-        if let Some(i) = file.idle {
-            let seconds = |name: &str, v: Option<i64>| -> Result<Option<u32>, String> {
-                v.map(|s| {
-                    u32::try_from(s)
-                        .map_err(|_| format!("idle.{name} must be 0..={}, got {s}", u32::MAX))
-                })
-                .transpose()
-            };
-            if let Some(v) = seconds("lock_after", i.lock_after)? {
-                cfg.idle.lock_after = v;
-            }
-            if let Some(v) = seconds("screen_off_after", i.screen_off_after)? {
-                cfg.idle.screen_off_after = v;
-            }
-            if let Some(v) = seconds("blank_after", i.blank_after)? {
-                cfg.idle.blank_after = v;
-            }
-            if let Some(v) = seconds("suspend_after", i.suspend_after)? {
-                cfg.idle.suspend_after = v;
-            }
-            if let Some(v) = seconds("lock_fade", i.lock_fade)? {
-                cfg.idle.lock_fade = v;
-            }
-            if let Some(b) = i.battery {
-                cfg.idle_battery = IdleOverrides {
-                    lock_after: seconds("battery.lock_after", b.lock_after)?,
-                    screen_off_after: seconds("battery.screen_off_after", b.screen_off_after)?,
-                    blank_after: seconds("battery.blank_after", b.blank_after)?,
-                    suspend_after: seconds("battery.suspend_after", b.suspend_after)?,
-                };
             }
         }
         if cfg.effects.reduce_motion {

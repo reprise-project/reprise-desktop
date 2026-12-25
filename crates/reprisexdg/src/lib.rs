@@ -8,6 +8,10 @@ pub mod worker;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+/// For [`names!`].
+#[doc(hidden)]
+pub use serde;
+
 /// An enum of words that a file, a key or the bus holds. `named` takes the exact word alone.
 #[macro_export]
 macro_rules! names {
@@ -33,6 +37,21 @@ macro_rules! names {
                     $($word => Some(Self::$variant),)+
                     _ => None,
                 }
+            }
+        }
+
+        impl<'de> $crate::serde::Deserialize<'de> for $name {
+            fn deserialize<D: $crate::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let word: String = $crate::serde::Deserialize::deserialize(d)?;
+                Self::named(&word).ok_or_else(|| {
+                    $crate::serde::de::Error::unknown_variant(&word, &[$($word),+])
+                })
+            }
+        }
+
+        impl $crate::serde::Serialize for $name {
+            fn serialize<S: $crate::serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_str(self.name())
             }
         }
     };

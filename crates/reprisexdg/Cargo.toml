@@ -9,6 +9,7 @@ description = "The XDG base directories and key files, read the same way by ever
 
 [dependencies]
 log.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

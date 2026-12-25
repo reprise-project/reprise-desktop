@@ -172,7 +172,7 @@ pub const MENU_ANIMATIONS: &Choices = &[
 pub const PAGER_MARKS: &Choices =
     &[("light", || tr!("choices-pager-marks-light")), ("tile", || tr!("choices-pager-marks-tile"))];
 
-/// Mirrors `TEXT_SIZE` in `repriseconf::config`.
+/// Mirrors `TEXT_SIZES` in `repriseconf::config`.
 pub const TEXT_SIZES: &[(i64, Label)] = &[
     (100, || tr!("percent", n = 100)),
     (125, || tr!("percent", n = 125)),

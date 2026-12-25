@@ -27,8 +27,8 @@ impl Default for Settings {
         Settings {
             screen_off_after: c.idle.screen_off_after.into(),
             suspend_after: c.idle.suspend_after.into(),
-            battery_screen_off_after: c.idle_battery.screen_off_after.map(i64::from),
-            battery_suspend_after: c.idle_battery.suspend_after.map(i64::from),
+            battery_screen_off_after: c.idle.battery.screen_off_after.map(i64::from),
+            battery_suspend_after: c.idle.battery.suspend_after.map(i64::from),
             battery_low: c.power.battery_low.into(),
             battery_critical: c.power.battery_critical.into(),
             critical_action: c.power.critical_action.name().into(),

@@ -2,11 +2,9 @@
 //! Each key that is missing or out of range keeps its default alone.
 
 use crate::recording::Codec;
-use serde::Deserialize;
 
 reprisexdg::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Quality {
         Speed = "speed",
         Balanced = "balanced",
@@ -26,8 +24,7 @@ impl Quality {
 }
 
 reprisexdg::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum EncoderChoice {
         /// The first H.264 encoder that works: VA-API, NVENC, Vulkan, then x264.
         Auto = "auto",
@@ -79,8 +76,7 @@ impl EncoderChoice {
 
 reprisexdg::names! {
     /// What this computer's own screen does while a computer is connected.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum LaptopScreen {
         /// It goes on showing the session.
         Show = "show",
@@ -92,8 +88,7 @@ reprisexdg::names! {
 
 reprisexdg::names! {
     /// What a computer logging in does to those already connected.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SecondClient {
         #[default]
         Join = "join",
