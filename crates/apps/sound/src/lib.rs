@@ -744,13 +744,7 @@ impl Sound {
         let mut spawn = Vec::new();
         for (msg, handoff) in msgs {
             match msg {
-                tray::TrayMsg::Exit => {
-                    // The pw-dump child should not run on until its next write fails.
-                    if let Some(w) = &self.snapshots {
-                        w.stop();
-                    }
-                    return Reply::quit();
-                }
+                tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::ToggleMute => {
                     if let Some(d) = self.default_sink() {
                         pipewire::set_mute(d.id, !d.mute);

@@ -102,9 +102,7 @@ impl FolderWatch {
             return;
         }
         self.asked = Some(folder.to_path_buf());
-        if self.folders.send(folder.to_path_buf()).is_err() {
-            log::warn!("{} is not watched: its thread ended", folder.display());
-        }
+        let _ = self.folders.send(folder.to_path_buf());
     }
 }
 
