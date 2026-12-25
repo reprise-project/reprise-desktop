@@ -393,9 +393,8 @@ pub struct Sections {
     pub others: usize,
 }
 
-/// Each level is sorted by `sort`, equal rows by name, then pid, and a branch shows its rows while
-/// it is in `open`. `commands` fills in the command lines. A process with a window in the program
-/// shows that window's title in place of its role or hint.
+/// Each level is sorted by `sort`, equal rows by name, then pid. A process with a window in the
+/// program shows that window's title in place of its role or hint.
 pub fn lines(
     f: &Forest,
     procs: &[ProcRow],
