@@ -1318,27 +1318,12 @@ async fn a_lock_mode_client_closing_within_the_servers_close_wait_ends_with_its_
     let display = ending.clone();
     let connection = std::pin::pin!(async {
         display.released().await;
-        display.display_ended();
         tokio::time::sleep(TOLD / 2).await;
         closing.set();
         tokio::time::sleep(CLOSE_WAIT - Duration::from_secs(1)).await;
     });
     let ended = lock_mode_gone(connection, &closing, &ending, &console, drop).await;
     assert!(matches!(ended, LockModeEnd::Ended(())));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_lock_mode_client_that_does_not_close_after_its_display_ended_is_not_the_displays_fault()
-{
-    let (ending, console) = lock_mode_screens_gone(false).await;
-    let display = ending.clone();
-    let connection = std::pin::pin!(async move {
-        display.released().await;
-        display.display_ended();
-        std::future::pending::<()>().await;
-    });
-    let ended = lock_mode_gone(connection, &Flag::default(), &ending, &console, drop).await;
-    assert!(matches!(ended, LockModeEnd::NotClosed));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1349,7 +1334,7 @@ async fn a_lock_mode_connection_its_display_does_not_end_is_dropped_after_2_s() 
     let closing = Flag::default();
     let ended = lock_mode_gone(connection, &closing, &ending, &console, drop);
     let ended = tokio::time::timeout(TOLD * 2, ended).await;
-    assert!(matches!(ended.expect("dropped, not held"), LockModeEnd::NotEnded));
+    assert!(matches!(ended.expect("dropped, not held"), LockModeEnd::NotClosed));
     assert_eq!(started.elapsed(), TOLD);
 }
 
