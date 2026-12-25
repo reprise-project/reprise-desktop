@@ -5,7 +5,7 @@ use crate::access;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use zbus::{ObjectPath, OwnedVariant, Variant};
+use zbus::{ObjectPath, Variant};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const ACCOUNTS_PATH: &str = "/org/freedesktop/Accounts";
@@ -33,10 +33,7 @@ impl Account {
     ) -> zbus::fdo::Result<(u32, crate::Results)> {
         let asker = self.frontend.check(&hdr).await?;
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let reason = match options.get("reason") {
-            Some(Variant::Str(s)) => s.to_string(),
-            _ => String::new(),
-        };
+        let reason = crate::text(&options, "reason").unwrap_or_default();
         let me = blocking::unblock(self.whoami).await;
         let out = match &me {
             Some(me) => {
@@ -113,14 +110,10 @@ fn reply(granted: bool, me: &Me) -> (u32, crate::Results) {
     let fields = [("id", Some(&me.login)), ("name", Some(&me.name)), ("image", image.as_ref())];
     for (k, v) in fields {
         if let Some(v) = v {
-            r.insert(k.into(), owned(v));
+            r.insert(k.into(), crate::owned(v));
         }
     }
     (crate::RESPONSE_OK, r)
-}
-
-fn owned(s: &str) -> OwnedVariant {
-    Variant::from(s).try_to_owned().expect("a string has no fd")
 }
 
 /// This user's account: AccountsService's name and picture, else the passwd entry's name and no
@@ -177,8 +170,8 @@ mod tests {
         Me { login: "jane".into(), name: "Jane Doe".into(), picture: picture.map(PathBuf::from) }
     }
 
-    fn props(pairs: &[(&str, &str)]) -> HashMap<String, OwnedVariant> {
-        (pairs.iter()).map(|(k, v)| (k.to_string(), owned(v))).collect()
+    fn props(pairs: &[(&str, &str)]) -> crate::Results {
+        (pairs.iter()).map(|(k, v)| (k.to_string(), crate::owned(*v))).collect()
     }
 
     fn text(r: &crate::Results, k: &str) -> Option<String> {

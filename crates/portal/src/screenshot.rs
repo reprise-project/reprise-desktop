@@ -160,9 +160,8 @@ impl Screenshot {
         }
         match blocking::unblock(move || take(shot, desk.as_deref())).await {
             Ok(path) => {
-                let mut r = HashMap::new();
                 let uri = format!("file://{}", path.display());
-                r.insert("uri".to_string(), Variant::from(uri).try_to_owned().expect("string"));
+                let r = HashMap::from([("uri".into(), crate::owned(uri))]);
                 (crate::RESPONSE_OK, r)
             }
             Err(e) => {
@@ -270,10 +269,8 @@ fn picked(rgb: Option<u32>) -> (u32, HashMap<String, OwnedVariant>) {
     };
     let [_, r, g, b] = rgb.to_be_bytes();
     let unit = |v: u8| f64::from(v) / 255.0;
-    let color = Variant::from((unit(r), unit(g), unit(b)));
-    let mut out = HashMap::new();
-    out.insert("color".to_string(), color.try_to_owned().expect("struct"));
-    (crate::RESPONSE_OK, out)
+    let color = crate::owned((unit(r), unit(g), unit(b)));
+    (crate::RESPONSE_OK, HashMap::from([("color".into(), color)]))
 }
 
 /// How a Screenshot call chooses what it takes, and so where its consent comes from.

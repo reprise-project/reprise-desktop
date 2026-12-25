@@ -101,10 +101,7 @@ impl AppChooser {
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
         }
         let mut input = Input::from_call(None, choices, &options);
-        let token = match options.get("activation_token") {
-            Some(Variant::Str(s)) => Some(s.to_string()),
-            _ => None,
-        };
+        let token = crate::text(&options, "activation_token");
         let (tx, rx) = mpsc::channel();
         let key = handle.to_string();
         self.live.lock().unwrap().insert(key.clone(), tx);
@@ -159,10 +156,7 @@ impl Input {
         choices: Vec<String>,
         options: &HashMap<String, Variant<'_>>,
     ) -> Input {
-        let string = |k: &str| match options.get(k) {
-            Some(Variant::Str(s)) if !s.is_empty() => Some(s.to_string()),
-            _ => None,
-        };
+        let string = |k: &str| crate::text(options, k).filter(|s| !s.is_empty());
         let uri = string("uri");
         let link = (uri.as_deref().and_then(|u| u.split_once(':')))
             .is_some_and(|(scheme, _)| is_scheme(scheme) && !scheme.eq_ignore_ascii_case("file"));
@@ -176,7 +170,7 @@ impl Input {
         Input {
             parent,
             host,
-            modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
+            modal: crate::flag(options, "modal").unwrap_or(true),
             file,
             link,
             content_type: string("content_type"),
@@ -368,11 +362,10 @@ fn reply(out: &Output, token: Option<String>) -> (u32, HashMap<String, OwnedVari
     let Some(choice) = &out.choice else {
         return (crate::RESPONSE_CANCELLED, HashMap::new());
     };
-    let owned = |s: &str| Variant::from(s).try_to_owned().expect("a plain string");
     let mut r = HashMap::new();
-    r.insert("choice".to_string(), owned(choice));
+    r.insert("choice".to_string(), crate::owned(choice));
     if let Some(t) = out.token.clone().or(token) {
-        r.insert("activation_token".to_string(), owned(&t));
+        r.insert("activation_token".to_string(), crate::owned(t));
     }
     (crate::RESPONSE_OK, r)
 }

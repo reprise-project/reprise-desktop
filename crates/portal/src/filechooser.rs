@@ -40,9 +40,13 @@ fn asked_folders(o: &HashMap<String, Variant<'_>>) -> Vec<PathBuf> {
 /// [`asked_folders`] for a user whose home is `home`. A `current_folder` that is a snap's
 /// private home is no ask; a `current_file` there is still saved over in place.
 fn asked_folders_under(o: &HashMap<String, Variant<'_>>, home: Option<&Path>) -> Vec<PathBuf> {
-    let current_file_dir =
-        opt_bytes(o, "current_file").and_then(|b| bytes_path(&b).parent().map(Path::to_path_buf));
-    let current_folder = opt_bytes(o, "current_folder")
+    let current_file_dir = o
+        .get("current_file")
+        .and_then(bytes)
+        .and_then(|b| bytes_path(&b).parent().map(Path::to_path_buf));
+    let current_folder = o
+        .get("current_folder")
+        .and_then(bytes)
         .map(|b| bytes_path(&b))
         .filter(|p| !home.is_some_and(|h| snap_home(p, h)));
     current_file_dir.into_iter().chain(current_folder).collect()
@@ -107,15 +111,12 @@ fn reply(out: &Output, filters: &[Filter]) -> (u32, HashMap<String, OwnedVariant
     }
     let uris: Vec<String> =
         out.paths.iter().map(|p| uri(Path::new(OsStr::from_bytes(p)))).collect();
-    r.insert("uris".into(), Variant::new(uris).try_to_owned().expect("strings"));
+    r.insert("uris".into(), crate::owned(uris));
     if let Some(f) = out.filter.and_then(|i| filters.get(i)) {
         r.insert("current_filter".into(), filters::to_value(f));
     }
     if !out.choices.is_empty() {
-        r.insert(
-            "choices".into(),
-            Variant::new(out.choices.clone()).try_to_owned().expect("strings"),
-        );
+        r.insert("choices".into(), crate::owned(out.choices.clone()));
     }
     (crate::RESPONSE_OK, r)
 }
@@ -130,13 +131,15 @@ pub struct FileChooser {
 /// file and the user picks the folder; and the real bytes when the name is
 /// not UTF-8, so a Save keeps them.
 pub(crate) fn start_name(o: &HashMap<String, Variant<'_>>) -> (String, Option<Vec<u8>>) {
-    if let Some(name) = opt_bytes(o, "current_file")
+    if let Some(name) = o
+        .get("current_file")
+        .and_then(bytes)
         .and_then(|b| bytes_path(&b).file_name().map(|n| n.to_os_string()))
     {
         let raw = name.to_str().is_none().then(|| name.as_bytes().to_vec());
         return (name.to_string_lossy().into_owned(), raw);
     }
-    let name = opt_str(o, "current_name").unwrap_or_default();
+    let name = crate::text(o, "current_name").unwrap_or_default();
     let last = name.rsplit('/').next().unwrap_or_default();
     match plain_name(last.as_bytes()) {
         true => (last.to_string(), None),
@@ -144,22 +147,8 @@ pub(crate) fn start_name(o: &HashMap<String, Variant<'_>>) -> (String, Option<Ve
     }
 }
 
-fn opt_str(o: &HashMap<String, Variant<'_>>, k: &str) -> Option<String> {
-    match o.get(k) {
-        Some(Variant::Str(s)) => Some(s.to_string()),
-        _ => None,
-    }
-}
-
-fn opt_bool(o: &HashMap<String, Variant<'_>>, k: &str) -> Option<bool> {
-    match o.get(k) {
-        Some(Variant::Bool(b)) => Some(*b),
-        _ => None,
-    }
-}
-
-fn opt_bytes(o: &HashMap<String, Variant<'_>>, k: &str) -> Option<Vec<u8>> {
-    let Some(Variant::Array(a)) = o.get(k) else {
+fn bytes(v: &Variant<'_>) -> Option<Vec<u8>> {
+    let Variant::Array(a) = v else {
         return None;
     };
     a.inner()
@@ -172,8 +161,8 @@ fn opt_bytes(o: &HashMap<String, Variant<'_>>, k: &str) -> Option<Vec<u8>> {
 }
 
 fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> Input {
-    let folder_mode =
-        kind == Kind::SaveFiles || (kind == Kind::Open && opt_bool(o, "directory") == Some(true));
+    let folder_mode = kind == Kind::SaveFiles
+        || (kind == Kind::Open && crate::flag(o, "directory") == Some(true));
     let default_label = match (kind, folder_mode) {
         (Kind::Open, true) => tr!("chooser-select-folder"),
         (Kind::Open, _) => tr!("chooser-open"),
@@ -191,12 +180,12 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
     );
     Input {
         parent: None,
-        modal: opt_bool(o, "modal").unwrap_or(true),
+        modal: crate::flag(o, "modal").unwrap_or(true),
         kind: Some(kind),
         folder_mode,
-        multiple: kind == Kind::Open && !folder_mode && opt_bool(o, "multiple") == Some(true),
+        multiple: kind == Kind::Open && !folder_mode && crate::flag(o, "multiple") == Some(true),
         title,
-        accept_label: opt_str(o, "accept_label")
+        accept_label: crate::text(o, "accept_label")
             .map_or(default_label.to_string(), |l| dialog::mnemonic(&l)),
         filters: if folder_mode { Vec::new() } else { filters },
         filter,
@@ -301,21 +290,7 @@ impl FileChooser {
         log::info!("SaveFiles for {app_id:?}");
         let mut input = base_input(Kind::SaveFiles, title, &options);
         let files: Vec<Vec<u8>> = match options.get("files") {
-            Some(Variant::Array(a)) => a
-                .inner()
-                .iter()
-                .filter_map(|v| match v {
-                    Variant::Array(b) => b
-                        .inner()
-                        .iter()
-                        .map(|x| match x {
-                            Variant::U8(c) => Some(*c),
-                            _ => None,
-                        })
-                        .collect(),
-                    _ => None,
-                })
-                .collect(),
+            Some(Variant::Array(a)) => a.inner().iter().filter_map(bytes).collect(),
             _ => Vec::new(),
         };
         if !save_files_names_ok(&files) {
@@ -403,7 +378,7 @@ mod tests {
         let ctxt = Context::new(LE, 0);
         let wire = to_bytes(ctxt, &o).unwrap();
         let (back, _): (HashMap<String, Variant<'_>>, _) = wire.deserialize().unwrap();
-        assert_eq!(opt_bytes(&back, "current_folder"), Some(b"/tmp\0".to_vec()));
+        assert_eq!(back.get("current_folder").and_then(bytes), Some(b"/tmp\0".to_vec()));
     }
 
     #[test]

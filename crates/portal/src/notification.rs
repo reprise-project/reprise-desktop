@@ -638,10 +638,7 @@ pub async fn watch(conn: zbus::Connection, book: Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn owned<'a>(v: impl Into<Variant<'a>>) -> OwnedVariant {
-        v.into().try_to_owned().unwrap()
-    }
+    use crate::owned;
 
     fn button(label: &str, action: &str) -> HashMap<String, OwnedVariant> {
         let mut b = HashMap::new();

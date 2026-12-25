@@ -128,27 +128,17 @@ fn described(entries: &[Entry]) -> Shortcuts {
     entries
         .iter()
         .map(|e| {
-            let mut o = HashMap::new();
-            o.insert(
-                "description".into(),
-                Variant::from(e.description.as_str()).try_to_owned().expect("string"),
-            );
-            o.insert(
-                "trigger_description".into(),
-                Variant::from(trigger(&e.keys)).try_to_owned().expect("string"),
-            );
+            let o = HashMap::from([
+                ("description".into(), crate::owned(e.description.as_str())),
+                ("trigger_description".into(), crate::owned(trigger(&e.keys))),
+            ]);
             (e.id.clone(), o)
         })
         .collect()
 }
 
 fn results(entries: &[Entry]) -> Results {
-    let mut r = Results::new();
-    r.insert(
-        "shortcuts".into(),
-        Variant::from(described(entries)).try_to_owned().expect("shortcuts"),
-    );
-    r
+    Results::from([("shortcuts".into(), crate::owned(described(entries)))])
 }
 
 /// Whether a session of `app` owns its entries: a host program's does, a sandboxed app's only

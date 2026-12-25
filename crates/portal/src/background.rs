@@ -98,9 +98,7 @@ impl Background {
         request.end().await;
         let result = background_result(answer);
         log::info!("NotifyBackground for {app_id:?}: {result}");
-        let mut r = HashMap::new();
-        r.insert("result".to_string(), OwnedVariant::from(result));
-        Ok((crate::RESPONSE_OK, r))
+        Ok((crate::RESPONSE_OK, HashMap::from([("result".into(), result.into())])))
     }
 }
 

@@ -382,10 +382,7 @@ impl Inhibit {
     ) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
         crate::check_handle(&handle, crate::REQUEST_PREFIX)?;
-        let reason = match options.get("reason") {
-            Some(Variant::Str(s)) => clip(s.as_str()),
-            _ => String::new(),
-        };
+        let reason = clip(&crate::text(&options, "reason").unwrap_or_default());
         let who = if app_id.is_empty() { "unknown" } else { &app_id };
         // The reason may quote an unsaved text.
         log::info!("Inhibit {} for {who:?}: flags {flags}", handle.as_str());

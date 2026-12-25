@@ -98,6 +98,25 @@ const APP_ID: &str = "reprise.portal";
 
 pub(crate) type Results = HashMap<String, OwnedVariant>;
 
+pub(crate) fn text(o: &HashMap<String, Variant<'_>>, key: &str) -> Option<String> {
+    match o.get(key) {
+        Some(Variant::Str(s)) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+pub(crate) fn flag(o: &HashMap<String, Variant<'_>>, key: &str) -> Option<bool> {
+    match o.get(key) {
+        Some(Variant::Bool(b)) => Some(*b),
+        _ => None,
+    }
+}
+
+/// `v` must hold no file descriptor.
+pub(crate) fn owned<'a>(v: impl Into<Variant<'a>>) -> OwnedVariant {
+    v.into().try_to_owned().expect("no file descriptor")
+}
+
 /// Casts start and stop one at a time: a client that shares again right
 /// after closing would otherwise open the new capture session while the old
 /// one is still stopping, and a compositor that renders an initial frame
@@ -1575,11 +1594,7 @@ fn grant_target(grant: &str) -> Option<Target> {
 }
 
 pub(crate) fn restore_data(app_id: &str, grant: &str) -> (String, u32, OwnedVariant) {
-    (
-        RESTORE_VENDOR.to_string(),
-        RESTORE_VERSION,
-        Variant::from(format!("{app_id}:{grant}")).try_to_owned().expect("string"),
-    )
+    (RESTORE_VENDOR.to_string(), RESTORE_VERSION, owned(format!("{app_id}:{grant}")))
 }
 
 /// The token of a grant the person remembered, listed in [`grants::Grants`] under `id`.
