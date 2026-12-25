@@ -36,13 +36,6 @@ impl State {
                 crate::greeterview::power(self, a);
             }
             Outcome::RestartInto { keys } => crate::restartinto::open_menu(self, keys),
-            Outcome::PowerAnyway(again) => {
-                // The box goes with an answer, so it brings no program back.
-                let returning = std::mem::take(&mut self.session.returning);
-                self.close_dialog();
-                self.session.returning = returning;
-                crate::sessionend::anyway(self, again);
-            }
             Outcome::SwitchUser => {
                 self.close_dialog();
                 crate::loginlink::switch_user(self, crate::lockview::Origin::Desktop);

@@ -399,7 +399,7 @@ fn a_power_key_turn_off_leaves_a_trigger_made_elsewhere() {
 }
 
 #[test]
-fn an_unticked_trigger_that_will_not_cancel_asks_whether_to_turn_off_anyway() {
+fn an_unticked_trigger_that_will_not_cancel_refuses_the_turn_off() {
     let fake = Fake::new(true, Err(Some("Not allowed.".into())));
     let mut h = harness(&fake);
     let skip = Updates::Skip;
@@ -407,18 +407,11 @@ fn an_unticked_trigger_that_will_not_cancel_asks_whether_to_turn_off_anyway() {
     answered(&mut h);
     assert_eq!(fake.calls(), ["status", "cancel"]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
-    assert!(
-        d.text.starts_with("Updates will install the next time the computer starts"),
-        "{}",
-        d.text
+    assert_eq!(
+        d.text,
+        "Reprise could not turn off the computer.\n\nUpdates will install the next time the \
+         computer starts, and Reprise could not change that."
     );
-    let again = d.answers().iter().find_map(|a| match a {
-        crate::dialog::Outcome::PowerAnyway(a) => Some(a.clone()),
-        _ => None,
-    });
-    let again = again.expect("Turn Off Anyway");
-    assert_eq!(again.updates, Updates::Leave, "anyway leaves the trigger");
-    assert_eq!(again.cmd, "true");
 }
 
 #[test]

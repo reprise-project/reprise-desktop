@@ -12,10 +12,8 @@
 //! Turn Off and Restart ask logind first (a Restart Into for its target too), and a refusal before or after the programs close shows a message box;
 //! one that needs a password runs before the fade, so polkit's prompt shows over the desktop.
 //! Stand By and Hibernate close nothing; a refusal shows the same message box.
-//! logind holds the one-shot restart target, whoever set it. A Turn Off, Restart or Hibernate other than a Restart Into reads it
-//! before anything closes and clears it before the action, before the fade, so polkit's prompt shows; one that won't clear asks whether to go
-//! ahead anyway. A Restart Into clears a target of the other kind the same way before it sets its own. A critical battery, and a Hibernate
-//! from the lid, idle or a power key, clear it without a prompt and go ahead regardless. Stand By and Log Off leave it to the next power action.
+//! A Restart Into sets logind's one-shot target just before its reboot and clears it when that fails. A target another program set
+//! stays, but for a firmware flag, which would win over the entry a Restart Into picks.
 //! Log Off, a critical battery and quitting give up a power action under way and withdraw its password prompts, so a password
 //! typed into one hidden under the fade runs nothing; they cannot stop a reboot logind already accepted.
 //! A Turn Off or Restart that installs PackageKit's offline update triggers it on the attempt's thread just before the
@@ -38,7 +36,7 @@ use smithay::reexports::wayland_server::Client;
 use crate::compositor::State;
 use crate::fsjobs::OnLoop;
 use crate::lockview::Origin;
-use crate::restartinto::{Aimed, BootTarget, Kind};
+use crate::restartinto::BootTarget;
 use crate::session::Returning;
 use crate::window::WindowId;
 
@@ -96,7 +94,8 @@ pub struct Program {
 pub struct Ending {
     pub goal: Goal,
     cmd: Option<String>,
-    aim: Aim,
+    /// Where a Restart Into goes.
+    into: Option<BootTarget>,
     updates: Updates,
     holders: Option<Vec<Holder>>,
     /// The portal holds End Now overrode in the asking: they no longer hold the end.
@@ -179,66 +178,39 @@ impl Parting {
 }
 
 pub fn begin(state: &mut State, goal: Goal, cmd: Option<String>, origin: Origin) {
-    check(state, goal, cmd, Aim::Clear, Updates::Leave, false, origin);
+    check(state, goal, cmd, None, Updates::Leave, false, origin);
 }
 
 /// Turn Off or Restart with `cmd`, doing as `updates` says with PackageKit's prepared offline
 /// update just before the computer goes down (`offlineupdate::around`).
 pub fn begin_updates(state: &mut State, goal: Goal, cmd: String, updates: Updates) {
-    let cmd = Some(cmd);
-    check(state, goal, cmd, Aim::Clear, updates, false, Origin::Desktop);
+    check(state, goal, Some(cmd), None, updates, false, Origin::Desktop);
 }
 
 /// Restart with `cmd` into `boot`; Skip from an unticked Install updates check box takes back an
 /// update another program set to install. It installs nothing, as the update must not install into
 /// a boot that goes elsewhere.
 pub fn begin_into(state: &mut State, cmd: String, boot: BootTarget, updates: Updates) {
-    let (aim, cmd) = (Aim::Into(boot), Some(cmd));
     let updates = match updates {
         Updates::Install => Updates::Leave,
         u => u,
     };
-    check(state, Goal::Restart, cmd, aim, updates, false, Origin::Desktop);
+    check(state, Goal::Restart, Some(cmd), Some(boot), updates, false, Origin::Desktop);
 }
 
 pub fn begin_critical(state: &mut State, cmd: String) {
-    let cmd = Some(cmd);
-    let updates = Updates::Leave;
-    check(state, Goal::TurnOff, cmd, Aim::Clear, updates, true, Origin::Console);
-}
-
-/// What a power attempt does with logind's restart target before it acts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Aim {
-    /// Set this one, cleared again when the reboot does not happen: a Restart Into.
-    Into(BootTarget),
-    /// Clear whatever logind holds ([`clear`]).
-    Clear,
-    /// Leave it: the user goes ahead anyway ([`anyway`]), or a Stand By, which starts no boot.
-    Leave,
-}
-
-impl Aim {
-    /// This end's aim once `new`, which skipped logind's read, joins it: a newer pick sets its
-    /// target, a pick is not carried to another action, and going ahead anyway stays.
-    fn joined(self, new: Aim) -> Aim {
-        match (self, new) {
-            (_, Aim::Into(b)) => Aim::Into(b),
-            (Aim::Leave, _) | (_, Aim::Leave) => Aim::Leave,
-            _ => Aim::Clear,
-        }
-    }
+    check(state, Goal::TurnOff, Some(cmd), None, Updates::Leave, true, Origin::Console);
 }
 
 /// Start the end once logind says the action and its restart target are allowed, and polkit an
-/// update's install, so a refusal closes nothing, and read the target logind holds, which the
-/// action clears first. A custom command has only its exit status to go by. An end joining one
-/// under way asks polkit only about the install, and a refusal leaves the end under way as it was.
+/// update's install, so a refusal closes nothing. A custom command has only its exit status to go
+/// by. An end joining one under way asks polkit only about the install, and a refusal leaves the end
+/// under way as it was.
 fn check(
     state: &mut State,
     goal: Goal,
     cmd: Option<String>,
-    aim: Aim,
+    into: Option<BootTarget>,
     updates: Updates,
     critical: bool,
     origin: Origin,
@@ -258,36 +230,27 @@ fn check(
         }
     } else if state.powering.busy() {
         log::info!("session end: {goal:?} while a power action is under way; ignored");
-        held_box_gone(state);
         return;
     }
     let joins = state.ending.is_some();
     let verb = (cmd.as_deref().and_then(logind_verb)).filter(|_| !joins);
-    let reads = goal != Goal::LogOff && !critical && aim == Aim::Clear && !joins;
     let installs = updates == Updates::Install;
-    let asks = verb.is_some() || (matches!(aim, Aim::Into(_)) && !joins) || reads || installs;
-    if !asks {
-        let password = Password::No.with(&aim, false);
-        start(state, goal, cmd, aim, updates, critical, origin, password);
+    if verb.is_none() && (into.is_none() || joins) && !installs {
+        let password = Password::No.with(into.as_ref());
+        start(state, goal, cmd, into, updates, critical, origin, password);
         return;
     }
     let spawned = state.spawn_job(move || {
         let answer = zbus::block_on(async {
-            allowed(
-                connect(true, &mut Outage::default()).await.as_ref(),
-                verb,
-                aim,
-                reads,
-                installs,
-            )
-            .await
+            let conn = connect(true, &mut Outage::default()).await;
+            allowed(conn.as_ref(), verb, into, installs).await
         });
         Box::new(move |state: &mut State| match answer {
             Ok(_) if joins && state.ending.is_none() => {
                 log::info!("session end: {goal:?} came after the end it joined went on");
             }
-            Ok((password, aim)) => {
-                start(state, goal, cmd, aim, updates, critical, origin, password)
+            Ok((password, into)) => {
+                start(state, goal, cmd, into, updates, critical, origin, password)
             }
             Err(why) => turned_down(state, goal, joins, &why),
         })
@@ -313,18 +276,16 @@ fn turned_down(state: &mut State, goal: Goal, joins: bool, why: &Refused) {
     }
 }
 
-/// logind's answer on `conn` for `verb` and `aim`: a Restart Into's target as logind offers it now,
-/// and the password asked up front, also for a target set that the action clears first: one of the
-/// other kind for a Restart Into, any when it `reads`, and for the trigger when it `installs`.
+/// logind's answer on `conn` for `verb` and `into`: the target as logind offers it now, and the
+/// password asked up front, also for the trigger when it `installs`.
 async fn allowed(
     conn: Option<&zbus::Connection>,
     verb: Option<Verb>,
-    aim: Aim,
-    reads: bool,
+    into: Option<BootTarget>,
     installs: bool,
-) -> Result<(Password, Aim), Refused> {
+) -> Result<(Password, Option<BootTarget>), Refused> {
     let Some(conn) = conn else {
-        return Ok((Password::No.with(&aim, false), aim));
+        return Ok((Password::No.with(into.as_ref()), into));
     };
     let password = match verb {
         Some(verb) => can(conn, verb).await?,
@@ -337,16 +298,11 @@ async fn allowed(
         }
         false => password,
     };
-    let (aim, set) = match aim {
-        Aim::Into(b) => {
-            let b = target_now(conn, b).await?;
-            let set = held(conn, Some(b.kind())).await;
-            (Aim::Into(b), set)
-        }
-        Aim::Clear if reads => (Aim::Clear, held(conn, None).await),
-        aim => (aim, false),
+    let into = match into {
+        Some(b) => Some(target_now(conn, b).await?),
+        None => None,
     };
-    Ok((password.with(&aim, set), aim))
+    Ok((password.with(into.as_ref()), into))
 }
 
 /// `password` with polkit's `verdict` on the install's trigger, which runs after the fade without
@@ -363,12 +319,6 @@ fn with_trigger(password: Password, verdict: Verdict) -> Result<Password, Refuse
 
 fn not_set(why: &str) -> String {
     tr!("pow-updates-not-set", why = why)
-}
-
-/// Whether logind on `conn` is known to hold a target other than one of kind `but`.
-async fn held(conn: &zbus::Connection, but: Option<Kind>) -> bool {
-    (crate::restartinto::aimed(conn).await.iter())
-        .any(|a| matches!(a, Aimed::Set(t) if Some(t.kind()) != but))
 }
 
 /// `boot` as logind on `conn` offers it now: refused when logind no longer sets a target of its
@@ -415,7 +365,7 @@ fn start(
     state: &mut State,
     goal: Goal,
     cmd: Option<String>,
-    aim: Aim,
+    into: Option<BootTarget>,
     updates: Updates,
     critical: bool,
     origin: Origin,
@@ -426,7 +376,7 @@ fn start(
             log::info!("session end: now {goal:?}");
             e.goal = goal;
             e.cmd = cmd;
-            e.aim = std::mem::replace(&mut e.aim, Aim::Clear).joined(aim);
+            e.into = into;
             e.updates = updates;
             e.password = e.password.or(password);
         }
@@ -446,7 +396,7 @@ fn start(
         keep_session(state);
         let verb = cmd.as_deref().and_then(logind_verb).filter(|_| !critical);
         let on = move |state: &mut State| {
-            go_on(state, goal, cmd, aim, updates, critical, password, critical);
+            go_on(state, goal, cmd, into, updates, critical, password, critical);
         };
         match verb {
             Some(verb) => unless_held(state, Act::of(goal), verb, Box::new(on)),
@@ -473,7 +423,7 @@ fn start(
     state.ending = Some(Ending {
         goal,
         cmd,
-        aim,
+        into,
         updates,
         holders: None,
         overridden: Vec::new(),
@@ -1147,7 +1097,7 @@ fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
-    go_on(state, e.goal, e.cmd, e.aim, e.updates, override_inhibitors, e.password, critical);
+    go_on(state, e.goal, e.cmd, e.into, e.updates, override_inhibitors, e.password, critical);
 }
 
 /// Wait for screenshot files under way, [`SAVE_SHOTS`] at most, fade the screen out, then end: stop
@@ -1159,7 +1109,7 @@ fn go_on(
     state: &mut State,
     goal: Goal,
     cmd: Option<String>,
-    aim: Aim,
+    into: Option<BootTarget>,
     updates: Updates,
     override_inhibitors: bool,
     password: Password,
@@ -1172,13 +1122,7 @@ fn go_on(
     state.powering.went_on = true;
     state.powering.give_up_lingering();
     state.event_sound(repriseaudio::sounds::Event::Logout);
-    let how = Run {
-        override_inhibitors,
-        unattended: critical,
-        wind_down_for: None,
-        faded: true,
-        updates,
-    };
+    let how = Run { override_inhibitors, wind_down_for: None, faded: true, updates };
     match cmd {
         Some(cmd) if password.asked(override_inhibitors) && prompts(state) => {
             log::info!("session end: {goal:?} runs {cmd:?} before the fade, for its password");
@@ -1187,11 +1131,11 @@ fn go_on(
                 SAVE_SHOTS,
                 Box::new(move |state| {
                     let how = Run { wind_down_for: Some(goal), faded: false, ..how };
-                    attempt(state, Act::of(goal), cmd, aim, how);
+                    attempt(state, Act::of(goal), cmd, into, how);
                 }),
             );
         }
-        cmd => wind_down(state, goal, Box::new(move |state| act(state, goal, cmd, aim, how))),
+        cmd => wind_down(state, goal, Box::new(move |state| act(state, goal, cmd, into, how))),
     }
 }
 
@@ -1333,45 +1277,17 @@ fn withdraw_prompts(state: &mut State, ending: bool) {
     }
 }
 
-fn act(state: &mut State, goal: Goal, cmd: Option<String>, aim: Aim, how: Run) {
+fn act(state: &mut State, goal: Goal, cmd: Option<String>, into: Option<BootTarget>, how: Run) {
     let Some(cmd) = cmd else {
         crate::offlineupdate::take_back_left(state, stop);
         return;
     };
     log::info!("session end: {goal:?} runs {cmd:?}");
-    attempt(state, Act::of(goal), cmd, aim, how);
+    attempt(state, Act::of(goal), cmd, into, how);
 }
 
-/// Put the computer to sleep with a `[power]` standby or hibernate `cmd` picked from a menu or a
-/// dialog, closing nothing.
+/// Put the computer to sleep with a `[power]` standby or hibernate `cmd`, closing nothing.
 pub fn sleep(state: &mut State, act: Act, cmd: String) {
-    let (aim, how) = sleep_run(state, act, false);
-    sleep_with(state, act, cmd, aim, how);
-}
-
-/// [`sleep`] from the lid, idle or a power key, where nobody may see a box or a password prompt.
-pub fn sleep_unattended(state: &mut State, act: Act, cmd: String) {
-    let (aim, how) = sleep_run(state, act, true);
-    sleep_with(state, act, cmd, aim, how);
-}
-
-/// Stand By leaves logind's restart target, as it starts no boot; Hibernate clears it.
-fn sleep_run(state: &State, act: Act, unattended: bool) -> (Aim, Run) {
-    let aim = match act {
-        Act::StandBy => Aim::Leave,
-        _ => Aim::Clear,
-    };
-    let how = Run {
-        override_inhibitors: false,
-        unattended,
-        wind_down_for: None,
-        faded: state.session_fade.darkens(),
-        updates: Updates::Leave,
-    };
-    (aim, how)
-}
-
-fn sleep_with(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
     if cmd.trim().is_empty() {
         return;
     }
@@ -1382,30 +1298,13 @@ fn sleep_with(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
         return;
     }
     log::info!("power: {act:?} runs {cmd:?}");
-    attempt(state, act, cmd, aim, how);
-}
-
-/// A power action, to go ahead with anyway after a restart target held it back ([`anyway`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Again {
-    pub(crate) act: Act,
-    pub(crate) cmd: String,
-    pub(crate) updates: Updates,
-}
-
-/// The held-back box's go ahead: the action runs again as asked, leaving logind's restart target.
-/// A Turn Off or Restart closes the programs again, as the desktop may have new ones by now.
-pub fn anyway(state: &mut State, again: Again) {
-    log::info!("session end: {:?} anyway", again.act);
-    let goal = match again.act {
-        Act::TurnOff => Goal::TurnOff,
-        Act::Restart => Goal::Restart,
-        Act::StandBy | Act::Hibernate => {
-            let (_, how) = sleep_run(state, again.act, false);
-            return sleep_with(state, again.act, again.cmd, Aim::Leave, how);
-        }
+    let how = Run {
+        override_inhibitors: false,
+        wind_down_for: None,
+        faded: state.session_fade.darkens(),
+        updates: Updates::Leave,
     };
-    check(state, goal, Some(again.cmd), Aim::Leave, again.updates, false, Origin::Desktop);
+    attempt(state, act, cmd, None, how);
 }
 
 /// The power actions run off the loop ([`attempt`]), one at a time. Each is numbered; one given up
@@ -1506,9 +1405,6 @@ impl Ticket {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Run {
     override_inhibitors: bool,
-    /// Nobody answers (a critical battery, a Hibernate from the lid): a restart target clears
-    /// without a prompt and holds nothing back.
-    unattended: bool,
     /// The session winds down for this goal once the action is under way.
     wind_down_for: Option<Goal>,
     /// The screen is faded out, where a password prompt would not show.
@@ -1579,9 +1475,9 @@ fn not_down(state: &mut State, id: u64, act: Act, update_stays: bool) {
     refuse(state, act, &why);
 }
 
-/// Run `cmd` off the loop, on logind when it names a logind action, after doing `aim` with
-/// logind's restart target, then [`answered`].
-fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
+/// Run `cmd` off the loop, on logind when it names a logind action, for a Restart `into` a target
+/// after setting it, then [`answered`].
+fn attempt(state: &mut State, act: Act, cmd: String, into: Option<BootTarget>, how: Run) {
     #[cfg(test)]
     ATTEMPTED.with_borrow_mut(|a| a.push(how));
     let env = state.env.clone();
@@ -1590,12 +1486,11 @@ fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
     let ticket = state.powering.ticket(id);
     let lingers = matches!(act, Act::StandBy | Act::Hibernate) && logind_verb(&cmd).is_none();
     crate::timers::once(&state.handle, ANSWER_WITHIN, move |state| late(state, id, act, lingers));
-    let again = Again { act, cmd: cmd.clone(), updates: how.updates };
     let (bus, made) = (Arc::clone(&state.offline.bus), state.offline.made.clone());
     let spawned = state.spawn_job(move || {
         let failed = unpanicked(|| {
-            // A prompt before it (a restart target's clear) may have been answered after the
-            // attempt was given up on.
+            // A prompt before it (an update's trigger) may have been answered after the attempt
+            // was given up on.
             let power = || match logind_verb(&cmd) {
                 _ if !ticket.still() => Some(Failed::Dismissed),
                 Some(verb) => zbus::block_on(call(verb, how.override_inhibitors, interactive)),
@@ -1603,27 +1498,19 @@ fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
             };
             let still = || ticket.still();
             let go = || updating(&*bus, &made, id, how.updates, interactive, &still, power);
-            match aim {
-                Aim::Into(boot) => {
-                    elsewhere(&*bus, &made, id, how.updates, &boot).or_else(
-                        || match zbus::block_on(zbus::Connection::system()) {
-                            Ok(conn) => restart_into(&conn, &boot, interactive, &ticket, go),
-                            Err(e) => Some(Failed::Refused(Refused::Failed(e.to_string()))),
-                        },
-                    )
+            let Some(boot) = into else {
+                return go();
+            };
+            elsewhere(&*bus, &made, id, how.updates).or_else(|| {
+                match zbus::block_on(zbus::Connection::system()) {
+                    Ok(conn) => restart_into(&conn, &boot, interactive, &ticket, go),
+                    Err(e) => Some(Failed::Refused(Refused::Failed(e.to_string()))),
                 }
-                Aim::Clear => match clear_set(interactive && !how.unattended, how.unattended) {
-                    Some(title) => Some(Failed::Aimed(title)),
-                    None => go(),
-                },
-                Aim::Leave if how.updates == Updates::Install => match still_set() {
-                    Some(title) => Some(Failed::Aimed(title)),
-                    None => go(),
-                },
-                Aim::Leave => go(),
-            }
+            })
         });
-        Box::new(move |state: &mut State| answered(state, id, again, failed, how.wind_down_for))
+        Box::new(move |state: &mut State| {
+            answered(state, id, act, how.updates, failed, how.wind_down_for)
+        })
     });
     if !spawned {
         state.powering.answer(id);
@@ -1631,7 +1518,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
     }
 }
 
-/// Before a Restart Into aims at `boot`, take back a trigger an earlier attempt left: an update
+/// Before a Restart Into sets its target, take back a trigger an earlier attempt left: an update
 /// must not install into a boot that goes elsewhere, so one that stays holds the restart back. One
 /// kept for a shutdown under way stops the restart, as that shutdown installs it.
 fn elsewhere(
@@ -1639,7 +1526,6 @@ fn elsewhere(
     made: &crate::offlineupdate::Made,
     id: u64,
     updates: Updates,
-    boot: &BootTarget,
 ) -> Option<Failed> {
     use crate::offlineupdate::Left;
     if updates != Updates::Leave {
@@ -1647,9 +1533,7 @@ fn elsewhere(
     }
     match made.take_back(bus, Some(id)) {
         Left::Nothing => None,
-        Left::Stays => {
-            Some(Failed::Updates(Some(Pick { title: boot.title.clone(), cleared: true })))
-        }
+        Left::Stays => Some(updates_set()),
         Left::Down => Some(Failed::Down),
     }
 }
@@ -1670,7 +1554,7 @@ fn updating(
         Ok(failed) => failed,
         Err(Held::Dismissed) => Some(Failed::Dismissed),
         Err(Held::NotSet(why)) => Some(Failed::Refused(Refused::Failed(not_set(&why)))),
-        Err(Held::StillSet) => Some(Failed::Updates(None)),
+        Err(Held::StillSet) => Some(updates_set()),
         Err(Held::GivenUpStays) => Some(Failed::Refused(Refused::Stays(None))),
         Err(Held::Stays(failed)) => Some(Failed::Refused(Refused::Stays(match failed {
             Failed::Refused(why) => Some(Box::new(why)),
@@ -1679,15 +1563,9 @@ fn updating(
     }
 }
 
-/// The title of a restart target logind on the system bus holds, which an update must not
-/// install into.
-fn still_set() -> Option<String> {
-    let conn = zbus::block_on(zbus::Connection::system()).ok()?;
-    let aimed = zbus::block_on(crate::restartinto::aimed(&conn));
-    aimed.into_iter().find_map(|a| match a {
-        Aimed::Set(t) => Some(t.title),
-        Aimed::Unknown(_) => None,
-    })
+/// An update set to install would not cancel.
+fn updates_set() -> Failed {
+    Failed::Refused(Refused::Failed(tr!("pow-updates-set")))
 }
 
 /// `work`'s answer, or a refusal when it panics, so the attempt still answers.
@@ -1726,51 +1604,9 @@ fn late(state: &mut State, id: u64, act: Act, lingers: bool) {
     refuse(state, act, &why);
 }
 
-/// [`clear`] on the system bus. logind out of reach clears nothing and holds nothing back.
-fn clear_set(interactive: bool, regardless: bool) -> Option<String> {
-    match zbus::block_on(zbus::Connection::system()) {
-        Ok(conn) => zbus::block_on(clear(&conn, None, interactive, regardless)),
-        Err(e) => {
-            log::warn!("session end: restart target: {e}");
-            None
-        }
-    }
-}
-
-/// Clear the restart targets logind on `conn` holds but one of kind `but`, with a password prompt
-/// when `interactive`; the title of the first set that would not clear, unless the action goes
-/// ahead `regardless`. A kind logind could not read is cleared too, and holds nothing back.
-async fn clear(
-    conn: &zbus::Connection,
-    but: Option<Kind>,
-    interactive: bool,
-    regardless: bool,
-) -> Option<String> {
-    for a in crate::restartinto::aimed(conn).await {
-        let kind = a.kind();
-        if Some(kind) == but {
-            continue;
-        }
-        match crate::restartinto::unaim(conn, kind, interactive).await {
-            Ok(()) => log::info!("session end: cleared the restart target {a:?}"),
-            Err(e) => {
-                log::warn!("session end: clearing the restart target {a:?}: {e}");
-                if let Aimed::Set(t) = a
-                    && !regardless
-                {
-                    return Some(t.title);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Clear a target of the other kind logind on `conn` holds (a firmware flag wins over an entry, and
-/// an entry left after Firmware Setup would boot once), set `boot`, then `reboot` unless the attempt
-/// was given up on. A reboot that does not happen clears it again, prompting as the set did unless
-/// given up on by then or its own prompt was dismissed; one that won't clear stays with logind,
-/// where the next power action finds it.
+/// Set `boot`, then `reboot` unless the attempt was given up on. A reboot that does not happen
+/// clears it again, prompting as the set did unless given up on by then or its own prompt was
+/// dismissed; one that won't clear stays with logind.
 fn restart_into(
     conn: &zbus::Connection,
     boot: &BootTarget,
@@ -1778,10 +1614,7 @@ fn restart_into(
     ticket: &Ticket,
     reboot: impl FnOnce() -> Option<Failed>,
 ) -> Option<Failed> {
-    if let Some(title) = zbus::block_on(clear(conn, Some(boot.kind()), interactive, false)) {
-        return Some(Failed::Aimed(title));
-    }
-    if let Err(e) = zbus::block_on(crate::restartinto::aim(conn, boot, interactive)) {
+    if let Err(e) = zbus::block_on(crate::restartinto::aim(conn, boot, true, interactive)) {
         log::warn!("session end: restart into {:?}: {e}", boot.entry);
         let dismissed = || interactive && reprisebus::polkit::dismissed();
         return Some(failure(&e, dismissed).map_or(Failed::Dismissed, Failed::Refused));
@@ -1794,31 +1627,23 @@ fn restart_into(
         }
     };
     let interactive = interactive && ticket.still() && failed != Failed::Dismissed;
-    let cleared = match zbus::block_on(crate::restartinto::unaim(conn, boot.kind(), interactive)) {
-        Ok(()) => true,
-        Err(e) => {
-            log::warn!("session end: clearing the restart target: {e}");
-            false
-        }
-    };
-    Some(match failed {
-        Failed::Updates(None) => Failed::Updates(Some(Pick { title: boot.title.clone(), cleared })),
-        failed => failed,
-    })
+    if let Err(e) = zbus::block_on(crate::restartinto::aim(conn, boot, false, interactive)) {
+        log::warn!("session end: clearing the restart target: {e}");
+    }
+    Some(failed)
 }
 
 /// A refusal shows a message box; a dismissed password prompt brings the session back without
-/// one; a restart target or an offline update that would not clear asks whether to go ahead
-/// `again` ([`hold_back`]). An action under way winds the session down for `wind_down_for`. An attempt given up on answers
-/// nothing, but for a [`late`] one whose trigger turned out to stay.
+/// one. An action under way winds the session down for `wind_down_for`. An attempt given up on
+/// answers nothing, but for a [`late`] one whose trigger turned out to stay.
 fn answered(
     state: &mut State,
     id: u64,
-    again: Again,
+    act: Act,
+    updates: Updates,
     failed: Option<Failed>,
     wind_down_for: Option<Goal>,
 ) {
-    let act = again.act;
     if !state.powering.answer(id) {
         log::info!("session end: {act:?} given up on answered {failed:?}");
         let unsure = state.powering.late_unsure.take_if(|n| *n == id).is_some();
@@ -1832,7 +1657,7 @@ fn answered(
     match failed {
         None => {
             if matches!(act, Act::TurnOff | Act::Restart) {
-                await_down(state, id, act, again.updates);
+                await_down(state, id, act, updates);
             }
             if let Some(goal) = wind_down_for {
                 wind_down(state, goal, Box::new(|_| {}));
@@ -1841,23 +1666,6 @@ fn answered(
         Some(Failed::Dismissed) => {
             log::info!("session end: {act:?} password prompt dismissed");
             resume(state, act);
-        }
-        Some(Failed::Aimed(title)) => {
-            let mut set = tr!("pow-aimed", title = title.as_str());
-            // An update must not install into a boot that goes elsewhere.
-            let updates = match again.updates {
-                Updates::Install => {
-                    set.push(' ');
-                    set.push_str(&tr!("pow-updates-install-later"));
-                    Updates::Skip
-                }
-                u => u,
-            };
-            hold_back(state, &set, Again { updates, ..again });
-        }
-        Some(Failed::Updates(into)) => {
-            let again = Again { updates: Updates::Leave, ..again };
-            hold_back(state, &updates_set(into.as_ref()), again);
         }
         Some(Failed::Refused(why)) => refuse(state, act, &why),
         // No box over the shutdown, and the session an earlier end saved stays saved.
@@ -1875,47 +1683,6 @@ fn tell_when_back(state: &mut State, act: Act, why: Refused) {
     match p.busy() || p.went_on || state.ending.is_some() || state.session_fade.darkens() {
         true => state.powering.untold = Some((act, why)),
         false => tell(state, act, &why),
-    }
-}
-
-/// Asks whether to go ahead with `again`. The programs the end closed come back once the box is
-/// gone ([`held_box_gone`]).
-fn hold_back(state: &mut State, set: &str, again: Again) {
-    log::warn!("session end: {:?} held back: {set:?}", again.act);
-    let act = again.act;
-    desktop_back(state, act);
-    let lock = format!("{}\n\n{set}", tr!("pow-could-not", action = act.on("the")));
-    crate::lockview::refused(state, lock);
-    let text = format!("{set}\n\n{}", tr!("pow-do-you-want", action = act.on("the")));
-    let d = crate::dialog::Dialog::power_anyway(&act.title(), text, &act.anyway(), again);
-    state.open_dialog(d);
-    let boxes = state.dialogs.views.iter().map(|v| &v.dialog);
-    // With no output no box opens, and none answers.
-    if !boxes.chain(&state.dialogs.held).any(|d| d.asks_anyway()) {
-        held_box_gone(state);
-    }
-}
-
-/// The box of [`hold_back`] went without its go ahead: what the end closed comes back, unless
-/// another end took it over.
-pub(crate) fn held_box_gone(state: &mut State) {
-    if state.ending.is_none() && !state.powering.went_on && !crate::crash::is_ending() {
-        come_back(state);
-    }
-}
-
-/// A trigger another program made that the user unticked would not cancel. Going ahead anyway
-/// is a plain Restart, which starts the Restart Into's pick `into` only when it was not cleared.
-fn updates_set(into: Option<&Pick>) -> String {
-    let set = tr!("pow-updates-set");
-    match into {
-        Some(Pick { title, cleared: true }) => {
-            tr!("pow-updates-set-cleared", set = set, title = title.as_str())
-        }
-        Some(Pick { title, cleared: false }) => {
-            tr!("pow-updates-set-pending", set = set, title = title.as_str())
-        }
-        None => set,
     }
 }
 
@@ -1951,22 +1718,13 @@ impl Act {
         }
     }
 
-    /// The action done to `the` computer ("this", "the").
-    fn on(self, the: &str) -> String {
+    /// As in "restart the computer".
+    fn on(self) -> String {
         match self {
-            Act::TurnOff => tr!("pow-act-on-turn-off", the = the),
-            Act::Restart => tr!("pow-act-on-restart", the = the),
-            Act::StandBy => tr!("pow-act-on-stand-by", the = the),
-            Act::Hibernate => tr!("pow-act-on-hibernate", the = the),
-        }
-    }
-
-    fn anyway(self) -> String {
-        match self {
-            Act::TurnOff => tr!("pow-act-anyway-turn-off"),
-            Act::Restart => tr!("pow-act-anyway-restart"),
-            Act::StandBy => tr!("pow-act-anyway-stand-by"),
-            Act::Hibernate => tr!("pow-act-anyway-hibernate"),
+            Act::TurnOff => tr!("pow-act-on-turn-off"),
+            Act::Restart => tr!("pow-act-on-restart"),
+            Act::StandBy => tr!("pow-act-on-stand-by"),
+            Act::Hibernate => tr!("pow-act-on-hibernate"),
         }
     }
 }
@@ -1976,20 +1734,8 @@ impl Act {
 enum Failed {
     Dismissed,
     Refused(Refused),
-    /// The restart target titled here is set and would not clear.
-    Aimed(String),
-    /// An update set to install would not cancel: one the user unticked, or one an earlier attempt
-    /// left before a Restart Into. The Restart Into's target, if any.
-    Updates(Option<Pick>),
     /// The computer is going down, and a trigger an earlier attempt left stays for it.
     Down,
-}
-
-/// A Restart Into's target after its reboot did not happen, and whether it was cleared again.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Pick {
-    title: String,
-    cleared: bool,
 }
 
 /// Why the computer stayed up.
@@ -2010,19 +1756,15 @@ enum Refused {
 
 /// The session goes on after a power action that did not happen, with the programs it closed.
 fn resume(state: &mut State, act: Act) {
-    desktop_back(state, act);
-    if matches!(act, Act::TurnOff | Act::Restart) {
-        come_back(state);
-    }
-}
-
-/// [`resume`] but for the programs: while some are to come back, the kept session stands.
-fn desktop_back(state: &mut State, act: Act) {
-    if matches!(act, Act::TurnOff | Act::Restart) {
+    let ended = matches!(act, Act::TurnOff | Act::Restart);
+    if ended {
         crate::crash::not_ending();
         state.session.kept = !state.session.returning.is_empty();
     }
     back(state);
+    if ended {
+        come_back(state);
+    }
 }
 
 /// What the end closed stays closed.
@@ -2076,12 +1818,12 @@ fn unnamed(why: &Refused) -> Refused {
 }
 
 fn refusal_text(act: Act, why: &Refused) -> String {
-    format!("{}\n\n{}", tr!("pow-could-not", action = act.on("the")), reason(act, why))
+    format!("{}\n\n{}", tr!("pow-could-not", action = act.on()), reason(act, why))
 }
 
 fn reason(act: Act, why: &Refused) -> String {
     match why {
-        Refused::NotAllowed => tr!("pow-not-allowed", action = act.on("this")),
+        Refused::NotAllowed => tr!("pow-not-allowed", action = act.on()),
         Refused::Unsupported => tr!("pow-unsupported"),
         Refused::Held(holders) if holders.is_empty() => tr!("pow-held-unnamed"),
         Refused::Held(holders) => {
@@ -2185,12 +1927,10 @@ enum Password {
 }
 
 impl Password {
-    /// A Restart Into target polkit guards asks for the password up front, as the action would,
-    /// and so does a target logind holds (`set`), whose clear may.
-    fn with(self, aim: &Aim, set: bool) -> Password {
-        match aim {
-            Aim::Into(b) if b.password => Password::Yes,
-            _ if set => Password::Yes,
+    /// A Restart Into target polkit guards asks for the password up front, as the action would.
+    fn with(self, into: Option<&BootTarget>) -> Password {
+        match into {
+            Some(b) if b.password => Password::Yes,
             _ => self,
         }
     }
@@ -3244,7 +2984,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             // Unknown holders keep the end from finishing while the loop turns.
             holders: None,
@@ -3292,119 +3032,61 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_into_clears_a_leftover_of_the_other_kind_before_it_sets_its_own() {
+    fn a_restart_into_an_entry_clears_a_firmware_setup_set_elsewhere_which_would_win_over_it() {
         let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         f.hold("a.conf", true);
-        let reboot = || None;
-        assert_eq!(restart_into(&f.client, &target_b(), false, &ticket(false), reboot), None);
-        assert_eq!(
-            *f.set.lock().unwrap(),
-            ["firmware false", "entry \"b.conf\""],
-            "an entry is set over, not cleared"
-        );
+        let into = |b: BootTarget| restart_into(&f.client, &b, false, &ticket(false), || None);
+        assert_eq!(into(target_b()), None);
+        assert_eq!(*f.set.lock().unwrap(), ["firmware false", "entry \"b.conf\""]);
         f.set.lock().unwrap().clear();
-        f.hold("a.conf", false);
-        let firmware = BootTarget::firmware(false);
-        assert_eq!(restart_into(&f.client, &firmware, false, &ticket(false), reboot), None);
-        assert_eq!(*f.set.lock().unwrap(), ["entry \"\"", "firmware true"]);
-    }
-
-    #[test]
-    fn a_leftover_of_the_other_kind_that_will_not_clear_holds_the_restart_into_back() {
+        assert_eq!(into(BootTarget::firmware(false)), None);
+        assert_eq!(*f.set.lock().unwrap(), ["firmware true"], "an entry stays for later");
         let f = crate::restartinto::tests::logind_asking_to_clear();
         f.hold("", true);
         let failed =
             restart_into(&f.client, &target_b(), false, &ticket(false), || panic!("no reboot"));
-        assert_eq!(failed, Some(Failed::Aimed("Firmware Setup".into())));
+        assert_eq!(failed, Some(Failed::Refused(Refused::NotAllowed)));
         assert!(f.set.lock().unwrap().is_empty(), "B is not set");
-        let failed = restart_into(&f.client, &target_b(), true, &ticket(false), || None);
-        assert_eq!(failed, None, "the password prompt clears it");
-        let held = f.held.lock().unwrap();
-        assert_eq!((held.entry.as_str(), held.firmware), ("b.conf", false));
     }
 
     #[test]
-    fn a_leftover_of_the_other_kind_moves_a_restart_into_before_the_fade() {
-        let f = crate::restartinto::tests::logind("yes", "yes", &["b.conf"]);
-        let ask = || {
-            let aim = Aim::Into(target_b());
-            zbus::block_on(allowed(Some(&f.client), None, aim, false, false)).map(|(p, _)| p)
-        };
-        assert_eq!(ask(), Ok(Password::No));
-        f.hold("a.conf", false);
-        assert_eq!(ask(), Ok(Password::No), "an entry B is set over");
-        f.hold("", true);
-        assert_eq!(ask(), Ok(Password::Yes));
+    fn a_target_clears_without_a_prompt_once_its_reboot_was_dismissed_or_given_up_on() {
+        for (given_up, why) in
+            [(false, Failed::Dismissed), (true, Failed::Refused(Refused::Unsupported))]
+        {
+            let f = crate::restartinto::tests::logind_asking_to_clear();
+            let t = ticket(false);
+            let failed = restart_into(&f.client, &target_b(), true, &t, || {
+                t.newest.fetch_add(u64::from(given_up), Ordering::SeqCst);
+                Some(why.clone())
+            });
+            assert_eq!(failed, Some(why));
+            assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\""], "given up on: {given_up}");
+        }
     }
 
     #[test]
-    fn a_dismissed_reboot_prompt_clears_its_target_without_a_second_prompt() {
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        let failed =
-            restart_into(&f.client, &target_b(), true, &ticket(false), || Some(Failed::Dismissed));
-        assert_eq!(failed, Some(Failed::Dismissed));
-        assert_eq!(f.held.lock().unwrap().entry, "b.conf", "left for the next power action's read");
-    }
-
-    #[test]
-    fn a_target_logind_cannot_read_is_cleared_anyway_and_holds_nothing_back() {
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        f.hold("b.conf", true);
-        f.unreadable();
-        assert_eq!(zbus::block_on(clear(&f.client, None, false, false)), None);
-        assert!(f.set.lock().unwrap().is_empty(), "refused without a prompt");
-        assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
-        assert_eq!(*f.set.lock().unwrap(), ["entry \"\"", "firmware false"]);
-        assert_eq!(
-            zbus::block_on(allowed(Some(&f.client), None, Aim::Clear, true, false)),
-            Ok((Password::No, Aim::Clear)),
-            "the fade comes first, and the clear asks for no password under it"
-        );
-    }
-
-    #[test]
-    fn stand_by_leaves_the_restart_target_and_an_unattended_hibernate_clears_it_regardless() {
-        let h = fading();
-        let run = |act, unattended| {
-            let (aim, how) = sleep_run(&h.state, act, unattended);
-            (aim, how.unattended)
-        };
-        assert_eq!(run(Act::StandBy, false), (Aim::Leave, false));
-        assert_eq!(run(Act::StandBy, true), (Aim::Leave, true));
-        assert_eq!(
-            run(Act::Hibernate, false),
-            (Aim::Clear, false),
-            "from a menu, a target that won't clear asks"
-        );
-        assert_eq!(run(Act::Hibernate, true), (Aim::Clear, true));
-    }
-
-    #[test]
-    fn a_sleep_during_a_turn_offs_fade_asks_for_no_password() {
+    fn a_sleep_while_the_session_quits_asks_for_no_password() {
         let mut h = fading();
-        assert!(!sleep_run(&h.state, Act::StandBy, false).1.faded);
-        go_on(
-            &mut h.state,
-            Goal::TurnOff,
-            Some("true".into()),
-            Aim::Clear,
-            Updates::Leave,
-            false,
-            Password::No,
-            false,
-        );
-        assert!(sleep_run(&h.state, Act::StandBy, false).1.faded);
+        let faded = |h: &mut crate::harness::Harness| {
+            ATTEMPTED.with_borrow_mut(Vec::clear);
+            sleep(&mut h.state, Act::StandBy, "true".into());
+            ATTEMPTED.with_borrow(|a| a[0].faded)
+        };
+        assert!(!faded(&mut h));
+        quit(&mut h.state);
+        assert!(faded(&mut h));
         crate::crash::not_ending();
     }
 
     #[test]
-    fn an_end_joining_one_under_way_keeps_its_password_and_its_aim() {
+    fn an_end_joining_one_under_way_keeps_its_password_but_not_its_target() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.ending = Some(Ending {
             goal: Goal::Restart,
             cmd: Some("true".into()),
-            aim: Aim::Leave,
+            into: Some(target_b()),
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -3422,14 +3104,7 @@ mod tests {
         });
         begin(&mut h.state, Goal::TurnOff, Some("true".into()), Origin::Desktop);
         let e = h.state.ending.as_ref().expect("the end under way");
-        assert_eq!((e.goal, &e.aim, e.password), (Goal::TurnOff, &Aim::Leave, Password::Yes));
-        assert_eq!(Aim::Clear.joined(Aim::Clear), Aim::Clear);
-        assert_eq!(
-            Aim::Into(target_b()).joined(Aim::Clear),
-            Aim::Clear,
-            "a pick is not carried to a plain Turn Off"
-        );
-        assert_eq!(Aim::Clear.joined(Aim::Into(target_b())), Aim::Into(target_b()));
+        assert_eq!((e.goal, &e.into, e.password), (Goal::TurnOff, &None, Password::Yes));
         assert_eq!(Password::OverInhibitors.or(Password::No), Password::OverInhibitors);
         assert_eq!(Password::No.or(Password::Yes), Password::Yes);
     }
@@ -3441,7 +3116,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::Restart,
             cmd: Some("true".into()),
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Install,
             holders: None,
             overridden: Vec::new(),
@@ -3478,7 +3153,7 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.refuse_threads = true;
         let open = dialogs(&h);
-        begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
+        begin_into(&mut h.state, "true".into(), target_b(), Updates::Leave);
         assert!(h.state.ending.is_none());
         assert_eq!(dialogs(&h), open + 1, "the refusal's box");
     }
@@ -3494,11 +3169,7 @@ mod tests {
         assert_eq!(f.held.lock().unwrap().entry, "");
         let kept = restart_into(&f.client, &target_b(), false, &ticket(false), unsupported);
         assert_eq!(kept, Some(Failed::Refused(Refused::Unsupported)));
-        assert_eq!(
-            f.held.lock().unwrap().entry,
-            "b.conf",
-            "left with logind for the next power action"
-        );
+        assert_eq!(f.held.lock().unwrap().entry, "b.conf");
     }
 
     #[test]
@@ -3515,7 +3186,7 @@ mod tests {
         h.state.config.power.reboot = "true".into();
         crate::restartinto::pick(&mut h.state, target_b());
         let e = h.state.ending.as_ref().expect("the restart under way");
-        assert_eq!((e.aim.clone(), e.updates), (Aim::Into(target_b()), Updates::Skip));
+        assert_eq!((e.into.clone(), e.updates), (Some(target_b()), Updates::Skip));
     }
 
     #[test]
@@ -3558,7 +3229,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -3611,7 +3282,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -3707,7 +3378,7 @@ mod tests {
             text(&h),
             "Reprise could not restart the computer.\n\nIt had not happened after 2 minutes."
         );
-        answered(&mut h.state, id, again(Act::Restart), stays(), None);
+        answered(&mut h.state, id, Act::Restart, Updates::Leave, stays(), None);
         assert_eq!(dialogs(&h), open + 1, "the trigger that stayed is told");
         assert_eq!(
             text(&h),
@@ -3729,50 +3400,16 @@ mod tests {
         cancel(&mut h.state);
         crate::crash::not_ending();
         let open = dialogs(&h);
-        answered(&mut h.state, id, again(Act::Restart), stays(), None);
+        answered(&mut h.state, id, Act::Restart, Updates::Leave, stays(), None);
         assert_eq!(dialogs(&h), open + 1, "a Log Off cancelled in between still tells");
         let id = unsure(&mut h);
         quit(&mut h.state);
         h.until("the fade", |s| s.session_fade.darkens());
         crate::crash::not_ending();
         let open = dialogs(&h);
-        answered(&mut h.state, id, again(Act::Restart), stays(), None);
+        answered(&mut h.state, id, Act::Restart, Updates::Leave, stays(), None);
         assert_eq!(dialogs(&h), open, "no box over a session that quit");
         assert!(h.state.powering.untold.is_some(), "told if the desktop comes back");
-    }
-
-    #[test]
-    fn a_restart_into_whose_untick_will_not_cancel_says_whether_going_ahead_starts_its_pick() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let untick = || Some(Failed::Updates(None));
-        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
-        let failed = restart_into(&f.client, &target_b(), false, &ticket(false), untick);
-        assert_eq!(failed, Some(Failed::Updates(Some(pick_b(true)))));
-        assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\"", "entry \"\""]);
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        let failed = restart_into(&f.client, &target_b(), false, &ticket(false), untick);
-        assert_eq!(failed, Some(Failed::Updates(Some(pick_b(false)))));
-        assert_eq!(f.held.lock().unwrap().entry, "b.conf", "B stays set");
-        let mut shown = |cleared| {
-            let id = h.state.powering.begin();
-            let failed = Some(Failed::Updates(Some(pick_b(cleared))));
-            answered(&mut h.state, id, again(Act::Restart), failed, None);
-            let d = &h.state.dialogs.views.last().expect("the box").dialog;
-            d.text.clone()
-        };
-        assert_eq!(
-            shown(true),
-            "Updates will install the next time the computer starts, and Reprise could not change \
-             that. Restarting anyway does not start B.\n\nDo you want to restart the computer \
-             anyway?"
-        );
-        assert_eq!(
-            shown(false),
-            "Updates will install the next time the computer starts, and Reprise could not change \
-             that. The computer is also still set to start B, so restarting anyway starts it.\n\n\
-             Do you want to restart the computer anyway?"
-        );
     }
 
     #[test]
@@ -3798,15 +3435,11 @@ mod tests {
         }
         let made = crate::offlineupdate::Made::default();
         made.set(Some(1));
-        let failed = elsewhere(&Stuck, &made, 2, Updates::Leave, &target_b());
-        assert_eq!(failed, Some(Failed::Updates(Some(pick_b(true)))), "B not set");
-        assert_eq!(elsewhere(&Stuck, &made, 2, Updates::Leave, &target_b()), None, "none left");
+        let failed = elsewhere(&Stuck, &made, 2, Updates::Leave);
+        assert_eq!(failed, Some(updates_set()), "B not set");
+        assert_eq!(elsewhere(&Stuck, &made, 2, Updates::Leave), None, "none left");
         made.set(Some(1));
-        assert_eq!(
-            elsewhere(&Stuck, &made, 2, Updates::Skip, &target_b()),
-            None,
-            "Skip asks for itself"
-        );
+        assert_eq!(elsewhere(&Stuck, &made, 2, Updates::Skip), None, "Skip asks for itself");
     }
 
     #[test]
@@ -3832,7 +3465,7 @@ mod tests {
         }
         let made = crate::offlineupdate::Made::default();
         made.set(Some(1));
-        let failed = elsewhere(&Down, &made, 2, Updates::Leave, &target_b());
+        let failed = elsewhere(&Down, &made, 2, Updates::Leave);
         assert_eq!(failed, Some(Failed::Down), "stopped before B is set");
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -3840,17 +3473,13 @@ mod tests {
         crate::crash::ending();
         h.state.session.kept = true;
         let id = h.state.powering.begin();
-        answered(&mut h.state, id, again(Act::Restart), failed, None);
+        answered(&mut h.state, id, Act::Restart, Updates::Leave, failed, None);
         assert_eq!(dialogs(&h), open, "no box over the shutdown");
         assert!(
             crate::crash::is_ending() && h.state.session.kept,
             "the session an earlier end saved stays saved"
         );
         crate::crash::not_ending();
-    }
-
-    fn pick_b(cleared: bool) -> Pick {
-        Pick { title: "B".into(), cleared }
     }
 
     /// Attempt 1, given up on when `given_up`.
@@ -3860,10 +3489,6 @@ mod tests {
 
     fn target_b() -> BootTarget {
         BootTarget { entry: Some("b.conf".into()), title: "B".into(), password: false }
-    }
-
-    fn again(act: Act) -> Again {
-        Again { act, cmd: "true".into(), updates: Updates::Leave }
     }
 
     fn dialogs(h: &crate::harness::Harness) -> usize {
@@ -3879,10 +3504,8 @@ mod tests {
         begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
         assert!(h.state.ending.is_none());
         sleep(&mut h.state, Act::StandBy, "true".into());
-        anyway(&mut h.state, again(Act::TurnOff));
-        assert!(h.state.ending.is_none());
         assert!(h.state.powering.busy(), "Stand By did not run and answer");
-        answered(&mut h.state, id, again(Act::Restart), Some(Failed::Dismissed), None);
+        answered(&mut h.state, id, Act::Restart, Updates::Leave, Some(Failed::Dismissed), None);
         assert!(!h.state.powering.busy());
         begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
         assert!(h.state.ending.is_some(), "a Restart once it answered");
@@ -3900,7 +3523,8 @@ mod tests {
         answered(
             &mut h.state,
             id,
-            again(Act::StandBy),
+            Act::StandBy,
+            Updates::Leave,
             Some(Failed::Refused(Refused::Unsupported)),
             None,
         );
@@ -3919,7 +3543,8 @@ mod tests {
         answered(
             &mut h.state,
             id,
-            again(Act::TurnOff),
+            Act::TurnOff,
+            Updates::Leave,
             Some(Failed::Dismissed),
             Some(Goal::TurnOff),
         );
@@ -3933,7 +3558,7 @@ mod tests {
                 &mut h.state,
                 Goal::TurnOff,
                 Some("true".into()),
-                Aim::Clear,
+                None,
                 Updates::Leave,
                 false,
                 Password::No,
@@ -4000,7 +3625,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             Some("true".into()),
-            Aim::Clear,
+            None,
             Updates::Leave,
             false,
             Password::No,
@@ -4024,7 +3649,7 @@ mod tests {
         assert!(sleeps(&mut h));
 
         let id = h.state.powering.begin();
-        answered(&mut h.state, id, again(Act::TurnOff), None, None);
+        answered(&mut h.state, id, Act::TurnOff, Updates::Leave, None, None);
         assert!(h.state.powering.done.is_some());
         quit(&mut h.state);
         assert!(h.state.powering.done.is_none(), "the session ends after all");
@@ -4060,13 +3685,14 @@ mod tests {
         answered(
             &mut h.state,
             id,
-            again(Act::Restart),
+            Act::Restart,
+            Updates::Leave,
             Some(Failed::Refused(Refused::Unsupported)),
             None,
         );
         assert_eq!(dialogs(&h), open);
         let critical = h.state.powering.begin();
-        answered(&mut h.state, id, again(Act::Restart), None, None);
+        answered(&mut h.state, id, Act::Restart, Updates::Leave, None, None);
         assert!(h.state.powering.busy(), "the old answer leaves the critical attempt {critical}");
     }
 
@@ -4089,7 +3715,8 @@ mod tests {
         answered(
             &mut h.state,
             id,
-            again(Act::Restart),
+            Act::Restart,
+            Updates::Leave,
             Some(Failed::Refused(Refused::Unsupported)),
             None,
         );
@@ -4111,13 +3738,13 @@ mod tests {
         assert!(!h.state.powering.busy());
         let next = h.state.powering.begin();
         let failed = Some(Failed::Refused(Refused::Failed("no locker".into())));
-        answered(&mut h.state, id, again(Act::StandBy), failed.clone(), None);
+        answered(&mut h.state, id, Act::StandBy, Updates::Leave, failed.clone(), None);
         assert_eq!(dialogs(&h), open + 1, "a failure after it still shows");
         assert!(h.state.powering.busy(), "attempt {next} is under way");
         late(&mut h.state, next, Act::StandBy, true);
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
         let shown = dialogs(&h);
-        answered(&mut h.state, next, again(Act::StandBy), failed, None);
+        answered(&mut h.state, next, Act::StandBy, Updates::Leave, failed, None);
         assert_eq!(dialogs(&h), shown, "Log Off gave it up");
     }
 
@@ -4130,7 +3757,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             Some("true".into()),
-            Aim::Clear,
+            None,
             Updates::Leave,
             false,
             Password::No,
@@ -4138,7 +3765,7 @@ mod tests {
         );
         assert!(h.state.session_fade.fading_out());
         let failed = Some(Failed::Refused(Refused::Failed("no locker".into())));
-        answered(&mut h.state, id, again(Act::StandBy), failed, None);
+        answered(&mut h.state, id, Act::StandBy, Updates::Leave, failed, None);
         assert!(h.state.session_fade.fading_out(), "the screen stays faded");
         assert_eq!(dialogs(&h), 0, "no box over the shutdown");
         crate::crash::not_ending();
@@ -4154,12 +3781,11 @@ mod tests {
         let open = dialogs(&h);
         let how = Run {
             override_inhibitors: false,
-            unattended: false,
             wind_down_for: None,
             faded: false,
             updates: Updates::Leave,
         };
-        attempt(&mut h.state, Act::Restart, "true".into(), Aim::Clear, how);
+        attempt(&mut h.state, Act::Restart, "true".into(), None, how);
         assert!(!h.state.powering.busy());
         assert!(!crate::crash::is_ending());
         assert_eq!(dialogs(&h), open + 1);
@@ -4181,7 +3807,8 @@ mod tests {
         answered(
             &mut h.state,
             first,
-            again(Act::Restart),
+            Act::Restart,
+            Updates::Leave,
             Some(Failed::Refused(Refused::Unsupported)),
             None,
         );
@@ -4199,113 +3826,11 @@ mod tests {
     }
 
     #[test]
-    fn a_target_given_up_on_during_its_reboot_is_cleared_by_the_next_power_action() {
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        let t = ticket(false);
-        let failed = restart_into(&f.client, &target_b(), true, &t, || {
-            t.newest.fetch_add(1, Ordering::SeqCst);
-            Some(Failed::Dismissed)
-        });
-        assert_eq!(failed, Some(Failed::Dismissed));
-        assert_eq!(*f.set.lock().unwrap(), ["entry \"b.conf\""], "no prompt once given up on");
-        assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
-        assert_eq!(f.held.lock().unwrap().entry, "", "the next action read it");
-    }
-
-    #[test]
-    fn a_target_set_from_outside_clears_with_a_password_prompt_before_any_power_action() {
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        f.hold("b.conf", true);
-        assert_eq!(
-            zbus::block_on(clear(&f.client, None, false, false)),
-            Some("B".into()),
-            "without a prompt it stays, and the action is held back"
-        );
-        assert_eq!(f.held.lock().unwrap().entry, "b.conf");
-        assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
-        assert_eq!(*f.held.lock().unwrap(), Default::default(), "the entry and the firmware flag");
-        assert_eq!(zbus::block_on(clear(&f.client, None, true, false)), None);
-        assert_eq!(f.set.lock().unwrap().len(), 2, "nothing set, nothing cleared");
-    }
-
-    #[test]
-    fn a_firmware_flag_that_will_not_clear_is_named() {
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        f.hold("", true);
-        assert_eq!(
-            zbus::block_on(clear(&f.client, None, false, false)),
-            Some("Firmware Setup".into())
-        );
-    }
-
-    #[test]
-    fn a_critical_battery_clears_without_a_prompt_and_goes_on_regardless() {
-        let f = crate::restartinto::tests::logind_asking_to_clear();
-        f.hold("b.conf", true);
-        assert_eq!(zbus::block_on(clear(&f.client, None, false, true)), None);
-        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
-        f.hold("b.conf", false);
-        assert_eq!(zbus::block_on(clear(&f.client, None, false, true)), None);
-        assert_eq!(f.held.lock().unwrap().entry, "");
-    }
-
-    #[test]
-    fn a_set_target_moves_the_power_action_before_the_fade() {
-        let f = crate::restartinto::tests::logind("yes", "yes", &[]);
-        let ask = |aim| zbus::block_on(allowed(Some(&f.client), None, aim, true, false));
-        assert_eq!(ask(Aim::Clear), Ok((Password::No, Aim::Clear)));
-        f.hold("b.conf", false);
-        assert_eq!(ask(Aim::Clear), Ok((Password::Yes, Aim::Clear)));
-        assert_eq!(ask(Aim::Leave), Ok((Password::No, Aim::Leave)), "going ahead anyway leaves it");
-        assert_eq!(f.held.lock().unwrap().entry, "b.conf", "read, not cleared");
-    }
-
-    #[test]
-    fn a_target_that_will_not_clear_asks_whether_to_go_ahead_anyway() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        for (act, go) in [
-            (Act::Restart, "&Restart Anyway"),
-            (Act::TurnOff, "&Turn Off Anyway"),
-            (Act::Hibernate, "&Hibernate Anyway"),
-        ] {
-            let id = h.state.powering.begin();
-            answered(&mut h.state, id, again(act), Some(Failed::Aimed("B".into())), None);
-            let d = &h.state.dialogs.views.last().expect("the box").dialog;
-            assert_eq!(
-                d.text,
-                format!(
-                    "The computer is set to start B the next time it starts, and Reprise could \
-                     not change that.\n\nDo you want to {} anyway?",
-                    act.on("the")
-                )
-            );
-            let buttons = d.message_buttons();
-            let labels: Vec<&str> = buttons.iter().map(|b| b.0.as_str()).collect();
-            assert_eq!(labels, [go, "Cancel"]);
-            assert_eq!(d.answers()[0], crate::dialog::Outcome::PowerAnyway(again(act)));
-            assert!(buttons[1].2, "Cancel is the default");
-            h.state.close_dialog_at(dialogs(&h) - 1);
-        }
-    }
-
-    #[test]
-    fn going_ahead_anyway_ends_the_session_again_leaving_the_target() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.apply_dialog(crate::dialog::Outcome::PowerAnyway(again(Act::Restart)));
-        let e = h.state.ending.as_ref().expect("the restart under way");
-        assert_eq!((e.goal, &e.aim), (Goal::Restart, &Aim::Leave));
-    }
-
-    #[test]
-    fn a_guarded_or_held_restart_target_asks_for_the_password_up_front() {
-        let guarded = Aim::Into(BootTarget::firmware(true));
-        assert_eq!(Password::No.with(&guarded, false), Password::Yes);
-        assert_eq!(Password::OverInhibitors.with(&Aim::Clear, false), Password::OverInhibitors);
-        assert_eq!(Password::No.with(&Aim::Clear, true), Password::Yes);
-        let open = Aim::Into(BootTarget::firmware(false));
-        assert_eq!(Password::No.with(&open, false), Password::No);
+    fn a_guarded_restart_target_asks_for_the_password_up_front() {
+        let up_front = |p: Password, guarded| p.with(Some(&BootTarget::firmware(guarded)));
+        assert_eq!(up_front(Password::No, true), Password::Yes);
+        assert_eq!(up_front(Password::No, false), Password::No);
+        assert_eq!(Password::OverInhibitors.with(None), Password::OverInhibitors);
     }
 
     #[test]
@@ -4355,7 +3880,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -4447,7 +3972,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -4482,7 +4007,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -4518,7 +4043,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -4756,7 +4281,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: Some(Vec::new()),
             overridden: Vec::new(),
@@ -4802,7 +4327,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: Some(vec![copying]),
             overridden: Vec::new(),
@@ -4854,7 +4379,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: Some(vec![copying]),
             overridden: Vec::new(),
@@ -4892,7 +4417,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: Some(Vec::new()),
             overridden: Vec::new(),
@@ -4932,30 +4457,12 @@ mod tests {
     #[test]
     fn a_committed_log_off_with_a_client_tells_it_the_session_logged_off() {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        go_on(
-            &mut h.state,
-            Goal::LogOff,
-            None,
-            Aim::Clear,
-            Updates::Leave,
-            false,
-            Password::No,
-            false,
-        );
+        go_on(&mut h.state, Goal::LogOff, None, None, Updates::Leave, false, Password::No, false);
         assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::LoggedOff]);
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        go_on(
-            &mut h.state,
-            Goal::LogOff,
-            None,
-            Aim::Clear,
-            Updates::Leave,
-            false,
-            Password::No,
-            false,
-        );
+        go_on(&mut h.state, Goal::LogOff, None, None, Updates::Leave, false, Password::No, false);
         assert!(h.state.ended_clients.is_empty(), "no client to tell");
         assert!(h.state.session_fade.fading_out(), "the fade runs");
     }
@@ -4966,16 +4473,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::standby::rdp_changed(&mut h.state, true);
         assert!(!h.state.remote_controlled());
-        go_on(
-            &mut h.state,
-            Goal::LogOff,
-            None,
-            Aim::Clear,
-            Updates::Leave,
-            false,
-            Password::No,
-            false,
-        );
+        go_on(&mut h.state, Goal::LogOff, None, None, Updates::Leave, false, Password::No, false);
         assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::LoggedOff]);
     }
 
@@ -4986,16 +4484,7 @@ mod tests {
         h.state.env.defers_user_units = true;
         crate::standby::rdp_changed(&mut h.state, true);
         assert!(!h.state.standby.rdp_on(), "the server is the other session's");
-        go_on(
-            &mut h.state,
-            Goal::LogOff,
-            None,
-            Aim::Clear,
-            Updates::Leave,
-            false,
-            Password::No,
-            false,
-        );
+        go_on(&mut h.state, Goal::LogOff, None, None, Updates::Leave, false, Password::No, false);
         assert!(h.state.ended_clients.is_empty(), "its clients stay");
     }
 
@@ -5025,7 +4514,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             Some("true".into()),
-            Aim::Clear,
+            None,
             Updates::Leave,
             false,
             Password::No,
@@ -5154,7 +4643,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
@@ -5347,24 +4836,16 @@ mod tests {
             Some(Failed::Dismissed),
             Some(Failed::Refused(held)),
             Some(Failed::Refused(Refused::Failed("no".into()))),
-            Some(Failed::Aimed("B".into())),
         ];
         for way in ways {
             let (mut h, _c, bystander) = one_closed();
-            let asks = matches!(way, Some(Failed::Aimed(_)));
             match way.clone() {
                 None => answer(&mut h.state, Choice::Cancel),
                 failed => {
                     finish(&mut h.state, false, false);
                     let id = h.state.powering.begin();
-                    answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+                    answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
                 }
-            }
-            if asks {
-                assert!(h.state.session.kept, "the kept list waits for the box");
-                assert_eq!(crate::spawn::recorded().len(), 0, "while it asks");
-                crate::spawn::record();
-                h.state.apply_dialog(crate::dialog::Outcome::Close);
             }
             let started = crate::spawn::recorded();
             assert_eq!(started.len(), 1, "{way:?}: {started:?}");
@@ -5377,22 +4858,6 @@ mod tests {
     }
 
     #[test]
-    fn going_ahead_after_all_starts_nothing_until_its_own_cancel() {
-        let (mut h, _c, _) = one_closed();
-        finish(&mut h.state, false, false);
-        let id = h.state.powering.begin();
-        let failed = Some(Failed::Aimed("B".into()));
-        answered(&mut h.state, id, again(Act::TurnOff), failed, None);
-        let go = crate::dialog::Outcome::PowerAnyway(again(Act::TurnOff));
-        h.state.apply_dialog(go);
-        assert!(h.state.ending.is_some() && h.state.session.kept);
-        assert_eq!(crate::spawn::recorded().len(), 0);
-        crate::spawn::record();
-        answer(&mut h.state, Choice::Cancel);
-        assert_eq!(crate::spawn::recorded().len(), 1);
-    }
-
-    #[test]
     fn a_turn_off_that_may_still_happen_and_a_critical_one_start_nothing_again() {
         for critical in [false, true] {
             let (mut h, _c, _) = one_closed();
@@ -5401,7 +4866,7 @@ mod tests {
             match critical {
                 true => {
                     let failed = Some(Failed::Refused(Refused::NotAllowed));
-                    answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+                    answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
                 }
                 false => late(&mut h.state, id, Act::TurnOff, false),
             }
@@ -5420,7 +4885,7 @@ mod tests {
         assert!(h.state.session.kept, "the list is not taken from the empty desktop");
         let id = h.state.powering.begin();
         let failed = Some(Failed::Dismissed);
-        answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+        answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
         assert_eq!(crate::spawn::recorded().len(), 1, "started by hand, once");
         assert!(!h.state.session.kept);
     }
@@ -5913,7 +5378,7 @@ mod tests {
                 &mut h.state,
                 Goal::LogOff,
                 None,
-                Aim::Clear,
+                None,
                 Updates::Leave,
                 false,
                 Origin::Desktop,
@@ -6599,7 +6064,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             Some("true".into()),
-            Aim::Clear,
+            None,
             Updates::Leave,
             true,
             Origin::Console,
@@ -6955,7 +6420,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             critical,
-            Aim::Clear,
+            None,
             Updates::Leave,
             true,
             console,
@@ -7005,7 +6470,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             critical,
-            Aim::Clear,
+            None,
             Updates::Leave,
             true,
             console,
@@ -7085,7 +6550,7 @@ mod tests {
         h.state.ending = Some(Ending {
             goal: Goal::TurnOff,
             cmd: None,
-            aim: Aim::Clear,
+            into: None,
             updates: Updates::Leave,
             holders: Some(vec![holder("backup", "Copying", true)]),
             overridden: Vec::new(),
@@ -7178,7 +6643,7 @@ mod tests {
                 &mut h.state,
                 Goal::TurnOff,
                 Some(cmd.into()),
-                Aim::Clear,
+                None,
                 Updates::Leave,
                 false,
                 password,
@@ -7206,7 +6671,7 @@ mod tests {
             &mut h.state,
             Goal::TurnOff,
             Some("false".into()),
-            Aim::Clear,
+            None,
             Updates::Leave,
             false,
             Password::Yes,
@@ -7224,7 +6689,6 @@ mod tests {
         h.until("the turn off is attempted", |_| ATTEMPTED.with_borrow(|a| !a.is_empty()));
         let how = ATTEMPTED.with_borrow(|a| a[0]);
         assert!(how.override_inhibitors, "{how:?}");
-        assert!(how.unattended, "{how:?}");
     }
 
     #[test]
@@ -7235,7 +6699,7 @@ mod tests {
         crate::sessionfade::out(&mut h.state, Box::new(|_| {}));
         assert!(h.state.session_fade.fading_out());
         let id = h.state.powering.begin();
-        answered(&mut h.state, id, again(Act::TurnOff), Some(Failed::Dismissed), None);
+        answered(&mut h.state, id, Act::TurnOff, Updates::Leave, Some(Failed::Dismissed), None);
         assert!(!h.state.session_fade.fading_out(), "the desktop shows");
         assert!(!crate::crash::is_ending(), "the session goes on");
         assert!(!h.state.session.kept, "the session saves resume");
@@ -7335,7 +6799,7 @@ mod tests {
     fn the_message_names_the_action_and_why() {
         assert_eq!(
             refusal_text(Act::Restart, &Refused::NotAllowed),
-            "Reprise could not restart the computer.\n\nYou are not allowed to restart this computer."
+            "Reprise could not restart the computer.\n\nYou are not allowed to restart the computer."
         );
         let held = Refused::Held(vec![
             holder("packagekit", "Installing updates", true),
@@ -7353,7 +6817,7 @@ mod tests {
         assert_eq!(
             refusal_text(Act::StandBy, &Refused::NotAllowed),
             "Reprise could not put the computer on stand by.\n\n\
-             You are not allowed to put this computer on stand by."
+             You are not allowed to put the computer on stand by."
         );
         assert_eq!(
             refusal_text(
@@ -7393,7 +6857,7 @@ mod tests {
             &mut h.state,
             Goal::LogOff,
             None,
-            Aim::Clear,
+            None,
             Updates::Leave,
             false,
             Origin::Console,

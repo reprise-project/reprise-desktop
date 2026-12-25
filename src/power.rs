@@ -990,8 +990,7 @@ pub fn run_key_action(state: &mut State, a: PowerAction, origin: Origin, code: K
     }
 }
 
-/// Run `a` for the lid, idle or a power key: Stand By and Hibernate run unattended
-/// ([`crate::sessionend::sleep_unattended`]).
+/// Run `a` for the lid, idle or a power key.
 pub fn run_action(state: &mut State, a: PowerAction, origin: Origin) {
     log::info!("power: {}", a.name());
     match a {
@@ -1000,11 +999,11 @@ pub fn run_action(state: &mut State, a: PowerAction, origin: Origin) {
         PowerAction::Lock => crate::lockview::lock_for(state, origin),
         PowerAction::Standby => {
             let cmd = state.config.power.standby.clone();
-            crate::sessionend::sleep_unattended(state, crate::sessionend::Act::StandBy, cmd);
+            crate::sessionend::sleep(state, crate::sessionend::Act::StandBy, cmd);
         }
         PowerAction::Hibernate => {
             let cmd = state.config.power.hibernate.clone();
-            crate::sessionend::sleep_unattended(state, crate::sessionend::Act::Hibernate, cmd);
+            crate::sessionend::sleep(state, crate::sessionend::Act::Hibernate, cmd);
         }
         PowerAction::TurnOff => {
             let cmd = state.config.power.poweroff.clone();

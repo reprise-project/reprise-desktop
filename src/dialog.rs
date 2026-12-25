@@ -314,11 +314,6 @@ impl Dialog {
         }
     }
 
-    /// Whether this is [`Dialog::power_anyway`]'s box.
-    pub fn asks_anyway(&self) -> bool {
-        (self.answers().iter()).any(|a| matches!(a, Outcome::PowerAnyway(_)))
-    }
-
     /// The process End Program's End Now would end; None for any other dialog.
     pub fn end_program_proc(&self) -> Option<crate::hang::Proc> {
         self.answers().iter().find_map(|a| match a {
@@ -483,8 +478,6 @@ pub enum Outcome {
     RestartInto {
         keys: bool,
     },
-    /// Go ahead with a power action a restart target held back (`sessionend::anyway`).
-    PowerAnyway(crate::sessionend::Again),
     Notice(Box<Dialog>),
     /// The run question's answer for the `program` file at `path`: run it (a script as `run`
     /// says) while `how` holds, or (None) open it in Notepad.
