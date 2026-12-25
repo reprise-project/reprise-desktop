@@ -63,21 +63,8 @@ impl DynamicLauncher {
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<u32> {
         self.frontend.check(&hdr).await?;
-        let id = app_id.clone();
-        let allowed = blocking::unblock(move || {
-            let own_file =
-                reprisefs::apps::AppId::new(&id).and_then(|a| a.desktop_ids().first().cloned());
-            let entry = own_file.and_then(|d| reprisefs::apps::find_file(&d)).is_some();
-            let flatpak = (reprisefs::flatpak::installations().iter())
-                .any(|i| i.join("app").join(&id).exists());
-            own_program(&id, entry, flatpak)
-        })
-        .await;
-        log::info!(
-            "RequestInstallToken for {app_id:?}: {}",
-            if allowed { "allowed" } else { "refused" }
-        );
-        Ok(if allowed { 0 } else { NOT_ALLOWED })
+        log::info!("RequestInstallToken for {app_id:?}: refused");
+        Ok(NOT_ALLOWED)
     }
 
     #[zbus(property)]
@@ -89,15 +76,6 @@ impl DynamicLauncher {
     fn version(&self) -> u32 {
         1
     }
-}
-
-/// Whether `app_id` installs launchers without the prompt: one of Reprise's programs or an
-/// `org.reprise.` id, with a desktop entry (`entry`) and no Flatpak app of that id (`flatpak`),
-/// which could claim it. Reprise writes `reprise-` ids for other programs too.
-fn own_program(app_id: &str, entry: bool, flatpak: bool) -> bool {
-    let named =
-        reprisefs::multicall::PROGRAMS.contains(&app_id) || app_id.starts_with("org.reprise.");
-    named && entry && !flatpak
 }
 
 /// What PrepareInstall asks about.
@@ -342,18 +320,6 @@ mod tests {
         let (code, r) = reply(&access::Output::default(), &maps(), &serialized(b"x"));
         assert_eq!(code, crate::RESPONSE_CANCELLED);
         assert!(r.is_empty());
-    }
-
-    #[test]
-    fn only_reprises_own_installed_programs_skip_the_prompt() {
-        assert!(own_program("reprise-explorer", true, false));
-        assert!(own_program("org.reprise.RemoteDesktop", true, false));
-        assert!(!own_program("org.gnome.Epiphany", true, false), "another program");
-        assert!(!own_program("org.reprise.Fake", true, true), "a Flatpak of that id");
-        assert!(!own_program("reprise-calc", false, false), "no desktop entry");
-        for written in ["reprise-appimage-0a1b", "reprise-userapp-tool", "start-entry-0a1b"] {
-            assert!(!own_program(written, true, false), "{written}");
-        }
     }
 
     #[test]

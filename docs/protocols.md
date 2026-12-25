@@ -54,7 +54,7 @@ Virtual keyboard input acts like hardware keys, including key binds and menus, e
 - **Wallpaper.** Prompts with a preview (unless previously allowed, see [security.md](security.md)) and saves to `~/.local/share/reprise/wallpapers` as `[wallpaper] image`. Lock-screen-only requests are refused.
 - **Email.** Opens an unsent message in your Default Programs mail client (Thunderbird `-compose`, any other `mailto:` with `attach=`). A message with attachments is refused, with a notification saying why, when the default for mail is a web browser.
 - **Account.** Prompts to share your name, login and AccountsService picture (`file://` URI).
-- **DynamicLauncher.** Prompts with icon, editable name and web app URL, then writes to `~/.local/share/xdg-desktop-portal/applications` and links into `~/.local/share/applications`. `RequestInstallToken` is restricted to Reprise programs.
+- **DynamicLauncher.** Prompts with icon, editable name and web app URL, then writes to `~/.local/share/xdg-desktop-portal/applications` and links into `~/.local/share/applications`.
 - **Usb.** Lists the USB devices a program asks to open, by name and vendor and product number, with Allow and Deny and Remember ([security.md](security.md#the-portal)).
 
 The compositor serves **Settings** (light/dark, contrast, fonts, icons), plus the look Reprise programs follow in the `org.reprise.appearance` namespace (`reprisebus::appearance`). `reprise-portals.conf` delegates **Secret** to `gnome-keyring`, **Print** to GTK and sets no **Lockdown** backend (`[privacy] location` controls location).
