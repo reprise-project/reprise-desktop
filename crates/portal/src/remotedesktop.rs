@@ -277,36 +277,6 @@ impl RemoteDesktop {
         self.frontend.check(&hdr).await?;
         self.with_keys(&session_handle, DEVICE_KEYBOARD, |k| k.keysym(keysym as u32, state != 0))
     }
-    async fn notify_touch_down(
-        &self,
-        _s: ObjectPath<'_>,
-        _o: HashMap<String, Variant<'_>>,
-        _stream: u32,
-        _slot: u32,
-        _x: f64,
-        _y: f64,
-    ) -> zbus::fdo::Result<()> {
-        Err(unsupported())
-    }
-    async fn notify_touch_motion(
-        &self,
-        _s: ObjectPath<'_>,
-        _o: HashMap<String, Variant<'_>>,
-        _stream: u32,
-        _slot: u32,
-        _x: f64,
-        _y: f64,
-    ) -> zbus::fdo::Result<()> {
-        Err(unsupported())
-    }
-    async fn notify_touch_up(
-        &self,
-        _s: ObjectPath<'_>,
-        _o: HashMap<String, Variant<'_>>,
-        _slot: u32,
-    ) -> zbus::fdo::Result<()> {
-        Err(unsupported())
-    }
 }
 
 impl RemoteDesktop {
@@ -749,10 +719,6 @@ impl RemoteDesktop {
             None => Err(zbus::fdo::Error::Failed(format!("no session granted the {name}"))),
         }
     }
-}
-
-fn unsupported() -> zbus::fdo::Error {
-    zbus::fdo::Error::NotSupported("use ConnectToEIS".into())
 }
 
 fn invalid(why: &str) -> zbus::fdo::Error {
