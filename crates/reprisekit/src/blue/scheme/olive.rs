@@ -1080,33 +1080,9 @@ pub const OLIVE: Scheme = Scheme {
         shading: Shading::Lit,
         chevron: BOLD,
         states: [
-            lit(
-                [
-                    Color::rgb(0xF0, 0xC8, 0x96),
-                    Color::rgb(0xC8, 0x9A, 0x72),
-                    Color::rgb(0xA8, 0x78, 0x58),
-                ],
-                Color::rgb(0xFF, 0xFF, 0xFF),
-                Color::rgb(0xFF, 0xFF, 0xFF),
-            ),
-            lit(
-                [
-                    Color::rgb(0xF6, 0xE6, 0xA8),
-                    Color::rgb(0xD4, 0xC0, 0x82),
-                    Color::rgb(0xB0, 0xA4, 0x6C),
-                ],
-                Color::rgb(0xFF, 0xFF, 0xFF),
-                Color::rgb(0xFF, 0xFF, 0xFF),
-            ),
-            lit(
-                [
-                    Color::rgb(0xBA, 0xA4, 0x82),
-                    Color::rgb(0x94, 0x82, 0x66),
-                    Color::rgb(0x7A, 0x6A, 0x50),
-                ],
-                Color::rgb(0xCA, 0xC2, 0xB4),
-                Color::rgb(0xCA, 0xC2, 0xB4),
-            ),
+            lit([0xF0C896, 0xC89A72, 0xA87858], 0xFFFFFF, 0xFFFFFF),
+            lit([0xF6E6A8, 0xD4C082, 0xB0A46C], 0xFFFFFF, 0xFFFFFF),
+            lit([0xBAA482, 0x948266, 0x7A6A50], 0xCAC2B4, 0xCAC2B4),
         ],
     },
     start_menu: StartMenu {

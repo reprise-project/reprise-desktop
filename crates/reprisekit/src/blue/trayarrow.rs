@@ -7,6 +7,7 @@ use crate::raster::Canvas;
 use crate::shape::{
     CLEAR, Px, Stops, draw, ellipse, mix, over, premul, radial, scale, shares, stroke,
 };
+use crate::startpanel::search::ink;
 use crate::style::trayarrow::{SIZE, TrayArrowArt};
 use crate::theme::Color;
 
@@ -181,19 +182,36 @@ fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, k: f6
     }
 }
 
-pub(crate) const fn lit(face: [Color; 3], glyph: Color, edge: Color) -> ArrowInks {
-    ArrowInks { face, gloss: face[0], glow: face[0], ring: face[0], glyph, edge }
+/// Colours are 0xRRGGBB.
+pub(crate) const fn lit([light, middle, dark]: [u32; 3], glyph: u32, edge: u32) -> ArrowInks {
+    let light = ink(light);
+    ArrowInks {
+        face: [light, ink(middle), ink(dark)],
+        gloss: light,
+        glow: light,
+        ring: light,
+        glyph: ink(glyph),
+        edge: ink(edge),
+    }
 }
 
+/// Colours are 0xRRGGBB.
 pub(crate) const fn banded(
-    up: [Color; 2],
-    gloss: Color,
-    glow: Color,
-    dark: Color,
-    ring: Color,
-    glyph: Color,
+    [top, bottom]: [u32; 2],
+    gloss: u32,
+    glow: u32,
+    dark: u32,
+    ring: u32,
+    glyph: u32,
 ) -> ArrowInks {
-    ArrowInks { face: [up[0], up[1], dark], gloss, glow, ring, glyph, edge: glyph }
+    ArrowInks {
+        face: [ink(top), ink(bottom), ink(dark)],
+        gloss: ink(gloss),
+        glow: ink(glow),
+        ring: ink(ring),
+        glyph: ink(glyph),
+        edge: ink(glyph),
+    }
 }
 
 /// From the dark top left to the light bottom right.

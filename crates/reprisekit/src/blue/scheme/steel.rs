@@ -1101,33 +1101,9 @@ pub const STEEL: Scheme = Scheme {
         shading: Shading::Lit,
         chevron: OUTLINED,
         states: [
-            lit(
-                [
-                    Color::rgb(0x9B, 0xAD, 0xC1),
-                    Color::rgb(0x73, 0x85, 0x97),
-                    Color::rgb(0x6C, 0x7D, 0x90),
-                ],
-                Color::rgb(0x9E, 0xB0, 0xC4),
-                Color::rgb(0x67, 0x79, 0x8B),
-            ),
-            lit(
-                [
-                    Color::rgb(0x9E, 0xB0, 0xC4),
-                    Color::rgb(0x82, 0x94, 0xA7),
-                    Color::rgb(0x7A, 0x8C, 0x9E),
-                ],
-                Color::rgb(0x9E, 0xB0, 0xC4),
-                Color::rgb(0x67, 0x79, 0x8B),
-            ),
-            lit(
-                [
-                    Color::rgb(0x91, 0xA3, 0xB6),
-                    Color::rgb(0x6B, 0x7D, 0x8F),
-                    Color::rgb(0x62, 0x73, 0x85),
-                ],
-                Color::rgb(0x9B, 0xAE, 0xC1),
-                Color::rgb(0x5C, 0x6D, 0x7F),
-            ),
+            lit([0x9BADC1, 0x738597, 0x6C7D90], 0x9EB0C4, 0x67798B),
+            lit([0x9EB0C4, 0x8294A7, 0x7A8C9E], 0x9EB0C4, 0x67798B),
+            lit([0x91A3B6, 0x6B7D8F, 0x627385], 0x9BAEC1, 0x5C6D7F),
         ],
     },
     start_menu: StartMenu {
