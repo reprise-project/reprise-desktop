@@ -1,9 +1,9 @@
 use super::{FileDlg, Layout, TOOLBAR_VIEWS};
 use crate::controls::combo::{self, Combo};
+use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::controls::menu::submenu_anchor;
-use crate::controls::pathcomplete;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -35,7 +35,7 @@ impl Popped<'_> {
         let d = &self.dlg;
         if d.context.is_some() {
             Some(Open::Context)
-        } else if d.complete.is_open() {
+        } else if d.complete.list.is_open() {
             Some(Open::Complete)
         } else if d.views_open {
             Some(Open::Views)
@@ -211,7 +211,7 @@ impl Hosted for Popped<'_> {
             Open::Complete => {
                 let mut l = self.dlg.completion_layout(&lay, None);
                 l.list = moved(l.list);
-                pathcomplete::draw(&self.dlg.complete, c, text, &p, &l, self.px);
+                droplist::draw(&self.dlg.complete.list, c, text, &p, &l, self.px);
             }
             Open::LookIn => list(c, &self.dlg.lookin, &lay.lookin),
             Open::FileType => list(c, &self.dlg.filetype, &lay.filetype),

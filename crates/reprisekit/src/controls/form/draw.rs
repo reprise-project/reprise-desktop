@@ -18,9 +18,9 @@ use crate::look::Paint;
 use crate::look::widgets::item;
 use crate::look::widgets::{
     draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled, draw_disabled_field,
-    draw_disabled_label, draw_edit_field, draw_edit_text, draw_edit_text_dropping, draw_group_box,
-    draw_link, draw_progress, draw_radio, draw_radio_disabled, draw_running_progress,
-    draw_sheet_clock, draw_shield_button, draw_trackbar, draw_well, group_label_ink, page,
+    draw_disabled_label, draw_edit_dropping, draw_edit_field, draw_group_box, draw_link,
+    draw_progress, draw_radio, draw_radio_disabled, draw_running_progress, draw_sheet_clock,
+    draw_shield_button, draw_trackbar, draw_well, group_label_ink, page,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -351,14 +351,10 @@ pub fn draw_only(
                     None => *p,
                 };
                 let caret = Caret::new(keyed && *enabled, form.caret);
-                match drop {
-                    Some(d) => {
-                        let dx = d.x * s - inner.x;
-                        let at = crate::textedit::field_index_at(text, shown.text(), from, dx, px);
-                        draw_edit_text_dropping(c, text, shown, inner, px, &ep, caret, from, at);
-                    }
-                    None => draw_edit_text(c, text, shown, inner, px, &ep, caret, from),
-                }
+                let at = drop.map(|d| {
+                    crate::textedit::field_index_at(text, shown.text(), from, d.x * s - inner.x, px)
+                });
+                draw_edit_dropping(c, text, shown, inner, px, &ep, caret, from, at);
             }
             Control::Combo(combo) => {
                 let lay = combo::layout(combo, placed, &cm);

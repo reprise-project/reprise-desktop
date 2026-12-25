@@ -2,7 +2,7 @@ use super::{FileDlg, Focus, cancel_label};
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets;
 use crate::controls::combo;
-use crate::controls::pathcomplete;
+use crate::controls::droplist;
 use crate::controls::placesbar;
 use crate::controls::shellview;
 use crate::controls::toolbar;
@@ -29,15 +29,8 @@ impl FileDlg {
             Some(ch) => chrome = self.chrome_access(ch, text, px, tree, root),
             None => {
                 let l = label(tree, "lookin label", lay.lookin_label, &labels.lookin);
-                lookin = combo::access_unlabelled(
-                    &self.lookin,
-                    &lay.lookin,
-                    text,
-                    px,
-                    tree,
-                    root,
-                    "lookin",
-                );
+                lookin =
+                    combo::access(&self.lookin, &lay.lookin, text, px, tree, root, "lookin", None);
                 labelled(tree, Tree::id_of(root, "lookin"), l);
                 toolbar_node = toolbar::access(
                     &self.toolbar,
@@ -80,13 +73,13 @@ impl FileDlg {
         );
         labelled(tree, filename, l);
         let complete = self.completion_layout(&lay, (!self.hosted).then_some(r));
-        pathcomplete::access(&self.complete, &complete, tree, filename);
+        droplist::access(&self.complete.list, &complete, tree, filename);
         let accept =
             tree.push(root, "accept", access::button(lay.accept, &labels.accept, true, true));
         let filetype = self.has_types().then(|| {
             let l = label(tree, "filetype label", lay.filetype_label, &labels.filetype);
 
-            let filetype = combo::access_unlabelled(
+            let filetype = combo::access(
                 &self.filetype,
                 &lay.filetype,
                 text,
@@ -94,6 +87,7 @@ impl FileDlg {
                 tree,
                 root,
                 "filetype",
+                None,
             );
             labelled(tree, Tree::id_of(root, "filetype"), l);
             filetype

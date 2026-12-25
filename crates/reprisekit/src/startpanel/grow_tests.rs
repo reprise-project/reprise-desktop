@@ -124,7 +124,7 @@ fn draw(p: &StartPanel, s: i32) -> (Canvas, layout::Layout) {
         }
         Shape::Glass | Shape::Onyx => {
             let theme = interfaces::theme_for(Interface::Glass).scaled(s);
-            let text = interfaces::start_panel_text(&theme);
+            let text = interfaces::start_panel_text();
             let glass = crate::glass::Settings::default();
             let l = layout::layout(p).scaled(s);
             let mut c = blank(&l);

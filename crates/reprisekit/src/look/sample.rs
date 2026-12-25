@@ -8,7 +8,7 @@ use crate::classic::widgets::{Arrow, DROP_W, draw_caption, draw_disabled_label};
 use crate::look::styled;
 use crate::look::widgets::{
     dialog_banded, draw_arrow_button, draw_button, draw_dialog_band, draw_field_frame,
-    draw_menu_title_lit, draw_scrollbar,
+    draw_scrollbar,
 };
 use crate::paint::Paint;
 use crate::pointer::Interaction;
@@ -106,7 +106,7 @@ fn draw_selected(c: &mut Canvas, p: &Paint, r: Rect) -> Color {
         let lit = st.text_color(Part::MenuBarItem, State::Hot);
         return lit.unwrap_or(p.cs.menu_text);
     }
-    draw_menu_title_lit(c, p, r);
+    c.fill_rect(r, p.cs.hilight);
     p.cs.hilight_text
 }
 

@@ -1018,7 +1018,7 @@ mod tests {
             let want = a << 24 | premul(a, ink.r) << 16 | premul(a, ink.g) << 8 | premul(a, ink.b);
             assert_eq!(p, want, "every label pixel is the ink at its coverage");
         }
-        crate::look::glow_on_glass(&mut c, &theme, r);
+        crate::look::glow_under(&mut c, &theme.paint(), r);
         let got = [("Glass Light".to_string(), crate::pins::fnv(&c))];
         crate::pins::check("toolbar_glass_label", &got);
     }

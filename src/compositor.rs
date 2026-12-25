@@ -723,7 +723,7 @@ impl State {
         let text = TextRenderer::load(&config.theme.fonts);
         let caption_text = caption_text(&config.theme);
         let start_text = start_text(&config.theme);
-        let start_panel_text = reprisekit::interfaces::start_panel_text(&config.theme);
+        let start_panel_text = reprisekit::interfaces::start_panel_text();
         let roots = if matches!(host, Host::Session | Host::Greeter) {
             IconTheme::default_roots()
         } else {

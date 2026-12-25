@@ -5,7 +5,7 @@
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, FIELD_PAD, edit_first_visible};
 use crate::look::styled;
 use crate::look::widgets::{
-    ICON_BUTTON_W, draw_button, draw_edit_field, draw_edit_text, draw_icon_button, tooltip,
+    ICON_BUTTON_W, draw_button, draw_edit, draw_edit_field, draw_icon_button, tooltip,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
@@ -907,7 +907,7 @@ pub fn draw_notify_balloon(
             );
         }
         let first = edit_first_visible(text, edit, inner.width, size, 0);
-        draw_edit_text(&mut c, text, edit, inner, size, p, caret, first);
+        draw_edit(&mut c, text, edit, inner, size, p, caret, first);
     }
     let ptr = |hit: NotifyHit, enabled: bool| {
         if !enabled {

@@ -354,6 +354,7 @@ thread_local! {
     static BAND: RefCell<KeptBand> = const { RefCell::new(None) };
 }
 
+/// Drops the backdrops kept between repaints; a host calls it once its last logon screen is gone.
 pub fn forget_art() {
     BACKDROPS.take();
     BAND.take();

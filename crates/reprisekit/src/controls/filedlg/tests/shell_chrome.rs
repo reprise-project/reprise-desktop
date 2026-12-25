@@ -262,9 +262,9 @@ fn a_completion_row_pressed_under_the_chrome_fills_file_name() {
     typed(&mut d, "Le");
     let (pc, edit) = d.completion();
     let want = pc.take_want().expect("the list asks for the folder");
-    let letters = pathcomplete::Entry { name: "Letters".into(), dir: true };
+    let letters = crate::controls::pathcomplete::Entry { name: "Letters".into(), dir: true };
     pc.set_listing(edit, &want, vec![letters]);
-    assert!(d.complete.is_open());
+    assert!(d.complete.list.is_open());
     let (r, hit) = (client(&d), Some(Hit::Completion(0)));
     assert!(d.press_with(&text, 12, r, hit, press_at((0, 0)), false).is_none());
     d.click_at(r, hit, Mods::default(), (0, 0));

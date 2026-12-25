@@ -250,10 +250,9 @@ pub fn draw_taskbar(
         fade.next(canvas, state, layout, (i, whole), s);
         let task = &state.tasks[i];
         let held = state.task_pressed == Some(i);
-        let badge = (style.task_badge.as_ref())
-            .zip(state.task_badge.get(i).copied().flatten())
-            .map(|(paint, n)| {
-                let art = paint(&crate::taskbar::badge_text(n), &theme.colors, s);
+        let badge =
+            (style.task_badge).zip(state.task_badge.get(i).copied().flatten()).map(|(badge, n)| {
+                let art = badge.paint(&crate::taskbar::badge_text(n), s);
                 let at = crate::taskbar::badge_at(*r, art.width as i32, s);
                 (art, at)
             });

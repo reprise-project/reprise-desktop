@@ -6,7 +6,7 @@ mod bar;
 mod bars;
 mod buttons;
 mod calc;
-pub(crate) mod clock;
+pub mod clock;
 pub mod commandbar;
 pub mod contrast;
 mod controls;
@@ -282,9 +282,9 @@ pub(crate) fn forget() {
     startparts::forget();
 }
 
-/// Keeps the styles something holds and those `s`, its opaque bars and its Start menu draw with: a
-/// bar asks for its style at each draw, the menu at each open.
-pub(crate) fn forget_unused(s: &Settings) {
+/// Keeps the styles something holds, so call it once the old theme is gone, and those `s`, its
+/// opaque bars and its Start menu draw with: a bar asks for its style at each draw.
+pub fn forget_unused(s: &Settings) {
     lock(&STYLES).drop_unused(s);
 }
 
@@ -557,9 +557,9 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     })
     .with_choice_side(move |side| controls::sided(side, side, scale).into_iter().map(ink).collect())
     .with_painted(Part::Taskbar, lazy(|s, d| bar::taskbar(s, BAR_HEIGHT, d)))
-    .with_painted(Part::StartButton, lazy(paint::start_button))
-    .with_painted(Part::StartAbove, lazy(paint::start_above))
-    .with_painted(Part::StartDisc, lazy(paint::start_disc))
+    .with_painted(Part::StartButton, lazy(|s, d| orb::orb(s, orb::Bar::Full, d)))
+    .with_painted(Part::StartAbove, lazy(|s, d| orb::above(s, orb::Bar::Full, d)))
+    .with_painted(Part::StartDisc, lazy(orb::disc))
     .with_painted(Part::TaskButton, lazy(|s, d| taskbutton::buttons_with_attention(s, BUTTON, d)))
     .with_painted(Part::TaskStack, lazy(|s, d| taskbutton::stacks(s, BUTTON, true, d)))
     .with_painted(Part::LabelRow, lazy(|s, d| bar::label_row(s, BAR_HEIGHT, d)))
@@ -583,7 +583,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_perf(perfgraph::LOOK)
     .with_peak(Arc::new(perfgraph::peak))
     .with_task_progress(std::sync::Arc::new(taskprogress::paint))
-    .with_task_badge(std::sync::Arc::new(taskbadge::paint))
+    .with_task_badge(&taskbadge::ART)
     .with_painted_task_spot(move || taskbutton::task_spot(&owned, scale))
     .without_task_nudge()
     .with_greyed_field_frame()
@@ -619,8 +619,8 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         });
     let style = if is_dark {
         style
-            .with_painted(Part::PlacesTile, move || items::dark_places(scale))
-            .with_painted(Part::ListItem, move || items::dark_items(scale))
+            .with_painted(Part::PlacesTile, move || items::DARK.tiles(scale))
+            .with_painted(Part::ListItem, move || items::DARK.items(scale))
             .with_painted(Part::EditBorder, move || fields::dark_field(scale))
             .with_painted(Part::SizeBox, move || statusbar::dark_size_grip(scale))
             .with_dimmed_on_selection(DARK_DIMMED_ON_SELECTION)
@@ -653,8 +653,8 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_flyout(flyouts::look(s.mode))
         .with_panes(panes::look(s.mode))
         .with_painted(Part::DesktopItem, move || match is_dark {
-            true => items::dark_desktop_part(scale),
-            false => items::desktop_part(scale),
+            true => items::DARK_DESK.part(scale),
+            false => items::DESK.part(scale),
         })
         .with_max_title_from(max_title(s))
 }

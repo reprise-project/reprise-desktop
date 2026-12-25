@@ -464,7 +464,7 @@ fn field(
         true => edit_first_visible(text, edit, inner.width, px, 0),
         false => 0,
     };
-    widgets::draw_edit(c, text, edit, inner, px, p, caret, first);
+    crate::paint::draw_edit(c, text, edit, inner, px, p, caret, first);
 }
 
 pub mod security;

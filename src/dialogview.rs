@@ -284,7 +284,7 @@ fn cached(
     if !name.starts_with('/') {
         return cache.get_unread(name, px).flatten().map(std::sync::Arc::unwrap_or_clone);
     }
-    let put = cache.file_put(name, px);
+    let put = cache.held(name, px);
     if put.is_none() {
         undecoded.push((name.to_string(), px));
     }

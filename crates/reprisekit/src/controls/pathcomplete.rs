@@ -1,16 +1,10 @@
 //! Path completion for a single-line edit: the matches' common prefix inline, its tail selected,
 //! and a drop list of the matches. The host routes the edit's keys here and lists each [`Want`].
 
-use crate::access::{Tree, accesskit};
 use crate::completion::Inline;
 use crate::controls::droplist::{self, DropList, Drops};
-use crate::controls::form;
-use crate::look::Paint;
-use crate::metrics::ControlMetrics;
-use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
+use crate::controls::form::Key;
 use crate::textedit::{EditKey, TextEdit};
-use accesskit::NodeId;
 
 pub use droplist::Layout;
 
@@ -40,28 +34,6 @@ pub enum Scope {
 pub struct Want {
     pub dir: String,
     era: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    Enter,
-    Tab,
-    ShiftTab,
-    Escape,
-}
-
-fn nav_key(key: &form::Key) -> Option<Key> {
-    Some(match key {
-        form::Key::Up => Key::Up,
-        form::Key::Down => Key::Down,
-        form::Key::Enter => Key::Enter,
-        form::Key::Tab { back: false } => Key::Tab,
-        form::Key::Tab { back: true } => Key::ShiftTab,
-        form::Key::Escape => Key::Escape,
-        _ => return None,
-    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,11 +134,11 @@ impl PathComplete {
     /// Whether the text, the selection or the list changed.
     pub fn edit(&mut self, edit: &mut TextEdit, ek: EditKey) -> bool {
         self.sync(edit);
-        let before = (edit.text().to_string(), edit.selection(), self.rows().to_vec());
+        let before = (edit.text().to_string(), edit.selection(), self.list.rows().to_vec());
         self.typed = matches!(ek, EditKey::Insert(_));
         self.inline.key(edit, ek);
         self.refresh(edit);
-        before != (edit.text().to_string(), edit.selection(), self.rows().to_vec())
+        before != (edit.text().to_string(), edit.selection(), self.list.rows().to_vec())
     }
 
     pub fn paste(&mut self, edit: &mut TextEdit, text: &str) {
@@ -196,24 +168,27 @@ impl PathComplete {
         if self.shut {
             return false;
         }
-        let before = (edit.text().to_string(), self.rows().to_vec());
+        let before = (edit.text().to_string(), self.list.rows().to_vec());
         self.refresh(edit);
-        before != (edit.text().to_string(), self.rows().to_vec())
+        before != (edit.text().to_string(), self.list.rows().to_vec())
     }
 
     /// True when the completion took the key; otherwise the host acts on it.
-    pub fn nav(&mut self, edit: &mut TextEdit, key: Key) -> bool {
+    pub fn nav(&mut self, edit: &mut TextEdit, key: &Key) -> bool {
+        if !matches!(key, Key::Up | Key::Down | Key::Enter | Key::Tab { .. } | Key::Escape) {
+            return false;
+        }
         self.sync(edit);
-        let open = self.is_open();
+        let open = self.list.is_open();
         match key {
             Key::Down | Key::Up if open => {
-                self.list.step(key == Key::Down);
+                self.list.step(*key == Key::Down);
             }
-            Key::Enter | Key::Tab if self.list.key_lit() => {
-                let i = self.hot().unwrap_or(0);
+            Key::Enter | Key::Tab { back: false } if self.list.key_lit() => {
+                let i = self.list.hot().unwrap_or(0);
                 self.take(edit, i);
             }
-            Key::Tab if self.shows_tail() => {
+            Key::Tab { back: false } if self.shows_tail() => {
                 self.inline.accept(edit);
                 self.typed = false;
                 self.refresh(edit);
@@ -222,7 +197,7 @@ impl PathComplete {
                 self.inline.drop_tail(edit);
                 self.close();
             }
-            Key::Enter | Key::Tab | Key::ShiftTab | Key::Escape => {
+            Key::Enter | Key::Tab { .. } | Key::Escape => {
                 self.close();
                 return false;
             }
@@ -230,10 +205,6 @@ impl PathComplete {
         }
         edit.text().clone_into(&mut self.seen);
         true
-    }
-
-    pub fn nav_key(&mut self, edit: &mut TextEdit, key: &form::Key) -> bool {
-        nav_key(key).is_some_and(|k| self.nav(edit, k))
     }
 
     /// A press on the list: `None` is its frame or scrollbar, which closes it.
@@ -244,15 +215,10 @@ impl PathComplete {
         }
     }
 
-    /// `None` is off the rows. Whether the highlight moved.
-    pub fn hover(&mut self, row: Option<usize>) -> bool {
-        self.list.hover(row)
-    }
-
     /// Row `i` replaces the name being typed; a folder's contents come up next.
     pub fn take(&mut self, edit: &mut TextEdit, i: usize) {
         self.sync(edit);
-        let Some(label) = self.rows().get(i).cloned() else {
+        let Some(label) = self.list.rows().get(i).cloned() else {
             return;
         };
         self.inline.drop_tail(edit);
@@ -269,11 +235,6 @@ impl PathComplete {
         self.refresh(edit);
     }
 
-    /// `lines` down is positive. True when the list scrolls, so the host keeps the wheel.
-    pub fn wheel(&mut self, rows: usize, lines: i32) -> bool {
-        self.list.wheel(rows, lines)
-    }
-
     fn sync(&mut self, edit: &mut TextEdit) {
         if edit.text() != self.seen {
             self.reset();
@@ -287,7 +248,7 @@ impl PathComplete {
         self.shut = false;
         self.clear();
         self.fill(edit, typed);
-        if self.is_open() {
+        if self.list.is_open() {
             self.list.list_at = at;
         }
         edit.text().clone_into(&mut self.seen);
@@ -375,7 +336,7 @@ impl PathComplete {
             return;
         }
         self.list.set_rows(labels.into_iter().take(MAX_ROWS).cloned().collect());
-        self.naming = self.is_open();
+        self.naming = self.list.is_open();
     }
 }
 
@@ -469,53 +430,6 @@ fn common_prefix(labels: &[String]) -> &str {
             .map_or(end.min(l.len()), |((i, _), _)| i.min(end));
     }
     &first[..end]
-}
-
-pub fn layout(pc: &PathComplete, field: Rect, room: Option<Rect>, cm: &ControlMetrics) -> Layout {
-    droplist::layout(&pc.list, field, room, cm)
-}
-
-pub fn open_layout(
-    pc: &PathComplete,
-    field: Rect,
-    room: Option<Rect>,
-    cm: &ControlMetrics,
-) -> Option<Layout> {
-    droplist::open_layout(&pc.list, field, room, cm)
-}
-
-pub fn list_hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<Option<usize>> {
-    droplist::list_hit(&pc.list, lay, x, y)
-}
-
-pub fn hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<usize> {
-    droplist::hit(&pc.list, lay, x, y)
-}
-
-pub fn draw(
-    pc: &PathComplete,
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    lay: &Layout,
-    px: u32,
-) {
-    droplist::draw(&pc.list, c, text, p, lay, px);
-}
-
-pub fn draw_owned(
-    pc: &PathComplete,
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    lay: &Layout,
-    px: u32,
-) {
-    droplist::draw_owned(&pc.list, c, text, p, lay, px);
-}
-
-pub fn access(pc: &PathComplete, lay: &Layout, tree: &mut Tree, parent: NodeId) {
-    droplist::access(&pc.list, lay, tree, parent);
 }
 
 impl Drops for PathComplete {

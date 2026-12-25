@@ -37,9 +37,6 @@ pub struct TaskProgress {
 pub type ProgressPainter =
     Arc<dyn Fn(&TaskProgress, &crate::theme::ColorScheme, i32, i32, i32) -> Canvas + Send + Sync>;
 
-/// The badge alone round the text, at `d` device px per design px ([`badge_at`] places it).
-pub type BadgePainter = Arc<dyn Fn(&str, &crate::theme::ColorScheme, i32) -> Canvas + Send + Sync>;
-
 /// From a task button's top and right edges to its badge, in design px.
 pub const BADGE_INSET: i32 = 3;
 /// The space a badge keeps from the label before it, in design px.

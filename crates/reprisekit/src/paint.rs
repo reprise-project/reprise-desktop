@@ -189,27 +189,13 @@ pub fn draw_edit(
     caret: Caret,
     first: usize,
 ) {
-    edit_field(c, text, edit, inner, px, p, caret, first, None);
+    draw_edit_dropping(c, text, edit, inner, px, p, caret, first, None);
 }
 
-/// While a drag would drop its text at byte `at`: the caret's bar stands there, whatever the blink.
+/// [`draw_edit`] while a drag would drop its text at byte `drop`: the caret's bar stands there,
+/// whatever the blink.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_edit_dropping(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    edit: &TextEdit,
-    inner: Rect,
-    px: u32,
-    p: &Paint,
-    caret: Caret,
-    first: usize,
-    at: usize,
-) {
-    edit_field(c, text, edit, inner, px, p, caret, first, Some(at));
-}
-
-#[expect(clippy::too_many_arguments)]
-fn edit_field(
     c: &mut Canvas,
     text: &TextRenderer,
     edit: &TextEdit,

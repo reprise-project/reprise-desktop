@@ -23,7 +23,7 @@ pub mod trayart;
 
 use std::sync::{Arc, Mutex};
 
-use crate::metrics::{ControlMetrics, FileDlgMetrics, StartMenuMetrics};
+use crate::metrics::{ControlMetrics, StartMenuMetrics};
 use crate::raster::Insets;
 use crate::raster::Rect;
 use crate::style::{Part, PartImage, Shadow, SoftShadow, State, Style, TextSpec, TrackMarks};
@@ -136,10 +136,6 @@ pub fn style() -> Arc<Style> {
     style_for(Variant::Blue)
 }
 
-pub fn style_in(v: Variant, dark: bool) -> Arc<Style> {
-    style_for(Tone::new(v, dark))
-}
-
 /// Built on first use and shared; another scale builds it again ([`Style::at_scale`]).
 pub fn style_for(t: impl Into<Tone>) -> Arc<Style> {
     let t = t.into();
@@ -159,18 +155,20 @@ pub(crate) fn forget() {
     trayart::SET.forget();
 }
 
+const CAPTION_BUTTONS: [(Part, capbutton::Glyph); 4] = [
+    (Part::MinButton, capbutton::Glyph::Minimize),
+    (Part::MaxButton, capbutton::Glyph::Maximize),
+    (Part::RestoreButton, capbutton::Glyph::Restore),
+    (Part::CloseButton, capbutton::Glyph::Close),
+];
+
 /// `side` is in design px.
 fn sided_buttons(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
-    let mut parts: Vec<(Part, PartImage)> = [
-        (Part::MinButton, capbutton::Glyph::Minimize),
-        (Part::MaxButton, capbutton::Glyph::Maximize),
-        (Part::RestoreButton, capbutton::Glyph::Restore),
-        (Part::CloseButton, capbutton::Glyph::Close),
-    ]
-    .into_iter()
-    .map(|(part, g)| (part, capbutton::caption_button_sized(v.scheme(), g, scale, side)))
-    .collect();
-    parts.extend(controls::help_sized(v, scale, side));
+    let mut parts: Vec<(Part, PartImage)> = CAPTION_BUTTONS
+        .into_iter()
+        .map(|(part, g)| (part, capbutton::caption_button_sized(v.scheme(), g, scale, side)))
+        .collect();
+    parts.extend(controls::help::parts_sized(v, scale, side));
     parts
 }
 
@@ -200,7 +198,7 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_pie(pie::palette(v))
     .with_peak(peak::painter(v))
     .with_task_progress(taskprogress::painter(v))
-    .with_task_badge(std::sync::Arc::new(taskbadge::paint))
+    .with_task_badge(&taskbadge::ART)
     .with_flat_menus()
     .with_hung_veil(frame::HUNG_VEIL)
     .with_desktop_label_edge(DESKTOP_LABEL_EDGE)
@@ -226,29 +224,24 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_painted(Part::FrameLeft, move || frame::frame_left(v.scheme(), scale))
     .with_painted(Part::FrameRight, move || frame::frame_right(v.scheme(), scale))
     .with_painted(Part::FrameBottom, move || frame::frame_bottom(v.scheme(), scale));
-    let style = [
-        (Part::MinButton, capbutton::Glyph::Minimize),
-        (Part::MaxButton, capbutton::Glyph::Maximize),
-        (Part::RestoreButton, capbutton::Glyph::Restore),
-        (Part::CloseButton, capbutton::Glyph::Close),
-    ]
-    .into_iter()
-    .fold(style, |st, (part, glyph)| {
-        st.with_painted(part, move || capbutton::caption_button(v.scheme(), glyph, scale))
-    })
-    .with_button_side(move |side| sided_buttons(v, scale, side))
-    .with_choice_side(move |side| controls::choices(v, side, scale))
-    .with_task_marks(move |g| controls::taskpane::grown_marks(v, scale, g))
-    .with_bar_close(move |w, h| controls::bar_close_sized(v, scale, w, h))
-    .with_painted(Part::Taskbar, move || bar::taskbar(v.scheme(), scale))
-    .with_painted(Part::StartButton, move || start::start_button(v.scheme(), scale))
-    .with_start_pill(
-        v.scheme().metrics.start_width() - crate::style::taskbar::START_LABEL_X,
-        move |w, h| start::start_button_sized(v.scheme(), scale, w, h),
-    )
-    .with_painted(Part::TaskButton, move || taskbutton::task_button(v, scale))
-    .with_painted(Part::TaskStack, move || taskbutton::stacks(v, scale))
-    .with_painted(Part::TrayArea, move || bar::tray_area(v.scheme(), scale));
+    let style = CAPTION_BUTTONS
+        .into_iter()
+        .fold(style, |st, (part, glyph)| {
+            st.with_painted(part, move || capbutton::caption_button(v.scheme(), glyph, scale))
+        })
+        .with_button_side(move |side| sided_buttons(v, scale, side))
+        .with_choice_side(move |side| controls::choices(v, side, scale))
+        .with_task_marks(move |g| controls::taskpane::grown_marks(v, scale, g))
+        .with_bar_close(move |w, h| controls::explorerbar::close_sized(v, scale, w, h))
+        .with_painted(Part::Taskbar, move || bar::taskbar(v.scheme(), scale))
+        .with_painted(Part::StartButton, move || start::start_button(v.scheme(), scale))
+        .with_start_pill(
+            v.scheme().metrics.start_width() - crate::style::taskbar::START_LABEL_X,
+            move |w, h| start::start_button_sized(v.scheme(), scale, w, h),
+        )
+        .with_painted(Part::TaskButton, move || taskbutton::task_button(v, scale))
+        .with_painted(Part::TaskStack, move || taskbutton::stacks(v, scale))
+        .with_painted(Part::TrayArea, move || bar::tray_area(v.scheme(), scale));
     let style = controls::toolbar::inks(v)
         .into_iter()
         .fold(style, |st, (part, state, ink)| st.with_text_color(part, state, ink));
@@ -334,14 +327,14 @@ fn controls(v: Tone) -> ControlMetrics {
         status_bar: 23,
         flyout_border: 2,
         clock_face: 0,
-        task: controls::task_metrics(v),
-        bar: controls::bar_metrics(),
-        rebar: controls::rebar_metrics(v),
-        toolbar: controls::toolbar_metrics(),
+        task: controls::taskpane::metrics(v),
+        bar: controls::explorerbar::metrics(),
+        rebar: controls::rebar::metrics(v),
+        toolbar: controls::toolbar::metrics(),
         menubar: controls::menubar_metrics(),
         address: controls::address_metrics(),
-        places: controls::places_metrics(),
-        file_dlg: FileDlgMetrics { dy: -1 },
+        places: controls::placesbar::metrics(),
+        file_dlg_dy: -1,
         start_menu: start_menu_metrics(),
         text: crate::theme::TextUnits::ONE,
     }

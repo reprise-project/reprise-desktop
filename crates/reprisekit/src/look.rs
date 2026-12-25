@@ -151,17 +151,20 @@ pub fn greyed_on_glass(p: &Paint, ink: Color) -> Color {
 /// as the glow under it follows its coverage.
 pub const GREYED_ICON_ON_GLASS: (u32, u32) = (2, 3);
 
-/// Lays the look's label glow under whatever is drawn in `r`, so it reads on any tint of clear
-/// [`client_glass`].
 pub fn glow_on_glass(canvas: &mut Canvas, theme: &Theme, r: Rect) {
     glow_under(canvas, &theme.paint(), r)
 }
 
-/// [`glow_on_glass`] for a widget painting with `p`.
+/// Lays the look's label glow under whatever is drawn in `r`, so it reads on any tint of clear
+/// [`client_glass`].
 pub fn glow_under(canvas: &mut Canvas, p: &Paint, r: Rect) {
-    let Some(glow) = label_glow(p) else {
-        return;
-    };
+    if let Some(glow) = label_glow(p) {
+        lay_glow(canvas, r, glow, p.active, p.s);
+    }
+}
+
+/// A design px of the glow is `d` canvas px.
+fn lay_glow(canvas: &mut Canvas, r: Rect, glow: crate::style::TitleGlow, active: bool, d: i32) {
     let ink = canvas.copy_rect(r);
     let (w, h) = ink.device_size();
     let (w, h) = (w as usize, h as usize);
@@ -172,8 +175,8 @@ pub fn glow_under(canvas: &mut Canvas, p: &Paint, r: Rect) {
         width: w,
         height: h,
         rows: (0, h),
-        active: p.active,
-        scale: p.s * s,
+        active,
+        scale: d * s,
     });
     canvas.clear_rect(r);
     canvas.blit_mask(r.x * s, r.y * s, w, h, &alpha, glow.color, true, r);
@@ -624,7 +627,7 @@ mod tests {
         let band = Rect::new(0, 0, 60, 20);
         let mut c = Canvas::new(60, 20);
         ink(&mut c);
-        glow_on_glass(&mut c, &theme_for(Interface::Glass), band);
+        glow_under(&mut c, &theme_for(Interface::Glass).paint(), band);
         assert_eq!(c.get(25, 10), 0xFF00_0000, "the ink stays");
         let halo = c.get(25, 6);
         assert!(halo >> 24 > 0, "a glow just above it: {halo:08X}");
@@ -634,7 +637,7 @@ mod tests {
         let mut classic = Canvas::new(60, 20);
         ink(&mut classic);
         let before = classic.pixels.clone();
-        glow_on_glass(&mut classic, &theme_for(Interface::Classic), band);
+        glow_under(&mut classic, &theme_for(Interface::Classic).paint(), band);
         assert_eq!(classic.pixels, before, "no glow in a look without one");
     }
 

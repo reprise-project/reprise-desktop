@@ -9,7 +9,7 @@ use crate::controls::listbox::{self, ListBox};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
 use crate::flyout;
-use crate::look::widgets::{Interaction, draw_edit_field, draw_edit_text};
+use crate::look::widgets::{Interaction, draw_edit, draw_edit_field};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, EditKey, Preedit, TextEdit};
@@ -342,7 +342,7 @@ pub fn draw(
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
     let inner = draw_edit_field(&mut c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
     let first = edit_first_visible(text, &m.edit, inner.width, px, 0);
-    draw_edit_text(&mut c, text, &m.edit, inner, px, p, Caret::new(true, caret), first);
+    draw_edit(&mut c, text, &m.edit, inner, px, p, Caret::new(true, caret), first);
     let ll = listbox::layout(&m.list, lay.list, &cm);
     listbox::draw(&mut c, text, p, &m.list, &ll, &m.icons, None, px);
     if m.rows.is_empty() {

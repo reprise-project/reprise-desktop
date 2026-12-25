@@ -288,7 +288,7 @@ impl FileDlg {
         {
             return ev;
         }
-        if self.focus == Focus::FileName && self.complete.nav_key(&mut self.filename, &key) {
+        if self.focus == Focus::FileName && self.complete.nav(&mut self.filename, &key) {
             return Event::Redraw;
         }
         // A dropped list owns the keyboard.

@@ -792,7 +792,7 @@ fn panels() -> Vec<StartPanel> {
 fn the_glass_lies_under_every_pixel_the_panel_draws_and_no_other() {
     use reprisekit::glass::{Material, Settings};
     let theme = reprisekit::interfaces::theme_for(Interface::Glass);
-    let text = reprisekit::interfaces::start_panel_text(&theme);
+    let text = reprisekit::interfaces::start_panel_text();
     for p in panels() {
         let l = layout::layout(&p);
         let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);

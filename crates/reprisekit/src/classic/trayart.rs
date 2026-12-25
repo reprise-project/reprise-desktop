@@ -1,8 +1,6 @@
 //! Classic's notification-area pictures: a base picture with badges laid over its corners, drawn by
 //! `scripts/classic-tray/build.py` into the strips under `art/icons/classic/`.
 
-use crate::raster::Canvas;
-use crate::trayart::TrayArt;
 use crate::trayset::{TraySet, tray_set};
 
 /// A second badge beside the corner one goes to the bottom left, and the moon above a count
@@ -17,14 +15,12 @@ pub(crate) static SET: TraySet = tray_set!(
     pixel_art: true
 );
 
-pub fn draw(art: TrayArt, px: i32) -> Canvas {
-    SET.draw(art, px)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::art::icons::Strip;
+    use crate::raster::Canvas;
+    use crate::trayart::TrayArt;
 
     #[test]
     fn every_state_at_scale_1_and_2() {
@@ -32,7 +28,7 @@ mod tests {
         let mut got = Vec::new();
         for art in crate::trayart::every().into_iter().chain([bell(1, false), bell(7, true)]) {
             for px in [16, 20, 24, 32] {
-                got.push((format!("{} {px}", art.id()), crate::pins::fnv(&draw(art, px))));
+                got.push((format!("{} {px}", art.id()), crate::pins::fnv(&SET.draw(art, px))));
             }
         }
         crate::pins::check("classic/trayart", &got);

@@ -341,7 +341,7 @@ fn load_fonts(state: &mut State) {
     state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
     state.caption_text = crate::compositor::caption_text(&state.config.theme);
     state.start_text = crate::compositor::start_text(&state.config.theme);
-    state.start_panel_text = reprisekit::interfaces::start_panel_text(&state.config.theme);
+    state.start_panel_text = reprisekit::interfaces::start_panel_text();
     state.invalidate_desktop();
     state.widgets.redraw_all();
     for bar in &mut state.bars {
@@ -579,7 +579,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
     drop(old);
     if redraw != Redraw::Layout {
-        reprisekit::interfaces::forget_unused_styles(&state.config.glass);
+        reprisekit::glass::forget_unused(&state.config.glass);
     }
     state.rehover_bars();
     if let Some(open) = start.filter(|_| !state.menus.is_empty()) {

@@ -31,7 +31,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 }
 
 /// Its X grows as its height; the rim and corners keep their size.
-pub(super) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage {
+pub(in crate::blue) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage {
     let s = v.scheme();
     let (hot, pressed) = (&s.explorer_bar_close_hot, &s.explorer_bar_close_pressed);
     let atlas = close([None, Some(hot), Some(pressed)], hot.mark.unwrap_or(hot.rim), (w, h), d);
@@ -112,7 +112,7 @@ fn cross(x: f64, y: f64, dx: f64, k: f64) -> f64 {
     f64::from(n) / 64.0
 }
 
-pub(super) fn metrics() -> BarMetrics {
+pub(in crate::blue) fn metrics() -> BarMetrics {
     BarMetrics {
         ring: 0,
         header: 22,

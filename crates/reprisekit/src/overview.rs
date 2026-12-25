@@ -7,6 +7,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::raster::{Canvas, Rect};
+use crate::text::TextRenderer;
 use crate::theme::Theme;
 use accesskit::{Node, NodeId, Role};
 
@@ -676,18 +677,14 @@ impl Overview {
         self.focus_desk(r, to)
     }
 
-    fn focus_desk(&mut self, r: usize, d: usize) -> Event {
+    /// The keys move there, and no desktop shows.
+    pub fn focus_desk(&mut self, r: usize, d: usize) -> Event {
         if self.desk_focus == Some((r, d)) && self.hot.is_none() {
             return Event::None;
         }
         self.desk_focus = Some((r, d));
         self.hot = None;
         Event::Redraw
-    }
-
-    /// For a screen reader: the keys move there, and no desktop shows.
-    pub fn select_desk(&mut self, r: usize, d: usize) -> Event {
-        self.focus_desk(r, d)
     }
 
     /// `None` is off every cell. While a window is dragged no other window lights.
@@ -854,20 +851,21 @@ pub(crate) fn title_lead(has_icon: bool, s: i32) -> i32 {
 }
 
 /// (icon x, text pen x, the text as it fits): icon, gap and text centred as one in `row`, device px
-/// at scale `s`. `width` gives a cut's width, `fit` cuts a string to one.
+/// at scale `s`.
 pub fn title_run<'t>(
     row: Rect,
     title: &'t str,
     s: i32,
     has_icon: bool,
-    width: impl Fn(&crate::text::Cut) -> i32,
-    fit: impl Fn(&'t str, i32) -> crate::text::Cut<'t>,
+    text: &TextRenderer,
+    bold: bool,
+    px: u32,
 ) -> (i32, i32, crate::text::Cut<'t>) {
     let lead = title_lead(has_icon, s);
-    let text = fit(title, row.width - lead);
-    let w = lead + width(&text);
+    let shown = text.ellipsize(title, row.width - lead, bold, px);
+    let w = lead + text.pinned(shown.lang).measure(&shown.text, bold, px);
     let x = row.x + (row.width - w) / 2;
-    (x, x + lead, text)
+    (x, x + lead, shown)
 }
 
 /// A list of the windows, relative to `origin` in the grids' coordinates; under snap assist
@@ -1231,24 +1229,11 @@ mod tests {
     #[test]
     fn the_title_run_centres_icon_and_text_together() {
         let row = Rect::new(100, 0, 200, 24);
-        let (ix, tx, t) = title_run(
-            row,
-            "abcd",
-            1,
-            true,
-            |s| 10 * s.text.len() as i32,
-            |s, _| crate::text::Cut { text: s.into(), lang: None },
-        );
+        let text = TextRenderer::stub(12, |_| 10);
+        let (ix, tx, t) = title_run(row, "abcd", 1, true, &text, false, 12);
         // 16 + 4 + 40 = 60 wide, centred in 200: from 170.
         assert_eq!((ix, tx, t.text.as_ref()), (170, 190, "abcd"));
-        let (ix, tx, _) = title_run(
-            row,
-            "abcd",
-            1,
-            false,
-            |s| 10 * s.text.len() as i32,
-            |s, _| crate::text::Cut { text: s.into(), lang: None },
-        );
+        let (ix, tx, _) = title_run(row, "abcd", 1, false, &text, false, 12);
         assert_eq!((ix, tx), (180, 180));
     }
 
@@ -1646,8 +1631,8 @@ mod tests {
         o.desk_focus = Some((0, 1));
         assert_eq!(o.select(0), Event::Redraw, "the selection itself");
         assert_eq!(o.desk_focus, None);
-        assert_eq!(o.select_desk(0, 2), Event::Redraw);
-        assert_eq!(o.select_desk(0, 2), Event::None);
+        assert_eq!(o.focus_desk(0, 2), Event::Redraw);
+        assert_eq!(o.focus_desk(0, 2), Event::None);
         o.press(Some(Spot::Desktop(0)), (0, 0));
         assert_eq!(o.desk_focus, None);
     }

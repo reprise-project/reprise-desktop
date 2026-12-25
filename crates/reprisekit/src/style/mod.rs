@@ -52,7 +52,7 @@ pub struct Style {
     pub panel_halo: Option<TitleGlow>,
     pub task_glow: Option<TaskGlow>,
     pub(crate) task_progress: Option<crate::taskbar::ProgressPainter>,
-    pub(crate) task_badge: Option<crate::taskbar::BadgePainter>,
+    pub(crate) task_badge: Option<&'static crate::taskbar::BadgeArt>,
     task_spot: Option<Spot>,
     pub task_nudge: bool,
     pub greyed_field_frame: bool,
@@ -576,8 +576,8 @@ impl Style {
         self
     }
 
-    pub(crate) fn with_task_badge(mut self, paint: crate::taskbar::BadgePainter) -> Style {
-        self.task_badge = Some(paint);
+    pub(crate) fn with_task_badge(mut self, art: &'static crate::taskbar::BadgeArt) -> Style {
+        self.task_badge = Some(art);
         self
     }
 

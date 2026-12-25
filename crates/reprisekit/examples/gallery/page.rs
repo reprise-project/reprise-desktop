@@ -3,11 +3,11 @@ use super::page_files::{page_blue, page_files};
 use super::page_shell::{page_desk, page_shell};
 use reprisekit::art::glyph::Glyph;
 use reprisekit::art::{icons, viewsicon};
+use reprisekit::paint::draw_edit;
 use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
 use reprisekit::classic::widgets::{
-    BUTTON_GAP, BUTTON_H, BUTTON_W, CLOSE_H, CLOSE_W, CheckState, ROW_H, draw_caption, draw_edit,
-    draw_label,
+    BUTTON_GAP, BUTTON_H, BUTTON_W, CLOSE_H, CLOSE_W, CheckState, ROW_H, draw_caption, draw_label,
 };
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::iconview::{self, CellMark};

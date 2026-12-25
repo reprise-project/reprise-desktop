@@ -96,7 +96,7 @@ fn the_pointer_lights_the_typed_paths_row_under_it() {
     let hit = at(&f, x, y).expect("the list");
     assert_eq!(hit.part, Part::Completion(Some(1)));
     assert_eq!(f.motion(x, y, Some(hit)), Event::Redraw, "the second row lights");
-    assert_eq!(combo_of(&f).complete.as_ref().and_then(|pc| pc.hot()), Some(1));
+    assert_eq!(combo_of(&f).complete.as_ref().and_then(|pc| pc.list.hot()), Some(1));
     assert_eq!(f.motion(x, y + 1, Some(hit)), Event::None, "the same row again");
     let typed = line(&mut f);
     assert_eq!(f.key(Key::Enter), Event::Default, "Enter goes to what was typed");

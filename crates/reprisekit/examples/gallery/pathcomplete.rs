@@ -6,10 +6,10 @@ use reprisekit::controls::combo::Combo;
 use reprisekit::controls::dlgtemplate::{self, FIELD_IDS, Field, Fields, Template};
 use reprisekit::controls::droplist;
 use reprisekit::controls::form::{self, Key as FormKey};
-use reprisekit::controls::pathcomplete::{self, Entry, Key, PathComplete, Scope};
+use reprisekit::controls::pathcomplete::{Entry, PathComplete, Scope};
 use reprisekit::controls::searchterms::{SearchTerms, TermKey, TermValue};
 use reprisekit::interface::Interface;
-use reprisekit::look::widgets::{Interaction, draw_edit_field, draw_edit_text};
+use reprisekit::look::widgets::{Interaction, draw_edit, draw_edit_field};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{Caret, EditKey, TextEdit};
@@ -38,11 +38,11 @@ pub fn render(scale: i32) -> Canvas {
             true,
             Interaction::Idle,
         );
-        draw_edit_text(&mut cell, &text, &edit, inner, px, &p, Caret::Shown, 0);
-        pc.nav(&mut edit.clone(), Key::Down);
-        pc.nav(&mut edit.clone(), Key::Down);
-        let lay = pathcomplete::layout(&pc, field, None, &theme.controls());
-        pathcomplete::draw(&pc, &mut cell, &text, &p, &lay, px);
+        draw_edit(&mut cell, &text, &edit, inner, px, &p, Caret::Shown, 0);
+        pc.nav(&mut edit.clone(), &FormKey::Down);
+        pc.nav(&mut edit.clone(), &FormKey::Down);
+        let lay = droplist::layout(&pc.list, field, None, &theme.controls());
+        droplist::draw(&pc.list, &mut cell, &text, &p, &lay, px);
         c.blit_canvas(i as i32 * W * scale, 0, &cell);
     }
     c
@@ -79,7 +79,7 @@ pub fn render_terms(scale: i32) -> Canvas {
             true,
             Interaction::Idle,
         );
-        draw_edit_text(&mut cell, &text, &edit, inner, px, &p, Caret::Shown, 0);
+        draw_edit(&mut cell, &text, &edit, inner, px, &p, Caret::Shown, 0);
         let lay = droplist::layout(&terms.list, field, None, &theme.controls());
         droplist::draw(&terms.list, &mut cell, &text, &p, &lay, px);
         c.blit_canvas(i as i32 * W * scale, 0, &cell);

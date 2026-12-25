@@ -268,18 +268,6 @@ impl ColorDlg {
         self.picked
     }
 
-    pub fn expanded(&self) -> bool {
-        self.expanded
-    }
-
-    pub fn grid(&self) -> Option<Grid> {
-        self.grid
-    }
-
-    pub fn cursor(&self, grid: Grid) -> usize {
-        self.cursor[grid.index()]
-    }
-
     pub fn well_color(&self, w: Well) -> Color {
         match w.grid {
             Grid::Basic => BASIC[w.i],
@@ -379,10 +367,6 @@ impl ColorDlg {
             Some(Drag::Lum) => self.set_hsl(Hsl { l, ..self.hsl }),
             None => false,
         }
-    }
-
-    pub fn dragging(&self) -> bool {
-        self.drag.is_some()
     }
 
     pub fn release(&mut self) -> bool {

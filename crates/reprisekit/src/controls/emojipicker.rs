@@ -19,8 +19,8 @@ use crate::controls::searchfield;
 use crate::emoji::{EmojiFont, Entry};
 use crate::flyout;
 use crate::look::widgets::{
-    Interaction, draw_edit_field, draw_edit_text, draw_field_frame, draw_focus_ring,
-    draw_scrollbar, toolbar,
+    Interaction, draw_edit, draw_edit_field, draw_field_frame, draw_focus_ring, draw_scrollbar,
+    toolbar,
 };
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
@@ -544,16 +544,7 @@ pub fn draw(
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
     let inner = draw_edit_field(&mut c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
     let first = edit_first_visible(text, &m.edit, inner.width, px, 0);
-    draw_edit_text(
-        &mut c,
-        text,
-        &m.edit,
-        inner,
-        px,
-        p,
-        Caret::new(m.on_tab.is_none(), caret),
-        first,
-    );
+    draw_edit(&mut c, text, &m.edit, inner, px, p, Caret::new(m.on_tab.is_none(), caret), first);
     draw_tabs(&mut c, p, text, font, m, &lay, theme.text.base_px(px));
     let grid = lay.grid.scaled(s);
     c.fill_rect(grid, cs.window);

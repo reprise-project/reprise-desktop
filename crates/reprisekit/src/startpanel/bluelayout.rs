@@ -38,10 +38,6 @@ const BUTTON_PAD: i32 = 6;
 const BUTTON_GAP: i32 = 4;
 const BUTTON_RIGHT: i32 = 8;
 
-fn shown_frequent(p: &StartPanel) -> usize {
-    p.frequent.len().min(FREQUENT)
-}
-
 fn pin_rule(p: &StartPanel, rows: usize) -> bool {
     !p.pinned.is_empty() && rows > p.pinned.len()
 }
@@ -59,7 +55,7 @@ fn right_height(p: &StartPanel) -> i32 {
 /// Every pinned row and [`FREQUENT`] frequent ones at most, less those [`StartPanel::room`] is too
 /// short for.
 pub fn programs_shown(p: &StartPanel) -> usize {
-    let all = p.pinned.len() + shown_frequent(p);
+    let all = p.pinned.len() + p.frequent.len().min(FREQUENT);
     let Some((_, room)) = p.room else {
         return all;
     };

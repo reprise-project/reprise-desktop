@@ -191,7 +191,7 @@ pub fn draw_taskbar(
         }
         canvas.fill_rect(*r, cs.button_face);
         let badge = state.task_badge.get(i).copied().flatten().map(|n| {
-            let art = crate::classic::taskbadge::paint(&crate::taskbar::badge_text(n), cs, s);
+            let art = crate::classic::taskbadge::ART.paint(&crate::taskbar::badge_text(n), s);
             let at = crate::taskbar::badge_at(*r, art.width as i32, s);
             (art, at)
         });

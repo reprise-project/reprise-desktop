@@ -326,10 +326,6 @@ pub fn hit(map: &CharMap, lay: &Layout, cm: &ControlMetrics, x: i32, y: i32) -> 
     (i < map.shown.len()).then_some(Hit::Cell(i))
 }
 
-fn glyph_px(cell: i32) -> u32 {
-    (cell * 2 / 3).max(1) as u32
-}
-
 /// `lay` is logical, drawn at `p.s`. The pick is ringed while `focused`.
 pub fn draw(
     c: &mut Canvas,
@@ -343,7 +339,7 @@ pub fn draw(
     let frame = lay.frame.scaled(s);
     c.fill_rect(frame, p.cs.window);
     draw_field_frame(c, p, frame, p.cs.window);
-    let px = glyph_px(lay.cell) * s as u32;
+    let px = (lay.cell * 2 / 3).max(1) as u32 * s as u32;
     for row in 0..lay.rows {
         for col in 0..COLS {
             let i = (map.top + row) * COLS + col;

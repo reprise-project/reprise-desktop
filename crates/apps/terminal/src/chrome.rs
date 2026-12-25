@@ -222,7 +222,7 @@ impl Terminal {
                 c.clear_rect(Rect::new(0, 0, lay.toolbar.width, lay.band));
                 let (r, rects) = (lay.toolbar, &lay.fit.rects);
                 toolbar::draw_over_glass(c, &ctx.text, &paint, bar, r, rects, ink, px);
-                look::glow_on_glass(c, &ctx.theme, r);
+                look::glow_under(c, &ctx.theme.paint(), r);
                 toolbar::draw_glass_separators(c, &paint, bar, rects);
                 if let Some(more) = lay.fit.more {
                     toolbar::draw_more(c, &paint, bar, more, bar.more_held, Some(ink));

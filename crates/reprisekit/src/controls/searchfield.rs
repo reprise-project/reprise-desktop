@@ -5,7 +5,7 @@ use crate::access::{Tree, accesskit};
 use crate::classic::widgets::access_edit;
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
-use crate::look::widgets::{draw_edit_field, draw_edit_text};
+use crate::look::widgets::{draw_edit, draw_edit_field};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
@@ -242,7 +242,7 @@ pub fn draw_nav(
         let mut edit = sf.edit.clone();
         edit.set_cue("");
         let first = edit_first_visible(text, &edit, inner.width, px, 0);
-        draw_edit_text(c, text, &edit, inner, px, p, caret, first);
+        draw_edit(c, text, &edit, inner, px, p, caret, first);
     }
     let b = clear_rect(field, p.text);
     let m = p.text.small() * MAGNIFIER;
@@ -278,7 +278,7 @@ pub fn draw(
     let inner = draw_edit_field(c, p, r, p.cs.window, focused, Interaction::Idle);
     c.fill_rect(inner, p.cs.window);
     let first = edit_first_visible(text, &sf.edit, inner.width, px, 0);
-    draw_edit_text(c, text, &sf.edit, inner, px, p, caret, first);
+    draw_edit(c, text, &sf.edit, inner, px, p, caret, first);
 }
 
 pub fn access(

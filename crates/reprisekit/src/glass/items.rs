@@ -63,7 +63,7 @@ const fn glassy(outline: (u32, u8), line: (u32, u32, u8), fill: (u32, u32, u8)) 
     }
 }
 
-struct DeskBoxes {
+pub(super) struct DeskBoxes {
     hot: LightBox,
     selected: LightBox,
     selected_hot: LightBox,
@@ -72,7 +72,7 @@ struct DeskBoxes {
 }
 
 /// `selected` reads as [`SELECTED`] over white.
-const DESK: DeskBoxes = DeskBoxes {
+pub(super) const DESK: DeskBoxes = DeskBoxes {
     hot: glassy((0x9DBEF0, 200), (0xF6FAFF, 0xE8F1FF, 150), (0xF2F7FF, 0xDDEAFF, 110)),
     selected: glassy((0x739CD8, 230), (0xEEF6FF, 0xD8E8FF, 212), (0xE5F0FF, 0xBED8FF, 191)),
     selected_hot: glassy((0x5E88C8, 240), (0xE6F0FF, 0xCCE0FF, 220), (0xD9E9FF, 0xAECDFF, 205)),
@@ -80,7 +80,7 @@ const DESK: DeskBoxes = DeskBoxes {
     focus: glassy((0x739CD8, 230), (0xFFFFFF, 0xFFFFFF, 110), (0xFFFFFF, 0xFFFFFF, 0)),
 };
 
-const DARK_DESK: DeskBoxes = DeskBoxes {
+pub(super) const DARK_DESK: DeskBoxes = DeskBoxes {
     hot: glassy((0x6F8DB3, 200), (0x4E5866, 0x454F5C, 150), (0x46505D, 0x3D4653, 120)),
     selected: glassy((0x4F8CD6, 230), (0x325A88, 0x2A4E78, 212), (0x2D5180, 0x244470, 191)),
     selected_hot: glassy((0x6FA8EE, 240), (0x3D6A9E, 0x345E90, 220), (0x376394, 0x2D5584, 205)),
@@ -89,7 +89,7 @@ const DARK_DESK: DeskBoxes = DeskBoxes {
 };
 
 impl DeskBoxes {
-    fn part(&self, d: i32) -> PartImage {
+    pub(super) fn part(&self, d: i32) -> PartImage {
         boxes(
             &[
                 (&self.hot, State::Hot),
@@ -135,7 +135,7 @@ const LIGHT: Boxes = Boxes {
 
 /// The remap turns the light blue boxes into near-black ones alike, so the lit and selected boxes
 /// take blues of their own, each lighter than the last.
-const DARK: Boxes = Boxes {
+pub(super) const DARK: Boxes = Boxes {
     hot: DARK_HOT,
     row_hot: DARK_ROW_HOT,
     selected: DARK_SELECTED,
@@ -206,8 +206,7 @@ const EXPANDER: i32 = 16;
 
 type Paint = fn(i32) -> PartImage;
 
-/// Dark Glass remaps these with the other control art, except the items and tiles ([`dark_items`],
-/// [`dark_places`]).
+/// Dark Glass remaps these with the other control art, except the items and tiles ([`DARK`]).
 pub fn painters() -> [(Part, Paint); 3] {
     [(Part::ListItem, list_items), (Part::TreeExpander, expanders), (Part::PlacesTile, places)]
 }
@@ -250,23 +249,6 @@ fn remapped(b: &LightBox, d: i32) -> Canvas {
         *p = super::dark::remap_px(*p);
     }
     c
-}
-
-pub fn dark_items(d: i32) -> PartImage {
-    DARK.items(d)
-}
-
-/// Held keeps the remapped grey box.
-pub fn dark_places(d: i32) -> PartImage {
-    DARK.tiles(d)
-}
-
-pub fn desktop_part(d: i32) -> PartImage {
-    DESK.part(d)
-}
-
-pub fn dark_desktop_part(d: i32) -> PartImage {
-    DARK_DESK.part(d)
 }
 
 const COLLAPSED: Mark = Mark {

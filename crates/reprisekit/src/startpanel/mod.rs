@@ -952,12 +952,6 @@ impl StartPanel {
         }
     }
 
-    fn rows_in_order(&self) -> Vec<Spot> {
-        let mut v = self.left_column();
-        v.extend(self.right_column());
-        v
-    }
-
     /// Log Off and Turn Off take none.
     fn jump_letter(&self, s: Spot) -> Option<char> {
         let first = |l: &str| l.chars().next();
@@ -971,8 +965,9 @@ impl StartPanel {
 
     fn letter_rows(&self, c: char) -> Vec<Spot> {
         let low: Vec<char> = c.to_lowercase().collect();
-        self.rows_in_order()
+        self.left_column()
             .into_iter()
+            .chain(self.right_column())
             .filter(|&s| {
                 self.jump_letter(s).is_some_and(|f| f.to_lowercase().eq(low.iter().copied()))
             })

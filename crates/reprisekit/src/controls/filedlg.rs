@@ -19,10 +19,11 @@
 use crate::art::viewsicon;
 use crate::classic::widgets::{BUTTON_W, BarHit};
 use crate::controls::combo::{self, Combo};
+use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::menu::MenuLayout;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::pathcomplete::{self, PathComplete, Scope};
+use crate::controls::pathcomplete::{PathComplete, Scope};
 use crate::controls::placesbar::{self, Place, PlacesBar};
 use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::shellview::{self, Mode, ShellView};
@@ -259,7 +260,7 @@ const GRIP: i32 = 16;
 pub const EXTRA_Y: i32 = FILETYPE_Y + FILETYPE_H + 8;
 
 fn rows(r: Rect, cm: &ControlMetrics) -> Rect {
-    Rect::new(r.x, r.y + cm.file_dlg.dy, r.width, r.height)
+    Rect::new(r.x, r.y + cm.file_dlg_dy, r.width, r.height)
 }
 
 /// The File name and Files of type fields' width in a client `client_w`
@@ -704,8 +705,8 @@ impl FileDlg {
         (&mut self.complete, &mut self.filename)
     }
 
-    fn completion_layout(&self, lay: &Layout, room: Option<Rect>) -> pathcomplete::Layout {
-        pathcomplete::layout(&self.complete, lay.filename, room, &self.drawn.0.get())
+    fn completion_layout(&self, lay: &Layout, room: Option<Rect>) -> droplist::Layout {
+        droplist::layout(&self.complete.list, lay.filename, room, &self.drawn.0.get())
     }
 }
 
@@ -1529,7 +1530,7 @@ impl FileDlg {
     /// completion. [`FileDlg::hold_list_keys`] reads it too.
     pub fn set_keyboard(&mut self, has: bool) -> bool {
         self.keyboard = has;
-        let shown = self.complete.is_open();
+        let shown = self.complete.list.is_open();
         if !has {
             self.complete.close();
         }

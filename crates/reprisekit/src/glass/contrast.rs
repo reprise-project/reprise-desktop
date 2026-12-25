@@ -1725,6 +1725,7 @@ mod tests {
                             &p,
                             r,
                             "",
+                            false,
                             default,
                             ptr,
                             true,
@@ -2226,7 +2227,7 @@ mod tests {
                         "glyph",
                         draw(&|c, l| {
                             if !l.is_empty() {
-                                let g = (crate::shape::Glyph::Tick, 9);
+                                let g = (crate::shape::Glyph::Cross, 9);
                                 draw_glyph_button(c, &text, &p, r, g, true, held, false, 11)
                             } else {
                                 draw_button(c, &text, &p, r, "", false, held, true, false, 11)

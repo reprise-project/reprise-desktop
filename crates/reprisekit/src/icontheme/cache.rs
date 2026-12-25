@@ -233,12 +233,8 @@ impl IconCache {
         }
     }
 
-    /// What [`IconCache::put_file`] left; None when nothing was put at this size and scale.
-    pub fn file_put(&self, path: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
-        self.held(path, px)
-    }
-
-    /// What the cache holds for `name` at `px` and its scale, without a lookup.
+    /// What the cache holds for `name` at `px` and its scale, without a lookup: a miss it keeps is
+    /// `Some(None)`.
     pub fn held(&self, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
         self.cache.get(&(cache_key(name, &[]), px, self.scale)).cloned()
     }
@@ -320,7 +316,7 @@ impl IconCache {
             return Some(None);
         }
         self.forget_held_misses();
-        let put = self.file_put(name, px);
+        let put = self.held(name, px);
         if put.is_none() {
             self.want(name, px);
         }

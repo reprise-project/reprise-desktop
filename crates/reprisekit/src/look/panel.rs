@@ -3,7 +3,7 @@
 
 use super::Paint;
 use crate::raster::{Canvas, Insets};
-use crate::style::{GlowMask, PanelSpec, Part, State, Style, TitleGlow};
+use crate::style::{PanelSpec, Part, State, Style};
 use crate::theme::{Color, Theme};
 
 const INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
@@ -83,28 +83,10 @@ fn paint(
     let mut inner = Canvas::new((w * s) as u32, (h * s) as u32);
     body(&mut inner);
     if let Some(halo) = style.panel_halo.filter(|_| halo) {
-        inner = haloed(&inner, halo, s);
+        let all = inner.bounds();
+        super::lay_glow(&mut inner, all, halo, true, s);
     }
     c.blit_over(m.left * s, m.top * s, &inner);
-    c
-}
-
-/// `ink` over a soft dark halo, so white ink reads on a pale backdrop.
-fn haloed(ink: &Canvas, halo: TitleGlow, s: i32) -> Canvas {
-    let (w, h) = (ink.width as usize, ink.height as usize);
-    let coverage: Vec<u8> = ink.pixels.iter().map(|&px| (px >> 24) as u8).collect();
-    let alpha = (halo.alpha)(&GlowMask {
-        coverage: &coverage,
-        width: w,
-        height: h,
-        rows: (0, h),
-        active: true,
-        scale: s,
-    });
-    let mut c = Canvas::new(ink.width, ink.height);
-    let all = c.bounds();
-    c.blit_mask(0, 0, w, h, &alpha, halo.color, true, all);
-    c.blit_over(0, 0, ink);
     c
 }
 

@@ -26,7 +26,7 @@ const LEAN_MIN: f64 = 8.0;
 const LINE_W: i32 = 1;
 const LINE_H: i32 = 2;
 
-pub(super) fn metrics(v: Tone) -> RebarMetrics {
+pub(in crate::blue) fn metrics(v: Tone) -> RebarMetrics {
     let band_top = match v.variant {
         Variant::Blue | Variant::Olive | Variant::Silver | Variant::Ember | Variant::Steel => 0,
         Variant::Slate

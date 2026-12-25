@@ -3,7 +3,8 @@
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::controls::combo::{self, Combo};
-use crate::controls::pathcomplete::{self, PathComplete};
+use crate::controls::droplist;
+use crate::controls::pathcomplete::PathComplete;
 use crate::look::Paint;
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
@@ -76,7 +77,7 @@ impl Form {
 
     /// The completed combo and its list while it shows, kept inside the client of a form with a
     /// band.
-    fn completion_layout(&self) -> Option<(usize, &Combo, pathcomplete::Layout)> {
+    fn completion_layout(&self) -> Option<(usize, &Combo, droplist::Layout)> {
         let i = self.completed()?;
         let Control::Combo(c) = &self.items[i].control else {
             return None;

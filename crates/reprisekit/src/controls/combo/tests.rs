@@ -130,7 +130,7 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
     let lay = layout(&c, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let tree_of = |c: &Combo| {
         let mut tree = Tree::window("", (200, 300));
-        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Name"));
         tree
     };
     let tree = tree_of(&c);
@@ -159,7 +159,7 @@ fn a_reader_hears_each_row_s_place_in_the_list() {
     let lay = layout(&c, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     assert!(c.toggle());
     let mut tree = Tree::window("", (200, 300));
-    access(&c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
+    access(&c, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Name"));
     let third = tree.find(Role::ListBoxOption, "Row 2").unwrap();
     assert_eq!(heard_place(&tree, third), (Some(3), Some(8)));
 }
@@ -173,7 +173,7 @@ fn a_combo_carries_its_picked_rows_text_as_its_value() {
     let value = |c: &Combo| {
         let mut tree = Tree::window("", (200, 300));
         let id = Tree::id_of(ROOT, "combo");
-        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Name"));
         tree.get(id).unwrap().value().map(str::to_owned)
     };
     assert_eq!(value(&c).as_deref(), Some("Sky"));
@@ -362,7 +362,7 @@ fn a_click_at_scale_2_lands_on_the_character_drawn_there() {
     let caret = Caret::new(true, true);
     draw(&mut canvas, &text, &p, &c, &lay, false, false, Caret::Unfocused, ComboLit::IDLE, px);
     assert_eq!(c.first.get(), 0, "without the focus the field shows its start");
-    assert_eq!(index_at(&c, &lay, &text, px, s, lay.text.x), 0);
+    assert_eq!(c.edit_index(&text, px, 0), 0);
     draw(&mut canvas, &text, &p, &c, &lay, true, false, caret, ComboLit::IDLE, px);
     let edit = c.edit.as_ref().unwrap();
     let tr = lay.text.scaled(s);
@@ -370,8 +370,8 @@ fn a_click_at_scale_2_lands_on_the_character_drawn_there() {
     assert_eq!(first, edit_first_visible(&text, edit, tr.width, px, 0));
     assert!(first > 0, "the caret at the end scrolls the start out of view");
     let k = first + 3;
-    let dx = tr.x + text.measure(&edit.text()[first..k], false, px);
-    assert_eq!(index_at(&c, &lay, &text, px, s, dx / s), k);
+    let dx = text.measure(&edit.text()[first..k], false, px);
+    assert_eq!(c.edit_index(&text, px, dx), k);
 }
 
 #[test]
@@ -790,7 +790,7 @@ fn a_swatch_row_and_its_combo_are_described_by_the_colour() {
     let combo = Combo::with_items(items, 1, 4);
     let lay = layout(&combo, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 300));
-    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
+    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Name"));
     let described = |id| tree.get(id).and_then(|n| n.description());
     assert_eq!(described(Tree::id_of(ROOT, "combo")), Some("#102080"));
     let row = |label| tree.find(Role::ListBoxOption, label).unwrap();
@@ -806,7 +806,7 @@ fn a_combo_and_its_text_input_carry_the_name_they_were_given() {
     combo.edit = Some(TextEdit::new("a", false));
     let lay = layout(&combo, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 300));
-    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Address");
+    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Address"));
     let id = Tree::id_of(ROOT, "combo");
     assert_eq!(tree.get(id).unwrap().label(), Some("Address"));
     let edit = tree.get(Tree::id_of(id, "edit")).unwrap();
@@ -912,7 +912,7 @@ fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
             let field = Rect::new(0, 0, 140, COMBO_H);
             let lay = layout(&combo, field, &cm);
             let mut tree = Tree::window("", (200, 300));
-            let focus = access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Position");
+            let focus = access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Position"));
             let span = tree.find(Role::ListBoxOption, "Span").unwrap();
             assert_eq!(focus, span, "{look:?}: the greyed pick has the focus");
             let node = tree.get(span).unwrap();
@@ -950,7 +950,7 @@ fn a_closed_editable_combo_selects_no_row_for_a_reader() {
     let selected = |c: &Combo| {
         let lay = layout(c, Rect::new(0, 0, 140, COMBO_H), &theme.controls());
         let mut tree = Tree::window("", (200, 300));
-        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Address");
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", Some("Address"));
         let slate = tree.find(Role::ListBoxOption, "Slate").unwrap();
         tree.get(slate).unwrap().is_selected()
     };
