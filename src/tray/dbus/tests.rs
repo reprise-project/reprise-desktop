@@ -19,7 +19,6 @@ use reprisebus::peer::AppIdentity;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
-use std::os::fd::FromRawFd;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::Receiver;
 use zbus::Variant;
@@ -574,14 +573,15 @@ fn a_menu_reply_over_the_body_cap_is_refused() {
     assert_eq!(layout_served(vec![small(1), big]), None);
 }
 
-fn test_notes(
-    events: Sender<TrayEvent>,
-    eventfd: RawFd,
-    senders: Arc<Mutex<Senders>>,
-) -> Notifications {
+/// A sender that wakes nothing.
+fn test_events() -> (Events, Receiver<TrayEvent>) {
+    let (tx, events) = std::sync::mpsc::channel();
+    (Events { tx, eventfd: -1 }, events)
+}
+
+fn test_notes(events: Events, senders: Arc<Mutex<Senders>>) -> Notifications {
     Notifications {
         events,
-        eventfd,
         next_id: Arc::new(AtomicU32::new(1)),
         senders,
         programs: Arc::default(),
@@ -594,16 +594,11 @@ fn test_notes(
 
 /// The member and destination of each signal sent for `cmd`, notification 5 being `:1.1`'s.
 fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
-    let (tx, _events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let (tx, _events) = test_events();
     zbus::block_on(async {
         let (ours, theirs) = peers(Duration::from_secs(10)).await;
-        let mut lp = test_loop(ours.clone(), tx.clone(), fd.as_raw_fd());
-        let notes = test_notes(tx, fd.as_raw_fd(), lp.senders.clone());
+        let mut lp = test_loop(ours.clone(), tx.clone());
+        let notes = test_notes(tx, lp.senders.clone());
         reprisebus::testbus::serve_to(&ours, &theirs, NOTIFY_PATH, notes).await;
         lock(&lp.senders).0.insert(5, (":1.1".into(), "mail".into(), None));
         let mut signals = zbus::MessageStream::from(&theirs);
@@ -652,14 +647,9 @@ fn a_notifications_signals_go_only_to_its_sender() {
 #[test]
 fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
     let bus = reprisebus::testbus::bus();
-    let (tx, events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let (tx, events) = test_events();
     let senders = Arc::<Mutex<Senders>>::default();
-    let notes = test_notes(tx, fd.as_raw_fd(), senders.clone());
+    let notes = test_notes(tx, senders.clone());
     zbus::block_on(async {
         let server = reprisebus::testbus::connect(&bus.1).await;
         reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
@@ -682,12 +672,11 @@ fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
     });
 }
 
-fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loop {
+fn test_loop(conn: Connection, events: Events) -> Loop {
     let view = view::unseen();
     Loop {
         conn,
         events: events.clone(),
-        eventfd,
         items: HashMap::new(),
         fetching: HashMap::new(),
         next_fetch: 0,
@@ -697,7 +686,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         muted_for: MUTED_FOR,
         published: None,
         idle_watcher: None,
-        screensaver: screensaver::Shared::new(events, eventfd, view.clone()),
+        screensaver: screensaver::Shared::new(events, view.clone()),
         view,
         streams: SelectAll::new(),
         appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
@@ -726,11 +715,8 @@ async fn peers(timeout: Duration) -> (Connection, Connection) {
 /// A method call's name and arguments, from [`serve_items`].
 type Heard = Mutex<Vec<(String, String)>>;
 
-/// Items on `conn`: a `Title` read on `/answering`, `/changing` or `/late` gets "B" and counts in
-/// `titles`, any other property there an error, any other call an empty reply noted in `heard`;
-/// other paths never answer. `/changing` sends `NewTitle` after its first `Title` read, which
-/// `/late` leaves unanswered; `/menu_only` has a `Menu` and no `Activate`, `/no_item` nothing.
-/// `calls` must exist before the calls arrive.
+/// Items at the paths in `known`; any other never answers. Counts the `Title` reads in `titles` and
+/// notes the calls in `heard`. `calls` must exist before the calls arrive.
 async fn serve_items(
     conn: Connection,
     mut calls: zbus::MessageStream,
@@ -809,16 +795,11 @@ fn drive<T>(script: impl AsyncFnOnce(&Harness) -> T) -> T {
 
 /// `timeout` is how long a call of the loop waits for its reply.
 fn drive_with<T>(timeout: Duration, script: impl AsyncFnOnce(&Harness) -> T) -> T {
-    let (tx, events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let (tx, events) = test_events();
     zbus::block_on(async {
         let (ours, item) = peers(timeout).await;
         let calls = zbus::MessageStream::from(&item);
-        let mut lp = test_loop(ours, tx, fd.as_raw_fd());
+        let mut lp = test_loop(ours, tx);
         let (wakes, wake_rx) = async_channel::unbounded();
         lp.streams.push(wake_rx.boxed());
         let published = WatcherItems::default();
@@ -970,17 +951,12 @@ fn an_item_with_a_menu_and_no_activate_says_so_on_a_click() {
 /// the reader's lock.
 #[test]
 fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
-    let (tx, events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let (tx, events) = test_events();
     let added = zbus::block_on(async {
         let (ours, item) = peers(Duration::from_secs(10)).await;
         let calls = zbus::MessageStream::from(&item);
         let titles = AtomicUsize::new(0);
-        let mut lp = test_loop(ours, tx, fd.as_raw_fd());
+        let mut lp = test_loop(ours, tx);
         lp.watch_item(":1.1", "/chatty").await;
         for _ in 0..200 {
             let changed = zbus::message::Message::signal("/chatty", ITEM_IFACE, "NewTitle")
@@ -1021,17 +997,12 @@ fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
 /// awaits a call of its own.
 #[test]
 fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
-    let (tx, _events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let (tx, _events) = test_events();
     let titles = AtomicUsize::new(0);
     zbus::block_on(async {
         let (ours, item) = peers(Duration::from_secs(10)).await;
         let calls = zbus::MessageStream::from(&item);
-        let mut lp = test_loop(ours, tx, fd.as_raw_fd());
+        let mut lp = test_loop(ours, tx);
         lp.fetch(":1.1".into(), "/answering".into(), Duration::ZERO, false);
         let busy = until("the Title read", || titles.load(Ordering::Relaxed) > 0);
         let serve = async {
@@ -1367,10 +1338,10 @@ fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
         added_from: None,
     };
     let apps: Arc<[reprisefs::apps::AppEntry]> = Arc::new([entry]);
-    let (tx, events) = std::sync::mpsc::channel();
+    let (tx, events) = test_events();
     let named = zbus::block_on(async {
         let (ours, _theirs) = peers(Duration::from_secs(10)).await;
-        let mut lp = test_loop(ours, tx, -1);
+        let mut lp = test_loop(ours, tx);
         {
             let mut programs = lock(&lp.programs);
             programs.saw("reprise-updates", "reprise-updates");
@@ -1401,17 +1372,12 @@ fn a_session_deferring_to_another_takes_only_free_names_and_replaces_none() {
 }
 
 /// On a private bus, hosted as the compositor does.
-async fn screensaver_on(bus: &str) -> (Loop, Connection, OwnedFd) {
-    let (tx, _events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+async fn screensaver_on(bus: &str) -> (Loop, Connection) {
+    let (tx, _events) = test_events();
     let conn = zbus::connection::Builder::address(bus).build().await.unwrap();
-    let lp = test_loop(conn.clone(), tx, fd.as_raw_fd());
-    host_screensaver(&conn, &lp.screensaver, false).await.unwrap();
-    (lp, conn, fd)
+    let lp = test_loop(conn.clone(), tx);
+    host_screensaver(&conn, &lp.screensaver, &lp.identities, false).await.unwrap();
+    (lp, conn)
 }
 
 /// Within 5 s.
@@ -1440,8 +1406,8 @@ async fn screensaver_owned_by(conn: &Connection, want: &Connection) -> bool {
 fn a_later_session_takes_the_screensaver_name_and_hands_it_back_when_it_leaves() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
-        let (_first_lp, first, _first_fd) = screensaver_on(&bus.1).await;
-        let (_second_lp, second, _second_fd) = screensaver_on(&bus.1).await;
+        let (_first_lp, first) = screensaver_on(&bus.1).await;
+        let (_second_lp, second) = screensaver_on(&bus.1).await;
         assert!(screensaver_owned_by(&first, &second).await, "the later session");
         second.release_name(SCREENSAVER_NAME).await.unwrap();
         assert!(screensaver_owned_by(&second, &first).await, "the earlier session again");
@@ -1454,7 +1420,7 @@ fn a_session_gets_the_screensaver_name_once_a_holder_allowing_no_replacement_lea
     zbus::block_on(async {
         let holder = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         own(&holder, SCREENSAVER_NAME, name_flags(true)).await.unwrap();
-        let (_lp, ours, _fd) = screensaver_on(&bus.1).await;
+        let (_lp, ours) = screensaver_on(&bus.1).await;
         assert!(screensaver_owned_by(&ours, &holder).await);
         holder.release_name(SCREENSAVER_NAME).await.unwrap();
         assert!(screensaver_owned_by(&holder, &ours).await, "queued for it");
@@ -1465,7 +1431,7 @@ fn a_session_gets_the_screensaver_name_once_a_holder_allowing_no_replacement_lea
 fn get_active_and_active_changed_follow_the_desktops_lock() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
-        let (mut lp, ours, _fd) = screensaver_on(&bus.1).await;
+        let (mut lp, ours) = screensaver_on(&bus.1).await;
         let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -1513,20 +1479,11 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
     use reprisebus::view::View;
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
-        let (tx, events) = std::sync::mpsc::channel();
-        // SAFETY: eventfd takes no pointers; the result is checked below.
-        let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-        assert!(fd >= 0, "eventfd failed");
-        // SAFETY: `fd` was just opened and nothing else owns it.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let (tx, events) = test_events();
         let ours = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
-        let mut lp = test_loop(ours.clone(), tx.clone(), fd.as_raw_fd());
-        let object = view::ViewObject {
-            view: lp.view.clone(),
-            events: tx,
-            eventfd: fd.as_raw_fd(),
-            host_only: HostOnly::default(),
-        };
+        let mut lp = test_loop(ours.clone(), tx.clone());
+        let object =
+            view::ViewObject { view: lp.view.clone(), events: tx, host_only: HostOnly::default() };
         view::host(&ours, object, "reprise.view.session7").await.unwrap();
         let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let owner = reprisebus::name_owner(&other, "reprise.view.session7").await;
@@ -1577,7 +1534,7 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
 fn get_active_reads_locked_before_the_first_lock_report() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
-        let (_lp, ours, _fd) = screensaver_on(&bus.1).await;
+        let (_lp, ours) = screensaver_on(&bus.1).await;
         let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let reply = other
             .call_method(
@@ -1613,8 +1570,8 @@ fn a_login_managers_session_taking_its_names_back_leaves_the_tray_to_a_later_one
     zbus::block_on(async {
         let connect = || reprisebus::testbus::connect(&bus.1);
         let ours = connect().await;
-        let (tx, _events) = std::sync::mpsc::channel();
-        let mut lp = test_loop(ours.clone(), tx, -1);
+        let (tx, _events) = test_events();
+        let mut lp = test_loop(ours.clone(), tx);
         lp.keeps_tray = false;
         lp.retake_names().await;
         let tray = reprisebus::tray::NAME;
@@ -1638,8 +1595,8 @@ fn a_session_taking_its_names_back_takes_free_ones_and_a_later_one_replaces_all_
         let ours = connect().await;
         let newer = connect().await;
         own(&newer, NOTIFY_NAME, name_flags(false)).await.unwrap();
-        let (tx, _events) = std::sync::mpsc::channel();
-        let mut lp = test_loop(ours.clone(), tx, -1);
+        let (tx, _events) = test_events();
+        let mut lp = test_loop(ours.clone(), tx);
         lp.retake_names().await;
         let us = ours.unique_name().map(|n| n.to_string());
         assert_eq!(owner_of(&ours, SETTINGS_NAME).await, us, "a name nobody held");
@@ -1738,8 +1695,8 @@ fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_ba
         let items: WatcherItems = Arc::default();
         let watcher = Watcher { items: items.clone(), registrations, identities: Arc::default() };
         reprisebus::testbus::serve(&ours, WATCHER_PATH, watcher).await;
-        let (tx, _events) = std::sync::mpsc::channel();
-        let mut lp = test_loop(ours.clone(), tx, -1);
+        let (tx, _events) = test_events();
+        let mut lp = test_loop(ours.clone(), tx);
         lp.idle_watcher = Some((items, registered));
         lp.retake_names().await;
         let app = connect().await;
@@ -1770,42 +1727,39 @@ fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_ba
 }
 
 #[test]
-fn a_sandboxed_app_registers_at_most_its_cap_across_connections() {
-    let bus = reprisebus::testbus::bus();
-    let proc = flatpak_proc("sni-cap", "org.example.Filler");
-    let held = zbus::block_on(async {
-        let connect = || reprisebus::testbus::connect(&bus.1);
-        let ours = connect().await;
-        let (registrations, _registered) = async_channel::unbounded();
-        let items: WatcherItems = Arc::default();
-        let watcher = Watcher {
-            items: items.clone(),
-            registrations,
-            identities: Arc::new(Identities::under(&proc)),
-        };
-        reprisebus::testbus::serve(&ours, WATCHER_PATH, watcher).await;
-        let host = ours.unique_name().unwrap().to_string();
-        let (first, second) = (connect().await, connect().await);
-        let paths = (0..=MAX_REGISTRATIONS_PER_APP).map(|i| format!("/item{i}"));
-        for (i, path) in paths.enumerate() {
-            let app = if i < MAX_REGISTRATIONS_PER_APP / 2 { &first } else { &second };
-            let register = (path.as_str(),);
-            app.call_method(
-                Some(host.as_str()),
-                WATCHER_PATH,
-                Some(WATCHER_IFACE),
-                "RegisterStatusNotifierItem",
-                &register,
-            )
-            .await
-            .unwrap();
-        }
-        lock(&items).len()
-    });
-    assert_eq!(
-        held, MAX_REGISTRATIONS_PER_APP,
-        "the app's second connection shares its first one's cap"
-    );
+fn the_connections_of_a_sandboxed_app_or_of_nobody_known_share_icons_and_inhibits() {
+    let gone = crate::harness::scratch().join("proc-gone");
+    for proc in [flatpak_proc("sni-cap", "org.example.Filler"), gone] {
+        let bus = reprisebus::testbus::bus();
+        zbus::block_on(async {
+            let connect = || reprisebus::testbus::connect(&bus.1);
+            let ours = connect().await;
+            let identities = Arc::new(Identities::under(&proc));
+            let (registrations, _registered) = async_channel::unbounded();
+            let items = WatcherItems::default();
+            let watcher =
+                Watcher { items: items.clone(), registrations, identities: identities.clone() };
+            reprisebus::testbus::serve(&ours, WATCHER_PATH, watcher).await;
+            let shared = screensaver::Shared::new(test_events().0, view::unseen());
+            let saver = screensaver::ScreenSaver { shared, identities };
+            reprisebus::testbus::serve(&ours, SCREENSAVER_PATHS[0], saver).await;
+            let host = ours.unique_name().unwrap().to_string();
+            let host = Some(host.as_str());
+            let (first, second) = (connect().await, connect().await);
+            let mut inhibits = 0;
+            for (i, app) in [&first, &second].into_iter().cycle().take(12).enumerate() {
+                let (path, iface) = (SCREENSAVER_PATHS[0], Some(SCREENSAVER_NAME));
+                let inhibit = app.call_method(host, path, iface, "Inhibit", &("a", "b"));
+                inhibits += usize::from(inhibit.await.is_ok());
+                let (path, iface) = (WATCHER_PATH, Some(WATCHER_IFACE));
+                let item = (format!("/item{i}"),);
+                let register = "RegisterStatusNotifierItem";
+                app.call_method(host, path, iface, register, &item).await.unwrap();
+            }
+            assert_eq!(inhibits, 8, "{proc:?}");
+            assert_eq!(lock(&items).len(), MAX_REGISTRATIONS_PER_APP, "{proc:?}");
+        });
+    }
 }
 
 /// A `proc` folder where this process has Flatpak's `/.flatpak-info` for `app_id`.
@@ -1858,21 +1812,14 @@ fn notified_with_body(
     entry: &str,
     body: &str,
 ) -> (Notification, Senders) {
-    let (tx, events) = std::sync::mpsc::channel();
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let (tx, events) = test_events();
     let identities = proc.map_or_else(Identities::default, Identities::under);
     let senders = Arc::<Mutex<Senders>>::default();
     zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         let client = connect().build().await.unwrap();
-        let notes = Notifications {
-            identities: Arc::new(identities),
-            ..test_notes(tx, fd.as_raw_fd(), senders.clone())
-        };
+        let notes =
+            Notifications { identities: Arc::new(identities), ..test_notes(tx, senders.clone()) };
         let serving = connect().serve_at(NOTIFY_PATH, notes);
         let server = serving.build().await.unwrap();
         let hints = HashMap::from([("desktop-entry", Variant::from(entry))]);
@@ -1893,10 +1840,10 @@ fn of_two_calls_for_one_notification_sent_at_once_the_later_one_holds() {
     let cover = crate::harness::scratch().join("slow-cover.png");
     image::GrayImage::new(3000, 3000).save(&cover).unwrap();
     let bus = reprisebus::testbus::bus_with_no_services();
-    let (tx, events) = std::sync::mpsc::channel();
+    let (tx, events) = test_events();
     let shown = zbus::block_on(async {
         let server = observer(&bus).await;
-        let notes = test_notes(tx, -1, Arc::default());
+        let notes = test_notes(tx, Arc::default());
         reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
         let client = observer(&bus).await;
         let to = server.unique_name().unwrap().to_string();
@@ -2409,8 +2356,8 @@ fn an_item_flooding_change_signals_is_dropped_at_the_bus_until_it_is_heard_again
         let item = connect().serve_at("/item", Answering).build().await.unwrap();
         let ours = connect().build().await.unwrap();
         let us = ours.unique_name().unwrap().to_string();
-        let (tx, _events) = std::sync::mpsc::channel();
-        let mut lp = test_loop(ours, tx, -1);
+        let (tx, _events) = test_events();
+        let mut lp = test_loop(ours, tx);
         // Long enough for the polls below to see the rules gone under any load.
         lp.muted_for = Duration::from_secs(3);
         lp.track(item.unique_name().unwrap().to_string(), "/item".into()).await;
@@ -2437,12 +2384,12 @@ fn an_item_flooding_change_signals_is_dropped_at_the_bus_until_it_is_heard_again
 
 #[test]
 fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more() {
-    let (tx, events) = std::sync::mpsc::channel();
+    let (tx, events) = test_events();
     let picture: Arc<[IconSource]> =
         Arc::from([IconSource::from(crate::raster::Canvas::new(16, 16))]);
     let (named, reads) = zbus::block_on(async {
         let (ours, _item) = peers(Duration::from_secs(1)).await;
-        let mut lp = test_loop(ours, tx, -1);
+        let mut lp = test_loop(ours, tx);
         let key = ":1.1/item".to_string();
         let shown = TrayItem {
             id: key.clone(),
@@ -2473,12 +2420,12 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
 
 #[test]
 fn a_read_whose_new_name_wasnt_decoded_shows_no_icon_of_the_old_name() {
-    let (tx, _events) = std::sync::mpsc::channel();
+    let (tx, _events) = test_events();
     let picture: Arc<[IconSource]> =
         Arc::from([IconSource::from(crate::raster::Canvas::new(16, 16))]);
     let (named, reads) = zbus::block_on(async {
         let (ours, _item) = peers(Duration::from_secs(1)).await;
-        let mut lp = test_loop(ours, tx, -1);
+        let mut lp = test_loop(ours, tx);
         let key = ":1.1/item".to_string();
         let shown = TrayItem {
             id: key.clone(),
@@ -2504,12 +2451,12 @@ fn a_read_whose_new_name_wasnt_decoded_shows_no_icon_of_the_old_name() {
 
 #[test]
 fn a_removed_items_read_never_reaches_it() {
-    let (tx, _events) = std::sync::mpsc::channel();
+    let (tx, _events) = test_events();
     let titles = AtomicUsize::new(0);
     zbus::block_on(async {
         let (ours, item) = peers(Duration::from_secs(10)).await;
         let calls = zbus::MessageStream::from(&item);
-        let mut lp = test_loop(ours, tx, -1);
+        let mut lp = test_loop(ours, tx);
         lp.fetch(":1.1".into(), "/answering".into(), Duration::from_millis(100), false);
         lp.remove_item(":1.1/answering").await;
         let wait = async_io::Timer::after(Duration::from_millis(500));
@@ -2627,14 +2574,12 @@ impl Relay {
     }
 }
 
-/// A tray serving on `bus` through a [`Relay`], its setup done.
 fn test_kept(defers: bool) -> (Kept, async_channel::Sender<TrayCommand>, Receiver<TrayEvent>) {
-    let (events, heard) = std::sync::mpsc::channel();
+    let (events, heard) = test_events();
     let (commands, rx) = async_channel::unbounded();
     let view = view::unseen();
     let kept = Kept {
         events: events.clone(),
-        eventfd: -1,
         commands: rx,
         appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
         icons: hicolor(),
@@ -2646,7 +2591,7 @@ fn test_kept(defers: bool) -> (Kept, async_channel::Sender<TrayCommand>, Receive
         ending: Arc::default(),
         identities: Arc::default(),
         apps: Arc::new(Mutex::new(Arc::from([]))),
-        screensaver: screensaver::Shared::new(events, -1, view.clone()),
+        screensaver: screensaver::Shared::new(events, view.clone()),
         view,
         view_name: None,
         next_id: Arc::new(AtomicU32::new(1)),
@@ -2656,6 +2601,7 @@ fn test_kept(defers: bool) -> (Kept, async_channel::Sender<TrayCommand>, Receive
     (kept, commands, heard)
 }
 
+/// A tray serving on `bus` through a [`Relay`], its setup done.
 struct Relayed {
     relay: Relay,
     commands: async_channel::Sender<TrayCommand>,
@@ -2858,134 +2804,128 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
     assert!(back.is_some(), "and hosts notifications again");
 }
 
-/// Reads processes under `proc`; with the eventfd it wakes.
-fn test_shell(events: Sender<TrayEvent>, proc: &std::path::Path) -> (Shell, OwnedFd) {
-    // SAFETY: eventfd takes no pointers; the result is checked below.
-    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-    assert!(fd >= 0, "eventfd failed");
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    let shell = Shell {
+/// Reads processes under `proc`.
+fn test_shell(events: Events, proc: &std::path::Path) -> Shell {
+    Shell {
         events,
-        eventfd: fd.as_raw_fd(),
         pads: Arc::default(),
         programs: Arc::default(),
         ending: Arc::default(),
         host_only: HostOnly::under(proc),
-    };
-    (shell, fd)
+    }
 }
 
-/// Each reply, or its error name. A member paired with a string takes it as its one argument.
-fn call_shell(
-    bus: &reprisebus::testbus::Bus,
-    shell: Shell,
-    members: &[(&str, Option<&str>)],
-) -> Vec<Result<zbus::Message, String>> {
-    zbus::block_on(async {
-        let connect = || zbus::connection::Builder::address(bus.1.as_str());
-        // `ObjectServer::at` on a live connection drops a call that comes in before its first task
-        // has run.
-        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build()).await.unwrap();
-        let caller = connect().method_timeout(CEILING).build().await.unwrap();
-        let tray = tray.unique_name().unwrap().to_string();
-        let mut replies = Vec::new();
-        for &(member, arg) in members {
-            let (to, path, iface) =
-                (Some(tray.as_str()), reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
-            let reply = match arg {
-                Some(arg) => caller.call_method(to, path, iface, member, &(arg,)).await,
-                None => caller.call_method(to, path, iface, member, &()).await,
-            };
-            replies.push(reply.map_err(|e| match reprisebus::error::name(&e) {
-                Some(name) => name.to_string(),
-                None => panic!("{member} is answered within {CEILING:?}: {e}"),
-            }));
-        }
-        replies
-    })
+/// The tray serving `shell` on `bus`, its unique name, and a peer.
+async fn serving(bus: &reprisebus::testbus::Bus, shell: Shell) -> (Connection, String, Connection) {
+    let connect = || zbus::connection::Builder::address(bus.1.as_str());
+    // `ObjectServer::at` on a live connection drops a call that comes in before its first task has
+    // run.
+    let tray = connect().serve_at(reprisebus::tray::PATH, shell).build().await.unwrap();
+    let peer = connect().method_timeout(CEILING).build().await.unwrap();
+    let name = tray.unique_name().unwrap().to_string();
+    (tray, name, peer)
 }
 
-/// Each session call's error name (None for a reply), and how many tray events they sent, with the
-/// tray reading processes under `proc`.
+/// A value of `signature` with nothing in it.
+fn empty(signature: &zbus::Signature) -> Variant<'static> {
+    use zbus::Signature as S;
+    match signature {
+        S::Bool => false.into(),
+        S::I32 => 0i32.into(),
+        S::U32 => 0u32.into(),
+        S::U64 => 0u64.into(),
+        S::Str => "".into(),
+        S::Array(of) => zbus::Array::new(of).into(),
+        S::Structure(fields) => empty_of(fields.iter()).into(),
+        other => panic!("no empty value of {other} here yet"),
+    }
+}
+
+fn empty_of<'s>(fields: impl Iterator<Item = &'s zbus::Signature>) -> zbus::Structure<'static> {
+    let mut all = zbus::Structure::builder();
+    for field in fields {
+        all.push_value(empty(field));
+    }
+    all.build().unwrap()
+}
+
+/// Calls each method that the interface lists with empty arguments, the tray reading processes
+/// under `proc`. The error name of each (None for a reply), and how many events came of them.
 fn shell_calls(
     bus: &reprisebus::testbus::Bus,
     proc: &std::path::Path,
-) -> (Vec<Option<String>>, usize) {
-    let (events, received) = std::sync::mpsc::channel();
-    let (shell, _fd) = test_shell(events, proc);
-    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let stopped = stop.clone();
-    // Each event is sent before its call returns, so once the calls are done an empty channel holds
-    // none.
-    let counter = std::thread::spawn(move || {
-        let mut n = 0;
-        loop {
-            match received.recv_timeout(Duration::from_millis(20)) {
-                Ok(
-                    TrayEvent::LogOff { reply, .. }
-                    | TrayEvent::Disconnect { reply, .. }
-                    | TrayEvent::OnScreen { reply, .. },
-                ) => {
-                    let _ = reply.try_send(true);
-                    n += 1;
+) -> (HashMap<String, Option<String>>, usize) {
+    let (tx, events) = test_events();
+    let shell = test_shell(tx, proc);
+    // An event dropped here ends its question without an answer.
+    let counter = std::thread::spawn(move || events.iter().count());
+    let errors = zbus::block_on(async {
+        let (_tray, to, peer) = serving(bus, shell).await;
+        let (to, path) = (Some(to.as_str()), reprisebus::tray::PATH);
+        let iface = reprisebus::tray::INTERFACE;
+        let introspect = Some("org.freedesktop.DBus.Introspectable");
+        let xml = peer.call_method(to, path, introspect, "Introspect", &()).await.unwrap();
+        let xml: String = xml.body().deserialize().unwrap();
+        let (_, xml) = xml.split_once(&format!("<interface name=\"{iface}\">")).unwrap();
+        let (xml, _) = xml.split_once("</interface>").unwrap();
+        let mut errors = HashMap::new();
+        for method in xml.split("<method name=\"").skip(1) {
+            let (member, args) = method.split_once('"').unwrap();
+            let args: Vec<zbus::Signature> = (args.split("<arg ").skip(1))
+                .filter(|arg| arg.contains("direction=\"in\""))
+                .map(|arg| {
+                    let (_, signature) = arg.split_once("type=\"").unwrap();
+                    signature.split_once('"').unwrap().0.parse().unwrap()
+                })
+                .collect();
+            let reply = match args.is_empty() {
+                true => peer.call_method(to, path, Some(iface), member, &()).await,
+                false => {
+                    let body = empty_of(args.iter());
+                    peer.call_method(to, path, Some(iface), member, &body).await
                 }
-                Ok(_) => n += 1,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                    if stopped.load(std::sync::atomic::Ordering::Acquire) =>
-                {
-                    return n;
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return n,
-            }
+            };
+            let error = reply.err().map(|e| match reprisebus::error::name(&e) {
+                Some(name) => name.to_string(),
+                None => panic!("{member} is answered within {CEILING:?}: {e}"),
+            });
+            errors.insert(member.to_string(), error);
         }
+        errors
     });
-    let replies = call_shell(
-        bus,
-        shell,
-        &[
-            ("CriticalTurnOff", None),
-            ("Restart", None),
-            ("ShowRun", None),
-            ("ToggleScreenRecording", Some("7")),
-            ("ToggleMagnifier", Some("7")),
-            ("ShowScreenshotPicker", Some("7")),
-            ("LogOff", Some("7")),
-            ("Disconnect", Some("7")),
-        ],
-    );
-    stop.store(true, std::sync::atomic::Ordering::Release);
-    let replies = replies.into_iter().map(Result::err).collect();
-    (replies, counter.join().unwrap())
+    (errors, counter.join().unwrap())
 }
 
 #[test]
-fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_zoom_shoot_or_log_off()
-{
+fn a_sandboxed_peer_is_refused_by_every_method() {
     let bus = reprisebus::testbus::bus();
-    let proc = std::env::temp_dir().join(format!("reprise-tray-sandbox-{}", std::process::id()));
-    let root = proc.join(std::process::id().to_string()).join("root");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join(".flatpak-info"), "[Application]\nname=org.reprise.Tray\n").unwrap();
-    let denied = Some("org.freedesktop.DBus.Error.AccessDenied".to_string());
-    assert_eq!(shell_calls(&bus, &proc), (vec![denied; 8], 0), "all refused, no event sent");
+    let denied = |errors: &HashMap<String, Option<String>>| {
+        let denied = Some("org.freedesktop.DBus.Error.AccessDenied".to_string());
+        let mut names: Vec<_> = errors.iter().filter(|e| *e.1 == denied).map(|e| e.0).collect();
+        names.sort();
+        names.into_iter().cloned().collect::<Vec<_>>()
+    };
+    let (host, sent) = shell_calls(&bus, std::path::Path::new("/proc"));
     assert_eq!(
-        shell_calls(&bus, std::path::Path::new("/proc")),
-        (vec![None; 8], 8),
-        "a host program is answered"
+        denied(&host),
+        ["ActivationFor", "Launch", "TypedPasswordInto"],
+        "a program outside a sandbox reaches all but those for one program of ours"
     );
-    let _ = std::fs::remove_dir_all(&proc);
+    assert!(sent > 0, "and the compositor hears of it");
+    let (sandboxed, sent) = shell_calls(&bus, &flatpak_proc("shell", "org.reprise.Tray"));
+    let mut all: Vec<_> = sandboxed.keys().cloned().collect();
+    all.sort();
+    assert_eq!(denied(&sandboxed), all);
+    assert_eq!(sent, 0, "no event");
 }
 
 /// While the compositor answers `windows`, or (None) has stopped taking events.
 fn task_windows_call(
     bus: &reprisebus::testbus::Bus,
-    proc: &std::path::Path,
     windows: Option<Vec<reprisebus::tray::AppWindow>>,
 ) -> Result<Vec<reprisebus::tray::AppWindow>, String> {
-    let (events, received) = std::sync::mpsc::channel();
-    let (shell, _fd) = test_shell(events, proc);
+    let (events, received) = test_events();
+    let shell = test_shell(events, std::path::Path::new("/proc"));
     match windows {
         Some(windows) => {
             std::thread::spawn(move || {
@@ -2998,14 +2938,20 @@ fn task_windows_call(
         }
         None => drop(received),
     }
-    let reply = call_shell(bus, shell, &[("TaskWindows", None)]).remove(0);
-    reply.map(|m| m.body().deserialize().unwrap())
+    zbus::block_on(async {
+        let (_tray, to, peer) = serving(bus, shell).await;
+        let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
+        let reply = peer.call_method(Some(to.as_str()), path, iface, "TaskWindows", &()).await;
+        match reply {
+            Ok(m) => Ok(m.body().deserialize().unwrap()),
+            Err(e) => Err(reprisebus::error::name(&e).unwrap().to_string()),
+        }
+    })
 }
 
 #[test]
 fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
     let bus = reprisebus::testbus::bus();
-    let host = std::path::Path::new("/proc");
     let window =
         |id: u64, app_id: &str, pid: u32, title: &str, button: bool| reprisebus::tray::AppWindow {
             id,
@@ -3025,22 +2971,12 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
             ..window(7, "foot", 0, "", false)
         },
     ];
-    assert_eq!(task_windows_call(&bus, host, Some(windows.clone())), Ok(windows.clone()));
+    assert_eq!(task_windows_call(&bus, Some(windows.clone())), Ok(windows));
     assert_eq!(
-        task_windows_call(&bus, host, None),
+        task_windows_call(&bus, None),
         Err("org.freedesktop.DBus.Error.Failed".to_string()),
         "no answer is a failure, never an empty list"
     );
-    let proc = std::env::temp_dir().join(format!("reprise-tray-windows-{}", std::process::id()));
-    let root = proc.join(std::process::id().to_string()).join("root");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join(".flatpak-info"), "[Application]\nname=org.reprise.Tray\n").unwrap();
-    assert_eq!(
-        task_windows_call(&bus, &proc, Some(windows)),
-        Err("org.freedesktop.DBus.Error.AccessDenied".to_string()),
-        "a sandboxed peer is refused"
-    );
-    let _ = std::fs::remove_dir_all(&proc);
 }
 
 #[test]
@@ -3072,14 +3008,11 @@ fn chromium_items_are_told_apart_by_program_and_other_ids_kept() {
 #[test]
 fn a_start_and_the_password_boxs_program_are_told_only_to_the_installed_program() {
     let bus = reprisebus::testbus::bus();
-    let (events, received) = std::sync::mpsc::channel();
-    let (shell, _fd) = test_shell(events, std::path::Path::new("/proc"));
+    let (events, received) = test_events();
+    let shell = test_shell(events, std::path::Path::new("/proc"));
     let start = reprisebus::tray::Start { argv: vec!["true".into()], ..Default::default() };
     let refused = zbus::block_on(async {
-        let connect = || zbus::connection::Builder::address(bus.1.as_str());
-        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build()).await.unwrap();
-        let caller = connect().method_timeout(CEILING).build().await.unwrap();
-        let to = tray.unique_name().unwrap().to_string();
+        let (_tray, to, caller) = serving(&bus, shell).await;
         let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
         let to = Some(to.as_str());
         let start = start.wire();

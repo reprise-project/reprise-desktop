@@ -2,12 +2,11 @@
 //! and whether that view is locked, for what must not act on a locked desktop, and the network
 //! agent's arm for the keyring's prompt.
 
+use super::dbus::{Events, installed_caller, own};
 use super::{KeyringCall, TrayEvent};
 use reprisebus::mutex::lock;
 use reprisebus::peer::HostOnly;
 use reprisebus::view::View;
-use std::os::fd::RawFd;
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use zbus::Connection;
 use zbus::message::Header;
@@ -22,8 +21,7 @@ pub fn unseen() -> Shared {
 
 pub struct ViewObject {
     pub view: Shared,
-    pub events: Sender<TrayEvent>,
-    pub eventfd: RawFd,
+    pub(super) events: Events,
     pub host_only: HostOnly,
 }
 
@@ -76,15 +74,9 @@ impl ViewObject {
         call: KeyringCall,
     ) -> zbus::fdo::Result<u64> {
         self.host_only.check(conn, hdr).await?;
-        let refused = || zbus::fdo::Error::AccessDenied("not the network agent".into());
-        let sender = hdr.sender().ok_or_else(refused)?;
-        let asker = reprisebus::peer::pid(conn, sender).await;
-        let asker = asker.and_then(|p| i32::try_from(p).ok()).ok_or_else(refused)?;
-        if !crate::inputproto::runs_installed(asker, "reprise-netagent") {
-            return Err(refused());
-        }
+        installed_caller(conn, hdr, &["reprise-netagent"], "not the network agent").await?;
         let (reply, answer) = async_channel::bounded(1);
-        super::dbus::emit(&self.events, self.eventfd, TrayEvent::KeyringGrant { call, reply });
+        self.events.emit(TrayEvent::KeyringGrant { call, reply });
         answer.recv().await.map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 }
@@ -97,7 +89,7 @@ pub async fn host(conn: &Connection, object: ViewObject, name: &str) -> Result<(
         .await
         .map_err(|e| format!("object server (view): {e}"))?;
     let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
-    match super::dbus::own(conn, name, flags).await {
+    match own(conn, name, flags).await {
         Ok(()) => log::info!("view: hosting {name}"),
         Err(e) => {
             log::warn!("view: {name}: {e}; while another holds it, no Wi-Fi key box opens here")

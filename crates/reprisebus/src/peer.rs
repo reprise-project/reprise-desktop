@@ -453,6 +453,17 @@ impl Identities {
         identity
     }
 
+    /// What a share of `sender`, a unique name, is counted under: a sandboxed app is one however
+    /// many connections it opens.
+    pub async fn cap_key(&self, conn: &Connection, sender: &str) -> String {
+        match self.of(conn, sender).await {
+            AppIdentity::Sandboxed { app_id } => app_id,
+            AppIdentity::Host { .. } => sender.to_string(),
+            // A sandboxed app may keep a connection whose process is gone, so these share as well.
+            AppIdentity::Unknown => String::new(),
+        }
+    }
+
     pub fn forget(&self, name: &str) {
         lock(&self.known).remove(name);
     }

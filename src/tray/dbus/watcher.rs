@@ -1,5 +1,5 @@
 use super::{Wake, lock};
-use reprisebus::peer::{AppIdentity, Identities};
+use reprisebus::peer::Identities;
 use std::sync::{Arc, Mutex};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -41,12 +41,12 @@ pub(super) fn split_service(service: &str) -> (String, String) {
 /// Each item costs a match rule per [`super::ITEM_SIGNALS`] entry, and the bus daemon caps rules
 /// per connection.
 pub(super) const MAX_REGISTRATIONS: usize = 64;
-/// Per app: a sandboxed app counts as one however many connections it opens.
+/// By [`Identities::cap_key`].
 pub(super) const MAX_REGISTRATIONS_PER_APP: usize = 8;
 
 pub(super) struct Published {
     pub(super) key: String,
-    /// A sandboxed registrant's app id, else its unique name.
+    /// The registrant's [`Identities::cap_key`].
     pub(super) app: String,
 }
 
@@ -98,10 +98,7 @@ impl Watcher {
             return;
         };
         let key = format!("{bus}{path}");
-        let app = match self.identities.of(conn, sender).await {
-            AppIdentity::Sandboxed { app_id } => app_id,
-            _ => sender.to_string(),
-        };
+        let app = self.identities.cap_key(conn, sender).await;
         {
             let mut items = lock(&self.items);
             match admit(&items, &key, &app) {
