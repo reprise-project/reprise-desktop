@@ -31,7 +31,7 @@ pub(crate) struct DriveBins {
 impl DriveBins {
     /// A new read's id, or None while one runs, which then reads again when it lands.
     pub(super) fn start(&mut self, now: std::time::Instant) -> Option<u64> {
-        let id = self.reads.start(now, ());
+        let id = self.reads.start(now);
         self.again = id.is_none();
         id
     }

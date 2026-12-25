@@ -349,31 +349,25 @@ pub const STUCK: Duration = Duration::from_secs(1);
 /// Stuck ones included.
 pub const MAX_READS: usize = 3;
 
-/// Re-reads of one thing, each carrying what it reads (`T`): one at a time, or up to [`MAX_READS`]
-/// while the running ones are stuck past [`STUCK`].
-pub struct Reads<T = ()> {
+/// Re-reads of one thing: one at a time, or up to [`MAX_READS`] while the running ones are stuck
+/// past [`STUCK`].
+#[derive(Default)]
+pub struct Reads {
     next: u64,
-    /// Id, start and what it reads.
-    running: Vec<(u64, Instant, T)>,
+    /// Id and start.
+    running: Vec<(u64, Instant)>,
     landed: u64,
 }
 
-impl<T> Default for Reads<T> {
-    fn default() -> Self {
-        Reads { next: 0, running: Vec::new(), landed: 0 }
-    }
-}
-
-impl<T> Reads<T> {
+impl Reads {
     /// The new read's id, or None while one runs fresh or [`MAX_READS`] are in flight.
-    pub fn start(&mut self, now: Instant, what: T) -> Option<u64> {
-        let fresh =
-            (self.running.iter()).any(|(_, t, _)| now.saturating_duration_since(*t) < STUCK);
+    pub fn start(&mut self, now: Instant) -> Option<u64> {
+        let fresh = (self.running.iter()).any(|(_, t)| now.saturating_duration_since(*t) < STUCK);
         if fresh || self.running.len() >= MAX_READS {
             return None;
         }
         self.next += 1;
-        self.running.push((self.next, now, what));
+        self.running.push((self.next, now));
         Some(self.next)
     }
 
@@ -382,24 +376,15 @@ impl<T> Reads<T> {
         if self.running.len() >= MAX_READS {
             return None;
         }
-        let Some(newest) = self.running.iter().map(|(_, t, _)| *t).max() else {
+        let Some(newest) = self.running.iter().map(|(_, t)| *t).max() else {
             return Some(Duration::ZERO);
         };
         Some(STUCK.saturating_sub(now.saturating_duration_since(newest)))
     }
 
-    /// With each, whether it is stuck.
-    pub fn in_flight(&self, now: Instant) -> impl Iterator<Item = (bool, &T)> {
-        (self.running.iter()).map(move |(_, t, w)| (now.saturating_duration_since(*t) >= STUCK, w))
-    }
-
-    pub fn reading_mut(&mut self, id: u64) -> Option<&mut T> {
-        (self.running.iter_mut()).find_map(|(i, _, w)| (*i == id).then_some(w))
-    }
-
     /// False when a newer read landed first: the answer is stale.
     pub fn land(&mut self, id: u64) -> bool {
-        self.running.retain(|(i, _, _)| *i != id);
+        self.running.retain(|(i, _)| *i != id);
         let current = id > self.landed;
         self.landed = self.landed.max(id);
         current
@@ -797,17 +782,17 @@ mod tests {
     fn a_stuck_read_lets_a_newer_one_start_up_to_max_reads() {
         let t0 = Instant::now();
         let mut r = Reads::default();
-        let a = r.start(t0, ()).unwrap();
-        assert_eq!(r.start(t0 + STUCK / 2, ()), None, "the first read runs fresh");
+        let a = r.start(t0).unwrap();
+        assert_eq!(r.start(t0 + STUCK / 2), None, "the first read runs fresh");
         assert_eq!(r.retry_in(t0 + STUCK / 2), Some(STUCK / 2));
-        let b = r.start(t0 + STUCK, ()).expect("the first read is stuck");
-        assert_eq!(r.start(t0 + STUCK, ()), None, "the second read runs fresh");
-        let c = r.start(t0 + STUCK * 2, ()).unwrap();
-        assert_eq!(r.start(t0 + STUCK * 9, ()), None, "{MAX_READS} reads in flight");
+        let b = r.start(t0 + STUCK).expect("the first read is stuck");
+        assert_eq!(r.start(t0 + STUCK), None, "the second read runs fresh");
+        let c = r.start(t0 + STUCK * 2).unwrap();
+        assert_eq!(r.start(t0 + STUCK * 9), None, "{MAX_READS} reads in flight");
         assert_eq!(r.retry_in(t0 + STUCK * 9), None);
         assert!(r.land(b), "the newest landing read is current");
         assert!(!r.land(a), "an older read landing after a newer one is stale");
-        assert!(r.start(t0 + STUCK * 9, ()).is_some(), "a slot came back");
+        assert!(r.start(t0 + STUCK * 9).is_some(), "a slot came back");
         assert!(r.land(c));
     }
     /// Each open answers a read blocked on it.
