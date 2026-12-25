@@ -99,7 +99,6 @@ wizard-adding-title = Adding { $name }
 wizard-adding-subtitle = Follow any steps below to finish adding the device.
 wizard-connecting = Connecting to { $name }...
 wizard-added = { $name } was added and is connected.
-wizard-added-ready = It is ready to use.
 wizard-added-unconnected = { $name } was added, but it could not connect: { $error }
 wizard-added-unconnected-hint = Turn it on and connect it from the Bluetooth Devices window.
 wizard-failed = { $name } could not be added.
