@@ -1528,6 +1528,16 @@ fn a_started_session_logind_does_not_list_as_the_workers_ends_the_login() {
         effects.contains(&Effect::Kill(WorkerId(2))),
         "the uid PAM passed counts, not the one the report names: {effects:?}"
     );
+
+    let mut automatic = Run::new(autologin("anna"), Remembered::default());
+    automatic.start();
+    let mut remote = remote_tests::remote_run(remote_tests::enabled());
+    remote.verify(7, 2, "anna", 1000);
+    for (mut run, w, kind) in [(automatic, 1, "automatic"), (remote, 2, "remote")] {
+        let effects = run.on(Input::Worker(WorkerId(w), started("c1", 1000)));
+        assert!(effects.contains(&Effect::Kill(WorkerId(w))), "{kind}: {effects:?}");
+        assert!(run.d.sessions.is_empty(), "{kind}");
+    }
 }
 
 #[test]
