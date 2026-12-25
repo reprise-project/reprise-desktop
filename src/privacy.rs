@@ -386,9 +386,13 @@ pub fn captures_changed(state: &mut State) {
         return;
     };
     arm_hold(state, from);
-    let p = &mut state.privacy;
-    if live && !p.sharing {
-        p.sharing = true;
+    if live {
+        show_sharing(state, true);
+    }
+}
+
+fn show_sharing(state: &mut State, on: bool) {
+    if std::mem::replace(&mut state.privacy.sharing, on) != on {
         state.redraw_taskbars();
         crate::notifyview::suppress_changed(state);
     }
@@ -407,13 +411,8 @@ pub fn share_stopped(state: &mut State) {
     if let Some(t) = state.privacy.hold.take() {
         state.handle.remove(t);
     }
-    let p = &mut state.privacy;
-    p.live_at = None;
-    if p.sharing {
-        p.sharing = false;
-        state.redraw_taskbars();
-        crate::notifyview::suppress_changed(state);
-    }
+    state.privacy.live_at = None;
+    show_sharing(state, false);
 }
 
 /// Whom the screen is shared with and who controls this computer now, each once.
@@ -536,13 +535,8 @@ fn hold_fired(state: &mut State) -> TimeoutAction {
     {
         return TimeoutAction::ToInstant(end);
     }
-    let p = &mut state.privacy;
-    p.hold = None;
-    if p.sharing {
-        p.sharing = false;
-        state.redraw_taskbars();
-        crate::notifyview::suppress_changed(state);
-    }
+    state.privacy.hold = None;
+    show_sharing(state, false);
     TimeoutAction::Drop
 }
 

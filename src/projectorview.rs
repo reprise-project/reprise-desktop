@@ -51,15 +51,10 @@ fn place(area: Rect, size: (i32, i32)) -> (i32, i32) {
 
 /// `mods` are the bind's modifiers. Opens the switcher, or moves to the next choice while open.
 pub fn bind(state: &mut State, mods: u32) {
-    if state.projector.shown.is_some() {
-        if let Some(s) = state.projector.shown.as_mut() {
-            s.moved = true;
-        }
-        let e = state.projector.shown.as_mut().map(|s| s.model.key(Key::Next));
-        if let Some(e) = e {
-            act(state, e);
-        }
-        return;
+    if let Some(s) = state.projector.shown.as_mut() {
+        s.moved = true;
+        let e = s.model.key(Key::Next);
+        return act(state, e);
     }
     open(state, mods);
 }

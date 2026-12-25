@@ -279,7 +279,9 @@ fn tick(state: &mut State) {
     let Some(run) = state.saver.run.as_mut() else {
         return;
     };
-    run.timer = None;
+    if let Some(t) = run.timer.take() {
+        state.handle.remove(t);
+    }
     if state.idle.steps.screen_off {
         return;
     }
@@ -416,9 +418,6 @@ fn photo_landed(state: &mut State, d: Decoded) {
         return;
     };
     let Some(picture) = d.round.picture else {
-        if let Some(t) = run.timer.take() {
-            state.handle.remove(t);
-        }
         // Advances by the round's own time while still asked, which no hold counts.
         tick(state);
         let Some(run) = state.saver.run.as_mut() else {
@@ -428,9 +427,6 @@ fn photo_landed(state: &mut State, d: Decoded) {
             return;
         };
         o.saver.photo_missed();
-        if let Some(t) = run.timer.take() {
-            state.handle.remove(t);
-        }
         tick(state);
         let Some(o) = (state.saver.run.as_mut()).and_then(|r| r.outs.get_mut(d.out)) else {
             return;
@@ -464,9 +460,6 @@ fn photo_landed(state: &mut State, d: Decoded) {
     state.scene.set_opacity(buf, 0.0);
     if let Some(old) = o.incoming.replace(buf) {
         state.scene.destroy(old);
-    }
-    if let Some(t) = run.timer.take() {
-        state.handle.remove(t);
     }
     run.last = Instant::now();
     tick(state);

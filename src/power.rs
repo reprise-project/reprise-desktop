@@ -797,78 +797,69 @@ fn release_sleep(state: &mut State, why: &str) {
     state.power.sleep_delay = None;
 }
 
-/// A queued frame (`drawn`) counts toward a pending cover wait once
-/// presented; a frame with nothing new (`empty`) shows the cover already.
-pub fn rendered(state: &mut State, output: &Output, drawn: bool, empty: bool) {
+/// `why` is logged when `change` leaves the sleep nothing to wait for.
+fn cover_wait(state: &mut State, why: &str, change: impl FnOnce(&mut CoverWait<Output>)) {
     let Some(wait) = state.power.cover_wait.as_mut() else {
         return;
     };
-    if drawn {
-        wait.queued(output);
-    } else if empty {
-        wait.forget(output);
-    }
+    change(wait);
     if wait.done() {
-        release_sleep(state, "the cover is on every output");
+        release_sleep(state, why);
     }
 }
 
+/// A queued frame (`drawn`) counts toward a pending cover wait once
+/// presented; a frame with nothing new (`empty`) shows the cover already.
+pub fn rendered(state: &mut State, output: &Output, drawn: bool, empty: bool) {
+    cover_wait(state, "the cover is on every output", |wait| {
+        if drawn {
+            wait.queued(output);
+        } else if empty {
+            wait.forget(output);
+        }
+    });
+}
+
 pub fn presented(state: &mut State, output: &Output) {
-    let Some(wait) = state.power.cover_wait.as_mut() else {
-        return;
-    };
-    wait.presented(output);
-    if wait.done() {
-        release_sleep(state, "the cover is on every output");
-    }
+    cover_wait(state, "the cover is on every output", |wait| wait.presented(output));
 }
 
 /// `output`'s commit stalled (`backend::stalled`): a sleep stops waiting for its cover.
 pub fn stalled(state: &mut State, output: &Output) {
-    let Some(wait) = state.power.cover_wait.as_mut() else {
-        return;
-    };
-    wait.forget(output);
-    if wait.done() {
-        release_sleep(state, "the cover is on every output that is not stalled");
-    }
+    let why = "the cover is on every output that is not stalled";
+    cover_wait(state, why, |wait| wait.forget(output));
 }
 
 /// A gone output stops holding up a sleep, and the lid's state is weighed again.
 pub fn outputs_changed(state: &mut State) {
-    if let Some(wait) = state.power.cover_wait.as_mut() {
-        let live = state.scene.outputs();
-        wait.retain(|o| live.contains(o));
-        if wait.done() {
-            release_sleep(state, "the last waiting output went away");
-        }
-    }
+    let live = state.scene.outputs().to_vec();
+    let why = "the last waiting output went away";
+    cover_wait(state, why, |wait| wait.retain(|o| live.contains(o)));
     follow_lid(state);
 }
 
 pub fn setup(state: &mut State) {
-    let tx = on_loop(&state.handle, "power", report);
-    let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
     let seat = crate::loginlink::greeter_seat_path();
-    let thread = std::thread::Builder::new()
-        .name("power-dbus".into())
-        .spawn(move || zbus::block_on(run(tx, calls_rx, seat)));
-    if thread.is_ok() {
-        attach(state, calls_tx);
+    start(state, "power-dbus", |reports, calls| run(reports, calls, seat));
+}
+
+/// `watch` runs on a thread `name`.
+fn start<F: Future<Output = ()>>(
+    state: &mut State,
+    name: &str,
+    watch: impl FnOnce(Sender<Report>, async_channel::Receiver<Call>) -> F + Send + 'static,
+) {
+    let reports = on_loop(&state.handle, "power", report);
+    let (tx, calls) = async_channel::unbounded();
+    if reprisebus::thread::start(name, move || zbus::block_on(watch(reports, calls))) {
+        attach(state, tx);
     }
 }
 
 /// The login screen's part: the login manager's sleep inhibitor is watched, and logind's lid
 /// switch held while it says a remote client works elsewhere.
 pub fn setup_greeter(state: &mut State) {
-    let tx = on_loop(&state.handle, "power", report);
-    let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
-    let thread = std::thread::Builder::new()
-        .name("greeter-power".into())
-        .spawn(move || zbus::block_on(run_greeter(tx, calls_rx)));
-    if thread.is_ok() {
-        attach(state, calls_tx);
-    }
+    start(state, "greeter-power", run_greeter);
 }
 
 async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
@@ -1207,6 +1198,20 @@ mod tests {
         assert_eq!(sleep_plan(true, false), (true, false), "no inhibitor: lock, nothing to hold");
         assert_eq!(sleep_plan(false, true), (false, false));
         assert_eq!(sleep_plan(false, false), (false, false));
+    }
+
+    #[test]
+    fn a_sleep_is_held_until_every_output_has_presented_the_cover() {
+        let mut h = crate::harness::Harness::new();
+        let outputs = ["TEST-1", "TEST-2"].map(|name| h.output(name, 800, 600));
+        h.state.power.sleep_delay = Some(std::fs::File::open("/dev/null").unwrap().into());
+        h.state.power.cover_wait = Some(CoverWait::new(outputs.to_vec()));
+        for o in &outputs {
+            rendered(&mut h.state, o, true, false);
+            assert!(h.state.power.sleep_delay.is_some(), "{} is only queued", o.name());
+            presented(&mut h.state, o);
+        }
+        assert!(h.state.power.sleep_delay.is_none());
     }
 
     #[test]
