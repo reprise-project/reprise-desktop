@@ -1,7 +1,11 @@
 //! scripts/i18n-check holds the logic.
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use fluent_bundle::{FluentBundle, FluentResource};
+use reprisekit::i18n::{Catalog, Value};
 
 #[test]
 fn every_string_id_is_in_english_and_every_english_id_is_used() {
@@ -38,27 +42,66 @@ fn a_translation_using_a_variable_its_english_message_lacks_fails_the_check() {
     );
 }
 
-#[test]
-fn every_english_ftl_parses_without_errors() {
-    fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            if path.is_dir() && name != "target" && name != "tmp" && name != ".git" {
-                walk(&path, out);
-            } else if name == "en.ftl" && path.parent().is_some_and(|p| p.ends_with("locale")) {
-                out.push(path);
-            }
+fn ftl_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        if path.is_dir() && name != "target" && name != "tmp" && name != ".git" {
+            ftl_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "ftl") {
+            out.push(path);
         }
     }
+}
+
+#[test]
+fn every_english_ftl_parses_without_errors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    walk(&root.join("crates"), &mut files);
+    ftl_files(&root.join("crates"), &mut files);
+    files.retain(|f| f.ends_with("locale/en.ftl"));
     assert!(!files.is_empty(), "no en.ftl found under crates/");
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
-        if let Err((_, errors)) = fluent_bundle::FluentResource::try_new(text) {
+        if let Err((_, errors)) = FluentResource::try_new(text) {
             panic!("{}: {errors:?}", file.display());
         }
     }
+}
+
+#[test]
+fn every_string_reads_as_in_its_file_parsed_whole() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (mut files, mut compared) = (Vec::new(), 0);
+    ftl_files(&root, &mut files);
+    for file in files {
+        let text: &str = std::fs::read_to_string(&file).unwrap().leak();
+        let catalog = Catalog::english(text);
+        let resource = FluentResource::try_new(text.into()).unwrap_or_else(|(r, _)| r);
+        let mut whole = FluentBundle::new(vec!["en".parse().unwrap()]);
+        whole.set_use_isolating(false);
+        whole.add_builtins().unwrap();
+        let _ = whole.add_resource(resource);
+        let variables: BTreeSet<&str> = (text.split('$').skip(1))
+            .filter_map(|s| s.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next())
+            .collect();
+        let keys: BTreeSet<&str> =
+            (text.split('[').skip(1)).filter_map(|s| s.split(']').next()).map(str::trim).collect();
+        let numbers = [0, 1, 2, 5].map(Value::from);
+        for value in numbers.into_iter().chain(keys.into_iter().map(Value::from)) {
+            let args: Vec<_> = variables.iter().map(|v| (*v, value.clone())).collect();
+            let fluent_args = args.iter().cloned().collect();
+            for id in text.lines().filter_map(|l| l.split('=').next()) {
+                let id = id.trim_end();
+                let Some(pattern) = whole.get_message(id).and_then(|m| m.value()) else {
+                    continue;
+                };
+                let want = whole.format_pattern(pattern, Some(&fluent_args), &mut Vec::new());
+                let got = catalog.tr_args(id, &args);
+                assert_eq!(got, want, "{}: {id} at {value:?}", file.display());
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 10_000, "the files are read: {compared}");
 }

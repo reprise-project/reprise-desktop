@@ -16,7 +16,7 @@ See [docs/install.md](docs/install.md) for requirements and how to build and run
 
 `cargo nextest` ([cargo-nextest](https://nexte.st) 0.9.149+) reads `.config/nextest.toml` and runs each test in its own process. `scripts/pin-env cargo test --workspace` runs the same tests without it.
 
-Run `scripts/pin-env scripts/affected-tests [BASE]` (default `origin/main`) to test only changed crates, their dependents and whole-tree checks.
+Run `scripts/pin-env scripts/affected-tests [BASE]` (default `origin/main`) to test only the changed crates, the crates that depend on them or read their files, and the whole-tree checks. It finds such reads by the `..` in their path, so write a path out of your own crate with `..`, and put a test that reads the whole tree in `tests/`, where it runs alone.
 
 CI runs these checks as a non-root user in an Arch image from `.github/ci-image/`. Run tests as a normal user too, because root bypasses read-only directory checks. If you edit `.github/ci-image/` or `.github/pacman.sh`, update the image tag in the workflows using `.github/ci-image/tag.sh`.
 

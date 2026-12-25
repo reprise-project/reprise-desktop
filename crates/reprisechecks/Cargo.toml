@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "No code: the tests that read the whole tree (licence citations, packaging invariants, desktop file ids, inline pin hashes), in a crate without a binary."
+description = "No code: the tests that read the whole tree (licence citations, packaging invariants, desktop file ids, inline pin hashes) or run its scripts, in a crate without a binary."
 
 [lints]
 workspace = true

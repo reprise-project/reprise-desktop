@@ -45,9 +45,9 @@ const FIXTURE: &str = "crates/reprisebus/tests/fixtures/icons/reprise-fixture";
 /// one reprisebus was compiled in.
 fn fixture() -> Option<PathBuf> {
     let running = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
-    let compiled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    (running.iter().flat_map(|d| d.ancestors()))
-        .chain([compiled.as_path()])
+    let compiled = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    (running.iter().chain([&compiled]))
+        .flat_map(|d| d.ancestors())
         .map(|d| d.join(FIXTURE))
         .find(|d| d.is_dir())
 }
