@@ -204,15 +204,7 @@ fn quit_under(e: &zbus::Error, running: impl Fn() -> bool) -> bool {
 
 impl Helper for Bus {
     fn installed(&self) -> bool {
-        let Ok(conn) = self.conn() else {
-            return false;
-        };
-        let Ok(dbus) = reprisebus::wait(zbus::fdo::DBusProxy::new(&conn)) else {
-            return false;
-        };
-        let has = |names: Vec<zbus::names::OwnedBusName>| names.iter().any(|n| n.as_str() == DEST);
-        reprisebus::wait(dbus.list_activatable_names()).is_ok_and(has)
-            || reprisebus::wait(dbus.list_names()).is_ok_and(has)
+        self.conn().is_ok_and(|conn| reprisebus::wait(reprisebus::startable(&conn, DEST)))
     }
 
     fn call(&self, call: &Call) -> Result<()> {

@@ -81,15 +81,7 @@ pub fn search(
 
 /// Whether the indexer runs now or the bus can start it: its package is installed.
 pub async fn installed(conn: &Connection) -> bool {
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
-        return false;
-    };
-    let name = zbus::names::BusName::try_from(NAME).expect("a valid bus name");
-    if dbus.name_has_owner(name).await.unwrap_or(false) {
-        return true;
-    }
-    (dbus.list_activatable_names().await)
-        .is_ok_and(|names| names.iter().any(|n| n.as_str() == NAME))
+    crate::startable(conn, NAME).await
 }
 
 async fn call(
