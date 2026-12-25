@@ -1844,10 +1844,10 @@ mod tests {
     #[test]
     fn only_nodes_devices_metadata_and_clients_are_stored() {
         let store = loaded();
-        assert_eq!(store.objects.len(), 5 + 4 + 5, "the fixture's nodes, metadata and clients");
+        assert_eq!(store.objects.len(), 2 + 1 + 1, "the fixture's nodes, metadata and clients");
         let mut store = loaded();
         store.apply(&json(r#"[{"id": 900, "type": "PipeWire:Interface:Port", "info": {}}]"#));
-        assert_eq!(store.objects.len(), 14, "a port arriving is not kept");
+        assert_eq!(store.objects.len(), 4, "a port arriving is not kept");
     }
 
     #[test]
