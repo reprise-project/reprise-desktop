@@ -71,7 +71,7 @@ impl TaskMgr {
                 }
                 (None, Some(row)) => {
                     let parent = (snap.procs.iter()).find(|p| p.pid == row.ppid);
-                    s.follow_row(row, parent);
+                    s.show_row(row, parent);
                 }
                 (None, None) if snap.procs.is_empty() => {}
                 (Some(None), _) | (None, None) => {

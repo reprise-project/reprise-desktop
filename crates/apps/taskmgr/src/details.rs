@@ -89,7 +89,6 @@ pub struct Sheet {
     had_memory: bool,
     /// Once set, a reading of an exited process keeps the values shown.
     had_reading: bool,
-    exited: bool,
     /// Opened by its link.
     parent: Option<Key>,
     /// At the last reading, for the rates.
@@ -111,7 +110,6 @@ impl Sheet {
             ended: false,
             had_memory: false,
             had_reading: false,
-            exited: false,
             parent: None,
             io: None,
             lists: lists::Lists::new(),
@@ -162,16 +160,6 @@ impl Sheet {
         p.set_text("gpu_mem", &gpu_mem.unwrap_or_default());
     }
 
-    /// For a sample that brought no reading; an exited process updates only its CPU, as in
-    /// [`Self::update`].
-    pub fn follow_row(&mut self, row: &ProcRow, parent: Option<&ProcRow>) {
-        if self.exited {
-            self.page(Tab::Performance).set_text("cpu", &percent(row.cpu));
-        } else {
-            self.show_row(row, parent);
-        }
-    }
-
     /// A process that has exited updates only its State, Run time and CPU, past a first reading.
     pub fn update(
         &mut self,
@@ -183,7 +171,6 @@ impl Sheet {
         let memory = r.status.rss.is_some();
         let exited = matches!(r.state, 'Z' | 'X') || (self.had_memory && !memory);
         self.had_memory |= memory;
-        self.exited = exited;
         let first = !std::mem::replace(&mut self.had_reading, true);
         if !exited || first {
             if let Some(row) = row {
