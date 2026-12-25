@@ -758,15 +758,10 @@ impl SettingsApp {
         let a = Area::shown(&self.sheet, shown);
         let offset = self.sheet.page_offset();
         let src = registry::Sources {
-            icon_themes: &[],
-            gtk_themes: &[],
-            qt_tools: false,
-            cursor_themes: &[],
-            sound_themes: &[],
+            themes: &homeread::Themes::default(),
             layouts: &[],
             models: &[],
             system_layout: &self.system_layout,
-            heads: &[],
             smooth_w: self.smooth_w,
         };
         for p in Page::all() {
@@ -934,15 +929,10 @@ impl SettingsApp {
         let mut sheet = registry::sheet(
             &loaded,
             &registry::Sources {
-                icon_themes: &themes.icons,
-                gtk_themes: &themes.gtk,
-                qt_tools: themes.qt_tools,
-                cursor_themes: &themes.cursors,
-                sound_themes: &themes.sounds,
+                themes: &themes,
                 layouts: &xkb,
                 models: &models,
                 system_layout: &system_layout,
-                heads: &[],
                 smooth_w: pages::SMOOTH_W,
             },
         );

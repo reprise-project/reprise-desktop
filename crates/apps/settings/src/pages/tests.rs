@@ -3,9 +3,10 @@ use super::desktop::{
     DESKTOP_NAMES, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, search_note,
 };
 use super::*;
+use crate::homeread::Themes;
 use crate::model::{FIELDS, Settings, Shortcut};
 use crate::registry::Page;
-use crate::{appearancepage, backgroundpage, notifypage, registry};
+use crate::{appearancepage, backgroundpage, displaypage, notifypage, registry};
 use reprisefs::autostart::Entry;
 use reprisefs::xkb::Layout;
 use reprisekit::controls::propsheet;
@@ -31,21 +32,29 @@ fn read_all(sheet: &PropSheet, s: &mut Settings) {
 
 /// The sheet for `s`, its Display page showing a built-in panel.
 fn with(s: &Settings) -> PropSheet {
-    registry::sheet(
+    let themes = Themes {
+        icons: icon_themes(),
+        gtk: gtk_themes(),
+        qt_tools: true,
+        cursors: cursor_themes(),
+        sounds: sound_themes(),
+        ..Themes::default()
+    };
+    let mut sheet = registry::sheet(
         s,
         &registry::Sources {
-            icon_themes: &icon_themes(),
-            gtk_themes: &gtk_themes(),
-            qt_tools: true,
-            cursor_themes: &cursor_themes(),
-            sound_themes: &sound_themes(),
+            themes: &themes,
             layouts: &reg(),
             models: &models(),
             system_layout: &system_layout(None, None),
-            heads: &[crate::displaypage::test_head("eDP-1")],
             smooth_w: SMOOTH_W,
         },
-    )
+    );
+    let panel = displaypage::Display::with_heads(vec![displaypage::test_head("eDP-1")]);
+    let i = Page::Display.index();
+    sheet.set_page(i, displaypage::page(&panel, Area::MIN));
+    write_form(&mut sheet.pages[i], s);
+    sheet
 }
 
 #[test]
@@ -596,15 +605,10 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
     let src = registry::Sources {
-        icon_themes: &[],
-        gtk_themes: &[],
-        qt_tools: false,
-        cursor_themes: &[],
-        sound_themes: &[],
+        themes: &Themes::default(),
         layouts: &[],
         models: &[],
         system_layout: &system_layout(None, None),
-        heads: &[],
         smooth_w: SMOOTH_W,
     };
     let notes = [
@@ -662,15 +666,10 @@ fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<Strin
 /// For the pages with a key note alone: Search, Screen Capture and Magnifier.
 fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
     let src = registry::Sources {
-        icon_themes: &[],
-        gtk_themes: &[],
-        qt_tools: false,
-        cursor_themes: &[],
-        sound_themes: &[],
+        themes: &Themes::default(),
         layouts: &[],
         models: &[],
         system_layout: &system_layout(None, None),
-        heads: &[],
         smooth_w: SMOOTH_W,
     };
     let mut form = match p {
