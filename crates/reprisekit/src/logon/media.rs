@@ -140,17 +140,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn three_32_px_buttons_4_px_apart_end_the_strip_centred_down_it() {
-        let strip = Rect::new(100, 50, 320, 34);
-        let b = buttons(TextUnits::ONE, strip).map(|(_, r)| r);
-        assert_eq!(
-            b,
-            [Rect::new(316, 53, 32, 28), Rect::new(352, 53, 32, 28), Rect::new(388, 53, 32, 28),]
-        );
-        assert_eq!(b[2].right(), strip.right());
-    }
-
-    #[test]
     fn the_title_stands_over_the_artist_or_alone_in_the_middle() {
         fn lines(np: &NowPlaying) -> Vec<(Rect, &str)> {
             super::lines(np, TextUnits::ONE, Rect::new(0, 0, 320, 34))

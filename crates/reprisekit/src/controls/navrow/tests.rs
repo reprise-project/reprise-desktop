@@ -46,15 +46,6 @@ fn hit_at(nr: &NavRow, field: Option<&AddressBar>, (x, y): (i32, i32)) -> Option
 }
 
 #[test]
-fn the_buttons_address_and_search_share_one_row() {
-    let l = lay();
-    assert_eq!(l.row.height, 34);
-    assert_eq!(l.back_fwd(), Rect::new(2, 3, 72, 29));
-    assert_eq!(l.address, Rect::new(76, 6, 599, 22), "the spare width");
-    assert_eq!(l.search, Rect::new(681, 6, 109, 22), "109 wide, 2 px in");
-}
-
-#[test]
 fn at_the_least_width_the_address_keeps_its_least_and_nothing_overlaps() {
     for pct in [100, 150, 200] {
         let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();

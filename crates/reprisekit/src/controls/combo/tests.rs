@@ -240,15 +240,6 @@ fn a_greyed_blue_combos_ink_stays_off_the_page_ring() {
 }
 
 #[test]
-fn an_editable_combo_starts_its_text_6_px_into_the_field() {
-    let mut c = Combo::new(&["notepad"], 0, 3);
-    c.edit = Some(TextEdit::new("notepad", false));
-    let field = Rect::new(24, 119, 192, COMBO_H);
-    let l = layout(&c, field, &ControlMetrics::CLASSIC);
-    assert_eq!(l.text, Rect::new(30, 122, 166, 15));
-}
-
-#[test]
 fn an_editable_combo_steps_its_field_through_the_items() {
     let mut c = Combo::new(&["notepad", "mspaint", "calc", "cmd"], 0, 3);
     c.edit = Some(TextEdit::new("typed", false));

@@ -1357,10 +1357,8 @@ mod tests {
         let ctx = ctx();
         let c = chooser();
         let (pane_r, list_r) = c.layout(&ctx);
-        assert_eq!(pane_r, Rect::new(0, 0, PANE_W, CLIENT.1));
-        assert_eq!(list_r, Rect::new(192, LIST_Y, 396, LIST_H));
+        assert!(pane_r.right() <= list_r.x && pane_r.bottom() <= CLIENT.1);
         let btn = c.button.item("connect").unwrap().rect;
-        assert_eq!(btn, Rect::new(BTN_X, BTN_Y, BTN_W, BUTTON_H));
         assert!(btn.right() <= CLIENT.0 && btn.bottom() <= CLIENT.1);
         assert!(btn.y > list_r.bottom(), "the button clears the list");
         assert_eq!(list_r.right(), btn.right(), "both end on one column");

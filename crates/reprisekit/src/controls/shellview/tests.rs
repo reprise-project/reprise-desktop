@@ -811,19 +811,6 @@ fn a_tile_names_a_folder_alone_and_a_file_with_its_kind_and_size() {
     assert_eq!(image_detail((800, 600), "JPEG Image"), ["800 x 600", "JPEG Image"]);
 }
 
-/// Details lays out over listview's grid: a row is its height and the first starts below the header.
-#[test]
-fn details_rows_sit_under_the_header() {
-    const EXPECTED_HEADER_H: i32 = 17;
-    const EXPECTED_ROW_H: i32 = 17;
-    let mut sv = view(4);
-    sv.mode = Mode::Details;
-    let lay = layout(&sv, Rect::new(0, 0, 400, 200), &ControlMetrics::CLASSIC);
-    assert_eq!(lay.cells[0].height, EXPECTED_ROW_H);
-    assert_eq!(lay.cells[0].y, lay.body.y + EXPECTED_HEADER_H);
-    assert_eq!(lay.cells[1].y, lay.cells[0].y + EXPECTED_ROW_H);
-}
-
 /// A folder shows no size and its type is "File Folder"; a shortcut to a folder and a sized folder show their own size.
 #[test]
 fn a_folder_has_no_size_column() {

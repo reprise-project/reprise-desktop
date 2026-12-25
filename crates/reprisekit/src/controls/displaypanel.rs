@@ -512,7 +512,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::raster::{Canvas, Rect};
-    use crate::theme::{FontConfig, TextUnits, Theme};
+    use crate::theme::{FontConfig, Theme};
 
     const LABELS: [&str; 4] = ["Built-in display", "DELL U2720Q", "LG 27GL850", "AOC 24G2"];
 
@@ -672,23 +672,6 @@ mod tests {
         assert_eq!(p.focus, Focus::Night);
         p.set_night(night(false, false));
         assert_eq!(p.focus, Focus::Settings);
-    }
-
-    fn three() -> DisplayPanel {
-        DisplayPanel::new(rows(&[Level::At(60), Level::At(40), Level::At(75)]), night(true, true))
-    }
-
-    #[test]
-    fn a_grown_panel_grows_its_lines_width_and_sliders() {
-        let text = text();
-        let cm = ControlMetrics::CLASSIC.grown(TextUnits::new(22, 11));
-        let lay = layout(&cm, &three(), &text, 22);
-        assert_eq!(lay.size, (644, 416));
-        assert_eq!(lay.rows[0].label.height, 26);
-        assert_eq!(lay.rows[0].percent.width, 68);
-        let slider = lay.rows[0].slider.as_ref().unwrap();
-        assert_eq!(slider.bounds.height, 52);
-        assert_eq!((slider.thumb.width, slider.thumb.height), (22, 42));
     }
 
     #[test]

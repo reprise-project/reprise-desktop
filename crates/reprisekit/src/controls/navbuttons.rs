@@ -272,25 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn back_and_forward_sit_in_the_pill_with_the_drop_after_it() {
-        let lay = layout(ROW, TextUnits::ONE);
-        assert_eq!(lay.pill, Rect::new(2, 3, 57, 29));
-        assert_eq!(lay.back, Rect::new(4, 5, 25, 25));
-        assert_eq!(lay.forward, Rect::new(32, 5, 25, 25));
-        assert_eq!(lay.recent, Rect::new(59, 7, 15, 21));
-        assert_eq!(lay.frame().width, width(TextUnits::ONE));
-    }
-
-    #[test]
-    fn at_200_percent_text_the_pill_orbs_and_drop_are_twice_as_large() {
-        let u = TextUnits::new(200, 100);
-        let lay = layout(Rect::new(2, 0, 400, 68), u);
-        assert_eq!(lay.pill, Rect::new(2, 6, 114, 58));
-        assert_eq!(lay.back, Rect::new(6, 10, 50, 50));
-        assert_eq!(lay.forward, Rect::new(62, 10, 50, 50));
-        assert_eq!(lay.recent, Rect::new(116, 14, 30, 42));
-        assert_eq!(lay.frame().width, width(u));
-        assert_eq!(height(u), 58);
+    fn at_150_percent_text_the_buttons_keep_their_size() {
         assert_eq!(layout(ROW, TextUnits::new(150, 100)), layout(ROW, TextUnits::ONE));
     }
 

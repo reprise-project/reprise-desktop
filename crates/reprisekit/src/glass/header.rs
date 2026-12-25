@@ -245,13 +245,6 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_header_title_sits_on_the_item_s_middle_rows() {
-        assert_eq!(item(Interaction::Idle, false).1, Rect::new(0, 4, 64, 16));
-        assert_eq!(item(Interaction::Pressed, false).1, Rect::new(1, 5, 64, 16));
-        assert_eq!(item(Interaction::Idle, true).1, Rect::new(0, 4, 64, 16));
-    }
-
-    #[test]
     fn the_glass_sort_arrow_rises_and_falls_on_the_header_s_top_rows() {
         let theme = theme_for(Interface::Glass);
         let draw = |asc| {

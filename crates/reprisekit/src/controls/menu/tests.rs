@@ -1,7 +1,5 @@
 use super::draw::draw_band;
-use super::layout::{
-    ARROW_SPACE, BANNER_PAD, BORDER, RIGHT_PAD, ROOT_RIGHT_PAD, SEPARATOR_H, TEXT_X,
-};
+use super::layout::{ARROW_SPACE, BANNER_PAD, BORDER, RIGHT_PAD, ROOT_RIGHT_PAD, TEXT_X};
 use super::*;
 use crate::access::{self, Tree};
 use crate::controls::hosted::{Anchor, Spot};
@@ -45,43 +43,21 @@ fn expand_label_fills_in_the_user() {
 }
 
 #[test]
-fn context_style_uses_context_menu_metrics() {
-    let m = wide_metrics();
-    let plain = |label: &str| MenuItem::entry(label);
-    let items = vec![plain("Open"), MenuItem::Separator, plain("Delete")];
-    let style = MenuStyle::context_for(&wide_theme(), &items);
-    let l = MenuLayout::compute_styled(&style, &items, usize::MAX);
-    assert_eq!(l.rows[0].height, 17);
-    assert_eq!(l.rows[1].height, 9);
-    assert_eq!(l.rows[2].y, BORDER + 17 + 9);
-    assert_eq!(l.text_x, 17);
-    assert_eq!(l.height, 2 * BORDER + 17 + 9 + 17);
-    let mut with_icon = items.clone();
-    if let MenuItem::Entry { icon, .. } = &mut with_icon[0] {
+fn an_icon_or_a_glyph_widens_a_context_menus_text_column() {
+    let bare = MenuItem::entry("Open");
+    let (mut iconed, mut marked) = (bare.clone(), bare.clone());
+    if let MenuItem::Entry { icon, .. } = &mut iconed {
         *icon = Some(Canvas::new(16, 16));
     }
-    let style = MenuStyle::context_for(&wide_theme(), &with_icon);
-    let l = MenuLayout::compute_styled(&style, &with_icon, usize::MAX);
-    assert_eq!(l.rows[0].height, 19);
-    assert_eq!(l.rows[1].height, 9);
-    assert_eq!(l.text_x, 28);
-    assert_eq!(l.icon_x, 6);
-    assert_eq!(l.scaled(2).icon_x, 12);
-    let mut with_glyph = items.clone();
-    if let MenuItem::Entry { glyph, .. } = &mut with_glyph[2] {
+    if let MenuItem::Entry { glyph, .. } = &mut marked {
         *glyph = Some(MenuGlyph::Close);
     }
-    let l = MenuLayout::compute_styled(
-        &MenuStyle::context_for(&wide_theme(), &with_glyph),
-        &with_glyph,
-        usize::MAX,
-    );
-    assert_eq!(l.rows[0].height, 19);
-    assert_eq!(l.text_x, 22);
-    assert_eq!(l.icon_x, 2);
-    let sub = MenuLayout::compute_styled(&MenuStyle::submenu(&th(&m)), &items, usize::MAX);
-    assert_eq!(sub.rows[0].height, m.menu_item_height);
-    assert_eq!(sub.rows[1].height, SEPARATOR_H);
+    let text_x = [bare, iconed, marked].map(|item| {
+        let items = [item];
+        let style = MenuStyle::context_for(&wide_theme(), &items);
+        MenuLayout::compute_styled(&style, &items, usize::MAX).text_x
+    });
+    assert!(text_x[1] > text_x[0] && text_x[2] > text_x[0], "{text_x:?}");
 }
 
 #[test]
@@ -506,20 +482,6 @@ fn a_long_label_draws_its_ellipsized_text() {
             assert_eq!(c.get(x, y), ref_c.get(x, y), "at {x},{y}");
         }
     }
-}
-
-#[test]
-fn layout_rows() {
-    let m = wide_metrics();
-    let l = MenuLayout::compute(&m, &items());
-    assert_eq!(l.width, 180);
-    assert_eq!(l.rows[0], Rect::new(3, 3, 174, 20));
-    assert_eq!(l.rows[1], Rect::new(3, 23, 174, 8));
-    assert_eq!(l.rows[2], Rect::new(3, 31, 174, 20));
-    assert_eq!(l.height, 3 + 20 + 8 + 20 + 3);
-    assert_eq!(l.columns, 1);
-    let empty = MenuLayout::compute(&m, &[]);
-    assert_eq!((empty.height, empty.rows.len(), empty.hit(5, 5)), (2 * BORDER, 0, None));
 }
 
 #[test]

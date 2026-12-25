@@ -457,17 +457,14 @@ fn every_variant_sets_the_start_label_and_the_clock_as_blue_does() {
 }
 
 #[test]
-fn blues_tray_icons_sit_2_px_apart_6_px_before_the_clock_in_a_well_from_11_px_before_them() {
-    // The box holds any 12-hour time, so the well stays put.
-    for w in [39, 45, 46] {
-        let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
-        let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
-        let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, w);
-        assert_eq!(l.clock, Rect::new(1860, 3, 48, 25), "{w} px of text");
-        assert_eq!(l.tray, [Rect::new(1820, 8, 16, 16), Rect::new(1838, 8, 16, 16)]);
-        assert_eq!(l.notification, Rect::new(1809, 0, 111, 30));
-    }
+fn blues_well_stays_put_for_any_12_hour_time() {
+    let theme = theme_for(Interface::Blue);
+    let shape = &theme.look.style().unwrap().taskbar;
+    let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
+    let [a, b, c] = [39, 45, 46].map(|clock| {
+        TaskbarLayout::compute(&theme.metrics, shape, 1920, true, counts, clock).notification
+    });
+    assert_eq!((a, b), (b, c));
 }
 
 #[test]

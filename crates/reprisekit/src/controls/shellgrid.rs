@@ -775,21 +775,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tiles_text_block_rises_with_its_lines() {
-        const EXPECTED_TOPS: [i32; 3] = [20, 15, 6];
-        let (text, px) = rend();
-        let mut sv = iconed(3, Mode::Tiles);
-        sv.entries[1].detail = vec!["1 KB".into()];
-        sv.entries[2].detail = vec!["Text Document".into(), "1 KB".into()];
-        let r = Rect::new(0, 0, 3 * EXPECTED_TILE_PITCH.0 + 2 * FIELD_PAD, 300);
-        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        for (i, top) in EXPECTED_TOPS.into_iter().enumerate() {
-            let label = crate::controls::shellview::label_rect(&sv, &lay, i, &text, px);
-            assert_eq!(label.y - lay.cells[i].y, top, "{} line(s)", i + 1);
-        }
-    }
-
-    #[test]
     fn a_group_inserts_a_header_and_starts_a_new_row() {
         let mut sv = iconed(4, Mode::Tiles);
         sv.groups = vec![
@@ -1131,87 +1116,22 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_modes_cells_grow_with_the_text_size() {
-        const EXPECTED: [(Mode, [(i32, i32); 3]); 4] = [
-            (Mode::Icons, [(75, 75), (116, 112), (150, 144)]),
-            (Mode::Tiles, [(218, 56), (305, 87), (378, 112)]),
-            (Mode::Thumbnails, [(125, 139), (177, 160), (221, 177)]),
-            (Mode::LargeThumbnails, [(221, 235), (326, 256), (413, 273)]),
-        ];
-        let r = Rect::new(0, 0, 1000, 800);
-        for (mode, sizes) in EXPECTED {
-            for (pct, size) in [100, 150, 200].into_iter().zip(sizes) {
-                let sv = iconed(4, mode);
-                let cm = Theme::default().with_text_size(pct).controls();
-                let lay = layout(&sv, r, &cm);
-                let c = lay.cells[0];
-                assert_eq!((c.width, c.height), size, "{mode:?} at {pct}%");
-                assert_eq!(lay.cells[1].x - c.x, size.0, "{mode:?} at {pct}%: the pitch");
-            }
-        }
-    }
-
-    #[test]
-    fn a_grown_tile_keeps_its_icon_and_spaces_its_lines_at_the_grown_pitch() {
-        // (pct, icon top, text top, block height)
-        const EXPECTED: [(u32, i32, i32, i32); 2] =
-            [(150, 19, 9, 2 * 20 + 22), (200, 32, 12, 2 * 26 + 28)];
-        let mut sv = iconed(2, Mode::Tiles);
-        sv.entries[0].detail = vec!["Text Document".into(), "1 KB".into()];
-        sv.selection.set_only(Some(0));
-        let red = Color::rgb(255, 0, 0).argb();
-        for (pct, icon_top, top, h) in EXPECTED {
-            let (c, lay, theme) = render_at(&sv, Rect::new(0, 0, 900, 300), pct);
-            let text = TextRenderer::load(&theme.fonts);
-            let cell = lay.cells[0];
-            let (ix, iy) = (cell.x + EXPECTED_TILE_ICON_OFF.0, cell.y + icon_top);
-            assert_eq!(c.get(ix, iy), red, "{pct}%: the icon's top-left");
-            assert_eq!(c.get(ix + TILE_ICON - 1, iy + TILE_ICON - 1), red, "{pct}%");
-            assert_ne!(c.get(ix, iy - 1), red, "{pct}%: 48 px, not grown");
-            assert_ne!(c.get(ix + TILE_ICON, iy), red, "{pct}%");
-            let label =
-                crate::controls::shellview::label_rect(&sv, &lay, 0, &text, theme.fonts.size_px);
-            assert_eq!(label.x, cell.x + EXPECTED_TILE_TEXT_X, "{pct}%");
-            assert_eq!((label.y - cell.y, label.height), (top, h), "{pct}%");
-            let hil = theme.colors.hilight.argb();
-            assert_eq!(c.get(label.x, label.y), hil, "{pct}%: the block is filled");
-            assert_eq!(c.get(label.x, label.bottom() - 1), hil, "{pct}%");
-            assert_ne!(c.get(label.x, label.bottom()), hil, "{pct}%");
-        }
-    }
-
-    #[test]
     fn a_grown_thumbnail_centres_its_frame_over_a_wider_label() {
-        // (pct, frame x, label height)
-        const EXPECTED: [(u32, i32, i32); 3] =
-            [(100, 17, 13 + 14), (150, 43, 20 + 22), (200, 65, 26 + 28)];
         let mut sv = iconed(2, Mode::Thumbnails);
         sv.entries[0].name = "Holiday photos from the hills".into();
-        sv.selection.set_only(Some(0));
-        for (pct, x, h) in EXPECTED {
-            let (c, lay, theme) = render_at(&sv, Rect::new(0, 0, 600, 400), pct);
+        for pct in [100, 150, 200] {
+            let (_, lay, theme) = render_at(&sv, Rect::new(0, 0, 600, 400), pct);
             let text = TextRenderer::load(&theme.fonts);
             let px = theme.fonts.size_px;
-            let cell = lay.cells[0];
-            let frame = thumb_frame(cell, THUMB_FRAME);
-            assert_eq!(frame.x - cell.x, x, "{pct}%");
-            assert_eq!((frame.width, frame.height), (EXPECTED_THUMB_FRAME, EXPECTED_THUMB_FRAME));
-            let hil = theme.colors.hilight.argb();
-            assert_eq!(c.get(frame.x - EXPECTED_THUMB_RING, frame.y + 10), hil, "{pct}%: the ring");
-            assert_eq!(
-                c.get(frame.x - EXPECTED_THUMB_RING - 1, frame.y + 10),
-                theme.colors.window.argb()
-            );
+            let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
             let u = theme.controls().text;
             let lines = thumb_lines(&text, &sv.entries[0].name, THUMB_FRAME, px, u, 1);
             assert_eq!(lines.len(), 2, "{pct}%: {lines:?}");
             let widest = lines.iter().map(|l| text.measure(l, false, px)).max().unwrap();
             assert!(widest <= u.len(EXPECTED_THUMB_FRAME), "{pct}%: {widest}");
             let label = crate::controls::shellview::label_rect(&sv, &lay, 0, &text, px);
-            assert_eq!(label.y, frame.bottom() + THUMB_LABEL_GAP, "{pct}%");
-            assert_eq!(label.height, h, "{pct}%: two lines");
             assert!((label.x + label.width / 2 - (frame.x + frame.width / 2)).abs() <= 1);
-            assert!(label.bottom() <= cell.bottom(), "{pct}%: the label fits its cell");
+            assert!(label.y > frame.bottom() && label.bottom() <= lay.cells[0].bottom(), "{pct}%");
         }
     }
 

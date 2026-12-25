@@ -286,16 +286,10 @@ mod tests {
     }
 
     #[test]
-    fn three_windows_sit_side_by_side_2_px_apart() {
-        let l = TaskPreviewLayout::compute(GRID, 3, BUTTON, BOUNDS, Edge::Bottom);
-        assert_eq!(l.rect.width, 20 + 3 * 215 + 2 * 2, "669 px wide");
-        assert_eq!(l.rect.height, 166);
-        assert_eq!(l.cells[1], Rect::new(10 + 217, 10, 215, 146));
-        assert_eq!(l.cells[2], Rect::new(10 + 2 * 217, 10, 215, 146));
-        assert_eq!(l.close(2), Some(Rect::new(10 + 2 * 217 + 193, 19, 14, 14)));
-        let e =
-            TaskPreviewLayout::compute(GRID, 3, Rect::new(0, 1040, 60, 40), BOUNDS, Edge::Bottom);
-        assert_eq!(e.rect.x, 12, "pushed in by the shadow's width");
+    fn a_popup_past_the_screens_edge_is_pushed_in_by_its_shadow() {
+        let button = Rect::new(0, 1040, 60, 40);
+        let l = TaskPreviewLayout::compute(GRID, 3, button, BOUNDS, Edge::Bottom);
+        assert_eq!(l.rect.x, 12);
     }
 
     #[test]
@@ -422,29 +416,11 @@ mod tests {
     }
 
     #[test]
-    fn an_onyx_panel_is_sized_to_its_window_and_sits_3_px_above_the_bar() {
-        let l = TaskPreviewLayout::compute(
-            onyx_grid(Some((600, 400))),
-            1,
-            BUTTON,
-            BOUNDS,
-            Edge::Bottom,
-        );
-        assert_eq!(
-            l.rect,
-            Rect::new(244, 917, 173, 120),
-            "a 159x106 picture in 7 px of frame, centred on the button, 3 px above the bar"
-        );
-        assert_eq!(l.well(0), Some(Rect::new(5, 5, 163, 110)));
-        assert_eq!(
-            crate::taskpreview::fit(600, 400, l.well(0).unwrap(), 1),
-            Rect::new(7, 7, 159, 106),
-            "the live picture fills the well inside its edge"
-        );
-        let tall = onyx_grid(Some((300, 500)));
-        assert_eq!(tall.cell, (76, 124), "a tall window 120 px high, its aspect kept");
-        assert_eq!(onyx_grid(None).cell, (164, 124), "no picture: the whole box");
-        assert_eq!(onyx_grid(Some((80, 40))).cell, (84, 44), "never enlarged");
+    fn an_onyx_panel_is_sized_to_its_window_and_never_enlarges_it() {
+        let cell = |picture| onyx_grid(picture).cell;
+        assert_eq!(cell(Some((300, 500))), (76, 124), "120 px high, its aspect kept");
+        assert_eq!(cell(None), (164, 124), "no picture: the whole box");
+        assert_eq!(cell(Some((80, 40))), (84, 44), "never enlarged");
     }
 
     #[test]

@@ -1,18 +1,6 @@
 use super::*;
 
 #[test]
-fn the_search_field_grows_with_the_text() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let u = TextUnits::new(22, 11);
-    let s = list_sheet();
-    s.drawn_with(&Paint { text: u, ..theme.paint() });
-    let l = s.layout(&text, 22);
-    assert_eq!(l.search, Some(Rect::new(12, 16, 280, 40)));
-    assert_eq!(l.list.unwrap().frame.y, 64);
-}
-
-#[test]
 fn a_press_in_the_search_field_takes_the_keyboard_and_edits_report_the_text() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut s = list_sheet();

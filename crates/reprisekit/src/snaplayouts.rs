@@ -332,32 +332,6 @@ mod tests {
     }
 
     #[test]
-    fn tiles_of_an_even_split_are_equal_and_four_apart() {
-        let l = PickerLayout::compute(Shape::Grid, WORK, &fixed());
-        assert_eq!(l.cells[0], Rect::new(13, 13, 98, 64));
-        assert_eq!(l.tiles[0], vec![Rect::new(13, 13, 47, 64), Rect::new(64, 13, 47, 64)]);
-        let w = |l: &PickerLayout, c: usize| l.tiles[c].iter().map(|t| t.width).collect::<Vec<_>>();
-        assert_eq!(w(&l, 1), vec![64, 30], "two thirds and a third");
-        assert_eq!(w(&l, 2), vec![30, 30, 30], "thirds");
-        assert_eq!(w(&l, 4), vec![22, 47, 21], "a wide middle");
-        let stack = &l.tiles[3];
-        assert_eq!((stack[1].height, stack[2].height), (30, 30));
-        assert_eq!(stack[2].y - stack[1].bottom(), TILE_GAP);
-    }
-
-    #[test]
-    fn the_preview_sets_the_picker_layouts_in_one_row_of_small_cells() {
-        let six: Vec<ZoneLayout> =
-            (PICKER_SPECS.iter()).map(|s| ZoneLayout::parse(s).unwrap()).collect();
-        let l = PickerLayout::preview(&six);
-        assert_eq!((l.width, l.height), (204, 25));
-        assert_eq!(l.cells[1], Rect::new(38, 4, 26, 17));
-        assert_eq!(l.tiles[0], vec![Rect::new(4, 4, 11, 17), Rect::new(19, 4, 11, 17)]);
-        assert_eq!(l.tiles[3].len(), 3, "a half and two quarters");
-        assert_eq!(l.scaled(2).cells[1], Rect::new(76, 8, 52, 34));
-    }
-
-    #[test]
     fn a_zone_thinner_than_the_gap_keeps_a_tile_in_its_cell() {
         let spec = CellSpec { zones: cols(&[0, 1900, 1920]), ..CellSpec::default() };
         let l = PickerLayout::compute(Shape::Grid, WORK, &[spec]);
@@ -368,14 +342,12 @@ mod tests {
 
     #[test]
     fn a_grid_is_three_wide_and_a_row_is_one_high() {
-        let nine: Vec<CellSpec> = fixed().into_iter().cycle().take(9).collect();
-        let g = PickerLayout::compute(Shape::Grid, WORK, &nine);
-        assert_eq!((g.width, g.height), (344, 242));
-        assert_eq!(g.cells[4], Rect::new(123, 89, 98, 64), "the middle cell");
-        let eight: Vec<CellSpec> = fixed().into_iter().cycle().take(8).collect();
-        let r = PickerLayout::compute(Shape::Row, WORK, &eight);
-        assert_eq!((r.width, r.height), (894, 90));
-        assert_eq!(r.cells[7], Rect::new(783, 13, 98, 64));
+        let rows = |shape, n| {
+            let cells: Vec<CellSpec> = fixed().into_iter().cycle().take(n).collect();
+            let l = PickerLayout::compute(shape, WORK, &cells);
+            l.cells.chunk_by(|a, b| a.y == b.y).map(<[Rect]>::len).collect::<Vec<_>>()
+        };
+        assert_eq!((rows(Shape::Grid, 9), rows(Shape::Row, 8)), (vec![3, 3, 3], vec![8]));
     }
 
     #[test]

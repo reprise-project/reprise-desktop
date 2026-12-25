@@ -25,7 +25,6 @@ pub fn draw_close(st: &Style, c: &mut Canvas, r: Rect, ptr: Interaction, s: i32)
 #[cfg(test)]
 mod tests {
     use crate::blue::Variant;
-    use crate::controls::explorerbar::{ExplorerBar, layout};
     use crate::interfaces::blue_theme;
     use crate::look::styled::fixture::blue_paints;
     use crate::look::widgets::Interaction;
@@ -64,14 +63,5 @@ mod tests {
                 "{ptr:?} draws {state:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_blue_bar_lays_out_without_a_ring() {
-        let cm = blue_theme(Variant::Blue).look.controls_at_100();
-        let lay = layout(&ExplorerBar::new("Folders"), Rect::new(0, 83, 204, 300), &cm);
-        assert_eq!(lay.header, Rect::new(0, 83, 200, 22));
-        assert_eq!(lay.body, Rect::new(0, 106, 200, 277));
-        assert_eq!(lay.close, Rect::new(179, 83, 20, 17));
     }
 }

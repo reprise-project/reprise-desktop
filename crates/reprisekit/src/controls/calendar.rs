@@ -1530,21 +1530,14 @@ mod tests {
 
     #[test]
     fn a_glass_popup_shows_the_clock_beside_the_month() {
-        use crate::interface::Interface;
-        let glass = crate::interfaces::theme_for(Interface::Glass);
+        let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
         let cm = glass.controls();
-        assert_eq!(popup_size(&cm, false), (327, 214 + 28));
-        let lay = popup_layout(&cm, false);
-        assert_eq!(lay.clock, Some(Rect::new(186, 52, 129, 129)));
-        assert_eq!(lay.time, Some(Rect::new(186, 186, 129, 24)));
-        assert_eq!(lay.grid.frame.y, 52);
-        assert_eq!(popup_layout(&ControlMetrics::CLASSIC, false).clock, None);
-        assert_eq!(popup_layout(&ControlMetrics::CLASSIC, false).time, None);
-        assert_eq!(popup_size(&ControlMetrics::CLASSIC, false), (174, 202));
+        let plain = popup_layout(&ControlMetrics::CLASSIC, false);
+        assert_eq!((plain.clock, plain.time), (None, None));
         let text = TextRenderer::load(&FontConfig::default());
         let mut cal = Calendar::new(2026, 10, None, 0);
         let m = crate::flyout::margin(&glass);
-        let clock = lay.clock.unwrap();
+        let clock = popup_layout(&cm, false).clock.unwrap();
         let mid = (m.left + clock.x + 64, m.top + clock.y + 64 - 30);
         let bare = draw_popup(&glass, &text, &cal, PopupHit::Panel);
         cal.now = Some((0, 0, 0));

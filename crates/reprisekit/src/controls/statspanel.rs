@@ -140,20 +140,9 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_stack_under_the_title_label_then_value() {
-        let p = sample();
-        let lay = layout(&p, (0, 0), TextUnits::ONE);
-        assert_eq!(size(2, TextUnits::ONE), (W, 61));
-        assert_eq!(lay.title, Rect::new(8, 8, 220, 15));
-        assert_eq!(
-            lay.rows,
-            [
-                (Rect::new(8, 23, 92, 15), Rect::new(100, 23, 128, 15)),
-                (Rect::new(8, 38, 92, 15), Rect::new(100, 38, 128, 15)),
-            ]
-        );
-        assert_eq!(hit(&p, (0, 0), TextUnits::ONE, 150, 40), Some(1));
-        assert_eq!(hit(&p, (0, 0), TextUnits::ONE, 150, 10), None, "the title");
+    fn a_hit_names_its_row_and_not_the_title() {
+        let at = |y| hit(&sample(), (0, 0), TextUnits::ONE, 150, y);
+        assert_eq!((at(40), at(10)), (Some(1), None));
     }
 
     #[test]

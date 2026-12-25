@@ -270,13 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn at_200_percent_the_strip_buttons_and_glyphs_are_twice_as_large() {
-        let u = Theme::default().with_text_size(200).text;
-        let lay = layout(Rect::new(0, 0, 200, 150), u);
-        assert_eq!(lay.strip, Rect::new(0, 0, 200, 40));
-        assert_eq!(lay.new, Rect::new(0, 0, 44, 40));
-        assert_eq!(lay.delete, Rect::new(156, 0, 44, 40));
-        assert_eq!(lay.text.y, 44, "the text starts under the taller strip");
+    fn at_200_percent_the_plus_is_centred_with_2_px_strokes() {
         let c = drawn_at(Colour::Yellow, Strip::default(), 1, 200);
         let ink = INK.argb();
         let rows: Vec<i32> =

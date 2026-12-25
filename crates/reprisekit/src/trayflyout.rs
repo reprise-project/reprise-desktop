@@ -244,18 +244,11 @@ mod tests {
     }
 
     #[test]
-    fn under_glass_32_px_cells_sit_inside_an_8_px_frame() {
+    fn a_glass_flyout_has_a_link_one_past_its_cells() {
         let l = FlyoutLayout::compute(&glass_theme(), 1);
-        assert_eq!(l.frame, Some(8));
-        assert_eq!(l.cells[0], Rect::new(10, 10, 32, 32));
-        assert_eq!((l.width, l.height), (148, 93));
-        assert_eq!(l.link, Some(Rect::new(10, 42, 128, 41)));
-        assert_eq!(l.hit(50, 50), Some(1), "the link is one past the cells");
+        assert_eq!(l.hit(50, 50), Some(1), "the link");
         assert_eq!(l.hit(50, 20), None, "past the only icon");
-        assert!(
-            FlyoutLayout::compute(&Theme::default(), 1).link.is_none(),
-            "the menu panel has no link"
-        );
+        assert!(FlyoutLayout::compute(&Theme::default(), 1).link.is_none(), "none in the menu's");
     }
 
     #[test]

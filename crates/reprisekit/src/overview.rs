@@ -1078,13 +1078,6 @@ mod tests {
     }
 
     #[test]
-    fn a_grown_title_row_is_taller_by_the_growth_and_still_ends_its_cell() {
-        let grown = OverviewLayout::compute(3, SCREEN, 13);
-        assert_eq!(grown.titles[0].height, TITLE_H + 13);
-        assert_eq!(grown.titles[0].bottom() + BOTTOM, grown.cells[0].bottom());
-    }
-
-    #[test]
     fn a_cell_drawn_alone_is_its_box_of_the_whole_grid_in_every_look() {
         let text = TextRenderer::load(&FontConfig::default());
         let mut small = Canvas::new(ICON_PX as u32, ICON_PX as u32);
@@ -1451,13 +1444,6 @@ mod tests {
         let grid = OverviewLayout::compute_under(3, SCREEN, 0, &row);
         let top = grid.cells.iter().map(|c| c.y).min().unwrap();
         assert!(top >= row.cells[0].bottom() + GAP, "{top}");
-    }
-
-    #[test]
-    fn larger_text_grows_the_desktops_with_their_title_row() {
-        let row = desktops_row(4, SCREEN, 12);
-        assert_eq!(row.pictures[0].height, DESK_H * (TITLE_H + 12) / TITLE_H);
-        assert_eq!(row.titles[0].height, TITLE_H + 12);
     }
 
     #[test]

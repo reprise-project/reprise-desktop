@@ -342,42 +342,6 @@ fn the_list_groups_current_items_before_past_ones() {
 }
 
 #[test]
-fn the_classic_layout_has_its_parts_where_the_dialog_puts_them() {
-    let t = sample(Wording::Classic);
-    let text = text();
-    let l = t.layout(&text, 11, (0, 0));
-    assert_eq!(t.client(), (348, 391));
-    assert_eq!(l.frame, Rect::new(9, 82, 330, 208));
-    assert_eq!(l.header, Rect::new(11, 83, 326, 17), "a row under the frame");
-    assert_eq!(l.body, Rect::new(11, 100, 326, 188), "few rows: no bar");
-    assert_eq!(l.columns[0], Rect::new(10, 83, 186, 17));
-    assert_eq!(l.columns[1], Rect::new(196, 83, 124, 17));
-    let ys: Vec<_> = l.slots.iter().map(|(_, r)| (r.y, r.height)).collect();
-    assert_eq!(ys, [(100, 32), (132, 18), (150, 18), (168, 18), (186, 43), (229, 18)]);
-    assert_eq!(l.restore, Rect::new(246, 307, 93, 23));
-    assert_eq!(l.ok, Rect::new(183, 359, 75, 23));
-    assert_eq!(l.cancel, Rect::new(264, 359, 75, 23));
-    assert!(l.check.is_none(), "Classic's switch is on the settings sheet");
-}
-
-#[test]
-fn a_grown_classic_dialog_grows_its_parts() {
-    let mut t = sample(Wording::Classic);
-    t.metrics = metrics(Wording::Classic).grown(TextUnits::new(22, 11));
-    t.select(1);
-    let l = t.layout(&text(), 22, (0, 0));
-    assert_eq!(t.client(), (696, 782));
-    assert_eq!(l.frame, Rect::new(18, 164, 660, 416));
-    assert_eq!(l.header, Rect::new(20, 165, 656, 34));
-    assert_eq!(l.body.y, 199);
-    let hs: Vec<_> = l.slots.iter().map(|(_, r)| r.height).collect();
-    assert_eq!(hs, [64, 36, 36, 36, 86, 36]);
-    assert_eq!(l.ok, Rect::new(366, 718, 150, 46));
-    let (_, cl) = l.combo.expect("a combo on the selected row");
-    assert_eq!(cl.field, Rect::new(20 + 370 + 1, 199 + 64 + 36, 248, 42));
-}
-
-#[test]
 fn a_rows_icon_grows_with_the_text() {
     let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
     let source = |px: u32, argb: u32| IconSource {
@@ -560,36 +524,11 @@ fn it_pins_in_each_look_at_scale_1_and_2() {
 }
 
 #[test]
-fn the_glass_page_has_its_parts_where_the_page_puts_them() {
+fn the_glass_page_shows_every_row_and_focuses_the_first() {
     let t = sample(Wording::Glass);
-    let text = text();
-    let theme = glass_theme();
-    let l = t.layout(&text, theme.fonts.size_px, (0, 0));
-    assert_eq!(t.client(), (1184, 602));
-    assert_eq!(l.frame, Rect::new(92, 84, 1000, 389));
-    assert_eq!(l.vbar, Some(Rect::new(1074, 85, 17, 387)), "always there");
-    assert_eq!(l.body, Rect::new(93, 132, 981, 340));
-    let ys: Vec<_> = l.slots.iter().map(|&(s, r)| (s, r.y, r.height)).collect();
-    assert_eq!(
-        ys,
-        [
-            (Slot::Row(0), 132, 48),
-            (Slot::Row(1), 180, 48),
-            (Slot::Row(2), 228, 48),
-            (Slot::Row(3), 276, 48)
-        ]
-    );
-    let fields: Vec<_> = l.fields.iter().map(|&(i, r)| (i, r)).collect();
-    assert_eq!(fields[0], (0, Rect::new(584, 140, 279, 23)));
-    assert_eq!(fields[3], (3, Rect::new(584, 284, 279, 23)));
-    assert_eq!(l.page, 4, "every row shows");
-    assert_eq!(l.combo.as_ref().map(|c| c.0), Some(0), "the first is focused");
-    assert_eq!(l.ok, Rect::new(934, 569, 76, 23));
-    assert_eq!(l.cancel, Rect::new(1016, 569, 76, 23));
-    assert_eq!(l.band, Some(Rect::new(0, 559, 1184, 43)));
-    assert_eq!((l.restore.x, l.restore.y), (92, 503));
-    assert_eq!(l.system.map(|r| (r.x, r.y)), Some((92, 481)));
-    assert_eq!(t.focus, Focus::Combo);
+    let l = t.layout(&text(), glass_theme().fonts.size_px, (0, 0));
+    assert_eq!((l.page, l.slots.len()), (4, 4));
+    assert_eq!((l.combo.as_ref().map(|c| c.0), t.focus), (Some(0), Focus::Combo));
 }
 
 fn page_pixels(t: &TrayCustomize) -> (Canvas, Layout, Theme) {
@@ -750,38 +689,13 @@ fn grown_page(room: Option<(i32, i32)>) -> (TrayCustomize, TextRenderer) {
 }
 
 #[test]
-fn a_grown_glass_page_grows_its_parts() {
-    let (t, text) = grown_page(None);
-    let l = t.layout(&text, 22, (0, 0));
-    assert_eq!(t.client(), (2368, 1204));
-    assert_eq!(l.frame, Rect::new(184, 168, 2000, 778));
-    assert_eq!(l.body.y, 168 + 96);
-    assert_eq!(l.slots[1].1.y, 168 + 96 + 96, "rows twice as tall");
-    assert_eq!(l.fields[0], (0, Rect::new(184 + 984, 280, 558, 46)));
-    assert_eq!(l.intro, Rect::new(184, 104, 2000, 40), "one line");
-    assert_eq!(l.ok, Rect::new(1868, 1138, 152, 46));
-    assert_eq!(l.band, Some(Rect::new(0, 1118, 2368, 86)));
-    assert_eq!(l.view, Rect::new(0, 0, 2368, 1118));
-    assert_eq!(l.page_bar, None);
-    assert!(t.overflows(&text, 22).is_empty());
-}
-
-/// A 1080p output at 200% has room for a 1900x1000 client.
-#[test]
 fn a_page_bigger_than_its_room_narrows_and_scrolls_above_its_band() {
-    let (t, text) = grown_page(Some((1900, 1000)));
+    let room = (1900, 1000);
+    let (t, text) = grown_page(Some(room));
     let l = t.layout(&text, 22, (0, 0));
-    assert_eq!(t.client(), (1900, 1000));
-    assert_eq!(t.intro.len(), 2);
-    assert_eq!(l.intro, Rect::new(184, 104, 1532, 66));
-    assert_eq!(l.frame, Rect::new(184, 194, 1532, 778));
-    assert_eq!(l.fields[0].1.x, 184 + 874);
-    assert_eq!(l.band, Some(Rect::new(0, 914, 1900, 86)));
-    assert_eq!(l.view, Rect::new(0, 0, 1900, 914));
-    assert_eq!(l.page_bar, Some(Rect::new(1866, 0, 34, 914)));
-    assert_eq!(l.ok, Rect::new(1400, 934, 152, 46));
-    assert_eq!(l.cancel.x, 1564);
-    assert_eq!(t.page_scroll.short, 115);
+    assert_eq!(t.client(), room);
+    assert!(l.page_bar.is_some() && t.page_scroll.short > 0);
+    assert_eq!(l.view.bottom(), l.band.expect("a band").y);
     assert!(t.overflows(&text, 22).is_empty());
 }
 

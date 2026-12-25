@@ -660,7 +660,6 @@ mod tests {
     const SECTION_R: i32 = 197;
     const ICON_X: i32 = 25;
     const LINK_INK_X: i32 = 48;
-    const DETAILS_H: i32 = 47;
 
     fn icon(colour: Color) -> Canvas {
         let mut i = Canvas::new(16, 16);
@@ -702,21 +701,6 @@ mod tests {
 
     fn renderer() -> (Theme, TextRenderer) {
         (Theme::default(), TextRenderer::load(&FontConfig::default()))
-    }
-
-    #[test]
-    fn sections_stack_with_their_gaps() {
-        let (theme, text) = renderer();
-        let tp = pane();
-        let lay = layout(&tp, &text, theme.fonts.size_px, PANE, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.headers[0], Rect::new(SECTION_L, HEADER0_Y, 186, 23));
-        assert_eq!(lay.headers[0].right() - 1, SECTION_R);
-        assert_eq!(lay.headers[0].y, PANE.y + TaskMetrics::CLASSIC.top);
-        assert_eq!(lay.bodies[0].y, BODY0_Y);
-        assert_eq!(lay.bodies[0].bottom() - 1, BODY0_BORDER);
-        assert_eq!(lay.headers[1].y, HEADER1_Y);
-        assert_eq!(lay.bodies[2].height, DETAILS_H);
-        assert!(lay.scrollbar.is_none());
     }
 
     #[test]

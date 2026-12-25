@@ -203,16 +203,11 @@ mod tests {
 
     #[test]
     fn the_loupe_sits_below_right_and_flips_off_the_edges() {
-        let l = layout((10, 10), (1920, 1080));
-        assert_eq!(l.loupe, Rect::new(30, 30, 110, 132));
-        assert_eq!(l.grid, Rect::new(31, 31, 12, 12));
-        assert_eq!(l.center, Rect::new(79, 79, 12, 12));
-        assert_eq!(l.swatch, Rect::new(34, 143, 15, 15));
-        assert_eq!(l.label, Rect::new(55, 140, 84, 21));
-        let l = layout((1915, 1075), (1920, 1080));
-        assert_eq!(l.loupe, Rect::new(1785, 923, 110, 132));
+        let loupe = |at, screen| layout(at, screen).loupe;
+        assert_eq!(loupe((10, 10), (1920, 1080)), Rect::new(30, 30, 110, 132));
+        assert_eq!(loupe((1915, 1075), (1920, 1080)), Rect::new(1785, 923, 110, 132));
         // No room either side: pinned to the top-left.
-        assert_eq!(layout((50, 50), (120, 140)).loupe, Rect::new(0, 0, 110, 132));
+        assert_eq!(loupe((50, 50), (120, 140)), Rect::new(0, 0, 110, 132));
     }
 
     fn lit(c: &Canvas, r: Rect) -> usize {

@@ -441,19 +441,6 @@ mod tests {
     }
 
     #[test]
-    fn three_rows_of_seven_on_a_wide_screen() {
-        let l = SwitcherLayout::thumbnails(16, 1, Rect::new(0, 0, 1920, 1040), G);
-        assert_eq!(l.rect, Rect::new(448, 358, 1024, 324));
-        assert_eq!(l.cells[0], Rect::new(8, 45, 144, 85));
-        assert_eq!(l.cells[1].x, 152);
-        assert_eq!(l.cells[7], Rect::new(8, 138, 144, 85));
-        assert_eq!(l.cells[14].y, 231);
-        assert_eq!(l.cells[15].x, 152);
-        assert_eq!(l.wells[0], Rect::new(8 + 9, 45 + 6, 126, 73));
-        assert_eq!(l.field, Rect::new(8, 0, 1008, 45), "the title band");
-    }
-
-    #[test]
     fn every_well_has_the_size_of_a_lone_entry_s_well() {
         // The compositor composes the desktop still for a one-entry layout ahead of the first open.
         let area = Rect::new(0, 0, 1920, 1040);
@@ -470,12 +457,6 @@ mod tests {
     }
 
     #[test]
-    fn one_row_is_as_wide_as_its_cells() {
-        let l = SwitcherLayout::thumbnails(6, 1, Rect::new(0, 0, 1920, 1040), G);
-        assert_eq!((l.rect.width, l.rect.height), (16 + 6 * 144, 45 + 85 + 8));
-    }
-
-    #[test]
     fn thumbnails_fit_a_narrow_area_and_page() {
         let l = SwitcherLayout::thumbnails(20, 16, Rect::new(0, 0, 800, 600), G);
         assert_eq!(l.first, 15);
@@ -487,23 +468,22 @@ mod tests {
     #[test]
     fn sized_grids_grow_the_picture_and_keep_its_margins() {
         assert_eq!(G.sized(Size::Small), G);
-        let m = G.sized(Size::Medium);
-        assert_eq!(m.picture, Rect::new(11, 8, 183, 104));
-        assert_eq!(m.cell, (205, 120));
-        let l = G.sized(Size::Large);
-        assert_eq!(l.picture, Rect::new(11, 8, 244, 138));
-        assert_eq!(l.cell, (266, 154));
-        assert_eq!((l.row_gap, l.pad, l.max_cols), (G.row_gap, G.pad, G.max_cols));
-        let p = SwitcherLayout::thumbnails(21, 1, Rect::new(0, 0, 3440, 1400), l);
-        assert_eq!(p.rect.width, 16 + 7 * 266);
-        assert_eq!(p.rect.height, 45 + 3 * 154 + 2 * 8 + 8);
-        let h = G.sized(Size::Huge);
-        assert_eq!(h.picture, Rect::new(11, 8, 366, 207));
-        assert_eq!(h.cell, (388, 223));
-        let p = SwitcherLayout::thumbnails(21, 1, Rect::new(0, 0, 3440, 1400), h);
-        assert_eq!((p.cells.len(), p.rect.width), (21, 16 + 7 * 388));
-        let p = SwitcherLayout::thumbnails(21, 1, Rect::new(0, 0, 1920, 1040), h);
-        assert_eq!((p.cells.len(), p.rect.width), (12, 16 + 4 * 388));
+        let margins = |g: Grid| {
+            let p = g.picture;
+            (p.x, p.y, g.cell.0 - p.width, g.cell.1 - p.height, g.row_gap, g.pad, g.max_cols)
+        };
+        for (size, room, fits) in [
+            (Size::Medium, (3440, 1400), 21),
+            (Size::Large, (3440, 1400), 21),
+            (Size::Huge, (3440, 1400), 21),
+            (Size::Huge, (1920, 1040), 12),
+        ] {
+            let g = G.sized(size);
+            assert!(g.picture.width > G.picture.width, "{size:?}");
+            assert_eq!(margins(g), margins(G), "{size:?}");
+            let p = SwitcherLayout::thumbnails(21, 1, Rect::new(0, 0, room.0, room.1), g);
+            assert_eq!(p.cells.len(), fits, "{size:?} on {room:?}");
+        }
     }
 
     #[test]

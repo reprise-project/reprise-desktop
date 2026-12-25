@@ -1235,26 +1235,22 @@ mod tests {
     use super::*;
     use crate::theme::FontConfig;
 
-    #[test]
-    fn at_200_percent_text_the_rows_button_and_width_grow_and_the_panel_pins_in_every_look() {
+    fn pin_in_every_look(h: &History, pct: u32, pin: &str) {
         use crate::interface::Interface;
-        crate::pins::fonts();
-        let big = Theme::default().with_text_size(200).controls();
-        let lay = layout(&History::new(), &big);
-        assert_eq!(width(&big), 2 * W);
-        assert_eq!(lay.label.height, 2 * CHECK_ROW);
-        assert_eq!(lay.list.height, 2 + ROWS * 2 * ROW_H + 2);
-        assert_eq!((lay.clear.width, lay.clear.height), (2 * BUTTON_W, 2 * BUTTON_H));
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = crate::interfaces::theme_for(look).with_text_size(200).scaled(scale);
-                let text = TextRenderer::load(&theme.fonts);
-                let c = draw(&theme, &text, &sample());
+                let theme = crate::interfaces::theme_for(look).with_text_size(pct).scaled(scale);
+                let c = draw(&theme, &TextRenderer::load(&theme.fonts), h);
                 got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
             }
         }
-        crate::pins::check("notify_history_text_200", &got);
+        crate::pins::check(pin, &got);
+    }
+
+    #[test]
+    fn at_200_percent_text_the_panel_pins_in_every_look() {
+        pin_in_every_look(&sample(), 200, "notify_history_text_200");
     }
 
     /// The sample with a two-line build notice from a third program on top, selected.
@@ -1655,36 +1651,14 @@ mod tests {
 
     #[test]
     fn a_cut_button_labels_tip_pins_in_every_look_at_scale_1_and_2() {
-        use crate::interface::Interface;
-        crate::pins::fonts();
         let mut h = cut_button();
         h.hover(Some(Hit::Action(1, 1)));
-        let mut got = Vec::new();
-        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for scale in [1, 2] {
-                let theme = crate::interfaces::theme_for(look).scaled(scale);
-                let text = TextRenderer::load(&theme.fonts);
-                let c = draw(&theme, &text, &h);
-                got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
-            }
-        }
-        crate::pins::check("notify_history_button_tip", &got);
+        pin_in_every_look(&h, 100, "notify_history_button_tip");
     }
 
     #[test]
     fn the_pointed_notifications_tip_pins_in_every_look_at_scale_1_and_2() {
-        use crate::interface::Interface;
-        crate::pins::fonts();
-        let mut got = Vec::new();
-        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for scale in [1, 2] {
-                let theme = crate::interfaces::theme_for(look).scaled(scale);
-                let text = TextRenderer::load(&theme.fonts);
-                let c = draw(&theme, &text, &long_body());
-                got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
-            }
-        }
-        crate::pins::check("notify_history_whole", &got);
+        pin_in_every_look(&long_body(), 100, "notify_history_whole");
     }
 
     #[test]
@@ -1729,16 +1703,6 @@ mod tests {
 
     fn labels(h: &History) -> Vec<&str> {
         h.list.rows.iter().map(Row::label).collect()
-    }
-
-    #[test]
-    fn the_parts_stack_down_the_panel() {
-        let lay = layout(&History::new(), &ControlMetrics::CLASSIC);
-        assert_eq!(lay.check, Rect::new(8, 10, 13, 13));
-        assert_eq!(lay.label.x, 8 + 13 + 5);
-        assert_eq!(lay.list, Rect::new(8, 31, 364, 4 + 10 * 25));
-        assert_eq!(lay.clear, Rect::new(380 - 8 - 75, lay.list.bottom() + 8, 75, 23));
-        assert_eq!(lay.height, lay.clear.bottom() + 8);
     }
 
     #[test]

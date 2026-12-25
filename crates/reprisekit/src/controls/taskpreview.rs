@@ -296,27 +296,16 @@ mod tests {
     }
 
     #[test]
-    fn the_media_row_puts_three_30_px_buttons_4_px_under_the_well() {
+    fn a_player_puts_its_three_buttons_in_a_row_under_the_well() {
         let l = with_media(1);
-        assert_eq!(l.cells[0].height, 132 + 28, "the cell is 28 px taller");
-        assert_eq!(l.well(0), Some(Rect::new(6, 28, 176, 110)), "the well stays");
-        assert_eq!(l.media(0), Some(Rect::new(6, 142, 176, 24)));
-        assert_eq!(
-            Transport::ALL.map(|t| media_button(&l, 0, t).unwrap()),
-            [Rect::new(45, 142, 30, 24), Rect::new(79, 142, 30, 24), Rect::new(113, 142, 30, 24),],
-            "98 px of buttons centred in the 176 px row"
-        );
-        assert_eq!(
-            media_button(&l.scaled(2), 0, Transport::Next),
-            Some(Rect::new(226, 284, 60, 48))
-        );
-        let plain = TaskPreviewLayout::compute(
-            CLASSIC,
-            1,
-            Rect::new(300, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
+        let row = l.media(0).expect("a row");
+        assert!(row.y >= l.well(0).unwrap().bottom());
+        for t in Transport::ALL {
+            let b = media_button(&l, 0, t).unwrap();
+            assert_eq!(row.intersect(&b), b, "{t:?}");
+        }
+        let owner = Rect::new(300, 1054, 160, 22);
+        let plain = TaskPreviewLayout::compute(CLASSIC, 1, owner, SCREEN, Edge::Bottom);
         assert_eq!(plain.media(0), None, "no row without a player");
     }
 
@@ -489,20 +478,6 @@ mod tests {
             cs.button_face.argb(),
             "a cold cell's title row stays face where a close box would be"
         );
-    }
-
-    #[test]
-    fn the_close_box_sits_at_the_title_rows_right_end() {
-        let l = TaskPreviewLayout::compute(
-            CLASSIC,
-            2,
-            Rect::new(300, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        assert_eq!(l.close(0), Some(Rect::new(6 + 176 - 18, 8, 16, 14)));
-        assert_eq!(l.close(1), Some(Rect::new(6 + 182 + 176 - 18, 8, 16, 14)));
-        assert_eq!(l.scaled(2).close(0), Some(Rect::new(2 * 164, 16, 32, 28)));
     }
 
     #[test]

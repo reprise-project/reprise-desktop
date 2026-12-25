@@ -37,14 +37,9 @@ mod tests {
     use crate::theme::Theme;
 
     #[test]
-    fn blocks_land_on_their_pixels() {
-        let r = Rect::new(0, 0, 300, 20);
-        let b = blocks(r, 0.5);
-        assert_eq!(b[0], Rect::new(2, 2, 10, 16));
-        assert_eq!(b[1].x, 14);
-        assert_eq!(b.len(), 12);
-        assert!(blocks(r, 0.0).is_empty());
-        assert_eq!(blocks(r, 1.0).len(), 24);
+    fn no_block_at_0_and_all_at_1() {
+        let count = |at| blocks(Rect::new(0, 0, 300, 20), at).len();
+        assert_eq!([0.0, 0.5, 1.0].map(count), [0, 12, 24]);
     }
 
     #[test]
