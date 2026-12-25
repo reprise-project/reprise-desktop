@@ -161,24 +161,22 @@ impl Terminal {
     pub(crate) fn open_find(&mut self) -> Reply {
         // An open Find moves to the window that asks, leaving its search behind.
         let asker = self.cur;
-        if self.find.is_some() && self.find_on != asker && self.enter(self.find_on) {
+        let on = self.find.as_ref().map(|(on, _)| *on);
+        if on.is_some_and(|on| on != asker && self.enter(on)) {
             for t in &self.w.tabs.list {
                 t.end_find();
             }
             self.w.snap.dirty.fill(true);
             self.enter(asker);
         }
-        self.find_on = asker;
-        if let Some(f) = &mut self.find {
+        if let Some((on, f)) = &mut self.find {
+            *on = asker;
             finddlg::focus_query(f);
             return Reply { raise: Some(FIND), ..Reply::redraw_all() };
         }
         let q = self.last_find.clone();
-        self.find = Some(finddlg::find_form(&FindFields {
-            query: q.text,
-            match_case: q.match_case,
-            down: !q.up,
-        }));
+        let fields = FindFields { query: q.text, match_case: q.match_case, down: !q.up };
+        self.find = Some((asker, finddlg::find_form(&fields)));
         Reply::redraw_all()
     }
 
@@ -195,7 +193,7 @@ impl Terminal {
     }
 
     fn find_next(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(form) = &self.find else {
+        let Some((_, form)) = &self.find else {
             return Reply::none();
         };
         self.last_find = finddlg::query(form);
@@ -211,7 +209,7 @@ impl Terminal {
     }
 
     pub(crate) fn find_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(form) = &mut self.find else {
+        let Some((_, form)) = &mut self.find else {
             return Reply::none();
         };
         let out = match &ev {
@@ -231,7 +229,7 @@ impl Terminal {
     }
 
     pub(crate) fn draw_find(&self, c: &mut Canvas, ctx: &Ctx) {
-        let Some(f) = &self.find else {
+        let Some((_, f)) = &self.find else {
             return;
         };
         let forms = ctx.forms();
@@ -241,7 +239,7 @@ impl Terminal {
     }
 
     pub(crate) fn access_find(&self, tree: &mut Tree, ctx: &Ctx) {
-        if let Some(f) = &self.find {
+        if let Some((_, f)) = &self.find {
             oneshot::access_form(f, tree, &ctx.text, ctx.forms().fonts.size_px);
         }
     }
