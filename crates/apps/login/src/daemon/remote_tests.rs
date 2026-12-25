@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 use super::tests::{
     Run, authed, closing, create, greeter_spawn, logind, reply, secret, spawn, started, unlock,
+    unlocked,
 };
 use super::*;
 

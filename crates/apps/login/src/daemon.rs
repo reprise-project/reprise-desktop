@@ -156,10 +156,6 @@ pub enum Input {
         id: String,
         seat_active: Option<String>,
     },
-    /// logind reports session `id`'s `LockedHint` false after an `UnlockSession`.
-    Unlocked {
-        id: String,
-    },
     /// Session `id`'s `LockedHint` as logind reports it, at the start and on each change.
     LockedHint {
         id: String,
@@ -263,7 +259,7 @@ pub enum Effect {
     /// Stops session `.0`'s scope through systemd, which also ends a closing session that
     /// `TerminateSession` leaves running.
     StopSession(String),
-    /// logind's `UnlockSession`, answered by `Input::Unlocked`.
+    /// logind's `UnlockSession`, answered by `Input::LockedHint` when the session was locked.
     UnlockSession(String),
     LockSession(String),
     /// SIGKILLs every process of session `.0`.
@@ -827,21 +823,18 @@ impl Daemon {
                 self.session_read(session, seat_active.as_deref(), &mut out)
             }
             Input::SessionOrphaned { id, uid } => self.session_orphaned(&id, uid, &mut out),
-            Input::Unlocked { id } => {
+            Input::LockedHint { id, locked: true } => {
+                self.locked.insert(id);
+            }
+            Input::LockedHint { id, locked: false } => {
+                self.locked.remove(&id);
                 let resuming = matches!(&self.conversation, Some(Conversation {
                     route: Route::Resume { id: resumed, .. },
                     phase: Phase::Unlocking { .. },
                     ..
                 }) if *resumed == id);
                 if resuming {
-                    self.finish_resume(false, &mut out);
-                }
-            }
-            Input::LockedHint { id, locked } => {
-                if locked {
-                    self.locked.insert(id);
-                } else {
-                    self.locked.remove(&id);
+                    self.finish_resume(&mut out);
                 }
             }
             Input::SwitchFailed { vt } => self.switch_failed(vt, &mut out),
@@ -853,7 +846,7 @@ impl Daemon {
                     ..
                 }) if *g == generation);
                 if current {
-                    self.finish_resume(true, &mut out);
+                    self.finish_resume(&mut out);
                 }
             }
             Input::Timer(Timer::Start(worker)) if self.is_remote_worker(worker) => {
@@ -1981,19 +1974,20 @@ impl Daemon {
 
     fn unlock(&mut self, id: String, out: &mut Vec<Effect>) -> Phase {
         self.unlocks += 1;
+        let after = if self.locked.contains(&id) { UNLOCK_WAIT } else { Duration::ZERO };
         out.push(Effect::UnlockSession(id));
-        out.push(Effect::Arm { timer: Timer::UnlockAck(self.unlocks), after: UNLOCK_WAIT });
+        out.push(Effect::Arm { timer: Timer::UnlockAck(self.unlocks), after });
         Phase::Unlocking { generation: self.unlocks }
     }
 
     /// Ends an `Unlocking` resume once the session dropped its lock or `UNLOCK_WAIT` ran out.
-    fn finish_resume(&mut self, timed_out: bool, out: &mut Vec<Effect>) {
+    fn finish_resume(&mut self, out: &mut Vec<Effect>) {
         let Some(Conversation { route: Route::Resume { id, vt }, greeter, user, .. }) =
             self.conversation.take()
         else {
             return;
         };
-        if timed_out {
+        if self.locked.contains(&id) {
             out.push(Effect::Log(
                 Level::Info,
                 format!(

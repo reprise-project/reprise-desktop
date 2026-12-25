@@ -635,63 +635,6 @@ impl Logind {
         }
     }
 
-    /// `UnlockSession(id)`, then true once the session's `LockedHint` is false, or false
-    /// when it is still set after `wait`.
-    pub async fn unlock(&self, id: &str, wait: Duration) -> zbus::Result<bool> {
-        let path = self.manager.get_session(id).await?;
-        let rule = session_changes().path(path.clone()).build()?;
-        // Subscribed before the call, so a change in between is seen.
-        let mut changes = reprisebus::signals(&self.conn, LOGIN1, vec![rule.into()]).await;
-        // The change signalled during a call, which drains `changes`: its queue would otherwise
-        // fill and stall the connection.
-        let mut seen = None;
-        let call = async {
-            self.manager.unlock_session(id).await?;
-            let session = self.session(path).await?;
-            let locked = session.locked_hint().await?;
-            zbus::Result::Ok((session, locked))
-        };
-        let call = reprisebus::while_reading(&mut changes, call, |sig| keep_hint(&mut seen, sig));
-        let Some((call, _)) = call.await else {
-            return Err(zbus::Error::Failure("logind's signals ended".into()));
-        };
-        let (session, locked) = call?;
-        if !locked {
-            return Ok(true);
-        }
-        let dropped = async {
-            loop {
-                let change = match seen.take() {
-                    Some(change) => change,
-                    None => match changes.next().await {
-                        Some(sig) => match locked_hint_change(&sig) {
-                            Some(change) => change,
-                            None => continue,
-                        },
-                        None => return false,
-                    },
-                };
-                let value = match change {
-                    Some(locked) => Some(locked),
-                    None => {
-                        let read =
-                            reprisebus::while_reading(&mut changes, session.locked_hint(), |sig| {
-                                keep_hint(&mut seen, sig)
-                            });
-                        match read.await {
-                            Some((read, _)) => read.ok(),
-                            None => return false,
-                        }
-                    }
-                };
-                if value == Some(false) {
-                    return true;
-                }
-            }
-        };
-        Ok(tokio::time::timeout(wait, dropped).await.unwrap_or(false))
-    }
-
     /// Calls `send(id, locked)` with every session's `LockedHint`, then on each change, until it
     /// returns false. A signal only prompts a read from logind, so a forged one changes nothing.
     pub async fn follow_locked_hints(
@@ -763,18 +706,16 @@ impl Logind {
     }
 }
 
-/// logind's `PropertiesChanged` on its sessions' `Session` interface, for a path to be added.
-fn session_changes() -> zbus::match_rule::Builder<'static> {
-    zbus::MatchRule::builder()
+fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
+    let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(LOGIN1)
         .interface("org.freedesktop.DBus.Properties")
         .member("PropertiesChanged")
         .arg(0, SESSION)
-}
-
-fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
-    Ok(session_changes().path_namespace(SESSIONS).build()?.into())
+        .path_namespace(SESSIONS)
+        .build()?;
+    Ok(rule.into())
 }
 
 /// What a session's `PropertiesChanged` says of its `LockedHint`: the new value, `Some(None)`
@@ -793,17 +734,6 @@ fn locked_hint_change(sig: &reprisebus::Signal) -> Option<Option<bool>> {
         None if args.invalidated_properties().contains(&"LockedHint") => Some(None),
         None => None,
     }
-}
-
-/// Keeps in `seen` the `LockedHint` change `sig` signals, unless `seen` already holds a drop;
-/// false, so the read it arrives during stands.
-fn keep_hint(seen: &mut Option<Option<bool>>, sig: &reprisebus::Signal) -> bool {
-    if let Some(change) = locked_hint_change(sig)
-        && *seen != Some(Some(false))
-    {
-        *seen = Some(change);
-    }
-    false
 }
 
 fn locked_hint_path(sig: &reprisebus::Signal) -> Option<OwnedObjectPath> {
@@ -1510,17 +1440,6 @@ mod tests {
         name_locked_hint(&mut named, &change(C4, SESSION, &[("Active", true)], &[]));
         let named: Vec<String> = named.iter().map(|p| p.to_string()).collect();
         assert_eq!(named, [C3, C4]);
-    }
-
-    #[test]
-    fn a_drop_of_the_locked_hint_seen_during_an_unlock_is_kept_over_later_changes() {
-        let mut seen = None;
-        keep_hint(&mut seen, &change(C3, SESSION, &[], &["LockedHint"]));
-        assert_eq!(seen, Some(None), "invalidated: read again");
-        keep_hint(&mut seen, &change(C3, SESSION, &[("LockedHint", false)], &[]));
-        keep_hint(&mut seen, &change(C3, SESSION, &[("LockedHint", true)], &[]));
-        keep_hint(&mut seen, &change(C3, SESSION, &[("Active", true)], &[]));
-        assert_eq!(seen, Some(Some(false)));
     }
 
     #[test]
