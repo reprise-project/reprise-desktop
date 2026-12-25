@@ -24,8 +24,8 @@ pub enum Ask {
     Pointer,
     /// The cursor is drawn over everything, so glass has nothing new under it.
     Cursor,
-    /// Glass a held frame left behind its own window's program (`GlassCtx::owes`) blurs at once,
-    /// without moving `[glass] blur_rate`'s cap.
+    /// Glass that held frames left behind (`GlassCtx::owes`) blurs at once, without moving
+    /// `[glass] blur_rate`'s cap.
     CatchUp,
     /// The frame a timed commit shows in: the commit asks for what it changes once it applies.
     Timed,

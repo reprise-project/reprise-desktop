@@ -4,8 +4,6 @@
 
 use std::time::Duration;
 
-use smithay::reexports::calloop::RegistrationToken;
-
 use smithay::output::Output;
 
 use crate::backend::Ask;
@@ -17,79 +15,34 @@ pub fn cap(rate: u16, interval: Duration) -> Option<Duration> {
     (rate > 0).then(|| (Duration::from_secs(1) / u32::from(rate)).saturating_sub(interval / 4))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reblur {
-    Now,
-    Wait(Duration),
-}
-
-/// When glass re-blurs: at once, unless the frame is `content_only` and the
-/// last free blur `since` is younger than `cap`. No cap never waits.
-pub fn when(content_only: bool, since: Option<Duration>, cap: Option<Duration>) -> Reblur {
-    match (since, cap) {
-        (Some(t), Some(cap)) if content_only && t < cap => Reblur::Wait(cap - t),
-        _ => Reblur::Now,
-    }
+/// Whether glass keeps its blur: the frame is `content_only` and the last free blur `since` is
+/// younger than `cap`. No cap never holds.
+pub fn holds(content_only: bool, since: Option<Duration>, cap: Option<Duration>) -> bool {
+    content_only && since.zip(cap).is_some_and(|(t, cap)| t < cap)
 }
 
 /// None while the water asks for frames, which re-blur once the cap is up; an extra frame would
 /// hold the next water frame in turn.
-pub fn catch_up(held: Option<Duration>, water_moves: bool) -> Option<Duration> {
-    held.filter(|_| !water_moves)
+pub fn catch_up(owed: Option<Duration>, water_moves: bool) -> Option<Duration> {
+    owed.filter(|_| !water_moves)
 }
 
-/// A timer's slot in `State`: while armed, its token and the outputs it asks for.
-type Armed = Option<(RegistrationToken, Vec<Output>)>;
-
 impl State {
-    /// Asks a frame of the outputs that held since the timer was armed; an armed timer keeps its
-    /// wait.
-    pub fn arm_reblur(&mut self, output: &Output, wait: Duration) {
-        self.arm(
-            |s| &mut s.reblur,
-            output,
-            wait,
-            |state, held| {
-                if state.glass.refresh_stale() {
-                    crate::backend::schedule_on(state, &held, Ask::Scene);
-                }
-            },
-        );
-    }
-
-    /// After `wait`, ask a catch-up frame of the outputs whose glass still owes its own window's
-    /// program a blur (`GlassCtx::owes`): a frame that blurs anyway meanwhile settles it.
+    /// After `wait`, asks a catch-up frame of the outputs whose glass still owes a blur
+    /// (`GlassCtx::owes`). An armed timer keeps its wait.
     pub fn arm_catch_up(&mut self, output: &Output, wait: Duration) {
-        self.arm(
-            |s| &mut s.owed_reblur,
-            output,
-            wait,
-            |state, owed| {
-                let owed: Vec<Output> =
-                    owed.into_iter().filter(|o| state.glass.take_owed(o)).collect();
-                crate::backend::schedule_on(state, &owed, Ask::CatchUp);
-            },
-        );
-    }
-
-    fn arm(
-        &mut self,
-        slot: fn(&mut State) -> &mut Armed,
-        output: &Output,
-        wait: Duration,
-        fire: fn(&mut State, Vec<Output>),
-    ) {
-        if let Some((_, outputs)) = slot(self) {
+        if let Some((_, outputs)) = &mut self.owed_reblur {
             if !outputs.contains(output) {
                 outputs.push(output.clone());
             }
             return;
         }
-        let token = crate::timers::once(&self.handle, wait, move |state| {
-            let outputs = slot(state).take().map(|(_, o)| o);
-            fire(state, outputs.unwrap_or_default());
+        let token = crate::timers::once(&self.handle, wait, |state| {
+            let mut owed = state.owed_reblur.take().map(|(_, o)| o).unwrap_or_default();
+            owed.retain(|o| state.glass.owes(o));
+            crate::backend::schedule_on(state, &owed, Ask::CatchUp);
         });
-        *slot(self) = Some((token, vec![output.clone()]));
+        self.owed_reblur = Some((token, vec![output.clone()]));
     }
 }
 
@@ -112,28 +65,21 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_two_refreshes_on_blurs_at_30_even_a_little_early() {
-        let early = Some(Duration::from_micros(33_100));
-        assert_eq!(when(true, early, cap(30, HZ60)), Reblur::Now);
-        assert!(matches!(when(true, Some(HZ60), cap(30, HZ60)), Reblur::Wait(_)));
-    }
-
-    #[test]
-    fn with_no_cap_content_blurs_at_once() {
-        assert_eq!(when(true, ms(0), None), Reblur::Now);
-    }
-
-    #[test]
-    fn content_within_the_cap_waits_for_the_rest_of_it() {
-        assert_eq!(when(true, ms(0), CAP), Reblur::Wait(CAP.unwrap()));
-        assert_eq!(when(true, ms(10), CAP), Reblur::Wait(Duration::from_millis(23)));
-        assert_eq!(when(true, ms(32), CAP), Reblur::Wait(Duration::from_millis(1)));
-    }
-
-    #[test]
-    fn content_blurs_once_the_cap_is_up() {
-        assert_eq!(when(true, ms(33), CAP), Reblur::Now);
-        assert_eq!(when(true, ms(500), CAP), Reblur::Now);
+    fn a_content_frame_keeps_the_blur_only_within_the_cap() {
+        let at_30 = cap(30, HZ60);
+        for (content_only, since, cap, kept) in [
+            (true, ms(0), CAP, true),
+            (true, ms(32), CAP, true),
+            (true, ms(33), CAP, false),
+            (true, Some(HZ60), at_30, true),
+            // Two refreshes on, a little early.
+            (true, Some(Duration::from_micros(33_100)), at_30, false),
+            (true, None, CAP, false),
+            (true, ms(0), None, false),
+            (false, ms(1), CAP, false),
+        ] {
+            assert_eq!(holds(content_only, since, cap), kept, "{content_only} {since:?} {cap:?}");
+        }
     }
 
     #[test]
@@ -145,25 +91,16 @@ mod tests {
     }
 
     #[test]
-    fn a_first_frame_never_waits() {
-        assert_eq!(when(true, None, CAP), Reblur::Now);
-    }
-
-    #[test]
-    fn a_frame_asked_for_by_anything_else_blurs_at_once() {
-        assert_eq!(when(false, ms(1), CAP), Reblur::Now);
-    }
-
-    #[test]
-    fn the_reblur_timer_keeps_the_outputs_that_held_until_it_fires() {
+    fn the_catch_up_timer_keeps_the_outputs_that_held_until_it_fires() {
         let mut h = crate::harness::Harness::new();
         let a = h.output("TEST-1", 1024, 768);
         let b = h.output("TEST-2", 1024, 768);
-        let held = |h: &crate::harness::Harness| h.state.reblur.as_ref().map(|(_, o)| o.clone());
-        h.state.arm_reblur(&a, Duration::from_millis(5));
+        let held =
+            |h: &crate::harness::Harness| h.state.owed_reblur.as_ref().map(|(_, o)| o.clone());
+        h.state.arm_catch_up(&a, Duration::from_millis(5));
         assert_eq!(held(&h), Some(vec![a.clone()]), "only the output that held");
-        h.state.arm_reblur(&a, Duration::from_millis(5));
-        h.state.arm_reblur(&b, Duration::from_millis(50));
+        h.state.arm_catch_up(&a, Duration::from_millis(5));
+        h.state.arm_catch_up(&b, Duration::from_millis(50));
         assert_eq!(held(&h), Some(vec![a, b]));
         h.run_for(30);
         assert_eq!(held(&h), None, "the first wait fired");

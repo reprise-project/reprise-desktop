@@ -264,11 +264,8 @@ struct OutputBackdrop {
     unseen: Vec<NodeId>,
     /// A held frame left a change for the next blur.
     skipped: bool,
-    /// A held frame left a window's own glass behind its program: it blurs again within a `[glass]
-    /// blur_rate` interval (`reblur`).
+    /// A held frame left a window's own glass behind its program.
     owed: bool,
-    /// A catch-up frame was asked for the owed blur and has not drawn yet.
-    catching_up: bool,
     /// Last drawn on: the tracker sees a change only when it draws.
     clear: Option<Color32F>,
     /// The texels an output-sized backdrop draws, disjoint; None draws wherever the tracker finds a
@@ -532,7 +529,6 @@ impl GlassCtx {
             b.unseen.clone_from(&self.unseen.borrow());
             b.skipped = false;
             b.owed = false;
-            b.catching_up = false;
         }
         if self.pass.get().settings.blur_frames {
             self.update_beneath(renderer, scene, output, clear, &own);
@@ -1043,11 +1039,10 @@ impl GlassCtx {
         self.update_backdrop(renderer, scene, output, clear, wanted);
     }
 
-    /// A held frame left a change where glass reads, or a catch-up waits for it.
+    /// A held frame left a change where glass reads.
     fn owes_blur(&self, name: &str, b: &OutputBackdrop) -> bool {
         b.skipped
             || b.owed
-            || b.catching_up
             || b.picture.is_stale()
             || (self.beneath.borrow().iter())
                 .any(|((o, _), p)| o == name && p.reuse.in_use() && p.backdrop.picture.is_stale())
@@ -1080,7 +1075,7 @@ impl GlassCtx {
         wanted: bool,
     ) {
         let name = output.name();
-        let owed = (self.backdrops.borrow().get(&name)).is_some_and(|b| b.owed);
+        let owed = (self.backdrops.borrow().get(&name)).is_some_and(|b| self.owes_blur(&name, b));
         self.update_screen_backdrop(renderer, scene, output, clear, wanted, Under::Anywhere);
         if let Some(b) = self.backdrops.borrow_mut().get_mut(&name) {
             b.owed |= owed;
@@ -1242,17 +1237,6 @@ impl GlassCtx {
         resumed
     }
 
-    pub fn any_stale(&self) -> bool {
-        let backdrops = self.backdrops.borrow();
-        let shown = |o: &String| backdrops.get(o).is_some_and(|b| !b.hidden);
-        backdrops.values().any(|b| !b.hidden && (b.skipped || b.picture.is_stale()))
-            || self
-                .beneath
-                .borrow()
-                .iter()
-                .any(|((o, _), b)| shown(o) && b.reuse.in_use() && b.backdrop.picture.is_stale())
-    }
-
     /// A capture also holds what the screen's last frame held.
     pub fn capture_hold(&self, output: &Output) -> Hold {
         let held = (self.backdrops.borrow().get(&output.name())).is_some_and(|b| b.skipped);
@@ -1262,39 +1246,10 @@ impl GlassCtx {
         }
     }
 
-    /// Whether a held frame left a window's own glass behind its program.
+    /// Whether glass `output` shows waits for a frame that blurs.
     pub fn owes(&self, output: &Output) -> bool {
-        (self.backdrops.borrow().get(&output.name())).is_some_and(|b| !b.hidden && b.owed)
-    }
-
-    /// The caller must ask the frame that blurs.
-    pub fn take_owed(&self, output: &Output) -> bool {
-        let owes = self.owes(output);
-        if let Some(b) = self.backdrops.borrow_mut().get_mut(&output.name()) {
-            b.owed = false;
-            b.catching_up |= owes;
-        }
-        owes
-    }
-
-    pub fn refresh_stale(&self) -> bool {
-        let mut any = false;
-        let mut backdrops = self.backdrops.borrow_mut();
-        for b in backdrops.values_mut() {
-            if !b.hidden && (b.skipped || b.picture.is_stale()) {
-                b.skipped = false;
-                b.picture.refresh();
-                any = true;
-            }
-        }
-        for ((o, _), b) in self.beneath.borrow_mut().iter_mut() {
-            let shown = backdrops.get(o).is_some_and(|b| !b.hidden);
-            if shown && b.reuse.in_use() && b.backdrop.picture.is_stale() {
-                b.backdrop.picture.refresh();
-                any = true;
-            }
-        }
-        any
+        let name = output.name();
+        (self.backdrops.borrow().get(&name)).is_some_and(|b| !b.hidden && self.owes_blur(&name, b))
     }
 }
 
@@ -1428,7 +1383,6 @@ impl OutputBackdrop {
             unseen: Vec::new(),
             skipped: false,
             owed: false,
-            catching_up: false,
             clear: None,
             within: None,
             kept: Vec::new(),

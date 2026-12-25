@@ -475,13 +475,8 @@ pub struct State {
     pub glass: Rc<GlassCtx>,
     /// Desktop water's fields and pictures (`waterview`).
     pub water: Rc<crate::waterview::WaterCtx>,
-    /// Refreshes the glass a held frame left stale once `[glass]
-    /// blur_rate`'s cap is up (`reblur`), while armed, and the outputs
-    /// that held since.
-    pub reblur:
-        Option<(smithay::reexports::calloop::RegistrationToken, Vec<smithay::output::Output>)>,
-    /// Asks for the frame that catches up glass a held frame left behind its own window's
-    /// program (`reblur`), while armed, and the outputs that owe since.
+    /// Asks for the frame that blurs what held frames left (`reblur`), while armed, and the
+    /// outputs that owe since.
     pub owed_reblur:
         Option<(smithay::reexports::calloop::RegistrationToken, Vec<smithay::output::Output>)>,
     /// The snap outline and grid, and each app's remembered frame
@@ -984,7 +979,6 @@ impl State {
             desktop: None,
             glass: GlassCtx::new(),
             water: crate::waterview::WaterCtx::new(),
-            reblur: None,
             owed_reblur: None,
             wm: crate::placement::Wm::new(kept, file_dialog),
             tabs: Default::default(),

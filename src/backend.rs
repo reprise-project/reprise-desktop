@@ -228,7 +228,6 @@ struct Surface {
 /// Finished on its `Done`.
 struct InFlight {
     started: std::time::Instant,
-    held: Option<Duration>,
     feedback: Option<OutputPresentationFeedback>,
     /// Only the cursor plane moved.
     pointer: bool,
