@@ -222,7 +222,7 @@ struct WindowHang {
     /// The bus name whose End Task closed the window without End Program, which is due again once
     /// that name leaves.
     end_task_by: Option<String>,
-    /// End Task closed it and its program has mapped no window since.
+    /// End Task closed it and its program has neither mapped a window nor come out of a hang since.
     close_ignored: bool,
 }
 
@@ -370,7 +370,10 @@ impl State {
         for &w in ws {
             let was_hung = (self.hang.windows.get_mut(&w)).is_some_and(|h| {
                 h.close_asked = false;
-                h.liveness.answered()
+                let was_hung = h.liveness.answered();
+                // It reads the close only now, and may ask to save inside its own window.
+                h.close_ignored &= !was_hung;
+                was_hung
             });
             if was_hung && let Some(p) = self.proc_of(w) {
                 procs.push(p);
@@ -1929,7 +1932,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_ignores_its_end_task_until_its_program_shows_another() {
+    fn a_window_ignores_its_end_task_until_its_program_shows_another_or_wakes() {
         const EDITOR: i32 = i32::MAX - 824;
         const OTHER: i32 = i32::MAX - 825;
         let mut h = crate::harness::Harness::new();
@@ -1944,12 +1947,19 @@ mod tests {
         assert_eq!(h.state.end_task_windows(&[EDITOR], None), 2);
         h.map_toplevel(&mut other, "other", 200, 100);
         assert_eq!(ignored(&mut h), [true, true, false], "another program's window is no answer");
+        h.roundtrip(&mut c);
+        assert_eq!(ignored(&mut h), [true, true, false], "nor is a ping answered in time");
         let prompt = h.map_toplevel(&mut c, "app", 100, 80);
         c.destroy(prompt);
         h.roundtrip(&mut c);
         assert_eq!(ignored(&mut h), [false; 3], "a prompt with no owner, gone again, answered");
         assert!(h.state.task_window(main.id.raw(), WindowAct::EndTask, None));
         assert_eq!(ignored(&mut h), [true, false, false], "End Task again asks afresh");
+        h.state.ping_runs_out(main.id);
+        assert_eq!(ignored(&mut h), [true, false, false], "it hangs");
+        h.roundtrip(&mut c);
+        assert_eq!(ignored(&mut h), [false; 3], "awake, it may ask inside its own window");
+        assert!(h.state.task_window(main.id.raw(), WindowAct::EndTask, None));
         h.map_toplevel_after(&mut other, "portal", 100, 80, |h, _, chooser| {
             let surface = |id| match &h.state.win(id).expect("a window").kind {
                 Kind::Xdg(t) => t.wl_surface().clone(),

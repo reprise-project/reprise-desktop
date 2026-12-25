@@ -270,6 +270,24 @@ fn windows_of<'a>(snap: &'a Snapshot, entries: &[AppEntry], t: &Target) -> Vec<&
     snap.windows.iter().flatten().filter(mine).collect()
 }
 
+/// Whether `t`, whose windows are `own`, hangs, or runs on past a signal with no `boxed` question.
+fn hangs(t: &Target, own: &[&AppWindow], boxed: bool) -> bool {
+    own.iter().any(|w| w.hung) || matches!(t, Target::Processes(_)) && !boxed
+}
+
+/// Whether a window outside `own` asks something for one of them.
+fn boxed(snap: &Snapshot, own: &[&AppWindow]) -> bool {
+    (snap.windows.iter().flatten()).any(|w| own.iter().any(|o| o.id == w.owner))
+}
+
+/// Whether End Now is still to be offered: false once the program answers, as it may ask to save.
+fn unanswered(snap: &Snapshot, entries: &[AppEntry], t: &Target) -> bool {
+    let own = windows_of(snap, entries, t);
+    snap.windows.is_none()
+        || hangs(t, &own, boxed(snap, &own))
+        || own.iter().any(|w| w.close_ignored)
+}
+
 /// A program showing no window is done: End Task spares a tray program that closed them.
 fn waits_on(starts: &HashMap<i32, u64>, snap: &Snapshot, entries: &[AppEntry], t: &Target) -> bool {
     let shows = |unit: &String| {
@@ -1041,8 +1059,14 @@ impl TaskMgr {
         }
     }
 
+    /// An End Now box is looked at each second, also paused or minimized, to go once the program
+    /// answers.
     fn follow_visibility(&self) {
-        let every = if self.suspended { None } else { self.speed.interval() };
+        let every = match self.offers_end_now() {
+            true => Speed::Normal.interval(),
+            false if self.suspended => None,
+            false => self.speed.interval(),
+        };
         self.send(worker::Cmd::Every(every));
     }
 
@@ -1316,12 +1340,14 @@ impl TaskMgr {
 
     /// Follows docs/programs.md's End Task.
     fn check_ending(&mut self) {
+        let was_offered = self.offers_end_now();
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);
         let waits = |t: &Target| waits_on(starts, snap, entries, t);
         let runs = |unit: &String| snap.scopes.iter().any(|s| &s.unit == unit);
         self.ending.retain(|e| waits(&e.target));
         self.asks.withdraw(|a| match a {
             Ask::EndUnheard(unit) => !runs(unit),
+            Ask::EndNow(t) => !waits(t) || !unanswered(snap, entries, t),
             a => a.target().is_some_and(|t| !waits(&t)),
         });
         for (unit, name) in self.unheard.1.try_iter() {
@@ -1341,14 +1367,19 @@ impl TaskMgr {
                 continue;
             };
             let own = windows_of(snap, entries, &e.target);
-            let boxed =
-                (snap.windows.iter().flatten()).any(|w| own.iter().any(|o| o.id == w.owner));
-            let signalled = matches!(e.target, Target::Processes(_));
-            let hung = own.iter().any(|w| w.hung) || signalled && !boxed;
+            let boxed = boxed(snap, &own);
+            let hung = hangs(&e.target, &own, boxed);
             let late = past >= CLOSE_LATE;
             if hung || late && own.iter().any(|w| w.close_ignored) {
                 e.asked = true;
-                let name = e.name.as_str();
+                // What is left of a process tree may not be its root.
+                let left = match &e.target {
+                    Target::Processes(ps) => (ps.iter()).find_map(|h| {
+                        snap.procs.iter().find(|p| (p.pid, p.start) == (h.pid, h.start))
+                    }),
+                    _ => None,
+                };
+                let name = left.map_or(e.name.as_str(), |p| p.name.as_str());
                 let text = match hung {
                     true => tr!("end-now-asked", name = name),
                     false => tr!("end-now-open", name = name),
@@ -1360,6 +1391,13 @@ impl TaskMgr {
             }
         }
         self.ending.retain(|e| !answered.contains(&e.target));
+        if self.offers_end_now() != was_offered {
+            self.follow_visibility();
+        }
+    }
+
+    fn offers_end_now(&self) -> bool {
+        self.asks.iter().any(|(_, a)| matches!(a, Ask::EndNow(_)))
     }
 
     /// Windows in no scope, or outside the program's, are asked to close one by one, which never
@@ -1373,7 +1411,7 @@ impl TaskMgr {
         // A paused list may be old, and the program answer again with text to save.
         let hung = prog.hung && self.speed != Speed::Paused;
         let Some(unit) = prog.unit else {
-            return self.end_lone(prog.windows, task, hung);
+            return self.end_lone(&prog.windows, &prog.name, hung);
         };
         let sc = self.snap.scopes.iter().find(|s| s.unit == unit);
         // A window of no known client stays with the scope: End Now has no process of its own.
@@ -1382,7 +1420,7 @@ impl TaskMgr {
                 || sc.is_some_and(|sc| i32::try_from(w.pid).is_ok_and(|p| sc.pids.contains(&p)))
         };
         if sc.is_some() && !prog.windows.iter().all(inside) {
-            return self.end_lone(prog.windows, task, hung);
+            return self.end_lone(&prog.windows, &prog.name, hung);
         }
         if hung {
             let target = Target::Scope(unit);
@@ -1420,39 +1458,42 @@ impl TaskMgr {
             let text = tr!("end-now-hung", name = task);
             let b = end_now_box(task, text, self.warn_icon.clone());
             self.asks.ask(b, Ask::EndNow(target));
+            self.follow_visibility();
         }
     }
 
     /// Asks each of `windows` to close. End Now is offered only for clients [`TaskMgr::client_of`]
     /// names; the compositor's End Program stays the way to end any other.
-    fn end_lone(&mut self, windows: Vec<AppWindow>, task: String, hung: bool) -> Reply {
+    fn end_lone(&mut self, windows: &[AppWindow], program: &str, hung: bool) -> Reply {
+        // The other windows may be of other processes.
+        let named = |w: &AppWindow| {
+            let twin = windows.iter().any(|o| o.pid == w.pid && o.id != w.id);
+            let name = if twin || w.title.is_empty() { program } else { &w.title };
+            name.to_string()
+        };
         if hung {
-            let process = |t: &Target| match t {
-                Target::Client { pid, start, .. } => Some((*pid, *start)),
-                _ => None,
-            };
-            let mut clients: Vec<Target> = Vec::new();
-            for t in windows.iter().filter_map(|w| self.client_of(w)) {
-                if !clients.iter().any(|c| process(c) == process(&t)) {
-                    clients.push(t);
-                }
-            }
+            let mut pids = HashSet::new();
+            let clients: Vec<(Target, String)> = (windows.iter().filter(|w| w.hung))
+                .filter_map(|w| Some((self.client_of(w)?, w)))
+                .filter(|(_, w)| pids.insert(w.pid))
+                .map(|(t, w)| (t, named(w)))
+                .collect();
             if !clients.is_empty() {
-                for t in clients {
-                    self.offer_end_now(t, &task);
+                for (t, name) in clients {
+                    self.offer_end_now(t, &name);
                 }
                 return Reply::redraw_all();
             }
         }
         for w in windows {
-            let act = match self.client_of(&w) {
+            let act = match self.client_of(w) {
                 Some(target) => {
-                    self.wait_for(target, task.clone());
+                    self.wait_for(target, named(w));
                     WindowAct::EndTask
                 }
                 None => WindowAct::Close,
             };
-            (self.on_window)(w, act);
+            (self.on_window)(w.clone(), act);
         }
         Reply::redraw()
     }
@@ -1579,6 +1620,7 @@ impl TaskMgr {
         // Answered either way, End Now ends the wait, and with it the pidfds it holds.
         if let Ask::EndNow(t) = &ask {
             self.ending.retain(|e| &e.target != t);
+            self.follow_visibility();
         }
         if button != Some(0) {
             return Reply::redraw_all();

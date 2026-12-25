@@ -403,7 +403,8 @@ pub struct AppWindow {
     pub icon: String,
     /// Its client does not answer pings.
     pub hung: bool,
-    /// `End Task` asked it to close and its program has shown no window since.
+    /// `End Task` asked it to close and its program has neither shown a window nor come out of a
+    /// hang since.
     pub close_ignored: bool,
 }
 

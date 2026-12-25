@@ -1464,6 +1464,40 @@ fn end_now_is_offered_when_the_desktop_says_after_the_wait_that_a_program_hangs_
 }
 
 #[test]
+fn end_now_goes_once_the_program_answers_and_is_looked_at_each_second_until_then() {
+    let main = || ark(1, true);
+    let save = || AppWindow { owner: 1, ..ark(3, false) };
+    let rows = [
+        ("hangs on", Some(vec![hung(main())]), true),
+        ("no word on its windows", None, true),
+        (
+            "awake, its other process ignores the close",
+            Some(vec![main(), AppWindow { close_ignored: true, ..ark(2, true) }]),
+            true,
+        ),
+        ("asks to save", Some(vec![main(), save()]), false),
+    ];
+    for (case, windows, stays) in rows {
+        let mut ctx = ctx();
+        let mut t = loaded(&mut ctx);
+        let (tx, cmds) = std::sync::mpsc::channel();
+        t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
+        t.speed = Speed::Paused;
+        let unit = program(&t, "Ark").unit.clone().unwrap();
+        t.wait_for(Target::Scope(unit), "Ark".into());
+        t.ending[0].since -= END_WAIT;
+        t.take(showing(vec![hung(main())]), &mut ctx);
+        assert!(end_now_up(&t), "{case}");
+        assert_eq!(sent(&cmds), [Sent::Every(Some(Duration::from_secs(1)))], "{case}");
+        t.take(Snapshot { windows, ..snapshot() }, &mut ctx);
+        assert_eq!(end_now_up(&t), stays, "{case}");
+        let (ask, _) = (Ask::EndNow(t.ending[0].target.clone()), t.asks.close());
+        t.answered(ask, None, &ctx);
+        assert_eq!(sent(&cmds).last(), Some(&Sent::Every(None)), "{case}: paused again");
+    }
+}
+
+#[test]
 fn end_now_wears_the_warning_icon() {
     let mut t = mgr();
     t.event(MAIN, Event::Focus(true), &mut ctx());
@@ -1795,33 +1829,50 @@ fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client(
 }
 
 #[test]
-fn end_task_on_a_program_of_two_clients_not_responding_offers_end_now_for_each() {
-    let mut ctx = ctx();
-    let mut t = mgr();
-    t.on_window = record_act;
-    let mut s = lone_snapshot(
-        900,
-        vec![calculator(), titled(8, "reprise.calc", LONE_PID + 1, "Calculator")],
-    );
-    s.procs.push(ProcRow { start: 901, ..proc(LONE_PID as i32 + 1, "calc", UID, 0.0, 1_024) });
-    t.take(s, &mut ctx);
-    t.event(MAIN, Event::Resized, &mut ctx);
-    select_app(&mut t, &mut ctx, "reprise.calc");
-    hang(&mut t, LONE_PID, true, &mut ctx);
-    t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let mut offered: Vec<(i32, u64)> = (t.asks.iter())
-        .filter_map(|(_, a)| match a {
-            Ask::EndNow(Target::Client { pid, start, .. }) => Some((*pid, *start)),
-            _ => None,
-        })
-        .collect();
-    offered.sort_unstable();
-    assert_eq!(
-        offered,
-        [(LONE_PID as i32, 900), (LONE_PID as i32 + 1, 901)],
-        "End Now for each client"
-    );
-    assert!(ACTED.take().is_empty(), "no window is asked to close");
+fn end_task_on_a_program_of_two_clients_names_and_ends_the_one_that_hangs() {
+    let two = LONE_PID + 1;
+    let first = || titled(7, "reprise.calc", LONE_PID, "One");
+    let second = || titled(8, "reprise.calc", two, "Two");
+    let rows = [
+        ("by its window", vec![second()], "Two"),
+        (
+            "by the program for more windows",
+            vec![second(), titled(9, "reprise.calc", two, "Three")],
+            "reprise.calc",
+        ),
+        ("by the program for no title", vec![titled(8, "reprise.calc", two, "")], "reprise.calc"),
+    ];
+    for (case, own, name) in rows {
+        for known in [true, false] {
+            let mut ctx = ctx();
+            let mut t = mgr();
+            t.on_window = record_act;
+            let at = |hangs: bool| {
+                let own = own.iter().cloned().map(|w| AppWindow { hung: hangs, ..w });
+                let mut s = lone_snapshot(900, [first()].into_iter().chain(own).collect());
+                s.procs.push(ProcRow { start: 901, ..proc(two as i32, "calc", UID, 0.0, 1_024) });
+                s
+            };
+            t.take(at(known), &mut ctx);
+            t.event(MAIN, Event::Resized, &mut ctx);
+            let i = t.lines.iter().position(|l| l.name.starts_with("reprise.calc")).unwrap();
+            click_row(&mut t, &mut ctx, i);
+            t.event(MAIN, key(keysym::DELETE), &mut ctx);
+            assert_eq!(
+                ACTED.take().is_empty(),
+                known,
+                "{case}: a known hang is not asked to close"
+            );
+            t.ending.iter_mut().for_each(|e| e.since -= END_WAIT);
+            t.take(at(true), &mut ctx);
+            let (b, ask) = t.asks.up().expect(case);
+            let Ask::EndNow(Target::Client { pid, start, .. }) = ask else {
+                panic!("{case}: {ask:?}");
+            };
+            assert_eq!((*pid, *start), (two as i32, 901), "{case}");
+            assert_eq!(b.title, format!("End Program - {name}"), "{case}, known: {known}");
+        }
+    }
 }
 
 #[test]
@@ -4200,7 +4251,10 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     let (mut root, root_start) = sleeper("exec sleep 30");
     let (mut stub, stub_start) = sleeper("trap '' TERM; exec sleep 30");
     let (rp, sp) = (root.id() as i32, stub.id() as i32);
-    let row = |pid, ppid, start| ProcRow { ppid, start, ..proc(pid, "sleep", UID, 0.0, 512) };
+    let row = |pid, ppid, start| {
+        let name = if pid == rp { "root" } else { "stub" };
+        ProcRow { ppid, start, ..proc(pid, name, UID, 0.0, 512) }
+    };
     let with = |rows: Vec<ProcRow>| {
         let mut s = snapshot();
         s.procs.extend(rows);
@@ -4223,9 +4277,10 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     assert_eq!(t.ending.len(), 1, "a child outlived the root");
     t.ending[0].since -= END_WAIT;
     t.take(with(vec![row(sp, 1, stub_start)]), &mut ctx);
-    let Some((_, ask @ Ask::EndNow(Target::Processes(_)))) = t.asks.up() else {
+    let Some((b, ask @ Ask::EndNow(Target::Processes(_)))) = t.asks.up() else {
         panic!("End Now is offered while the child runs");
     };
+    assert_eq!(b.title, "End Program - stub", "the root is gone");
     let ask = ask.clone();
     t.asks.close();
     t.answered(ask, Some(0), &ctx);
