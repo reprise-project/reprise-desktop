@@ -89,20 +89,20 @@ fn the_glass_layout_puts_back_forward_address_and_search_in_one_row() {
     let mut ctx = glass(false);
     let (_dir, ex) = in_folder(&mut ctx);
     let sl = shell(&ex, &ctx);
-    assert_eq!(sl.nav, Rect::new(0, 0, 792, 34));
-    assert_eq!(sl.back_fwd, Rect::new(2, 3, 72, 29));
-    assert_eq!(sl.address, Rect::new(76, 6, 599, 22), "the spare width");
-    assert_eq!(sl.search, Rect::new(681, 6, 109, 22), "109 wide, 2 px in");
+    assert_eq!(sl.row.row, Rect::new(0, 0, 792, 34));
+    assert_eq!(sl.row.buttons.frame(), Rect::new(2, 3, 72, 29));
+    assert_eq!(sl.row.address, Rect::new(76, 6, 599, 22), "the spare width");
+    assert_eq!(sl.row.search, Rect::new(681, 6, 109, 22), "109 wide, 2 px in");
     assert_eq!(ex.glass_top(&ctx), 34, "the nav row is clear over the glass");
     assert_eq!(sl.menu, None, "the menu bar waits for Alt");
     assert_eq!(sl.command, Rect::new(0, 36, 792, 31), "under the 2 px closing line");
-    assert_eq!(sl.view.y + FIELD_PAD, 67, "the view under the command bar");
-    let pane = sl.nav_pane.expect("the navigation pane shows");
+    assert_eq!(sl.common.view.y + FIELD_PAD, 67, "the view under the command bar");
+    let pane = sl.common.bar.expect("the navigation pane shows").frame;
     let details = sl.details.expect("the details pane shows");
     assert_eq!((pane.x, pane.y), (0, 67));
     assert_eq!(pane.bottom(), details.y, "the pane runs down to the details pane");
     assert_eq!(details.bottom(), 573, "the details pane along the foot");
-    assert_eq!(sl.view.x + FIELD_PAD, pane.right(), "the view right of the pane");
+    assert_eq!(sl.common.view.x + FIELD_PAD, pane.right(), "the view right of the pane");
     let lay = ex.layout(&ctx);
     assert_eq!(lay.tree, lay.bar.map(|b| b.body), "the pane's tree fills it");
     let lay = ex.layout(&ctx);
@@ -111,8 +111,8 @@ fn the_glass_layout_puts_back_forward_address_and_search_in_one_row() {
 
     ctx.size = (1200, 600);
     let wide = shell(&ex, &ctx);
-    assert_eq!(wide.search.width, 109, "the search field keeps its width");
-    assert_eq!(wide.address.width, sl.address.width + 408);
+    assert_eq!(wide.row.search.width, 109, "the search field keeps its width");
+    assert_eq!(wide.row.address.width, sl.row.address.width + 408);
 }
 
 #[test]
@@ -141,16 +141,16 @@ fn blue_and_classic_keep_the_rebar_layout() {
 fn alt_shows_the_menu_bar_and_a_second_alt_hides_it() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
-    let view = shell(&ex, &ctx).view;
+    let view = shell(&ex, &ctx).common.view;
     alt_tap(&mut ex, &mut ctx);
     let sl = shell(&ex, &ctx);
     assert_eq!(sl.menu, Some(Rect::new(0, 36, 792, 21)), "a 21 px row");
-    assert_eq!(sl.view.y, view.y + 21, "the view moves down under it");
+    assert_eq!(sl.common.view.y, view.y + 21, "the view moves down under it");
     assert_eq!(ex.bar.active, Some(0), "File is lit");
     assert_eq!(ex.bar_layout(&ctx).bar.height, 21, "the strip fills the row");
     alt_tap(&mut ex, &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None);
-    assert_eq!(shell(&ex, &ctx).view, view);
+    assert_eq!(shell(&ex, &ctx).common.view, view);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
 
     ex.key(key('v' as u32, Some("v"), true), &mut ctx);
     assert!(ex.bar.open.is_some());
-    let view = shell(&ex, &ctx).view;
+    let view = shell(&ex, &ctx).common.view;
     let (x, y) = (view.x + 300, view.bottom() - 20);
     press_at(&mut ex, x, y, &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None, "a click in the view closes it");
@@ -411,9 +411,9 @@ fn the_clear_button_empties_search_and_restores_the_folder() {
         Some(reprisefs::search::collect(find, q, cancel))
     };
     let sl = shell(&ex, &ctx);
-    let clear = reprisekit::controls::searchfield::clear_rect(sl.search, ctx.theme.text);
+    let clear = reprisekit::controls::searchfield::clear_rect(sl.row.search, ctx.theme.text);
     let (cx, cy) = (clear.x + clear.width / 2, clear.y + clear.height / 2);
-    press_at(&mut ex, sl.search.x + 20, cy, &mut ctx);
+    press_at(&mut ex, sl.row.search.x + 20, cy, &mut ctx);
     assert_eq!(ex.focus, Focus::Search, "a click in the field takes the keyboard");
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
@@ -438,11 +438,15 @@ fn the_nav_row_at_the_minimum_width_keeps_search_and_one_crumb() {
         let u = ctx.theme.controls().text;
         ctx.size = (w, 400);
         let sl = shell(&ex, &ctx);
-        assert_eq!(sl.search.width, u.len(109), "{pct}%: search keeps its width");
-        assert_eq!(sl.address.width, u.len(reprisekit::controls::navrow::ADDRESS_MIN), "{pct}%");
-        assert!(sl.back_fwd.right() <= sl.address.x, "{pct}%");
-        assert!(sl.address.right() < sl.search.x, "{pct}%");
-        assert!(sl.search.right() < w, "{pct}%");
+        assert_eq!(sl.row.search.width, u.len(109), "{pct}%: search keeps its width");
+        assert_eq!(
+            sl.row.address.width,
+            u.len(reprisekit::controls::navrow::ADDRESS_MIN),
+            "{pct}%"
+        );
+        assert!(sl.row.buttons.frame().right() <= sl.row.address.x, "{pct}%");
+        assert!(sl.row.address.right() < sl.row.search.x, "{pct}%");
+        assert!(sl.row.search.right() < w, "{pct}%");
     }
 }
 
@@ -504,7 +508,7 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(792, 573, s);
                 ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
-                for (part, r) in [("buttons", sl.back_fwd), ("search", sl.search)] {
+                for (part, r) in [("buttons", sl.row.buttons.frame()), ("search", sl.row.search)] {
                     got.push((format!("{look} {state} {part} @{s}"), fnv_in(&c, r)));
                 }
             }
@@ -532,8 +536,8 @@ fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
         // Glass's view frame reaches under the navigation pane's scroll bar, whose thumb
         // follows what the scratch folder's parent holds.
         let view = ex.layout(&ctx).view;
-        let left = (ex.shell_layout(&ctx).and_then(|sl| sl.nav_pane))
-            .map_or(view.x, |nav| view.x.max(nav.right()));
+        let left = (ex.shell_layout(&ctx).and_then(|sl| sl.common.bar))
+            .map_or(view.x, |nav| view.x.max(nav.frame.right()));
         let view = Rect::new(left, view.y, view.right() - left, view.height);
         for s in [1, 2] {
             let mut c = Canvas::with_scale(792, 573, s);
@@ -563,8 +567,8 @@ fn the_onyx_shell_pins_light_and_dark_at_scale_1_and_2() {
             let mut c = Canvas::with_scale(792, 573, s);
             ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
             for (part, r) in [
-                ("buttons", sl.back_fwd),
-                ("search", sl.search),
+                ("buttons", sl.row.buttons.frame()),
+                ("search", sl.row.search),
                 ("command bar", sl.command),
                 ("details end", flourish),
             ] {
@@ -599,8 +603,13 @@ fn a_crumb_click_goes_to_its_folder() {
     let sl = shell(&ex, &ctx);
     let px = ctx.theme.fonts.size_px;
     let cm = ctx.theme.controls();
-    let bl =
-        reprisekit::controls::breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = reprisekit::controls::breadcrumb::layout(
+        &ex.navrow.crumbs,
+        sl.row.address,
+        &ctx.text,
+        px,
+        &cm,
+    );
     let a = dir.path().join("a");
     let i = (ex.navrow.crumbs.crumbs.iter()).position(|c| c.label == "a").expect("a crumb for a");
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
@@ -624,7 +633,7 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     let mut ex = test_explorer(Place::Folder(deep.clone()), &mut ctx);
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.row.address, &ctx.text, px, &cm);
     let i = (ex.navrow.crumbs.crumbs.iter()).position(|c| c.label == "a").expect("a crumb for a");
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
     let at = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
@@ -680,7 +689,7 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
     assert_eq!(ex.place, here);
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.row.address, &ctx.text, px, &cm);
     let at = |i: usize| {
         let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
         (seg.button.x + 2, seg.button.y + seg.button.height / 2)
@@ -724,27 +733,27 @@ fn drag(ex: &mut Explorer, from: i32, to: i32, y: i32, ctx: &mut Ctx) {
 fn the_navigation_pane_opens_158_wide_with_a_1_px_divider_grown_with_the_text() {
     let mut ctx = glass(false);
     let (_dir, ex) = in_folder(&mut ctx);
-    let pane = shell(&ex, &ctx).nav_pane.expect("the pane shows");
+    let pane = shell(&ex, &ctx).common.bar.expect("the pane shows").frame;
     assert_eq!(pane.width, 159, "158 and the divider");
     let bar = ex.layout(&ctx).bar.expect("the pane's frame");
     assert_eq!(bar.splitter, Rect::new(158, pane.y, 1, pane.height));
     let cm = ctx.theme.clone().with_text_size(200).controls();
     let big = window::shell_layout((1600, 900), &ex.settings, false, 0, &cm);
-    assert_eq!(big.nav_pane.map(|r| r.width), Some(317), "316 at 200% and the divider");
+    assert_eq!(big.common.bar.map(|b| b.frame.width), Some(317), "316 at 200% and the divider");
 }
 
 #[test]
 fn the_divider_drags_from_either_side_clamps_and_keeps_glasss_own_width() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
-    let y = shell(&ex, &ctx).nav_pane.expect("the pane").y + 40;
+    let y = shell(&ex, &ctx).common.bar.expect("the pane").frame.y + 40;
     let folders = ex.settings.bar_width;
     drag(&mut ex, 160, 262, y, &mut ctx);
     assert_eq!(ex.settings.nav_width, 260, "taken 2 px right of the line");
     let before = ex.settings.nav_width;
     drag(&mut ex, 259, 300, y, &mut ctx);
     assert_eq!(ex.settings.nav_width, before, "the pane's own scrollbar left of the line keeps it");
-    assert_eq!(shell(&ex, &ctx).nav_pane.map(|r| r.width), Some(261));
+    assert_eq!(shell(&ex, &ctx).common.bar.map(|b| b.frame.width), Some(261));
     assert_eq!(ex.settings.bar_width, folders, "Blue's Folders width stays");
     drag(&mut ex, 262, 20, y, &mut ctx);
     assert_eq!(ex.settings.nav_width, reprisekit::controls::explorerbar::MIN_W);
@@ -776,7 +785,7 @@ fn the_navigation_pane_width_round_trips_the_state_file() {
 fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
-    let gap = shell(&ex, &ctx).splitter;
+    let gap = shell(&ex, &ctx).row.splitter.expect("the gap");
     assert_eq!(gap, Rect::new(675, 0, 6, 34));
     let (x, y) = (gap.x + 2, gap.y + 10);
     assert_eq!(ex.shape_at(x, y, &ctx), reprisekit::pointer::Shape::ColResize);
@@ -789,12 +798,12 @@ fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     assert_eq!(ex.settings.search_width, 159);
     assert!(ex.settings_dirty, "the width is saved");
     let sl = shell(&ex, &ctx);
-    assert_eq!((sl.search.x, sl.search.width), (631, 159));
-    assert_eq!(sl.address.right(), sl.splitter.x);
-    press_at(&mut ex, sl.splitter.x + 2, y, &mut ctx);
-    press_at(&mut ex, sl.splitter.x + 2, y, &mut ctx);
+    assert_eq!((sl.row.search.x, sl.row.search.width), (631, 159));
+    assert_eq!(sl.row.address.right(), sl.row.splitter.expect("the gap").x);
+    press_at(&mut ex, sl.row.splitter.expect("the gap").x + 2, y, &mut ctx);
+    press_at(&mut ex, sl.row.splitter.expect("the gap").x + 2, y, &mut ctx);
     assert_eq!(ex.settings.search_width, reprisekit::controls::searchfield::NAV_WIDTH);
-    assert_eq!(shell(&ex, &ctx).splitter, gap);
+    assert_eq!(shell(&ex, &ctx).row.splitter.expect("the gap"), gap);
 }
 
 #[test]
@@ -815,7 +824,7 @@ fn the_navigation_divider_pins_light_and_dark_at_scale_1_and_2() {
     for dark in [false, true] {
         let mut ctx = glass(dark);
         let (_dir, ex) = in_folder(&mut ctx);
-        let pane = shell(&ex, &ctx).nav_pane.expect("the pane");
+        let pane = shell(&ex, &ctx).common.bar.expect("the pane").frame;
         let r = Rect::new(pane.right() - 4, pane.y + 8, 8, 24);
         for s in [1, 2] {
             let mut c = Canvas::with_scale(792, 573, s);
@@ -855,7 +864,7 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
         assert_eq!(bar(&ex, &ctx), plain, "{style:?}: plain after Tab away");
 
         into_bar(&mut ex, &mut ctx);
-        let view = shell(&ex, &ctx).view;
+        let view = shell(&ex, &ctx).common.view;
         let (x, y) = (view.x + view.width / 2, view.bottom() - 10);
         for input in [
             PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() },
@@ -986,9 +995,7 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
         if ex.tree.selected.is_none() {
             ex.tree.selected = Some(vec![0]);
         }
-        let frame = (ex.layout(&ctx).tree)
-            .or_else(|| ex.shell_layout(&ctx).and_then(|s| s.nav_pane))
-            .expect("the tree shows");
+        let frame = ex.layout(&ctx).tree.expect("the tree shows");
         let mut app = Lazy {
             start: Start {
                 place: ex.place.clone(),
@@ -1557,7 +1564,7 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
         ex.run(Command::SearchFocus, &mut ctx);
         ex.navrow.search.edit.paste("mouse", &[]);
         let f = match ex.shell_layout(&ctx) {
-            Some(sl) => sl.navrow().search,
+            Some(sl) => sl.row.search,
             None => window::search_field(&ex, &ctx).expect("the toolbar's search field"),
         };
         let y = f.y + f.height / 2;
@@ -1571,7 +1578,7 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
         let al = match ex.shell_layout(&ctx) {
             Some(sl) => reprisekit::controls::addressbar::field_layout(
                 &ex.address,
-                sl.address,
+                sl.row.address,
                 &ctx.theme.controls(),
             ),
             None => ex.address_layout(&ctx).expect("the Address bar"),

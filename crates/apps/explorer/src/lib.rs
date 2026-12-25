@@ -1848,7 +1848,7 @@ impl Explorer {
 
     pub fn layout(&self, ctx: &Ctx) -> window::Layout {
         if let Some(sl) = self.shell_layout(ctx) {
-            return window::Layout::of_shell(&sl, ctx.size, &ctx.theme.controls());
+            return sl.common;
         }
         let strip = self.strip_h(ctx);
         window::layout(

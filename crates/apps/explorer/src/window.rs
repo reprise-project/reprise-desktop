@@ -26,9 +26,8 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::{
     controls::addressbar, controls::commandbar, controls::detailspane, controls::explorerbar,
-    controls::menubar, controls::navbuttons, controls::navrow, controls::rebar,
-    controls::searchfield, controls::shellview, controls::statusbar, controls::taskpane,
-    controls::toolbar,
+    controls::menubar, controls::navrow, controls::rebar, controls::searchfield,
+    controls::shellview, controls::statusbar, controls::taskpane, controls::toolbar,
 };
 use reprisekit::{controls::menu, controls::tooltip, controls::treeview};
 use std::rc::Rc;
@@ -67,24 +66,16 @@ const MENU_LINE: i32 = 1;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellLayout {
-    /// The nav row ([`navrow`]), over the frame's glass; its closing line runs along under it.
-    pub nav: Rect,
-    pub back_fwd: Rect,
-    /// Back, Forward and the recent places drop at the nav row's left end.
-    pub buttons: navbuttons::Layout,
-    pub address: Rect,
-    pub search: Rect,
-    /// The gap between the address and the search field, which drags the search field's width.
-    pub splitter: Rect,
+    /// Over the frame's glass; its closing line runs along under it.
+    pub row: navrow::Layout,
     pub menu: Option<Rect>,
     pub command: Rect,
-    pub tabs: Option<Rect>,
-    pub nav_pane: Option<Rect>,
-    /// The view's frame, inflated by [`FIELD_PAD`] as [`Layout::view`] is.
-    pub view: Rect,
     /// Its divider is at its left edge.
     pub preview: Option<Rect>,
     pub details: Option<Rect>,
+    /// In the rebar layout's terms: the nav row is the rebar, the navigation pane the Folders bar,
+    /// and the menu bar has its row whether it shows or not.
+    pub common: Layout,
 }
 
 pub fn is_shell(theme: &reprisekit::theme::Theme) -> bool {
@@ -106,15 +97,14 @@ pub fn shell_layout(
 ) -> ShellLayout {
     let client = Rect::new(0, 0, size.0.max(1), size.1.max(1));
     let nav = Rect::new(client.x, client.y, client.width, navrow::height(cm));
-    let row = navrow::split_layout(nav, settings.search_width, cm);
-
     let mut top = nav.bottom() + cm.rebar.closing;
+    let menu_row = Rect::new(client.x, top, client.width, menu_row_height(cm));
     let mut take = |h: i32| {
         let r = Rect::new(client.x, top, client.width, h);
         top = r.bottom();
         r
     };
-    let menu = (settings.menu_bar || bar_active).then(|| take(menu_row_height(cm)));
+    let menu = (settings.menu_bar || bar_active).then(|| take(menu_row.height));
     let command = take(commandbar::height(cm));
     let tabs = (strip_h > 0).then(|| take(strip_h));
     let details = settings.details_pane.then(|| {
@@ -144,36 +134,31 @@ pub fn shell_layout(
         (view_right - view_x + 2 * FIELD_PAD).max(0),
         height + 2 * FIELD_PAD,
     );
+    let bar = nav_pane.map(nav_pane_layout);
     ShellLayout {
-        nav,
-        back_fwd: row.back_fwd(),
-        buttons: row.buttons,
-        address: row.address,
-        search: row.search,
-        splitter: row.splitter.unwrap_or_default(),
+        row: navrow::split_layout(nav, settings.search_width, cm),
         menu,
         command,
-        tabs,
-        nav_pane,
-        view,
         preview,
         details,
+        common: Layout {
+            client,
+            rebar: nav,
+            menu: menu_row,
+            toolbar: None,
+            address: None,
+            tabs,
+            etch_y: nav.bottom(),
+            tree: bar.map(|b| b.body),
+            bar,
+            tasks: None,
+            view,
+            status: None,
+        },
     }
 }
 
-impl ShellLayout {
-    pub fn navrow(&self) -> navrow::Layout {
-        navrow::Layout {
-            row: self.nav,
-            buttons: self.buttons,
-            address: self.address,
-            search: self.search,
-            splitter: Some(self.splitter),
-        }
-    }
-}
-
-pub fn nav_pane_layout(frame: Rect) -> explorerbar::Layout {
+fn nav_pane_layout(frame: Rect) -> explorerbar::Layout {
     let eb = explorerbar::ExplorerBar {
         title: String::new(),
         width: frame.width - explorerbar::NAV_DIVIDER_W,
@@ -181,37 +166,6 @@ pub fn nav_pane_layout(frame: Rect) -> explorerbar::Layout {
         greyed: false,
     };
     explorerbar::nav_layout(&eb, frame)
-}
-
-impl Layout {
-    /// A shell layout in the rebar layout's terms, for the window's hits and its view: the nav row
-    /// as the rebar, the menu bar's row whether it shows or not, the navigation pane as the Folders
-    /// bar.
-    pub fn of_shell(sl: &ShellLayout, size: (i32, i32), cm: &ControlMetrics) -> Layout {
-        let client = Rect::new(0, 0, size.0.max(1), size.1.max(1));
-        let etch_y = sl.nav.bottom();
-        let menu = sl.menu.unwrap_or(Rect::new(
-            client.x,
-            etch_y + cm.rebar.closing,
-            client.width,
-            menu_row_height(cm),
-        ));
-        let bar = sl.nav_pane.map(nav_pane_layout);
-        Layout {
-            client,
-            rebar: sl.nav,
-            menu,
-            toolbar: None,
-            address: None,
-            tabs: sl.tabs,
-            etch_y,
-            tree: bar.as_ref().map(|b| b.body),
-            bar,
-            tasks: None,
-            view: sl.view,
-            status: None,
-        }
-    }
 }
 
 pub fn rebar(settings: &Settings, cm: &ControlMetrics) -> rebar::Rebar {
@@ -421,7 +375,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         px,
     );
     if let Some(shell) = ex.shell_layout(ctx) {
-        draw_shell(ex, c, ctx, &lay, &shell);
+        draw_shell(ex, c, ctx, &shell);
         draw_overlays(ex, c, ctx, &sl);
         return;
     }
@@ -545,7 +499,7 @@ fn draws_bar(ex: &Explorer, c: &Canvas, bl: &explorerbar::Layout) -> bool {
     ex.tree.edit.is_some() || c.reaches(bl.frame.join(&bl.splitter))
 }
 
-fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &ShellLayout) {
+fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, sl: &ShellLayout) {
     let px = ctx.theme.fonts.size_px;
     let paint = Paint { s: 1, ..ctx.theme.paint() };
     let cm = ctx.theme.controls();
@@ -558,8 +512,8 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
     let caret = reprisekit::textedit::Caret::new(ex.keyboard, ctx.caret_on);
     let field = editing.then_some(&ex.address);
     let nr = &ex.navrow;
-    navrow::draw(c, &ctx.text, &paint, nr, &sl.navrow(), field, focus, caret, px, &cm);
-    if let (Some(bl), Some(tree)) = (&lay.bar, lay.tree)
+    navrow::draw(c, &ctx.text, &paint, nr, &sl.row, field, focus, caret, px, &cm);
+    if let (Some(bl), Some(tree)) = (&sl.common.bar, sl.common.tree)
         && draws_bar(ex, c, bl)
     {
         explorerbar::draw(c, &ctx.text, &paint, &ex.explorer_bar, bl, px);
@@ -581,7 +535,7 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
     if sl.menu.is_some() {
         ex.bar.draw(c, &ctx.text, &ctx.theme, &ex.bar_layout(ctx));
     }
-    let edit = addressbar::field_layout(&ex.address, sl.address, &cm);
+    let edit = addressbar::field_layout(&ex.address, sl.row.address, &cm);
     addressbar::draw_list(c, &ctx.text, &paint, &ex.address, &edit, px);
 }
 
@@ -692,8 +646,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let cm = ctx.theme.controls();
     let menus = sl.menu.and_then(|_| ex.bar.access(&ex.bar_layout(ctx), tree, ROOT));
     let field = (ex.focus == crate::Focus::Address).then_some(&ex.address);
-    let (nr, row) = (&ex.navrow, sl.navrow());
-    let nodes = navrow::access(nr, &row, field, &ctx.text, px, &cm, tree, ROOT);
+    let nodes = navrow::access(&ex.navrow, &sl.row, field, &ctx.text, px, &cm, tree, ROOT);
     let (address, search) = (nodes.address, nodes.search);
     if let Some(l) = ex.terms_layout(ctx) {
         droplist::access(&ex.terms.list, &l, tree, search);
@@ -701,9 +654,8 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let cl = ex.cmdbar_layout(sl.command, ctx);
     let commands = commandbar::access(&ex.cmdbar, &cl, tree, ROOT, "commandbar");
     ex.access_tabs(tree, ctx);
-    let lay = Layout::of_shell(sl, ctx.size, &cm);
     let mut folders = None;
-    if let (Some(bl), Some(r)) = (&lay.bar, lay.tree) {
+    if let (Some(bl), Some(r)) = (&sl.common.bar, sl.common.tree) {
         let pane = explorerbar::access(&ex.explorer_bar, bl, tree, ROOT);
         let tl = treeview::layout(&ex.tree, &ctx.text, px, r, &cm);
         folders = Some(treeview::access(
@@ -724,7 +676,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     if let Some(r) = sl.preview {
         ex.access_pane(tree, r);
     }
-    let vl = ex.view_layout(sl.view, ctx);
+    let vl = ex.view_layout(sl.common.view, ctx);
     let name = ex.view_name();
     let view = shellview::access(&ex.sv, &vl, &ctx.text, px, tree, ROOT, "view", &name);
     if let Some((title, body, at, _)) = rename_balloon(ex, &vl, ctx) {
