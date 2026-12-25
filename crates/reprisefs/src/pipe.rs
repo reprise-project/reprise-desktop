@@ -308,31 +308,28 @@ fn set_nonblocking(fd: &OwnedFd) -> std::io::Result<()> {
     if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
+/// [`reprisebus::ready`], or `TimedOut` with the text `late` past `deadline`, though `fd` is ready.
+fn ready_by(
+    fd: &OwnedFd,
+    events: libc::c_short,
+    deadline: Instant,
+    late: &str,
+) -> std::io::Result<libc::c_short> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let got = if left.is_zero() { 0 } else { reprisebus::ready(fd, events, Some(left))? };
+    if got == 0 {
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, late));
+    }
+    Ok(got)
+}
+
 /// Writes all of `bytes` on the caller's thread, failing once the reader left or `timeout` passed.
 /// For a caller that counts its writes until they end.
 pub fn write_bounded(fd: &OwnedFd, bytes: &[u8], timeout: Duration) -> std::io::Result<()> {
     let deadline = Instant::now() + timeout;
     let mut sent = 0;
     while sent < bytes.len() {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "reader stalled"));
-        }
-        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
-        let ms = (left.as_millis() + 1).min(i32::MAX as u128) as i32;
-        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
-        let n = unsafe { libc::poll(&mut pfd, 1, ms) };
-        if n < 0 {
-            let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(e);
-        }
-        if n == 0 {
-            continue;
-        }
-        if pfd.revents & libc::POLLOUT == 0 {
+        if ready_by(fd, libc::POLLOUT, deadline, "reader stalled")? & libc::POLLOUT == 0 {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         }
         match write_nowait(fd.as_fd(), &bytes[sent..]) {
@@ -352,24 +349,7 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
     let mut out = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "writer stalled"));
-        }
-        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        let ms = left.as_millis().min(i32::MAX as u128) as i32;
-        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
-        let n = unsafe { libc::poll(&mut pfd, 1, ms) };
-        if n < 0 {
-            let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(e);
-        }
-        if n == 0 {
-            continue;
-        }
+        ready_by(fd, libc::POLLIN, deadline, "writer stalled")?;
         // SAFETY: `chunk` is `chunk.len()` writable bytes, and `fd` is open
         // while borrowed.
         let r = unsafe {
@@ -401,16 +381,10 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
 mod tests {
     use super::*;
     use std::io::Read;
-    use std::os::fd::FromRawFd;
 
     fn pipe() -> (OwnedFd, OwnedFd) {
-        let mut fds = [0i32; 2];
-        // SAFETY: `fds` has room for the two fds `pipe2` writes, and after a
-        // successful call nothing else owns them.
-        unsafe {
-            assert_eq!(libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC), 0);
-            (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))
-        }
+        let (read, write) = std::io::pipe().unwrap();
+        (read.into(), write.into())
     }
 
     #[test]
@@ -535,10 +509,7 @@ mod tests {
 
     /// Whether `read`'s writer closed within `wait`, data still unread or not.
     fn hung_up(read: &OwnedFd, wait: Duration) -> bool {
-        let mut pfd = libc::pollfd { fd: read.as_raw_fd(), events: 0, revents: 0 };
-        let ms = wait.as_millis() as i32;
-        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
-        unsafe { libc::poll(&mut pfd, 1, ms) == 1 && pfd.revents & libc::POLLHUP != 0 }
+        reprisebus::ready(read, 0, Some(wait)).unwrap() & libc::POLLHUP != 0
     }
 
     #[test]
@@ -578,10 +549,8 @@ mod tests {
         let (other, write) = pipe();
         let small: Arc<[u8]> = vec![b'o'; 1000].into();
         write_detached(write, small.clone());
-        let mut pfd = libc::pollfd { fd: other.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
-        let ready = unsafe { libc::poll(&mut pfd, 1, 5000) };
-        assert_eq!(ready, 1, "the other reader gets its bytes within 5 s");
+        let got = reprisebus::ready(&other, libc::POLLIN, Some(Duration::from_secs(5)));
+        assert_ne!(got.unwrap(), 0, "the other reader gets its bytes within 5 s");
         assert_eq!(read_all(other), &small[..], "the other reader gets them all");
         assert!(
             hung_up(&read, Duration::from_secs(5)),

@@ -2,10 +2,11 @@
 //! its SPARQL endpoint; the bus starts the indexer when it is installed and not yet running.
 
 use std::collections::HashMap;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use futures_lite::AsyncReadExt;
 use zbus::Connection;
 use zbus::{Fd, Variant};
 
@@ -49,25 +50,35 @@ pub fn search(
         return Ok(Vec::new());
     };
     let deadline = Instant::now() + timeout;
-    let (read, write) = pipe().map_err(|e| e.to_string())?;
+    let (read, write) = std::io::pipe().map_err(|e| e.to_string())?;
     let sparql = format!("{QUERY}{max}");
     let args = HashMap::from([("match", Variant::from(words.as_str()))]);
-    let called = async {
+    let answered = async {
         let fd = Fd::from(write.as_fd());
-        call(conn, &sparql, fd, &args).await.map_err(|e| e.to_string())
+        call(conn, &sparql, fd, &args).await.map_err(|e| e.to_string())?;
+        drop(write);
+        let read = async_io::Async::new(read).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        let mut answer = read.take(MAX_ANSWER as u64 + 1);
+        answer.read_to_end(&mut bytes).await.map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_ANSWER {
+            return Err("the indexer's answer is too long".to_string());
+        }
+        Ok(bytes)
     };
     let given_up = async {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             async_io::Timer::after(left.min(CANCEL_CHECK)).await;
-            if let Some(why) = stop(deadline, cancel) {
-                return Err(why.to_string());
+            if cancel.load(Ordering::Relaxed) {
+                return Err("cancelled".to_string());
+            }
+            if Instant::now() >= deadline {
+                return Err("the indexer did not finish its answer in time".to_string());
             }
         }
     };
-    crate::wait(futures_lite::future::or(called, given_up))?;
-    drop(write);
-    let bytes = read_all(&read, deadline, cancel)?;
+    let bytes = crate::wait(futures_lite::future::or(answered, given_up))?;
     let mut urls: Vec<String> = Vec::new();
     for row in rows(&bytes).ok_or("the indexer's answer did not parse")? {
         if let Some(url) = row.into_iter().next()
@@ -93,72 +104,6 @@ async fn call(
     let body = (sparql, fd, args);
     conn.call_method(Some(NAME), PATH, Some(ENDPOINT), "Query", &body).await?;
     Ok(())
-}
-
-fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
-    let mut fds = [0; 2];
-    // SAFETY: `fds` has room for the two descriptors pipe2 writes.
-    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: pipe2 succeeded, so both are open descriptors no one else owns.
-    Ok(unsafe {
-        use std::os::fd::FromRawFd;
-        (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))
-    })
-}
-
-/// Why a search stops before its answer: the deadline passed or it was cancelled.
-fn stop(deadline: Instant, cancel: &AtomicBool) -> Option<&'static str> {
-    if cancel.load(Ordering::Relaxed) {
-        Some("cancelled")
-    } else if Instant::now() >= deadline {
-        Some("the indexer did not finish its answer in time")
-    } else {
-        None
-    }
-}
-
-/// Everything written to `fd` until the writer closes it; an error at `deadline` or once
-/// `cancel` is set.
-fn read_all(fd: &OwnedFd, deadline: Instant, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        if let Some(why) = stop(deadline, cancel) {
-            return Err(why.into());
-        }
-        let left = deadline.saturating_duration_since(Instant::now()).min(CANCEL_CHECK);
-        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX).max(1);
-        // SAFETY: `pfd` is one valid pollfd for the call's duration.
-        let ready = unsafe { libc::poll(&mut pfd, 1, ms) };
-        if ready < 0 {
-            let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(e.to_string());
-        }
-        if ready == 0 {
-            continue;
-        }
-        // SAFETY: `buf` is writable for its whole length.
-        let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-        match n {
-            0 => return Ok(out),
-            n if n > 0 => out.extend_from_slice(&buf[..n as usize]),
-            _ => {
-                let e = std::io::Error::last_os_error();
-                if e.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(e.to_string());
-                }
-            }
-        }
-        if out.len() > MAX_ANSWER {
-            return Err("the indexer's answer is too long".into());
-        }
-    }
 }
 
 /// The most bytes an answer of a few dozen URLs takes, with room to spare.
@@ -202,6 +147,7 @@ fn rows(bytes: &[u8]) -> Option<Vec<Vec<String>>> {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::os::fd::OwnedFd;
     use std::sync::{Arc, Mutex};
 
     fn row(values: &[(&str, Option<&str>)]) -> Vec<u8> {

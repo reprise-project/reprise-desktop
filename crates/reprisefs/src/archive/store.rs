@@ -16,6 +16,7 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 /// The xattr on a scratch folder in the runtime folder: the mount its archive is on
 /// ([`mount_key`]), or [`NO_MOUNT`].
@@ -162,30 +163,22 @@ pub(super) fn left_behind(base: &Path) -> bool {
     held.any(|e| drive_went(&e.path(), &info))
 }
 
-/// How long until [`at_each_unmount`] looks again at what a sweep left, in milliseconds: twice as
-/// long each time, up to the second.
-const AGAIN_MS: (libc::c_int, libc::c_int) = (60_000, 30 * 60_000);
+/// How long until [`at_each_unmount`] looks again at what a sweep left: twice as long each time,
+/// up to the second.
+const AGAIN: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(30 * 60));
 
-/// Runs `sweep` now and at each change of the mount table, and again after [`AGAIN_MS`] while it
+/// Runs `sweep` now and at each change of the mount table, and again after [`AGAIN`] while it
 /// says it left something. Returns only when the table cannot be watched.
 pub(super) fn at_each_unmount(mut sweep: impl FnMut() -> bool) -> io::Result<()> {
     // Opened before the first sweep, so no change after that is missed.
     let table = File::open("/proc/self/mountinfo")?;
-    let mut again = AGAIN_MS.0;
+    let mut again = AGAIN.0;
     loop {
-        let wait = if sweep() { again } else { -1 };
-        let mut polled = libc::pollfd { fd: table.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
-        // SAFETY: `polled` is one writable pollfd whose descriptor `table` keeps open.
-        match unsafe { libc::poll(&mut polled, 1, wait) } {
-            0 => again = again.saturating_mul(2).min(AGAIN_MS.1),
-            1.. => again = AGAIN_MS.0,
-            _ => {
-                let e = io::Error::last_os_error();
-                if e.kind() != io::ErrorKind::Interrupted {
-                    return Err(e);
-                }
-            }
-        }
+        let wait = sweep().then_some(again);
+        again = match reprisebus::ready(&table, libc::POLLPRI, wait)? {
+            0 => (again * 2).min(AGAIN.1),
+            _ => AGAIN.0,
+        };
     }
 }
 
