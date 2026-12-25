@@ -126,9 +126,8 @@ mod tests {
             assert_eq!(hot.get(apex.0, apex.1), lit, "{v:?} glyph lit");
             assert!(hot == header(v, Interaction::Pressed, true, 1), "{v:?} held draws lit");
             let shut = header(v, Interaction::Idle, false, 1);
-            let unfold = px(s.task_expand.normal.mark.unwrap());
-            assert_eq!(shut.get(BAND_W - 24 + 6, 8), unfold, "{v:?} unfold glyph");
-            assert_ne!(shut.get(apex.0, apex.1), unfold, "{v:?} no apex folded");
+            assert_eq!(shut.get(BAND_W - 24 + 6, 8), rest, "{v:?} unfold glyph");
+            assert_ne!(shut.get(apex.0, apex.1), rest, "{v:?} no apex folded");
         }
     }
 

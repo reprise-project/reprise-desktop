@@ -4,7 +4,7 @@
 use std::f64::consts::SQRT_2;
 
 use crate::blue::Tone;
-use crate::blue::scheme::{Face, stops};
+use crate::blue::scheme::{Face, LitGreyedFaces, ScrollTrackFaces, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops};
 use crate::style::{Layout, Part, PartImage, State};
@@ -136,7 +136,7 @@ fn grip(face: Option<&Face>, lie: Lie, d: i32) -> Canvas {
     let Some(face) = face else {
         return turn(Canvas::new((w * d) as u32, (h * d) as u32), lie);
     };
-    let sh = Shading::of(face, lie);
+    let sh = Shading::of(face, Lie::Upright);
     let (light, dark) = (sh.along(0.0, h), sh.along(1.0, h));
     let upright = shape::draw(w, h, d, |x, y| {
         let (col, row) = (x as i32 / d, y as i32 / d);
@@ -179,107 +179,49 @@ fn turn(c: Canvas, lie: Lie) -> Canvas {
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let up = &s.scroll_arrow_up;
-    let down = &s.scroll_arrow_down;
-    let arrow = |faces: [&Face; 4], greyed: &Face, lie: Lie, flip: bool| {
-        let mut frames: Vec<Canvas> = faces
-            .iter()
-            .map(|f| button(f, &Shading::of(f, lie), lie, THICK, ARROW_SEAM, Some(flip), d))
-            .collect();
-        if lie == Lie::Down && faces[3] == faces[0] {
-            // No greyed face of its own: grey as the upright arrow does.
-            let sh = Shading::of(greyed, Lie::Upright);
-            frames[3] = button(greyed, &sh, lie, THICK, ARROW_SEAM, Some(flip), d);
-        }
+    let arrow = |f: &LitGreyedFaces, lie: Lie, flip: bool| {
+        let frames = [&f.normal, &f.hot, &f.pressed, &f.disabled]
+            .map(|f| button(f, &Shading::of(f, lie), lie, THICK, ARROW_SEAM, Some(flip), d));
         atlas(&frames, &STATES, d).sizing(Insets::new(3, 3, 13, 13))
     };
-    let thumb = |faces: [&Face; 4], lie: Lie| {
-        let frames =
-            faces.map(|f| button(f, &Shading::of(f, lie), lie, THUMB, THUMB_SEAM, None, d));
+    let thumb = |f: &LitGreyedFaces, lie: Lie| {
+        let frames = [&f.normal, &f.hot, &f.pressed, &f.disabled]
+            .map(|f| button(f, &Shading::of(f, lie), lie, THUMB, THUMB_SEAM, None, d));
         atlas(&frames, &STATES, d)
     };
-    let left = &s.scroll_arrow_left;
-    let right = &s.scroll_arrow_right;
-    let (tv, th) = (&s.scroll_thumb_v, &s.scroll_thumb_h);
-    let (gv, gh) = (&s.scroll_grip_v, &s.scroll_grip_h);
-    let (kv, kh) = (&s.scroll_track_v, &s.scroll_track_h);
-    let grips =
-        |faces: [Option<&Face>; 4], lie: Lie| atlas(&faces.map(|f| grip(f, lie, d)), &STATES, d);
-    let tracks =
-        |faces: [&Face; 3], lie: Lie| atlas(&faces.map(|f| track(f, lie, d)), &TRACK_STATES, d);
+    let grips = |lie: Lie| {
+        let f = &s.scroll_grip_v;
+        let faces = [Some(&f.normal), Some(&f.hot), Some(&f.pressed), f.disabled.as_ref()];
+        atlas(&faces.map(|f| grip(f, lie, d)), &STATES, d)
+    };
+    let tracks = |f: &ScrollTrackFaces, lie: Lie| {
+        let frames = [&f.normal, &f.pressed, &f.disabled].map(|f| track(f, lie, d));
+        atlas(&frames, &TRACK_STATES, d)
+    };
     vec![
-        (
-            Part::ScrollArrowUp,
-            arrow(
-                [&up.normal, &up.hot, &up.pressed, &up.disabled],
-                &up.disabled,
-                Lie::Upright,
-                false,
-            ),
-        ),
-        (
-            Part::ScrollArrowDown,
-            arrow(
-                [&down.normal, &down.hot, &down.pressed, &down.disabled],
-                &down.disabled,
-                Lie::Upright,
-                true,
-            ),
-        ),
-        (
-            Part::ScrollArrowLeft,
-            arrow(
-                [&left.normal, &left.hot, &left.pressed, &left.disabled],
-                &up.disabled,
-                Lie::Down,
-                false,
-            ),
-        ),
-        (
-            Part::ScrollArrowRight,
-            arrow(
-                [&right.normal, &right.hot, &right.pressed, &right.disabled],
-                &down.disabled,
-                Lie::Down,
-                true,
-            ),
-        ),
+        (Part::ScrollArrowUp, arrow(&s.scroll_arrow_up, Lie::Upright, false)),
+        (Part::ScrollArrowDown, arrow(&s.scroll_arrow_up, Lie::Upright, true)),
+        (Part::ScrollArrowLeft, arrow(&s.scroll_arrow_left, Lie::Down, false)),
+        (Part::ScrollArrowRight, arrow(&s.scroll_arrow_left, Lie::Down, true)),
         (
             Part::ScrollThumbV,
-            thumb([&tv.normal, &tv.hot, &tv.pressed, &tv.disabled], Lie::Upright)
+            thumb(&s.scroll_thumb_v, Lie::Upright)
                 .sizing(Insets::new(7, 5, 9, 5))
                 .content(Insets::new(0, 3, 0, 3)),
         ),
         (
             Part::ScrollThumbH,
-            thumb([&th.normal, &th.hot, &th.pressed, &th.disabled], Lie::Down)
+            thumb(&s.scroll_thumb_h, Lie::Down)
                 .sizing(Insets::new(5, 7, 5, 9))
                 .content(Insets::new(3, 0, 3, 0)),
         ),
-        (
-            Part::ScrollGripV,
-            grips(
-                [Some(&gv.normal), Some(&gv.hot), Some(&gv.pressed), gv.disabled.as_ref()],
-                Lie::Upright,
-            ),
-        ),
-        (
-            Part::ScrollGripH,
-            grips(
-                [Some(&gh.normal), Some(&gh.hot), Some(&gh.pressed), gh.disabled.as_ref()],
-                Lie::Down,
-            ),
-        ),
+        (Part::ScrollGripV, grips(Lie::Upright)),
+        (Part::ScrollGripH, grips(Lie::Down)),
         (
             Part::ScrollTrackV,
-            tracks([&kv.normal, &kv.pressed, &kv.disabled], Lie::Upright)
-                .sizing(Insets::new(11, 0, 5, 0)),
+            tracks(&s.scroll_track_v, Lie::Upright).sizing(Insets::new(11, 0, 5, 0)),
         ),
-        (
-            Part::ScrollTrackH,
-            tracks([&kh.normal, &kh.pressed, &kh.disabled], Lie::Down)
-                .sizing(Insets::new(0, 11, 0, 5)),
-        ),
+        (Part::ScrollTrackH, tracks(&s.scroll_track_h, Lie::Down).sizing(Insets::new(0, 11, 0, 5))),
     ]
 }
 
@@ -383,7 +325,8 @@ mod tests {
                 }
             }
             let (tv, th) = (&s.scroll_thumb_v, &s.scroll_thumb_h);
-            let (gv, gh) = (&s.scroll_grip_v, &s.scroll_grip_h);
+            let g = &s.scroll_grip_v;
+            let grip = [g.hot != g.normal, g.pressed != g.hot, g.disabled != Some(g.normal)];
             for (p, own) in [
                 (
                     Part::ScrollThumbV,
@@ -393,14 +336,8 @@ mod tests {
                     Part::ScrollThumbH,
                     [th.hot != th.normal, th.pressed != th.hot, th.disabled != th.normal],
                 ),
-                (
-                    Part::ScrollGripV,
-                    [gv.hot != gv.normal, gv.pressed != gv.hot, gv.disabled != Some(gv.normal)],
-                ),
-                (
-                    Part::ScrollGripH,
-                    [gh.hot != gh.normal, gh.pressed != gh.hot, gh.disabled != Some(gh.normal)],
-                ),
+                (Part::ScrollGripV, grip),
+                (Part::ScrollGripH, grip),
             ] {
                 let img = part(v, p, 1);
                 let f = |st| pixels(&img, st);
@@ -466,9 +403,9 @@ mod tests {
             let s = v.scheme();
             for (p, face, pts) in [
                 (Part::ScrollArrowUp, &s.scroll_arrow_up.normal, [(7, 7), (9, 7)]),
-                (Part::ScrollArrowDown, &s.scroll_arrow_down.normal, [(7, 9), (9, 9)]),
+                (Part::ScrollArrowDown, &s.scroll_arrow_up.normal, [(7, 9), (9, 9)]),
                 (Part::ScrollArrowLeft, &s.scroll_arrow_left.normal, [(7, 7), (7, 9)]),
-                (Part::ScrollArrowRight, &s.scroll_arrow_right.normal, [(9, 7), (9, 9)]),
+                (Part::ScrollArrowRight, &s.scroll_arrow_left.normal, [(9, 7), (9, 9)]),
             ] {
                 let ink = shape::pack(shape::premul(face.mark.unwrap(), 255));
                 let img = part(v, p, 1);

@@ -30,10 +30,10 @@ const SEP_TOP: i32 = 2;
 pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
     let b = &s.toolbar_button;
-    let dr = &s.toolbar_drop;
+    let button = button([&b.hot, &b.pressed, &b.checked, &b.checked_hot], scale);
     vec![
-        (Part::ToolbarButton, button([&b.hot, &b.pressed, &b.checked, &b.checked_hot], scale)),
-        (Part::ToolbarDrop, button([&dr.hot, &dr.pressed, &dr.checked, &dr.checked_hot], scale)),
+        (Part::ToolbarButton, button.clone()),
+        (Part::ToolbarDrop, button),
         (Part::ToolbarSeparator, separator(s.toolbar_separator.normal.rim, scale)),
     ]
 }

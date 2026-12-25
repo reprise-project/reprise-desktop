@@ -598,7 +598,7 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         },
         tint: t,
     };
-    let (c, x) = (&s.task_collapse, &s.task_expand);
+    let c = &s.task_collapse;
     let m = &s.start_menu;
     Scheme {
         system: System {
@@ -675,13 +675,10 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         radio: s.radio.darken(p(WELL)),
         group_box: s.group_box.darken(p(LINE)),
         scroll_arrow_up: arrow(&s.scroll_arrow_up, t),
-        scroll_arrow_down: arrow(&s.scroll_arrow_down, t),
         scroll_arrow_left: arrow(&s.scroll_arrow_left, t),
-        scroll_arrow_right: arrow(&s.scroll_arrow_right, t),
         scroll_thumb_v: s.scroll_thumb_v.darken(p(RAISED)),
         scroll_thumb_h: s.scroll_thumb_h.darken(p(RAISED)),
         scroll_grip_v: s.scroll_grip_v.darken(p(RAISED)),
-        scroll_grip_h: s.scroll_grip_h.darken(p(RAISED)),
         scroll_track_v: s.scroll_track_v.darken(p(TRACK)),
         scroll_track_h: s.scroll_track_h.darken(p(TRACK)),
         edit_border: border(&s.edit_border, t),
@@ -703,7 +700,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         spin_down: arrow(&s.spin_down, t),
         size_box: s.size_box.darken(p(PANE)),
         toolbar_button: s.toolbar_button.darken(p(RAISED)),
-        toolbar_drop: s.toolbar_drop.darken(p(RAISED)),
         toolbar_separator: s.toolbar_separator.darken(p(PANE)),
         rebar: s.rebar.darken(p(PANE)),
         rebar_band: s.rebar_band.darken(p(PANE)),
@@ -722,7 +718,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
             hot: disc(&c.hot, h, TASK_INK_HOT),
             pressed: disc(&c.pressed, h, TASK_INK_HOT),
         },
-        task_expand: RestFaces { normal: disc(&x.normal, h, TASK_INK) },
         places_bar: s.places_bar.darken(p(SUNK)),
         start_menu: StartMenu {
             band: d.grad(m.band, false),
