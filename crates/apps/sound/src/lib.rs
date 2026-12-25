@@ -72,12 +72,7 @@ struct Sound {
     /// Until a snapshot arrives the tray keeps its start state.
     snapped: bool,
     no_device: tray::NoDeviceHold,
-    /// Built on first use: `Sheet::new` needs the icon cache, which exists only once there is a
-    /// `Ctx`.
     sheet: Option<sheet::Sheet>,
-    /// Built before an event gave a `&mut Ctx` to read icons from, so it draws Reprise's own and
-    /// wants rebuilding.
-    iconless: bool,
     hidden: bool,
     /// `--tray` was given: the tray item is the only way to the sheet, so a tray that will not
     /// start is fatal.
@@ -305,26 +300,10 @@ impl Sound {
         self.tray_state = Some(next);
     }
 
-    /// `icons` is None when `draw` beat the first event; the sheet is then rebuilt once they are
-    /// there.
-    fn build(&mut self, icons: Option<sheet::Icons>) -> bool {
-        if self.sheet.is_some() && !(self.iconless && icons.is_some()) {
-            return false;
-        }
-        self.iconless = icons.is_none();
-        let tab = self.sheet.as_ref().map(|s| s.sheet.tabs.open);
-        let mut s = sheet::Sheet::new(
-            &self.snapshot,
-            icons.unwrap_or_default(),
-            self.on_connect,
-            self.boost,
-        );
-        // A rebuild keeps the tab the tray menu picked.
-        if let Some(tab) = tab {
-            s.open(tab);
-        }
-        self.sheet = Some(s);
-        true
+    /// Without its icons, which [`Self::ensure`] adds: `draw` may come before the first event.
+    fn build(&mut self) -> &mut sheet::Sheet {
+        (self.sheet)
+            .get_or_insert_with(|| sheet::Sheet::new(&self.snapshot, self.on_connect, self.boost))
     }
 
     fn push_app_icons(&mut self, ctx: &mut Ctx) {
@@ -392,23 +371,13 @@ impl Sound {
 
     fn ensure(&mut self, ctx: &mut Ctx) {
         let px = device_icon_px(ctx);
-        let icons = |ctx: &mut Ctx| sheet::Icons {
-            speaker: ctx.icons.get(sheet::SPEAKER_ICON, px),
-            mic: ctx.icons.get(sheet::MIC_ICON, px),
-            px,
-        };
-        if self.sheet.is_some() && !self.iconless {
-            if self.sheet.as_ref().is_some_and(|s| s.icon_px() != px) {
-                let icons = icons(ctx);
-                if let Some(s) = &mut self.sheet {
-                    s.set_icons(icons);
-                }
-                self.push_app_icons(ctx);
-            }
-            return;
-        }
-        let icons = icons(ctx);
-        if self.build(Some(icons)) {
+        let sheet = self.build();
+        if sheet.icon_px() != px {
+            sheet.set_icons(sheet::Icons {
+                speaker: ctx.icons.get(sheet::SPEAKER_ICON, px),
+                mic: ctx.icons.get(sheet::MIC_ICON, px),
+                px,
+            });
             self.push_app_icons(ctx);
         }
     }
@@ -550,8 +519,7 @@ impl Sound {
         }
     }
 
-    /// When a tool cannot run, the sheet gets the last snapshot back as its baseline and a box says
-    /// so.
+    /// When a tool cannot run, a box says so and the picks stay pending.
     fn apply(&mut self, changes: &[sheet::Change]) -> bool {
         for change in changes {
             if let sheet::Change::Profile(id, index) = *change
@@ -562,15 +530,15 @@ impl Sound {
             }
         }
         if let Err(program) = write(&self.snapshot, changes) {
-            if let Some(s) = &mut self.sheet {
-                s.unapplied(&self.snapshot);
-            }
             self.error.show(
                 &tr!("error-title"),
                 tr!("write-failed", program = program.to_string()),
                 None,
             );
             return false;
+        }
+        if let Some(s) = &mut self.sheet {
+            s.accept();
         }
         for change in changes {
             let sheet::Change::OnConnect(choice) = *change else {
@@ -1022,7 +990,7 @@ impl App for Sound {
             self.error.draw(c, &forms, &ctx.text);
             return;
         }
-        self.build(None);
+        self.build();
         self.meter_px = listbox::tall_meter_light(&forms.controls()) * c.scale();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(s) = &self.sheet {
@@ -1347,6 +1315,16 @@ mod tests {
         s.recent = Default::default();
         s.recent.note(92, 0.7, Instant::now() - pipewire::SETTLE);
         assert_eq!(s.popup_mix().apps[1].pos, 10, "a stale write is forgotten");
+    }
+
+    #[test]
+    fn what_an_apply_wrote_is_no_longer_pending() {
+        let mut s = Sound { snapshot: snap(), ..Default::default() };
+        let sheet = s.build();
+        sheet.pending.rows[0].mute ^= true;
+        assert!(sheet.dirty());
+        assert!(s.apply(&[]), "nothing to write");
+        assert!(s.sheet.is_some_and(|s| !s.dirty()));
     }
 
     #[test]

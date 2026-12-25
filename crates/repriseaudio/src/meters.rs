@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use log::{info, warn};
+use log::{debug, warn};
 
 use crate::{App, Device, Snapshot, Stream};
 
@@ -38,8 +38,6 @@ const RETRY_AFTER: Duration = Duration::from_millis(250);
 const RETRIES: u32 = 5;
 /// A level no slice refreshed for this long (a paused stream, a suspended sink) falls as silence.
 const STALE: Duration = Duration::from_millis(150);
-/// Per target.
-const LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// A node by `object.serial`. Only [`Target::monitor`], [`Target::stream`] and [`Target::source`]
 /// make one, so no program meters a bare serial:
@@ -156,7 +154,6 @@ pub struct Meters {
     app: String,
     /// No `pw-record` or `stdbuf` on `PATH`.
     missing: bool,
-    logged: HashMap<Target, Instant>,
     /// See [`Meters::waking`].
     wake: Option<Wake>,
 }
@@ -185,7 +182,6 @@ impl Meters {
             recorder,
             app: String::new(),
             missing: false,
-            logged: HashMap::new(),
             wake: None,
         }
     }
@@ -221,7 +217,6 @@ impl Meters {
     pub fn keep(&mut self, targets: &[Target], now: Instant) {
         let targets = &targets[..targets.len().min(MAX_METERS)];
         self.slots.retain(|t, _| targets.contains(t));
-        self.logged.retain(|t, _| targets.contains(t));
         for &t in targets {
             let slot = match self.slots.remove(&t) {
                 None => self.run(t, 0),
@@ -257,24 +252,13 @@ impl Meters {
         // A recorder that read a slice was linked: its end starts a fresh count.
         let linked = meter.shared.read_at.load(Ordering::Relaxed) > 0;
         let tries = if linked { 1 } else { tries + 1 };
-        if self.log_due(t, now) {
-            info!("level meter for {t:?} ended ({status:?}); restarting it");
-        }
+        debug!("level meter for {t:?} ended ({status:?})");
         if tries > RETRIES {
             warn!("level meter for {t:?} ended {RETRIES} times in a row; not metered");
             return Slot::GaveUp;
         }
         let until = now + RETRY_AFTER * 2u32.pow(tries - 1);
         Slot::Waiting { until, tries }
-    }
-
-    /// For the first end, then once each [`LOG_EVERY`].
-    fn log_due(&mut self, t: Target, now: Instant) -> bool {
-        let due = (self.logged.get(&t)).is_none_or(|&at| now.duration_since(at) >= LOG_EVERY);
-        if due {
-            self.logged.insert(t, now);
-        }
-        due
     }
 
     /// Whether levels can still move.
@@ -513,16 +497,6 @@ mod tests {
             Some(Target(Kind::Monitor(40))),
             "a monitor listed as a source records the sink's monitor"
         );
-    }
-
-    #[test]
-    fn a_recorder_that_keeps_ending_logs_once_a_minute() {
-        let mut m = Meters::with(|_, _| Command::new("true"));
-        let (t, now) = (Target(Kind::Stream(9)), Instant::now());
-        assert!(m.log_due(t, now), "the first end");
-        assert!(!m.log_due(t, now + Duration::from_secs(5)));
-        assert!(m.log_due(t, now + LOG_EVERY));
-        assert!(m.log_due(Target(Kind::Stream(10)), now), "per target");
     }
 
     #[test]
