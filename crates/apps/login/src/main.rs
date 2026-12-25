@@ -19,13 +19,13 @@ use reprise_login::atomic;
 use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
 use reprise_login::config;
 use reprise_login::daemon::{
-    Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Input, Job, LogindSession, LookUpKey, SeatUnread,
-    Timer, Unread, WorkerId, World,
+    Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Inhibit, Input, Job, LogindSession, LookUpKey,
+    SeatUnread, Timer, Unread, WorkerId, World,
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
 use reprise_login::ipc::{self, Gate, Paths, Server};
-use reprise_login::logind::{self, Ended, Inhibitor, Listing, Logind};
+use reprise_login::logind::{self, Ended, Listing, Logind};
 use reprise_login::remembered::{Remembered, STATE_PATH};
 use reprise_login::remotepw::{self, STORE};
 use reprise_login::running::Running;
@@ -41,7 +41,7 @@ use repriselogin::machine::MACHINE_CONFIG;
 use repriselogin::machine::firstlayout::{self, FIRST_LAYOUT};
 use repriselogin::session::SessionRequest;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 use zeroize::Zeroizing;
 
@@ -256,7 +256,7 @@ async fn run() -> Result<(), String> {
         timers: Timers::default(),
         backgrounds: backgrounds::Saved::default(),
         viewed: backgrounds::Saved::default(),
-        inhibitor: Inhibitor::new(Rc::new(move |what, why| {
+        inhibitor: logind::inhibitor(Rc::new(move |what, why| {
             let l = taker.clone();
             Box::pin(async move { l.inhibit(what, why).await })
         })),
@@ -633,7 +633,7 @@ struct Runtime {
     timers: Timers,
     backgrounds: backgrounds::Saved,
     viewed: backgrounds::Saved,
-    inhibitor: Inhibitor,
+    inhibitor: watch::Sender<Inhibit>,
 }
 
 #[derive(Default)]
@@ -908,7 +908,9 @@ impl Runtime {
                 drop(self.front.borrow_mut().take(conn));
                 self.links.drop_conn(conn);
             }
-            Effect::Inhibit(inhibit) => self.inhibitor.set(inhibit),
+            Effect::Inhibit(inhibit) => {
+                self.inhibitor.send_replace(inhibit);
+            }
             Effect::Front(unit) => {
                 let _ = self.front_units.send(unit);
             }

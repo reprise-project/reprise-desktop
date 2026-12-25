@@ -1,6 +1,5 @@
 //! logind and localed on the system bus: the proxies, and the reads and calls the daemon makes.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
@@ -14,7 +13,7 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use reprisebus::login::LOGIN_MANAGER_WHO;
 use repriselogin::greeter::{Keyboard, PowerAction};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use zbus::Connection;
 use zbus::OwnedObjectPath;
@@ -911,69 +910,34 @@ impl Units for Logind {
     }
 }
 
-/// The inhibitor the daemon holds. A new one is taken before the old one is dropped, and
-/// one that arrives after a later change is dropped at once. One take runs at a time; changes
-/// during it leave only the latest to take after it.
-pub struct Inhibitor {
-    take: TakeInhibitor,
-    state: Rc<RefCell<Held>>,
-}
-
-#[derive(Default)]
-struct Held {
-    change: u64,
-    fd: Option<OwnedFd>,
-    taking: bool,
-    /// The change to take once the take in flight ends.
-    next: Option<(u64, &'static str, &'static str)>,
-}
-
-impl Inhibitor {
-    pub fn new(take: TakeInhibitor) -> Inhibitor {
-        Inhibitor { take, state: Rc::default() }
-    }
-
-    /// In a task of the current `LocalSet`.
-    pub fn set(&self, want: Inhibit) {
-        let mut st = self.state.borrow_mut();
-        st.change += 1;
-        let change = st.change;
-        st.next = None;
-        let Some((what, why)) = inhibit_args(want) else {
-            st.fd = None;
-            return;
-        };
-        if std::mem::replace(&mut st.taking, true) {
-            st.next = Some((change, what, why));
-            return;
-        }
-        drop(st);
-        let (take, state) = (self.take.clone(), self.state.clone());
-        tokio::task::spawn_local(async move {
-            let (mut change, mut what, mut why) = (change, what, why);
-            loop {
-                let taken = take(what, why).await;
-                let mut st = state.borrow_mut();
-                match taken {
-                    Ok(fd) if st.change == change => st.fd = Some(fd),
-                    Ok(_) => {}
-                    Err(e) if st.fd.is_some() => {
-                        log::warn!("logind's {what} inhibitor: {e}; previous one stays held");
-                    }
-                    Err(e) => log::warn!("logind's {what} inhibitor: {e}"),
+/// Holds the inhibitor last sent, in a task of the current `LocalSet`. A new one is taken before
+/// the old one is dropped; changes during a take leave only the latest to act on after it.
+pub fn inhibitor(take: TakeInhibitor) -> watch::Sender<Inhibit> {
+    let (want, mut changes) = watch::channel(Inhibit::Nothing);
+    tokio::task::spawn_local(async move {
+        let mut held = None;
+        while changes.changed().await.is_ok() {
+            let latest = *changes.borrow_and_update();
+            let Some((what, why)) = inhibit_args(latest) else {
+                held = None;
+                continue;
+            };
+            match take(what, why).await {
+                Ok(fd) => held = Some(fd),
+                Err(e) if held.is_some() => {
+                    log::warn!("logind's {what} inhibitor: {e}; previous one stays held");
                 }
-                let Some(next) = st.next.take() else {
-                    st.taking = false;
-                    return;
-                };
-                (change, what, why) = next;
+                Err(e) => log::warn!("logind's {what} inhibitor: {e}"),
             }
-        });
-    }
+        }
+    });
+    want
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use reprisebus::Signal;
 
     use super::*;
@@ -1514,14 +1478,14 @@ mod tests {
                         })
                     })
                 };
-                let inhibitor = Inhibitor::new(take);
-                inhibitor.set(Inhibit::Idle);
+                let inhibitor = inhibitor(take);
+                inhibitor.send_replace(Inhibit::Idle);
                 settle().await;
                 for _ in 0..50 {
-                    inhibitor.set(Inhibit::SleepAndIdle);
-                    inhibitor.set(Inhibit::Idle);
+                    inhibitor.send_replace(Inhibit::SleepAndIdle);
+                    inhibitor.send_replace(Inhibit::Idle);
                 }
-                inhibitor.set(Inhibit::SleepAndIdle);
+                inhibitor.send_replace(Inhibit::SleepAndIdle);
                 settle().await;
                 assert_eq!(taken.borrow().len(), 1, "one take in flight");
                 slow.notify_one();
@@ -1559,10 +1523,10 @@ mod tests {
                         })
                     })
                 };
-                let inhibitor = Inhibitor::new(take);
-                inhibitor.set(Inhibit::Idle);
+                let inhibitor = inhibitor(take);
+                inhibitor.send_replace(Inhibit::Idle);
                 settle().await;
-                inhibitor.set(Inhibit::SleepAndIdle);
+                inhibitor.send_replace(Inhibit::SleepAndIdle);
                 settle().await;
                 {
                     let mut t = taken.borrow_mut();
@@ -1570,13 +1534,14 @@ mod tests {
                     assert!(!open(&mut t[0].1), "the idle one is dropped once replaced");
                     assert!(open(&mut t[1].1), "the sleep:idle one is held");
                 }
-                inhibitor.set(Inhibit::Nothing);
+                inhibitor.send_replace(Inhibit::Nothing);
+                settle().await;
                 assert!(!open(&mut taken.borrow_mut()[1].1), "Nothing drops it at once");
 
                 hold.set(true);
-                inhibitor.set(Inhibit::Idle);
+                inhibitor.send_replace(Inhibit::Idle);
                 settle().await;
-                inhibitor.set(Inhibit::Nothing);
+                inhibitor.send_replace(Inhibit::Nothing);
                 slow.notify_one();
                 settle().await;
                 assert!(
