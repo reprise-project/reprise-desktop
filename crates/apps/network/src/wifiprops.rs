@@ -66,8 +66,6 @@ pub struct WifiProps {
     /// The profile as the chooser names it ([`rules::network_name`]).
     pub name: String,
     key_mgmt: String,
-    /// `wep-key-type`, which a typed key is checked as.
-    wep_kind: u32,
     autoconnect: bool,
     /// The profile kept its key when the sheet opened (or has none).
     remembered: bool,
@@ -82,7 +80,7 @@ impl WifiProps {
         let profile: &SavedProfile = row.profiles.first()?;
         let ssid = row.ssid.to_string();
         let name = rules::network_name(&ssid, &profile.id);
-        let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae" | "none");
+        let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae");
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y, LABEL_W, text);
         let value = |id, y, text: &str| {
             let text = reprisekit::text::escape_mnemonic(text);
@@ -137,7 +135,6 @@ impl WifiProps {
             conn_path: profile.path.clone(),
             name,
             key_mgmt: profile.key_mgmt.clone(),
-            wep_kind: profile.wep_key_type,
             autoconnect: profile.autoconnect,
             remembered: !keyed || profile.remembered,
             saving: false,
@@ -185,7 +182,6 @@ impl WifiProps {
         match (key.is_empty(), self.key_mgmt.as_str()) {
             (true, _) => self.remembered,
             (false, "sae") => rules::sae_valid(key),
-            (false, "none") => rules::wep_valid(key, self.wep_kind),
             (false, _) => rules::psk_valid(key),
         }
     }
@@ -241,7 +237,6 @@ impl WifiProps {
                     remember,
                     key: key.map(|k| match self.key_mgmt.as_str() {
                         "sae" => Key::Sae(k),
-                        "none" => Key::Wep(k),
                         _ => Key::Psk(k),
                     }),
                 }
@@ -483,11 +478,12 @@ mod tests {
     }
 
     #[test]
-    fn an_802_1x_login_has_no_key_rows() {
+    fn an_802_1x_login_and_a_wep_network_have_no_key_rows() {
         let psk =
             || WifiProps::new("/dev/2", &row(vec![profile("Home", "wpa-psk", true)])).unwrap();
+        let wep = WifiProps::new("/dev/2", &row(vec![profile("Home", "none", true)])).unwrap();
         let mut p = WifiProps::new("/dev/2", &row(vec![profile("Home", "wpa-eap", true)])).unwrap();
-        assert!(p.form.item("key").is_none());
+        assert!(p.form.item("key").is_none() && wep.form.item("key").is_none());
         assert!(p.client.1 < psk().client.1);
         toggle(&mut p, "auto");
         assert_eq!(
@@ -517,39 +513,6 @@ mod tests {
             p.event(form::Event::Default),
             Outcome::Save { autoconnect: true, remember: true, key: Some(Key::Sae(Psk::new("x"))) },
             "a WPA3 password of any length"
-        );
-    }
-
-    #[test]
-    fn a_wep_profile_takes_a_retyped_key_of_its_type() {
-        let wep = |kind| {
-            let profile = SavedProfile { wep_key_type: kind, ..profile("Work", "none", true) };
-            WifiProps::new("/dev/2", &row(vec![profile])).unwrap()
-        };
-        let mut p = wep(rules::WEP_KEY);
-        assert_eq!(p.form.focus(), p.form.index_of("key"));
-        keyed(&mut p, "12345678");
-        assert!(!enabled(&p, "ok"), "eight characters are no WEP key");
-        let mut p = wep(rules::WEP_KEY);
-        keyed(&mut p, "1234567890");
-        assert_eq!(
-            p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: true,
-                remember: true,
-                key: Some(Key::Wep(Psk::new("1234567890")))
-            }
-        );
-        let mut p = wep(rules::WEP_PASSPHRASE);
-        keyed(&mut p, "12345678");
-        assert_eq!(
-            p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: true,
-                remember: true,
-                key: Some(Key::Wep(Psk::new("12345678")))
-            },
-            "a passphrase profile takes a passphrase"
         );
     }
 

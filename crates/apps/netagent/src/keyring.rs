@@ -47,15 +47,10 @@ const KEPT_TYPES: [&str; 10] = [
     "bluetooth",
 ];
 
-/// The Wi-Fi security secrets and the flags key of each.
-const WIFI_KEYS: [(&str, &str); 6] = [
-    ("psk", "psk-flags"),
-    ("wep-key0", "wep-key-flags"),
-    ("wep-key1", "wep-key-flags"),
-    ("wep-key2", "wep-key-flags"),
-    ("wep-key3", "wep-key-flags"),
-    ("leap-password", "leap-password-flags"),
-];
+/// The Wi-Fi security secrets kept, and the flags key of each. No WEP key is: no box asks for
+/// one, so a kept key that NetworkManager refuses could never be replaced.
+const WIFI_KEYS: [(&str, &str); 2] =
+    [("psk", "psk-flags"), ("leap-password", "leap-password-flags")];
 /// The 802.1X secrets; each has its `<key>-flags`.
 const EAP_KEYS: [&str; 8] = [
     "password",

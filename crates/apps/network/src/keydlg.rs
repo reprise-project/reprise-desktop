@@ -49,21 +49,17 @@ const HIDDEN_KINDS: [(Security, fn() -> String); 4] = [
 /// 802.11's limit, in bytes.
 const SSID_MAX: usize = 32;
 
-/// `wep_kind` is a `wep-key-type`.
-fn key_ok(key: &str, security: Security, wep_kind: u32) -> bool {
+fn key_ok(key: &str, security: Security) -> bool {
     match security {
         Security::Sae => rules::sae_valid(key),
-        Security::Wep => rules::wep_valid(key, wep_kind),
         _ => rules::psk_valid(key),
     }
 }
 
 /// What to say of a typed key [`key_ok`] refuses.
-fn key_rule(security: Security, wep_kind: u32) -> Option<String> {
+fn key_rule(security: Security) -> Option<String> {
     match security {
         Security::Psk => Some(kit_tr!("wpa-key-rule")),
-        Security::Wep if wep_kind == rules::WEP_KEY => Some(tr!("key-wep-rule")),
-        Security::Wep => Some(tr!("key-wep-passphrase-rule")),
         _ => None,
     }
 }
@@ -88,8 +84,6 @@ pub struct KeyDialog {
     pub hidden: bool,
     pub form: Form,
     shared: bool,
-    /// The saved WEP profile's `wep-key-type` ([`KeyDialog::wep_kind`]).
-    wep_kind: u32,
 }
 
 impl KeyDialog {
@@ -114,7 +108,6 @@ impl KeyDialog {
             hidden: false,
             form: armed(items),
             shared: false,
-            wep_kind: 0,
         }
     }
 
@@ -126,12 +119,6 @@ impl KeyDialog {
             self.form.set_check("remember", remembered);
             self.sync_button();
         }
-        self
-    }
-
-    /// The prompt for a saved WEP profile of `wep-key-type` `kind`, which the key is checked as.
-    pub fn wep_kind(mut self, kind: u32) -> KeyDialog {
-        self.wep_kind = kind;
         self
     }
 
@@ -175,7 +162,6 @@ impl KeyDialog {
             hidden: true,
             form: armed(items),
             shared: false,
-            wep_kind: 0,
         };
         d.sync_button();
         d
@@ -230,16 +216,13 @@ impl KeyDialog {
                     Outcome::None
                 } else {
                     match self.security() {
-                        Security::Open | Security::Owe => Outcome::Connect(None),
+                        Security::Open | Security::Owe | Security::Wep => Outcome::Connect(None),
                         Security::Enterprise => Outcome::Enterprise,
                         Security::Sae => {
                             Outcome::Connect(Some(Key::Sae(Psk::new(self.field("key")))))
                         }
                         Security::Psk => {
                             Outcome::Connect(Some(Key::Psk(Psk::new(self.field("key")))))
-                        }
-                        Security::Wep => {
-                            Outcome::Connect(Some(Key::Wep(Psk::new(self.field("key")))))
                         }
                     }
                 }
@@ -256,19 +239,19 @@ impl KeyDialog {
         }
         let key = self.field("key");
         match self.security() {
-            Security::Open | Security::Owe | Security::Enterprise => true,
+            Security::Open | Security::Owe | Security::Wep | Security::Enterprise => true,
             _ if !self.remembered() => true,
-            security => key_ok(key, security, self.wep_kind),
+            security => key_ok(key, security),
         }
     }
 
     /// After [`too_early`], which clears the status line on a change.
     fn say_rule(&mut self) {
         let key = self.field("key");
-        if key.is_empty() || key_ok(key, self.security(), self.wep_kind) {
+        if key.is_empty() || key_ok(key, self.security()) {
             return;
         }
-        if let Some(rule) = key_rule(self.security(), self.wep_kind) {
+        if let Some(rule) = key_rule(self.security()) {
             self.form.set_lines("status", &[rule]);
         }
     }
@@ -391,18 +374,13 @@ mod tests {
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            [
-                tr!("key-retype"),
-                kit_tr!("wpa-key-rule"),
-                tr!("key-wep-rule"),
-                tr!("key-wep-passphrase-rule"),
-            ]
-            .map(|line| {
-                let mut form = dialog().form.clone();
-                form.set_lines("status", &[line]);
-                ("key".into(), form)
-            })
-            .into()
+            [tr!("key-retype"), kit_tr!("wpa-key-rule")]
+                .map(|line| {
+                    let mut form = dialog().form.clone();
+                    form.set_lines("status", &[line]);
+                    ("key".into(), form)
+                })
+                .into()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -580,30 +558,6 @@ mod tests {
         let mut d = dialog();
         type_into(&mut d, "key", short);
         assert!(d.valid(), "8 bytes is the minimum");
-    }
-
-    #[test]
-    fn a_wep_network_takes_a_key_or_passphrase_of_its_profiles_type() {
-        let wep =
-            |kind| KeyDialog::new("/dev/1", &"Work".into(), "/ap/4", Security::Wep).wep_kind(kind);
-        let mut d = wep(rules::WEP_KEY);
-        type_into(&mut d, "key", "12345678");
-        assert!(!d.valid(), "eight characters are no WEP key");
-        assert_eq!(said(&d), ["A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits."]);
-        type_into(&mut d, "key", "90");
-        assert_eq!(
-            d.event(form::Event::Pressed("connect")),
-            Outcome::Connect(Some(Key::Wep(Psk::new("1234567890"))))
-        );
-        let mut d = wep(rules::WEP_PASSPHRASE);
-        type_into(&mut d, "key", "12345678");
-        assert_eq!(
-            d.event(form::Event::Pressed("connect")),
-            Outcome::Connect(Some(Key::Wep(Psk::new("12345678")))),
-            "a passphrase of any length up to 64"
-        );
-        type_into(&mut d, "key", &"x".repeat(57));
-        assert_eq!(said(&d), ["A WEP passphrase is at most 64 characters."]);
     }
 
     #[test]

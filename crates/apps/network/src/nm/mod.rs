@@ -183,8 +183,6 @@ pub struct SavedProfile {
     pub autoconnect: bool,
     /// `802-11-wireless-security.key-mgmt`, empty for an open network.
     pub key_mgmt: String,
-    /// `wep-key-type`, 0 when unset ([`crate::rules::wep_valid`]).
-    pub wep_key_type: u32,
     /// The secret is kept, by NetworkManager or an agent; false when it is asked at each connect.
     pub remembered: bool,
     /// This user's alone, so whether its key is kept may change.
@@ -805,10 +803,9 @@ impl LoginSecret {
 
 impl Key {
     /// The setting and key that hold this secret, and its value.
-    pub fn secret_slot(&self, wep_index: usize) -> (&'static str, &'static str, &str) {
+    pub fn secret_slot(&self) -> (&'static str, &'static str, &str) {
         match self {
             Key::Psk(psk) | Key::Sae(psk) => ("802-11-wireless-security", "psk", &**psk),
-            Key::Wep(key) => ("802-11-wireless-security", WEP_KEYS[wep_index & 3], &**key),
             Key::Enterprise(e) => {
                 let secret = e.secret();
                 let key = secret.flags_key().trim_end_matches("-flags");
@@ -827,7 +824,7 @@ impl Key {
     pub fn has_secret(&self) -> bool {
         match self {
             Key::Enterprise(e) => e.eap != Eap::Tls || !e.private_key_password.is_empty(),
-            Key::Psk(_) | Key::Sae(_) | Key::Wep(_) => true,
+            Key::Psk(_) | Key::Sae(_) => true,
         }
     }
 }
@@ -843,8 +840,6 @@ pub enum Key {
     Psk(Psk),
     /// Joined as `sae` whatever the access point says: a hidden network has none to ask.
     Sae(Psk),
-    /// A WEP key or passphrase ([`crate::rules::wep_valid`]).
-    Wep(Psk),
     Enterprise(Box<Enterprise>),
 }
 
@@ -1191,8 +1186,8 @@ pub fn known_on(
             path: path.clone(),
             autoconnect: !manual,
             key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
-            wep_key_type: security.map_or(0, |s| uint(s, "wep-key-type")),
-            remembered: security.is_none_or(|s| key_flags(s) & crate::rules::NOT_SAVED == 0)
+            remembered: security
+                .is_none_or(|s| uint(s, "psk-flags") & crate::rules::NOT_SAVED == 0)
                 && s.get("802-1x").is_none_or(|d| {
                     [LoginSecret::Password, LoginSecret::KeyPassword]
                         .iter()
@@ -1461,38 +1456,18 @@ pub fn agent_flags(flags: u32) -> u32 {
     if flags & AGENT_FLAGS != 0 { flags } else { 0 }
 }
 
-/// `key-mgmt` "none" is WEP.
-pub fn key_flags(security: &Props) -> u32 {
-    match text(security, "key-mgmt").as_str() {
-        "none" => uint(security, "wep-key-flags"),
-        _ => uint(security, "psk-flags"),
-    }
-}
-
-/// An open profile, or a PSK or WEP one whose flags keep the key in the profile.
+/// False for a PSK profile whose flags leave the key to an agent.
 pub fn psk_in_profile(security: &Props) -> bool {
     match text(security, "key-mgmt").as_str() {
         "wpa-psk" | "sae" => agent_flags(uint(security, "psk-flags")) == 0,
-        "none" => agent_flags(uint(security, "wep-key-flags")) == 0,
         _ => true,
     }
 }
 
-pub const WEP_KEYS: [&str; 4] = ["wep-key0", "wep-key1", "wep-key2", "wep-key3"];
-
-/// The WEP key slot a profile sends with (`wep-tx-keyidx`), 0 when unset or out of range.
-pub fn wep_index(security: &Props) -> usize {
-    match uint(security, "wep-tx-keyidx") {
-        n @ 0..=3 => n as usize,
-        _ => 0,
-    }
-}
-
-/// Whether a passphrase, WEP keys or a LEAP password is left to a secret agent.
+/// Whether a passphrase or a LEAP password is left to a secret agent.
 pub fn agent_key(security: &Props) -> bool {
     let flags = match (text(security, "key-mgmt").as_str(), text(security, "auth-alg")) {
         ("wpa-psk" | "sae", _) => "psk-flags",
-        ("none", _) => "wep-key-flags",
         ("ieee8021x", alg) if alg == "leap" => "leap-password-flags",
         _ => return false,
     };
@@ -2023,7 +1998,6 @@ mod tests {
                             shared: true,
                             autoconnect: true,
                             key_mgmt: "wpa-psk".into(),
-                            wep_key_type: 0,
                             remembered: true,
                             mine: false,
                             agent_login: AgentLogin::default(),
@@ -2041,7 +2015,6 @@ mod tests {
                             shared: true,
                             autoconnect: false,
                             key_mgmt: "wpa-psk".into(),
-                            wep_key_type: 0,
                             remembered: true,
                             mine: false,
                             agent_login: AgentLogin::default(),
@@ -2073,12 +2046,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wpa_wep_or_leap_key_can_be_left_to_an_agent() {
+    fn a_wpa_or_leap_key_can_be_left_to_an_agent() {
         let security = |entries: Vec<(&str, Variant<'static>)>| props(entries);
         let cases = [
             ("wpa-psk", "", "psk-flags"),
             ("sae", "", "psk-flags"),
-            ("none", "", "wep-key-flags"),
             ("ieee8021x", "leap", "leap-password-flags"),
         ];
         for (mgmt, alg, key) in cases {

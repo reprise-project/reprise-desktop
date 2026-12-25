@@ -76,7 +76,6 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         ("vpn", "data" | "secrets") => Kind::Map,
         ("802-11-wireless", "ssid") => Kind::Bytes,
         (WIFI, "key-mgmt" | "auth-alg" | "leap-username") => Kind::Str,
-        (WIFI, "wep-key-type" | "wep-tx-keyidx") => Kind::U32,
         ("802-1x", "eap" | "altsubject-matches" | "phase2-altsubject-matches") => Kind::List,
         (
             "802-1x",

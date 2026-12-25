@@ -5,7 +5,7 @@
 //!
 //! A box cancelled or timed out leaves the mark, so the retry still skips the keyring. An
 //! activation that took the answer drops it, and so does the repeat of a connection that may come
-//! up whatever the key (WireGuard, WEP).
+//! up whatever the key (WireGuard, MACsec).
 
 use reprisebus::mutex::lock;
 use std::collections::HashMap;

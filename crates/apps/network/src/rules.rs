@@ -39,27 +39,6 @@ pub fn psk_valid(key: &str) -> bool {
     PASSPHRASE.contains(&n) || (n == 64 && key.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// `wep-key-type` of a WEP key typed as hex digits or printable characters.
-pub const WEP_KEY: u32 = 1;
-/// `wep-key-type` of a WEP passphrase, which NetworkManager hashes into the key.
-pub const WEP_PASSPHRASE: u32 = 2;
-
-/// `kind` 0 (unset) takes a key or a passphrase. A key is 5 or 13 printable ASCII characters or 10
-/// or 26 hex digits, a passphrase 1 to 64 bytes.
-pub fn wep_valid(key: &str, kind: u32) -> bool {
-    let as_key = match key.len() {
-        5 | 13 => key.bytes().all(|c| c.is_ascii_graphic() || c == b' '),
-        10 | 26 => key.bytes().all(|c| c.is_ascii_hexdigit()),
-        _ => false,
-    };
-    let as_passphrase = (1..=64).contains(&key.len());
-    match kind {
-        WEP_KEY => as_key,
-        WEP_PASSPHRASE => as_passphrase,
-        _ => as_key || as_passphrase,
-    }
-}
-
 pub fn sae_valid(key: &str) -> bool {
     !key.is_empty()
 }
@@ -116,29 +95,6 @@ mod tests {
         assert_eq!(network_name("Home", "Home"), "Home");
         assert_eq!(network_name("Home", ""), "Home");
         assert_eq!(network_name("i20ap", "i20-ask"), "i20ap (i20-ask)");
-    }
-
-    #[test]
-    fn a_wep_key_is_checked_by_its_type() {
-        let key = |k: &str| wep_valid(k, WEP_KEY);
-        assert!(key("abcde"));
-        assert!(key("abc e"), "a space is printable");
-        assert!(key("abcdefghijklm"));
-        assert!(key("0123456789"));
-        assert!(key(&"aF".repeat(13)));
-        assert!(!key("abcd"));
-        assert!(!key("abcdefghij"), "ten characters are hex digits only");
-        assert!(!key("ééa"), "five bytes that are not five characters");
-        assert!(!key("abc\u{7f}e"), "no control character");
-        assert!(!key(&"x".repeat(26)));
-        let passphrase = |k: &str| wep_valid(k, WEP_PASSPHRASE);
-        assert!(passphrase("x"));
-        assert!(passphrase(&"x".repeat(64)));
-        assert!(!passphrase(""));
-        assert!(!passphrase(&"x".repeat(65)));
-        assert!(wep_valid("abcdefgh", 0), "an unset type takes a passphrase");
-        assert!(wep_valid("0123456789", 0));
-        assert!(!wep_valid("", 0));
     }
 
     #[test]

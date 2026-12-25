@@ -4,9 +4,9 @@ use super::call::{Failure, activate, auth_failure, call_auth, clean, opath, prox
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_flags, connection_for, connections_for, forgets, kept_wep_keys, key_flags, login_name,
-    new_flags, new_key_mgmt, new_owner, new_uuid, other_wep_keys, radio_of, rekey, retyped_flags,
-    uuid_of, wifi_settings, with_props, with_wep_keys, wpa3_gone,
+    ap_flags, connection_for, connections_for, forgets, key_flags, login_name, new_flags,
+    new_key_mgmt, new_owner, new_uuid, radio_of, rekey, retyped_flags, uuid_of, wifi_settings,
+    with_props, wpa3_gone,
 };
 use super::*;
 use reprisebus::polkit::PROMPT_TIMEOUT;
@@ -394,17 +394,7 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     let Cmd::SaveWifi { conn_path, autoconnect, remember, key, .. } = cmd else {
         unreachable!("save_wifi takes Cmd::SaveWifi");
     };
-    let wep_keys = match (key, remember) {
-        (Some(Key::Wep(_)), true) => kept_wep_keys(conn, conn_path).await?,
-        _ => Props::new(),
-    };
     let (version, current) = read_versioned(conn, conn_path).await?;
-    let security = current.get("802-11-wireless-security");
-    let wep = security.is_some_and(|s| text(s, "key-mgmt") == "none");
-    if matches!(key, Some(Key::Wep(_))) && !wep {
-        return Err(Write::Failed(tr!("nm-settings-changed").into()));
-    }
-    let wep_index = security.map_or(0, crate::nm::wep_index);
     let mine = own_profile(conn, &current).await;
     let kept = key_flags(&current);
     if forgets(!*remember, kept & crate::rules::NOT_SAVED == 0, mine).is_none() {
@@ -412,7 +402,6 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     }
     let typed = *remember && key.is_some();
     let mut flags = match typed {
-        true if other_wep_keys(&wep_keys, wep_index) => kept,
         true => retyped_flags(kept, mine),
         false => kept,
     };
@@ -435,16 +424,10 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     let uuid = uuid_of(&current);
     let offered = match key {
         Some(Key::Sae(_)) => "sae",
-        Some(Key::Wep(_)) => "none",
         _ => "wpa-psk",
     };
-    let current = match typed {
-        true => with_wep_keys(current, wep_keys),
-        false => current,
-    };
     let settings = with_props(current, *autoconnect, *remember, key.as_ref(), offered, flags);
-    let told: Vec<_> =
-        key.as_ref().filter(|_| typed).map(|k| k.secret_slot(wep_index)).into_iter().collect();
+    let told: Vec<_> = key.as_ref().filter(|_| typed).map(Key::secret_slot).into_iter().collect();
     typed_update(&uuid, &told, update_at(conn, conn_path, settings, version)).await?;
     Ok(note)
 }
