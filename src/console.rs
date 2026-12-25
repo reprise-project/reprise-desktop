@@ -259,13 +259,11 @@ pub fn remote_side(state: &State) -> bool {
     state.console.owner == Owner::Remote
 }
 
-/// `Disconnect` leaves the session running; the others tell the clients the session logged off.
+/// `Disconnect` leaves the session running; `LoggedOff` tells the clients that it ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClientsEnd {
     Disconnect,
     LoggedOff,
-    /// Turn Off or Restart.
-    PoweredOff,
 }
 
 /// Whether Disconnect takes Switch User's and Stand By's places: also while a remote client drives
@@ -302,7 +300,6 @@ pub(crate) fn end_clients_then(state: &mut State, why: ClientsEnd, then: OnLoop)
         let told = match why {
             ClientsEnd::Disconnect => reprisebus::remote::disconnect_all(),
             ClientsEnd::LoggedOff => reprisebus::remote::session_ending(),
-            ClientsEnd::PoweredOff => reprisebus::remote::power_ending(),
         };
         Box::new(move |state: &mut State| {
             if let Err(e) = told {
