@@ -413,7 +413,7 @@ pub fn render_termgrid(scale: i32) -> Canvas {
     for (i, (look, sb, lit)) in bars.into_iter().enumerate() {
         let mut theme = interfaces::theme_for(look);
         theme.look = theme.look.at_scale(scale);
-        let p = look::Paint { s: 1, ..theme.paint() };
+        let p = theme.paint();
         let bar_w = theme.controls().scroll;
         let mut c = Canvas::with_scale((w + bar_w) as u32, h as u32, scale);
         let (cells, bar) = termgrid::split(Rect::new(0, 0, w + bar_w, h), bar_w);

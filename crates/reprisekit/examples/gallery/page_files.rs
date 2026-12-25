@@ -12,13 +12,13 @@ use reprisekit::controls::{
     colorbutton, combo, filesheet, shellview, switcher, taskpreview, updown,
 };
 use reprisekit::interface::Interface;
+use reprisekit::look;
 use reprisekit::look::widgets::{
     ICON_BUTTON_W, draw_button, draw_checkbox, draw_checkbox_disabled, draw_checkbox_state,
     draw_combo_drop, draw_group_box, draw_hscrollbar, draw_icon_button, draw_page, draw_progress,
     draw_radio, draw_radio_disabled, draw_scroll_corner, draw_scrollbar, draw_spin_buttons,
     draw_sunken_field, draw_tab, draw_trackbar,
 };
-use reprisekit::look::{self, Paint};
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -29,7 +29,7 @@ use reprisekit::trackbar;
 pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    let s = 1;
+    let p = theme.paint();
 
     {
         let l = switcher::SwitcherLayout::thumbnails(
@@ -74,7 +74,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = sheet.size;
         let mut sheet_c = Canvas::new(w as u32, h as u32);
         sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
         c.blit_canvas(10, 9823, &sheet_c);
     }
 
@@ -114,14 +114,14 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                     }),
                 }),
             };
-            let icon = Some(filesheet::set_picture(s));
+            let icon = Some(filesheet::set_picture(1));
             let (page, height) =
                 filesheet::general_page(&filesheet::set_rows(&facts), "", icon, None);
             let sheet = PropSheet::new(&["General"], vec![page], (filesheet::SHEET_W, height));
             let (w, h) = sheet.size;
             let mut sheet_c = Canvas::new(w as u32, h as u32);
             sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
             c.blit_canvas(x, 10253, &sheet_c);
         }
     }
@@ -146,7 +146,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             let (w, h) = sheet.size;
             let mut sheet_c = Canvas::new(w as u32, h as u32);
             sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
             c.blit_canvas(x, 10741, &sheet_c);
         }
         let values: [String; 6] =
@@ -164,7 +164,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             let (w, h) = sheet.size;
             let mut sheet_c = Canvas::new(w as u32, h as u32);
             sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
             c.blit_canvas(x, 11229, &sheet_c);
         }
         let (page, height) = rows(true);
@@ -174,7 +174,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = sheet.size;
         let mut sheet_c = Canvas::new(w as u32, h as u32);
         sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
         c.blit_canvas(10, 11717, &sheet_c);
         let names: Vec<String> =
             filesheet::FOLDER_ICON_NAMES.iter().map(|n| n.to_string()).collect();
@@ -194,7 +194,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         form::draw(
             &mut ci_c,
             text,
-            &Paint { s, ..theme.paint() },
+            &p,
             &filesheet::change_icon_form("hicolor", list, true),
             true,
             px,
@@ -210,8 +210,8 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             let r = Rect::new(0, 0, 228, 116);
             let cm = theme.controls();
             let lay = iconlist::layout_grown(flow, r, &cm, reprisekit::theme::TextUnits::ONE);
-            let mut grid = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-            iconlist::draw(&mut grid, &Paint { s, ..theme.paint() }, &list, &lay, true, None);
+            let mut grid = Canvas::new(r.width as u32, r.height as u32);
+            iconlist::draw(&mut grid, &p, &list, &lay, true, None);
             c.blit_canvas(704, 11717, &grid);
         }
 
@@ -233,7 +233,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = sheet.size;
         let mut sheet_c = Canvas::new(w as u32, h as u32);
         sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
         c.blit_canvas(10, 12171, &sheet_c);
         let mut list = reprisekit::controls::iconlist::IconList::new(
             vec!["firefox".into(), "web-browser".into()],
@@ -246,7 +246,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         form::draw(
             &mut ci_c,
             text,
-            &Paint { s, ..theme.paint() },
+            &p,
             &filesheet::change_icon_form("hicolor", list, false),
             true,
             px,
@@ -291,7 +291,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
 pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    let s = 1;
+    let p = theme.paint();
 
     {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
@@ -303,7 +303,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         let bcs = &blue_theme.colors;
-        let bp = Paint { s, ..blue_theme.paint() };
+        let bp = blue_theme.paint();
         let band = Rect::new(0, 12657, 950, 1078);
         c.fill_rect(band, bcs.button_face);
 
@@ -359,7 +359,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let cb = colorbutton::ColorButton::new(bcs.background, vec![]);
         colorbutton::draw(&mut c, &bp, Rect::new(X0 + 5 * 84, y, 75, 21), &cb);
         state_label(&mut c, X0 + 5 * 84, y + 25, 76, "Colour");
-        let icon = monitor_icon(s);
+        let icon = monitor_icon(1);
         for (i, ptr) in [Interaction::Idle, Interaction::Pressed].into_iter().enumerate() {
             let r = Rect::new(X0 + 7 * 84 + i as i32 * 30, y, ICON_BUTTON_W, 23);
             draw_icon_button(&mut c, text, &bp, r, &icon, true, ptr, false, px);
@@ -758,7 +758,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             let (w, h) = sheet.size;
             let mut sheet_c = Canvas::new(w as u32, h as u32);
             sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-            propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+            propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
             c.blit_canvas(x, band_y + 8, &sheet_c);
         }
     }
@@ -786,7 +786,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = sheet.size;
         let mut sheet_c = Canvas::new(w as u32, h as u32);
         sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-        propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+        propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
         c.blit_canvas(10, band_y + 8, &sheet_c);
 
         let side = |size: &str, dims| {
@@ -820,7 +820,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = replacebox::client(&fields, text, px, theme.text);
         let mut box_c = Canvas::new(w as u32, h as u32);
         let f = replacebox::form(&fields, text, px, theme.text);
-        replacebox::draw(&mut box_c, text, &Paint { s, ..theme.paint() }, &f, px);
+        replacebox::draw(&mut box_c, text, &p, &f, px);
         c.blit_canvas(400, band_y + 8, &box_c);
     }
 
