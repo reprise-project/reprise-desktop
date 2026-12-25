@@ -202,17 +202,14 @@ impl Wayland {
                 Capturer::RemoteDesktop => 8,
                 Capturer::Recorder => 11,
             };
-            match globals.bind::<RepriseInputV1, _, _>(&qh, v..=v, ()) {
-                Ok(input) => {
-                    match capturer {
-                        Capturer::App(id) => input.app_capture(id.clone()),
-                        Capturer::RemoteDesktop => input.remote_capture(),
-                        Capturer::Recorder => input.recorder_capture(),
-                    }
-                    input.destroy();
-                }
-                Err(e) => log::info!("reprise_input_v1: {e}; the capture goes unmarked"),
+            let input: RepriseInputV1 =
+                globals.bind(&qh, v..=v, ()).map_err(|e| format!("reprise_input_v1: {e}"))?;
+            match capturer {
+                Capturer::App(id) => input.app_capture(id.clone()),
+                Capturer::RemoteDesktop => input.remote_capture(),
+                Capturer::Recorder => input.recorder_capture(),
             }
+            input.destroy();
         }
         let mut state = State::new();
         fn bind<I>(globals: &GlobalList, qh: &QueueHandle<State>, version: u32) -> Result<I, String>

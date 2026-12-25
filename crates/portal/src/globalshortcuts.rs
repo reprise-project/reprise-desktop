@@ -290,7 +290,7 @@ impl GlobalShortcuts {
                 let made = go_live(&self.link, conn, &self.sessions, key, &app, self.config);
                 if made.is_none() {
                     log::warn!(
-                        "GlobalShortcuts: {app:?} binds with no compositor object: the link is gone or {MAX_SHORTCUTS} are open"
+                        "GlobalShortcuts: {app:?} binds with no compositor object: {MAX_SHORTCUTS} are open"
                     );
                     return (RESPONSE_OTHER, Results::new());
                 }
@@ -688,7 +688,7 @@ mod tests {
         use crate::inputlink::tests::{fake_compositor, link_on, request};
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 14);
+            fake_compositor(&mut theirs, 2, 15);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);
@@ -731,7 +731,7 @@ mod tests {
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 14);
+            fake_compositor(&mut theirs, 2, 15);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);
@@ -839,7 +839,7 @@ mod tests {
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 14);
+            fake_compositor(&mut theirs, 2, 15);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);

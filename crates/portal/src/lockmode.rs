@@ -369,7 +369,7 @@ pub(crate) mod tests {
         theirs: UnixStream,
         answer: impl FnMut(&mut UnixStream, u32, usize) -> bool + Send + 'static,
     ) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
-        compositor_at(theirs, 14, |_| {}, answer)
+        compositor_at(theirs, 15, |_| {}, answer)
     }
 
     /// [`compositor`] at `version`, handing each `set_clients` list to `named`.
@@ -602,7 +602,7 @@ pub(crate) mod tests {
     #[test]
     fn the_servers_client_addresses_reach_a_v16_lock_screen_as_they_change() {
         let bus = bus();
-        for version in [14, 16] {
+        for version in [15, 16] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let named = Arc::new(std::sync::Mutex::new(Vec::new()));
             let heard = named.clone();
@@ -632,7 +632,7 @@ pub(crate) mod tests {
             let _marker = link.create_keys(crate::inputlink::Owner::Server);
             fake.join().unwrap();
             let want: &[&str] = match version {
-                14 => &[],
+                15 => &[],
                 _ => &["192.0.2.7 2001:db8::1", "192.0.2.8"],
             };
             assert_eq!(*named.lock().unwrap(), want, "v{version}");
