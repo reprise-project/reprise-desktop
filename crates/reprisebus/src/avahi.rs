@@ -891,7 +891,8 @@ mod tests {
     #[test]
     fn a_name_behind_more_silent_ones_than_resolve_at_once_is_found_in_time() {
         for last in ["Able", "Zed"] {
-            let (found, _) = browsed(silent_then(200, last), Duration::from_secs(3));
+            // Were the silent ones held for RESOLVE_TIMEOUT, the last is asked after 9 s.
+            let (found, _) = browsed(silent_then(200, last), Duration::from_secs(8));
             assert_eq!(found, [last]);
         }
     }

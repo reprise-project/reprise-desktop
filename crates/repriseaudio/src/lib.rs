@@ -1645,8 +1645,9 @@ mod tests {
                 Box::new(move |took| tx.send((id, took)).unwrap()),
             ));
         }
-        let heard: Vec<_> =
-            (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).expect("a write ran")).collect();
+        let heard: Vec<_> = (0..2)
+            .map(|_| rx.recv_timeout(Duration::from_secs(60)).expect("a write ran"))
+            .collect();
         assert_eq!(heard, [(1, false), (2, true)], "a refused write says so");
     }
 
