@@ -195,7 +195,7 @@ impl Pick {
 /// dialog's geometry with that app's folder and view, else the portal's own.
 fn window_app_id(requesting: &str) -> String {
     match requesting {
-        "" => "reprise.portal".into(),
+        "" => crate::APP_ID.into(),
         app => app.into(),
     }
 }

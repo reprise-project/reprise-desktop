@@ -199,7 +199,7 @@ impl App for Choose {
     }
 
     fn app_id(&self) -> String {
-        "reprise.portal".into()
+        crate::APP_ID.into()
     }
 
     fn initial_size(&self) -> (i32, i32) {

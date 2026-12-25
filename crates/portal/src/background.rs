@@ -161,7 +161,7 @@ fn app_states(
         .collect();
     let unsandboxed = windowed.iter().filter(|id| !running.contains(id));
     for id in unsandboxed.chain(sandboxed) {
-        if !id.is_empty() && !crate::HIDDEN_APPS.contains(&id.as_str()) {
+        if !id.is_empty() && id != crate::APP_ID {
             out.insert(id.clone(), STATE_RUNNING);
         }
     }
