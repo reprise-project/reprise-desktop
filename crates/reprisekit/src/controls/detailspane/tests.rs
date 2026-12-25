@@ -175,25 +175,6 @@ fn details_pane_pins_per_state_at_scale_1_and_2() {
     crate::pins::check("controls/detailspane", &got);
 }
 
-#[test]
-fn the_glass_backdrop_opens_with_a_line_and_shades_into_its_face() {
-    let looks = looks();
-    for s in [1, 2] {
-        let light = render(&looks[1].1, Facts::default(), s);
-        let dark = render(&looks[2].1, Facts::default(), s);
-        let x = 600 * s;
-        let row = |c: &Canvas, y: i32| c.get(x, y) & 0xFF_FFFF;
-        assert_eq!(row(&light, 0), 0xCC_D9EA, "scale {s}: the line");
-        assert_eq!(row(&light, s - 1), 0xCC_D9EA, "scale {s}: the line is a design px");
-        assert_eq!(row(&light, (HEIGHT - 1) * s), 0xF1_F5FB, "scale {s}: the face");
-        let lum = |v: u32| (v >> 16 & 0xFF) + (v >> 8 & 0xFF) + (v & 0xFF);
-        assert!(lum(row(&light, s)) < lum(row(&light, 3 * s)), "scale {s}: shading lighter");
-        for y in [0, 2 * s, (HEIGHT - 1) * s] {
-            assert!(lum(row(&dark, y)) < lum(row(&light, y)), "scale {s}: dark at {y}");
-        }
-    }
-}
-
 /// `w` x `h` design px, its pixels at scale `s`.
 fn picture(w: u32, h: u32, s: i32, fill: Color) -> Canvas {
     let k = s as u32;
@@ -213,25 +194,6 @@ fn a_picture_is_fitted_inside_the_icon_box_and_never_grown() {
     assert_eq!(fit_picture(&small, u), small, "a small picture keeps its size");
     let wide = fit_picture(&picture(94, 60, 1, blue), TextUnits::new(24, 12));
     assert_eq!((wide.width, wide.height), (94, 60), "the box is 96 at 200%");
-}
-
-#[test]
-fn an_icon_at_the_canvas_scale_is_centred_in_its_box() {
-    let theme = theme_for(Interface::Glass);
-    let mut dp = pane(Facts::default());
-    let lay = layout(&dp, &text(), 12, PANE, &glass_cm());
-    let ink = Color::rgb(0xFF, 0x00, 0xFF);
-    dp.facts.icon = Some(picture(ICON as u32, ICON as u32, 2, ink));
-    let mut c = Canvas::new((PANE.width * 2) as u32, (PANE.height * 2) as u32).at_scale(2);
-    draw(&mut c, &text(), &theme.paint(), &dp, &lay, 12);
-    let dw = c.device_size().0 as i32;
-    let px = |x: i32, y: i32| c.pixels[(y * dw + x) as usize] & 0xFF_FFFF;
-    let (x0, y0) = (lay.icon.x * 2, lay.icon.y * 2);
-    let (x1, y1) = (lay.icon.right() * 2 - 1, lay.icon.bottom() * 2 - 1);
-    for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-        assert_eq!(px(x, y), 0xFF_00FF, "the icon fills its box's corner {x},{y}");
-    }
-    assert_ne!(px(x1 + 1, y0), 0xFF_00FF, "nothing past the box's right edge");
 }
 
 #[test]

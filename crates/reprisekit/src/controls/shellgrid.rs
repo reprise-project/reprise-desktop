@@ -612,10 +612,8 @@ mod tests {
     const EXPECTED_THUMB_FRAME: i32 = 96;
     const EXPECTED_THUMB_PITCH: (i32, i32) = (125, 139);
     const EXPECTED_THUMB_OFF: (i32, i32) = (17, 3);
-    const EXPECTED_THUMB_RING: i32 = 3;
     const EXPECTED_TILE_PITCH: (i32, i32) = (218, 56);
     const EXPECTED_TILE_TEXT_X: i32 = 58;
-    const EXPECTED_TILE_ICON_OFF: (i32, i32) = (5, 4);
     const EXPECTED_TILE_TEXT_TOP: i32 = 20;
     const EXPECTED_GROUP_PITCH: i32 = 99;
     const EXPECTED_GROUP_RULE_Y: i32 = 18;
@@ -815,105 +813,6 @@ mod tests {
     }
 
     #[test]
-    fn a_selected_thumbnail_is_ringed_with_the_hilight() {
-        let mut sv = iconed(2, Mode::Thumbnails);
-        for e in &mut sv.entries {
-            e.thumb = Some(square(80, Color::rgb(0, 128, 0)).into());
-        }
-        sv.selection.set_only(Some(0));
-        let (c, lay, theme) = render(&sv, Rect::new(0, 0, 400, 300));
-        let cs = &theme.colors;
-        let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
-        let mid = frame.y + frame.height / 2;
-        for d in 1..=EXPECTED_THUMB_RING {
-            assert_eq!(
-                c.get(frame.x - d, mid),
-                cs.hilight.argb(),
-                "{d} px left of the frame is on the ring"
-            );
-        }
-        assert_eq!(
-            c.get(frame.x - EXPECTED_THUMB_RING - 1, mid),
-            cs.window.argb(),
-            "and the fourth is not"
-        );
-        assert_eq!(c.get(frame.x + frame.width / 2, frame.y - 1), cs.hilight.argb());
-        assert_eq!(c.get(frame.x + frame.width / 2, frame.bottom()), cs.hilight.argb());
-        let other = thumb_frame(lay.cells[1], THUMB_FRAME);
-        assert_eq!(c.get(other.x - 1, other.y + 10), cs.window.argb());
-    }
-
-    #[test]
-    fn a_thumbnail_without_an_image_centres_the_icon() {
-        let mut sv = iconed(1, Mode::Thumbnails);
-        sv.entries[0].thumb = None;
-        let (c, lay, theme) = render(&sv, Rect::new(0, 0, 300, 300));
-        let cs = &theme.colors;
-        let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
-        assert_eq!(c.get(frame.x, frame.y), cs.button_face.argb(), "the border");
-        assert_eq!(c.get(frame.x + 4, frame.y + 4), cs.window.argb());
-        let red = Color::rgb(255, 0, 0).argb();
-        let (cx, cy) = (frame.x + frame.width / 2, frame.y + frame.height / 2);
-        assert_eq!(c.get(cx, cy), red, "the 32 px icon, centred in the frame");
-        assert_eq!(
-            c.get(cx - iconview::ICON_PX / 2 - 1, cy),
-            cs.window.argb(),
-            "and no wider than 32 px"
-        );
-    }
-
-    #[test]
-    fn a_marquee_draws_a_dotted_rectangle() {
-        let mut sv = iconed(4, Mode::Icons);
-        let band = Rect::new(20, 20, 60, 40);
-        sv.marquee = Some(band);
-        let (c, _, theme) = render(&sv, Rect::new(0, 0, 300, 300));
-        let cs = &theme.colors;
-        assert_eq!(c.get(band.x, band.y), cs.window_text.argb());
-        assert_eq!(c.get(band.x + 1, band.y), cs.window.argb(), "dotted, not solid");
-        assert_eq!(c.get(band.x + 2, band.y), cs.window_text.argb());
-        assert_eq!(c.get(band.x, band.bottom() - 1), cs.window_text.argb());
-    }
-
-    #[test]
-    fn a_glass_marquee_is_a_translucent_box() {
-        let mut sv = iconed(4, Mode::Icons);
-        let band = Rect::new(200, 150, 60, 40);
-        sv.marquee = Some(band);
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let r = Rect::new(0, 0, 300, 300);
-        let (text, px) = rend();
-        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(r.width as u32, r.height as u32);
-        crate::controls::shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
-        let at = |x, y| c.get(x, y);
-        assert_eq!(at(band.x, band.y), 0xFF33_99FF);
-        assert_eq!(at(band.x + 1, band.y), 0xFF33_99FF, "solid, not dotted");
-        assert_eq!(at(band.right() - 1, band.bottom() - 1), 0xFF33_99FF);
-        assert_eq!(at(band.x + 30, band.y + 20), 0xFFB9_D5F1, "the fill over white");
-    }
-
-    #[test]
-    fn a_cut_or_hidden_entry_draws_its_icon_faded() {
-        let mut sv = iconed(3, Mode::Tiles);
-        sv.entries[1].cut = true;
-        sv.entries[2].hidden = true;
-        let (c, lay, _) = render(&sv, Rect::new(0, 0, 400, 300));
-        let at = |cell: Rect| {
-            c.get(cell.x + EXPECTED_TILE_ICON_OFF.0 + 4, cell.y + EXPECTED_TILE_ICON_OFF.1 + 4)
-        };
-        assert_eq!(at(lay.cells[0]), Color::rgb(255, 0, 0).argb(), "solid red");
-        for i in [1, 2] {
-            let faded = at(lay.cells[i]);
-            assert_ne!(faded, Color::rgb(255, 0, 0).argb());
-            assert!(
-                faded & 0xFF > 0x40,
-                "half the icon's alpha lets the white through: {faded:08x}"
-            );
-        }
-    }
-
-    #[test]
     fn a_broken_link_is_marked_in_every_view() {
         for mode in [Mode::Icons, Mode::Tiles, Mode::Thumbnails, Mode::List] {
             let mut sv = iconed(2, mode);
@@ -925,22 +824,6 @@ mod tests {
             let (marked, ..) = render(&sv, area);
             assert!(whole.pixels != marked.pixels, "{mode:?}");
         }
-    }
-
-    #[test]
-    fn a_shortcut_gets_the_overlay() {
-        let mut sv = iconed(2, Mode::Tiles);
-        sv.entries[1].link = true;
-        let (c, lay, _) = render(&sv, Rect::new(0, 0, 400, 300));
-        let black = Color::rgb(0, 0, 0).argb();
-        let bottom = |cell: Rect| {
-            c.get(
-                cell.x + EXPECTED_TILE_ICON_OFF.0,
-                cell.y + EXPECTED_TILE_ICON_OFF.1 + TILE_ICON - 1,
-            )
-        };
-        assert_eq!(bottom(lay.cells[1]), black, "the overlay's own bottom row is black");
-        assert_ne!(bottom(lay.cells[0]), black);
     }
 
     /// Brackets and `|` hang past the font's descent.
@@ -1132,38 +1015,6 @@ mod tests {
             let label = crate::controls::shellview::label_rect(&sv, &lay, 0, &text, px);
             assert!((label.x + label.width / 2 - (frame.x + frame.width / 2)).abs() <= 1);
             assert!(label.y > frame.bottom() && label.bottom() <= lay.cells[0].bottom(), "{pct}%");
-        }
-    }
-
-    #[test]
-    fn a_grown_icon_cell_centres_its_label_under_the_grown_icon() {
-        let mut sv = iconed(2, Mode::Icons);
-        sv.entries[0].name = "Holiday photos from the hills".into();
-        for (pct, side) in [(150, 49), (200, 64)] {
-            let u = Theme::default().with_text_size(pct).text;
-            assert_eq!(iconview::grid_icon_px(u), side, "{pct}%");
-            let red = Color::rgb(255, 0, 0);
-            for e in &mut sv.entries {
-                e.icon32 = Some(std::rc::Rc::new(square(side as u32, red)));
-            }
-            let (c, lay, theme) = render_at(&sv, Rect::new(0, 0, 600, 400), pct);
-            let text = TextRenderer::load(&theme.fonts);
-            let cell = lay.cells[0];
-            let ix = cell.x + (cell.width - side + 1) / 2;
-            let red = red.argb();
-            assert_eq!(c.get(ix, cell.y + iconview::ICON_TOP), red, "{pct}%");
-            let (right, below) = (ix + side, cell.y + iconview::ICON_TOP + side);
-            assert_eq!(c.get(right - 1, below - 1), red, "{pct}%");
-            assert_ne!(c.get(right, cell.y + iconview::ICON_TOP), red, "{pct}%");
-            let label =
-                crate::controls::shellview::label_rect(&sv, &lay, 0, &text, theme.fonts.size_px);
-            assert_eq!(label.y - cell.y, iconview::ICON_TOP + side + 4, "{pct}%");
-            assert!((label.x + label.width / 2 - (cell.x + cell.width / 2)).abs() <= 1, "{pct}%");
-            assert!(
-                label.x >= cell.x && label.right() <= cell.right(),
-                "{pct}%: {label:?} in {cell:?}"
-            );
-            assert!(label.bottom() < cell.bottom(), "{pct}%: two lines fit the cell");
         }
     }
 

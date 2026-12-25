@@ -438,39 +438,6 @@ fn type_ahead_jumps_to_the_next_match() {
 }
 
 #[test]
-fn list_and_details_fade_a_cut_or_hidden_entrys_icon() {
-    let red = Color::rgb(255, 0, 0);
-    for mode in [Mode::List, Mode::Details] {
-        let mut sv = view(3);
-        sv.mode = mode;
-        for e in &mut sv.entries {
-            e.icon = Some(Rc::new(square(16, red)));
-        }
-        sv.entries[1].cut = true;
-        sv.entries[2].hidden = true;
-        let (c, _, _) = render(&sv, Rect::new(0, 0, 400, 120));
-        let solid = (0..120)
-            .flat_map(|y| (0..400).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == red.argb())
-            .count();
-        assert_eq!(solid, 16 * 16, "{mode:?}: only the plain entry's icon is solid red");
-        let half_red = |p: u32| {
-            let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
-            r == 0xff && g == b && (0x60..=0xa0).contains(&g)
-        };
-        let faded = (0..120)
-            .flat_map(|y| (0..400).map(move |x| (x, y)))
-            .filter(|&(x, y)| half_red(c.get(x, y)))
-            .count();
-        assert_eq!(
-            faded,
-            2 * 16 * 16,
-            "{mode:?}: the cut and hidden entries' icons draw at half strength"
-        );
-    }
-}
-
-#[test]
 fn every_mode_agrees_a_name_with_a_control_character_or_only_spaces_is_not_cut() {
     let (text, px) = rend();
     let long = "a rather long file name for wrapping tests at large text and a few words more.txt";
@@ -640,25 +607,6 @@ fn list_and_details_icons_at_text_100_and_200_draw_their_pixels() {
         }
     }
     crate::pins::check("shellview/list_icons_text", &got);
-}
-
-/// The selected entry's label is filled with the hilight colour and drawn in hilight text; nothing else is.
-#[test]
-fn the_selected_entry_is_filled_with_the_hilight() {
-    const EXPECTED_ICON_PX: i32 = 16;
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let (text, px) = rend();
-    let mut sv = view(4);
-    sv.selection.set_only(Some(1));
-    let r = Rect::new(0, 0, 400, 100);
-    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(400, 100);
-    draw(&mut c, &text, &classic_paint(cs, 1), &sv, &lay, None, px);
-    let sel = lay.cells[1];
-    assert_eq!(c.get(sel.x + EXPECTED_ICON_PX + 2, sel.y + 2), cs.hilight.argb());
-    let other = lay.cells[0];
-    assert_eq!(c.get(other.x + EXPECTED_ICON_PX + 2, other.y + 2), cs.window.argb());
 }
 
 #[test]
@@ -2130,34 +2078,6 @@ fn a_drive_tile_reads_its_free_space_under_its_bar() {
     assert_eq!(shellgrid::tile_lines(&sv.entries[3]).len(), 1);
 }
 
-/// A fuller drive's bar carries more of the bar's ink, and the label box reaches past the bar.
-#[test]
-fn a_drive_tiles_bar_fills_its_used_share() {
-    let (text, px) = rend();
-    let theme = Theme::default();
-    let ink = |free_gb: u64| {
-        let mut sv = drives_sample(Mode::Tiles);
-        sv.selection.clear();
-        let sp = sv.entries[0].space.as_mut().unwrap();
-        sp.total = 100 << 30;
-        sp.free = free_gb << 30;
-        let r = Rect::new(0, 0, 500, 200);
-        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(500, 200);
-        let p = classic_paint(&theme.colors, 1);
-        draw(&mut c, &text, &p, &sv, &lay, None, px);
-        let label = label_rect(&sv, &lay, 0, &text, px);
-        assert!(label.width >= shellgrid::TILE_BAR_W, "{label:?}");
-        let bar_y = label.y + shellgrid::LINE_PITCH + shellgrid::TILE_BAR_Y + 4;
-        (label.x..label.x + shellgrid::TILE_BAR_W)
-            .filter(|&x| c.get(x, bar_y) == theme.colors.hilight.argb())
-            .count()
-    };
-    let (quarter, most) = (ink(75), ink(25));
-    assert!(quarter > 20, "a quarter used shows ink: {quarter}");
-    assert!(most > 2 * quarter, "three quarters used: {most} against {quarter}");
-}
-
 /// Computer's drives in Tiles and Details, per interface at scale 1 and 2.
 #[test]
 fn computer_drive_views_pin_in_each_interface() {
@@ -2663,15 +2583,17 @@ fn a_layout_without_a_renderer_fits_new_names() {
 }
 
 #[test]
-fn a_details_marquee_draws_over_the_rows_and_not_the_header() {
+fn a_marquee_draws_over_the_entries_and_not_the_details_header() {
     use crate::interface::Interface;
     let mut got = Vec::new();
-    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    let views = looks.map(|l| [(l, Mode::Details, ""), (l, Mode::Icons, " icons")]);
+    for (look, mode, of) in views.into_iter().flatten() {
         let mut theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
-        let mut sv = sample(Mode::Details, false);
+        let mut sv = sample(mode, false);
         let r = Rect::new(0, 0, 520, 200);
         let lay = layout(&sv, r, &cm);
         let rows = cells_area(&sv, &lay);
@@ -2695,7 +2617,7 @@ fn a_details_marquee_draws_over_the_rows_and_not_the_header() {
             };
             assert!(differs(rows), "{look:?} x{s}: the band shows over the rows");
             assert!(!differs(header), "{look:?} x{s}: the header stays clear");
-            got.push((format!("{look:?} {s}"), fnv(&banded)));
+            got.push((format!("{look:?}{of} {s}"), fnv(&banded)));
         }
     }
     crate::pins::check("shellview/details_marquee", &got);

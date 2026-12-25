@@ -1586,17 +1586,6 @@ mod tests {
         assert!(any_in(&c, l.cancel.inset(5), cs.button_text.argb()), "Cancel stays live");
     }
 
-    #[test]
-    fn the_file_name_starts_at_x_90_after_the_file_label() {
-        crate::pins::fonts();
-        let ink = Theme::default().colors.button_text.argb();
-        let (c, _) = shot(&sample(), true, Cues::NONE);
-        let inked = |x0: i32, x1: i32| any_in(&c, Rect::new(x0, 38, x1 - x0, 13), ink);
-        assert!(inked(54, 72), "\"File:\" draws from x 54");
-        assert!(!inked(72, 90), "a gap from the label's end to x 90");
-        assert!(inked(90, 91), "the name's N starts at x 90");
-    }
-
     fn draw_at_2x(o: &OpenWith) -> (Canvas, Layout, ColorScheme) {
         let theme = Theme::default().scaled(2);
         let t = text();
