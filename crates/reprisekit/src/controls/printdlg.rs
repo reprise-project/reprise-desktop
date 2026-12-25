@@ -234,7 +234,7 @@ pub fn changed(f: &mut Form, dests: &[Dest], id: &str) {
     follow(f, dests);
 }
 
-/// A text page deflates to a few hundred KB at 300 dpi, so a job stays under about 150 MB.
+/// Bounds the size of a job, as a page may be printed as a picture.
 pub const MAX_PAGES: u32 = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
