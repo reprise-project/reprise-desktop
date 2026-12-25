@@ -590,21 +590,7 @@ mod tests {
             follow_query_end(&client, || lock(&reason).map(String::from));
         });
         says(&heard, &["monitor"]);
-        let session = lock(&handles)[0].clone();
-        let state = |s: u32| {
-            let body = (
-                OwnedObjectPath::try_from(session.as_str()).unwrap(),
-                HashMap::from([("session-state", Variant::from(s))]),
-            );
-            zbus::block_on(portal.emit_signal(
-                None::<&str>,
-                PORTAL_PATH,
-                INHIBIT,
-                "StateChanged",
-                &body,
-            ))
-            .unwrap();
-        };
+        let state = |s: u32| say_state(&portal, &handles, 0, s);
         let held = ["monitor", "inhibit \"\" 1 Running", "answered"];
         state(1);
         state(SESSION_QUERY_END);
@@ -639,19 +625,7 @@ mod tests {
             follow_query_end(&client, || reason.load(Ordering::SeqCst).then(|| "Running".into()))
         });
         says(&heard, &["monitor"]);
-        let session = OwnedObjectPath::try_from(lock(&handles)[0].as_str()).unwrap();
-        let query_end = (&session, HashMap::from([("session-state", Variant::from(2u32))]));
-        let emit = |body: &(&OwnedObjectPath, HashMap<&str, Variant<'_>>)| {
-            zbus::block_on(portal.emit_signal(
-                None::<&str>,
-                PORTAL_PATH,
-                INHIBIT,
-                "StateChanged",
-                body,
-            ))
-            .unwrap();
-        };
-        emit(&query_end);
+        say_state(&portal, &handles, 0, SESSION_QUERY_END);
         says(&heard, &["monitor", "inhibit \"\" 1 Running", "refused"]);
         assert!(!worker.is_finished(), "the monitor follows on");
         busy.store(false, Ordering::SeqCst);
@@ -710,44 +684,10 @@ mod tests {
         says(&heard, &[refused, held, "close 0"]);
     }
 
-    #[test]
-    fn a_restarted_backend_gets_a_new_monitor_that_holds_at_query_end() {
-        let (heard, handles) = (Heard::default(), Handles::default());
-        let (bus, portal, client) = frontend(Answer::BeforeReply, &heard, &handles);
-        let backend = || {
-            zbus::block_on(async {
-                let c = connect(&bus.1).await;
-                c.request_name(portal::BACKEND).await.unwrap();
-                c
-            })
-        };
-        let old = backend();
-        std::thread::spawn(move || follow_query_end(&client, || Some("Unsaved text".into())));
-        says(&heard, &["monitor"]);
-        drop(old);
-        let _new = backend();
-        says(&heard, &["monitor", "close session", "monitor"]);
-        let session = OwnedObjectPath::try_from(lock(&handles)[1].as_str()).unwrap();
-        let query_end =
-            (&session, HashMap::from([("session-state", Variant::from(SESSION_QUERY_END))]));
-        zbus::block_on(portal.emit_signal(
-            None::<&str>,
-            PORTAL_PATH,
-            INHIBIT,
-            "StateChanged",
-            &query_end,
-        ))
-        .unwrap();
-        says(
-            &heard,
-            &["monitor", "close session", "monitor", "inhibit \"\" 1 Unsaved text", "answered"],
-        );
-    }
-
-    /// To the monitor session at `handles[n]`.
-    fn query_end(portal: &Connection, handles: &Handles, n: usize) {
+    /// `state` to the monitor session at `handles[n]`.
+    fn say_state(portal: &Connection, handles: &Handles, n: usize, state: u32) {
         let session = OwnedObjectPath::try_from(lock(handles)[n].as_str()).unwrap();
-        let body = (&session, HashMap::from([("session-state", Variant::from(SESSION_QUERY_END))]));
+        let body = (&session, HashMap::from([("session-state", Variant::from(state))]));
         zbus::block_on(portal.emit_signal(
             None::<&str>,
             PORTAL_PATH,
@@ -786,7 +726,7 @@ mod tests {
         let _third = backend();
         gate.store(false, Ordering::SeqCst);
         says(&heard, &["monitor", "close session", "monitor"]);
-        query_end(&portal, &handles, 1);
+        say_state(&portal, &handles, 1, SESSION_QUERY_END);
         says(
             &heard,
             &["monitor", "close session", "monitor", "inhibit \"\" 1 Unsaved text", "answered"],
@@ -805,8 +745,8 @@ mod tests {
         let new = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);
         // The old session's Close reaches the new frontend, which never had it.
         says(&heard, &["monitor", "monitor"]);
-        query_end(&old, &handles, 1);
-        query_end(&new, &handles, 1);
+        say_state(&old, &handles, 1, SESSION_QUERY_END);
+        say_state(&new, &handles, 1, SESSION_QUERY_END);
         says(&heard, &["monitor", "monitor", "inhibit \"\" 1 Unsaved text", "answered"]);
     }
 
@@ -822,7 +762,7 @@ mod tests {
         until("a monitor holds at query-end", || {
             let made = lock(&handles).len();
             if made > 0 {
-                query_end(&portal, &handles, made - 1);
+                say_state(&portal, &handles, made - 1, SESSION_QUERY_END);
             }
             lock(&heard).iter().any(|h| h == "answered")
         });

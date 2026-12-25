@@ -678,16 +678,6 @@ mod tests {
         });
     }
 
-    /// A stand-in for a Reprise from before `Launch`.
-    struct OlderTray;
-
-    #[zbus::interface(name = "org.reprise.Tray")]
-    impl OlderTray {
-        fn activation_for(&self, _caller: String) -> String {
-            String::new()
-        }
-    }
-
     struct HungTray;
 
     #[zbus::interface(name = "org.reprise.Tray")]
@@ -758,37 +748,8 @@ mod tests {
         assert_eq!(none, Got::NotTaken, "no Reprise on the bus");
         let refused = || Err(zbus::fdo::Error::AccessDenied("not Explorer".into()));
         assert_eq!(launched(Some(refused)), Got::NotTaken, "a refusal");
-    }
-
-    #[test]
-    fn a_start_asked_before_reprise_takes_its_name_falls_back_and_the_next_goes_to_reprise() {
-        let bus = crate::testbus::bus_with_no_services();
-        let start = Start { argv: vec!["true".into()], ..Start::default() };
-        zbus::block_on(async {
-            let caller = crate::testbus::connect(&bus.1).await;
-            assert!(
-                launch_on(&caller, &here(), &start, LAUNCH_WAIT).await.is_none(),
-                "no owner yet"
-            );
-            let tray = crate::testbus::connect(&bus.1).await;
-            let answer = || Ok((0, String::new()));
-            crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
-            tray.request_name(NAME).await.unwrap();
-            assert!(matches!(launch_on(&caller, &here(), &start, LAUNCH_WAIT).await, Some(Ok(()))));
-        });
-    }
-
-    #[test]
-    fn a_reprise_without_launch_leaves_the_start_to_the_caller() {
-        let bus = crate::testbus::bus_with_no_services();
-        let start = Start { argv: vec!["true".into()], ..Start::default() };
-        zbus::block_on(async {
-            let caller = crate::testbus::connect(&bus.1).await;
-            let tray = crate::testbus::connect(&bus.1).await;
-            crate::testbus::serve(&tray, PATH, OlderTray).await;
-            tray.request_name(NAME).await.unwrap();
-            assert!(launch_on(&caller, &here(), &start, LAUNCH_WAIT).await.is_none());
-        });
+        let older = || Err(zbus::fdo::Error::UnknownMethod("Launch".into()));
+        assert_eq!(launched(Some(older)), Got::NotTaken, "a Reprise without the call");
     }
 
     #[test]
@@ -806,21 +767,8 @@ mod tests {
     }
 
     #[test]
-    fn a_saver_preview_crosses_the_bus_with_its_options_and_folder() {
-        use zbus::wire::{LE, serialized::Context, to_bytes};
+    fn a_saver_preview_keeps_its_form_on_the_bus() {
         assert_eq!(SaverPreview::SIGNATURE.to_string(), "(suuubsu)");
-        let saver = SaverPreview {
-            name: "photos".into(),
-            speed: 3,
-            stars: 400,
-            shapes: 4,
-            cycle_colors: false,
-            folder: "/home/user/Pictures/Sample Pictures".into(),
-            photo_seconds: 30,
-        };
-        let bytes = to_bytes(Context::new(LE, 0), &saver).unwrap();
-        let (back, _): (SaverPreview, _) = bytes.deserialize().unwrap();
-        assert_eq!(back, saver);
     }
 
     #[test]

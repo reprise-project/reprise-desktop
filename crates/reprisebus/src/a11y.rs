@@ -640,16 +640,10 @@ mod tests {
     }
 
     #[test]
-    fn timed_retries_double_from_a_quarter_second_to_four_seconds() {
-        let ms: Vec<u128> = (0..7).map(|a| retry_after(a).unwrap().as_millis()).collect();
-        assert_eq!(ms, [250, 500, 1000, 2000, 4000, 4000, 4000]);
-    }
-
-    #[test]
-    fn timed_retries_stop_after_about_a_minute() {
-        let total: Duration = (0..).map_while(retry_after).sum();
-        assert_eq!(total, Duration::from_millis(67_750));
-        assert_eq!(retry_after(20), None);
+    fn timed_retries_double_to_four_seconds_and_stop_after_about_a_minute() {
+        let ms: Vec<u128> = (0..).map_while(retry_after).map(|d| d.as_millis()).collect();
+        assert_eq!(ms[..7], [250, 500, 1000, 2000, 4000, 4000, 4000]);
+        assert_eq!(ms.iter().sum::<u128>(), 67_750);
     }
 
     #[test]

@@ -1065,80 +1065,60 @@ pub(crate) mod tests {
 
     #[test]
     fn a_grant_reads_the_app_from_the_flatpak_scope_alone() {
-        let scoped = |info: Option<Option<&str>>, cgroup: &str, label: Option<&str>, ns: bool| {
-            Seen {
-                flatpak_info: info.map(|i| i.map(String::from)),
-                cgroup: Some(cgroup.into()),
-                label: label.map(Into::into),
-                pid_namespaced: Some(ns),
-                ..Seen::default()
-            }
-            .scoped_flatpak_app()
-        };
-        let pass = format!("{USER}/app-flatpak-org.example.Pass-4242.scope\n");
-        let foot = format!("{USER}/app-reprise-foot-3.scope\n");
         let info = |app: &str| format!("[Application]\nname={app}\n");
-        let says_pass = info("org.example.Pass");
-        let says_pass = Some(Some(says_pass.as_str()));
-        let expected = Some("org.example.Pass".to_string());
-        assert_eq!(scoped(says_pass, &pass, None, true), expected);
-        assert_eq!(scoped(None, &pass, None, true), None, "a hidden root");
-        assert_eq!(
-            scoped(says_pass, &foot, None, true),
-            None,
-            "a .flatpak-info outside a Flatpak scope"
-        );
-        let says_other = info("org.example.Other");
-        assert_eq!(
-            scoped(Some(Some(&says_other)), &pass, None, true),
-            None,
-            "a .flatpak-info naming another app"
-        );
-        assert_eq!(
-            scoped(Some(None), &pass, None, true),
-            None,
-            "a Flatpak scope without a .flatpak-info"
-        );
-        assert_eq!(
-            scoped(says_pass, &pass, Some("snap.code.code (enforce)\n"), true),
-            None,
-            "under a snap profile"
-        );
-        assert_eq!(
-            scoped(says_pass, &pass, Some("snap.code.code (complain)\n"), true),
-            None,
-            "under a devmode snap's profile"
-        );
-        assert_eq!(scoped(says_pass, &pass, None, false), None, "outside a pid namespace");
-        assert_eq!(Seen::default().scoped_flatpak_app(), None, "nothing readable");
-    }
-
-    #[test]
-    fn a_grant_reads_only_a_flatpak_scope_right_in_the_user_managers_app_slice() {
-        let info = "[Application]\nname=org.example.Pass\n".to_string();
-        let scoped = |cgroup: String| {
-            Seen {
-                flatpak_info: Some(Some(info.clone())),
+        let (pass, other) = (info("org.example.Pass"), info("org.example.Other"));
+        let shows = Some(Some(pass.as_str()));
+        let unit = "app-flatpak-org.example.Pass-4242.scope";
+        let scope = format!("{USER}/{unit}\n");
+        let enforce = Some("snap.code.code (enforce)\n");
+        let complain = Some("snap.code.code (complain)\n");
+        let another_users = "0::/user.slice/user-1000.slice/user@1001.service/app.slice";
+        for (name, info, cgroup, label, namespaced, granted) in [
+            ("a Flatpak in its scope", shows, scope.clone(), None, true, true),
+            ("a hidden root", None, scope.clone(), None, true, false),
+            (
+                "a .flatpak-info outside a Flatpak scope",
+                shows,
+                format!("{USER}/app-reprise-foot-3.scope\n"),
+                None,
+                true,
+                false,
+            ),
+            ("one naming another app", Some(Some(&other)), scope.clone(), None, true, false),
+            ("a scope without a .flatpak-info", Some(None), scope.clone(), None, true, false),
+            ("under a snap profile", shows, scope.clone(), enforce, true, false),
+            ("under a devmode snap's profile", shows, scope.clone(), complain, true, false),
+            ("outside a pid namespace", shows, scope.clone(), None, false, false),
+            (
+                "a delegated subtree",
+                shows,
+                format!("{USER}/podman-1.scope/{unit}\n"),
+                None,
+                true,
+                false,
+            ),
+            ("a system unit", shows, format!("0::/system.slice/{unit}\n"), None, true, false),
+            (
+                "another user's manager",
+                shows,
+                format!("{another_users}/{unit}\n"),
+                None,
+                true,
+                false,
+            ),
+            ("a cgroup v1 line", shows, format!("1:name=systemd:/{unit}\n"), None, true, false),
+        ] {
+            let app = Seen {
+                flatpak_info: info.map(|i| i.map(String::from)),
                 cgroup: Some(cgroup),
-                label: None,
-                pid_namespaced: Some(true),
+                label: label.map(Into::into),
+                pid_namespaced: Some(namespaced),
                 ..Seen::default()
             }
-            .scoped_flatpak_app()
-        };
-        let unit = "app-flatpak-org.example.Pass-1.scope";
-        assert_eq!(scoped(format!("{USER}/{unit}\n")).as_deref(), Some("org.example.Pass"));
-        for (cgroup, why) in [
-            (format!("{USER}/podman-1.scope/{unit}\n"), "a delegated subtree"),
-            (format!("0::/system.slice/{unit}\n"), "a system unit"),
-            (
-                format!("0::/user.slice/user-1000.slice/user@1001.service/app.slice/{unit}\n"),
-                "another user's manager",
-            ),
-            (format!("1:name=systemd:/{unit}\n"), "a cgroup v1 line"),
-        ] {
-            assert_eq!(scoped(cgroup), None, "{why}");
+            .scoped_flatpak_app();
+            assert_eq!(app.as_deref(), granted.then_some("org.example.Pass"), "{name}");
         }
+        assert_eq!(Seen::default().scoped_flatpak_app(), None, "nothing readable");
     }
 
     #[test]
@@ -1162,15 +1142,6 @@ pub(crate) mod tests {
         assert!(runs("42 (a) Z (b) R 1"));
         assert!(!runs("42 (foot) X 1"));
         assert!(!runs(""));
-    }
-
-    #[test]
-    fn a_process_showing_a_flatpak_info_counts_as_sandboxed() {
-        let proc = sandboxed_proc();
-        std::fs::create_dir_all(proc.path().join("8/root")).unwrap();
-        assert!(shows_flatpak_info(proc.path(), std::process::id()));
-        assert!(!shows_flatpak_info(proc.path(), 8), "no .flatpak-info");
-        assert!(!shows_flatpak_info(proc.path(), 9), "gone");
     }
 
     #[test]

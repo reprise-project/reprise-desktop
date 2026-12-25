@@ -325,11 +325,7 @@ mod tests {
         assert!(ask(Some(&["right-index-finger"]), "someone"));
         assert!(!ask(Some(&["right-index-finger"]), "other"));
         assert!(!ask(Some(&[]), "someone"));
-    }
-
-    #[test]
-    fn no_fprintd_means_no_finger() {
-        assert!(!ask(None, "someone"));
+        assert!(!ask(None, "someone"), "no fprintd");
     }
 
     use std::sync::{Arc, Mutex};
@@ -361,8 +357,12 @@ mod tests {
 
     #[zbus::interface(name = "net.reactivated.Fprint.Device")]
     impl Reader {
-        fn claim(&self, user: &str) -> Result<(), FprintError> {
-            self.log(format!("Claim {user:?}"));
+        fn claim(
+            &self,
+            user: &str,
+            #[zbus(header)] hdr: zbus::message::Header<'_>,
+        ) -> Result<(), FprintError> {
+            self.log(format!("Claim {user:?}{}", crate::testbus::may_ask_mark(&hdr)));
             if self.deny {
                 return Err(FprintError::PermissionDenied("Not Authorized".into()));
             }
@@ -519,7 +519,7 @@ mod tests {
         );
         assert_eq!(
             calls(&r),
-            ["Claim \"\"", "EnrollStart right-index-finger", "EnrollStop", "Release"]
+            ["Claim \"\" (may ask)", "EnrollStart right-index-finger", "EnrollStop", "Release"]
         );
     }
 
@@ -537,7 +537,10 @@ mod tests {
             .await
         });
         assert_eq!(out, Ok(()));
-        assert_eq!(calls(&r), ["Claim \"\"", "EnrollStart left-thumb", "EnrollStop", "Release"]);
+        assert_eq!(
+            calls(&r),
+            ["Claim \"\" (may ask)", "EnrollStart left-thumb", "EnrollStop", "Release"]
+        );
     }
 
     #[test]
@@ -548,7 +551,11 @@ mod tests {
         assert_eq!(out, Err(Refusal::NotAuthorized));
         let out = with_reader(&r, async |c| delete_on(c, None).await);
         assert_eq!(out, Err(Refusal::NotAuthorized));
-        assert_eq!(calls(&r), ["Claim \"\"", "Claim \"\""], "nothing past the claim");
+        assert_eq!(
+            calls(&r),
+            ["Claim \"\" (may ask)", "Claim \"\" (may ask)"],
+            "nothing past the claim"
+        );
     }
 
     #[test]
@@ -571,10 +578,10 @@ mod tests {
         assert_eq!(
             calls(&r),
             [
-                "Claim \"\"",
+                "Claim \"\" (may ask)",
                 "DeleteEnrolledFinger left-thumb",
                 "Release",
-                "Claim \"\"",
+                "Claim \"\" (may ask)",
                 "DeleteEnrolledFingers2",
                 "Release"
             ]

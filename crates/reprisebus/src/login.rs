@@ -62,18 +62,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_active_unit_counts() {
-        assert!(counts("active"));
-        for state in ["activating", "inactive", ""] {
-            assert!(!counts(state), "{state:?}");
-        }
-    }
-
-    #[test]
     fn a_unit_not_found_is_missing_and_a_loaded_one_runs_while_active() {
         assert_eq!(manager_of("not-found", "inactive"), Manager::Missing);
         assert_eq!(manager_of("loaded", "active"), Manager::Running);
-        assert_eq!(manager_of("loaded", "inactive"), Manager::Stopped);
+        for state in ["activating", "inactive", ""] {
+            assert_eq!(manager_of("loaded", state), Manager::Stopped, "{state:?}");
+        }
         assert_eq!(manager_of("masked", "inactive"), Manager::Stopped);
     }
 }

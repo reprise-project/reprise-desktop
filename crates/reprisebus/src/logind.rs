@@ -118,35 +118,29 @@ mod tests {
     }
 
     #[test]
-    fn the_display_session_is_the_users_logind_record_display_key() {
-        let record = "NAME=ann\nSTATE=active\nDISPLAY=3\nSESSIONS=5 3\n";
-        assert_eq!(display_of_user(record), Some("3"));
-        assert_eq!(display_of_user("NAME=ann\nDISPLAY=\n"), None);
-        assert_eq!(display_of_user("NAME=ann\nSESSIONS=5\n"), None);
-    }
-
-    #[test]
-    fn the_online_sessions_are_the_users_logind_record_online_sessions_key() {
-        let record = "NAME=ann\nSESSIONS=11 10 3\nACTIVE_SESSIONS=11 3\nONLINE_SESSIONS=11 3\n";
-        assert_eq!(online_sessions(record), ["11", "3"]);
-        assert!(online_sessions("NAME=ann\nONLINE_SESSIONS=\n").is_empty());
-        assert!(online_sessions("NAME=ann\n").is_empty());
-    }
-
-    #[test]
-    fn a_sessions_type_and_opening_time_are_its_logind_record_keys() {
-        let record = "UID=1001\nTYPE=wayland\nREALTIME=1794209212031473\nMONOTONIC=10194893\n";
-        assert_eq!(type_of_session(record), Some("wayland"));
-        assert_eq!(opened_of_session(record), Some(10_194_893));
-        assert_eq!(type_of_session("TYPE=\n"), None);
-        assert_eq!(opened_of_session("UID=1001\n"), None);
-    }
-
-    #[test]
-    fn a_sessions_desktop_is_its_logind_record_desktop_key() {
-        assert_eq!(desktop_of_session("TYPE=wayland\nDESKTOP=reprise\n"), Some("reprise"));
-        assert_eq!(desktop_of_session("TYPE=tty\nDESKTOP=\n"), None);
-        assert_eq!(desktop_of_session("TYPE=tty\n"), None);
+    fn each_fact_is_read_from_its_key_of_logind_s_record() {
+        let user =
+            "NAME=ann\nDISPLAY=3\nSESSIONS=11 10 3\nACTIVE_SESSIONS=11\nONLINE_SESSIONS=11 3\n";
+        assert_eq!(display_of_user(user), Some("3"));
+        assert_eq!(online_sessions(user), ["11", "3"]);
+        let session = "UID=1001\nREMOTE=1\nTYPE=wayland\nDESKTOP=reprise\n\
+                       REALTIME=1794209212031473\nMONOTONIC=10194893\n";
+        assert_eq!(uid_of_session(session), Some(1001));
+        assert!(is_remote_session(session));
+        assert!(!is_remote_session("UID=1000\nREMOTE=0\n"));
+        assert_eq!(type_of_session(session), Some("wayland"));
+        assert_eq!(desktop_of_session(session), Some("reprise"));
+        assert_eq!(opened_of_session(session), Some(10_194_893));
+        let empty = "NAME=ann\nDISPLAY=\nONLINE_SESSIONS=\nUID=\nTYPE=\nDESKTOP=\nMONOTONIC=\n";
+        for none in [empty, "NAME=ann\nSESSIONS=5\nREALTIME=1\n", ""] {
+            assert_eq!(display_of_user(none), None, "{none:?}");
+            assert!(online_sessions(none).is_empty(), "{none:?}");
+            assert_eq!(uid_of_session(none), None, "{none:?}");
+            assert!(!is_remote_session(none), "{none:?}");
+            assert_eq!(type_of_session(none), None, "{none:?}");
+            assert_eq!(desktop_of_session(none), None, "{none:?}");
+            assert_eq!(opened_of_session(none), None, "{none:?}");
+        }
     }
 
     #[test]
@@ -156,16 +150,6 @@ mod tests {
         assert_eq!(opened_type_of_session("TYPE=wayland\n"), Some("wayland"));
         assert_eq!(opened_type_of_session("TYPE=tty\nORIGINAL_TYPE=\n"), Some("tty"));
         assert_eq!(opened_type_of_session(""), None);
-    }
-
-    #[test]
-    fn a_sessions_user_and_remoteness_are_its_logind_record_keys() {
-        let ssh = "UID=1000\nREMOTE=1\nSERVICE=sshd\n";
-        assert_eq!(uid_of_session(ssh), Some(1000));
-        assert!(is_remote_session(ssh));
-        assert!(!is_remote_session("UID=1000\nREMOTE=0\n"));
-        assert_eq!(uid_of_session("UID=\n"), None);
-        assert_eq!(uid_of_session(""), None);
     }
 
     #[test]

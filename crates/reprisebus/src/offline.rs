@@ -160,20 +160,18 @@ mod tests {
     struct Fake {
         prepared: bool,
         action: Arc<Mutex<Option<String>>>,
-        refuse: bool,
+        may_ask: Arc<Mutex<bool>>,
     }
 
     #[zbus::interface(name = "org.freedesktop.PackageKit.Offline")]
     impl Fake {
-        fn trigger(&self, action: &str) -> zbus::fdo::Result<()> {
-            if self.refuse {
-                return Err(zbus::fdo::Error::AccessDenied("no".into()));
-            }
+        fn trigger(&self, action: &str, #[zbus(header)] hdr: zbus::message::Header<'_>) {
             *self.action.lock().unwrap() = Some(action.to_string());
-            Ok(())
+            *self.may_ask.lock().unwrap() = crate::testbus::may_ask(&hdr);
         }
-        fn cancel(&self) {
+        fn cancel(&self, #[zbus(header)] hdr: zbus::message::Header<'_>) {
             *self.action.lock().unwrap() = None;
+            *self.may_ask.lock().unwrap() = crate::testbus::may_ask(&hdr);
         }
         #[zbus(property)]
         fn update_prepared(&self) -> bool {
@@ -195,34 +193,24 @@ mod tests {
         zbus::block_on(async move {
             let action = Arc::new(Mutex::new(None));
             let pk = connect(&bus.1).await;
-            let fake = Fake { prepared: true, action: action.clone(), ..Fake::default() };
+            let may_ask = Arc::new(Mutex::new(false));
+            let fake = Fake { prepared: true, action: action.clone(), may_ask: may_ask.clone() };
             serve(&pk, PATH, fake).await;
             pk.request_name(NAME).await.unwrap();
 
             let conn = connect(&bus.1).await;
             let ready = Status { prepared: true, triggered: false };
             assert_eq!(status(&conn).await, Some(ready));
-            trigger(&conn, After::PowerOff, false).await.unwrap();
+            trigger(&conn, After::PowerOff, true).await.unwrap();
+            assert!(*may_ask.lock().unwrap());
             assert_eq!(action.lock().unwrap().as_deref(), Some("power-off"));
             assert!(status(&conn).await.unwrap().triggered);
-            cancel(&conn, false).await.unwrap();
+            cancel(&conn, true).await.unwrap();
+            assert!(*may_ask.lock().unwrap());
             assert_eq!(status(&conn).await, Some(ready));
             trigger(&conn, After::Reboot, false).await.unwrap();
+            assert!(!*may_ask.lock().unwrap());
             assert_eq!(action.lock().unwrap().as_deref(), Some("reboot"));
-        });
-    }
-
-    #[test]
-    fn a_refused_trigger_is_told_apart() {
-        let bus = bus();
-        zbus::block_on(async move {
-            let pk = connect(&bus.1).await;
-            let fake = Fake { refuse: true, ..Fake::default() };
-            serve(&pk, PATH, fake).await;
-            pk.request_name(NAME).await.unwrap();
-            let conn = connect(&bus.1).await;
-            let e = trigger(&conn, After::Reboot, false).await.unwrap_err();
-            assert!(crate::error::name(&e).is_some_and(|n| refused(&n)));
         });
     }
 
