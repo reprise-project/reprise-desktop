@@ -1,7 +1,7 @@
 //! The services of systemd's user and system managers, and the jobs on one. The system manager asks
 //! polkit itself; only user unit files are enabled or disabled.
 
-use zbus::proxy::MethodFlags;
+use crate::polkit::{self, PROMPT_TIMEOUT};
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
 use crate::polkit::Told;
@@ -274,12 +274,8 @@ pub async fn run(conn: &Connection, m: Manager, name: &str, verb: Verb) -> Resul
         Manager::User => Ok(call(conn, job, &body).await.map(drop)?),
         Manager::System => {
             let manager = Proxy::new(conn, DEST, PATH, MANAGER).await?;
-            let call = manager.call_with_flags::<_, _, OwnedObjectPath>(
-                job,
-                MethodFlags::ALLOW_INTERACTIVE_AUTH,
-                &body,
-            );
-            Ok(crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(drop)?)
+            let queued = polkit::call::<_, OwnedObjectPath>(&manager, job, &body, PROMPT_TIMEOUT);
+            Ok(queued.await.map(drop)?)
         }
     }
 }

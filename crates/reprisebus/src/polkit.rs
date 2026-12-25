@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use zbus::Variant;
+use zbus::proxy::MethodFlags;
 
 use crate::within;
 
@@ -156,6 +157,21 @@ pub async fn asking<T>(
             (within(limit, call).await).map_err(|e| classified(e, start.elapsed()))
         }
     }
+}
+
+/// [`asking`] for `method` on `p`, which lets polkit prompt.
+pub async fn call<B, R>(
+    p: &zbus::Proxy<'_>,
+    method: &str,
+    body: &B,
+    limit: Duration,
+) -> zbus::Result<R>
+where
+    B: serde::Serialize + zbus::DynamicType,
+    R: for<'d> zbus::wire::DynamicDeserialize<'d>,
+{
+    let call = p.call_with_flags(method, MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
+    Ok(asking(limit, true, call).await?.expect("only NO_REPLY_EXPECTED gives none"))
 }
 
 /// [`asking`] for a call that may prompt, counted in `flight` and taking its prompts back through

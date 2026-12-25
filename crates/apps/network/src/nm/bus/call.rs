@@ -132,30 +132,13 @@ pub(super) async fn proxy_on(
 
 /// Carries allow-interactive-authorization, without which polkit refuses outright, and gives up
 /// after [`reprisebus::polkit::PROMPT_TIMEOUT`].
-pub(super) async fn call_auth<B, R>(
-    p: &Proxy<'_>,
-    method: &str,
-    body: &B,
-) -> Result<Option<R>, Failure>
+pub(super) async fn call_auth<B, R>(p: &Proxy<'_>, method: &str, body: &B) -> Result<R, Failure>
 where
     B: zbus::export::serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    call_auth_raw(p, method, body).await.map_err(|e| auth_failure(e, reprisebus::polkit::dismissed))
-}
-
-/// [`call_auth`] with the bus's own error, for a caller that tells some apart.
-pub(super) async fn call_auth_raw<B, R>(
-    p: &Proxy<'_>,
-    method: &str,
-    body: &B,
-) -> zbus::Result<Option<R>>
-where
-    B: zbus::export::serde::Serialize + zbus::DynamicType,
-    R: for<'d> zbus::wire::DynamicDeserialize<'d>,
-{
-    let call = p.call_with_flags(method, zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
-    reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, true, call).await
+    (reprisebus::polkit::call(p, method, body, reprisebus::polkit::PROMPT_TIMEOUT).await)
+        .map_err(|e| auth_failure(e, reprisebus::polkit::dismissed))
 }
 
 /// "/" means "any". Answers the active connection's path.
@@ -171,7 +154,6 @@ pub(super) async fn activate(
         "ActivateConnection",
         &(opath(connection)?, opath(device)?, opath(ap)?),
     )
-    .await?
+    .await
     .map(|p| p.as_str().to_string())
-    .ok_or_else(|| tr!("nm-no-active-connection").into())
 }

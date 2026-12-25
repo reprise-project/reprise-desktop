@@ -453,10 +453,10 @@ pub(super) async fn kept_wep_keys(conn: &Connection, conn_path: &str) -> Result<
         return Ok(Props::new());
     }
     let p = super::call::proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    let s = super::call::call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &(WIFI,))
+    let mut s = super::call::call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &(WIFI,))
         .await
         .inspect_err(|e| log::warn!("the WEP keys of {conn_path} are not readable: {e}"))?;
-    let mut got = s.and_then(|mut s| s.remove(WIFI)).unwrap_or_default();
+    let mut got = s.remove(WIFI).unwrap_or_default();
     got.retain(|k, _| crate::nm::WEP_KEYS.contains(&k.as_str()));
     Ok(got)
 }

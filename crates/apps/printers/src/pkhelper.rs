@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use reprisebus::polkit::{PROMPT_TIMEOUT, Refusal, asking};
+use reprisebus::polkit::{PROMPT_TIMEOUT, Refusal};
 
 use crate::cups::{Error, Result};
 
@@ -141,14 +141,8 @@ impl Bus {
         B: serde::Serialize + zbus::DynamicType,
     {
         let proxy = self.proxy()?;
-        let call = || {
-            let call = proxy.call_with_flags(
-                method,
-                zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
-                body,
-            );
-            reprisebus::wait(asking(PROMPT_TIMEOUT, true, call)).map(Option::unwrap_or_default)
-        };
+        let call =
+            || reprisebus::wait(reprisebus::polkit::call(&proxy, method, body, PROMPT_TIMEOUT));
         send_with(method, call, || self.running())
     }
 
@@ -260,14 +254,8 @@ impl Helper for Bus {
         let body = (timeout, 0i32, none, exclude);
         // The search runs for `timeout` seconds once the prompt is answered.
         let limit = PROMPT_TIMEOUT + Duration::from_secs(u64::try_from(timeout).unwrap_or(0));
-        let call = || {
-            let call = proxy.call_with_flags(
-                "DevicesGet",
-                zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
-                &body,
-            );
-            reprisebus::wait(asking(limit, true, call)).map(Option::unwrap_or_default)
-        };
+        let call =
+            || reprisebus::wait(reprisebus::polkit::call(&proxy, "DevicesGet", &body, limit));
         let (error, found): (String, BTreeMap<String, String>) =
             resent("DevicesGet", call, || self.running())?;
         outcome("DevicesGet", &error).map(|()| found)

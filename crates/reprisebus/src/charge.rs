@@ -1,9 +1,9 @@
 //! The battery charge limit UPower offers where the kernel driver has `charge_control_*_threshold`.
 //! UPower holds the thresholds and asks polkit.
 
+use crate::polkit::{self, PROMPT_TIMEOUT};
 use crate::{Props, prop};
 use std::time::Duration;
-use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
 pub const NAME: &str = "org.freedesktop.UPower";
@@ -77,13 +77,7 @@ pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
 /// polkit may ask for a password through the session's agent.
 pub async fn enable(conn: &Connection, device: &str, on: bool) -> zbus::Result<()> {
     let battery = Proxy::new(conn, NAME, device.to_string(), DEVICE).await?;
-    let body = (on,);
-    let call = battery.call_with_flags::<_, _, ()>(
-        "EnableChargeThreshold",
-        MethodFlags::ALLOW_INTERACTIVE_AUTH,
-        &body,
-    );
-    crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await.map(|_| ())
+    polkit::call(&battery, "EnableChargeThreshold", &(on,), PROMPT_TIMEOUT).await
 }
 
 /// [`find`], blocking, each call cut off after 5 s.

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, clean, opath, proxy};
+use super::call::{Failure, activate, auth_failure, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::keys::flags_key;
 use super::snapshot::{get_all, object, saved};
@@ -11,6 +11,7 @@ use super::wifi::{
 };
 use super::*;
 use crate::rules::{KEYRING_KEY, KEYRING_SETTING, KEYRING_UUID};
+use reprisebus::polkit::PROMPT_TIMEOUT;
 use reprisebus::secrets::{Left, Secrets};
 use reprisekit::tr;
 use zbus::Variant;
@@ -221,8 +222,7 @@ pub(super) async fn join_wifi(
                     opath(ap)?,
                 ),
             )
-            .await?
-            .ok_or_else(|| Failure::from(tr!("nm-no-active-connection")))?;
+            .await?;
             if asked_at.elapsed() > EXPECT_AGAIN {
                 expect(&uuid, asked).await?;
             }
@@ -368,7 +368,7 @@ pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Fai
 
 async fn delete(conn: &Connection, conn_path: &str) -> Result<(), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    call_auth::<_, ()>(&p, "Delete", &()).await.map(|_| ())
+    call_auth(&p, "Delete", &()).await
 }
 
 async fn settings_of(
@@ -509,7 +509,14 @@ pub(super) async fn update_at(
     let args: HashMap<&str, Variant<'_>> =
         version.map(|v| ("version-id", Variant::from(v))).into_iter().collect();
     let body = (settings, UPDATE_TO_DISK, args);
-    match call_auth_raw::<_, HashMap<String, zbus::OwnedVariant>>(&p, "Update2", &body).await {
+    match reprisebus::polkit::call::<_, HashMap<String, zbus::OwnedVariant>>(
+        &p,
+        "Update2",
+        &body,
+        PROMPT_TIMEOUT,
+    )
+    .await
+    {
         Err(e)
             if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == VERSION_ID_MISMATCH) =>
         {
@@ -560,9 +567,7 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
     }
     let secrets = async {
         let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-        call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &("wireguard",))
-            .await?
-            .ok_or_else(|| Failure::from("no secrets in the reply"))
+        call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &("wireguard",)).await
     }
     .await;
     let secrets =
@@ -602,13 +607,20 @@ async fn vpn_secrets(
     conn_path: &str,
 ) -> Result<HashMap<String, String>, Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    match call_auth_raw::<_, HashMap<String, Props>>(&p, "GetSecrets", &("vpn",)).await {
+    match reprisebus::polkit::call::<_, HashMap<String, Props>>(
+        &p,
+        "GetSecrets",
+        &("vpn",),
+        PROMPT_TIMEOUT,
+    )
+    .await
+    {
         Err(e) if reprisebus::error::name(&e).is_some_and(|n| n.ends_with(".NoSecrets")) => {
             log::warn!("the secrets of {conn_path} are not readable: {e}");
             Err(tr!("nm-vpn-secrets-unread").into())
         }
         Err(e) => Err(auth_failure(e, reprisebus::polkit::dismissed)),
-        Ok(all) => Ok(vpn_secrets_of(&all.unwrap_or_default())),
+        Ok(all) => Ok(vpn_secrets_of(&all)),
     }
 }
 
@@ -832,8 +844,7 @@ async fn hotspot(
         "AddAndActivateConnection",
         &(fresh, opath(device)?, opath("/")?),
     )
-    .await?
-    .ok_or_else(|| Failure::from(tr!("nm-no-active-connection")))?;
+    .await?;
     // Before the wait for the keyring: the start can fail during it.
     followed(active.as_str().to_string());
     if flags == crate::rules::AGENT_OWNED {
@@ -1143,7 +1154,7 @@ pub(super) async fn save_plugin_vpn(
 
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
-    call_auth::<_, zbus::OwnedObjectPath>(&p, "AddConnection", &(settings,)).await.map(|_| ())
+    call_auth::<_, zbus::OwnedObjectPath>(&p, "AddConnection", &(settings,)).await.map(drop)
 }
 
 pub(super) async fn update(
@@ -1152,7 +1163,7 @@ pub(super) async fn update(
     settings: crate::wg::Settings,
 ) -> Result<(), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    call_auth::<_, ()>(&p, "Update", &(settings,)).await.map(|_| ())
+    call_auth(&p, "Update", &(settings,)).await
 }
 
 pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
