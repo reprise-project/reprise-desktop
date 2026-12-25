@@ -854,17 +854,12 @@ impl Window {
     }
 
     pub fn snappable(&self) -> bool {
-        crate::snap::snappable(self.snap_traits())
+        self.mapped && !self.fullscreen && !self.tab_hidden && self.can_maximize()
     }
 
-    pub fn snap_traits(&self) -> crate::snap::SnapTraits {
-        crate::snap::SnapTraits {
-            mapped: self.mapped,
-            fullscreen: self.fullscreen,
-            tab_hidden: self.tab_hidden,
-            minimizable: self.can_minimize(),
-            maximizable: self.can_maximize(),
-        }
+    /// By Super+Down, when neither maximized nor snapped.
+    pub fn down_minimizes(&self) -> bool {
+        self.mapped && !self.fullscreen && !self.tab_hidden && self.can_minimize()
     }
 
     /// Whether the title bar offers Minimize, which the window menu and Super+Down follow. An
