@@ -9,9 +9,6 @@ pub const BUS_NAME: &str = "reprise.phone";
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
-    /// The greyed row of a device's name and battery, by device id.
-    Status(String),
-    NoDevices,
     Ring(String),
     Send(String),
     Settings,
@@ -32,10 +29,10 @@ pub fn status(d: &Device) -> String {
 pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     if devices.is_empty() {
-        rows.add(TrayMsg::NoDevices, |id| Node::inert(id, tr!("menu-no-devices")));
+        rows.note(tr!("menu-no-devices"));
     }
     for d in devices {
-        rows.add(TrayMsg::Status(d.id.clone()), |id| Node::inert(id, status(d)));
+        rows.note(status(d));
         if d.ring {
             rows.add(TrayMsg::Ring(d.id.clone()), |id| Node::row(id, tr!("menu-ring")).marked());
         }
@@ -51,13 +48,10 @@ pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
     rows
 }
 
-/// None for a greyed row.
 pub fn translate(msg: Msg, devices: &[Device]) -> Option<TrayMsg> {
     match msg {
         Msg::Activate(..) => Some(TrayMsg::Settings),
-        msg => rows(devices)
-            .translate(msg)
-            .filter(|m| !matches!(m, TrayMsg::Status(_) | TrayMsg::NoDevices)),
+        msg => rows(devices).translate(msg),
     }
 }
 
@@ -152,13 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn clicks_map_to_their_device_and_status_rows_do_nothing() {
+    fn clicks_map_to_their_device() {
         let devices = [phone("p1", "Pixel", Some((80, false))), phone("p2", "Moto", None)];
         let click = |row: TrayMsg| translate(Rows::clicked(&row), &devices);
         assert_eq!(click(TrayMsg::Ring("p2".into())), Some(TrayMsg::Ring("p2".into())));
         assert_eq!(click(TrayMsg::Send("p1".into())), Some(TrayMsg::Send("p1".into())));
         assert_eq!(click(TrayMsg::Settings), Some(TrayMsg::Settings));
-        assert_eq!(click(TrayMsg::Status("p1".into())), None);
         assert_eq!(translate(Msg::Activate(0, 0), &devices), Some(TrayMsg::Settings));
         assert_eq!(translate(Msg::Scroll(1), &devices), None);
         let settings = rows(&devices).into_nodes().into_iter().last().unwrap();

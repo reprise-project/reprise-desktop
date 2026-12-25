@@ -414,7 +414,6 @@ impl BtApp {
             let mut shown = None;
             match msg {
                 tray::TrayMsg::Exit => return self.quit(),
-                tray::TrayMsg::Receiving(_) => {}
                 tray::TrayMsg::StopReceiving(t) => self.send(bz::Cmd::StopReceiving(t)),
                 tray::TrayMsg::Show => {
                     self.send(bz::Cmd::FindObex);
@@ -457,7 +456,6 @@ impl BtApp {
                         self.send(bz::Cmd::Airplane(on));
                     }
                 }
-                tray::TrayMsg::AirplaneNote => {}
                 tray::TrayMsg::TogglePower => {
                     if let Some(a) = &self.snapshot.adapter {
                         self.send(bz::Cmd::SetPowered { adapter: a.path.clone(), on: !a.powered });
