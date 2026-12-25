@@ -772,7 +772,7 @@ fn a_press_off_a_menu_closes_it_and_selects_the_entry_under_it() {
     assert!(ex.popup.is_none(), "the press closed the menu");
     assert_eq!(ex.sv.selection.single(), Some(0), "and selected the entry");
     ex.properties(&mut ctx);
-    assert_eq!(ex.props.as_ref().map(|p| p.title()), Some("a.txt Properties".to_string()));
+    assert_eq!(ex.props_child().map(|c| c.title), Some("a.txt Properties".to_string()));
 }
 
 #[test]

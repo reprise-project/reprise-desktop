@@ -702,7 +702,7 @@ fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
     let i = ex.items.iter().position(|it| it.name == "sub").expect("sub");
     ex.sv.selection.set_only(Some(i));
     ex.properties(&mut ctx);
-    assert_eq!(ex.props.as_ref().map(|p| p.title()), Some("sub Properties".to_string()));
+    assert_eq!(ex.props_child().map(|c| c.title), Some("sub Properties".to_string()));
     // Type the new name and press Enter, the sheet's OK.
     if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
         ex.props.as_mut().expect("the sheet").sheet.open_mut().item_mut(NAME)
@@ -757,7 +757,7 @@ fn apply_follows_the_name_and_the_read_only_box() {
     }
     assert!(p.dirty());
     assert_eq!(p.read_only(), Some(true));
-    assert_eq!(p.title(), "New Text Document Properties");
+    assert_eq!(p.caption, "New Text Document");
 }
 
 /// The Executable box writes the execute bit when it moves off the file's; a folder's is greyed.
@@ -1080,7 +1080,7 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     ex.properties(&mut ctx);
     let p = ex.props.as_ref().expect("the combined sheet");
     let first = ex.items[b].name.clone();
-    assert_eq!(p.title(), format!("{first}, ... Properties"));
+    assert_eq!(ex.props_child().expect("the sheet").title, format!("{first}, ... Properties"));
     assert_eq!(p.info.path, dir.path().join("b.txt"), "the focused one leads");
     assert_eq!(row_value(&ex, "v_type"), "Multiple Types");
     assert_eq!(row_value(&ex, filesheet::COUNT), filesheet::calculating());
@@ -1940,8 +1940,7 @@ fn a_sheet_replaced_by_another_takes_its_box_with_it() {
 
     ex.open_properties(&b, "b.txt", "b.txt", &mut ctx);
     ex.finish_puts(&mut ctx);
-    let p = ex.props.as_ref().expect("the sheet");
-    assert_eq!(p.title(), "b.txt Properties");
+    assert_eq!(ex.props_child().expect("the sheet").title, "b.txt Properties");
     assert!(ex.dialogs.is_empty(), "Advanced Attributes left with a.txt's sheet");
 }
 
@@ -1980,7 +1979,7 @@ fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
 
     ex.open_properties(&b, "b", "b", &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.props.as_ref().map(|p| p.title()).as_deref(), Some("b Properties"));
+    assert_eq!(ex.props_child().map(|c| c.title).as_deref(), Some("b Properties"));
     assert_eq!(ex.dialogs.len(), 1, "the refusal left with a.txt's sheet");
     assert!(
         matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "about the folder")
@@ -2167,7 +2166,7 @@ fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet(
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
     assert_eq!(mode(&full) & 0o222, 0, "the write landed");
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), Some(b));
-    assert_eq!(ex.props.as_ref().map(|p| p.title()).as_deref(), Some("b.txt Properties"));
+    assert_eq!(ex.props_child().map(|c| c.title).as_deref(), Some("b.txt Properties"));
     assert!(ex.dialog().is_none());
     for p in [full.join("sub"), full.clone()] {
         std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).expect("chmod back");
@@ -2201,7 +2200,7 @@ fn a_sets_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_s
     let p = ex.props.as_ref().expect("a sheet");
     assert!(p.set.is_none(), "the set's read leaves c.txt's sheet");
     assert_eq!(p.info.path, c);
-    assert_eq!(p.title(), "c.txt Properties");
+    assert_eq!(ex.props_child().expect("the sheet").title, "c.txt Properties");
 }
 
 /// Apply's look into a folder, landing after another file's sheet replaced the folder's,
@@ -2298,7 +2297,7 @@ fn a_rename_landing_after_the_same_files_sheet_was_opened_again_moves_the_new_sh
     let p = ex.props.as_ref().expect("the reopened sheet stays up");
     assert_eq!(p.id, reopened);
     assert_eq!(p.info.path, b);
-    assert_eq!(p.title(), "b.txt Properties");
+    assert_eq!(ex.props_child().expect("the sheet").title, "b.txt Properties");
 }
 
 /// OK whose write lands after another file's sheet replaced its sheet writes its own file and
@@ -2392,7 +2391,7 @@ fn a_rename_landing_after_its_sheet_was_replaced_renames_its_own_file() {
     assert_eq!(std::fs::read_to_string(&b).ok().as_deref(), Some("b"));
     let p = ex.props.as_ref().expect("b.txt's sheet");
     assert_eq!(p.info.path, b);
-    assert_eq!(p.title(), "b.txt Properties");
+    assert_eq!(ex.props_child().expect("the sheet").title, "b.txt Properties");
 }
 
 /// Change... whose look at the file's type lands after another file's sheet replaced its sheet
@@ -2585,7 +2584,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     ex.properties(&mut ctx);
     ex.finish_puts(&mut ctx);
     let p = ex.props.as_ref().expect("the sheet");
-    assert_eq!(p.title(), format!("STICK ({device}) Properties"));
+    assert_eq!(ex.props_child().expect("the sheet").title, format!("STICK ({device}) Properties"));
     assert_eq!(row_value(&ex, "v_type"), "Removable Disk");
     assert_eq!(row_value(&ex, "v_fs"), "FAT");
     assert_eq!(row_value(&ex, "v_device"), device);
@@ -2685,10 +2684,8 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
 
     ex.open_drive_sheet(dir.path(), read, &mut ctx);
     ex.finish_puts(&mut ctx);
-    let p = ex.props.as_ref().expect("the sheet");
-    assert_eq!(p.title(), "k6c.img Properties");
+    assert_eq!(ex.props_child().expect("the sheet").title, "k6c.img Properties");
     assert_eq!(row_value(&ex, "v_free"), format_size(60 << 20));
-    assert_eq!(ex.drive_labelled("").map(|d| d.name()).as_deref(), Some("k6c.img"));
 }
 
 /// The root's sheet is the drive's: its space without a walk of the files on it, and nothing to

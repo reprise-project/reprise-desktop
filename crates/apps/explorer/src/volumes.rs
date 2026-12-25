@@ -707,7 +707,7 @@ impl Explorer {
     }
 
     /// Sheet `sheet`, while up, once its label write ended with `wrote` set (if any): OK's sheet
-    /// closes on it, Apply's holds it as its own and names the drive by it.
+    /// closes on it, Apply's holds it as its own.
     fn label_landed(
         &mut self,
         sheet: crate::dialogs::SheetId,
@@ -721,51 +721,16 @@ impl Explorer {
         if close && wrote.is_some() {
             return self.close_props(ctx);
         }
-        let named = wrote.and_then(|label| self.drive_labelled(label));
-        let unmounted = wrote.and_then(|label| self.volume_labelled(label));
         if let Some(p) = self.props.as_mut() {
             p.labelling = false;
             if let Some(label) = wrote {
                 p.opened_name = label.to_string();
-            }
-            if let Some(d) = named {
-                p.caption = d.name();
-                p.drive = Some(d);
-            } else if let Some(caption) = unmounted {
-                p.caption = caption;
             }
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);
         }
         // The answer lands on a wake, which redraws no window of its own.
         Reply::redraw_all()
-    }
-
-    /// The open sheet's drive once its label is `label`, told apart by its mount folder when
-    /// another plugged-in drive now shares its name, as Computer names it after the rescan. A
-    /// disk image without a label is named by UDisks2's name for its volume.
-    pub(crate) fn drive_labelled(&self, label: &str) -> Option<reprisefs::places::Drive> {
-        let p = self.props.as_ref()?;
-        let mut d = p.drive.clone()?;
-        let label = (!label.is_empty()).then(|| label.to_string());
-        d.label = match p.volume.as_ref().filter(|v| v.image.is_some()) {
-            Some(v) => Some(Volume { label, ..v.clone() }.name(None)),
-            None => label,
-        };
-        let mut all: Vec<_> =
-            (self.drives.iter()).filter(|o| o.mount != d.mount).cloned().collect();
-        all.push(d);
-        reprisefs::places::mark_twins(&mut all);
-        all.pop()
-    }
-
-    /// The caption of the open sheet over an unmounted volume once its label is `label`: its
-    /// row's name in Computer.
-    fn volume_labelled(&self, label: &str) -> Option<String> {
-        let p = self.props.as_ref().filter(|p| p.drive.is_none())?;
-        let mut v = p.volume.clone()?;
-        v.label = (!label.is_empty()).then(|| label.to_string());
-        Some(place::volume_item(&self.volumes, &v).name)
     }
 
     /// A box titled `title` over a failed UDisks2 call; nothing for a dismissed prompt.

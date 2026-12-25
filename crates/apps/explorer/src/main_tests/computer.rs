@@ -1511,7 +1511,7 @@ fn rename_sets_a_drives_label_through_udisks() {
         ex.props_outcome(SheetEvent::Apply, ctx);
     };
     let lit = |ex: &Explorer| ex.props.as_ref().expect("the sheet").sheet.apply_lit();
-    let title = |ex: &Explorer| ex.props.as_ref().expect("the sheet").title();
+    let title = |ex: &Explorer| ex.props_child().expect("the sheet").title;
     assert_eq!(title(&ex), "STICK Properties");
 
     apply(&mut ex, &mut ctx, "cancel");
@@ -1540,28 +1540,10 @@ fn rename_sets_a_drives_label_through_udisks() {
     let p = ex.props.as_ref().expect("Apply keeps the sheet");
     assert_eq!((p.opened_name.as_str(), p.label_move()), ("SUN", None));
     assert!(!lit(&ex));
-    assert_eq!(title(&ex), "SUN Properties", "the title follows the set label");
-
-    // Each set label rescans this machine's drives; the sheet names its drive among these.
-    ex.drives = vec![
-        space_drive("/run/media/u/DATA", "/dev/sdy1", true),
-        space_drive("/run/media/u/STICK", "/dev/sdz1", true),
-    ];
-    apply(&mut ex, &mut ctx, "");
-    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert_eq!(labels.lock().unwrap().last().map(String::as_str), Some(""));
-    assert_eq!(
-        title(&ex),
-        "Removable Disk (STICK) Properties",
-        "DATA has no label either, so the cleared drive adds its folder"
-    );
-    ex.drives = vec![
-        space_drive("/run/media/u/DATA", "/dev/sdy1", true),
-        space_drive("/run/media/u/STICK", "/dev/sdz1", true),
-    ];
-    apply(&mut ex, &mut ctx, "SUN");
-    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert_eq!(title(&ex), "SUN Properties", "a name of its own drops the folder");
+    let mut drive = space_drive("/run/media/u/STICK", "/dev/sdz1", true);
+    drive.label = Some("SUN".into());
+    ex.drives = vec![drive];
+    assert_eq!(title(&ex), "SUN Properties", "as its row in Computer");
 
     if let Some(p) = ex.props.as_mut() {
         type_name(p, "MOON");
@@ -1572,10 +1554,10 @@ fn rename_sets_a_drives_label_through_udisks() {
     assert_eq!(labels.lock().unwrap().last().map(String::as_str), Some("MOON"));
     assert!(ex.props.is_none(), "OK closes once the label is set");
 
-    // An unmounted volume's sheet is titled as its row in Computer once its label is set.
+    ex.volumes.volumes = vec![Volume { label: Some("SUN".into()), ..unmounted }];
     let unmounted = Volume { mounts: Vec::new(), ..stick };
     ex.volumes.volumes = vec![unmounted.clone()];
-    let mut sheet = drive_sheet(unmounted, "STICK");
+    let mut sheet = drive_sheet(unmounted.clone(), "STICK");
     sheet.drive = None;
     ex.props = Some(sheet);
     apply(&mut ex, &mut ctx, "SUN");

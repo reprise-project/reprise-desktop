@@ -906,7 +906,20 @@ impl Explorer {
     /// The sheet's child window, while it is up.
     pub fn props_child(&self) -> Option<Child> {
         let p = self.props.as_ref()?;
-        Some(Child::sheet(PROPS, p.title(), self.forms.text.size(p.size())))
+        let title = tr!("props-dialog-title", caption = self.sheet_caption(p));
+        Some(Child::sheet(PROPS, title, self.forms.text.size(p.size())))
+    }
+
+    /// A drive or volume is named as its row in Computer is now.
+    fn sheet_caption(&self, p: &Props) -> String {
+        if let Some(d) = &p.drive {
+            return self.listed_drive(d).name();
+        }
+        let volume = p.volume.as_ref().and_then(|v| self.volumes.volume(&v.path));
+        match volume {
+            Some(v) => crate::place::volume_item(&self.volumes, v).name,
+            None => p.caption.clone(),
+        }
     }
 
     pub fn draw_props(&self, c: &mut Canvas, ctx: &Ctx) {
