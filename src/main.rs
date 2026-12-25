@@ -539,7 +539,7 @@ fn run(
     }
     nightlight::setup(&mut state);
     notifyview::config_changed(&mut state);
-    idle::setup(&mut state);
+    idle::notify_activity(&mut state);
     debugview::config_changed(&mut state);
     netspeed::sync(&mut state);
     state.apply_wallpaper_config();

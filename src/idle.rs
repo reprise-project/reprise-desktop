@@ -236,10 +236,6 @@ pub fn is_activity<B: InputBackend>(event: &InputEvent<B>) -> bool {
     )
 }
 
-pub fn setup(state: &mut State) {
-    notify_activity(state);
-}
-
 #[cfg(test)]
 thread_local! {
     static SHOWS_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -1417,7 +1413,7 @@ mod tests {
         fn a_remote_sender_holds_screen_off_and_suspend() {
             let mut h = laptop(0);
             let peer = h.ei_remote_session();
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 5000);
             assert!(!h.state.idle.steps.screen_off, "the outputs stay powered");
             assert!(!h.state.idle.steps.suspended, "no standby");
@@ -1437,7 +1433,7 @@ mod tests {
         #[test]
         fn an_inactive_session_never_suspends_on_idle() {
             let mut h = laptop(0);
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             crate::backend::pause_session(&mut h.state);
             idle(&mut h, 3500);
             assert!(!h.state.idle.steps.suspended, "no standby off the seat");
@@ -1446,7 +1442,7 @@ mod tests {
         #[test]
         fn a_return_to_the_seat_restarts_the_idle_countdown() {
             let mut h = laptop(0);
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             crate::backend::pause_session(&mut h.state);
             idle(&mut h, 3500);
             crate::backend::activate_session(&mut h.state);
@@ -1461,7 +1457,7 @@ mod tests {
         fn a_remote_client_elsewhere_holds_off_suspend_like_remote_control() {
             let mut h = laptop(0);
             crate::power::remote_elsewhere_changed(&mut h.state, true);
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 3500);
             assert!(h.state.idle.steps.screen_off, "this console's outputs go off");
             assert!(!h.state.idle.steps.suspended, "no standby");
@@ -1474,7 +1470,7 @@ mod tests {
         #[test]
         fn a_remote_session_starting_wakes_the_outputs() {
             let mut h = laptop(0);
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 2500);
             assert!(h.state.idle.steps.screen_off, "the outputs go off at 2 s");
             assert!(!h.state.idle.steps.suspended, "no standby before 3 s");
@@ -1493,7 +1489,7 @@ mod tests {
         fn a_sender_other_than_the_remote_desktop_server_holds_nothing() {
             let mut h = laptop(0);
             let _peer = h.ei_keyboard(Kind::Sender);
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 5000);
             assert!(h.state.idle.steps.screen_off, "the outputs go off");
             assert!(h.state.idle.steps.suspended, "standby");
@@ -1503,7 +1499,7 @@ mod tests {
         fn a_remote_sender_does_not_hold_the_lock() {
             let mut h = laptop(2);
             let _peer = h.ei_remote_session();
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 3000);
             assert!(h.state.console_locked());
         }
@@ -1529,7 +1525,7 @@ mod tests {
             config.screensaver.kind = reprisekit::saver::Kind::Blank;
             let mut h = Harness::with_config(config);
             h.output("eDP-1", 800, 600);
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             h
         }
 
@@ -1792,7 +1788,7 @@ mod tests {
             let mut h = Harness::with_config(config);
             h.output("eDP-1", 800, 600);
             report(&mut h.state, Report::OnBattery(true));
-            crate::idle::setup(&mut h.state);
+            crate::idle::notify_activity(&mut h.state);
             crate::idle::idle_for(&mut h.state, Duration::from_secs(55));
             assert!(!h.state.idle.dim.is_empty(), "the desktop fades");
             h

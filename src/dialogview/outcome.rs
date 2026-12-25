@@ -143,7 +143,7 @@ impl State {
             }
             Outcome::UndoErase(entry) => {
                 self.close_dialog();
-                self.undo_icons_erasing(entry);
+                self.undo_icons(entry, true);
             }
             Outcome::TurnOn(aid) => {
                 self.close_dialog();
