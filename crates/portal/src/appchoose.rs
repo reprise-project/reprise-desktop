@@ -124,8 +124,8 @@ struct Choose {
     /// The edge `row_icons` are loaded at, which grows with the text.
     row_px: i32,
     icons: IconCache,
-    /// Updates from the parent: the reader thread's end until `start`,
-    /// then drained into `pending` by a forwarding thread.
+    /// The parent's documents after the input, until `start` hands them to the thread that fills
+    /// `pending`.
     updates: Option<Box<dyn Iterator<Item = String> + Send>>,
     pending: Arc<Mutex<Vec<String>>>,
     input_state: ChooserInput,

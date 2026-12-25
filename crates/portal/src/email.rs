@@ -93,8 +93,8 @@ struct Mail {
 }
 
 impl Mail {
-    /// Addresses must be plain `local@domain`, the subject one line, and each attachment a
-    /// local file: the frontend's paths, or `file://` URIs.
+    /// Addresses must be plain `local@domain` and the subject one line; an attachment is the
+    /// frontend's path of a file.
     fn from_options(o: &HashMap<String, Variant<'_>>) -> Result<Mail, String> {
         let text = |k: &str| crate::text(o, k).unwrap_or_default();
         let list = |k: &str| -> Vec<String> {
@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn a_subject_of_two_lines_or_a_relative_attachment_is_refused() {
+    fn a_subject_of_two_lines_is_refused() {
         let two = options(&[("subject", Variant::from("Hi\nBcc: eve@x.org"))]);
         assert!(Mail::from_options(&two).is_err());
     }
