@@ -3,39 +3,16 @@
 //! it is freed.
 
 use reprisefs::pipe::PasteBuf;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, Ordering};
 use zeroize::Zeroize;
 
 const NEEDLE: &[u8] = b"qZ7";
 
-static LEAKED: AtomicBool = AtomicBool::new(false);
-
-struct Scan;
-
-// SAFETY: forwards to `System`; `dealloc` only reads the block it is handed,
-// which is live until the forwarded call. `realloc` keeps the default
-// alloc-copy-dealloc, so an outgrown buffer passes through `dealloc` too.
-unsafe impl GlobalAlloc for Scan {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's `alloc` contract, passed on unchanged.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` is a live block of `layout.size()` bytes that this
-        // allocator handed out.
-        let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
-        if block.windows(NEEDLE.len()).any(|w| w == NEEDLE) {
-            LEAKED.store(true, Ordering::SeqCst);
-        }
-        // SAFETY: the caller's `dealloc` contract, passed on unchanged.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
+#[path = "alloc/scanning.rs"]
+mod scanning;
+use scanning::{Scanning, copies_freed_by};
 
 #[global_allocator]
-static GLOBAL: Scan = Scan;
+static GLOBAL: Scanning = Scanning(|block| block.windows(NEEDLE.len()).any(|w| w == NEEDLE));
 
 fn filled(tail: &[u8]) -> PasteBuf {
     let mut buf = PasteBuf::default();
@@ -49,14 +26,18 @@ fn filled(tail: &[u8]) -> PasteBuf {
 
 #[test]
 fn a_paste_buffer_leaves_no_copy_of_its_bytes_in_freed_memory() {
-    let mut text = filled(b"end").into_text();
-    assert!(text.starts_with("qZ7") && text.ends_with("end"));
-    text.zeroize();
-    let mut text = filled(b"\xff").into_text();
-    assert!(text.starts_with("qZ7") && text.ends_with('\u{fffd}'));
-    text.zeroize();
-    let buf = filled(b"");
-    assert!(buf.bytes().starts_with(NEEDLE));
-    drop(buf);
-    assert!(!LEAKED.load(Ordering::SeqCst), "no freed block holds the pasted bytes");
+    let planted = copies_freed_by(|| drop(std::hint::black_box(NEEDLE.to_vec())));
+    assert_eq!(planted, 1, "the search sees a planted copy");
+    let left = copies_freed_by(|| {
+        let mut text = filled(b"end").into_text();
+        assert!(text.starts_with("qZ7") && text.ends_with("end"));
+        text.zeroize();
+        let mut text = filled(b"\xff").into_text();
+        assert!(text.starts_with("qZ7") && text.ends_with('\u{fffd}'));
+        text.zeroize();
+        let buf = filled(b"");
+        assert!(buf.bytes().starts_with(NEEDLE));
+        drop(buf);
+    });
+    assert_eq!(left, 0, "no freed block holds the pasted bytes");
 }

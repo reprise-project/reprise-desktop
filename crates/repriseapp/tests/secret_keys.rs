@@ -6,42 +6,23 @@ use repriseapp::keys::dialog_key;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::{TextEdit, key_for};
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What one key press types (a compose result can be several chars).
 const NEEDLE: &[u8] = b"qZ7";
 
-static LEAKED: AtomicBool = AtomicBool::new(false);
-
-struct Scan;
-
-// SAFETY: forwards to `System`; `dealloc` only reads the still live block.
-unsafe impl GlobalAlloc for Scan {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's `alloc` contract, passed on unchanged.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` is a live block of `layout.size()` bytes that this
-        // allocator handed out.
-        let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
-        if block.windows(NEEDLE.len()).any(|w| w == NEEDLE) {
-            LEAKED.store(true, Ordering::SeqCst);
-        }
-        // SAFETY: the caller's `dealloc` contract, passed on unchanged.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
+#[path = "../../reprisefs/tests/alloc/scanning.rs"]
+mod scanning;
+use scanning::{Scanning, copies_freed_by};
 
 #[global_allocator]
-static GLOBAL: Scan = Scan;
+static GLOBAL: Scanning = Scanning(|block| block.windows(NEEDLE.len()).any(|w| w == NEEDLE));
 
 #[test]
 fn a_key_typed_into_a_password_field_leaves_no_copy_in_freed_memory() {
-    {
+    let planted = copies_freed_by(|| drop(std::hint::black_box(NEEDLE.to_vec())));
+    assert_eq!(planted, 1, "the search sees a planted copy");
+    let left = copies_freed_by(|| {
         let mut form = Form::new(vec![form::Item::new(
             "pw",
             Rect::new(0, 0, 100, 20),
@@ -55,6 +36,6 @@ fn a_key_typed_into_a_password_field_leaves_no_copy_in_freed_memory() {
         drop(key);
         let form::Control::Edit { edit, .. } = &form.items[0].control else { unreachable!() };
         assert_eq!(edit.text(), "qZ7", "the key reached the field");
-    }
-    assert!(!LEAKED.load(Ordering::SeqCst), "no freed block holds the typed text");
+    });
+    assert_eq!(left, 0, "no freed block holds the typed text");
 }
