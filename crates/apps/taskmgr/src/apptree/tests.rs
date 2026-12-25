@@ -227,7 +227,7 @@ fn a_program_row_sums_what_its_processes_report_and_blanks_what_none_does() {
     procs[7].swap_kb = Some(2_048);
     procs[8].swap_kb = Some(1_024);
     procs[7].gpu_mem = Some(4 << 20);
-    procs[7].disk = Some(3 * 1024);
+    procs[7].io = Some(Io { read_rate: 3 * 1024, ..Io::default() });
     let windows = [window(1, "reprise.notepad", 30)];
     let f = forest_of(&procs, Some(&windows));
     let (lines, _) =
