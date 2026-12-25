@@ -350,6 +350,11 @@ undo-part = { $what ->
 }
 
     { $items }
+# The end of the box about an Undo, or a Redo when $what is redo, that brought nothing back twice.
+undo-gives-up = { $what ->
+    [redo] Redo failed twice, so this action is no longer on the Redo list.
+   *[undo] Undo failed twice, so this action is no longer on the Undo list. The next Undo takes back the action before it.
+}
 # A deleted or replaced file whose name another one holds.
 undo-binned-stays = { $path } stays in the Recycle Bin: an item of that name is there now
 undo-not-a-folder = '{ $name }' is no longer a folder

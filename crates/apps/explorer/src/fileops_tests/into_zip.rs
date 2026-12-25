@@ -589,14 +589,20 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
     reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");
     let held = zip_holds(&zip);
 
-    ex.run(Command::Undo, &mut ctx);
-    ex.finish_puts(&mut ctx);
-    match ex.dialog().expect("the refusal is reported") {
-        Dialog::Message { text, .. } => {
-            assert_eq!(text, "Cannot undo: 'sub' in a.zip has changed since it went in.")
+    let refused = "Cannot undo: 'sub' in a.zip has changed since it went in.";
+    let left = "Undo failed twice, so this action is no longer on the Undo list. The next Undo \
+                takes back the action before it.";
+    for said in [refused.to_string(), format!("{refused}\n\n{left}")] {
+        assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
+        ex.run(Command::Undo, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        match ex.dialog().expect("the refusal is reported") {
+            Dialog::Message { text, .. } => assert_eq!(*text, said),
+            _ => panic!("a message box"),
         }
-        _ => panic!("a message box"),
+        ex.event(crate::DIALOG, key_event_escape(), &mut ctx);
     }
+    assert_eq!(ex.undo, None);
     assert_eq!(zip_holds(&zip), held, "the zip is left as it was");
 }
 

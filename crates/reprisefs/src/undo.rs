@@ -916,7 +916,8 @@ impl Undoable {
 pub struct Undo {
     id: EntryId,
     steps: Vec<Undoable>,
-    batch: bool,
+    /// An earlier try brought nothing back ([`Undo::gives_up`]).
+    stuck: bool,
     /// The entries below it when it was taken, and the stack's [`UndoStack::clear`] count then.
     below: Vec<EntryId>,
     epoch: u64,
@@ -1188,44 +1189,69 @@ impl Undo {
         (done, None, out)
     }
 
+    /// Whether `error` after the first `done` steps, or a cancel there (`None`), keeps the entry
+    /// for another try however often it failed: a drive that does not answer, a question to ask
+    /// first, or a copy that is all that holds what a zip lost.
+    fn waits(&self, done: usize, error: Option<&io::Error>) -> bool {
+        let Some(e) = error else {
+            return done < self.steps.len();
+        };
+        matches!(e.kind(), io::ErrorKind::Interrupted | io::ErrorKind::TimedOut)
+            || NoBin::of(e).is_some()
+            || CopyKept::of(e).is_some()
+            || self.steps.get(done).is_some_and(Undoable::holds_copy)
+    }
+
+    /// Whether this is the second try that brought nothing back: the entry leaves its list, so that
+    /// the ones below it are reached. It is what the box about the failure adds then.
+    pub fn gives_up(
+        &self,
+        done: usize,
+        error: Option<&io::Error>,
+        reversed: &Reversed,
+    ) -> Option<String> {
+        let what = if self.redoing { "redo" } else { "undo" };
+        (self.stuck && self.failed(done, error, reversed))
+            .then(|| tr!("undo-gives-up", what = what))
+    }
+
+    /// Whether it brought nothing back, for a reason that is no cause to keep the entry.
+    fn failed(&self, done: usize, error: Option<&io::Error>, reversed: &Reversed) -> bool {
+        reversed.inverses.is_empty() && !reversed.lost && !self.waits(done, error)
+    }
+
     /// What goes back on the stack once the first `done` steps were reversed and the next one
     /// failed with `error`, or a cancel stopped there (`None`), with where it goes ([`Undo::left`]).
-    /// `passed` are those of the first steps that failed alone and may still go back.
+    /// `passed` are those of the first steps that failed alone and may still go back; `failed` as
+    /// [`Undo::failed`] tells.
     fn leftover(
         mut self,
         done: usize,
         error: Option<&io::Error>,
         passed: Vec<Undoable>,
+        failed: bool,
     ) -> Option<Leftover> {
+        if self.stuck && failed {
+            return None;
+        }
         let (id, epoch, below) = (self.id, self.epoch, std::mem::take(&mut self.below));
         let (redoing, label, actions) = (self.redoing, self.label, self.actions);
         let asked = error.and_then(NoBin::of).is_some();
         let item = self.left(done, error, passed)?;
-        Some(Leftover { id, item, below, epoch, asked, redoing, label, actions })
+        Some(Leftover { id, item, below, epoch, asked, redoing, label, actions, stuck: failed })
     }
 
     /// What goes back on the stack once the first `done` steps were reversed and the next one
     /// failed with `error`, or a cancel stopped there (`None`). A step its Recycle Bin refused
-    /// ([`NoBin`]) keeps the rest for an Undo that erases; a Delete in a zip whose copy is still
-    /// there, a job given up on as not responding and a cancel keep it to try again. A failure
-    /// no retry changes ([`settled`]) drops the failed step and keeps a batch's rest; any other
-    /// keeps a batch's rest with the failed step first and drops a single step.
+    /// ([`NoBin`]) keeps the rest for an Undo that erases. A failure no retry changes ([`settled`])
+    /// drops the failed step, unless it [`waits`](Undo::waits); any other keeps it first.
     pub fn left(
         self,
         done: usize,
         error: Option<&io::Error>,
         passed: Vec<Undoable>,
     ) -> Option<Undoable> {
-        let holds_copy = self.steps.get(done).is_some_and(Undoable::holds_copy);
-        let (keep, from) = match error {
-            None => (true, done),
-            Some(e) if e.kind() == io::ErrorKind::TimedOut || NoBin::of(e).is_some() => {
-                (true, done)
-            }
-            Some(e) if CopyKept::of(e).is_some() || holds_copy => (true, done),
-            Some(e) if settled(e) => (self.batch, done + 1),
-            Some(_) => (self.batch, done),
-        };
+        let dropped = error.is_some_and(settled) && !self.waits(done, error);
         let carried = self.carried();
         let mut steps = self.steps.into_iter();
         // What may still go back has its folders wait with it, and the file whose name it holds.
@@ -1258,18 +1284,12 @@ impl Undo {
             }
         }
         rest.extend(passed);
-        if keep {
-            rest.extend(steps.skip(from - done));
-        }
+        rest.extend(steps.skip(usize::from(dropped)));
         rest.extend(made);
-        if rest.is_empty() {
-            return None;
-        }
         rest.reverse();
-        match (self.label.filter(|l| l.is_named()), self.batch) {
-            (Some(label), _) => Some(Undoable::Named(label, rest)),
-            (None, true) => Some(Undoable::Batch(rest)),
-            (None, false) => rest.pop(),
+        match self.label.filter(|l| l.is_named()) {
+            Some(label) if !rest.is_empty() => Some(Undoable::Named(label, rest)),
+            _ => one_entry(rest),
         }
     }
 }
@@ -1287,6 +1307,8 @@ struct Leftover {
     redoing: bool,
     label: Option<Label>,
     actions: u64,
+    /// Its undo brought nothing back.
+    stuck: bool,
 }
 
 /// What an undo's reversed steps leave for the other way ([`UndoStack::turn`]).
@@ -1324,7 +1346,7 @@ fn not_back(zip: &Path, kept: &crate::zipwrite::Kept, e: &crate::zipwrite::Unwri
         match crate::zipwrite::set_out(&kept.copy, zip) {
             Ok(out) => {
                 let copy = shown_path(&out);
-                return io::Error::other(tr!("archive-undo-set-out", why = why, copy = copy));
+                return io::Error::other(Lost(tr!("archive-undo-set-out", why = why, copy = copy)));
             }
             Err(e) => log::warn!("reprisefs: cannot move {} out: {e}", kept.copy.display()),
         }
@@ -1657,7 +1679,8 @@ fn replaced(path: &Path) -> io::Error {
     )
 }
 
-/// Why Undo stopped at an item that is gone or was replaced since it was recorded.
+/// Why Undo stopped for good at an item that is gone or was replaced since it was recorded, or at a
+/// Delete in a zip whose copy it set out.
 #[derive(Debug)]
 struct Lost(String);
 
@@ -1970,6 +1993,8 @@ pub struct UndoStack {
     redo: Vec<Redo>,
     /// How many new actions were pushed: an Undo that started before one leaves nothing to redo.
     actions: u64,
+    /// The entry last put back by an undo that brought nothing back ([`Undo::gives_up`]).
+    stuck: Option<EntryId>,
 }
 
 impl Default for UndoStack {
@@ -1982,6 +2007,7 @@ impl Default for UndoStack {
             pushed: 0,
             redo: Vec::new(),
             actions: 0,
+            stuck: None,
         }
     }
 }
@@ -2174,11 +2200,10 @@ impl UndoStack {
         redoing: bool,
         label: Option<Label>,
     ) -> Undo {
-        let mut batch = matches!(entry, Undoable::Batch(_));
         let mut steps = Vec::new();
         entry.into_steps(&mut steps);
-        batch |= steps.len() > 1;
-        Undo { id, steps, batch, below, epoch: self.epoch, redoing, label, actions: self.actions }
+        let (epoch, actions, stuck) = (self.epoch, self.actions, self.stuck == Some(id));
+        Undo { id, steps, stuck, below, epoch, redoing, label, actions }
     }
 
     /// The bin items that the entries of both lists put back.
@@ -2205,7 +2230,7 @@ impl UndoStack {
         done: usize,
         error: Option<&io::Error>,
     ) -> Option<EntryId> {
-        self.restore(undo.leftover(done, error, Vec::new())?)
+        self.restore(undo.leftover(done, error, Vec::new(), false)?)
     }
 
     /// The reversal of what an undo reversed, the other way: a Redo's goes back on top of the
@@ -2252,6 +2277,9 @@ impl UndoStack {
         let id = left.id;
         if (id.history, left.epoch) != (self.nonce, self.epoch) {
             return None;
+        }
+        if left.stuck {
+            self.stuck = Some(id);
         }
         if left.redoing {
             // A bin that refuses the item now refuses it at every Redo, and Redo never erases.
@@ -2316,8 +2344,9 @@ impl UndoStack {
         let (done, error, mut reversed) = undo.reverse(bins, erase);
         let (rewrote, replaced) = (reversed.rewrote.clone(), reversed.replaced.clone());
         let passed = reversed.again();
+        let failed = undo.failed(done, error.as_ref(), &reversed);
         let turn = undo.turn(reversed);
-        if let Some(left) = undo.leftover(done, error.as_ref(), passed) {
+        if let Some(left) = undo.leftover(done, error.as_ref(), passed, failed) {
             self.restore(left);
         }
         self.turn(turn);
@@ -3560,7 +3589,7 @@ mod tests {
     fn a_put_back_restored_twice_is_back_once() {
         let mut u = UndoStack::default();
         u.push(Undoable::Copied("/x".into(), None));
-        let left = u.take().unwrap().leftover(0, None, Vec::new()).unwrap();
+        let left = u.take().unwrap().leftover(0, None, Vec::new(), false).unwrap();
         let id = left.id;
         assert_eq!(u.restore(left.clone()), Some(id));
         u.push(Undoable::New("/newer".into(), None));
@@ -3835,6 +3864,52 @@ mod tests {
             assert_eq!(u.label(), Some(Label::Copy), "the step stays");
             u.undo_in(Some(&bins), false).unwrap().unwrap_err();
         }
+        assert_eq!(u.label(), None, "two tries brought nothing back");
+    }
+
+    #[test]
+    fn an_undo_that_brings_nothing_back_twice_frees_the_entry_below() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        for names in [&["a"][..], &["a", "b"]] {
+            let moved = names.iter().map(|n| {
+                fs::write(p(n), n).unwrap();
+                Undoable::Move {
+                    from: p("gone").join(n),
+                    to: p(n),
+                    listed: false,
+                    id: item_id(&p(n)),
+                    left: None,
+                    link: None,
+                }
+            });
+            let mut u = UndoStack::default();
+            u.push(Undoable::New(p("new"), None));
+            u.push_all(moved.collect());
+            let _ = u.undo().unwrap();
+            assert_eq!(u.label(), Some(Label::Move), "{names:?}: another try");
+            let _ = u.undo().unwrap();
+            assert_eq!(u.label(), Some(Label::New), "{names:?}");
+        }
+    }
+
+    #[test]
+    fn an_undo_that_was_cancelled_waits_for_a_drive_or_asks_first_never_leaves_the_list() {
+        let refused = NoBin { path: "/x".into(), reason: io::ErrorKind::Unsupported.into() };
+        for error in [
+            None,
+            Some(io::ErrorKind::TimedOut.into()),
+            Some(io::Error::new(io::ErrorKind::Unsupported, refused)),
+        ] {
+            let mut u = UndoStack::default();
+            u.push(Undoable::Copied("/x".into(), None));
+            for _ in 0..3 {
+                let undo = u.take().unwrap_or_else(|| panic!("{error:?}"));
+                let failed = undo.failed(0, error.as_ref(), &Reversed::default());
+                u.restore(undo.leftover(0, error.as_ref(), Vec::new(), failed).unwrap());
+            }
+            assert_eq!(u.label(), Some(Label::Copy), "{error:?}");
+        }
     }
 
     #[test]
@@ -3910,7 +3985,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_undo_keeps_what_it_did_not_reverse_and_a_failed_lone_step_goes() {
+    fn a_cancelled_or_failed_undo_keeps_what_it_did_not_reverse() {
         let mut u = UndoStack::default();
         u.push(Undoable::Copied("/x".into(), None));
         let lone = u.take().expect("the copy");
@@ -3919,7 +3994,8 @@ mod tests {
         u.push(kept.unwrap());
         let failed = io::Error::new(io::ErrorKind::NotFound, "gone");
         let lone = u.take().expect("the copy");
-        assert!(lone.left(0, Some(&failed), Vec::new()).is_none(), "a failure drops it");
+        let kept = lone.left(0, Some(&failed), Vec::new());
+        assert!(matches!(kept, Some(Undoable::Copied(..))), "so does a failure");
 
         u.push_all(vec![
             Undoable::Copied("/a".into(), None),
