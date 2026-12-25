@@ -226,15 +226,7 @@ pub fn record_at(xbel: &Path, opened: &[Opening]) -> std::io::Result<()> {
 fn absolute(path: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let joined = std::path::absolute(path).ok()?;
-    let mut clean = PathBuf::new();
-    for c in joined.components() {
-        match c {
-            std::path::Component::ParentDir => {
-                clean.pop();
-            }
-            c => clean.push(c),
-        }
-    }
+    let clean = crate::ops::lexical(&joined);
     let inode = |p: &Path| std::fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
     let same = clean == joined || inode(&clean).is_some_and(|i| inode(&joined) == Some(i));
     if same {

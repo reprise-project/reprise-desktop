@@ -445,19 +445,10 @@ fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathB
     let Ok(target) = std::fs::read_link(link) else {
         return link.to_path_buf();
     };
-    let mut lexical = PathBuf::new();
-    for c in link.parent().unwrap_or(Path::new("/")).join(target).components() {
-        match c {
-            std::path::Component::ParentDir => {
-                lexical.pop();
-            }
-            std::path::Component::CurDir => {}
-            c => lexical.push(c),
-        }
-    }
+    let at = crate::ops::lexical(&link.parent().unwrap_or(Path::new("/")).join(target));
     network
         .iter()
-        .filter(|m| lexical.starts_with(m))
+        .filter(|m| at.starts_with(m))
         .max_by_key(|m| m.components().count())
         .cloned()
         .unwrap_or_else(|| link.to_path_buf())

@@ -164,7 +164,7 @@ fn targets(p: &Path) -> impl Iterator<Item = PathBuf> {
         let (link, to) = (p.ancestors().collect::<Vec<_>>().into_iter().rev())
             .find_map(|a| Some((a, std::fs::read_link(a).ok()?)))?;
         let rest = p.strip_prefix(link).ok()?;
-        Some(crate::software::lexical(&link.parent()?.join(to).join(rest)))
+        Some(crate::ops::lexical(&link.parent()?.join(to).join(rest)))
     };
     std::iter::successors(next(&p.to_path_buf()), next).take(LINKS)
 }
