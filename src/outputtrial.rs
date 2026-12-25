@@ -25,10 +25,7 @@
 
 use std::time::Duration;
 
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::wayland_server::{
     Client, DataInit, DisplayHandle, New, Resource, backend::ClientId,
 };
@@ -142,24 +139,15 @@ fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
         .filter(|h| h.enabled || !crate::power::lid_took(state, &h.name))
         .map(|h| Noted { vrr: state.vrr_policy.get(&h.name).copied(), head: h.clone() })
         .collect();
-    let out = Timer::from_duration(held_for(seconds));
-    let timer = state.handle.insert_source(out, |_, _, state| {
+    let timer = crate::timers::once(&state.handle, held_for(seconds), |state| {
         if let Some(h) = state.outputs_mgmt.trial.held.as_mut() {
             h.timer = None;
         }
         log::info!("output trial: its time ran out, the outputs go back");
         end(state, false, true);
-        TimeoutAction::Drop
     });
-    let timer = match timer {
-        Ok(t) => Some(t),
-        Err(e) => {
-            log::warn!("output trial timer: {}", e.error);
-            None
-        }
-    };
     trial.started();
-    state.outputs_mgmt.trial.held = Some(Held { trial, noted, timer });
+    state.outputs_mgmt.trial.held = Some(Held { trial, noted, timer: Some(timer) });
 }
 
 /// Seconds, so no client holds the one trial for hours.

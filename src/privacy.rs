@@ -240,7 +240,7 @@ pub fn frame_taken(state: &mut State, client: Option<&Client>, window: bool) {
     p.still_until = Some(Instant::now() + STILL_HOLD);
     if p.still_timer.is_none() {
         state.privacy.still_timer =
-            Some(crate::timers::every(&state.handle, STILL_HOLD, |state| still_fired(state)));
+            Some(crate::timers::every(&state.handle, STILL_HOLD, still_fired));
     }
     if state.privacy.still != was {
         state.redraw_taskbars();
@@ -539,11 +539,8 @@ fn arm_hold(state: &mut State, from: Instant) {
     if let Some(t) = state.privacy.hold.take() {
         state.handle.remove(t);
     }
-    state.privacy.hold = Some(crate::timers::every(
-        &state.handle,
-        (from + HOLD).saturating_duration_since(Instant::now()),
-        |state| hold_fired(state),
-    ));
+    let wait = (from + HOLD).saturating_duration_since(Instant::now());
+    state.privacy.hold = Some(crate::timers::every(&state.handle, wait, hold_fired));
 }
 
 /// The hold ran out: the dot goes unless a session is still live, which

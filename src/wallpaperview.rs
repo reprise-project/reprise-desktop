@@ -923,7 +923,7 @@ impl State {
 
     /// A moment after a picture landed, away from the frames that show it.
     fn warm_switcher_still_soon(&mut self) {
-        crate::timers::once(&self.handle, STILL_WARM_DELAY, |state| state.wallpaper_warm());
+        crate::timers::once(&self.handle, STILL_WARM_DELAY, State::wallpaper_warm);
     }
 
     /// Start Alt+Tab's desktop stills, then let go of the pixels once they land; a compose, fade,

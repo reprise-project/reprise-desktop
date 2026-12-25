@@ -15,10 +15,7 @@ use smithay::{
         renderer::{Texture, gles::GlesRenderer},
     },
     output::Output,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::RegistrationToken,
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
@@ -250,20 +247,11 @@ impl State {
         let sizes = entries.iter().map(|&e| self.entry_size(e, area)).collect();
         let flats = self.flip_flats(&entries, whole);
         let pics = entries.iter().map(|_| Pic::new()).collect();
-        let reveal = self.handle.insert_source(
-            Timer::from_duration(Duration::from_millis(OPEN_DELAY_MS)),
-            |_, _, state| {
-                state.flip_reveal();
-                TimeoutAction::Drop
-            },
+        let reveal = crate::timers::once(
+            &self.handle,
+            Duration::from_millis(OPEN_DELAY_MS),
+            State::flip_reveal,
         );
-        let reveal = match reveal {
-            Ok(t) => Some(t),
-            Err(e) => {
-                log::warn!("3D switcher: no open timer: {}", e.error);
-                return;
-            }
-        };
         self.switcher.stack = Some(Stack {
             entries,
             selected: 0,
@@ -281,7 +269,7 @@ impl State {
             roll: Tween::at(0.0),
             out: Tween::at(0.0),
             shade: Tween::at(0.0),
-            reveal,
+            reveal: Some(reveal),
             pick: false,
             cards: Vec::new(),
             draws,
@@ -696,7 +684,7 @@ impl State {
             return;
         }
         let output = st.output.clone();
-        let timer = self.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        let timer = crate::timers::once(&self.handle, wait, move |state| {
             for leaving in [false, true] {
                 let sw = &mut state.switcher;
                 let st = if leaving { &mut sw.leaving } else { &mut sw.stack };
@@ -708,15 +696,7 @@ impl State {
                     crate::backend::schedule(state, &output);
                 }
             }
-            TimeoutAction::Drop
         });
-        let timer = match timer {
-            Ok(t) => t,
-            Err(e) => {
-                log::warn!("3D switcher: no desktop timer: {}", e.error);
-                return;
-            }
-        };
         let sw = &mut self.switcher;
         if let Some(st) = (if leaving { &mut sw.leaving } else { &mut sw.stack }).as_mut() {
             st.desk_timer = Some(timer);

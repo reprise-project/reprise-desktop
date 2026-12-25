@@ -1,7 +1,6 @@
 use smithay::{
     backend::session::Session as _,
     output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle},
 };
 
@@ -213,7 +212,7 @@ pub fn schedule_step(state: &mut State, output: &Output, at: std::time::Instant)
     let interval = crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh));
     let now = std::time::Instant::now();
     match crate::framepace::ask_at(at, now, s.last_flip, !s.track.idle(), interval) {
-        Some(wait) => arm_frame(state, head, output, now + wait, Ask::Content),
+        Some(wait) => arm_frame(state, head, now + wait, Ask::Content),
         None => request(state, output, Ask::Content),
     }
 }
@@ -240,12 +239,12 @@ pub fn schedule_shows_at(state: &mut State, output: &Output, at: std::time::Dura
     if start <= std::time::Instant::now() {
         request(state, output, Ask::Timed);
     } else {
-        arm_frame(state, head, output, start, Ask::Timed);
+        arm_frame(state, head, start, Ask::Timed);
     }
 }
 
 /// Of two such asks the earlier stands; the later's source asks again after that frame.
-fn arm_frame(state: &mut State, head: Head, output: &Output, fires: std::time::Instant, ask: Ask) {
+fn arm_frame(state: &mut State, head: Head, fires: std::time::Instant, ask: Ask) {
     let Some(s) = surface_mut(state, head) else {
         return;
     };
@@ -256,7 +255,7 @@ fn arm_frame(state: &mut State, head: Head, output: &Output, fires: std::time::I
         None => {}
     }
     let wait = fires.saturating_duration_since(std::time::Instant::now());
-    let token = state.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+    let token = crate::timers::once(&state.handle, wait, move |state| {
         let output = surface_mut(state, head).map(|s| {
             s.frame_timer = None;
             s.output.clone()
@@ -264,18 +263,9 @@ fn arm_frame(state: &mut State, head: Head, output: &Output, fires: std::time::I
         if let Some(output) = output {
             request(state, &output, ask);
         }
-        TimeoutAction::Drop
     });
-    let Some(s) = surface_mut(state, head) else {
-        return;
-    };
-    match token {
-        Ok(t) => s.frame_timer = Some((t, fires, ask)),
-        Err(e) => {
-            s.frame_timer = None;
-            log::warn!("frame timer: {}", e.error);
-            request(state, output, ask);
-        }
+    if let Some(s) = surface_mut(state, head) {
+        s.frame_timer = Some((token, fires, ask));
     }
 }
 

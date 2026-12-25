@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use reprisefs::apps::DesktopId;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::activation::Mark;
 use crate::compositor::State;
@@ -82,21 +81,10 @@ pub(super) fn owner(state: &State, item: &TrayItem) -> Option<Owner> {
 
 pub(super) fn clicked(state: &mut State, owner: Owner) {
     let before = seen(state, &owner);
-    let timer = state.handle.insert_source(Timer::from_duration(GRACE), |_, _, state| {
-        due(state);
-        TimeoutAction::Drop
-    });
-    let timer = match timer {
-        Ok(t) => t,
-        Err(e) => {
-            log::warn!("tray: no restore timer: {}", e.error);
-            return;
-        }
-    };
     let Some(tray) = state.tray.as_mut() else {
-        state.handle.remove(timer);
         return;
     };
+    let timer = crate::timers::once(&state.handle, GRACE, due);
     let input = state.turns.mark();
     let old = tray.restore.replace(Pending { owner, before, input, asked: false, timer });
     if let Some(old) = old {

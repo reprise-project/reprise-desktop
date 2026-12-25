@@ -10,10 +10,7 @@ use smithay::{
     },
     output::Output,
     reexports::{
-        calloop::{
-            RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::{RegistrationToken, timer::TimeoutAction},
         wayland_server::backend::ClientId,
     },
     utils::{Logical, Physical, Rectangle},
@@ -276,19 +273,11 @@ fn follow_share(state: &mut State) {
             }
         }
         (Share::Live, false) => {
-            let timer = Timer::from_duration(SHARE_HOLD);
-            let held = state.handle.insert_source(timer, |_, _, state| {
+            let held = crate::timers::once(&state.handle, SHARE_HOLD, |state| {
                 state.capture_border.share = Share::None;
                 crate::notifyview::suppress_changed(state);
-                TimeoutAction::Drop
             });
-            state.capture_border.share = held.map_or_else(
-                |e| {
-                    log::warn!("capture border: share timer: {e}");
-                    Share::None
-                },
-                Share::Held,
-            );
+            state.capture_border.share = Share::Held(held);
         }
     }
     crate::notifyview::suppress_changed(state);
@@ -353,8 +342,7 @@ pub fn refresh(state: &mut State) {
 pub fn wlr_frame(state: &mut State, key: WlrKey) {
     arrive(&mut state.capture_border.tracks, key, Instant::now());
     if state.capture_border.tick.is_none() {
-        state.capture_border.tick =
-            Some(crate::timers::every(&state.handle, TICK, |state| tick(state)));
+        state.capture_border.tick = Some(crate::timers::every(&state.handle, TICK, tick));
     }
 }
 

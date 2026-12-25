@@ -66,10 +66,7 @@ use smithay::{
 };
 
 use reprisescene::SurfaceId;
-use smithay::reexports::{
-    calloop::timer::{TimeoutAction, Timer},
-    wayland_server::protocol::wl_keyboard,
-};
+use smithay::reexports::wayland_server::protocol::wl_keyboard;
 
 use crate::{
     compose::Compose,
@@ -1329,11 +1326,7 @@ impl State {
         let at = Instant::now();
         let keys = vec![(code, time, true)];
         self.ime.parked = Some(Parked::Waiting { at, keys });
-        let timer = Timer::from_duration(PARK_WAIT);
-        let _ = self.handle.insert_source(timer, move |_, _, state| {
-            state.ime_parked_late(at);
-            TimeoutAction::Drop
-        });
+        crate::timers::once(&self.handle, PARK_WAIT, move |state| state.ime_parked_late(at));
         true
     }
 

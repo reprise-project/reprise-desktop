@@ -7,10 +7,7 @@ use std::time::{Duration, Instant};
 use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
-        calloop::{
-            RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::RegistrationToken,
         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind as Feedback,
         wayland_server::backend::GlobalId,
     },
@@ -323,19 +320,10 @@ fn arm(state: &mut State, output: &Output) {
         None => {}
     }
     let o = output.clone();
-    let token = state.handle.insert_source(Timer::from_deadline(at), move |_, _, state| {
-        tick(state, &o);
-        TimeoutAction::Drop
-    });
-    let Some(s) = screen_mut(state, output) else {
-        return;
-    };
-    match token {
-        Ok(t) => s.timer = Some((t, at)),
-        Err(e) => {
-            s.timer = None;
-            log::warn!("{}: frame clock: {}", output.name(), e.error);
-        }
+    let wait = at.saturating_duration_since(Instant::now());
+    let token = crate::timers::once(&state.handle, wait, move |state| tick(state, &o));
+    if let Some(s) = screen_mut(state, output) {
+        s.timer = Some((token, at));
     }
 }
 

@@ -535,7 +535,7 @@ mod tests {
     use smithay::reexports::calloop::{
         EventLoop,
         channel::{Event, channel},
-        timer::{TimeoutAction, Timer},
+        timer::TimeoutAction,
     };
 
     const FLIP: Kind = Kind::Flip { modeset: false };
@@ -976,12 +976,11 @@ mod tests {
                 }
             })
             .unwrap();
-        ev.handle()
-            .insert_source(Timer::from_duration(Duration::from_millis(2)), |_, _, data| {
-                data.ticks += 1;
-                TimeoutAction::ToDuration(Duration::from_millis(2))
-            })
-            .unwrap();
+        let every = Duration::from_millis(2);
+        crate::timers::every(&ev.handle(), every, move |data| {
+            data.ticks += 1;
+            TimeoutAction::ToDuration(every)
+        });
         let mut data = Loop { resend: Some(to_quick), ..Loop::default() };
         assert!(stuck.send(Job::Run(MODESET, ())));
         assert!(quick.send(Job::Run(FLIP, ())));

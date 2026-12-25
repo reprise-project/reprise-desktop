@@ -124,12 +124,12 @@ fn arm(state: &mut State, now: Instant) {
     let Some(at) = due else {
         return;
     };
-    let token =
-        crate::timers::once(&state.handle, at.saturating_duration_since(Instant::now()), |state| {
-            state.attention_flash.timer = None;
-            state.redraw_taskbars();
-            arm(state, Instant::now());
-        });
+    let wait = at.saturating_duration_since(Instant::now());
+    let token = crate::timers::once(&state.handle, wait, |state| {
+        state.attention_flash.timer = None;
+        state.redraw_taskbars();
+        arm(state, Instant::now());
+    });
     state.attention_flash.timer = Some((token, at));
 }
 

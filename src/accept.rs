@@ -205,9 +205,9 @@ where
         what,
         run,
         me: me.clone(),
-        resume_later: Box::new(move |me: RegistrationToken| {
+        resume_later: Box::new(move |me| {
             let Some(handle) = weak.upgrade() else {
-                return false;
+                return;
             };
             let weak = handle.downgrade();
             crate::timers::once(&handle, PAUSE, move |_| {
@@ -215,7 +215,6 @@ where
                     log::warn!("listening socket not enabled again: {e}");
                 }
             });
-            true
         }),
     };
     let token = handle.insert_source(lenient, callback).map_err(|e| e.error)?;
@@ -253,20 +252,19 @@ struct Lenient<S> {
     run: Rc<FailRun>,
     /// This source's own registration, for the timer that enables it again.
     me: Rc<Cell<Option<RegistrationToken>>>,
-    /// Sets a timer that enables the registration again after [`PAUSE`]; false when it could
-    /// not. Holds the loop weakly, as the loop holds this source.
-    resume_later: Box<dyn Fn(RegistrationToken) -> bool>,
+    /// Enables the registration again after [`PAUSE`]. Holds the loop weakly, as the loop holds
+    /// this source.
+    resume_later: Box<dyn Fn(RegistrationToken)>,
 }
 
 impl<S> Lenient<S> {
-    /// Disables the source for [`PAUSE`]; Continue when no timer could be set, as it would then
-    /// stay off.
     fn pause(&self, e: &io::Error) -> PostAction {
         self.run.failed(self.what, e);
-        match self.me.get().is_some_and(|me| (self.resume_later)(me)) {
-            true => PostAction::Disable,
-            false => PostAction::Continue,
-        }
+        let Some(me) = self.me.get() else {
+            return PostAction::Continue;
+        };
+        (self.resume_later)(me);
+        PostAction::Disable
     }
 }
 

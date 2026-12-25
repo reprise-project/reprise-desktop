@@ -1421,9 +1421,7 @@ impl State {
                     log::warn!("start {:?} for Explorer: {e}", argv.first());
                 }
                 Box::new(move |state: &mut State| {
-                    if let Some(t) = timer {
-                        state.handle.remove(t);
-                    }
+                    state.handle.remove(timer);
                     if let Some(done) = lock(&answer).done.take() {
                         done(started);
                     }
@@ -1432,9 +1430,7 @@ impl State {
             wanted,
         );
         if !queued {
-            if let Some(t) = timer {
-                self.handle.remove(t);
-            }
+            self.handle.remove(timer);
             if let Some(done) = lock(&asked).done.take() {
                 done(Err(std::io::Error::other("no thread to start it on")));
             }
@@ -1447,12 +1443,10 @@ impl State {
         &mut self,
         asked: &std::sync::Arc<std::sync::Mutex<Asked<F>>>,
         what: Option<std::ffi::OsString>,
-    ) -> Option<smithay::reexports::calloop::RegistrationToken> {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    ) -> smithay::reexports::calloop::RegistrationToken {
         let asked = asked.clone();
         let wait = self.fsjobs.start_wait();
-        let timer = Timer::from_duration(wait);
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        crate::timers::once(&self.handle, wait, move |state| {
             #[cfg(test)]
             START_TIMERS_FIRED.with(|n| n.set(n.get() + 1));
             let late = {
@@ -1464,9 +1458,7 @@ impl State {
                 done(Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT)));
                 state.fsjobs.drop_unwanted();
             }
-            TimeoutAction::Drop
-        });
-        armed.inspect_err(|e| log::warn!("no wait limit for a start: {}", e.error)).ok()
+        })
     }
 
     /// Starts `argv` as the desktop entry `app` by its `Exec`, as [`State::spawn_app_activated`]

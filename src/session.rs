@@ -1571,7 +1571,7 @@ pub fn restore(state: &mut State, autostarted: &[Entry]) {
     if !ready(state) {
         log::info!("session: the restore waits for the app index and the state file");
         state.session.held = Some(autostarted.to_vec());
-        crate::timers::once(&state.handle, RESTORE_HOLD, |state| hold_ran_out(state));
+        crate::timers::once(&state.handle, RESTORE_HOLD, hold_ran_out);
         return;
     }
     restore_now(state, autostarted);

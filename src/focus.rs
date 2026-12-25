@@ -1125,14 +1125,11 @@ impl State {
         if let Some(t) = self.keyring_grant.lapse.take() {
             self.handle.remove(t);
         }
-        self.keyring_grant.lapse = Some(crate::timers::once(
-            &self.handle,
-            at.saturating_duration_since(std::time::Instant::now()),
-            |state| {
-                state.keyring_grant.lapse = None;
-                state.keyring_slot_ended(std::time::Instant::now());
-            },
-        ));
+        let wait = at.saturating_duration_since(std::time::Instant::now());
+        self.keyring_grant.lapse = Some(crate::timers::once(&self.handle, wait, |state| {
+            state.keyring_grant.lapse = None;
+            state.keyring_slot_ended(std::time::Instant::now());
+        }));
     }
 
     /// Once no withdrawn prompt's slot is live at `now`, answers the arm held behind it. One held

@@ -4,9 +4,7 @@ use std::{
 };
 
 use smithay::{
-    backend::session::Session,
-    output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
+    backend::session::Session, output::Output, reexports::calloop::timer::TimeoutAction,
 };
 
 use crate::compositor::State;
@@ -211,9 +209,9 @@ pub(super) fn on_quiet(state: &mut State) {
     };
     if b.step.is_none() {
         if b.step_due(outman).is_some() {
-            step_after(state, Timer::immediate());
+            step_after(state, Duration::ZERO);
         } else if let Some(at) = b.mode_waits_until(Instant::now()) {
-            step_after(state, Timer::from_deadline(at));
+            step_after(state, at.saturating_duration_since(Instant::now()));
         }
     }
     let Some(b) = state.backend.as_mut() else {
@@ -226,21 +224,16 @@ pub(super) fn on_quiet(state: &mut State) {
     watch(state);
 }
 
-fn step_after(state: &mut State, timer: Timer) {
-    let token = state.handle.insert_source(timer, |_, _, state| {
+fn step_after(state: &mut State, wait: Duration) {
+    let token = crate::timers::once(&state.handle, wait, |state| {
         if let Some(b) = state.backend.as_mut() {
             b.step = None;
         }
         quiet_step(state);
         on_quiet(state);
-        TimeoutAction::Drop
     });
-    let Some(b) = state.backend.as_mut() else {
-        return;
-    };
-    match token {
-        Ok(t) => b.step = Some(t),
-        Err(e) => log::warn!("deferred work: {}", e.error),
+    if let Some(b) = state.backend.as_mut() {
+        b.step = Some(token);
     }
 }
 
@@ -262,7 +255,7 @@ fn quiet_step(state: &mut State) {
                 return;
             };
             match wait {
-                Some(poll) => step_after(state, Timer::from_duration(poll)),
+                Some(poll) => step_after(state, poll),
                 None => reset_device(state, node),
             }
         }

@@ -31,10 +31,7 @@ use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::powerpanel::Updates;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
-use smithay::reexports::calloop::{
-    RegistrationToken, channel,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::{RegistrationToken, channel};
 use smithay::reexports::wayland_server::Client;
 
 use crate::compositor::State;
@@ -632,35 +629,17 @@ fn same_holder(a: &Holder, b: &Holder) -> bool {
 
 /// Arm the end's one deadline `after` from now, in place of the one armed.
 fn arm(state: &mut State, after: Duration) {
-    let Some(old) = state.ending.as_mut().map(|e| e.timer.take()) else {
-        return;
-    };
-    if let Some(t) = old {
-        state.handle.remove(t);
-    }
-    let timer = state
-        .handle
-        .insert_source(Timer::from_duration(after), |_, _, state| {
-            if let Some(e) = state.ending.as_mut() {
-                e.timer = None;
-                feed(state, Event::Deadline);
-            }
-            TimeoutAction::Drop
-        })
-        .map_err(|e| log::warn!("session end: no timer: {}", e.error))
-        .ok();
-    armed(state, timer);
-}
-
-/// Keep the deadline `timer`; with none, a critical end, which nothing else bounds, forces now.
-fn armed(state: &mut State, timer: Option<RegistrationToken>) {
     let Some(e) = state.ending.as_mut() else {
         return;
     };
-    let force = timer.is_none() && e.stage.critical();
-    e.timer = timer;
-    if force {
-        feed(state, Event::Deadline);
+    let timer = crate::timers::once(&state.handle, after, |state| {
+        if let Some(e) = state.ending.as_mut() {
+            e.timer = None;
+            feed(state, Event::Deadline);
+        }
+    });
+    if let Some(old) = e.timer.replace(timer) {
+        state.handle.remove(old);
     }
 }
 
@@ -7042,20 +7021,6 @@ mod tests {
         answer(&mut h.state, Choice::Cancel);
         assert!(prompt_index(&h.state).is_some(), "Escape leaves it up");
         assert!(stage(&h).is_some_and(Stage::critical), "and the end goes on");
-    }
-
-    #[test]
-    fn a_critical_end_whose_deadline_cannot_be_armed_forces_at_once() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        asking(&mut h, Goal::LogOff);
-        let e = h.state.ending.as_mut().unwrap();
-        e.stage = closing(machine::Mode::Critical { shown: false });
-        armed(&mut h.state, None);
-        assert!(h.state.ending.is_none(), "nothing else bounds it");
-        asking(&mut h, Goal::LogOff);
-        armed(&mut h.state, None);
-        assert!(h.state.ending.is_some(), "an end that is not critical waits");
     }
 
     #[test]

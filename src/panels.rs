@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 use crate::raster::Rect;
@@ -115,15 +115,10 @@ impl State {
         if !crate::textinput::has_text_input(self, &surface) {
             return false;
         }
-        let timer =
-            self.handle.insert_source(Timer::from_duration(CARET_WAIT), move |_, _, state| {
-                state.panels.caret_wait = None;
-                state.open_picker(picker, state.panel_anchor());
-                TimeoutAction::Drop
-            });
-        let Ok(token) = timer else {
-            return false;
-        };
+        let token = crate::timers::once(&self.handle, CARET_WAIT, move |state| {
+            state.panels.caret_wait = None;
+            state.open_picker(picker, state.panel_anchor());
+        });
         self.panels.caret_wait = Some((picker, token));
         true
     }
@@ -166,17 +161,10 @@ impl State {
     /// [`REPEAT_EVERY`]: reprisekit::controls::scrollbar::REPEAT_EVERY
     pub fn repeat_panel_bar(&mut self, step: fn(&mut State, Instant) -> bool) {
         let every = reprisekit::controls::scrollbar::REPEAT_EVERY;
-        let added =
-            self.handle.insert_source(
-                Timer::from_duration(every),
-                move |now, _, state| match step(state, now) {
-                    true => TimeoutAction::ToDuration(every),
-                    false => TimeoutAction::Drop,
-                },
-            );
-        if let Err(e) = added {
-            log::warn!("panel: no scroll timer: {}", e.error);
-        }
+        crate::timers::every(&self.handle, every, move |state| match step(state, Instant::now()) {
+            true => TimeoutAction::ToDuration(every),
+            false => TimeoutAction::Drop,
+        });
     }
 
     pub fn close_panels(&mut self) {

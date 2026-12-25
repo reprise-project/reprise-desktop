@@ -371,16 +371,13 @@ fn schedule_retry(state: &mut State) {
     let Some(at) = state.displays.next_retry() else {
         return;
     };
-    state.displays.timer = Some(crate::timers::once(
-        &state.handle,
-        at.saturating_duration_since(Instant::now()),
-        |state| {
-            state.displays.timer = None;
-            let jobs = state.displays.retry(Instant::now(), false);
-            send(state, jobs);
-            schedule_retry(state);
-        },
-    ));
+    let wait = at.saturating_duration_since(Instant::now());
+    state.displays.timer = Some(crate::timers::once(&state.handle, wait, |state| {
+        state.displays.timer = None;
+        let jobs = state.displays.retry(Instant::now(), false);
+        send(state, jobs);
+        schedule_retry(state);
+    }));
 }
 
 fn send(state: &mut State, jobs: Vec<DisplayJob>) {

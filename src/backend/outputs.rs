@@ -13,7 +13,6 @@ use smithay::{
     },
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
-        calloop::timer::{TimeoutAction, Timer},
         drm::control::{ModeTypeFlags, connector, crtc},
         wayland_server::backend::GlobalId,
     },
@@ -742,14 +741,7 @@ const GLOBAL_HELD: Duration = Duration::from_secs(10);
 pub(crate) fn retire_global(state: &mut State, global: GlobalId) {
     state.dh.disable_global::<State>(global.clone());
     let dh = state.dh.clone();
-    state
-        .handle
-        .insert_source(Timer::from_duration(GLOBAL_HELD), move |_, _, _| {
-            dh.remove_global::<State>(global.clone());
-            TimeoutAction::Drop
-        })
-        .map_err(|e| log::warn!("output global removal: {}", e.error))
-        .ok();
+    crate::timers::once(&state.handle, GLOBAL_HELD, move |_| dh.remove_global::<State>(global));
 }
 
 pub fn set_mode(state: &mut State, output: &Output, index: usize) -> bool {

@@ -148,8 +148,7 @@ fn hold(state: &mut State) {
     if let Some(t) = state.prompt_notice.timer.take() {
         state.handle.remove(t);
     }
-    state.prompt_notice.timer =
-        Some(crate::timers::once(&state.handle, HOLD, |state| expire(state)));
+    state.prompt_notice.timer = Some(crate::timers::once(&state.handle, HOLD, expire));
 }
 
 fn expire(state: &mut State) {

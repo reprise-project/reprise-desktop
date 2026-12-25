@@ -20,10 +20,7 @@ use smithay::{
         touch::{GrabStartData as TouchStartData, MotionEvent as TouchMotion},
     },
     reexports::{
-        calloop::{
-            RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::{RegistrationToken, timer::TimeoutAction},
         wayland_server::{
             Resource,
             protocol::{
@@ -852,10 +849,7 @@ impl State {
             });
             Icon { surface, node, offset: Point::default(), hook }
         });
-        let timer = self
-            .handle
-            .insert_source(Timer::from_duration(CURSOR_TICK), |_, _, state| state.drag_tick())
-            .ok();
+        let timer = crate::timers::every(&self.handle, CURSOR_TICK, State::drag_tick);
         log::debug!("drag started: {source:?}");
         let at = touch.map_or_else(|| self.pointer_location(), |(_, at)| at);
         self.dnd.drag = Some(Drag {
@@ -872,7 +866,7 @@ impl State {
             mods_at_start: mods,
             rest: None,
             over: None,
-            timer,
+            timer: Some(timer),
         });
         if let Some(surface) =
             self.dnd.drag.as_ref().and_then(|d| d.icon.as_ref()).map(|i| i.surface.clone())

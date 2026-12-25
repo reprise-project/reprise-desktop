@@ -237,7 +237,7 @@ fn open(state: &mut State, bar: TreeId) {
 }
 
 fn arm_refresh(state: &mut State) {
-    let token = crate::timers::every(&state.handle, REFRESH, |state| refresh(state));
+    let token = crate::timers::every(&state.handle, REFRESH, refresh);
     if let Some(v) = state.calendar.view.as_mut() {
         v.refresh = Some(token);
     }

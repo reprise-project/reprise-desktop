@@ -320,8 +320,7 @@ fn tick(state: &mut State) {
     let Some(wait) = wait else {
         return;
     };
-    let token =
-        crate::timers::once(&state.handle, Duration::from_millis(wait), |state| tick(state));
+    let token = crate::timers::once(&state.handle, Duration::from_millis(wait), tick);
     if let Some(run) = state.saver.run.as_mut() {
         run.timer = Some(token);
     }
