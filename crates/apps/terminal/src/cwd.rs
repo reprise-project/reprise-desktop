@@ -98,8 +98,9 @@ impl Leader {
 fn waits_for_a_key(pid: u32) -> bool {
     let waits = |p: u32| held_waits(&args(p));
     match child(pid) {
-        // bash reads a command's output through a copy of itself, dash without one.
-        Some(copy) if args(copy) == args(pid) => child(copy).is_none_or(waits),
+        // bash reads a command's output through a copy of itself, dash without one. A copy alone is
+        // a subshell, or a program on its way up.
+        Some(copy) if args(copy) == args(pid) => child(copy).is_some_and(waits),
         Some(c) => waits(c),
         None => false,
     }
