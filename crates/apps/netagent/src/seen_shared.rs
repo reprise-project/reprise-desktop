@@ -15,11 +15,6 @@ pub fn file(dir: &Path, machine: &str) -> StateFile {
     StateFile(dir.join(format!("netagent-shared-{machine}")))
 }
 
-/// Written by agents on every computer sharing the home; read at start, never written.
-pub fn unkeyed(dir: &Path) -> StateFile {
-    StateFile(dir.join("netagent-shared"))
-}
-
 /// As one line.
 fn writable(uuid: &str) -> bool {
     !uuid.is_empty()
