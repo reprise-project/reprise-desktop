@@ -237,6 +237,9 @@ pub fn check_name(old: &str, typed: &str, s: &Snapshot) -> Result<Option<String>
     if name.len() > 127 {
         return Err(tr!("folder-name-too-long"));
     }
+    if name.starts_with('-') {
+        return Err(tr!("folder-name-hyphen"));
+    }
     if name
         .chars()
         .any(|c| c.is_control() || matches!(c, '/' | '\\' | '#' | '?' | '\'' | '"' | '@'))
@@ -1295,6 +1298,10 @@ mod tests {
         assert_eq!(
             check_name("Laser", "LASER", &s),
             Err("LASER differs from Laser only in case, which printer names ignore.".into())
+        );
+        assert_eq!(
+            check_name("Inkjet", "-x", &s),
+            Err("A printer name cannot start with a hyphen.".into())
         );
         assert!(check_name("Inkjet", &"x".repeat(128), &s).is_err());
     }
