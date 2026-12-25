@@ -33,9 +33,9 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 
 /// Its X grows as its height; the rim and corners keep their size.
 pub(super) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage {
-    let faces = &v.scheme().explorer_bar_close;
-    let ink = faces.hot.mark.unwrap_or(faces.normal.rim);
-    let atlas = close([None, Some(&faces.hot), Some(&faces.pressed)], ink, (w, h), d);
+    let s = v.scheme();
+    let (hot, pressed) = (&s.explorer_bar_close_hot, &s.explorer_bar_close_pressed);
+    let atlas = close([None, Some(hot), Some(pressed)], hot.mark.unwrap_or(hot.rim), (w, h), d);
     PartImage::new(atlas, &[State::Normal, State::Hot, State::Pressed], Layout::Vertical)
         .at_scale(d)
 }
@@ -192,16 +192,16 @@ mod tests {
     #[test]
     fn a_grown_close_box_keeps_its_rim_and_grows_its_x() {
         for v in Tone::ALL {
-            let faces = &v.scheme().explorer_bar_close;
-            let ink = faces.hot.mark.unwrap().argb();
+            let hot = &v.scheme().explorer_bar_close_hot;
+            let ink = hot.mark.unwrap().argb();
             let a = close_sized(v, 1, 30, 26).atlas;
             assert_eq!((a.width, a.height), (30, 78));
             let inked = |y: i32| (0..30).filter(|&x| a.get(x, y) == ink).collect::<Vec<_>>();
             assert!((0..7).all(|y| inked(y).is_empty()), "{v:?}: over the X");
             assert!((9..17).all(|y| !inked(y).is_empty()), "{v:?}: the X");
             assert!((19..26).all(|y| inked(y).is_empty()), "{v:?}: under the X");
-            assert_eq!(a.get(15, 26), faces.hot.rim.argb(), "{v:?}: the rim");
-            assert_ne!(a.get(15, 27), faces.hot.rim.argb(), "{v:?}: 1 px wide");
+            assert_eq!(a.get(15, 26), hot.rim.argb(), "{v:?}: the rim");
+            assert_ne!(a.get(15, 27), hot.rim.argb(), "{v:?}: 1 px wide");
         }
     }
 
@@ -241,8 +241,8 @@ mod tests {
     #[test]
     fn the_close_box_has_round_open_corners() {
         for v in Tone::ALL {
-            let faces = &v.scheme().explorer_bar_close;
-            for (i, face) in [(1, &faces.hot), (2, &faces.pressed)] {
+            let s = v.scheme();
+            for (i, face) in [(1, &s.explorer_bar_close_hot), (2, &s.explorer_bar_close_pressed)] {
                 let one = frame(v, 1, i);
                 assert!(alpha(one.get(0, 0)) < 8, "{v:?} #{i}: open corner");
                 assert_eq!(one.get(4, 0), face.rim.argb(), "{v:?} #{i}: top rim");
@@ -260,8 +260,8 @@ mod tests {
     #[test]
     fn the_close_box_corners_have_no_dark_fringe() {
         for v in Variant::ALL.map(Tone::from) {
-            let faces = &v.scheme().explorer_bar_close;
-            for (i, face) in [(1, &faces.hot), (2, &faces.pressed)] {
+            let s = v.scheme();
+            for (i, face) in [(1, &s.explorer_bar_close_hot), (2, &s.explorer_bar_close_pressed)] {
                 let floor = [face.rim.r, face.rim.g, face.rim.b].map(f64::from);
                 let c = frame(v, 2, i);
                 for (x, y) in (0..8).flat_map(|y| (0..8).map(move |x| (x, y))) {
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn the_x_is_solid_at_1_smooth_at_2_and_moves_when_held() {
         for v in Tone::ALL {
-            let ink = v.scheme().explorer_bar_close.hot.mark.unwrap().argb();
+            let ink = v.scheme().explorer_bar_close_hot.mark.unwrap().argb();
             let rest = frame(v, 1, 0);
             assert_eq!(rest.get(9, 8), ink, "{v:?}: the arms cross");
             for y in 5..12 {

@@ -58,7 +58,7 @@ mod tests {
     fn a_blue_close_box_draws_its_x_and_its_box() {
         let dark = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF) < 150;
         for v in Variant::ALL {
-            let faces = &v.scheme().explorer_bar_close;
+            let s = v.scheme();
             let theme = blue_theme(v);
             let p = theme.paint();
             let sentinel = Color::rgb(1, 2, 3);
@@ -76,11 +76,19 @@ mod tests {
                 (0..4).all(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF) <= 8)
             };
             assert!(near(hot.get(0, 0), sentinel.argb()), "{v:?} open corner");
-            assert_eq!(hot.get(4, 0), faces.hot.rim.argb(), "{v:?} the box's top edge");
+            assert_eq!(
+                hot.get(4, 0),
+                s.explorer_bar_close_hot.rim.argb(),
+                "{v:?} the box's top edge"
+            );
             assert!(!dark(hot.get(3, 2)), "{v:?} its lit face");
             assert!(dark(hot.get(6, 5)), "{v:?} the X lit");
             let held = draw(Interaction::Pressed);
-            assert_eq!(held.get(4, 0), faces.pressed.rim.argb(), "{v:?} the held edge");
+            assert_eq!(
+                held.get(4, 0),
+                s.explorer_bar_close_pressed.rim.argb(),
+                "{v:?} the held edge"
+            );
             assert!(!dark(held.get(6, 5)), "{v:?} held, the X moves right");
             assert!(dark(held.get(7, 5)), "{v:?} the X held");
         }

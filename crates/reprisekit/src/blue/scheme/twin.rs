@@ -357,7 +357,7 @@ night! {
     FrameFaces { normal; inactive inactive }
     CaptionButtonFaces { normal, hot, pressed, disabled; inactive inactive }
     HelpButtonFaces { normal, hot, pressed; inactive inactive }
-    TaskButtonFaces { normal, hot, checked, checked_hot, pressed }
+    TaskButtonFaces { normal, hot, checked, checked_hot }
 }
 
 fn ink(c: Color, t: Tint) -> Color {
@@ -712,7 +712,8 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         status_bar: s.status_bar.darken(p(PANE)),
         status_pane: s.status_pane.darken(p(PANE)),
         explorer_bar_header: s.explorer_bar_header.darken(p(PANE)),
-        explorer_bar_close: s.explorer_bar_close.darken(p(RAISED)),
+        explorer_bar_close_hot: face(&s.explorer_bar_close_hot, p(RAISED)),
+        explorer_bar_close_pressed: face(&s.explorer_bar_close_pressed, p(RAISED)),
         task_pane: RestFaces { normal: deep_face(&s.task_pane.normal, h) },
         task_group_header: RestFaces { normal: deep_face(&s.task_group_header.normal, h) },
         task_group_body: RestFaces { normal: deep_face(&s.task_group_body.normal, h) },
