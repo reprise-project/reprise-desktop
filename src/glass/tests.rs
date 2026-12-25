@@ -3,6 +3,7 @@ use reprisekit::glass::CORNER;
 use smithay::{backend::renderer::element::Kind, utils::Buffer as BufferCoords};
 
 use super::*;
+use crate::animclock::{self, hold_clock_at};
 
 #[test]
 fn a_square_topped_shape_cuts_only_its_bottom_corners() {
@@ -825,7 +826,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
 
     let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
-    ctx.clock.set(Some(now));
+    hold_clock_at(now);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -875,7 +876,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
     shift(&mut scene, &[2], 8);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     assert_eq!(sized(&ctx), moving, "two still hold one within two seconds");
-    ctx.clock.set(Some(now + Duration::from_secs(3)));
+    hold_clock_at(now + Duration::from_secs(3));
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     assert_eq!(sized(&ctx), still, "stopped for three seconds: feed-sized again");
     shift(&mut scene, &[2], 12);
@@ -1403,7 +1404,7 @@ struct Laid {
 
 fn lay(l: &Layout) -> Laid {
     let ctx = GlassCtx::new();
-    ctx.clock.set(Some(Instant::now()));
+    hold_clock_at(Instant::now());
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1481,10 +1482,10 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
             l.upper = (490, 110);
         }),
     ];
-    let t0 = live.ctx.clock.get().expect("lay sets the clock");
+    let t0 = animclock::now();
     for (what, step) in steps {
         step(&mut l);
-        (live.ctx.clock).set(Some(t0 + Duration::from_secs(l.idle)));
+        hold_clock_at(t0 + Duration::from_secs(l.idle));
         let s = &mut live.scene;
         s.rect_set_color(live.stripe, l.stripe);
         s.set_position(live.patch, l.patch.0, l.patch.1);
@@ -2737,7 +2738,7 @@ fn hidden_glass_drops_its_backdrop_while_only_commits_ask_for_frames() {
     let mut renderer = reprisefx::headless::renderer();
     let mut h = heap(false, (0, 0));
     let start = Instant::now();
-    h.ctx.clock.set(Some(start));
+    hold_clock_at(start);
     screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
     h.scene.set_enabled(h.cover, true);
     screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
@@ -2746,7 +2747,7 @@ fn hidden_glass_drops_its_backdrop_while_only_commits_ask_for_frames() {
         r: Rectangle::new((200, 150).into(), (100, 60).into()),
         window: None,
     });
-    h.ctx.clock.set(Some(start + KEEP_IDLE + Duration::from_millis(1)));
+    hold_clock_at(start + KEEP_IDLE + Duration::from_millis(1));
     screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, (Hold::No, video));
     assert_eq!(private_bytes(&h.ctx), 0);
 }
@@ -2782,7 +2783,7 @@ struct Desk {
 
 fn desk((w, h): (i32, i32), scale: i32) -> Desk {
     let ctx = GlassCtx::new();
-    ctx.clock.set(Some(Instant::now()));
+    hold_clock_at(Instant::now());
     let output = test_output_of(w * scale, h * scale);
     let scaled = smithay::output::Scale::Integer(scale);
     output.change_current_state(None, None, Some(scaled), None);
@@ -2816,8 +2817,8 @@ impl Desk {
 
     /// In a frame `secs` later than the last.
     fn area_after(&self, renderer: &mut GlesRenderer, secs: u64) -> Rectangle<i32, Physical> {
-        let now = self.ctx.clock.get().unwrap() + Duration::from_secs(secs);
-        self.ctx.clock.set(Some(now));
+        let now = animclock::now() + Duration::from_secs(secs);
+        hold_clock_at(now);
         let settings = trail_settings();
         screen_elements(renderer, &self.ctx, &self.scene, &self.output, settings, NOW);
         self.area()
@@ -2852,12 +2853,12 @@ fn the_backdrop_holds_the_bars_strip_grows_for_a_window_and_shrinks_later_with_n
             whole.scene.set_enabled(whole.window, true);
             screen_pixels_in(&mut renderer, &whole.ctx, &whole.scene, &whole.output, settings, NOW);
             whole.scene.set_enabled(whole.window, false);
-            let t0 = fitted.ctx.clock.get().expect("desk sets the clock");
+            let t0 = animclock::now();
             for (what, at, small, step) in steps {
-                let now = Some(t0 + Duration::from_secs(at));
+                let now = t0 + Duration::from_secs(at);
                 let [a, b] = [&mut fitted, &mut whole].map(|d| {
                     step(d);
-                    d.ctx.clock.set(now);
+                    hold_clock_at(now);
                     screen_pixels_in(&mut renderer, &d.ctx, &d.scene, &d.output, settings, NOW)
                 });
                 for b in whole.ctx.backdrops.borrow_mut().values_mut() {
