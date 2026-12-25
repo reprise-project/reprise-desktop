@@ -6,121 +6,88 @@ use std::path::{Path, PathBuf};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 
-enum Role {
-    /// The folder the file is in.
-    Folder,
-    /// The parent the folder will be made in.
-    Parent(OsString),
+struct Folder {
+    path: PathBuf,
+    own: Option<WatchDescriptor>,
+    /// Tells of the next folder of that name. One removed while a program holds a file in it raises
+    /// no event of its own.
+    parent: Option<WatchDescriptor>,
 }
 
 struct Watch {
     file: OsString,
     inotify: Inotify,
-    watched: Vec<(WatchDescriptor, Role, PathBuf)>,
+    folders: Vec<Folder>,
 }
 
 impl Watch {
     fn new(file: &OsStr, folders: &[PathBuf]) -> io::Result<Watch> {
-        let mut w =
-            Watch { file: file.to_os_string(), inotify: Inotify::init()?, watched: Vec::new() };
-        for f in folders {
-            if !w.add(f) {
-                log::info!("{} is not watched for {}", f.display(), file.display());
+        let inotify = Inotify::init()?;
+        let watched = folders.iter().filter_map(|path| {
+            // First, so that a folder made meanwhile raises its event here.
+            let made = WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::MASK_ADD;
+            let parent = path.parent().and_then(|p| inotify.watches().add(p, made).ok());
+            let own = watch_folder(&inotify, path);
+            if parent.is_none() && own.is_none() {
+                log::info!("{} is not watched for {}", path.display(), file.display());
+                return None;
             }
-        }
-        Ok(w)
+            Some(Folder { path: path.clone(), own, parent })
+        });
+        let folders = watched.collect();
+        Ok(Watch { file: file.to_os_string(), inotify, folders })
     }
 
-    /// Watch `folder`, or the parent it will be made in; false when neither is there.
-    fn add(&mut self, folder: &Path) -> bool {
-        self.add_folder(folder) || self.add_parent(folder)
-    }
-
-    fn add_folder(&mut self, folder: &Path) -> bool {
-        let mask = WatchMask::ATTRIB
-            | WatchMask::CREATE
-            | WatchMask::CLOSE_WRITE
-            | WatchMask::MOVED_TO
-            | WatchMask::MOVED_FROM
-            | WatchMask::DELETE
-            | WatchMask::ONLYDIR;
-        let Ok(wd) = self.inotify.watches().add(folder, mask) else {
-            return false;
-        };
-        self.watched.push((wd, Role::Folder, folder.to_path_buf()));
-        true
-    }
-
-    fn add_parent(&mut self, folder: &Path) -> bool {
-        let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
-            return false;
-        };
-        let mask = WatchMask::CREATE | WatchMask::MOVED_TO;
-        let Ok(wd) = self.inotify.watches().add(parent, mask) else {
-            return false;
-        };
-        // A folder made before this watch raises no event in it.
-        if self.add_folder(folder) {
-            self.unwatch(wd);
-            return true;
-        }
-        self.watched.push((wd, Role::Parent(name.to_os_string()), folder.to_path_buf()));
-        true
-    }
-
-    /// Several folders may share a parent.
-    fn unwatch(&mut self, wd: WatchDescriptor) {
-        if !self.watched.iter().any(|(w, ..)| *w == wd) {
-            let _ = self.inotify.watches().remove(wd);
-        }
-    }
-
-    /// Block for the next events; true when they touched the file. A folder that
-    /// appears is watched from then on, and one that goes is waited for again.
+    /// Block for the next events; true when they touched the file or made or removed its folder.
     fn next(&mut self) -> io::Result<bool> {
         let mut buf = [0u8; 4096];
-        let mut changed = false;
-        let mut readd = Vec::new();
         let events = loop {
             match self.inotify.read_events_blocking(&mut buf) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 r => break r?,
             }
         };
+        let mut changed = false;
         for e in events {
-            let Some((wd, role, folder)) = self.watched.iter().find(|(wd, ..)| *wd == e.wd) else {
-                continue;
-            };
-            if e.mask.contains(EventMask::IGNORED) {
-                readd.push((wd.clone(), folder.clone(), false));
-                changed = true;
-                continue;
-            }
-            match role {
-                Role::Folder => changed |= e.name == Some(self.file.as_os_str()),
-                Role::Parent(name) if e.name == Some(name.as_os_str()) => {
-                    readd.push((wd.clone(), folder.clone(), true));
-                    changed = true;
+            let ended = e.mask.contains(EventMask::IGNORED);
+            for f in &mut self.folders {
+                if f.own.as_ref() == Some(&e.wd) {
+                    changed |= ended || e.name == Some(self.file.as_os_str());
+                    f.own.take_if(|_| ended);
                 }
-                Role::Parent(_) => {}
+                if f.parent.as_ref() == Some(&e.wd) && !ended && e.name == f.path.file_name() {
+                    changed = true;
+                    let new = watch_folder(&self.inotify, &f.path);
+                    if let Some(old) = std::mem::replace(&mut f.own, new)
+                        && f.own.as_ref() != Some(&old)
+                    {
+                        let _ = self.inotify.watches().remove(old);
+                    }
+                }
             }
-        }
-        for (wd, folder, live) in readd {
-            self.watched.retain(|(w, _, f)| !(*w == wd && *f == folder));
-            if live {
-                self.unwatch(wd);
-            }
-            self.add(&folder);
         }
         Ok(changed)
     }
+}
+
+/// None while there is no such folder.
+fn watch_folder(inotify: &Inotify, folder: &Path) -> Option<WatchDescriptor> {
+    let mask = WatchMask::ATTRIB
+        | WatchMask::CREATE
+        | WatchMask::CLOSE_WRITE
+        | WatchMask::MOVED_TO
+        | WatchMask::MOVED_FROM
+        | WatchMask::DELETE
+        | WatchMask::ONLYDIR
+        | WatchMask::MASK_ADD;
+    inotify.watches().add(folder, mask).ok()
 }
 
 /// Calls `wake` on a thread whenever `file` in one of `folders` is made, written, touched, replaced
 /// or removed, until it answers false. False when no folder can be watched.
 pub fn watch(file: &OsStr, folders: &[PathBuf], wake: impl Fn() -> bool + Send + 'static) -> bool {
     let mut w = match Watch::new(file, folders) {
-        Ok(w) if w.watched.is_empty() => return false,
+        Ok(w) if w.folders.is_empty() => return false,
         Ok(w) => w,
         Err(e) => {
             log::info!("no inotify for {}: {e}", file.display());
@@ -169,6 +136,7 @@ mod tests {
         std::fs::write(etc.join("lpoptions"), "Default Laser\n").unwrap();
         assert!(woke(), "written");
 
+        let mut held = Vec::new();
         for made in ["made after the start", "made again"] {
             std::fs::create_dir(&user).unwrap();
             assert!(woke(), "a folder {made}");
@@ -181,20 +149,11 @@ mod tests {
             std::fs::write(user.join("tmp"), "Default Laser\n").unwrap();
             std::fs::rename(user.join("tmp"), user.join("lpoptions")).unwrap();
             assert!(woke(), "replaced");
+            // Held, as the permission store maps a file in Flatpak's folder.
+            held.push(std::fs::File::open(user.join("lpoptions")).unwrap());
             std::fs::remove_dir_all(&user).unwrap();
             assert!(woke(), "removed with its folder");
         }
-    }
-
-    #[test]
-    fn a_folder_made_just_before_its_parent_is_watched_is_watched() {
-        let root = tempfile::tempdir().unwrap();
-        let user = root.path().join("user");
-        let mut w = Watch::new("lpoptions".as_ref(), &[]).unwrap();
-        assert!(!w.add_folder(&user));
-        std::fs::create_dir(&user).unwrap();
-        assert!(w.add_parent(&user));
-        assert!(matches!(w.watched[..], [(_, Role::Folder, _)]));
     }
 
     #[test]
