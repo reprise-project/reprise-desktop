@@ -543,29 +543,32 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
     assert!(t.w.tabs.list[2].busy(), "it may hold unsaved work");
 
     t.new_tab(&Choice::Profile(2), &mut ctx);
-    until("the wait shows", || {
+    until("the wait shows and asks nothing", || {
         t.event(MAIN, Event::Wake, &mut ctx);
-        screen(&t, 3).contains("Press Enter to close")
+        screen(&t, 3).contains("Press Enter to close") && !t.w.tabs.list[3].busy()
     });
-    assert!(!t.w.tabs.list[3].busy(), "a wait asks nothing");
 }
 
 #[test]
 fn a_command_after_e_asks_first_unless_it_is_a_shell_at_its_prompt() {
     // As Explorer opens a launcher's program.
     let held = |cmd: &str| reprisefs::program::held("x", Held::Launcher, argv(&[cmd]));
-    for (cmd, asks) in [
-        (argv(&["cat"]), true),
-        (argv(&["/bin/sh", "-c", "cat; true"]), true),
-        (held("cat"), true),
-        (held("false"), false),
-        (argv(&["/bin/sh", "-i"]), false),
+    for (cmd, asks, shows) in [
+        (argv(&["cat"]), true, ""),
+        (argv(&["/bin/sh", "-c", "cat; true"]), true, ""),
+        (argv(&["/bin/sh", "-c", "(echo here; read x); true"]), true, "here"),
+        (held("cat"), true, ""),
+        (held("false"), false, "Press Enter to close"),
+        (argv(&["/bin/sh", "-i"]), false, "$"),
     ] {
         let mut ctx = test_ctx();
         let mut t = in_dir(Path::new(NOWHERE), Settings::default());
         t.cmd = Some(cmd.clone());
         t.start(repriseapp::Waker::noop());
-        until("the program is under way", || t.w.tabs.list[0].busy() == asks);
+        until("the program is under way", || {
+            t.event(MAIN, Event::Wake, &mut ctx);
+            screen(&t, 0).contains(shows) && t.w.tabs.list[0].busy() == asks
+        });
         let quits = t.event(MAIN, Event::CloseRequest, &mut ctx).quit;
         let asked = question(&t, MAIN).is_some();
         assert_eq!((quits, asked), (!asks, asks), "{cmd:?}");
