@@ -7,48 +7,9 @@ pub const LOGIN_MANAGER_WHO: &str = "Reprise login manager";
 const UNIT: &str = "reprise-login.service";
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 
-/// Whether the system manager has [`UNIT`] active; false when it is not loaded or the bus fails.
-pub async fn manager_active(system: &zbus::Connection) -> bool {
-    match active_state(system).await {
-        Ok(state) => counts(&state),
-        Err(e) => {
-            log::debug!("{UNIT}: {e}");
-            false
-        }
-    }
-}
-
-/// [`manager_active`], blocking.
+/// Whether the system manager has [`UNIT`] active, blocking; false when the bus fails.
 pub fn manager_runs() -> bool {
-    match crate::system() {
-        Ok(system) => crate::wait(manager_active(&system)),
-        Err(e) => {
-            log::debug!("no system bus: {e}");
-            false
-        }
-    }
-}
-
-async fn active_state(system: &zbus::Connection) -> zbus::Result<String> {
-    let path: zbus::OwnedObjectPath = system
-        .call_method(
-            Some(SYSTEMD),
-            "/org/freedesktop/systemd1",
-            Some("org.freedesktop.systemd1.Manager"),
-            "GetUnit",
-            &(UNIT,),
-        )
-        .await?
-        .body()
-        .deserialize()?;
-    let unit: zbus::Proxy = zbus::proxy::Builder::new(system)
-        .destination(SYSTEMD)
-        .path(&path)
-        .interface("org.freedesktop.systemd1.Unit")
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await?;
-    unit.get_property("ActiveState").await
+    manager() == Manager::Running
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,16 +34,10 @@ pub fn manager() -> Manager {
             .await?
             .body()
             .deserialize()?;
-        let unit: zbus::Proxy = zbus::proxy::Builder::new(&system)
-            .destination(SYSTEMD)
-            .path(&path)
-            .interface("org.freedesktop.systemd1.Unit")
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
-        let load: String = unit.get_property("LoadState").await?;
-        let active: String = unit.get_property("ActiveState").await?;
-        zbus::Result::Ok(manager_of(&load, &active))
+        let unit = crate::props(&system, SYSTEMD, path.as_str(), "org.freedesktop.systemd1.Unit");
+        let unit = unit.await?;
+        let text = |k| crate::prop::<String>(&unit, k).ok_or(zbus::Error::MissingField);
+        zbus::Result::Ok(manager_of(&text("LoadState")?, &text("ActiveState")?))
     };
     crate::wait(read).unwrap_or_else(|e| {
         log::debug!("{UNIT}: {e}");
