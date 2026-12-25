@@ -33,7 +33,6 @@ mod viewers;
 mod wayland;
 mod wlclip;
 
-use encode::probe::RETRY_AFTER;
 use encode::{Codec, choice};
 use listen::{End, Leave};
 use reprisebus::journal;
@@ -530,46 +529,45 @@ fn spawn_probe(
     rx
 }
 
-/// Hands each of `probe`'s finds to `found`. A find that rests on a check that could not run
-/// comes with how long until that check may be tried again; `wait` waits for it and the probe runs
-/// again, once per [`RETRY_AFTER`] and no sooner than that: each probe starts its count anew. A
-/// probe that failed (None) runs again too and leaves the last find standing; with none yet,
-/// `found` gets the default at once, so a client is not kept waiting.
+/// The waits before the encoders are probed again.
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
+
+/// Hands each of `probe`'s finds to `found`, and probes again after the next of [`RETRY_AFTER`]
+/// when more may be found or it failed (None). A first failure is the default, so no client waits.
 fn probe_until_settled<P: Default>(
-    mut probe: impl FnMut() -> Option<(P, Option<Duration>)>,
+    mut probe: impl FnMut() -> Option<(P, bool)>,
     mut found: impl FnMut(P),
     mut wait: impl FnMut(Duration),
 ) {
-    let mut least = RETRY_AFTER.into_iter();
     let mut any = false;
-    loop {
-        let retry = match probe() {
-            Some((picture, retry)) => {
-                any = true;
+    for after in RETRY_AFTER.map(Some).into_iter().chain([None]) {
+        let again = match probe() {
+            Some((picture, again)) => {
                 found(picture);
-                retry
+                again
             }
             None => {
                 if !any {
-                    any = true;
                     found(P::default());
                 }
-                Some(Duration::ZERO)
+                true
             }
         };
-        match retry.zip(least.next()) {
-            Some((retry, least)) => wait(retry.max(least)),
+        any = true;
+        match after.filter(|_| again) {
+            Some(after) => wait(after),
             None => return,
         }
     }
 }
 
-/// The H.264 backends that work and the stream modifiers each maps, and how long until a check the
-/// find rests on, which could not run, may be tried again. None when the probe failed.
-fn picture() -> Option<(display::Picture, Option<Duration>)> {
+/// The H.264 backends that work and the stream modifiers each maps, and whether a check that could
+/// not run may add to them. None when the probe failed.
+fn picture() -> Option<(display::Picture, bool)> {
     let conn = wayland::connect().ok();
     let device = encode::probe::device(conn.as_ref());
     let found = probechild::find(&device)?;
+    encode::hwmap::keep_swaps(&device, &found.swaps);
     for (backend, modifiers) in &found.working {
         log::info!(
             "encoder {} works on {}, modifiers {modifiers:#x?}",
@@ -577,7 +575,7 @@ fn picture() -> Option<(display::Picture, Option<Duration>)> {
             device.display(),
         );
     }
-    if found.retry.is_some() {
+    if found.retry {
         log::info!("a colour check on {} could not run", device.display());
     }
     let picture = display::Picture { device, working: found.working, cpu: found.cpu };
@@ -631,13 +629,13 @@ mod tests {
 
     /// What the probes numbered from 1 with these outcomes hand on, 0 the default, and the waits
     /// between them.
-    fn settled(outcomes: &[Option<Option<Wait>>]) -> (Vec<usize>, Vec<Wait>) {
+    fn settled(outcomes: &[Option<bool>]) -> (Vec<usize>, Vec<Wait>) {
         let (mut found, mut waits) = (Vec::new(), Vec::new());
         let mut outcomes = (1..).zip(outcomes.iter().copied());
         super::probe_until_settled(
             || {
                 let (number, outcome) = outcomes.next().unwrap();
-                outcome.map(|retry| (number, retry))
+                outcome.map(|again| (number, again))
             },
             |probe| found.push(probe),
             |after| waits.push(after),
@@ -648,26 +646,17 @@ mod tests {
     #[test]
     fn the_probe_runs_again_after_each_wait_up_to_its_limit() {
         let [first, second] = super::RETRY_AFTER;
-        assert_eq!(settled(&[Some(None)]), (vec![1], vec![]), "a settled find");
-        assert_eq!(
-            settled(&[Some(Some(first)); 3]),
-            (vec![1, 2, 3], vec![first, second]),
-            "each probe asks for the first wait, and the third is the last"
-        );
-        let late = second * 2;
-        let found = settled(&[Some(Some(late)), Some(None)]);
-        assert_eq!(found, (vec![1, 2], vec![late]));
+        assert_eq!(settled(&[Some(false)]), (vec![1], vec![]), "a settled find");
+        assert_eq!(settled(&[Some(true); 3]), (vec![1, 2, 3], vec![first, second]));
+        assert_eq!(settled(&[Some(true), Some(false)]), (vec![1, 2], vec![first]));
     }
 
     #[test]
     fn a_failed_probe_is_tried_again_and_leaves_the_last_find_standing() {
         let [first, second] = super::RETRY_AFTER;
-        assert_eq!(settled(&[None, Some(None)]), (vec![0, 2], vec![first]));
-        assert_eq!(
-            settled(&[Some(Some(first)), None, Some(None)]),
-            (vec![1, 3], vec![first, second])
-        );
-        assert_eq!(settled(&[Some(Some(first)), None, None]), (vec![1], vec![first, second]));
+        assert_eq!(settled(&[None, Some(false)]), (vec![0, 2], vec![first]));
+        assert_eq!(settled(&[Some(true), None, Some(false)]), (vec![1, 3], vec![first, second]));
+        assert_eq!(settled(&[Some(true), None, None]), (vec![1], vec![first, second]));
         assert_eq!(settled(&[None; 3]), (vec![0], vec![first, second]), "nothing works, said once");
     }
 

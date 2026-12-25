@@ -5,7 +5,6 @@
 use super::colour;
 use super::ffmpeg::Ffmpeg;
 use super::gl::{self, Gl};
-pub use super::hwmap::RETRY_AFTER;
 use super::hwmap::{self, Converter, Devices, Gpu};
 use super::plain::{Plain, Setup};
 use super::rate::{DEFAULT_QUALITY, RateControl};
@@ -276,8 +275,10 @@ pub struct Found {
     pub working: Vec<(Backend, Vec<u64>)>,
     /// [`cpu_modifiers`].
     pub cpu: Vec<u64>,
-    /// Until another probe may find more, as a Vulkan colour check could not run or still runs.
-    pub retry: Option<Duration>,
+    /// For [`hwmap::keep_swaps`]: by format, whether Vulkan needs red and blue swapped.
+    pub swaps: Vec<(u32, bool)>,
+    /// Another probe may find more, as a Vulkan colour check could not run or still runs.
+    pub retry: bool,
 }
 
 /// The line that ends a [`Found`]'s text.
@@ -289,13 +290,13 @@ impl Found {
         Found {
             working: working.into_iter().map(|(_, b, m)| (b, m)).collect(),
             cpu: cpu_modifiers(device),
-            retry: hwmap::retry_due(device)
-                .map(|due| due.saturating_duration_since(Instant::now())),
+            swaps: hwmap::swaps(device),
+            retry: hwmap::unsettled(device),
         }
     }
 
-    /// One line a find: `encoder vaapi 0x0 0x100000000000001`, `cpu 0x0`, `retry-ms 1000`, then
-    /// [`END`]. It starts on a new line, as a driver may have left one open.
+    /// `encoder vaapi 0x0 0x100000000000001`, `cpu 0x0`, `swap 0x34325258 yes`, `retry`, then
+    /// [`END`], a line each. It starts on a new line, as a driver may have left one open.
     pub fn to_text(&self) -> String {
         let listed = |modifiers: &[u64]| -> String {
             modifiers.iter().map(|m| format!(" {m:#x}")).collect()
@@ -303,16 +304,18 @@ impl Found {
         let encoders = (self.working.iter())
             .map(|(b, modifiers)| format!("encoder {}{}\n", b.name(), listed(modifiers)));
         let cpu = format!("cpu{}\n", listed(&self.cpu));
-        let retry = (self.retry).map(|after| format!("retry-ms {}\n", after.as_millis()));
-        let lines: String = encoders.chain([cpu]).chain(retry).collect();
+        let swaps = (self.swaps.iter()).map(|&(format, swap)| {
+            format!("swap {format:#x} {}\n", if swap { "yes" } else { "no" })
+        });
+        let retry = self.retry.then(|| "retry\n".to_string());
+        let lines: String = encoders.chain([cpu]).chain(swaps).chain(retry).collect();
         format!("\n{lines}{END}\n")
     }
 
     /// `None` until all of it is there. Skips a line it does not know, as a driver may print.
     pub fn parse(text: &str) -> Option<Found> {
-        let modifiers = |words: &[&str]| -> Option<Vec<u64>> {
-            (words.iter()).map(|w| u64::from_str_radix(w.strip_prefix("0x")?, 16).ok()).collect()
-        };
+        let hex = |word: &str| u64::from_str_radix(word.strip_prefix("0x")?, 16).ok();
+        let modifiers = |words: &[&str]| words.iter().map(|w| hex(w)).collect::<Option<Vec<_>>>();
         let mut found = Found::default();
         for line in text.split_inclusive('\n').filter_map(|l| l.strip_suffix('\n')) {
             match line.split_whitespace().collect::<Vec<_>>()[..] {
@@ -321,9 +324,11 @@ impl Found {
                     found.working.extend(backend.zip(modifiers(listed)));
                 }
                 ["cpu", ref listed @ ..] => found.cpu = modifiers(listed).unwrap_or_default(),
-                ["retry-ms", after] => {
-                    found.retry = after.parse().ok().map(Duration::from_millis);
+                ["swap", format, said @ ("yes" | "no")] => {
+                    let format = hex(format).and_then(|f| u32::try_from(f).ok());
+                    found.swaps.extend(format.map(|f| (f, said == "yes")));
                 }
+                ["retry"] => found.retry = true,
                 [END] => return Some(found),
                 _ => {}
             }
@@ -988,7 +993,8 @@ mod tests {
                 (Backend::Software, vec![]),
             ],
             cpu: vec![DRM_FORMAT_MOD_LINEAR],
-            retry: Some(Duration::from_millis(1500)),
+            swaps: vec![(XRGB8888, true), (ARGB8888, false)],
+            retry: true,
         };
         for found in [full, Found::default()] {
             let text = found.to_text();
