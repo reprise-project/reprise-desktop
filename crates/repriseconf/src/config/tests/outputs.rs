@@ -85,32 +85,22 @@ fn outputs_section_parses_and_validates_scale() {
 }
 
 #[test]
-fn adaptive_sync_is_global_with_a_per_output_override() {
-    let c = Config::default();
-    assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Off);
-    let c = Config::parse(
-        "adaptive_sync = true\n\n[[outputs]]\nname = \"DP-1\"\nadaptive_sync = false\n\n\
-         [[outputs]]\nname = \"DP-2\"\n\n[[outputs]]\nname = \"DP-3\"\nadaptive_sync = \"fullscreen\"\n",
-    )
-    .unwrap();
-    assert_eq!(c.adaptive_sync, VrrPolicy::On);
-    assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Off);
-    assert_eq!(c.adaptive_sync_for_output_name("DP-2"), VrrPolicy::On);
-    assert_eq!(c.adaptive_sync_for_output_name("DP-3"), VrrPolicy::Fullscreen);
-    assert_eq!(c.adaptive_sync_for_output_name("HDMI-A-1"), VrrPolicy::On);
-    let c = Config::parse("adaptive_sync = \"fullscreen\"\n").unwrap();
-    assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Fullscreen);
-}
-
-#[test]
-fn adaptive_sync_takes_a_bool_or_fullscreen_and_nothing_else() {
+fn adaptive_sync_is_a_bool_or_fullscreen_and_off_until_an_entry_sets_it() {
+    let at = |keys: &str| {
+        Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\n{keys}\n"))
+            .map(|c| c.adaptive_sync_for_output_name("DP-1"))
+    };
+    for (keys, want) in [
+        ("", VrrPolicy::Off),
+        ("adaptive_sync = false", VrrPolicy::Off),
+        ("adaptive_sync = true", VrrPolicy::On),
+        ("adaptive_sync = \"fullscreen\"", VrrPolicy::Fullscreen),
+    ] {
+        assert_eq!(at(keys), Ok(want), "{keys}");
+    }
+    assert_eq!(Config::default().adaptive_sync_for_output_name("DP-1"), VrrPolicy::Off);
     for bad in ["\"on\"", "\"auto\"", "1"] {
-        assert!(Config::parse(&format!("adaptive_sync = {bad}\n")).is_err(), "{bad} at the top");
-        assert!(
-            Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\nadaptive_sync = {bad}\n"))
-                .is_err(),
-            "{bad} on an output"
-        );
+        assert!(at(&format!("adaptive_sync = {bad}")).is_err(), "{bad}");
     }
 }
 

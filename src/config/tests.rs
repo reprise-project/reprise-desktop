@@ -332,6 +332,7 @@ fn load_unreadable_file_gives_defaults_and_a_notice() {
 fn load_drops_only_the_keys_that_fail() {
     let text = "terminal = \"foot\"\n\
                 future_key = 1\n\
+                adaptive_sync = true\n\
                 [idle]\nlock_after = 0\n\
                 [power]\nlid_close = \"standby\"\nnewer_key = true\n\
                 [[outputs]]\nname = \"Virtual-1\"\nmode = \"1920x1080@60\"\n\
@@ -344,6 +345,7 @@ fn load_drops_only_the_keys_that_fail() {
     assert_eq!(
         keys,
         [
+            "adaptive_sync",
             "future_key",
             "glass.inactive_lift",
             "glass.transmission",

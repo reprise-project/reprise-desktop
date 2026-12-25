@@ -1,6 +1,7 @@
 //! Writes `[[outputs]]` entries of `config.toml`; `toml_edit` leaves the rest of the file as it
 //! was.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use repriseapp::heads::{Head, Transform};
@@ -206,40 +207,22 @@ pub fn read_profiles(text: &str, home: Option<&Path>) -> Vec<(String, PathBuf)> 
         .collect()
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SavedVrr {
-    pub top: VrrPolicy,
-    pub outputs: Vec<(String, VrrPolicy)>,
-}
-
-impl SavedVrr {
-    pub fn of(&self, name: &str) -> VrrPolicy {
-        (self.outputs.iter()).find(|(n, _)| n == name).map_or(self.top, |(_, p)| *p)
-    }
-
-    pub fn set(&mut self, name: &str, p: VrrPolicy) {
-        self.outputs.retain(|(n, _)| n != name);
-        self.outputs.push((name.to_string(), p));
-    }
-}
-
 fn vrr_policy(item: Option<&Item>) -> Option<VrrPolicy> {
     let v = item?.as_value()?;
     v.as_bool().map(VrrPolicy::of).or_else(|| VrrPolicy::word(v.as_str()?))
 }
 
-/// Off for a file that does not parse.
-pub fn read_vrr(text: &str) -> SavedVrr {
+/// Each output's `adaptive_sync`; none for a file that does not parse.
+pub fn read_vrr(text: &str) -> HashMap<String, VrrPolicy> {
     let Ok(doc) = text.parse::<DocumentMut>() else {
-        return SavedVrr::default();
+        return HashMap::new();
     };
-    let outputs = (entries(&doc).into_iter())
+    (entries(&doc).into_iter())
         .filter_map(|t| {
             let name = t.get("name")?.as_str()?;
             Some((name.to_string(), vrr_policy(t.get("adaptive_sync"))?))
         })
-        .collect();
-    SavedVrr { top: vrr_policy(doc.get("adaptive_sync")).unwrap_or_default(), outputs }
+        .collect()
 }
 
 /// The first when several are; None for a file that does not parse.
@@ -409,17 +392,15 @@ mod tests {
 
     #[test]
     fn adaptive_sync_is_written_as_a_bool_or_fullscreen_and_read_back() {
-        let mut text = "adaptive_sync = true\n".to_string();
+        let mut text = String::new();
         for (name, p) in [("DP-1", VrrPolicy::Fullscreen), ("DP-2", VrrPolicy::Off)] {
             let vrr = OutputKeys { adaptive_sync: Some(p), ..OutputKeys::default() };
             text = set_output(&text, name, &vrr).unwrap();
         }
         assert!(text.contains("name = \"DP-1\"\nadaptive_sync = \"fullscreen\"\n"), "{text}");
         assert!(text.contains("name = \"DP-2\"\nadaptive_sync = false\n"), "{text}");
-        let saved = read_vrr(&text);
-        assert_eq!(saved.of("DP-1"), VrrPolicy::Fullscreen);
-        assert_eq!(saved.of("DP-2"), VrrPolicy::Off);
-        assert_eq!(saved.of("HDMI-A-1"), VrrPolicy::On, "the top-level key");
+        let saved = [("DP-1", VrrPolicy::Fullscreen), ("DP-2", VrrPolicy::Off)];
+        assert_eq!(read_vrr(&text), saved.map(|(name, p)| (name.to_string(), p)).into());
         let c = repriseconf::config::Config::parse(&text).unwrap();
         assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Fullscreen);
     }

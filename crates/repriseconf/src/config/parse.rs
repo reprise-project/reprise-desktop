@@ -80,17 +80,17 @@ pub(super) fn wallpaper_image(
     Ok(Some(PathBuf::from(s)))
 }
 
-/// A glass-tinted built-in resolves to a concrete variant, so a new glass colour
-/// or mode is a new path and the wallpaper redraws.
-/// `adaptive_sync` as `key` gives it: true, false or "fullscreen".
-fn vrr_policy(v: AutoFlag, key: &str) -> Result<VrrPolicy, String> {
+fn vrr_policy(v: AutoFlag, output: &str) -> Result<VrrPolicy, String> {
     match v {
         AutoFlag::Flag(on) => Ok(VrrPolicy::of(on)),
-        AutoFlag::Word(w) => VrrPolicy::word(&w)
-            .ok_or_else(|| format!("{key} = {w:?} is not true, false or \"fullscreen\"")),
+        AutoFlag::Word(w) => VrrPolicy::word(&w).ok_or_else(|| {
+            format!("outputs.{output}.adaptive_sync = {w:?} is not true, false or \"fullscreen\"")
+        }),
     }
 }
 
+/// A glass-tinted built-in resolves to a concrete variant, so a new glass colour
+/// or mode is a new path and the wallpaper redraws.
 fn builtin_path(
     b: reprisekit::wallpapers::Builtin,
     glass: &reprisekit::glass::Settings,
@@ -822,9 +822,6 @@ impl Config {
                 .map_err(|e| e.replace("wallpaper.image", "screensaver.folder"))?
                 .flatten();
         }
-        if let Some(v) = file.adaptive_sync {
-            cfg.adaptive_sync = vrr_policy(v, "adaptive_sync")?;
-        }
         if let Some(s) = file.window_snapping {
             if let Some(v) = s.enabled {
                 cfg.window_snapping.enabled = v;
@@ -1098,9 +1095,8 @@ impl Config {
                                 .map_err(|e| format!("outputs.{}.icc_profile {e}", o.name))?,
                         ),
                     };
-                    let adaptive_sync = (o.adaptive_sync)
-                        .map(|v| vrr_policy(v, &format!("outputs.{}.adaptive_sync", o.name)))
-                        .transpose()?;
+                    let adaptive_sync =
+                        o.adaptive_sync.map(|v| vrr_policy(v, &o.name)).transpose()?;
                     Ok(OutputConfig {
                         name: o.name,
                         scale,

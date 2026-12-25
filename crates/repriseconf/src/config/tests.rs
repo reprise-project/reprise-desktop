@@ -146,7 +146,6 @@ const KEYS: &[(&str, &str, &[&str])] = &[
     ("", "startmenu_power = 'lock'", &["'sleep'"]),
     ("", "startmenu_programs = 0", &["11", "-1"]),
     ("", "startmenu_style = 'blue'", &["'round'"]),
-    ("", "adaptive_sync = 'fullscreen'", &["'on'", "'auto'", "1"]),
     ("fonts", "size_px = 72", &["5", "60000"]),
     ("fonts", "subpixel = 'rgb'", &["'vrgb'"]),
     ("fonts", "contrast = 'strong'", &["'bold'"]),

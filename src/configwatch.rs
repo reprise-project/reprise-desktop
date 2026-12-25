@@ -22,7 +22,7 @@ pub struct Changes {
     pub keyboard: bool,
     pub cursor: bool,
     pub pointers: bool,
-    /// `adaptive_sync` or an `[[outputs]]` entry: commit each output's changed keys
+    /// An `[[outputs]]` entry: commit each output's changed keys
     /// ([`output_change`]).
     pub outputs: bool,
     pub wallpaper: WallpaperChange,
@@ -68,7 +68,7 @@ pub fn diff(old: &Config, new: &Config) -> Changes {
         pointers: old.mouse != new.mouse
             || old.touchpad != new.touchpad
             || old.touchscreen != new.touchscreen,
-        outputs: old.adaptive_sync != new.adaptive_sync || old.outputs != new.outputs,
+        outputs: old.outputs != new.outputs,
         wallpaper: if old.wallpaper.image != new.wallpaper.image
             || old.wallpaper.slideshow != new.wallpaper.slideshow
             || old.wallpaper.interval != new.wallpaper.interval
@@ -105,7 +105,6 @@ enum Redraw {
 fn redraw(old: &Config, new: &Config) -> Redraw {
     let mut kept = old.clone();
     kept.outputs = new.outputs.clone();
-    kept.adaptive_sync = new.adaptive_sync;
     if old == new {
         Redraw::Nothing
     } else if kept == *new {
@@ -971,9 +970,6 @@ mod tests {
             "a new primary moves the desktop with no geometry change"
         );
         assert!(!lays_out(&old, &scaled, false), "nothing moved");
-        let mut vrr = old.clone();
-        vrr.adaptive_sync = crate::config::VrrPolicy::On;
-        assert_eq!(redraw(&old, &vrr), Redraw::Layout, "adaptive sync");
         let mut both = scaled.clone();
         both.taskbar.auto_hide = !old.taskbar.auto_hide;
         assert_eq!(redraw(&old, &both), Redraw::All, "a scale change with a taskbar key");
@@ -1297,11 +1293,6 @@ mod tests {
     fn mode_transform_scale_and_adaptive_sync_are_applied_at_once() {
         let old = Config::default();
         let mut new = old.clone();
-        new.adaptive_sync = crate::config::VrrPolicy::Fullscreen;
-        let c = diff(&old, &new);
-        assert!(c.outputs);
-        assert!(!c.workspaces);
-        let mut new = old.clone();
         new.outputs.push(crate::config::OutputConfig {
             name: "DP-1".into(),
             scale: Some(1.0),
@@ -1338,12 +1329,6 @@ mod tests {
         assert_eq!(
             output_change(&old, &vrr, "DP-1"),
             OutputChange { adaptive_sync: true, ..OutputChange::default() }
-        );
-        let top =
-            parse("adaptive_sync = true\n[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\n");
-        assert!(
-            output_change(&old, &top, "HDMI-A-1").adaptive_sync,
-            "the top-level key reaches an output without an entry"
         );
         let other = parse(
             "[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\n\

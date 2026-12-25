@@ -60,8 +60,14 @@ mod tests {
     use super::*;
     use crate::harness::Harness;
 
-    fn under(config: &str) -> Harness {
-        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
+    /// Both outputs at `vrr`.
+    fn config(vrr: &str) -> crate::config::Config {
+        let entry = |name| format!("[[outputs]]\nname = \"{name}\"\nadaptive_sync = {vrr}\n");
+        crate::config::Config::parse(&(entry("DP-1") + &entry("DP-2"))).unwrap()
+    }
+
+    fn under(vrr: &str) -> Harness {
+        let mut h = Harness::with_config(config(vrr));
         h.state.test_vrr.capable = true;
         h.head("DP-1", 1920, 1080);
         h.head("DP-2", 1920, 1080);
@@ -74,7 +80,7 @@ mod tests {
 
     #[test]
     fn fullscreen_turns_vrr_on_only_while_the_focused_window_is_fullscreen_on_the_output() {
-        let mut h = under("adaptive_sync = \"fullscreen\"\n");
+        let mut h = under("\"fullscreen\"");
         let mut c = h.connect();
         let game = h.map_toplevel(&mut c, "game", 300, 200);
         assert_eq!(set(&h), [], "a window that is not fullscreen");
@@ -89,21 +95,21 @@ mod tests {
 
     #[test]
     fn on_and_off_ignore_fullscreen() {
-        for (config, want) in [("adaptive_sync = true\n", true), ("", false)] {
-            let mut h = under(config);
+        for (vrr, want) in [("true", true), ("false", false)] {
+            let mut h = under(vrr);
             let mut c = h.connect();
             let game = h.map_toplevel(&mut c, "game", 300, 200);
             h.state.set_fullscreen(game.id, true);
             h.state.set_fullscreen(game.id, false);
             let on: Vec<_> = h.state.test_vrr.on.clone();
-            assert_eq!(on.len(), if want { 2 } else { 0 }, "{config:?}: {on:?}");
-            assert!(set(&h).iter().all(|(_, on)| *on), "{config:?}: never turned off");
+            assert_eq!(on.len(), if want { 2 } else { 0 }, "{vrr}: {on:?}");
+            assert!(set(&h).iter().all(|(_, on)| *on), "{vrr}: never turned off");
         }
     }
 
     #[test]
     fn a_change_the_busy_display_refuses_takes_once_it_is_idle() {
-        let mut h = under("adaptive_sync = \"fullscreen\"\n");
+        let mut h = under("\"fullscreen\"");
         let mut c = h.connect();
         let game = h.map_toplevel(&mut c, "game", 300, 200);
         h.state.test_vrr.busy = true;
@@ -117,12 +123,11 @@ mod tests {
 
     #[test]
     fn a_reload_to_fullscreen_turns_an_output_off_until_a_window_is_fullscreen() {
-        let mut h = under("adaptive_sync = true\n");
+        let mut h = under("true");
         let mut c = h.connect();
         let game = h.map_toplevel(&mut c, "game", 300, 200);
         assert_eq!(h.state.test_vrr.on.len(), 2);
-        let full = crate::config::Config::parse("adaptive_sync = \"fullscreen\"\n").unwrap();
-        crate::configwatch::reload(&mut h.state, full);
+        crate::configwatch::reload(&mut h.state, config("\"fullscreen\""));
         assert_eq!(h.state.test_vrr.on, Vec::<String>::new());
         h.state.set_fullscreen(game.id, true);
         assert_eq!(h.state.test_vrr.on, ["DP-1"]);
