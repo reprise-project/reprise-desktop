@@ -1,7 +1,10 @@
+use super::read::within;
 use reprisekit::interface::Interface;
+use serde::Deserialize;
 use std::path::PathBuf;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct IconsConfig {
     pub theme: String,
 }
@@ -12,7 +15,8 @@ impl Default for IconsConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ToolkitsConfig {
     pub gtk_theme: String,
     pub qt_platform_theme: String,
@@ -96,9 +100,11 @@ pub fn resolve_qt<'a>(
 
 /// `[cursor]`: the XCursor theme and size. An empty theme or size 0 keeps the
 /// session's `XCURSOR_THEME` / `XCURSOR_SIZE`, else `default` at 24 px.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct CursorConfig {
     pub theme: String,
+    #[serde(deserialize_with = "within::<0, { CURSOR_SIZE_MAX as i64 }, _, _>")]
     pub size: u32,
 }
 

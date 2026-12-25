@@ -1,12 +1,12 @@
 //! The `config.toml` schema as serde reads it, before validation.
 
 use super::{
-    AccessibilityConfig, BOUNCE_KEYS_DELAY, Follow, MOUSE_KEYS_ACCELERATION, MOUSE_KEYS_SPEED,
-    NIGHT_KELVIN, NightLightConfig, NightSchedule, SLOW_KEYS_DELAY, TEXT_SIZE, TEXT_SIZE_STEP,
-    VisualBell, parse_hhmm,
+    AccessibilityConfig, BluetoothConfig, ClipboardConfig, CursorConfig, DebugConfig, FocusConfig,
+    FoldersConfig, GesturesConfig, IconsConfig, IdleConfig, KeyboardConfig, LockConfig,
+    NIGHT_KELVIN, NightLightConfig, NightSchedule, NotificationsConfig, OsdConfig, PowerConfig,
+    PreviewsConfig, ScreenshotConfig, SessionConfig, ShortcutOverlay, SoundsConfig, TabletConfig,
+    ToolkitsConfig, TouchscreenConfig, parse_hhmm,
 };
-use reprisekit::glass::contrast::Contrast;
-use reprisekit::interface::Interface;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -90,19 +90,6 @@ pub struct FileMenuChange {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileKeyboard {
-    pub rules: Option<String>,
-    pub model: Option<String>,
-    pub layout: Option<String>,
-    pub variant: Option<String>,
-    pub options: Option<String>,
-    pub repeat_rate: Option<i32>,
-    pub repeat_delay: Option<i32>,
-    pub layout_per_window: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FileMouse {
     pub speed: Option<f64>,
     pub acceleration: Option<bool>,
@@ -128,67 +115,6 @@ pub struct FileTouchpad {
     pub two_finger_scroll: Option<bool>,
     pub two_finger_tap_right_click: Option<bool>,
     pub disable_while_typing: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileTouchscreen {
-    pub output: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileTablet {
-    pub name: Option<String>,
-    pub output: Option<String>,
-    pub keep_aspect: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileIdle {
-    pub lock_after: Option<i64>,
-    pub screen_off_after: Option<i64>,
-    pub blank_after: Option<i64>,
-    pub suspend_after: Option<i64>,
-    pub lock_fade: Option<i64>,
-    pub battery: Option<FileIdleBattery>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileIdleBattery {
-    pub lock_after: Option<i64>,
-    pub screen_off_after: Option<i64>,
-    pub blank_after: Option<i64>,
-    pub suspend_after: Option<i64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileLock {
-    pub away_device: Option<String>,
-    pub away_after_s: Option<i64>,
-    pub media: Option<toml::Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FilePower {
-    pub standby: Option<String>,
-    pub poweroff: Option<String>,
-    pub reboot: Option<String>,
-    pub hibernate: Option<String>,
-    pub lid_close: Option<String>,
-    pub power_button: Option<String>,
-    pub sleep_button: Option<String>,
-    pub battery_low: Option<i64>,
-    pub battery_critical: Option<i64>,
-    pub critical_action: Option<String>,
-    pub low_battery_saver: Option<bool>,
-    pub always_show_icon: Option<bool>,
-    pub lock_on_sleep: Option<bool>,
-    pub locker: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -246,59 +172,8 @@ pub struct FileDisplay {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileScreenshot {
-    pub save: Option<bool>,
-    pub record_sound: Option<bool>,
-    pub record_microphone: Option<bool>,
-    pub format: Option<String>,
-    pub png_compression: Option<String>,
-    pub jpg_quality: Option<i64>,
-    pub jxl_lossless: Option<bool>,
-    pub jxl_quality: Option<i64>,
-    pub jxl_effort: Option<i64>,
-    pub delay: Option<i64>,
-    pub screen: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileOsd {
-    pub caps_lock: Option<bool>,
-    pub num_lock: Option<bool>,
-    pub layout: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileFolders {
-    pub new_window: Option<bool>,
-    pub single_click: Option<bool>,
-    pub show_hidden: Option<bool>,
-    pub hide_extensions: Option<bool>,
-    pub tips: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FilePreviews {
-    pub taskbar: Option<bool>,
-    pub fps: Option<i64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FileOverview {
     pub hot_corner: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileGestures {
-    pub enabled: Option<bool>,
-    pub fingers: Option<i64>,
-    pub distance: Option<i64>,
-    pub commit_at: Option<i64>,
-    pub flick_speed: Option<i64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -322,39 +197,14 @@ pub struct FilePrivacy {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileSounds {
-    pub theme: Option<String>,
-    pub bell: Option<bool>,
-    pub events: Option<bool>,
-    pub allow_boost: Option<bool>,
-    pub on_connect: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FileDrives {
     pub on_insert: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileBluetooth {
-    pub battery_warning: Option<i64>,
-    pub receive_files: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FileStorage {
     pub low_space_percent: Option<i64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileThumbnailCache {
-    pub enabled: Option<bool>,
-    pub max_mb: Option<i64>,
-    pub external_thumbnailers: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -371,50 +221,12 @@ pub struct FileTimeZone {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileDebug {
-    pub overlay: Option<bool>,
-    pub overlay_in_captures: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileShortcutOverlay {
-    pub enabled: Option<bool>,
-    pub delay_ms: Option<i64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FileLauncher {
     pub search_files: Option<bool>,
     pub contents: Option<bool>,
     pub windows: Option<bool>,
     pub providers: Option<Vec<String>>,
     pub providers_off: Option<Vec<String>>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileNotifications {
-    pub sound: Option<bool>,
-    pub quiet_hours: Option<Vec<String>>,
-    pub auto_dnd: Option<bool>,
-    pub no_balloons: Option<Vec<String>>,
-    pub no_sounds: Option<Vec<String>>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileClipboard {
-    pub history: Option<bool>,
-    pub terminal_apps: Option<Vec<String>>,
-    pub trusted_apps: Option<Vec<String>>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileFocus {
-    pub prompts: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -473,14 +285,6 @@ pub struct FileWindows {
 pub enum AutoFlag {
     Flag(bool),
     Word(String),
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileSession {
-    pub restore: Option<bool>,
-    pub exclude: Option<Vec<String>>,
-    pub end_processes: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -555,170 +359,6 @@ impl FileNightLight {
         }
         Ok(())
     }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileAccessibility {
-    pub sticky_keys: Option<bool>,
-    pub sticky_lock: Option<bool>,
-    pub sticky_two_keys_off: Option<bool>,
-    pub slow_keys: Option<bool>,
-    pub slow_keys_delay: Option<f64>,
-    pub bounce_keys: Option<bool>,
-    pub bounce_keys_delay: Option<f64>,
-    pub shortcuts: Option<bool>,
-    pub high_contrast_shortcut: Option<bool>,
-    pub high_contrast_scheme: Option<String>,
-    pub high_contrast_restore: Option<String>,
-    pub high_contrast_restore_scheme: Option<String>,
-    pub color_filter: Option<String>,
-    pub color_filter_intensity: Option<i64>,
-    pub magnifier_follow: Option<String>,
-    pub mouse_keys: Option<bool>,
-    pub mouse_keys_speed: Option<u32>,
-    pub mouse_keys_acceleration: Option<f64>,
-    pub mouse_keys_num_lock: Option<bool>,
-    pub text_size: Option<u32>,
-    pub visual_bell: Option<String>,
-    pub locate_pointer: Option<bool>,
-}
-
-impl FileAccessibility {
-    pub(super) fn apply(self, cfg: &mut AccessibilityConfig) -> Result<(), String> {
-        if let Some(name) = &self.color_filter {
-            cfg.color_filter = reprisekit::colorfilter::Filter::named(name).ok_or_else(|| {
-                let names: Vec<&str> =
-                    reprisekit::colorfilter::Filter::ALL.iter().map(|f| f.name()).collect();
-                format!(
-                    "accessibility.color_filter must be one of {}, got {name:?}",
-                    names.join(", ")
-                )
-            })?;
-        }
-        if let Some(p) = self.color_filter_intensity {
-            cfg.color_filter_intensity =
-                u8::try_from(p).ok().filter(|p| *p <= 100).ok_or_else(|| {
-                    format!("accessibility.color_filter_intensity must be 0 to 100, got {p}")
-                })?;
-        }
-        if let Some(name) = &self.magnifier_follow {
-            cfg.magnifier_follow = Follow::named(name).ok_or_else(|| {
-                format!(
-                    "accessibility.magnifier_follow must be \"pointer\" or \"pointer+focus\", got {name:?}"
-                )
-            })?;
-        }
-        for (v, slot) in [
-            (self.sticky_keys, &mut cfg.sticky_keys),
-            (self.sticky_lock, &mut cfg.sticky_lock),
-            (self.sticky_two_keys_off, &mut cfg.sticky_two_keys_off),
-            (self.slow_keys, &mut cfg.slow_keys),
-            (self.bounce_keys, &mut cfg.bounce_keys),
-            (self.shortcuts, &mut cfg.shortcuts),
-            (self.high_contrast_shortcut, &mut cfg.high_contrast_shortcut),
-            (self.mouse_keys, &mut cfg.mouse_keys),
-            (self.mouse_keys_num_lock, &mut cfg.mouse_keys_num_lock),
-            (self.locate_pointer, &mut cfg.locate_pointer),
-        ] {
-            if let Some(v) = v {
-                *slot = v;
-            }
-        }
-        if let Some(d) = self.slow_keys_delay {
-            // A hair of slack, so 0.3 written as 0.30000000000000004 passes.
-            let (lo, hi) = (*SLOW_KEYS_DELAY.start(), *SLOW_KEYS_DELAY.end());
-            if !(lo - 1e-9..=hi + 1e-9).contains(&d) {
-                return Err(format!(
-                    "accessibility.slow_keys_delay must be between {lo} and {hi} seconds, got {d}"
-                ));
-            }
-            cfg.slow_keys_delay = (d * 1000.0).round() as u32;
-        }
-        if let Some(d) = self.bounce_keys_delay {
-            let (lo, hi) = (*BOUNCE_KEYS_DELAY.start(), *BOUNCE_KEYS_DELAY.end());
-            if !(lo - 1e-9..=hi + 1e-9).contains(&d) {
-                return Err(format!(
-                    "accessibility.bounce_keys_delay must be between {lo} and {hi} seconds, got {d}"
-                ));
-            }
-            cfg.bounce_keys_delay = (d * 1000.0).round() as u32;
-        }
-        if let Some(name) = &self.high_contrast_scheme {
-            cfg.high_contrast_scheme = Some(Contrast::named(name).ok_or_else(|| {
-                let names: Vec<&str> = Contrast::ALL.iter().map(|c| c.name()).collect();
-                format!(
-                    "accessibility.high_contrast_scheme must be one of {}, got {name:?}",
-                    names.join(", ")
-                )
-            })?);
-        }
-        if let Some(name) = &self.high_contrast_restore {
-            let i = Interface::named(name).ok_or_else(|| {
-                format!(
-                    "accessibility.high_contrast_restore must be \"classic\", \"blue\" or \"glass\", got {name:?}"
-                )
-            })?;
-            cfg.high_contrast_restore = Some((i, self.high_contrast_restore_scheme.clone()));
-        }
-        if let Some(name) = &self.visual_bell {
-            cfg.visual_bell = VisualBell::named(name).ok_or_else(|| {
-                format!(
-                    "accessibility.visual_bell must be \"none\", \"window\" or \"screen\", got {name:?}"
-                )
-            })?;
-        }
-        if let Some(v) = self.mouse_keys_speed {
-            if !MOUSE_KEYS_SPEED.contains(&v) {
-                return Err(format!(
-                    "accessibility.mouse_keys_speed must be between {} and {} pixels a second, got {v}",
-                    MOUSE_KEYS_SPEED.start(),
-                    MOUSE_KEYS_SPEED.end()
-                ));
-            }
-            cfg.mouse_keys_speed = v;
-        }
-        if let Some(a) = self.mouse_keys_acceleration {
-            let (lo, hi) = (*MOUSE_KEYS_ACCELERATION.start(), *MOUSE_KEYS_ACCELERATION.end());
-            if !(lo - 1e-9..=hi + 1e-9).contains(&a) {
-                return Err(format!(
-                    "accessibility.mouse_keys_acceleration must be between {lo} and {hi} seconds, got {a}"
-                ));
-            }
-            cfg.mouse_keys_acceleration = (a.max(0.0) * 1000.0).round() as u32;
-        }
-        if let Some(t) = self.text_size {
-            if !TEXT_SIZE.contains(&t) || t % TEXT_SIZE_STEP != 0 {
-                return Err(format!(
-                    "accessibility.text_size must be one of 100, 125, 150, 175 or 200, got {t}"
-                ));
-            }
-            cfg.text_size = t;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileIcons {
-    pub theme: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileToolkits {
-    pub gtk_theme: Option<String>,
-    pub qt_platform_theme: Option<String>,
-    pub font_smoothing: Option<String>,
-    pub gtk4_colors: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileCursor {
-    pub theme: Option<String>,
-    pub size: Option<u32>,
 }
 
 #[derive(Deserialize, Default)]
@@ -811,7 +451,7 @@ pub struct FileScreensaver {
 }
 
 #[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct FileConfig {
     pub terminal: Option<String>,
     pub script_terminal: Option<String>,
@@ -834,9 +474,9 @@ pub struct FileConfig {
     #[allow(dead_code)]
     pub recycle_bin: Option<serde::de::IgnoredAny>,
     pub drives: Option<FileDrives>,
-    pub bluetooth: Option<FileBluetooth>,
+    pub bluetooth: BluetoothConfig,
     pub storage: Option<FileStorage>,
-    pub thumbnail_cache: Option<FileThumbnailCache>,
+    pub thumbnail_cache: crate::ThumbnailCache,
     pub startmenu: Option<Vec<FileMenuEntry>>,
     pub startmenu_changes: Option<Vec<FileMenuChange>>,
     pub quicklaunch: Option<Vec<FileQuickLaunch>>,
@@ -845,18 +485,18 @@ pub struct FileConfig {
     pub startmenu_places: Option<Vec<String>>,
     pub startmenu_power: Option<String>,
     pub startmenu_programs: Option<u32>,
-    pub keyboard: Option<FileKeyboard>,
+    pub keyboard: KeyboardConfig,
     pub mouse: Option<FileMouse>,
     pub touchpad: Option<FileTouchpad>,
-    pub touchscreen: Option<FileTouchscreen>,
-    pub tablets: Option<Vec<FileTablet>>,
-    pub idle: Option<FileIdle>,
-    pub power: Option<FilePower>,
+    pub touchscreen: TouchscreenConfig,
+    pub tablets: Vec<TabletConfig>,
+    pub idle: IdleConfig,
+    pub power: PowerConfig,
     pub desktop_icons: Option<bool>,
     /// Retired: `[folders] hide_extensions` sets the desktop's labels too.
     #[allow(dead_code)]
     pub desktop_extensions: Option<serde::de::IgnoredAny>,
-    pub folders: Option<FileFolders>,
+    pub folders: FoldersConfig,
     pub start_icon: Option<bool>,
     pub system_icons: Option<Vec<String>>,
     pub desktop_widgets: Option<Vec<String>>,
@@ -866,35 +506,35 @@ pub struct FileConfig {
     pub outputs: Option<Vec<FileOutput>>,
     pub adaptive_sync: Option<AutoFlag>,
     pub window_snapping: Option<FileSnapping>,
-    pub screenshot: Option<FileScreenshot>,
-    pub previews: Option<FilePreviews>,
-    pub osd: Option<FileOsd>,
-    pub lock: Option<FileLock>,
+    pub screenshot: ScreenshotConfig,
+    pub previews: PreviewsConfig,
+    pub osd: OsdConfig,
+    pub lock: LockConfig,
     pub switcher: Option<FileSwitcher>,
     pub overview: Option<FileOverview>,
-    pub gestures: Option<FileGestures>,
-    pub clipboard: Option<FileClipboard>,
-    pub focus: Option<FileFocus>,
-    pub notifications: Option<FileNotifications>,
-    pub sounds: Option<FileSounds>,
+    pub gestures: GesturesConfig,
+    pub clipboard: ClipboardConfig,
+    pub focus: FocusConfig,
+    pub notifications: NotificationsConfig,
+    pub sounds: SoundsConfig,
     pub privacy: Option<FilePrivacy>,
     pub updates: Option<FileUpdates>,
     pub time_zone: Option<FileTimeZone>,
-    pub debug: Option<FileDebug>,
+    pub debug: DebugConfig,
     pub launcher: Option<FileLauncher>,
-    pub shortcut_overlay: Option<FileShortcutOverlay>,
+    pub shortcut_overlay: ShortcutOverlay,
     pub night_light: Option<FileNightLight>,
     pub workspaces: Option<FileWorkspaces>,
     pub effects: Option<FileEffects>,
-    pub accessibility: Option<FileAccessibility>,
+    pub accessibility: AccessibilityConfig,
     pub windows: Option<FileWindows>,
-    pub session: Option<FileSession>,
+    pub session: SessionConfig,
     pub window_rules: Option<Vec<FileWindowRule>>,
     /// Deserialized by the compositor, whose types the pads' bindings are.
     pub tablet_pads: Option<Vec<toml::Value>>,
-    pub icons: Option<FileIcons>,
-    pub cursor: Option<FileCursor>,
-    pub toolkits: Option<FileToolkits>,
+    pub icons: IconsConfig,
+    pub cursor: CursorConfig,
+    pub toolkits: ToolkitsConfig,
     pub appearance: Option<FileAppearance>,
     pub glass: Option<FileGlass>,
     pub taskbar: Option<FileTaskbar>,

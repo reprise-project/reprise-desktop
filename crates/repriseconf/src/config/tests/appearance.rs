@@ -357,7 +357,7 @@ fn the_taskbar_sits_on_any_edge_position_names() {
     let c = Config::parse("[taskbar]\nposition = \"bottom\"\n").unwrap();
     assert_eq!(c.taskbar.position, Edge::Bottom);
     let err = Config::parse("[taskbar]\nposition = \"middle\"\n").unwrap_err();
-    assert!(err.contains("\"middle\""), "the error names the value: {err}");
+    assert!(err.contains("middle"), "the error names the value: {err}");
     for edge in ["bottom", "top", "left", "right"] {
         assert!(err.contains(edge), "the error names {edge}: {err}");
     }

@@ -1,14 +1,20 @@
+use super::read::{unless_empty, within};
+use serde::{Deserialize, Deserializer};
+
 /// `[keyboard] repeat_rate`'s highest value, in keys a second.
 pub const REPEAT_RATE_MAX: i32 = 255;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct KeyboardConfig {
     pub rules: String,
     pub model: String,
     pub layout: String,
     pub variant: String,
     pub options: String,
+    #[serde(deserialize_with = "within::<0, { REPEAT_RATE_MAX as i64 }, _, _>")]
     pub repeat_rate: i32,
+    #[serde(deserialize_with = "within::<0, { i32::MAX as i64 }, _, _>")]
     pub repeat_delay: i32,
     pub layout_per_window: bool,
 }
@@ -95,29 +101,47 @@ impl Default for TouchpadConfig {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct TouchscreenConfig {
+    #[serde(deserialize_with = "unless_empty")]
     pub output: Option<String>,
 }
 
 /// A `[[tablets]]` entry: the first whose `name` matches a tablet maps it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TabletConfig {
     /// A glob over the tablet's device name; `*` when left out.
+    #[serde(default = "any_tablet")]
     pub name: String,
+    #[serde(default, deserialize_with = "unless_empty")]
     pub output: Option<String>,
     /// Map the tablet to the largest rect of its own shape inside the area, centred.
+    #[serde(default)]
     pub keep_aspect: bool,
+}
+
+fn any_tablet() -> String {
+    "*".into()
 }
 
 pub fn find_tablet<'a>(list: &'a [TabletConfig], name: &str) -> Option<&'a TabletConfig> {
     list.iter().find(|t| reprisekit::glob::whole(&t.name, name))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ShortcutOverlay {
     pub enabled: bool,
+    #[serde(deserialize_with = "overlay_delay")]
     pub delay_ms: u32,
+}
+
+fn overlay_delay<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    const LO: i64 = *ShortcutOverlay::DELAY_MS.start() as i64;
+    const HI: i64 = *ShortcutOverlay::DELAY_MS.end() as i64;
+    within::<LO, HI, _, _>(d)
 }
 
 impl ShortcutOverlay {

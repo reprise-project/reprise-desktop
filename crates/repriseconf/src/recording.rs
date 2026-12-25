@@ -2,11 +2,9 @@
 //! Each key that is missing or out of range keeps its default alone.
 
 use crate::remote::EncoderChoice;
-use serde::Deserialize;
 
 reprisexdg::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Codec {
         H264 = "h264",
         H265 = "h265",
@@ -33,8 +31,7 @@ impl Codec {
 }
 
 reprisexdg::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum RateMode {
         /// A constant quality, the bitrate following the picture.
         Quality = "quality",
@@ -46,8 +43,7 @@ reprisexdg::names! {
 }
 
 reprisexdg::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum AudioCodec {
         Aac = "aac",
         Opus = "opus",

@@ -180,12 +180,26 @@ impl FileStamp {
 
 pub const DRIVES_ON_INSERT: &str = "ask";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ThumbnailCache {
     pub enabled: bool,
     /// The cap in MiB; past it the least recently used thumbnails go, whichever program wrote them.
+    #[serde(deserialize_with = "max_mb")]
     pub max_mb: u32,
     pub external_thumbnailers: bool,
+}
+
+fn max_mb<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    const LO: i64 = *ThumbnailCache::MAX_MB.start() as i64;
+    const HI: i64 = *ThumbnailCache::MAX_MB.end() as i64;
+    config::read::clamped::<LO, HI, _, _>(d)
+}
+
+impl Default for ThumbnailCache {
+    fn default() -> Self {
+        ThumbnailCache::DEFAULT
+    }
 }
 
 impl ThumbnailCache {

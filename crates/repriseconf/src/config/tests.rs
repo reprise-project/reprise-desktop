@@ -35,7 +35,7 @@ fn example_lines() -> Vec<(String, &'static str, String)> {
 }
 
 /// Lines of config.example.toml that show a use of the key, which is unset by default.
-const SAMPLES: [&str; 20] = [
+const SAMPLES: [&str; 21] = [
     "task_manager",
     "desktop_widgets",
     "appearance.color_scheme",
@@ -54,6 +54,7 @@ const SAMPLES: [&str; 20] = [
     "workspaces.names",
     "accessibility.high_contrast_scheme",
     "accessibility.high_contrast_restore",
+    "accessibility.high_contrast_restore_scheme",
     "session.exclude",
     "window_snapping.layouts",
 ];
