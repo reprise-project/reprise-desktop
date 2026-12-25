@@ -247,17 +247,13 @@ fn an_ipv6_link_local_address_keeps_its_interface() {
 }
 
 #[test]
-fn tcp_info_from_an_older_kernel_takes_the_acknowledged_bytes_as_sent() {
+fn tcp_info_reads_the_counts_and_the_round_trip() {
     let mut b = vec![0u8; 232];
     b[68..72].copy_from_slice(&900u32.to_ne_bytes());
-    b[120..128].copy_from_slice(&111u64.to_ne_bytes());
     b[128..136].copy_from_slice(&222u64.to_ne_bytes());
     b[200..208].copy_from_slice(&333u64.to_ne_bytes());
-    let got = |len: usize| tcp_info(&b[..len]).map(|t| (t.bytes_sent, t.bytes_received));
-    assert_eq!(got(232), Some((333, 222)), "a newer kernel's longer struct");
-    assert_eq!(got(160), Some((111, 222)), "before bytes_sent: bytes_acked");
-    assert_eq!(got(120), None, "before bytes_received: no counts");
-    assert_eq!(tcp_info(&b[..160]).unwrap().rtt_us, 900);
+    let t = tcp_info(&b).unwrap();
+    assert_eq!((t.bytes_sent, t.bytes_received, t.rtt_us), (333, 222, 900));
 }
 
 #[test]

@@ -439,18 +439,6 @@ fn a_home_whose_walk_stops_goes_to_root_and_why_it_stopped_is_told_first() {
 }
 
 #[test]
-fn a_mode_is_set_through_a_reopened_descriptor_too() {
-    use std::os::unix::fs::PermissionsExt;
-    let (d, _, _) = scratch();
-    let one = d.path().join("a/one");
-    std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o666)).unwrap();
-    let name = std::ffi::CString::new(one.as_os_str().as_bytes()).unwrap();
-    let fd = open_at(libc::AT_FDCWD, &name, libc::O_PATH | libc::O_NOFOLLOW).unwrap();
-    chmod_reopened(&fd, 0o640).unwrap();
-    assert_eq!(mode(&one), 0o640);
-}
-
-#[test]
 fn a_home_that_is_not_the_account_s_is_refused_before_any_change() {
     // SAFETY: geteuid cannot fail.
     if unsafe { libc::geteuid() } == 0 {

@@ -1777,15 +1777,6 @@ impl Verb {
 
     fn method(self) -> &'static str {
         match self {
-            Verb::PowerOff => "PowerOff",
-            Verb::Reboot => "Reboot",
-            Verb::Suspend => "Suspend",
-            Verb::Hibernate => "Hibernate",
-        }
-    }
-
-    fn method_with_flags(self) -> &'static str {
-        match self {
             Verb::PowerOff => "PowerOffWithFlags",
             Verb::Reboot => "RebootWithFlags",
             Verb::Suspend => "SuspendWithFlags",
@@ -1917,22 +1908,13 @@ fn logind_flags(override_inhibitors: bool) -> u64 {
     if override_inhibitors { SKIP_INHIBITORS } else { 0 }
 }
 
-/// A logind without `*WithFlags` (before 248) or without the skip flag
-/// (before 257); the plain call lets polkit decide on the inhibitors there.
-fn too_old_for_flags(e: &zbus::Error) -> bool {
-    matches!(
-        reprisebus::error::name(e).as_deref(),
-        Some("org.freedesktop.DBus.Error.UnknownMethod" | "org.freedesktop.DBus.Error.InvalidArgs")
-    )
-}
-
 async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Option<Failed> {
     let conn = match zbus::Connection::system().await {
         Ok(c) => c,
         Err(e) => return Some(Failed::Refused(Refused::Failed(e.to_string()))),
     };
-    // logind before 257 lets the owner's own block through and may ask polkit to ignore one, so
-    // only a critical battery's call goes on over a hold Reprise can see, or can't read.
+    // logind lets the owner's own block-weak hold through, so only a critical battery's call goes
+    // on over a hold Reprise can see, or can't read.
     if !override_inhibitors
         && let Some(why) =
             held_first(logind_holders(&conn, verb.inhibited_by(), &mut Outage::default()).await)
@@ -1947,13 +1929,7 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
             false => zbus::proxy::MethodFlags::empty(),
         };
         let flags = logind_flags(override_inhibitors);
-        match proxy.call_with_flags::<_, _, ()>(verb.method_with_flags(), auth, &(flags,)).await {
-            Err(e) if too_old_for_flags(&e) => {
-                log::info!("session end: {}: {e}", verb.method_with_flags());
-                proxy.call_with_flags::<_, _, ()>(verb.method(), auth, &(interactive,)).await
-            }
-            r => r,
-        }
+        proxy.call_with_flags::<_, _, ()>(verb.method(), auth, &(flags,)).await
     };
     let reply = reprisebus::polkit::asking(POWER_ASK_TIMEOUT, interactive, call);
     let e = reply.await.err()?;
@@ -6529,21 +6505,15 @@ mod tests {
         assert_eq!(
             held_first(Some(vec![backup.clone()])),
             Some(Refused::Held(vec![backup])),
-            "whatever logind's version would do with it"
+            "whatever logind would do with it"
         );
         assert_eq!(held_first(None), Some(Refused::Held(Vec::new())), "unread");
     }
 
     #[test]
-    fn an_override_skips_the_inhibitors_and_an_old_logind_falls_back() {
+    fn only_an_override_skips_the_inhibitors() {
         assert_eq!(logind_flags(true), 0x10);
         assert_eq!(logind_flags(false), 0);
-        let old =
-            reprisebus::error::reply("org.freedesktop.DBus.Error.UnknownMethod", "Unknown method");
-        assert!(too_old_for_flags(&old));
-        let blocked =
-            reprisebus::error::reply("org.freedesktop.login1.BlockedByInhibitorLock", "Blocked");
-        assert!(!too_old_for_flags(&blocked));
     }
 
     #[test]

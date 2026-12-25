@@ -11,8 +11,7 @@ pub fn open(pid: u32) -> io::Result<OwnedFd> {
     owned(fd)
 }
 
-/// The pidfd of the process that connected `socket`'s peer end (`SO_PEERPIDFD`, Linux 6.5);
-/// `ENOPROTOOPT` on an older kernel.
+/// The pidfd of the process that connected `socket`'s peer end (`SO_PEERPIDFD`).
 pub fn peer(socket: &impl AsRawFd) -> io::Result<OwnedFd> {
     let mut fd: libc::c_int = -1;
     let mut len = size_of::<libc::c_int>() as libc::socklen_t;
