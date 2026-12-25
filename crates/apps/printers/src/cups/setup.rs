@@ -670,9 +670,8 @@ pub(super) fn rename_by_peer(
         accepting: settings.bool("printer-is-accepting-jobs").unwrap_or(p.accepting),
         message: settings.string("printer-state-message"),
     };
-    let mut moved = Vec::new();
-    if let Err(e) = move_jobs(c, old, new, &shut, &mut moved) {
-        unmake_rename(c, old, new, &moved, &shut);
+    if let Err(e) = move_jobs(c, old, new, &shut) {
+        unmake_rename(c, old, new, &shut);
         return Err(e);
     }
     let default = (s.server_default.as_deref() == Some(old)).then(|| set_server_default(c, new));
@@ -685,9 +684,8 @@ struct Shut {
     message: String,
 }
 
-/// Move every job cupsd lists on `old` to `new`, rereading until none untried is left; `old` rejects
-/// jobs first. A failed read or a document kept on `old` is an error, so `old` is never deleted.
-fn move_jobs(c: &Client, old: &str, new: &str, shut: &Shut, moved: &mut Vec<i32>) -> Result<()> {
+/// Move every job on `old`, which rejects jobs first, to `new`.
+fn move_jobs(c: &Client, old: &str, new: &str, shut: &Shut) -> Result<()> {
     if shut.accepting {
         // Without a message, CUPS-Reject-Jobs sets "Rejecting Jobs." as the queue's.
         let req = Request::new(CUPS_REJECT_JOBS)
@@ -695,29 +693,28 @@ fn move_jobs(c: &Client, old: &str, new: &str, shut: &Shut, moved: &mut Vec<i32>
             .op_attr("printer-state-message", Value::text(&shut.message));
         c.call("/admin/", req)?;
     }
-    let mut tried = Vec::new();
-    loop {
-        let left: Vec<i32> = listed_jobs(c, Some(old), "not-completed")?
-            .into_iter()
-            .map(|j| j.id)
-            .filter(|id| !tried.contains(id))
-            .collect();
-        if left.is_empty() {
-            // A job that failed while the rename ran keeps its document on `old`.
-            if !kept_failed(c, Some(old))?.is_empty() {
-                return Err(Error::Refused(tr!("cups-rename-kept", old = old)));
-            }
-            return Ok(());
-        }
-        for id in left {
-            tried.push(id);
-            match move_job(c, id, new) {
-                Ok(()) => moved.push(id),
-                Err(_) if gone(c, id) => {}
-                Err(e) => return Err(e),
-            }
-        }
+    move_all(c, old, new)?;
+    holds_none(c, old)
+}
+
+fn move_all(c: &Client, from: &str, to: &str) -> Result<()> {
+    let req = Request::new(CUPS_MOVE_JOB)
+        .op_attr("printer-uri", Value::uri(&printer_uri(from)))
+        .add(JOB, "job-printer-uri", vec![Value::uri(&printer_uri(to))]);
+    c.call("/jobs/", req).map(drop)
+}
+
+/// An error unless a read shows that deleting queue `name` takes no document with it. After
+/// [`move_all`], cupsd says nothing of a job its policy kept this account from moving.
+fn holds_none(c: &Client, name: &str) -> Result<()> {
+    if !listed_jobs(c, Some(name), "not-completed")?.is_empty() {
+        return Err(Error::Denied);
     }
+    // A job that failed while the rename ran keeps its document.
+    if !kept_failed(c, Some(name))?.is_empty() {
+        return Err(Error::Refused(tr!("cups-rename-kept", old = name)));
+    }
+    Ok(())
 }
 
 /// `old` takes jobs again after a rename that stopped, when it was accepting before, with its
@@ -741,40 +738,14 @@ fn reopen(c: &Client, old: &str, shut: &Shut) {
     }
 }
 
-fn move_job(c: &Client, id: i32, to: &str) -> Result<()> {
-    let req = Request::new(CUPS_MOVE_JOB).op_attr("job-uri", Value::uri(&job_uri(id))).add(
-        JOB,
-        "job-printer-uri",
-        vec![Value::uri(&printer_uri(to))],
-    );
-    c.call("/jobs/", req).map(drop)
-}
-
-/// Whether job `id` finished or was purged since cupsd listed it: cupsd refuses to move such a
-/// job, and it no longer holds up a rename.
-fn gone(c: &Client, id: i32) -> bool {
-    let req = Request::new(GET_JOB_ATTRIBUTES)
-        .op_attr("job-uri", Value::uri(&job_uri(id)))
-        .requested(&["job-state"]);
-    match c.send("/", req, http::TIMEOUT) {
-        Ok(r) if r.status == NOT_FOUND => true,
-        Ok(r) if r.ok() => r.first(JOB).is_some_and(|g| Job::from_group(g).state.done()),
-        _ => false,
-    }
-}
-
-/// Undo a rename whose jobs did not all move: `old` takes jobs again, the `moved` ones go back to
-/// it, and `new` goes once it holds none.
-fn unmake_rename(c: &Client, old: &str, new: &str, moved: &[i32], shut: &Shut) {
+/// Undo a rename whose jobs did not all move: `old` takes jobs again and gets its jobs back, and
+/// `new` goes once it holds none.
+fn unmake_rename(c: &Client, old: &str, new: &str, shut: &Shut) {
     reopen(c, old, shut);
-    let mut emptied = true;
-    for &id in moved {
-        if let Err(e) = move_job(c, id, old) {
-            log::warn!("moving job {id} back to {old}: {e:?}");
-            emptied = false;
-        }
+    if let Err(e) = move_all(c, new, old) {
+        log::warn!("moving the jobs of {new} back to {old}: {e:?}");
     }
-    if emptied && let Err(e) = delete(c, new) {
+    if let Err(e) = holds_none(c, new).and_then(|()| delete(c, new)) {
         log::warn!("deleting {new} after a refused move: {e:?}");
     }
 }
