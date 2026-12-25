@@ -170,7 +170,8 @@ fn changed(done: Result<(), String>) -> ExitCode {
     }
 }
 
-/// `unnoted`: why the deleted account's number could not be noted.
+/// Also ends the login's lingering and the uid's user manager. `unnoted`: why the deleted
+/// account's number could not be noted.
 fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCode {
     let (uid, gid) = (order.uid, order.gid);
     if let Err(t) = still_free(uid, gid) {
