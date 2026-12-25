@@ -250,19 +250,9 @@ impl Icons {
         places.iter().enumerate().map(icon).collect()
     }
 
-    /// The built-in tiles with their icons.
-    pub fn places(&self) -> Vec<Place> {
-        self.places_for(&dialog_places(&UserDirs::read(), &[], &[]))
-    }
-
     fn places_for(&self, places: &[DialogPlace]) -> Vec<Place> {
         let icons = self.place_icons(places);
         tiles(places, |i| icons[i].clone())
-    }
-
-    /// The dialog with the built-in tiles.
-    pub fn dialog(&self, fields: Fields) -> FileDlg {
-        self.dialog_with(fields, &dialog_places(&UserDirs::read(), &[], &[]))
     }
 
     fn dialog_with(&self, fields: Fields, places: &[DialogPlace]) -> FileDlg {

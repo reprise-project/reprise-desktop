@@ -5,7 +5,7 @@
 
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
-use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals};
+use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
 use crate::replace::Replacing;
 use crate::rights;
 use crate::trash::{self, Arrival, Bins, CountedBin, Emptied, Trashed};
@@ -502,10 +502,6 @@ impl RemoveJob {
 
     pub fn meter(&self) -> &Arc<Meter> {
         &self.meter
-    }
-
-    pub fn progress(&self) -> Snapshot {
-        self.meter.snapshot()
     }
 
     pub fn poll(&mut self) -> Vec<RemoveEvent> {

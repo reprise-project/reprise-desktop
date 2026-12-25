@@ -7,7 +7,7 @@ fn a_side_bars_reveal_line_is_its_inner_two_columns() {
     assert_eq!(left.reveal_line(), Rect::new(58, 0, 2, 600), "a Left bar's right columns");
     let right = TaskbarLayout { edge: Edge::Right, ..left.clone() };
     assert_eq!(right.reveal_line(), Rect::new(0, 0, 2, 600), "a Right bar's left columns");
-    assert_eq!((left.length(), left.thickness()), (600, 60));
+    assert_eq!(left.thickness(), 60);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn a_left_classic_column_stacks_start_its_bands_tray_clock_and_strip() {
 fn along_down_a_side_bar_is_along_y() {
     let l = classic_column(Edge::Left, 60, counts(0, 2, 0), true);
     let r = l.tasks[1];
-    assert_eq!((l.length(), l.thickness()), (600, 60));
+    assert_eq!(l.thickness(), 60);
     assert_eq!(l.along(r.x + 5, r.y + 3), r.y + 3);
     assert_eq!(l.along_f(12.0, 300.5), 300.5);
     assert_eq!(l.quick_drag(5.0, -2.0), 5.0, "either way over the grid");

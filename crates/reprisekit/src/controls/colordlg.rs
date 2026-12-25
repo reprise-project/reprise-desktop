@@ -362,14 +362,14 @@ impl ColorDlg {
     }
 
     /// The colour takes `h` and `s` at its luminosity, and a drag carries on from here.
-    pub fn press_field(&mut self, h: i32, s: i32) -> bool {
+    pub fn press_field(&mut self, h: i32, s: i32) {
         self.drag = Some(Drag::Field);
-        self.set_hsl(Hsl { h, s, ..self.hsl })
+        self.set_hsl(Hsl { h, s, ..self.hsl });
     }
 
-    pub fn press_lum(&mut self, l: i32) -> bool {
+    pub fn press_lum(&mut self, l: i32) {
         self.drag = Some(Drag::Lum);
-        self.set_hsl(Hsl { l, ..self.hsl })
+        self.set_hsl(Hsl { l, ..self.hsl });
     }
 
     /// The field or bar pressed follows the pointer, clamped into range. False with no drag.

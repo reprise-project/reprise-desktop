@@ -1302,7 +1302,6 @@ fn a_custom_node_renders_and_hits_like_a_leaf() {
     s.set_input(c, Input::Passthrough);
     assert_eq!(s.node_at(root, pt(15.0, 15.0)).unwrap().node, below.node());
     assert_eq!(s.as_custom(c.node()), Some(c));
-    assert_eq!(s.custom(c).map(|n| n.size()), Some((30, 30).into()));
 }
 
 #[test]

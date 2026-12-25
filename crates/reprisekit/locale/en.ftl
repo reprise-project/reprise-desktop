@@ -652,7 +652,6 @@ filesheet-calculating = Calculating...
 filesheet-name-field = Name
 
 netconnect-connect-title = Connect to Server
-netconnect-login-title = Connect As
 netconnect-connect-message = Type the address of a shared folder or a server, for example smb://server/share or sftp://user@server/folder.
 netconnect-wrong = The user name or password is not correct.
 
@@ -1481,12 +1480,6 @@ media-previous = Previous
 media-next = Next
 media-pause = Pause
 media-play = Play
-colorfilter-none = None
-colorfilter-grayscale = Grayscale
-colorfilter-inverted = Inverted
-colorfilter-deuteranopia = Red-green (deutan)
-colorfilter-protanopia = Red-green (protan)
-colorfilter-tritanopia = Blue-yellow (tritan)
 userpic-sunset = Sunset
 userpic-mountains = Mountains
 userpic-sailboat = Sailboat

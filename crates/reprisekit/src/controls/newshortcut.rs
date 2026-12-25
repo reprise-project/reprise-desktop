@@ -279,13 +279,6 @@ impl NewShortcut {
         }
     }
 
-    /// Lays out again when the text size changed.
-    pub fn follow(&mut self, forms: &Theme) {
-        if self.wizard.form.units() != forms.text {
-            self.go(self.page, forms);
-        }
-    }
-
     pub fn event(&mut self, ev: form::Event, forms: &Theme) -> Outcome {
         match self.wizard.event(ev) {
             wizard::Event::None => Outcome::None,

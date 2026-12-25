@@ -1126,10 +1126,6 @@ impl TaskbarLayout {
         }
     }
 
-    pub fn length(&self) -> i32 {
-        if self.edge.is_side() { self.height } else { self.width }
-    }
-
     pub fn thickness(&self) -> i32 {
         if self.edge.is_side() { self.width } else { self.height }
     }

@@ -19,8 +19,8 @@ fn count(d: &AddFinger) -> String {
     }
 }
 
-fn hint(d: &AddFinger) -> String {
-    match d.form.item(HINT).map(|i| &i.control) {
+fn lines(d: &AddFinger, id: &str) -> String {
+    match d.form.item(id).map(|i| &i.control) {
         Some(Control::Lines(l)) => l.join(" "),
         _ => String::new(),
     }
@@ -53,7 +53,7 @@ fn start_asks_for_the_picked_finger_and_waits_for_the_reader() {
     let mut d = dialog(&[]);
     assert!(matches!(d.event(form::Event::Pressed(START)), Outcome::Start(Finger::RightIndex)));
     assert_eq!(d.step, Step::Waiting(Finger::RightIndex));
-    assert_eq!(d.shown_text(), waiting());
+    assert_eq!(lines(&d, TEXT), waiting());
     assert!(matches!(d.event(form::Event::Cancel), Outcome::Stop));
 }
 
@@ -63,14 +63,14 @@ fn each_passed_scan_moves_the_bar_and_a_bad_one_says_what_to_do() {
     d.event(form::Event::Default);
     d.started();
     assert_eq!(count(&d), "0 of 5 scans");
-    assert!(d.shown_text().starts_with("Put your right index finger on the reader"));
+    assert!(lines(&d, TEXT).starts_with("Put your right index finger on the reader"));
     d.scanned(Scanned::Passed);
     d.scanned(Scanned::Passed);
     assert_eq!(count(&d), "2 of 5 scans");
-    assert_eq!(hint(&d), "Lift your finger, then put it on the reader again.");
+    assert_eq!(lines(&d, HINT), "Lift your finger, then put it on the reader again.");
     d.scanned(Scanned::NotCentred);
     assert_eq!(count(&d), "2 of 5 scans");
-    assert_eq!(hint(&d), "Put your finger in the middle of the reader.");
+    assert_eq!(lines(&d, HINT), "Put your finger in the middle of the reader.");
     assert!(matches!(
         d.form.item(BAR).map(|i| &i.control),
         Some(Control::Progress { done: 2, of: 5, running: false })
@@ -90,10 +90,10 @@ fn a_swipe_reader_asks_for_swipes() {
     let mut d = AddFinger::new(Vec::new(), Scan::Swipe, 0, 1);
     d.event(form::Event::Default);
     d.started();
-    assert!(d.shown_text().starts_with("Swipe your right index finger"));
+    assert!(lines(&d, TEXT).starts_with("Swipe your right index finger"));
     assert_eq!(count(&d), "", "no count while the reader doesn't say");
     d.scanned(Scanned::TooShort);
-    assert_eq!(hint(&d), "The swipe was too short. Swipe again.");
+    assert_eq!(lines(&d, HINT), "The swipe was too short. Swipe again.");
 }
 
 #[test]
@@ -106,12 +106,12 @@ fn a_failed_add_says_why_and_try_again_starts_the_same_finger() {
     d.started();
     d.scanned(Scanned::Duplicate);
     assert_eq!(
-        d.shown_text(),
+        lines(&d, TEXT),
         "That fingerprint is already added, as another finger or for another user."
     );
     assert!(matches!(d.event(form::Event::Pressed(RETRY)), Outcome::Start(Finger::LeftRing)));
     d.refused(Refusal::NotAuthorized);
-    assert_eq!(d.shown_text(), "You weren't allowed to add a fingerprint.");
+    assert_eq!(lines(&d, TEXT), "You weren't allowed to add a fingerprint.");
     assert_eq!(count(&d), "", "no count once it failed");
     assert!(matches!(d.event(form::Event::Pressed(CLOSE)), Outcome::Close));
 }

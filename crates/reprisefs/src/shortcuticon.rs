@@ -82,7 +82,9 @@ mod tests {
         let picture = |png: &[u8]| Picture::under(dir.path().into(), png.to_vec()).unwrap();
         let (one, two) = (picture(b"one"), picture(b"two"));
         wear(&tool, &one).unwrap();
-        let icon = |file: &Path| launcher::Launcher::read(file).unwrap().icon;
+        let icon = |file: &Path| {
+            launcher::Launcher::parse(&std::fs::read_to_string(file).unwrap()).unwrap().icon
+        };
         assert_eq!(icon(&tool).as_deref(), Some(one.icon()));
         assert_eq!(std::fs::read(one.icon()).unwrap(), b"one");
         std::fs::create_dir(dir.path().join("Documents")).unwrap();

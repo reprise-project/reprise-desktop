@@ -370,24 +370,14 @@ pub fn dialog_places_with(
     places
 }
 
-/// Writable mount points under `/run/media/<user>` and `/media`, sorted by name.
-/// Read-only mounts are left out rather than offered and failed, and so are
-/// network mounts: a `stat` on a wedged one blocks the caller's loop. A folder
-/// there that is no mount point (one left behind by an unmount) is no drive.
-pub fn mounted_drives() -> Vec<PathBuf> {
-    MountedDrives::new().current().to_vec()
-}
-
-/// [`mounted_drives`] for a long-lived process: `listed` walks the mount roots again only when the
-/// mount table changed.
+/// The mount points under `/run/media/<user>` and `/media` for a long-lived process: `listed`
+/// walks these roots again only when the mount table changed.
 #[derive(Debug)]
 pub struct MountedDrives {
     mounts_file: PathBuf,
     roots: Vec<PathBuf>,
     mounts: Option<Vec<u8>>,
     listed: Vec<PathBuf>,
-    /// `listed` filtered by [`usable_drive`], None until `current` asks after a table change.
-    drives: Option<Vec<PathBuf>>,
 }
 
 impl MountedDrives {
@@ -400,7 +390,7 @@ impl MountedDrives {
     }
 
     pub fn at(mounts_file: PathBuf, roots: Vec<PathBuf>) -> MountedDrives {
-        MountedDrives { mounts_file, roots, mounts: None, listed: Vec::new(), drives: None }
+        MountedDrives { mounts_file, roots, mounts: None, listed: Vec::new() }
     }
 
     /// The local mount points under the roots, sorted, before [`usable_drive`] looks at them:
@@ -422,15 +412,7 @@ impl MountedDrives {
             .collect();
         self.listed.sort();
         self.mounts = Some(mounts);
-        self.drives = None;
         &self.listed
-    }
-
-    pub fn current(&mut self) -> &[PathBuf] {
-        self.listed();
-        let listed = &self.listed;
-        self.drives
-            .get_or_insert_with(|| listed.iter().filter(|p| usable_drive(p)).cloned().collect())
     }
 }
 
@@ -1508,14 +1490,14 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let stick = line("/dev/sdb1", "STICK");
         std::fs::write(&table, &stick).unwrap();
         let mut drives = MountedDrives::at(table.clone(), vec![root.clone()]);
-        assert_eq!(drives.current(), [root.join("STICK")]);
+        assert_eq!(drives.listed(), [root.join("STICK")]);
         std::fs::create_dir(root.join("CARD")).unwrap();
-        assert_eq!(drives.current(), [root.join("STICK")]);
+        assert_eq!(drives.listed(), [root.join("STICK")]);
         std::fs::write(&table, stick.clone() + &line("/dev/sdc1", "CARD")).unwrap();
-        assert_eq!(drives.current(), [root.join("CARD"), root.join("STICK")]);
+        assert_eq!(drives.listed(), [root.join("CARD"), root.join("STICK")]);
         std::fs::write(&table, line("/dev/sdc1", "CARD")).unwrap();
         assert_eq!(
-            drives.current(),
+            drives.listed(),
             [root.join("CARD")],
             "STICK unmounted; its folder is left behind"
         );
@@ -1756,7 +1738,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         );
         std::fs::write(&table, text).unwrap();
         let mut drives = MountedDrives::at(table, vec![root.clone()]);
-        assert_eq!(drives.current(), [root.join("STICK")]);
+        assert_eq!(drives.listed(), [root.join("STICK")]);
     }
 
     #[test]

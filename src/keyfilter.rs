@@ -676,22 +676,20 @@ impl State {
         }
     }
 
-    /// Keeps what xkb latched itself. True when the keyboard's mask changed.
-    pub fn sync_aids(&mut self) -> bool {
+    /// Keeps what xkb latched itself.
+    pub fn sync_aids(&mut self) {
         let f = &self.key_input.aids.filter;
         let bits = f.latched() | f.locked();
         let Some((mut mask, indexes)) = self.xkb_mask() else {
-            return false;
+            return;
         };
         let want = xkb_mask(&indexes, bits);
         let latched = (mask.latched & !self.key_input.aids.applied) | want;
         self.key_input.aids.applied = want;
-        if latched == mask.latched {
-            return false;
+        if latched != mask.latched {
+            mask.latched = latched;
+            self.set_xkb_mask(mask);
         }
-        mask.latched = latched;
-        self.set_xkb_mask(mask);
-        true
     }
 
     fn arm_aids(&mut self) {

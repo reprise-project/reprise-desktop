@@ -1034,15 +1034,15 @@ impl State {
         }
     }
 
-    pub fn spawn_activated(&mut self, cmd: &str) -> bool {
+    pub fn spawn_activated(&mut self, cmd: &str) {
         let launch = self.new_launch();
-        crate::spawn::spawn(cmd, &self.env, Some(&launch))
+        crate::spawn::spawn(cmd, &self.env, Some(&launch));
     }
 
     /// `spawn_activated` for a command typed or bound by hand, in its [`crate::spawn::command_app`]
     /// scope. A line that is a desktop entry's own start, with no file, starts as the entry
     /// ([`State::spawn_app_activated`]); a file is left to the shell, which may expand it.
-    pub fn spawn_command_activated(&mut self, cmd: &str) -> bool {
+    pub fn spawn_command_activated(&mut self, cmd: &str) {
         let app = crate::spawn::command_app(cmd, &self.app_index);
         let launch = self.new_launch();
         if let Some(app) = &app {
@@ -1053,9 +1053,9 @@ impl State {
                 (reprisefs::apps::exec_argv(cmd).into_iter()).map(Into::into).collect();
             let shell = OffBus::Shell(cmd.to_string());
             self.start_on_bus(entry, argv, app.clone(), None, launch, shell);
-            return true;
+            return;
         }
-        crate::spawn::spawn_in(cmd, app.as_ref(), &self.env, Some(&launch))
+        crate::spawn::spawn_in(cmd, app.as_ref(), &self.env, Some(&launch));
     }
 
     /// The configured terminal on its own in `dir`, in its [`crate::spawn::command_app`] scope.

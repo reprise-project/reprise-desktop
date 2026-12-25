@@ -40,10 +40,6 @@ impl Attention {
         Some(Duration::from_millis(next as u64).min(flash_for))
     }
 
-    pub fn wants(self) -> bool {
-        self != Attention::None
-    }
-
     pub fn lit(self) -> bool {
         matches!(self, Attention::FlashOn | Attention::Steady)
     }
@@ -105,7 +101,5 @@ mod tests {
         let lit = [Attention::None, Attention::FlashOn, Attention::FlashOff, Attention::Steady]
             .map(Attention::lit);
         assert_eq!(lit, [false, true, false, true]);
-        assert!(Attention::FlashOff.wants(), "a dark half still wants attention");
-        assert!(!Attention::None.wants());
     }
 }

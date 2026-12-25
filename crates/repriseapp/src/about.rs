@@ -69,10 +69,6 @@ impl AboutBox {
         self.0 = Some(Open { title, fields: fields(product, icon), shown: Shown::default() });
     }
 
-    pub fn is_open(&self) -> bool {
-        self.0.is_some()
-    }
-
     pub fn fields(&self) -> Option<&Fields> {
         self.0.as_ref().map(|o| &o.fields)
     }

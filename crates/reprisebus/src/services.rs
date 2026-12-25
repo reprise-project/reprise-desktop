@@ -209,18 +209,6 @@ async fn rereads(conn: &Connection, again: bool, asked: &mut impl FnMut(Reread) 
     false
 }
 
-/// Whether polkit may let this user start, stop and restart system services, at once or after
-/// a password. True when polkit does not answer, so the system manager itself says no.
-pub fn may_manage_system() -> bool {
-    match crate::system() {
-        Ok(conn) => {
-            crate::wait(crate::polkit::verdict(&conn, MANAGE_UNITS))
-                != crate::polkit::Verdict::Refused
-        }
-        Err(_) => true,
-    }
-}
-
 #[derive(Debug)]
 pub enum Error {
     Bus(zbus::Error),

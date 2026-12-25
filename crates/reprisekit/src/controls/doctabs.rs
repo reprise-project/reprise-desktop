@@ -55,15 +55,6 @@ impl<T> Tabs<T> {
         }
     }
 
-    pub fn move_to(&mut self, from: usize, to: usize) {
-        let n = self.list.len();
-        if from < n && to < n && from != to {
-            let t = self.list.remove(from);
-            self.list.insert(to, t);
-            self.strip.move_tab(from, to);
-        }
-    }
-
     pub fn current(&self) -> Option<&T> {
         self.list.get(self.strip.open)
     }
@@ -160,15 +151,6 @@ mod tests {
         t.select(0);
         t.close(1);
         assert_eq!(t.current(), Some(&"b"));
-    }
-
-    #[test]
-    fn move_to_carries_the_open_tab() {
-        let mut t = three();
-        t.select(0);
-        t.move_to(0, 2);
-        assert_eq!(order(&t), ["b", "c", "a"]);
-        assert_eq!(t.current(), Some(&"a"));
     }
 
     #[test]

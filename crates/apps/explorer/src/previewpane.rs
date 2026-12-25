@@ -365,15 +365,13 @@ impl Explorer {
         Some(Reply::redraw())
     }
 
-    /// Keeps the divider's width; true when it was held. A selection dragged in the text is offered
-    /// as the primary selection.
-    pub(crate) fn pane_release(&mut self) -> bool {
+    /// Keeps the divider's width. A selection dragged in the text is offered as the primary
+    /// selection.
+    pub(crate) fn pane_release(&mut self) {
         if let Some(p) = self.pane.as_mut() {
             repriseapp::keys::note_pick(p.qv.release());
         }
-        let held = self.pane_drag.take().is_some();
-        self.settings_dirty |= held;
-        held
+        self.settings_dirty |= self.pane_drag.take().is_some();
     }
 
     pub(crate) fn pane_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {

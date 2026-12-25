@@ -2208,7 +2208,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         tree: &mut Tree,
         parent: NodeId,
         key: impl std::hash::Hash,
-    ) -> NodeId {
+    ) {
         let id = tree.push(parent, key, access::node(Role::Group, lay.header));
         let mut x = lay.header.x - self.left_in(lay);
         let cols = self.columns.as_ref();
@@ -2238,7 +2238,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             let twin = cols[..i].iter().filter(|c| c.title == col.title).count();
             tree.push(id, (col.title.as_str(), twin), n);
         }
-        id
     }
 
     fn access_rows(

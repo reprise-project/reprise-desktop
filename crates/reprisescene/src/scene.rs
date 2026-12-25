@@ -467,10 +467,6 @@ impl<R: Renderer, D> Scene<R, D> {
         self.set_if(node.into(), |n| n.hidden_in == area, |n| n.hidden_in = area);
     }
 
-    pub fn hidden_in(&self, node: impl Into<NodeId>) -> Option<Rectangle<i32, Logical>> {
-        self.node(node.into())?.hidden_in
-    }
-
     /// Node-local: `tree`'s leaves draw and hit only inside it. Nested clips intersect.
     pub fn set_clip(&mut self, tree: TreeId, clip: Option<Rectangle<i32, Logical>>) {
         self.set_if(tree.0, |n| n.clip == clip, |n| n.clip = clip);
@@ -1084,13 +1080,6 @@ impl<R: Renderer, D> Scene<R, D> {
             Content::Surface(s) if s.surface == *surface => Some(SurfaceId(id)),
             _ => None,
         })
-    }
-
-    pub fn custom(&self, node: CustomId) -> Option<&dyn CustomNode<R>> {
-        match self.node(node.0).map(|n| &n.content) {
-            Some(Content::Custom(c)) => Some(&**c),
-            _ => None,
-        }
     }
 }
 

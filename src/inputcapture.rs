@@ -387,10 +387,9 @@ impl State {
         log::info!("input capture {id} released");
     }
 
-    fn capture_flush(&mut self, cap: CaptureId) -> bool {
-        match self.inputproto.capture.get(cap).and_then(|c| c.receiver) {
-            Some(r) => self.eis_flush(r),
-            None => false,
+    fn capture_flush(&mut self, cap: CaptureId) {
+        if let Some(r) = self.inputproto.capture.get(cap).and_then(|c| c.receiver) {
+            self.eis_flush(r);
         }
     }
 

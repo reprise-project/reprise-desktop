@@ -95,7 +95,8 @@ fn a_scripts_shortcut_wears_the_icon_of_a_program() {
         ex.run(Command::CreateShortcut, &mut ctx);
         ex.finish_puts(&mut ctx);
         let made = dir.path().join("Shortcut to lamp.py.desktop");
-        let l = reprisefs::launcher::Launcher::read(&made).expect("the shortcut");
+        let text = std::fs::read_to_string(&made).expect("read");
+        let l = reprisefs::launcher::Launcher::parse(&text).expect("the shortcut");
         std::fs::remove_file(made).expect("remove");
         l.icon
     };

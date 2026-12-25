@@ -269,11 +269,6 @@ impl PathComplete {
         self.refresh(edit);
     }
 
-    /// The first row in view when `rows` show.
-    pub fn top(&self, rows: usize) -> usize {
-        self.list.top(rows)
-    }
-
     /// `lines` down is positive. True when the list scrolls, so the host keeps the wheel.
     pub fn wheel(&mut self, rows: usize, lines: i32) -> bool {
         self.list.wheel(rows, lines)

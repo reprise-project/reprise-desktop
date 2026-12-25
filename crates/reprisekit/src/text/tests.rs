@@ -247,7 +247,7 @@ fn without_a_second_dialog_font_every_dialog_takes_the_ui_font() {
     };
     for spec in [None, Some("No Such Font Family"), Some("/no/such/dlg.ttf")] {
         let r = with(spec);
-        assert!(!r.has_shell_dlg(), "{spec:?}");
+        assert!(!r.faces().shell_dlg.is_some(), "{spec:?}");
         assert!(std::ptr::eq(r.dialog(DialogFont::ShellDlg), &r), "{spec:?}");
     }
 }
@@ -272,7 +272,7 @@ fn the_second_dialog_font_loads_by_family_or_file_on_the_ui_baseline() {
             shell_dlg: Some(spec.clone()),
             ..FontConfig::default()
         });
-        assert!(r.has_shell_dlg(), "{spec}");
+        assert!(r.faces().shell_dlg.is_some(), "{spec}");
         assert!(r.has_face("Tahoma"), "the UI font stays: {spec}");
         let second = r.dialog(DialogFont::ShellDlg);
         assert!(second.has_face(&family), "{spec}");
@@ -294,7 +294,7 @@ fn the_second_dialog_font_loads_by_family_or_file_on_the_ui_baseline() {
 fn a_bitmap_font_file_loads_as_the_second_dialog_font() {
     let r = with_strike();
     let second = r.dialog(DialogFont::ShellDlg);
-    assert!(r.has_shell_dlg());
+    assert!(r.faces().shell_dlg.is_some());
     assert_eq!(['E', 'N'].map(|c| second.advance(c, false, 11)), [7, 10]);
 }
 
@@ -1061,7 +1061,7 @@ fn a_deferred_renderer_reads_its_fonts_on_first_use_and_draws_as_a_loaded_one() 
     assert!(!late.has_read_fonts() && loaded.has_read_fonts());
     assert_eq!(late.measure("Volume", false, 11), loaded.measure("Volume", false, 11));
     assert!(late.has_read_fonts());
-    assert_eq!(late.has_shell_dlg(), loaded.has_shell_dlg());
+    assert_eq!(late.faces().shell_dlg.is_some(), loaded.faces().shell_dlg.is_some());
     for made in [TextRenderer::deferred(&cfg), TextRenderer::load(&cfg)] {
         assert_eq!(
             made.for_output(2).measure("Volume", true, 22),

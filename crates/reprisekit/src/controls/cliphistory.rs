@@ -112,10 +112,6 @@ impl ClipHistory {
         self.edit.settle_pick()
     }
 
-    pub fn rows(&self) -> &[Row] {
-        &self.rows
-    }
-
     pub fn selected(&self) -> Option<u64> {
         let i = *self.shown.get(self.list.selected?)?;
         Some(self.rows[i].id)
@@ -528,7 +524,7 @@ mod tests {
         assert_eq!(m.key(DEL), Event::Remove(102));
         assert_eq!(m.selected(), Some(100));
         assert_eq!(m.key(DEL), Event::Remove(100));
-        assert!(m.rows().is_empty());
+        assert!(m.rows.is_empty());
         typed(&mut m, "xy");
         m.key(Key::Char(EditKey::Home { select: false }));
         assert_eq!(m.key(DEL), Event::None);
@@ -545,7 +541,7 @@ mod tests {
         m.key(Key::Char(EditKey::SelectAll));
         assert_eq!(m.key(CUT), Event::None);
         assert_eq!(m.edit().text(), "", "the cut takes the filter");
-        assert_eq!(m.rows().len(), 2);
+        assert_eq!(m.rows.len(), 2);
     }
 
     #[test]

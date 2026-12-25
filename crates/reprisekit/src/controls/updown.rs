@@ -518,7 +518,7 @@ mod tests {
             vec![crate::controls::form::Form::new(Vec::new())],
             (398, 317),
         );
-        let page = sheet.frame().1;
+        let page = sheet.layout(&text, 11).page;
         let mut ud = UpDown::new(2026, 1970, 2099).with_buddy();
         ud.enabled = false;
         let l = layout_for(

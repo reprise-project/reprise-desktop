@@ -254,10 +254,6 @@ impl BrowseFolder {
         }
     }
 
-    pub fn size(&self) -> (i32, i32) {
-        self.size
-    }
-
     /// No smaller than [`MIN`].
     pub fn set_size(
         &mut self,
@@ -735,7 +731,7 @@ mod tests {
         assert_eq!(client(&cm), (636, 702));
         assert_eq!(min(&cm), (620, 524));
         d.set_size((100, 100), &t, 22, &cm);
-        assert_eq!(d.size(), min(&cm), "no smaller than the grown minimum");
+        assert_eq!(d.size, min(&cm), "no smaller than the grown minimum");
         d.set_size((636 + 40, 702), &t, 22, &cm);
         let lay = d.layout(&t, 22, &cm);
         assert_eq!(lay.accept, Rect::new(294 + 40, 634, 150, 46));
@@ -758,7 +754,7 @@ mod tests {
         assert_eq!(lay.cancel, Rect::new(388, 437, 75, 23), "Cancel");
         assert_eq!(lay.grip, Rect::new(462, 455, 16, 16), "grip");
         d.set_size((100, 100), &t, 11, &cm);
-        assert_eq!(d.size(), MIN, "no smaller than 310x262");
+        assert_eq!(d.size, MIN, "no smaller than 310x262");
         let lay = d.layout(&t, 11, &cm);
         assert_eq!(lay.tree.frame, Rect::new(17, 60, 278, 119), "tree at the least");
         assert_eq!(lay.hint.y, 198, "hint at the least");

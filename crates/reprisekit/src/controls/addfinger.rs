@@ -341,14 +341,6 @@ impl AddFinger {
         };
         self.fail(finger, r.text(Action::Add));
     }
-
-    /// The text shown above the bar, or the picker's.
-    pub fn shown_text(&self) -> String {
-        match self.form.item(TEXT).map(|i| &i.control) {
-            Some(form::Control::Lines(l)) => l.join(" "),
-            _ => String::new(),
-        }
-    }
 }
 
 #[cfg(test)]

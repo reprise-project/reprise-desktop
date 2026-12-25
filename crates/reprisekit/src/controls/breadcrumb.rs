@@ -284,14 +284,6 @@ impl Breadcrumb {
         was
     }
 
-    /// [`AddressBar::press_outside`] while editing; returns whether the press goes no further.
-    pub fn press_outside(&mut self, hit: Hit) -> bool {
-        match hit {
-            Hit::Edit(h) => self.edit.press_outside(h),
-            _ => self.edit.press_outside(addressbar::Hit::Nothing),
-        }
-    }
-
     /// Runs `f` on the edit and words its event as the breadcrumb's. Going to typed text
     /// returns to the crumbs, which show the place until the host's [`Breadcrumb::set_place`].
     fn edit_event(&mut self, f: impl FnOnce(&mut AddressBar) -> addressbar::Event) -> Event {

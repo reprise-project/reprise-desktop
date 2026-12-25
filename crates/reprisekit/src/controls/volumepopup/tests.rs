@@ -43,6 +43,10 @@ fn lay_with(vp: &VolumePopup, theme: &Theme, anchor: (i32, i32)) -> Layout {
     layout(vp, theme, &text, anchor, Edge::Bottom, Rect::new(0, 0, 1920, 1080))
 }
 
+fn dragging(vp: &VolumePopup) -> bool {
+    matches!(vp.ptr.held(), Some(Part::Thumb(_)))
+}
+
 fn lay(vp: &VolumePopup) -> Layout {
     lay_with(vp, &Theme::default(), (960, 1052))
 }
@@ -358,7 +362,7 @@ fn a_greyed_popup_takes_nothing() {
     let l = lay(&vp);
     let (x, y) = mid(col(&l, 0).track.thumb);
     assert_eq!(vp.press(&l, x, y), Event::None);
-    assert!(!vp.dragging());
+    assert!(!dragging(&vp));
     let (x, y) = mid(col(&l, 0).mute);
     assert_eq!(vp.press(&l, x, y), Event::None);
     assert_eq!(vp.release(), Event::None);
@@ -374,7 +378,7 @@ fn a_thumb_drag_follows_the_pointer_up_and_down() {
     let t = col(&l, 0).track.clone();
     let (x, y) = mid(t.thumb);
     assert_eq!(vp.press(&l, x, y), Event::Redraw);
-    assert!(vp.dragging());
+    assert!(dragging(&vp));
     assert_eq!(vp.motion(&l, x, t.ticks[14]), Event::Volume(Channel::Master, 14));
     assert_eq!(
         vp.motion(&l, x + 80, l.panel.y - 50),
@@ -384,7 +388,7 @@ fn a_thumb_drag_follows_the_pointer_up_and_down() {
     vp.sync(&l, &master(3, false, true));
     assert_eq!(vp.columns[0].volume.pos, STEPS - 1, "the held thumb stays put");
     vp.release();
-    assert!(!vp.dragging());
+    assert!(!dragging(&vp));
     vp.sync(&l, &master(3, false, true));
     assert_eq!(vp.columns[0].volume.pos, 3);
 }
@@ -467,13 +471,13 @@ fn a_press_on_a_stale_layout_takes_the_thumb_where_it_is_now() {
     let now = trackbar::at_position(&col(&l, 0).track, 13).thumb;
     let (x, y) = mid(now);
     assert_eq!(vp.press(&l, x, y), Event::Redraw, "held, not stepped");
-    assert!(vp.dragging());
+    assert!(dragging(&vp));
     assert_eq!(vp.columns[0].volume.pos, 13);
     vp.release();
     // Where the stale layout's thumb is, the channel below it steps.
     let (x, y) = mid(col(&l, 0).track.thumb);
     assert_eq!(vp.press(&l, x, y), Event::Volume(Channel::Master, 12));
-    assert!(!vp.dragging());
+    assert!(!dragging(&vp));
 }
 
 #[test]

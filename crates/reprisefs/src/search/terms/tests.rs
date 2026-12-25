@@ -17,8 +17,8 @@ fn day(y: i32, m: i32, d: i32) -> (i64, i64) {
 
 #[test]
 fn text_without_terms_is_the_name_as_typed() {
-    assert_eq!(parse("  my  report ").name, "my  report");
-    assert!(!parse("my report").narrows());
+    let t = parse("  my  report ");
+    assert_eq!(t, Terms { name: "my  report".into(), ..Terms::default() });
 }
 
 #[test]
@@ -27,8 +27,7 @@ fn terms_leave_the_other_words_as_the_name() {
     assert_eq!(t.name, "holiday beach");
     assert_eq!(t.kinds, [Kind::Picture]);
     assert_eq!(t.size, Some((MB + 1, u64::MAX)));
-    let only = parse("kind:folder");
-    assert_eq!((only.name.as_str(), only.narrows()), ("", true));
+    assert_eq!(parse("kind:folder"), Terms { kinds: vec![Kind::Folder], ..Terms::default() });
 }
 
 #[test]
@@ -52,8 +51,7 @@ fn an_unknown_key_or_value_stays_in_the_name() {
 
 #[test]
 fn a_key_with_no_value_yet_narrows_by_nothing() {
-    let t = parse("beach kind:");
-    assert_eq!((t.name.as_str(), t.narrows()), ("beach", false));
+    assert_eq!(parse("beach kind:"), Terms { name: "beach".into(), ..Terms::default() });
     assert_eq!(parse("size:").name, "");
 }
 

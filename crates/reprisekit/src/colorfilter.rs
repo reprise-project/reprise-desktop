@@ -25,17 +25,6 @@ reprisexdg::names! {
 }
 
 impl Filter {
-    pub fn label(self) -> String {
-        match self {
-            Filter::None => tr!("colorfilter-none"),
-            Filter::Grayscale => tr!("colorfilter-grayscale"),
-            Filter::Invert => tr!("colorfilter-inverted"),
-            Filter::Deuteranopia => tr!("colorfilter-deuteranopia"),
-            Filter::Protanopia => tr!("colorfilter-protanopia"),
-            Filter::Tritanopia => tr!("colorfilter-tritanopia"),
-        }
-    }
-
     pub fn takes_intensity(self) -> bool {
         matches!(self, Filter::Deuteranopia | Filter::Protanopia | Filter::Tritanopia)
     }

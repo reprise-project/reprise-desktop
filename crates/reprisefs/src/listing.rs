@@ -100,7 +100,7 @@ impl Item {
 /// MIME. A symlink whose target has not answered within [`LINK_WAIT`] lists as a link to a plain
 /// file, and the folder is due again through [`Relist`] once it answers.
 pub fn read_dir(dir: &Path, globs: &MimeDb) -> Vec<Item> {
-    read_dir_with(dir, globs, link_target_of, LINK_WAIT)
+    try_read_dir(dir, globs).unwrap_or_default()
 }
 
 /// [`read_dir`], or why `dir` itself could not be read (gone, denied, a mount that dropped).
@@ -200,26 +200,8 @@ fn relist(dirs: BTreeSet<PathBuf>) {
     }
 }
 
-/// [`read_dir`] with `follow` reading the symlinks' targets on a thread of their own.
-fn read_dir_with(
-    dir: &Path,
-    globs: &MimeDb,
-    follow: fn(&Path) -> Target,
-    wait: Duration,
-) -> Vec<Item> {
-    entries_with(dir, globs, follow, wait).into_iter().map(|(i, _)| i).collect()
-}
-
-/// Each item with whether its target answered: false for a symlink listed unfollowed.
-fn entries_with(
-    dir: &Path,
-    globs: &MimeDb,
-    follow: fn(&Path) -> Target,
-    wait: Duration,
-) -> Vec<(Item, bool)> {
-    try_entries_with(dir, globs, follow, wait).unwrap_or_default()
-}
-
+/// `follow` reads the symlinks' targets on a thread of their own. Each item comes with whether its
+/// target answered: false for a symlink listed unfollowed.
 fn try_entries_with(
     dir: &Path,
     globs: &MimeDb,
@@ -720,22 +702,11 @@ pub fn dialog_rows(
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
 ) -> std::io::Result<Vec<Row>> {
-    dialog_rows_with(dir, globs, hidden, keep, link_target_of, LINK_WAIT)
-}
-
-fn dialog_rows_with(
-    dir: &Path,
-    globs: &MimeDb,
-    hidden: bool,
-    keep: impl FnMut(&Item) -> bool,
-    follow: fn(&Path) -> Target,
-    wait: Duration,
-) -> std::io::Result<Vec<Row>> {
     if places::is_recent(dir) {
         let files = recent::RecentFiles::new().current(RECENT_LIMIT);
         return Ok(recent_rows(&files, globs, hidden, keep));
     }
-    Ok(rows(try_entries_with(dir, globs, follow, wait)?, hidden, keep))
+    Ok(rows(try_entries_with(dir, globs, link_target_of, LINK_WAIT)?, hidden, keep))
 }
 
 const RECENT_LIMIT: usize = 50;
@@ -1333,14 +1304,6 @@ mod tests {
     #[test]
     fn a_symlink_whose_target_never_answers_lists_as_a_broken_link() {
         use std::os::unix::ffi::OsStrExt;
-        // Opening a FIFO blocks until a writer comes, as a lookup on a stopped mount does.
-        fn follow(p: &Path) -> Target {
-            if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
-                let _ = std::fs::File::open(p);
-            }
-            target_of(p)
-        }
-        use std::os::unix::fs::FileTypeExt;
         let t = tempfile::tempdir().unwrap();
         let fifo = t.path().join("pipe");
         let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
@@ -1351,7 +1314,7 @@ mod tests {
         std::os::unix::fs::symlink("folder", t.path().join("a live")).unwrap();
         std::os::unix::fs::symlink("pipe", t.path().join("b dead.txt")).unwrap();
         let started = std::time::Instant::now();
-        let items = read_dir_with(t.path(), &MimeDb::empty(), follow, Duration::from_millis(200));
+        let items = listed(t.path(), waits_on_a_pipe, Duration::from_millis(200));
         assert!(started.elapsed() < Duration::from_secs(5));
         let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
         let live = by("a live");
@@ -1366,6 +1329,20 @@ mod tests {
         // Lets the blocked follow return.
         drop(std::fs::File::options().write(true).open(&fifo));
     }
+
+    fn waits_on_a_pipe(p: &Path) -> Target {
+        use std::os::unix::fs::FileTypeExt;
+        if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
+            let _ = std::fs::File::open(p);
+        }
+        target_of(p)
+    }
+
+    fn listed(dir: &Path, follow: fn(&Path) -> Target, wait: Duration) -> Vec<Item> {
+        let entries = try_entries_with(dir, &MimeDb::empty(), follow, wait).unwrap();
+        entries.into_iter().map(|(i, _)| i).collect()
+    }
+
     /// A folder in a temp dir holding `pipe`, a FIFO whose open blocks until a writer comes, as a
     /// lookup on a stopped mount does, and `folder`.
     fn dead_and_live() -> tempfile::TempDir {
@@ -1385,18 +1362,11 @@ mod tests {
 
     #[test]
     fn a_dead_link_sorted_before_a_live_one_leaves_the_live_one_followed() {
-        use std::os::unix::fs::FileTypeExt;
-        fn follow(p: &Path) -> Target {
-            if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
-                let _ = std::fs::File::open(p);
-            }
-            target_of(p)
-        }
         let t = dead_and_live();
         std::os::unix::fs::symlink("pipe", t.path().join("a dead")).unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("b live")).unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("c live")).unwrap();
-        let items = read_dir_with(t.path(), &MimeDb::empty(), follow, Duration::from_millis(200));
+        let items = listed(t.path(), waits_on_a_pipe, Duration::from_millis(200));
         let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
         assert!(!by("a dead").is_dir);
         assert!(by("b live").is_dir, "b live opens as a folder");
@@ -1421,8 +1391,7 @@ mod tests {
         std::os::unix::fs::symlink("pipe", t.path().join("a dead")).unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("b live")).unwrap();
         for n in 0..20 {
-            let items =
-                read_dir_with(t.path(), &MimeDb::empty(), follow, Duration::from_millis(100));
+            let items = listed(t.path(), follow, Duration::from_millis(100));
             let live = items.iter().find(|i| i.name == "b live").unwrap();
             assert!(live.is_dir, "b live opens as a folder in listing {n}");
         }
@@ -1432,13 +1401,6 @@ mod tests {
 
     #[test]
     fn a_folder_that_listed_a_dead_link_is_due_again_once_its_target_answers() {
-        use std::os::unix::fs::FileTypeExt;
-        fn follow(p: &Path) -> Target {
-            if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
-                let _ = std::fs::File::open(p);
-            }
-            target_of(p)
-        }
         let t = dead_and_live();
         std::os::unix::fs::symlink("pipe", t.path().join("a dead")).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1447,7 +1409,7 @@ mod tests {
         });
         let wait = Duration::from_millis(100);
         for _ in 0..2 {
-            let items = read_dir_with(t.path(), &MimeDb::empty(), follow, wait);
+            let items = listed(t.path(), waits_on_a_pipe, wait);
             let dead = items.iter().find(|i| i.name == "a dead").unwrap();
             assert!(!dead.is_dir, "the dead link lists unfollowed");
         }
@@ -1465,27 +1427,14 @@ mod tests {
 
     #[test]
     fn a_dialog_keeps_a_link_listed_unfollowed_that_its_filter_refuses() {
-        use std::os::unix::fs::FileTypeExt;
-        fn follow(p: &Path) -> Target {
-            if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
-                let _ = std::fs::File::open(p);
-            }
-            target_of(p)
-        }
         let t = dead_and_live();
         std::os::unix::fs::symlink("pipe", t.path().join("dead")).unwrap();
         std::os::unix::fs::symlink("gone", t.path().join("broken")).unwrap();
         std::fs::write(t.path().join("a.png"), "").unwrap();
         std::fs::write(t.path().join("b.txt"), "").unwrap();
-        let rows = dialog_rows_with(
-            t.path(),
-            &MimeDb::empty(),
-            false,
-            |i| i.is_dir || i.name.ends_with(".txt"),
-            follow,
-            Duration::from_millis(100),
-        )
-        .unwrap();
+        let wait = Duration::from_millis(100);
+        let entries = try_entries_with(t.path(), &MimeDb::empty(), waits_on_a_pipe, wait).unwrap();
+        let rows = rows(entries, false, |i| i.is_dir || i.name.ends_with(".txt"));
         let names: Vec<&str> = rows.iter().map(|r| r.item.name.as_str()).collect();
         assert_eq!(names, ["folder", "b.txt", "dead"]);
         unblock(&t.path().join("pipe"));

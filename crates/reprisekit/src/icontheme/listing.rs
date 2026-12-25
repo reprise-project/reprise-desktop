@@ -15,7 +15,6 @@ pub type ListingSizes = [Option<std::rc::Rc<Canvas>>; 4];
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListingIcons {
     by_name: HashMap<String, ListingSizes>,
-    device: i32,
     /// None is [`LISTING_PX`].
     px: Option<[i32; 4]>,
     /// The sizes theme icons are fetched at; None is all four. Icon files always hold all four.
@@ -27,11 +26,6 @@ pub struct ListingIcons {
 }
 
 impl ListingIcons {
-    /// For a host that draws device px at `scale` from a scale-1 cache.
-    pub fn device(scale: i32) -> ListingIcons {
-        ListingIcons { device: scale, ..ListingIcons::default() }
-    }
-
     /// `px` is [`LISTING_PX`] grown with the text.
     pub fn with_sizes(self, px: [i32; 4]) -> ListingIcons {
         let px = Some(px);
@@ -54,12 +48,12 @@ impl ListingIcons {
     /// A theme icon at the drawn sizes, an icon file at all four. With `own`, a name the theme
     /// lacks wears Reprise's own picture ([`standin`](crate::art::standin)).
     fn fetch(&mut self, cache: &mut IconCache, name: &str, own: bool) -> ListingSizes {
-        let (k, sizes, file) = (self.device.max(1), self.sizes(), name.starts_with('/'));
+        let (sizes, file) = (self.sizes(), name.starts_with('/'));
         let drawn = self.drawn;
         let own = own && !file;
         std::array::from_fn(|i| {
             (file || drawn.is_none_or(|d| d[i]))
-                .then(|| one(cache, self.unread, own, &mut self.waiting, name, sizes[i] * k))
+                .then(|| one(cache, self.unread, own, &mut self.waiting, name, sizes[i]))
                 .flatten()
         })
     }
@@ -79,7 +73,6 @@ impl ListingIcons {
             return Vec::new();
         }
         self.drawn = Some(wider);
-        let k = self.device.max(1);
         let sizes = self.sizes();
         let mut swaps = Vec::new();
         for (name, sizes_held) in &mut self.by_name {
@@ -89,7 +82,7 @@ impl ListingIcons {
             let mut new = sizes_held.clone();
             for i in (0..wider.len()).filter(|&i| wider[i] && !held[i]) {
                 let own = !name.starts_with('/');
-                new[i] = one(cache, self.unread, own, &mut self.waiting, name, sizes[i] * k);
+                new[i] = one(cache, self.unread, own, &mut self.waiting, name, sizes[i]);
             }
             swaps.push((std::mem::replace(sizes_held, new.clone()), new));
         }
@@ -124,13 +117,13 @@ impl ListingIcons {
         &mut self,
         cache: &mut IconCache,
     ) -> (Vec<(ListingSizes, ListingSizes)>, Vec<String>) {
-        let (k, sizes) = (self.device.max(1), self.sizes());
+        let sizes = self.sizes();
         let mut swaps = Vec::new();
         let mut files = Vec::new();
         let names: Vec<String> = self.by_name.keys().cloned().collect();
         for name in names {
             let new = if name.starts_with('/') {
-                let put = sizes.map(|px| cache.file_put(&name, px * k));
+                let put = sizes.map(|px| cache.file_put(&name, px));
                 if put.iter().any(Option::is_none) {
                     files.push(name);
                     continue;

@@ -208,10 +208,6 @@ impl Launcher {
         self.edit.settle_pick()
     }
 
-    pub fn selected(&self) -> usize {
-        self.list.selected.unwrap_or(0)
-    }
-
     fn lines(&self) -> Vec<Line> {
         let mut v = Vec::new();
         if self.calc.is_some() {
@@ -1410,7 +1406,7 @@ mod tests {
         l.set_rows(apps(&["Notepad", "Notion"]));
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 2..7);
-        assert_eq!(l.selected(), 0);
+        assert_eq!(l.list.selected, Some(0));
     }
 
     #[test]
@@ -1467,12 +1463,12 @@ mod tests {
         typed(&mut l, "no");
         l.set_rows(apps(&["Notepad", "Notion"]));
         assert_eq!(l.key(Key::Down), Event::None);
-        assert_eq!(l.selected(), 1);
+        assert_eq!(l.list.selected, Some(1));
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.key(Key::Down), Event::None);
-        assert_eq!(l.selected(), 1);
+        assert_eq!(l.list.selected, Some(1));
         assert_eq!(l.key(Key::Up), Event::None);
-        assert_eq!(l.selected(), 0);
+        assert_eq!(l.list.selected, Some(0));
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::App(0)));
     }
 
@@ -1527,9 +1523,9 @@ mod tests {
         assert_eq!(l.list.items.len(), MAX_ROWS);
         l.key(Key::Down);
         l.key(Key::Down);
-        assert_eq!(l.selected(), 2);
+        assert_eq!(l.list.selected, Some(2));
         l.set_rows(apps(&["App 1"]));
-        assert_eq!(l.selected(), 0);
+        assert_eq!(l.list.selected, Some(0));
         assert_eq!(l.list.items.len(), 1);
     }
 

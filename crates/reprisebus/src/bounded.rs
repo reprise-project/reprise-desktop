@@ -172,13 +172,6 @@ impl Value {
         }
     }
 
-    pub fn strs(&self) -> Option<&[String]> {
-        match self {
-            Value::Strs(s) => Some(s),
-            _ => None,
-        }
-    }
-
     pub fn dict(&self) -> Option<&Dict> {
         match self {
             Value::Dict(d) => Some(d),
@@ -355,10 +348,7 @@ mod tests {
         assert_eq!(d.get("t").and_then(Value::int), Some(i64::MAX));
         assert_eq!(d.get("d").and_then(Value::float), Some(0.5));
         assert_eq!(d.get("s").and_then(Value::str), Some("text"));
-        assert_eq!(
-            d.get("as").and_then(Value::strs),
-            Some(&["a".to_string(), "b".to_string()][..])
-        );
+        assert_eq!(d.get("as"), Some(&Value::Strs(vec!["a".into(), "b".into()])));
         let meta = d.get("meta").and_then(Value::dict).unwrap();
         assert_eq!(meta.get("xesam:title").and_then(Value::str), Some("Song"));
         assert_eq!(d.get("ay"), Some(&Value::Other));
@@ -379,7 +369,7 @@ mod tests {
             Some("x".repeat(MAX_STR - 1).as_str()),
             "cut before the char that crosses the cap"
         );
-        assert_eq!(d.get("many").and_then(Value::strs), Some(&many[..MAX_STRS]));
+        assert_eq!(d.get("many"), Some(&Value::Strs(many[..MAX_STRS].to_vec())));
 
         let mut entries: HashMap<String, Variant> =
             (0..MAX_ENTRIES + 5).map(|i| (format!("n{i}"), Variant::from(i as u32))).collect();

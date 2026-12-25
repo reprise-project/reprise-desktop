@@ -225,25 +225,25 @@ impl State {
         a.from = self.desktops.current;
     }
 
-    pub fn desktop_drag(&mut self, p: f64) -> bool {
+    pub fn desktop_drag(&mut self, p: f64) {
         use crate::desktops::Step;
         if self.desktop_locked() {
-            return false;
+            return;
         }
         let step = if p < 0.0 { Step::Prev } else { Step::Next };
         let target = self.desktops.step(step);
         if self.switch_anim.drag.is_none() {
             let Some(to) = target else {
-                return false;
+                return;
             };
             if !self.drag_begin(to) {
-                return false;
+                return;
             }
         }
         let e = match target {
             Some(to) => {
                 if self.switch_anim.drag.is_some_and(|(n, _)| n != to) && !self.drag_retarget(to) {
-                    return false;
+                    return;
                 }
                 p.abs().min(1.0)
             }
@@ -258,7 +258,6 @@ impl State {
         }
         a.forward = p >= 0.0;
         self.drag_place(e);
-        true
     }
 
     pub fn desktop_drag_end(&mut self, commit: bool) -> bool {

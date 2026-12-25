@@ -318,14 +318,12 @@ impl PopupMenu {
         row: usize,
         cx: &MenuCtx,
         by_keyboard: bool,
-    ) -> bool {
-        let Some(child) = self.child_level(tree, level, row, cx, by_keyboard) else {
-            return false;
-        };
-        self.pending = None;
-        self.levels.truncate(level + 1);
-        self.levels.push(child);
-        true
+    ) {
+        if let Some(child) = self.child_level(tree, level, row, cx, by_keyboard) {
+            self.pending = None;
+            self.levels.truncate(level + 1);
+            self.levels.push(child);
+        }
     }
 
     fn child_open_for(&self, level: usize, row: Option<usize>) -> bool {

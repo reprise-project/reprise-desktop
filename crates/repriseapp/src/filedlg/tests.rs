@@ -22,6 +22,13 @@ fn listed(
     listing(folders, id, r, icons, [true; 4], false, &specials).folder
 }
 
+impl Icons {
+    /// With the built-in tiles.
+    fn dialog(&self, fields: Fields) -> FileDlg {
+        self.dialog_with(fields, &dialog_places(&UserDirs::read(), &[], &[]))
+    }
+}
+
 fn host_in(t: &Path) -> Host {
     let mut h = Host::default();
     h.folder = Some(h.folders.id(t));
@@ -903,7 +910,7 @@ fn a_typed_pattern_lists_through_it() {
 fn place_icons_land_on_the_tiles_in_order() {
     let one = || Some(Canvas::new(1, 1));
     let icons = Icons { places: [one(), None, one(), None, one(), None], ..Icons::default() };
-    let places = icons.places();
+    let places = icons.places_for(&dialog_places(&UserDirs::read(), &[], &[]));
     let got: Vec<bool> = places.iter().map(|p| p.icon.is_some()).collect();
     assert_eq!(got, [true, false, true, false, true, false]);
 }
