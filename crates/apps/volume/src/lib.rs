@@ -15,7 +15,6 @@ mod view;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -125,8 +124,6 @@ struct Volume {
     advanced: Option<Form>,
     about: AboutBox,
     app_icon: Option<Canvas>,
-    dialog_text: Rc<TextRenderer>,
-    dialog_px: u32,
     /// The forms theme at the last event, which `children` sizes the dialogs with.
     forms: Theme,
     waker: Option<repriseapp::Waker>,
@@ -185,8 +182,6 @@ impl Volume {
             advanced: None,
             about: AboutBox::default(),
             app_icon: None,
-            dialog_text: repriseapp::start_text(),
-            dialog_px: repriseapp::start_px(),
             forms: Theme::default(),
             waker: None,
             refused,
@@ -731,13 +726,6 @@ impl Volume {
         }
     }
 
-    /// The about box's theme: the forms theme with its font at `dialog_px` grown.
-    fn about_theme(&self, forms: &Theme) -> Theme {
-        let mut t = forms.clone();
-        t.fonts.size_px = t.text.px(self.dialog_px);
-        t
-    }
-
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let p = ctx.theme.paint();
         c.fill_rect(c.bounds(), p.cs.button_face);
@@ -805,10 +793,7 @@ impl Volume {
         match win {
             PROPS_WIN => self.props_event(ev, ctx),
             ADVANCED_WIN => self.advanced_event(ev, ctx),
-            ABOUT => {
-                let theme = self.about_theme(&self.forms);
-                self.about.event(&ev, &self.dialog_text, &theme)
-            }
+            ABOUT => self.about.event(&ev, &ctx.text, &self.forms),
             _ => match ev {
                 Event::Key(k) => self.key(k, ctx),
                 Event::KeyUp(k) => self.key_up(k, ctx),
@@ -890,7 +875,6 @@ impl App for Volume {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dialog_text = ctx.text.clone();
         if self.app_icon.is_none() {
             self.app_icon = ctx.icons.get(ICON, 32);
         }
@@ -900,7 +884,6 @@ impl App for Volume {
             self.mixer.speaker = ctx.icons.get(SPEAKER, speaker_px);
         }
         self.forms = ctx.forms();
-        self.dialog_px = ctx.base_px();
         if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
             self.suspended = *on;
         }
@@ -926,7 +909,6 @@ impl App for Volume {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = ctx.text.clone();
         let forms = ctx.forms();
         match win {
             PROPS_WIN => {
@@ -940,8 +922,7 @@ impl App for Volume {
                 }
             }
             ABOUT => {
-                let theme = self.about_theme(&forms);
-                self.about.draw(c, &theme, &self.dialog_text);
+                self.about.draw(c, &forms, &ctx.text);
             }
             _ => self.draw_main(c, ctx),
         }
@@ -999,8 +980,7 @@ impl repriseapp::Extended for Volume {
                 }
             }
             ABOUT => {
-                let theme = self.about_theme(&forms);
-                self.about.access(tree, &self.dialog_text, &theme);
+                self.about.access(tree, &ctx.text, &forms);
             }
             _ => {
                 let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);

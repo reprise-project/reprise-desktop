@@ -202,8 +202,6 @@ struct Notepad {
     menu_files: MenuFiles,
     /// Kept here because `children(&self)` has no `Ctx`.
     dialog_text: Rc<TextRenderer>,
-    /// At 100%; file dialogs stay at it.
-    dialog_px: u32,
     /// The dialog font at the text size: Find, Replace, Go To, About and the message boxes size
     /// their windows with it.
     forms: Theme,
@@ -333,7 +331,6 @@ impl Notepad {
             recent: Recent::at(DESKTOP, None),
             menu_files: MenuFiles::new(menu::row::RECENT),
             dialog_text: repriseapp::start_text(),
-            dialog_px: repriseapp::start_px(),
             forms: Theme::default(),
             open: None,
             saveas: None,
@@ -369,8 +366,6 @@ impl Notepad {
 
     fn follow(&mut self, ctx: &Ctx) {
         self.forms = ctx.forms();
-        self.dialog_px = ctx.base_px();
-        self.forms.fonts.size_px = self.forms.text.px(self.dialog_px);
         self.metrics.follow_look(&ctx.theme.controls());
         let px = reprisekit::theme::text_px(fontdlg::px(self.settings.size), ctx.text_size);
         let px = ((px * self.zoom + 50) / 100).max(1);
