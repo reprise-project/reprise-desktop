@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use reprise_decode_protocol::client::{self, NoPicture, SLACK};
-use reprise_decode_protocol::{Format, Limits, PROGRAM, Request};
+use reprise_decode_protocol::{Format, PROGRAM, Request};
 
 use image::metadata::Orientation;
 use reprisefs::pictures::{self, quarter_turned};
@@ -431,11 +431,10 @@ impl Helper {
             Some(p) => p.clone(),
             None => repriseconfine::helper::find(PROGRAM).map_err(NoPicture::Broken)?,
         };
-        let limits = Limits { file: self.budget, pixels: self.budget, deadline: wanted.deadline };
-        let request = Request { format, len };
+        let request = Request { format, len, pixels: self.budget, deadline: wanted.deadline };
         let input = head.as_slice().chain(file);
         let kill_after = wanted.deadline + SLACK;
-        let p = client::decode(&program, request, input, limits, kill_after, wanted.stop)?;
+        let p = client::decode(&program, request, input, kill_after, wanted.stop)?;
         let (w, h) = (p.width, p.height);
         self.fits(w, h)?;
         Ok(Decoded { w, h, full: (w, h), n: 4, bytes: p.into_rgba() })
@@ -1011,7 +1010,6 @@ mod tests {
         assert!(why.why().starts_with("cannot start"), "{why:?}");
         for (body, said) in [
             ("printf '\\002cut short'", "cut short"),
-            ("printf '\\003another version'", "another version"),
             ("echo bad >&2; exit 1", "without a reply"),
             ("kill -SYS $$", "seccomp"),
             ("printf '\\001'", "past 1048576 bytes of pixels"),
