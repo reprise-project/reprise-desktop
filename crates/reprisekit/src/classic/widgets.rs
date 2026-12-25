@@ -894,7 +894,6 @@ pub fn draw_tab(
     r: Rect,
     label: &str,
     open: bool,
-    enabled: bool,
     page: Rect,
     px: u32,
 ) {
@@ -910,12 +909,7 @@ pub fn draw_tab(
         c.fill_rect(Rect::new(r.x + s, page.y, r.width - 3 * s, s), cs.button_face);
     }
     let lr = tab_label_rect(r, open, s);
-    if enabled {
-        text.draw(c, lr, label, false, cs.button_text, Align::Center, px);
-    } else {
-        let label = crate::text::escape_mnemonic(label);
-        draw_disabled_label(c, text, p, lr, &label, Align::Center, px);
-    }
+    text.draw(c, lr, label, false, cs.button_text, Align::Center, px);
 }
 
 /// The band a tab's label is centred in.

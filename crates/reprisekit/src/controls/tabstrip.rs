@@ -385,11 +385,11 @@ pub fn draw(
         let (r, label) = (&tabs[i], &strip.labels[i]);
         if i != strip.open {
             let hot = strip.hot == Some(i);
-            draw_tab(c, text, p, r.scaled(s), label, false, hot, true, page.scaled(s), px);
+            draw_tab(c, text, p, r.scaled(s), label, false, hot, page.scaled(s), px);
         }
     }
     if let (Some(r), Some(label)) = (tabs.get(strip.open), strip.labels.get(strip.open)) {
-        draw_tab(c, text, p, r.scaled(s), label, true, false, true, page.scaled(s), px);
+        draw_tab(c, text, p, r.scaled(s), label, true, false, page.scaled(s), px);
         if strip.focused && cues {
             draw_tab_focus(c, p, focus_ring(*r).scaled(s));
         }

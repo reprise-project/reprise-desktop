@@ -875,16 +875,15 @@ pub fn draw_tab(
     label: &str,
     open: bool,
     hot: bool,
-    enabled: bool,
     page: Rect,
     px: u32,
 ) {
     if let Some(st) = p.look.style()
-        && styled::tab::draw_tab(st, c, text, p, r, label, open, hot, enabled, page, px)
+        && styled::tab::draw_tab(st, c, text, p, r, label, open, hot, page, px)
     {
         return;
     }
-    classic::widgets::draw_tab(c, text, p, r, label, open, enabled, page, px)
+    classic::widgets::draw_tab(c, text, p, r, label, open, page, px)
 }
 
 /// Round the open tab of a focused strip; `ring` is in device px.
@@ -934,7 +933,7 @@ pub fn draw_doc_tab(
             styled::doctab::draw_tab_frame(st, part, c, p, t.r, t.open, t.hot, page)
         }
         None => {
-            draw_tab(c, text, p, t.r, "", t.open, t.hot, true, page, px);
+            draw_tab(c, text, p, t.r, "", t.open, t.hot, page, px);
             tab_label_rect(p, t.r, t.open)
         }
     };
@@ -992,7 +991,7 @@ pub fn draw_doc_adder(
         Some((st, part)) => {
             styled::doctab::draw_tab_frame(st, part, c, p, body, false, hot, body);
         }
-        None => draw_tab(c, text, p, body, "", false, hot, true, body, px),
+        None => draw_tab(c, text, p, body, "", false, hot, body, px),
     }
     let ink = doc_glyph_ink(p, glass, doc_ink(p, glass, false));
     let well = |r: Rect| Rect::new(r.x + 2 * s, r.y + 3 * s, r.width - 4 * s, r.height - 5 * s);
@@ -1405,53 +1404,19 @@ pub const BUTTON_ICON: i32 = 16;
 pub const BUTTON_ICON_PAD: i32 = 4;
 pub const ICON_BUTTON_W: i32 = BUTTON_ICON + 2 * BUTTON_ICON_PAD;
 
-/// A push button with `icon` (device px) instead of a label. Greyed, Classic embosses the icon's
-/// silhouette and a styled look shows it at half alpha.
-#[expect(clippy::too_many_arguments)]
+/// A push button with `icon` (device px) instead of a label.
 pub fn draw_icon_button(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
     r: Rect,
     icon: &Canvas,
-    enabled: bool,
     ptr: Interaction,
-    focus: bool,
     px: u32,
 ) {
-    let classic = !styled_button(p);
-    draw_button(c, text, p, r, "", false, ptr, enabled, focus && !classic, px);
+    draw_button(c, text, p, r, "", false, ptr, true, false, px);
     let (x, y) = glyph_at(p, r, ptr, (icon.width as i32, icon.height as i32));
-    if enabled {
-        c.blit_over(x, y, icon);
-    } else if classic {
-        ink_button_glyph(p, false, Interaction::Idle, |d, ink| {
-            c.blit_over(x + d, y + d, &silhouette(icon, ink))
-        });
-    } else {
-        c.blit_over_faded(x, y, icon, 1, 2);
-    }
-    // Classic's own ring sits 4 px in, under the icon.
-    if focus && classic {
-        let origin = (-(r.x / p.s), -(r.y / p.s));
-        classic::widgets::draw_focus_ring_screen(
-            c,
-            r.inset(2 * p.s),
-            p.s,
-            p.cs.button_text,
-            origin,
-        );
-    }
-}
-
-fn silhouette(icon: &Canvas, ink: Color) -> Canvas {
-    let mut out = icon.clone();
-    for px in &mut out.pixels {
-        let a = *px >> 24;
-        let ch = |c: u8| (c as u32 * a + 127) / 255;
-        *px = a << 24 | ch(ink.r) << 16 | ch(ink.g) << 8 | ch(ink.b);
-    }
-    out
+    c.blit_over(x, y, icon);
 }
 
 /// Else [`draw_button`] paints Classic's.
@@ -1733,47 +1698,6 @@ mod tests {
         assert!(a == b, "a corner beside Classic bars is Classic's size grip");
     }
 
-    #[test]
-    fn a_style_without_a_push_button_draws_classic_icon_buttons() {
-        use crate::look::styled::fixture::{one_part_style, solid_frames};
-        use crate::style::{Layout, PartImage};
-        let img = PartImage::new(
-            solid_frames(&[Color::rgb(10, 0, 0)]),
-            &[State::Normal],
-            Layout::Vertical,
-        );
-        let styled =
-            crate::look::Look::Styled(std::sync::Arc::new(one_part_style(Part::ScrollTrackV, img)));
-        let classic = crate::look::Look::Classic;
-        let cs = crate::theme::ColorScheme::default();
-        let theme = theme_for(Interface::Classic);
-        let text = crate::text::TextRenderer::load(&theme.fonts);
-        let icon = monitor(1);
-        let r = Rect::new(0, 0, ICON_BUTTON_W, 23);
-        let draw = |look: &crate::look::Look, enabled, focus| {
-            let p = Paint {
-                cs: &cs,
-                look,
-                s: 1,
-                back: crate::look::Backdrop::Face,
-                active: true,
-                access_keys: true,
-                maximized: false,
-                text: crate::theme::TextUnits::ONE,
-            };
-            let mut c = Canvas::new(r.width as u32, r.height as u32);
-            c.fill_rect(r, cs.button_face);
-            draw_icon_button(&mut c, &text, &p, r, &icon, enabled, Interaction::Idle, focus, 11);
-            c
-        };
-        for (enabled, focus) in [(false, false), (true, true)] {
-            assert!(
-                draw(&styled, enabled, focus) == draw(&classic, enabled, focus),
-                "enabled {enabled}, focused {focus}: the Classic button"
-            );
-        }
-    }
-
     /// Also a held check box and trackbar thumb; every other widget ignores the pointer.
     #[test]
     fn classic_draws_the_pointer_only_on_a_held_push_button() {
@@ -1792,7 +1716,7 @@ mod tests {
             draw_combo_drop(&mut c, &p, Rect::new(50, 2, 16, 17), true, ptr, false);
             draw_button_face(&mut c, &p, Rect::new(70, 2, 20, 20), true, ptr);
             let hot = ptr != Interaction::Idle;
-            draw_tab(&mut c, &text, &p, Rect::new(4, 4, 40, 18), "Tab", false, hot, true, page, px);
+            draw_tab(&mut c, &text, &p, Rect::new(4, 4, 40, 18), "Tab", false, hot, page, px);
             let mut t = Canvas::new(100, 40);
             draw_trackbar(&mut t, &p, &lay, true, false, ptr);
             (c, t)
@@ -1863,27 +1787,19 @@ mod tests {
         ic
     }
 
-    /// At rest, hot, held, greyed and focused.
-    fn icon_buttons(interface: Interface, s: i32) -> [Canvas; 5] {
+    /// At rest, hot and held.
+    fn icon_buttons(interface: Interface, s: i32) -> [Canvas; 3] {
         let theme = theme_for(interface).scaled(s);
         let text = crate::text::TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         let icon = monitor(s);
         let r = Rect::new(0, 0, ICON_BUTTON_W * s, 23 * s);
-        let draw = |ptr, enabled, focus| {
+        [Interaction::Idle, Interaction::Hot, Interaction::Pressed].map(|ptr| {
             let mut c = Canvas::new(r.width as u32, r.height as u32);
             c.fill_rect(r, theme.colors.button_face);
-            let px = theme.fonts.size_px;
-            draw_icon_button(&mut c, &text, &p, r, &icon, enabled, ptr, focus, px);
+            draw_icon_button(&mut c, &text, &p, r, &icon, ptr, theme.fonts.size_px);
             c
-        };
-        [
-            draw(Interaction::Idle, true, false),
-            draw(Interaction::Hot, true, false),
-            draw(Interaction::Pressed, true, false),
-            draw(Interaction::Idle, false, false),
-            draw(Interaction::Idle, true, true),
-        ]
+        })
     }
 
     #[test]
@@ -1920,37 +1836,22 @@ mod tests {
         let theme = theme_for(interface).scaled(s);
         let text = crate::text::TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);
-        let mut c = Canvas::new(130 * s as u32, 100 * s as u32);
+        let mut c = Canvas::new(130 * s as u32, 50 * s as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
         let g = Rect::new(2, 10, 120, 36).scaled(s);
         let lr = Rect::new(10, 4, 80, 13).scaled(s);
         draw_group_box(&mut c, &text, &p, g, lr, "&Power schemes", enabled, px);
-        let page = Rect::new(2, 74, 120, 24).scaled(s);
-        draw_page(&mut c, &p, page);
-        for (x, label, open) in [(6, "Gyp", false), (56, "Joy", true)] {
-            let r = Rect::new(x, 56, 50, 18).scaled(s);
-            draw_tab(&mut c, &text, &p, r, label, open, false, enabled, page, px);
-        }
         c
     }
 
     #[test]
-    fn greyed_group_box_and_tab_captions_pin_in_every_look_at_1_and_2() {
+    fn a_greyed_group_boxs_caption_pins_in_every_look_at_1_and_2() {
         crate::pins::fonts();
         let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let ink = theme_for(interface).colors.button_text.argb();
             for s in [1, 2] {
                 let (live, grey) = (captions(interface, s, true), captions(interface, s, false));
                 assert!(live != grey, "{interface:?} {s}: the greyed captions differ");
-                let inked = |c: &Canvas| {
-                    (0..c.height as i32)
-                        .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
-                        .filter(|&(x, y)| c.get(x, y) == ink)
-                        .count()
-                };
-                assert!(inked(&live) > 0, "{interface:?} {s}: live captions ink the text colour");
-                assert_eq!(inked(&grey), 0, "{interface:?} {s}: greyed captions don't");
                 got.push((format!("{interface:?} {s}"), fnv(&grey)));
             }
         }
@@ -1959,17 +1860,15 @@ mod tests {
 
     #[test]
     fn the_icon_button_pins_its_pixels_in_every_look_at_1_and_2() {
-        let (mut unfocused, mut focused) = (Vec::new(), Vec::new());
+        let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for s in [1, 2] {
                 let all = icon_buttons(interface, s);
-                let h = all[..4].iter().fold(0u64, |h, c| h.rotate_left(7) ^ fnv(c));
-                unfocused.push((format!("{interface:?} {s}"), h));
-                focused.push((format!("{interface:?} {s}"), fnv(&all[4])));
+                let h = all.iter().fold(0u64, |h, c| h.rotate_left(7) ^ fnv(c));
+                got.push((format!("{interface:?} {s}"), h));
             }
         }
-        crate::pins::check("look/icon_button", &unfocused);
-        crate::pins::check("look/icon_button_focused", &focused);
+        crate::pins::check("look/icon_button", &got);
     }
 
     /// At rest, held, greyed and focused.

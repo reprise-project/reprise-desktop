@@ -601,30 +601,8 @@ mod tests {
         let mut c = filled(130, 60, s, FACE);
         let page = Rect::new(0, 20, 120, 35);
         draw_page(&mut c, &p, page);
-        draw_tab(
-            &mut c,
-            &text,
-            &p,
-            Rect::new(54, 2, 50, 18),
-            "",
-            false,
-            hot == Some(1),
-            true,
-            page,
-            px,
-        );
-        draw_tab(
-            &mut c,
-            &text,
-            &p,
-            Rect::new(0, 0, 56, 20),
-            "",
-            true,
-            hot == Some(0),
-            true,
-            page,
-            px,
-        );
+        draw_tab(&mut c, &text, &p, Rect::new(54, 2, 50, 18), "", false, hot == Some(1), page, px);
+        draw_tab(&mut c, &text, &p, Rect::new(0, 0, 56, 20), "", true, hot == Some(0), page, px);
         c
     }
 

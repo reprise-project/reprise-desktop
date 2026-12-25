@@ -74,7 +74,7 @@ fn a_grown_tab_label_keeps_its_descenders() {
     let page = Rect::new(0, tab_h + 4, 120, 30);
     for (open, r) in [(false, Rect::new(4, 4, 80, tab_h)), (true, Rect::new(2, 2, 84, tab_h + 2))] {
         let mut c = Canvas::new(120, 80);
-        draw_tab(&mut c, &text, &p, r, "gyp", open, true, page, px);
+        draw_tab(&mut c, &text, &p, r, "gyp", open, page, px);
         assert_eq!(ink_rows(&c), want, "open {open}: every row of the label shows");
     }
 }
