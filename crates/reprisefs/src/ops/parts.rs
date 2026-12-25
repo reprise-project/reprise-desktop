@@ -10,6 +10,7 @@
 //! Only a folder's nightly copy goes by the name alone, a day later ([`clear_old`]).
 
 use crate::undo::FileId;
+use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -128,14 +129,14 @@ static STAGES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Lets copies take what lies in the folder `part` by a rename ([`Dest::takes`]).
 pub(super) fn staging(part: &Part) {
-    let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stages = lock(&STAGES);
     stages.retain(|s| s.exists());
     stages.extend(part.path.canonicalize());
 }
 
 /// Whether `path` lies in a folder of [`staging`].
 fn staged(path: &Path) -> bool {
-    let stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+    let stages = lock(&STAGES);
     if stages.is_empty() {
         return false;
     }
@@ -329,7 +330,7 @@ impl Part {
     fn keep(mut self) {
         let share = |dir: &std::fs::File| super::fileio::on_gvfs(dir);
         if self.at.as_ref().is_some_and(|(dir, _)| share(dir)) {
-            let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+            let mut kept = lock(&KEPT);
             kept.push(self);
         } else {
             self.record = None;
@@ -339,7 +340,7 @@ impl Part {
 
 /// Removes what [`KEPT`] holds of `folder`, now that a put into it reached it.
 fn clear_kept(folder: &Path) {
-    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = lock(&KEPT);
     let here = kept.extract_if(.., |p| p.shown.parent() == Some(folder));
     let here: Vec<Part> = here.collect();
     drop(kept);
@@ -490,7 +491,7 @@ pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
 /// loss can leave a part that stays.
 pub(super) fn sweep(dir: &Path) {
     static SWEPT: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
-    let swept = || SWEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let swept = || lock(&SWEPT);
     LEFT.with_borrow_mut(|left| {
         if let Some(left) = left {
             left.retain(Part::stays);

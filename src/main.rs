@@ -232,7 +232,6 @@ mod magnifier;
 mod mapfocus;
 mod migrate;
 mod mirror;
-mod mutex;
 mod osdview;
 mod output;
 mod outputlayouts;

@@ -1,10 +1,10 @@
 use super::Face;
 use super::{LoadedFace, TextRenderer};
 use crate::fontcache::{FontBytes, Stamp, Unread, package_owned};
-use crate::mutex::lock;
 use crate::theme::FontConfig;
 use fontdb::{Database, Family, Query, Weight};
 use freetype::Library;
+use reprisexdg::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};

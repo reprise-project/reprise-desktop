@@ -3330,7 +3330,7 @@ fn map_consent_over(
         let child = hs.state.win(t.id).expect("prompt").wl_surface().clone();
         smithay::wayland::compositor::with_states(&child, |states| {
             let data = states.data_map.get::<XdgToplevelSurfaceData>();
-            crate::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
+            reprisebus::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
         });
         hs.state.on_parent_changed(t.id);
     })
@@ -3404,7 +3404,7 @@ fn a_file_dialog_keeps_the_keyboard_from_a_consent_prompt_of_the_same_app() {
     let child = h.state.win(chooser.id).unwrap().wl_surface().clone();
     smithay::wayland::compositor::with_states(&child, |states| {
         let data = states.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>();
-        crate::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
+        reprisebus::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
     });
     h.state.on_parent_changed(chooser.id);
     let mut p2 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);

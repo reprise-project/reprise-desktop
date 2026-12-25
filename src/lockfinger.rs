@@ -37,7 +37,7 @@ thread_local! {
 
 #[cfg(not(test))]
 fn ending<R>(f: impl FnOnce(&mut Ending) -> R) -> R {
-    f(&mut crate::mutex::lock(&ENDING))
+    f(&mut reprisebus::mutex::lock(&ENDING))
 }
 
 #[cfg(test)]

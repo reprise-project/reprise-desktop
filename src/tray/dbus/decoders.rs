@@ -1,4 +1,4 @@
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};

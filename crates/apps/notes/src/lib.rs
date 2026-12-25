@@ -10,6 +10,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{App, Caption, Child, Ctx, Event, Extended, MAIN, Reply, WinId};
 use reprisebus::instance::{self, Claim};
+use reprisebus::mutex::lock;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::editmenu;
 use reprisekit::controls::hosted::Hosted;
@@ -29,7 +30,7 @@ use reprisexdg::worker::Worker;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use store::{Autosave, Saved};
 
@@ -93,7 +94,7 @@ struct NoteShown {
 }
 
 fn is_kept(kept_ids: &Mutex<HashSet<String>>, id: &str) -> bool {
-    (kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).contains(id)
+    lock(kept_ids).contains(id)
 }
 
 impl Note {
@@ -211,10 +212,6 @@ impl Notes {
         }
     }
 
-    fn late(&self) -> std::sync::MutexGuard<'_, Late> {
-        self.late.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Past [`HOME_WAIT`] the kept notes come through [`Notes::take_late`].
     fn load(&mut self) {
         let Some(dir) = self.dir.clone() else {
@@ -222,11 +219,11 @@ impl Notes {
         };
         let late = self.late.clone();
         let land = move |saved| {
-            late.lock().unwrap_or_else(PoisonError::into_inner).loaded = Some(saved);
+            lock(&late).loaded = Some(saved);
         };
         let kept_ids = self.kept_ids.clone();
         let read = move || {
-            *kept_ids.lock().unwrap_or_else(PoisonError::into_inner) = store::ids(&dir);
+            *lock(&kept_ids) = store::ids(&dir);
             store::load(&dir)
         };
         match (self.home).ask_or_leave("load", HOME_WAIT, read, land) {
@@ -241,7 +238,7 @@ impl Notes {
     /// With no notes, a login start ends. A note made before the read whose id a note file has (the
     /// clock stepped back) takes a fresh id and is written under it.
     fn loaded(&mut self, saved: Vec<Saved>) -> Reply {
-        let mut kept = (self.kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).clone();
+        let mut kept = lock(&self.kept_ids).clone();
         kept.extend(saved.iter().map(|s| s.id.clone()));
         let clashing: Vec<WinId> =
             (self.notes.iter()).filter(|n| kept.contains(&n.id)).map(|n| n.win).collect();
@@ -265,7 +262,7 @@ impl Notes {
     /// Takes what landed past the loop's wait.
     fn take_late(&mut self) -> Reply {
         let (loaded, written) = {
-            let mut late = self.late();
+            let mut late = lock(&self.late);
             (late.loaded.take(), std::mem::take(&mut late.written))
         };
         let mut reply = Reply::none();
@@ -374,7 +371,7 @@ impl Notes {
             let Some(written) = written else {
                 return;
             };
-            let mut late = late.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut late = lock(&late);
             late.written.push((landed, written.map_err(|e| e.to_string())));
         };
         let key = format!("note-{id}");
@@ -509,7 +506,7 @@ impl Notes {
             return Reply::redraw_all();
         }
         // In this order: a write that failed since the last wake is told once `home` is idle.
-        if self.home.idle() && self.late().written.is_empty() {
+        if self.home.idle() && lock(&self.late).written.is_empty() {
             return Reply { quit: true, ..Reply::none() };
         }
         log::warn!("the notes folder does not answer; Notes ends once its notes are written");
@@ -716,7 +713,7 @@ impl App for Notes {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         let _ = self.home_wake.set(waker.clone());
-        let landed = self.late().loaded.is_some();
+        let landed = lock(&self.late).loaded.is_some();
         if landed {
             waker.wake();
         }

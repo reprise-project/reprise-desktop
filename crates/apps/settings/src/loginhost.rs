@@ -4,6 +4,7 @@
 use crate::registry::{self, Page};
 use crate::{SettingsApp, pages, take};
 use repriseapp::heads::Head;
+use reprisebus::mutex::lock;
 use reprisefs::pkexec;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -17,7 +18,7 @@ use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The helper that replaces `MACHINE_CONFIG` with the TOML on its stdin, as root.
@@ -124,15 +125,11 @@ impl Withdraw {
     /// pkexec keeps the user's real uid until polkit lets it in, so the kill lands while the prompt
     /// is up; later the save lands.
     pub(crate) fn stop(&self) {
-        let mut p = self.lock();
+        let mut p = lock(&self.0);
         p.stopped = true;
         if let Some(c) = p.child.as_mut() {
             let _ = c.kill();
         }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Pkexec> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -195,7 +192,7 @@ pub(crate) fn run_helper(
         return Err(io::Error::new(io::ErrorKind::NotFound, why));
     }
     let (stdin, stderr) = {
-        let mut p = withdraw.lock();
+        let mut p = lock(&withdraw.0);
         if p.stopped {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -213,7 +210,7 @@ pub(crate) fn run_helper(
     };
     let wrote = stdin.map(|mut s| s.write_all(input));
     let status = loop {
-        let mut held = withdraw.lock();
+        let mut held = lock(&withdraw.0);
         if let Some(status) = held.child.as_mut().map(Child::try_wait).transpose()?.flatten() {
             held.child.take();
             break status;

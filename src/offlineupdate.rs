@@ -8,6 +8,7 @@
 //! is going down by then; a trigger another program made is taken back only when the user unticks a
 //! box that showed.
 
+use reprisebus::mutex::lock;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -159,10 +160,6 @@ fn known(state: &mut State, status: Option<Status>) {
 pub struct Made(Arc<Mutex<Option<u64>>>);
 
 impl Made {
-    fn lock(&self) -> MutexGuard<'_, Option<u64>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// Blocking. Leaves attempt `but`'s own trigger.
     pub fn take_back(&self, bus: &dyn Bus, but: Option<u64>) -> Left {
         let (mut held, down) = lock_down(self, bus, |id| Some(id) != but);
@@ -182,17 +179,17 @@ impl Made {
 
     #[cfg(test)]
     pub(crate) fn by(&self) -> Option<u64> {
-        *self.lock()
+        *lock(&self.0)
     }
 
     #[cfg(test)]
     pub(crate) fn set(&self, by: Option<u64>) {
-        *self.lock() = by;
+        *lock(&self.0) = by;
     }
 
     #[cfg(test)]
     pub(crate) fn locked(&self) -> MutexGuard<'_, Option<u64>> {
-        self.lock()
+        lock(&self.0)
     }
 }
 
@@ -204,9 +201,9 @@ fn lock_down<'a>(
     bus: &dyn Bus,
     of: impl Fn(u64) -> bool,
 ) -> (MutexGuard<'a, Option<u64>>, bool) {
-    let read = made.lock().is_some_and(&of);
+    let read = lock(&made.0).is_some_and(&of);
     let down = read && bus.shutting_down();
-    let held = made.lock();
+    let held = lock(&made.0);
     let down = match held.is_some_and(&of) && !read {
         true => bus.shutting_down(),
         false => down,
@@ -382,7 +379,7 @@ fn install<F>(
     }
     match power() {
         None => {
-            made.lock().take_if(|n| *n == id);
+            lock(&made.0).take_if(|n| *n == id);
             Ok(None)
         }
         Some(failed) if take_own(made, bus, id) => Ok(Some(failed)),

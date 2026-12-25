@@ -5,6 +5,7 @@
 use pipewire::properties::properties;
 use pipewire::proxy::ProxyT;
 use repriseaudio::{Snapshot, Stream};
+use reprisebus::mutex::lock;
 use reprisevideo::monitor;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,7 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -44,7 +45,7 @@ fn acquire<T>(
     alive: impl FnOnce(&T) -> bool,
     make: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<Arc<T>> {
-    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut slot = lock(slot);
     if let Some(live) = slot.upgrade().filter(|t| alive(t)) {
         return Ok(live);
     }
@@ -71,14 +72,10 @@ impl Turn {
         Turn { state: Mutex::new((None, 0)), freed: Condvar::new() }
     }
 
-    fn state(&self) -> MutexGuard<'_, (Option<u64>, u64)> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Wait up to `patience` for the holder to let go, then take the turn from it.
     fn take(&self, patience: Duration) -> Held<'_> {
         let until = Instant::now() + patience;
-        let mut state = self.state();
+        let mut state = lock(&self.state);
         while state.0.is_some() {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -102,7 +99,7 @@ struct Held<'a> {
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        let mut state = self.turn.state();
+        let mut state = lock(&self.turn.state);
         if state.0 == Some(self.number) {
             state.0 = None;
             self.turn.freed.notify_all();
@@ -192,13 +189,13 @@ impl Shared {
 
     /// Whether the thread is still up or coming up: one that ended on its own stays dead.
     fn alive(&self) -> bool {
-        let ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        let ready = lock(&self.ready);
         !matches!(*ready, Ready::Done(false))
     }
 
     /// Send `up` whether the sink is up, once it is or has failed.
     fn when_ready(&self, up: mpsc::Sender<bool>) {
-        match &mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner) {
+        match &mut *lock(&self.ready) {
             Ready::Waiting(waiting) => waiting.push(up),
             Ready::Done(done) => {
                 let _ = up.send(*done);
@@ -208,7 +205,7 @@ impl Shared {
 }
 
 fn report(ready: &Mutex<Ready>, up: bool) {
-    let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut ready = lock(ready);
     if let Ready::Waiting(waiting) = &*ready {
         for w in waiting {
             let _ = w.send(up);
@@ -604,14 +601,14 @@ fn start_mending(owed: Owed) {
         !owed.is_empty()
     });
     match mending {
-        Ok(m) => *MENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(m),
+        Ok(m) => *lock(&MENDING) = Some(m),
         Err(e) => log::warn!("sound: programs that stopped while connected lose their output: {e}"),
     }
 }
 
 /// Returns what was still owed.
 fn stop_mending() -> Owed {
-    let mending = MENDING.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let mending = lock(&MENDING).take();
     mending.and_then(Watcher::end).unwrap_or_default()
 }
 

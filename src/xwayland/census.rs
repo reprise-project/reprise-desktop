@@ -11,8 +11,9 @@
 //! wait: every ask fails safe dropped (a claim stays marked, a read's pipe closes), so a stalled
 //! server holds a bounded number of readers' pipes.
 
+use reprisebus::mutex::lock;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use x11rb::{
@@ -95,18 +96,12 @@ struct Parked<T> {
     taken: bool,
 }
 
-impl<T> Shared<T> {
-    fn queue(&self) -> MutexGuard<'_, Queue<T>> {
-        self.queue.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
 /// Dropped with the last [`Census`] handle: the threads end.
 struct Handles<T>(Arc<Shared<T>>);
 
 impl<T> Drop for Handles<T> {
     fn drop(&mut self) {
-        self.0.queue().closed = true;
+        lock(&self.0.queue).closed = true;
         self.0.changed.notify_all();
     }
 }
@@ -146,7 +141,7 @@ impl<T: Send + 'static> Census<T> {
 
     /// `then` comes back with the verdict, or is dropped unanswered. Never blocks on the server.
     pub fn ask(&self, owner: Owner, then: T) {
-        let mut q = self.shared.queue();
+        let mut q = lock(&self.shared.queue);
         if q.parked.len() >= self.shared.limits.parked {
             drop(q);
             log::info!("X11 census: too many asks wait; one is refused");
@@ -170,7 +165,7 @@ fn serve<T, S: Server>(
     let mut link = Link { connect, server: None, retry_at: Instant::now(), retry: RETRY_FIRST };
     loop {
         let batch: Vec<(u64, Owner)> = {
-            let mut q = shared.queue();
+            let mut q = lock(&shared.queue);
             while !q.closed && q.parked.iter().all(|p| p.taken) {
                 q = shared.changed.wait(q).unwrap_or_else(|e| e.into_inner());
             }
@@ -193,7 +188,7 @@ fn serve<T, S: Server>(
         }
         let verdicts = link.census(&owners, place);
         let answered: Vec<(Owner, T)> = {
-            let mut q = shared.queue();
+            let mut q = lock(&shared.queue);
             let tickets: Vec<u64> = batch.iter().map(|(t, _)| *t).collect();
             let (done, rest) = std::mem::take(&mut q.parked)
                 .into_iter()
@@ -209,7 +204,7 @@ fn serve<T, S: Server>(
 }
 
 fn expire<T>(shared: &Shared<T>) {
-    let mut q = shared.queue();
+    let mut q = lock(&shared.queue);
     loop {
         if q.closed {
             return;
@@ -222,7 +217,7 @@ fn expire<T>(shared: &Shared<T>) {
             drop(q);
             log::info!("X11 census: {} asks went unanswered in time", gone.len());
             drop(gone);
-            q = shared.queue();
+            q = lock(&shared.queue);
             continue;
         }
         q = match q.parked.iter().map(|p| p.until).min() {

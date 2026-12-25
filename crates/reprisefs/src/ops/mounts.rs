@@ -1,4 +1,5 @@
 use crate::netshare::shown_path;
+use reprisebus::mutex::lock;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -266,7 +267,7 @@ static HELD: Mutex<Option<(std::fs::File, Table)>> = Mutex::new(None);
 /// Read again once the kernel flags a mount or unmount. The rename of a folder over a mount point
 /// goes unflagged, so what needs that path as it is now reads the file itself.
 fn held_table() -> Option<Table> {
-    let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = lock(&HELD);
     if let Some((file, table)) = held.as_ref()
         && !table_changed(file)
     {

@@ -7,6 +7,7 @@
 //! copied. A drag of Recycle Bin items offers [`BIN_FILES`] alone, read as a URI list.
 
 use crate::URI_LIST;
+use reprisebus::mutex::lock;
 use reprisefs::dropdata::Mark;
 use reprisekit::raster::Canvas;
 use std::path::{Path, PathBuf};
@@ -354,15 +355,11 @@ impl Staged {
         Staged(Arc::new(StagedShared { state: Mutex::default(), wake: Box::new(wake) }))
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, StagedState> {
-        self.0.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// The files are there (`ok`) or will not be: each waiting request gets its bytes, or its
     /// pipe closed empty, and so does each later one.
     pub fn done(&self, ok: bool) {
         let waiting = {
-            let mut s = self.state();
+            let mut s = lock(&self.0.state);
             s.out = Some(ok);
             std::mem::take(&mut s.waiting)
         };
@@ -374,7 +371,7 @@ impl Staged {
     /// The host's part. `files` when the target asked for a file list, so text asked for alongside
     /// cannot crowd it out.
     pub fn send(&self, fd: std::os::fd::OwnedFd, bytes: Arc<[u8]>, files: bool) {
-        let mut s = self.state();
+        let mut s = lock(&self.0.state);
         let same = s.waiting.iter().filter(|w| w.2 == files).count();
         match s.out {
             Some(true) => reprisefs::pipe::write_detached(fd, bytes),
@@ -387,7 +384,7 @@ impl Staged {
     /// The host's part, `taken` when a target took the drop. Else the waiting requests are closed.
     pub fn end(&self, taken: bool) {
         {
-            let mut s = self.state();
+            let mut s = lock(&self.0.state);
             if s.ended.is_some() {
                 return;
             }
@@ -401,7 +398,7 @@ impl Staged {
 
     /// None while the drag runs; then whether a target took the drop.
     pub fn ended(&self) -> Option<bool> {
-        self.state().ended
+        lock(&self.0.state).ended
     }
 }
 

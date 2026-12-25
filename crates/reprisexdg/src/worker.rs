@@ -3,10 +3,11 @@
 //! goes on with the last good value; while a job it gave up on has not finished, later asks return
 //! at once and queue nothing but the latest [`Worker::ask_or_leave`] per key, so a dead mount costs
 //! one thread, one wait and one job per key.
+use crate::mutex::lock;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How long a program waits on a file under home before it goes on with what it last read.
@@ -280,10 +281,6 @@ impl Worker {
     pub fn stuck(&self) -> bool {
         self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl<T> Answer<T> {

@@ -8,6 +8,7 @@ use crate::fileops::ReadSide;
 use repriseapp::listjob::Job;
 use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs};
 use repriseapp::{Ctx, Reply};
+use reprisebus::mutex::lock;
 use reprisefs::replace::{FileAt, PartRead, Same};
 use reprisekit::controls::{replacebox, shellview};
 use std::cell::Cell;
@@ -15,7 +16,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Dims = Option<(u32, u32)>;
@@ -192,7 +193,7 @@ fn read_in_turn<T: Send + 'static>(
     loop {
         let call = call.clone();
         let once = move || {
-            let call = call.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let call = lock(&call).take();
             call.ok_or(io::ErrorKind::TimedOut)?()
         };
         match thumbs::named_read(path, once) {

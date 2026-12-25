@@ -2,6 +2,7 @@
 //! whose prompts complete at once or stay up until dismissed. Objects are served up front, so no
 //! handler adds one to the object server.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -106,7 +107,7 @@ pub struct Shared(Arc<Mutex<State>>);
 
 impl Shared {
     pub fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.0)
     }
 
     fn note(&self, what: &str) {

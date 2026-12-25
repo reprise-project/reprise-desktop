@@ -2,6 +2,7 @@
 //! Flatpak, snapd or a Wine program's own uninstaller does the work. A launcher an app installed is
 //! deleted here, and an AppImage goes to the Recycle Bin.
 
+use reprisebus::mutex::lock;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -1112,10 +1113,6 @@ fn file_plan(
     found.note = install_note(touched, native);
     found.ready = true;
     Plan::InstallFile { file: file.into(), name: name.into(), replace: replaces(&found.installed) }
-}
-
-fn lock(s: &Mutex<Stopper>) -> std::sync::MutexGuard<'_, Stopper> {
-    s.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `handoff` is for a program that asks on in its own window.

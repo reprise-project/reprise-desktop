@@ -1,3 +1,4 @@
+use reprisebus::mutex::lock;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -1072,7 +1073,7 @@ struct ListingJobs(Arc<Mutex<HashSet<u32>>>);
 
 impl ListingJobs {
     fn hold(&self, uid: u32) -> Option<ListingHold> {
-        let added = self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(uid);
+        let added = lock(&self.0).insert(uid);
         added.then(|| ListingHold(self.clone(), uid))
     }
 }
@@ -1081,7 +1082,7 @@ struct ListingHold(ListingJobs, u32);
 
 impl Drop for ListingHold {
     fn drop(&mut self) {
-        (self.0.0.lock().unwrap_or_else(|e| e.into_inner())).remove(&self.1);
+        lock(&self.0.0).remove(&self.1);
     }
 }
 

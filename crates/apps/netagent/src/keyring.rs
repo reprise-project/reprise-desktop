@@ -10,6 +10,7 @@
 //! the profile, loses its item; an AGENT_OWNED key with a value is written; one without keeps its
 //! item; an item for a key the agent doesn't know stays.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -729,7 +730,7 @@ impl Turns {
     /// Taken before the first await, turns follow arrival order.
     pub fn take(&self, uuid: &str) -> Turn {
         let (held, mine) = async_channel::bounded(1);
-        let mut lines = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut lines = lock(&self.0);
         let line = lines.entry(uuid.to_owned()).or_default();
         let before = line.clone();
         line.push(mine.clone());
@@ -748,7 +749,7 @@ impl Turn {
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        let mut lines = self.turns.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut lines = lock(&self.turns.0);
         if let Some(line) = lines.get_mut(&self.uuid) {
             line.retain(|r| !r.same_channel(&self.mine));
             if line.is_empty() {

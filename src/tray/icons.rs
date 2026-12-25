@@ -4,8 +4,8 @@ use crate::icontheme::{
     ExtraTree, IconCache, MAX_ICON_BYTES, MAX_ICON_DIMENSION, bare_name, decode_bytes,
     decode_bytes_at, is_icon_file, list_at_most,
 };
-use crate::mutex::lock;
 use crate::raster::Canvas;
+use reprisebus::mutex::lock;
 use reprisefs::confined::Confined;
 use reprisekit::controls::shellview;
 use reprisekit::icon::{IconSource, TrayIcon, premultiply};

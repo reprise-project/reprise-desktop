@@ -4,12 +4,13 @@
 //! Each request is one HTTP/1.0 exchange (the reply runs to the connection's end, never chunked)
 //! with a timeout on every read and write.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use reprisekit::tr;
@@ -364,7 +365,7 @@ fn install_on(
     ended: impl FnOnce() + Send + 'static,
 ) -> Result<(), Error> {
     let snaps: Vec<&Update> = {
-        let waiting = waiting();
+        let waiting = lock(&WAITING);
         let open = |u: &&Update| !waiting.contains(&(socket.to_path_buf(), u.id.clone()));
         snaps.iter().filter(open).collect()
     };
@@ -525,22 +526,18 @@ fn remove_on(
 /// request for them opens a second prompt, and snapd refuses whichever is answered last.
 static WAITING: Mutex<BTreeSet<(PathBuf, String)>> = Mutex::new(BTreeSet::new());
 
-fn waiting() -> std::sync::MutexGuard<'static, BTreeSet<(PathBuf, String)>> {
-    WAITING.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 struct Waiting(Vec<(PathBuf, String)>);
 
 impl Waiting {
     fn new(snaps: Vec<(PathBuf, String)>) -> Self {
-        waiting().extend(snaps.iter().cloned());
+        lock(&WAITING).extend(snaps.iter().cloned());
         Self(snaps)
     }
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        let mut waiting = waiting();
+        let mut waiting = lock(&WAITING);
         for snap in &self.0 {
             waiting.remove(snap);
         }

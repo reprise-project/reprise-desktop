@@ -1,7 +1,7 @@
 //! What an output shows, as Smithay render elements front to back: the pointer, then the scene from
 //! its top. The same list renders to the screen (`backend`) and into capture buffers (`capture`).
 
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::sync::Mutex;
 
 use smithay::{

@@ -287,7 +287,7 @@ impl NetAgent {
         };
         b.form_mut().set_armed();
         b.form_mut().consent_focused(Instant::now());
-        self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
+        self.tagged = reprisebus::mutex::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
         self.units = forms.text;
     }
@@ -712,10 +712,10 @@ mod tests {
         let (mut ctx, mut app) = (ctx(), NetAgent::default());
         let now = Instant::now();
         let facts = Facts { locked: false, active: true, in_front: true, view: None };
-        agent::lock(&app.expected).facts = Some(facts);
+        reprisebus::mutex::lock(&app.expected).facts = Some(facts);
         app.handle(Msg::Facts(Some(facts)));
         for uuid in ["u-1", "u-2"] {
-            agent::lock(&app.expected).expect(uuid, now);
+            reprisebus::mutex::lock(&app.expected).expect(uuid, now);
         }
         get(&mut app, 1, "u-1", now);
         let waited = now.checked_sub(TAG_WITHIN + Duration::from_secs(1)).unwrap();

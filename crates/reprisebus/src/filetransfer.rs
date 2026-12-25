@@ -6,7 +6,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::Connection;
 use zbus::{Fd, Variant};
@@ -105,12 +105,8 @@ enum Link {
 
 static LINK: Mutex<Link> = Mutex::new(Link::Down(None));
 
-fn link() -> MutexGuard<'static, Link> {
-    lock(&LINK)
-}
-
 fn ready() -> Option<FileTransfer> {
-    match &*link() {
+    match &*lock(&LINK) {
         Link::Up(ft) if !ft.closed() => Some(ft.clone()),
         _ => None,
     }
@@ -127,7 +123,7 @@ fn due(link: &Link, now: Instant) -> bool {
 
 pub fn shared() -> Option<FileTransfer> {
     {
-        let mut l = link();
+        let mut l = lock(&LINK);
         if let Link::Up(ft) = &*l
             && !ft.closed()
         {
@@ -139,7 +135,7 @@ pub fn shared() -> Option<FileTransfer> {
         *l = Link::Connecting;
     }
     let made = crate::session().and_then(FileTransfer::on);
-    let mut l = link();
+    let mut l = lock(&LINK);
     match made {
         Ok(ft) => {
             *l = Link::Up(ft.clone());
@@ -154,7 +150,7 @@ pub fn shared() -> Option<FileTransfer> {
 }
 
 pub fn connect() {
-    if due(&link(), Instant::now()) {
+    if due(&lock(&LINK), Instant::now()) {
         crate::thread::start("file transfer connect", || {
             shared();
         });

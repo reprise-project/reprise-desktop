@@ -2,6 +2,7 @@
 //! geometry, what Apply writes, and the writes on a temporary folder.
 
 use super::*;
+use reprisebus::mutex::lock;
 use reprisekit::controls::filesheet::{ATTR_ONLY, ATTR_TREE, HIDDEN, NAME, attr_labels};
 
 const FOLDER: reprisekit::controls::filesheet::Subject =
@@ -1520,7 +1521,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
 fn a_start_menu_entry_of_ones_own_has_change_icon() {
     use reprisekit::controls::{filesheet::CHANGE_ICON, form, propsheet};
     use std::os::unix::fs::PermissionsExt;
-    let _guard = crate::tests::TRASH_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = lock(&crate::tests::TRASH_ENV);
     // Sets the tests' data home.
     let mut ctx = crate::tests::test_ctx();
     let apps = (reprisexdg::data_home().expect("a data home")).join("applications");
@@ -1557,7 +1558,7 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     use reprisekit::controls::filesheet::{CHANGE_ICON, CHANGE_ICON_BROWSE, CHANGE_ICON_OK};
     use reprisekit::controls::form;
     use reprisekit::raster::{Canvas, to_png_with_alpha};
-    let _env = (crate::tests::TRASH_ENV.lock()).unwrap_or_else(|e| e.into_inner());
+    let _env = lock(&crate::tests::TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
     let at = |name: &str| dir.path().join(name);
     let path = at("tool.desktop");

@@ -8,9 +8,9 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use crate::mutex::lock;
 use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
+use reprisexdg::mutex::lock;
 
 pub struct Icon {
     name: &'static str,

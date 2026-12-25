@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::mutex::lock;
 use reprisekit::pointer::Interaction;
 use std::fs;
 use std::time::Duration;
@@ -333,7 +334,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     files(&r);
     let config = t.path().join("config.toml");
     fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
-    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     reprisefs::trash::set_home_trash(Some(t.path().join("Trash")));
     reprisefs::trash::set_mount_table(Some("/dev/null".into()));
@@ -383,7 +384,7 @@ fn a_folder_whose_name_is_not_utf8_opens_and_goes_to_the_recycle_bin() {
     fs::write(odd.join("inner"), b"i").unwrap();
     let config = t.path().join("config.toml");
     fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
-    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     reprisefs::trash::set_home_trash(Some(t.path().join("Trash")));
     reprisefs::trash::set_mount_table(Some("/dev/null".into()));
@@ -501,7 +502,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
     files(&r);
     let config = t.path().join("config.toml");
     fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
-    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     let mut d = counted(&r);
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());
@@ -535,7 +536,7 @@ fn a_second_item_deleted_while_the_first_is_looked_at_is_asked_about_too() {
     fs::write(r.join("more.txt"), "more").unwrap();
     let config = t.path().join("config.toml");
     fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
-    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     let mut d = counted(&r);
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());

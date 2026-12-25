@@ -2,7 +2,7 @@
 
 use reprisebus::mutex::lock;
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub(crate) type Task = Box<dyn FnOnce() + Send>;
@@ -53,10 +53,6 @@ impl Pool {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, PoolState> {
-        lock(&self.state)
-    }
-
     fn room(&self, st: &PoolState, now: Instant) -> bool {
         let fresh =
             st.started.iter().flatten().filter(|t| now.duration_since(**t) < self.stuck).count();
@@ -64,13 +60,13 @@ impl Pool {
     }
 
     pub(crate) fn run(&'static self, task: Task) {
-        self.lock().waiting.push_back(task);
+        lock(&self.state).waiting.push_back(task);
         self.kick();
     }
 
     /// Retries a task that a failed spawn left queued.
     pub(crate) fn kick(&'static self) {
-        let mut st = self.lock();
+        let mut st = lock(&self.state);
         self.start_waiting(&mut st);
         self.hold(&mut st);
     }
@@ -135,7 +131,7 @@ impl Pool {
     /// Wakes as each fresh task turns stuck, until none waits or no thread may be added.
     fn tick(&'static self) {
         loop {
-            let mut st = self.lock();
+            let mut st = lock(&self.state);
             self.start_waiting(&mut st);
             let now = Instant::now();
             let next =
@@ -156,14 +152,14 @@ impl Pool {
         impl Drop for Leave<'_> {
             fn drop(&mut self) {
                 if std::thread::panicking() {
-                    self.0.lock().started[self.1] = None;
+                    lock(&self.0.state).started[self.1] = None;
                 }
             }
         }
         let _leave = Leave(self, slot);
         loop {
             task();
-            let mut st = self.lock();
+            let mut st = lock(&self.state);
             st.started[slot] = None;
             let now = Instant::now();
             if !self.room(&st, now) {
@@ -228,7 +224,7 @@ mod tests {
             }));
         }
         {
-            let st = pool.lock();
+            let st = lock(&pool.state);
             assert_eq!(st.threads(), 3);
             assert_eq!(st.waiting.len(), 2, "tasks past the cap wait");
             assert!(st.warned);
@@ -240,8 +236,8 @@ mod tests {
         got.sort();
         assert_eq!(got, [0, 1, 2, 3, 4]);
         assert_eq!(peak.load(Ordering::SeqCst), 3, "never more than 3 at once");
-        until("threads never came back", || pool.lock().threads() == 0);
-        let st = pool.lock();
+        until("threads never came back", || lock(&pool.state).threads() == 0);
+        let st = lock(&pool.state);
         assert!(st.waiting.is_empty());
         assert!(!st.warned);
     }
@@ -257,12 +253,12 @@ mod tests {
         }
         let (done, finished) = channel();
         pool.run(Box::new(move || done.send(()).unwrap()));
-        assert_eq!(pool.lock().waiting.len(), 1, "two fresh tasks fill the cap");
+        assert_eq!(lock(&pool.state).waiting.len(), 1, "two fresh tasks fill the cap");
         finished
             .recv_timeout(Duration::from_secs(60))
             .expect("the local task runs beside the stuck ones");
-        until("the third thread never came back", || pool.lock().threads() == 2);
-        until("the timer never stopped", || !pool.lock().ticking);
+        until("the third thread never came back", || lock(&pool.state).threads() == 2);
+        until("the timer never stopped", || !lock(&pool.state).ticking);
     }
 
     #[test]
@@ -278,11 +274,11 @@ mod tests {
                 done.send(i).ok();
             }));
         }
-        until("stuck tasks never filled the bound", || pool.lock().threads() == 4);
-        until("the timer never stopped", || !pool.lock().ticking);
+        until("stuck tasks never filled the bound", || lock(&pool.state).threads() == 4);
+        until("the timer never stopped", || !lock(&pool.state).ticking);
         std::thread::sleep(Duration::from_millis(50));
         {
-            let st = pool.lock();
+            let st = lock(&pool.state);
             assert_eq!(st.threads(), 4, "no thread past the bound");
             assert_eq!(st.waiting.len(), 2);
         }
@@ -291,7 +287,7 @@ mod tests {
             (0..6).map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap()).collect();
         got.sort();
         assert_eq!(got, [0, 1, 2, 3, 4, 5]);
-        until("threads never came back", || pool.lock().threads() == 0);
-        assert!(pool.lock().waiting.is_empty());
+        until("threads never came back", || lock(&pool.state).threads() == 0);
+        assert!(lock(&pool.state).waiting.is_empty());
     }
 }

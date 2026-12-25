@@ -6,11 +6,12 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use reprisebus::mutex::lock;
 use reprisekit::icontheme::{IconCache, decode_file};
 use reprisekit::raster::Canvas;
 use smithay::reexports::calloop::channel::Sender;
 
-use crate::{compositor::State, desktop::DesktopEntry, fsjobs::OnLoop, mutex::lock};
+use crate::{compositor::State, desktop::DesktopEntry, fsjobs::OnLoop};
 
 use super::DesktopView;
 

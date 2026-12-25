@@ -59,7 +59,6 @@ pub mod logon;
 pub mod look;
 pub mod media;
 pub mod metrics;
-mod mutex;
 pub mod names;
 pub mod netmeter;
 mod oklab;

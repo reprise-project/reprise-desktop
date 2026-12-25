@@ -1,6 +1,7 @@
 //! Links to each user's hand-over socket, `/run/user/<uid>/reprise-rdp/handover.sock`, whose
 //! peer must run as that user: hand-overs go out with their sockets, viewer counts come back.
 
+use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ffi::CString;
@@ -12,7 +13,7 @@ use std::os::unix::net::UnixStream as StdStream;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use repriselogin::fdpass::{self, FdFrameReader};
@@ -81,7 +82,7 @@ struct Opening(PathBuf);
 
 impl Opening {
     fn begin(dir: &Path) -> io::Result<Opening> {
-        let mut opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut opening = lock(&OPENING);
         if !opening.insert(dir.to_owned()) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -94,7 +95,7 @@ impl Opening {
 
 impl Drop for Opening {
     fn drop(&mut self) {
-        (OPENING.lock().unwrap_or_else(PoisonError::into_inner)).remove(&self.0);
+        lock(&OPENING).remove(&self.0);
     }
 }
 

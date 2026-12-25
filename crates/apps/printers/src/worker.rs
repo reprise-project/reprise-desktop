@@ -1,10 +1,11 @@
 //! The thread that owns the conversation with cupsd: it reads printers and jobs (`schedule`
 //! says when), runs what the windows ask one request at a time, and reads again after.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use repriseapp::print::cups as print;
@@ -186,12 +187,8 @@ pub fn start(waker: repriseapp::Waker) -> (Receiver<Msg>, Handle) {
 struct Cancels(Arc<Mutex<HashMap<String, u32>>>);
 
 impl Cancels {
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, u32>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn of(&self, printer: &str) -> u32 {
-        self.lock().get(printer).copied().unwrap_or(0)
+        lock(&self.0).get(printer).copied().unwrap_or(0)
     }
 }
 
@@ -601,7 +598,7 @@ impl State {
             Cmd::Pause(p) => cups::pause(c, p),
             Cmd::Resume(p) => cups::resume(c, p),
             Cmd::CancelAll(p) => {
-                let mut cancels = self.cancels.lock();
+                let mut cancels = lock(&self.cancels.0);
                 let r = cups::cancel_all(c, p);
                 if r.is_ok() {
                     *cancels.entry(p.clone()).or_default() += 1;

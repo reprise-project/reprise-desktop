@@ -6,6 +6,7 @@ use crate::names;
 use crate::ops::{LeftOut, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::undo::Undoable;
+use reprisebus::mutex::lock;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
@@ -15,7 +16,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A lone compressed file (`notes.txt.gz`) is none of them, but [`extractable`] all the same.
@@ -435,7 +436,7 @@ impl ArchiveJob {
 
     /// Answers `asked`'s [`ArchiveEvent::Locked`]; None, for a cancelled box, refuses the archive.
     pub fn unlock(&self, key: Option<Key>, asked: Asked) {
-        *self.given.lock().unwrap_or_else(PoisonError::into_inner) = key;
+        *lock(&self.given) = key;
         asked.answer(Decision::Retry);
     }
 
@@ -703,7 +704,7 @@ fn ask_key(
         return Err(Failure::Cancelled);
     }
     let decided = m.decision();
-    let typed = given.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let typed = lock(given).take();
     if decided != Decision::Retry {
         return Err(Failure::Cancelled);
     }

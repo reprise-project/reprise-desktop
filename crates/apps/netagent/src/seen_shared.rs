@@ -3,8 +3,9 @@
 //! costs only "a key edited outside Network Connections isn't kept", so a uuid goes only once
 //! NetworkManager no longer has its profile.
 
+use reprisebus::mutex::lock;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::statefile::{Folder, StateFile};
@@ -113,24 +114,20 @@ impl Writer {
     }
 
     pub fn has_file(&self) -> bool {
-        matches!(self.lock().target, Target::File(_))
+        matches!(lock(&self.queue).target, Target::File(_))
     }
 
     #[cfg(test)]
     pub fn file(&self) -> StateFile {
-        match &self.lock().target {
+        match &lock(&self.queue).target {
             Target::File(file) => file.clone(),
             _ => panic!("the writer has no file"),
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
-        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// The changes queued so far go first; None drops them and every later one.
     pub fn open(&self, file: Option<StateFile>) {
-        let mut q = self.lock();
+        let mut q = lock(&self.queue);
         q.target = match file {
             Some(file) => Target::File(file),
             None => Target::Off,
@@ -159,7 +156,7 @@ impl Writer {
     }
 
     fn change(&self, f: impl FnOnce(&mut Queue)) -> async_channel::Receiver<()> {
-        let mut q = self.lock();
+        let mut q = lock(&self.queue);
         f(&mut q);
         if q.idle() {
             return closed();
@@ -190,7 +187,7 @@ impl Writer {
         impl Drop for Draining<'_> {
             fn drop(&mut self) {
                 if std::thread::panicking() {
-                    self.0.lock().writing = false;
+                    lock(&self.0.queue).writing = false;
                 }
             }
         }
@@ -198,7 +195,7 @@ impl Writer {
         let mut pause = RETRY_FIRST;
         loop {
             let (file, add, gone, waiting) = {
-                let mut q = self.lock();
+                let mut q = lock(&self.queue);
                 let file = match &q.target {
                     Target::File(file) if !q.idle() => file.clone(),
                     _ => {
@@ -223,7 +220,7 @@ impl Writer {
             }
             {
                 // A change queued since the failed write is newer and stands.
-                let mut q = self.lock();
+                let mut q = lock(&self.queue);
                 for uuid in add {
                     if !q.gone.contains(&uuid) {
                         q.add.insert(uuid);
@@ -294,7 +291,7 @@ mod tests {
         assert_eq!(file.writes(), 1);
         let held = file.lock().unwrap();
         let first = w.queue(uuids(&["u-4"]));
-        reprisebus::testbus::until("the writer takes u-4", || w.lock().idle());
+        reprisebus::testbus::until("the writer takes u-4", || lock(&w.queue).idle());
         let later = [w.queue(uuids(&["u-5"])), w.queue(uuids(&["u-6"]))];
         drop(held);
         for done in std::iter::once(first).chain(later) {
@@ -312,8 +309,10 @@ mod tests {
         let w = Writer::new(file.clone());
         let held = file.lock().unwrap();
         let done = w.queue(uuids(&["u-1"]));
-        reprisebus::testbus::until("the writer takes u-1", || w.lock().idle());
-        reprisebus::testbus::until("its write fails and u-1 waits again", || !w.lock().idle());
+        reprisebus::testbus::until("the writer takes u-1", || lock(&w.queue).idle());
+        reprisebus::testbus::until("its write fails and u-1 waits again", || {
+            !lock(&w.queue).idle()
+        });
         drop(held);
         assert!(done.recv_blocking().is_err(), "closed once written");
         assert_eq!(load(&file).unwrap(), ["u-1"]);

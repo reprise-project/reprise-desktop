@@ -1,4 +1,5 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use reprisexdg::mutex::lock;
+use std::sync::{Arc, Mutex};
 
 use crate::raster::Canvas;
 use crate::theme::Color;
@@ -197,7 +198,7 @@ fn exp_neg(t: f64) -> f64 {
 
 fn falloff(l: &SpotLayer) -> Arc<Falloff> {
     static KEPT: Mutex<Vec<(f32, f32, Arc<Falloff>)>> = Mutex::new(Vec::new());
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = lock(&KEPT);
     if let Some((.., f)) = kept.iter().find(|k| (k.0, k.1) == (l.peak, l.power)) {
         return f.clone();
     }

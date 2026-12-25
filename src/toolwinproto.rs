@@ -264,7 +264,7 @@ mod tests {
         // What xdg-foreign's set_parent_of does with an imported handle.
         with_states(&child, |s| {
             let data = s.data_map.get::<XdgToplevelSurfaceData>().unwrap();
-            crate::mutex::lock(data).parent = Some(parent);
+            reprisebus::mutex::lock(data).parent = Some(parent);
         });
         h.state.on_parent_changed(tool.id);
         assert_eq!(h.state.owner(tool.id), Some(theirs.id));

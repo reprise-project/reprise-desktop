@@ -6,13 +6,14 @@
 //! adds it up per turn of the main loop, and past the limit the `x11-guard` thread kills the
 //! server: every pending answer becomes an error.
 
+use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
 use std::sync::{
-    Arc, Mutex, PoisonError,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -105,11 +106,7 @@ impl Alarm {
 
     /// Fires once after `after`; zero disarms it.
     fn set(&self, after: Duration) {
-        self.arm(&mut self.armed(), after);
-    }
-
-    fn armed(&self) -> std::sync::MutexGuard<'_, Armed> {
-        self.armed.lock().unwrap_or_else(PoisonError::into_inner)
+        self.arm(&mut lock(&self.armed), after);
     }
 
     fn arm(&self, armed: &mut Armed, after: Duration) {
@@ -128,7 +125,7 @@ impl Alarm {
 
     /// Whether the timer fired. One seen [`LATE`] starts again instead.
     fn fired(&self) -> io::Result<bool> {
-        let mut armed = self.armed();
+        let mut armed = lock(&self.armed);
         match read(&self.timer, &mut [0u8; 8]) {
             Ok(_) => {}
             // Disarmed since the poll.
@@ -311,7 +308,7 @@ mod tests {
     fn a_timer_seen_late_gives_the_wait_its_time_again() {
         let (mut child, guard) = guarded();
         guard.begin();
-        let stopped = guard.alarm.armed();
+        let stopped = lock(&guard.alarm.armed);
         std::thread::sleep(SHORT + LATE + MS * 200);
         drop(stopped);
         std::thread::sleep(MS * 200);

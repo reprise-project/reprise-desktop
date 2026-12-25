@@ -7,6 +7,7 @@
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES, STDERR_TAIL};
 use crate::flock::Locked;
 use crate::progress::Meter;
+use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -1353,7 +1354,7 @@ struct Flight {
 impl Flight {
     /// Sets the outcome unless one is set, and wakes the readers waiting on it.
     fn land(&self, listed: Listed) {
-        let mut landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
+        let mut landed = lock(&self.landed);
         landed.get_or_insert(listed);
         self.cv.notify_all();
     }
@@ -1361,7 +1362,7 @@ impl Flight {
     /// The outcome once it lands, or None once `stop` is cancelled first; the canceller calls
     /// [`Flight::wake`].
     fn wait_unless(&self, stop: &Meter) -> Option<Listed> {
-        let landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
+        let landed = lock(&self.landed);
         let landed = (self.cv.wait_while(landed, |l| l.is_none() && !stop.cancelled()))
             .unwrap_or_else(|e| e.into_inner());
         landed.clone().filter(|_| !stop.cancelled())
@@ -1370,7 +1371,7 @@ impl Flight {
     /// Wakes the readers waiting on this flight to look at their stop again. The lock keeps a
     /// reader between its look and its wait from missing the wake.
     fn wake(&self) {
-        let _landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
+        let _landed = lock(&self.landed);
         self.cv.notify_all();
     }
 }
@@ -1405,7 +1406,7 @@ impl Listings {
         };
         let flight = Arc::new(Flight::default());
         let (key, closed) = loop {
-            let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut inner = lock(&self.0);
             let held = (inner.listed.iter().chain(&inner.beside))
                 .find(|(p, s, _)| p == archive && *s == stamp);
             if let Some((.., listed)) = held {
@@ -1439,7 +1440,7 @@ impl Listings {
             true => Err(Failure::Cancelled.why()),
             false => listed,
         };
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         inner.flights.retain(|(.., f)| !Arc::ptr_eq(f, &flight));
         if !flight.meter.cancelled() {
             inner.beside.retain(|(p, ..)| p != archive);
@@ -1460,7 +1461,7 @@ impl Listings {
     /// Stops the listings beside under way, so their readers return at once, and every later
     /// one: the window closes.
     pub fn close_beside(&self) {
-        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = lock(&self.0);
         inner.closed.cancel();
         for (.., flight) in &inner.flights {
             flight.meter.cancel();
@@ -1480,7 +1481,7 @@ impl Listings {
         let store = Store::of(archive);
         let flight = Arc::new(Flight::default());
         let beside = {
-            let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut inner = lock(&self.0);
             inner.stores.retain(|(p, _)| p != archive);
             if inner.stores.len() >= 2 * KEPT_LISTINGS {
                 inner.stores.pop_front();
@@ -1514,13 +1515,12 @@ impl Listings {
             Some(listed) => listed,
             None if flight.meter.cancelled() => Err(Failure::Cancelled.why()),
             None => {
-                let key =
-                    (self.0.lock().unwrap_or_else(|e| e.into_inner())).key(archive, Some(stamp));
+                let key = lock(&self.0).key(archive, Some(stamp));
                 self.before_list(archive, &flight.meter);
                 self.list(archive, key.as_ref(), &flight.meter)
             }
         };
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         if (inner.running.as_ref()).is_some_and(|(.., r)| Arc::ptr_eq(r, &flight)) {
             inner.running = None;
         }
@@ -1539,7 +1539,7 @@ impl Listings {
     /// [`list_with_links`], keeping the links for [`Listings::links_in`].
     fn list(&self, archive: &Path, key: Option<&Key>, m: &Meter) -> Listed {
         let (entries, links) = list_with_links(archive, key, m)?;
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         inner.links.retain(|(p, _)| p != archive);
         if inner.links.len() >= 2 * KEPT_LISTINGS {
             inner.links.pop_front();
@@ -1551,7 +1551,7 @@ impl Listings {
     /// Where the entries of `archive`, as the view last listed it, may be copied ([`Store::of`]):
     /// without asking its mount, so for a program's loop. One not listed goes to memory.
     pub fn store(&self, archive: &Path) -> Store {
-        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = lock(&self.0);
         let known = inner.stores.iter().find(|(p, _)| p == archive);
         known.map_or(Store::Memory(None), |(_, store)| store.clone())
     }
@@ -1571,7 +1571,7 @@ impl Listings {
     }
 
     fn count_links(&self, archive: &Path, counts: impl Fn(&Path) -> bool) -> usize {
-        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let state = lock(&self.0);
         let links = state.links.iter().find(|(p, _)| p == archive);
         links.map_or(0, |(_, links)| links.iter().filter(|p| counts(p)).count())
     }
@@ -1591,7 +1591,7 @@ impl Listings {
     /// compressed tar not yet filled in and no pass for it runs; it stops the pass of another
     /// archive. A pass [`Listings::cancel`] stops starts again at the next listing.
     fn fill_times(&self, archive: &Path, stamp: Stamp) {
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         let this = (archive.to_path_buf(), stamp);
         let Some(wake) = inner.wake.clone() else {
             return;
@@ -1610,7 +1610,7 @@ impl Listings {
         let listings = self.clone();
         std::thread::spawn(move || {
             let times = seconds(&this.0, &meter);
-            let mut inner = listings.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut inner = lock(&listings.0);
             if (inner.timing.as_ref()).is_some_and(|(_, _, m)| Arc::ptr_eq(m, &meter)) {
                 inner.timing = None;
             }
@@ -1633,14 +1633,14 @@ impl Listings {
 
     /// The archives whose times were filled in since the last take.
     pub fn take_timed(&self) -> Vec<PathBuf> {
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         std::mem::take(&mut inner.timed)
     }
 
     /// The entries `archive` was last listed with, without asking whether it changed since: what
     /// a compressed folder on view shows.
     pub fn kept(&self, archive: &Path) -> Option<Arc<Vec<Entry>>> {
-        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = lock(&self.0);
         let listed = inner.listed.iter().rev().find(|(p, ..)| p == archive);
         listed.and_then(|(_, _, l)| l.as_ref().ok().cloned())
     }
@@ -1648,14 +1648,14 @@ impl Listings {
     /// The password this window opened `archive` with, while it is unchanged.
     pub fn key(&self, archive: &Path) -> Option<Key> {
         let stamp = Stamp::of(archive);
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         inner.key(archive, stamp)
     }
 
     /// Whether this window holds a password for `archive`, without asking whether it changed
     /// since, so no stat runs.
     pub fn holds_key(&self, archive: &Path) -> bool {
-        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = lock(&self.0);
         inner.keys.iter().any(|(p, ..)| p == archive)
     }
 
@@ -1670,11 +1670,11 @@ impl Listings {
     pub fn check_key(&self, archive: &Path, key: Key) -> Result<Option<Opened>, String> {
         let stamp = Stamp::of(archive).ok_or_else(|| tr!("archive-missing"))?;
         let meter = Arc::new(Meter::default());
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         inner.checking.push(meter.clone());
         drop(inner);
         let opens = try_key(archive, &key, &meter);
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         inner.checking.retain(|m| !Arc::ptr_eq(m, &meter));
         match opens {
             _ if meter.cancelled() => Err(Failure::Cancelled.why()),
@@ -1687,7 +1687,7 @@ impl Listings {
     /// Keeps the password `opened` for the window, and has its zip listed again: a listing beside
     /// under way stops, and its readers list again with the password.
     pub fn keep(&self, Opened(archive, stamp, key): Opened) {
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = lock(&self.0);
         inner.keys.retain(|(p, ..)| *p != archive);
         inner.listed.retain(|(p, ..)| *p != archive);
         inner.beside.retain(|(p, ..)| *p != archive);
@@ -1702,7 +1702,7 @@ impl Listings {
     /// Stops the listing, the password checks and the times pass running: the window has left
     /// the archive, or closes.
     pub fn cancel(&self) {
-        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = lock(&self.0);
         inner.stop_running();
         let timing = inner.timing.iter().map(|(_, _, m)| m);
         for m in inner.checking.iter().chain(timing) {
@@ -2007,11 +2007,11 @@ fn erasing(erase: impl FnOnce() + Send + 'static) {
     struct Done;
     impl Drop for Done {
         fn drop(&mut self) {
-            *ERASING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+            *lock(&ERASING.0) -= 1;
             ERASING.1.notify_all();
         }
     }
-    *ERASING.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    *lock(&ERASING.0) += 1;
     let done = Done;
     std::thread::spawn(move || {
         let _done = done;
@@ -2021,7 +2021,7 @@ fn erasing(erase: impl FnOnce() + Send + 'static) {
 
 /// Waits up to `most` for the copies let go of to be erased, before the program ends.
 pub fn wait_erased(most: std::time::Duration) {
-    let going = ERASING.0.lock().unwrap_or_else(|e| e.into_inner());
+    let going = lock(&ERASING.0);
     let _ = ERASING.1.wait_timeout_while(going, most, |n| *n > 0);
 }
 

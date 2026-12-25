@@ -2,11 +2,11 @@
 //! keyboard runs from an idle. A popup grab opened mid-drag would end the drag, so `XdgShellHandler::grab` hands it to the
 //! drag ([`Dnd::hold_popup_grab`]).
 
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::{
     any::Any,
     os::fd::OwnedFd,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -309,20 +309,20 @@ impl DragSource {
         census: Option<Census<Asked>>,
     ) -> DragSource {
         let drag = DragSource::new(Origin::X11 { source, census });
-        drag.learnt().x11_mark = mark;
+        lock(&drag.learnt).x11_mark = mark;
         drag
     }
 
     /// A census proved an X11 drag's program and every X client host processes.
     pub(crate) fn x11_clear(&self) {
-        let mut l = self.learnt();
+        let mut l = lock(&self.learnt);
         if l.x11_mark == X11Mark::Marked {
             l.x11_mark = X11Mark::Cleared;
         }
     }
 
     pub(crate) fn x11_refuse(&self) {
-        self.learnt().x11_mark = X11Mark::Refused;
+        lock(&self.learnt).x11_mark = X11Mark::Refused;
     }
 
     /// Send an X11 drag's `mime_type` once a census let it go.
@@ -344,10 +344,6 @@ impl DragSource {
         Some(DragSource::new(origin))
     }
 
-    fn learnt(&self) -> MutexGuard<'_, Learnt> {
-        lock(&self.learnt)
-    }
-
     fn same_client_as(&self, surface: &WlSurface) -> bool {
         match &self.origin {
             Origin::Client(s) => s.id().same_client_as(&surface.id()),
@@ -360,7 +356,7 @@ impl DragSource {
     /// The target under the pointer changed: nothing is accepted until
     /// the new one says so, and a client's source hears that no type is.
     pub(crate) fn forget_target(&self) {
-        let had = self.learnt().accepted.take();
+        let had = lock(&self.learnt).accepted.take();
         if had.is_some()
             && let Origin::Client(s) = &self.origin
         {
@@ -369,17 +365,17 @@ impl DragSource {
     }
 
     fn set_reprise_target(&self, on: bool) {
-        self.learnt().reprise = on;
+        lock(&self.learnt).reprise = on;
     }
 
     pub(crate) fn set_carries(&self, on: bool) {
-        self.learnt().carries = on;
+        lock(&self.learnt).carries = on;
     }
 
     /// A drop over no target ended a drag that carries a window: the window stays where it was
     /// dropped, so the source hears the drop performed and finished.
     fn land_carried(&self) {
-        let l = self.learnt();
+        let l = lock(&self.learnt);
         if l.carries && !l.reprise {
             drop(l);
             self.drop_performed();
@@ -389,13 +385,13 @@ impl DragSource {
 
     /// A drag that carries a window was cancelled: its source hears it now.
     fn cancel_carried(&self) {
-        if std::mem::take(&mut self.learnt().carries) {
+        if std::mem::take(&mut lock(&self.learnt).carries) {
             self.cancel();
         }
     }
 
     pub(crate) fn reprise_target(&self) -> bool {
-        self.learnt().reprise
+        lock(&self.learnt).reprise
     }
 
     /// The client's own source, for a drag a program started with one.
@@ -414,7 +410,7 @@ impl DragSource {
     pub(crate) fn sandboxed(&self) -> bool {
         match &self.origin {
             Origin::Client(s) => crate::sandbox::resource_sandboxed(s),
-            Origin::X11 { .. } => self.learnt().x11_mark != X11Mark::Cleared,
+            Origin::X11 { .. } => lock(&self.learnt).x11_mark != X11Mark::Cleared,
             Origin::Local(_) | Origin::Own(_) => false,
         }
     }
@@ -470,7 +466,7 @@ impl Source for DragSource {
             Origin::Local(s) => s.metadata(),
             Origin::Own(s) => s.metadata(),
             Origin::X11 { source, .. } => source.metadata().map(|mut m| {
-                for a in &self.learnt().listed {
+                for a in &lock(&self.learnt).listed {
                     if !m.dnd_actions.contains(a) {
                         m.dnd_actions.push(*a);
                     }
@@ -484,7 +480,7 @@ impl Source for DragSource {
     /// Smithay never tells a client's source what the target accepted;
     /// `wl_data_source.target` does.
     fn accepted(&self, mime_type: Option<String>) {
-        self.learnt().accepted.clone_from(&mime_type);
+        lock(&self.learnt).accepted.clone_from(&mime_type);
         match &self.origin {
             Origin::Client(s) => s.target(mime_type),
             Origin::Local(s) => s.accepted(mime_type),
@@ -493,7 +489,7 @@ impl Source for DragSource {
     }
 
     fn choose_action(&self, action: DndAction) {
-        self.learnt().action = action;
+        lock(&self.learnt).action = action;
         match &self.origin {
             Origin::Client(s) => s.choose_action(action),
             Origin::Local(s) => s.choose_action(action),
@@ -508,7 +504,7 @@ impl Source for DragSource {
             Origin::Client(s) => Source::send(s, mime_type, fd),
             Origin::Local(_) => {}
             Origin::X11 { source, census } if dropdata::is_file_type(mime_type) => {
-                let mark = self.learnt().x11_mark;
+                let mark = lock(&self.learnt).x11_mark;
                 match (mark, census) {
                     (X11Mark::Marked | X11Mark::Held, _) => source.send(mime_type, fd),
                     (X11Mark::Cleared, Some(census)) => {
@@ -535,7 +531,7 @@ impl Source for DragSource {
     /// Kept from the source while Reprise is the target or the drag carries a window: Smithay
     /// cancels a drop over no client, and Reprise reads that drop itself.
     fn cancel(&self) {
-        if self.learnt().reprise || self.learnt().carries {
+        if lock(&self.learnt).reprise || lock(&self.learnt).carries {
             return;
         }
         match &self.origin {
@@ -702,8 +698,8 @@ impl DndGrabHandler for State {
         // Smithay validates a drop on a target that never answered; only one that accepted a type
         // took it.
         let target = (self.dnd.drag.as_ref())
-            .filter(|d| validated && !d.source.learnt().reprise)
-            .filter(|d| d.source.learnt().accepted.is_some())
+            .filter(|d| validated && !lock(&d.source.learnt).reprise)
+            .filter(|d| lock(&d.source.learnt).accepted.is_some())
             .and_then(|d| Some((d.focus.as_ref()?.client()?, d.pressed_in)));
         if let Some((c, from)) = target {
             self.note_drop_handover(&c, from);
@@ -747,7 +743,7 @@ impl State {
         if let Some(d) = self.dnd.drag.as_ref()
             && d.source.is_x11()
         {
-            d.source.learnt().listed = actions;
+            lock(&d.source.learnt).listed = actions;
         }
     }
 
@@ -755,7 +751,7 @@ impl State {
         let Some(d) = self.dnd.drag.as_ref() else {
             return;
         };
-        if d.source.learnt().accepted.is_some() == accepts {
+        if lock(&d.source.learnt).accepted.is_some() == accepts {
             return;
         }
         let mime = accepts
@@ -1447,7 +1443,7 @@ impl State {
             Some(names) => names,
             None => {
                 let over = d.focus.is_some();
-                let learnt = d.source.learnt();
+                let learnt = lock(&d.source.learnt);
                 let (accepted, action) = match d.source.origin {
                     Origin::Local(_) => (over, MOVE),
                     _ => (over && learnt.accepted.is_some(), learnt.action),
@@ -1553,7 +1549,7 @@ impl State {
         if dropped {
             crate::tooltip::dropped(self);
         }
-        let own_drop = dropped && d.source.learnt().reprise;
+        let own_drop = dropped && lock(&d.source.learnt).reprise;
         self.own_drag_ended(dropped, own_drop);
         self.drop_drag_ended(&d.source, own_drop);
         if let Some(source) = d.source.data_source() {
@@ -1925,7 +1921,7 @@ mod tests {
         let source = DragSource::x11(Arc::new(Heard::default()), X11Mark::Cleared, None);
         let actions = || source.metadata().unwrap().dnd_actions.to_vec();
         assert_eq!(actions(), [COPY], "only what the source asks for");
-        source.learnt().listed = vec![COPY, MOVE];
+        lock(&source.learnt).listed = vec![COPY, MOVE];
         assert_eq!(actions(), [COPY, MOVE], "XdndActionList adds the move");
     }
 

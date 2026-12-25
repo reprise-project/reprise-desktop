@@ -2,13 +2,14 @@
 //! leaving the rest of the file as it is.
 
 use crate::taskbar::Bands;
+use reprisebus::mutex::lock;
 use reprisexdg::worker::Queue;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// From before `[recycle_bin]`: moved once into `config.toml` (`dialogview::take_saved`).
@@ -475,20 +476,20 @@ static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Saves skip `path` until [`unhold`].
 pub fn hold(path: &Path) {
-    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut held = lock(&HELD);
     if !held.iter().any(|p| p == path) {
         held.push(path.to_path_buf());
     }
 }
 
 pub fn unhold(path: &Path) {
-    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut held = lock(&HELD);
     held.retain(|p| p != path);
 }
 
 /// For the writers, on the writer thread.
 pub fn held(path: &Path) -> bool {
-    let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let held = lock(&HELD);
     held.iter().any(|p| p == path)
 }
 

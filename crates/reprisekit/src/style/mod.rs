@@ -1,4 +1,4 @@
-use crate::mutex::lock;
+use reprisexdg::mutex::lock;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 

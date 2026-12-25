@@ -240,12 +240,12 @@ fn the_session_ending_during_a_shutdown_keeps_a_trigger_an_attempt_left() {
     let made = Made::default();
     made.take_back(&*fake, None);
     assert!(fake.calls().is_empty(), "no trigger left, nothing asked");
-    *made.lock() = Some(1);
+    *made.locked() = Some(1);
     made.take_back(&*fake, None);
     assert_eq!(fake.calls(), ["down", "cancel"], "taken back outside one");
     let fake = Fake::new(false, Ok(()));
     fake.down.store(true, Ordering::SeqCst);
-    *made.lock() = Some(1);
+    *made.locked() = Some(1);
     made.take_back(&*fake, None);
     assert_eq!(fake.calls(), ["down"], "the update installs at this restart");
     assert_eq!(made.by(), None);
@@ -437,7 +437,7 @@ fn a_turn_off_whose_prepared_update_went_stale_powers_off_plainly() {
 fn log_off_takes_back_a_trigger_an_attempt_it_gave_up_on_left() {
     let fake = Fake::new(false, Ok(()));
     let mut h = harness(&fake);
-    *h.state.offline.made.lock() = Some(7);
+    *h.state.offline.made.locked() = Some(7);
     crate::sessionend::begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
     h.until("the take-back", |_| fake.calls() == ["down", "cancel"]);
     assert_eq!(h.state.offline.made.by(), None);
@@ -450,7 +450,7 @@ fn hold(made: &Made) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let trigger = std::thread::spawn(move || {
-        let mut lock = made.lock();
+        let mut lock = made.locked();
         held.send(()).unwrap();
         let _ = released.recv_timeout(Duration::from_secs(10));
         *lock = Some(7);

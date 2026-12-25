@@ -5,6 +5,7 @@
 
 use crate::place::Place;
 use reprisebus::instance::{Handoff, Requests, Shown, claim_shown};
+use reprisebus::mutex::lock;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -212,10 +213,6 @@ pub(crate) fn gone() {
         requests.gone();
     }
     let _ = w.names.send(None);
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]

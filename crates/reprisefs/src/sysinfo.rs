@@ -1,5 +1,7 @@
 //! What the About boxes say about the machine, and account names through NSS.
 
+use reprisebus::mutex::lock;
+
 pub const RENDERER_ENV: &str = "REPRISE_RENDERER";
 /// Unset or empty before the compositor has a GL renderer.
 pub const GL_RENDERER_ENV: &str = "REPRISE_GL_RENDERER";
@@ -345,14 +347,14 @@ static OWN_NAME: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::ne
 
 /// This user's [`full_name`], else `$USER`. Cached until [`reread_own_name`].
 pub fn own_name() -> Option<String> {
-    let mut name = OWN_NAME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut name = lock(&OWN_NAME);
     name.get_or_insert_with(read_own_name).clone()
 }
 
 /// True when the name changed. NSS may ask a server: call it off a loop.
 pub fn reread_own_name() -> bool {
     let read = read_own_name();
-    let mut name = OWN_NAME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut name = lock(&OWN_NAME);
     let was = name.replace(read);
     was.is_some() && was != *name
 }

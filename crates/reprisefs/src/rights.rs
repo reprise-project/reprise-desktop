@@ -1,12 +1,13 @@
 //! An item's own permissions in words, for its Properties: what its mode and ACL say. They make no
 //! claim about who can reach it, as a folder above or an administrator can change that.
 
+use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 mod change;
@@ -288,7 +289,7 @@ impl Lookups {
     /// `account`: a server that hangs holds one thread an account.
     fn ask(&'static self, account: Account, lookup: fn(Account) -> Name) -> Receiver<Name> {
         let (tx, rx) = channel();
-        let mut out = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut out = lock(&self.0);
         let out = out.get_or_insert_default();
         if let Some(waiting) = out.get_mut(&account) {
             waiting.push(tx);
@@ -296,7 +297,7 @@ impl Lookups {
         }
         let answer = move || {
             let name = lookup(account);
-            let mut out = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut out = lock(&self.0);
             let waiting = out.as_mut().and_then(|out| out.remove(&account));
             for tx in waiting.unwrap_or_default() {
                 let _ = tx.send(name.clone());

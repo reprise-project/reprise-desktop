@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,10 +154,6 @@ struct Stuck {
     keys: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
     /// The folders cut off by [`MAX_STUCK_LINKS`], relisted when any follow returns.
     capped: BTreeSet<PathBuf>,
-}
-
-fn stuck() -> MutexGuard<'static, Stuck> {
-    lock(&STUCK)
 }
 
 fn folder_of(link: &Path) -> PathBuf {
@@ -324,7 +320,7 @@ pub fn follow_links<T: Default + Send + 'static>(
     let mut from = 0;
     loop {
         {
-            let mut s = stuck();
+            let mut s = lock(&STUCK);
             if from >= links.len() || halt.is_some_and(|h| h.reached(Instant::now())) {
                 break;
             }
@@ -342,7 +338,7 @@ pub fn follow_links<T: Default + Send + 'static>(
         let spawned = std::thread::Builder::new().name("listing-links".into()).spawn(move || {
             for i in from..l.len() {
                 let skip = {
-                    let mut s = stuck();
+                    let mut s = lock(&STUCK);
                     if q.load(Ordering::Relaxed) {
                         break;
                     }
@@ -360,7 +356,7 @@ pub fn follow_links<T: Default + Send + 'static>(
                 let t = (!skip).then(|| follow(&l[i]));
                 // Held over the send, so a caller giving up on `i` sees either the answer or
                 // the follow still under way.
-                let mut s = stuck();
+                let mut s = lock(&STUCK);
                 *lock(&f) = None;
                 let due = match t.as_ref().and_then(|_| s.keys.remove(&k[i])) {
                     Some(mut folders) => {
@@ -406,7 +402,7 @@ pub fn follow_links<T: Default + Send + 'static>(
                 }
                 continue;
             }
-            let mut s = stuck();
+            let mut s = lock(&STUCK);
             if let Ok((i, t)) = rx.try_recv() {
                 drop(s);
                 out[i] = t.unwrap_or_default();
@@ -1595,7 +1591,7 @@ mod tests {
         assert!(first.join().unwrap()[0], "held is followed");
         gate::entered(&late, 1);
         reprisebus::testbus::until("late is not marked stuck", || {
-            !stuck().keys.contains_key(&late)
+            !lock(&STUCK).keys.contains_key(&late)
         });
         gate::open(&held, 2);
     }

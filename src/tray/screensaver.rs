@@ -2,7 +2,7 @@
 //! that peer leaves the bus; `GetActive` and `ActiveChanged` follow the desktop's lock.
 
 use super::TrayEvent;
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;

@@ -4,6 +4,7 @@
 //! returns or unwinds ([`KillLive`]). An agent killed outright takes only the dialog itself with it
 //! (`PR_SET_PDEATHSIG`).
 
+use reprisebus::mutex::lock;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::future::Future;
@@ -152,7 +153,7 @@ pub struct KillLive;
 
 impl Drop for KillLive {
     fn drop(&mut self) {
-        let live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let live = lock(&LIVE);
         for &pid in live.iter() {
             // SAFETY: killpg takes no pointers; a listed leader is unreaped.
             unsafe { libc::killpg(pid, libc::SIGKILL) };
@@ -166,7 +167,7 @@ pub(super) struct Group(Option<Child>);
 impl Group {
     fn new(child: Child) -> Group {
         let pid = child.id() as libc::pid_t;
-        LIVE.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        lock(&LIVE).push(pid);
         Group(Some(child))
     }
 
@@ -196,7 +197,7 @@ impl Drop for Group {
             return;
         };
         let pid = child.id() as libc::pid_t;
-        let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut live = lock(&LIVE);
         live.retain(|&p| p != pid);
         // SAFETY: killpg takes no pointers; the leader is unreaped, so the group is still ours.
         unsafe { libc::killpg(pid, libc::SIGKILL) };

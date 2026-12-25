@@ -33,7 +33,7 @@ pub(crate) use session::{activate as activate_session, pause as pause_session};
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
+    sync::{Arc, Mutex, MutexGuard, TryLockError},
     time::Duration,
 };
 
@@ -251,7 +251,7 @@ fn lock(c: &Mutex<Scanout>) -> MutexGuard<'_, Scanout> {
         Err(TryLockError::Poisoned(p)) => p.into_inner(),
         Err(TryLockError::WouldBlock) => {
             debug_assert!(false, "main locked a compositor its commit thread holds");
-            c.lock().unwrap_or_else(PoisonError::into_inner)
+            reprisebus::mutex::lock(c)
         }
     }
 }
@@ -281,7 +281,7 @@ impl commit::Committer for Kms {
 
     fn commit(&mut self, kind: commit::Kind, work: Work) -> Result<Out, String> {
         use smithay::reexports::drm::control::Device as _;
-        let c = || self.compositor.lock().unwrap_or_else(PoisonError::into_inner);
+        let c = || reprisebus::mutex::lock(&self.compositor);
         let gamma = match (kind, work) {
             (commit::Kind::Flip { .. }, _) => {
                 c().queue_frame()?;

@@ -6,6 +6,7 @@
 //! What isn't this user's own folder or regular file, or can't be read, is [`Found::Unknown`]: it
 //! is never read, replaced or removed, and the callers fail closed on it.
 
+use reprisebus::mutex::lock;
 use std::collections::HashSet;
 use std::ffi::CString;
 use std::io::{ErrorKind, Read, Write};
@@ -112,7 +113,7 @@ impl Folder {
 
     /// Waits until `until` for another thread of this process.
     fn take(self: &Arc<Self>, name: &str, until: Instant) -> std::io::Result<Taken> {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         while held.contains(name) {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -133,7 +134,7 @@ struct Taken {
 
 impl Drop for Taken {
     fn drop(&mut self) {
-        let mut held = (self.folder.held.lock()).unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.folder.held);
         held.remove(&self.name);
         self.folder.freed.notify_all();
     }

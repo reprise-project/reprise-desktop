@@ -1,6 +1,7 @@
 //! Event sounds: an XDG sound theme name or a file, played through `pw-play`.
 
 use log::warn;
+use reprisebus::mutex::lock;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -251,14 +252,14 @@ pub fn play(sound: Sound, theme: String) {
 
 /// Plays nothing when `event` sounded within [`EVENT_GAP`].
 pub fn play_event(event: Event, theme: String) {
-    let due = (GAPS.lock().unwrap_or_else(|e| e.into_inner())).due(event, Instant::now());
+    let due = lock(&GAPS).due(event, Instant::now());
     if due {
         spawn_player(move || Some(event_file(&sound_dirs(), &theme, event)?.1));
     }
 }
 
 pub fn playing() -> bool {
-    PLAYING.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    lock(&PLAYING).is_some()
 }
 
 /// For a session or program about to end, so its last sound is heard to the end.
@@ -271,7 +272,7 @@ pub fn wait_quiet(max: Duration) {
 
 fn spawn_player(find: impl FnOnce() -> Option<PathBuf> + Send + 'static) {
     let started = Instant::now();
-    if !take_slot(&mut PLAYING.lock().unwrap_or_else(|e| e.into_inner()), started) {
+    if !take_slot(&mut lock(&PLAYING), started) {
         return;
     }
     let spawned = std::thread::Builder::new().name("reprise-sound".into()).spawn(move || {
@@ -297,7 +298,7 @@ fn take_slot(busy: &mut Option<Instant>, now: Instant) -> bool {
 
 /// Leaves the slot alone when a later sound took it over.
 fn free_slot(started: Instant) {
-    let mut busy = PLAYING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut busy = lock(&PLAYING);
     if *busy == Some(started) {
         *busy = None;
     }

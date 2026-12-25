@@ -1,7 +1,7 @@
 //! Launch child processes with the compositor's display sockets exported.
 
-use crate::mutex::lock;
 use crate::takeback::GivesWay;
+use reprisebus::mutex::lock;
 use reprisebus::units::SESSION_TARGET;
 use reprisefs::apps::AppId;
 use std::collections::{BTreeSet, HashSet};

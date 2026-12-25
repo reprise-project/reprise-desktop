@@ -4,6 +4,7 @@
 use super::*;
 use futures_util::future;
 use futures_util::stream::StreamExt;
+use reprisebus::mutex::lock;
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -257,13 +258,9 @@ struct InFlight {
 }
 
 impl Pairings {
-    fn lock(&self) -> std::sync::MutexGuard<'_, InFlight> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
     fn start(&self, device: &str) -> (u64, async_channel::Receiver<()>) {
         let (tx, rx) = async_channel::bounded(1);
-        let mut m = self.lock();
+        let mut m = lock(&self.0);
         m.serial += 1;
         let serial = m.serial;
         m.reported.remove(device);
@@ -273,14 +270,14 @@ impl Pairings {
 
     /// True when it already reported Paired, so the device must be removed.
     fn cancel(&self, device: &str) -> bool {
-        let mut m = self.lock();
+        let mut m = lock(&self.0);
         m.by_device.remove(device);
         m.reported.remove(device)
     }
 
     /// False when a Cancel came first. Under the lock, a Cancel lands before it or on `reported`.
     fn settle(&self, device: &str, serial: u64) -> bool {
-        let mut m = self.lock();
+        let mut m = lock(&self.0);
         if !m.by_device.get(device).is_some_and(|(s, _)| *s == serial) {
             return false;
         }
@@ -290,7 +287,7 @@ impl Pairings {
     }
 
     fn end(&self, device: &str, serial: u64) {
-        let mut m = self.lock();
+        let mut m = lock(&self.0);
         if m.by_device.get(device).is_some_and(|(s, _)| *s == serial) {
             m.by_device.remove(device);
         }

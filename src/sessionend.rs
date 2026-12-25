@@ -21,6 +21,7 @@
 //! A Turn Off or Restart that installs PackageKit's offline update triggers it on the attempt's thread just before the
 //! action, and takes it back when the action fails (`offlineupdate`).
 
+use reprisebus::mutex::lock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1276,7 +1277,7 @@ fn hear_out(state: &mut State, wait: &Arc<Mutex<Wait>>) {
 /// Mark what arrived, then end once everything has.
 fn arrive(wait: &Mutex<Wait>, state: &mut State, mark: impl FnOnce(&mut Wait)) {
     let end = {
-        let mut w = wait.lock().unwrap_or_else(|e| e.into_inner());
+        let mut w = lock(wait);
         mark(&mut w);
         if w.faded && w.told && w.heard { w.end.take() } else { None }
     };
@@ -2377,7 +2378,7 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Optio
     }
     let status = child.wait();
     let _ = on_close.recv_timeout(after_exit);
-    let said = said.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let said = lock(&said).clone();
     match status {
         Ok(s) if s.success() => None,
         Ok(s) => Some(Refused::Failed(command_failure(cmd, &s, &said))),
@@ -2404,7 +2405,7 @@ fn read_tail(mut from: impl std::io::Read, into: &Mutex<Vec<u8>>) {
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => return,
         };
-        let mut kept = into.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = lock(into);
         kept.extend_from_slice(&buf[..n]);
         let over = kept.len().saturating_sub(STDERR_KEPT);
         kept.drain(..over);

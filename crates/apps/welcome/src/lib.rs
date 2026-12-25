@@ -23,6 +23,7 @@ use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::thumbs::{self, Thumbs};
 use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, Start, Waker, WinId};
+use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
 use reprisekit::art::userpic::Picture;
@@ -42,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// How long the loop waits on a file under home before it goes on without it. Tests wait as long
@@ -227,10 +228,6 @@ fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
             w.wake();
         }
     })
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `path`'s text, empty when it is missing; None when it cannot be read.

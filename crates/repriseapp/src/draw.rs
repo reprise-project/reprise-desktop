@@ -7,6 +7,7 @@ use crate::motion::{Drawn, FrameStart, Moving, Only, Sides};
 use crate::runloop::NoEvents;
 use crate::sizing::draw_scale;
 use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, motion, shmpool};
+use reprisebus::mutex::lock;
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::{Canvas, Order, Rect, Target, Turn};
@@ -738,7 +739,7 @@ fn count_frame(
     static COUNT: Mutex<FrameCount> = Mutex::new(FrameCount { all: 0, wrong: 0, whole: 0 });
     let off = off.filter(|r| !r.is_empty());
     let FrameCount { all, wrong, whole } = {
-        let mut count = COUNT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut count = lock(&COUNT);
         count.all += 1;
         count.wrong += u32::from(off.is_some());
         count.whole += u32::from(missed || areas.is_none());

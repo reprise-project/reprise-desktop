@@ -3,10 +3,11 @@
 
 use crate::settings::{self, Change, Loaded, Settings, State, Unread};
 use crate::sshhosts;
+use reprisebus::mutex::lock;
 use reprisekit::ioerr;
 use reprisexdg::worker::Worker;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 pub(crate) const WAIT: Duration =
@@ -39,10 +40,6 @@ pub(crate) struct Home {
     /// Terminal's own writes so far: a read asked before the last one is older than the settings in
     /// force.
     writes: u64,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// None when the file is missing or cannot be looked at.
