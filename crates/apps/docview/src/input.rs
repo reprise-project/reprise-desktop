@@ -276,7 +276,7 @@ impl Viewer {
             }
             PointerInput::Leave => {
                 let picked = self.drag_ended();
-                let tools = self.toolbar_leave() | self.command_leave();
+                let tools = self.tools.leave() | self.command_leave();
                 let title = self.bar.leave();
                 let lit = self.pages.leave() | self.thumbs.leave() | title;
                 let r = match tools {
@@ -389,7 +389,7 @@ impl Viewer {
             Event::Key(k) if self.full => self.full_key(&k, ctx),
             Event::Pointer(p) if self.full => self.full_pointer(p, ctx),
             Event::Key(k) => {
-                let tip = self.hide_tip();
+                let tip = self.tools.hide_tip();
                 let r = self.key(k, ctx);
                 Reply { redraw: r.redraw || tip, ..r }
             }
@@ -414,14 +414,14 @@ impl Viewer {
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();
-                self.toolbar_leave();
+                self.tools.leave();
                 self.command_leave();
                 self.ctrl = false;
                 let picked = self.drag_ended().and(self.shift_up());
                 Reply::redraw().and(picked)
             }
             Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
-            Event::Tick => self.toolbar_tick(),
+            Event::Tick => self.tools.tick(),
             Event::Fullscreen(on) if self.full != on => {
                 Reply { fullscreen: None, ..self.full_screen(on) }
             }

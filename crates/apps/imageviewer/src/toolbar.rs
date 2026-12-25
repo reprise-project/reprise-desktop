@@ -165,7 +165,7 @@ impl Viewer {
         if !self.tools_area(ctx)?.contains(x, y) {
             return None;
         }
-        let up = self.hide_tip();
+        let up = self.tools.hide_tip();
         if self.strip_layout(ctx).is_none()
             && let Some(ch) = self.chrome(ctx)
             && let Some(more) = ch.fit.more.filter(|m| m.contains(x, y))
@@ -208,19 +208,5 @@ impl Viewer {
             (true, Some((t, r))) => Some(Reply { redraw: true, ..self.command(t, r, ctx) }),
             _ => Some(Reply::redraw()),
         }
-    }
-
-    /// The pointer left the window, or the window lost focus. Whether the toolbar changed.
-    pub(crate) fn toolbar_leave(&mut self) -> bool {
-        self.tools.leave()
-    }
-
-    /// `true` when it was up.
-    pub(crate) fn hide_tip(&mut self) -> bool {
-        self.tools.hide_tip()
-    }
-
-    pub(crate) fn toolbar_tick(&mut self) -> Reply {
-        self.tools.tick()
     }
 }

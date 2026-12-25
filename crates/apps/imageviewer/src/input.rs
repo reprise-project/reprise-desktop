@@ -241,7 +241,7 @@ impl Viewer {
             }
             PointerInput::Leave => {
                 let bar = self.crop_bar_event(&Event::Pointer(p), ctx).redraw;
-                let tools = self.toolbar_leave() | self.command_leave() | bar;
+                let tools = self.tools.leave() | self.command_leave() | bar;
                 let title = self.bar.leave();
                 let lit = self.view.leave() || title;
                 match tools {
@@ -369,7 +369,7 @@ impl Viewer {
         }
         match ev {
             Event::Key(k) => {
-                let tip = self.hide_tip();
+                let tip = self.tools.hide_tip();
                 let r = self.key(k, ctx);
                 Reply { redraw: r.redraw || tip, ..r }
             }
@@ -392,14 +392,14 @@ impl Viewer {
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();
-                self.toolbar_leave();
+                self.tools.leave();
                 self.command_leave();
                 self.ctrl = false;
                 Reply::redraw()
             }
             Event::Tick => {
                 let scrolled = self.crop_tick(ctx);
-                scrolled.and(self.toolbar_tick())
+                scrolled.and(self.tools.tick())
             }
             Event::Fullscreen(on) if self.full != on => self.follow_full_screen(on),
             Event::Resized => Reply::redraw(),

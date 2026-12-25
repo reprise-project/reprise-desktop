@@ -347,13 +347,6 @@ impl Viewer {
         v
     }
 
-    fn title(&self) -> String {
-        match self.path.as_deref().and_then(Path::file_name) {
-            Some(n) => tr!("window-title", name = n.to_string_lossy().into_owned()),
-            None => tr!("name"),
-        }
-    }
-
     /// Starts opening `path` in place of the document shown, which stays until `path` opens.
     fn show(&mut self, path: PathBuf) {
         if self.doc.is_none() {
@@ -582,7 +575,10 @@ fn scroller() -> ImageView {
 
 impl App for Viewer {
     fn title(&self) -> String {
-        Viewer::title(self)
+        match self.path.as_deref().and_then(Path::file_name) {
+            Some(n) => tr!("window-title", name = n.to_string_lossy().into_owned()),
+            None => tr!("name"),
+        }
     }
     fn app_id(&self) -> String {
         "reprise.docview".into()
