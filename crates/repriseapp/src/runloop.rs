@@ -42,12 +42,7 @@ use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     output::OutputState,
     reexports::{
-        calloop::{
-            EventLoop,
-            channel::channel,
-            ping::make_ping,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::{EventLoop, channel::channel, ping::make_ping, timer::TimeoutAction},
         calloop_wayland_source::WaylandSource,
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -72,14 +67,9 @@ impl Host {
         if self.blink_armed || !self.slots.iter().any(|s| self.blinks(s)) {
             return;
         }
-        let timer = Timer::from_duration(Duration::from_millis(BLINK_MS));
-        match (self.loop_handle).insert_source(timer, |_, _, host: &mut Host| host.blink()) {
-            Ok(_) => {
-                self.blink_armed = true;
-                self.ctx.caret_on = true;
-            }
-            Err(e) => log::warn!("caret blink timer: {e}"),
-        }
+        crate::timers::every(&self.loop_handle, Duration::from_millis(BLINK_MS), Host::blink);
+        self.blink_armed = true;
+        self.ctx.caret_on = true;
     }
 
     /// Input that a caret at rest blinks again for. Pointer motion is none.

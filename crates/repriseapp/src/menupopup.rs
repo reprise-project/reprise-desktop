@@ -10,7 +10,6 @@ use std::time::Instant;
 use reprisekit::controls::hosted::{Anchor as Opens, Hosted, Spot};
 use reprisekit::raster::{Canvas, Rect};
 use smithay_client_toolkit::compositor::Region;
-use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{
     Anchor, ConstraintAdjustment, Gravity,
 };
@@ -250,15 +249,12 @@ impl Host {
         let Some(at) = due else {
             return;
         };
-        let timer = Timer::from_deadline(at);
-        match self.loop_handle.insert_source(timer, |_, _, host: &mut Host| {
+        let wait = at.saturating_duration_since(Instant::now());
+        let timer = crate::timers::once(&self.loop_handle, wait, |host| {
             host.menu_hover = None;
             host.settle_menu();
-            TimeoutAction::Drop
-        }) {
-            Ok(t) => self.menu_hover = Some((at, t)),
-            Err(e) => log::warn!("menu hover timer: {}", e.error),
-        }
+        });
+        self.menu_hover = Some((at, timer));
     }
 
     fn settle_menu(&mut self) {

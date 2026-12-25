@@ -79,6 +79,7 @@ pub mod stamp;
 mod tabgroup;
 mod textinput;
 pub mod thumbs;
+mod timers;
 pub mod tip;
 mod toolwin;
 pub mod unlock;

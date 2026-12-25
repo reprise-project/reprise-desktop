@@ -1,7 +1,6 @@
 //! The heap of a program that stays up for the whole session.
 
 use crate::Host;
-use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -51,16 +50,11 @@ impl Host {
         if !RESIDENT.load(Ordering::Relaxed) || !self.trims.wait(!self.slots.is_empty()) {
             return;
         }
-        let timer = Timer::from_duration(QUIET);
-        let armed = self.loop_handle.insert_source(timer, |_, _, host| {
+        crate::timers::once(&self.loop_handle, QUIET, |host| {
             if host.trims.over(!host.slots.is_empty()) {
                 reprisefs::malloc::trim();
             }
-            TimeoutAction::Drop
         });
-        if let Err(e) = armed {
-            log::warn!("heap trim timer: {e}");
-        }
     }
 }
 

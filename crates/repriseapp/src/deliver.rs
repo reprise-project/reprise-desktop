@@ -11,7 +11,6 @@ use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, file
 use reprisekit::anim::CaretBlink;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::Rect;
-use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_toplevel;
 use std::time::Duration;
 
@@ -286,16 +285,12 @@ impl Host {
             return;
         }
         self.ticking.push(win);
-        let _ = self.loop_handle.insert_source(
-            Timer::from_duration(Duration::from_millis(TICK_MS)),
-            move |_, _, host: &mut Host| {
-                host.ticking.retain(|w| *w != win);
-                if host.slots.iter().any(|s| s.id == win) {
-                    host.send(win, Event::Tick);
-                }
-                TimeoutAction::Drop
-            },
-        );
+        crate::timers::once(&self.loop_handle, Duration::from_millis(TICK_MS), move |host| {
+            host.ticking.retain(|w| *w != win);
+            if host.slots.iter().any(|s| s.id == win) {
+                host.send(win, Event::Tick);
+            }
+        });
     }
 
     pub(crate) fn apply(&mut self, win: WinId, mut reply: Reply) {
