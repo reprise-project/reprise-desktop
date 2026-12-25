@@ -40,7 +40,7 @@ Pixel tests pin Wine 9.0 Tahoma, Noto Sans 2.015, Noto Color Emoji 2.051 and Dej
 - **Text at 200%.** `clip_test` checks gallery pages at 200% text against `crates/reprisekit/tests/pins/text_clip_200.txt`. Size rows from `theme.controls()` or `theme.text`.
 - **Text without Tahoma.** `fit_test` and app `text_fit` tests compare Tahoma against DejaVu Sans Book (`pins::without_tahoma`) using `tests/pins/text_fit_without_tahoma.txt`. Size controls from measured text (`Form` fit or `ListView::fit_titles`).
 - **UI strings.** Wrap user-visible text in `tr!("id")` with English in `locale/en.ftl`. `cargo test -p reprisekit` runs `scripts/i18n-check`. See [docs/i18n.md](docs/i18n.md).
-- **Dependency changes.** Run `scripts/kit-units` (must report one `reprisekit`, `zbus` and `reprisebus` unit, fixing splits in `crates/reprisekit-pins` or `crates/repriseapp-pins`) and `scripts/feature-drift` (must print nothing). Update `docs/install.md`, `packaging/arch/PKGBUILD` and `packaging/deb` (`build-depends` for linked `-dev` libs, `Depends` or `Recommends` in `build.sh` for runtime deps).
+- **Dependency changes.** Run `scripts/feature-drift` (must print nothing; fix splits in `crates/reprisekit-pins` or `crates/repriseapp-pins`). Update `docs/install.md`, `packaging/arch/PKGBUILD` and `packaging/deb` (`build-depends` for linked `-dev` libs, `Depends` or `Recommends` in `build.sh` for runtime deps).
 
 ## Debug stalls
 

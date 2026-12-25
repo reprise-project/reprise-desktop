@@ -12,8 +12,7 @@ description = "No code: turns on, for every build, the union of features the wor
 unused_dependencies = "allow"
 
 # Keeps `cargo build/test -p` of the compositor, the portal and the programs on the
-# units `--workspace` builds. After a dependency change, rerun `scripts/feature-drift`
-# and `scripts/kit-units`.
+# units `--workspace` builds. After a dependency change, rerun `scripts/feature-drift`.
 [dependencies]
 anstream = "1"
 const-oid = { version = "0.10", features = ["db"] }
