@@ -1648,8 +1648,6 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     assert_eq!(noted.len(), 1, "noted as the reply went back");
     assert_eq!((noted[0].uuid.as_str(), noted[0].setting.as_str()), ("u-1", EAP));
     assert_eq!(noted[0].keys, ["private-key-password", "client-cert-password"]);
-    let proof = noted[0].proof.as_ref().map(|p| p.active.as_str());
-    assert_eq!(proof, Some(ACTIVE), "the one pending activation");
     nm.set(DEACTIVATED);
     assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
     nm.no_update();
@@ -1662,7 +1660,7 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
 
 /// The activation that comes up may have taken an earlier PIN.
 #[test]
-fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
+fn a_card_pin_typed_while_two_activations_wait_is_never_saved() {
     let at = notes("two-pending");
     let w = world_noting(Some(State::default()), at.clone());
     let refused = Fake { refused: true, ..Fake::default() };
@@ -1670,45 +1668,9 @@ fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
     let other = nm.activate(ACTIVE_2, ACTIVATING);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at).unwrap();
-    assert_eq!(noted.len(), 1);
-    assert_eq!(noted[0].proof, None);
+    assert_eq!(unproven::load(&at).unwrap().len(), 1);
     nm.set(ACTIVATED);
     other.store(ACTIVATED, Ordering::Relaxed);
-    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
-    assert_eq!(items(&w), 0);
-}
-
-/// The connections, by their bus's guid, whose reads of `/proc/PID/stat` fail.
-static PROC_HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-pub(super) fn proc_hidden(system: &zbus::Connection) -> bool {
-    let guid = system.server_guid().to_string();
-    PROC_HIDDEN.lock().unwrap().contains(&guid)
-}
-
-fn hide_proc(w: &World) {
-    PROC_HIDDEN.lock().unwrap().push(w._agent.server_guid().to_string());
-}
-
-/// With no activation to follow, the flags are written as soon as the reply goes back, and an
-/// accepted write drops the note; a refused one leaves it for the test to read.
-fn refused_now() -> Fake {
-    Fake { refused: true, ..Fake::default() }
-}
-
-#[test]
-fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
-    let at = notes("hidepid");
-    let w = world_noting(Some(State::default()), at.clone());
-    hide_proc(&w);
-    let nm = saved(&w, card_in_profile(), refused_now());
-    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
-    type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at).unwrap();
-    assert_eq!(noted.len(), 1);
-    assert_eq!(noted[0].proof, None);
-    nm.set(ACTIVATED);
     assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
     assert_eq!(items(&w), 0);
 }
@@ -1748,7 +1710,7 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
     nm.update();
     let try_now = || {
         let waits = [Duration::ZERO];
-        zbus::block_on(never_save(&w._agent, (CONNECTION, None), EAP, &keys, waits, || Ok(())))
+        zbus::block_on(never_save(&w._agent, CONNECTION, EAP, &keys, waits, || Ok(())))
     };
     assert!(!try_now(), "the PIN is still saved in the profile");
     assert_eq!(
@@ -1819,51 +1781,14 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
 }
 
 #[test]
-fn a_note_for_a_profile_gone_or_up_is_dropped_untouched() {
+fn a_note_for_a_profile_gone_is_dropped_untouched() {
     let w = world();
     let nm = resumable(&w, Fake::default());
-    let at = notes("gone-or-up");
+    let at = notes("gone");
     note_pin(&at, "u-2", EAP, "client-cert-password");
     assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
     assert_eq!(unproven::load(&at).unwrap(), [], "no profile has uuid u-2");
-    nm.set(ACTIVATED);
-    note_proven(&w, &at, ACTIVE, None);
-    assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
-    assert_eq!(unproven::load(&at).unwrap(), [], "the card took the saved PIN");
     nm.no_update();
-}
-
-/// `run` None names the run `w` has now.
-fn note_proven(w: &World, at: &StateFile, active: &str, run: Option<&str>) {
-    let run = match run {
-        Some(run) => run.to_owned(),
-        None => zbus::block_on(nm_run(&w._agent)).expect("the run is read"),
-    };
-    let keys = vec!["client-cert-password".into()];
-    let proof = unproven::Proof { run, active: active.into() };
-    let p = unproven::Pending::new("u-1", EAP, keys).proven_by(proof);
-    assert!(p.proof.is_some() && unproven::note(at, &p));
-}
-
-#[test]
-fn a_note_at_start_is_proven_only_by_the_activation_its_pin_answered_in_this_run() {
-    let w = world();
-    let nm = resumable(&w, Fake::default());
-    nm.set(ACTIVATED);
-    nm.activate(ACTIVE_2, DEACTIVATED);
-    let at = notes("proven");
-    let flipped = |what: &str| {
-        assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), [], "{what}");
-        assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED], "{what}");
-        assert_eq!(unproven::load(&at).unwrap(), [], "{what}");
-        *nm.settings.lock().unwrap() = card_in_profile();
-    };
-    note_proven(&w, &at, ACTIVE_2, None);
-    flipped("another activation is up");
-    note_proven(&w, &at, ACTIVE, Some("an-earlier-boot,:1.5,812,4410"));
-    flipped("the path is from another run");
-    note_pin(&at, "u-1", EAP, "client-cert-password");
-    flipped("a note naming no activation");
 }
 
 #[test]
@@ -1907,133 +1832,15 @@ fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
 }
 
 #[test]
-fn a_pin_the_card_took_between_tries_stays_saved() {
-    let w = world();
-    let nm = resumable(&w, Fake::default());
-    nm.set(ACTIVATED);
-    let keys = ["client-cert-password".to_owned()];
-    let waits = [Duration::ZERO];
-    let answered = pinned_now(&w, ACTIVE);
-    let done = zbus::block_on(never_save(
-        &w._agent,
-        (CONNECTION, Some(&answered)),
-        EAP,
-        &keys,
-        waits,
-        || Ok(()),
-    ));
-    assert!(done, "the profile is up with the saved PIN");
-    nm.no_update();
-}
-
-fn pinned_now(w: &World, active: &str) -> Pinned {
-    Pinned {
-        actives: vec![OwnedObjectPath::try_from(active).unwrap()],
-        run: Run::Proc(zbus::block_on(nm_run(&w._agent)).expect("the run is read")),
-    }
-}
-
-fn never_save_once(w: &World, answered: &Pinned) -> bool {
-    let keys = ["client-cert-password".to_owned()];
-    zbus::block_on(never_save(
-        &w._agent,
-        (CONNECTION, Some(answered)),
-        EAP,
-        &keys,
-        [Duration::ZERO],
-        || Ok(()),
-    ))
-}
-
-#[test]
-fn a_pin_is_proven_only_by_the_activation_it_answered_as_its_profiles() {
-    let w = world();
-    let nm = resumable(&w, Fake::default());
-    nm.set(ACTIVATED);
-    nm.activate(ACTIVE_2, DEACTIVATED);
-    assert!(never_save_once(&w, &pinned_now(&w, ACTIVE_2)));
-    assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED]);
-    *nm.settings.lock().unwrap() = card_in_profile();
-    nm.activate_of(ACTIVE_3, OTHER_CONNECTION, ACTIVATED);
-    assert!(never_save_once(&w, &pinned_now(&w, ACTIVE_3)));
-    assert_eq!(
-        eap_flags(&nm.update()),
-        [0, rules::NOT_SAVED],
-        "the path is up for another profile"
-    );
-}
-
-#[test]
-fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
-    let w = world();
-    let refused = Fake { refused: true, ..Fake::default() };
-    let old = resumable(&w, refused);
-    old.set(DEACTIVATED);
-    let answered = pinned_now(&w, ACTIVE);
-    let restarted = zbus::block_on(async {
-        let nm = connect(&w._bus.1).await;
-        let _ = nm.object_server();
-        nm
-    });
-    let new = saved_on(&restarted, card_in_profile(), Fake::default());
-    new.set(ACTIVATED);
-    // The tries run on a thread of their own; before the second, NetworkManager's name moves.
-    let (restart, restarting) = channel::<()>();
-    let (restarted_tx, restarted_rx) = channel::<()>();
-    let system = w._agent.clone();
-    let tries = std::thread::spawn(move || {
-        let tried = Cell::new(0);
-        let hold = || {
-            tried.set(tried.get() + 1);
-            if tried.get() == 2 {
-                restart.send(()).unwrap();
-                restarted_rx.recv().unwrap();
-            }
-            Ok(())
-        };
-        let keys = ["client-cert-password".to_owned()];
-        let at = (CONNECTION, Some(&answered));
-        zbus::block_on(never_save(&system, at, EAP, &keys, [Duration::ZERO; 2], hold))
-    });
-    restarting.recv_timeout(Duration::from_secs(20)).unwrap();
-    zbus::block_on(async {
-        w.nm.release_name(NM).await.unwrap();
-        restarted.request_name(NM).await.unwrap();
-    });
-    restarted_tx.send(()).unwrap();
-    let done = tries.join().unwrap();
-    assert!(done);
-    assert_eq!(eap_flags(&old.update()), [0, rules::NOT_SAVED], "refused");
-    assert_eq!(
-        eap_flags(&new.update()),
-        [0, rules::NOT_SAVED],
-        "the restarted NetworkManager's activation proves nothing"
-    );
-}
-
-#[test]
 fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
     let w = world();
     let nm = resumable(&w, Fake { pin_kept_after_read: 1, ..Fake::default() });
     nm.set(DEACTIVATED);
     let keys = ["client-cert-password".to_owned()];
-    let done = zbus::block_on(never_save(
-        &w._agent,
-        (CONNECTION, None),
-        EAP,
-        &keys,
-        [Duration::ZERO],
-        || Ok(()),
-    ));
+    let done =
+        zbus::block_on(never_save(&w._agent, CONNECTION, EAP, &keys, [Duration::ZERO], || Ok(())));
     assert!(done);
     nm.no_update();
-}
-
-#[test]
-fn a_start_time_is_read_past_a_command_name_with_spaces_and_parentheses() {
-    let stat = "812 (Net (Man) x) S 1 812 812 0 -1 4194560 9 0 0 0 1 2 0 0 20 0 3 0 4410 1 2";
-    assert_eq!(start_time(stat), Some(4410));
-    assert_eq!(start_time("812 (nm) S 1 2"), None);
 }
 
 /// Busy: another session's try holds the notes' lock. Raced: the profile changed under the try.
@@ -2051,7 +1858,7 @@ fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
         }
     };
     let waits = [Duration::ZERO; 3];
-    let done = zbus::block_on(never_save(&w._agent, (CONNECTION, None), EAP, &keys, waits, hold));
+    let done = zbus::block_on(never_save(&w._agent, CONNECTION, EAP, &keys, waits, hold));
     assert!(done, "the third try lands");
     assert_eq!(tries.get(), 3);
     assert_eq!(nm.update().version, Some(7), "the raced try");
@@ -3007,7 +2814,7 @@ impl Actives {
     }
 }
 
-struct Activation(Arc<AtomicU32>, &'static str);
+struct Activation(Arc<AtomicU32>);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
 impl Activation {
@@ -3018,7 +2825,7 @@ impl Activation {
 
     #[zbus(property)]
     fn connection(&self) -> OwnedObjectPath {
-        OwnedObjectPath::try_from(self.1).unwrap()
+        OwnedObjectPath::try_from(CONNECTION).unwrap()
     }
 }
 
@@ -3059,8 +2866,6 @@ struct Saved {
 
 const DEACTIVATED: u32 = 4;
 const ACTIVE_2: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
-const ACTIVE_3: &str = "/org/freedesktop/NetworkManager/ActiveConnection/3";
-const OTHER_CONNECTION: &str = "/org/freedesktop/NetworkManager/Settings/4";
 
 impl Saved {
     fn update(&self) -> Update {
@@ -3083,12 +2888,8 @@ impl Saved {
     }
 
     fn activate(&self, path: &str, state: u32) -> Arc<AtomicU32> {
-        self.activate_of(path, CONNECTION, state)
-    }
-
-    fn activate_of(&self, path: &str, profile: &'static str, state: u32) -> Arc<AtomicU32> {
         let state = Arc::new(AtomicU32::new(state));
-        zbus::block_on(serve(&self.nm, path, Activation(state.clone(), profile)));
+        zbus::block_on(serve(&self.nm, path, Activation(state.clone())));
         let path = OwnedObjectPath::try_from(path).unwrap();
         self.actives.lock().unwrap().push(path);
         state
@@ -3104,7 +2905,7 @@ impl Saved {
     fn readable(&self, path: &str, state: Arc<AtomicU32>) {
         let server = self.nm.object_server();
         zbus::block_on(server.remove::<Unreadable, _>(path)).unwrap();
-        zbus::block_on(serve(&self.nm, path, Activation(state, CONNECTION)));
+        zbus::block_on(serve(&self.nm, path, Activation(state)));
     }
 
     fn gone(&self, path: &str) {
@@ -3224,14 +3025,19 @@ fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
 }
 
 #[test]
-fn a_key_whose_activation_failed_is_not_kept() {
-    let w = world_with(Some(State::default()));
-    let profile = anns(home("wpa-psk"));
-    let nm = saved(&w, profile.clone(), Fake::default());
-    checked(&w, &profile);
-    nm.set(DEACTIVATED);
-    nm.no_update();
-    assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
+fn a_key_whose_activation_failed_or_outlived_networkmanager_is_not_kept() {
+    for restarted in [false, true] {
+        let w = world_with(Some(State::default()));
+        let profile = anns(home("wpa-psk"));
+        let nm = saved(&w, profile.clone(), Fake::default());
+        checked(&w, &profile);
+        if restarted {
+            w.owner.changed(None, &repriseapp::Poster::channel(repriseapp::Waker::noop()).0);
+        }
+        nm.set(if restarted { ACTIVATED } else { DEACTIVATED });
+        nm.no_update();
+        assert!(!called(&w, "CreateItem"), "restarted {restarted}: {:?}", calls(&w));
+    }
 }
 
 #[test]
@@ -3352,25 +3158,6 @@ fn a_key_typed_while_another_device_has_the_profile_up_waits_for_its_own_activat
     std::thread::sleep(SETTLE_CHECK * 4);
     assert_eq!(kept_psk(&w), "hunter22", "its own activation failed");
     assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
-}
-
-/// Another device's activation has the profile up already.
-#[test]
-fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
-    for (state, want) in [(DEACTIVATED, "hunter22"), (ACTIVATED, "badkey12")] {
-        let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
-        hide_proc(&w);
-        let nm = saved(&w, owned(None), Fake::default());
-        nm.activate(ACTIVE_2, ACTIVATED);
-        let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
-        answer_with(&w, &rx, SHARED_KEPT, "badkey12", true);
-        std::thread::sleep(SETTLE_CHECK * 4);
-        assert_eq!(kept_psk(&w), "hunter22", "nothing stored while it activates");
-        nm.set(state);
-        reprisebus::testbus::until("the activation is followed", || kept_psk(&w) == want);
-        std::thread::sleep(SETTLE_CHECK * 4);
-        assert_eq!(kept_psk(&w), want, "its own activation went to {state}");
-    }
 }
 
 #[test]
