@@ -1,5 +1,4 @@
 use super::decoders::{Decoders, Limits};
-use super::watcher::MAX_REGISTRATIONS;
 use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
 use reprisebus::bounded;
@@ -36,23 +35,15 @@ async fn prop_body(proxy: &Proxy<'_>, name: &str) -> Option<Body> {
     bounded::property_body(proxy, name).await.ok()
 }
 
-/// For a decoding thread, then to read and decode; past either the item keeps the icons it had.
-const NAMED_WAIT: Duration = Duration::from_secs(10);
-const NAMED_WITHIN: Duration = Duration::from_secs(2);
+/// Past either time the item keeps the icons it had.
+pub(super) const DECODE_LIMITS: Limits = Limits {
+    threads: 6,
+    per_app: 4,
+    wait: Duration::from_secs(10),
+    within: Duration::from_secs(2),
+};
 
-/// Four spares for reads hung on a mount that stopped answering; the queue holds one fetch per
-/// registered item.
-pub(super) static DECODERS: LazyLock<Decoders> = LazyLock::new(|| {
-    Decoders::new(Limits {
-        threads: 2,
-        queue: MAX_REGISTRATIONS,
-        per_app: 4,
-        wait: NAMED_WAIT,
-        within: NAMED_WITHIN,
-        spare: 4,
-        idle: reprisexdg::worker::IDLE,
-    })
-});
+pub(super) static DECODERS: LazyLock<Decoders> = LazyLock::new(|| Decoders::new(DECODE_LIMITS));
 
 /// On the shared [`DECODERS`] as the item's app. False when they weren't decoded.
 pub(super) async fn decode_names(
