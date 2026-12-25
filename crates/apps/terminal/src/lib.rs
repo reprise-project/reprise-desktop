@@ -189,9 +189,8 @@ struct Terminal {
     forms: Option<(Rc<TextRenderer>, Theme)>,
     options: Option<Options>,
     options_on: WinId,
-    find: Option<form::Form>,
-    /// The window Find searches and sits over.
-    find_on: WinId,
+    /// With the window it searches and sits over.
+    find: Option<(WinId, form::Form)>,
     last_find: finddlg::Query,
     config: PathBuf,
     /// The settings file's mtime when last loaded or written.
@@ -375,7 +374,6 @@ impl Terminal {
             options: None,
             options_on: MAIN,
             find: None,
-            find_on: MAIN,
             last_find: Default::default(),
             config: settings::path(),
             loaded: None,
@@ -745,9 +743,7 @@ impl Terminal {
         if self.options_on == gone {
             self.options_on = next;
         }
-        if self.find_on == gone {
-            (self.find, self.find_on) = (None, next);
-        }
+        self.find.take_if(|(on, _)| *on == gone);
         false
     }
 
@@ -1402,7 +1398,7 @@ impl repriseapp::Extended for Terminal {
 
     fn parent(&self, win: WinId) -> Option<WinId> {
         match win {
-            FIND => Some(self.find_on),
+            FIND => self.find.as_ref().map(|(on, _)| *on),
             OPTIONS => Some(self.options_on),
             PROFILE | FONT => Some(OPTIONS),
             _ if let Some(told) = self.options_told(win) => told.parent(win),
@@ -1535,7 +1531,9 @@ impl Terminal {
             return o.told.event(win, &ev, &ctx.text, &ctx.forms());
         }
         if win == FIND {
-            self.enter(self.find_on);
+            if let Some(on) = self.find.as_ref().map(|(on, _)| *on) {
+                self.enter(on);
+            }
             return self.find_event(ev, ctx);
         }
         if ev == Event::Wake {

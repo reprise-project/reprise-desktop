@@ -2142,10 +2142,10 @@ fn the_shortcut_again_brings_an_open_options_or_find_forward() {
     assert_eq!(t.open_options().raise, Some(PROFILE), "the box open over it");
 
     assert_eq!(t.event(MAIN, keys(FIND_KEY), &mut ctx).raise, None);
-    t.find.as_mut().unwrap().set_focus(None);
+    t.find.as_mut().unwrap().1.set_focus(None);
     let again = t.event(MAIN, keys(FIND_KEY), &mut ctx);
     assert_eq!(again.raise, Some(FIND));
-    assert!(t.find.as_ref().unwrap().focus().is_some(), "Find what takes the keyboard");
+    assert!(t.find.as_ref().unwrap().1.focus().is_some(), "Find what takes the keyboard");
 }
 
 #[test]
