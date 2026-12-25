@@ -7,7 +7,7 @@ use smithay::output::Output;
 use crate::compositor::State;
 use crate::raster::Rect;
 use crate::virtualout::{is_remote, remote_outputs};
-use crate::window::way::{RESTORES, Taken, Way};
+use crate::window::way::{RESTORES, Way};
 use crate::window::{Window, WindowId, keep_inside};
 
 /// As fractions of an area.
@@ -280,7 +280,7 @@ fn carry_way(
     let Some(k) = state.win_mut(w).and_then(|win| way_on(win, on)) else {
         return;
     };
-    carry_user_place(k, (old, new), (from, area), !pressed && !had);
+    carry_user_place(k, (old, new), (from, area));
     // A way under the hand keeps no `put`: its release settles it.
     k.put = k.put.map(|_| (to, area));
 }
@@ -314,7 +314,7 @@ fn carry_restore(state: &mut State, w: WindowId, i: usize, (on, old): Placed, (t
     let Some(k) = restore_way_on(win, i, &name, was).filter(|_| on == to) else {
         return;
     };
-    carry_user_place(k, (old, new), (from, area), !pressed && !had);
+    carry_user_place(k, (old, new), (from, area));
     k.put = Some((r, area));
 }
 
@@ -325,21 +325,15 @@ fn restore_way_on<'a>(win: &'a mut Window, i: usize, on: &str, was: Rect) -> Opt
         .filter(|k| k.put.is_none_or(|(p, _)| p == was))
 }
 
-/// Moves the user's place in `k` from box `old` and work area `from` to `new` and `area`, or
-/// from [`Way::taken`] once a carry took them, scaled as [`Taken::by_area`] says.
-fn carry_user_place(
-    k: &mut Way,
-    (old, new): (Rect, Rect),
-    (from, area): (Rect, Rect),
-    by_area: bool,
-) {
-    let first = Taken { user: k.user_frame(), home_box: old, area: from, by_area };
-    let taken = *k.taken.get_or_insert(first);
-    let (x, y) = if taken.by_area {
-        relative_origin(taken.user, taken.area, area)
+/// Scales the place from before the first carry. One that a panel keeps the window from lies
+/// outside the work area and scales by the box.
+fn carry_user_place(k: &mut Way, (old, new): (Rect, Rect), (from, area): (Rect, Rect)) {
+    let (user, old, from) = *k.taken.get_or_insert((k.user_frame(), old, from));
+    let (x, y) = if from.contains(user.x, user.y) {
+        relative_origin(user, from, area)
     } else {
-        let scaled = RelRect::of(taken.user, taken.home_box).at(new);
-        edges_kept(taken.user, (scaled.x, scaled.y), taken.area, area)
+        let scaled = RelRect::of(user, old).at(new);
+        edges_kept(user, (scaled.x, scaled.y), from, area)
     };
     k.home_box = new;
     k.at = (x - new.x, y - new.y);
