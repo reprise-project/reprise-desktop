@@ -12,8 +12,8 @@ const PROGRAM: u64 = 256 << 20;
 /// The main thread's stack when RLIMIT_STACK sets none.
 const STACK: u64 = 8 << 20;
 
-/// The address space holds the file, the larger decoder's heap budget, a picture's worth of the
-/// small allocations the budget never refuses, and the stack. The CPU time is the deadline.
+/// The one memory limit of a decode. The address space holds the file, the larger decoder's heap
+/// budget, a picture's worth of slack and the stack. The CPU time is the deadline.
 pub fn limits(r: Request, stack: u64) -> child::Limits {
     let heap = crate::heap_budget(r.pixels).saturating_add(r.pixels);
     child::Limits {

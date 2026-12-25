@@ -1,5 +1,4 @@
-//! A JPEG XL's first frame through jxl-rs. It takes no allocator, so [`crate::heapcap`] holds its
-//! heap: past [`heap_budget`] a large request gets null, which jxl-rs answers with an error.
+//! A JPEG XL's first frame through jxl-rs, its heap held by the address space limit alone.
 //!
 //! jxl-rs copies its input into section buffers and frees a group's once it is drawn, so the file
 //! goes in [`CHUNK`]s and is never held whole. That leaves the room for 16-bit samples of a PQ, HLG
@@ -15,7 +14,7 @@ use jxl::api::{
 use jxl::error::Error;
 
 use crate::colour::ToSrgb;
-use crate::{Refused, Rgba, heapcap};
+use crate::{Refused, Rgba};
 
 /// Per byte of the pixel budget: an XYB image takes its samples (twice its RGBA at 16 bits) and
 /// [`OWN_HEAP`], and a reference frame 4 more (f32 a channel).
@@ -32,17 +31,8 @@ pub fn heap_budget(pixel_bytes: u64) -> u64 {
 }
 
 /// An animation's first frame is composed. Refused past `pixel_bytes` of samples (pixels times
-/// channels, of the image or a frame), [`heap_budget`] or `time_limit`.
+/// channels, of the image or a frame) or `time_limit`.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
-    let heap = usize::try_from(heap_budget(pixel_bytes)).unwrap_or(usize::MAX);
-    match heapcap::within(heap, || decode(bytes, pixel_bytes, time_limit)) {
-        Ok((Err(_), spent)) if spent.refused => Err(Refused::Memory),
-        Ok((got, _)) => got,
-        Err(heapcap::NotInstalled) => Err(Refused::Memory),
-    }
-}
-
-fn decode(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
     let mut options = JxlDecoderOptions::default();
     // jxl-rs refuses a count at or past the limit.
     options.sample_limit = Some(usize::try_from(pixel_bytes).map_or(usize::MAX, |p| p + 1));
@@ -384,180 +374,6 @@ mod tests {
             Some(Refused::Size),
             "refused from the size header, before any pixel buffer"
         );
-    }
-
-    /// Noise that holds more than its pixels while decoding, with its result at a budget of `w`x`w`
-    /// RGBA: None for decoded. Only pictures whose result `keep` takes are encoded.
-    fn adversarial(
-        w: u32,
-        keep: impl Fn(&Option<Refused>) -> bool,
-    ) -> Vec<(&'static str, Vec<u8>, Option<Refused>)> {
-        let big = noise(w, w);
-        let ec = noise(w * 3 / 4, w * 3 / 4);
-        let refs = [(&big[..], 0); 4];
-        let shown = [(&big[..], 1)];
-        let refs = |n: usize| [&refs[..n], &shown].concat();
-        let refs = |n: usize| Picture { references: true, ..Picture::new(w, w, &refs(n)) }.encode();
-        let deep: Vec<u8> = (0..w * w * 3)
-            .flat_map(|i| ((i.wrapping_mul(2_654_435_761) >> 13) as u16).to_ne_bytes())
-            .collect();
-        let hdr = |tf| {
-            Picture {
-                colour: Colour::Hdr(tf, 1000.0),
-                sixteen: true,
-                channels: 3,
-                ..Picture::new(w, w, &[(&deep, 1)])
-            }
-            .encode()
-        };
-        type Encode<'a> = Box<dyn FnOnce() -> Vec<u8> + 'a>;
-        let cases: Vec<(&'static str, Encode, Option<Refused>)> = vec![
-            ("lossless", Box::new(|| encode(w, w, &[&big], false)), None),
-            (
-                "lossy",
-                Box::new(|| Picture { colour: Colour::P3, ..Picture::new(w, w, &shown) }.encode()),
-                None,
-            ),
-            (
-                "four extra channels",
-                Box::new(|| {
-                    Picture { extra: 3, ..Picture::new(w * 3 / 4, w * 3 / 4, &[(&ec, 1)]) }.encode()
-                }),
-                None,
-            ),
-            ("two-frame animation", Box::new(|| encode(w, w, &[&big, &big], false)), None),
-            ("PQ", Box::new(|| hdr(Tf::PQ)), None),
-            ("HLG", Box::new(|| hdr(Tf::HLG)), None),
-            ("fifty layers", Box::new(|| layered(w, w, 50)), Some(Refused::Memory)),
-            ("one reference frame", Box::new(|| refs(1)), Some(Refused::Memory)),
-            ("three reference frames", Box::new(|| refs(3)), Some(Refused::Memory)),
-        ];
-        (cases.into_iter())
-            .filter(|(_, _, refused)| keep(refused))
-            .map(|(name, encode, refused)| (name, encode(), refused))
-            .collect()
-    }
-
-    fn peak_of<T>(f: impl FnOnce() -> T) -> (T, usize) {
-        let (out, spent) = heapcap::within(usize::MAX, f).unwrap();
-        (out, spent.peak)
-    }
-
-    #[test]
-    fn a_decode_holds_under_four_times_the_pixel_budget() {
-        let budget = 1024 * 1024 * 4;
-        for (name, bytes, refused) in adversarial(1024, |_| true) {
-            let (got, peak) = peak_of(|| first_frame(&bytes, budget, NO_HURRY));
-            eprintln!("{name}: peak {:.2}x", peak as f64 / budget as f64);
-            assert_eq!(got.err(), refused, "{name}");
-            assert!(peak < 4 * budget as usize, "{name} held {peak}");
-        }
-    }
-
-    #[test]
-    fn layers_and_reference_frames_decode_given_the_heap_they_need() {
-        let budget = 512 * 512 * 4;
-        for (name, bytes, _) in adversarial(512, Option::is_some) {
-            assert!(first_frame(&bytes, 8 * budget, NO_HURRY).is_ok(), "{name}");
-        }
-    }
-
-    /// The refusal sweep's pictures: noise made to allocate in many places.
-    fn sweep_case(n: usize) -> Option<(&'static str, Vec<u8>)> {
-        let px = || noise(256, 256);
-        let wide = || noise(16384, 4);
-        Some(match n {
-            0 => ("lossless", encode(256, 256, &[&px()], false)),
-            1 => (
-                "lossy",
-                Picture { colour: Colour::P3, ..Picture::new(256, 256, &[(&px(), 1)]) }.encode(),
-            ),
-            2 => {
-                let px = px();
-                let refs = [(&px[..], 0), (&px[..], 0), (&px[..], 1)];
-                let bytes = Picture { references: true, ..Picture::new(256, 256, &refs) }.encode();
-                ("reference frames", bytes)
-            }
-            3 => ("wide lossless", encode(16384, 4, &[&wide()], false)),
-            4 => (
-                "wide lossy",
-                Picture { colour: Colour::P3, ..Picture::new(16384, 4, &[(&wide(), 1)]) }.encode(),
-            ),
-            _ => return None,
-        })
-    }
-
-    const SWEEP_BUDGET: u64 = 16 << 20;
-    const SWEEP_TEST: &str =
-        "jxl::tests::a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts";
-    /// Set in the sweep's child processes to the large allocation to refuse and the picture's file.
-    const SWEEP_REFUSE: &str = "REPRISE_DECODE_SWEEP";
-
-    fn hash(px: &[u8]) -> u64 {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut h = DefaultHasher::new();
-        px.hash(&mut h);
-        h.finish()
-    }
-
-    /// An abort, where jxl-rs allocates infallibly, reads as too large to reprise-decode's caller.
-    #[test]
-    fn a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts() {
-        use std::os::unix::process::{CommandExt, ExitStatusExt};
-        if let Some(asked) = std::env::var_os(SWEEP_REFUSE) {
-            let asked = asked.into_string().unwrap();
-            let (nth, path) = asked.split_once(' ').unwrap();
-            let bytes = std::fs::read(path).unwrap();
-            let refuse = |f| heapcap::within_refusing(usize::MAX, nth.parse().unwrap(), f);
-            match refuse(|| first_frame(&bytes, SWEEP_BUDGET, NO_HURRY)).unwrap().0 {
-                Ok(p) => println!("SWEPT picture {}", hash(&p.px)),
-                Err(e) => println!("SWEPT {e:?}"),
-            }
-            return;
-        }
-        let (mut decoded, mut refused, mut aborted) = (0, 0, 0);
-        let path = std::env::temp_dir().join(format!("reprise-jxl-sweep-{}", std::process::id()));
-        for case in 0.. {
-            let Some((name, bytes)) = sweep_case(case) else {
-                break;
-            };
-            std::fs::write(&path, &bytes).unwrap();
-            let (whole, all) =
-                heapcap::within(usize::MAX, || first_frame(&bytes, SWEEP_BUDGET, NO_HURRY))
-                    .unwrap();
-            let whole = whole.unwrap_or_else(|e| panic!("{name}: {e:?}")).px;
-            let picture = format!("SWEPT picture {}", hash(&whole));
-            assert!(all.large > 0, "{name}");
-            for nth in 0..all.large {
-                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-                // A 1-byte core limit skips the core dump handler (a limit of 0 still runs it).
-                // A refused limit, under a hard limit of 0, only loses that speed-up.
-                // SAFETY: setrlimit is async-signal-safe and reads one rlimit from `core`.
-                unsafe {
-                    child.pre_exec(|| {
-                        let core = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
-                        libc::setrlimit(libc::RLIMIT_CORE, &raw const core);
-                        Ok(())
-                    })
-                };
-                let out = child
-                    .args(["--exact", SWEEP_TEST, "--nocapture", "--test-threads=1"])
-                    .env(SWEEP_REFUSE, format!("{nth} {}", path.display()))
-                    .stderr(std::process::Stdio::null())
-                    .output()
-                    .unwrap();
-                let said = String::from_utf8_lossy(&out.stdout);
-                let said = said.lines().find_map(|l| Some(&l[l.find("SWEPT")?..]));
-                match (out.status.signal(), said) {
-                    (Some(libc::SIGABRT), _) => aborted += 1,
-                    (None, Some("SWEPT Memory")) => refused += 1,
-                    (None, Some(p)) if p == picture => decoded += 1,
-                    other => panic!("{name}: allocation {nth} refused: {other:?}"),
-                }
-            }
-        }
-        let _ = std::fs::remove_file(&path);
-        eprintln!("refusals: {decoded} decoded, {refused} Memory, {aborted} aborted");
     }
 
     #[test]

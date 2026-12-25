@@ -1,10 +1,6 @@
 use std::process::ExitCode;
 
-use reprise_decode::heapcap::Capped;
 use reprise_decode_protocol::{Format, Request};
-
-#[global_allocator]
-static HEAP: Capped = Capped;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

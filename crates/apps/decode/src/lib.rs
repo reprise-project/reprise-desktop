@@ -9,7 +9,6 @@ pub mod avif;
 mod avif_pictures;
 mod colour;
 pub mod confine;
-pub mod heapcap;
 pub mod heif;
 pub mod hevc;
 pub mod jxl;
@@ -22,10 +21,6 @@ use std::io::{self, Read, Write};
 
 use reprise_decode_protocol::{Format, Reply, Request};
 
-#[cfg(test)]
-#[global_allocator]
-static HEAP: heapcap::Capped = heapcap::Capped;
-
 pub fn heap_budget(pixel_bytes: u64) -> u64 {
     jxl::heap_budget(pixel_bytes).max(avif::heap_budget(pixel_bytes))
 }
@@ -34,8 +29,7 @@ pub fn heap_budget(pixel_bytes: u64) -> u64 {
 pub enum Refused {
     /// The picture, or one of its frames, states more than the pixel budget.
     Size,
-    /// The decode asked for more than its heap budget, the file passes the decoder's own limits,
-    /// or the heap budget cannot be held because [`heapcap::Capped`] is not the global allocator.
+    /// An allocation was refused, or the file passes the decoder's own limits.
     Memory,
     Time,
     /// The library that decodes its format is not installed.

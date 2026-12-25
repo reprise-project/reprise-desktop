@@ -1,5 +1,5 @@
 //! An AVIF's first picture through rav1d. It takes no allocator and cannot be stopped inside a
-//! picture: [`crate::heapcap`] holds its heap, its frame size limit is the pixel budget, and the
+//! picture: the address space limit holds its heap, its frame size limit is the pixel budget, and the
 //! deadline is checked between pictures and calls; past that the CPU time limit and the program's
 //! kill stop it. Its API is `extern "C"`, so a panic inside it aborts. A HEIC takes the same way
 //! through [`crate::hevc`], another [`Decoder`].
@@ -29,7 +29,7 @@ use rav1d::src::send_sync_non_null::SendSyncNonNull;
 
 use crate::colour::ToSrgb;
 use crate::heif::{self, Codec, Coded, Image, Nclx, Transform};
-use crate::{Refused, Rgba, heapcap};
+use crate::{Refused, Rgba};
 
 /// PQ's white when the file states no light level, in nits.
 const PQ_WHITE: f32 = 1000.0;
@@ -47,7 +47,6 @@ pub fn heap_budget(pixel_bytes: u64) -> u64 {
     (pixel_bytes.saturating_mul(HEAP_PER_PIXEL_BYTE)).saturating_add(DECODER_STATE)
 }
 
-/// Refused past `pixel_bytes` of RGBA, [`heap_budget`] or `time_limit`.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
     first_frame_by(Codec::Av1, Dav1d::open, bytes, pixel_bytes, time_limit)
 }
@@ -80,19 +79,11 @@ pub(crate) fn first_frame_by<D: Decoder>(
     pixel_bytes: u64,
     time_limit: Duration,
 ) -> Result<Rgba, Refused> {
-    let heap = usize::try_from(heap_budget(pixel_bytes)).unwrap_or(usize::MAX);
     let deadline = Instant::now() + time_limit;
-    let decode = || {
-        // A panic in the Rust around rav1d is a file it could not read; one inside rav1d aborts
-        // before it gets here.
-        std::panic::catch_unwind(|| decode(codec, open, bytes, pixel_bytes, deadline))
-            .unwrap_or(Err(Refused::Broken))
-    };
-    match heapcap::within(heap, decode) {
-        Ok((Err(_), spent)) if spent.refused => Err(Refused::Memory),
-        Ok((got, _)) => got,
-        Err(heapcap::NotInstalled) => Err(Refused::Memory),
-    }
+    // A panic in the Rust around rav1d is a file it could not read; one inside rav1d aborts before
+    // it gets here.
+    std::panic::catch_unwind(|| decode(codec, open, bytes, pixel_bytes, deadline))
+        .unwrap_or(Err(Refused::Broken))
 }
 
 fn decode<D: Decoder>(
@@ -964,10 +955,7 @@ mod tests {
     #[test]
     fn a_picture_past_the_pixel_budget_is_refused_before_decoding() {
         let file = single(vec![0x12, 0, 0x0a, 0x0a], vec![ispe(20_000, 20_000)]);
-        let (got, spent) =
-            heapcap::within(usize::MAX, || first_frame(&file, BUDGET, NO_HURRY)).unwrap();
-        assert_eq!(got.err(), Some(Refused::Size));
-        assert!(spent.peak < 1 << 20, "nothing of its size was held: {}", spent.peak);
+        assert_eq!(first_frame(&file, BUDGET, NO_HURRY).err(), Some(Refused::Size));
         let data = av1_rgb(512, 512, &noise_rgb(512, 512, 8), Coding::EXACT);
         let lying = single(data, vec![ispe(16, 16)]);
         assert_eq!(
@@ -992,153 +980,5 @@ mod tests {
         let at = hevc.windows(4).position(|w| w == b"av01").unwrap();
         hevc[at..at + 4].copy_from_slice(b"hvc1");
         assert_eq!(first_frame(&hevc, BUDGET, NO_HURRY).err(), Some(Refused::Broken));
-    }
-
-    /// `w`x`w` RGB in 256-pixel squares of one colour each, which codes quickly.
-    fn squares(w: usize, bits: u8) -> Vec<[u16; 3]> {
-        let max = (1u32 << bits) - 1;
-        (0..w * w)
-            .map(|i| {
-                let n = ((i % w / 256) * 3 + (i / w / 256) * 5) as u32 * 37;
-                [n, n * 3, n * 7].map(|v| (v % (max + 1)) as u16)
-            })
-            .collect()
-    }
-
-    /// The pictures of `w`x`w` made to hold much while decoding, encoded side by side.
-    fn heavy(w: usize) -> Vec<(&'static str, Vec<u8>)> {
-        std::thread::scope(|s| {
-            let made: Vec<_> = (0..4).map(|n| s.spawn(move || heavy_one(w, n))).collect();
-            made.into_iter().map(|m| m.join().unwrap()).collect()
-        })
-    }
-
-    fn heavy_one(w: usize, n: usize) -> (&'static str, Vec<u8>) {
-        let deep = |bits, sampling| Coding { bits, sampling, quantizer: 40, ..Coding::EXACT };
-        let picture = |w, c: Coding| av1_rgb(w, w, &squares(w, c.bits), c);
-        let side = w as u32;
-        match n {
-            0 => {
-                let data = picture(w, deep(8, ChromaSampling::Cs420));
-                ("8-bit 4:2:0", single(data, vec![ispe(side, side)]))
-            }
-            1 => {
-                let alpha: Vec<u8> = (0..w * w).map(|i| (i % w / 8) as u8).collect();
-                let items = [
-                    Item::av01(
-                        1,
-                        picture(w, deep(12, ChromaSampling::Cs444)),
-                        vec![ispe(side, side), irot(1)],
-                    ),
-                    Item::av01(2, av1_alpha(w, w, &alpha), vec![ispe(side, side), alpha_aux()]),
-                ];
-                let refs: [(&[u8; 4], u32, &[u32]); 2] = [(b"auxl", 2, &[1]), (b"prem", 1, &[2])];
-                ("12-bit 4:4:4 with alpha, turned", still(&items, 1, &refs))
-            }
-            2 => {
-                let half = w / 2;
-                let tile = |id| {
-                    let data = picture(half, deep(8, ChromaSampling::Cs420));
-                    Item::av01(id, data, vec![ispe(side / 2, side / 2)])
-                };
-                let mut items: Vec<Item> = (2..6).map(tile).collect();
-                items.push(Item {
-                    id: 1,
-                    kind: *b"grid",
-                    data: grid(2, 2, w as u16, w as u16),
-                    props: vec![ispe(side, side)],
-                });
-                ("grid", still(&items, 1, &[(b"dimg", 1, &[2, 3, 4, 5])]))
-            }
-            _ => {
-                let c = Coding { grain: true, ..deep(12, ChromaSampling::Cs444) };
-                ("12-bit 4:4:4 film grain", single(picture(w, c), vec![ispe(side, side)]))
-            }
-        }
-    }
-
-    /// The outer unlimited budget only measures; first_frame holds each decode to its own.
-    #[test]
-    fn a_picture_at_nine_tenths_of_the_pixel_budget_decodes_within_its_heap_budget() {
-        let w = 2048;
-        let budget = (w * w * 4) as u64 * 10 / 9;
-        for (name, file) in heavy(w) {
-            let (got, spent) =
-                heapcap::within(usize::MAX, || first_frame(&file, budget, NO_HURRY)).unwrap();
-            eprintln!("{name}: peak {:.2}x", spent.peak as f64 / budget as f64);
-            assert!(got.is_ok(), "{name}: {:?}", got.err());
-            assert!(!spent.refused, "{name}");
-            assert!(spent.peak as u64 <= heap_budget(budget), "{name} held {}", spent.peak);
-        }
-    }
-
-    const SWEEP_SIDE: usize = 512;
-    const SWEEP_BUDGET: u64 = 1 << 22;
-    const SWEEP_TEST: &str =
-        "avif::tests::a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts";
-    /// Names to a child process the file to decode and the large allocation to refuse.
-    const SWEEP_REFUSE: &str = "REPRISE_DECODE_AVIF_SWEEP";
-
-    fn hash(px: &[u8]) -> u64 {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut h = DefaultHasher::new();
-        px.hash(&mut h);
-        h.finish()
-    }
-
-    /// An abort, where rav1d allocates infallibly, reads as too large to reprise-decode's caller.
-    #[test]
-    fn a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts() {
-        use std::os::unix::process::{CommandExt, ExitStatusExt};
-        if let Some(asked) = std::env::var_os(SWEEP_REFUSE) {
-            let asked = asked.into_string().unwrap();
-            let (nth, path) = asked.split_once(' ').unwrap();
-            let file = std::fs::read(path).unwrap();
-            let refuse = |f| heapcap::within_refusing(usize::MAX, nth.parse().unwrap(), f);
-            match refuse(|| first_frame(&file, SWEEP_BUDGET, NO_HURRY)).unwrap().0 {
-                Ok(p) => println!("SWEPT picture {}", hash(&p.px)),
-                Err(e) => println!("SWEPT {e:?}"),
-            }
-            return;
-        }
-        let (mut decoded, mut refused, mut aborted) = (0, 0, 0);
-        let path = std::env::temp_dir().join(format!("reprise-avif-sweep-{}", std::process::id()));
-        for (name, file) in heavy(SWEEP_SIDE) {
-            std::fs::write(&path, &file).unwrap();
-            let (whole, all) =
-                heapcap::within(usize::MAX, || first_frame(&file, SWEEP_BUDGET, NO_HURRY)).unwrap();
-            let whole = whole.unwrap_or_else(|e| panic!("{name}: {e:?}")).px;
-            let picture = format!("SWEPT picture {}", hash(&whole));
-            assert!(all.large > 0, "{name}");
-            for nth in 0..all.large {
-                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-                // A 1-byte core limit skips the core dump handler (a limit of 0 still runs it).
-                // A refused limit, under a hard limit of 0, only loses that speed-up.
-                // SAFETY: setrlimit is async-signal-safe and reads one rlimit from `core`.
-                unsafe {
-                    child.pre_exec(|| {
-                        let core = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
-                        libc::setrlimit(libc::RLIMIT_CORE, &raw const core);
-                        Ok(())
-                    })
-                };
-                let out = child
-                    .args(["--exact", SWEEP_TEST, "--nocapture", "--test-threads=1"])
-                    .env(SWEEP_REFUSE, format!("{nth} {}", path.display()))
-                    .stderr(std::process::Stdio::null())
-                    .output()
-                    .unwrap();
-                let said = String::from_utf8_lossy(&out.stdout);
-                let said = said.lines().find_map(|l| Some(&l[l.find("SWEPT")?..]));
-                match (out.status.signal(), said) {
-                    (Some(libc::SIGABRT), _) => aborted += 1,
-                    (None, Some("SWEPT Memory")) => refused += 1,
-                    (None, Some(p)) if p == picture => decoded += 1,
-                    other => panic!("{name}: allocation {nth} refused: {other:?}"),
-                }
-            }
-        }
-        let _ = std::fs::remove_file(&path);
-        eprintln!("refusals: {decoded} decoded, {refused} Memory, {aborted} aborted");
     }
 }
