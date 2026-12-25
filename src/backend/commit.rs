@@ -87,8 +87,6 @@ pub struct Done<O> {
     /// Around the commit itself, after any `REPRISE_COMMIT_DELAY` sleep.
     pub started: Instant,
     pub ended: Instant,
-    /// By `commit_here`, not the thread.
-    pub on_main: bool,
 }
 
 #[derive(Debug)]
@@ -250,8 +248,7 @@ impl<P: Send + 'static> Thread<P> {
                             "{connector}: delayed commit {kind:?} ends after {ms} ms, ok {ok}"
                         );
                     }
-                    let done =
-                        Done { kind, result, started, ended: Instant::now(), on_main: false };
+                    let done = Done { kind, result, started, ended: Instant::now() };
                     if replies.send((id, Reply::Done(done))).is_err() {
                         break;
                     }
@@ -309,7 +306,7 @@ pub fn commit_here<C: Frames, M, O: Default>(
     let started = Instant::now();
     track.sent(kind, started);
     let result = scanout.queue_cursor_frame().map(|()| O::default());
-    Done { kind, result, started, ended: Instant::now(), on_main: true }
+    Done { kind, result, started, ended: Instant::now() }
 }
 
 /// Waits for `threads` for `deadline` in total and returns how many still run.
@@ -327,23 +324,6 @@ pub fn join_until(threads: Vec<JoinHandle<()>>, deadline: Duration) -> usize {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-}
-
-/// One commit's timings; a flip on main has only `ioctl`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Times {
-    pub to_thread: Duration,
-    pub ioctl: Duration,
-    pub to_main: Duration,
-}
-
-pub fn tail(times: &[Times]) -> Times {
-    let p99 = |f: fn(&Times) -> Duration| {
-        let mut v: Vec<Duration> = times.iter().map(f).collect();
-        v.sort_unstable();
-        v.get((v.len() * 99).div_ceil(100).saturating_sub(1)).copied().unwrap_or_default()
-    };
-    Times { to_thread: p99(|t| t.to_thread), ioctl: p99(|t| t.ioctl), to_main: p99(|t| t.to_main) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -902,7 +882,7 @@ mod tests {
             }
             let mut t = Track::<u32>::default();
             let done: Done<()> = commit_here(&mut t, &mut s, FLIP);
-            assert!(done.on_main && t.busy());
+            assert!(t.busy());
             assert_eq!(done.result.is_ok(), ok);
             assert_eq!(s.commits, 1, "one commit, none behind a pending frame");
             t.done(ok, Instant::now());
@@ -912,16 +892,6 @@ mod tests {
                 "a flip that took waits for its vblank, a failed one leaves the output idle"
             );
         }
-    }
-
-    #[test]
-    fn the_tail_is_the_99th_percentile() {
-        let us = Duration::from_micros;
-        let times: Vec<_> = (1..=200)
-            .map(|i| Times { to_thread: us(i), ioctl: us(1000 + i), to_main: us(401 - i) })
-            .collect();
-        assert_eq!(tail(&times), Times { to_thread: us(198), ioctl: us(1198), to_main: us(398) });
-        assert_eq!(tail(&[]), Times::default());
     }
 
     /// Commits once the test releases it, like a modeset stuck in the kernel.
