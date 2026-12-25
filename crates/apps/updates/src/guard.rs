@@ -2,6 +2,7 @@
 //! the system marks essential.
 
 use std::collections::BTreeSet;
+use std::ffi::CString;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -236,62 +237,13 @@ pub(crate) fn desc(text: &str) -> Desc {
     d
 }
 
-/// Whether `name` matches HoldPkg entry `pattern` as pacman's fnmatch does: `*`, `?`, and
-/// `[...]` sets with ranges and `!` or `^` negating, `\\` escaping the next character.
-fn glob(pattern: &[u8], name: &[u8]) -> bool {
-    match pattern.split_first() {
-        None => name.is_empty(),
-        Some((b'*', rest)) => (0..=name.len()).any(|i| glob(rest, &name[i..])),
-        Some((&p, rest)) => {
-            let Some((&c, name_rest)) = name.split_first() else {
-                return false;
-            };
-            let rest = match p {
-                b'?' => rest,
-                b'[' => match set(rest, c) {
-                    Some((true, after)) => after,
-                    Some((false, _)) => return false,
-                    None if c == b'[' => rest,
-                    None => return false,
-                },
-                b'\\' => match rest.split_first() {
-                    Some((&e, after)) if e == c => after,
-                    None if c == b'\\' => rest,
-                    _ => return false,
-                },
-                _ if p == c => rest,
-                _ => return false,
-            };
-            glob(rest, name_rest)
-        }
-    }
-}
-
-/// Whether `c` is in the set `pattern` starts (past its `[`), and the pattern after its `]`;
-/// `None` for a `[` that closes no set, which then stands for itself.
-fn set(pattern: &[u8], c: u8) -> Option<(bool, &[u8])> {
-    let (negated, mut p) = match pattern.first() {
-        Some(b'!' | b'^') => (true, &pattern[1..]),
-        _ => (false, pattern),
+/// Whether pacman's `HoldPkg` pattern matches `name`, as pacman asks it.
+fn holds(pattern: &str, name: &str) -> bool {
+    let (Ok(p), Ok(n)) = (CString::new(pattern), CString::new(name)) else {
+        return false;
     };
-    let mut found = false;
-    let mut first = true;
-    loop {
-        let (&lo, rest) = p.split_first()?;
-        if lo == b']' && !first {
-            return Some((found != negated, rest));
-        }
-        first = false;
-        p = rest;
-        if let [b'-', hi, rest @ ..] = p
-            && *hi != b']'
-        {
-            found |= (lo..=*hi).contains(&c);
-            p = rest;
-        } else {
-            found |= lo == c;
-        }
-    }
+    // SAFETY: both are NUL-terminated and outlive the call.
+    unsafe { libc::fnmatch(p.as_ptr(), n.as_ptr(), 0) == 0 }
 }
 
 /// The packages' `desc` files as text; none without a pacman db.
@@ -312,9 +264,7 @@ fn pacman_essential(conf: &str, descs: impl IntoIterator<Item = String>) -> BTre
     for d in descs.into_iter().map(|t| desc(&t)) {
         if d.name == BASE {
             out.extend(d.depends);
-        } else if d.groups.iter().any(|g| g == BASE)
-            || hold.iter().any(|p| glob(p.as_bytes(), d.name.as_bytes()))
-        {
+        } else if d.groups.iter().any(|g| g == BASE) || hold.iter().any(|p| holds(p, &d.name)) {
             out.insert(d.name);
         }
     }
@@ -655,41 +605,6 @@ Include = /etc/pacman.d/mirrorlist
                 "linux-image-generic:amd64"
             ])
         );
-    }
-
-    #[test]
-    fn hold_pkg_patterns_match_as_fnmatch_does() {
-        let yes = [
-            ("linux*", "linux"),
-            ("linux*", "linux-lts"),
-            ("*-firmware", "linux-firmware"),
-            ("lib?", "libc"),
-            ("nvidia-[0-9]*", "nvidia-550xx"),
-            ("python[23]", "python3"),
-            ("x[!a-c]", "xd"),
-            ("x[^a-c]", "xd"),
-            ("[]a]", "]"),
-            ("a[-z]", "a-"),
-            ("a[", "a["),
-            ("\\*", "*"),
-            ("glibc", "glibc"),
-        ];
-        for (p, n) in yes {
-            assert!(glob(p.as_bytes(), n.as_bytes()), "{p} matches {n}");
-        }
-        let no = [
-            ("linux*", "util-linux"),
-            ("lib?", "lib"),
-            ("lib?", "libcc"),
-            ("nvidia-[0-9]*", "nvidia-utils"),
-            ("x[!a-c]", "xb"),
-            ("\\*", "x"),
-            ("glibc", "glibc-locales"),
-            ("a[", "ab"),
-        ];
-        for (p, n) in no {
-            assert!(!glob(p.as_bytes(), n.as_bytes()), "{p} does not match {n}");
-        }
     }
 
     #[test]
