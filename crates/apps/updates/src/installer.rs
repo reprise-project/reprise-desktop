@@ -298,8 +298,8 @@ struct Stopper {
     tid: Option<String>,
     pidfd: Option<flatpak::Pidfd>,
     cancelled: bool,
-    /// The private copy's folder, removed by `emergency` when the process ends unwound. It
-    /// outlives every run, so `Stopper::new_run` leaves it.
+    /// The private copy's folder, removed by `emergency` as the sheet goes. It outlives every
+    /// run, so `Stopper::new_run` leaves it.
     copy: Option<PathBuf>,
 }
 
@@ -902,13 +902,8 @@ fn shown_name(name: Option<&std::ffi::OsStr>) -> String {
     name.map(|n| reprisefs::names::shown_line(&n.to_string_lossy(), usize::MAX)).unwrap_or_default()
 }
 
-/// `path` is the sheet's private copy. `stop` ends the reading of a package early.
-fn read_file(
-    path: &Path,
-    signed: bool,
-    conn: Option<&Connection>,
-    stop: &dyn Fn() -> bool,
-) -> (Found, Plan) {
+/// `path` is the sheet's private copy.
+fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Plan) {
     let file_name = shown_name(path.file_name());
     let mut found = Found {
         name: file_name.clone(),
@@ -956,7 +951,7 @@ fn read_file(
             Plan::Flatpak { at: Installation::System, args: args.map(String::from).to_vec() }
         }
         Some(kind @ (pkgfile::Kind::Pacman | pkgfile::Kind::Deb)) => {
-            match (pkgfile::read(path, kind, stop), conn) {
+            match (pkgfile::read(path, kind), conn) {
                 (Err(e), _) => {
                     found.note = e;
                     Plan::Nothing
@@ -989,7 +984,7 @@ fn read_file(
                     ];
                     match conn {
                         _ if kind == pkgfile::Kind::Pacman => {
-                            pacman_plan(path, &facts.name, &conflicts, &mut found, stop)
+                            pacman_plan(path, &facts.name, &conflicts, &mut found)
                         }
                         Some(c) if zbus::block_on(packagekit_takes_debs(c)) => {
                             zbus::block_on(simulate_file(c, &arg, &name, &mut found))
@@ -1019,13 +1014,7 @@ async fn packagekit_takes_debs(c: &Connection) -> bool {
 
 /// Refused when it `conflicts` with installed packages: `pacman -U --noconfirm` declines to remove
 /// them. The note is the guard's when one of them is kept.
-fn pacman_plan(
-    path: &Path,
-    name: &str,
-    conflicts: &[String],
-    found: &mut Found,
-    stop: &dyn Fn() -> bool,
-) -> Plan {
+fn pacman_plan(path: &Path, name: &str, conflicts: &[String], found: &mut Found) -> Plan {
     if !conflicts.is_empty() {
         let names: Vec<&str> = conflicts.iter().map(String::as_str).collect();
         let blocks = guard::blocks(&names, &guard::essential(&names, guard::native_arch()));
@@ -1037,7 +1026,7 @@ fn pacman_plan(
         found.refused = true;
         return Plan::Nothing;
     }
-    match pkgfile::pacman_targets(path, stop) {
+    match pkgfile::pacman_targets(path) {
         Ok(targets) => {
             let others: Vec<String> = targets.into_iter().filter(|t| t != name).collect();
             found.note = also(&others, Verb::Install);
@@ -1412,16 +1401,6 @@ fn settle_cancel(
     }
 }
 
-/// On tmpfs when it has the room, else in `/var/tmp`, which root's installers read as well.
-fn copy_parent(file: &Path) -> PathBuf {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(std::env::temp_dir);
-    let size = std::fs::metadata(file).map_or(0, |m| m.len());
-    pkgfile::copy_parent(&runtime, Path::new("/var/tmp"), size, pkgfile::free_bytes)
-}
-
 /// Runs `target` each time `go` says so, until it ends other than by a dismissed password prompt or
 /// a source to name first.
 fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
@@ -1445,10 +1424,14 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             let (f, p) = read_named(&target, conn.as_ref());
             (f, p, Verb::Uninstall, None)
         }
-        Target::Install(file) => match pkgfile::private_copy(file, &copy_parent(file)) {
+        // Root's installers read there as well.
+        Target::Install(file) => match pkgfile::fresh_dir(Path::new("/var/tmp")).and_then(|dir| {
+            // Before the copy begins, so a sheet closed during it leaves nothing.
+            lock(&stop).copy = Some(dir.clone());
+            pkgfile::private_copy(file, dir)
+        }) {
             Ok(c) => {
-                lock(&stop).copy = Some(c.dir().to_path_buf());
-                let (f, p) = read_file(&c.file, c.signed, conn.as_ref(), &|| lock(&stop).cancelled);
+                let (f, p) = read_file(&c.file, c.signed, conn.as_ref());
                 (f, p, Verb::Install, Some(c))
             }
             Err(e) => {
@@ -1696,8 +1679,6 @@ struct Installer {
     /// The notes for every user and only for this one, and whether the first takes an
     /// administrator.
     scopes: Option<([String; 2], bool)>,
-    /// The worker, joined when the program ends so the file's private copy is deleted.
-    thread: Option<std::thread::JoinHandle<()>>,
     stop: Arc<Mutex<Stopper>>,
     hosts: Vec<String>,
     added: Vec<String>,
@@ -1754,7 +1735,6 @@ impl Installer {
             worker: None,
             go: None,
             scopes: None,
-            thread: None,
             stop: Arc::default(),
             hosts: Vec::new(),
             added: Vec::new(),
@@ -2067,14 +2047,7 @@ impl Installer {
                 }
                 _ => quit(),
             },
-            Choice::Close => {
-                if matches!(self.sheet.stage, Stage::Running { .. }) {
-                    // Wine's uninstaller runs on, and the worker that waits for it goes with the
-                    // sheet.
-                    self.thread = None;
-                }
-                quit()
-            }
+            Choice::Close => quit(),
             Choice::Run => self.run_installed(),
             Choice::CleanUp => Reply {
                 spawn: vec![CLEAN_UP.map(Into::into).to_vec()],
@@ -2193,13 +2166,7 @@ impl App for Installer {
         let (poster, rx) = Poster::channel(waker);
         let (go, go_rx) = channel();
         let stop = self.stop.clone();
-        let spawned = std::thread::Builder::new()
-            .name("reprise-install".into())
-            .spawn(move || work(target, go_rx, poster, stop));
-        match spawned {
-            Ok(h) => self.thread = Some(h),
-            Err(e) => log::warn!("could not start the install thread: {e}"),
-        }
+        reprisebus::thread::start("reprise-install", move || work(target, go_rx, poster, stop));
         self.worker = Some(rx);
         self.go = Some(go);
         repriseapp::Start::Continue
@@ -2255,14 +2222,7 @@ impl repriseapp::Extended for Installer {
 
 impl Drop for Installer {
     fn drop(&mut self) {
-        // Without `go` the worker's wait ends, and it drops the copy as it returns.
-        self.go = None;
-        if self.sheet.stage == Stage::Reading {
-            lock(&self.stop).cancelled = true;
-        }
-        if let Some(h) = self.thread.take() {
-            let _ = h.join();
-        }
+        repriseapp::Extended::emergency(self);
     }
 }
 
@@ -3184,29 +3144,9 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_sheet_that_reads_a_package_ends_the_reading() {
-        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
-        let stop = app.stop.clone();
-        let (tx, ended) = channel();
-        app.thread = Some(std::thread::spawn(move || {
-            let until = Instant::now() + Duration::from_secs(60);
-            while !lock(&stop).cancelled && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            let _ = tx.send(lock(&stop).cancelled);
-        }));
-        drop(app);
-        assert_eq!(ended.try_recv(), Ok(true));
-    }
-
-    #[test]
     fn the_sheet_closes_while_a_wine_programs_uninstaller_runs() {
         let running = || Msg::Progress { fraction: None, doing: tr!("installer-doing-wine") };
         let mut app = Installer::new(Target::Wine("/p".into(), "Notes".into()));
-        let (waits, held) = channel::<()>();
-        app.thread = Some(std::thread::spawn(move || {
-            let _ = held.recv_timeout(Duration::from_secs(2));
-        }));
         app.worker_msg(running());
         let mut ctx = test_ctx(100);
         assert!(app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx).quit);
@@ -3223,8 +3163,6 @@ mod tests {
             });
             assert!(cut.is_empty(), "{}", cut.join("\n"));
         }
-        drop(app);
-        assert!(waits.send(()).is_ok(), "the end does not wait for Wine");
 
         let mut app = Installer::new(Target::Package("hexyl".into()));
         app.worker_msg(running());
@@ -3466,12 +3404,11 @@ mod tests {
     }
 
     #[test]
-    fn the_private_copy_is_removed_by_emergency_after_a_run() {
-        use repriseapp::Extended;
+    fn the_private_copy_goes_with_the_sheet_after_a_run() {
         let dir = std::env::temp_dir().join(format!("reprise-install-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("foot.pkg.tar.zst"), b"x").unwrap();
-        let mut app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
+        let app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
         lock(&app.stop).copy = Some(dir.clone());
         let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
         let ran = run(
@@ -3484,8 +3421,8 @@ mod tests {
             &mut Known::default(),
         );
         assert!(ran.is_err());
-        app.emergency();
-        assert!(!dir.exists(), "emergency removes the copy a run kept");
+        drop(app);
+        assert!(!dir.exists());
     }
 
     #[test]
@@ -3513,13 +3450,12 @@ mod tests {
     fn an_arch_package_that_conflicts_with_an_installed_one_is_refused_up_front() {
         let path = Path::new("/home/u/Downloads/x-1-1-any.pkg.tar.zst");
         let mut found = Found::default();
-        let plan = pacman_plan(path, "x", &["less".into()], &mut found, &|| false);
+        let plan = pacman_plan(path, "x", &["less".into()], &mut found);
         assert_eq!(plan, Plan::Nothing);
         assert!(found.refused && !found.ready);
         assert_eq!(found.note, "It conflicts with 1 installed package: less. Uninstall it first.");
         let mut found = Found::default();
-        let plan =
-            pacman_plan(path, "x", &["less".into(), "reprise".into()], &mut found, &|| false);
+        let plan = pacman_plan(path, "x", &["less".into(), "reprise".into()], &mut found);
         assert_eq!(plan, Plan::Nothing);
         assert!(found.refused);
         assert_eq!(found.note, "Installing it would remove reprise (part of Reprise).");

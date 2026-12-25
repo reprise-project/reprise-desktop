@@ -47,51 +47,17 @@ pub struct Copy {
     pub signed: bool,
 }
 
-impl Copy {
-    pub fn dir(&self) -> &Path {
-        &self.dir
-    }
-}
-
 impl Drop for Copy {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-/// Left free on `$XDG_RUNTIME_DIR`, a tmpfs in RAM that every session service writes to.
-const RUNTIME_MARGIN: u64 = 64 << 20;
-
-/// `runtime` when it fits with [`RUNTIME_MARGIN`] to spare by `free`, else `disk`.
-pub fn copy_parent(
-    runtime: &Path,
-    disk: &Path,
-    size: u64,
-    free: impl Fn(&Path) -> Option<u64>,
-) -> PathBuf {
-    let fits = free(runtime).is_some_and(|f| size.saturating_add(RUNTIME_MARGIN) <= f);
-    if fits { runtime } else { disk }.to_path_buf()
-}
-
-/// The bytes an unprivileged writer may still use on `dir`'s file system.
-pub fn free_bytes(dir: &Path) -> Option<u64> {
-    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
-    let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY: `c` is NUL-terminated and `st` is written by statvfs before it is read.
-    if unsafe { libc::statvfs(c.as_ptr(), st.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: statvfs returned 0, so it filled `st`.
-    let st = unsafe { st.assume_init() };
-    Some(st.f_bavail.saturating_mul(st.f_frsize))
-}
-
-/// Copies the regular file `path`, and its `.sig`, into a new 0700 folder in `parent`.
-pub fn private_copy(path: &Path, parent: &Path) -> io::Result<Copy> {
+/// Copies the regular file `path`, and its `.sig`, into `dir`, a [`fresh_dir`].
+pub fn private_copy(path: &Path, dir: PathBuf) -> io::Result<Copy> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
-    let dir = fresh_dir(parent)?;
     let mut copy = Copy { file: dir.join(name), dir, signed: false };
     copy_regular(path, &copy.file)?;
     let sig = |p: &Path| {
@@ -103,7 +69,8 @@ pub fn private_copy(path: &Path, parent: &Path) -> io::Result<Copy> {
     Ok(copy)
 }
 
-fn fresh_dir(parent: &Path) -> io::Result<PathBuf> {
+/// A new folder in `parent` that only this user can open.
+pub fn fresh_dir(parent: &Path) -> io::Result<PathBuf> {
     use std::hash::{BuildHasher, Hasher};
     use std::os::unix::fs::DirBuilderExt;
     let mut tries = 0;
@@ -360,16 +327,11 @@ pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
 const READ_WAIT: Duration = Duration::from_secs(30);
 const READ_MOST: u64 = 1 << 20;
 
-/// [`output`] that ends at `within` and once `stop` says so.
-fn opened(
-    program: &str,
-    args: &[&OsStr],
-    within: Duration,
-    stop: &dyn Fn() -> bool,
-) -> Result<String, String> {
+/// [`output`] that ends at `within`.
+fn opened(program: &str, args: &[&OsStr], within: Duration) -> Result<String, String> {
     let mut cmd = tool(program, args);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    match subprocess::run_until(&mut cmd, within, READ_MOST, stop) {
+    match subprocess::run_until(&mut cmd, within, READ_MOST, &|| false) {
         Ok(out) => printed(&out),
         Err(subprocess::Error::Spawn(_)) => Err(tr!("pkgfile-no-tool", program = program)),
         Err(e) => {
@@ -389,9 +351,9 @@ fn printed(out: &Output) -> Result<String, String> {
     }
 }
 
-/// Only for `Pacman` and `Deb`. `stop` ends it early.
-pub fn read(path: &Path, kind: Kind, stop: &dyn Fn() -> bool) -> Result<Facts, String> {
-    let output = |program, args: &[&OsStr]| opened(program, args, READ_WAIT, stop);
+/// Only for `Pacman` and `Deb`.
+pub fn read(path: &Path, kind: Kind) -> Result<Facts, String> {
+    let output = |program, args: &[&OsStr]| opened(program, args, READ_WAIT);
     let p = path.as_os_str();
     let os = OsStr::new;
     let facts = match kind {
@@ -435,13 +397,12 @@ pub(crate) fn sigs_checked(level: &str) -> bool {
 }
 
 /// By name: the file's and those it pulls in.
-pub fn pacman_targets(path: &Path, stop: &dyn Fn() -> bool) -> Result<Vec<String>, String> {
+pub fn pacman_targets(path: &Path) -> Result<Vec<String>, String> {
     let os = OsStr::new;
     let out = opened(
         "pacman",
         &[os("-Up"), os("--print-format"), os("%n"), os("--"), path.as_os_str()],
         READ_WAIT,
-        stop,
     )?;
     Ok(out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
 }
@@ -765,7 +726,7 @@ mod tests {
         let to = scratch("copy-to");
         let pkg = from.join("foot-1.28.0-2-x86_64.pkg.tar.zst");
         std::fs::write(&pkg, "first").unwrap();
-        let copy = private_copy(&pkg, &to).unwrap();
+        let copy = private_copy(&pkg, fresh_dir(&to).unwrap()).unwrap();
         std::fs::write(&pkg, "swapped").unwrap();
         assert_eq!(copy.file.file_name(), pkg.file_name());
         assert_eq!(std::fs::read_to_string(&copy.file).unwrap(), "first");
@@ -778,7 +739,7 @@ mod tests {
         assert!(!dir.exists(), "the copy's folder goes with it");
 
         std::fs::write(from.join("foot-1.28.0-2-x86_64.pkg.tar.zst.sig"), "sig").unwrap();
-        let signed = private_copy(&pkg, &to).unwrap();
+        let signed = private_copy(&pkg, fresh_dir(&to).unwrap()).unwrap();
         assert!(signed.signed);
         let sig = signed.file.with_file_name("foot-1.28.0-2-x86_64.pkg.tar.zst.sig");
         assert_eq!(std::fs::read_to_string(sig).unwrap(), "sig");
@@ -788,27 +749,11 @@ mod tests {
         let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: mkfifo reads the NUL-terminated path only during the call.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        let refused = private_copy(&fifo, &to).unwrap_err();
+        let refused = private_copy(&fifo, fresh_dir(&to).unwrap()).unwrap_err();
         assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "no folder left behind");
         let _ = std::fs::remove_dir_all(&from);
         let _ = std::fs::remove_dir_all(&to);
-    }
-
-    #[test]
-    fn a_copy_that_would_crowd_the_runtime_dir_goes_to_the_disk() {
-        let (runtime, disk) = (Path::new("/run/user/1000"), Path::new("/var/tmp"));
-        let room = |free: u64| move |_: &Path| Some(free);
-        let gib = 1 << 30;
-        assert_eq!(copy_parent(runtime, disk, 10 << 20, room(gib)), runtime);
-        assert_eq!(copy_parent(runtime, disk, gib, room(gib)), disk);
-        assert_eq!(
-            copy_parent(runtime, disk, gib - (32 << 20), room(gib)),
-            disk,
-            "the margin stays free"
-        );
-        assert_eq!(copy_parent(runtime, disk, 1, |_| None), disk, "no statvfs");
-        assert!(free_bytes(&std::env::temp_dir()).is_some());
     }
 
     fn followed(out: &[u8]) -> Vec<(f64, Option<String>)> {
@@ -906,7 +851,7 @@ mod tests {
         let script = format!("echo $$ >{}; exec sleep 60", pid.display());
         let args = ["-c", &script].map(OsStr::new);
         let unread = Err(tr!("pkgfile-unreadable"));
-        assert_eq!(opened("sh", &args, Duration::from_secs(1), &|| false), unread);
+        assert_eq!(opened("sh", &args, Duration::from_secs(1)), unread);
         let sleeps = std::fs::read_to_string(&pid).unwrap();
         std::fs::remove_file(&pid).unwrap();
         let there = || Path::new("/proc").join(sleeps.trim()).join("exe").read_link();
@@ -915,10 +860,8 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(60), "it runs on");
             std::thread::sleep(Duration::from_millis(10));
         }
-        let forever = Duration::from_secs(600);
-        assert_eq!(opened("sh", &args, forever, &|| true), unread, "told to stop");
         let latin = ["-c", "printf 'Name : a\\377\\n'"].map(OsStr::new);
-        let odd = opened("sh", &latin, forever, &|| false);
+        let odd = opened("sh", &latin, Duration::from_secs(60));
         assert_eq!(odd, Ok("Name : a\u{fffd}\n".into()), "an odd byte loses no text");
     }
 
