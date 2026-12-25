@@ -3,10 +3,8 @@
 //! ([`claim`]) and exits.
 //!
 //! A [`claim_live`] copy answers only once its event loop took the request ([`Requests::next`]), so
-//! a start whose request a hung copy never takes runs alone. Both sides time that wait from the
-//! owner's `Checked` signal, so a slow admission check cannot have the owner answer after the
-//! caller gave up. Until [`Requests::wake_with`], for at most [`STARTING`], the copy answers at
-//! once and queues the request for its first window.
+//! a start whose request a hung copy never takes runs alone. Until [`Requests::wake_with`], for at
+//! most [`STARTING`], the copy answers at once and queues the request for its first window.
 //!
 //! A program whose copies each show one of many things claims one name per thing ([`claim_shown`]).
 
@@ -19,12 +17,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
-use zbus::message::{Header, Type};
-use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant};
+use zbus::message::Header;
+use zbus::{Connection, OwnedVariant, Variant};
 
 const INTERFACE: &str = "org.freedesktop.Application";
-/// A [`claim_live`] owner sends it to a caller it admitted.
-const CHECKED: (&str, &str) = ("org.reprise.Instance", "Checked");
 const TOKEN: &str = "activation-token";
 const BY_KEY: &str = "reprise-keyboard-launch";
 
@@ -208,9 +204,8 @@ pub fn claim(name: &str, action: Option<(String, Vec<String>)>) -> Claim {
     claim_on(name, action, None, crate::session)
 }
 
-/// [`claim`] for a program whose window must come up even while its running copy hangs: without an
-/// answer within `within` of the owner admitting it, a start runs alone. An owner that never admits
-/// it fails the call at [`crate::METHOD_TIMEOUT`].
+/// [`claim`] for a program whose window must come up even while its running copy hangs: a start
+/// runs alone when the owner has not taken it `within` after admitting it, or never admits it.
 pub fn claim_live(name: &str, action: Option<(String, Vec<String>)>, within: Duration) -> Claim {
     claim_on(name, action, Some(within), crate::session)
 }
@@ -260,7 +255,7 @@ fn owner(live: Option<Duration>, answers: Option<Answers>) -> (Application, Requ
         tx,
         wake: wake.clone(),
         host_only: HostOnly::default(),
-        live: live.map(owner_wait),
+        live,
         starting_until: Instant::now() + STARTING,
         answers: answers.clone(),
     };
@@ -395,9 +390,8 @@ impl Showing {
     }
 }
 
-/// Sends `action` (None: Activate) to `name`'s object at the checked unique name `owner`, as the
-/// well-known name may change hands meanwhile. With `live`, fails when the owner has not sent
-/// `Checked` by [`crate::METHOD_TIMEOUT`] or not answered `live` after it did.
+/// Sends `action` (None: Activate) to the checked unique name `owner`, as `name` may change hands
+/// meanwhile. An owner that runs at all answers `live` after its check; the limit fits both.
 fn hand(
     conn: &Connection,
     owner: &str,
@@ -410,7 +404,7 @@ fn hand(
     crate::wait(async {
         let app = zbus::Proxy::new(conn, owner, path.as_str(), INTERFACE).await?;
         let none = zbus::proxy::MethodFlags::empty();
-        // call_with_flags skips the connection's method timeout, which the waits below replace.
+        // call_with_flags skips the connection's method timeout, which the limit below replaces.
         let call = async {
             match action {
                 Some((action, params)) => {
@@ -422,36 +416,8 @@ fn hand(
             }
             .map(drop)
         };
-        let Some(within) = live else {
-            return crate::within(crate::METHOD_TIMEOUT, call).await;
-        };
-        let rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(owner)
-            .path(path.as_str())
-            .interface(CHECKED.0)
-            .member(CHECKED.1)
-            .build()?;
-        // Subscribed before the call, which the owner's `Checked` would otherwise beat.
-        let mut checked = MessageStream::for_match_rule(rule, conn, None).await?;
-        let late = async {
-            let heard = futures_lite::StreamExt::next(&mut checked);
-            if crate::within(crate::METHOD_TIMEOUT, async { Ok(heard.await) }).await.is_err() {
-                return Err(zbus::Error::Failure(format!(
-                    "not checked within {:?}",
-                    crate::METHOD_TIMEOUT
-                )));
-            }
-            async_io::Timer::after(within).await;
-            Err(zbus::Error::Failure(format!("no answer within {within:?} of the check")))
-        };
-        futures_lite::future::or(call, late).await
+        crate::within(crate::METHOD_TIMEOUT + live.unwrap_or_default(), call).await
     })
-}
-
-/// Short of the caller's `within`, so the caller hears the refusal before it gives up on its own.
-fn owner_wait(within: Duration) -> Duration {
-    within.saturating_sub(Duration::from_millis(300))
 }
 
 /// Whether this copy owns `name`. Served before the name is asked for, so no caller finds the name
@@ -550,13 +516,6 @@ impl Application {
         self.host_only.check(conn, header).await?;
         self.answers_for(header)?;
         let start = Instant::now();
-        if self.live.is_some()
-            && let (Some(caller), Some(path)) = (header.sender(), header.path())
-            && let Err(e) =
-                (conn).emit_signal(Some(caller.as_str()), path, CHECKED.0, CHECKED.1, &()).await
-        {
-            log::warn!("could not tell {caller} it was checked: {e}");
-        }
         let mut handoff = Handoff::from_platform_data(data);
         if let Some(caller) = header.sender() {
             match crate::or_late(MINT_WAIT, crate::tray::activation_for(conn, caller)).await {
@@ -815,21 +774,10 @@ mod tests {
             panic!("the first start owns the name");
         };
         requests.wake_with(|| {});
-        let started = Instant::now();
         assert!(matches!(claim_on(name, None, Some(within), connect.clone()), Claim::Alone));
-        assert!(started.elapsed() < within, "refused before the start gives up");
         assert_eq!(requests.next(), None, "the refused request is passed by");
 
-        let taker = take_after(requests, Duration::ZERO);
-        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
-        assert_eq!(taker.join().unwrap(), Some(Request::default()));
-    }
-
-    /// Starts taking after `after`, as a busy event loop does, and gives the first request it takes
-    /// within 10 s.
-    fn take_after(requests: Requests, after: Duration) -> std::thread::JoinHandle<Option<Request>> {
-        std::thread::spawn(move || {
-            std::thread::sleep(after);
+        let taker = std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(10);
             while Instant::now() < until {
                 if let Some(r) = requests.next() {
@@ -838,7 +786,9 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
             None
-        })
+        });
+        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
+        assert_eq!(taker.join().unwrap(), Some(Request::default()));
     }
 
     #[test]
@@ -853,10 +803,7 @@ mod tests {
         };
         let started = Instant::now();
         assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
-        assert!(
-            started.elapsed() < owner_wait(within) / 2,
-            "answered without waiting for the loop"
-        );
+        assert!(started.elapsed() < within / 2, "answered without waiting for the loop");
         requests.wake_with(|| {});
         assert_eq!(requests.next(), Some(Request::default()));
     }
@@ -875,7 +822,7 @@ mod tests {
             tx,
             wake: wake.clone(),
             host_only: HostOnly::default(),
-            live: Some(owner_wait(within)),
+            live: Some(within),
             starting_until: Instant::now(),
             answers: None,
         };
@@ -888,55 +835,6 @@ mod tests {
         assert_eq!(requests.next(), None, "the refused request is passed by");
     }
 
-    /// A [`claim_live`] owner whose admission check takes `delay`.
-    struct SlowCheck {
-        app: Application,
-        delay: Duration,
-    }
-
-    #[zbus::interface(name = "org.freedesktop.Application")]
-    impl SlowCheck {
-        async fn activate(
-            &self,
-            #[zbus(connection)] conn: &Connection,
-            #[zbus(header)] header: Header<'_>,
-            platform_data: HashMap<String, OwnedVariant>,
-        ) -> zbus::fdo::Result<()> {
-            async_io::Timer::after(self.delay).await;
-            self.app.send(conn, &header, None, &platform_data).await
-        }
-    }
-
-    #[test]
-    fn a_start_waits_from_the_owner_s_check_not_from_its_call() {
-        let bus = crate::testbus::bus();
-        let address = bus.1.clone();
-        let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
-        let name = "org.example.SlowCheck";
-        let (within, delay) = (Duration::from_secs(2), Duration::from_secs(1));
-        let owner = connect().unwrap();
-        let (tx, rx) = channel();
-        let wake = Wake::default();
-        let app = Application {
-            tx,
-            wake: wake.clone(),
-            host_only: HostOnly::default(),
-            live: Some(owner_wait(within)),
-            starting_until: Instant::now() + STARTING,
-            answers: None,
-        };
-        let requests = Requests { rx, wake, answers: None };
-        requests.wake_with(|| {});
-        zbus::block_on(async {
-            crate::testbus::serve(&owner, path(name).as_str(), SlowCheck { app, delay }).await;
-            owner.request_name(name).await.unwrap();
-        });
-        let taker = take_after(requests, within + Duration::from_millis(300));
-        assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
-        assert_eq!(taker.join().unwrap(), Some(Request::default()));
-    }
-
-    /// Both are refused after one owner wait, not one after the other.
     #[test]
     fn a_live_owner_waits_for_two_starts_at_once() {
         let bus = crate::testbus::bus();
@@ -958,10 +856,7 @@ mod tests {
         for start in starts {
             assert!(matches!(start.join().unwrap(), Claim::Alone));
         }
-        assert!(
-            started.elapsed() < owner_wait(within) * 3 / 2,
-            "the owner waited for both together"
-        );
+        assert!(started.elapsed() < within * 3 / 2, "the owner waited for both together");
         assert_eq!(requests.next(), None, "both requests are passed by");
     }
 
