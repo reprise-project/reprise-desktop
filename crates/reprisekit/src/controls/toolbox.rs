@@ -20,17 +20,10 @@ pub const WELL_H: i32 = 66;
 const WELL_EDGE: i32 = 2;
 const FOCUS_INSET: i32 = 3;
 
-/// `glyph` is a 16x16 coverage mask, drawn at the paint scale times the box's `unit`; only its
-/// alpha is read.
+/// Or an option in the well. `glyph` is a 16x16 coverage mask at the paint scale times the box's
+/// `unit`; only its alpha is read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tool {
-    pub name: String,
-    pub glyph: Option<Canvas>,
-}
-
-/// `glyph` is a coverage mask like [`Tool::glyph`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct Choice {
     pub name: String,
     pub glyph: Option<Canvas>,
 }
@@ -43,7 +36,7 @@ pub struct ToolBox {
     pub pressed: Option<usize>,
     /// An option takes it only while picked.
     pub focus: Option<Hit>,
-    pub options: Vec<Choice>,
+    pub options: Vec<Tool>,
     pub option_cols: usize,
     pub option: Option<usize>,
     /// The whole multiple of its 100% size, the text's [`crate::theme::TextUnits::small`].
@@ -218,7 +211,7 @@ mod tests {
             pressed: None,
             focus: None,
             options: (0..3)
-                .map(|i| Choice { name: format!("Size {i}"), glyph: Some(square(s, 6 - i)) })
+                .map(|i| Tool { name: format!("Size {i}"), glyph: Some(square(s, 6 - i)) })
                 .collect(),
             option_cols: 1,
             option: Some(1),
@@ -434,7 +427,7 @@ mod tests {
     #[test]
     fn hit_maps_each_rect_back_to_its_index() {
         let mut tb = sample(1);
-        tb.options = (0..12).map(|i| Choice { name: format!("{i}"), glyph: None }).collect();
+        tb.options = (0..12).map(|i| Tool { name: format!("{i}"), glyph: None }).collect();
         tb.option_cols = 3;
         let lay = layout(&tb, Rect::new(10, 20, width(1), height(&tb)));
         for (i, r) in lay.tools.iter().enumerate() {

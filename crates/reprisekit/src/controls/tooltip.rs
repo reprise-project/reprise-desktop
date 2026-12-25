@@ -955,12 +955,7 @@ pub fn draw_notify_picture(theme: &Theme, lay: &NotifyLayout, c: &mut Canvas, pi
     };
     let s = theme.scale.max(1);
     let frame = theme.paint().cs.button_shadow;
-    let (x0, x1, y0, y1) = (r.x - s, r.right(), r.y - s, r.bottom());
-    let wide = r.width + 2 * s;
-    c.fill_rect(Rect::new(x0, y0, wide, s), frame);
-    c.fill_rect(Rect::new(x0, y1, wide, s), frame);
-    c.fill_rect(Rect::new(x0, r.y, s, r.height), frame);
-    c.fill_rect(Rect::new(x1, r.y, s, r.height), frame);
+    c.ring_t(r.inset(-s), frame, frame, s);
     let (w, h) = (r.width as u32, r.height as u32);
     if (picture.width, picture.height) == (w, h) {
         c.blit_canvas(r.x, r.y, picture);

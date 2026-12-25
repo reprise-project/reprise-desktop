@@ -201,10 +201,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
         c.blit_over(x, y, &img);
     }
     let e = colour.edge();
-    c.fill_rect(Rect::new(r.x, r.y, r.width, EDGE), e);
-    c.fill_rect(Rect::new(r.x, r.bottom() - EDGE, r.width, EDGE), e);
-    c.fill_rect(Rect::new(r.x, r.y, EDGE, r.height), e);
-    c.fill_rect(Rect::new(r.right() - EDGE, r.y, EDGE, r.height), e);
+    c.ring_t(r, e, e, EDGE);
 }
 
 /// The strip's two buttons under `parent`; the host adds the edit's node.

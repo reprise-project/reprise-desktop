@@ -520,9 +520,10 @@ impl PropSheet {
         if l.row.is_some_and(|r| r.row.contains(x, y)) {
             return Some(Hit::Row);
         }
-        if let Some(field) = l.search.filter(|&f| searchfield::hit(f, x, y)) {
+        if let Some(field) = l.search.filter(|f| f.contains(x, y)) {
             let font = text.dialog(self.font);
-            return Some(Hit::Search(self.row.search.caret_at(field, x, font, px, 1)));
+            let inner = searchfield::inner(field, 1);
+            return Some(Hit::Search(self.row.search.caret_at(inner, x, font, px)));
         }
         if let (Nav::List(list), Some(lay)) = (&self.nav, &l.list)
             && lay.frame.contains(x, y)

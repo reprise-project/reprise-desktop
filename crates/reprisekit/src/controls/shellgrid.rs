@@ -171,11 +171,6 @@ pub(crate) fn block_h(text: &TextRenderer, n: usize, px: u32, u: TextUnits, s: i
     foot.max(last.y + px as i32)
 }
 
-pub(crate) fn widths(text: &TextRenderer, lines: &[&str], px: u32) -> (i32, Vec<i32>) {
-    let each: Vec<i32> = lines.iter().map(|l| text.measure(l, false, px)).collect();
-    (each.iter().copied().max().unwrap_or(0), each)
-}
-
 /// Centred in the room a grown cell gains.
 pub(crate) fn thumb_frame(cell: Rect, frame: i32) -> Rect {
     let gained = cell.width - (THUMB_CELL.0 - THUMB_FRAME + frame);
@@ -585,11 +580,8 @@ pub(crate) fn label_of(
         _ => {
             let frame = thumb_frame(cell, mode.frame()).scaled(s);
             let lines = thumb_lines(text, &e.name, mode.frame(), px, u, s);
-            let (widest, _) = widths(
-                text.lang_of(&e.name),
-                &lines.iter().map(String::as_str).collect::<Vec<_>>(),
-                px,
-            );
+            let lang = text.lang_of(&e.name);
+            let widest = lines.iter().map(|l| lang.measure(l, false, px)).max().unwrap_or(0);
             Rect::new(
                 frame.x + (frame.width - widest) / 2,
                 frame.bottom() + THUMB_LABEL_GAP * s,

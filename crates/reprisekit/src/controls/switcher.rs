@@ -189,11 +189,7 @@ pub fn draw_media(canvas: &mut Canvas, theme: &Theme, on: Rect, playing: bool) {
 
 fn frame(canvas: &mut Canvas, theme: &Theme, cell: Rect, t: i32) {
     let c = theme.colors.hilight;
-    let w = t * theme.scale.max(1);
-    canvas.fill_rect(Rect::new(cell.x, cell.y, cell.width, w), c);
-    canvas.fill_rect(Rect::new(cell.x, cell.bottom() - w, cell.width, w), c);
-    canvas.fill_rect(Rect::new(cell.x, cell.y, w, cell.height), c);
-    canvas.fill_rect(Rect::new(cell.right() - w, cell.y, w, cell.height), c);
+    canvas.ring_t(cell, c, c, t * theme.scale);
 }
 
 fn draw_field(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Rect, title: &str) {

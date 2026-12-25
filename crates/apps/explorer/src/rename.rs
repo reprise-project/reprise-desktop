@@ -257,8 +257,8 @@ impl Explorer {
                 return Some(Focus::Address);
             }
         }
-        let f = crate::window::search_field(self, ctx).filter(|&f| searchfield::hit(f, x, y))?;
-        let at = self.navrow.search.caret_at(f, x, &ctx.text, px, 1);
+        let f = crate::window::search_field(self, ctx).filter(|f| f.contains(x, y))?;
+        let at = self.navrow.search.caret_at(searchfield::inner(f, 1), x, &ctx.text, px);
         self.navrow.search.edit.press_middle(at).then_some(Focus::Search)
     }
 

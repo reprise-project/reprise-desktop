@@ -30,15 +30,15 @@ pub fn draw(
     for (i, c) in cells.iter().enumerate().take(layout.cells.len()) {
         let (cell, pic, row) = (layout.cells[i], layout.pictures[i], layout.titles[i]);
         if i == selected {
-            frame(canvas, cell, s, on_dim);
+            canvas.ring_t(cell, on_dim, on_dim, s);
             let inner = cell.inset(s);
-            frame(canvas, inner, FRAME * s, cs.hilight);
+            canvas.ring_t(inner, cs.hilight, cs.hilight, FRAME * s);
             canvas.fill_rect(
                 Rect::new(inner.x, row.y, inner.width, inner.bottom() - row.y),
                 cs.hilight,
             );
         } else if hot == Some(i) {
-            frame(canvas, cell, s, hot_line);
+            canvas.ring_t(cell, hot_line, hot_line, s);
         }
         if c.picture.is_none() {
             canvas.fill_rect(pic, cs.button_face);
@@ -61,13 +61,6 @@ pub fn draw(
             );
         }
     }
-}
-
-fn frame(canvas: &mut Canvas, r: Rect, t: i32, color: crate::theme::Color) {
-    canvas.fill_rect(Rect::new(r.x, r.y, r.width, t), color);
-    canvas.fill_rect(Rect::new(r.x, r.bottom() - t, r.width, t), color);
-    canvas.fill_rect(Rect::new(r.x, r.y, t, r.height), color);
-    canvas.fill_rect(Rect::new(r.right() - t, r.y, t, r.height), color);
 }
 
 #[cfg(test)]

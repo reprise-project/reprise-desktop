@@ -567,24 +567,17 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
                 icon48: Some(std::rc::Rc::new(square(48, tint))),
                 thumb_icon: is_dir.then(|| square(THUMB_INNER, tint).into()),
                 thumb: (!is_dir).then(|| square(80, tint).into()),
-                tile: None,
                 is_dir: *is_dir,
                 link: i == 5,
                 cut: i == 4,
-                hidden: false,
                 size: 1024 * (i as u64 + 1),
-                sized: false,
                 kind: (*kind).into(),
                 modified: "14/09/2026 21:40".into(),
-                mtime: None,
                 detail: if detail.is_empty() {
                     vec![(*kind).into()]
                 } else {
                     vec![(*detail).into(), (*kind).into()]
                 },
-                folder: String::new(),
-                deleted: String::new(),
-                space: None,
                 ..Default::default()
             }
         })
