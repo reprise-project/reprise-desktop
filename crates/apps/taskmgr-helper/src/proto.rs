@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 
 /// Holds the protocol's version, on which both sides agree when they come from one build.
-pub const GREETING: [u8; 8] = *b"RTMH\x05\0\0\0";
+pub const GREETING: [u8; 8] = *b"RTMH\x06\0\0\0";
 pub const REQUEST_LEN: usize = 16;
 pub const MAX_REPLY: usize = 32 << 20;
 /// The kernel's `PATH_MAX`.
@@ -183,17 +183,12 @@ pub struct SocketOwner {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    Init,
-    KernelThread,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     Sent,
     /// It ended, or its pid names another process now.
     Gone,
-    Refused(Refusal),
+    /// Process 1 or a kernel thread.
+    Refused,
     /// An errno.
     Failed(i32),
 }
@@ -439,9 +434,8 @@ impl Ended {
         let (tag, errno) = match self {
             Ended::Sent => (0, 0),
             Ended::Gone => (1, 0),
-            Ended::Refused(Refusal::Init) => (2, 0),
-            Ended::Refused(Refusal::KernelThread) => (3, 0),
-            Ended::Failed(e) => (4, e),
+            Ended::Refused => (2, 0),
+            Ended::Failed(e) => (3, e),
         };
         let mut b = Body::default();
         b.u8(tag);
@@ -456,9 +450,8 @@ impl Ended {
         Ok(match (tag, errno) {
             (0, 0) => Ended::Sent,
             (1, 0) => Ended::Gone,
-            (2, 0) => Ended::Refused(Refusal::Init),
-            (3, 0) => Ended::Refused(Refusal::KernelThread),
-            (4, e) if e > 0 => Ended::Failed(e),
+            (2, 0) => Ended::Refused,
+            (3, e) if e > 0 => Ended::Failed(e),
             _ => return Err(bad()),
         })
     }
@@ -557,13 +550,7 @@ mod tests {
         }
         let owners = [SocketOwner { inode: 1, pid: 2 }, SocketOwner { inode: u64::MAX, pid: 4242 }];
         assert_eq!(decode_sockets(&encode_sockets(&owners)).unwrap(), owners);
-        for e in [
-            Ended::Sent,
-            Ended::Gone,
-            Ended::Refused(Refusal::Init),
-            Ended::Refused(Refusal::KernelThread),
-            Ended::Failed(libc::EPERM),
-        ] {
+        for e in [Ended::Sent, Ended::Gone, Ended::Refused, Ended::Failed(libc::EPERM)] {
             assert_eq!(Ended::decode(&e.encode()).unwrap(), e);
         }
     }
@@ -580,7 +567,7 @@ mod tests {
         f.files.as_mut().unwrap()[0].file_type = libc::S_IFCHR | 0o644;
         let moded = FactsReply::Found(Box::new(f)).encode();
         assert!(FactsReply::decode(&moded).is_err(), "a file type carries no permission bits");
-        assert!(Ended::decode(&[4, 0, 0, 0, 0]).is_err(), "a failure with no errno");
+        assert!(Ended::decode(&[3, 0, 0, 0, 0]).is_err(), "a failure with no errno");
     }
 
     #[test]

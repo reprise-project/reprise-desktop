@@ -5,7 +5,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::Path;
 
-use crate::proto::{Ended, Refusal, Signal};
+use crate::proto::{Ended, Signal};
 
 /// `PF_KTHREAD` in `/proc/<pid>/stat`'s flags.
 const KERNEL_THREAD: u64 = 0x0020_0000;
@@ -21,11 +21,11 @@ pub fn parse_stat(s: &str) -> Option<(u64, u64)> {
 /// process the caller saw having started at `want`.
 pub fn judge(pid: u32, flags: u64, start: u64, want: u64) -> Option<Ended> {
     if pid == 1 {
-        Some(Ended::Refused(Refusal::Init))
+        Some(Ended::Refused)
     } else if start != want {
         Some(Ended::Gone)
     } else if flags & KERNEL_THREAD != 0 {
-        Some(Ended::Refused(Refusal::KernelThread))
+        Some(Ended::Refused)
     } else {
         None
     }
@@ -66,7 +66,7 @@ fn failed(e: io::Error) -> Ended {
 /// Only while the process is the one that started at `start`. `root` is `/proc`.
 pub fn end(root: &Path, pid: u32, start: u64, signal: Signal) -> Ended {
     if pid == 1 {
-        return Ended::Refused(Refusal::Init);
+        return Ended::Refused;
     }
     let fd = match pidfd_open(pid) {
         Ok(fd) => fd,
@@ -104,8 +104,8 @@ mod tests {
 
     #[test]
     fn init_kernel_threads_and_a_reused_pid_are_refused() {
-        assert_eq!(judge(1, 0, 5, 5), Some(Ended::Refused(Refusal::Init)));
-        assert_eq!(judge(2, KERNEL_THREAD, 5, 5), Some(Ended::Refused(Refusal::KernelThread)));
+        assert_eq!(judge(1, 0, 5, 5), Some(Ended::Refused));
+        assert_eq!(judge(2, KERNEL_THREAD, 5, 5), Some(Ended::Refused));
         assert_eq!(judge(300, 0, 6, 5), Some(Ended::Gone), "another start time");
         assert_eq!(judge(300, 4194560, 5, 5), None);
     }
@@ -127,7 +127,7 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
         assert_eq!(end(proc, pid, start, Signal::Kill), Ended::Gone, "reaped");
-        assert_eq!(end(proc, 1, 0, Signal::Kill), Ended::Refused(Refusal::Init));
+        assert_eq!(end(proc, 1, 0, Signal::Kill), Ended::Refused);
     }
 
     #[test]
@@ -157,10 +157,7 @@ mod tests {
             return;
         };
         assert_ne!(flags, 0);
-        assert_eq!(
-            end(Path::new("/proc"), 2, start, Signal::Kill),
-            Ended::Refused(Refusal::KernelThread)
-        );
+        assert_eq!(end(Path::new("/proc"), 2, start, Signal::Kill), Ended::Refused);
     }
 
     #[test]

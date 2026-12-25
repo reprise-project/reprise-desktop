@@ -235,14 +235,18 @@ impl Session {
 
     /// Kills the renderer on a stop, and logs how it ended when a signal of its own came first.
     fn stopped(&mut self) {
-        let why = self.end(&Bad::Io(io::Error::other("stopped")));
-        if !why.starts_with(BAD_REPLY) {
+        if let Some(why) = self.how(&Bad::Io(io::Error::other("stopped"))) {
             log::warn!("stopped, but {why}");
         }
     }
 
-    /// Kills the renderer after `bad`, logs the end of its stderr, and says how it ended.
     fn end(&mut self, bad: &Bad) -> String {
+        self.how(bad).unwrap_or_else(|| format!("the renderer's reply was bad: {bad}"))
+    }
+
+    /// Kills the renderer after `bad` and logs the end of its stderr. None when it neither ran past
+    /// its time nor got a signal of its own.
+    fn how(&mut self, bad: &Bad) -> Option<String> {
         self.lost = true;
         let late = matches!(bad, Bad::Io(e) if e.kind() == io::ErrorKind::TimedOut);
         let _ = self.child.kill();
@@ -252,24 +256,20 @@ impl Session {
             log::warn!("the renderer said: {said}");
         }
         if late {
-            return "the renderer ran past its time and was killed".into();
+            return Some("the renderer ran past its time and was killed".into());
         }
-        let ended = match status.as_ref().ok().and_then(|s| s.signal()) {
+        let how = match status.ok()?.signal()? {
             // A late kill is ours; any other signal came first.
-            Some(libc::SIGKILL) => None,
-            Some(libc::SIGSYS) => Some("killed by SIGSYS: a system call outside its filter".into()),
-            Some(libc::SIGABRT) => Some("aborted, most likely refused memory".into()),
-            Some(libc::SIGXCPU) => {
+            libc::SIGKILL => return None,
+            libc::SIGSYS => "killed by SIGSYS: a system call outside its filter".into(),
+            libc::SIGABRT => "aborted, most likely refused memory".into(),
+            libc::SIGXCPU => {
                 self.spent = true;
-                Some("out of the CPU time it has over its life".into())
+                "out of the CPU time it has over its life".into()
             }
-            Some(s) => Some(format!("killed by {}", helper::signal_name(s))),
-            None => None,
+            s => format!("killed by {}", helper::signal_name(s)),
         };
-        match ended {
-            Some(how) => format!("the renderer was {how}"),
-            None => format!("{BAD_REPLY}{bad}"),
-        }
+        Some(format!("the renderer was {how}"))
     }
 }
 
@@ -344,8 +344,6 @@ fn nonblocking(fd: RawFd) -> io::Result<()> {
     }
     Ok(())
 }
-
-const BAD_REPLY: &str = "the renderer's reply was bad: ";
 
 /// Writes all of `bytes` to the renderer's non-blocking stdin before `end`, unless `stop`.
 fn write_until(
