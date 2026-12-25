@@ -128,13 +128,7 @@ pub fn advanced_form(
         &tr!("filesheet-attrs-details"),
         false,
     ));
-    items.push(Item::button(
-        ADV_OK,
-        Rect::new(ADV_OK_X, grid.buttons_y, BUTTON_W, BUTTON_H),
-        "OK",
-        true,
-        true,
-    ));
+    items.push(Item::push_button(ADV_OK, ADV_OK_X, grid.buttons_y, "OK").default());
     items.push(button(
         ADV_CANCEL,
         Rect::new(ADV_OK_X + BUTTON_W + BUTTON_GAP, grid.buttons_y, BUTTON_W, BUTTON_H),
@@ -210,13 +204,7 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
         ));
     }
     let bx = ATTR_SIZE.0 - ATTR_BUTTON_RIGHT - 2 * BUTTON_W - BUTTON_GAP;
-    items.push(Item::button(
-        ATTR_OK,
-        Rect::new(bx, ATTR_BUTTON_Y, BUTTON_W, BUTTON_H),
-        "OK",
-        true,
-        true,
-    ));
+    items.push(Item::push_button(ATTR_OK, bx, ATTR_BUTTON_Y, "OK").default());
     items.push(button(
         ATTR_CANCEL,
         Rect::new(bx + BUTTON_W + BUTTON_GAP, ATTR_BUTTON_Y, BUTTON_W, BUTTON_H),

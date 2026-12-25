@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::fmt;
 
-use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::remotepassword::Action;
 use reprisekit::raster::Rect;
@@ -102,20 +102,8 @@ impl RdPasswordDialog {
         let btn_y = why_y + LINE_H + MARGIN;
         items.extend([
             Item::label_at(WHY, MARGIN, why_y, W - 2 * MARGIN, ""),
-            Item::button(
-                OK,
-                Rect::new(OK_X, btn_y, BUTTON_W, BUTTON_H),
-                &kit_tr!("ok"),
-                false,
-                true,
-            ),
-            Item::button(
-                CANCEL,
-                Rect::new(CANCEL_X, btn_y, BUTTON_W, BUTTON_H),
-                &kit_tr!("cancel"),
-                true,
-                false,
-            ),
+            Item::push_button(OK, OK_X, btn_y, &kit_tr!("ok")).enabled(false).default(),
+            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         form.focus_id(LOGIN);

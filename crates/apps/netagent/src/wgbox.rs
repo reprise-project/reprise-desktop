@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{Limit, TextEdit};
@@ -120,20 +120,10 @@ impl WgBox {
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
             Item::lines("status", Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H), &[])
                 .live(),
-            Item::button(
-                "connect",
-                Rect::new(CONNECT_X, btn_y, BUTTON_W, BUTTON_H),
-                &tr!("netagent-connect"),
-                false,
-                true,
-            ),
-            Item::button(
-                "cancel",
-                Rect::new(CANCEL_X, btn_y, BUTTON_W, BUTTON_H),
-                &kit_tr!("cancel"),
-                true,
-                false,
-            ),
+            Item::push_button("connect", CONNECT_X, btn_y, &tr!("netagent-connect"))
+                .enabled(false)
+                .default(),
+            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         form.focus_id(FIELD_IDS[0]);

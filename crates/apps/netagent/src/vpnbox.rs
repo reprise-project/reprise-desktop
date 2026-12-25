@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, escape_mnemonic};
@@ -114,20 +114,10 @@ impl VpnBox {
         items.push(Item::lines("status", Rect::new(TEXT_X, y, INTRO_W, LINE_H), &[]).live());
         let btn_y = y + LINE_H + BUTTONS_GAP;
         items.extend([
-            Item::button(
-                "connect",
-                Rect::new(CONNECT_X, btn_y, BUTTON_W, BUTTON_H),
-                &tr!("netagent-connect"),
-                false,
-                true,
-            ),
-            Item::button(
-                "cancel",
-                Rect::new(CANCEL_X, btn_y, BUTTON_W, BUTTON_H),
-                &kit_tr!("cancel"),
-                true,
-                false,
-            ),
+            Item::push_button("connect", CONNECT_X, btn_y, &tr!("netagent-connect"))
+                .enabled(false)
+                .default(),
+            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         form.band = Some(crate::wifi::band(btn_y));

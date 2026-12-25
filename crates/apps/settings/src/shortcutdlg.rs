@@ -70,7 +70,7 @@ impl ShortcutDialog {
                 Rect::new(ROWS.field_x(), ROW_Y[0], KEYS_W, EDIT_H),
                 Control::HotKey(HotKey::from_keys(&sc.keys)),
             ),
-            Rows::button(CLEAR, CLEAR_X, ROW_Y[0] - 2, &tr!("shortcutdlg-clear"), false),
+            Item::push_button(CLEAR, CLEAR_X, ROW_Y[0] - 2, &tr!("shortcutdlg-clear")),
             ROWS.label("action_l", ROW_Y[1], &tr!("shortcutdlg-action")),
             Item::new(
                 "action",

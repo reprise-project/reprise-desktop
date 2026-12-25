@@ -40,14 +40,14 @@ impl Log {
         let refresh_x = CLIENT.0 - MARGIN - 2 * BUTTON_W - 6;
         let items = vec![
             Item::memo(TEXT, memo, "", true).read_only(),
-            Item::button_at(REFRESH, refresh_x, by, BUTTON_W, &tr!("log-refresh"), true),
-            Item::button(
+            Item::push_button(REFRESH, refresh_x, by, &tr!("log-refresh")),
+            Item::push_button(
                 CLOSE,
-                Rect::new(CLIENT.0 - MARGIN - BUTTON_W, by, BUTTON_W, BUTTON_H),
+                CLIENT.0 - MARGIN - BUTTON_W,
+                by,
                 &reprisekit::kit_tr!("close"),
-                true,
-                true,
-            ),
+            )
+            .default(),
         ];
         let mut l =
             Log { manager, name: name.into(), is_12h, form: Form::new(items), reading: false };

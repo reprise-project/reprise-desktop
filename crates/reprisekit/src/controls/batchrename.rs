@@ -1,7 +1,7 @@
 //! The Rename dialog for several items. The host plans the names from [`fields`] and hands the rows
 //! back through [`set_preview`], or says why there are none yet through [`set_status`].
 
-use crate::classic::widgets::{BUTTON_H, BUTTON_W};
+use crate::classic::widgets::BUTTON_W;
 use crate::controls::form::{Control, Form, Item};
 use crate::controls::formscroll::FormScroll;
 use crate::controls::listbox::ListBox;
@@ -150,14 +150,8 @@ pub fn form(f: &Fields) -> Form {
     }
     let cancel_x = right - BUTTON_W;
     let ok_x = cancel_x - BUTTON_GAP - BUTTON_W;
-    items.push(Item::button(OK, Rect::new(ok_x, BUTTONS_Y, BUTTON_W, BUTTON_H), "OK", false, true));
-    items.push(Item::button(
-        CANCEL,
-        Rect::new(cancel_x, BUTTONS_Y, BUTTON_W, BUTTON_H),
-        &tr!("cancel"),
-        true,
-        false,
-    ));
+    items.push(Item::push_button(OK, ok_x, BUTTONS_Y, "OK").enabled(false).default());
+    items.push(Item::push_button(CANCEL, cancel_x, BUTTONS_Y, &tr!("cancel")));
     let mut form = Form::new(items);
     follow(&mut form);
     form

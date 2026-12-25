@@ -110,44 +110,21 @@ fn pane_form() -> Form {
         Item::task_at(ADD, TASK_X, task(0), task_w, &tr!("accounts-task-add")),
         Item::task_at(PROPS, TASK_X, task(1), task_w, &tr!("accounts-task-properties")),
         Item::task_at(REMOVE, TASK_X, task(2), task_w, &tr!("accounts-task-remove")),
-        Item::button(
-            CLOSE,
-            Rect::new(PANE_LIST.right() - BUTTON_W, CLOSE_Y, BUTTON_W, BUTTON_H),
-            &kit_tr!("close"),
-            true,
-            true,
-        ),
+        Item::push_button(CLOSE, PANE_LIST.right() - BUTTON_W, CLOSE_Y, &kit_tr!("close"))
+            .default(),
     ])
 }
 
 fn window_form() -> Form {
     Form::new(vec![
         Item::label_at("intro", MARGIN, 12, LIST.width, &tr!("accounts-intro")),
-        Item::button_at(ADD, MARGIN, ROW_Y, BUTTON_W, &tr!("accounts-add"), true),
-        Item::button_at(
-            REMOVE,
-            MARGIN + BUTTON_W + ROW_GAP,
-            ROW_Y,
-            BUTTON_W,
-            &tr!("accounts-remove"),
-            false,
-        ),
-        Item::button_at(
-            PROPS,
-            LIST.right() - BUTTON_W,
-            ROW_Y,
-            BUTTON_W,
-            &tr!("accounts-properties"),
-            false,
-        ),
+        Item::push_button(ADD, MARGIN, ROW_Y, &tr!("accounts-add")),
+        Item::push_button(REMOVE, MARGIN + BUTTON_W + ROW_GAP, ROW_Y, &tr!("accounts-remove"))
+            .enabled(false),
+        Item::push_button(PROPS, LIST.right() - BUTTON_W, ROW_Y, &tr!("accounts-properties"))
+            .enabled(false),
         Item::rule("rule", Rect::new(MARGIN, CLOSE_Y - 10, LIST.width, 1)),
-        Item::button(
-            CLOSE,
-            Rect::new(LIST.right() - BUTTON_W, CLOSE_Y, BUTTON_W, BUTTON_H),
-            &kit_tr!("close"),
-            true,
-            true,
-        ),
+        Item::push_button(CLOSE, LIST.right() - BUTTON_W, CLOSE_Y, &kit_tr!("close")).default(),
     ])
 }
 

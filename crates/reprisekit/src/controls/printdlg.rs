@@ -146,11 +146,9 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     };
     let live = dests.is_some();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut printer = Item::combo(PRINTER, VALUE_X, 26, NAME_W, &names, PRINTER_ROWS);
-    if let Control::Combo(c) = &mut printer.control {
-        c.selected = at.min(names.len() - 1);
-        c.enabled = live;
-    }
+    let printer = Item::combo(PRINTER, VALUE_X, 26, NAME_W, &names, PRINTER_ROWS)
+        .picked(at.min(names.len() - 1))
+        .enabled(live);
     let row = |id, y, label: String| Item::label_at(id, LABEL_X, y, VALUE_X - LABEL_X - 4, &label);
     let value = |id, y| Item::label_at(id, VALUE_X, y, VALUE_W, "");
     let several = pages > 1;
@@ -196,27 +194,16 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
             Rect::new(cx, cy + 42, updown::WIDTH, updown::HEIGHT),
             Control::UpDown(copies),
         ),
-        Item::button(
-            PRINTERS,
-            Rect::new(PAD, BUTTONS_Y, BUTTON_W, BUTTON_H),
-            &tr!("printdlg-printers"),
-            true,
-            false,
-        ),
-        Item::button(
+        Item::push_button(PRINTERS, PAD, BUTTONS_Y, &tr!("printdlg-printers")),
+        Item::push_button(
             PRINT,
-            Rect::new(CLIENT.0 - PAD - 2 * BUTTON_W - 6, BUTTONS_Y, BUTTON_W, BUTTON_H),
+            CLIENT.0 - PAD - 2 * BUTTON_W - 6,
+            BUTTONS_Y,
             &tr!("printdlg-print"),
-            live,
-            true,
-        ),
-        Item::button(
-            CANCEL,
-            Rect::new(CLIENT.0 - PAD - BUTTON_W, BUTTONS_Y, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        )
+        .enabled(live)
+        .default(),
+        Item::push_button(CANCEL, CLIENT.0 - PAD - BUTTON_W, BUTTONS_Y, &tr!("cancel")),
     ])
     .set_in(DialogFont::ShellDlg)
     .labels_at_ink();

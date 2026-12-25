@@ -112,12 +112,10 @@ pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
             34,
             &tr!("fontview-face"),
         ));
-        let mut combo =
-            Item::combo(FACE, FACE_X, MARGIN + 1, CLIENT.0 - MARGIN - FACE_X, &titles, 8);
-        if let crate::controls::form::Control::Combo(c) = &mut combo.control {
-            c.selected = picked.min(faces.len() - 1);
-        }
-        items.push(combo);
+        items.push(
+            Item::combo(FACE, FACE_X, MARGIN + 1, CLIENT.0 - MARGIN - FACE_X, &titles, 8)
+                .picked(picked.min(faces.len() - 1)),
+        );
     }
     items.push(Item::new(
         "rule",

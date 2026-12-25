@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, Combo, ListItem};
 use reprisekit::controls::form::{self, Control, Form, Item};
 #[cfg(test)]
@@ -182,20 +182,8 @@ impl RunAs {
                 &[],
             )
             .live(),
-            Item::button(
-                "ok",
-                Rect::new(OK_X, BTN_Y + extra, BUTTON_W, BUTTON_H),
-                &kit_tr!("ok"),
-                false,
-                true,
-            ),
-            Item::button(
-                "cancel",
-                Rect::new(CANCEL_X, BTN_Y + extra, BUTTON_W, BUTTON_H),
-                &kit_tr!("cancel"),
-                true,
-                false,
-            ),
+            Item::push_button("ok", OK_X, BTN_Y + extra, &kit_tr!("ok")).enabled(false).default(),
+            Item::push_button("cancel", CANCEL_X, BTN_Y + extra, &kit_tr!("cancel")),
         ];
         let mut form = Form::new(items);
         form.focus_id("password");
@@ -421,6 +409,7 @@ impl RunAs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
     use reprisekit::text::wrap_chars;
 
     fn dialog(users: &[&str]) -> RunAs {

@@ -186,14 +186,7 @@ impl NewTaskBox {
             field(NAME, row(0), FIELD_W),
             label("program_label", row(1), &tr!("new-program")),
             field(PROGRAM, row(1), FIELD_W - BUTTON_W - 6),
-            Item::button_at(
-                BROWSE,
-                CLIENT.0 - X - BUTTON_W,
-                row(1),
-                BUTTON_W,
-                &tr!("new-browse"),
-                true,
-            ),
+            Item::push_button(BROWSE, CLIENT.0 - X - BUTTON_W, row(1), &tr!("new-browse")),
             label("args_label", row(2), &tr!("new-args")),
             field(ARGS, row(2), FIELD_W),
             Item::button_at(COPY, FIELD_X, row(3), 140, &tr!("new-copy"), true),
@@ -204,14 +197,8 @@ impl NewTaskBox {
             Item::combo(DAY, FIELD_X, sy + PITCH, 140, &[], 8),
             label("date_label", sy + 2 * PITCH, &tr!("new-date")),
             field(DATE, sy + 2 * PITCH, 100),
-            Item::button_at(
-                CALENDAR,
-                FIELD_X + 106,
-                sy + 2 * PITCH - 1,
-                BUTTON_W,
-                &tr!("new-calendar"),
-                false,
-            ),
+            Item::push_button(CALENDAR, FIELD_X + 106, sy + 2 * PITCH - 1, &tr!("new-calendar"))
+                .enabled(false),
             label("time_label", sy + 3 * PITCH, &tr!("new-time")),
             Item::new(
                 TIME,
@@ -222,21 +209,10 @@ impl NewTaskBox {
             label("setting_label", my + CHECK_PITCH, &tr!("props-schedule")),
             Item::label_at(SETTING, FIELD_X, my + CHECK_PITCH + 4, FIELD_W, ""),
             Item::label(HINT, Rect::new(X, by - 22, CLIENT.0 - 2 * X, 13), ""),
-            Item::button(
-                CREATE,
-                Rect::new(CLIENT.0 - X - 2 * BUTTON_W - 6, by, BUTTON_W, BUTTON_H),
-                &tr!("new-create"),
-                false,
-                true,
-            ),
-            Item::button_at(
-                CANCEL,
-                CLIENT.0 - X - BUTTON_W,
-                by,
-                BUTTON_W,
-                &reprisekit::kit_tr!("cancel"),
-                true,
-            ),
+            Item::push_button(CREATE, CLIENT.0 - X - 2 * BUTTON_W - 6, by, &tr!("new-create"))
+                .enabled(false)
+                .default(),
+            Item::push_button(CANCEL, CLIENT.0 - X - BUTTON_W, by, &reprisekit::kit_tr!("cancel")),
         ];
         debug_assert!(my + CHECK_PITCH + 17 < by - 22 && COMBO_H <= PITCH);
         let mut b = NewTaskBox {

@@ -1,7 +1,7 @@
 //! The Sharing and Compatibility pages, greyed.
 
 use super::ICON_PX;
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{Form, Item};
 use crate::raster::{Canvas, Rect};
 
 /// `lines` rewrap when one is wider than `w`.
@@ -113,11 +113,7 @@ pub fn compat_page() -> Form {
         )
         .enabled(false),
     );
-    let mut mode = Item::combo("cp_list", 37, 144, 228, &[""], 1);
-    if let Control::Combo(c) = &mut mode.control {
-        c.enabled = false;
-    }
-    items.push(mode);
+    items.push(Item::combo("cp_list", 37, 144, 228, &[""], 1).enabled(false));
     items.push(Item::group(
         "cp_g1",
         Rect::new(21, 197, 315, 92),

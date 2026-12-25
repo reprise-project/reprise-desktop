@@ -4,10 +4,7 @@ use super::*;
 #[test]
 fn a_closed_combo_lists_its_rows_with_the_pick_selected() {
     use crate::access::{ROOT, Tree};
-    let mut item = Item::combo("renderer", 10, 10, 120, &["auto", "gles2", "vulkan"], 3);
-    if let Control::Combo(c) = &mut item.control {
-        c.selected = 1;
-    }
+    let item = Item::combo("renderer", 10, 10, 120, &["auto", "gles2", "vulkan"], 3).picked(1);
     let form = Form::new(vec![item]);
     let mut tree = Tree::window("T", (200, 100));
     let focus = form.access(&mut tree, ROOT, &tr(), 11).expect("focus");

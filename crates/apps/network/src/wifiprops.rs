@@ -126,14 +126,8 @@ impl WifiProps {
         items.extend([
             Item::check("auto", MARGIN, check_y, &tr!("wifiprops-auto"))
                 .checked(profile.autoconnect),
-            Item::button(
-                "ok",
-                Rect::new(OK_X, btn_y, BUTTON_W, BUTTON_H),
-                &kit_tr!("ok"),
-                true,
-                true,
-            ),
-            Item::button_at("cancel", CANCEL_X, btn_y, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button("ok", OK_X, btn_y, &kit_tr!("ok")).default(),
+            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         let top = btn_y - form::BAND_ABOVE;

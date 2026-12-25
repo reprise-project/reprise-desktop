@@ -48,13 +48,10 @@ const GAP: i32 = 6;
 pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
     let right = CLIENT.0 - MARGIN;
     let fonts: Vec<&str> = fonts.iter().map(String::as_str).collect();
-    let mut font_combo = Item::combo(FONT, FIELD_X, 11, 260, &fonts, 14);
-    if let Control::Combo(c) = &mut font_combo.control {
-        c.selected = font.min(fonts.len().saturating_sub(1));
-    }
     let mut items = vec![
         Item::label_at("fontlabel", MARGIN, 14, LABEL_W - 4, &tr!("charmap-font")),
-        font_combo,
+        Item::combo(FONT, FIELD_X, 11, 260, &fonts, 14)
+            .picked(font.min(fonts.len().saturating_sub(1))),
         Item::label_at("blocklabel", MARGIN, ROW2_Y + 3, LABEL_W - 4, &tr!("charmap-block")),
         Item::combo(BLOCK, FIELD_X, ROW2_Y, SEARCH_LABEL_X - GAP - FIELD_X, &[], 14),
         Item::label_at(
@@ -87,20 +84,8 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
         "",
         true,
     ));
-    items.push(Item::button(
-        SELECT,
-        Rect::new(select_x, COPY_Y, BUTTON_W, BUTTON_H),
-        &tr!("charmap-select"),
-        true,
-        false,
-    ));
-    items.push(Item::button(
-        COPY,
-        Rect::new(copy_x, COPY_Y, BUTTON_W, BUTTON_H),
-        &tr!("edit-copy"),
-        true,
-        false,
-    ));
+    items.push(Item::push_button(SELECT, select_x, COPY_Y, &tr!("charmap-select")));
+    items.push(Item::push_button(COPY, copy_x, COPY_Y, &tr!("edit-copy")));
     let mut f = Form::new(items);
     f.set_focus(None);
     follow(&mut f, map);

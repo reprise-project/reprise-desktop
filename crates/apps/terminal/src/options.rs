@@ -356,10 +356,7 @@ fn spin(id: &'static str, rect: Rect, value: i32, (lo, hi): (i32, i32)) -> Item 
 fn general_page(s: &Settings) -> Form {
     let positions: Vec<String> = TAB_POSITIONS.iter().map(|p| (p.0)()).collect();
     let positions: Vec<&str> = positions.iter().map(String::as_str).collect();
-    let mut tabs = Item::combo("tab_position", 140, 236, 160, &positions, positions.len());
-    if let Control::Combo(c) = &mut tabs.control {
-        c.selected = TAB_POSITIONS.iter().position(|p| p.1 == s.tab_position).unwrap_or(0);
-    }
+    let tab = TAB_POSITIONS.iter().position(|p| p.1 == s.tab_position).unwrap_or(0);
     Form::new(vec![
         Item::label("shell_label", Rect::new(16, 40, 366, 13), &tr!("shell-label")),
         Item::edit("shell", Rect::new(16, 56, 366, 21), &s.shell, true),
@@ -380,7 +377,7 @@ fn general_page(s: &Settings) -> Form {
             SCROLLBACK,
         ),
         Item::label("tab_position_label", Rect::new(16, 240, 120, 13), &tr!("tabs-position")),
-        tabs,
+        Item::combo("tab_position", 140, 236, 160, &positions, positions.len()).picked(tab),
     ])
 }
 

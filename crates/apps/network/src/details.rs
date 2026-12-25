@@ -56,13 +56,9 @@ impl Details {
         }
         let shown = rows.len().min(LABELS.len()) as i32;
         let btn_y = TOP + shown * ROW_H + BUTTON_GAP_Y;
-        items.push(Item::button(
-            "close",
-            Rect::new(W - MARGIN - BUTTON_W, btn_y, BUTTON_W, BUTTON_H),
-            &kit_tr!("close"),
-            true,
-            true,
-        ));
+        items.push(
+            Item::push_button("close", W - MARGIN - BUTTON_W, btn_y, &kit_tr!("close")).default(),
+        );
         let mut form = Form::new(items);
         let top = btn_y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));

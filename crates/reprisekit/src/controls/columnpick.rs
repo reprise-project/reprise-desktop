@@ -259,20 +259,9 @@ fn form(intro: &str, list: ListBox, width: Option<i32>) -> Form {
             Control::ListBox { list, icons: Vec::new() },
         )
         .named(intro),
-        Item::button(
-            UP,
-            Rect::new(BUTTONS_X, LIST_Y, BUTTON_W, BUTTON_H),
-            &tr!("columnpick-move-up"),
-            false,
-            false,
-        ),
-        Item::button(
-            DOWN,
-            Rect::new(BUTTONS_X, LIST_Y + BUTTON_H + 6, BUTTON_W, BUTTON_H),
-            &tr!("columnpick-move-down"),
-            false,
-            false,
-        ),
+        Item::push_button(UP, BUTTONS_X, LIST_Y, &tr!("columnpick-move-up")).enabled(false),
+        Item::push_button(DOWN, BUTTONS_X, LIST_Y + BUTTON_H + 6, &tr!("columnpick-move-down"))
+            .enabled(false),
     ];
     if let Some(width) = width {
         let label = tr!("columnpick-width");
@@ -286,20 +275,9 @@ fn form(intro: &str, list: ListBox, width: Option<i32>) -> Form {
             .named(crate::text::split_mnemonic(&label).0),
         );
     }
-    items.push(Item::button(
-        OK,
-        Rect::new(w - 2 * BUTTON_W - 14, h - BUTTON_H - 8, BUTTON_W, BUTTON_H),
-        &tr!("ok"),
-        true,
-        true,
-    ));
-    items.push(Item::button(
-        CANCEL,
-        Rect::new(w - BUTTON_W - 8, h - BUTTON_H - 8, BUTTON_W, BUTTON_H),
-        &tr!("cancel"),
-        true,
-        false,
-    ));
+    items
+        .push(Item::push_button(OK, w - 2 * BUTTON_W - 14, h - BUTTON_H - 8, &tr!("ok")).default());
+    items.push(Item::push_button(CANCEL, w - BUTTON_W - 8, h - BUTTON_H - 8, &tr!("cancel")));
     let mut f = Form::new(items);
     f.focus_id(LIST);
     f

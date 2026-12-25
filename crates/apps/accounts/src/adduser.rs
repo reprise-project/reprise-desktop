@@ -163,14 +163,10 @@ impl AddUser {
             ),
             Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
             Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), ""),
-            Item::button(
-                CREATE,
-                Rect::new(CREATE_X, by, BUTTON_W, BUTTON_H),
-                &tr!("add-account-create"),
-                false,
-                true,
-            ),
-            Item::button_at(CANCEL, CANCEL_X, by, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button(CREATE, CREATE_X, by, &tr!("add-account-create"))
+                .enabled(false)
+                .default(),
+            Item::push_button(CANCEL, CANCEL_X, by, &kit_tr!("cancel")),
         ];
         let mut d = AddUser {
             form: Form::new(items),

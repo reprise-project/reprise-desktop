@@ -57,15 +57,11 @@ impl Rows {
         Item::edit(id, self.field(y, EDIT_H), text, enabled)
     }
 
-    pub fn button(id: &'static str, x: i32, y: i32, text: &str, default: bool) -> Item {
-        Item::button(id, Rect::new(x, y, BUTTON_W, BUTTON_H), text, true, default)
-    }
-
     pub fn ok_cancel(self, ok: &'static str, cancel: &'static str) -> [Item; 2] {
         let y = self.button_y();
         [
-            Rows::button(ok, self.ok_x(), y, "OK", true),
-            Rows::button(cancel, self.cancel_x(), y, &tr!("cancel"), false),
+            Item::push_button(ok, self.ok_x(), y, "OK").default(),
+            Item::push_button(cancel, self.cancel_x(), y, &tr!("cancel")),
         ]
     }
 }

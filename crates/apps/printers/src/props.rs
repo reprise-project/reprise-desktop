@@ -245,11 +245,7 @@ fn device(o: Option<&Options>) -> Form {
             continue;
         }
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let mut combo = Item::combo(id, VALUE_X, y, VALUE_W, &refs, 8);
-        if let Control::Combo(c) = &mut combo.control {
-            c.selected = at;
-        }
-        items.push(combo);
+        items.push(Item::combo(id, VALUE_X, y, VALUE_W, &refs, 8).picked(at));
     }
     Form::new(items)
 }

@@ -125,14 +125,7 @@ pub fn login_manager(a: Area) -> Form {
         Item::combo(LOGIN_AUTOLOGIN, COMBO_X, 138, a.combo(COMBO_W), &[&nobody()], 1),
         Item::label_at("login_background_label", GX, 172, LABEL_W, &tr!("pages-login-background")),
         Item::combo(LOGIN_BACKGROUND, COMBO_X, 168, a.combo(COMBO_W), &[&default_row()], 1),
-        Item::button_at(
-            LOGIN_BROWSE,
-            a.gright() - BUTTON_W,
-            194,
-            BUTTON_W,
-            &tr!("pages-login-browse"),
-            true,
-        ),
+        Item::push_button(LOGIN_BROWSE, a.gright() - BUTTON_W, 194, &tr!("pages-login-browse")),
         Item::label_at(LOGIN_SCREENS, GX, 228, a.gw() - 18, ""),
         Item::button_at(
             LOGIN_USE_DISPLAYS,
@@ -142,14 +135,8 @@ pub fn login_manager(a: Area) -> Form {
             &tr!("pages-login-use-my-display-settings"),
             true,
         ),
-        Item::button_at(
-            LOGIN_RESET_DISPLAYS,
-            GX + 176,
-            246,
-            BUTTON_W,
-            &tr!("pages-login-reset"),
-            false,
-        ),
+        Item::push_button(LOGIN_RESET_DISPLAYS, GX + 176, 246, &tr!("pages-login-reset"))
+            .enabled(false),
         group(a, "login_remote_group", 152 + REMOTE_DY, 182, &tr!("pages-login-remote-logins")),
         Item::check(
             LOGIN_REMOTE,

@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use crate::classic::widgets::LINE_H;
+use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::{self, Combo};
 use crate::controls::metrics::ControlMetrics;
 use crate::fontfallback::Lang;
@@ -285,9 +285,14 @@ impl Item {
         Item::new(id, rect, Control::Button { label: text.into(), enabled, default })
     }
 
+    /// Of the standard size.
+    pub fn push_button(id: &'static str, x: i32, y: i32, text: &str) -> Item {
+        Item::button_at(id, x, y, BUTTON_W, text, true)
+    }
+
     /// Never the default button: the dialog around it owns that.
     pub fn button_at(id: &'static str, x: i32, y: i32, w: i32, text: &str, enabled: bool) -> Item {
-        let rect = Rect::new(x, y, w, crate::classic::widgets::BUTTON_H);
+        let rect = Rect::new(x, y, w, BUTTON_H);
         Item::button(id, rect, text, enabled, false)
     }
 
@@ -353,6 +358,22 @@ impl Item {
         self
     }
 
+    /// Row `at` of a combo.
+    pub fn picked(mut self, at: usize) -> Item {
+        if let Control::Combo(c) = &mut self.control {
+            c.selected = at;
+        }
+        self
+    }
+
+    /// Makes a push button the one that Enter presses.
+    pub fn default(mut self) -> Item {
+        if let Control::Button { default, .. } = &mut self.control {
+            *default = true;
+        }
+        self
+    }
+
     /// A control with no greyed state is returned unchanged.
     pub fn enabled(mut self, on: bool) -> Item {
         match &mut self.control {
@@ -363,6 +384,7 @@ impl Item {
             | Control::Button { enabled, .. }
             | Control::Link { enabled, .. }
             | Control::Group { enabled, .. } => *enabled = on,
+            Control::Combo(c) => c.enabled = on,
             Control::HotKey(h) => h.enabled = on,
             Control::Memo(m) => m.enabled = on,
             Control::Arrange(a) => a.enabled = on,
