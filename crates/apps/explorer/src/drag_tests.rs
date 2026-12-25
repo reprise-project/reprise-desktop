@@ -2201,7 +2201,7 @@ fn a_middle_click_in_the_search_field_pastes_at_the_press_in_the_toolbar_and_the
         let (_dir, mut ex) = explorer(&mut ctx);
         ex.navrow.search.edit.paste("mouse", &[]);
         let f = match ex.shell_layout(&ctx) {
-            Some(sl) => sl.navrow().search,
+            Some(sl) => sl.row.search,
             None => crate::window::search_field(&ex, &ctx).expect("the toolbar's search field"),
         };
         assert_eq!(ex.shell_layout(&ctx).is_some(), shell);

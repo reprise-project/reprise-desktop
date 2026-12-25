@@ -290,7 +290,7 @@ fn under_glass_the_closing_rows_run_under_the_nav_row_and_the_header_under_the_c
     ex.sv.mode = shellview::Mode::Details;
     let lay = ex.layout(&ctx);
     let sl = ex.shell_layout(&ctx).expect("the shell layout");
-    assert_eq!(lay.etch_y, sl.nav.bottom(), "the closing rows start under the nav row");
+    assert_eq!(lay.etch_y, sl.row.row.bottom(), "the closing rows start under the nav row");
     let header = ex.view_layout(lay.view, &ctx).body;
     assert_eq!(
         header.y,
@@ -323,10 +323,10 @@ fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
         36,
         "the drawn row reports its rows and the closing rows its edge lies on"
     );
-    let gap = sl.back_fwd.right();
+    let gap = sl.row.buttons.frame().right();
     assert_eq!(c.get(gap, 17) >> 24, 0, "the glass between the pill and the address");
     assert_eq!(c.get(400, 1) >> 24, 0, "above the fields");
-    let search = sl.search;
+    let search = sl.row.search;
     let face = c.get(search.x + 4, search.y + search.height / 2) >> 24;
     assert!(
         (0x80..0xFF).contains(&face),
@@ -420,17 +420,19 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
         let mut ex = test_explorer(Place::Folder(docs), &mut ctx);
         ex.run(Command::ToggleLayout(crate::commands::LayoutPart::PreviewPane), &mut ctx);
         let sl = ex.shell_layout(&ctx).expect("Glass takes the shell layout");
-        assert_eq!((sl.buttons.back.width, sl.buttons.recent.width), (50, 30));
-        assert_eq!(sl.back_fwd.width, 2 * (57 + 15));
-        let clear = searchfield::clear_rect(sl.search, ctx.theme.text);
+        assert_eq!((sl.row.buttons.back.width, sl.row.buttons.recent.width), (50, 30));
+        assert_eq!(sl.row.buttons.frame().width, 2 * (57 + 15));
+        let clear = searchfield::clear_rect(sl.row.search, ctx.theme.text);
         assert_eq!(clear.width, 42);
         let look = if dark { "dark" } else { "light" };
         for s in [1, 2] {
             let mut c = Canvas::with_scale(1100, 600, s);
             ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
-            for (part, r) in
-                [("buttons", sl.back_fwd), ("search", sl.search), ("command bar", sl.command)]
-            {
+            for (part, r) in [
+                ("buttons", sl.row.buttons.frame()),
+                ("search", sl.row.search),
+                ("command bar", sl.command),
+            ] {
                 got.push((format!("{look} {part} @{s}"), reprisekit::pins::fnv_in(&c, r)));
             }
         }

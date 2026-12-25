@@ -393,7 +393,7 @@ impl Explorer {
     /// The Search field, in the nav row under the shell layout, else in the toolbar band.
     pub(crate) fn search_rect(&self, ctx: &Ctx) -> Option<Rect> {
         match self.shell_layout(ctx) {
-            Some(sl) => Some(sl.search),
+            Some(sl) => Some(sl.row.search),
             None => crate::window::search_field(self, ctx),
         }
     }

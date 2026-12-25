@@ -155,7 +155,7 @@ fn the_window_keeps_the_view_200_wide_taking_the_preview_panes_width_first() {
     let (_dir, mut ex) = shown(&mut ctx);
     ctx.size = (600, 573);
     let sl = ex.shell_layout(&ctx).expect("shell");
-    let view = sl.view.width - 2 * reprisekit::classic::widgets::FIELD_PAD;
+    let view = sl.common.view.width - 2 * reprisekit::classic::widgets::FIELD_PAD;
     assert_eq!(view, 200, "the view keeps its least width");
     assert_eq!(sl.preview.map(|r| r.width), Some(600 - 159 - 200));
     ctx.size = (300, 573);
@@ -174,14 +174,14 @@ fn the_command_bar_toggle_shows_the_pane_right_of_the_view_and_the_setting_keeps
     ex.refresh_chrome(&mut ctx);
     let sl = ex.shell_layout(&ctx).expect("shell");
     assert_eq!(sl.preview, None, "hidden at first");
-    let wide = sl.view.width;
+    let wide = sl.common.view.width;
     ex.command_bar_press(Hit::PreviewPane, sl.command, false, &mut ctx);
     assert!(ex.settings.preview_pane && ex.settings_dirty);
     assert!(ex.cmdbar.pane_shown, "the toggle is drawn checked");
     let sl = ex.shell_layout(&ctx).expect("shell");
     let pane = sl.preview.expect("the pane shows");
     assert_eq!((pane.right(), pane.width), (792, 261), "260 and the divider");
-    assert_eq!(sl.view.width, wide - 261);
+    assert_eq!(sl.common.view.width, wide - 261);
     ex.command_bar_press(Hit::PreviewPane, sl.command, false, &mut ctx);
     assert!(ex.pane.is_none(), "hidden, its read goes too");
 }

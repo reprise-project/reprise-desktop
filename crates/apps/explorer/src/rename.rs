@@ -214,7 +214,7 @@ impl Explorer {
             }
         } else {
             let to = match self.shell_layout(ctx) {
-                Some(sl) => self.nav_row_middle_press(&sl.navrow(), x, y, ctx),
+                Some(sl) => self.nav_row_middle_press(&sl.row, x, y, ctx),
                 None => self.toolbar_middle_press(x, y, ctx),
             };
             if let Some(f) = to {

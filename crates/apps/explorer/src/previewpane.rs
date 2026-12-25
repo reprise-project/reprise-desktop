@@ -353,7 +353,7 @@ impl Explorer {
     pub(crate) fn pane_drag_to(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
         let grab = self.pane_drag?;
         let u = ctx.theme.controls().text;
-        let nav = self.shell_layout(ctx).and_then(|sl| sl.nav_pane).map_or(0, |r| r.width);
+        let nav = self.layout(ctx).bar.map_or(0, |b| b.frame.width);
         let widest = u.within(ctx.size.0 - nav - NAV_DIVIDER_W - VIEW_MIN_W);
         let width = u
             .within(ctx.size.0 - (x - grab) - NAV_DIVIDER_W)

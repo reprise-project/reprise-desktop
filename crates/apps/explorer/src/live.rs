@@ -1295,13 +1295,13 @@ pub(crate) mod tests {
         ex.run(crate::commands::Command::GoTo(Place::Folder(sub)), &mut ctx);
         let sl = ex.shell_layout(&ctx).expect("Glass takes the shell layout");
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        let crumbs = ex.navrow.crumbs_layout(&sl.navrow(), &ctx.text, px, &cm);
+        let crumbs = ex.navrow.crumbs_layout(&sl.row, &ctx.text, px, &cm);
         let bar = ex.cmdbar_layout(sl.command, &ctx);
         let (views, views_drop) = bar.views.expect("the Views button");
         let back = format!("Back to {}", ex.title_of(&here));
         for (r, want) in [
-            (sl.buttons.back, back.as_str()),
-            (sl.buttons.forward, "Forward"),
+            (sl.row.buttons.back, back.as_str()),
+            (sl.row.buttons.forward, "Forward"),
             (crumbs.refresh, "Refresh"),
             (views, "Views"),
             (views_drop, "Views options"),

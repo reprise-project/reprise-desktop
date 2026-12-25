@@ -14,7 +14,7 @@ fn click(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
 fn crumb_at(ex: &Explorer, i: usize, ctx: &Ctx) -> (i32, i32) {
     let sl = shell(ex, ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.row.address, &ctx.text, px, &cm);
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
     (seg.button.x + seg.button.width / 2, seg.button.y + seg.button.height / 2)
 }
@@ -164,7 +164,7 @@ fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
         let n = ex.navrow.crumbs.crumbs.len();
         for (state, hot) in [("rest", None), ("hot", Some(breadcrumb::Hit::Segment(n - 1)))] {
             ex.navrow.crumbs.hot = hot;
-            let r = shell(&ex, &ctx).address;
+            let r = shell(&ex, &ctx).row.address;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(792, 573, s);
                 ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
@@ -183,7 +183,7 @@ fn the_search_crumbs_chevron_lists_the_searched_folders_subfolders() {
     std::fs::create_dir(dir.path().join("Beside")).expect("mkdir");
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.row.address, &ctx.text, px, &cm);
     let chevron = bl.segments[0].chevron;
     let (x, y) = (chevron.x + chevron.width / 2, chevron.y + chevron.height / 2);
     click(&mut ex, x, y, &mut ctx);

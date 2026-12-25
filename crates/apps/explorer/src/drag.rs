@@ -1327,7 +1327,7 @@ impl Explorer {
     pub(crate) fn address_layout(&self, ctx: &Ctx) -> Option<addressbar::Layout> {
         let cm = ctx.theme.controls();
         if let Some(sl) = self.shell_layout(ctx) {
-            return Some(addressbar::field_layout(&self.address, sl.address, &cm));
+            return Some(addressbar::field_layout(&self.address, sl.row.address, &cm));
         }
         let r = self.layout(ctx).address?;
         let px = ctx.theme.fonts.size_px;
@@ -1558,11 +1558,11 @@ impl Explorer {
     /// The breadcrumb segment at (`x`, `y`) while the crumbs show, by its crumb's index.
     fn crumb_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
         let sl = self.shell_layout(ctx).filter(|_| self.focus != crate::Focus::Address)?;
-        if !sl.address.contains(x, y) {
+        if !sl.row.address.contains(x, y) {
             return None;
         }
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        let bl = breadcrumb::layout(&self.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+        let bl = breadcrumb::layout(&self.navrow.crumbs, sl.row.address, &ctx.text, px, &cm);
         match breadcrumb::hit(&self.navrow.crumbs, &bl, x, y) {
             breadcrumb::Hit::Segment(i) => Some(i),
             _ => None,

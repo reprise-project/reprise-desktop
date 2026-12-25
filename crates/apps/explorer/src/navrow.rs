@@ -73,7 +73,7 @@ impl Explorer {
             return commandbar::tip(&self.cmdbar, h).map(|_| ChromeTip::Command(h));
         }
         let field = (self.focus == Focus::Address).then_some(&self.address);
-        match navrow::hit(&self.navrow, &sl.navrow(), field, &ctx.text, px, &cm, x, y)? {
+        match navrow::hit(&self.navrow, &sl.row, field, &ctx.text, px, &cm, x, y)? {
             navrow::Hit::Buttons(h) => Some(ChromeTip::Nav(h)),
             navrow::Hit::Crumbs(h) => breadcrumb::name(h).map(|_| ChromeTip::Crumbs(h)),
             _ => None,
@@ -116,11 +116,11 @@ impl Explorer {
                 None => Reply::none(),
             });
         }
-        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
+        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.row);
         let field = (self.focus == Focus::Address).then_some(&self.address);
         let hit = navrow::hit(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)?;
         if let navrow::Hit::Field(h) = hit {
-            let al = addressbar::field_layout(&self.address, sl.address, &cm);
+            let al = addressbar::field_layout(&self.address, sl.row.address, &cm);
             let ev = self.address.click(h, x, shift, &al, &ctx.text, px, 1);
             return Some(self.address_event(ev, ctx));
         }
@@ -158,7 +158,7 @@ impl Explorer {
     /// `None` when the nav row held nothing.
     pub(crate) fn nav_row_release(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
         let sl = self.shell_layout(ctx)?;
-        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
+        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.row);
         Some(match self.navrow.release(&row, &ctx.text, px, &cm, x, y)? {
             navrow::Event::Back => self.run(Command::Back, ctx),
             navrow::Event::Forward => self.run(Command::Forward, ctx),
@@ -180,7 +180,7 @@ impl Explorer {
         let Some(sl) = self.shell_layout(ctx) else {
             return false;
         };
-        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
+        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.row);
         let editing = self.focus == Focus::Address;
         let mut lit = (self.navrow).hover(&row, editing, &ctx.text, px, &cm, x, y);
         let l = self.cmdbar_layout(sl.command, ctx);
@@ -192,7 +192,7 @@ impl Explorer {
     /// The search field is at most as wide as the state file keeps; `None` while the splitter is
     /// not held.
     pub(crate) fn nav_splitter_drag(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
-        let row = self.shell_layout(ctx)?.navrow();
+        let row = self.shell_layout(ctx)?.row;
         let width = self.navrow.splitter_drag(&row, x, &ctx.theme.controls())?;
         let width = width.min(crate::settings::MAX_PANE_W);
         if width == self.settings.search_width {
@@ -205,7 +205,10 @@ impl Explorer {
 
     /// A left press at (`x`, `y`) anywhere but the splitter: its double click starts over.
     pub(crate) fn nav_press_elsewhere(&mut self, x: i32, y: i32, ctx: &Ctx) {
-        let on = self.shell_layout(ctx).is_some_and(|sl| sl.splitter.contains(x, y));
+        let on = self
+            .shell_layout(ctx)
+            .and_then(|sl| sl.row.splitter)
+            .is_some_and(|gap| gap.contains(x, y));
         if !on {
             self.navrow.press_elsewhere();
         }
@@ -221,7 +224,7 @@ impl Explorer {
         let sl = self.shell_layout(ctx)?;
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let field = (self.focus == Focus::Address).then_some(&self.address);
-        let row = sl.navrow();
+        let row = sl.row;
         navrow::shape(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)
     }
 
