@@ -519,6 +519,7 @@ screenshot-note-killed = Cannot encode it: the encoder was killed, so it was sav
 screenshot-note-codec = Cannot encode it: { $error }, so it was saved as PNG.
 screenshot-no-home = There is no home folder to save it in.
 screenshot-cannot-make = Cannot make { $path }: { $error }
+capture-cannot-write = Cannot write in { $path }: { $error }
 
 ## Screen recording
 recording-saved = Screen recording saved
@@ -540,7 +541,6 @@ recording-library-missing = A library the recorder needs did not load.
 recording-status = The recorder stopped with status { $code }.
 recording-killed = The recorder was killed.
 recording-action-open = Open
-recording-cannot-write = Cannot write in { $path }: { $error }
 recording-tip-finishing = Finishing the recording...
 recording-tip-overdue =
     Finishing the recording...

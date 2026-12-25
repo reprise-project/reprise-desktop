@@ -13,6 +13,10 @@ long-date =
 date-today = Today
 date-yesterday = Yesterday
 
+## A picture pasted as a file: each ends "Cannot save the pasted picture: ...".
+paste-picture-unreadable = the picture on the clipboard cannot be read
+paste-picture-too-large = the picture on the clipboard is too large
+
 ## Running a program or script from a file view
 script-run = R&un
 script-run-in-terminal = Run in Termina&l
