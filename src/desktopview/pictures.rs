@@ -1,4 +1,4 @@
-//! A folder whose `.directory` names a picture ([`reprisefs::meta::folder_picture`]) wears it,
+//! A folder whose `.directory` names a picture ([`reprisefs::meta::folder_look`]) wears it,
 //! standing in a drawn folder ([`folderpic`]); an AppImage wears the icon inside it. The compositor
 //! never opens the picture: the thumbnail helper ([`reprisefs::thumbpipe`]) does, on a job thread
 //! that waits [`ANSWER_WITHIN`] for each answer. A folder shows its icon, or the old picture of one

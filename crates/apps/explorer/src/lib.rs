@@ -800,7 +800,7 @@ pub struct Explorer {
     /// ([`Explorer::read_dims`]). They survive a sort and a refresh and feed the
     /// Tiles detail line, the infotip and the Details pane.
     image_dims: HashMap<PathBuf, (u32, u32)>,
-    /// The listed folders' pictures ([`reprisefs::meta::folder_picture`]), by folder: Thumbnails
+    /// The listed folders' pictures ([`reprisefs::meta::folder_look`]), by folder: Thumbnails
     /// view draws each one's thumbnail on its folder.
     pub(crate) pictures: HashMap<PathBuf, PathBuf>,
     /// [`Explorer::pictures`] the other way: the folders that wear each picture.

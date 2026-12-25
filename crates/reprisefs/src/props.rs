@@ -60,7 +60,7 @@ pub struct FileInfo {
     pub robots: Option<[bool; 2]>,
     pub summary: Option<[String; 6]>,
     pub own_icon: Option<String>,
-    /// A folder's picture ([`crate::meta::folder_picture`]).
+    /// A folder's picture ([`crate::meta::folder_look`]).
     pub own_picture: Option<std::path::PathBuf>,
     /// A shortcut's keys, for its Shortcut tab (launcher, symlink) or Web Document tab (web link).
     pub launcher: Option<crate::launcher::Launcher>,
