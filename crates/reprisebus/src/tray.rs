@@ -501,11 +501,7 @@ async fn launch_on(
     match crate::within(wait, call).await {
         Ok(started) => Some(started.map_or(Ok(()), started_from_wire)),
         Err(e) if not_taken(&e) => {
-            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            match TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                false => log::warn!("Reprise did not take a start, so starts go on their own: {e}"),
-                true => log::info!("Reprise did not take the start: {e}"),
-            }
+            log::info!("Reprise did not take a start, so it goes on its own: {e}");
             None
         }
         Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => {

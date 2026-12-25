@@ -230,8 +230,8 @@ fn check(
     }
     let spawned = state.spawn_job(move || {
         let answer = zbus::block_on(async {
-            let conn = connect(true, &mut Outage::default()).await;
-            allowed(conn.as_ref(), verb, into, installs).await
+            let conn = connect(true).await.inspect_err(|e| log::warn!("bus: {e}"));
+            allowed(conn.as_ref().ok(), verb, into, installs).await
         });
         Box::new(move |state: &mut State| match answer {
             Ok(_) if joins && state.ending.is_none() => {
@@ -440,9 +440,7 @@ fn unless_held(state: &mut State, act: Act, verb: Verb, go: OnLoop) {
     let id = state.powering.begin();
     let spawned = state.spawn_job(move || {
         let read = zbus::block_on(async {
-            let mut outage = Outage::default();
-            let conn = connect(true, &mut outage).await?;
-            logind_holders(&conn, verb.inhibited_by(), &mut outage).await
+            logind_holders(&connect(true).await?, verb.inhibited_by()).await
         });
         Box::new(move |state: &mut State| go_unless(state, id, act, held_first(read), go))
     });
@@ -1869,7 +1867,8 @@ async fn with_holders(conn: &zbus::Connection, verb: Verb, why: Refused) -> Refu
     if !matches!(why, Refused::NotAllowed | Refused::Held(_)) {
         return why;
     }
-    let holders = (logind_holders(conn, verb.inhibited_by(), &mut Outage::default()).await)
+    let holders = (logind_holders(conn, verb.inhibited_by()).await)
+        .inspect_err(|e| log::warn!("logind: {e}"))
         .unwrap_or_default();
     if holders.is_empty() { why } else { Refused::Held(holders) }
 }
@@ -1911,8 +1910,7 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
     // logind lets the owner's own block-weak hold through, so only a critical battery's call goes
     // on over a hold Reprise can see, or can't read.
     if !override_inhibitors
-        && let Some(why) =
-            held_first(logind_holders(&conn, verb.inhibited_by(), &mut Outage::default()).await)
+        && let Some(why) = held_first(logind_holders(&conn, verb.inhibited_by()).await)
     {
         return Some(Failed::Refused(why));
     }
@@ -1937,9 +1935,9 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
 
 /// The refusal a call without the override meets before logind is asked, from logind's holds
 /// on the action as `read`: any hold, or a list that could not be read.
-fn held_first(read: Option<Vec<Holder>>) -> Option<Refused> {
-    match read {
-        Some(held) if held.is_empty() => None,
+fn held_first(read: zbus::Result<Vec<Holder>>) -> Option<Refused> {
+    match read.inspect_err(|e| log::warn!("logind: {e}")) {
+        Ok(held) if held.is_empty() => None,
         held => Some(Refused::Held(held.unwrap_or_default())),
     }
 }
@@ -2521,46 +2519,15 @@ fn spawn_poll(
     }
 }
 
-/// A run of failures of one read the poll repeats: the first logs a warning, the rest log at
-/// debug, until a read succeeds.
-#[derive(Debug, Default)]
-struct Outage(bool);
-
-impl Outage {
-    /// Log `why` at the level its place in the run gives, which it returns.
-    fn failed(&mut self, why: std::fmt::Arguments) -> log::Level {
-        let level = match std::mem::replace(&mut self.0, true) {
-            true => log::Level::Debug,
-            false => log::Level::Warn,
-        };
-        log::log!(level, "session end: {why}");
-        level
-    }
-
-    fn over(&mut self) {
-        self.0 = false;
-    }
-}
-
 /// A bus connection whose calls, and its handshake, give up after [`CALL_TIMEOUT`]: zbus times
 /// out only method calls, and a stalled handshake would hold the poll.
-async fn connect(system: bool, outage: &mut Outage) -> Option<zbus::Connection> {
+async fn connect(system: bool) -> zbus::Result<zbus::Connection> {
     let b = if system {
         zbus::connection::Builder::system()
     } else {
         zbus::connection::Builder::session()
     };
-    let built = b.method_timeout(CALL_TIMEOUT).build();
-    let why = match reprisebus::or_late(CALL_TIMEOUT, built).await {
-        Some(Ok(c)) => {
-            outage.over();
-            return Some(c);
-        }
-        None => format!("no answer in {CALL_TIMEOUT:?}"),
-        Some(Err(e)) => e.to_string(),
-    };
-    outage.failed(format_args!("bus: {why}"));
-    None
+    reprisebus::within(CALL_TIMEOUT, b.method_timeout(CALL_TIMEOUT).build()).await
 }
 
 async fn poll(
@@ -2569,33 +2536,22 @@ async fn poll(
     ask_portal: bool,
 ) {
     let mut system = None;
-    let (mut system_outage, mut session_outage) = (Outage::default(), Outage::default());
-    let mut logind_outage = Outage::default();
-    let mut asker = ask_portal
-        .then(|| PortalAsker::new(async move || connect(false, &mut session_outage).await));
+    let mut asker = ask_portal.then(|| PortalAsker::new(async || connect(false).await));
+    let mut failing = false;
     loop {
-        if system.is_none() {
-            system = connect(true, &mut system_outage).await;
-        }
         // An end that does not ask the portal heeds no hold made through it.
         let portal = match &mut asker {
             Some(a) => a.holders().await,
-            None => Some(Vec::new()),
+            None => Ok(Vec::new()),
         };
-        let unchecked = portal.is_none();
-        let mut holders = portal.unwrap_or_default();
-        let logind = match &system {
-            Some(c) => logind_holders(c, Verb::PowerOff.inhibited_by(), &mut logind_outage).await,
-            None => None,
-        };
-        let logind_unread = logind.is_none();
-        if system.as_ref().is_some_and(zbus::Connection::is_closed) {
-            // A connection that dropped is made again on the next poll.
-            system = None;
-        }
-        holders.extend(logind.into_iter().flatten());
-        let report = Report { holders, unchecked, logind_unread };
-        if tx.send(report).is_err() {
+        let logind = turn_off_holders(&mut system).await;
+        let level = if failing { log::Level::Debug } else { log::Level::Warn };
+        let portal = portal.inspect_err(|e| log::log!(level, "portal: {e}"));
+        let logind = logind.inspect_err(|e| log::log!(level, "logind: {e}"));
+        let (unchecked, logind_unread) = (portal.is_err(), logind.is_err());
+        failing = unchecked || logind_unread;
+        let holders = portal.into_iter().chain(logind).flatten().collect();
+        if tx.send(Report { holders, unchecked, logind_unread }).is_err() {
             break;
         }
         if !heard_from_end(&end, asker.as_mut()).await {
@@ -2603,9 +2559,20 @@ async fn poll(
         }
     }
     // However the end stopped (Cancel, gone on, dropped), even with a query in flight when it did.
-    if let Some(c) = asker.as_ref().and_then(|a| a.conn.as_ref()) {
-        portal_holders(c, &mut Told::Over, false, &mut Outage::default()).await;
+    if let Some(c) = asker.as_ref().and_then(|a| a.conn.as_ref())
+        && let Err(e) = portal_holders(c, &mut Told::Over, false).await
+    {
+        log::warn!("portal: {e}");
     }
+}
+
+/// logind's holds on a Turn Off, read over `conn`, which is made again once it dropped.
+async fn turn_off_holders(conn: &mut Option<zbus::Connection>) -> zbus::Result<Vec<Holder>> {
+    let c = match conn.take().filter(|c| !c.is_closed()) {
+        Some(c) => c,
+        None => connect(true).await?,
+    };
+    logind_holders(conn.insert(c), Verb::PowerOff.inhibited_by()).await
 }
 
 /// Waits up to [`POLL`] for word from the end; false once the end dropped its sender, even with
@@ -2634,43 +2601,28 @@ async fn heard_from_end<C>(
 struct PortalAsker<C> {
     connect: C,
     conn: Option<zbus::Connection>,
-    may_start: bool,
-    outage: Outage,
     /// The end closes the programs.
     closing: bool,
     /// The portal on this connection has no `Closing`.
     no_closing: bool,
 }
 
-impl<C: AsyncFnMut() -> Option<zbus::Connection>> PortalAsker<C> {
+impl<C: AsyncFnMut() -> zbus::Result<zbus::Connection>> PortalAsker<C> {
     fn new(connect: C) -> PortalAsker<C> {
-        PortalAsker {
-            connect,
-            conn: None,
-            may_start: true,
-            outage: Outage::default(),
-            closing: false,
-            no_closing: false,
-        }
+        PortalAsker { connect, conn: None, closing: false, no_closing: false }
     }
 
-    /// None while the portal can't be asked, the session bus included.
-    async fn holders(&mut self) -> Option<Vec<Holder>> {
-        if self.conn.as_ref().is_some_and(zbus::Connection::is_closed) {
-            self.conn = None;
-            self.may_start = true;
-            self.no_closing = false;
-        }
-        if self.conn.is_none() {
-            self.conn = (self.connect)().await;
-        }
-        let conn = self.conn.as_ref()?;
-        let start = std::mem::take(&mut self.may_start);
+    async fn holders(&mut self) -> zbus::Result<Vec<Holder>> {
+        let (conn, start) = match self.conn.take().filter(|c| !c.is_closed()) {
+            Some(c) => (c, false),
+            None => ((self.connect)().await?, true),
+        };
+        self.no_closing &= !start;
         let mut told = match self.closing && !self.no_closing {
             true => Told::Closing,
             false => Told::Asking,
         };
-        let holders = portal_holders(conn, &mut told, start, &mut self.outage).await;
+        let holders = portal_holders(self.conn.insert(conn), &mut told, start).await;
         self.no_closing |= self.closing && told == Told::Asking;
         holders
     }
@@ -2688,50 +2640,33 @@ enum Told {
     Closing,
 }
 
-/// The logout inhibitors the portal holds, or None when it can't be asked. Telling it of an end
-/// under way moves its monitors off running, starting the portal if it is gone, and with `start`
-/// the frontend too: a frontend that left took the monitors and holds made through it, and its
-/// programs make them again once it is back. [`Told::Over`] leaves a portal that is gone so.
+/// The logout inhibitors the portal holds. A portal that is gone starts, and with `start` its
+/// frontend, whose programs then make their holds again; [`Told::Over`] starts neither.
 async fn portal_holders(
     conn: &zbus::Connection,
     told: &mut Told,
     start: bool,
-    outage: &mut Outage,
-) -> Option<Vec<Holder>> {
-    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
+) -> zbus::Result<Vec<Holder>> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
     if *told != Told::Over {
-        let name = zbus::names::WellKnownName::try_from(FRONTEND).ok()?;
-        let running = dbus.name_has_owner(name.clone().into()).await.ok()?;
-        let started = running
-            || (start
-                && (dbus.start_service_by_name(name, 0).await)
-                    .inspect_err(|e| log::warn!("session end: {FRONTEND}: {e}"))
-                    .is_ok());
+        let name = zbus::names::WellKnownName::try_from(FRONTEND)?;
+        let started = match reprisebus::on_bus(conn, FRONTEND).await {
+            Some(true) => Ok(()),
+            _ if start => dbus.start_service_by_name(name, 0).await.map(drop),
+            _ => Err(zbus::fdo::Error::NameHasNoOwner(FRONTEND.into())),
+        };
         // dbus-broker answers a failed start as ServiceUnknown too, so only a frontend that is
         // not installed, which no program holds through, lets the query go on.
-        if !started
+        if let Err(e) = started
             && (dbus.list_activatable_names().await)
                 .map_or(true, |names| names.iter().any(|n| n.as_str() == FRONTEND))
         {
-            return None;
+            return Err(e.into());
         }
-    } else {
-        let name = zbus::names::BusName::try_from(PORTAL).ok()?;
-        if !dbus.name_has_owner(name).await.unwrap_or(false) {
-            return Some(Vec::new());
-        }
+    } else if !reprisebus::on_bus(conn, PORTAL).await.unwrap_or(false) {
+        return Ok(Vec::new());
     }
-    let reply = session_end_call(conn, told).await;
-    match reply {
-        Ok(v) => {
-            outage.over();
-            Some(portal_list(v))
-        }
-        Err(e) => {
-            outage.failed(format_args!("portal: {e}"));
-            None
-        }
-    }
+    session_end_call(conn, told).await.map(portal_list)
 }
 
 /// The portal's `SessionEnd` answer to `told`. A portal without `Closing` is asked `Query(true)`
@@ -2764,30 +2699,14 @@ async fn session_end_call(
     reply.and_then(|m| m.body().deserialize())
 }
 
-/// logind's block inhibitors holding `blocked`, or None when they can't be read.
-async fn logind_holders(
-    conn: &zbus::Connection,
-    blocked: &str,
-    outage: &mut Outage,
-) -> Option<Vec<Holder>> {
+/// logind's block inhibitors holding `blocked`.
+async fn logind_holders(conn: &zbus::Connection, blocked: &str) -> zbus::Result<Vec<Holder>> {
     type Inhibitor = (String, String, String, String, u32, u32);
     let reply = conn
         .call_method(Some(LOGIN1_NAME), LOGIN1_PATH, Some(LOGIN1_MANAGER), "ListInhibitors", &())
-        .await
-        .and_then(|m| m.body().deserialize::<Vec<Inhibitor>>());
-    match reply {
-        Ok(v) => {
-            outage.over();
-            Some(blocks(
-                v.into_iter().map(|(what, who, why, mode, _, _)| (what, who, why, mode)),
-                blocked,
-            ))
-        }
-        Err(e) => {
-            outage.failed(format_args!("logind: {e}"));
-            None
-        }
-    }
+        .await?;
+    let list = reply.body().deserialize::<Vec<Inhibitor>>()?;
+    Ok(blocks(list.into_iter().map(|(what, who, why, mode, _, _)| (what, who, why, mode)), blocked))
 }
 
 /// The block and block-weak inhibitors in `list` (what, who, why, mode) that hold `blocked`.
@@ -2827,16 +2746,6 @@ fn holder_heard(who: &str, why: &str, shutdown_only: bool, pid: Option<i32>) -> 
 mod tests {
     use super::*;
     use reprisekit::controls::form;
-
-    #[test]
-    fn a_failing_poll_read_warns_once_per_outage() {
-        let mut o = Outage::default();
-        let mut fail = || o.failed(format_args!("logind: test"));
-        assert_eq!(fail(), log::Level::Warn, "the first failure");
-        assert_eq!(fail(), log::Level::Debug, "the same outage");
-        o.over();
-        assert_eq!(o.failed(format_args!("logind: test")), log::Level::Warn, "a new outage");
-    }
 
     /// A harness with icons from `root` and the session-end prompt open.
     fn prompted(root: &std::path::Path) -> crate::harness::Harness {
@@ -5920,11 +5829,11 @@ mod tests {
     #[test]
     fn a_closing_word_moves_the_asker_on_unless_the_end_already_stopped() {
         let (tx, rx) = async_channel::bounded(1);
-        let mut asker = PortalAsker::new(async || None);
+        let mut asker = PortalAsker::new(async || Err(zbus::Error::InvalidReply));
         tx.try_send(ClosingStarted).unwrap();
         assert!(zbus::block_on(heard_from_end(&rx, Some(&mut asker))));
         assert!(asker.closing, "the poll tells the portal from now on");
-        let mut asker = PortalAsker::new(async || None);
+        let mut asker = PortalAsker::new(async || Err(zbus::Error::InvalidReply));
         tx.try_send(ClosingStarted).unwrap();
         drop(tx);
         assert!(
@@ -5999,23 +5908,23 @@ mod tests {
         zbus::block_on(async {
             let _portal = fake_portal(&new, ClosingEnd(closing.clone())).await;
             let c = reprisebus::testbus::connect(&new.1).await;
-            let mut asker = PortalAsker::new(async || Some(c.clone()));
-            assert_eq!(asker.holders().await.as_ref(), Some(&held));
+            let mut asker = PortalAsker::new(async || Ok(c.clone()));
+            assert_eq!(asker.holders().await.as_ref(), Ok(&held));
             asker.closing = true;
-            assert_eq!(asker.holders().await.as_ref(), Some(&held));
-            portal_holders(&c, &mut Told::Over, false, &mut Outage::default()).await;
+            assert_eq!(asker.holders().await.as_ref(), Ok(&held));
+            portal_holders(&c, &mut Told::Over, false).await.unwrap();
 
             let _portal = fake_portal(&old, QueryOnlyEnd(query_only.clone())).await;
             let c = reprisebus::testbus::connect(&old.1).await;
-            let mut asker = PortalAsker::new(async || Some(c.clone()));
+            let mut asker = PortalAsker::new(async || Ok(c.clone()));
             asker.closing = true;
             assert_eq!(
                 asker.holders().await.as_ref(),
-                Some(&held),
+                Ok(&held),
                 "a portal without Closing still lists its holds"
             );
             assert!(asker.no_closing, "and is not asked Closing again");
-            asker.holders().await;
+            asker.holders().await.unwrap();
         });
         assert_eq!(*closing.lock().unwrap(), ["Query(true)", "Closing", "Query(false)"]);
         assert_eq!(*query_only.lock().unwrap(), ["Query(true)", "Query(true)"]);
@@ -6029,11 +5938,11 @@ mod tests {
             let c = reprisebus::testbus::connect(&empty.1).await;
             let mut asker = PortalAsker::new(async || {
                 tries.set(tries.get() + 1);
-                (tries.get() > 1).then(|| c.clone())
+                (tries.get() > 1).then(|| c.clone()).ok_or(zbus::Error::InvalidReply)
             });
-            assert_eq!(asker.holders().await, None, "no bus yet");
-            asker.holders().await;
-            asker.holders().await;
+            for _ in 0..3 {
+                assert!(asker.holders().await.is_err(), "no bus, then no portal on it");
+            }
             assert!(asker.conn.is_some(), "connected on the second ask");
         });
         assert_eq!(tries.get(), 2, "and not again once connected");
@@ -6054,14 +5963,12 @@ mod tests {
         zbus::block_on(async {
             let mut asker = PortalAsker::new(async || {
                 tries.set(tries.get() + 1);
-                Some(reprisebus::testbus::connect(&failing.1).await)
+                Ok(reprisebus::testbus::connect(&failing.1).await)
             });
-            asker.holders().await;
-            asker.holders().await;
+            let _ = (asker.holders().await, asker.holders().await);
             let first = asker.conn.clone().expect("connected on the first ask");
             first.close().await.unwrap();
-            asker.holders().await;
-            asker.holders().await;
+            let _ = (asker.holders().await, asker.holders().await);
             assert!(
                 asker.conn.as_ref().is_some_and(|c| !c.is_closed()),
                 "an open connection after the next ask"
@@ -6086,14 +5993,14 @@ mod tests {
         let failing = reprisebus::testbus::bus_with_services_in(&services);
         zbus::block_on(async {
             let c = reprisebus::testbus::connect(&empty.1).await;
-            let gone = PortalAsker::new(async || Some(c.clone())).holders().await;
-            assert_eq!(gone, None, "no portal");
-            let released = portal_holders(&c, &mut Told::Over, false, &mut Outage::default()).await;
-            assert_eq!(released, Some(Vec::new()), "a release starts nothing");
+            let gone = PortalAsker::new(async || Ok(c.clone())).holders().await;
+            assert!(gone.is_err(), "no portal");
+            let released = portal_holders(&c, &mut Told::Over, false).await;
+            assert_eq!(released, Ok(Vec::new()), "a release starts nothing");
             let f = reprisebus::testbus::connect(&failing.1).await;
-            let mut asker = PortalAsker::new(async || Some(f.clone()));
+            let mut asker = PortalAsker::new(async || Ok(f.clone()));
             for _ in 0..3 {
-                assert_eq!(asker.holders().await, None, "a frontend that fails to start");
+                assert!(asker.holders().await.is_err(), "a frontend that fails to start");
             }
         });
         let tries = std::fs::read_to_string(&starts).unwrap_or_default();
@@ -6493,13 +6400,14 @@ mod tests {
     #[test]
     fn a_call_without_the_override_stops_at_any_hold_or_an_unread_list() {
         let backup = holder("backup", "Backing up", true);
-        assert_eq!(held_first(Some(Vec::new())), None, "nothing held");
+        assert_eq!(held_first(Ok(Vec::new())), None, "nothing held");
         assert_eq!(
-            held_first(Some(vec![backup.clone()])),
+            held_first(Ok(vec![backup.clone()])),
             Some(Refused::Held(vec![backup])),
             "whatever logind would do with it"
         );
-        assert_eq!(held_first(None), Some(Refused::Held(Vec::new())), "unread");
+        let unread = held_first(Err(zbus::Error::InvalidReply));
+        assert_eq!(unread, Some(Refused::Held(Vec::new())), "unread");
     }
 
     #[test]
