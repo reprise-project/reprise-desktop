@@ -59,11 +59,11 @@ fn a_store_error_is_said_as_a_sentence() {
     let offline = r#"{"type":"error","status-code":500,"status":"Internal Server Error","result":{"message":"cannot list updates: persistent network error","kind":""}}"#;
     assert_eq!(
         parse_refreshes(offline.as_bytes(), &installed()),
-        Err(Error::Failed("Cannot list updates: persistent network error.".into()))
+        Err(Failure::Text("Cannot list updates: persistent network error.".into()))
     );
     assert_eq!(
         parse_refreshes(b"<html>", &installed()),
-        Err(Error::Failed(tr!("snap-unreadable")))
+        Err(Failure::Text(tr!("snap-unreadable")))
     );
 }
 
@@ -73,11 +73,11 @@ fn a_refresh_starts_a_change_or_reports_a_dismissed_prompt() {
         r#"{"type":"async","status-code":202,"status":"Accepted","result":null,"change":"118"}"#;
     assert_eq!(parse_started(started.as_bytes()), Ok(Some("118".into())));
     let cancelled = r#"{"type":"error","status-code":403,"status":"Forbidden","result":{"message":"cancelled","kind":"auth-cancelled"}}"#;
-    assert_eq!(parse_started(cancelled.as_bytes()), Err(Error::Dismissed));
+    assert_eq!(parse_started(cancelled.as_bytes()), Err(Failure::Dismissed));
     let odd = r#"{"type":"async","status-code":202,"status":"Accepted","result":null,"change":"../snaps"}"#;
     assert_eq!(
         parse_started(odd.as_bytes()),
-        Err(Error::Failed(tr!("snap-unreadable"))),
+        Err(Failure::Text(tr!("snap-unreadable"))),
         "a change id is digits"
     );
     let current = r#"{"type":"error","status-code":400,"status":"Bad Request","result":{"message":"snap \"core24\" has no updates available","kind":"snap-no-update-available"}}"#;
@@ -114,13 +114,13 @@ fn a_ready_change_ends_done_or_with_the_last_line_of_its_error() {
     );
     assert_eq!(
         failed.outcome(),
-        Err(Error::Failed(
+        Err(Failure::Text(
             "Download snap \"core24\" (2322) from channel \"latest/stable\" (no space left on device)."
                 .into()
         ))
     );
     let bare = change(r#"{"type":"sync","result":{"status":"Undone","ready":true}}"#);
-    assert_eq!(bare.outcome(), Err(Error::Failed(tr!("snap-failed"))));
+    assert_eq!(bare.outcome(), Err(Failure::Text(tr!("snap-failed"))));
 }
 
 struct Peer {
@@ -201,7 +201,7 @@ fn a_change_rides_out_snapd_restarting_and_gives_up_when_it_stays_unreachable() 
     assert_eq!(f.next(down(), at(61)), ControlFlow::Continue(None));
     assert_eq!(
         f.next(down(), at(62) + UNREACHABLE),
-        ControlFlow::Break(Err(Error::Failed("snapd could not be reached: refused.".into()))),
+        ControlFlow::Break(Err(Failure::Text("snapd could not be reached: refused.".into()))),
         "an answer restarts the limit"
     );
 }
@@ -214,7 +214,7 @@ fn a_change_that_stops_moving_is_given_up() {
     assert!(matches!(f.next(ok(RUNNING), start + STALL), ControlFlow::Continue(Some(_))));
     assert_eq!(
         f.next(ok(RUNNING), start + STALL + Duration::from_secs(1)),
-        ControlFlow::Break(Err(Error::Failed(tr!("snap-stalled"))))
+        ControlFlow::Break(Err(Failure::Text(tr!("snap-stalled"))))
     );
 }
 
@@ -312,7 +312,7 @@ fn a_prompt_answered_after_the_timeout_still_refreshes_and_ends_once_the_change_
         &mut |_, _| {},
         move || ended_tx.send(()).unwrap(),
     );
-    assert_eq!(done, Err(Error::Failed(tr!("snap-prompt-unanswered"))));
+    assert_eq!(done, Err(Failure::Text(tr!("snap-prompt-unanswered"))));
     assert_eq!(
         ended.recv_timeout(Duration::from_secs(10)),
         Ok(()),
@@ -334,13 +334,13 @@ fn a_second_install_while_the_prompt_is_still_open_sends_no_second_request() {
     let first = install_on(&snapd.socket, late, &core24(), &mut |_, _| {}, move || {
         ended_tx.send(()).unwrap()
     });
-    assert_eq!(first, Err(Error::Failed(tr!("snap-prompt-unanswered"))));
+    assert_eq!(first, Err(Failure::Text(tr!("snap-prompt-unanswered"))));
     let mut lines = Vec::new();
     let again =
         install_on(&snapd.socket, late, &core24(), &mut |_, line| lines.extend(line), || {
             panic!("only the first request is followed")
         });
-    assert_eq!(again, Err(Error::Failed(tr!("snap-prompt-unanswered"))));
+    assert_eq!(again, Err(Failure::Text(tr!("snap-prompt-unanswered"))));
     assert_eq!(lines, Vec::<String>::new(), "snapd is not asked again");
     ended.recv_timeout(Duration::from_secs(10)).unwrap();
     let served: Vec<String> = snapd.served.try_iter().collect();
@@ -391,7 +391,7 @@ fn a_removal_whose_prompt_goes_unanswered_says_a_late_answer_still_removes() {
     let done = remove_on(&snapd.socket, Duration::from_millis(150), "calc", &mut |_, line| {
         lines.extend(line)
     });
-    let Err(Error::Failed(why)) = done else {
+    let Err(Failure::Text(why)) = done else {
         panic!("{done:?}");
     };
     assert!(why.contains("still removes the snap"), "{why}");

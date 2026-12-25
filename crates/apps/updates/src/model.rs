@@ -12,6 +12,14 @@ use crate::access::{self, Access};
 use crate::restart::Due;
 use crate::worker::Outcome;
 
+/// Why an install or a removal did not go through.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The password prompt was dismissed: nothing to tell.
+    Dismissed,
+    Text(String),
+}
+
 /// As PackageKit rates it (firmware maps its urgency onto it, Flatpak and snaps are `Normal`). Most
 /// to least urgent, the order inside a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

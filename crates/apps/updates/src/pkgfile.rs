@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
+use crate::model::Failure;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// `.flatpakref`: an app in a repository.
@@ -407,12 +409,6 @@ pub fn pacman_targets(path: &Path) -> Result<Vec<String>, String> {
     Ok(out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum PacmanError {
-    Dismissed,
-    Failed(String),
-}
-
 /// `line` without terminal escapes (colours, cursor moves, titles) or other control characters.
 fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
@@ -587,74 +583,56 @@ pub(crate) fn open_pty(cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     Ok(fds)
 }
 
-/// `step` gets the bar's fraction and each step pacman reports. pacman writes to a pseudo-terminal
-/// so it draws its progress bars, or to a pipe, with steps only, where none opens.
+/// `step` gets the bar's fraction and each step pacman reports. pacman writes to a pseudo-terminal,
+/// so it draws its progress bars.
 pub fn pacman_install(
     path: &Path,
     step: &mut dyn FnMut(f64, Option<String>),
-) -> Result<(), PacmanError> {
+) -> Result<(), Failure> {
     use std::io::Read;
     let not_started =
-        |e: io::Error| PacmanError::Failed(tr!("pkgfile-pkexec-failed", why = e.to_string()));
+        |e: io::Error| Failure::Text(tr!("pkgfile-pkexec-failed", why = e.to_string()));
     // Wide enough for pacman to leave its names whole.
-    let pty = open_pty(200).inspect_err(|e| log::warn!("no terminal for pacman: {e}")).ok();
-    let (mut child, master) = {
-        let mut cmd = pkexec::command(Path::new("/usr/bin/pacman")).map_err(not_started)?;
-        cmd.args(["-U", "--noconfirm", "--color", "never", "--"])
-            .arg(path)
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .stderr(Stdio::piped());
-        let master = match pty {
-            Some((master, slave)) => {
-                cmd.stdout(Stdio::from(slave));
-                Some(master)
-            }
-            None => {
-                cmd.stdout(Stdio::piped());
-                None
-            }
-        };
-        // cmd drops its copy of the slave here, so reading the master ends when pacman exits.
-        let child = cmd.spawn().map_err(not_started)?;
-        (child, master)
-    };
+    let (master, slave) = open_pty(200).map_err(not_started)?;
+    let mut cmd = pkexec::command(Path::new("/usr/bin/pacman")).map_err(not_started)?;
+    cmd.args(["-U", "--noconfirm", "--color", "never", "--"])
+        .arg(path)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(slave))
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(not_started)?;
+    // Its copy of the slave: reading the master then ends when pacman exits.
+    drop(cmd);
     let err = crate::flatpak::drain_stderr(&mut child);
-    let out: Option<Box<dyn Read>> = match master {
-        Some(m) => Some(Box::new(std::fs::File::from(m))),
-        None => child.stdout.take().map(|o| Box::new(o) as Box<dyn Read>),
-    };
-    if let Some(mut out) = out {
-        let mut follow = PacmanFollow::default();
-        let mut buf = [0u8; 4096];
-        let mut pending = Vec::new();
-        loop {
-            let n = match out.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                // A pty master reads EIO once the last slave closes.
-                Err(_) => break,
-            };
-            pending.extend_from_slice(&buf[..n]);
-            follow.feed(&mut pending, step);
-        }
+    let mut out = std::fs::File::from(master);
+    let mut follow = PacmanFollow::default();
+    let mut buf = [0u8; 4096];
+    let mut pending = Vec::new();
+    loop {
+        let n = match out.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            // A pty master reads EIO once the last slave closes.
+            Err(_) => break,
+        };
+        pending.extend_from_slice(&buf[..n]);
+        follow.feed(&mut pending, step);
     }
-    let status = child.wait().map_err(|e| PacmanError::Failed(e.to_string()))?;
+    let status = child.wait().map_err(|e| Failure::Text(e.to_string()))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
     pacman_ended(status.code(), &stderr)
 }
 
-fn pacman_ended(code: Option<i32>, stderr: &str) -> Result<(), PacmanError> {
+fn pacman_ended(code: Option<i32>, stderr: &str) -> Result<(), Failure> {
     let mut lines = pkexec::said(stderr).lines().map(str::trim);
     let last = lines.rfind(|l| !l.is_empty());
     Err(match code {
         Some(0) => return Ok(()),
-        Some(pkexec::DISMISSED) => PacmanError::Dismissed,
-        _ if pkexec::not_authorized(code, stderr) => {
-            PacmanError::Failed(kit_tr!("polkit-not-allowed"))
-        }
-        _ => PacmanError::Failed(last.map_or_else(
+        Some(pkexec::DISMISSED) => Failure::Dismissed,
+        _ if pkexec::not_authorized(code, stderr) => Failure::Text(kit_tr!("polkit-not-allowed")),
+        _ => Failure::Text(last.map_or_else(
             || tr!("pkgfile-pacman-failed"),
             |l| l.strip_prefix("error: ").unwrap_or(l).to_string(),
         )),
@@ -671,10 +649,10 @@ mod tests {
         let user = "Error executing command as another user: ";
         let trailer = "\n\nThis incident has been reported.\n";
         let shell = "The value for the SHELL variable was not found in the /etc/shells file";
-        let failed = |why: &str| Err(PacmanError::Failed(why.into()));
+        let failed = |why: &str| Err(Failure::Text(why.into()));
         for (code, stderr, want) in [
             (0, "warning: x is up to date\n".into(), Ok(())),
-            (126, format!("{user}Request dismissed\n"), Err(PacmanError::Dismissed)),
+            (126, format!("{user}Request dismissed\n"), Err(Failure::Dismissed)),
             (127, format!("{user}Not authorized{trailer}"), failed(&kit_tr!("polkit-not-allowed"))),
             (127, format!("{shell}{trailer}"), failed(shell)),
             (1, "error: no space left\n".into(), failed("no space left")),
