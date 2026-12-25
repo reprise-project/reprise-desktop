@@ -171,7 +171,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, nb: &NavButtons, lay: &Layout) {
     let s = p.s;
     let look = p.small_look(c);
     let grown = p.small(&look);
-    let parts = [Part::NavPill, Part::NavBack, Part::NavForward, Part::NavRecent];
+    let parts = [Part::NavBack, Part::NavForward, Part::NavRecent];
     match grown.look.style().filter(|st| st.has_parts(&parts)) {
         Some(st) => {
             let d = grown.s;

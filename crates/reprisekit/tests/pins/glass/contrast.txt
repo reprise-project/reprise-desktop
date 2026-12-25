@@ -185,7 +185,6 @@ Onyx High Contrast #1 StartHotRight 669c90159d0d10d1 f307f510d33c26ce
 Onyx High Contrast #1 CommandButton 79ae2b7cefda6daf 10643171cdf78c92
 Onyx High Contrast #1 Taskbar f6064cdc4654f4b4 f6212d23f148f886
 Onyx High Contrast #1 TaskButton 311672a48d535000 5be00dc8c2ee94b3
-Onyx High Contrast #1 NavPill 99b2b907d66659b0 7af46c78a634a50c
 Onyx High Contrast #1 NavRecent 38df50d5c648e588 8f36bdeade51a694
 Onyx High Contrast #1 small StartButton 507fcde837ba94a5 f5099295eb1ee9f6
 Onyx High Contrast #1 small StartAbove 228a14b86db04c79 4486832ca8f8a93c
@@ -196,7 +195,6 @@ Onyx High Contrast #2 StartHotRight 13a202a06e577f09 4511bd10f6ba74be
 Onyx High Contrast #2 CommandButton 3ad8eed3e41583eb 54415705f1dcf48a
 Onyx High Contrast #2 Taskbar fc23429c3ea29ed8 2d911a55356bc376
 Onyx High Contrast #2 TaskButton 4d43f66b97a6ff08 3a6fadfc0c48bac7
-Onyx High Contrast #2 NavPill 99b2b907d66659b0 7af46c78a634a50c
 Onyx High Contrast #2 NavRecent ebc6fdeb6dc6a516 7222d284ced0e1c8
 Onyx High Contrast #2 small StartButton 000f05143b7dc565 730d1bfd38310906
 Onyx High Contrast #2 small StartAbove 980727121a2153a4 4cddca47da425c70
@@ -207,7 +205,6 @@ Onyx High Contrast Black StartHotRight 669c90159d0d10d1 f307f510d33c26ce
 Onyx High Contrast Black CommandButton 34a3c0cabab17ee3 dc0ea5fd2887724a
 Onyx High Contrast Black Taskbar f6064cdc4654f4b4 f6212d23f148f886
 Onyx High Contrast Black TaskButton d47ae85e74e60e48 f88d8ece72751967
-Onyx High Contrast Black NavPill 99b2b907d66659b0 7af46c78a634a50c
 Onyx High Contrast Black NavRecent b2db8c6af46c238a f06170750809e0b0
 Onyx High Contrast Black small StartButton dc168d609c2df65d a8b161561e5d3d6e
 Onyx High Contrast Black small StartAbove 96671bf257611b9e 2261e79974fd9a00
@@ -218,7 +215,6 @@ Onyx High Contrast White StartHotRight 5ba9f05f0e2c8ff9 0e0e8745d7a503be
 Onyx High Contrast White CommandButton 4a40ec6457a1c603 0a7c5a73f435059a
 Onyx High Contrast White Taskbar 411ad6f848c57854 2e1d2932609361e6
 Onyx High Contrast White TaskButton 08eeb040159759c8 6f4072475b6c85a7
-Onyx High Contrast White NavPill 99b2b907d66659b0 7af46c78a634a50c
 Onyx High Contrast White NavRecent 1ea2301b18474d10 6dd476eb748fa188
 Onyx High Contrast White small StartButton cbe2eb18e2e9ffbd 886296d745d77816
 Onyx High Contrast White small StartAbove fe9f8bc92a28ce63 f677d76e47214930

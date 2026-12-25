@@ -104,11 +104,6 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
     PartImage::new(c, &[State::Normal], d).sizing(Insets::new(0, 2, 0, 1))
 }
 
-/// Clear: Onyx has no shade under the notification area.
-pub fn tray_area(h: i32, d: i32) -> PartImage {
-    PartImage::new(Canvas::new(d as u32, (h * d) as u32), &[State::Normal], d)
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Face {
     Rest,
@@ -209,8 +204,8 @@ pub(super) fn restyle(
     let s = *s;
     let mut st = st
         .with_painted(Part::Taskbar, move || taskbar(&s, h, d))
-        .with_painted(Part::TrayArea, move || tray_area(h, d))
         .with_painted(Part::TaskButton, move || buttons((w, h), d))
+        .without_part(Part::TrayArea)
         .without_part(Part::LabelRow)
         .without_part(Part::TaskLabel)
         .without_part(Part::TaskLabelEdge)

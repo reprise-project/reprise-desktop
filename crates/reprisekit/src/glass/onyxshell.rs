@@ -154,8 +154,7 @@ const DARK_HEADING_RULE: Color = Color::rgb(0x3A, 0x4F, 0x78);
 
 pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::style::Style {
     let mode = s.mode;
-    let kept: [(Part, Painter); 5] = [
-        (Part::NavPill, pill),
+    let kept: [(Part, Painter); 4] = [
         (Part::NavBack, |d| navrow::orbs(orb_inks, false, d)),
         (Part::NavForward, |d| navrow::orbs(orb_inks, true, d)),
         (Part::NavRecent, |d| navrow::recent(&RECENT, d)),
@@ -171,7 +170,8 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
     let st = darkened
         .into_iter()
         .fold(st, |st, (part, paint)| st.with_painted(part, move || mode.art(paint(d))));
-    st.with_painted(Part::CommandBar, move || band(mode, d))
+    st.without_part(Part::NavPill)
+        .with_painted(Part::CommandBar, move || band(mode, d))
         .with_painted(Part::CommandButton, move || boxes(mode, d))
         .with_painted(Part::CommandHelp, move || commandbar::help(d))
         .with_text_color(Part::CommandButton, State::Normal, COMMAND_INK)
@@ -192,13 +192,6 @@ fn orb_inks(state: State) -> Orb {
         State::Disabled => ORB_GREYED,
         _ => ORB_REST,
     }
-}
-
-/// Clear: Onyx has no pill behind Back and Forward.
-fn pill(d: i32) -> PartImage {
-    let d = d.max(1);
-    let atlas = draw(navrow::PILL_W, navrow::PILL_H, d, |_, _| CLEAR);
-    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(15, 0, 15, 0))
 }
 
 fn solid(c: Color) -> Px {
@@ -431,8 +424,7 @@ mod tests {
         frame_of(&settings(Style::Onyx, mode), part, state, d)
     }
 
-    const PARTS: [(Part, &[State]); 13] = [
-        (Part::NavPill, &[State::Normal]),
+    const PARTS: [(Part, &[State]); 12] = [
         (Part::NavBack, &navrow::BUTTON_STATES),
         (Part::NavForward, &navrow::BUTTON_STATES),
         (Part::NavRecent, &navrow::BUTTON_STATES),
@@ -497,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn the_round_buttons_keep_their_colours_in_dark_and_no_pill_joins_them() {
+    fn the_round_buttons_keep_their_colours_in_dark() {
         for part in [Part::NavBack, Part::NavForward, Part::SlideShow] {
             for state in navrow::BUTTON_STATES {
                 let light = frame(Mode::Light, part, state, 1);
@@ -505,8 +497,6 @@ mod tests {
                 assert_eq!(fnv(&light), fnv(&dark), "{part:?} {state:?} keeps its colours in dark");
             }
         }
-        let pill = frame(Mode::Light, Part::NavPill, State::Normal, 1);
-        assert!(pill.pixels.iter().all(|&p| p == 0), "no pill joins them");
     }
 
     fn lum(p: u32) -> u32 {
