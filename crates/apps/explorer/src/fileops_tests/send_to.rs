@@ -86,7 +86,7 @@ fn send_drive(t: &Path) -> (reprisefs::sendto::Drives, PathBuf) {
 }
 
 fn send_row(ex: &mut Explorer, ctx: &mut Ctx) -> (usize, bool) {
-    let rows = ex.build_send_to(&mut Default::default(), ctx);
+    let rows = ex.build_send_to(false, &mut Default::default(), ctx);
     let i = rows.iter().position(|(l, ..)| l == "STICK").expect("the drive's row");
     (i, rows[i].1)
 }
@@ -151,8 +151,9 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
     let mail = |ex: &mut crate::Explorer, ctx: &mut Ctx| {
-        let rows = ex.send_rows(ctx);
-        rows.iter().find(|r| r.dest == SendTo::Mail).unwrap().enabled
+        let picked = ex.sv.selection.set.iter().next().copied().expect("an item");
+        ex.item_menu_state(picked, &mut Default::default(), ctx);
+        ex.send_to.iter().find(|r| r.dest == SendTo::Mail).unwrap().enabled
     };
     ex.sv.selection.set_only(ex.index_of(&d.join("a.txt")));
     assert!(mail(&mut ex, &mut ctx), "a file sends");

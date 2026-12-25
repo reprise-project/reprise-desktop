@@ -528,8 +528,6 @@ pub struct Explorer {
     pub node_subject: Option<foldertree::NodeRef>,
     /// The volume at that node as it was noted, which Eject there takes off and no other.
     pub(crate) node_volume: Option<reprisefs::udisks::Volume>,
-    /// What the Folders tree menu up waits on ([`Explorer::take_node_menu_reads`]).
-    node_reads: Option<tree::NodeMenuReads>,
     /// Where an asked-for text paste goes ([`Explorer::paste_text`]).
     paste_field: Option<rename::PasteField>,
     /// Rename boxes opened so far.
@@ -1445,7 +1443,6 @@ impl Explorer {
             menu_paste: None,
             node_subject: None,
             node_volume: None,
-            node_reads: None,
             paste_field: None,
             renames: 0,
             address_resets: 0,

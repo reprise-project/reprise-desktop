@@ -1066,30 +1066,33 @@ fn f5_finds_a_pinned_folder_made_since() {
 }
 
 #[test]
-fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
+fn the_tree_folder_menu_names_its_zip_also_past_a_read_that_does_not_answer() {
     use reprisefs::itemmenu::Verb;
+    use reprisekit::controls::menu::MenuItem;
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Reports");
     std::fs::create_dir(&sub).expect("mkdir");
+    std::fs::write(dir.path().join("Reports.zip"), "x").expect("write");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub), &mut ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
-    let waits = ex.waits.get();
-    ex.open_node_menu((10, 10), false, &mut ctx);
-    assert_eq!(ex.waits.get(), waits, "the menu waits on no read");
-    let compress = |ex: &Explorer| {
-        let m = ex.popup.as_ref().expect("the menu is up").menu();
-        (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(Verb::Compress))
+    let compress = |ex: &mut Explorer, ctx: &mut Ctx| {
+        let (m, _) = ex.node_menu(ctx);
+        let i = (0..m.items().len()).find(|&i| m.command(&[i]) == Command::Node(Verb::Compress));
+        match &m.items()[i.expect("a Compress to row")] {
+            MenuItem::Entry { label, .. } => label.clone(),
+            _ => unreachable!(),
+        }
     };
-    assert!(!compress(&ex), "no Compress to row while the zip's name is read");
-
+    ex.held = Some(gate.clone());
+    assert!(compress(&mut ex, &mut ctx).contains("Reports.zip"));
     drop(closed);
     ex.held = None;
-    crate::tests::wake_until(&mut ex, &mut ctx, compress);
+    assert!(compress(&mut ex, &mut ctx).contains("Reports (2).zip"));
 }
 
 #[test]
@@ -1167,57 +1170,6 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
 }
 
 #[test]
-fn the_tree_menu_keeps_its_node_and_open_submenu_as_its_reads_land() {
-    use reprisefs::itemmenu::Verb;
-    use reprisekit::controls::hosted::Chain;
-    use reprisekit::controls::menu::{MenuItem, MenuKey};
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("Reports");
-    std::fs::create_dir(&sub).expect("mkdir");
-    let mut ctx = test_ctx();
-    let here = Place::Folder(dir.path().to_path_buf());
-    let mut ex = test_explorer(here.clone(), &mut ctx);
-    ex.folders.show_hidden = true;
-    ex.build_tree(&mut ctx);
-    ex.tree_follow(&Place::Folder(sub), &mut ctx);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
-    ex.open_node_menu((10, 10), true, &mut ctx);
-    let popup = ex.popup.as_mut().expect("the menu is up");
-    let send_to = (popup.tree().items().iter())
-        .position(|i| matches!(i, MenuItem::Entry { submenu: true, .. }))
-        .expect("a Send To row");
-    while popup.chain().hovered() != Some(send_to) {
-        popup.key(MenuKey::Down, &ctx);
-    }
-    popup.key(MenuKey::Right, &ctx);
-    popup.key(MenuKey::Down, &ctx);
-    let lit = |ex: &Explorer| {
-        let chain = ex.popup.as_ref().expect("the menu is up").chain();
-        let level = chain.levels().last().expect("a level");
-        let row = chain.hovered().map(|i| level.items[i].clone());
-        (chain.depth(), row)
-    };
-    let open = lit(&ex);
-    assert_eq!(open.0, 2, "Send To is open");
-    ex.tree_follow(&here, &mut ctx);
-
-    drop(closed);
-    ex.held = None;
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        let m = ex.popup.as_ref().expect("the menu is up").menu();
-        (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(Verb::Compress))
-    });
-    assert_eq!(lit(&ex), open, "Send To stays open on its lit row");
-    let first = ex.popup.as_ref().expect("the menu is up").tree().items()[0].clone();
-    assert!(
-        matches!(first, MenuItem::Entry { enabled: false, .. }),
-        "Expand is greyed for Reports, which holds no folder, not lit for its parent"
-    );
-}
-
-#[test]
 fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     use reprisefs::itemmenu::Verb;
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
@@ -1236,7 +1188,10 @@ fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
     ex.node_menu(&mut ctx);
     ex.tree.selected = ex.tree_path_of(&here);
-    assert!(ex.node_folder().is_some(), "the parent is a plain folder");
+    assert!(
+        ex.folder_at(ex.tree.selected.as_ref().expect("a node")).is_some(),
+        "the parent is a plain folder"
+    );
 
     let r = ex.run(Command::Node(Verb::CopyAsPath), &mut ctx);
     assert_eq!(r.copy, Some(reprisefs::ops::shell_paths([sub.as_path()])));
@@ -1264,7 +1219,10 @@ fn the_bin_nodes_properties_open_the_bins_sheet_once_the_selection_moved() {
     ex.tree.selected = Some(ex.tree_path_of(&Place::RecycleBin).expect("the bin's node"));
     ex.node_menu(&mut ctx);
     ex.tree_follow(&here, &mut ctx);
-    assert!(ex.node_folder().is_some(), "a plain folder is selected");
+    assert!(
+        ex.folder_at(ex.tree.selected.as_ref().expect("a node")).is_some(),
+        "a plain folder is selected"
+    );
 
     ex.run(Command::NodeProperties, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some());

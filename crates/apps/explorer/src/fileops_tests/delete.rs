@@ -15,7 +15,10 @@ fn the_tree_menus_file_rows_take_the_node() {
     ex.sv.selection.set_only(ex.items.iter().position(|it| it.name == "a.txt"));
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
-    assert_eq!(ex.node_folder(), Some((sub.clone(), "Reports".to_string())));
+    assert_eq!(
+        ex.folder_at(ex.tree.selected.as_ref().expect("a node")),
+        Some((sub.clone(), "Reports".to_string()))
+    );
     ex.node_menu(&mut ctx);
 
     let reply = ex.run(Command::NodeCopy, &mut ctx);
@@ -491,10 +494,13 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(stick.clone()), &mut ctx);
-    assert!(ex.node_folder().is_some(), "a plain folder has file rows");
+    assert!(
+        ex.folder_at(ex.tree.selected.as_ref().expect("a node")).is_some(),
+        "a plain folder has file rows"
+    );
 
     ex.drive_mounts = vec![stick.clone()];
-    assert_eq!(ex.node_folder(), None);
+    assert_eq!(ex.folder_at(ex.tree.selected.as_ref().expect("a node")), None);
     ex.node_menu(&mut ctx);
     assert!(ex.run(Command::NodeCut, &mut ctx).copy_files.is_none());
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);

@@ -74,22 +74,8 @@ impl SendReads {
 
 impl Explorer {
     /// Reads everything again and waits for it as long as for a listing. A drive whose stat is
-    /// still out has a greyed row.
-    pub(crate) fn send_rows(&mut self, ctx: &mut Ctx) -> Vec<SendToRow> {
-        let folder = self.picked().any(|(_, it)| it.is_folder());
-        self.send_rows_for(folder, ctx)
-    }
-
-    /// `folder`: the items hold a folder, which greys Mail Recipient.
-    pub(crate) fn send_rows_for(&mut self, folder: bool, ctx: &mut Ctx) -> Vec<SendToRow> {
-        self.start_send_reads(ctx);
-        let until = Instant::now() + self.list_wait();
-        self.land_send_reads(Some(until), ctx);
-        self.send_rows_now(folder)
-    }
-
-    /// What answers lands on a wake ([`Explorer::take_send_reads`]).
-    pub(crate) fn start_send_reads(&mut self, ctx: &Ctx) {
+    /// still out has a greyed row. `folder`: the items hold a folder, which greys Mail Recipient.
+    pub(crate) fn send_rows(&mut self, folder: bool, ctx: &mut Ctx) -> Vec<SendToRow> {
         self.rescan_send_drives(ctx);
         if self.send.dirs_read.is_none() {
             let read = self.spawn_read(ctx, || {
@@ -98,14 +84,10 @@ impl Explorer {
             });
             self.send.dirs_read = Some(Out::new(read));
         }
-    }
-
-    pub(crate) fn send_rows_now(&self, folder: bool) -> Vec<SendToRow> {
-        let mut rows = self.send.drives.send_to_rows(
-            &self.send.dirs,
-            folder,
-            reprisefs::archive::has_bsdtar(),
-        );
+        let until = Instant::now() + self.list_wait();
+        self.land_send_reads(Some(until), ctx);
+        let bsdtar = reprisefs::archive::has_bsdtar();
+        let mut rows = self.send.drives.send_to_rows(&self.send.dirs, folder, bsdtar);
         rows.extend(sendto::phone_rows());
         rows
     }

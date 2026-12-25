@@ -19,7 +19,7 @@ use reprisefs::ops::{DropOp, Reason};
 use reprisefs::progress::{self, Look};
 use reprisefs::props::Editor;
 use reprisefs::replace::{self, Asker, Clash, KeepBoth, Step, Verdict};
-use reprisefs::sendto::{self, SendTo, SendToRow};
+use reprisefs::sendto::{self, SendTo};
 use reprisefs::stillfile;
 use reprisefs::trash::{Arrival, Bins};
 use reprisefs::undo::{Hold, Label, Undoable};
@@ -2807,35 +2807,15 @@ impl Explorer {
         self.put_all(&paths, &dir, DropOp::Shortcut, false, ctx)
     }
 
-    /// Send To rows for the selection as (label, enabled, icon), cached so the menu's row
-    /// index resolves to a destination; stand-ins noted in `waits` while an icon decodes.
+    /// Send To rows as (label, enabled, icon), cached so the menu's row index resolves to a
+    /// destination; `waits` notes the stand-ins, `folder` is [`Explorer::send_rows`]'s.
     pub fn build_send_to(
         &mut self,
+        folder: bool,
         waits: &mut IconWaits,
         ctx: &mut Ctx,
     ) -> Vec<(String, bool, Option<Canvas>)> {
-        let rows = self.send_rows(ctx);
-        self.send_menu_rows(rows, waits, ctx)
-    }
-
-    /// [`Explorer::build_send_to`] for the Folders tree's folder node, from the reads landed so
-    /// far ([`Explorer::start_send_reads`]).
-    pub(crate) fn build_node_send_to(
-        &mut self,
-        waits: &mut IconWaits,
-        ctx: &mut Ctx,
-    ) -> Vec<(String, bool, Option<Canvas>)> {
-        let rows = self.send_rows_now(true);
-        self.send_menu_rows(rows, waits, ctx)
-    }
-
-    fn send_menu_rows(
-        &mut self,
-        rows: Vec<SendToRow>,
-        waits: &mut IconWaits,
-        ctx: &mut Ctx,
-    ) -> Vec<(String, bool, Option<Canvas>)> {
-        self.send_to = rows;
+        self.send_to = self.send_rows(folder, ctx);
         let px = menu_icon_px(&ctx.theme);
         (self.send_to.iter())
             .map(|r| {
