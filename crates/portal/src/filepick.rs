@@ -425,11 +425,7 @@ pub fn run_dialog() {
         arm: Arm::prompt(Instant::now()),
     }))
     .unwrap_or_else(|e| e.exit());
-    let out = out.lock().unwrap().clone();
-    match toml::to_string(&out) {
-        Ok(s) => print!("{s}"),
-        Err(e) => log::warn!("file answer: {e}"),
-    }
+    dialog::answer(&*out.lock().unwrap());
 }
 
 #[cfg(test)]

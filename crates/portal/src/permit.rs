@@ -1,7 +1,6 @@
 //! "Allow this program to ...?": the prompt of RemoteDesktop, Screenshot, InputCapture,
 //! GlobalShortcuts, Background, Wallpaper and Usb, run as our own child (`--permit <kind>`, see
-//! `dialog`). The parent writes an `Input` on stdin and reads `yes` (then the boxes ticked) on
-//! stdout for Allow, `no` for Deny, and nothing when the prompt closed unanswered.
+//! `dialog`). The parent writes an `Input` on stdin and reads a `RemoteAnswer` on stdout.
 
 use crate::dialog::{self, Prompt, TEXT_X};
 use crate::inputlink::Asks;
@@ -195,53 +194,29 @@ impl Kind {
 /// offered the check box and the user ticked it. `Deny` is the Deny
 /// button; `Dismissed` is no answer: Esc, the window closed, a frontend
 /// Close, or a prompt that failed to start or crashed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Answer {
     Deny,
+    #[default]
     Dismissed,
-    Allow { remember: bool },
+    Allow {
+        remember: bool,
+    },
 }
 
 impl Answer {
     pub fn allowed(self) -> bool {
         matches!(self, Answer::Allow { .. })
     }
-
-    fn parse(out: &str) -> Answer {
-        RemoteAnswer::parse(out).answer
-    }
 }
 
 /// A remote control prompt's answer, and which of "Share the clipboard" and "Let it also answer
 /// permission prompts" were offered and ticked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RemoteAnswer {
     pub answer: Answer,
     pub clipboard: bool,
     pub prompts: bool,
-}
-
-impl RemoteAnswer {
-    const DISMISSED: RemoteAnswer =
-        RemoteAnswer { answer: Answer::Dismissed, clipboard: false, prompts: false };
-
-    /// The child's line: `yes`, then `remember`, `clipboard` and `prompts` for the boxes ticked; or
-    /// `no`.
-    fn parse(out: &str) -> RemoteAnswer {
-        let mut words = out.split_whitespace();
-        let (first, rest): (_, Vec<&str>) = (words.next(), words.collect());
-        let known = (rest.iter()).all(|w| matches!(*w, "remember" | "clipboard" | "prompts"));
-        let answer = match first {
-            Some("yes") if known => Answer::Allow { remember: rest.contains(&"remember") },
-            Some("no") if rest.is_empty() => Answer::Deny,
-            _ => Answer::Dismissed,
-        };
-        RemoteAnswer {
-            answer,
-            clipboard: answer.allowed() && rest.contains(&"clipboard"),
-            prompts: answer.allowed() && rest.contains(&"prompts"),
-        }
-    }
 }
 
 /// Shows the `kind` prompt for `app_id`, listing `items` one per line (see `listed`), modal on the
@@ -284,7 +259,8 @@ pub fn ask_remote(
 ) -> RemoteAnswer {
     let input = Input {
         parent,
-        app: crate::remotedesktop::display_name(app_id).replace('\n', " "),
+        app: crate::remotedesktop::display_name(app_id),
+        asker: app_id.into(),
         offer_remember: offers.remember.is_some(),
         remember: offers.remember == Some(true),
         offer_clipboard: offers.clipboard.is_some(),
@@ -292,21 +268,18 @@ pub fn ask_remote(
         offer_prompts: offers.prompts,
         ..Default::default()
     };
-    let asks = asks(kind, app_id.into());
-    match dialog::run_toml(&["--permit", kind.arg()], &input, Some(asks), &cancel) {
-        Some(out) => RemoteAnswer::parse(&out),
-        None => RemoteAnswer::DISMISSED,
-    }
+    run(kind, input, &cancel)
 }
 
 /// `ask` with the prompt's whole input, `app` being the name to show.
-pub fn ask_with(kind: Kind, mut input: Input, cancel: &AtomicBool) -> Answer {
+pub fn ask_with(kind: Kind, input: Input, cancel: &AtomicBool) -> Answer {
+    run(kind, input, cancel).answer
+}
+
+fn run(kind: Kind, mut input: Input, cancel: &AtomicBool) -> RemoteAnswer {
     input.app = input.app.replace('\n', " ");
     let asks = asks(kind, std::mem::take(&mut input.asker));
-    let Some(out) = dialog::run_toml(&["--permit", kind.arg()], &input, Some(asks), cancel) else {
-        return Answer::Dismissed;
-    };
-    Answer::parse(&out)
+    dialog::run_toml(&["--permit", kind.arg()], &input, Some(asks), cancel).unwrap_or_default()
 }
 
 /// The permission store entry, table and id, keeping the apps whose Allow was remembered. Reprise
@@ -438,19 +411,14 @@ pub struct Input {
     pub asker: String,
     pub offer_remember: bool,
     /// Remember starts ticked.
-    #[serde(default)]
     pub remember: bool,
     /// The "Share the clipboard" check box, above Remember.
-    #[serde(default)]
     pub offer_clipboard: bool,
     /// "Share the clipboard" starts ticked.
-    #[serde(default)]
     pub clipboard: bool,
     /// The "Let it also answer permission prompts" check box, above Remember.
-    #[serde(default)]
     pub offer_prompts: bool,
     /// Lines listed under the prompt, such as the shortcuts asked for.
-    #[serde(default)]
     pub items: Vec<String>,
     /// A picture file shown on a monitor under the listed lines.
     pub preview: Option<String>,
@@ -527,7 +495,7 @@ pub fn run_dialog() {
     let Some(input) = dialog::read_input::<Input>() else {
         return;
     };
-    let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+    let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
     let icon = dialog::icons().get(kind.icon(), dialog::ICON_PX);
     let forms = dialog::start_forms();
     let form = build_form(kind, &input, &TextRenderer::load(&forms.fonts), &forms);
@@ -540,17 +508,7 @@ pub fn run_dialog() {
         })
     });
     repriseapp::run(Box::new(p)).unwrap_or_else(|e| e.exit());
-    let given = *answer.lock().unwrap();
-    match given.answer {
-        Answer::Allow { remember } => {
-            let remember = if remember { " remember" } else { "" };
-            let clipboard = if given.clipboard { " clipboard" } else { "" };
-            let prompts = if given.prompts { " prompts" } else { "" };
-            println!("yes{remember}{clipboard}{prompts}");
-        }
-        Answer::Deny => println!("no"),
-        Answer::Dismissed => {}
-    }
+    dialog::answer(&*answer.lock().unwrap());
 }
 
 /// How a prompt names the asking app: its display name cut to `WHO_CHARS`, or "A program"
@@ -772,26 +730,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn permit_input_survives_the_pipe() {
-        for parent in [Some("h1".to_string()), None] {
-            let input = Input {
-                parent,
-                app: "Line\none".into(),
-                asker: String::new(),
-                offer_remember: true,
-                remember: true,
-                offer_clipboard: true,
-                clipboard: true,
-                offer_prompts: true,
-                items: vec!["Mute: Ctrl+M".into()],
-                preview: None,
-            };
-            let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-            assert_eq!(back, input);
-        }
-    }
-
     fn built(kind: Kind, input: &Input) -> Form {
         let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
         build_form(kind, input, &text, &Theme::default())
@@ -908,7 +846,7 @@ mod tests {
     #[test]
     fn only_the_deny_button_answers_deny() {
         let answer_to = |ev| {
-            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+            let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
             let kind = Kind::Shortcuts;
             let mut p = prompt(kind, deskflow(false), CLIENT, None, None, answer.clone());
             p.decide(ev);
@@ -926,7 +864,7 @@ mod tests {
         use repriseapp::{App, Event, KeyInput, MAIN, Mods};
         use reprisekit::textedit::keysym;
         let answer_to = |sym: u32, ch: &str, mods: Mods| {
-            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+            let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
             let mut p = waited(&two_shortcuts(), &answer);
             let key = KeyInput {
                 sym,
@@ -956,7 +894,7 @@ mod tests {
     fn a_press_after_the_prompt_answered_or_closed_changes_nothing() {
         use reprisekit::controls::form::Event;
         let answer_to = |events: [Event; 2]| {
-            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+            let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
             let kind = Kind::Shortcuts;
             let mut p = prompt(kind, deskflow(false), CLIENT, None, None, answer.clone());
             let [first, second] = events;
@@ -1071,7 +1009,7 @@ mod tests {
     #[test]
     fn a_double_click_on_a_listed_line_answers_nothing() {
         use repriseapp::{App, Event, MAIN, PointerInput};
-        let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+        let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
         let input = listing(10);
         let mut p = waited(&input, &answer);
         let at = p.form.item("items").unwrap().rect;
@@ -1172,7 +1110,7 @@ mod tests {
             if !ticked.is_empty() {
                 f.set_check(ticked, true);
             }
-            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+            let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
             let mut p = prompt(kind, f, CLIENT, None, None, answer.clone());
             p.decide(ev);
             let answer = answer.lock().unwrap();
@@ -1187,15 +1125,6 @@ mod tests {
         ] {
             assert_eq!(answer_to(ticked, Event::Pressed(button)), granted, "{ticked} {button}");
         }
-        for (line, want) in [
-            ("yes prompts", true),
-            ("yes remember clipboard prompts\n", true),
-            ("yes remember clipboard", false),
-            ("no prompts", false),
-            ("prompts", false),
-        ] {
-            assert_eq!(RemoteAnswer::parse(line).prompts, want, "{line:?}");
-        }
     }
 
     #[test]
@@ -1205,29 +1134,6 @@ mod tests {
             let control = matches!(kind, Kind::RemoteControl(_) | Kind::InputCapture(_));
             let want = if control { Asks::Control(app()) } else { Asks::Permission(app()) };
             assert_eq!(asks(kind, app()), want, "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn only_an_allow_carries_a_ticked_box_back() {
-        let allow = |remember, clipboard| RemoteAnswer {
-            answer: Answer::Allow { remember },
-            clipboard,
-            prompts: false,
-        };
-        for (line, want) in [
-            ("yes\n", allow(false, false)),
-            ("yes remember\n", allow(true, false)),
-            ("yes clipboard", allow(false, true)),
-            ("yes remember clipboard\n", allow(true, true)),
-            ("no\n", RemoteAnswer { answer: Answer::Deny, ..RemoteAnswer::DISMISSED }),
-            ("no clipboard", RemoteAnswer::DISMISSED),
-            ("clipboard", RemoteAnswer::DISMISSED),
-            ("yes share", RemoteAnswer::DISMISSED),
-            ("remember", RemoteAnswer::DISMISSED),
-            ("", RemoteAnswer::DISMISSED),
-        ] {
-            assert_eq!(RemoteAnswer::parse(line), want, "{line:?}");
         }
     }
 
@@ -1267,7 +1173,7 @@ mod tests {
 
     /// What pressing Allow on `f` answers.
     fn allow_answers(f: Form) -> Answer {
-        let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+        let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
         let mut p = prompt(Kind::Wallpaper, f, CLIENT, None, None, answer.clone());
         p.decide(reprisekit::controls::form::Event::Pressed("allow"));
         answer.lock().unwrap().answer

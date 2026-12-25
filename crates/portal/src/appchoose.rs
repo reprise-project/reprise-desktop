@@ -337,11 +337,7 @@ pub fn run_dialog() {
     };
     app.resolve_icons(grouplist::icon_px(dialog::start_forms().controls().text));
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
-    let out = out.lock().unwrap().clone();
-    match toml::to_string(&out) {
-        Ok(s) => print!("{s}"),
-        Err(e) => log::warn!("appchoose answer: {e}"),
-    }
+    dialog::answer(&*out.lock().unwrap());
 }
 
 #[cfg(test)]

@@ -17,16 +17,13 @@ pub struct Input {
     pub parent: Option<String>,
     pub file: String,
     /// The target is a URI other than `file:`: the chooser's heading calls it a link.
-    #[serde(default)]
     pub link: bool,
     /// The host a link names ([`uri_host`]), else empty.
-    #[serde(default)]
     pub host: String,
     pub content_type: Option<String>,
     /// Desktop-file ids, without `.desktop` or with it, as the caller sent them.
     pub choices: Vec<String>,
     pub last_choice: Option<String>,
-    #[serde(default)]
     pub asked_by: Asker,
 }
 
@@ -338,12 +335,7 @@ fn uri_name(uri: &str) -> String {
 }
 
 fn ask(input: &Input, updates: mpsc::Receiver<String>, cancel: Arc<AtomicBool>) -> Output {
-    let Ok(text) = toml::to_string(input).map_err(|e| log::warn!("appchoose input: {e}")) else {
-        return Output::default();
-    };
-    dialog::run_live(&["--appchoose"], &text, updates, &cancel)
-        .and_then(|out| toml::from_str(&out).map_err(|e| log::warn!("appchoose answer: {e}")).ok())
-        .unwrap_or_default()
+    dialog::run_live(&["--appchoose"], input, updates, &cancel).unwrap_or_default()
 }
 
 /// The D-Bus answer: 0 with `choice` when a program was picked, 1 otherwise. The pick's own
@@ -573,23 +565,6 @@ mod tests {
         }
         let i = Input::from_call(None, vec![], &HashMap::new());
         assert!(!i.link, "no URI is no link");
-    }
-
-    #[test]
-    fn input_and_update_survive_the_pipe() {
-        let i = Input {
-            parent: Some("h".into()),
-            file: "a b.txt".into(),
-            link: true,
-            host: "example.org".into(),
-            content_type: Some("text/plain".into()),
-            choices: vec!["x.desktop".into()],
-            last_choice: None,
-            asked_by: Asker::process(41),
-        };
-        assert_eq!(toml::from_str::<Input>(&toml::to_string(&i).unwrap()).unwrap(), i);
-        let u = Update { choices: vec!["y.desktop".into()] };
-        assert_eq!(toml::from_str::<Update>(&toml::to_string(&u).unwrap()).unwrap(), u);
     }
 
     #[test]
