@@ -2,7 +2,6 @@ use super::{collect_pages, interfaces, write_pages, write_text_size};
 use reprisekit::pins::{self, Cut};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::rc::Rc;
 
 /// Checked against `tests/pins/text_clip_200.txt`: a line that newly clips fails, and so does a
@@ -35,32 +34,7 @@ fn every_page_at_200_percent_text_cuts_no_line_beyond_the_listed_ones() {
         drawn.entry(key).or_insert((0, at)).0 += 1;
     }
     let path = reprisekit::crate_dir!().join("tests/pins/text_clip_200.txt");
-    let mut text = String::new();
-    for (key, (n, _)) in &drawn {
-        writeln!(text, "{key} x{n}").unwrap();
-    }
-    if std::env::var_os("REPRISE_BLESS").is_some_and(|v| v != "0") {
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-            std::fs::write(&path, text).unwrap();
-        }
-        return;
-    }
-    let listed = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut msg = String::new();
-    for (key, (n, at)) in &drawn {
-        if !listed.lines().any(|l| *l == format!("{key} x{n}")) {
-            writeln!(msg, "  cut {n} times, not listed: {key}, {at}").unwrap();
-        }
-    }
-    for l in listed.lines() {
-        if !text.lines().any(|t| t == l) {
-            writeln!(msg, "  listed, no longer cut so: {l}").unwrap();
-        }
-    }
-    assert!(
-        msg.is_empty(),
-        "lines whose rect cuts their ink at 200% text differ from {}:\n{msg}\
-         REPRISE_BLESS=1 under `scripts/pin-env` rewrites it",
-        path.display()
-    );
+    let found: Vec<_> =
+        drawn.into_iter().map(|(key, (n, at))| (format!("{key} x{n}"), at)).collect();
+    pins::check_list(&path, &found, "lines whose rect cuts their ink at 200% text");
 }
