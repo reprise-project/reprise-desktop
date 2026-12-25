@@ -1,4 +1,5 @@
-//! Process file descriptors (by pid, or a socket peer's), the pid one names, and a socket peer's pid.
+//! Process file descriptors (by pid, or a socket peer's), the pid one names, a socket peer's pid,
+//! and a process's environment.
 
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -74,9 +75,29 @@ pub fn pid_of(fd: &impl AsFd) -> io::Result<Option<u32>> {
     Ok(u32::try_from(pid).ok().filter(|&p| p > 0))
 }
 
+/// `key` in the environment process `pid` started with; None also when that can't be read.
+pub fn started_with(pid: u32, key: &str) -> Option<String> {
+    environ_value(&std::fs::read(format!("/proc/{pid}/environ")).ok()?, key)
+}
+
+/// `environ` is a `/proc/<pid>/environ`.
+pub fn environ_value(environ: &[u8], key: &str) -> Option<String> {
+    environ.split(|&b| b == 0).find_map(|entry| {
+        let rest = entry.strip_prefix(key.as_bytes())?.strip_prefix(b"=")?;
+        Some(String::from_utf8_lossy(rest).into_owned())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_variable_is_found_by_its_whole_name() {
+        let environ = b"HOME=/home/u\0XDG_CURRENT_DESKTOP_X=1\0XDG_CURRENT_DESKTOP=reprise\0";
+        assert_eq!(environ_value(environ, "XDG_CURRENT_DESKTOP"), Some("reprise".into()));
+        assert_eq!(environ_value(environ, "XDG_SESSION_TYPE"), None);
+    }
 
     #[test]
     fn a_socket_peers_pidfd_names_its_process() {

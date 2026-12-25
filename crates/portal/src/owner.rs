@@ -83,13 +83,6 @@ fn names_reprise(desktops: &str) -> bool {
     desktops.split(':').any(|d| d.eq_ignore_ascii_case("reprise"))
 }
 
-fn environ_value(environ: &[u8], key: &str) -> Option<String> {
-    environ.split(|&b| b == 0).find_map(|entry| {
-        let rest = entry.strip_prefix(key.as_bytes())?.strip_prefix(b"=")?;
-        Some(String::from_utf8_lossy(rest).into_owned())
-    })
-}
-
 fn manager_desktop(show_environment: &str) -> Option<String> {
     show_environment
         .lines()
@@ -109,8 +102,7 @@ fn frontend_desktop() -> Option<String> {
         let conn = zbus::Connection::session().await.ok()?;
         reprisebus::process_id(&conn, FRONTEND).await.ok()
     })?;
-    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    environ_value(&environ, "XDG_CURRENT_DESKTOP")
+    reprisebus::pidfd::started_with(pid, "XDG_CURRENT_DESKTOP")
 }
 
 /// The session is not Reprise's: the frontend may still route for a Reprise
@@ -198,10 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn environ_and_show_environment_give_the_desktop() {
-        let environ = b"HOME=/home/u\0XDG_CURRENT_DESKTOP=reprise\0XDG_CURRENT_DESKTOP_X=1\0";
-        assert_eq!(environ_value(environ, "XDG_CURRENT_DESKTOP"), Some("reprise".into()));
-        assert_eq!(environ_value(environ, "XDG_SESSION_TYPE"), None);
+    fn show_environment_gives_the_desktop() {
         let shown = "HOME=/home/u\nXDG_CURRENT_DESKTOP=KDE\nXDG_SESSION_TYPE=wayland\n";
         assert_eq!(manager_desktop(shown), Some("KDE".into()));
         assert_eq!(manager_desktop("HOME=/home/u\n"), None);

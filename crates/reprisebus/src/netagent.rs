@@ -15,13 +15,12 @@ pub fn name(session: &str) -> Option<String> {
     crate::polkit::session_id(session).then(|| format!("{PREFIX}{session}"))
 }
 
-/// The logind session whose agent serves programs of the compositor with pid `compositor`: the one
-/// its cgroup puts it in, else this process's `XDG_SESSION_ID` ([`served_session`]).
+/// The logind session whose agent serves programs of the compositor with pid `compositor`, else of
+/// this process: the one its cgroup puts it in, else its `XDG_SESSION_ID` ([`served_session`]).
 pub fn session(compositor: Option<u32>) -> String {
-    let cgroup = compositor
-        .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok())
-        .unwrap_or_default();
-    let xdg = std::env::var("XDG_SESSION_ID").unwrap_or_default();
+    let pid = compositor.unwrap_or_else(std::process::id);
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+    let xdg = crate::pidfd::started_with(pid, "XDG_SESSION_ID").unwrap_or_default();
     served_session(&cgroup, &xdg)
 }
 
@@ -184,6 +183,15 @@ mod tests {
             "XDG_SESSION_ID when the compositor's is unknown"
         );
         assert_eq!(super::served_session("", ""), "");
+        // It shares the test's cgroup, so only its environment tells it apart.
+        let mut compositor = std::process::Command::new("sleep");
+        let mut compositor = compositor.arg("60").env("XDG_SESSION_ID", "41").spawn().unwrap();
+        let pid = compositor.id();
+        let started = || crate::pidfd::started_with(pid, "XDG_SESSION_ID").is_some();
+        crate::testbus::until("the kernel shows its environment", started);
+        let session = super::session(Some(pid));
+        compositor.kill().and_then(|()| compositor.wait()).unwrap();
+        assert_eq!(session, super::served_session(&crate::logind::own_cgroup(), "41"));
     }
 
     #[test]

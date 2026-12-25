@@ -292,10 +292,7 @@ fn restarted_since(entered: Option<u64>, opened: u64) -> Result<(), String> {
 
 /// Ok when the process environment `environ` (`/proc/<pid>/environ`) names `display`.
 fn serves(display: &str, environ: &[u8]) -> Result<(), String> {
-    let named = (environ.split(|b| *b == 0))
-        .find_map(|v| v.strip_prefix(b"WAYLAND_DISPLAY="))
-        .map(String::from_utf8_lossy);
-    match named {
+    match reprisebus::pidfd::environ_value(environ, "WAYLAND_DISPLAY") {
         Some(name) if name == display => Ok(()),
         Some(name) => Err(format!("the portal backend serves {name}")),
         None => Err("the portal backend has no WAYLAND_DISPLAY".into()),
