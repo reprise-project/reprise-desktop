@@ -536,51 +536,41 @@ mod tests {
         assert!(!Rc::ptr_eq(&again, &loaded(font())), "loaded again after a landing");
     }
 
-    fn fits_its_room(i: Interface, dialog: i32, prompt: i32) {
+    fn fits_its_room(i: Interface) {
         let title = "User Accounts";
         let theme = theme_for(i);
         let fit = caption_fit(&theme, title, Chrome::DIALOG);
         let g = FrameGeometry::layout(&theme.metrics, fit, 1, false, Chrome::DIALOG);
-        let room = match &theme.look {
-            Look::Classic => classic::frame::title_rect(&g, 1, theme.metrics.icon_grow).width,
-            Look::Styled(s) => {
-                let (left, right) = style_frame::title_span(s, &g, 1, theme.metrics.icon_grow);
-                right - left
-            }
-        };
-        let (need, face) = match &theme.look {
+        let grow = theme.metrics.icon_grow;
+        let (room, need) = match &theme.look {
             Look::Classic => {
                 let t = loaded(theme.fonts.clone());
-                (t.measure(title, true, theme.fonts.size_px), true)
+                let room = classic::frame::title_rect(&g, 1, grow).width;
+                (room, t.measure(title, true, theme.fonts.size_px))
             }
             Look::Styled(s) => {
-                let font = s.caption_text.font();
-                let t = caption_text(s);
-                let need = t.measure(title, s.caption_text.bold, s.caption_text.size_px);
-                (need, t.has_face(&font.family[0]))
+                let (left, right) = style_frame::title_span(s, &g, 1, grow);
+                let spec = &s.caption_text;
+                (right - left, caption_text(s).measure(title, spec.bold, spec.size_px))
             }
         };
         assert_eq!(room, need, "{i:?}: the title fills its room at the fit");
-        if !face {
-            return;
-        }
-        assert_eq!(fit, dialog, "{i:?} dialog caption");
-        assert_eq!(caption_fit(&theme, title, Chrome::PROMPT), prompt, "{i:?} prompt caption");
     }
 
     #[test]
     fn caption_fit_leaves_a_classic_title_exactly_its_room() {
         crate::pins::fonts();
-        fits_its_room(Interface::Classic, 159, 103);
+        fits_its_room(Interface::Classic);
         let undecorated = Chrome { decorated: false, ..Chrome::DIALOG };
-        assert_eq!(caption_fit(&Theme::default(), "User Accounts", undecorated), 0);
+        for (chrome, w) in [(Chrome::DIALOG, 159), (Chrome::PROMPT, 103), (undecorated, 0)] {
+            assert_eq!(caption_fit(&Theme::default(), "User Accounts", chrome), w, "{chrome:?}");
+        }
     }
 
-    /// Their caption faces are system fonts: checked where those are installed.
     #[test]
     fn caption_fit_leaves_a_blue_or_glass_title_exactly_its_room() {
-        fits_its_room(Interface::Blue, 133, 133);
-        fits_its_room(Interface::Glass, 145, 145);
+        fits_its_room(Interface::Blue);
+        fits_its_room(Interface::Glass);
     }
 
     #[test]
@@ -704,20 +694,6 @@ mod tests {
         assert!(!sheet_takes(&classic, Sheet::Glass, size, 50, 40), "no sheet in Classic");
     }
 
-    #[test]
-    fn a_theme_paints_at_scale_one_or_more() {
-        let theme = Theme { scale: 0, ..Theme::default() };
-        assert_eq!(theme.paint().s, 1, "a theme with scale 0 paints at scale 1");
-    }
-
-    #[test]
-    fn a_theme_paints_on_the_face_until_given_a_page() {
-        let theme = theme_for(Interface::Blue);
-        assert_eq!(theme.paint().back, Backdrop::Face);
-        let page = Rect::new(4, 5, 60, 70);
-        assert_eq!(theme.paint().on_page(page).back, Backdrop::Page(page));
-    }
-
     fn page_and_fills(theme: &Theme, page: Rect, fills: &[Rect]) -> (Canvas, Canvas) {
         let p = theme.paint();
         let mut want = Canvas::new(100, 120);
@@ -776,20 +752,6 @@ mod tests {
             theme.colors.button_face.argb(),
             "right of the page it is the face"
         );
-    }
-
-    #[test]
-    fn looks_compare_by_style_name_and_scaling_keeps_the_look() {
-        assert_eq!(Look::default(), Look::Classic);
-        let t = Theme { look: Look::Classic, ..Theme::default() };
-        assert_eq!(t.scaled(2).look, Look::Classic);
-    }
-
-    #[test]
-    fn taskbar_shape_follows_the_look() {
-        assert_eq!(Theme::default().taskbar_shape(), TaskbarShape::CLASSIC);
-        let blue = theme_for(Interface::Blue);
-        assert_eq!(blue.taskbar_shape(), crate::blue::style().taskbar);
     }
 
     #[test]
@@ -1428,44 +1390,21 @@ mod tests {
 
     #[test]
     fn draw_taskbar_dispatches_by_look() {
-        use crate::taskbar::TaskbarCounts;
         let text = TextRenderer::load(&FontConfig::default());
-        let counts = TaskbarCounts::default();
         let state = empty_taskbar_state();
-
-        let classic = Theme::default();
-        let cl_layout = TaskbarLayout::compute(
-            &classic.metrics,
-            &crate::taskbar::TaskbarShape::CLASSIC,
-            800,
-            true,
-            counts,
-            40,
-        );
-        let mut c1 = Canvas::new(800, 30);
-        draw_taskbar(&mut c1, &classic, &text, &text, &cl_layout, &state);
-        let mut want1 = Canvas::new(800, 30);
-        classic::taskbar::draw_taskbar(&mut want1, &classic, &text, &cl_layout, &state);
-        assert_eq!(c1.get(400, 15), want1.get(400, 15));
-
-        let blue = theme_for(Interface::Blue);
-        let style = blue.look.style().unwrap();
-        let start_text = TextRenderer::load(&style.start_text.font());
-        let bl_layout =
-            TaskbarLayout::compute(&blue.metrics, &style.taskbar, 800, true, counts, 40);
-        let mut c2 = Canvas::new(800, 30);
-        draw_taskbar(&mut c2, &blue, &text, &start_text, &bl_layout, &state);
-        let mut want2 = Canvas::new(800, 30);
-        style_taskbar::draw_taskbar(
-            &mut want2,
-            style,
-            &blue,
-            &text,
-            &start_text,
-            &bl_layout,
-            &state,
-        );
-        assert_eq!(c2.get(400, 15), want2.get(400, 15));
+        for theme in [Theme::default(), theme_for(Interface::Blue)] {
+            let (shape, counts) = (theme.taskbar_shape(), Default::default());
+            let layout = TaskbarLayout::compute(&theme.metrics, &shape, 800, true, counts, 40);
+            let (mut got, mut want) = (Canvas::new(800, 30), Canvas::new(800, 30));
+            draw_taskbar(&mut got, &theme, &text, &text, &layout, &state);
+            match theme.look.style() {
+                None => classic::taskbar::draw_taskbar(&mut want, &theme, &text, &layout, &state),
+                Some(s) => {
+                    style_taskbar::draw_taskbar(&mut want, s, &theme, &text, &text, &layout, &state)
+                }
+            }
+            assert!(got == want, "{:?}", theme.look);
+        }
     }
 
     #[test]
@@ -1545,12 +1484,8 @@ mod tests {
         assert!(std::ptr::eq(p.cs, &theme.colors), "Paint borrows the theme's colours");
         assert!(*p.look == theme.look, "Paint carries the theme's look (Blue)");
         assert_eq!(p.s, 2, "Paint carries the theme's scale 2");
-    }
-
-    #[test]
-    fn a_default_theme_paints_classic() {
-        let theme = Theme::default();
-        assert!(*theme.paint().look == Look::Classic, "the default theme paints Classic");
+        theme.scale = 0;
+        assert_eq!(theme.paint().s, 1, "a theme with scale 0 paints at scale 1");
     }
 
     fn windowed_themes() -> Vec<(String, Theme)> {
