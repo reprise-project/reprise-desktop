@@ -2356,6 +2356,12 @@ pub(crate) mod tests {
         for backend in [Backend::Vaapi { low_power: false }, Backend::Software] {
             assert!(split_encoders(backend, 16), "{backend:?} has no session cap");
         }
+        let mut encoder = x264();
+        encoder.backend = Backend::Nvenc;
+        encoder.set_screens(4);
+        assert!(encoder.merge.is_some());
+        encoder.set_screens(5);
+        assert!(encoder.merge.is_none());
     }
 
     #[test]
