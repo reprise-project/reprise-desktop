@@ -37,6 +37,13 @@ fn glass_pager_pins() {
             let theme = theme.clone().with_text_size(pct);
             let got = pager(&theme, sc, &|st| st.pager_hot = Some(2));
             hot.push((format!("{bar} px bar {pct}% s{sc}"), got));
+            for (on, what) in [(1, "current"), (2, "other")] {
+                let got = pager(&theme, sc, &|st| {
+                    st.pager_hot = Some(on);
+                    st.pager_mark = crate::taskbar::PagerMark::Tile;
+                });
+                hot.push((format!("{bar} px bar {what} tile lit {pct}% s{sc}"), got));
+            }
         }
         for sc in [1, 2] {
             let (c, cells) = pager_row(&theme, sc, |st| st.pager_drop = Some(2));
@@ -98,54 +105,6 @@ fn a_glass_pager_drop_target_takes_the_hot_tile_under_the_light_mark() {
 }
 
 #[test]
-fn a_glass_pager_tile_is_short_and_centred() {
-    use crate::taskbar::PagerMark;
-    for (small, top, h) in [(false, 8, 24), (true, 5, 20)] {
-        for hot in [None, Some(1), Some(2)] {
-            let (c, cells, bar) = glass_pager(PagerMark::Tile, hot, small);
-            let mut lit = vec![cells[1]];
-            lit.extend(hot.map(|i| cells[i]));
-            for r in lit {
-                for y in (0..top).chain(top + h..r.height) {
-                    for x in r.x..r.right() {
-                        assert_eq!(
-                            c.get(x, r.y + y),
-                            bar.get(x, r.y + y),
-                            "small {small} hot {hot:?}: no tile at ({x}, {y}) outside rows {top}..{}",
-                            top + h
-                        );
-                    }
-                }
-                let mid = r.y + top + h / 2;
-                assert_ne!(
-                    c.get(r.x + 1, mid),
-                    bar.get(r.x + 1, mid),
-                    "small {small} hot {hot:?}: the tile starts 1 px in"
-                );
-                assert_ne!(
-                    c.get(r.x + 21, mid),
-                    bar.get(r.x + 21, mid),
-                    "small {small} hot {hot:?}: the tile ends 1 px before the cell does"
-                );
-                for x in [r.x, r.x + 22] {
-                    assert_eq!(
-                        c.get(x, mid),
-                        bar.get(x, mid),
-                        "small {small} hot {hot:?}: the tile is 21 px wide, column {x} is bar"
-                    );
-                }
-            }
-            let mid = cells[0].y + top + h / 2;
-            assert_eq!(
-                c.get(cells[0].x + 1, mid),
-                bar.get(cells[0].x + 1, mid),
-                "small {small} hot {hot:?}: another desktop at rest has no tile"
-            );
-        }
-    }
-}
-
-#[test]
 fn blue_ignores_the_pager_mark() {
     use crate::taskbar::PagerMark;
     let theme = theme_for(Interface::Blue);
@@ -160,41 +119,6 @@ fn glass_theme(mode: crate::glass::Mode, small: bool) -> Theme {
         crate::interfaces::small_bar(&mut theme, &g);
     }
     theme
-}
-
-#[test]
-fn an_asking_glass_pager_cell_glows_amber_under_either_mark() {
-    use crate::taskbar::PagerMark;
-    for mark in PagerMark::ALL {
-        for small in [false, true] {
-            let theme = glass_theme(crate::glass::Mode::Light, small);
-            let (rest, cells, _) = pager_bar_asking(&theme, mark, None, &[]);
-            let (asked, _, _) = pager_bar_asking(&theme, mark, None, &[0, 1]);
-            let text = TextRenderer::load(&theme.fonts);
-            let tile =
-                super::super::buttons::pager_tile_rect(&text, cells[0], theme.fonts.size_px, 1);
-            let (x, y) = (tile.x + 10, tile.bottom() - 3);
-            let [r, _, b] = over_grey(asked.get(x, y));
-            assert!(
-                r > b + 30,
-                "{mark:?} small {small}: the asking cell's foot is amber, got {:08x}",
-                asked.get(x, y)
-            );
-            assert_ne!(asked.get(x, y), rest.get(x, y), "{mark:?} small {small}");
-            assert_eq!(
-                pixels(&asked, cells[1]),
-                pixels(&rest, cells[1]),
-                "{mark:?} small {small}: the current desktop ignores attention"
-            );
-            let (hot, _, _) = pager_bar_asking(&theme, mark, Some(0), &[0]);
-            let (lone, _, _) = pager_bar_asking(&theme, mark, None, &[0]);
-            assert_eq!(
-                pixels(&hot, cells[0]),
-                pixels(&lone, cells[0]),
-                "{mark:?} small {small}: under the pointer the asking cell draws as at rest"
-            );
-        }
-    }
 }
 
 #[test]

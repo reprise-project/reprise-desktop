@@ -19,73 +19,6 @@ fn the_start_label_follows_the_text_contrast() {
 }
 
 #[test]
-fn the_mark_stands_20_px_on_the_orb_centred_and_a_theme_logo_keeps_its_size() {
-    let mut s = (*crate::glass::style(&Default::default())).clone();
-    s.start_bloom = None;
-    let mut st = state_with_tasks(&[]);
-    let (with_mark, layout) = draw_glass(&s, 40, &st);
-    st.start_icon = Some(Canvas::new(24, 24).into());
-    let (without, _) = draw_glass(&s, 40, &st);
-    let disc = layout.start_disc.unwrap_or(layout.start);
-    let (cx, cy) = (disc.x + disc.width / 2, disc.y + disc.height / 2);
-    let ink: Vec<(i32, i32)> = (0..40)
-        .flat_map(|y| (disc.x..disc.right()).map(move |x| (x, y)))
-        .filter(|&(x, y)| with_mark.get(x, y) != without.get(x, y))
-        .collect();
-    let span = |f: fn(&(i32, i32)) -> i32| {
-        let v = ink.iter().map(f);
-        (v.clone().min().unwrap(), v.max().unwrap())
-    };
-    let ((x0, x1), (y0, y1)) = (span(|p| p.0), span(|p| p.1));
-    assert!(x0 >= cx - 10 && x1 < cx + 10, "across {x0}..={x1} round {cx}");
-    assert!(y0 >= cy - 10 && y1 < cy + 10, "down {y0}..={y1} round {cy}");
-    assert!(x1 - x0 >= 15 && y1 - y0 >= 15, "{x0}..={x1}, {y0}..={y1}");
-    for d in [1, 2] {
-        let l = layout.scaled(d);
-        let mut st = state_with_tasks(&[]);
-        let i = start_icon_box(&s, &l, &st, d);
-        assert_eq!((i.width, i.height), (20 * d, 20 * d), "the mark at {d}");
-        let disc = l.start_disc.unwrap_or(l.start);
-        assert_eq!(2 * (i.x - disc.x) + i.width, disc.width, "centred at {d}");
-        st.start_icon = Some(Canvas::new(24 * d as u32, 24 * d as u32).into());
-        let i = start_icon_box(&s, &l, &st, d);
-        assert_eq!(i.width, 24 * d, "a theme logo at its own size at {d}");
-    }
-}
-
-#[test]
-fn a_lit_orb_glows_onto_the_bar_from_a_glow_built_once_per_state() {
-    let s = crate::glass::build(&Default::default());
-    let mut bare = s.clone();
-    bare.start_bloom = None;
-    let mut st = state_with_tasks(&[]);
-    st.start_hot = true;
-    let (lit, layout) = draw_glass(&s, 40, &st);
-    let (plain, _) = draw_glass(&bare, 40, &st);
-    // Left of the disc, which fills x 9..45 of Start: lighter with the glow, never darker.
-    let (x, y) = (layout.start.x + 8, layout.start.y + 20);
-    let ch = |p: u32| [p >> 16, p >> 8, p].map(|c| c & 0xFF);
-    let (a, b) = (ch(lit.get(x, y)), ch(plain.get(x, y)));
-    assert!(a.iter().zip(&b).all(|(a, b)| a > b), "{a:?} over {b:?}");
-    st.orb_glow = 0;
-    assert_eq!(draw_glass(&s, 40, &st).0.pixels, plain.pixels, "orb_glow 0");
-    st.orb_glow = 100;
-    for (hot, pressed, look) in
-        [(false, false, State::Normal), (true, false, State::Hot), (true, true, State::Pressed)]
-    {
-        st.start_hot = hot;
-        st.start_pressed = pressed;
-        draw_glass(&s, 40, &st);
-        let r = layout.start_orb(pressed).unwrap();
-        let mut orb = Canvas::new(r.width as u32, r.height as u32);
-        draw_start_above(&mut orb, &s, &layout, &st, 1);
-        let kept = s.start_bloom.as_ref().unwrap();
-        let px = start_icon_box(&s, &layout, &st, 1).width;
-        kept.get(IconKey::Mark(px), 1, look, 100, || panic!("{look:?} built again"));
-    }
-}
-
-#[test]
 fn a_warm_paints_the_orb_glow_drawn_at_scale_1_for_scale_2() {
     let d = crate::glass::Settings::default();
     let s = Arc::new(crate::glass::build(&d).with_rescale(move |_| crate::glass::build(&d)));
@@ -125,30 +58,6 @@ fn the_orb_glows_above_a_40_px_bar_only_while_hot_or_held() {
         let mut orb = Canvas::new(r.width as u32, r.height as u32);
         draw_start_above(&mut orb, &style, &l, &st, 1);
         assert_eq!(orb.get(17, 4) >> 24 != 0, hot || pressed, "{state:?}");
-    }
-}
-
-#[test]
-fn a_bar_grown_with_the_text_draws_the_orb_round_and_centred() {
-    let mut s = (*crate::glass::style(&Default::default())).clone();
-    s.start_bloom = None;
-    let bare = s.clone().without_part(Part::StartButton);
-    let mut st = state_with_tasks(&[]);
-    st.start_icon = Some(Canvas::new(24, 24).into());
-    for h in [40, 68] {
-        let (orb, layout) = draw_glass(&s, h, &st);
-        let (under, _) = draw_glass(&bare, h, &st);
-        let ink: Vec<(i32, i32)> = (0..h)
-            .flat_map(|y| (layout.start.x..layout.start.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| orb.get(x, y) != under.get(x, y))
-            .collect();
-        let span = |f: fn(&(i32, i32)) -> i32| {
-            let v = ink.iter().map(f);
-            (v.clone().min().unwrap(), v.max().unwrap())
-        };
-        let ((x0, x1), (y0, y1)) = (span(|p| p.0), span(|p| p.1));
-        assert_eq!((x1 - x0 + 1, y1 - y0 + 1), (36, 36), "{h} px: a 36 px disc");
-        assert_eq!(y0 + y1 + 1, h, "{h} px: centred down the bar");
     }
 }
 

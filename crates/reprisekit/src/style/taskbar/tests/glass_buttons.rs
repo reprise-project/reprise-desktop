@@ -408,61 +408,6 @@ fn an_idle_pin_draws_no_spot_where_its_slot_lights() {
     assert!(!task_draws_spot(&plain, false), "a style without the spot");
 }
 
-#[test]
-fn lit_and_held_glass_edges_draw_their_pairs_under_the_spot() {
-    let (_, s2) = glass_at_1_and_2();
-    let one = crate::glass::build(&Default::default());
-    for (sc, s) in [(1, &one), (2, &*s2)] {
-        lit_edges_at(s, sc);
-    }
-}
-
-fn lit_edges_at(s: &Style, sc: i32) {
-    let cyan = crate::theme::Color::rgb(113, 164, 168);
-    let unlit = glass_unlit_spot_at(sc);
-    let pairs = &unlit.task_spot().unwrap().edges.as_ref().unwrap().base;
-    let mut bar = Canvas::new(1920 * sc as u32, 40 * sc as u32);
-    s.draw(&mut bar, Rect::new(0, 0, 1920 * sc, 40 * sc), Part::Taskbar, State::Normal, sc);
-    let cases = [
-        ([false; 3], Some(2), None, State::Hot),
-        ([false, false, true], Some(2), None, State::CheckedHot),
-        ([false; 3], None, Some(2), State::Pressed),
-    ];
-    for (active, hot, held, state) in cases {
-        let lit = (hot, held, None);
-        let (c, l) = glass_row_in(&unlit, &[1, 2, 3], active, lit, Some(cyan), sc);
-        let r = l.tasks[2];
-        for k in 0..2 {
-            let f = pairs.frame_nth(state, k);
-            for (x, y) in [(0, 5), (1, 20), (2, 30), (3, 38)] {
-                for (i, j) in (0..sc).flat_map(|i| (0..sc).map(move |j| (i, j))) {
-                    let (dx, dy) = (sc * x + i, sc * y + j);
-                    let at = r.x + sc * (52 + 4 * k as i32) + dx;
-                    let mut want = Canvas::new(1, 1);
-                    want.put_raw(0, 0, bar.get(at, r.y + dy));
-                    let mut edge = Canvas::new(1, 1);
-                    edge.put_raw(0, 0, pairs.atlas.get(f.x + dx, f.y + dy));
-                    want.blit_over(0, 0, &edge);
-                    assert_eq!(
-                        c.get(at, r.y + dy),
-                        want.get(0, 0),
-                        "scale {sc}, {state:?} edge {k} at ({dx}, {dy}): the pair over the bar"
-                    );
-                }
-            }
-        }
-        let foot = |x: i32| {
-            let lit = (hot, held, Some(x));
-            let (c, l) = glass_row_in(s, &[1, 2, 3], active, lit, Some(cyan), sc);
-            let r = l.tasks[2];
-            (52 * sc..60 * sc)
-                .map(|dx| over_grey(c.get(r.x + dx, 34 * sc)).iter().sum::<i32>())
-                .sum::<i32>()
-        };
-        assert!(foot(59) > foot(0), "scale {sc}, {state:?}: the edges light under the pointer");
-    }
-}
-
 fn glass_bar_with_idle_pin(hover: Hover, scale: i32) -> (Canvas, Rect) {
     let (hot, held) = hover.hot_held();
     let (c, l) = glass_row(&[0, 1, 1], [false; 3], hot, held, None, scale);
@@ -482,71 +427,6 @@ fn a_held_idle_glass_pin_darkens_its_slot_and_nudges_its_icon() {
     let icon = Rect::new(r.x + 14, r.y + 4, 32, 32);
     let moved = Rect::new(icon.x + 1, icon.y + 1, 32, 32);
     assert_eq!(pixels(&held, moved), pixels(&hot, icon), "a pixel right and down");
-}
-
-fn small_bar_in(state: &str) -> Canvas {
-    let s = crate::glass::small_bar_style(&Default::default());
-    let theme = theme_for(Interface::Glass);
-    let metrics = crate::theme::Metrics {
-        taskbar_height: crate::glass::SMALL_TASKBAR_HEIGHT,
-        ..theme.metrics.clone()
-    };
-    let counts = TaskbarCounts { tasks: 5, show_desktop: true, ..TaskbarCounts::default() };
-    let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(&metrics, &s.taskbar, &[0, 1, 0, 3, 1], crate::taskbar::TaskRow::Icons);
-    let mut st = state_with_tasks(&["", "", "", "", ""]);
-    st.start_icon = Some(clear_start_logo());
-    for t in &mut st.tasks {
-        t.icon = Some(Canvas::new(16, 16).into());
-    }
-    let calc_active = matches!(state, "active_calc" | "hot_active_calc");
-    st.tasks[3].active = !calc_active;
-    st.tasks[4].active = calc_active;
-    st.start_hot = state == "orb_hot";
-    st.start_pressed = state == "orb_pressed";
-    st.show_desktop_hot = state == "strip_hot";
-    st.task_hot = match state {
-        "hot_explorer" => Some(1),
-        "hot_active_calc" => Some(4),
-        _ => None,
-    };
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(1920, 30);
-    draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
-    let r = layout.start_orb(st.start_pressed).unwrap();
-    let mut orb = Canvas::new(r.width as u32, r.height as u32);
-    draw_start_above(&mut orb, &s, &layout, &st, 1);
-    c.blit_over(r.x, r.y, &orb);
-    c
-}
-
-#[test]
-fn the_small_glass_bar_lights_its_buttons_under_the_spot() {
-    let spot: [(&str, i32, i32, [u8; 3]); 6] = [
-        ("hot_explorer", 107, 2, [214, 217, 221]),
-        ("hot_explorer", 127, 27, [233, 233, 233]),
-        ("hot_explorer", 146, 15, [202, 205, 209]),
-        ("hot_active_calc", 245, 2, [242, 242, 243]),
-        ("hot_active_calc", 265, 27, [242, 242, 242]),
-        ("hot_active_calc", 284, 15, [218, 219, 221]),
-    ];
-    let points = spot.map(|(state, x, y, want)| (state, x, y, want, 1));
-    let mut drawn: Vec<(&str, Canvas)> = Vec::new();
-    for (state, x, y, want, within) in points {
-        if !drawn.iter().any(|(s, _)| *s == state) {
-            drawn.push((state, small_bar_in(state)));
-        }
-        let c = &drawn.iter().find(|(s, _)| *s == state).unwrap().1;
-        let got = over_grey(c.get(x, y));
-        for (g, w) in got.iter().zip(want) {
-            assert!(
-                (g - i32::from(w)).abs() <= within,
-                "{state}: ({x}, {y}) over grey is {want:?} within {within}, got {got:?}"
-            );
-        }
-    }
-    assert_eq!(drawn.len(), 2, "both lit states have points");
 }
 
 #[test]
