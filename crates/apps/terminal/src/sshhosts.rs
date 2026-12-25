@@ -96,7 +96,7 @@ fn expand(dir: &Path, pattern: &str) -> Vec<PathBuf> {
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
-        .filter(|e| e.file_name().to_str().is_some_and(|n| repriseconf::glob::glob(name, n)))
+        .filter(|e| e.file_name().to_str().is_some_and(|n| reprisekit::glob::whole(name, n)))
         .map(|e| e.path())
         .collect();
     out.sort();

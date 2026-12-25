@@ -211,7 +211,7 @@ impl SavedApp {
 }
 
 fn excluded(exclude: &[String], app_id: &str) -> bool {
-    exclude.iter().any(|g| crate::windowrules::glob(g, app_id))
+    exclude.iter().any(|g| reprisekit::glob::whole(g, app_id))
 }
 
 /// Whether a window is saved: its app has an entry the Start menu shows (`shown`), or its client
