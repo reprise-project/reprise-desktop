@@ -1,5 +1,6 @@
 //! What a program implements: the [`App`] trait and the windows it names.
 
+use crate::oneshot;
 use crate::{Ctx, DropForm, Event, FileDrop, Reader, ReaderForm, Reply, Waker};
 use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
@@ -28,8 +29,8 @@ pub trait App: Extended {
 /// The hooks a program overrides only for what it uses (popups, readers, drops, flyouts, output
 /// management...); every one has a default, so `impl Extended for MyApp {}` takes them all.
 pub trait Extended {
-    /// Whether the main window refuses to resize, like an About box.
-    /// Its min and max size are pinned to `initial_size`, and to each later `Reply::size`.
+    /// Whether the main window refuses to resize: its size is `initial_size`, asked again after
+    /// every event, or a later `Reply::size`.
     fn fixed(&self) -> bool {
         false
     }
@@ -302,6 +303,46 @@ pub fn cover<A: Extended + ?Sized>(app: &mut A, win: WinId, ctx: &Ctx) {
         h.dismiss();
     }
     app.cancel_pointer(win);
+}
+
+/// Window `win` as the host shows it: [`Extended::drop_file_dialog`]'s dialog never reaches
+/// [`App::draw`].
+#[doc(hidden)]
+pub fn draw_window<A: App + ?Sized>(app: &mut A, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+    match app.drop_file_dialog(win) {
+        Some(f) => f.draw(c, ctx),
+        None => app.draw(win, c, ctx),
+    }
+}
+
+/// [`draw_window`] for [`Extended::access`].
+#[doc(hidden)]
+pub fn access_window<A: App + ?Sized>(app: &mut A, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+    match app.drop_file_dialog(win) {
+        Some(f) => f.access(tree, ctx),
+        None => app.access(win, tree, ctx),
+    }
+}
+
+/// [`Extended::reader_form`]'s form or sheet as all of window `win`, for an arm of [`App::draw`].
+pub fn draw_form_of<A: Extended + ?Sized>(app: &mut A, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+    match app.reader_form(win) {
+        Some(ReaderForm::Form(d)) => oneshot::draw_form(c, d.form, ctx),
+        Some(ReaderForm::Sheet(s)) => oneshot::draw_sheet(c, s, ctx),
+        None => {}
+    }
+}
+
+/// [`draw_form_of`] for an arm of [`Extended::access`].
+pub fn access_form_of<A: Extended + ?Sized>(app: &mut A, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+    let px = ctx.form_units().px(ctx.base_px());
+    match app.reader_form(win) {
+        Some(ReaderForm::Form(d)) => oneshot::access_form(d.form, tree, &ctx.text, px),
+        Some(ReaderForm::Sheet(s)) => {
+            oneshot::access_sheet(s, tree, &ctx.text, px);
+        }
+        None => {}
+    }
 }
 
 /// The open popup of [`Extended::reader_form`]'s form or sheet, else the open list or Views menu of

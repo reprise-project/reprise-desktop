@@ -843,6 +843,9 @@ impl Host {
         if changed {
             self.send(id, Event::Resized);
         }
+        if let Some(s) = self.slot_mut(id) {
+            s.dirty = false;
+        }
         self.draw(id, qh);
     }
 

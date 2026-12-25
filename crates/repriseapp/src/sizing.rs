@@ -80,6 +80,13 @@ pub(crate) fn opening_size(app: &dyn App, ctx: &Ctx) -> ((i32, i32), (i32, i32))
     ((size.0.max(min.0), size.1.max(min.1)), min)
 }
 
+/// The size a fixed main window wants once it is not `last`, the one it wanted before: a screen may
+/// hold the window smaller than it asks to be.
+pub(crate) fn wants_size(app: &dyn App, ctx: &Ctx, last: &mut (i32, i32)) -> Option<(i32, i32)> {
+    let size = app.fixed().then(|| opening_size(app, ctx).0)?;
+    (std::mem::replace(last, size) != size).then_some(size)
+}
+
 /// The size a configure leaves, and whether the program still owns it. `asked` is per side (`None`
 /// leaves it to the window), `last` what the configure before asked. A size the program picked
 /// (`own`) stands against a configure that repeats `last` outside a resize drag: that one is about

@@ -519,8 +519,8 @@ impl Viewer {
         self.forms = ctx.forms();
         self.dialog_text = ctx.text.clone();
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
             self.app_icon = ctx.icons.get("x-office-document", 32);
         }
         self.host.icons.prime(&mut ctx.icons);

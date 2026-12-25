@@ -3,13 +3,13 @@
 
 use crate::asks::{Answer, Asks};
 use crate::keys::dialog_key;
-use crate::{BTN_LEFT, Child, Event, PointerInput, Reply, WinId};
+use crate::{BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use repriseaudio::sounds::Event as SoundEvent;
 use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::msgbox::{self, Fields, Message};
-use reprisekit::controls::propsheet::PropSheet;
+use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -472,6 +472,20 @@ impl NoticeBox {
 pub fn access_box(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {
     reprisekit::controls::msgbox::alert(tree);
     access_form(form, tree, text, px);
+}
+
+/// `form` as its whole window, in the look its size follows.
+pub fn draw_form(c: &mut Canvas, form: &Form, ctx: &Ctx) {
+    let forms = ctx.forms();
+    c.fill_rect(c.bounds(), forms.colors.button_face);
+    form::draw(c, &ctx.text, &forms.paint(), form, true, forms.fonts.size_px);
+}
+
+/// [`draw_form`] for a property sheet.
+pub fn draw_sheet(c: &mut Canvas, sheet: &PropSheet, ctx: &Ctx) {
+    let forms = ctx.forms();
+    c.fill_rect(c.bounds(), forms.colors.button_face);
+    propsheet::draw(c, &ctx.text, &forms.paint(), sheet, true, forms.fonts.size_px);
 }
 
 pub fn access_form(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {

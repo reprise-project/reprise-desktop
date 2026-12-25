@@ -11,10 +11,11 @@ use std::path::Path;
 
 use reprisefs::archive::is_copy;
 
-use crate::{Accept, Actions, DragAction, DropId, DropKind, Dropped, Event, Reply};
+use crate::{Accept, Actions, Ctx, DragAction, DropId, DropKind, Dropped, Event, Reply};
+use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{FileDlg, NameLanding};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::DropLine;
 
@@ -105,6 +106,14 @@ impl FileDrop<'_> {
     fn client(&self) -> Rect {
         let (w, h) = self.dlg.client();
         Rect::new(0, 0, w, h)
+    }
+    pub(crate) fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
+        let forms = ctx.forms();
+        self.dlg.draw(c, &ctx.text, &forms.paint(), self.client(), forms.fonts.size_px);
+    }
+    pub(crate) fn access(&self, tree: &mut Tree, ctx: &Ctx) {
+        let px = ctx.form_units().px(ctx.base_px());
+        self.dlg.access(tree, self.client(), &ctx.text, px);
     }
 }
 

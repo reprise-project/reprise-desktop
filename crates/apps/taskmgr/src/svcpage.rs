@@ -295,7 +295,7 @@ impl TaskMgr {
         let b = MsgBox::warn(
             tr!("warning-title"),
             tr!("stop-text", name = services::shown_name(&job.name)),
-            Some(ctx.box_icon(repriseapp::WARNING_ICON)),
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
         )
         .yes_no(1)
         .shielded(asks_admin);
@@ -324,7 +324,7 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    pub(crate) fn service_msgs(&mut self, ctx: &mut Ctx) {
+    pub(crate) fn service_msgs(&mut self) {
         let got: Vec<Msg> = self.svc.rx.try_iter().collect();
         let mut reread = None;
         for m in got {
@@ -339,7 +339,7 @@ impl TaskMgr {
                     if let Err(failed) = r
                         && let Some(text) = failed_text(&job, failed)
                     {
-                        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+                        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
                         self.errors.show(&tr!("title"), text, icon);
                     }
                     self.read_services(true);

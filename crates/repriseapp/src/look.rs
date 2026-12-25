@@ -2,6 +2,7 @@
 
 use crate::{App, Event, Host, WinId};
 use reprisekit::icontheme::{IconCache, IconTheme};
+use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use smithay_client_toolkit::reexports::calloop::LoopHandle;
@@ -16,6 +17,45 @@ thread_local! {
     pub(crate) static CAPTION_FIT: RefCell<(Option<Theme>, Option<i32>)> =
         const { RefCell::new((None, None)) };
 }
+
+thread_local! {
+    /// The twin of the host's [`Ctx::icons`](crate::Ctx::icons).
+    static BOX_ICONS: RefCell<IconCache> = RefCell::new(IconCache::new(IconTheme::load("", &[])));
+}
+
+/// Before a program builds itself: a box it raises then takes its icon from the theme the host
+/// starts in. Reads no config, whose worker thread would keep a renderer from confining itself.
+pub fn start_icons() {
+    publish_icons(&icons_of(env_icon_theme()));
+}
+
+fn env_icon_theme() -> String {
+    std::env::var(reprisekit::icontheme::ENV).unwrap_or_else(|_| "hicolor".into())
+}
+
+fn icons_of(name: String) -> IconCache {
+    IconCache::deferred(move || IconTheme::load(&name, &IconTheme::default_roots()))
+}
+
+/// Whenever the host's icons take another theme or scale.
+pub(crate) fn publish_icons(icons: &IconCache) {
+    BOX_ICONS.set(icons.twin());
+}
+
+/// The icon theme's 32 px picture of the first of `names` it carries, else Reprise's own.
+pub fn box_icon(names: &[&str]) -> Canvas {
+    names.iter().find_map(|n| program_icon(n)).unwrap_or_else(|| {
+        let scale = BOX_ICONS.with_borrow(IconCache::scale);
+        reprisekit::art::standin::draw(names, BOX_ICON_PX, scale)
+    })
+}
+
+/// The icon theme's 32 px picture of `name`, for an About box.
+pub fn program_icon(name: &str) -> Option<Canvas> {
+    BOX_ICONS.with_borrow_mut(|c| c.get(name, BOX_ICON_PX))
+}
+
+const BOX_ICON_PX: i32 = 32;
 
 /// The narrowest client width at which a child window's caption shows `title` whole, no wider than
 /// the main window's output allows. 0 before the host has a theme.
@@ -202,8 +242,7 @@ impl Look {
             glass_intensity: Some(cfg.glass.intensity.to_string()),
             glass_contrast: cfg.glass.contrast.map(|c| c.name().into()),
             colors: std::env::var(reprisekit::theme::COLORS_ENV).ok(),
-            icon_theme: std::env::var(reprisekit::icontheme::ENV)
-                .unwrap_or_else(|_| "hicolor".into()),
+            icon_theme: env_icon_theme(),
             shell_dlg: fonts.shell_dlg.clone(),
             font_family: Some(fonts.family.clone()),
             antialias: Some(fonts.antialias),
@@ -249,8 +288,7 @@ impl Look {
     }
 
     pub(crate) fn icons(&self) -> IconCache {
-        let name = self.icon_theme.clone();
-        IconCache::deferred(move || IconTheme::load(&name, &IconTheme::default_roots()))
+        icons_of(self.icon_theme.clone())
     }
 
     pub(crate) fn set(&mut self, key: &str, value: String) -> bool {
@@ -474,6 +512,13 @@ pub fn start_forms() -> Theme {
 }
 
 impl Host {
+    pub(crate) fn set_icon_scale(&mut self, scale: i32) {
+        if self.ctx.icons.scale() != scale {
+            self.ctx.icons.set_scale(scale);
+            publish_icons(&self.ctx.icons);
+        }
+    }
+
     /// Warms the icon theme off the loop, then reloads it once a directory it reads changes, or
     /// once home answers for a theme read without it.
     pub(crate) fn watch_icons(&mut self) {
@@ -513,6 +558,7 @@ impl Host {
             return;
         }
         self.ctx.icons.reload();
+        publish_icons(&self.ctx.icons);
         for s in self.slots.iter_mut() {
             s.dirty = true;
         }
@@ -554,6 +600,7 @@ impl Host {
             let scale = self.ctx.icons.scale();
             self.ctx.icons = self.look.icons();
             self.ctx.icons.set_scale(scale);
+            publish_icons(&self.ctx.icons);
             if !self.icons_deferred {
                 self.watch_icons();
             }

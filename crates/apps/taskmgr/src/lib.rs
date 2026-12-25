@@ -814,8 +814,8 @@ impl TaskMgr {
                 (self.about).open(tr!("title-about"), &tr!("title"), self.app_icon.clone());
                 return Reply::redraw();
             }
-            Act::EndProcess => return self.ask_end_process(ctx),
-            Act::EndProcessTree => return self.ask_end_tree(ctx),
+            Act::EndProcess => return self.ask_end_process(),
+            Act::EndProcessTree => return self.ask_end_tree(),
             Act::SwitchTo => return self.on_app_window(WindowAct::Activate),
             Act::Minimize => return self.on_app_window(WindowAct::Minimize),
             Act::Maximize => return self.on_app_window(WindowAct::Maximize),
@@ -1073,7 +1073,7 @@ impl TaskMgr {
     }
 
     /// A helper started after the item was turned off is let go at once, off the event loop.
-    fn details_started(&mut self, started: Started, ctx: &mut Ctx) {
+    fn details_started(&mut self, started: Started) {
         match (self.all_details, started) {
             (AllDetails::Starting, Ok(h)) => {
                 self.send(worker::Cmd::Helper(Some(h)));
@@ -1092,7 +1092,7 @@ impl TaskMgr {
                     }
                 };
                 if let Some(text) = text {
-                    let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+                    let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
                     self.errors.show(&tr!("title"), text, icon);
                 }
             }
@@ -1549,7 +1549,7 @@ impl TaskMgr {
             }
     }
 
-    fn ask_end_process(&mut self, ctx: &mut Ctx) -> Reply {
+    fn ask_end_process(&mut self) -> Reply {
         let Some(p) = self.selected_proc().cloned() else {
             return Reply::none();
         };
@@ -1563,15 +1563,16 @@ impl TaskMgr {
                 return Reply::none();
             }
         };
-        let b = end_process_box(
-            tr!("end-process-text", name = p.name.as_str(), pid = p.pid.to_string()),
-            ctx,
-        );
+        let b = end_process_box(tr!(
+            "end-process-text",
+            name = p.name.as_str(),
+            pid = p.pid.to_string()
+        ));
         self.asks.ask(b, Ask::EndProcess { name: p.name, procs: vec![held] });
         Reply::redraw()
     }
 
-    fn ask_end_tree(&mut self, ctx: &mut Ctx) -> Reply {
+    fn ask_end_tree(&mut self) -> Reply {
         let Some(p) = self.selected_proc().cloned() else {
             return Reply::none();
         };
@@ -1597,15 +1598,12 @@ impl TaskMgr {
                 Err(e) => log::info!("end process tree {}: {}: {e}", p.pid, q.pid),
             }
         }
-        let b = end_process_box(
-            tr!(
-                "end-tree-text",
-                name = p.name.as_str(),
-                pid = p.pid.to_string(),
-                under = held.len() - 1
-            ),
-            ctx,
-        );
+        let b = end_process_box(tr!(
+            "end-tree-text",
+            name = p.name.as_str(),
+            pid = p.pid.to_string(),
+            under = held.len() - 1
+        ));
         self.asks.ask(b, Ask::EndProcess { name: p.name, procs: held });
         Reply::redraw()
     }
@@ -1738,7 +1736,7 @@ impl TaskMgr {
             form::Event::Pressed(pages::END_TASK) => self.end_task(),
             form::Event::Pressed(pages::SWITCH_TO) => self.switch_to(),
             form::Event::Pressed(pages::NEW_TASK) => self.act(Act::NewTask, ctx),
-            form::Event::Pressed(pages::END_PROCESS) => self.ask_end_process(ctx),
+            form::Event::Pressed(pages::END_PROCESS) => self.ask_end_process(),
             form::Event::Changed(pages::ALL_USERS) => {
                 self.all_users = self.form.checked(pages::ALL_USERS).unwrap_or(false);
                 self.send(worker::Cmd::KernelDisk(self.all_users));
@@ -2015,9 +2013,9 @@ impl TaskMgr {
             (keysym::ESCAPE, _) => self.esc_free(k),
             (_, Page::Applications) if k.is_delete() => match self.selected_app() {
                 Some(_) => self.end_task(),
-                None => self.ask_end_process(ctx),
+                None => self.ask_end_process(),
             },
-            (_, Page::Processes) if k.is_delete() => self.ask_end_process(ctx),
+            (_, Page::Processes) if k.is_delete() => self.ask_end_process(),
             (keysym::RETURN | keysym::KP_ENTER, Page::Applications) => match self.apps.selected() {
                 Some(i) => self.activate(i, ctx),
                 None => Reply::none(),
@@ -2117,7 +2115,7 @@ impl TaskMgr {
             Event::Wake => {
                 let started: Vec<Started> = self.started.1.try_iter().collect();
                 for s in started {
-                    self.details_started(s, ctx);
+                    self.details_started(s);
                 }
                 self.take_signalled();
                 let got: Vec<Snapshot> = match &self.worker {
@@ -2128,8 +2126,8 @@ impl TaskMgr {
                 for s in got {
                     self.take(s, ctx);
                 }
-                self.service_msgs(ctx);
-                self.user_msgs(ctx);
+                self.service_msgs();
+                self.user_msgs();
                 self.host_msgs();
                 if sampled && self.page() == Page::Services {
                     self.read_services(false);
@@ -2297,8 +2295,9 @@ pub fn count_text(n: u64) -> String {
     tr!("count", n = n)
 }
 
-fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
-    MsgBox::warn(tr!("warning-title"), text, Some(ctx.box_icon(repriseapp::WARNING_ICON))).yes_no(1)
+fn end_process_box(text: String) -> MsgBox {
+    MsgBox::warn(tr!("warning-title"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)))
+        .yes_no(1)
 }
 
 /// The widest PID: systemd sets the kernel's `pid_max` to 4194304.
@@ -2400,7 +2399,7 @@ impl App for TaskMgr {
         self.text = Some(ctx.text.clone());
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.app_icon = ctx.icons.get("utilities-system-monitor", 32);
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         }
         match win {
             w if self.asks.owns(w) => self.ask_event(w, ev, ctx),

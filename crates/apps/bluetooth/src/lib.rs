@@ -329,7 +329,7 @@ impl BtApp {
     /// Asked for by the bus messages that may show a box: login leaves the icon theme unread.
     fn follow_error_icon(&mut self, ctx: &mut Ctx) {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+            self.error_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         }
     }
 
@@ -390,8 +390,8 @@ impl BtApp {
                         t.notify(&tr!("not-received-summary"), &body);
                     }
                 }
-                bz::BzMsg::Offer(o) => self.offer_in(o, ctx),
-                bz::BzMsg::OfferGone(transfer) => self.offer_gone(&transfer, ctx),
+                bz::BzMsg::Offer(o) => self.offer_in(o),
+                bz::BzMsg::OfferGone(transfer) => self.offer_gone(&transfer),
                 bz::BzMsg::Received { path, sender } => self.file_received(path, sender),
                 bz::BzMsg::NotReceived { name, sender } => {
                     let (summary, body) = receive::not_received(&name, &sender);
@@ -444,7 +444,7 @@ impl BtApp {
                                 repriseapp::spawn_opening(&open, &handoff);
                             }
                             receive::Open::Ask(open) => {
-                                self.ask_run(&path, open, ctx);
+                                self.ask_run(&path, open);
                                 shown = self.run.win();
                             }
                         }
@@ -579,12 +579,12 @@ impl BtApp {
         }
     }
 
-    fn ask_remove(&mut self, path: String, ctx: &mut Ctx) -> Reply {
+    fn ask_remove(&mut self, path: String) -> Reply {
         let alias = self.device(&path).map_or_else(|| path.clone(), |d| d.alias.clone());
         let b = MsgBox::ask(
             tr!("remove-title"),
             tr!("remove-text", alias = alias.as_str()),
-            Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(0);
         self.remove.ask(b, path);
@@ -693,7 +693,7 @@ impl BtApp {
                 self.open_wizard();
                 Reply::redraw_all()
             }
-            devices::Outcome::Remove(p) => self.ask_remove(p, ctx),
+            devices::Outcome::Remove(p) => self.ask_remove(p),
             devices::Outcome::Toggle(p) => self.toggle(&p),
             devices::Outcome::Properties(p) => {
                 self.open_props(&p);
@@ -928,20 +928,20 @@ impl BtApp {
         }
     }
 
-    fn offer_in(&mut self, o: bz::Offer, ctx: &mut Ctx) {
+    fn offer_in(&mut self, o: bz::Offer) {
         if self.offer.is_some() {
             self.offer_queue.push_back(o);
         } else {
-            self.open_offer(o, ctx);
+            self.open_offer(o);
         }
     }
 
     /// The prompt starts on Decline and is a consent box, as a request the user did not start is.
-    fn open_offer(&mut self, o: bz::Offer, ctx: &mut Ctx) {
+    fn open_offer(&mut self, o: bz::Offer) {
         let b = MsgBox::ask(
             tr!("offer-title"),
             receive::prompt(&o),
-            Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .buttons(receive::buttons(), 1)
         .consent();
@@ -949,7 +949,7 @@ impl BtApp {
     }
 
     /// The consent wait starts now, as in [`BtApp::next_pair`].
-    fn next_offer(&mut self, ctx: &mut Ctx) {
+    fn next_offer(&mut self) {
         while self.offer.is_none() {
             let Some(o) = self.offer_queue.pop_front() else {
                 return;
@@ -957,7 +957,7 @@ impl BtApp {
             if o.done.as_ref().is_none_or(|d| d.is_closed()) {
                 continue;
             }
-            self.open_offer(o, ctx);
+            self.open_offer(o);
         }
         if let Some((_, b)) = &mut self.offer {
             b.consent_focused(std::time::Instant::now());
@@ -965,15 +965,15 @@ impl BtApp {
     }
 
     /// obexd gave up on `transfer`'s offer, or it was answered: its prompt closes, declining.
-    fn offer_gone(&mut self, transfer: &str, ctx: &mut Ctx) {
+    fn offer_gone(&mut self, transfer: &str) {
         self.offer_queue.retain(|o| o.transfer != transfer);
         if self.offer.as_ref().is_some_and(|(o, _)| o.transfer == transfer) {
             self.offer = None;
-            self.next_offer(ctx);
+            self.next_offer();
         }
     }
 
-    fn offer_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+    fn offer_event(&mut self, ev: Event) -> Reply {
         let (text, forms) = self.text_forms();
         let Some((o, b)) = &mut self.offer else {
             return Reply::none();
@@ -984,7 +984,7 @@ impl BtApp {
             oneshot::Outcome::Closed(button) => {
                 o.answer(button == Some(receive::ACCEPT));
                 self.offer = None;
-                self.next_offer(ctx);
+                self.next_offer();
                 Reply::redraw_all()
             }
         }
@@ -1006,14 +1006,14 @@ impl BtApp {
     }
 
     /// Cancel is the default.
-    fn ask_run(&mut self, path: &std::path::Path, open: Opening, ctx: &mut Ctx) {
+    fn ask_run(&mut self, path: &std::path::Path, open: Opening) {
         let question = Question::new(path, Asked::Typed);
         let buttons = RunButton::labels(&question.asked.buttons(Default::default()));
         let last = buttons.len() - 1;
         let b = MsgBox::warn(
             reprisefs::program::ask_title(),
             question.text(path),
-            Some(ctx.box_icon(repriseapp::WARNING_ICON)),
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
         )
         .buttons(buttons, last);
         let path = path.to_path_buf();
@@ -1125,7 +1125,7 @@ impl App for BtApp {
             w if self.remove.owns(w) => self.remove_event(w, ev),
             w if self.run.owns(w) => self.run_event(w, ev),
             w if self.error.owns(w) => self.error_event(w, ev),
-            OFFER => self.offer_event(ev, ctx),
+            OFFER => self.offer_event(ev),
             _ => self.main_event(ev, ctx),
         };
         self.withdraw_orphans();
@@ -1848,8 +1848,7 @@ mod tests {
     fn a_vanished_device_closes_its_remove_box() {
         let mut a = app();
         a.snapshot_in(snap(true));
-        let mut ctx = test_ctx();
-        a.ask_remove("/a/cans".into(), &mut ctx);
+        a.ask_remove("/a/cans".into());
         assert!(!a.remove.is_empty());
         let mut s = snap(true);
         s.devices.clear();
@@ -2230,14 +2229,14 @@ mod tests {
 
     #[test]
     fn the_pairing_box_and_the_file_offer_are_the_device_prompts() {
-        let mut ctx = test_ctx();
+        let ctx = test_ctx();
         let mut a = app();
         a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         a.open_wizard();
         a.agent(bz::AgentRequest { device: "/a/other".into(), ask: Ask::Authorize, done: None });
         let (o, _wait) = offer("/t/0");
-        a.offer_in(o, &mut ctx);
+        a.offer_in(o);
         let prompts: Vec<_> = (a.children(&ctx).into_iter())
             .filter(|c| a.device_prompt(c.id))
             .map(|c| c.title)
@@ -2258,11 +2257,11 @@ mod tests {
         let mut a = app();
         let open = Opening { argv: vec!["touch".into(), ran.clone().into()], app: None, dir: None };
         let pick_run = |a: &mut BtApp, ctx: &mut Ctx| {
-            a.ask_run(&path, open.clone(), ctx);
+            a.ask_run(&path, open.clone());
             let win = a.run.win().expect("its window");
             a.event(win, key(u32::from('r'), true), ctx)
         };
-        a.ask_run(&path, open.clone(), &mut ctx);
+        a.ask_run(&path, open.clone());
         let (b, _) = a.run.up().expect("the question is up");
         assert_eq!(b.title, "Open File");
         assert_eq!(b.fields.buttons, ["&Run", "Cancel"]);
@@ -2299,28 +2298,28 @@ mod tests {
 
     #[test]
     fn the_offer_prompt_starts_on_decline_and_accept_answers_yes() {
-        let mut ctx = test_ctx();
+        let ctx = test_ctx();
         let mut a = app();
         let (o, wait) = offer("/t/0");
-        a.offer_in(o, &mut ctx);
+        a.offer_in(o);
         assert!(a.children(&ctx).iter().any(|c| c.id == OFFER));
         armed_offer(&mut a);
-        a.offer_event(key(keysym::RETURN, false), &mut ctx);
+        a.offer_event(key(keysym::RETURN, false));
         assert_eq!(wait.try_recv(), Ok(false), "Enter declines");
         assert!(a.offer.is_none());
         let (o, wait) = offer("/t/1");
-        a.offer_in(o, &mut ctx);
+        a.offer_in(o);
         armed_offer(&mut a);
-        a.offer_event(key(u32::from('a'), true), &mut ctx);
+        a.offer_event(key(u32::from('a'), true));
         assert_eq!(wait.try_recv(), Ok(true), "Alt+A accepts");
     }
 
     #[test]
     fn the_offer_box_gives_a_screen_reader_its_own_buttons() {
-        let mut ctx = test_ctx();
+        let ctx = test_ctx();
         let mut a = app();
         let (o, _wait) = offer("/t/0");
-        a.offer_in(o, &mut ctx);
+        a.offer_in(o);
         let mut tree = Tree::window(&tr!("offer-title"), (300, 150));
         a.access(OFFER, &mut tree, &ctx);
         for button in ["Accept", "Decline"] {
@@ -2345,51 +2344,48 @@ mod tests {
 
     #[test]
     fn a_bare_letter_or_an_early_key_leaves_the_offer_box_open() {
-        let mut ctx = test_ctx();
         let mut a = app();
         let (o, wait) = offer("/t/0");
-        a.offer_in(o, &mut ctx);
-        a.offer_event(Event::Focus(true), &mut ctx);
-        a.offer_event(key(u32::from('a'), true), &mut ctx);
+        a.offer_in(o);
+        a.offer_event(Event::Focus(true));
+        a.offer_event(key(u32::from('a'), true));
         assert!(a.offer.is_some(), "Alt+A right after the box took the keyboard");
         armed_offer(&mut a);
-        a.offer_event(bare('a'), &mut ctx);
+        a.offer_event(bare('a'));
         assert!(a.offer.is_some(), "a bare a");
         assert!(wait.try_recv().is_err(), "unanswered");
     }
 
     #[test]
     fn a_queued_offer_waits_again_in_the_same_window() {
-        let mut ctx = test_ctx();
         let mut a = app();
         let (first, w1) = offer("/t/0");
         let (second, w2) = offer("/t/1");
-        a.offer_in(first, &mut ctx);
-        a.offer_in(second, &mut ctx);
+        a.offer_in(first);
+        a.offer_in(second);
         armed_offer(&mut a);
-        a.offer_event(key(u32::from('d'), true), &mut ctx);
+        a.offer_event(key(u32::from('d'), true));
         assert_eq!(w1.try_recv(), Ok(false), "Alt+D declines the first");
-        a.offer_event(key(u32::from('a'), true), &mut ctx);
+        a.offer_event(key(u32::from('a'), true));
         assert!(w2.try_recv().is_err(), "the second ignores Alt+A at once");
         let Event::Key(k) = key(u32::from('a'), true) else { unreachable!() };
-        a.offer_event(Event::KeyUp(k), &mut ctx);
+        a.offer_event(Event::KeyUp(k));
         armed_offer(&mut a);
-        a.offer_event(key(u32::from('a'), true), &mut ctx);
+        a.offer_event(key(u32::from('a'), true));
         assert_eq!(w2.try_recv(), Ok(true), "and takes it after the wait");
     }
 
     #[test]
     fn a_second_offer_waits_and_a_given_up_one_closes() {
-        let mut ctx = test_ctx();
         let mut a = app();
         let (first, _w1) = offer("/t/0");
         let (second, w2) = offer("/t/1");
-        a.offer_in(first, &mut ctx);
-        a.offer_in(second, &mut ctx);
+        a.offer_in(first);
+        a.offer_in(second);
         assert_eq!(a.offer_queue.len(), 1);
-        a.offer_gone("/t/0", &mut ctx);
+        a.offer_gone("/t/0");
         assert_eq!(a.offer.as_ref().map(|(o, _)| o.transfer.as_str()), Some("/t/1"));
-        a.offer_gone("/t/1", &mut ctx);
+        a.offer_gone("/t/1");
         assert!(a.offer.is_none());
         assert!(w2.try_recv().is_err(), "closed unanswered declines");
     }

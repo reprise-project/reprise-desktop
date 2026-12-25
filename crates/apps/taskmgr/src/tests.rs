@@ -4247,7 +4247,7 @@ fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
         "a process row's menu, its file rows grey"
     );
     t.popup = None;
-    t.ask_end_tree(&mut ctx);
+    t.ask_end_tree();
     let Some((_, Ask::EndProcess { procs, .. })) = t.asks.up() else {
         panic!("End Process Tree asks first");
     };
@@ -4300,7 +4300,7 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     t.event(MAIN, Event::Resized, &mut ctx);
     let i = t.lines.iter().position(|l| l.pid == Some(rp)).unwrap();
     click_row(&mut t, &mut ctx, i);
-    t.ask_end_tree(&mut ctx);
+    t.ask_end_tree();
     let (_, ask) = t.asks.up().expect("End Process Tree asks first");
     let ask = ask.clone();
     t.asks.close();
@@ -4510,7 +4510,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
         let case = format!("{failure:?}");
         t.errors = NoticeBox::default();
         t.all_details = AllDetails::Starting;
-        t.details_started(Err(failure), &mut ctx);
+        t.details_started(Err(failure));
         assert_eq!(t.all_details, AllDetails::Off, "{case}");
         assert!(t.errors.shown().is_some(), "{case} is said");
     }

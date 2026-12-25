@@ -200,8 +200,8 @@ impl App for Choose {
         crate::APP_ID.into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        openwith::client(&crate::dialog::start_forms().controls())
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        openwith::client(&ctx.forms().controls())
     }
 
     fn start(&mut self, waker: Waker) -> repriseapp::Start {
@@ -229,13 +229,6 @@ impl App for Choose {
             Event::Wake => {
                 self.apply_updates();
                 return Reply::redraw();
-            }
-            Event::Resized => {
-                return Reply {
-                    size: Some(openwith::client(&ctx.forms().controls())),
-                    redraw: true,
-                    ..Default::default()
-                };
             }
             ev if !armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
             ev => {
@@ -544,17 +537,6 @@ mod tests {
         let out = app.out.lock().unwrap().clone();
         assert_eq!(out.choice.as_deref(), Some("zed"));
         assert_eq!(out.token.as_deref(), Some("t"));
-    }
-
-    #[test]
-    fn a_text_size_change_resizes_the_chooser_to_its_grown_size() {
-        let input = Input::default();
-        let mut app = choose(input, Vec::new());
-        let mut ctx = crate::dialog::test_ctx(200);
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        let want = openwith::client(&ctx.forms().controls());
-        assert_ne!(want, openwith::client(&crate::dialog::test_ctx(100).forms().controls()));
-        assert_eq!(reply.size, Some(want), "the fixed chooser asks for its 200% size");
     }
 
     #[test]

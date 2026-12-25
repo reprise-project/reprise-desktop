@@ -13,7 +13,7 @@ use crate::reply::{TEST_BY_REPRISE, opening_app, spawn_reported, spawn_then, sta
 use crate::runloop::{tool_frame, turn};
 use crate::sizing::{
     Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
-    sane_side,
+    sane_side, wants_size,
 };
 use crate::windows::{
     Placement, Tagged, asks_token, decoration_mode, decorations, failure_window, flyout_cues,
@@ -543,6 +543,19 @@ fn a_program_gets_its_theme_at_the_text_size_unless_it_opts_out() {
     assert_eq!(sized, theme.with_text_size(150));
     let at_100 = crate::look::sized(theme.clone(), &AtHundred(kept()), 150);
     assert_eq!(at_100, theme);
+}
+
+#[test]
+fn a_fixed_window_is_asked_to_its_size_once_until_it_changes() {
+    let ctx = test_ctx(Theme::default());
+    let mut app = Kept { kept: (300, 200), min: None, fixed: true };
+    let mut last = app.kept;
+    assert_eq!(wants_size(&app, &ctx, &mut last), None);
+    app.kept = (450, 300);
+    assert_eq!(wants_size(&app, &ctx, &mut last), Some((450, 300)));
+    assert_eq!(wants_size(&app, &ctx, &mut last), None);
+    app = Kept { kept: (500, 300), min: None, fixed: false };
+    assert_eq!(wants_size(&app, &ctx, &mut last), None, "a person sizes that window");
 }
 
 #[test]
@@ -2107,16 +2120,11 @@ pub(crate) fn one_icon_theme(root: &std::path::Path, name: &str) -> IconCache {
     IconCache::new(IconTheme::load("flat", &[root.to_path_buf()]))
 }
 
-fn box_ctx(icons: IconCache) -> Ctx {
-    let theme = Theme::default();
-    Ctx::new(theme.clone(), Rc::new(TextRenderer::load(&theme.fonts)), icons, Waker::noop())
-}
-
 #[test]
 fn a_box_icon_the_theme_carries_is_the_theme_s_picture() {
     let root = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = box_ctx(one_icon_theme(root.path(), "dialog-error"));
-    let icon = ctx.box_icon(ERROR_ICON);
+    crate::look::publish_icons(&one_icon_theme(root.path(), "dialog-error"));
+    let icon = box_icon(ERROR_ICON);
     assert_ne!(icon, reprisekit::art::standin::draw(ERROR_ICON, 32, 1));
     assert_eq!((icon.width, icon.height), (32, 32));
     assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square");
@@ -2125,11 +2133,12 @@ fn a_box_icon_the_theme_carries_is_the_theme_s_picture() {
 #[test]
 fn a_box_icon_at_scale_2_is_64_device_px() {
     let root = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = box_ctx(one_icon_theme(root.path(), "dialog-error"));
-    ctx.icons.set_scale(2);
-    let icon = ctx.box_icon(ERROR_ICON);
+    let mut icons = one_icon_theme(root.path(), "dialog-error");
+    icons.set_scale(2);
+    crate::look::publish_icons(&icons);
+    let icon = box_icon(ERROR_ICON);
     assert_eq!((icon.device_size(), icon.scale()), ((64, 64), 2));
     assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square");
-    let standin = ctx.box_icon(QUESTION_ICON);
+    let standin = box_icon(QUESTION_ICON);
     assert_eq!((standin.device_size(), standin.scale()), ((64, 64), 2));
 }

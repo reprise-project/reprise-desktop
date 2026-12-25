@@ -2,10 +2,10 @@ use super::IconTheme;
 use super::decode::{decode, held_count, held_misses_over};
 use super::own::{self, Badged, Own, Sharp};
 use crate::raster::Canvas;
-use std::cell::{Cell, LazyCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// The same name from different `IconThemePath`s is a different icon.
 fn cache_key(name: &str, extra: &[PathBuf]) -> String {
@@ -21,7 +21,7 @@ fn cache_key(name: &str, extra: &[PathBuf]) -> String {
 }
 
 /// Read on first use, by [`IconCache::deferred`]'s closure.
-type Theme = LazyCell<Arc<IconTheme>, Box<dyn FnOnce() -> Arc<IconTheme> + Send>>;
+type Theme = Arc<LazyLock<Arc<IconTheme>, Box<dyn FnOnce() -> Arc<IconTheme> + Send>>>;
 
 /// Decoded icons by `(name, px, scale)`. Misses are cached as `None`, and forgotten once the SVG
 /// decoder draws again after a wait.
@@ -96,7 +96,7 @@ impl IconCache {
 
     fn with(read: Box<dyn FnOnce() -> Arc<IconTheme> + Send>) -> IconCache {
         IconCache {
-            theme: LazyCell::new(read),
+            theme: Arc::new(LazyLock::new(read)),
             cache: HashMap::new(),
             scale: 1,
             known: RefCell::new(HashMap::new()),
@@ -114,9 +114,19 @@ impl IconCache {
         }
     }
 
+    /// An empty cache on the same theme at the same scale; the first of the two to look a name up
+    /// reads the theme for both.
+    pub fn twin(&self) -> IconCache {
+        IconCache {
+            theme: Arc::clone(&self.theme),
+            scale: self.scale,
+            ..IconCache::new(IconTheme::load("", &[]))
+        }
+    }
+
     /// Icon files decoded, and what [`IconCache::take_wanted`] has yet to hand out, stay.
     pub fn set_theme(&mut self, theme: IconTheme) {
-        self.theme = LazyCell::new(Box::new(|| Arc::new(theme)));
+        self.theme = Arc::new(LazyLock::new(Box::new(|| Arc::new(theme))));
         self.known.get_mut().clear();
         self.probed.get_mut().clear();
         self.pending.clear();

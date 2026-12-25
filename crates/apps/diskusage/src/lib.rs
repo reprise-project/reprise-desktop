@@ -974,9 +974,9 @@ impl DiskUsage {
         }
         rows.name_types(&mut ctx.icons);
         if scaled {
-            self.trash_icon = Some(ctx.box_icon(&["user-trash-full"]));
-            self.warning_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
+            self.trash_icon = Some(repriseapp::box_icon(&["user-trash-full"]));
+            self.warning_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
         }
         if let Some(c) = &mut self.cleanup {
             let px = reprisekit::controls::listbox::icon_px(&ctx.forms().controls());

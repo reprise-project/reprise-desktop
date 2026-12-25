@@ -340,7 +340,7 @@ impl AccountsApp {
         changed
     }
 
-    fn fingers_action(&mut self, a: fingerprints::Action, ctx: &mut Ctx) -> Reply {
+    fn fingers_action(&mut self, a: fingerprints::Action) -> Reply {
         match a {
             fingerprints::Action::Add => {
                 let added = self.props.as_ref().map(|p| p.fingers().to_vec());
@@ -355,7 +355,7 @@ impl AccountsApp {
                 let b = MsgBox::ask(
                     tr!("accounts-delete-fingerprints-title"),
                     tr!("accounts-delete-fingerprints-text"),
-                    Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+                    Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
                 )
                 .buttons(vec![tr!("accounts-delete-all"), kit_tr!("cancel")], 1);
                 self.asking.ask_over(PROPS, b, Ask::ClearFingers);
@@ -793,15 +793,15 @@ impl AccountsApp {
     }
 
     /// A session still open (a lingering account's) is told, not offered Log Off again.
-    fn remove_after_log_off(&mut self, uid: u32, ctx: &mut Ctx) {
+    fn remove_after_log_off(&mut self, uid: u32) {
         if let Some(u) = self.user(uid).filter(|u| u.online) {
             let why = acct::logged_on_text(u);
             return self.fail(why);
         }
-        self.ask_remove(uid, ctx);
+        self.ask_remove(uid);
     }
 
-    fn ask_remove(&mut self, uid: u32, ctx: &mut Ctx) {
+    fn ask_remove(&mut self, uid: u32) {
         let Some(u) = self.user(uid).filter(|u| !u.you) else {
             return;
         };
@@ -810,7 +810,7 @@ impl AccountsApp {
             let b = MsgBox::warn(
                 tr!("accounts-delete-title"),
                 tr!("accounts-log-off-first", name = u.named(), on = on),
-                Some(ctx.box_icon(repriseapp::WARNING_ICON)),
+                Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
             )
             .buttons(vec![tr!("accounts-log-off"), kit_tr!("cancel")], 1)
             .shielded(!self.admin);
@@ -818,11 +818,11 @@ impl AccountsApp {
         }
         let (others, home) = (self.accounts.others, PathBuf::from(&u.home));
         self.looking = Some((uid, self.spawn(move || others(&[home], uid))));
-        self.looked(ctx);
+        self.looked();
     }
 
     /// The look for a Delete question came back: ask it. True when it had.
-    fn looked(&mut self, ctx: &mut Ctx) -> bool {
+    fn looked(&mut self) -> bool {
         let Some((uid, rx)) = &self.looking else {
             return false;
         };
@@ -841,7 +841,7 @@ impl AccountsApp {
         }
         let buttons =
             vec![tr!("accounts-delete-files"), tr!("accounts-keep-files"), kit_tr!("cancel")];
-        let icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
+        let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
         let mut b = MsgBox::ask(tr!("accounts-delete-title"), text, icon).buttons(buttons, 2);
         b.fields.shield = [!self.admin, !self.admin, false];
         self.asking.ask(b, Ask::Remove(uid));
@@ -964,7 +964,7 @@ impl AccountsApp {
             users::Outcome::Close => Reply::quit(),
             users::Outcome::Add => self.open_add(),
             users::Outcome::Remove(uid) => {
-                self.ask_remove(uid, ctx);
+                self.ask_remove(uid);
                 Reply::redraw_all()
             }
             users::Outcome::Properties(uid) => {
@@ -1000,7 +1000,7 @@ impl AccountsApp {
         match out {
             props::Outcome::Browse => self.open_browse(ctx.forms().text),
             props::Outcome::RemotePassword(action) => self.open_rd_password(action),
-            props::Outcome::Fingers(a) => self.fingers_action(a, ctx),
+            props::Outcome::Fingers(a) => self.fingers_action(a),
             out => self.submitted(out),
         }
     }
@@ -1273,7 +1273,7 @@ impl App for AccountsApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+            self.error_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         }
         let was = std::mem::replace(&mut self.forms, ctx.forms());
         if self.forms.text != was.text
@@ -1492,9 +1492,9 @@ impl AccountsApp {
         if matches!(ev, Event::Wake) {
             let woke = self.wake();
             if let Some(uid) = self.remove_next.take() {
-                self.remove_after_log_off(uid, ctx);
+                self.remove_after_log_off(uid);
             }
-            return match self.looked(ctx) {
+            return match self.looked() {
                 true => Reply::redraw_all(),
                 false => woke,
             };
@@ -1821,7 +1821,7 @@ mod tests {
         al.real_name = "Jo Doe".into();
         let mut app = AccountsApp::new();
         app.users.refresh(vec![user(1000, "jo", true, true), al], faces(2));
-        app.ask_remove(1001, &mut test_ctx());
+        app.ask_remove(1001);
         let text = app.asking.up().map(|(b, _)| b.fields.text.clone());
         assert!(
             text.as_deref()
@@ -1838,7 +1838,7 @@ mod tests {
             let mut app = AccountsApp::new();
             (app.users).refresh(vec![user(1000, "jo", true, true), sam], faces(2));
             app.accounts.others = others;
-            app.ask_remove(1001, &mut test_ctx());
+            app.ask_remove(1001);
             let text = app.asking.up().map(|(b, _)| b.fields.text.clone());
             let text = text.expect("the question is up");
             text.split('\n').nth(2).map(str::to_string)
@@ -1972,8 +1972,8 @@ mod tests {
         ];
         let mut app = AccountsApp::new();
         app.users.refresh(rows.clone(), faces(3));
-        app.ask_remove(1001, &mut test_ctx());
-        app.ask_remove(1002, &mut test_ctx());
+        app.ask_remove(1001);
+        app.ask_remove(1002);
         let (tx, rx) = channel();
         let left = vec![rows[0].clone(), rows[2].clone()];
         tx.send((Ok(()), Ok(left))).unwrap();
@@ -1999,14 +1999,14 @@ mod tests {
         let view = app.browse.as_ref().map(FileDlg::view);
         assert_eq!(view, Some(Mode::Thumbnails), "Browse shows the pictures");
         app.fingers_done();
-        app.fingers_action(fingerprints::Action::Add, &mut test_ctx());
+        app.fingers_action(fingerprints::Action::Add);
         assert_eq!(app.parent(ADD_FINGER), Some(PROPS));
-        app.fingers_action(fingerprints::Action::DeleteAll, &mut test_ctx());
+        app.fingers_action(fingerprints::Action::DeleteAll);
         let question = app.asking.win().expect("Delete All is up");
         assert_eq!(app.parent(question), Some(PROPS), "Delete All covers the sheet");
         app.close_props();
         assert!(app.asking.is_empty(), "Delete All leaves with the sheet");
-        app.ask_remove(1001, &mut test_ctx());
+        app.ask_remove(1001);
         let question = app.asking.win().expect("Delete Account is up");
         assert_eq!(app.parent(question), Some(MAIN));
     }
@@ -2038,7 +2038,7 @@ mod tests {
         app.error.close();
         assert_eq!(error_text(&app).as_deref(), Some("Not authorized."));
         assert_eq!(error_over(&app), Some(PROPS), "Apply's failure covers the sheet");
-        app.ask_remove(1001, &mut test_ctx());
+        app.ask_remove(1001);
         app.fail("about the list".into());
 
         app.props_event(Event::CloseRequest, &mut test_ctx());
@@ -2225,10 +2225,10 @@ mod tests {
             let mut app = stub_accounts(rows, Default::default());
             app.admin = admin;
             let shield = |app: &AccountsApp| app.asking.up().map(|(b, _)| b.fields.shield);
-            app.ask_remove(1001, &mut test_ctx());
+            app.ask_remove(1001);
             assert_eq!(shield(&app), Some([!admin, false, false]), "Log Off");
             app.asking.close();
-            app.ask_remove(1002, &mut test_ctx());
+            app.ask_remove(1002);
             assert_eq!(shield(&app), Some([!admin, !admin, false]), "Delete, Keep");
         }
     }
@@ -2301,7 +2301,7 @@ mod tests {
         (al.logged_on, al.online) = (true, true);
         let logged_off = User { logged_on: false, online: false, ..al.clone() };
         let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
-        app.ask_remove(1001, &mut test_ctx());
+        app.ask_remove(1001);
         let (text, ask) = app.asking.up().map(|(b, a)| (b.fields.text.clone(), a)).unwrap();
         assert_eq!(
             text,
@@ -2328,7 +2328,7 @@ mod tests {
         let mut al = user(1001, "al", false, false);
         al.online = true;
         let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
-        app.ask_remove(1001, &mut test_ctx());
+        app.ask_remove(1001);
         let (text, ask) = (app.asking.up()).map(|(b, a)| (b.fields.text.clone(), a)).unwrap();
         assert_eq!(ask, &Ask::LogOff(1001), "a lingering user manager or a cron job");
         assert_eq!(
@@ -2337,7 +2337,7 @@ mod tests {
              account, log them off first, which ends those programs."
         );
         app.asking.close();
-        app.ask_remove(1000, &mut test_ctx());
+        app.ask_remove(1000);
         assert!(app.asking.is_empty(), "your own account is not deleted");
     }
 
@@ -2420,7 +2420,7 @@ mod tests {
         let mut app = with_reader();
         app.open_props(1000);
         app.fingers_done();
-        app.fingers_action(fingerprints::Action::Add, &mut test_ctx());
+        app.fingers_action(fingerprints::Action::Add);
         let d = app.add_finger.as_mut().unwrap();
         assert_eq!(d.picked(), Some(fingerprints::Finger::LeftThumb), "right index is added");
         d.event(form::Event::Default);
@@ -2451,7 +2451,7 @@ mod tests {
         // Try Again: the dialog that started the add, which is still letting the reader go.
         let from = app.fingers.opened + 1;
         app.fingers.add = Some(fingers::Add { from, rx, stop });
-        app.fingers_action(fingerprints::Action::Add, &mut test_ctx());
+        app.fingers_action(fingerprints::Action::Add);
         app.add_finger.as_mut().unwrap().event(form::Event::Default);
         assert_eq!(app.add_finger.as_ref().unwrap().generation, from);
         app.start_add(fingerprints::Finger::LeftThumb);

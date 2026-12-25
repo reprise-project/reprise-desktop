@@ -426,7 +426,7 @@ impl Printing {
     fn follow(&mut self, ctx: &mut Ctx) {
         self.follow_forms(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.warn_icon = Some(ctx.box_icon(crate::WARNING_ICON));
+            self.warn_icon = Some(crate::box_icon(crate::WARNING_ICON));
         }
     }
 

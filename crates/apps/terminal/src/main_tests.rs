@@ -472,7 +472,7 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
         profile("Files", "env -C /etc sleep 30"),
         profile("Broken", "false"),
     ];
-    t.new_tab(&Choice::Profile(0), &mut ctx);
+    t.new_tab(&Choice::Profile(0));
     // An interactive shell under the wrapper leads a process group of its own.
     let tab = |t: &Terminal, does: &str| {
         t.w.tabs.list[1].write(format!("{does}\n").into_bytes().into());
@@ -491,13 +491,13 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
     assert_eq!(t.w.tabs.list[1].dir().as_deref(), Some(Path::new("/usr")));
 
     // Any other program shares the wrapper's group.
-    t.new_tab(&Choice::Profile(1), &mut ctx);
+    t.new_tab(&Choice::Profile(1));
     until("a tab opened from it starts in the program's folder", || {
         t.w.tabs.list[2].cwd().as_deref() == Some(Path::new("/etc"))
     });
     assert!(t.w.tabs.list[2].busy(), "it may hold unsaved work");
 
-    t.new_tab(&Choice::Profile(2), &mut ctx);
+    t.new_tab(&Choice::Profile(2));
     until("the wait shows and asks nothing", || {
         t.event(MAIN, Event::Wake, &mut ctx);
         screen(&t, 3).contains("Press Enter to close") && !t.w.tabs.list[3].busy()

@@ -463,7 +463,7 @@ impl Explorer {
             Some(Ok(made)) => made,
             Some(Err(text)) => {
                 let title = tr!("browse-make-error-title-error-creating-folder");
-                self.tell_over_picker(title, text, None, ctx);
+                self.tell_over_picker(title, text, None);
                 return self.put_back_picker(b, Reply::redraw_all());
             }
         };
@@ -565,7 +565,7 @@ impl Explorer {
             Renamed::Refused(text) => {
                 log::warn!("explorer: naming {} failed: {text}", from.display());
                 let title = tr!("browse-rename-error-title-error-renaming-file-or-folder");
-                self.tell_over_picker(title, text, Some((path, old)), ctx);
+                self.tell_over_picker(title, text, Some((path, old)));
                 return None;
             }
             Renamed::Done(to, id, kids) => (to, id, kids),
@@ -780,9 +780,8 @@ impl Explorer {
         title: String,
         text: String,
         rename: Option<(treeview::Path, String)>,
-        ctx: &mut Ctx,
     ) {
-        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         let b = MsgBox::ask(title, text, icon).sounding(repriseapp::sound::Event::Error);
         self.browse_errors.ask(b, rename);
     }

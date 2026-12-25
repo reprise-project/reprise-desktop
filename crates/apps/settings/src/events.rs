@@ -425,9 +425,9 @@ impl SettingsApp {
 
     pub(crate) fn route(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.err_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
-            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
-            self.display.icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
+            self.err_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
+            self.display.icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
         }
         if matches!(ev, Event::Wake) {
             return self.wake();

@@ -831,7 +831,7 @@ impl App for Volume {
     /// Wide enough for the view's lines, tall enough for columns, menu bar and
     /// status line, in Classic's metrics until the first event brings the look's.
     fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.main_size
+        self.asked
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {

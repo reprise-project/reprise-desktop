@@ -200,13 +200,6 @@ impl Ctx {
         self.theme.look.lights_pointer()
     }
 
-    /// A 32 px picture: the first of `names` the icon theme carries, else Reprise's own.
-    pub fn box_icon(&mut self, names: &[&str]) -> reprisekit::raster::Canvas {
-        (names.iter().find_map(|n| self.icons.get(n, BOX_ICON_PX))).unwrap_or_else(|| {
-            reprisekit::art::standin::draw(names, BOX_ICON_PX, self.icons.scale())
-        })
-    }
-
     /// Whether the icon scale moved off `*seen`, which then holds it. A program keeping
     /// pictures between events fetches them again when it did; 0 has never seen one.
     pub fn icon_scale_moved(&self, seen: &mut i32) -> bool {
@@ -215,9 +208,7 @@ impl Ctx {
     }
 }
 
-const BOX_ICON_PX: i32 = 32;
-
-/// For [`Ctx::box_icon`].
+/// For [`box_icon`](crate::box_icon).
 pub const ERROR_ICON: &[&str] = &["dialog-error", "dialog-warning"];
 /// Also for a risky question.
 pub const WARNING_ICON: &[&str] = &["dialog-warning", "dialog-error"];

@@ -224,7 +224,7 @@ impl Host {
         if self.shm_trouble.drawn() {
             log::info!("shm buffers are back");
         }
-        self.ctx.icons.set_scale(scale);
+        self.set_icon_scale(scale);
         let target = self.target_for(i, scale);
         // Read once: the clear, the motion frame and the copy must agree on it.
         let keeps = self.app.keeps_canvas(id);
@@ -423,7 +423,7 @@ impl Host {
         let spot = self.ctx.at_scale(scale, |ctx| {
             match box_owner {
                 Some(owner) => Host::draw_file_box(&mut **app, owner, canvas, ctx),
-                None => app.draw(id, canvas, ctx),
+                None => crate::draw_window(&mut **app, id, canvas, ctx),
             }
             let offer = canvas.take_offer().filter(|_| pointer_here);
             *offered = form::OfferedTip::follow(offered.take(), offer);

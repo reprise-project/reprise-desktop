@@ -516,14 +516,7 @@ impl PrintersApp {
 
     /// `device_uri` was typed in the same Apply. Without one, an address that may hold a password
     /// is asked about first, over window `from`: the new queue cannot copy it.
-    fn start_rename(
-        &mut self,
-        old: String,
-        new: String,
-        device_uri: Option<String>,
-        from: WinId,
-        ctx: &mut Ctx,
-    ) {
+    fn start_rename(&mut self, old: String, new: String, device_uri: Option<String>, from: WinId) {
         let hidden =
             self.snapshot.printer(&old).is_some_and(|p| cups::may_hide_password(&p.device_uri));
         if device_uri.is_some() || !hidden {
@@ -532,7 +525,7 @@ impl PrintersApp {
         let b = MsgBox::ask(
             tr!("rename-title"),
             tr!("rename-text", old = old.as_str(), new = new.as_str()),
-            Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(0)
         .shielded(self.admin_prompts.any);
@@ -621,9 +614,9 @@ impl PrintersApp {
             self.folder.folder_icon = ctx.icons.get(printer, big);
             self.folder.scanner_pane_icon = ctx.icons.get("scanner", big);
             self.icon32 = ctx.icons.get(printer, 32);
-            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
-            self.question_icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
+            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
+            self.question_icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
             self.doc_icon = ctx
                 .icons
                 .get("text-x-generic", 16)
@@ -637,7 +630,7 @@ impl PrintersApp {
         self.refit = true;
     }
 
-    fn folder_outcome(&mut self, out: folder::Outcome, ctx: &mut Ctx) -> Reply {
+    fn folder_outcome(&mut self, out: folder::Outcome) -> Reply {
         use folder::Outcome as O;
         match out {
             O::None => Reply::none(),
@@ -669,7 +662,7 @@ impl PrintersApp {
                 Reply::redraw_all()
             }
             O::Rename { old, new } => {
-                self.start_rename(old, new, None, MAIN, ctx);
+                self.start_rename(old, new, None, MAIN);
                 Reply::redraw_all()
             }
             O::BadName(why) => {
@@ -712,7 +705,7 @@ impl PrintersApp {
         if let Event::Pointer(p) = &ev {
             let (out, lit) = self.folder.shell_pointer(p, &self.snapshot, ctx);
             if let Some(out) = out {
-                return self.folder_outcome(out, ctx);
+                return self.folder_outcome(out);
             }
             if lit && !matches!(p, PointerInput::Press { .. } | PointerInput::Release { .. }) {
                 let reply = self.main_event_list(ev, ctx);
@@ -724,7 +717,7 @@ impl PrintersApp {
         }
         if let Event::Pasted(text) | Event::PastedPrimary(text) = &ev {
             let out = self.folder.paste(text, &self.snapshot);
-            return self.folder_outcome(out, ctx);
+            return self.folder_outcome(out);
         }
         if let Event::KeyUp(k) = &ev {
             self.folder.key_up(k);
@@ -766,7 +759,7 @@ impl PrintersApp {
             }
             _ => return Reply::none(),
         };
-        self.folder_outcome(out, ctx)
+        self.folder_outcome(out)
     }
 
     fn queue_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -842,7 +835,7 @@ impl PrintersApp {
                     self.send(Cmd::Modify { printer: printer.clone(), change });
                 }
                 if let Some(new) = rename {
-                    self.start_rename(printer, new, typed_uri, win, ctx);
+                    self.start_rename(printer, new, typed_uri, win);
                 }
                 if close {
                     self.props.close(win);
@@ -1609,7 +1602,7 @@ mod tests {
         use reprisekit::interface::Interface;
         let mut app = two_printers();
         let mut ctx = test_ctx(folder::CLIENT);
-        app.folder_outcome(folder::Outcome::Open("Laser".into()), &mut ctx);
+        app.folder_outcome(folder::Outcome::Open("Laser".into()));
         let mut found = Vec::new();
         let children: Vec<_> = app.children(&ctx).into_iter().map(|c| c.id).collect();
         assert!(!children.is_empty(), "Laser's queue is open");
@@ -1628,10 +1621,10 @@ mod tests {
     #[test]
     fn two_printers_show_two_queues_and_two_property_sheets() {
         let mut app = two_printers();
-        let mut ctx = test_ctx(folder::CLIENT);
+        let ctx = test_ctx(folder::CLIENT);
         for p in ["Laser", "Inkjet"] {
-            app.folder_outcome(folder::Outcome::Open(p.into()), &mut ctx);
-            app.folder_outcome(folder::Outcome::Properties(p.into()), &mut ctx);
+            app.folder_outcome(folder::Outcome::Open(p.into()));
+            app.folder_outcome(folder::Outcome::Properties(p.into()));
         }
         let ids: HashSet<WinId> = app.children(&ctx).into_iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), 4, "every window has its own id");
@@ -1640,7 +1633,7 @@ mod tests {
     #[test]
     fn a_scanner_s_properties_open_a_box_naming_it() {
         let mut app = two_printers();
-        let mut ctx = test_ctx(folder::CLIENT);
+        let ctx = test_ctx(folder::CLIENT);
         let d = repriseapp::scan::Device {
             name: "test:0".into(),
             vendor: "Noname".into(),
@@ -1650,9 +1643,9 @@ mod tests {
         let snapshot = app.snapshot.clone();
         app.text = Some(ctx.text.clone());
         app.folder.set_scanners(vec![d], &snapshot);
-        app.folder_outcome(folder::Outcome::Scanner("gone:1".into()), &mut ctx);
+        app.folder_outcome(folder::Outcome::Scanner("gone:1".into()));
         assert_eq!(app.note.win(), None, "a scanner no longer listed opens nothing");
-        app.folder_outcome(folder::Outcome::Scanner("test:0".into()), &mut ctx);
+        app.folder_outcome(folder::Outcome::Scanner("test:0".into()));
         let box_ = app.children(&ctx).into_iter().find(|c| Some(c.id) == app.note.win());
         assert_eq!(box_.map(|c| c.title), Some("frontend-tester Properties".to_string()));
     }
@@ -1660,15 +1653,15 @@ mod tests {
     #[test]
     fn reopening_a_printer_s_window_raises_it_and_keeps_the_others() {
         let mut app = two_printers();
-        let mut ctx = test_ctx(folder::CLIENT);
-        let open = |app: &mut PrintersApp, out, ctx: &mut Ctx| app.folder_outcome(out, ctx).raise;
-        assert_eq!(open(&mut app, folder::Outcome::Open("Laser".into()), &mut ctx), None);
-        assert_eq!(open(&mut app, folder::Outcome::Open("Inkjet".into()), &mut ctx), None);
+        let ctx = test_ctx(folder::CLIENT);
+        let open = |app: &mut PrintersApp, out| app.folder_outcome(out).raise;
+        assert_eq!(open(&mut app, folder::Outcome::Open("Laser".into())), None);
+        assert_eq!(open(&mut app, folder::Outcome::Open("Inkjet".into())), None);
         let laser = app.queues.of("Laser");
-        assert_eq!(open(&mut app, folder::Outcome::Open("Laser".into()), &mut ctx), laser);
-        open(&mut app, folder::Outcome::Properties("Laser".into()), &mut ctx);
+        assert_eq!(open(&mut app, folder::Outcome::Open("Laser".into())), laser);
+        open(&mut app, folder::Outcome::Properties("Laser".into()));
         let sheet = app.props.of("Laser");
-        let again = open(&mut app, folder::Outcome::Sharing("Laser".into()), &mut ctx);
+        let again = open(&mut app, folder::Outcome::Sharing("Laser".into()));
         assert_eq!(again, sheet);
         assert_eq!(app.children(&ctx).len(), 3);
     }
@@ -1694,12 +1687,12 @@ mod tests {
         app.snapshot.printers[0].device_uri = "smb://server/q".into();
         let (worker, sent) = worker::Handle::channel();
         app.worker = Some(worker);
-        let mut ctx = test_ctx(folder::CLIENT);
+        let ctx = test_ctx(folder::CLIENT);
         let rename =
             |old: &str| folder::Outcome::Rename { old: old.into(), new: format!("{old}_2") };
-        app.folder_outcome(rename("Inkjet"), &mut ctx);
+        app.folder_outcome(rename("Inkjet"));
         assert!(app.confirm.is_empty(), "an address without a password");
-        app.folder_outcome(rename("Laser"), &mut ctx);
+        app.folder_outcome(rename("Laser"));
         let (ask, win) = question(&app).expect("the question");
         assert!(matches!(ask, Ask::Rename { .. }));
         let w = app.confirm.child(&ctx).unwrap().size.0;
@@ -1738,14 +1731,7 @@ mod tests {
         app.snapshot.printers[0].device_uri = "smb://server/q".into();
         let (worker, sent) = worker::Handle::channel();
         app.worker = Some(worker);
-        let mut ctx = test_ctx(folder::CLIENT);
-        app.start_rename(
-            "Laser".into(),
-            "Office".into(),
-            Some("smb://u:p@server/q".into()),
-            MAIN,
-            &mut ctx,
-        );
+        app.start_rename("Laser".into(), "Office".into(), Some("smb://u:p@server/q".into()), MAIN);
         assert!(app.confirm.is_empty());
         assert!(matches!(
             &sent.try_iter().collect::<Vec<_>>()[..],
@@ -1790,9 +1776,9 @@ mod tests {
         app.worker = Some(worker);
         let mut ctx = test_ctx(folder::CLIENT);
         let sheet = app.open_props("Inkjet", props::GENERAL).unwrap().id();
-        app.folder_outcome(folder::Outcome::Delete("Laser".into()), &mut ctx);
+        app.folder_outcome(folder::Outcome::Delete("Laser".into()));
         let sent = move || sent.try_iter().collect::<Vec<Cmd>>();
-        app.start_rename("Inkjet".into(), "Office".into(), None, sheet, &mut ctx);
+        app.start_rename("Inkjet".into(), "Office".into(), None, sheet);
         let enter = || {
             Event::Key(repriseapp::KeyInput {
                 sym: reprisekit::textedit::keysym::RETURN,
@@ -2014,13 +2000,13 @@ mod tests {
         let inkjet_queue = app.open_queue("Inkjet").id();
         app.queue_outcome(laser_queue, queue::Outcome::Properties);
         let laser = app.props.of("Laser").expect("Laser's sheet opened");
-        app.folder_outcome(folder::Outcome::Properties("Inkjet".into()), &mut ctx);
+        app.folder_outcome(folder::Outcome::Properties("Inkjet".into()));
         let inkjet = app.props.of("Inkjet").expect("Inkjet's sheet opened");
         assert_eq!(app.parent(laser), Some(laser_queue), "the queue window it opened from");
         assert_eq!(app.parent(inkjet), Some(MAIN), "opened from the folder");
         assert_eq!(app.parent(laser_queue), Some(MAIN), "a queue window is the folder's");
 
-        app.folder_outcome(folder::Outcome::Properties("Laser".into()), &mut ctx);
+        app.folder_outcome(folder::Outcome::Properties("Laser".into()));
         app.queue_outcome(inkjet_queue, queue::Outcome::Sharing);
         assert_eq!(
             app.parent(laser),
@@ -2053,10 +2039,9 @@ mod tests {
         ];
         for (case, replies) in cases {
             let mut app = two_printers();
-            let mut ctx = test_ctx(props::CLIENT);
             let queue = app.open_queue("Laser").id();
             let sheet = app.open_props("Laser", props::GENERAL).unwrap().id();
-            app.start_rename("Laser".into(), "Office".into(), None, sheet, &mut ctx);
+            app.start_rename("Laser".into(), "Office".into(), None, sheet);
             let told = replies.len() > 1;
             worker_says(&mut app, replies);
             if told {

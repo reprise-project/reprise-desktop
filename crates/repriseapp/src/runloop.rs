@@ -206,6 +206,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         menu_hover: None,
         asked_drop: None,
         next_drop: 0,
+        wanted: (0, 0),
         file_box: None,
         ticking: Vec::new(),
         portal_done,
@@ -289,7 +290,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         paste_wait: Default::default(),
     };
     // `sync_main` makes the main window's surface, so a program that starts hidden never gets one.
-    host.ctx.size = opening_size(&*host.app, &host.ctx).0;
+    host.wanted = opening_size(&*host.app, &host.ctx).0;
+    host.ctx.size = host.wanted;
     // Started before the roundtrip, so the theme warms while the compositor answers.
     if host.app.hidden() {
         host.icons_deferred = true;
@@ -308,6 +310,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         .unwrap_or(1)
         .max(1);
     host.ctx.icons.set_scale(host.output_scale);
+    crate::look::publish_icons(&host.ctx.icons);
     // Bound after the roundtrip above, so the first `Event::Heads` follows `App::start` and the
     // program's windows know their scale.
     let wants_outputs = host.app.output_management();

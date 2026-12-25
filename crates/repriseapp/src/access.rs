@@ -253,7 +253,7 @@ impl Host {
             }
             match box_owner {
                 Some(owner) => Host::access_file_box(&mut **app, owner, &mut tree, ctx),
-                None => app.access(id, &mut tree, ctx),
+                None => crate::access_window(&mut **app, id, &mut tree, ctx),
             }
             if let Some(menu) = menu {
                 let node = menu.access(&mut tree, reprisekit::access::ROOT);
