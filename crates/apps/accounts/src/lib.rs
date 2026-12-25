@@ -217,19 +217,15 @@ impl AccountsApp {
         rx
     }
 
-    /// `wait` comes first. Only the first of a run of unanswered reads warns.
+    /// `wait` comes first.
     fn read_remote(&mut self, wait: Duration) {
         if self.remote.reading.is_some() {
             return;
         }
         let src = self.sources.clone();
-        let failed = match &self.remote.found {
-            Some(f) if f.silent() => log::Level::Debug,
-            _ => log::Level::Warn,
-        };
         self.remote.reading = Some(self.spawn(move || {
             std::thread::sleep(wait);
-            remote::read(&src, failed)
+            remote::read(&src)
         }));
     }
 

@@ -413,7 +413,7 @@ fn log_on(manager: fn() -> login::Manager, has_group: fn() -> bool, config: &str
     let path = dir.join("login.toml");
     std::fs::write(&path, config).expect("write");
     let src = Sources { manager, has_group, config: path, ..running(dir.join("none.sock")) };
-    read(&src, log::Level::Debug).log_on
+    read(&src).log_on
 }
 
 #[test]

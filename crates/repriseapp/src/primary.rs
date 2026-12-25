@@ -24,18 +24,15 @@ pub(crate) struct Primary {
     device: Option<PrimarySelectionDevice>,
     source: Option<PrimarySelectionSource>,
     text: Arc<[u8]>,
-    warned: bool,
 }
 
 impl Primary {
     pub(crate) fn bind(globals: &GlobalList, qh: &QueueHandle<Host>) -> Primary {
-        Primary {
-            manager: PrimarySelectionManagerState::bind(globals, qh).ok(),
-            device: None,
-            source: None,
-            text: Arc::default(),
-            warned: false,
+        let manager = PrimarySelectionManagerState::bind(globals, qh).ok();
+        if manager.is_none() {
+            log::info!("primary selection: not offered by the compositor");
         }
+        Primary { manager, device: None, source: None, text: Arc::default() }
     }
 
     pub(crate) fn attach(&mut self, qh: &QueueHandle<Host>, seat: &WlSeat) {
@@ -46,18 +43,7 @@ impl Primary {
         }
     }
 
-    fn missing(&mut self) -> bool {
-        let missing = self.manager.is_none() || self.device.is_none();
-        if missing && !std::mem::replace(&mut self.warned, true) {
-            log::info!("primary selection: not offered by the compositor");
-        }
-        missing
-    }
-
     pub(crate) fn copy(&mut self, qh: &QueueHandle<Host>, text: String, serial: u32) {
-        if self.missing() {
-            return;
-        }
         let (Some(manager), Some(device)) = (&self.manager, &self.device) else {
             return;
         };
@@ -68,9 +54,6 @@ impl Primary {
     }
 
     pub(crate) fn receive(&mut self) -> Option<ReadPipe> {
-        if self.missing() {
-            return None;
-        }
         let offer = self.device.as_ref()?.data().selection_offer()?;
         let mime =
             MIMES.iter().find(|m| offer.with_mime_types(|types| types.iter().any(|t| t == *m)))?;

@@ -36,7 +36,6 @@ struct OutputGamma {
     /// Apply even if `applied` matches: the output came back on, or a client let go.
     dirty: bool,
     /// Logged already.
-    told_tint: bool,
     told_refused: bool,
     profile: Option<PathBuf>,
     curves: Option<reprisefs::icc::Vcgt>,
@@ -59,7 +58,6 @@ pub struct NightLight {
     warm_until: Option<i64>,
     next_start: Option<i64>,
     zone: Zone,
-    told_no_place: bool,
     outputs: Vec<OutputGamma>,
     pub control: GammaControlState,
     /// Armed while [`ticks`] holds.
@@ -75,7 +73,6 @@ impl NightLight {
             warm_until: None,
             next_start: None,
             zone: Zone::default(),
-            told_no_place: false,
             outputs: Vec::new(),
             timer: None,
             control: GammaControlState::new::<State, _>(
@@ -138,7 +135,8 @@ fn arm(state: &mut State) {
 /// The time zone last looked up and its city's place.
 #[derive(Default)]
 pub struct Zone {
-    name: Option<String>,
+    /// None before the first look.
+    name: Option<Option<String>>,
     place: Option<(f64, f64)>,
 }
 
@@ -148,43 +146,33 @@ impl Zone {
             return location;
         }
         let zone = crate::tzcity::system_zone();
-        if zone != self.name {
+        if self.name.as_ref() != Some(&zone) {
             self.place = zone.as_deref().and_then(crate::tzcity::coordinates);
             match (&zone, self.place) {
                 (Some(z), Some((lat, lon))) => {
                     log::info!("sunset and sunrise for {z} ({lat:.2}, {lon:.2})")
                 }
-                (z, _) => log::info!("no coordinates for time zone {z:?}"),
+                (z, _) => log::warn!(
+                    "night light: no coordinates for time zone {z:?}; set [night_light] latitude \
+                     and longitude. Using the from and to times meanwhile."
+                ),
             }
-            self.name = zone;
+            self.name = Some(zone);
         }
         self.place
     }
 }
 
-/// Sunset without a place falls back to the fixed times; `told`: the log has said so.
-pub fn plan_of(cfg: &NightLightConfig, zone: &mut Zone, told: &mut bool) -> Plan {
+/// Sunset without a place falls back to the fixed times.
+pub fn plan_of(cfg: &NightLightConfig, zone: &mut Zone) -> Plan {
     let fixed = Plan::Fixed { from: cfg.from, to: cfg.to };
     if cfg.schedule == NightSchedule::Fixed {
         return fixed;
     }
     match zone.place(cfg.location) {
         Some((lat, lon)) => Plan::Sun { lat, lon },
-        None => {
-            if !*told {
-                log::warn!(
-                    "night light: no place to work out sunset for; set [night_light] latitude \
-                     and longitude. Using the from and to times meanwhile."
-                );
-                *told = true;
-            }
-            fixed
-        }
+        None => fixed,
     }
-}
-
-fn plan(nl: &mut NightLight) -> Plan {
-    plan_of(&nl.cfg, &mut nl.zone, &mut nl.told_no_place)
 }
 
 /// Also takes a changed `[night_light]` section in.
@@ -204,7 +192,7 @@ pub fn update(state: &mut State) {
         nl.paused_until = None;
     }
     if nl.cfg.enabled {
-        let plan = plan(nl);
+        let plan = plan_of(&nl.cfg, &mut nl.zone);
         let nights = schedule::nights(plan, now, &Local);
         let level = if nl.paused_until.is_some() { 0.0 } else { schedule::level(now, &nights) };
         let k = schedule::kelvin(level, nl.cfg.temperature);
@@ -258,7 +246,6 @@ fn apply_now(state: &mut State, output: &Output) {
                 output: output.clone(),
                 applied: None,
                 dirty: true,
-                told_tint: false,
                 told_refused: false,
                 profile: None,
                 curves: None,
@@ -275,7 +262,6 @@ fn apply_now(state: &mut State, output: &Output) {
     if moved {
         o.profile = wanted.clone();
         (o.curves, o.stamp, o.reading) = (None, None, false);
-        o.told_tint = false;
         o.dirty = true;
     }
     if let Some(path) = wanted.filter(|_| moved || std::mem::take(&mut o.recheck)) {
@@ -307,21 +293,18 @@ fn apply_now(state: &mut State, output: &Output) {
             took
         }
         None => {
-            let o = &mut state.night.outputs[i];
-            if (kelvin.is_some() || o.curves.is_some()) && !o.told_tint {
-                o.told_tint = true;
-                if o.curves.is_some() {
-                    log::warn!(
-                        "{} has no gamma table; its colour profile's calibration is left out",
-                        output.name()
-                    );
-                }
-                if kelvin.is_some() {
-                    log::info!(
-                        "night light: {} has no gamma table; tinting its frames instead",
-                        output.name()
-                    );
-                }
+            let o = &state.night.outputs[i];
+            if o.applied.is_none() && o.curves.is_some() {
+                log::warn!(
+                    "{} has no gamma table; its colour profile's calibration is left out",
+                    output.name()
+                );
+            }
+            if o.applied.is_none() && kelvin.is_some() {
+                log::info!(
+                    "night light: {} has no gamma table; tinting its frames instead",
+                    output.name()
+                );
             }
             let gains = kelvin.map(|k| color::whitepoint(k).map(|g| g as f32));
             if tint::set(output, gains) {
@@ -443,7 +426,7 @@ pub fn pause(state: &mut State, pause: Pause) {
         log::info!("night light: not enabled; nothing to pause");
         return;
     }
-    let plan = plan(nl);
+    let plan = plan_of(&nl.cfg, &mut nl.zone);
     let until = pause_end(pause, now, &schedule::nights(plan, now, &Local), &Local);
     nl.paused_until = Some(until);
     log::info!("night light: paused until {}", crate::taskbar::time_text(until));

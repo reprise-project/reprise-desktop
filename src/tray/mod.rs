@@ -499,8 +499,6 @@ pub struct Tray {
     /// method opens its menu there ([`pointer::no_activate`]).
     activated: Option<Clicked>,
     pub submenus: Submenus,
-    /// The D-Bus thread is gone and the log said so once.
-    pub gone: bool,
     held: Option<drag::Held>,
     /// Wheel motion short of a whole notch: (cell index, horizontal axis, carry).
     wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
@@ -522,12 +520,8 @@ impl Tray {
     }
 
     fn send(&mut self, cmd: TrayCommand) {
-        if self.gone {
-            return;
-        }
         if self.commands.try_send(cmd).is_err() {
-            log::warn!("tray: D-Bus thread is gone; dropping tray commands");
-            self.gone = true;
+            log::debug!("tray: D-Bus thread is gone; dropping a command");
         }
     }
 
@@ -824,7 +818,6 @@ fn install(
         pending_menu: None,
         activated: None,
         submenus: Submenus::default(),
-        gone: false,
         held: None,
         wheel: None,
         icon_cache: HashMap::new(),
@@ -1004,13 +997,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             false
         }
         TrayEvent::Unavailable(reason) => {
-            if let Some(tray) = state.tray.as_mut()
-                && !tray.gone
-            {
-                log::warn!("tray unavailable: {reason}");
-                // The thread stops after this, so commands go nowhere.
-                tray.gone = true;
-            }
+            log::warn!("tray unavailable: {reason}");
             false
         }
         TrayEvent::Notify(n) => {

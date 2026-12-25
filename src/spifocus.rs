@@ -111,14 +111,14 @@ fn listen(tx: channel::Sender<Heard>) -> Option<Listener> {
     let (stop, stopped) = async_channel::bounded::<()>(1);
     let run = move || {
         let work = async {
-            let mut failed = 0u32;
+            let mut failed = false;
             loop {
                 match connect_and_follow(&tx).await {
-                    Ok(()) => failed = 0,
+                    Ok(()) => failed = false,
                     Err(e) => {
-                        let level = retry_level(failed);
+                        let level = if failed { log::Level::Debug } else { log::Level::Info };
                         log::log!(level, "magnifier: AT-SPI focus: {e}; trying again");
-                        failed = failed.saturating_add(1);
+                        failed = true;
                     }
                 }
                 async_io::Timer::after(RETRY).await;
@@ -135,14 +135,6 @@ fn listen(tx: channel::Sender<Heard>) -> Option<Listener> {
             log::warn!("magnifier: AT-SPI focus: no thread: {e}");
             None
         }
-    }
-}
-
-/// Only the first of `failed` failures in a row is told.
-fn retry_level(failed: u32) -> log::Level {
-    match failed {
-        0 => log::Level::Info,
-        _ => log::Level::Debug,
     }
 }
 
@@ -392,14 +384,6 @@ mod tests {
         let t2 = t0 + GAP * 5;
         assert_eq!(l.done(":1.5", None, t2), None, "nothing waits");
         assert_eq!(l.heard(":1.5", "/d".into(), t2), read(":1.5", "/d", Some(WHO), t2, t2));
-    }
-
-    #[test]
-    fn only_the_first_of_a_run_of_failed_connects_logs_at_info() {
-        use super::retry_level;
-        assert_eq!(retry_level(0), log::Level::Info);
-        assert_eq!(retry_level(1), log::Level::Debug);
-        assert_eq!(retry_level(u32::MAX), log::Level::Debug);
     }
 
     #[test]

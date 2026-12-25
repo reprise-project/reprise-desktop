@@ -399,18 +399,10 @@ impl Helper {
     const INSTALLED: Helper = Helper { program: None, budget: MAX_BYTES };
 
     fn decoded(&self, path: &Path, format: Format, wanted: Wanted) -> Result<Decoded, NoPicture> {
-        let name = match format {
-            Format::Jxl => "JPEG XL",
-            Format::Avif => "AVIF",
-            Format::Heic => "HEIC",
-            Format::Photo => "TIFF, WebP or GIF",
-        };
         self.picture(path, format, wanted).inspect_err(|no| {
-            let level = match (wanted.stop)() {
-                true => log::Level::Debug,
-                false => log::Level::Warn,
-            };
-            log::log!(level, "wallpaper {}: {name} not decoded: {}", path.display(), no.why());
+            if !(wanted.stop)() {
+                log::warn!("wallpaper {}: not decoded: {}", path.display(), no.why());
+            }
         })
     }
 
