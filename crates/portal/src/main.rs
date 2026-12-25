@@ -2021,52 +2021,6 @@ impl Session {
     }
 }
 
-fn probe_dmabuf(mut wl: Wayland) -> Result<(), String> {
-    let out = wl.outputs().into_iter().next().ok_or("no output")?;
-    let session = wl.open_session(&Target::Output(out.name.clone()), false)?;
-    let c = wl.constraints();
-    println!(
-        "session {}x{} shm {:?} dmabuf device {:?}",
-        c.width, c.height, c.shm_formats, c.dmabuf_device
-    );
-    for f in &c.dmabuf_formats {
-        let mods: Vec<String> = f.modifiers.iter().map(|m| format!("{m:#x}")).collect();
-        println!("dmabuf format {:#x} modifiers [{}]", f.fourcc, mods.join(", "));
-    }
-    let gbm = wl.open_gbm()?;
-    println!("gbm device {}", gbm.path.display());
-    let f = c
-        .dmabuf_formats
-        .iter()
-        .find(|f| wayland::shm_format_of_fourcc(f.fourcc).is_some())
-        .ok_or("no dmabuf format the portal streams")?;
-    let buf = wl.dmabuf_buffer(&gbm, c.width, c.height, f.fourcc, &f.modifiers)?;
-    println!(
-        "allocated {:#x} modifier {:#x}, {} plane(s), stride {}",
-        buf.fourcc,
-        buf.modifier,
-        buf.planes.len(),
-        buf.planes[0].stride
-    );
-    wl.capture(&session, &buf, std::time::Duration::from_secs(2))
-        .map_err(|e| format!("capture failed: {e:?}"))?;
-    let px = buf.read()?;
-    let mut distinct = std::collections::HashSet::new();
-    for p in px.as_chunks::<4>().0 {
-        distinct.insert(u32::from_ne_bytes(*p));
-        if distinct.len() > 64 {
-            break;
-        }
-    }
-    println!(
-        "captured {} bytes, {} distinct pixel values{}",
-        px.len(),
-        distinct.len(),
-        if distinct.len() > 64 { "+" } else { "" }
-    );
-    Ok(())
-}
-
 /// Serve every interface on a new session-bus connection; `BUS_NAME` is
 /// requested once `frontend` is known.
 async fn serve(
@@ -2222,34 +2176,6 @@ fn main() {
         appchoose::run_dialog();
         return;
     }
-    if std::env::args().any(|a| a == "--probe") {
-        match Wayland::connect() {
-            Ok(wl) => {
-                println!(
-                    "outputs: {}  toplevels: {}",
-                    wl.can_capture_outputs(),
-                    wl.can_capture_toplevels()
-                );
-                for o in wl.outputs() {
-                    println!(
-                        "output {:?} {:?} {}x{} at {},{}",
-                        o.name, o.description, o.width, o.height, o.x, o.y
-                    );
-                }
-                for t in wl.toplevels() {
-                    println!("toplevel {:?} {:?} {:?}", t.identifier, t.app_id, t.title);
-                }
-                if let Err(e) = probe_dmabuf(wl) {
-                    println!("dmabuf: {e}");
-                }
-            }
-            Err(e) => {
-                eprintln!("{e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     // Serve only a session whose compositor is Reprise, and only as long
     // as it runs (see `owner`). Refusing is no failure of the unit: it
     // exits cleanly without taking the bus name.
@@ -2394,7 +2320,6 @@ mod tests {
             number,
             label: label.into(),
             pixels: (1920, 1080),
-            description: "Unknown - Unknown - DP-1".into(),
             width: 1280,
             height: 720,
             ..at(name, 0, 0)

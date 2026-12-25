@@ -19,8 +19,8 @@
 //! hidden.
 
 use crate::wayland::{
-    Asked, CaptureBuffer, CaptureError, Constraints, CursorInfo, DmaBuffer, Gbm, Rect, ShmBuffer,
-    Target, Wayland, fourcc_of_shm_format, shm_format_of_fourcc,
+    Asked, CaptureError, Constraints, CursorInfo, DmaBuffer, Gbm, Rect, ShmBuffer, Target, Wayland,
+    fourcc_of_shm_format, shm_format_of_fourcc,
 };
 use memmap2::Mmap;
 use pipewire::spa;
@@ -38,6 +38,7 @@ use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_shm;
 use wayland_protocols::ext::image_copy_capture::v1::client::ext_image_copy_capture_frame_v1::FailureReason;
 
@@ -273,10 +274,10 @@ enum Buffer {
 }
 
 impl Buffer {
-    fn capture_buffer(&self) -> &dyn CaptureBuffer {
+    fn wl_buffer(&self) -> &WlBuffer {
         match self {
-            Buffer::Shm(b) => b,
-            Buffer::Dma(b) => b,
+            Buffer::Shm(b) => &b.buffer,
+            Buffer::Dma(b) => &b.buffer,
         }
     }
 
@@ -1151,7 +1152,7 @@ fn ask_again_whole(stream: &pipewire::stream::Stream, d: &mut Data) {
 fn ask(d: &mut Data, i: usize, buf: usize) {
     let size = (d.constraints.width, d.constraints.height);
     let stale = d.stale.of(buf, size);
-    let asked = d.wl.ask(&d.session, d.buffers[i].1.capture_buffer(), &stale);
+    let asked = d.wl.ask(&d.session, d.buffers[i].1.wl_buffer(), &stale);
     d.asked = Some((buf, asked));
     d.pace.asked = Some(Instant::now());
 }
