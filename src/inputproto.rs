@@ -242,7 +242,6 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
         match request {
             Request::ConnectEis { id, fd, kind, capture, devices } => {
                 let (kind, present) = match kind {
-                    WEnum::Value(Kind::Sender) => (crate::eis::Kind::Sender, false),
                     WEnum::Value(Kind::RemoteSession) => (crate::eis::Kind::Sender, true),
                     WEnum::Value(Kind::Receiver) => (crate::eis::Kind::Receiver, false),
                     _ => {
@@ -279,9 +278,7 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                 state.inputproto.shortcuts.create(sid, r, app_id);
             }
             Request::CreateKeys { id } => {
-                // From version 10 an app's keys come through create_app_keys.
-                let app = (resource.version() < 10).then(String::new);
-                let kid = state.keys_create(app);
+                let kid = state.keys_create(None);
                 data_init.init(id, KeysData(kid));
             }
             Request::CreateAppKeys { id, app_id } => {
