@@ -3,8 +3,9 @@
 //! program saves it elsewhere and keeps nothing pointing at it.
 
 use crate::archive::is_copy;
+use crate::ops::at::c_path;
 use reprisekit::tr;
-use std::ffi::{CStr, CString, OsString};
+use std::ffi::{CStr, OsString};
 use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -26,7 +27,7 @@ const HOLDER_ENTRY: &CStr = c"user.reprise.archive-holder-entry";
 /// folder inside another) is noted as the holder alone; the origin is the outer archive it came
 /// from, with no entry, or nothing when that is not known.
 pub fn set_origin(copy: &Path, archive: &Path, entry: &Path) -> io::Result<()> {
-    let dir = cstring(copy.parent().ok_or_else(|| io::Error::other("no folder"))?)?;
+    let dir = c_path(copy.parent().ok_or_else(|| io::Error::other("no folder"))?)?;
     let set = |name, value: &Path| set_xattr(&dir, name, value.as_os_str().as_bytes());
     if !is_copy(archive) {
         set(ORIGIN, archive)?;
@@ -68,7 +69,7 @@ pub fn origin(path: &Path) -> Option<PathBuf> {
     if !is_copy(path) {
         return None;
     }
-    let archive = get_xattr(&cstring(path.parent()?).ok()?, ORIGIN)?;
+    let archive = get_xattr(&c_path(path.parent()?).ok()?, ORIGIN)?;
     archive.is_absolute().then_some(archive)
 }
 
@@ -84,7 +85,7 @@ pub fn holder(path: &Path) -> Option<(PathBuf, PathBuf)> {
     if !is_copy(path) {
         return None;
     }
-    match get_xattr(&cstring(path.parent()?).ok()?, HOLDER) {
+    match get_xattr(&c_path(path.parent()?).ok()?, HOLDER) {
         Some(holder) if is_copy(&holder) => Some((holder, entry(path, HOLDER_ENTRY)?)),
         _ => origin_entry(path),
     }
@@ -92,7 +93,7 @@ pub fn holder(path: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// The path inside an archive that the copy `path`'s folder notes as `name`.
 fn entry(path: &Path, name: &CStr) -> Option<PathBuf> {
-    let entry = get_xattr(&cstring(path.parent()?).ok()?, name)?;
+    let entry = get_xattr(&c_path(path.parent()?).ok()?, name)?;
     let plain = (entry.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
     (plain && entry.file_name().is_some() && entry.file_name() == path.file_name()).then_some(entry)
 }
@@ -202,8 +203,4 @@ fn holds(path: &Path, bytes: &[u8]) -> bool {
             _ => return false,
         }
     }
-}
-
-pub(crate) fn cstring(path: &Path) -> io::Result<CString> {
-    CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }

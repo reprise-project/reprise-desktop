@@ -119,7 +119,7 @@ pub fn sums_of(
     Ok(Some(Sums { sha256: hex(&sha.finalize()), md5: hex(&md5.finalize().0) }))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut s, b| {
         let _ = write!(s, "{b:02x}");

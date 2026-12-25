@@ -393,7 +393,7 @@ impl PopupMenu {
             return false;
         }
         self.scrolling = Some((level, arrow, now + SCROLL_REPEAT));
-        self.scroll_level(level, arrow_step(arrow))
+        self.scroll_level(level, arrow.step())
     }
 
     /// Scrolls `level` `rows` rows, closing what it had open; `true` when it moved.
@@ -431,7 +431,7 @@ impl PopupMenu {
         if let Some((level, arrow, at)) = self.scrolling
             && at <= now
         {
-            scrolled = level < self.levels.len() && self.scroll_level(level, arrow_step(arrow));
+            scrolled = level < self.levels.len() && self.scroll_level(level, arrow.step());
             self.scrolling = scrolled.then_some((level, arrow, now + SCROLL_REPEAT));
         }
         scrolled | self.settle_pending(now)
@@ -639,13 +639,6 @@ pub fn cascade_leads(
     at: usize,
 ) -> impl Iterator<Item = (usize, usize)> + '_ {
     (leads.iter().take(at).enumerate()).filter_map(|(i, lead)| lead.map(|row| (i, row)))
-}
-
-fn arrow_step(arrow: ScrollArrow) -> i32 {
-    match arrow {
-        ScrollArrow::Up => -1,
-        ScrollArrow::Down => 1,
-    }
 }
 
 impl Chain for PopupMenu {

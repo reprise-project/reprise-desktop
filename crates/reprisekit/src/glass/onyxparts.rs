@@ -81,16 +81,11 @@ const PANE_TEXT: PaneText = PaneText {
 /// Secondary text under a link or in a list.
 const DETAIL: Color = Color::rgb(0x8B, 0x8B, 0x8B);
 
-fn shaded(c: Color, k: f64) -> Color {
-    let f = |v: u8| (f64::from(v) * (1.0 - k)).round() as u8;
-    Color::rgb(f(c.r), f(c.g), f(c.b))
-}
-
 pub fn page_inks(mode: Mode) -> PageInks {
     let glass = super::page::inks(mode);
     let (pane, detail) = match mode {
         Mode::Light => (PANE, DETAIL),
-        Mode::Dark => (PANE.map(|c| shaded(c, DARK_PANE_SHADE)), dark::remap_color(DETAIL)),
+        Mode::Dark => (PANE.map(|c| c.shaded(DARK_PANE_SHADE)), dark::remap_color(DETAIL)),
     };
     PageInks { detail, task: TASK, pane, pane_text: Some(PANE_TEXT), ..glass }
 }

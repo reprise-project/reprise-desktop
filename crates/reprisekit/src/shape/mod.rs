@@ -90,6 +90,14 @@ pub fn centre(v: i32, d: i32) -> f64 {
     (f64::from(v) + 0.5) / f64::from(d) - 0.5
 }
 
+pub fn segment_distance((x, y): (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx * dx + dy * dy;
+    let t =
+        if len == 0.0 { 0.0 } else { (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0) };
+    (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
+}
+
 /// From a `w` x `h` rect at the origin, corners rounded over `r`; negative inside.
 pub fn rounded_distance(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);

@@ -381,6 +381,16 @@ pub enum ScrollArrow {
     Down,
 }
 
+impl ScrollArrow {
+    /// In rows, down is positive.
+    pub fn step(self) -> i32 {
+        match self {
+            ScrollArrow::Up => -1,
+            ScrollArrow::Down => 1,
+        }
+    }
+}
+
 /// See [`MenuLayout::drop_at`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowDrop {

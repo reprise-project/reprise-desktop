@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use crate::art::glyph::Glyph;
 use crate::raster::Canvas;
-use crate::shape::{Px, centre, draw, scale};
+use crate::shape::{Px, centre, draw, scale, segment_distance};
 
 #[derive(Clone, Debug)]
 pub enum Piece {
@@ -74,7 +74,7 @@ fn piece_dist(p: &Piece, x: f64, y: f64) -> f64 {
             let mut inside = false;
             for (i, &a) in pts.iter().enumerate() {
                 let b = pts[(i + 1) % pts.len()];
-                near = near.min(segment(x, y, a, b));
+                near = near.min(segment_distance((x, y), a, b));
                 if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0) {
                     inside = !inside;
                 }
@@ -82,19 +82,13 @@ fn piece_dist(p: &Piece, x: f64, y: f64) -> f64 {
             if inside { -near } else { near }
         }
         Piece::Line(ref pts, w) => {
-            pts.windows(2).map(|s| segment(x, y, s[0], s[1])).fold(f64::INFINITY, f64::min)
+            pts.windows(2)
+                .map(|s| segment_distance((x, y), s[0], s[1]))
+                .fold(f64::INFINITY, f64::min)
                 - w / 2.0
         }
         Piece::Ring(cx, cy, r, w) => ((x - cx).hypot(y - cy) - r).abs() - w / 2.0,
     }
-}
-
-fn segment(x: f64, y: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = dx * dx + dy * dy;
-    let t =
-        if len == 0.0 { 0.0 } else { (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0) };
-    (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
 }
 
 /// The Square frame's ? hook in its 10x10 box.

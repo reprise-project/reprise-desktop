@@ -193,14 +193,6 @@ fn disjoint(
     out
 }
 
-/// From output pixels to texels of `d` output pixels, rounded out.
-fn shrunk(r: Rectangle<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
-    let (x0, y0) = (r.loc.x.div_euclid(d), r.loc.y.div_euclid(d));
-    let x1 = (r.loc.x + r.size.w + d - 1).div_euclid(d);
-    let y1 = (r.loc.y + r.size.h + d - 1).div_euclid(d);
-    Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
-}
-
 /// In texels (a MiB): a smaller whole backdrop holds no strip.
 const STRIP_FROM: i64 = 256 * 1024;
 
@@ -488,7 +480,8 @@ impl GlassCtx {
             let needed: Vec<_> = reads.iter().flat_map(|r| r.needed.clone()).collect();
             // Only what the glass reads is drawn: what changes elsewhere (the water under Rain each
             // frame) waits until glass moves over it.
-            let cuts = disjoint(reads.iter().flat_map(|r| &r.feeds).map(|&f| shrunk(f, d)));
+            let cuts =
+                disjoint(reads.iter().flat_map(|r| &r.feeds).map(|&f| reprisefx::shrink(f, d)));
             let walked = match cuts.is_empty() {
                 true => Vec::new(),
                 false => scene.backdrop_elements(renderer, &view),
@@ -518,7 +511,9 @@ impl GlassCtx {
                 }));
             } else {
                 let feeds = reads.iter().filter_map(|r| r.feed);
-                for (i, cut) in pieces(feeds.map(|f| shrunk(f, d))).into_iter().enumerate() {
+                for (i, cut) in
+                    pieces(feeds.map(|f| reprisefx::shrink(f, d))).into_iter().enumerate()
+                {
                     // The tracker keeps one state per id, so an element in a later piece is
                     // namespaced by it.
                     let cut_out = walked
@@ -806,7 +801,7 @@ impl GlassCtx {
         for n in own {
             let (glass, anchor, reads) = (n.glass.clone(), n.anchor, &n.reads);
             let held = n.held.map_or(whole, |r| {
-                let r = shrunk(r, f);
+                let r = reprisefx::shrink(r, f);
                 let r = Rectangle::new(r.loc.upscale(f), r.size.upscale(f));
                 r.intersection(whole).unwrap_or(r)
             });
@@ -848,7 +843,7 @@ impl GlassCtx {
             (b.place, b.moved) = (n.place, moved);
             // Glass moved at the same size keeps its textures: the tracker sees every element move.
             b.backdrop.area = holds;
-            let cut = shrunk(held, d);
+            let cut = reprisefx::shrink(held, d);
             let view = View::new(area, scale / f64::from(d));
             self.drawing_beneath.set(Some(d));
             let below = scene.elements_below(renderer, anchor, &view);

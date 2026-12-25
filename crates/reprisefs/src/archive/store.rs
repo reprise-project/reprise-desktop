@@ -4,9 +4,10 @@
 //! program is told of it, and one that keeps to that asks where to save instead. The whole session
 //! needs the runtime folder, so half of it stays free ([`room`]).
 
-use crate::archivecopy::{cstring, get_xattr, set_xattr};
+use crate::archivecopy::{get_xattr, set_xattr};
 use crate::extract::Limits;
 use crate::flock::Locked;
+use crate::ops::at::c_path;
 use crate::places::mount_by_id;
 use reprisekit::tr;
 use std::ffi::CStr;
@@ -64,7 +65,7 @@ impl Store {
             return Ok(());
         };
         let mount = mount.as_deref().unwrap_or(NO_MOUNT);
-        set_xattr(&cstring(dir)?, LOCKABLE, mount)
+        set_xattr(&c_path(dir)?, LOCKABLE, mount)
     }
 }
 
@@ -110,7 +111,7 @@ pub(crate) fn sealed_source(file: &File) -> bool {
 }
 
 fn noted(dir: &Path) -> Option<Vec<u8>> {
-    let note = get_xattr(&cstring(dir).ok()?, LOCKABLE)?;
+    let note = get_xattr(&c_path(dir).ok()?, LOCKABLE)?;
     Some(note.into_os_string().into_vec())
 }
 

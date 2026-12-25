@@ -390,7 +390,7 @@ impl State {
         let Some((depth, arrow)) = on else {
             return;
         };
-        if !self.scroll_menu(depth, arrow_step(arrow)) {
+        if !self.scroll_menu(depth, arrow.step()) {
             return;
         }
         self.menu_scroll_timer =
@@ -398,7 +398,7 @@ impl State {
                 let p = state.pointer_location();
                 let still = state.menu_scrolling == Some((depth, arrow))
                     && state.menu_arrow_at(depth, p.x, p.y) == Some(arrow);
-                if still && state.scroll_menu(depth, arrow_step(arrow)) {
+                if still && state.scroll_menu(depth, arrow.step()) {
                     return TimeoutAction::ToDuration(SCROLL_REPEAT);
                 }
                 state.menu_scrolling = None;
@@ -425,12 +425,5 @@ impl State {
     pub fn menu_row_at(&self, depth: usize, x: f64, y: f64) -> Option<usize> {
         let m = self.menus.get(depth)?;
         m.layout.hit(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
-    }
-}
-
-fn arrow_step(arrow: ScrollArrow) -> i32 {
-    match arrow {
-        ScrollArrow::Up => -1,
-        ScrollArrow::Down => 1,
     }
 }

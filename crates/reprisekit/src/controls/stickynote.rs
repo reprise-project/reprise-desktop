@@ -58,7 +58,7 @@ impl Colour {
 
     /// The line around the note, so two overlapping notes of one colour stay apart.
     pub fn edge(self) -> Color {
-        shade(self.strip(), EDGE_SHADE)
+        self.strip().shaded(EDGE_SHADE)
     }
 }
 
@@ -176,11 +176,6 @@ pub fn scheme(cs: &ColorScheme, colour: Colour) -> ColorScheme {
     ColorScheme { window: colour.body(), window_text: INK, button_text: INK, ..cs.clone() }
 }
 
-fn shade(c: Color, k: f64) -> Color {
-    let f = |v: u8| (f64::from(v) * (1.0 - k)).round() as u8;
-    Color::rgb(f(c.r), f(c.g), f(c.b))
-}
-
 /// The edit is the host's to draw over `lay.text`, which stays clear of the edge.
 pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
     let lay = layout(r, p.text);
@@ -196,7 +191,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
             _ => 0.0,
         };
         if k > 0.0 {
-            c.fill_rect(b, shade(colour.strip(), k));
+            c.fill_rect(b, colour.strip().shaded(k));
         }
         let cs = c.scale();
         let img =
@@ -355,8 +350,8 @@ mod tests {
         let held = at(Strip { hot: Some(Part::New), held: Some(Part::New) });
         assert_eq!(plain, Colour::Yellow.strip().argb());
         assert!(plain != hot && hot != held && held != plain, "three states");
-        assert_eq!(hot, shade(Colour::Yellow.strip(), HOT_SHADE).argb());
-        assert_eq!(held, shade(Colour::Yellow.strip(), HELD_SHADE).argb());
+        assert_eq!(hot, Colour::Yellow.strip().shaded(HOT_SHADE).argb());
+        assert_eq!(held, Colour::Yellow.strip().shaded(HELD_SHADE).argb());
     }
 
     #[test]

@@ -76,6 +76,13 @@ pub fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// [`shell_quote`] for a word that may not be UTF-8.
+pub(crate) fn shell_quoted(word: &OsStr) -> OsString {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let parts: Vec<&[u8]> = word.as_bytes().split(|&b| b == b'\'').collect();
+    OsString::from_vec([&b"'"[..], &parts.join(&b"'\\''"[..]), b"'"].concat())
+}
+
 /// Copy as Path's text: the paths joined by spaces, so a paste never ends a line. A path a shell
 /// would split or expand goes in single quotes ([`shell_quote`]), which also keep `!` from history
 /// expansion. One holding a control character or a backslash goes in `$'...'` with it escaped:

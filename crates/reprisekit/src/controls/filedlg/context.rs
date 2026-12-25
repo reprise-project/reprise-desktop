@@ -7,7 +7,7 @@ use super::{Event, FileDlg, Focus, FolderId, Hit, views_items};
 use crate::controls::form;
 use crate::controls::menu::{
     ContextBitmaps, KeyAct, KeyStops, MenuItem, MenuKey, MenuLayout, MenuStyle, enter_row, key_act,
-    place_submenu, step_selection,
+    place_submenu, row_has_submenu, step_selection,
 };
 use crate::controls::shellview::{self, Mode};
 use crate::raster::Rect;
@@ -91,10 +91,6 @@ pub(super) struct Level {
     pub(super) layout: MenuLayout,
     pub(super) items: Vec<MenuItem>,
     pub(super) hot: Option<usize>,
-}
-
-fn opens_sub(items: &[MenuItem], row: usize) -> bool {
-    matches!(items.get(row), Some(MenuItem::Entry { submenu: true, enabled: true, .. }))
 }
 
 fn label(key: &str) -> String {
@@ -334,7 +330,7 @@ impl FileDlg {
         let mut next = c.clone();
         next.hot[level] = row;
         if level == 0 {
-            let opens = row.filter(|&r| opens_sub(&root, r));
+            let opens = row.filter(|&r| row_has_submenu(&root, r));
             if next.sub != opens {
                 next.sub = opens;
                 next.hot[1] = None;
@@ -374,7 +370,7 @@ impl FileDlg {
                 set(self, &|c| c.hot[depth] = hot)
             }
             form::Key::Right if depth == 0 => match c.hot[0] {
-                Some(r) if opens_sub(items, r) => self.context_pick(0, r, false),
+                Some(r) if row_has_submenu(items, r) => self.context_pick(0, r, false),
                 _ => Event::None,
             },
             form::Key::Left | form::Key::Escape if depth == 1 => set(self, &|c| {
@@ -429,7 +425,7 @@ impl FileDlg {
             }
             return self.run_cmd(cmd, shift);
         }
-        if level != 0 || !opens_sub(items, row) {
+        if level != 0 || !row_has_submenu(items, row) {
             return Event::None;
         }
         let mut next = c;

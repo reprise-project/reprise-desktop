@@ -83,8 +83,8 @@ pub fn png_to_canvas_resampled(
     Ok(out)
 }
 
-/// Per pass: column step and offset, row step and offset.
-const ADAM7: [(u32, u32, u32, u32); 7] = [
+/// Per pass, in the order its rows are stored: column step and offset, row step and offset.
+pub const ADAM7: [(u32, u32, u32, u32); 7] = [
     (8, 0, 8, 0),
     (8, 4, 8, 0),
     (4, 0, 8, 4),

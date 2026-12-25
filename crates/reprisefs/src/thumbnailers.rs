@@ -624,7 +624,7 @@ one() {{
                 script.push(format!("\none {i}"));
                 for word in self.jail.confine(run, &[], input, None)? {
                     script.push(" ");
-                    script.push(quoted(&word));
+                    script.push(crate::ops::shell_quoted(&word));
                 }
             }
             script.push("\n} &");
@@ -737,20 +737,6 @@ fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, Waited>
         });
     }
     Ok(cmd)
-}
-
-/// For `sh`, in single quotes.
-fn quoted(word: &std::ffi::OsStr) -> OsString {
-    use std::os::unix::ffi::OsStringExt;
-    let mut out = vec![b'\''];
-    for &b in word.as_bytes() {
-        match b {
-            b'\'' => out.extend(b"'\\''"),
-            b => out.push(b),
-        }
-    }
-    out.push(b'\'');
-    OsString::from_vec(out)
 }
 
 /// The shell's exit status of a run something killed: the memory cap, for one.

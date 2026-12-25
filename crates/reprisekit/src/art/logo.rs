@@ -4,6 +4,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use crate::raster::{Canvas, Rect};
+use crate::shape::segment_distance;
 use crate::theme::Color;
 
 const SIZES: [usize; 4] = [16, 24, 32, 48];
@@ -131,20 +132,12 @@ const RIBBONS: [Ribbon; 4] = [
     },
 ];
 
-fn to_segment((x, y): (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = dx * dx + dy * dy;
-    let t =
-        if len == 0.0 { 0.0 } else { (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0) };
-    (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
-}
-
 impl Ribbon {
     fn inks(&self, p: (f64, f64)) -> bool {
         let h = self.w / 2.0;
         let cy = self.top_y + self.bowl_r;
         let low = cy + self.bowl_r;
-        let leg = to_segment(p, (self.fold_x, low), (self.leg_end_x, self.base_y));
+        let leg = segment_distance(p, (self.fold_x, low), (self.leg_end_x, self.base_y));
         if leg <= h {
             return true;
         }
@@ -156,9 +149,9 @@ impl Ribbon {
         } else {
             f64::INFINITY
         };
-        let stem = to_segment(p, (self.stem_x, self.base_y), (self.stem_x, self.top_y));
-        let bar = to_segment(p, (self.stem_x, self.top_y), (self.bowl_x, self.top_y));
-        let foot = to_segment(p, (self.bowl_x, low), (self.fold_x, low));
+        let stem = segment_distance(p, (self.stem_x, self.base_y), (self.stem_x, self.top_y));
+        let bar = segment_distance(p, (self.stem_x, self.top_y), (self.bowl_x, self.top_y));
+        let foot = segment_distance(p, (self.bowl_x, low), (self.fold_x, low));
         bowl.min(stem).min(bar).min(foot) <= h
     }
 }
