@@ -843,7 +843,7 @@ mod tests {
         const ENDED: u32 = 2;
         const CONSOLE_UNLOCKED: u32 = 1;
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             let timeout = Some(Duration::from_secs(5));
             theirs.set_read_timeout(timeout).unwrap();
             let mut lock = None;
@@ -1019,7 +1019,7 @@ mod tests {
 
     impl Desk {
         async fn on(bus: crate::lockmode::tests::Bus, ask: Ask, table: &[(&str, &str)]) -> Desk {
-            Desk::at(14, bus, ask, table).await
+            Desk::at(15, bus, ask, table).await
         }
 
         /// As [`Desk::on`], with the compositor's `reprise_input_v1` at `version`.
@@ -1726,7 +1726,7 @@ mod tests {
     fn a_granted_pointer_moves_clicks_and_scrolls_through_notify() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let desk = Desk::at(14, bus, allowed, &[]).await;
+            let desk = Desk::at(15, bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
             let s =
                 ObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_99/s1").unwrap();

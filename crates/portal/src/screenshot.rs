@@ -964,7 +964,7 @@ mod tests {
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         // Names no focused window; returns the requests that came before that ask.
         let compositor = std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             let mut before = Vec::new();
             loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();

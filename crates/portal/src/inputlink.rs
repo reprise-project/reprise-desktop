@@ -462,7 +462,7 @@ impl Link {
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
         let input: RepriseInputV1 =
-            globals.bind(&qh, 14..=18, ()).map_err(|e| format!("reprise_input_v1 v14: {e}"))?;
+            globals.bind(&qh, 15..=18, ()).map_err(|e| format!("reprise_input_v1 v15: {e}"))?;
         let lock_clients = input.version() >= 16;
         let tells_stops = input.version() >= 17;
         let prompts = input.version() >= 18;
@@ -555,8 +555,7 @@ impl Link {
         Ok(link)
     }
 
-    /// The Flatpak app ids of the sandboxed clients with a window, or None when the connection is
-    /// lost.
+    /// The Flatpak app ids of the sandboxed clients with a window, None before the first list.
     pub fn sandboxed(&self) -> Option<BTreeSet<String>> {
         self.shared.lock().unwrap().sandboxed.clone()
     }
@@ -1728,16 +1727,16 @@ pub(crate) mod tests {
     fn a_compositor_too_old_for_the_portal_gets_no_link() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let _compositor = std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 1, 13);
+            fake_compositor(&mut theirs, 1, 14);
             answer_syncs(&mut theirs);
         });
         let refused = Link::start_on(Connection::from_socket(ours).unwrap(), false).map(drop);
-        assert!(matches!(&refused, Err(e) if e.contains("reprise_input_v1 v14")), "{refused:?}");
+        assert!(matches!(&refused, Err(e) if e.contains("reprise_input_v1 v15")), "{refused:?}");
     }
 
     #[test]
     fn the_link_keeps_no_more_shortcuts_objects_than_the_compositor_takes() {
-        let (link, _hang_up, _fake) = start_with_fake(14);
+        let (link, _hang_up, _fake) = start_with_fake(15);
         let mut held: Vec<ShortcutsHandle> = (0..MAX_SHORTCUTS)
             .map(|i| {
                 link.create_shortcuts("org.example.App")
@@ -1757,7 +1756,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_link_keeps_no_more_capture_objects_than_the_compositor_takes() {
-        let (link, _hang_up, _fake) = start_with_fake(14);
+        let (link, _hang_up, _fake) = start_with_fake(15);
         let mut held: Vec<CaptureHandle> = (0..MAX_CAPTURES)
             .map(|i| link.create_capture().unwrap_or_else(|| panic!("capture {i} is made")))
             .collect();
@@ -1770,7 +1769,7 @@ pub(crate) mod tests {
     fn a_shortcuts_object_reports_its_events_and_dies_with_its_handle() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (shortcuts, app_id) = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -1820,7 +1819,7 @@ pub(crate) mod tests {
     fn a_pick_hears_the_colour_and_dies_with_its_handle() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let pick = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -1847,7 +1846,7 @@ pub(crate) mod tests {
         window: &'static str,
     ) -> std::thread::JoinHandle<(String, bool)> {
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (mut app, mut objects, mut destroyed) = (String::new(), Vec::new(), Vec::new());
             while objects.len() < 2 {
@@ -1899,7 +1898,7 @@ pub(crate) mod tests {
         window: &'static str,
     ) -> std::thread::JoinHandle<bool> {
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             let query = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 13) {
@@ -1949,11 +1948,11 @@ pub(crate) mod tests {
         compositor.join().unwrap();
     }
 
-    /// A v14 compositor that answers no `export_x11_window`; tells of each one asked for.
+    /// A compositor that answers no `export_x11_window`; tells of each one asked for.
     pub(crate) fn never_exports(mut theirs: UnixStream) -> std::sync::mpsc::Receiver<()> {
         let (exporting, exported) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             while let Ok((object, opcode, _)) = request(&mut theirs) {
                 if (object, opcode) == (input, 14) {
                     let _ = exporting.send(());
@@ -1963,14 +1962,14 @@ pub(crate) mod tests {
         exported
     }
 
-    /// A v14 compositor that answers no `export_x11_window`; returns the windows asked for, up to
+    /// A compositor that answers no `export_x11_window`; returns the windows asked for, up to
     /// and including `last`.
     pub(crate) fn fake_x11_exports_until(
         mut theirs: UnixStream,
         last: u32,
     ) -> std::thread::JoinHandle<Vec<u32>> {
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut windows = Vec::new();
             while let Ok((object, opcode, body)) = request(&mut theirs) {
@@ -1986,14 +1985,14 @@ pub(crate) mod tests {
         })
     }
 
-    /// A v14 compositor that answers the first `export_x11_window` with `handle`; returns the
+    /// A compositor that answers the first `export_x11_window` with `handle`; returns the
     /// window and pid it carried and whether the export was destroyed.
     pub(crate) fn fake_x11_export(
         mut theirs: UnixStream,
         handle: &'static str,
     ) -> std::thread::JoinHandle<(u32, u32, bool)> {
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (export, window, pid) = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2100,7 +2099,7 @@ pub(crate) mod tests {
         const DESTROY: u32 = 2;
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
+            let input = fake_compositor(&mut theirs, 2, 15);
             theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let (mut keys, mut seen) = (None, Vec::new());
             loop {
@@ -2155,7 +2154,7 @@ pub(crate) mod tests {
             _ => None,
         };
         let app = || Owner::App("org.example.Remote".into());
-        let seen = named_requests(14, CREATE_APP_KEYS, at, |link| {
+        let seen = named_requests(15, CREATE_APP_KEYS, at, |link| {
             let (fd, _peer) = UnixStream::pair().unwrap();
             let _server_keys = link.create_keys(Owner::Server);
             let _eis = link.connect_sender(fd.into(), Device::Keyboard as u32, app());
@@ -2175,7 +2174,7 @@ pub(crate) mod tests {
         for (owner, sent) in [(Owner::Server, (0, 3)), (app, (9, Device::Keyboard as u32))] {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let compositor = std::thread::spawn(move || {
-                let input = fake_compositor(&mut theirs, 2, 14);
+                let input = fake_compositor(&mut theirs, 2, 15);
                 theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 loop {
                     let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2196,7 +2195,7 @@ pub(crate) mod tests {
         for devices in [Device::Pointer as u32, Device::Keyboard as u32 | Device::Pointer as u32] {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let compositor = std::thread::spawn(move || {
-                let input = fake_compositor(&mut theirs, 2, 14);
+                let input = fake_compositor(&mut theirs, 2, 15);
                 theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 loop {
                     let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2234,7 +2233,7 @@ pub(crate) mod tests {
         assert_eq!(set, 0, "SO_SNDBUF is set");
         let (drain, drain_rx) = channel::<()>();
         let compositor = std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 14);
+            fake_compositor(&mut theirs, 2, 15);
             drain_rx.recv().unwrap();
             theirs.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
             let mut received = 0;
@@ -2269,7 +2268,7 @@ pub(crate) mod tests {
         let (manager_tx, manager) = channel();
         let (heard, hear) = channel();
         std::thread::spawn(move || {
-            manager_tx.send(fake_compositor_with(&mut theirs, 2, 14, true).data_control).unwrap();
+            manager_tx.send(fake_compositor_with(&mut theirs, 2, 15, true).data_control).unwrap();
             while let Ok(r) = request(&mut theirs) {
                 let _ = heard.send(r);
             }
