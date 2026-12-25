@@ -317,6 +317,11 @@ fn only_another_person_s_account_receives_files() {
     for to in ["root", "nobody", "no-such-user-for-reprise"] {
         assert!(receiver(to, 1001).is_err(), "{to}");
     }
+    let id = std::process::Command::new("id").arg("-un").output().expect("id runs");
+    let me = String::from_utf8(id.stdout).unwrap();
+    let a = remote::account(me.trim_end()).unwrap().expect("this account");
+    assert!(receiver(&a.name, a.uid).is_err(), "the account's own files");
+    assert_eq!(receiver(&a.name, a.uid + 1), Ok((a.uid, a.gid)));
 }
 
 /// Driven from the folder itself: `/tmp` above a scratch folder is not root's alone.
