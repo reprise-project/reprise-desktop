@@ -319,10 +319,11 @@ impl Explorer {
         }
 
         if let Some(f) = crate::window::search_field(self, ctx)
-            && searchfield::hit(f, x, y)
+            && f.contains(x, y)
         {
             self.focus = Focus::Search;
-            (self.navrow.search).click(f, x, mods.shift, &ctx.text, px, 1);
+            let inner = searchfield::inner(f, 1);
+            self.navrow.search.click(inner, x, mods.shift, &ctx.text, px);
             return Reply::redraw();
         }
 
@@ -763,7 +764,7 @@ impl Explorer {
         if let Some(shape) = self.nav_row_shape(x, y, ctx) {
             return shape;
         }
-        if crate::window::search_field(self, ctx).is_some_and(|f| searchfield::hit(f, x, y)) {
+        if crate::window::search_field(self, ctx).is_some_and(|f| f.contains(x, y)) {
             return Shape::Text;
         }
         if self.rename_index_at(x, y, ctx).is_some() {

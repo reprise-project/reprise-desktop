@@ -195,7 +195,8 @@ impl NavRow {
                 Event::Redraw
             }
             Hit::Search(searchfield::Hit::Field) => {
-                self.search.nav_click(lay.search, cm.text, x, extend, text, px, 1);
+                let inner = searchfield::nav_text(lay.search, cm.text);
+                self.search.click(inner, x, extend, text, px);
                 Event::SearchFocus
             }
             Hit::Crumbs(breadcrumb::Hit::Icon | breadcrumb::Hit::Empty) => Event::EditAddress,
@@ -371,7 +372,7 @@ pub fn press_middle(
             (field.press_middle(h, x, &al, text, px, 1)).then_some(Focus::Address)
         }
         Hit::Search(searchfield::Hit::Field) => {
-            let at = search.nav_caret_at(lay.search, cm.text, x, text, px, 1);
+            let at = search.caret_at(searchfield::nav_text(lay.search, cm.text), x, text, px);
             search.edit.press_middle(at).then_some(Focus::Search)
         }
         _ => None,

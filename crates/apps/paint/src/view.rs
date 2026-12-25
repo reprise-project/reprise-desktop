@@ -12,7 +12,7 @@ use reprisekit::controls::multiedit::Pos;
 use reprisekit::controls::palette::{self, Palette};
 use reprisekit::controls::scrollview::{self, Frame, Hit};
 use reprisekit::controls::statusbar::{self, Panel, Slider, StatusBar};
-use reprisekit::controls::toolbox::{self, Choice, ToolBox};
+use reprisekit::controls::toolbox::{self, ToolBox};
 use reprisekit::look::widgets::{draw_picture_marquee, draw_scroll_corner, draw_workspace};
 use reprisekit::textedit::TextSpot;
 use reprisekit::theme::Color;
@@ -379,9 +379,16 @@ impl Paint {
 
     /// The current tool's choices, with glyphs as [`Paint::toolbox`], the picked one, and the
     /// columns.
-    pub(crate) fn choices(&self, s: Option<i32>, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
+    pub(crate) fn choices(
+        &self,
+        s: Option<i32>,
+        ctx: &Ctx,
+    ) -> (Vec<toolbox::Tool>, Option<usize>, usize) {
         let o = &self.doc.opts;
-        let ch = |name: String, glyph: &dyn Fn(i32) -> Canvas| Choice { name, glyph: s.map(glyph) };
+        let ch = |name: String, glyph: &dyn Fn(i32) -> Canvas| toolbox::Tool {
+            name,
+            glyph: s.map(glyph),
+        };
         match options_of(self.tool) {
             Options::None => (Vec::new(), None, 1),
             back @ (Options::Opaque | Options::TextOpaque) => {

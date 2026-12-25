@@ -4,7 +4,7 @@
 use crate::interfaces::{self, theme_for};
 use reprisekit::controls::palette::{self, Palette};
 use reprisekit::controls::sizehandles;
-use reprisekit::controls::toolbox::{self, Choice, Tool, ToolBox};
+use reprisekit::controls::toolbox::{self, Tool, ToolBox};
 use reprisekit::interface::Interface;
 use reprisekit::look::widgets::{draw_picture_marquee, draw_workspace};
 use reprisekit::raster::{Canvas, Rect};
@@ -79,9 +79,9 @@ fn tools(d: i32) -> Vec<Tool> {
     ]
 }
 
-fn sizes(d: i32) -> Vec<Choice> {
+fn sizes(d: i32) -> Vec<Tool> {
     (1..=3)
-        .map(|w| Choice {
+        .map(|w| Tool {
             name: format!("{w} px"),
             glyph: Some(mask(d, move |x, y, k| {
                 stroke(x, y, &[(2.0 * k, 8.0 * k), (14.0 * k, 8.0 * k)], f64::from(w) * k)

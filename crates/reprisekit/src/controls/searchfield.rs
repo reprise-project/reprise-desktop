@@ -100,30 +100,21 @@ impl SearchField {
         self.edit.key(EditKey::Delete { word: false });
     }
 
-    /// A press at `x` in `field` (as [`layout`] gave it, drawn at scale `s`) places the caret;
-    /// `extend` (Shift held) keeps the selection's other end.
-    pub fn click(
-        &mut self,
-        field: Rect,
-        x: i32,
-        extend: bool,
-        text: &TextRenderer,
-        px: u32,
-        s: i32,
-    ) {
-        let i = self.caret_at(field, x, text, px, s);
+    /// A press at `x` places the caret; `extend` (Shift held) keeps the selection's other end.
+    /// `inner` is where the text stands: [`inner`] of the field, [`nav_text`] in the nav row.
+    pub fn click(&mut self, inner: Rect, x: i32, extend: bool, text: &TextRenderer, px: u32) {
+        let i = self.caret_at(inner, x, text, px);
         self.edit.place(i, extend);
     }
 
-    /// The byte a press at `x` in `field` puts the caret at, as [`SearchField::click`] reads it.
-    pub fn caret_at(&self, field: Rect, x: i32, text: &TextRenderer, px: u32, s: i32) -> usize {
-        let inner = inner(field.scaled(s), s);
+    /// The byte [`SearchField::click`] puts the caret at.
+    pub fn caret_at(&self, inner: Rect, x: i32, text: &TextRenderer, px: u32) -> usize {
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        field_index_at(text, self.edit.text(), first, x * s - inner.x, px)
+        field_index_at(text, self.edit.text(), first, x - inner.x, px)
     }
 }
 
-fn inner(r: Rect, s: i32) -> Rect {
+pub fn inner(r: Rect, s: i32) -> Rect {
     r.inset(crate::classic::widgets::FIELD_PAD * s)
 }
 
@@ -135,10 +126,6 @@ pub fn layout(band: Rect, items_right: i32, cm: &ControlMetrics) -> Option<Rect>
         let y = band.y + (band.height - h) / 2;
         Rect::new(x, y, w, h)
     })
-}
-
-pub fn hit(field: Rect, x: i32, y: i32) -> bool {
-    field.contains(x, y)
 }
 
 /// The nav row's field at the right end of `row`, centred down it, `h` tall.
@@ -166,39 +153,6 @@ pub fn nav_hit(sf: &SearchField, field: Rect, u: TextUnits, x: i32, y: i32) -> O
     }
     let clear = !sf.text().is_empty() && clear_rect(field, u).contains(x, y);
     Some(if clear { Hit::Clear } else { Hit::Field })
-}
-
-impl SearchField {
-    /// [`SearchField::click`] for the nav field at text `u`.
-    #[expect(clippy::too_many_arguments)]
-    pub fn nav_click(
-        &mut self,
-        field: Rect,
-        u: TextUnits,
-        x: i32,
-        extend: bool,
-        text: &TextRenderer,
-        px: u32,
-        s: i32,
-    ) {
-        let i = self.nav_caret_at(field, u, x, text, px, s);
-        self.edit.place(i, extend);
-    }
-
-    /// The byte [`SearchField::nav_click`] puts the caret at.
-    pub fn nav_caret_at(
-        &self,
-        field: Rect,
-        u: TextUnits,
-        x: i32,
-        text: &TextRenderer,
-        px: u32,
-        s: i32,
-    ) -> usize {
-        let inner = nav_text(field, u).scaled(s);
-        let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        field_index_at(text, self.edit.text(), first, x * s - inner.x, px)
-    }
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -361,8 +315,6 @@ mod tests {
             Some(Rect::new(424, 47, 360, 43)),
             "twice the text, twice the field, never taller than the band"
         );
-        assert!(hit(Rect::new(608, 31, 180, 22), 608, 31));
-        assert!(!hit(Rect::new(608, 31, 180, 22), 607, 31));
     }
 
     #[test]
@@ -432,12 +384,12 @@ mod tests {
         let mut sf = SearchField::default();
         sf.key(EditKey::Insert("report".into()));
         let f = Rect::new(608, 31, 180, 22);
-        sf.click(f, f.x + 2, false, &text, 11, 1);
+        sf.click(inner(f, 1), f.x + 2, false, &text, 11);
         assert_eq!(sf.edit.caret(), 0);
-        sf.click(f, f.right() - 3, false, &text, 11, 1);
+        sf.click(inner(f, 1), f.right() - 3, false, &text, 11);
         assert_eq!(sf.edit.caret(), "report".len());
         assert_eq!(sf.edit.selected_text(), "");
-        sf.click(f, f.x + 2, true, &text, 11, 1);
+        sf.click(inner(f, 1), f.x + 2, true, &text, 11);
         assert_eq!(sf.edit.selected_text(), "report");
     }
 
