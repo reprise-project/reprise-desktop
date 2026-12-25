@@ -1147,14 +1147,8 @@ impl Loop {
             let r = lock(&self.responding);
             names.extend(r.watchers.iter().chain(&r.ending).cloned());
         }
-        let dbus = zbus::fdo::DBusProxy::new(&self.conn).await.ok();
         for name in names {
-            let gone = match (&dbus, zbus::names::BusName::try_from(name.as_str())) {
-                _ if !same_bus => true,
-                (Some(dbus), Ok(bus)) => dbus.name_has_owner(bus).await.ok() == Some(false),
-                _ => false,
-            };
-            if gone {
+            if !same_bus || reprisebus::on_bus(&self.conn, &name).await == Some(false) {
                 self.left(&name).await;
             }
         }

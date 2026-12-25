@@ -228,17 +228,9 @@ async fn read(conn: &Connection, name: &str) -> Option<(Dict, String, String)> {
     Some((props, text("Identity").to_string(), entry))
 }
 
-async fn read_about(
-    conn: &Connection,
-    dbus: &zbus::fdo::DBusProxy<'_>,
-    name: &str,
-    owner: &str,
-) -> Option<(Dict, About)> {
+async fn read_about(conn: &Connection, name: &str, owner: &str) -> Option<(Dict, About)> {
     let (props, identity, desktop_entry) = read(conn, name).await?;
-    let pid = match zbus::names::BusName::try_from(owner) {
-        Ok(o) => dbus.get_connection_unix_process_id(o).await.ok(),
-        Err(_) => None,
-    };
+    let pid = crate::process_id(conn, owner).await.ok();
     let app = match crate::peer::app_identity(conn, owner).await {
         crate::peer::AppIdentity::Sandboxed { app_id } => Some(app_id),
         crate::peer::AppIdentity::Host { desktop_id } => desktop_id,
@@ -246,11 +238,6 @@ async fn read_about(
     };
     let about = About { identity, desktop_entry, owner: owner.to_string(), pid, app };
     Some((props, about))
-}
-
-async fn owner(dbus: &zbus::fdo::DBusProxy<'_>, name: &str) -> Option<String> {
-    let name = zbus::names::BusName::try_from(name).ok()?;
-    dbus.get_name_owner(name).await.ok().map(|o| o.to_string())
 }
 
 enum Wake {
@@ -332,10 +319,10 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
         if !name.starts_with(PREFIX) {
             continue;
         }
-        let Some(o) = owner(&dbus, &name).await else {
+        let Some(o) = crate::name_owner(&conn, &name).await else {
             continue;
         };
-        if let Some((props, about)) = read_about(&conn, &dbus, &name, &o).await {
+        if let Some((props, about)) = read_about(&conn, &name, &o).await {
             owners.entry(o).or_default().push(name.clone());
             players.add(&name, &props, about);
         }
@@ -354,7 +341,7 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
                     }
                 }
                 if !new.is_empty()
-                    && let Some((props, about)) = read_about(&conn, &dbus, &name, &new).await
+                    && let Some((props, about)) = read_about(&conn, &name, &new).await
                 {
                     owners.entry(new).or_default().push(name.clone());
                     players.add(&name, &props, about);

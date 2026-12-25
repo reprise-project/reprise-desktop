@@ -246,8 +246,8 @@ fn origin(cmdline: &[u8]) -> Origin {
     }
 }
 
-fn sender_origin(dbus: &zbus::fdo::DBusProxy<'_>, sender: &zbus::names::UniqueName<'_>) -> Origin {
-    let Ok(pid) = reprisebus::wait(dbus.get_connection_unix_process_id(sender.into())) else {
+fn sender_origin(conn: &zbus::Connection, sender: &str) -> Origin {
+    let Ok(pid) = reprisebus::wait(reprisebus::process_id(conn, sender)) else {
         return Origin::Unknown;
     };
     let mut cmdline = Vec::new();
@@ -264,13 +264,6 @@ fn sender_origin(dbus: &zbus::fdo::DBusProxy<'_>, sender: &zbus::names::UniqueNa
             Origin::Unknown
         }
     }
-}
-
-fn on_bus(dbus: &zbus::fdo::DBusProxy<'_>, name: &str) -> bool {
-    let Ok(name) = zbus::names::BusName::try_from(name) else {
-        return false;
-    };
-    reprisebus::wait(dbus.name_has_owner(name)).unwrap_or(false)
 }
 
 /// cupsd's signals, and the bus's own when the services it can start changed: dbus-daemon sends
@@ -320,13 +313,6 @@ pub fn listen(
             return false;
         }
     };
-    let dbus = match reprisebus::wait(zbus::fdo::DBusProxy::new(&conn)) {
-        Ok(d) => d,
-        Err(e) => {
-            log::info!("cannot tell printer event senders apart: {e}");
-            return false;
-        }
-    };
     std::thread::Builder::new()
         .name("cups-events".into())
         .spawn(move || {
@@ -347,8 +333,10 @@ pub fn listen(
                     }
                     let origin = *origins
                         .entry(sender.to_string())
-                        .or_insert_with(|| sender_origin(&dbus, sender));
-                    holder.hear(&member, sender.as_str(), origin, |n| on_bus(&dbus, n));
+                        .or_insert_with(|| sender_origin(&conn, sender));
+                    holder.hear(&member, sender.as_str(), origin, |n| {
+                        reprisebus::wait(reprisebus::on_bus(&conn, n)) == Some(true)
+                    });
                 }
                 heard(Signal { member, hears_ours: !holder.other });
             }

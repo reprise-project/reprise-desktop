@@ -147,18 +147,8 @@ impl Bus {
     }
 
     fn running(&self) -> bool {
-        let Ok(conn) = self.conn() else {
-            return false;
-        };
-        let Ok(name) = zbus::names::BusName::try_from(DEST) else {
-            return false;
-        };
-        reprisebus::wait(async {
-            match zbus::fdo::DBusProxy::new(&conn).await {
-                Ok(d) => d.name_has_owner(name).await.unwrap_or(false),
-                Err(_) => false,
-            }
-        })
+        let on = |conn| reprisebus::wait(reprisebus::on_bus(&conn, DEST)) == Some(true);
+        self.conn().is_ok_and(on)
     }
 }
 

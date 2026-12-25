@@ -319,11 +319,8 @@ impl Frontend {
     /// Whether the sender the frontend names in request `handle` is off the bus; false when the bus
     /// does not say.
     async fn requester_left(&self, handle: &str) -> bool {
-        let there = async {
-            let name = zbus::names::BusName::try_from(trusted::request_sender(handle)?).ok()?;
-            let dbus = zbus::fdo::DBusProxy::new(self.conn.get()?).await.ok()?;
-            dbus.name_has_owner(name).await.ok()
-        };
+        let there =
+            async { reprisebus::on_bus(self.conn.get()?, &trusted::request_sender(handle)?).await };
         there.await == Some(false)
     }
 

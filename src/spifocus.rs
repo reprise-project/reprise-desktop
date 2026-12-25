@@ -154,7 +154,6 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
         .build()?;
     let mut events = zbus::MessageStream::for_match_rule(rule, conn, Some(QUEUE)).await?;
     register(conn).await;
-    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
     let mut limiter = Limiter::default();
     let mut reads = FuturesUnordered::new();
     enum Step {
@@ -184,7 +183,7 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
             }
         };
         if let Some(read) = next {
-            reads.push(extents(conn, &dbus, read));
+            reads.push(extents(conn, read));
         }
     }
 }
@@ -237,13 +236,12 @@ struct Done {
     heard: Instant,
 }
 
-async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Read) -> Done {
+async fn extents(conn: &zbus::Connection, r: Read) -> Done {
     async_io::Timer::at(r.not_before).await;
     let mut who = r.who;
     let work = async {
         if who.is_none() {
-            let name = zbus::names::BusName::try_from(r.sender.as_str()).ok()?;
-            let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
+            let pid = reprisebus::process_id(conn, &r.sender).await.ok()?;
             let name = toolkit(conn, &r.sender, "ToolkitName").await;
             let version = toolkit(conn, &r.sender, "Version").await;
             let origin = origin_of(name.as_deref().unwrap_or(""), version.as_deref().unwrap_or(""));

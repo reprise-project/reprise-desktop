@@ -116,12 +116,6 @@ impl Shared {
     }
 }
 
-/// A timeout or a broken connection says nothing about the peer, and dropping a live peer's cookie
-/// would let the screen go dark under it.
-fn has_left(answer: &zbus::fdo::Result<()>) -> bool {
-    matches!(answer, Err(zbus::fdo::Error::NameHasNoOwner(_)))
-}
-
 pub struct ScreenSaver(pub Shared);
 
 #[zbus::interface(name = "org.freedesktop.ScreenSaver")]
@@ -145,24 +139,17 @@ impl ScreenSaver {
             "screensaver: {app:?} ({sender}) inhibits: {:?}, cookie {cookie}",
             super::clip(reason_for_inhibit, TEXT_CHARS)
         );
-        // The peer may have left since this call, its NameOwnerChanged already handled: nothing
-        // else would drop the cookie.
-        let answer = conn
-            .call_method(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                Some("org.freedesktop.DBus"),
-                "GetNameOwner",
-                &(sender.as_str(),),
-            )
-            .await
-            .map(drop)
-            .map_err(zbus::fdo::Error::from);
-        if has_left(&answer) {
-            self.0.update(|h| h.forget(&sender));
-            log::info!("screensaver: {sender} already left; cookie {cookie} dropped");
-        } else if let Err(e) = answer {
-            log::warn!("screensaver: could not check on {sender} ({e}); keeping cookie {cookie}");
+        // It may have left since this call, its NameOwnerChanged already handled. No answer keeps
+        // the cookie: without a live peer's the screen would go dark under it.
+        match reprisebus::on_bus(conn, sender.as_str()).await {
+            Some(true) => {}
+            Some(false) => {
+                self.0.update(|h| h.forget(&sender));
+                log::info!("{sender} already left; cookie {cookie} dropped");
+            }
+            None => {
+                log::warn!("could not check on {sender}; keeping cookie {cookie}");
+            }
         }
         Ok(cookie)
     }
@@ -244,23 +231,6 @@ mod tests {
             peer += 1;
         }
         assert_eq!(h.add(":1.999", "x"), Err(Refusal::TotalFull));
-    }
-
-    #[test]
-    fn only_the_bus_saying_no_owner_counts_as_the_peer_gone() {
-        use zbus::fdo::Error;
-        assert!(has_left(&Err(Error::NameHasNoOwner(":1.5".into()))));
-        assert!(!has_left(&Ok(())), "an owner answer is a live peer");
-        assert!(
-            !has_left(&Err(Error::Timeout("5 s".into()))),
-            "a timeout says nothing about the peer"
-        );
-        assert!(
-            !has_left(&Err(Error::from(zbus::Error::InputOutput(
-                std::io::Error::other("broken pipe").into()
-            )))),
-            "a broken connection says nothing about the peer"
-        );
     }
 
     #[test]

@@ -252,16 +252,8 @@ async fn backend_serves(bus: &zbus::Connection, display: &str, opened: u64) -> R
             (reprisebus::name_owner(bus, PORTAL_BACKEND).await).ok_or("no portal backend runs")?
         }
     };
-    let pid: u32 = (bus.call_method(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        Some("org.freedesktop.DBus"),
-        "GetConnectionUnixProcessID",
-        &(owner.as_str(),),
-    ))
-    .await
-    .and_then(|m| m.body().deserialize())
-    .map_err(|e| format!("the portal backend's pid: {e}"))?;
+    let pid = (reprisebus::process_id(bus, &owner).await)
+        .map_err(|e| format!("the portal backend's pid: {e}"))?;
     let environ = std::fs::read(format!("/proc/{pid}/environ"))
         .map_err(|e| format!("the portal backend's environment: {e}"))?;
     serves(display, &environ)

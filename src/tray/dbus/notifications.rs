@@ -120,17 +120,6 @@ impl Programs {
     }
 }
 
-/// True when the bus cannot say.
-async fn on_bus(conn: &Connection, name: &str) -> bool {
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
-        return true;
-    };
-    let Ok(name) = zbus::names::BusName::try_from(name) else {
-        return false;
-    };
-    dbus.name_has_owner(name).await.unwrap_or(true)
-}
-
 pub(super) struct Notifications {
     pub(super) events: Sender<TrayEvent>,
     pub(super) eventfd: RawFd,
@@ -178,7 +167,7 @@ impl Notifications {
         let pid = owner_pid(conn, &sender).await;
         let other = lock(&self.senders).other_sender(replaces_id, &sender, pid, &app_name);
         let left = match other {
-            Some(other) => !on_bus(conn, &other).await,
+            Some(other) => reprisebus::on_bus(conn, &other).await == Some(false),
             None => false,
         };
         let id = lock(&self.senders).claim(&sender, pid, &app_name, replaces_id, left, || {
