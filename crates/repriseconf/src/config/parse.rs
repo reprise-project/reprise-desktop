@@ -1,12 +1,12 @@
 //! Reading `config.toml` into a validated [`Config`](super::Config).
 
 use super::file::{AutoFlag, FileAppearance, FileConfig, FileGlass};
+use super::read::over;
 use super::{
-    ClickMethod, Config, DIM_INACTIVE_MAX, EFFECTS_MS_MAX, EffectsConfig, HIDDEN_FRAME_RATE_MAX,
-    HotCorner, MAX_POSITION, MenuAnimation, OutputConfig, OutputMode, PointerConfig,
-    SNAP_DISTANCE_MAX, STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, StartPlace, SwitchStyle,
-    SwitcherConfig, TaskbarButtons, TaskbarConfig, TitleDoubleClick, Transform, VrrPolicy,
-    WORKSPACES_MAX, quarter_scale,
+    ClickMethod, Config, DIM_INACTIVE_MAX, EffectsConfig, HIDDEN_FRAME_RATE_MAX, HotCorner,
+    MAX_POSITION, OutputConfig, OutputMode, PointerConfig, SNAP_DISTANCE_MAX,
+    STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, StartPlace, SwitchStyle, SwitcherConfig, TaskbarConfig,
+    TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, quarter_scale,
 };
 use reprisekit::interface::Interface;
 use reprisekit::theme::{Color, FontConfig};
@@ -560,91 +560,16 @@ impl Config {
                     })?;
             }
         }
-        cfg.taskbar = TaskbarConfig::default_for_style(cfg.interface, cfg.glass.style);
+        let bar = TaskbarConfig::default_for_style(cfg.interface, cfg.glass.style);
+        cfg.taskbar = over(bar, file.taskbar)?;
         cfg.startmenu_style = cfg.interface;
         if let Some(s) = &file.startmenu_style {
             cfg.startmenu_style = Interface::named(s)
                 .ok_or_else(|| format!("startmenu_style = {s:?} is not classic, blue or glass"))?;
         }
-        cfg.switcher = SwitcherConfig::default_for(cfg.interface);
+        cfg.switcher = over(SwitcherConfig::default_for(cfg.interface), file.switcher)?;
         cfg.window_shake = cfg.interface == Interface::Glass;
-        cfg.effects = EffectsConfig::default_for(cfg.interface);
-        if let Some(t) = file.taskbar {
-            if let Some(p) = t.position {
-                cfg.taskbar.position = reprisekit::taskbar::Edge::named(&p).ok_or_else(|| {
-                    format!("[taskbar] position = {p:?} is not bottom, top, left or right")
-                })?;
-            }
-            if let Some(b) = t.buttons {
-                cfg.taskbar.buttons = TaskbarButtons::named(&b).ok_or_else(|| {
-                    format!("[taskbar] buttons = {b:?} is not combine, when_full, never or group")
-                })?;
-            }
-            let flags = [
-                (t.pinned, &mut cfg.taskbar.pinned),
-                (t.small_icons, &mut cfg.taskbar.small_icons),
-                (t.show_desktop_button, &mut cfg.taskbar.show_desktop_button),
-                (t.peek, &mut cfg.taskbar.peek),
-                (t.tray_overflow, &mut cfg.taskbar.tray_overflow),
-                (t.badges, &mut cfg.taskbar.badges),
-                (t.per_monitor_buttons, &mut cfg.taskbar.per_monitor_buttons),
-                (t.all_displays, &mut cfg.taskbar.all_displays),
-                (t.network_meter, &mut cfg.taskbar.network_meter),
-                (t.calendar_events, &mut cfg.taskbar.calendar_events),
-                (t.auto_hide, &mut cfg.taskbar.auto_hide),
-                (t.reveal_on_edge, &mut cfg.taskbar.reveal_on_edge),
-                (t.reveal_on_keys, &mut cfg.taskbar.reveal_on_keys),
-                (t.reveal_on_attention, &mut cfg.taskbar.reveal_on_attention),
-            ];
-            for (v, at) in flags {
-                if let Some(v) = v {
-                    *at = v;
-                }
-            }
-            if let Some(f) = t.attention_flash {
-                use super::appearance::ATTENTION_FLASH_MAX;
-                cfg.taskbar.attention_flash = u32::try_from(f)
-                    .ok()
-                    .filter(|f| *f <= ATTENTION_FLASH_MAX)
-                    .ok_or_else(|| {
-                        format!(
-                            "[taskbar] attention_flash must be between 0 and {ATTENTION_FLASH_MAX} seconds, got {f}"
-                        )
-                    })?;
-            }
-            if let Some(w) = t.side_width {
-                cfg.taskbar.side_width =
-                    i32::try_from(w).ok().filter(|w| *w >= 0).ok_or_else(|| {
-                        format!("[taskbar] side_width must be between 0 and {}, got {w}", i32::MAX)
-                    })?;
-            }
-            if let Some(r) = t.rows {
-                cfg.taskbar.rows = i32::try_from(r).ok().filter(|r| *r >= 1).ok_or_else(|| {
-                    format!("[taskbar] rows must be between 1 and {}, got {r}", i32::MAX)
-                })?;
-            }
-            if let Some(v) = t.icons_off {
-                use reprisekit::trayart::SystemIcon;
-                let off = &mut cfg.taskbar.icons_off;
-                off.clear();
-                for name in v {
-                    let Some(icon) = SystemIcon::named(&name) else {
-                        // Skipped, so a name from a later build leaves the rest of the file
-                        // readable; the tray's write keeps it.
-                        static WARNED: AtomicBool = AtomicBool::new(false);
-                        if !WARNED.swap(true, Relaxed) {
-                            log::warn!(
-                                "config: [taskbar] icons_off: {name:?} is unknown and is left out"
-                            );
-                        }
-                        continue;
-                    };
-                    if !off.contains(&icon) {
-                        off.push(icon);
-                    }
-                }
-            }
-        }
+        cfg.effects = over(EffectsConfig::default_for(cfg.interface), file.effects)?;
         // `[glass]`'s mode keys apply under Glass only.
         let glass_applies = cfg.interface == Interface::Glass;
         cfg.mode = mode_config(appearance_mode, glass_mode, glass_applies, &mut cfg.moved)?;
@@ -974,29 +899,6 @@ impl Config {
             }
             cfg.gpu = Some(path);
         }
-        if let Some(s) = file.switcher {
-            if let Some(v) = s.style {
-                cfg.switcher.style = v.parse()?;
-            }
-            if let Some(v) = s.size {
-                cfg.switcher.size = reprisekit::switcher::Size::named(&v).ok_or_else(|| {
-                    format!(
-                        "switcher.size {v:?} is not \"small\", \"medium\", \"large\" or \"huge\""
-                    )
-                })?;
-            }
-            let flags = [
-                (s.preview, &mut cfg.switcher.preview),
-                (s.desktop, &mut cfg.switcher.desktop),
-                (s.peek, &mut cfg.switcher.peek),
-                (s.flip, &mut cfg.switcher.flip),
-            ];
-            for (v, at) in flags {
-                if let Some(v) = v {
-                    *at = v;
-                }
-            }
-        }
         if let Some(v) = file.overview.and_then(|o| o.hot_corner) {
             cfg.hot_corner = HotCorner::named(&v).ok_or_else(|| {
                 format!(
@@ -1102,82 +1004,6 @@ impl Config {
                             "workspaces: animation_ms must be between 0 and {SWITCH_MS_MAX}, got {ms}"
                         )
                     })?;
-            }
-        }
-        if let Some(e) = file.effects {
-            let ms = |v: Option<i64>, key: &str, at: &mut u32| -> Result<(), String> {
-                if let Some(v) = v {
-                    *at = u32::try_from(v).ok().filter(|v| *v <= EFFECTS_MS_MAX).ok_or_else(
-                        || {
-                            format!(
-                                "effects: {key} must be between 0 and {EFFECTS_MS_MAX}, got {v}"
-                            )
-                        },
-                    )?;
-                }
-                Ok(())
-            };
-            let fx = &mut cfg.effects;
-            if let Some(v) = e.window_animation {
-                fx.window_animation = v;
-            }
-            if let Some(v) = e.hover_fade {
-                fx.hover_fade = v;
-            }
-            if let Some(v) = e.taskbar_slide {
-                fx.taskbar_slide = v;
-            }
-            if let Some(v) = e.task_button_slide {
-                fx.task_button_slide = v;
-            }
-            if let Some(v) = e.session_fade {
-                fx.session_fade = v;
-            }
-            if let Some(v) = e.logon_animation {
-                fx.logon_animation = v;
-            }
-            if let Some(v) = e.peek_fade {
-                fx.peek_fade = v;
-            }
-            if let Some(v) = e.tooltip_fade {
-                fx.tooltip_fade = v;
-            }
-            if let Some(v) = e.preview_fade {
-                fx.preview_fade = v;
-            }
-            if let Some(v) = e.switcher_fade {
-                fx.switcher_fade = v;
-            }
-            if let Some(v) = e.switcher_glide {
-                fx.switcher_glide = v;
-            }
-            if let Some(v) = e.minimize_animation {
-                fx.minimize_animation = v;
-            }
-            if let Some(v) = e.reduce_motion {
-                fx.reduce_motion = v;
-            }
-            if let Some(name) = &e.menu_animation {
-                fx.menu_animation = MenuAnimation::named(name).ok_or_else(|| {
-                    format!(
-                        "effects: menu_animation must be \"none\", \"fade\" or \"slide\", got {name:?}"
-                    )
-                })?;
-            }
-            ms(e.window_open_ms, "window_open_ms", &mut fx.window_open_ms)?;
-            ms(e.window_close_ms, "window_close_ms", &mut fx.window_close_ms)?;
-            ms(e.hover_in_ms, "hover_in_ms", &mut fx.hover_in_ms)?;
-            ms(e.hover_out_ms, "hover_out_ms", &mut fx.hover_out_ms)?;
-            ms(e.taskbar_hide_ms, "taskbar_hide_ms", &mut fx.taskbar_hide_ms)?;
-            ms(e.session_fade_in_ms, "session_fade_in_ms", &mut fx.session_fade_in_ms)?;
-            ms(e.session_fade_out_ms, "session_fade_out_ms", &mut fx.session_fade_out_ms)?;
-            if let Some(s) = e.window_scale {
-                if !(0.8..=1.0).contains(&s) {
-                    return Err(format!(
-                        "effects: window_scale must be between 0.8 and 1.0, got {s}"
-                    ));
-                }
-                fx.window_scale = s;
             }
         }
         if let Some(w) = file.windows {

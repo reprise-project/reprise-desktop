@@ -2,8 +2,7 @@ use super::read::{clamped, within};
 use reprisefs::stillfile::PngLevel;
 use reprisekit::interface::Interface;
 use serde::de::Error;
-use serde::{Deserialize, Deserializer};
-use std::str::FromStr;
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SnapConfig {
@@ -223,15 +222,8 @@ reprisexdg::names! {
     }
 }
 
-impl FromStr for SwitcherStyle {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, String> {
-        SwitcherStyle::named(s)
-            .ok_or_else(|| format!("switcher.style {s:?} is not \"icons\" or \"thumbnails\""))
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SwitcherConfig {
     pub style: SwitcherStyle,
     pub preview: bool,

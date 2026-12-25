@@ -1,6 +1,7 @@
 //! Readers of the values that a type alone does not check, for `#[serde(deserialize_with)]`.
 
-use serde::de::{Deserialize, Deserializer, Error};
+use serde::Serialize;
+use serde::de::{Deserialize, DeserializeOwned, Deserializer, Error};
 use std::fmt::Display;
 
 /// A whole number from `LO` to `HI`.
@@ -51,4 +52,14 @@ where
     D: Deserializer<'de>,
 {
     Ok(Some(String::deserialize(d)?).filter(|s| !s.is_empty()))
+}
+
+/// `defaults` with `user`'s keys in place of its own.
+pub(crate) fn over<T: Serialize + DeserializeOwned>(
+    defaults: T,
+    user: toml::Table,
+) -> Result<T, String> {
+    let mut keys = toml::Table::try_from(defaults).map_err(|e| e.to_string())?;
+    keys.extend(user);
+    keys.try_into().map_err(|e: toml::de::Error| e.to_string())
 }
