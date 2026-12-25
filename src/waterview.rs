@@ -1,8 +1,9 @@
 //! Desktop water's glue: a field per output and lock cover, stepped before each frame while it
 //! moves; once its [`Energy`] is idle it is flattened and left alone.
 //!
-//! A covered desktop pane (fullscreen, lock, saver) steps nothing, gets no rain and stops its
-//! fluid. A pane whose GL work failed draws nothing and its wallpaper buffers show again.
+//! A covered desktop pane (fullscreen, lock, saver; for ripples a maximized window too) steps
+//! nothing, gets no rain and stops its fluid. A pane whose GL work failed draws nothing and its
+//! wallpaper buffers show again.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -555,6 +556,8 @@ impl WaterCtx {
             p.covered = *pane == Pane::Desktop && covered;
             if p.covered {
                 p.last = None;
+                // Or all that windows stirred under the cover would come up when it goes.
+                p.queue = Queue::default();
                 if let Sim::Fluid { hands, .. } = &mut p.sim {
                     hands.cancel_all();
                 }
@@ -925,10 +928,27 @@ impl State {
             crate::lockview::refit(self);
             self.redraw_all();
         }
-        let b = self.layout_box(Some(output));
+        // Not for a fluid, which a cover ends.
         let covered =
-            self.locked_on(output) || crate::saverview::running(self) || self.fullscreen_on(b);
+            self.desktop_covered(output) || (self.ripples_on() && self.maximized_over(output));
         self.water.prepare(&output.name(), covered, Instant::now());
+    }
+
+    /// Whether a maximized window and the taskbar leave nothing of `output`'s desktop to see.
+    fn maximized_over(&self, output: &Output) -> bool {
+        if crate::glass::wanted(&self.config) && !crate::opaquebar::enabled(&self.config) {
+            return false;
+        }
+        let b = self.layout_box(Some(output));
+        let rest = match self.has_bar(output) {
+            true => crate::barplace::clear_of(b, &self.bar_drawn(output)),
+            false => b,
+        };
+        self.windows.iter().filter(|w| w.maximized).any(|w| {
+            let size = (w.geom.client.width, w.geom.client.height);
+            let client = Rectangle::new(w.client_origin().into(), size.into());
+            w.frame_rect().intersect(&rest) == rest && self.scene.hides(w.surface, client, output)
+        })
     }
 
     /// The picture `pane` of `out` draws, once imported; None while another waits or a colour shows.
@@ -1766,5 +1786,38 @@ mod tests {
         );
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
         assert_eq!(wants(&ctx, true), None, "nor for a splash while covered");
+        assert!(ctx.panes.borrow()[&dp1()].queue.is_empty());
+    }
+
+    #[test]
+    fn rain_stops_while_an_opaque_maximized_window_hides_the_desktop() {
+        use smithay::output::Scale;
+        for (interface, scale, hides) in
+            [("classic", 1.0, true), ("blue", 1.25, true), ("glass", 1.0, false)]
+        {
+            let text = format!(
+                "[appearance]\ninterface = \"{interface}\"\n[effects]\nreduce_motion = true\n\
+                 [wallpaper]\nwater = \"rain\"\n"
+            );
+            let config = crate::config::Config::parse(&text).unwrap();
+            let mut h = crate::harness::Harness::with_config(config);
+            let out = h.output("TEST-1", 1280, 800);
+            out.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
+            h.state.update_layout();
+            h.state.water_configured();
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "notes", 300, 200);
+            h.state.set_maximized(t.id, true);
+            h.roundtrip(&mut c);
+            let rains = |h: &mut crate::harness::Harness| {
+                h.state.water_frame(&out);
+                h.state.water.next_step(&out).is_some()
+            };
+            assert!(rains(&mut h), "{interface}: the window has no opaque region");
+            h.draw_opaque(&mut c, t, 0xff40_4040);
+            assert_eq!(rains(&mut h), !hides, "{interface} at {scale}");
+            h.state.set_minimized(t.id, true);
+            assert!(rains(&mut h), "{interface}: the desktop shows again");
+        }
     }
 }
