@@ -12,13 +12,7 @@ use std::path::{Path, PathBuf};
 /// A folder goes with everything under it. A mount point, or a folder holding one, is refused
 /// before anything goes.
 pub fn erase(path: &Path) -> io::Result<()> {
-    refuse_mount_point(path)?;
-    if std::fs::symlink_metadata(path)?.is_dir() {
-        refuse_holding_mount(path)?;
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
-    }
+    erase_tree(path, None)
 }
 
 /// [`erase`] one file at a time into `meter`; a cancel stops with `Interrupted`, keeping what is
@@ -172,7 +166,7 @@ pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io:
 }
 
 /// Counted on `meter` (an item, a pause and cancel between two) or only stepping this thread's job.
-pub(super) fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
+fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     refuse_mount_point(path)?;
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.is_dir() {
