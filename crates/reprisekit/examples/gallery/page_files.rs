@@ -288,19 +288,19 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     c
 }
 
-pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: bool) -> Canvas {
+pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let s = 1;
 
-    if with_blue {
+    {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         c.fill_rect(Rect::new(0, 9575, 950, 238), cs.background);
         c.blit_canvas(10, 9585, &look::draw_sample(false, &blue_theme, 1, text, None));
         c.blit_canvas(370, 9585, &look::draw_sample(true, &blue_theme, 1, text, None));
     }
 
-    if with_blue {
+    {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         let bcs = &blue_theme.colors;
         let bp = Paint { s, ..blue_theme.paint() };
@@ -722,7 +722,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
     }
 
     {
-        let band_y = if with_blue { 13735 } else { 12657 };
+        let band_y = 13735;
         c.fill_rect(Rect::new(0, band_y, 950, 494), cs.background);
         let general = || {
             let facts = filesheet::Facts {
@@ -764,7 +764,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
     }
 
     {
-        let band_y = if with_blue { 14229 } else { 13151 };
+        let band_y = 14229;
         c.fill_rect(Rect::new(0, band_y, 950, 440), cs.background);
         let facts = filesheet::DriveFacts {
             type_name: "USB Drive".into(),

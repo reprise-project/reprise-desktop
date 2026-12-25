@@ -1,7 +1,7 @@
 use super::{blurred_stripes, cued};
 use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
-use reprisekit::controls::form::{self};
+use reprisekit::controls::form;
 use reprisekit::controls::{
     aboutbox, columnpick, endsession, favorites, filedlg, fontdlg, importsheet, installsheet,
     locationprompt, namebox, pagesetup, powerbox, printdlg, printprefs, printpreview, shellview,
@@ -13,7 +13,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
 
 /// Three outputs, then greyed with output 3 copying 1, plus Identify's badge.
-pub fn render_monitors(with_blue: bool) -> Canvas {
+pub fn render_monitors() -> Canvas {
     use reprisekit::controls::arrange::{self, Arrange, BADGE, Tile};
     let tile = |number, pos, size| Tile { number, name: format!("OUT-{number}"), pos, size };
     let tiles = vec![
@@ -21,11 +21,7 @@ pub fn render_monitors(with_blue: bool) -> Canvas {
         tile(2, (1920, 0), (1280, 1024)),
         tile(3, (0, 1080), (1080, 1920)),
     ];
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (ww, wh) = (358, 108);
     let col = ww + BADGE + 30;
     let m = reprisekit::look::panel::margin(&themes[themes.len() - 1]);
@@ -53,7 +49,7 @@ pub fn render_monitors(with_blue: bool) -> Canvas {
     c
 }
 
-pub fn render_end_session(with_blue: bool) -> Canvas {
+pub fn render_end_session() -> Canvas {
     let fields = endsession::Fields {
         goal: endsession::Goal::LogOff,
         rows: vec![
@@ -69,11 +65,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
         closed: endsession::Closed::None,
         room: None,
     };
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let base = TextRenderer::load(&Theme::default().fonts);
     let (w, h) = endsession::client(
         &fields,
@@ -96,7 +88,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
 }
 
 /// The install sheet in each stage and for each kind of package.
-pub fn render_install_sheet(with_blue: bool) -> Canvas {
+pub fn render_install_sheet() -> Canvas {
     use installsheet::{Sheet, Stage, Verb};
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(52, 120, 200));
@@ -158,11 +150,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
             ..sheet(Stage::Done)
         },
     ];
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let w = installsheet::client(&stages[0]).0;
     let h = (stages.iter().map(|s| installsheet::client(s).1).max()).unwrap_or(0);
     let mut c = Canvas::new(
@@ -186,7 +174,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
 }
 
 /// Recycle Bin Properties on Global, then on a drive's tab.
-pub fn render_bin_sheet(with_blue: bool) -> Canvas {
+pub fn render_bin_sheet() -> Canvas {
     use reprisekit::controls::binsheet::{BinSheet, Drive, Rule, Settings};
     use reprisekit::controls::propsheet;
     let drives = vec![
@@ -206,11 +194,7 @@ pub fn render_bin_sheet(with_blue: bool) -> Canvas {
     let mut on_drive = BinSheet::new(apart, drives.clone());
     on_drive.sheet.open_tab(2);
     let sheets = [BinSheet::new(settings, drives), on_drive];
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (w, h) = sheets[0].sheet.size;
     let mut c = Canvas::new(
         (sheets.len() as i32 * (w + 10) + 10) as u32,
@@ -232,7 +216,7 @@ pub fn render_bin_sheet(with_blue: bool) -> Canvas {
 }
 
 /// General, View with every box flipped, and File Types.
-pub fn render_folder_sheet(with_blue: bool) -> Canvas {
+pub fn render_folder_sheet() -> Canvas {
     use reprisekit::controls::folderopts::{FolderSheet, Settings};
     use reprisekit::controls::propsheet;
     let flipped = Settings {
@@ -252,11 +236,7 @@ pub fn render_folder_sheet(with_blue: bool) -> Canvas {
                 s
             })
             .collect();
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (w, h) = sheets[0].sheet.size;
     let mut c = Canvas::new(
         (sheets.len() as i32 * (w + 10) + 10) as u32,
@@ -277,7 +257,7 @@ pub fn render_folder_sheet(with_blue: bool) -> Canvas {
     c
 }
 
-pub fn render_import_sheet(with_blue: bool) -> Canvas {
+pub fn render_import_sheet() -> Canvas {
     use importsheet::{Line, Sheet, Source};
     let line = |what: &str, now: &str, new: &str, greyed| Line {
         what: what.into(),
@@ -304,11 +284,7 @@ pub fn render_import_sheet(with_blue: bool) -> Canvas {
             Source { name: "Plasma".into(), lines: vec![line("Tap to click", "On", "Off", false)] },
         ]
     };
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (w, h) = importsheet::CLIENT;
     let mut c =
         Canvas::new((2 * (w + 10) + 10) as u32, (themes.len() as i32 * (h + 10) + 10) as u32);
@@ -332,15 +308,11 @@ pub fn render_import_sheet(with_blue: bool) -> Canvas {
     c
 }
 
-pub fn render_location_prompt(with_blue: bool) -> Canvas {
+pub fn render_location_prompt() -> Canvas {
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(52, 160, 80));
     let fields = locationprompt::Fields { program: "Maps".into(), icon: Some(icon) };
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let base = TextRenderer::load(&Theme::default().fonts);
     let (w, h) = locationprompt::client(
         &fields,
@@ -405,7 +377,7 @@ pub fn render_power_box() -> Canvas {
 }
 
 /// Organize Favorites with an unreachable address picked, over Add Favorite.
-pub fn render_favorites(with_blue: bool) -> Canvas {
+pub fn render_favorites() -> Canvas {
     let row = |label: &str, address: &str, state| favorites::Row {
         label: label.into(),
         address: address.into(),
@@ -419,11 +391,7 @@ pub fn render_favorites(with_blue: bool) -> Canvas {
     ];
     let organize = favorites::organize(&rows, Some(3));
     let add = namebox::NameBox::new("Projects").form;
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (w, h) = favorites::CLIENT;
     let add_h = namebox::CLIENT.1;
     let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + add_h + 30) as u32);
@@ -445,7 +413,7 @@ pub fn render_favorites(with_blue: bool) -> Canvas {
 }
 
 /// A form too tall for its client, scrolled to the top, then to the end.
-pub fn render_form_scroll(with_blue: bool) -> Canvas {
+pub fn render_form_scroll() -> Canvas {
     use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
     use reprisekit::controls::form::{Control, Form, Item};
     use reprisekit::controls::formscroll::FormScroll;
@@ -477,11 +445,7 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
         ])
     };
     let client = (220, 160);
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let mut c = Canvas::new(
         (2 * (client.0 + 10) + 10) as u32,
         (themes.len() as i32 * (client.1 + 10) + 10) as u32,
@@ -510,14 +474,10 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
 }
 
 /// A wizard in a client cut short at 150% text: a middle page, then a last one.
-pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
+pub fn render_wizard_cut_short() -> Canvas {
     use reprisekit::controls::form::Item;
     use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let page = |last: bool| {
         let body = INTERIOR_BODY;
         let items = (["a", "b", "c", "d", "e", "f", "g", "h"].into_iter().zip(0..))
@@ -562,7 +522,7 @@ pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
 }
 
 /// The copy progress dialog in each look at `scale`, phase by phase.
-pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
+pub fn render_copy_progress(scale: i32) -> Canvas {
     use reprisekit::controls::copyprogress::{CopyProgress, Kind, Phase, Status};
     let status = |phase, bytes: u64| Status {
         phase,
@@ -592,26 +552,24 @@ pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
         (cued(interfaces::classic()), Kind::Empty, Phase::Copying, true),
         (cued(interfaces::classic()), Kind::Restore, Phase::Copying, true),
     ];
-    if with_blue {
-        for v in [
-            reprisekit::blue::Variant::Blue,
-            reprisekit::blue::Variant::Olive,
-            reprisekit::blue::Variant::Silver,
-        ] {
-            boxes.push((cued(interfaces::blue_theme(v)), Kind::Move, Phase::Copying, true));
-        }
-        let blue = cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue));
-        for kind in [Kind::Delete, Kind::Empty, Kind::Restore] {
-            boxes.push((blue.clone(), kind, Phase::Copying, true));
-        }
-        let olive = cued(interfaces::blue_theme(reprisekit::blue::Variant::Olive));
-        boxes.push((olive, Kind::Delete, Phase::Finishing, true));
-        let glass = cued(interfaces::theme_for(Interface::Glass));
-        boxes.push((glass.clone(), Kind::Move, Phase::Copying, true));
-        boxes.push((glass_dark, Kind::Move, Phase::Copying, true));
-        boxes.push((glass.clone(), Kind::Move, Phase::Copying, false));
-        boxes.push((glass, Kind::Delete, Phase::Copying, true));
+    for v in [
+        reprisekit::blue::Variant::Blue,
+        reprisekit::blue::Variant::Olive,
+        reprisekit::blue::Variant::Silver,
+    ] {
+        boxes.push((cued(interfaces::blue_theme(v)), Kind::Move, Phase::Copying, true));
     }
+    let blue = cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue));
+    for kind in [Kind::Delete, Kind::Empty, Kind::Restore] {
+        boxes.push((blue.clone(), kind, Phase::Copying, true));
+    }
+    let olive = cued(interfaces::blue_theme(reprisekit::blue::Variant::Olive));
+    boxes.push((olive, Kind::Delete, Phase::Finishing, true));
+    let glass = cued(interfaces::theme_for(Interface::Glass));
+    boxes.push((glass.clone(), Kind::Move, Phase::Copying, true));
+    boxes.push((glass_dark, Kind::Move, Phase::Copying, true));
+    boxes.push((glass.clone(), Kind::Move, Phase::Copying, false));
+    boxes.push((glass, Kind::Delete, Phase::Copying, true));
     let drawn: Vec<Canvas> = boxes
         .iter()
         .map(|(theme, kind, phase, details)| {
@@ -745,7 +703,7 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
     c
 }
 
-pub fn render_stats_panel(with_blue: bool) -> Canvas {
+pub fn render_stats_panel() -> Canvas {
     use reprisekit::controls::statspanel::{self, Row, StatsPanel};
     let p = StatsPanel {
         title: "DP-1 (1920x1080 at 60 Hz)".into(),
@@ -760,11 +718,7 @@ pub fn render_stats_panel(with_blue: bool) -> Canvas {
             Row::new("Memory", "84.2 MB"),
         ],
     };
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (w, h) = statspanel::size(p.rows.len(), themes[0].text);
     let step = w + 40;
     let mut c = blurred_stripes(themes.len() as i32 * step + 20, h + 60);
@@ -777,7 +731,7 @@ pub fn render_stats_panel(with_blue: bool) -> Canvas {
     c
 }
 
-pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
+pub fn render_about_system(pct: u32) -> Canvas {
     let g = |label: &str, lines: &[&str]| aboutbox::Group {
         label: label.into(),
         lines: lines.iter().map(|s| s.to_string()).collect(),
@@ -798,11 +752,7 @@ pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
             g("Session:", &["Jo Doe (jo)", "Up 3 hours, 12 minutes"]),
         ],
     };
-    let mut themes = vec![cued(interfaces::classic()).with_text_size(pct)];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)).with_text_size(pct));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)).with_text_size(pct));
-    }
+    let themes = interfaces::three_looks().map(|t| t.with_text_size(pct));
     let (w, h) = themes[0].text.size(aboutbox::system_size(&system));
     let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
@@ -966,12 +916,8 @@ fn filedlg_command_y(theme: &Theme) -> i32 {
 }
 
 /// On Tahoma Bold 14 pt, then with the family alone, then family and size.
-pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+pub fn render_font_dialog(scale: i32) -> Canvas {
+    let themes = interfaces::three_looks();
     let families = ["Arial", "DejaVu Sans", "DejaVu Sans Mono", "Lucida Console", "Tahoma"]
         .map(String::from)
         .to_vec();
@@ -1010,12 +956,8 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
 }
 
 /// Page Setup over Print over Printing Preferences.
-pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+pub fn render_print_dialogs(scale: i32) -> Canvas {
+    let themes = interfaces::three_looks();
     let setup = pagesetup::PageSetup {
         landscape: true,
         header: "&f".into(),
@@ -1084,12 +1026,8 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
 }
 
 /// Page 2 of 3 of a text with a header and footer.
-pub fn render_print_preview(with_blue: bool, scale: i32) -> Canvas {
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+pub fn render_print_preview(scale: i32) -> Canvas {
+    let themes = interfaces::three_looks();
     let a4 = (21000, 29700);
     let (w, h) = printpreview::CLIENT;
     let col = w + 10;
@@ -1129,7 +1067,7 @@ pub fn render_print_preview(with_blue: bool, scale: i32) -> Canvas {
 }
 
 /// Choose Details with widths, and the plain column picker.
-pub fn render_column_pick(with_blue: bool) -> Canvas {
+pub fn render_column_pick() -> Canvas {
     let rows = |widths: bool| {
         ["Name", "Size", "Type", "Date Modified"]
             .iter()
@@ -1145,11 +1083,7 @@ pub fn render_column_pick(with_blue: bool) -> Canvas {
     let mut sized = columnpick::ColumnPick::new("Pick the details this folder shows.", rows(true));
     sized.select(3);
     let plain = columnpick::ColumnPick::new("Pick the columns.", rows(false));
-    let mut themes = vec![cued(interfaces::classic())];
-    if with_blue {
-        themes.push(cued(interfaces::theme_for(Interface::Blue)));
-        themes.push(cued(interfaces::theme_for(Interface::Glass)));
-    }
+    let themes = interfaces::three_looks();
     let (w, h) = columnpick::client(true);
     let plain_h = columnpick::client(false).1;
     let mut c =
