@@ -1,7 +1,7 @@
 Classic Cpu 1c9a175bb8702b7c 18cd156a014aca94
 Classic Memory f29debfd78b74820 da26c40e8d312c07
 Classic Disk("nvme0n1") e66651b374f8efc7 c3f73254d5ddedf0
-Classic Net("enp4s0") d16151aa7c626258 c14267ff9040343f
+Classic Net("enp4s0") b64b2b6b247b38f8 469f73cb5bd9ffdb
 Classic Net("wlan0") 497a4f2da60b92e9 f8ebbf6f3bac5868
 Classic Gpu("card1") d6aeec75f08dbc5b 5aacae960eb76bc8
 Classic Gpu("card2") 6309227b291e1ab8 7831f0075e4e0a24
@@ -10,7 +10,7 @@ Classic per core @1 0c888232fe4a3198
 Blue Cpu 88ea5ab89e699602 9f688eb3624af310
 Blue Memory 27da7453dc089463 6429d6d141c3a302
 Blue Disk("nvme0n1") bc9b933edbed0fe2 35f84c464c73b02b
-Blue Net("enp4s0") 4f690f0ee602a06a 25914dc88c09c9a4
+Blue Net("enp4s0") 6346110665608386 1b83b9f3129c2c69
 Blue Net("wlan0") fefd559e7dccfa47 253b70d82a5f8cb7
 Blue Gpu("card1") b538a96442f0edc1 b1b39d0ca86ad280
 Blue Gpu("card2") 8f7b965b90d17941 4daf60721f70b366
@@ -19,7 +19,7 @@ Blue per core @1 2ca7d24caa84956b
 Glass Cpu 9879b398c2c92b20 68f54dc6d6a2614f
 Glass Memory 8b9aeb0ae5c8ee76 bdf79f8d84baade1
 Glass Disk("nvme0n1") 6aaabd8d89804433 ac62ccdfdfbd756a
-Glass Net("enp4s0") 31cf7957b7253784 29a8880af062f520
+Glass Net("enp4s0") 22f366ab8669b0dc 28e994412d762690
 Glass Net("wlan0") 968a966a78cf66d2 d0ff51b777571de7
 Glass Gpu("card1") f0e793f7f2b56441 097ddc234bc400f3
 Glass Gpu("card2") aba4f102b10d74de 0f9830db49dde6e4

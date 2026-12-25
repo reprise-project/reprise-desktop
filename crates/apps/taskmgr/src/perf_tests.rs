@@ -149,8 +149,8 @@ fn readings(k: f64) -> devices::Readings {
                 speed: Some(2500),
                 hw_address: Some("02:00:00:00:00:1E".into()),
                 addresses: net::Addresses {
-                    v4: Some("192.168.1.20".parse().unwrap()),
-                    v6: Some("2001:db8:85a3:4021:65f7:5b87:7617:f336".parse().unwrap()),
+                    v4: Some("192.0.2.20".parse().unwrap()),
+                    v6: Some("2001:db8:85a3:4021:1234:5678:9abc:def0".parse().unwrap()),
                 },
             },
             NetReading {
@@ -505,8 +505,8 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
                 ("net_status", "Connected"),
                 ("net_speed", "2.5 Gb/s"),
                 ("net_mac", "02:00:00:00:00:1E"),
-                ("net_v4", "192.168.1.20"),
-                ("net_v6", "2001:db8:85a3:4021:65f7:5b87:7617:f336"),
+                ("net_v4", "192.0.2.20"),
+                ("net_v6", "2001:db8:85a3:4021:1234:5678:9abc:def0"),
             ],
         ),
         (

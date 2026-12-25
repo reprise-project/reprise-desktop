@@ -227,7 +227,7 @@ mod tests {
             ip.gateway = "192.168.100.254".into();
             ip.dns = vec!["192.168.100.254".into()];
         }
-        d.ip6[0] = "2a02:8109:b6c0:1d00:a5b4:c3d2:e1f0:9876".into();
+        d.ip6[0] = "2001:0db8:b6c0:1d00:a5b4:c3d2:e1f0:9876".into();
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             vec![("details".to_string(), Details::new(&d).form)]
         });
