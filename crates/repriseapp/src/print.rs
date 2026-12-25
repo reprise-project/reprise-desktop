@@ -1531,7 +1531,7 @@ mod tests {
             panic!("a reply");
         };
         assert_eq!(reply.spawn, [vec![std::ffi::OsString::from("reprise-printers")]]);
-        assert!(p.children(&ctx).is_empty(), "the Print dialog closed");
+        assert!(p.children(&ctx).is_empty());
     }
 
     #[test]
@@ -1550,6 +1550,6 @@ mod tests {
         click(&mut p, printpreview::ZOOM_IN, &mut ctx);
         assert_eq!(preview(&p).zoom, Zoom::Actual, "Zoom In zooms in");
         click(&mut p, form::CLOSE, &mut ctx);
-        assert!(p.children(&ctx).is_empty(), "Close closes the preview");
+        assert!(p.children(&ctx).is_empty());
     }
 }
