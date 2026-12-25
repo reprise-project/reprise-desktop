@@ -69,13 +69,13 @@ fn a_second_prompt_from_pam_fails_the_remote_login() {
     run.on(member(7, ANNA));
     run.worker(2, secret("Password: "));
     let effects = run.worker(2, secret("New password: "));
-    assert_eq!(quiet(effects), [Effect::Kill(WorkerId(2))]);
+    assert_eq!(effects, [Effect::Kill(WorkerId(2))]);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
     let mut run = remote_run(enabled());
     run.on(tls(7, "anna", "pw"));
     run.on(member(7, ANNA));
     let visible = FromWorker::Prompt { kind: AuthKind::Visible, text: "login: ".into() };
-    assert_eq!(quiet(run.worker(2, visible)), [Effect::Kill(WorkerId(2))]);
+    assert_eq!(run.worker(2, visible), [Effect::Kill(WorkerId(2))]);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
 }
 
@@ -106,7 +106,7 @@ fn an_expired_password_starts_no_session_and_counts_as_a_failure() {
     run.on(member(7, ANNA));
     run.worker(2, secret("Password: "));
     let effects = run.worker(2, authed_expired("anna", ANNA));
-    assert_eq!(quiet(effects), [Effect::Kill(WorkerId(2))]);
+    assert_eq!(effects, [Effect::Kill(WorkerId(2))]);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
     for conn in 8..=10 {
         let w = conn as u32 - 5;
@@ -116,7 +116,7 @@ fn an_expired_password_starts_no_session_and_counts_as_a_failure() {
         run.worker(w, authed_expired("anna", ANNA));
     }
     assert_eq!(
-        quiet(run.on(tls(11, "anna", "pw"))),
+        run.on(tls(11, "anna", "pw")),
         armed(11),
         "the fifth login after four refusals is refused without a look-up"
     );
@@ -195,7 +195,7 @@ fn every_refusal_waits_the_refuse_delay() {
     for answer in [not_member, unknown, root] {
         let mut run = remote_run(enabled());
         assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
-        assert_eq!(quiet(run.on(answer)), []);
+        assert_eq!(run.on(answer), []);
         assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
     }
     let mut run = remote_run(enabled());
@@ -204,7 +204,7 @@ fn every_refusal_waits_the_refuse_delay() {
     run.worker(2, secret("Password: "));
     run.after(Duration::from_secs(1));
     let refused = run.worker(2, failed(ErrorKind::Auth, AUTH_FAILED));
-    assert_eq!(quiet(refused), [], "no Denied before REFUSE_DELAY");
+    assert_eq!(refused, [], "no Denied before REFUSE_DELAY");
     assert_eq!(
         run.after(REFUSE_DELAY - Duration::from_secs(1)).fire(Timer::Refuse(7)),
         denied(7, 0)
@@ -219,13 +219,7 @@ fn a_refusal_decided_after_the_refuse_delay_goes_out_at_once_and_is_logged_as_sl
     run.worker(2, secret("Password: "));
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), []);
     let effects = run.after(Duration::from_secs(1)).worker(2, failed(ErrorKind::Auth, AUTH_FAILED));
-    assert!(
-        effects
-            .iter()
-            .any(|e| matches!(e, Effect::Log(Level::Warn, text) if text.contains("slow"))),
-        "{effects:?}"
-    );
-    assert_eq!(quiet(effects), denied(7, 0));
+    assert_eq!(effects, denied(7, 0));
 }
 
 #[test]
@@ -242,7 +236,7 @@ fn tls_failures_back_off_the_address_and_a_pause_stops_every_tls_login() {
         run.on(not_member(conn));
     }
     assert_eq!(
-        quiet(run.on(tls(5, "anna", "pw"))),
+        run.on(tls(5, "anna", "pw")),
         armed(5),
         "the fifth login after four failures is refused without a look-up"
     );
@@ -259,13 +253,7 @@ fn tls_failures_back_off_the_address_and_a_pause_stops_every_tls_login() {
         run.after(Duration::from_secs(30));
     }
     let effects = run.on(tls_from(11, 11, "anna", "pw"));
-    assert!(
-        effects
-            .iter()
-            .any(|e| matches!(e, Effect::Log(Level::Warn, text) if text.contains("paused"))),
-        "{effects:?}"
-    );
-    assert_eq!(quiet(effects), armed(11), "a pause refuses an address that never failed");
+    assert_eq!(effects, armed(11), "a pause refuses an address that never failed");
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(11)), denied(11, 0));
 }
 
@@ -287,7 +275,7 @@ fn tls_and_nla_logins_back_off_and_pause_each_on_their_own_failures() {
             run.on(not_member(conn));
         }
         assert_eq!(
-            quiet(run.on(failing(5, 1, "anna", "pw"))),
+            run.on(failing(5, 1, "anna", "pw")),
             armed(5),
             "{kind} failures back the address off for {kind}"
         );
@@ -305,7 +293,7 @@ fn tls_and_nla_logins_back_off_and_pause_each_on_their_own_failures() {
             run.after(Duration::from_secs(30));
         }
         assert_eq!(
-            quiet(run.on(failing(11, 11, "anna", "pw"))),
+            run.on(failing(11, 11, "anna", "pw")),
             armed(11),
             "{kind} failures pause {kind}"
         );
@@ -322,10 +310,7 @@ fn max_sessions_refuses_a_new_session_but_not_an_existing_one() {
     let remote = MachineRemote { max_sessions: 1, ..enabled() };
     let mut run = anna_recovered(remote, "c1", Mode::Login.service());
     let effects = run.verify(7, 1, "carl", CARL);
-    assert_eq!(
-        quiet(effects),
-        [front(FrontEvent::Verified { conn: 7 }), to_worker(1, ToWorker::Cancel)]
-    );
+    assert_eq!(effects, [front(FrontEvent::Verified { conn: 7 }), to_worker(1, ToWorker::Cancel)]);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
     assert_eq!(
         run.verify(8, 2, "anna", ANNA),
@@ -343,7 +328,7 @@ fn a_hand_over_not_taken_by_the_deadline_is_denied_and_the_session_kept() {
     run.anna_in_background(7, 2);
     let effects = run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7));
     assert_eq!(
-        quiet(effects),
+        effects,
         [front(FrontEvent::Denied { conn: 7, backoff_s: 0 }), Effect::DropConn { conn: 7 },]
     );
     assert!(run.d.sessions.by_id("c2").is_some(), "the session stays");
@@ -374,9 +359,9 @@ fn nla_verifies_the_delegated_password_against_the_stored_hash() {
         "a match spawns the account check, and no answer goes to it"
     );
     assert_eq!(run.on(nla(8, "anna", "remote1!")), looked_up(8, "anna"));
-    assert_eq!(quiet(run.on(member(8, ANNA))), [], "a mismatch");
+    assert_eq!(run.on(member(8, ANNA)), [], "a mismatch");
     assert_eq!(run.on(nla(9, "carl", "Remote1!")), looked_up(9, "carl"));
-    assert_eq!(quiet(run.on(member(9, CARL))), [], "no stored hash");
+    assert_eq!(run.on(member(9, CARL)), [], "no stored hash");
     run.after(REFUSE_DELAY);
     assert_eq!(run.fire(Timer::Refuse(8)), denied(8, 0));
     assert_eq!(run.fire(Timer::Refuse(9)), denied(9, 0));
@@ -390,7 +375,7 @@ fn a_delegated_password_stored_under_another_name_for_the_uid_is_refused() {
     let mut run = remote_run(enabled());
     run.d.set_remote_passwords(vec![stored("alice", ANNA, "Remote1!")]);
     assert_eq!(run.on(nla(7, "anna", "Remote1!")), looked_up(7, "anna"));
-    assert_eq!(quiet(run.on(member(7, ANNA))), []);
+    assert_eq!(run.on(member(7, ANNA)), []);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
 }
 
@@ -411,14 +396,14 @@ fn nla_into_a_running_session_runs_the_account_check_first() {
     run.on(nla(8, "anna", "Remote1!"));
     run.on(member(8, ANNA));
     let expired = run.worker(2, failed(ErrorKind::Account, "the account has expired"));
-    assert_eq!(quiet(expired), [], "a refused account is never verified");
+    assert_eq!(expired, [], "a refused account is never verified");
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(8)), denied(8, 0));
 }
 
 #[test]
 fn remote_logins_while_disabled_are_denied() {
     let mut run = remote_run(MachineRemote::default());
-    assert_eq!(quiet(run.on(tls(7, "anna", "pw"))), armed(7));
+    assert_eq!(run.on(tls(7, "anna", "pw")), armed(7));
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
 }
 
@@ -428,7 +413,7 @@ fn more_than_max_remote_checks_at_once_are_denied() {
     for conn in 1..=MAX_REMOTE_CHECKS as u64 {
         assert_eq!(run.on(tls_from(conn, conn as u8, "anna", "pw")), looked_up(conn, "anna"));
     }
-    assert_eq!(quiet(run.on(tls_from(9, 9, "anna", "pw"))), armed(9));
+    assert_eq!(run.on(tls_from(9, 9, "anna", "pw")), armed(9));
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(9)), denied(9, 0));
     run.on(member(1, ANNA));
     run.worker(2, secret("Password: "));
@@ -447,12 +432,12 @@ fn a_front_holding_max_logins_is_not_heard_until_one_ends() {
         run.on(tls_from(conn, conn as u8, "Not A Name", "pw"));
     }
     assert_eq!(
-        quiet(run.on(tls_from(900, 1, "anna", "pw"))),
+        run.on(tls_from(900, 1, "anna", "pw")),
         vec![],
         "a login past the cap is dropped unanswered"
     );
     run.after(REFUSE_DELAY).fire(Timer::Refuse(0));
-    assert_eq!(quiet(run.on(tls_from(901, 1, "anna", "pw"))), armed(901));
+    assert_eq!(run.on(tls_from(901, 1, "anna", "pw")), armed(901));
 }
 
 #[test]
@@ -463,7 +448,7 @@ fn a_login_the_front_gave_up_holds_its_place_until_its_hand_over_deadline() {
         run.gone(conn);
     }
     assert_eq!(
-        quiet(run.on(tls_from(900, 1, "anna", "pw"))),
+        run.on(tls_from(900, 1, "anna", "pw")),
         [],
         "the logins the front gave up still count, and so do their timers"
     );
@@ -475,7 +460,7 @@ fn a_login_the_front_gave_up_holds_its_place_until_its_hand_over_deadline() {
     for conn in 0..MAX_LOGINS as u64 {
         assert_eq!(run.fire(Timer::Handover(conn)), []);
     }
-    assert_eq!(quiet(run.on(tls_from(901, 1, "anna", "pw"))), looked_up(901, "anna"));
+    assert_eq!(run.on(tls_from(901, 1, "anna", "pw")), looked_up(901, "anna"));
 }
 
 #[test]
@@ -545,8 +530,8 @@ fn a_login_taking_the_place_of_one_given_up_within_its_refuse_delay_is_denied_on
         member: false,
         failed: false,
     };
-    assert_eq!(quiet(run.on(not_member)), []);
-    let denied = quiet(run.after(Duration::from_secs(2)).fire(Timer::Refuse(7)));
+    assert_eq!(run.on(not_member), []);
+    let denied = run.after(Duration::from_secs(2)).fire(Timer::Refuse(7));
     assert!(
         matches!(denied.as_slice(), [Effect::ToFront(FrontEvent::Denied { conn: 7, .. })]),
         "{denied:?}"
@@ -559,9 +544,9 @@ fn a_login_taking_the_place_of_one_given_up_past_its_refuse_delay_is_denied_on_t
     run.on(tls(7, "anna", "pw"));
     run.gone(7);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), []);
-    let refused = quiet(run.after(Duration::from_secs(1)).on(tls(7, "Not A Name", "pw")));
+    let refused = run.after(Duration::from_secs(1)).on(tls(7, "Not A Name", "pw"));
     assert_eq!(refused, [Effect::Arm { timer: Timer::Refuse(7), after: REFUSE_DELAY }]);
-    let denied = quiet(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)));
+    let denied = run.after(REFUSE_DELAY).fire(Timer::Refuse(7));
     assert!(
         matches!(denied.as_slice(), [Effect::ToFront(FrontEvent::Denied { conn: 7, .. })]),
         "{denied:?}"
@@ -570,23 +555,13 @@ fn a_login_taking_the_place_of_one_given_up_past_its_refuse_delay_is_denied_on_t
 
 #[test]
 fn a_refusal_before_any_check_is_logged_once_a_minute() {
-    let logs = |effects: &[Effect]| {
-        (effects.iter())
-            .filter(|e| matches!(e, Effect::Log(_, text) if text.contains("was refused")))
-            .count()
-    };
-    let mut run = remote_run(MachineRemote::default());
-    assert_eq!(logs(&run.on(tls(1, "anna", "pw"))), 1);
-    let mut held = 0;
-    for conn in 2..50 {
-        held += logs(&run.after(Duration::from_millis(100)).on(tls(conn, "anna", "pw")));
+    let (mut log, now) = (remote::GateLog::default(), Instant::now());
+    assert_eq!(log.take(now, "off"), Some(0));
+    for n in 1..49 {
+        assert_eq!(log.take(now + Duration::from_millis(100 * n), "off"), None);
     }
-    assert_eq!(held, 0, "the rest of the minute is counted");
-    let effects = run.after(Duration::from_secs(60)).on(tls(50, "anna", "pw"));
-    assert!(
-        (effects.iter()).any(|e| matches!(e, Effect::Log(_, text) if text.contains("48 more"))),
-        "{effects:?}"
-    );
+    assert_eq!(log.take(now + Duration::from_secs(5), "paused"), Some(0), "another reason");
+    assert_eq!(log.take(now + remote::GATE_LOG_EVERY, "off"), Some(48), "counted meanwhile");
 }
 
 #[test]
@@ -594,17 +569,17 @@ fn a_ready_for_another_user_is_dropped() {
     let mut run = remote_run(enabled());
     run.anna_in_background(7, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
-    assert_eq!(quiet(run.on(ready(7, "bert"))), [Effect::DropConn { conn: 7 }]);
-    assert_eq!(quiet(run.on(ready(7, "anna"))), [Effect::DropConn { conn: 7 }]);
+    assert_eq!(run.on(ready(7, "bert")), [Effect::DropConn { conn: 7 }]);
+    assert_eq!(run.on(ready(7, "anna")), [Effect::DropConn { conn: 7 }]);
 }
 
 #[test]
 fn a_ready_for_a_conn_never_accepted_is_dropped() {
     let mut run = remote_run(enabled());
     run.on(tls(7, "anna", "pw"));
-    assert_eq!(quiet(run.on(ready(7, "anna"))), [Effect::DropConn { conn: 7 }]);
-    assert_eq!(quiet(run.on(member(7, ANNA))), [], "the login is forgotten");
-    assert_eq!(quiet(run.on(ready(9, "anna"))), [Effect::DropConn { conn: 9 }]);
+    assert_eq!(run.on(ready(7, "anna")), [Effect::DropConn { conn: 7 }]);
+    assert_eq!(run.on(member(7, ANNA)), [], "the login is forgotten");
+    assert_eq!(run.on(ready(9, "anna")), [Effect::DropConn { conn: 9 }]);
 }
 
 #[test]
@@ -612,7 +587,7 @@ fn a_user_name_no_account_can_have_is_refused_without_a_look_up() {
     let long = "a".repeat(33);
     for (conn, name) in [(1, "Anna"), (2, "1anna"), (3, "an na"), (4, ""), (5, long.as_str())] {
         let mut run = remote_run(enabled());
-        assert_eq!(quiet(run.on(tls(conn, name, "pw"))), armed(conn), "{name:?}");
+        assert_eq!(run.on(tls(conn, name, "pw")), armed(conn), "{name:?}");
         assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(conn)), denied(conn, 0));
     }
     let mut run = remote_run(enabled());
@@ -637,7 +612,7 @@ fn a_lost_front_kills_unstarted_checks_and_forgets_its_conns() {
         "a start in flight goes on"
     );
     assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), []);
-    assert_eq!(quiet(run.on(member(9, CARL))), []);
+    assert_eq!(run.on(member(9, CARL)), []);
     run.after(HANDOVER_DEADLINE);
     for conn in [7, 8, 9] {
         assert_eq!(run.fire(Timer::Refuse(conn)), []);
@@ -729,7 +704,7 @@ fn pam_passing_a_tls_login_without_asking_its_password_refuses_it() {
     let mut run = remote_run(enabled());
     run.on(tls(7, "anna", "pw"));
     run.on(member(7, ANNA));
-    assert_eq!(quiet(run.worker(2, authed("anna", ANNA))), [Effect::Kill(WorkerId(2))]);
+    assert_eq!(run.worker(2, authed("anna", ANNA)), [Effect::Kill(WorkerId(2))]);
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
 }
 
@@ -740,7 +715,7 @@ fn a_forward_never_confirmed_expires_at_the_hand_over_deadline() {
     run.on(Input::IntakeOpen { uid: ANNA });
     assert_eq!(run.on(ready(7, "anna")), [Effect::Forward { conn: 7, uid: ANNA }]);
     let effects = run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7));
-    assert_eq!(quiet(effects), [Effect::DropConn { conn: 7 }]);
+    assert_eq!(effects, [Effect::DropConn { conn: 7 }]);
     assert_eq!(run.on(Input::Forwarded { conn: 7, ok: true }), []);
     assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"), "conn 7 is free again");
 }
@@ -778,8 +753,8 @@ fn a_ready_whose_socket_is_connected_elsewhere_is_dropped() {
     let mut run = remote_run(enabled());
     run.anna_in_background(7, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
-    assert_eq!(quiet(run.on(ready_from(7, 9, "anna"))), [Effect::DropConn { conn: 7 }]);
-    let effects = quiet(run.on(ready(7, "anna")));
+    assert_eq!(run.on(ready_from(7, 9, "anna")), [Effect::DropConn { conn: 7 }]);
+    let effects = run.on(ready(7, "anna"));
     assert_eq!(effects, [Effect::DropConn { conn: 7 }], "the login is given up");
 }
 

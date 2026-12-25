@@ -52,14 +52,9 @@ fn the_front_gets_only_remote_group_members_passwords() {
         [nla_users(&[]), listed_look_up(&anna, 1), listed_look_up(&bert, 1)],
         "root is never looked up"
     );
-    let added = run.on(listed(&anna, 1, Some(ANNA), true));
-    assert_eq!(
-        logs(&added),
-        ["anna is in reprise-remote; the front takes their Remote Desktop password"]
-    );
-    assert_eq!(quiet(added), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [nla_users(&[&anna])]);
     assert_eq!(run.on(listed(&root, 1, Some(0), true)), [], "root never");
-    assert_eq!(quiet(run.on(listed(&bert, 1, Some(BERT), false))), []);
+    assert_eq!(run.on(listed(&bert, 1, Some(BERT), false)), []);
     assert_eq!(
         run.d.set_remote_passwords(all),
         [nla_users(&[&anna])],
@@ -77,9 +72,9 @@ fn a_password_whose_name_has_another_uid_is_dropped_from_the_store_at_once() {
     run.d.set_remote_passwords(vec![anna.clone(), bert.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    quiet(run.on(listed(&anna, 1, Some(ANNA), true)));
+    run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(
-        quiet(run.on(listed(&bert, 1, Some(CARL), true))),
+        run.on(listed(&bert, 1, Some(CARL), true)),
         [Effect::StorePasswords(vec![anna.clone()])],
         "the name is another uid's now"
     );
@@ -95,9 +90,9 @@ fn bert_missing_once() -> (Run, StoredPassword, StoredPassword) {
     run.d.set_remote_passwords(vec![anna.clone(), bert.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    quiet(run.on(listed(&anna, 1, Some(ANNA), true)));
+    run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(
-        quiet(run.on(listed(&bert, 1, None, false))),
+        run.on(listed(&bert, 1, None, false)),
         [Effect::Arm { timer: Timer::GoneCheck, after: GONE_CHECK }],
         "one round that misses the account writes nothing"
     );
@@ -112,11 +107,8 @@ fn a_password_whose_account_is_gone_is_dropped_when_a_later_round_misses_it_agai
         run.after(GONE_CHECK).fire(Timer::GoneCheck),
         [listed_look_up(&anna, 2), listed_look_up(&bert, 2)]
     );
-    quiet(run.on(listed(&anna, 2, Some(ANNA), true)));
-    assert_eq!(
-        quiet(run.on(listed(&bert, 2, None, false))),
-        [Effect::StorePasswords(vec![anna.clone()])]
-    );
+    run.on(listed(&anna, 2, Some(ANNA), true));
+    assert_eq!(run.on(listed(&bert, 2, None, false)), [Effect::StorePasswords(vec![anna.clone()])]);
     assert_eq!(run.on(Input::Stored { ok: true }), []);
     assert_eq!(run.d.remote.passwords, [anna]);
 }
@@ -125,12 +117,12 @@ fn a_password_whose_account_is_gone_is_dropped_when_a_later_round_misses_it_agai
 fn a_missing_account_found_again_keeps_its_password() {
     let (mut run, anna, bert) = bert_missing_once();
     run.on(Input::ConfigReloaded(config(enabled())));
-    quiet(run.on(listed(&anna, 2, Some(ANNA), true)));
-    quiet(run.on(listed(&bert, 2, Some(BERT), true)));
+    run.on(listed(&anna, 2, Some(ANNA), true));
+    run.on(listed(&bert, 2, Some(BERT), true));
     run.after(GONE_CHECK);
     run.on(Input::ConfigReloaded(config(enabled())));
-    quiet(run.on(listed(&anna, 3, Some(ANNA), true)));
-    let missed = quiet(run.on(listed(&bert, 3, None, false)));
+    run.on(listed(&anna, 3, Some(ANNA), true));
+    let missed = run.on(listed(&bert, 3, None, false));
     assert!(
         !missed.iter().any(|e| matches!(e, Effect::StorePasswords(_))),
         "a round that found the account starts the wait again: {missed:?}"
@@ -142,11 +134,11 @@ fn a_missing_account_found_again_keeps_its_password() {
 fn a_missing_account_is_not_dropped_by_a_round_too_soon_or_with_a_failed_look_up() {
     let (mut run, anna, bert) = bert_missing_once();
     run.on(Input::ConfigReloaded(config(enabled())));
-    quiet(run.on(listed(&anna, 2, Some(ANNA), true)));
-    assert_eq!(quiet(run.on(listed(&bert, 2, None, false))), [], "too soon");
+    run.on(listed(&anna, 2, Some(ANNA), true));
+    assert_eq!(run.on(listed(&bert, 2, None, false)), [], "too soon");
     run.after(GONE_CHECK).fire(Timer::GoneCheck);
-    quiet(run.on(listed_failed(&anna, 3)));
-    let missed = quiet(run.on(listed(&bert, 3, None, false)));
+    run.on(listed_failed(&anna, 3));
+    let missed = run.on(listed(&bert, 3, None, false));
     assert!(
         !missed.iter().any(|e| matches!(e, Effect::StorePasswords(_))),
         "a round with a failed look-up proves nothing: {missed:?}"
@@ -180,11 +172,11 @@ fn a_password_dropped_while_a_change_is_stored_stays_dropped() {
     });
     run.worker(2, secret("Password: "));
     assert_eq!(
-        quiet(run.worker(2, authed("anna", ANNA))),
+        run.worker(2, authed("anna", ANNA)),
         [Effect::StorePasswords(vec![bert.clone(), new.clone()])]
     );
-    assert_eq!(quiet(run.on(listed(&bert, 1, Some(CARL), true))), [], "one write at a time");
-    let effects = quiet(run.on(Input::Stored { ok: true }));
+    assert_eq!(run.on(listed(&bert, 1, Some(CARL), true)), [], "one write at a time");
+    let effects = run.on(Input::Stored { ok: true });
     assert_eq!(effects.last(), Some(&Effect::StorePasswords(vec![new.clone()])), "{effects:?}");
     assert_eq!(run.d.remote.passwords, [new]);
 }
@@ -204,27 +196,26 @@ fn a_user_put_back_in_the_remote_group_gets_their_password_to_the_front_again() 
     run.d.set_remote_passwords(vec![anna.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    assert_eq!(quiet(run.on(listed(&anna, 1, Some(ANNA), true))), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [nla_users(&[&anna])]);
 
     assert_eq!(
         run.on(Input::ConfigReloaded(config(enabled()))),
         [Effect::Front(FrontUnit::Start { port: 3389 }), listed_look_up(&anna, 2)],
         "a reload reads the group again"
     );
-    let dropped = run.on(listed(&anna, 2, Some(ANNA), false));
     assert_eq!(
-        logs(&dropped),
-        ["anna is not in reprise-remote; the front leaves out their Remote Desktop password"]
+        run.on(listed(&anna, 2, Some(ANNA), false)),
+        [nla_users(&[])],
+        "taken out of the group"
     );
-    assert_eq!(quiet(dropped), [nla_users(&[])], "taken out of the group");
     assert_eq!(run.on(nla(7, "anna", "Remote1!")), looked_up(7, "anna"));
     assert_eq!(
-        quiet(run.on(Input::Member {
+        run.on(Input::Member {
             key: LookUpKey::Conn { conn: 7, generation: 0 },
             uid: Some(ANNA),
             member: false,
             failed: false,
-        })),
+        }),
         [],
         "a login that agrees with the list looks nobody up"
     );
@@ -238,7 +229,7 @@ fn a_user_put_back_in_the_remote_group_gets_their_password_to_the_front_again() 
         "a login finding a member the list leaves out reads the group again"
     );
     assert_eq!(run.on(listed(&anna, 2, Some(ANNA), false)), [], "a stale answer");
-    assert_eq!(quiet(run.on(listed(&anna, 3, Some(ANNA), true))), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 3, Some(ANNA), true)), [nla_users(&[&anna])]);
 }
 
 #[test]
@@ -248,18 +239,13 @@ fn a_user_put_back_in_the_remote_group_reaches_the_front_when_the_group_file_is_
     run.d.set_remote_passwords(vec![anna.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    assert_eq!(quiet(run.on(listed(&anna, 1, Some(ANNA), false))), []);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), false)), []);
     assert_eq!(
         run.on(Input::AccountsChanged),
         [listed_look_up(&anna, 2)],
         "a written group file reads the group again"
     );
-    let added = run.on(listed(&anna, 2, Some(ANNA), true));
-    assert_eq!(
-        logs(&added),
-        ["anna is in reprise-remote; the front takes their Remote Desktop password"]
-    );
-    assert_eq!(quiet(added), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), [nla_users(&[&anna])]);
 }
 
 #[test]
@@ -269,17 +255,17 @@ fn a_user_taken_out_of_the_remote_group_leaves_the_front_when_the_group_file_is_
     run.d.set_remote_passwords(vec![anna.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    assert_eq!(quiet(run.on(listed(&anna, 1, Some(ANNA), true))), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [nla_users(&[&anna])]);
     assert_eq!(run.on(Input::AccountsChanged), [listed_look_up(&anna, 2)]);
-    assert_eq!(quiet(run.on(listed(&anna, 2, Some(ANNA), false))), [nla_users(&[])]);
+    assert_eq!(run.on(listed(&anna, 2, Some(ANNA), false)), [nla_users(&[])]);
     assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
     assert_eq!(
-        quiet(run.on(Input::Member {
+        run.on(Input::Member {
             key: LookUpKey::Conn { conn: 7, generation: 0 },
             uid: Some(ANNA),
             member: false,
             failed: false,
-        })),
+        }),
         [],
         "the login is refused and agrees with the list"
     );
@@ -298,10 +284,10 @@ fn a_session_look_up_that_disagrees_with_the_front_s_list_reads_the_group_again_
         "round 1 is in flight"
     );
     assert_eq!(
-        quiet(run.on(listed(&anna, 1, Some(ANNA), true))),
+        run.on(listed(&anna, 1, Some(ANNA), true)),
         [nla_users(&[&anna]), listed_look_up(&anna, 2)]
     );
-    assert_eq!(quiet(run.on(listed(&anna, 2, Some(ANNA), true))), []);
+    assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), []);
 }
 
 /// Rounds of group look-ups `effects` start, by generation.
@@ -358,9 +344,9 @@ fn requests_during_a_round_run_one_more_round_after_it() {
             [Effect::Front(FrontUnit::Start { port: 3389 })]
         );
     }
-    assert_eq!(quiet(run.on(listed(&anna, 1, Some(ANNA), true))), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [nla_users(&[&anna])]);
     assert_eq!(
-        quiet(run.on(listed(&bert, 1, Some(BERT), false))),
+        run.on(listed(&bert, 1, Some(BERT), false)),
         [listed_look_up(&anna, 2), listed_look_up(&bert, 2)]
     );
     run.on(listed(&anna, 2, Some(ANNA), true));
@@ -390,7 +376,7 @@ fn a_reload_that_changes_the_group_drops_the_round_and_the_old_members_at_once()
         ]
     );
     assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), [], "the old group's round is dropped");
-    assert_eq!(quiet(run.on(listed(&anna, 3, Some(ANNA), true))), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 3, Some(ANNA), true)), [nla_users(&[&anna])]);
 }
 
 #[test]
@@ -403,20 +389,19 @@ fn a_member_whose_look_up_failed_is_listed_again_after_a_retry() {
     run.on(listed(&anna, 1, Some(ANNA), true));
     run.on(Input::ConfigReloaded(config(enabled())));
 
-    let failed = run.on(listed_failed(&anna, 2));
     assert_eq!(
-        logs(&failed),
-        ["anna's group look-up failed; the front leaves out their Remote Desktop password"]
+        run.on(listed_failed(&anna, 2)),
+        [nla_users(&[]), relist_arm(30)],
+        "fails closed and retries"
     );
-    assert_eq!(quiet(failed), [nla_users(&[]), relist_arm(30)], "fails closed and retries");
     assert_eq!(run.fire(Timer::Relist), [listed_look_up(&anna, 3)]);
-    assert_eq!(quiet(run.on(listed_failed(&anna, 3))), [relist_arm(60)], "backs off");
+    assert_eq!(run.on(listed_failed(&anna, 3)), [relist_arm(60)], "backs off");
     assert_eq!(run.fire(Timer::Relist), [listed_look_up(&anna, 4)]);
-    assert_eq!(quiet(run.on(listed(&anna, 4, Some(ANNA), true))), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 4, Some(ANNA), true)), [nla_users(&[&anna])]);
 
     run.on(Input::ConfigReloaded(config(enabled())));
     assert_eq!(
-        quiet(run.on(listed(&anna, 5, None, false))),
+        run.on(listed(&anna, 5, None, false)),
         [nla_users(&[]), Effect::Arm { timer: Timer::GoneCheck, after: GONE_CHECK }],
         "a missing account is no failure, so no retry, only the round that may drop it"
     );

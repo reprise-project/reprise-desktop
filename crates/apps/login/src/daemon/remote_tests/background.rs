@@ -22,7 +22,7 @@ fn a_background_session_switched_to_on_the_console_becomes_the_consoles() {
     let remote = MachineRemote { end_disconnected_after_min: Some(30), ..enabled() };
     let mut run = remote_run(remote);
     run.anna_in_background(7, 2);
-    assert_eq!(quiet(run.on(Input::ConsoleOnVt(7))), [Effect::Inhibit(Inhibit::Nothing)]);
+    assert_eq!(run.on(Input::ConsoleOnVt(7)), [Effect::Inhibit(Inhibit::Nothing)]);
     assert_eq!(run.d.sessions.by_id("c2").map(|e| e.background), Some(false));
     let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
     assert_eq!(run.fire(disconnected), [], "someone uses it at the console");
@@ -101,7 +101,7 @@ fn a_disconnected_background_session_ends_after_end_disconnected_after() {
     run.gone(7);
     run.viewers(ANNA, 1);
     assert_eq!(run.viewers(ANNA, 0), [arm(2), Effect::Inhibit(Inhibit::Idle)]);
-    assert_eq!(quiet(run.fire(disconnected("c2", 2))), [Effect::TerminateSession("c2".into())]);
+    assert_eq!(run.fire(disconnected("c2", 2)), [Effect::TerminateSession("c2".into())]);
 
     let mut run = remote_run(remote.clone());
     run.anna_in_background(7, 2);
@@ -112,13 +112,13 @@ fn a_disconnected_background_session_ends_after_end_disconnected_after() {
     assert_eq!(run.viewers(ANNA, 0), [arm(3), Effect::Inhibit(Inhibit::Idle)]);
     assert_eq!(run.fire(disconnected("c2", 1)), [], "a stale generation");
     assert_eq!(run.fire(disconnected("c2", 2)), [], "a stale generation");
-    assert_eq!(quiet(run.fire(disconnected("c2", 3))), [Effect::TerminateSession("c2".into())]);
+    assert_eq!(run.fire(disconnected("c2", 3)), [Effect::TerminateSession("c2".into())]);
 
     let mut run = remote_run(remote.clone());
     run.anna_in_background(7, 2);
     run.gone(7);
     assert_eq!(
-        quiet(run.fire(disconnected("c2", 1))),
+        run.fire(disconnected("c2", 1)),
         [Effect::TerminateSession("c2".into())],
         "a session no client ever reached ends too"
     );
@@ -132,7 +132,7 @@ fn a_disconnected_background_session_ends_after_end_disconnected_after() {
     run.on(Input::IntakeOpen { uid: ANNA });
     assert_eq!(run.viewers(ANNA, 0), [disconnect_arm("c1", 1, 30)]);
     assert_eq!(
-        quiet(run.fire(disconnected("c1", 1))),
+        run.fire(disconnected("c1", 1)),
         [Effect::TerminateSession("c1".into())],
         "a recovered background session with no client ends"
     );
@@ -202,7 +202,7 @@ fn a_disconnect_time_running_out_waits_for_a_login_in_flight_to_the_session() {
     );
     run.worker(3, failed(ErrorKind::Failed, "wrong password"));
     assert_eq!(
-        quiet(run.after(HANDOVER_DEADLINE).fire(disconnected(2))),
+        run.after(HANDOVER_DEADLINE).fire(disconnected(2)),
         [Effect::TerminateSession("c2".into())],
         "a refused login holds it no longer"
     );
@@ -226,11 +226,11 @@ fn a_failed_end_of_an_unviewed_background_session_is_tried_again_unless_a_client
     let disconnected = |generation| Timer::Disconnected { id: "c2".into(), generation };
     let failed = || Input::TerminateFailed { id: "c2".into(), seat_active: None };
     let mut run = anna_unviewed_for_30();
-    let end = quiet(run.after(Duration::from_secs(30 * 60)).fire(disconnected(1)));
+    let end = run.after(Duration::from_secs(30 * 60)).fire(disconnected(1));
     assert_eq!(end, [Effect::TerminateSession("c2".into())]);
     assert_eq!(run.on(failed()), [Effect::Arm { timer: disconnected(2), after: TERMINATE_RETRY }]);
     assert_eq!(
-        quiet(run.after(TERMINATE_RETRY).fire(disconnected(2))),
+        run.after(TERMINATE_RETRY).fire(disconnected(2)),
         [Effect::TerminateSession("c2".into())]
     );
     assert_eq!(
@@ -240,7 +240,7 @@ fn a_failed_end_of_an_unviewed_background_session_is_tried_again_unless_a_client
     run.on(Input::IntakeOpen { uid: ANNA });
     run.viewers(ANNA, 1);
     assert_eq!(
-        quiet(run.after(TERMINATE_RETRY * 2).fire(disconnected(3))),
+        run.after(TERMINATE_RETRY * 2).fire(disconnected(3)),
         [],
         "a client connected meanwhile"
     );
@@ -255,24 +255,23 @@ fn a_new_end_after_a_client_came_and_left_counts_its_failures_afresh() {
             _ => None,
         });
         let (timer, after) = armed.unwrap_or_else(|| panic!("a timer armed, got {effects:?}"));
-        quiet(run.after(after).fire(timer))
+        run.after(after).fire(timer)
     };
     let mut run = anna_unviewed_for_30();
     let ended = |effects: &[Effect]| effects == [Effect::TerminateSession("c2".into())];
-    let end = quiet(
-        run.after(Duration::from_secs(30 * 60))
-            .fire(Timer::Disconnected { id: "c2".into(), generation: 1 }),
-    );
+    let end = run
+        .after(Duration::from_secs(30 * 60))
+        .fire(Timer::Disconnected { id: "c2".into(), generation: 1 });
     assert!(ended(&end), "{end:?}");
     let retry = run.on(failed());
     assert!(ended(&fire_armed(&mut run, retry)));
     run.on(failed());
     run.on(Input::IntakeOpen { uid: ANNA });
     run.viewers(ANNA, 1);
-    let left = quiet(run.viewers(ANNA, 0));
+    let left = run.viewers(ANNA, 0);
     assert!(ended(&fire_armed(&mut run, left)));
     assert_eq!(
-        quiet(run.on(failed())).as_slice(),
+        run.on(failed()).as_slice(),
         [Effect::Arm {
             timer: Timer::Disconnected { id: "c2".into(), generation: 5 },
             after: TERMINATE_RETRY,
@@ -289,7 +288,7 @@ fn a_shorter_end_disconnected_after_ends_a_session_past_it_at_once() {
         run.after(Duration::from_secs(600)).on(ending_after(Some(5))),
         [Effect::Arm { timer: gen2(), after: Duration::ZERO }, front_on()]
     );
-    assert_eq!(quiet(run.fire(gen2())), [Effect::TerminateSession("c2".into())]);
+    assert_eq!(run.fire(gen2()), [Effect::TerminateSession("c2".into())]);
     let mut run = anna_unviewed_for_30();
     assert_eq!(
         run.after(Duration::from_secs(60)).on(ending_after(Some(5))),
@@ -312,7 +311,7 @@ fn a_shorter_end_disconnected_after_never_ends_the_session_the_console_shows() {
     let effects = run.after(Duration::from_secs(600)).on(ending_after(Some(5)));
     assert!(!effects.contains(&Effect::TerminateSession("c2".into())), "{effects:?}");
     let gen2 = Timer::Disconnected { id: "c2".into(), generation: 2 };
-    assert_eq!(quiet(run.fire(gen2)), [Effect::Inhibit(Inhibit::Nothing)]);
+    assert_eq!(run.fire(gen2), [Effect::Inhibit(Inhibit::Nothing)]);
     assert!(!run.d.sessions.by_id("c2").unwrap().background);
 }
 
@@ -333,7 +332,7 @@ fn a_longer_end_disconnected_after_re_arms_from_the_disconnect() {
     assert_eq!(run.after(Duration::from_secs(1200)).fire(gen1), []);
     let gen2 = Timer::Disconnected { id: "c2".into(), generation: 2 };
     assert_eq!(
-        quiet(run.after(Duration::from_secs(1800)).fire(gen2)),
+        run.after(Duration::from_secs(1800)).fire(gen2),
         [Effect::TerminateSession("c2".into())]
     );
     assert_eq!(
@@ -356,11 +355,7 @@ fn resuming_a_background_session_at_the_login_screen_makes_it_the_consoles() {
     let effects = run.on(unlocked("c2"));
     assert_eq!(effects[0], Effect::SwitchTo(7));
     assert_eq!(effects.last(), Some(&Effect::Inhibit(Inhibit::Nothing)));
-    assert_eq!(
-        quiet(run.on(ending_after(Some(60)))),
-        [front_on()],
-        "a console session arms nothing"
-    );
+    assert_eq!(run.on(ending_after(Some(60))), [front_on()], "a console session arms nothing");
     for generation in [1, 2] {
         let disconnected = Timer::Disconnected { id: "c2".into(), generation };
         assert_eq!(run.fire(disconnected), []);
@@ -406,14 +401,7 @@ fn a_background_start_finishing_beside_a_console_session_ends_it_and_hands_over_
     assert_eq!(run.verify(7, 2, "anna", ANNA), want);
     run.log_in(3, "anna", ANNA, "c3", 8);
     let effects = run.worker(2, started("c2", ANNA));
-    assert!(
-        effects.iter().any(|e| matches!(e, Effect::Log(Level::Warn, m) if m.contains("beside"))),
-        "{effects:?}"
-    );
-    assert_eq!(
-        quiet(effects),
-        [Effect::TerminateSession("c2".into()), Effect::OpenIntake { uid: ANNA },]
-    );
+    assert_eq!(effects, [Effect::TerminateSession("c2".into()), Effect::OpenIntake { uid: ANNA },]);
     assert_eq!(run.d.sessions.by_uid(ANNA).map(|e| e.id.as_str()), Some("c3"));
     assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), [front(FrontEvent::Accepted { conn: 7 })]);
     assert_eq!(run.on(ready(7, "anna")), [Effect::Forward { conn: 7, uid: ANNA }]);

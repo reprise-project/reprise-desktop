@@ -393,12 +393,7 @@ fn boot_with_autologin_starts_that_user_on_vt_7_without_a_greeter() {
 #[test]
 fn autologin_of_an_account_the_screen_would_not_list_shows_the_greeter() {
     let mut run = Run::new(autologin("root"), Remembered::default());
-    let effects = run.start();
-    assert!(
-        matches!(&effects[0], Effect::Log(log::Level::Info, text) if text.contains("root")),
-        "{effects:?}"
-    );
-    assert_eq!(effects[1..], greeter_spawn(1)[..]);
+    assert_eq!(run.start(), greeter_spawn(1));
 }
 
 #[test]
@@ -550,37 +545,21 @@ fn the_high_contrast_switch_is_remembered_and_switching_back_follows_login_toml_
     );
 }
 
-fn dropped_high_contrast() -> Effect {
-    Effect::Log(
-        log::Level::Warn,
-        "login screen: High Contrast switch dropped, too soon after the last".into(),
-    )
-}
-
 #[test]
 fn only_the_first_dropped_high_contrast_request_after_a_change_is_logged() {
     let mut run = Run::booted();
     assert_eq!(switch_high_contrast(&mut run, true), (Some(true), Some(true)));
+    assert!(!run.d.high_contrast_warned);
     run.now += HIGH_CONTRAST_EVERY - Duration::from_millis(1);
-    assert_eq!(
-        run.greeter(GreeterRequest::HighContrast { on: false }),
-        vec![dropped_high_contrast()]
-    );
     for _ in 0..3 {
-        assert_eq!(
-            run.greeter(GreeterRequest::HighContrast { on: false }),
-            vec![],
-            "a further drop in the same window logs nothing"
-        );
+        assert_eq!(run.greeter(GreeterRequest::HighContrast { on: false }), vec![]);
+        assert!(run.d.high_contrast_warned, "a further drop in the same window logs nothing");
     }
     assert_eq!(run.greeting().high_contrast, Some(true));
     run.now += Duration::from_millis(1);
     assert_eq!(switch_high_contrast(&mut run, false), (None, None));
-    assert_eq!(
-        run.greeter(GreeterRequest::HighContrast { on: true }),
-        vec![dropped_high_contrast()],
-        "the next change starts a new window"
-    );
+    assert!(!run.d.high_contrast_warned, "the next change starts a new window");
+    assert_eq!(run.greeter(GreeterRequest::HighContrast { on: true }), vec![]);
 }
 
 #[test]
@@ -770,10 +749,7 @@ fn a_login_for_a_user_with_a_session_unlocks_and_switches_to_it() {
     );
     let effects = run.on(Input::Timer(Timer::UnlockAck(2)));
     assert!(
-        matches!(
-            effects.as_slice(),
-            [Effect::Log(..), Effect::SwitchTo(7), Effect::Reply(GreeterReply::Success)]
-        ),
+        matches!(effects.as_slice(), [Effect::SwitchTo(7), Effect::Reply(GreeterReply::Success)]),
         "{effects:?}"
     );
     assert_eq!(run.on(unlocked("c1")), vec![]);
@@ -1204,8 +1180,7 @@ fn three_greeter_exits_in_a_row_switch_to_the_text_login_vt() {
     let mut run = Run::booted();
     assert_eq!(run.exited(1), greeter_spawn(2));
     assert_eq!(run.exited(2), greeter_spawn(3));
-    let effects = run.exited(3);
-    assert!(matches!(effects.as_slice(), [Effect::SwitchTo(2), Effect::Log(..)]), "{effects:?}");
+    assert_eq!(run.exited(3), vec![Effect::SwitchTo(2)]);
     assert_eq!(
         run.removed("c3", None),
         vec![],
@@ -1479,10 +1454,7 @@ fn power_with_no_session_powers_off_and_a_failure_is_logged() {
     );
     assert_eq!(
         run.on(Input::PowerDone(Err("masked".into()))),
-        vec![
-            Effect::Log(Level::Warn, "turning off or restarting: masked".into()),
-            Effect::Reply(error(ErrorKind::Failed, POWER_FAILED)),
-        ]
+        vec![Effect::Reply(error(ErrorKind::Failed, POWER_FAILED)),]
     );
 }
 
@@ -1734,7 +1706,7 @@ fn a_leaving_greeter_that_outlives_its_kill_has_its_session_killed() {
     assert!(
         matches!(
             effects.as_slice(),
-            [Effect::Log(Level::Warn, _), Effect::KillSession(id)] if id == "c0"
+            [Effect::KillSession(id)] if id == "c0"
         ),
         "{effects:?}"
     );
@@ -1778,7 +1750,6 @@ fn a_started_before_start_ends_that_session() {
         matches!(
             effects.as_slice(),
             [
-                Effect::Log(..),
                 Effect::TerminateSession(id),
                 Effect::Kill(WorkerId(2)),
                 Effect::Reply(GreeterReply::Error {
@@ -1844,12 +1815,9 @@ fn an_autologin_that_never_starts_times_out_to_the_login_screen() {
     let mut run = Run::new(autologin("anna"), Remembered::default());
     run.start();
     let effects = run.on(Input::Timer(Timer::Start(WorkerId(1))));
-    assert!(
-        matches!(effects.as_slice(), [Effect::Kill(WorkerId(1)), Effect::Log(..), ..]),
-        "{effects:?}"
-    );
+    assert!(matches!(effects.as_slice(), [Effect::Kill(WorkerId(1)), ..]), "{effects:?}");
     assert_eq!(
-        effects[2..],
+        effects[1..],
         greeter_spawn(2)[..],
         "the login screen comes up without waiting for the worker"
     );
@@ -1923,7 +1891,7 @@ fn a_late_session_of_a_timed_out_start_leaves_the_next_starting_login_on_its_vt(
     assert!(
         matches!(
             effects.as_slice(),
-            [Effect::Log(..), Effect::TerminateSession(id)] if id == "c2"
+            [Effect::TerminateSession(id)] if id == "c2"
         ),
         "bob's start keeps the console: {effects:?}"
     );
@@ -1956,7 +1924,7 @@ fn a_timed_out_start_whose_session_comes_up_late_returns_to_the_login_screen() {
     assert!(
         matches!(
             effects.as_slice(),
-            [Effect::Log(..), Effect::TerminateSession(id), Effect::SwitchTo(1)] if id == "c2"
+            [Effect::TerminateSession(id), Effect::SwitchTo(1)] if id == "c2"
         ),
         "{effects:?}"
     );
@@ -1983,29 +1951,14 @@ fn a_timed_out_start_whose_session_comes_up_late_returns_to_the_login_screen() {
 fn a_greeter_that_never_starts_times_out_and_counts_as_failed() {
     let mut run = Run::booted();
     let effects = run.on(Input::Timer(Timer::Start(GREETER)));
-    assert!(
-        matches!(effects.as_slice(), [Effect::Kill(GREETER), Effect::Log(..), ..]),
-        "{effects:?}"
-    );
-    assert_eq!(effects[2..], greeter_spawn(2)[..]);
-    assert_eq!(
-        run.worker(1, started("c1", 960)),
-        vec![
-            Effect::Log(
-                log::Level::Warn,
-                "session c1 opened after its start timed out; ending it".into()
-            ),
-            Effect::TerminateSession("c1".into()),
-        ]
-    );
+    assert!(matches!(effects.as_slice(), [Effect::Kill(GREETER), ..]), "{effects:?}");
+    assert_eq!(effects[1..], greeter_spawn(2)[..]);
+    assert_eq!(run.worker(1, started("c1", 960)), vec![Effect::TerminateSession("c1".into()),]);
     assert_eq!(run.exited(1), vec![]);
     run.on(Input::Timer(Timer::Start(WorkerId(2))));
     let effects = run.on(Input::Timer(Timer::Start(WorkerId(3))));
     assert!(
-        matches!(
-            effects.as_slice(),
-            [Effect::Kill(WorkerId(3)), Effect::Log(..), Effect::SwitchTo(2), Effect::Log(..)]
-        ),
+        matches!(effects.as_slice(), [Effect::Kill(WorkerId(3)), Effect::SwitchTo(2)]),
         "{effects:?}"
     );
     assert_eq!(
@@ -2043,11 +1996,7 @@ fn an_account_resolving_to_uid_0_fails_like_a_wrong_password() {
     assert_eq!(run.greeter(create("toor")), spawn(2, Mode::Login, "toor"));
     assert_eq!(
         run.worker(2, authed("root", 0)),
-        vec![
-            Effect::Log(log::Level::Warn, "a login as root was refused".into()),
-            Effect::Kill(WorkerId(2)),
-            Effect::Reply(error(ErrorKind::Auth, AUTH_FAILED)),
-        ]
+        vec![Effect::Kill(WorkerId(2)), Effect::Reply(error(ErrorKind::Auth, AUTH_FAILED)),]
     );
     assert_eq!(
         run.greeter(GreeterRequest::StartSession),
@@ -2073,7 +2022,7 @@ fn autologin_never_unlocks_a_session_its_user_already_has() {
     let effects = run.worker(1, started("c2", 1000));
     assert!(!effects.iter().any(|e| matches!(e, Effect::UnlockSession(_))), "{effects:?}");
     assert_eq!(effects[0], Effect::TerminateSession("c2".into()));
-    assert_eq!(effects[2..], greeter_spawn(2)[..], "{effects:?}");
+    assert_eq!(effects[1..], greeter_spawn(2)[..], "{effects:?}");
     assert!(run.d.conversation.is_none());
 }
 
@@ -2127,12 +2076,7 @@ fn an_orphan_that_does_not_end_is_retried_then_given_up_on() {
             vec![Effect::TerminateSession("c5".into())]
         );
     }
-    let effects = run.on(failed());
-    assert!(
-        matches!(&effects[0], Effect::Log(log::Level::Warn, text) if text.contains("c5")),
-        "{effects:?}"
-    );
-    assert_eq!(effects[1..], greeter_spawn(1)[..]);
+    assert_eq!(run.on(failed()), greeter_spawn(1));
     assert_eq!(run.removed("c5", None), vec![], "its late removal");
     assert_eq!(run.on(Input::Timer(Timer::Terminate("c5".into()))), vec![]);
 }
@@ -2183,12 +2127,7 @@ fn the_console_on_vt_1_while_autologin_starts_brings_no_login_screen() {
 
 #[test]
 fn a_login_first_ends_its_users_closing_sessions_the_table_does_not_hold() {
-    let ends = || {
-        vec![
-            Effect::Log(Level::Info, "ending anna's leftover session c9 before a new one".into()),
-            Effect::StopSession("c9".into()),
-        ]
-    };
+    let ends = || Effect::StopSession("c9".into());
     let mut run = Run::booted();
     run.world.login_sessions = vec![
         closing(logind("c9", "anna", 1000, 8, "user", "reprise-login")),
@@ -2197,7 +2136,7 @@ fn a_login_first_ends_its_users_closing_sessions_the_table_does_not_hold() {
     ];
     assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
     run.worker(2, authed("anna", 1000));
-    let mut expected = ends();
+    let mut expected = vec![ends()];
     expected.extend(start_on(2, 7));
     assert_eq!(run.greeter(GreeterRequest::StartSession), expected);
 
@@ -2205,8 +2144,8 @@ fn a_login_first_ends_its_users_closing_sessions_the_table_does_not_hold() {
     run.world.login_sessions =
         vec![closing(logind("c9", "anna", 1000, 8, "user", "reprise-login-autologin"))];
     let started = run.start();
-    assert_eq!(started[1..3], ends()[..], "{started:?}");
-    assert!(matches!(started[3], Effect::ToWorker { .. }), "{started:?}");
+    assert_eq!(started[1], ends(), "{started:?}");
+    assert!(matches!(started[2], Effect::ToWorker { .. }), "{started:?}");
 }
 
 #[test]

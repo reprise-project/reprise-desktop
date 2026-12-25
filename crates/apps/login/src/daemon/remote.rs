@@ -39,7 +39,7 @@ pub const MAX_LOGINS: usize = 128;
 const MAX_USER_NAME: usize = 32;
 /// A refusal that costs the front nothing, before any check, is logged once this often per
 /// reason; the rest are counted into the next line.
-const GATE_LOG_EVERY: Duration = Duration::from_secs(60);
+pub(super) const GATE_LOG_EVERY: Duration = Duration::from_secs(60);
 /// The first wait before the front's list is looked up again, doubled with each failed round.
 const RELIST_RETRY: Duration = Duration::from_secs(30);
 const RELIST_RETRY_MOST: Duration = Duration::from_secs(300);
@@ -153,11 +153,11 @@ pub(super) struct Remote {
 /// When each reason for refusing a login before any check was last logged, and the refusals
 /// held back since.
 #[derive(Default)]
-struct GateLog(HashMap<&'static str, (Instant, u32)>);
+pub(super) struct GateLog(HashMap<&'static str, (Instant, u32)>);
 
 impl GateLog {
     /// The refusals held back since `why` was last logged, when it is logged now.
-    fn take(&mut self, now: Instant, why: &'static str) -> Option<u32> {
+    pub(super) fn take(&mut self, now: Instant, why: &'static str) -> Option<u32> {
         match self.0.get_mut(why) {
             Some((at, held)) if now.saturating_duration_since(*at) < GATE_LOG_EVERY => {
                 *held += 1;
@@ -292,14 +292,13 @@ impl Daemon {
         let (uid, user) = (entry.uid, entry.user.clone());
         if let Some(e) = (self.sessions.by_uid(uid)).or_else(|| self.sessions.by_user(&user)) {
             self.remote.left_out.insert(s.id.clone());
-            return out.push(Effect::Log(
-                Level::Warn,
-                format!(
-                    "logind described session {} at last, but {user}'s session {} is in the \
+            return log::warn!(
+                "logind described session {} at last, but {user}'s session {} is in the \
                      table; leaving {} out",
-                    s.id, e.id, s.id
-                ),
-            ));
+                s.id,
+                e.id,
+                s.id
+            );
         }
         // Linked from the last run's list, the id stays there until the link first reports.
         let listed = viewed && !self.config.remote.enabled && !entry.background;
@@ -389,7 +388,7 @@ impl Daemon {
                     false => (Level::Warn, "leaves out"),
                 };
                 let text = format!("{why}; the front {what} their Remote Desktop password");
-                out.push(Effect::Log(level, text));
+                log::log!(level, "{text}");
             }
             if changed && self.remote.front {
                 out.push(self.passwords_event());
@@ -614,21 +613,18 @@ impl Daemon {
             FrontRequest::Hello => {
                 out.push(self.passwords_event());
                 if std::mem::replace(&mut self.remote.listing.greeted, true) {
-                    out.push(Effect::Log(
-                        Level::Warn,
+                    log::warn!(
                         "the front said Hello again on its link; reading the group once a link"
-                            .into(),
-                    ));
+                    );
                 } else {
                     self.look_up_listed(out);
                 }
             }
             FrontRequest::Authenticate { .. } => self.authenticate(now, request, out),
             FrontRequest::Gone { conn } => self.forget(conn, out),
-            FrontRequest::Ready { conn, .. } => out.push(Effect::Log(
-                Level::Warn,
-                format!("the front's Ready for conn {conn} came without its socket"),
-            )),
+            FrontRequest::Ready { conn, .. } => {
+                log::warn!("the front's Ready for conn {conn} came without its socket")
+            }
         }
     }
 
@@ -641,23 +637,17 @@ impl Daemon {
         let gone = match self.remote.logins.get(&conn) {
             Some(l) if l.step == Step::Gone => Some((l.at, l.lookups, l.generation)),
             Some(_) => {
-                return out.push(Effect::Log(
-                    Level::Warn,
-                    format!("the front sent a second login for conn {conn}; ignoring it"),
-                ));
+                return log::warn!("the front sent a second login for conn {conn}; ignoring it");
             }
             None => None,
         };
         if gone.is_none() && self.remote.logins.len() >= MAX_LOGINS {
             let full = "the front holds the most logins";
             if let Some(held) = self.remote.gate_log.take(now, full) {
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!(
-                        "the front holds {MAX_LOGINS} logins; ignoring conn {conn}'s{}",
-                        held_back(held)
-                    ),
-                ));
+                log::warn!(
+                    "the front holds {MAX_LOGINS} logins; ignoring conn {conn}'s{}",
+                    held_back(held)
+                );
             }
             return;
         }
@@ -689,7 +679,7 @@ impl Daemon {
                 generation: gone.map_or(0, |(.., generation)| generation.wrapping_add(1)),
             },
         );
-        let gate = self.gate(now, peer, nla, checks, out);
+        let gate = self.gate(now, peer, nla, checks);
         let throttle = self.remote.throttle_mut(nla);
         let attempt = gate.is_none().then(|| throttle.failed(place(peer), now));
         let backoff = throttle.delay(place(peer), now);
@@ -727,7 +717,6 @@ impl Daemon {
         peer: IpAddr,
         nla: bool,
         checks: usize,
-        out: &mut Vec<Effect>,
     ) -> Option<&'static str> {
         if !self.config.remote.enabled {
             return Some("remote logins are off");
@@ -746,10 +735,7 @@ impl Daemon {
         match throttle.paused(now) {
             Pause::Off => {}
             Pause::Started => {
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!("{paused} for 10 minutes after repeated failures"),
-                ));
+                log::warn!("{paused} for 10 minutes after repeated failures");
                 return Some(paused);
             }
             Pause::Running => return Some(paused),
@@ -838,12 +824,9 @@ impl Daemon {
             return self.start_message(now, uid, worker, msg, out);
         }
         if let FromWorker::Started { session_id, .. } = msg {
-            out.push(Effect::Log(
-                Level::Warn,
-                format!(
-                    "background session {session_id} opened after its start timed out; ending it"
-                ),
-            ));
+            log::warn!(
+                "background session {session_id} opened after its start timed out; ending it"
+            );
             out.push(Effect::TerminateSession(session_id));
         }
     }
@@ -982,14 +965,11 @@ impl Daemon {
                 let s = self.remote.starting.remove(&uid).expect("start");
                 self.session_workers.push(SessionWorker { worker, vt: s.vt });
                 if self.sessions.by_uid(uid).is_some() {
-                    out.push(Effect::Log(
-                        Level::Warn,
-                        format!(
-                            "{}'s background session {session_id} started beside a running \
+                    log::warn!(
+                        "{}'s background session {session_id} started beside a running \
                              one; ending it",
-                            s.user
-                        ),
-                    ));
+                        s.user
+                    );
                     out.push(Effect::TerminateSession(session_id));
                 } else {
                     self.sessions.insert(SessionEntry {
@@ -1010,10 +990,7 @@ impl Daemon {
         let Some(s) = self.remote.starting.remove(&uid) else {
             return;
         };
-        out.push(Effect::Log(
-            Level::Warn,
-            format!("{}'s background session did not start: {why}", s.user),
-        ));
+        log::warn!("{}'s background session did not start: {why}", s.user);
         for conn in self.conns(Step::Starting { uid }) {
             self.refuse(now, conn, why, out);
         }
@@ -1098,10 +1075,7 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) {
         if let Some(l) = self.remote.logins.get(&conn) {
-            out.push(Effect::Log(
-                level,
-                format!("a remote login from {} was refused: {why}", l.peer),
-            ));
+            log::log!(level, "a remote login from {} was refused: {why}", l.peer);
         }
         self.refuse_unlogged(now, conn, out);
     }
@@ -1118,14 +1092,11 @@ impl Daemon {
             return;
         }
         if checking {
-            out.push(Effect::Log(
-                Level::Warn,
-                format!(
-                    "the check of a remote login from {} was slow: {waited:?}, past the \
+            log::warn!(
+                "the check of a remote login from {} was slow: {waited:?}, past the \
                      {REFUSE_DELAY:?} a refusal waits",
-                    l.peer
-                ),
-            ));
+                l.peer
+            );
         }
         self.deny(conn, out);
     }
@@ -1184,24 +1155,18 @@ impl Daemon {
             return;
         }
         if let Step::Forwarding { .. } = l.step {
-            out.push(Effect::Log(
-                Level::Warn,
-                format!(
-                    "the remote login from {} was not handed to its session within \
+            log::warn!(
+                "the remote login from {} was not handed to its session within \
                      {HANDOVER_DEADLINE:?}",
-                    l.peer
-                ),
-            ));
+                l.peer
+            );
             self.remote.logins.remove(&conn);
             return out.push(Effect::DropConn { conn });
         }
-        out.push(Effect::Log(
-            Level::Info,
-            format!(
-                "a remote login from {} did not reach its session within {HANDOVER_DEADLINE:?}",
-                l.peer
-            ),
-        ));
+        log::info!(
+            "a remote login from {} did not reach its session within {HANDOVER_DEADLINE:?}",
+            l.peer
+        );
         let backoff_s = l.backoff_s;
         self.forget(conn, out);
         self.remote.logins.remove(&conn);
@@ -1247,22 +1212,16 @@ impl Daemon {
         match self.remote.logins.get_mut(&conn) {
             Some(l) if l.user == user && matches!(l.step, Step::Accepted { .. }) => {
                 if peer != Some(l.peer) {
-                    out.push(Effect::Log(
-                        Level::Warn,
-                        format!("dropping conn {conn}: its socket is not connected to {}", l.peer),
-                    ));
+                    log::warn!("dropping conn {conn}: its socket is not connected to {}", l.peer);
                     self.forget(conn, out);
                     return out.push(Effect::DropConn { conn });
                 }
                 let Step::Accepted { uid } = l.step else { unreachable!() };
                 if self.sessions.by_uid(uid).is_none() {
-                    out.push(Effect::Log(
-                        Level::Info,
-                        format!(
-                            "a remote login from {} lost its session before its hand-over",
-                            l.peer
-                        ),
-                    ));
+                    log::info!(
+                        "a remote login from {} lost its session before its hand-over",
+                        l.peer
+                    );
                     let backoff_s = l.backoff_s;
                     self.forget(conn, out);
                     out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
@@ -1272,10 +1231,7 @@ impl Daemon {
                 out.push(Effect::Forward { conn, uid });
             }
             _ => {
-                out.push(Effect::Log(
-                    Level::Warn,
-                    format!("dropping conn {conn}: its Ready matches no accepted login"),
-                ));
+                log::warn!("dropping conn {conn}: its Ready matches no accepted login");
                 self.forget(conn, out);
                 out.push(Effect::DropConn { conn });
             }
@@ -1301,10 +1257,7 @@ impl Daemon {
             return self.reached_remotely(now, world, uid, out);
         }
         self.remote.linked.remove(&uid);
-        out.push(Effect::Log(
-            Level::Warn,
-            format!("the remote login from {peer} could not be handed to its session"),
-        ));
+        log::warn!("the remote login from {peer} could not be handed to its session");
     }
 
     /// A link that opens after its session ended stays unmarked, so the next session's first
@@ -1344,12 +1297,9 @@ impl Daemon {
             && !self.remote.disconnects.contains_key(&e.id)
         {
             let id = e.id.clone();
-            out.push(Effect::Log(
-                Level::Warn,
-                format!(
-                    "background session {id}'s hand-over server never reported; counting no client"
-                ),
-            ));
+            log::warn!(
+                "background session {id}'s hand-over server never reported; counting no client"
+            );
             self.arm_disconnected(now, id, out);
         }
         for conn in self.conns(Step::Linking { uid }) {
@@ -1518,10 +1468,7 @@ impl Daemon {
             return self.arm_after(id, HANDOVER_DEADLINE, out);
         }
         self.remote.disconnects.remove(id);
-        out.push(Effect::Log(
-            Level::Info,
-            format!("ending {user}'s background session {id}: no client is connected"),
-        ));
+        log::info!("ending {user}'s background session {id}: no client is connected");
         self.ending(id, EndReason::Unviewed);
         out.push(Effect::TerminateSession(id.into()));
     }

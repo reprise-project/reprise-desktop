@@ -161,10 +161,6 @@ fn failed(kind: ErrorKind, text: &str) -> FromWorker {
     FromWorker::Failed { kind, text: text.into() }
 }
 
-pub(super) fn quiet(effects: Vec<Effect>) -> Vec<Effect> {
-    (effects.into_iter()).filter(|e| !matches!(e, Effect::Log(..))).collect()
-}
-
 pub(super) fn disconnect_arm(id: &str, generation: u32, min: u32) -> Effect {
     Effect::Arm {
         timer: Timer::Disconnected { id: id.into(), generation },
@@ -220,15 +216,6 @@ impl Run {
     pub(super) fn viewers(&mut self, uid: u32, count: u32) -> Vec<Effect> {
         self.on(Input::Viewers { uid, count })
     }
-}
-
-fn logs(effects: &[Effect]) -> Vec<&str> {
-    (effects.iter())
-        .filter_map(|e| match e {
-            Effect::Log(_, text) => Some(text.as_str()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// A reload's start of the front while remote logins stay on at port 3389.

@@ -43,19 +43,10 @@ fn stored(user: &str, uid: u32, password: &str) -> StoredPassword {
 }
 
 impl Run {
-    /// Account link `link`'s request from `user`, its logs dropped.
     fn account(&mut self, link: u64, user: &str, uid: u32, request: AccountRequest) -> Vec<Effect> {
         let input = Input::Account { link, uid, user: user.into(), request };
-        acts(self.on(input))
+        self.on(input)
     }
-
-    fn quiet(&mut self, input: Input) -> Vec<Effect> {
-        acts(self.on(input))
-    }
-}
-
-fn acts(effects: Vec<Effect>) -> Vec<Effect> {
-    (effects.into_iter()).filter(|e| !matches!(e, Effect::Log(..))).collect()
 }
 
 fn answered(link: u64, reply: AccountReply) -> Vec<Effect> {
@@ -106,9 +97,9 @@ fn checking(run: &mut Run, link: u64, user: &str, uid: u32, request: AccountRequ
         assert_eq!(run.account(link, user, uid, request), check_spawn(w, user));
     } else {
         assert_eq!(run.account(link, user, uid, request), looked_up(link, user));
-        assert_eq!(run.quiet(member(link, Some(uid), true)), check_spawn(w, user));
+        assert_eq!(run.on(member(link, Some(uid), true)), check_spawn(w, user));
     }
-    assert_eq!(run.quiet(Input::Worker(WorkerId(w), secret("Password: "))), answer(w, &login));
+    assert_eq!(run.on(Input::Worker(WorkerId(w), secret("Password: "))), answer(w, &login));
 }
 
 #[test]
@@ -125,7 +116,7 @@ fn setting_a_remote_password_checks_the_login_password_first() {
         )
     );
     assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
-    assert_eq!(run.quiet(member(1, Some(ANNA), true)), check_spawn(2, "anna"));
+    assert_eq!(run.on(member(1, Some(ANNA), true)), check_spawn(2, "anna"));
     let info = FromWorker::Prompt { kind: AuthKind::Info, text: "Hello".into() };
     assert_eq!(
         run.worker(2, info),
@@ -135,12 +126,12 @@ fn setting_a_remote_password_checks_the_login_password_first() {
     let want = stored("anna", ANNA, "new-remote-pw");
     assert_eq!(*want.nt_hash, *nt_hash("new-remote-pw"));
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
+        run.on(Input::Worker(WorkerId(2), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![want.clone()])]
     );
     let mut done = answered(1, AccountReply::Done);
     done.push(Effect::ToFront(FrontEvent::Passwords { users: vec![] }));
-    assert_eq!(run.quiet(Input::Stored { ok: true }), done);
+    assert_eq!(run.on(Input::Stored { ok: true }), done);
     assert_eq!(run.exited(2), vec![], "the check's exit after its success");
     assert_eq!(
         status(&mut run, ANNA),
@@ -182,7 +173,7 @@ fn a_wrong_login_password_stores_nothing() {
     checking(&mut run, 1, "anna", ANNA, set("wrong", "new-remote-pw"), 2);
     let failed = FromWorker::Failed { kind: ErrorKind::Auth, text: AUTH_FAILED.into() };
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(2), failed)),
+        run.on(Input::Worker(WorkerId(2), failed)),
         refused(1, AccountRefusal::WrongPassword)
     );
     assert_eq!(run.exited(2), vec![]);
@@ -208,7 +199,7 @@ fn a_second_request_while_one_runs_is_busy() {
         check_spawn(2, "bert"),
         "another uid is not held up"
     );
-    assert_eq!(run.quiet(member(1, Some(ANNA), false)), refused(1, AccountRefusal::NotRemoteUser));
+    assert_eq!(run.on(member(1, Some(ANNA), false)), refused(1, AccountRefusal::NotRemoteUser));
     assert_eq!(
         run.account(4, "anna", ANNA, clear(LOGIN_PW)),
         check_spawn(3, "anna"),
@@ -225,7 +216,7 @@ fn only_a_remote_user_other_than_root_gets_a_remote_password() {
             looked_up(link, "anna")
         );
         assert_eq!(
-            run.quiet(member(link, uid, member_of)),
+            run.on(member(link, uid, member_of)),
             refused(link, AccountRefusal::NotRemoteUser)
         );
     }
@@ -238,7 +229,7 @@ fn a_request_whose_group_look_up_failed_is_refused_as_failed() {
         assert_eq!(run.account(1, "anna", ANNA, request.clone()), looked_up(1, "anna"));
         let failed =
             Input::Member { key: LookUpKey::Account(1), uid: None, member: false, failed: true };
-        assert_eq!(run.quiet(failed), refused(1, AccountRefusal::Failed), "{request:?}");
+        assert_eq!(run.on(failed), refused(1, AccountRefusal::Failed), "{request:?}");
     }
 }
 
@@ -258,16 +249,16 @@ fn a_user_outside_the_remote_group_can_clear_their_remote_password() {
     let anna = stored("anna", ANNA, "anna-remote");
     assert_eq!(run.d.set_remote_passwords(vec![anna, bert.clone()]).len(), 1);
     assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
-    assert_eq!(run.quiet(member(1, Some(ANNA), false)), refused(1, AccountRefusal::NotRemoteUser));
+    assert_eq!(run.on(member(1, Some(ANNA), false)), refused(1, AccountRefusal::NotRemoteUser));
     assert_eq!(run.account(2, "anna", ANNA, clear(LOGIN_PW)), check_spawn(2, "anna"));
     assert_eq!(run.worker(2, secret("Password: ")), answer(2, LOGIN_PW));
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
+        run.on(Input::Worker(WorkerId(2), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![bert.clone()])]
     );
     let mut done = answered(2, AccountReply::Done);
     done.push(Effect::ToFront(FrontEvent::Passwords { users: vec![] }));
-    assert_eq!(run.quiet(Input::Stored { ok: true }), done);
+    assert_eq!(run.on(Input::Stored { ok: true }), done);
 }
 
 #[test]
@@ -278,7 +269,7 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
     checking(&mut run, 1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw"), 2);
     let want = stored("anna", ANNA, "new-remote-pw");
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
+        run.on(Input::Worker(WorkerId(2), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![want.clone()])]
     );
     let mut done = answered(1, AccountReply::Done);
@@ -288,7 +279,7 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
         user: "anna".into(),
         groups: vec!["reprise-remote".into()],
     });
-    assert_eq!(run.quiet(Input::Stored { ok: true }), done);
+    assert_eq!(run.on(Input::Stored { ok: true }), done);
     let found = Input::Member {
         key: LookUpKey::Listed { uid: ANNA, generation: 2 },
         uid: Some(ANNA),
@@ -296,7 +287,7 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
         failed: false,
     };
     assert_eq!(
-        run.quiet(found),
+        run.on(found),
         [Effect::ToFront(FrontEvent::Passwords {
             users: vec![NlaUser { user: "anna".into(), nt_hash: want.nt_hash.clone() }],
         })]
@@ -307,7 +298,7 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
 fn a_group_look_up_naming_another_uid_fails() {
     let mut run = run();
     assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
-    assert_eq!(run.quiet(member(1, Some(BERT), true)), refused(1, AccountRefusal::Failed));
+    assert_eq!(run.on(member(1, Some(BERT), true)), refused(1, AccountRefusal::Failed));
 }
 
 #[test]
@@ -316,15 +307,15 @@ fn a_check_that_never_asks_or_names_another_uid_fails() {
     assert_eq!(run.account(1, "anna", ANNA, clear(LOGIN_PW)), check_spawn(2, "anna"));
     let mut killed = vec![Effect::Kill(WorkerId(2))];
     killed.extend(refused(1, AccountRefusal::Failed));
-    assert_eq!(run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))), killed);
+    assert_eq!(run.on(Input::Worker(WorkerId(2), authed("anna", ANNA))), killed);
 
     checking(&mut run, 3, "anna", ANNA, clear(LOGIN_PW), 3);
     let mut killed = vec![Effect::Kill(WorkerId(3))];
     killed.extend(refused(3, AccountRefusal::Failed));
-    assert_eq!(run.quiet(Input::Worker(WorkerId(3), authed("bert", BERT))), killed);
+    assert_eq!(run.on(Input::Worker(WorkerId(3), authed("bert", BERT))), killed);
 
     checking(&mut run, 4, "anna", ANNA, clear(LOGIN_PW), 4);
-    assert_eq!(run.quiet(Input::WorkerExited(WorkerId(4))), refused(4, AccountRefusal::Failed));
+    assert_eq!(run.on(Input::WorkerExited(WorkerId(4))), refused(4, AccountRefusal::Failed));
 }
 
 #[test]
@@ -336,18 +327,18 @@ fn stores_go_one_at_a_time_and_each_builds_on_the_last() {
     checking(&mut run, 2, "bert", BERT, clear(LOGIN_PW), 3);
     let anna = stored("anna", ANNA, "anna-remote-pw");
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
+        run.on(Input::Worker(WorkerId(2), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![bert_old.clone(), anna.clone()])]
     );
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(3), authed("bert", BERT))),
+        run.on(Input::Worker(WorkerId(3), authed("bert", BERT))),
         vec![],
         "a second store waits for the first"
     );
-    let ok = run.quiet(Input::Stored { ok: true });
+    let ok = run.on(Input::Stored { ok: true });
     assert_eq!(ok[0], Effect::AccountReply { link: 1, reply: AccountReply::Done });
     assert_eq!(ok.last(), Some(&Effect::StorePasswords(vec![anna.clone()])), "{ok:?}");
-    assert_eq!(run.quiet(Input::Stored { ok: false }), refused(2, AccountRefusal::Failed));
+    assert_eq!(run.on(Input::Stored { ok: false }), refused(2, AccountRefusal::Failed));
     assert_eq!(
         run.account(3, "bert", BERT, AccountRequest::Status),
         answered(
@@ -367,17 +358,17 @@ fn an_account_check_that_never_answers_fails_at_its_deadline() {
     checking(&mut run, 1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw"), 2);
     let mut killed = vec![Effect::Kill(WorkerId(2))];
     killed.extend(refused(1, AccountRefusal::Failed));
-    assert_eq!(run.quiet(Input::Timer(Timer::Account(WorkerId(2)))), killed);
-    assert_eq!(run.quiet(Input::WorkerExited(WorkerId(2))), vec![]);
+    assert_eq!(run.on(Input::Timer(Timer::Account(WorkerId(2)))), killed);
+    assert_eq!(run.on(Input::WorkerExited(WorkerId(2))), vec![]);
 
     checking(&mut run, 2, "anna", ANNA, clear(LOGIN_PW), 3);
     assert_eq!(
-        run.quiet(Input::Worker(WorkerId(3), authed("anna", ANNA))),
+        run.on(Input::Worker(WorkerId(3), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![])],
         "the next request is not busy"
     );
     assert_eq!(
-        run.quiet(Input::Timer(Timer::Account(WorkerId(3)))),
+        run.on(Input::Timer(Timer::Account(WorkerId(3)))),
         vec![],
         "a check that passed has no deadline left"
     );
@@ -427,7 +418,7 @@ fn a_status_with_remote_logins_on_asks_the_group_first() {
     run.d.set_remote_passwords(vec![stored("anna", ANNA, "anna-remote")]);
     assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
     assert_eq!(
-        run.quiet(member(99, Some(ANNA), true)),
+        run.on(member(99, Some(ANNA), true)),
         status_of(RemotePassword::Set, RemoteAccess::Allowed)
     );
 }
@@ -439,7 +430,7 @@ fn a_status_outside_the_group_names_the_group() {
         let mut run = remote_on();
         assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
         assert_eq!(
-            run.quiet(member(99, uid, member_)),
+            run.on(member(99, uid, member_)),
             status_of(RemotePassword::Unset, not_in()),
             "{uid:?} {member_}"
         );

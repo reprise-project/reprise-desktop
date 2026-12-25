@@ -5,7 +5,7 @@ use repriselogin::machine::{LoginMode, LoginOutput, MachineConfig, MachineRemote
 use repriselogin::session::SessionRequest;
 
 use super::remote_tests::{
-    ANNA, disconnect_arm, enabled, front, front_on, quiet, ready, remote_run, to_worker,
+    ANNA, disconnect_arm, enabled, front, front_on, ready, remote_run, to_worker,
 };
 use super::tests::{Run, authed, create, greeter_spawn, logind, reply, spawn, unlock, unlocked};
 use super::*;
@@ -240,14 +240,7 @@ fn a_remote_login_reaching_a_session_off_the_seat_makes_it_a_background_session(
     run.world.active_vt = vt::GREETER_VT;
     assert_eq!(
         run.on(Input::Forwarded { conn: 7, ok: true }),
-        [
-            Effect::Log(
-                Level::Info,
-                "anna's session c2 is in the background with a remote client".into()
-            ),
-            disconnect_arm("c2", 1, 30),
-            Effect::Inhibit(Inhibit::Idle),
-        ]
+        [disconnect_arm("c2", 1, 30), Effect::Inhibit(Inhibit::Idle),]
     );
     assert_eq!(background(&run, "c2"), Some(true));
     assert_eq!(run.viewers(ANNA, 1), [Effect::Inhibit(Inhibit::SleepAndIdle)]);
@@ -264,7 +257,7 @@ fn a_hand_over_forwarded_after_the_session_reached_the_console_leaves_it_a_conso
     let effects = run.on(unlocked("c2"));
     assert_eq!(effects.first(), Some(&Effect::SwitchTo(7)), "{effects:?}");
     run.world.active_vt = 7;
-    assert_eq!(quiet(run.on(Input::Forwarded { conn: 7, ok: true })), []);
+    assert_eq!(run.on(Input::Forwarded { conn: 7, ok: true }), []);
     assert_eq!(background(&run, "c2"), Some(false));
     assert_eq!(run.viewers(ANNA, 1), [Effect::Inhibit(Inhibit::SleepAndIdle)]);
     assert_eq!(
@@ -285,11 +278,11 @@ fn a_hand_over_forwarded_before_the_console_shows_the_session_does_not_end_it() 
     assert_eq!(effects.first(), Some(&Effect::SwitchTo(7)), "{effects:?}");
     run.world.active_vt = vt::GREETER_VT;
     assert_eq!(
-        quiet(run.on(Input::Forwarded { conn: 7, ok: true })),
+        run.on(Input::Forwarded { conn: 7, ok: true }),
         [disconnect_arm("c2", 1, 30), Effect::Inhibit(Inhibit::Idle)]
     );
     run.world.active_vt = 7;
-    assert_eq!(quiet(run.on(Input::ConsoleOnVt(7))), [Effect::Inhibit(Inhibit::Nothing)]);
+    assert_eq!(run.on(Input::ConsoleOnVt(7)), [Effect::Inhibit(Inhibit::Nothing)]);
     assert_eq!(background(&run, "c2"), Some(false));
     let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
     let effects = run.after(Duration::from_secs(31 * 60)).fire(disconnected);
@@ -301,11 +294,11 @@ fn a_disconnect_time_running_out_while_the_console_shows_the_session_does_not_en
     let mut run = anna_switched_away(with_end_after(30));
     hand_over_to_anna(&mut run, 7, 4);
     run.world.active_vt = vt::GREETER_VT;
-    quiet(run.on(Input::Forwarded { conn: 7, ok: true }));
+    run.on(Input::Forwarded { conn: 7, ok: true });
     assert_eq!(background(&run, "c2"), Some(true));
     run.world.active_vt = 7;
     let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
-    let effects = quiet(run.after(Duration::from_secs(31 * 60)).fire(disconnected));
+    let effects = run.after(Duration::from_secs(31 * 60)).fire(disconnected);
     assert!(!effects.contains(&Effect::TerminateSession("c2".into())), "{effects:?}");
     assert_eq!(background(&run, "c2"), Some(false));
 }
@@ -315,13 +308,13 @@ fn a_disconnect_time_running_out_with_no_active_vt_ends_a_session_on_vt_0() {
     let mut run = anna_switched_away(with_end_after(30));
     hand_over_to_anna(&mut run, 7, 4);
     run.world.active_vt = vt::GREETER_VT;
-    quiet(run.on(Input::Forwarded { conn: 7, ok: true }));
+    run.on(Input::Forwarded { conn: 7, ok: true });
     let mut e = run.d.sessions.by_id("c2").cloned().expect("anna's session");
     e.vt = 0;
     run.d.sessions.insert(e);
     run.world.active_vt = 0;
     let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
-    let effects = quiet(run.after(Duration::from_secs(31 * 60)).fire(disconnected));
+    let effects = run.after(Duration::from_secs(31 * 60)).fire(disconnected);
     assert!(effects.contains(&Effect::TerminateSession("c2".into())), "{effects:?}");
 }
 
@@ -340,15 +333,15 @@ fn a_session_brought_to_the_console_keeps_no_disconnect_entry() {
     let mut run = anna_switched_away(with_end_after(30));
     hand_over_to_anna(&mut run, 7, 4);
     run.world.active_vt = vt::GREETER_VT;
-    quiet(run.on(Input::Forwarded { conn: 7, ok: true }));
+    run.on(Input::Forwarded { conn: 7, ok: true });
     run.world.active_vt = 7;
-    quiet(run.on(Input::ConsoleOnVt(7)));
+    run.on(Input::ConsoleOnVt(7));
     assert_eq!(background(&run, "c2"), Some(false));
     let reload = Input::ConfigReloaded(MachineConfig {
         remote: with_end_after(60),
         ..MachineConfig::default()
     });
-    assert_eq!(quiet(run.on(reload)), [front_on()], "a console session arms nothing");
+    assert_eq!(run.on(reload), [front_on()], "a console session arms nothing");
 }
 
 fn orphaned(run: &mut Run, id: &str, uid: u32) -> Vec<Effect> {
@@ -358,13 +351,7 @@ fn orphaned(run: &mut Run, id: &str, uid: u32) -> Vec<Effect> {
 #[test]
 fn a_session_whose_worker_died_while_it_runs_is_terminated() {
     let mut run = anna_and_bert();
-    assert_eq!(
-        orphaned(&mut run, "c1", 1000),
-        [
-            Effect::Log(Level::Warn, "anna's session c1 lost its login worker; ending it".into()),
-            Effect::TerminateSession("c1".into()),
-        ]
-    );
+    assert_eq!(orphaned(&mut run, "c1", 1000), [Effect::TerminateSession("c1".into()),]);
 }
 
 #[test]
@@ -385,11 +372,7 @@ fn a_failed_end_of_a_session_that_lost_its_worker_is_tried_again() {
             [Effect::TerminateSession("c1".into())]
         );
     }
-    let effects = run.on(failed());
-    assert!(
-        matches!(effects.as_slice(), [Effect::Log(Level::Warn, text)] if text.contains("c1")),
-        "{effects:?}"
-    );
+    assert_eq!(run.on(failed()), [], "given up");
     assert_eq!(run.on(Input::Timer(Timer::Terminate("c1".into()))), []);
 }
 
