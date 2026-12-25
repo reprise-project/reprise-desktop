@@ -31,33 +31,21 @@ impl Default for SnapConfig {
     }
 }
 
-/// `[screenshot] format`: the saved file's format. The clipboard always takes PNG.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ShotFormat {
-    #[default]
-    Png,
-    Jpg,
-    Jxl,
-}
-
-impl ShotFormat {
-    pub const ALL: [ShotFormat; 3] = [ShotFormat::Png, ShotFormat::Jpg, ShotFormat::Jxl];
-
-    /// Also the format's name in `[screenshot] format`.
-    pub fn extension(self) -> &'static str {
-        match self {
-            ShotFormat::Png => "png",
-            ShotFormat::Jpg => "jpg",
-            ShotFormat::Jxl => "jxl",
-        }
+reprisexdg::names! {
+    /// `[screenshot] format`: the saved file's format. The clipboard always takes PNG.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ShotFormat {
+        #[default]
+        Png = "png",
+        Jpg = "jpg",
+        Jxl = "jxl",
     }
 }
 
 impl FromStr for ShotFormat {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        (ShotFormat::ALL.into_iter())
-            .find(|f| f.extension() == s)
+        ShotFormat::named(s)
             .ok_or_else(|| format!("screenshot.format {s:?} is not \"png\", \"jpg\" or \"jxl\""))
     }
 }
@@ -92,31 +80,21 @@ impl FromStr for PngCompression {
     }
 }
 
-/// `[screenshot] screen`: what `PrtSc` takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ShotScreen {
-    #[default]
-    All,
-    /// The screen under the pointer.
-    Pointer,
-}
-
-impl ShotScreen {
-    pub const ALL: [ShotScreen; 2] = [ShotScreen::All, ShotScreen::Pointer];
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            ShotScreen::All => "all",
-            ShotScreen::Pointer => "pointer",
-        }
+reprisexdg::names! {
+    /// `[screenshot] screen`: what `PrtSc` takes.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ShotScreen {
+        #[default]
+        All = "all",
+        /// The screen under the pointer.
+        Pointer = "pointer",
     }
 }
 
 impl FromStr for ShotScreen {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        (ShotScreen::ALL.into_iter())
-            .find(|c| c.name() == s)
+        ShotScreen::named(s)
             .ok_or_else(|| format!("screenshot.screen {s:?} is not \"all\" or \"pointer\""))
     }
 }
@@ -228,17 +206,6 @@ pub struct PreviewsConfig {
     pub fps: u32,
 }
 
-pub fn switcher_size(name: &str) -> Option<reprisekit::switcher::Size> {
-    use reprisekit::switcher::Size;
-    Some(match name {
-        "small" => Size::Small,
-        "medium" => Size::Medium,
-        "large" => Size::Large,
-        "huge" => Size::Huge,
-        _ => return None,
-    })
-}
-
 /// Ceiling of `[previews] fps`: a common output's refresh.
 pub const PREVIEW_FPS_MAX: u32 = 60;
 
@@ -248,37 +215,15 @@ impl Default for PreviewsConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HotCorner {
-    #[default]
-    None,
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-}
-
-impl HotCorner {
-    pub const ALL: [HotCorner; 5] = [
-        HotCorner::None,
-        HotCorner::TopLeft,
-        HotCorner::TopRight,
-        HotCorner::BottomLeft,
-        HotCorner::BottomRight,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            HotCorner::None => "none",
-            HotCorner::TopLeft => "top-left",
-            HotCorner::TopRight => "top-right",
-            HotCorner::BottomLeft => "bottom-left",
-            HotCorner::BottomRight => "bottom-right",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<HotCorner> {
-        HotCorner::ALL.into_iter().find(|c| c.name() == s)
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum HotCorner {
+        #[default]
+        None = "none",
+        TopLeft = "top-left",
+        TopRight = "top-right",
+        BottomLeft = "bottom-left",
+        BottomRight = "bottom-right",
     }
 }
 
@@ -300,21 +245,20 @@ impl Default for GesturesConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SwitcherStyle {
-    #[default]
-    Icons,
-    Thumbnails,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SwitcherStyle {
+        #[default]
+        Icons = "icons",
+        Thumbnails = "thumbnails",
+    }
 }
 
 impl FromStr for SwitcherStyle {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        match s {
-            "icons" => Ok(SwitcherStyle::Icons),
-            "thumbnails" => Ok(SwitcherStyle::Thumbnails),
-            other => Err(format!("switcher.style {other:?} is not \"icons\" or \"thumbnails\"")),
-        }
+        SwitcherStyle::named(s)
+            .ok_or_else(|| format!("switcher.style {s:?} is not \"icons\" or \"thumbnails\""))
     }
 }
 
@@ -521,30 +465,15 @@ impl Default for SoundsConfig {
     }
 }
 
-/// `[sounds] on_connect`: which defaults an audio device takes when it connects.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OnConnect {
-    #[default]
-    Playback,
-    PlaybackAndRecording,
-    /// WirePlumber's own choice stands.
-    Keep,
-}
-
-impl OnConnect {
-    pub const ALL: [OnConnect; 3] =
-        [OnConnect::Playback, OnConnect::PlaybackAndRecording, OnConnect::Keep];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            OnConnect::Playback => "playback",
-            OnConnect::PlaybackAndRecording => "playback_and_recording",
-            OnConnect::Keep => "keep",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<OnConnect> {
-        OnConnect::ALL.into_iter().find(|c| c.key() == s)
+reprisexdg::names! {
+    /// `[sounds] on_connect`: which defaults an audio device takes when it connects.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum OnConnect {
+        #[default]
+        Playback = "playback",
+        PlaybackAndRecording = "playback_and_recording",
+        /// WirePlumber's own choice stands.
+        Keep = "keep",
     }
 }
 

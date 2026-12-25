@@ -181,9 +181,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
     assert_eq!(all.map(|i| client_at_200(i).1), [1000, 990, 974], "Classic, Blue, Glass");
     for i in all {
-        let dir = tmp(&format!("resize-200-{}", i.as_str()));
+        let dir = tmp(&format!("resize-200-{}", i.name()));
         let path = dir.join("config.toml");
-        let config = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+        let config = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         std::fs::write(&path, config).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
@@ -282,9 +282,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
 #[test]
 fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let dir = tmp(&format!("types-200-{}", i.as_str()));
+        let dir = tmp(&format!("types-200-{}", i.name()));
         let path = dir.join("config.toml");
-        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.as_str())).unwrap();
+        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.name())).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         app.defaults = Some(defaultspage::tests::defaults());
         app.refill_defaults();
@@ -331,9 +331,9 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
             maximized,
             Chrome::WINDOW,
         );
-        let dir = tmp(&format!("cut-short-200-{}-{sh}-{maximized}", i.as_str()));
+        let dir = tmp(&format!("cut-short-200-{}-{sh}-{maximized}", i.name()));
         let path = dir.join("config.toml");
-        let config = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+        let config = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         std::fs::write(&path, config).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
@@ -373,9 +373,9 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
             false,
             Chrome::WINDOW,
         );
-        let dir = tmp(&format!("narrow-200-{}", i.as_str()));
+        let dir = tmp(&format!("narrow-200-{}", i.name()));
         let path = dir.join("config.toml");
-        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.as_str())).unwrap();
+        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.name())).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(i);
@@ -716,9 +716,9 @@ fn the_pointer_and_alerts_size_link_opens_cursor_on_the_size() {
 #[test]
 fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let dir = tmp(&format!("cut-short-smallest-{}", i.as_str()));
+        let dir = tmp(&format!("cut-short-smallest-{}", i.name()));
         let path = dir.join("config.toml");
-        let config = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+        let config = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         std::fs::write(&path, config).unwrap();
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();

@@ -115,14 +115,6 @@ fn a_failed_add_says_why_and_try_again_starts_the_same_finger() {
     assert!(matches!(d.event(form::Event::Pressed(CLOSE)), Outcome::Close));
 }
 
-#[test]
-fn every_fprintd_answer_reads_as_its_scan() {
-    assert_eq!(Scanned::from_key("enroll-stage-passed"), Scanned::Passed);
-    assert_eq!(Scanned::from_key("enroll-completed"), Scanned::Completed);
-    assert_eq!(Scanned::from_key("enroll-remove-and-retry"), Scanned::LiftAndRetry);
-    assert_eq!(Scanned::from_key("enroll-something-new"), Scanned::Error);
-}
-
 fn steps() -> Vec<(&'static str, AddFinger)> {
     let pick = dialog(&[Finger::LeftThumb]);
     let mut waiting = dialog(&[]);

@@ -497,7 +497,7 @@ mod tests {
                         foot.into_iter().any(|(x, y)| c.get(x, y) != back),
                         "{i:?} {state} x{s}: Next's foot draws inside the client"
                     );
-                    got.push((format!("{} {state} {s}", i.as_str()), fnv(&c)));
+                    got.push((format!("{} {state} {s}", i.name()), fnv(&c)));
                 }
             }
         }
@@ -534,7 +534,7 @@ mod tests {
                     );
                     // Glass's first and last pages pin in `wizard_orb`.
                     if i != Interface::Glass {
-                        got.push((format!("{} {name} {s}", i.as_str()), fnv(&c)));
+                        got.push((format!("{} {name} {s}", i.name()), fnv(&c)));
                     }
                 }
             }
@@ -576,7 +576,7 @@ mod tests {
                     fnv_in(&bare, line) != fnv_in(&with, line),
                     "{i:?} x{s}: the subtitle's line is left blank"
                 );
-                got.push((format!("{} {s}", i.as_str()), fnv(&bare)));
+                got.push((format!("{} {s}", i.name()), fnv(&bare)));
                 let blank = crate::theme::Color::rgb(255, 0, 255);
                 bare.fill_rect(line, blank);
                 with.fill_rect(line, blank);

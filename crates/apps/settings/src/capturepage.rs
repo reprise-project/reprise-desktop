@@ -406,7 +406,7 @@ pub enum ProbeState {
 
 /// One the recorder does not know reads as its default, H.264.
 fn codec(s: &Settings) -> Codec {
-    Codec::from_name(&s.recording_codec).unwrap_or(Codec::H264)
+    Codec::named(&s.recording_codec).unwrap_or(Codec::H264)
 }
 
 /// Greys the rows `probed` lacks, Automatic aside, the Encoder's for `s`'s codec; None greys
@@ -452,8 +452,8 @@ fn status(s: &Settings, probe: &ProbeState) -> String {
     let codec = codec(s);
     let working: Vec<EncoderChoice> =
         (p.video.iter()).filter(|(c, _)| *c == codec).map(|(_, e)| *e).collect();
-    let audio = AudioCodec::from_name(&s.recording_audio_codec).unwrap_or(AudioCodec::Aac);
-    let chosen = EncoderChoice::from_name(&s.recording_encoder).unwrap_or(EncoderChoice::Auto);
+    let audio = AudioCodec::named(&s.recording_audio_codec).unwrap_or(AudioCodec::Aac);
+    let chosen = EncoderChoice::named(&s.recording_encoder).unwrap_or(EncoderChoice::Auto);
     match working.first() {
         None => tr!("capturepage-no-encoder-works", codec = codec.label()),
         Some(_) if s.screenshot_record_sound && !p.audio.contains(&audio) => {

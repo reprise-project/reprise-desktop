@@ -89,7 +89,7 @@ pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
     let old = (doc.get("taskbar").and_then(|t| t.get("icons_off"))).and_then(Item::as_array);
     let mut unknown: Vec<&str> = Vec::new();
     for name in (old.into_iter().flatten()).filter_map(Value::as_str) {
-        if SystemIcon::from_name(name).is_none() && !unknown.contains(&name) {
+        if SystemIcon::named(name).is_none() && !unknown.contains(&name) {
             unknown.push(name);
         }
     }

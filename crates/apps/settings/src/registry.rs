@@ -234,15 +234,8 @@ mod tests {
     }
 
     #[test]
-    fn a_page_is_named_by_its_slug_or_its_old_name() {
+    fn a_page_opens_by_its_old_name_too() {
         use repriseconf::pages::Entry;
-        assert_eq!(Page::ScreenSaverLock.slug(), "screen-saver-and-lock");
-        assert_eq!(Page::Touchpad.slug(), "touchpad");
-        assert_eq!(Page::TextKeys.slug(), "text-and-keys");
-        assert_eq!(Page::MagnifierFilters.slug(), "magnifier-and-filters");
-        for p in Page::all() {
-            assert_eq!(Page::named(&p.slug()), Some(p));
-        }
         for (old, now) in [
             ("screen-saver", Page::ScreenSaverLock),
             ("launcher", Page::Search),
@@ -253,12 +246,13 @@ mod tests {
             ("accessibility", Page::TextKeys),
             ("vision", Page::MagnifierFilters),
             ("sounds", Page::Sound),
+            ("network", Page::Network),
         ] {
-            assert_eq!(Page::named(old), Some(now), "{old}");
+            assert_eq!(Page::opened_by(old), Some(now), "{old}");
             assert_eq!(repriseconf::pages::named(old), Some(Entry::Page(now)), "{old}");
         }
-        assert_eq!(Page::named("autostart"), None, "the page is Startup");
-        assert_eq!(Page::named("Night Light"), None);
+        assert_eq!(Page::opened_by("autostart"), None, "the page is Startup");
+        assert_eq!(Page::opened_by("Night Light"), None);
     }
 
     #[test]

@@ -173,7 +173,7 @@ pub fn config_from(g: &Greeting) -> Config {
     {
         log::warn!(
             "greeter: {} has no colour scheme {name:?}; it wears its default",
-            interface.as_str()
+            interface.name()
         );
     }
     Config { base, ..Config::default() }
@@ -188,7 +188,7 @@ fn wear(base: &mut repriseconf::config::Config, name: &str) -> bool {
             Some(colors) => base.theme.colors = colors,
             None => return false,
         },
-        Kit::Blue => match reprisekit::blue::Variant::from_name(name) {
+        Kit::Blue => match reprisekit::blue::Variant::named(name) {
             Some(v) => base.blue_variant = v,
             None => return false,
         },

@@ -74,12 +74,12 @@ impl Store {
             };
             match kind {
                 Kind::Clock => {
-                    store.face = (w.face.as_deref()).and_then(Face::from_name).unwrap_or_default();
+                    store.face = (w.face.as_deref()).and_then(Face::named).unwrap_or_default();
                     store.seconds = w.seconds.unwrap_or_default();
                 }
                 Kind::Meter => {
                     store.meter =
-                        (w.style.as_deref()).and_then(MeterStyle::from_name).unwrap_or_default();
+                        (w.style.as_deref()).and_then(MeterStyle::named).unwrap_or_default();
                 }
                 Kind::Calendar => {}
             }

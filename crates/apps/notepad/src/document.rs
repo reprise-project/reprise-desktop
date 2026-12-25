@@ -47,12 +47,14 @@ impl Encoding {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum LineEnd {
-    #[default]
-    Lf,
-    Crlf,
-    Cr,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) enum LineEnd {
+        #[default]
+        Lf = "lf",
+        Crlf = "crlf",
+        Cr = "cr",
+    }
 }
 
 impl LineEnd {
@@ -74,20 +76,6 @@ impl LineEnd {
             LineEnd::Crlf => "\r\n",
             LineEnd::Cr => "\r",
         }
-    }
-
-    /// Its name in the `status-line-end` message and in an [`Origin`].
-    pub(crate) fn key(self) -> &'static str {
-        match self {
-            LineEnd::Lf => "lf",
-            LineEnd::Crlf => "crlf",
-            LineEnd::Cr => "cr",
-        }
-    }
-
-    fn from_key(key: &str) -> Option<LineEnd> {
-        let all = [LineEnd::Lf, LineEnd::Crlf, LineEnd::Cr];
-        all.into_iter().find(|e| e.key() == key)
     }
 
     /// The edit splits at LF, so CR breaks become LF.
@@ -404,7 +392,7 @@ impl Origin {
     fn to_bytes(&self) -> Vec<u8> {
         use std::os::unix::ffi::OsStrExt;
         let encoding = ENCODINGS[self.format.encoding_row()].0;
-        let mut line = format!("{encoding} {}", self.format.line_end.key());
+        let mut line = format!("{encoding} {}", self.format.line_end.name());
         if let Some(Stamp { file, bytes }) = self.stamp {
             let (mtime, nsec) = (file.mtime, file.mtime_nsec);
             line += &format!(" {mtime} {nsec} {} {}", file.len, file.ino);
@@ -422,7 +410,7 @@ impl Origin {
         let mut fields = std::str::from_utf8(&bytes[..cut]).ok()?.split(' ');
         let encoding = fields.next()?;
         let row = ENCODINGS.iter().position(|(key, ..)| *key == encoding)?;
-        let line_end = LineEnd::from_key(fields.next()?)?;
+        let line_end = LineEnd::named(fields.next()?)?;
         let stamp = match fields.collect::<Vec<_>>()[..] {
             [] => None,
             [mtime, nsec, len, ino, ref held @ ..] => {

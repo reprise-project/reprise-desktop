@@ -100,7 +100,7 @@ fn undo_row(
 ) -> (MenuItem, Option<DesktopCommand>) {
     let (label, command) = match undo {
         Some((id, kind, live)) => (
-            reprisekit::kit_tr!("undo-kind", kind = kind.key()),
+            reprisekit::kit_tr!("undo-kind", kind = kind.name()),
             (live && show_files).then_some(DesktopCommand::Undo(id)),
         ),
         None => (tr!("desk-menu-undo"), None),

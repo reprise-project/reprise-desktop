@@ -232,7 +232,7 @@ pub fn save_sounds_on_connect(c: config::OnConnect) -> Result<(), String> {
 
 fn with_on_connect(text: &str, c: config::OnConnect) -> Result<String, String> {
     let default = config::SoundsConfig::default().on_connect;
-    let value = (c != default).then(|| Value::from(c.key()));
+    let value = (c != default).then(|| Value::from(c.name()));
     with_key(text, "sounds", "on_connect", value)
 }
 

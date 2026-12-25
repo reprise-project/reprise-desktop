@@ -2,10 +2,6 @@
 //! comments, key order and untouched tables survive. The defaults are
 //! [`repriseconf::config::Config`]'s, the ones the compositor runs with.
 
-use repriseconf::config::{
-    FontSmoothing, StartMenuStyle, TaskbarButtons, TitleDoubleClick, parse_contrast,
-    parse_subpixel, switcher_size,
-};
 use reprisekit::glass;
 use reprisekit::interface::Interface;
 
@@ -465,23 +461,15 @@ pub fn defaults(interface: &str, style: &str) -> &'static Settings {
     const LOOKS: usize = 3 * glass::Style::ALL.len();
     static BUILT: [std::sync::OnceLock<Settings>; LOOKS] =
         [const { std::sync::OnceLock::new() }; LOOKS];
-    let i = Interface::parse(interface).unwrap_or(Interface::Classic);
-    let st = glass::Style::parse(style).unwrap_or_default();
+    let i = Interface::named(interface).unwrap_or(Interface::Classic);
+    let st = glass::Style::named(style).unwrap_or_default();
     let at = match i {
         Interface::Classic => 0,
         Interface::Blue => 1,
         Interface::Glass => 2,
     } * glass::Style::ALL.len()
         + glass::Style::ALL.iter().position(|v| *v == st).unwrap_or(0);
-    BUILT[at].get_or_init(|| Settings::for_look(i.as_str(), st.as_str()))
-}
-
-/// The value `choices` lists for `v`, as `parse` reads the values.
-fn named<T: PartialEq>(choices: &Choices, parse: impl Fn(&str) -> Option<T>, v: &T) -> String {
-    (choices.iter())
-        .find(|(name, _)| parse(name).as_ref() == Some(v))
-        .map(|(name, _)| name.to_string())
-        .expect("every default is one of the sheet's choices")
+    BUILT[at].get_or_init(|| Settings::for_look(i.name(), st.name()))
 }
 
 fn tenths(v: f64) -> i64 {
@@ -505,8 +493,8 @@ impl Settings {
     /// wallpaper as the file names it. `interface` stays Classic and `glass_style` Glass, so either
     /// key is written when it differs.
     pub fn for_look(interface: &str, style: &str) -> Settings {
-        let interface = Interface::parse(interface).unwrap_or(Interface::Classic);
-        let style = glass::Style::parse(style).unwrap_or_default();
+        let interface = Interface::named(interface).unwrap_or(Interface::Classic);
+        let style = glass::Style::named(style).unwrap_or_default();
         let c = repriseconf::config::Config::default_for_style(interface, style);
         let m = &c.theme.metrics;
         let fonts = &c.theme.fonts;
@@ -518,22 +506,14 @@ impl Settings {
         let hhmm = |min: u32| format!("{:02}:{:02}", min / 60, min % 60);
         Settings {
             terminal: c.terminal.clone(),
-            script_terminal: named(
-                SCRIPT_ENDS,
-                reprisefs::program::ScriptEnd::parse,
-                &c.script_terminal,
-            ),
-            script_open: named(SCRIPT_OPENS, reprisefs::program::ScriptOpen::parse, &c.script_open),
+            script_terminal: c.script_terminal.name().into(),
+            script_open: c.script_open.name().into(),
             confirm_scripts: c.confirm_scripts,
             task_manager: c.task_manager.clone().unwrap_or_default(),
             startmenu_banner: c.startmenu_banner.clone(),
-            startmenu_style: named(STARTMENU_STYLES, StartMenuStyle::parse, &c.startmenu_style),
+            startmenu_style: c.startmenu_style.name().into(),
             startmenu_places: (c.startmenu_places.iter()).map(|p| p.name().into()).collect(),
-            startmenu_power: named(
-                STARTMENU_POWERS,
-                reprisekit::startpanel::PowerButton::from_name,
-                &c.startmenu_power,
-            ),
+            startmenu_power: c.startmenu_power.name().into(),
             startmenu_programs: c.startmenu_programs.into(),
             desktop_icons: c.desktop_icons,
             hide_extensions: c.folders.hide_extensions,
@@ -548,15 +528,15 @@ impl Settings {
             osd_layout: c.osd.layout,
             auto_rotate: c.auto_rotate,
             previews_fps: c.previews.fps.into(),
-            switcher_style: named(SWITCHER_STYLES, |v| v.parse().ok(), &c.switcher.style),
-            switcher_size: named(SWITCHER_SIZES, switcher_size, &c.switcher.size),
+            switcher_style: c.switcher.style.name().into(),
+            switcher_size: c.switcher.size.name().into(),
             hot_corner: c.hot_corner.name().into(),
             screenshot_save: c.screenshot.save,
             screenshot_delay: shot.delay.into(),
             screenshot_screen: shot.screen.name().into(),
             screenshot_record_sound: c.screenshot.record_sound,
             screenshot_record_microphone: c.screenshot.record_microphone,
-            screenshot_format: shot.format.extension().into(),
+            screenshot_format: shot.format.name().into(),
             screenshot_png_compression: shot.png_compression.name().into(),
             screenshot_jpg_quality: shot.jpg_quality.into(),
             screenshot_jxl_lossless: shot.jxl_lossless,
@@ -578,18 +558,18 @@ impl Settings {
             clipboard_terminal_apps: c.clipboard.terminal_apps.clone(),
             focus_prompts: c.focus.prompts.clone(),
 
-            interface: Interface::Classic.as_str().into(),
+            interface: Interface::Classic.name().into(),
             color_scheme: c.color_scheme.clone().unwrap_or_default(),
             glass_color: reprisekit::glass::swatch_name(c.glass.color)
                 .expect("the default glass colour is a swatch")
                 .into(),
-            mode: c.mode.mode.as_str().into(),
+            mode: c.mode.mode.name().into(),
             dark_from: hhmm(c.mode.from),
             dark_to: hhmm(c.mode.to),
             dark_color_scheme: c.dark_color_scheme.clone().unwrap_or_default(),
-            glass_material: c.glass.material.as_str().into(),
-            glass_frame: c.glass.frame.as_str().into(),
-            glass_style: glass::Style::default().as_str().into(),
+            glass_material: c.glass.material.name().into(),
+            glass_frame: c.glass.frame.name().into(),
+            glass_style: glass::Style::default().name().into(),
             glass_notification_style: c.glass.notification.as_str().into(),
             glass_custom: String::new(),
             glass_intensity: c.glass.intensity.into(),
@@ -606,11 +586,7 @@ impl Settings {
             wallpaper: reprisekit::interfaces::default_wallpaper(interface)
                 .map(|b| b.uri())
                 .unwrap_or_default(),
-            wallpaper_position: named(
-                POSITIONS,
-                reprisekit::wallpaper::Position::parse,
-                &c.wallpaper.position,
-            ),
+            wallpaper_position: c.wallpaper.position.name().into(),
             wallpaper_water: c.wallpaper.water.name().into(),
             drive_insert: repriseconf::DRIVES_ON_INSERT.into(),
             wallpaper_desktops: Vec::new(),
@@ -630,7 +606,7 @@ impl Settings {
             system_icons: c.system_icons.clone(),
             desktop_widgets: c.desktop_widgets.iter().map(|k| k.name().into()).collect(),
 
-            taskbar_buttons: named(TASKBAR_BUTTONS, TaskbarButtons::parse, &c.taskbar.buttons),
+            taskbar_buttons: c.taskbar.buttons.name().into(),
             taskbar_pinned: c.taskbar.pinned,
             taskbar_small_icons: c.taskbar.small_icons,
             taskbar_show_desktop: c.taskbar.show_desktop_button,
@@ -693,11 +669,7 @@ impl Settings {
             remember_windows: c.remember_windows,
             window_tabs: c.window_tabs,
             window_shake: c.window_shake,
-            title_double_click: named(
-                TITLE_DOUBLE_CLICKS,
-                TitleDoubleClick::parse,
-                &c.title_double_click,
-            ),
+            title_double_click: c.title_double_click.name().into(),
             dim_inactive: c.dim_inactive.into(),
             hidden_frame_rate: c.hidden_frame_rate.into(),
             session_restore: c.session.restore,
@@ -711,17 +683,13 @@ impl Settings {
             font_family: fonts.family.join(", "),
             font_size_px: fonts.size_px.into(),
             font_antialias: fonts.antialias,
-            font_subpixel: named(SUBPIXELS, parse_subpixel, &c.subpixel),
-            font_contrast: named(CONTRASTS, parse_contrast, &c.text_contrast),
+            font_subpixel: c.subpixel.name().into(),
+            font_contrast: c.text_contrast.name().into(),
             font_shell_dlg: fonts.shell_dlg.clone().unwrap_or_default(),
             icon_theme: c.icons.theme.clone(),
             gtk_theme: c.toolkits.gtk_theme.clone(),
             qt_platform_theme: c.toolkits.qt_platform_theme.clone(),
-            font_smoothing: named(
-                FONT_SMOOTHINGS,
-                FontSmoothing::parse,
-                &c.toolkits.font_smoothing,
-            ),
+            font_smoothing: c.toolkits.font_smoothing.name().into(),
             gtk4_colors: c.toolkits.gtk4_colors,
             cursor_theme: c.cursor.theme.clone(),
             cursor_size: c.cursor.size.into(),

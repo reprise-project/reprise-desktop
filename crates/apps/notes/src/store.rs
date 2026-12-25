@@ -83,7 +83,7 @@ pub fn new_id(now_ms: u128, taken: impl Fn(&str) -> bool) -> String {
 }
 
 fn meta_text(colour: Colour, size: Option<(i32, i32)>) -> String {
-    let mut out = format!("colour = {}\n", colour.slug());
+    let mut out = format!("colour = {}\n", colour.name());
     if let Some((w, h)) = size {
         out.push_str(&format!("width = {w}\nheight = {h}\n"));
     }
@@ -99,7 +99,7 @@ fn parse_meta(text: &str) -> (Colour, Option<(i32, i32)>) {
         };
         let value = value.trim();
         match key.trim() {
-            "colour" => colour = Colour::from_slug(value).unwrap_or_default(),
+            "colour" => colour = Colour::named(value).unwrap_or_default(),
             "width" => w = value.parse::<i32>().ok().filter(|v| *v > 0),
             "height" => h = value.parse::<i32>().ok().filter(|v| *v > 0),
             _ => {}

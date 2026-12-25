@@ -32,38 +32,21 @@ pub enum Scan {
     Swipe,
 }
 
-/// One answer of the reader, by fprintd's name for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scanned {
-    Passed,
-    Retry,
-    TooShort,
-    NotCentred,
-    LiftAndRetry,
-    Completed,
-    Failed,
-    Full,
-    Duplicate,
-    Disconnected,
-    Error,
-}
-
-impl Scanned {
-    /// An unknown name reads as an error.
-    pub fn from_key(key: &str) -> Scanned {
-        match key {
-            "enroll-stage-passed" => Scanned::Passed,
-            "enroll-retry-scan" => Scanned::Retry,
-            "enroll-swipe-too-short" => Scanned::TooShort,
-            "enroll-finger-not-centered" => Scanned::NotCentred,
-            "enroll-remove-and-retry" => Scanned::LiftAndRetry,
-            "enroll-completed" => Scanned::Completed,
-            "enroll-failed" => Scanned::Failed,
-            "enroll-data-full" => Scanned::Full,
-            "enroll-duplicate" => Scanned::Duplicate,
-            "enroll-disconnected" => Scanned::Disconnected,
-            _ => Scanned::Error,
-        }
+reprisexdg::names! {
+    /// One answer of the reader, by fprintd's name for it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Scanned {
+        Passed = "enroll-stage-passed",
+        Retry = "enroll-retry-scan",
+        TooShort = "enroll-swipe-too-short",
+        NotCentred = "enroll-finger-not-centered",
+        LiftAndRetry = "enroll-remove-and-retry",
+        Completed = "enroll-completed",
+        Failed = "enroll-failed",
+        Full = "enroll-data-full",
+        Duplicate = "enroll-duplicate",
+        Disconnected = "enroll-disconnected",
+        Error = "enroll-unknown-error",
     }
 }
 

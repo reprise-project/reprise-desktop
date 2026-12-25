@@ -291,7 +291,7 @@ pub(crate) fn term_keys() -> Vec<TermKey> {
             Kind::Program => tr!("search-kind-program"),
             Kind::Archive => tr!("search-kind-archive"),
         };
-        (k.word(), label)
+        (k.name(), label)
     });
     let sizes = SizeRange::ALL.map(|r| {
         let label = match r {
@@ -302,7 +302,7 @@ pub(crate) fn term_keys() -> Vec<TermKey> {
             SizeRange::Large => tr!("search-size-large"),
             SizeRange::Huge => tr!("search-size-huge"),
         };
-        (r.word(), label)
+        (r.name(), label)
     });
     let periods = Period::ALL.map(|p| {
         let label = match p {
@@ -312,7 +312,7 @@ pub(crate) fn term_keys() -> Vec<TermKey> {
             Period::Month => tr!("search-modified-month"),
             Period::Year => tr!("search-modified-year"),
         };
-        (p.word(), label)
+        (p.name(), label)
     });
     vec![
         TermKey {

@@ -23,8 +23,8 @@ impl Target {
     pub fn text(&self) -> String {
         match self {
             Target::Settings => "settings".into(),
-            Target::Heading(h) => format!("heading:{}", h.slug()),
-            Target::Page(p) => format!("page:{}", p.slug()),
+            Target::Heading(h) => format!("heading:{}", h.name()),
+            Target::Page(p) => format!("page:{}", p.name()),
             Target::Program(id) => format!("program:{id}"),
         }
     }
@@ -36,7 +36,7 @@ impl Target {
         let (kind, rest) = text.split_once(':')?;
         match kind {
             "heading" => Heading::named(rest).map(Target::Heading),
-            "page" => pages::Page::named(rest).map(Target::Page),
+            "page" => pages::Page::opened_by(rest).map(Target::Page),
             "program" => pages::program(rest).map(|p| Target::Program(p.id)),
             _ => None,
         }
@@ -44,7 +44,7 @@ impl Target {
 
     /// `None` for `me` itself, the asking window's desktop entry id.
     pub fn argv(&self, me: &str) -> Option<Vec<OsString>> {
-        let settings = |page: Option<String>| {
+        let settings = |page: Option<&str>| {
             let mut argv: Vec<OsString> = vec!["reprise-settings".into()];
             if let Some(p) = page {
                 argv.extend(["--page".into(), p.into()]);
@@ -53,8 +53,8 @@ impl Target {
         };
         match self {
             Target::Settings => Some(settings(None)),
-            Target::Heading(h) => Some(settings(h.first_page().map(|p| p.slug()))),
-            Target::Page(p) => Some(settings(Some(p.slug()))),
+            Target::Heading(h) => Some(settings(h.first_page().map(|p| p.name()))),
+            Target::Page(p) => Some(settings(Some(p.name()))),
             Target::Program(id) if *id == me => None,
             Target::Program(id) => DesktopId::from_file_name(id).map(|d| vec![d.stem().into()]),
         }
@@ -168,10 +168,10 @@ pub fn typed(text: &str) -> Option<Target> {
     if is(&tr!("navrow-control-panel")) {
         return Some(Target::Settings);
     }
-    if let Some((h, _)) = GROUPS.iter().find(|(h, _)| is(&h.label()) || is(h.slug())) {
+    if let Some((h, _)) = GROUPS.iter().find(|(h, _)| is(&h.label()) || is(h.name())) {
         return Some(Target::Heading(*h));
     }
-    if let Some(p) = pages::Page::all().find(|p| is(&p.label()) || is(&p.slug())) {
+    if let Some(p) = pages::Page::all().find(|p| is(&p.label()) || is(p.name())) {
         return Some(Target::Page(p));
     }
     (pages::PROGRAMS.iter())

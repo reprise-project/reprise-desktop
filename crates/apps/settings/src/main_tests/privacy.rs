@@ -70,7 +70,7 @@ fn permission_answers_list_the_prompts_then_each_tables_and_skip_the_ones_still_
 
 #[test]
 fn each_permission_is_kept_in_the_store_table_and_id_of_its_portal() {
-    let tables: Vec<&str> = Kind::ALL.iter().map(|k| k.table()).collect();
+    let tables: Vec<&str> = Kind::ALL.iter().map(|k| k.name()).collect();
     assert_eq!(
         tables,
         [
@@ -274,7 +274,7 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
         kind,
         allow: true,
         prompts: false,
-        ids: vec![kind.table().into()],
+        ids: vec![kind.name().into()],
     };
     app.show_permissions(crate::permissions::PermissionList {
         answers: vec![

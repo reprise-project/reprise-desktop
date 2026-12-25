@@ -13,11 +13,13 @@ const OP_CHANGE_ALL: u8 = 3;
 /// `RFKILL_IOC_NOINPUT`, `_IO('R', 1)`.
 const IOC_NOINPUT: libc::c_ulong = 0x5201;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Wlan,
-    Bluetooth,
-    Wwan,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Kind {
+        Wlan = "wlan",
+        Bluetooth = "bluetooth",
+        Wwan = "wwan",
+    }
 }
 
 impl Kind {
@@ -27,15 +29,6 @@ impl Kind {
             Kind::Wlan => 1,
             Kind::Bluetooth => 2,
             Kind::Wwan => 5,
-        }
-    }
-
-    fn named(name: &str) -> Option<Kind> {
-        match name {
-            "wlan" => Some(Kind::Wlan),
-            "bluetooth" => Some(Kind::Bluetooth),
-            "wwan" => Some(Kind::Wwan),
-            _ => None,
         }
     }
 }

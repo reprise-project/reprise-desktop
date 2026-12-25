@@ -9,9 +9,10 @@ use inotify::WatchMask;
 use reprisekit::tr;
 
 use crate::compositor::State;
-use crate::config::{Config, Notice, StartMenuStyle, keeps_settings};
+use crate::config::{Config, Notice, keeps_settings};
 use crate::dirwatch::{DirWatch, Want, coming};
 use crate::fsjobs::on_ping;
+use reprisekit::interface::Interface;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -326,7 +327,7 @@ fn fresh(shown: &mut Option<Notice>, notice: Option<Notice>) -> Option<Notice> {
     notice
 }
 
-pub(crate) fn closes_start(old: StartMenuStyle, new: StartMenuStyle) -> bool {
+pub(crate) fn closes_start(old: Interface, new: Interface) -> bool {
     old != new
 }
 
@@ -1046,8 +1047,8 @@ mod tests {
 
     #[test]
     fn reload_closes_an_open_start_menu_when_the_style_changes() {
-        assert!(closes_start(StartMenuStyle::Glass, StartMenuStyle::Classic));
-        assert!(!closes_start(StartMenuStyle::Glass, StartMenuStyle::Glass));
+        assert!(closes_start(Interface::Glass, Interface::Classic));
+        assert!(!closes_start(Interface::Glass, Interface::Glass));
     }
 
     #[test]

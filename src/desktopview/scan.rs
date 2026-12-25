@@ -62,7 +62,7 @@ pub(super) fn read_icons(
                 Some(desktop::recycle_bin(files, empty))
             } else {
                 let e = desktop::place_shown(name, names);
-                if e.is_none() && desktop::Place::from_config(name).is_none() {
+                if e.is_none() && desktop::Place::named(name).is_none() {
                     log::warn!("desktop: unknown system icon {name:?}");
                 }
                 e

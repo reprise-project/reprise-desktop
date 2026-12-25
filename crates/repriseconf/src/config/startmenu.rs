@@ -123,7 +123,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
 /// The id `[[startmenu_changes]]` names Control Panel's row for `page` by. Users' files hold it:
 /// a renamed slug keeps its old id here.
 pub fn page_row_id(page: Page) -> String {
-    format!("control-panel-{}", page.slug())
+    format!("control-panel-{}", page.name())
 }
 
 pub fn page_of_row(id: &str) -> Option<Page> {
@@ -136,7 +136,7 @@ pub fn page_rows() -> Vec<FileMenuEntry> {
         .map(|&(page, icon)| FileMenuEntry {
             label: Some(reprisekit::text::escape_mnemonic(&page.label())),
             icon: Some(icon.into()),
-            command: Some(format!("reprise-settings --page={}", page.slug())),
+            command: Some(format!("reprise-settings --page={}", page.name())),
             id: Some(page_row_id(page)),
             ..FileMenuEntry::default()
         })

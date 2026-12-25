@@ -484,7 +484,7 @@ fn a_scrolled_form_pins_at_scale_1_and_2() {
                 assert!(inked(bar), "{i:?} {state} x{s}: the bar draws");
                 let gap = Rect::new(0, bar.bottom(), bar.x, (109 - 102) * s);
                 assert!(!inked(gap), "{i:?} {state} x{s}: nothing shows under the view");
-                got.push((format!("{} {state} {s}", i.as_str()), fnv(&c)));
+                got.push((format!("{} {state} {s}", i.name()), fnv(&c)));
             }
         }
     }

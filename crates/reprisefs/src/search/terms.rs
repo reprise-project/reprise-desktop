@@ -15,41 +15,21 @@ pub const KIND: &str = "kind:";
 pub const SIZE: &str = "size:";
 pub const MODIFIED: &str = "modified:";
 
-/// What a file is, as its icon shows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Folder,
-    Document,
-    Picture,
-    Music,
-    Video,
-    Program,
-    Archive,
+reprisexdg::names! {
+    /// What a file is, as its icon shows it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Kind {
+        Folder = "folder",
+        Document = "document",
+        Picture = "picture",
+        Music = "music",
+        Video = "video",
+        Program = "program",
+        Archive = "archive",
+    }
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
-        Kind::Folder,
-        Kind::Document,
-        Kind::Picture,
-        Kind::Music,
-        Kind::Video,
-        Kind::Program,
-        Kind::Archive,
-    ];
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Kind::Folder => "folder",
-            Kind::Document => "document",
-            Kind::Picture => "picture",
-            Kind::Music => "music",
-            Kind::Video => "video",
-            Kind::Program => "program",
-            Kind::Archive => "archive",
-        }
-    }
-
     /// The kind of an entry that lists as a folder or runs when opened, else of its type
     /// ([`generic_icon`] in `tree`, else its [`media_icon`]; no type is a document). A font is none
     /// of them.
@@ -86,14 +66,16 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SizeRange {
-    Empty,
-    Tiny,
-    Small,
-    Medium,
-    Large,
-    Huge,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SizeRange {
+        Empty = "empty",
+        Tiny = "tiny",
+        Small = "small",
+        Medium = "medium",
+        Large = "large",
+        Huge = "huge",
+    }
 }
 
 const KB: u64 = 1024;
@@ -101,26 +83,6 @@ const MB: u64 = KB * 1024;
 const GB: u64 = MB * 1024;
 
 impl SizeRange {
-    pub const ALL: [SizeRange; 6] = [
-        SizeRange::Empty,
-        SizeRange::Tiny,
-        SizeRange::Small,
-        SizeRange::Medium,
-        SizeRange::Large,
-        SizeRange::Huge,
-    ];
-
-    pub fn word(self) -> &'static str {
-        match self {
-            SizeRange::Empty => "empty",
-            SizeRange::Tiny => "tiny",
-            SizeRange::Small => "small",
-            SizeRange::Medium => "medium",
-            SizeRange::Large => "large",
-            SizeRange::Huge => "huge",
-        }
-    }
-
     /// Both ends in.
     pub fn bytes(self) -> (u64, u64) {
         match self {
@@ -134,29 +96,16 @@ impl SizeRange {
     }
 }
 
-/// Each but Yesterday runs to the end of today.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Period {
-    Today,
-    Yesterday,
-    /// Since the locale's first day of this week.
-    Week,
-    Month,
-    Year,
-}
-
-impl Period {
-    pub const ALL: [Period; 5] =
-        [Period::Today, Period::Yesterday, Period::Week, Period::Month, Period::Year];
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Period::Today => "today",
-            Period::Yesterday => "yesterday",
-            Period::Week => "week",
-            Period::Month => "month",
-            Period::Year => "year",
-        }
+reprisexdg::names! {
+    /// Each but Yesterday runs to the end of today.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Period {
+        Today = "today",
+        Yesterday = "yesterday",
+        /// Since the locale's first day of this week.
+        Week = "week",
+        Month = "month",
+        Year = "year",
     }
 }
 
@@ -233,7 +182,7 @@ impl Calendar {
 
     /// A `modified:` value: a [`Period`], a date, or two dates joined by `..`.
     fn modified(&self, v: &str) -> Option<(i64, i64)> {
-        if let Some(p) = Period::ALL.into_iter().find(|p| p.word() == v) {
+        if let Some(p) = Period::named(v) {
             return Some(self.span(p));
         }
         match v.split_once("..") {
@@ -265,7 +214,7 @@ fn bytes(v: &str) -> Option<u64> {
 
 /// A [`SizeRange`], or `>`, `>=`, `<` or `<=` and [`bytes`].
 fn size(v: &str) -> Option<(u64, u64)> {
-    if let Some(r) = SizeRange::ALL.into_iter().find(|r| r.word() == v) {
+    if let Some(r) = SizeRange::named(v) {
         return Some(r.bytes());
     }
     let (op, rest) =
@@ -310,7 +259,7 @@ impl Terms {
                 // A key whose value is still to come narrows by nothing.
                 Some(())
             } else if let Some(v) = lower.strip_prefix(KIND) {
-                (Kind::ALL.into_iter().find(|k| k.word() == v)).map(|k| t.kinds.push(k))
+                Kind::named(v).map(|k| t.kinds.push(k))
             } else if let Some(v) = lower.strip_prefix(SIZE) {
                 size(v).map(|r| t.size = meet(t.size, r))
             } else if let Some(v) = lower.strip_prefix(MODIFIED) {

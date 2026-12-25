@@ -140,8 +140,8 @@ impl State {
             }
             Tc::OpenPrograms | Tc::ExplorePrograms => self.open_programs_folder(),
             Tc::StartProperties => {
-                let page = repriseconf::pages::Page::StartMenu.slug();
-                self.spawn_argv_activated(&["reprise-settings", "--page", &page]);
+                let page = repriseconf::pages::Page::StartMenu.name();
+                self.spawn_argv_activated(&["reprise-settings", "--page", page]);
             }
             Tc::QuickLaunch => self.toggle_quick_shown(),
             Tc::LockTaskbar => self.toggle_taskbar_lock(),

@@ -1465,7 +1465,7 @@ mod tests {
                 c.fit(&ctx);
                 let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
                 c.draw(&mut canvas, &ctx);
-                let at = format!("{family}, {}", i.as_str());
+                let at = format!("{family}, {}", i.name());
                 let px = ctx.theme.fonts.size_px;
                 let over = c.intro.overflows(&ctx.text, px);
                 assert_eq!(over, Vec::new(), "{at}: the intro fits the body it got");
@@ -1543,7 +1543,7 @@ mod tests {
                     }
                     let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
                     let ((), cuts) = reprisekit::pins::clipped_ink(|| c.draw(&mut canvas, &ctx));
-                    let at = format!("{family}, {}, {pct}%", i.as_str());
+                    let at = format!("{family}, {}, {pct}%", i.name());
                     let beside: Vec<_> = cuts.into_iter().filter(|c| c.cols > 0).collect();
                     assert_eq!(beside, Vec::new(), "{at}: no line is cut at its right edge");
                     let over = c.intro.overflows(&ctx.text, ctx.theme.fonts.size_px);
@@ -1567,9 +1567,9 @@ mod tests {
                         ctx.at_scale(d, |ctx| c.draw(&mut canvas, ctx))
                     });
                     cut.extend(
-                        cuts.into_iter().filter(|c| c.rows > 0).map(|c| {
-                            format!("{} {pct}% @{d}: {:?} {}", i.as_str(), c.text, c.rows)
-                        }),
+                        cuts.into_iter()
+                            .filter(|c| c.rows > 0)
+                            .map(|c| format!("{} {pct}% @{d}: {:?} {}", i.name(), c.text, c.rows)),
                     );
                 }
             }
@@ -1591,7 +1591,7 @@ mod tests {
                     let mut canvas = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, d);
                     ctx.at_scale(d, |ctx| c.draw(&mut canvas, ctx));
                     let hash = reprisekit::pins::fnv(&canvas);
-                    got.push((format!("{} {pct}% @{d}", i.as_str()), hash));
+                    got.push((format!("{} {pct}% @{d}", i.name()), hash));
                 }
             }
         }

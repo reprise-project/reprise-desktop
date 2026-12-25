@@ -96,7 +96,7 @@ pub fn set_session_dark(dark: bool) {
 }
 
 fn mode_dark(mode: &str) -> bool {
-    reprisekit::glass::Mode::parse(mode) == Some(reprisekit::glass::Mode::Dark)
+    reprisekit::glass::Mode::named(mode) == Some(reprisekit::glass::Mode::Dark)
 }
 
 /// The theme the compositor's environment asks for, else [`Theme::default`]; a
@@ -109,7 +109,7 @@ pub(crate) fn theme_from_env(
     colors: Option<&str>,
 ) -> Theme {
     let plain = reprisekit::glass::Settings::default();
-    let mode = mode.and_then(reprisekit::glass::Mode::parse).unwrap_or_default();
+    let mode = mode.and_then(reprisekit::glass::Mode::named).unwrap_or_default();
     let mut theme = reprisekit::interfaces::theme_with(
         reprisekit::interface::Interface::from_env_value(interface),
         reprisekit::blue::Variant::from_env_value(variant),
@@ -118,9 +118,9 @@ pub(crate) fn theme_from_env(
             mode,
             material: glass
                 .material
-                .and_then(reprisekit::glass::Material::parse)
+                .and_then(reprisekit::glass::Material::named)
                 .unwrap_or_default(),
-            style: glass.style.and_then(reprisekit::glass::Style::parse).unwrap_or_default(),
+            style: glass.style.and_then(reprisekit::glass::Style::named).unwrap_or_default(),
             opaque_when_maximized: glass.opaque_max == Some("true"),
             color: glass.color.and_then(reprisekit::theme::Color::parse).unwrap_or(plain.color),
             intensity: glass
@@ -284,7 +284,7 @@ impl Look {
             return changed;
         }
         if key == a::FONT_SUBPIXEL {
-            let Some(s) = repriseconf::config::parse_subpixel(&value) else {
+            let Some(s) = reprisekit::raster::Subpixel::named(&value) else {
                 return false;
             };
             let changed = self.subpixel != s;
@@ -292,7 +292,7 @@ impl Look {
             return changed;
         }
         if key == a::FONT_CONTRAST {
-            let Some(c) = repriseconf::config::parse_contrast(&value) else {
+            let Some(c) = reprisekit::text::Contrast::named(&value) else {
                 return false;
             };
             let changed = self.text_contrast != c;
@@ -353,7 +353,7 @@ pub(crate) fn publish_look(look: &Look, text_sized: bool) {
 pub fn dark_theme() -> Option<Theme> {
     TWINS.with_borrow_mut(|(look, built, _)| {
         twin(look.as_ref()?, built, |look| Look {
-            mode: Some(reprisekit::glass::Mode::Dark.as_str().into()),
+            mode: Some(reprisekit::glass::Mode::Dark.name().into()),
             ..look.clone()
         })
     })
@@ -372,7 +372,7 @@ pub fn light_theme() -> Option<Theme> {
             return None;
         }
         twin(host, built, |look| Look {
-            mode: Some(reprisekit::glass::Mode::Light.as_str().into()),
+            mode: Some(reprisekit::glass::Mode::Light.name().into()),
             colors: None,
             ..look.clone()
         })

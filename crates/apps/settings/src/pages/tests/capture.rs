@@ -39,7 +39,7 @@ fn the_moved_check_boxes_live_on_screen_capture() {
     let s = built();
     assert!(s.pages[Page::Advanced.index()].item(cap::SAVE).is_none());
     assert!(s.pages[Page::Sound.index()].item(cap::RECORD_SOUND).is_none());
-    assert_eq!(Page::ScreenCapture.slug(), "screen-capture");
+    assert_eq!(Page::ScreenCapture.name(), "screen-capture");
     let mut keys = keys_on(&s, Page::ScreenCapture);
     keys.sort();
     assert_eq!(

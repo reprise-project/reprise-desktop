@@ -38,7 +38,7 @@ impl Kind {
         match self {
             Kind::File => None,
             Kind::RecycleBin => Some("/recycle-bin".into()),
-            Kind::Place(p) => Some(format!("/{}", p.config_name())),
+            Kind::Place(p) => Some(format!("/{}", p.name())),
         }
     }
 }
@@ -55,31 +55,16 @@ pub fn old_system_keys() -> [(String, String); 4] {
     ]
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Place {
-    Documents,
-    Computer,
-    Home,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Place {
+        Documents = "documents",
+        Computer = "computer",
+        Home = "home",
+    }
 }
 
 impl Place {
-    pub fn from_config(name: &str) -> Option<Place> {
-        Some(match name {
-            "documents" => Place::Documents,
-            "computer" => Place::Computer,
-            "home" => Place::Home,
-            _ => return None,
-        })
-    }
-
-    pub fn config_name(self) -> &'static str {
-        match self {
-            Place::Documents => "documents",
-            Place::Computer => "computer",
-            Place::Home => "home",
-        }
-    }
-
     pub fn label(self) -> String {
         match self {
             Place::Documents => tr!("desk-place-documents"),
@@ -118,7 +103,7 @@ pub fn rename_place(
     if typed.is_empty() {
         return false;
     }
-    let key = place.config_name();
+    let key = place.name();
     let default = place.label();
     let current = names.get(key).unwrap_or(&default);
     if typed == current {
@@ -361,7 +346,7 @@ pub fn find(entries: &[DesktopEntry], id: &IconId) -> Option<usize> {
 }
 
 pub fn place(name: &str) -> Option<DesktopEntry> {
-    let place = Place::from_config(name)?;
+    let place = Place::named(name)?;
     let entry = |icon: &str, target: Target, path: PathBuf| DesktopEntry {
         name: place.key(),
         label: place.label(),
@@ -1035,9 +1020,9 @@ mod tests {
         assert!(rename_place(&mut names, Place::Computer, "Computer"));
         assert!(names.is_empty());
         assert!(!rename_place(&mut names, Place::Computer, "Computer"));
-        assert_eq!(Place::from_config("documents"), Some(Place::Documents));
-        assert_eq!(Place::Documents.config_name(), "documents");
-        assert_eq!(Place::from_config("my-documents"), None, "mapped at parse");
+        assert_eq!(Place::named("documents"), Some(Place::Documents));
+        assert_eq!(Place::Documents.name(), "documents");
+        assert_eq!(Place::named("my-documents"), None, "mapped at parse");
         assert!(place_shown("my-music", &names).is_none());
     }
 

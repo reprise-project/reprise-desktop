@@ -394,7 +394,7 @@ impl State {
             *self.magnifier.last_filter.get_or_insert_with(|| {
                 (self.persisted.as_ref())
                     .and_then(|p| p.color_filter_last.as_deref())
-                    .and_then(Filter::parse)
+                    .and_then(Filter::named)
                     .filter(|f| *f != Filter::None)
                     .unwrap_or(Filter::Grayscale)
             })

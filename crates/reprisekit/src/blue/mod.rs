@@ -35,56 +35,26 @@ use crate::theme::{Color, Metrics};
 /// [`crate::interface::ENV`].
 pub const ENV: &str = "REPRISE_BLUE_VARIANT";
 
-/// Every variant draws the same parts at the same sizes; only pixels and system colours differ.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Variant {
-    #[default]
-    Blue,
-    Olive,
-    Silver,
-    Slate,
-    Sapphire,
-    Obsidian,
-    Ember,
-    Cobalt,
-    Carbon,
-    Steel,
+reprisexdg::names! {
+    /// Every variant draws the same parts at the same sizes; only pixels and system colours differ.
+    /// `v as usize` indexes `ALL`, the order a scheme list shows.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Variant {
+        #[default]
+        Blue = "Blue",
+        Olive = "Olive Green",
+        Silver = "Silver",
+        Slate = "Slate",
+        Sapphire = "Sapphire",
+        Obsidian = "Obsidian",
+        Ember = "Ember",
+        Cobalt = "Cobalt",
+        Carbon = "Carbon",
+        Steel = "Steel",
+    }
 }
 
 impl Variant {
-    /// Every variant in declaration order, the order a scheme list shows: `v as usize` indexes it.
-    pub const ALL: [Variant; 10] = [
-        Variant::Blue,
-        Variant::Olive,
-        Variant::Silver,
-        Variant::Slate,
-        Variant::Sapphire,
-        Variant::Obsidian,
-        Variant::Ember,
-        Variant::Cobalt,
-        Variant::Carbon,
-        Variant::Steel,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Variant::Blue => "Blue",
-            Variant::Olive => "Olive Green",
-            Variant::Silver => "Silver",
-            Variant::Slate => "Slate",
-            Variant::Sapphire => "Sapphire",
-            Variant::Obsidian => "Obsidian",
-            Variant::Ember => "Ember",
-            Variant::Cobalt => "Cobalt",
-            Variant::Carbon => "Carbon",
-            Variant::Steel => "Steel",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Variant> {
-        Variant::ALL.into_iter().find(|v| v.name() == name)
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Variant::Blue => "blue",
@@ -626,14 +596,11 @@ mod tests {
     }
 
     #[test]
-    fn every_variant_round_trips_through_its_name_and_its_value() {
+    fn every_variant_round_trips_through_its_value() {
         for v in Variant::ALL {
-            assert_eq!(Variant::from_name(v.name()), Some(v));
             assert_eq!(Variant::parse(v.as_str()), Some(v));
         }
-        assert_eq!(Variant::from_name("Olive Green"), Some(Variant::Olive));
         assert_eq!(Variant::parse("olive"), Some(Variant::Olive));
-        assert_eq!(Variant::from_name("Sapphire"), Some(Variant::Sapphire));
         assert_eq!(Variant::parse("ember"), Some(Variant::Ember));
         assert_eq!(Variant::parse("green"), None);
         assert_eq!(Variant::default(), Variant::Blue);

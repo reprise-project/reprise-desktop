@@ -143,7 +143,7 @@ fn confirm_delete_wraps_at_the_message_box_cap() {
             let (px, cap) =
                 (theme.fonts.size_px, theme.text.len(reprisekit::controls::msgbox::WRAP_W));
             for (name, mut d) in confirm_deletes() {
-                let at = format!("{}, {pct}%, {name}", i.as_str());
+                let at = format!("{}, {pct}%, {name}", i.name());
                 let l = laid(&theme, &text, &mut d);
                 let client = l.frame.expect("a framed dialog").client;
                 assert!(client.width <= cap, "{at}: {} px within {cap}", client.width);
@@ -183,7 +183,7 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
                     None,
                 );
                 let hash = reprisekit::pins::fnv(&c);
-                got.push((format!("{} {name} @{s}", i.as_str()), hash));
+                got.push((format!("{} {name} @{s}", i.name()), hash));
             }
         }
     }

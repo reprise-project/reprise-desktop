@@ -42,7 +42,7 @@ fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
     let mut s = base.clone();
     let i = picks.interface;
     if appearancepage::interface(&s) != i {
-        let from = std::mem::replace(&mut s.interface, i.as_str().into());
+        let from = std::mem::replace(&mut s.interface, i.name().into());
         model::switch_interface(&mut s, &from, text, &base);
     }
     set_dark(&mut s, picks.dark);
@@ -313,7 +313,7 @@ pub fn first_login_interface() -> Option<Interface> {
 
 fn worn_else_login(worn: Option<&str>, login: &Path) -> Option<Interface> {
     if let Some(name) = worn {
-        match Interface::parse(name) {
+        match Interface::named(name) {
             Some(i) => return Some(i),
             None => log::warn!("{}: no interface is named {name:?}", repriselogin::INTERFACE_ENV),
         }
@@ -324,7 +324,7 @@ fn worn_else_login(worn: Option<&str>, login: &Path) -> Option<Interface> {
 fn login_interface_in(login: &Path) -> Option<Interface> {
     let text = std::fs::read_to_string(login).ok()?;
     let named = repriselogin::machine::MachineConfig::parse(&text).0.login.interface?;
-    Interface::parse(named.as_str())
+    Interface::named(named.as_str())
 }
 
 /// The file's text after; None when it names an interface already, already shows `look`, or cannot

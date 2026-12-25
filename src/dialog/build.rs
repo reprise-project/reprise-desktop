@@ -268,7 +268,7 @@ impl Dialog {
                 tr!("dlg-confirm-delete-title"),
                 Some("folder-documents"),
                 TemplateBox::confirm_delete(text),
-                vec![Outcome::HideSystemIcon(place.config_name().into()), Outcome::Close],
+                vec![Outcome::HideSystemIcon(place.name().into()), Outcome::Close],
             )
         }
     }

@@ -200,7 +200,7 @@ pub fn swatch(filter: Filter, intensity: f64) -> Canvas {
 
 /// The intensity greys unless a colour-blind correction is picked.
 pub fn follow(page: &mut Form, s: &Settings) {
-    let filter = Filter::parse(&s.color_filter).unwrap_or_default();
+    let filter = Filter::named(&s.color_filter).unwrap_or_default();
     for id in INTENSITY {
         page.set_enabled(id, filter.takes_intensity());
     }
@@ -228,7 +228,7 @@ mod tests {
         let want: Vec<&str> = Filter::ALL.iter().map(|f| f.name()).collect();
         assert_eq!(names, want);
         for (name, label) in FILTERS {
-            assert_eq!(Filter::parse(name).unwrap().label(), label());
+            assert_eq!(Filter::named(name).unwrap().label(), label());
         }
     }
 

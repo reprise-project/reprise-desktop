@@ -83,7 +83,7 @@ impl Agenda {
         }
         let (y, m, d) = self.day;
         let (order, weekday, month, sep) =
-            (names.order.key(), names.weekday(weekday(y, m, d)), names.month(m), names.year_sep());
+            (names.order.name(), names.weekday(weekday(y, m, d)), names.month(m), names.year_sep());
         let (day, year) = (d as i64, y as i64);
         match today {
             Some((this, ..)) if this != y => tr!(

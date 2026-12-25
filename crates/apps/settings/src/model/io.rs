@@ -50,7 +50,7 @@ fn defaults_in(doc: &DocumentMut) -> Settings {
 /// Glass under a High Contrast scheme, which lies on the scheme's colour while `[wallpaper] image`
 /// is unset, as the compositor reads it.
 fn lies_on_scheme(interface: &str, scheme: &str) -> bool {
-    interface == Interface::Glass.as_str()
+    interface == Interface::Glass.name()
         && reprisekit::glass::contrast::Contrast::named(scheme).is_some()
 }
 

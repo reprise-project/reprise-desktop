@@ -23,7 +23,7 @@ pub const MAX_SORTS: usize = 500;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FolderSort {
-    /// The sort's [`Field::key`].
+    /// The sort's [`Field::name`].
     pub by: String,
     pub ascending: bool,
     pub groups: bool,
@@ -39,7 +39,7 @@ pub struct FolderSort {
 pub struct Settings {
     /// The view of a place that keeps none of its own and of a plain folder without one.
     pub mode: String,
-    /// The folder on view's [`Field::key`], and whether ascending.
+    /// The folder on view's [`Field::name`], and whether ascending.
     #[serde(skip)]
     pub sort: (String, bool),
     /// Show in Groups, for the folder on view.
@@ -70,13 +70,13 @@ pub struct Settings {
     pub search_width: i32,
     /// The main window's client size in 100% px, grown by the text size at open.
     pub window: (i32, i32),
-    /// In 100% px. Keyed by [`Field::key`], so windows that save different columns merge.
+    /// In 100% px. Keyed by [`Field::name`], so windows that save different columns merge.
     #[serde(deserialize_with = "widths_by_key")]
     pub columns: BTreeMap<String, i32>,
-    /// By [`Field::key`], Name first; empty means the built-in order.
+    /// By [`Field::name`], Name first; empty means the built-in order.
     #[serde(deserialize_with = "keys_or_none")]
     pub order: Vec<String>,
-    /// By [`Field::key`], sorted. Saved as a table, so windows that hide different columns merge.
+    /// By [`Field::name`], sorted. Saved as a table, so windows that hide different columns merge.
     #[serde(serialize_with = "keys_as_table", deserialize_with = "table_keys")]
     pub hidden: Vec<String>,
     /// The [`UNSHOWN_FIELDS`] shown, kept as [`Settings::hidden`] is.
@@ -106,7 +106,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             mode: "tiles".to_string(),
-            sort: (Field::Name.key().to_string(), true),
+            sort: (Field::Name.name().to_string(), true),
             groups: false,
             view: None,
             sorts: BTreeMap::new(),
@@ -162,7 +162,7 @@ impl Settings {
         self.search_width = self.search_width.clamp(navrow::SEARCH_MIN, MAX_PANE_W);
         self.window =
             (self.window.0.max(repriseapp::MIN_SIZE.0), self.window.1.max(repriseapp::MIN_SIZE.1));
-        self.columns.retain(|k, _| Field::from_key(k).is_some_and(|f| all_fields().contains(&f)));
+        self.columns.retain(|k, _| Field::named(k).is_some_and(|f| all_fields().contains(&f)));
         for w in self.columns.values_mut() {
             *w = (*w).max(listview::MIN_COL_W);
         }
@@ -173,7 +173,7 @@ impl Settings {
             keys.sort();
             keys.dedup();
             keys.retain(|k| {
-                Field::from_key(k).is_some_and(|f| {
+                Field::named(k).is_some_and(|f| {
                     f != Field::Name
                         && all_fields().contains(&f)
                         && UNSHOWN_FIELDS.contains(&f) == unshown
@@ -190,7 +190,7 @@ impl Settings {
             return None;
         }
         let mut fields: Vec<Field> =
-            self.order.iter().map(|k| Field::from_key(k)).collect::<Option<_>>()?;
+            self.order.iter().map(|k| Field::named(k)).collect::<Option<_>>()?;
         let (unshown, songs) = SONG_FIELDS.split_at(UNSHOWN_FIELDS.len());
         for later in [&PICTURE_FIELDS[..], songs, unshown] {
             if !fields.iter().any(|f| later.contains(f)) {
@@ -234,7 +234,7 @@ impl Settings {
     }
 
     pub fn is_hidden(&self, field: Field) -> bool {
-        let has = |keys: &[String]| keys.iter().any(|k| k == field.key());
+        let has = |keys: &[String]| keys.iter().any(|k| k == field.name());
         match UNSHOWN_FIELDS.contains(&field) {
             true => !has(&self.shown),
             false => has(&self.hidden),
@@ -252,13 +252,13 @@ impl Settings {
         };
         match listed {
             true => {
-                keys.push(field.key().to_string());
+                keys.push(field.name().to_string());
                 keys.sort();
             }
-            false => keys.retain(|k| k != field.key()),
+            false => keys.retain(|k| k != field.name()),
         }
         if hide && self.sort_field() == Some(field) {
-            self.sort = (Field::Name.key().to_string(), true);
+            self.sort = (Field::Name.name().to_string(), true);
         }
     }
 
@@ -270,7 +270,7 @@ impl Settings {
                 true => next.next().copied().unwrap_or(f),
                 false => f,
             })
-            .map(|f| f.key().to_string())
+            .map(|f| f.name().to_string())
             .collect();
     }
 
@@ -285,7 +285,7 @@ impl Settings {
 
     /// `None` for the built-in width.
     pub fn width(&self, field: Field) -> Option<i32> {
-        self.columns.get(field.key()).copied()
+        self.columns.get(field.name()).copied()
     }
 
     pub fn keep_widths(&mut self, fields: &[Field], cols: &[listview::Column]) {
@@ -299,14 +299,14 @@ impl Settings {
             return;
         };
         match w != built_in {
-            true => self.columns.insert(field.key().to_string(), w),
-            false => self.columns.remove(field.key()),
+            true => self.columns.insert(field.name().to_string(), w),
+            false => self.columns.remove(field.name()),
         };
     }
 
     /// `None` for a key this build doesn't know.
     pub fn sort_field(&self) -> Option<Field> {
-        Field::from_key(&self.sort.0)
+        Field::named(&self.sort.0)
     }
 
     /// As a column of [`Settings::folder_fields`]; Name for an unknown field.
@@ -317,7 +317,7 @@ impl Settings {
 
     pub fn keep_sort(&mut self, fields: &[Field], (col, asc): (usize, bool)) {
         if let Some(f) = fields.get(col) {
-            self.sort = (f.key().to_string(), asc);
+            self.sort = (f.name().to_string(), asc);
         }
     }
 
@@ -422,7 +422,7 @@ fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32
     Ok(match Widths::deserialize(d)? {
         Widths::Keyed(w) => w,
         Widths::Listed(w) => {
-            (shellview::details_fields().iter()).map(|f| f.key().to_string()).zip(w).collect()
+            (shellview::details_fields().iter()).map(|f| f.name().to_string()).zip(w).collect()
         }
     })
 }
@@ -866,11 +866,11 @@ mod tests {
     #[test]
     fn hiding_the_sort_column_sorts_by_name_and_name_never_hides() {
         let mut s =
-            Settings { sort: (Field::Size.key().to_string(), false), ..Settings::default() };
+            Settings { sort: (Field::Size.name().to_string(), false), ..Settings::default() };
         s.set_hidden(Field::Kind, true);
         assert_eq!(s.sort_field(), Some(Field::Size));
         s.set_hidden(Field::Size, true);
-        assert_eq!(s.sort, (Field::Name.key().to_string(), true));
+        assert_eq!(s.sort, (Field::Name.name().to_string(), true));
         s.set_hidden(Field::Name, true);
         assert!(!s.is_hidden(Field::Name));
         s.set_hidden(Field::Size, false);
@@ -887,7 +887,7 @@ mod tests {
         let moved = [Field::Name, Field::Kind, Field::Size, Field::Modified];
 
         let mut a = base.clone();
-        a.order = moved.iter().map(|f| f.key().to_string()).collect();
+        a.order = moved.iter().map(|f| f.name().to_string()).collect();
         let mut cols = columns_for(&moved);
         cols[1].width = 130;
         a.keep_widths(&moved, &cols);

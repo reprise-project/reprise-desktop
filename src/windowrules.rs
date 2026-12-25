@@ -7,33 +7,13 @@ use crate::outputset::MonitorId;
 
 use reprisekit::glob::whole;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WindowState {
-    Normal,
-    Maximized,
-    Minimized,
-    Fullscreen,
-}
-
-impl WindowState {
-    pub const ALL: [WindowState; 4] = [
-        WindowState::Normal,
-        WindowState::Maximized,
-        WindowState::Minimized,
-        WindowState::Fullscreen,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            WindowState::Normal => "normal",
-            WindowState::Maximized => "maximized",
-            WindowState::Minimized => "minimized",
-            WindowState::Fullscreen => "fullscreen",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<WindowState> {
-        WindowState::ALL.into_iter().find(|w| w.name() == s)
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum WindowState {
+        Normal = "normal",
+        Maximized = "maximized",
+        Minimized = "minimized",
+        Fullscreen = "fullscreen",
     }
 }
 
@@ -535,13 +515,5 @@ mod tests {
         assert_eq!(rules, [hand.clone(), other.clone(), mine(2)]);
         put_open_here(&mut rules, "foot", None);
         assert_eq!(rules, [hand, other]);
-    }
-
-    #[test]
-    fn state_names_round_trip() {
-        for s in WindowState::ALL {
-            assert_eq!(WindowState::parse(s.name()), Some(s));
-        }
-        assert_eq!(WindowState::parse("Maximized"), None);
     }
 }

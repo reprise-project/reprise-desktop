@@ -19,70 +19,28 @@ use crate::sample::ProcRow;
 use crate::sockets::{Conn, Key, Net, Proto, State};
 use crate::{Act, Page, TaskMgr, kb_text};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Col {
-    Process,
-    Pid,
-    Protocol,
-    Local,
-    Remote,
-    RemoteHost,
-    State,
-    SentRate,
-    ReceivedRate,
-    Sent,
-    Received,
-    Rtt,
-    Retransmits,
-    SendQueue,
-    RecvQueue,
+reprisekit::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Col {
+        Process = "process",
+        Pid = "pid",
+        Protocol = "protocol",
+        Local = "local",
+        Remote = "remote",
+        RemoteHost = "remote_host",
+        State = "state",
+        SentRate = "sent_rate",
+        ReceivedRate = "received_rate",
+        Sent = "sent",
+        Received = "received",
+        Rtt = "rtt",
+        Retransmits = "retransmits",
+        SendQueue = "send_queue",
+        RecvQueue = "receive_queue",
+    }
 }
 
 impl Col {
-    /// In table order.
-    pub const ALL: [Col; 15] = [
-        Col::Process,
-        Col::Pid,
-        Col::Protocol,
-        Col::Local,
-        Col::Remote,
-        Col::RemoteHost,
-        Col::State,
-        Col::SentRate,
-        Col::ReceivedRate,
-        Col::Sent,
-        Col::Received,
-        Col::Rtt,
-        Col::Retransmits,
-        Col::SendQueue,
-        Col::RecvQueue,
-    ];
-
-    /// Its name in the state file.
-    pub fn key(self) -> &'static str {
-        match self {
-            Col::Process => "process",
-            Col::Pid => "pid",
-            Col::Protocol => "protocol",
-            Col::Local => "local",
-            Col::Remote => "remote",
-            Col::RemoteHost => "remote_host",
-            Col::State => "state",
-            Col::SentRate => "sent_rate",
-            Col::ReceivedRate => "received_rate",
-            Col::Sent => "sent",
-            Col::Received => "received",
-            Col::Rtt => "rtt",
-            Col::Retransmits => "retransmits",
-            Col::SendQueue => "send_queue",
-            Col::RecvQueue => "receive_queue",
-        }
-    }
-
-    pub fn by_key(key: &str) -> Option<Col> {
-        Col::ALL.into_iter().find(|c| c.key() == key)
-    }
-
     pub fn defaults() -> Vec<Col> {
         (Col::ALL.into_iter())
             .filter(|c| {

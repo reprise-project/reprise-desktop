@@ -64,7 +64,7 @@ fn read_list(file: &Path) -> std::io::Result<Vec<Grant>> {
     let grant = |l: &str| {
         let mut parts = l.split('\t').map(String::from);
         Some(Grant {
-            kind: Kind::from_word(&parts.next()?)?,
+            kind: Kind::named(&parts.next()?)?,
             app: parts.next()?,
             id: parts.next().filter(|id| !id.is_empty())?,
             persist: STORED,
@@ -265,7 +265,7 @@ impl Book {
         };
         let line = |g: &Grant| {
             let left = if g.left { "\tleft" } else { "" };
-            format!("{}\t{}\t{}{left}\n", g.kind.word(), g.app, g.id)
+            format!("{}\t{}\t{}{left}\n", g.kind.name(), g.app, g.id)
         };
         let text: String = self.list.iter().map(line).collect();
         let saved = blocking::unblock(move || crate::stops::write_state(&file, &text)).await;
@@ -942,7 +942,7 @@ pub(crate) mod tests {
             portal.grants.ready().await;
             desk.write(kind, "org.example.B", "other", what).await;
             let file = desk.dir.path().join("deep/remembered");
-            let line = format!("{}\t{APP}\t{id}\tleft\n", kind.word());
+            let line = format!("{}\t{APP}\t{id}\tleft\n", kind.name());
             assert_eq!(std::fs::read_to_string(&file).unwrap(), line);
             desk.rows.lock().unwrap().clear();
             let (key, back) = row(kind, TOKEN, APP, &id, what);

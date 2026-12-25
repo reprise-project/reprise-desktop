@@ -11,7 +11,7 @@ fn every_default_the_sheet_shows_reads_back_as_the_compositors() {
         .into_iter()
         .chain([(Interface::Glass, Style::Onyx)]);
     for (interface, style) in looks {
-        let shown = Settings::for_look(interface.as_str(), style.as_str());
+        let shown = Settings::for_look(interface.name(), style.name());
         let mut doc = toml_edit::DocumentMut::new();
         for f in fields() {
             let v = f.value(&shown).expect("the sheet leaves no key out");
@@ -20,8 +20,8 @@ fn every_default_the_sheet_shows_reads_back_as_the_compositors() {
                 repriseconf::set(&mut doc, f.key(), v).unwrap();
             }
         }
-        repriseconf::set(&mut doc, &INTERFACE, interface.as_str().into()).unwrap();
-        repriseconf::set(&mut doc, &GLASS_STYLE, style.as_str().into()).unwrap();
+        repriseconf::set(&mut doc, &INTERFACE, interface.name().into()).unwrap();
+        repriseconf::set(&mut doc, &GLASS_STYLE, style.name().into()).unwrap();
         assert_eq!(
             Config::parse(&doc.to_string()),
             Ok(Config::default_for_style(interface, style)),
@@ -540,13 +540,13 @@ fn appearance_defaults_match_the_compositor() {
         (g.transparency, g.fast_drag, g.blur_frames)
     );
     assert_eq!((d.glass_blur, d.glass_streaks), (i64::from(g.blur), g.streaks));
-    assert_eq!(reprisekit::glass::Mode::parse(&d.mode), Some(g.mode));
-    assert_eq!(reprisekit::glass::Material::parse(&d.glass_material), Some(g.material));
+    assert_eq!(reprisekit::glass::Mode::named(&d.mode), Some(g.mode));
+    assert_eq!(reprisekit::glass::Material::named(&d.glass_material), Some(g.material));
     assert_eq!(
         reprisekit::glass::NotifyStyle::parse(&d.glass_notification_style),
         Some(g.notification)
     );
-    assert_eq!(reprisekit::glass::Frame::parse(&d.glass_frame), Some(g.frame));
+    assert_eq!(reprisekit::glass::Frame::named(&d.glass_frame), Some(g.frame));
     assert_eq!(d.glass_custom, "");
     assert_eq!((d.wallpaper.as_str(), d.background.as_str()), ("", ""));
     assert_eq!(
@@ -1612,7 +1612,7 @@ fn session_and_power_flags_write_their_own_tables() {
 #[test]
 fn every_click_method_choice_parses() {
     for (v, _) in CLICK_METHODS {
-        assert!(repriseconf::config::ClickMethod::parse(v).is_some(), "{v}");
+        assert!(repriseconf::config::ClickMethod::named(v).is_some(), "{v}");
     }
     assert_eq!(CLICK_METHODS.len(), repriseconf::config::ClickMethod::ALL.len());
 }
@@ -1882,7 +1882,7 @@ fn the_capture_tables_list_each_value_in_the_configs_order() {
     assert_eq!(values(VIDEO_CODECS), Codec::ALL.map(Codec::name));
     assert_eq!(values(AUDIO_CODECS), AudioCodec::ALL.map(AudioCodec::name));
     assert_eq!(values(RATE_MODES), RateMode::ALL.map(RateMode::name));
-    assert_eq!(values(SHOT_FORMATS), ShotFormat::ALL.map(ShotFormat::extension));
+    assert_eq!(values(SHOT_FORMATS), ShotFormat::ALL.map(ShotFormat::name));
     assert_eq!(values(PNG_COMPRESSIONS), PngCompression::ALL.map(PngCompression::name));
     assert_eq!(
         values(ENCODERS),

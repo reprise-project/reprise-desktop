@@ -931,29 +931,29 @@ impl TaskMgr {
             self.sort = sort;
         }
         if let Some(keys) = &s.app_columns {
-            self.app_cols = TreeCol::shown(keys.iter().filter_map(|k| TreeCol::by_key(k)));
+            self.app_cols = TreeCol::shown(keys.iter().filter_map(|k| TreeCol::named(k)));
         }
-        if let Some(sort) = Sort::find(&s.app_sort, TreeCol::by_key) {
+        if let Some(sort) = Sort::find(&s.app_sort, TreeCol::named) {
             self.app_sort = sort;
         }
         self.show_app_columns();
         if let Some(keys) = &s.svc_columns {
-            let picked = keys.iter().filter_map(|k| SvcCol::by_key(k));
+            let picked = keys.iter().filter_map(|k| SvcCol::named(k));
             self.svc.cols = selectcols::first_then(SvcCol::Name, picked);
         }
-        if let Some(sort) = Sort::find(&s.svc_sort, SvcCol::by_key) {
+        if let Some(sort) = Sort::find(&s.svc_sort, SvcCol::named) {
             self.svc.sort = sort;
         }
         self.svc.widths = (s.svc_widths.iter())
-            .filter_map(|(k, &w)| Some((SvcCol::by_key(k)?, kept_width(w))))
+            .filter_map(|(k, &w)| Some((SvcCol::named(k)?, kept_width(w))))
             .collect();
         self.svc.system = s.system_services;
         self.show_svc_columns();
         if let Some(keys) = &s.net_columns {
-            let picked = keys.iter().filter_map(|k| netpage::Col::by_key(k));
+            let picked = keys.iter().filter_map(|k| netpage::Col::named(k));
             self.net.cols = selectcols::first_then(netpage::Col::Process, picked);
         }
-        if let Some(sort) = Sort::find(&s.net_sort, netpage::Col::by_key) {
+        if let Some(sort) = Sort::find(&s.net_sort, netpage::Col::named) {
             self.net.sort = sort;
         }
         self.net.show_columns();
@@ -984,18 +984,18 @@ impl TaskMgr {
                 .then(|| self.columns.iter().map(key).collect()),
             widths: self.widths.iter().map(|(c, &w)| (key(c), w)).collect(),
             app_columns: (self.app_cols != TreeCol::defaults())
-                .then(|| self.app_cols.iter().map(|c| c.key().to_string()).collect()),
+                .then(|| self.app_cols.iter().map(|c| c.name().to_string()).collect()),
             svc_columns: (self.svc.cols != SvcCol::ALL)
-                .then(|| self.svc.cols.iter().map(|c| c.key().to_string()).collect()),
-            svc_widths: (self.svc.widths.iter()).map(|(c, &w)| (c.key().to_string(), w)).collect(),
+                .then(|| self.svc.cols.iter().map(|c| c.name().to_string()).collect()),
+            svc_widths: (self.svc.widths.iter()).map(|(c, &w)| (c.name().to_string(), w)).collect(),
             system_services: self.svc.system,
             net_columns: (self.net.cols != netpage::Col::defaults())
-                .then(|| self.net.cols.iter().map(|c| c.key().to_string()).collect()),
+                .then(|| self.net.cols.iter().map(|c| c.name().to_string()).collect()),
             net_options: self.net.options,
-            app_sort: sort(self.app_sort.0.key(), self.app_sort.1),
+            app_sort: sort(self.app_sort.0.name(), self.app_sort.1),
             proc_sort: sort(columns::spec(self.sort.0).key, self.sort.1),
-            net_sort: sort(self.net.sort.0.key(), self.net.sort.1),
-            svc_sort: sort(self.svc.sort.0.key(), self.svc.sort.1),
+            net_sort: sort(self.net.sort.0.name(), self.net.sort.1),
+            svc_sort: sort(self.svc.sort.0.name(), self.svc.sort.1),
             user_sort: sort(userpage::COL_KEYS[self.users.sort.0], self.users.sort.1),
         }
     }

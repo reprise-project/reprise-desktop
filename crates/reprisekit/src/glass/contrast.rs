@@ -19,32 +19,18 @@ use crate::shape::{Px, over, pack, premul, ring, shares, unpack};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
-/// Worn by Glass or Onyx; declared in [`Contrast::ALL`]'s order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Contrast {
-    One,
-    Two,
-    Black,
-    White,
+reprisexdg::names! {
+    /// Worn by Glass or Onyx; declared in [`Contrast::ALL`]'s order.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Contrast {
+        One = "High Contrast #1",
+        Two = "High Contrast #2",
+        Black = "High Contrast Black",
+        White = "High Contrast White",
+    }
 }
 
 impl Contrast {
-    pub const ALL: [Contrast; 4] = [Contrast::One, Contrast::Two, Contrast::Black, Contrast::White];
-
-    /// As `[appearance] color_scheme` holds it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Contrast::One => "High Contrast #1",
-            Contrast::Two => "High Contrast #2",
-            Contrast::Black => "High Contrast Black",
-            Contrast::White => "High Contrast White",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Contrast> {
-        Contrast::ALL.into_iter().find(|c| c.name() == name)
-    }
-
     pub fn colors(self) -> ColorScheme {
         crate::schemes::scheme(self.name()).expect("every High Contrast scheme is a scheme")
     }
@@ -916,9 +902,8 @@ mod tests {
     }
 
     #[test]
-    fn every_scheme_is_named_and_found_by_its_name() {
+    fn every_scheme_has_the_name_that_its_colours_go_by() {
         for c in Contrast::ALL {
-            assert_eq!(Contrast::named(c.name()), Some(c));
             assert_eq!(crate::schemes::name_of(&c.colors()), Some(c.name()));
         }
         assert_eq!(Contrast::named("Brick"), None);

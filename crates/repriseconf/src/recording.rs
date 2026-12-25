@@ -4,29 +4,17 @@
 use crate::remote::EncoderChoice;
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Codec {
-    H264,
-    H265,
-    Av1,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum Codec {
+        H264 = "h264",
+        H265 = "h265",
+        Av1 = "av1",
+    }
 }
 
 impl Codec {
-    pub const ALL: [Codec; 3] = [Codec::H264, Codec::H265, Codec::Av1];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Codec::H264 => "h264",
-            Codec::H265 => "h265",
-            Codec::Av1 => "av1",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Codec> {
-        Codec::ALL.into_iter().find(|c| c.name() == name)
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Codec::H264 => "H.264",
@@ -44,52 +32,30 @@ impl Codec {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RateMode {
-    /// A constant quality, the bitrate following the picture.
-    Quality,
-    /// A bitrate on average.
-    Average,
-    /// A bitrate held through each second, frames repeated on a still screen.
-    Constant,
-}
-
-impl RateMode {
-    pub const ALL: [RateMode; 3] = [RateMode::Quality, RateMode::Average, RateMode::Constant];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            RateMode::Quality => "quality",
-            RateMode::Average => "average",
-            RateMode::Constant => "constant",
-        }
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum RateMode {
+        /// A constant quality, the bitrate following the picture.
+        Quality = "quality",
+        /// A bitrate on average.
+        Average = "average",
+        /// A bitrate held through each second, frames repeated on a still screen.
+        Constant = "constant",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AudioCodec {
-    Aac,
-    Opus,
-    Flac,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AudioCodec {
+        Aac = "aac",
+        Opus = "opus",
+        Flac = "flac",
+    }
 }
 
 impl AudioCodec {
-    pub const ALL: [AudioCodec; 3] = [AudioCodec::Aac, AudioCodec::Opus, AudioCodec::Flac];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            AudioCodec::Aac => "aac",
-            AudioCodec::Opus => "opus",
-            AudioCodec::Flac => "flac",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<AudioCodec> {
-        AudioCodec::ALL.into_iter().find(|a| a.name() == name)
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             AudioCodec::Aac => "AAC",
@@ -238,12 +204,12 @@ impl Probed {
             match line.split_whitespace().collect::<Vec<_>>()[..] {
                 ["video", codec, encoder] => {
                     let encoder =
-                        EncoderChoice::from_name(encoder).filter(|&e| e != EncoderChoice::None);
-                    if let (Some(c), Some(e)) = (Codec::from_name(codec), encoder) {
+                        EncoderChoice::named(encoder).filter(|&e| e != EncoderChoice::None);
+                    if let (Some(c), Some(e)) = (Codec::named(codec), encoder) {
                         probed.video.push((c, e));
                     }
                 }
-                ["audio", codec] => probed.audio.extend(AudioCodec::from_name(codec)),
+                ["audio", codec] => probed.audio.extend(AudioCodec::named(codec)),
                 _ => {}
             }
         }
@@ -324,7 +290,6 @@ mod tests {
         for c in Codec::ALL {
             let t: toml::Table = toml::from_str(&format!("codec = \"{}\"", c.name())).unwrap();
             assert_eq!(from_table(&t).codec, c);
-            assert_eq!(Codec::from_name(c.name()), Some(c));
         }
         for m in RateMode::ALL {
             let t: toml::Table = toml::from_str(&format!("rate = \"{}\"", m.name())).unwrap();
@@ -334,7 +299,6 @@ mod tests {
             let t: toml::Table =
                 toml::from_str(&format!("audio_codec = \"{}\"", a.name())).unwrap();
             assert_eq!(from_table(&t).audio_codec, a);
-            assert_eq!(AudioCodec::from_name(a.name()), Some(a));
         }
     }
 

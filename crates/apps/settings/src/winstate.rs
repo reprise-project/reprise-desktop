@@ -103,7 +103,7 @@ impl Edits {
     }
 
     pub fn page(&mut self, page: repriseconf::pages::Page) {
-        self.0.insert("page", value(page.slug()));
+        self.0.insert("page", value(page.name()));
     }
 
     pub fn slideshow(&mut self, folder: &str) {
@@ -138,7 +138,7 @@ pub fn page(path: &Path) -> Option<repriseconf::pages::Page> {
 }
 
 fn page_in(doc: Option<&DocumentMut>) -> Option<repriseconf::pages::Page> {
-    repriseconf::pages::Page::named(doc?.get("page")?.as_str()?)
+    repriseconf::pages::Page::opened_by(doc?.get("page")?.as_str()?)
 }
 
 #[cfg(test)]

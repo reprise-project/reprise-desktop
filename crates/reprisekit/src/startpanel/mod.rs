@@ -19,34 +19,20 @@ pub fn back() -> String {
 pub fn shut_down() -> String {
     tr!("logon-power-off")
 }
-/// What the Glass panel's power button does and says; its arrow's menu holds the rest.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PowerButton {
-    #[default]
-    ShutDown,
-    LogOff,
-    Lock,
-    Restart,
+reprisexdg::names! {
+    /// `startmenu_power`: what the Glass panel's power button does and says; its arrow's menu holds
+    /// the rest.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PowerButton {
+        #[default]
+        ShutDown = "shut_down",
+        LogOff = "log_off",
+        Lock = "lock",
+        Restart = "restart",
+    }
 }
 
 impl PowerButton {
-    pub const ALL: [PowerButton; 4] =
-        [PowerButton::ShutDown, PowerButton::LogOff, PowerButton::Lock, PowerButton::Restart];
-
-    /// The config's word for it (`startmenu_power`).
-    pub fn name(self) -> &'static str {
-        match self {
-            PowerButton::ShutDown => "shut_down",
-            PowerButton::LogOff => "log_off",
-            PowerButton::Lock => "lock",
-            PowerButton::Restart => "restart",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<PowerButton> {
-        PowerButton::ALL.into_iter().find(|b| b.name() == s)
-    }
-
     pub fn label(self) -> String {
         match self {
             PowerButton::ShutDown => shut_down(),

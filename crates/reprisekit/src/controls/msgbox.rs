@@ -347,7 +347,7 @@ mod tests {
                             cut.extend(cuts.into_iter().map(|c| {
                                 format!(
                                     "{family}, {}, {pct}% @{s}: {:?} {} rows, {} cols cut",
-                                    i.as_str(),
+                                    i.name(),
                                     c.text,
                                     c.rows,
                                     c.cols

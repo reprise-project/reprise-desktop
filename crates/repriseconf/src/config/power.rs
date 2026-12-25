@@ -1,38 +1,22 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PowerAction {
-    Nothing,
-    ScreenOff,
-    Lock,
-    Standby,
-    Hibernate,
-    TurnOff,
-    Ask,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PowerAction {
+        Nothing = "nothing",
+        ScreenOff = "screen_off",
+        Lock = "lock",
+        Standby = "standby",
+        Hibernate = "hibernate",
+        TurnOff = "turnoff",
+        Ask = "ask",
+    }
 }
 
 impl PowerAction {
-    pub(super) const NAMES: [(&'static str, PowerAction); 7] = [
-        ("nothing", PowerAction::Nothing),
-        ("screen_off", PowerAction::ScreenOff),
-        ("lock", PowerAction::Lock),
-        ("standby", PowerAction::Standby),
-        ("hibernate", PowerAction::Hibernate),
-        ("turnoff", PowerAction::TurnOff),
-        ("ask", PowerAction::Ask),
-    ];
-
     pub fn parse(s: &str) -> Result<PowerAction, String> {
-        Self::NAMES.iter().find(|(n, _)| *n == s).map(|(_, a)| *a).ok_or_else(|| {
-            let names: Vec<&str> = Self::NAMES.iter().map(|(n, _)| *n).collect();
+        PowerAction::named(s).ok_or_else(|| {
+            let names = PowerAction::ALL.map(PowerAction::name);
             format!("unknown power action {s:?}; one of {}", names.join(", "))
         })
-    }
-
-    pub fn name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(_, a)| *a == self)
-            .map(|(n, _)| *n)
-            .expect("every action has a name")
     }
 }
 
@@ -93,29 +77,15 @@ impl Default for LockConfig {
     }
 }
 
-/// `[lock] media`: the lock's now-playing strip with the track's title and artist, its buttons
-/// alone, or no strip.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LockMedia {
-    #[default]
-    Title,
-    Controls,
-    Off,
-}
-
-impl LockMedia {
-    pub const ALL: [LockMedia; 3] = [LockMedia::Title, LockMedia::Controls, LockMedia::Off];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            LockMedia::Title => "title",
-            LockMedia::Controls => "controls",
-            LockMedia::Off => "off",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<LockMedia> {
-        LockMedia::ALL.into_iter().find(|v| v.name() == s)
+reprisexdg::names! {
+    /// `[lock] media`: the lock's now-playing strip with the track's title and artist, its buttons
+    /// alone, or no strip.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LockMedia {
+        #[default]
+        Title = "title",
+        Controls = "controls",
+        Off = "off",
     }
 }
 

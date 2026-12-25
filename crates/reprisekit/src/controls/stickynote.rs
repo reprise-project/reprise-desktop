@@ -9,38 +9,20 @@ use crate::shape::{self, Glyph};
 use crate::theme::{Color, ColorScheme, TextUnits};
 use accesskit::NodeId;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Colour {
-    #[default]
-    Yellow,
-    Green,
-    Pink,
-    Purple,
-    Blue,
-    White,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Colour {
+        #[default]
+        Yellow = "yellow",
+        Green = "green",
+        Pink = "pink",
+        Purple = "purple",
+        Blue = "blue",
+        White = "white",
+    }
 }
 
 impl Colour {
-    /// In the order the colour menu lists them.
-    pub const ALL: [Colour; 6] =
-        [Colour::Yellow, Colour::Green, Colour::Pink, Colour::Purple, Colour::Blue, Colour::White];
-
-    /// The name a note's file keeps it under.
-    pub fn slug(self) -> &'static str {
-        match self {
-            Colour::Yellow => "yellow",
-            Colour::Green => "green",
-            Colour::Pink => "pink",
-            Colour::Purple => "purple",
-            Colour::Blue => "blue",
-            Colour::White => "white",
-        }
-    }
-
-    pub fn from_slug(s: &str) -> Option<Colour> {
-        Colour::ALL.into_iter().find(|c| c.slug() == s)
-    }
-
     pub fn label(self) -> String {
         match self {
             Colour::Yellow => tr!("note-yellow"),

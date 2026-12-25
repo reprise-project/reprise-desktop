@@ -10,26 +10,15 @@ pub const PATH: &str = "/net/hadess/SensorProxy";
 const IFACE: &str = "net.hadess.SensorProxy";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
-/// How the machine is held, as `AccelerometerOrientation` names it: which edge of the screen is
-/// up, the screen's top in `Normal`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Orientation {
-    Normal,
-    BottomUp,
-    LeftUp,
-    RightUp,
-}
-
-impl Orientation {
-    /// None for "undefined" (lying flat) and any name the proxy may add.
-    pub fn parse(s: &str) -> Option<Orientation> {
-        Some(match s {
-            "normal" => Orientation::Normal,
-            "bottom-up" => Orientation::BottomUp,
-            "left-up" => Orientation::LeftUp,
-            "right-up" => Orientation::RightUp,
-            _ => return None,
-        })
+reprisexdg::names! {
+    /// How the machine is held, as `AccelerometerOrientation` names it: which edge of the screen is
+    /// up, the screen's top in `Normal`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Orientation {
+        Normal = "normal",
+        BottomUp = "bottom-up",
+        LeftUp = "left-up",
+        RightUp = "right-up",
     }
 }
 
@@ -65,7 +54,7 @@ fn change_of(iface: &str, changed: &HashMap<String, OwnedVariant>) -> Option<Cha
         (changed.get("HasAccelerometer")).and_then(|v| bool::try_from(v.try_clone().ok()?).ok());
     let orientation = (changed.get("AccelerometerOrientation"))
         .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
-        .map(|s| Orientation::parse(&s));
+        .map(|s| Orientation::named(&s));
     Some(Change { has_accelerometer, orientation })
 }
 
@@ -88,7 +77,7 @@ pub async fn has_accelerometer(conn: &Connection) -> bool {
 /// is not read.
 pub async fn orientation(conn: &Connection) -> zbus::Result<Option<Orientation>> {
     let s: String = property(conn, "AccelerometerOrientation").await?;
-    Ok(Orientation::parse(&s))
+    Ok(Orientation::named(&s))
 }
 
 /// Start the sensor for `conn`; the proxy stops it once every claimant released it or left the
@@ -112,11 +101,11 @@ mod tests {
 
     #[test]
     fn orientations_parse_and_undefined_is_none() {
-        assert_eq!(Orientation::parse("normal"), Some(Orientation::Normal));
-        assert_eq!(Orientation::parse("bottom-up"), Some(Orientation::BottomUp));
-        assert_eq!(Orientation::parse("left-up"), Some(Orientation::LeftUp));
-        assert_eq!(Orientation::parse("right-up"), Some(Orientation::RightUp));
-        assert_eq!(Orientation::parse("undefined"), None);
+        assert_eq!(Orientation::named("normal"), Some(Orientation::Normal));
+        assert_eq!(Orientation::named("bottom-up"), Some(Orientation::BottomUp));
+        assert_eq!(Orientation::named("left-up"), Some(Orientation::LeftUp));
+        assert_eq!(Orientation::named("right-up"), Some(Orientation::RightUp));
+        assert_eq!(Orientation::named("undefined"), None);
     }
 
     #[test]

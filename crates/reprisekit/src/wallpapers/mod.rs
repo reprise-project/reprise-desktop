@@ -24,50 +24,22 @@ pub const VERSION: u32 = 1;
 
 pub const SCHEME: &str = "reprise:";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Design {
-    Caustic,
-    Reeded,
-    Panes,
-    Ridges,
-    Tarn,
-    Terraces,
-    Fold,
-    Contour,
-    Flow,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Design {
+        Tarn = "tarn",
+        Ridges = "ridges",
+        Terraces = "terraces",
+        Caustic = "caustic",
+        Reeded = "reeded",
+        Panes = "panes",
+        Flow = "flow",
+        Fold = "fold",
+        Contour = "contour",
+    }
 }
 
 impl Design {
-    pub const ALL: [Design; 9] = [
-        Design::Tarn,
-        Design::Ridges,
-        Design::Terraces,
-        Design::Caustic,
-        Design::Reeded,
-        Design::Panes,
-        Design::Flow,
-        Design::Fold,
-        Design::Contour,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Design::Caustic => "caustic",
-            Design::Reeded => "reeded",
-            Design::Panes => "panes",
-            Design::Ridges => "ridges",
-            Design::Tarn => "tarn",
-            Design::Terraces => "terraces",
-            Design::Fold => "fold",
-            Design::Contour => "contour",
-            Design::Flow => "flow",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Design> {
-        Design::ALL.into_iter().find(|d| d.name() == name)
-    }
-
     /// The first is the design's default.
     pub fn variants(self) -> &'static [&'static str] {
         match self {
@@ -114,7 +86,7 @@ impl Builtin {
 
     pub fn parse(s: &str) -> Result<Builtin, String> {
         let (d, v) = s.split_once('/').unwrap_or((s, ""));
-        let design = Design::from_name(d).ok_or_else(|| {
+        let design = Design::named(d).ok_or_else(|| {
             let all: Vec<&str> = Design::ALL.iter().map(|d| d.name()).collect();
             format!("no built-in wallpaper {d:?} (one of {})", all.join(", "))
         })?;

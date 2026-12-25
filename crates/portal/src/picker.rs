@@ -907,8 +907,8 @@ mod tests {
                     form::draw(&mut c, &text, &t.paint(), &p.form, true, t.fonts.size_px);
                     fit.draw(&mut c, &t.paint(), &p.form);
                     let key = match pct {
-                        100 => format!("{}-x{scale}", i.as_str()),
-                        _ => format!("{}-{pct}-scrolled-x{scale}", i.as_str()),
+                        100 => format!("{}-x{scale}", i.name()),
+                        _ => format!("{}-{pct}-scrolled-x{scale}", i.name()),
                     };
                     got.push((key, hash(&c)));
                 }
@@ -967,7 +967,7 @@ mod tests {
                         c.fill_rect(c.bounds(), t.colors.button_face);
                         form::draw(&mut c, &text, &t.paint(), &p.form, true, t.fonts.size_px);
                         fit.draw(&mut c, &t.paint(), &p.form);
-                        let key = format!("{}-{purpose:?}-{pct}-x{scale}", i.as_str());
+                        let key = format!("{}-{purpose:?}-{pct}-x{scale}", i.name());
                         got.push((key, reprisekit::pins::fnv(&c)));
                     }
                 }

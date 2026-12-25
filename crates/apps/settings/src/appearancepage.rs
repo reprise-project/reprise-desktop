@@ -61,7 +61,7 @@ const FACE_Y: i32 = 235;
 
 /// An unknown one is Classic, as the compositor reads it.
 pub fn interface(s: &Settings) -> Interface {
-    Interface::parse(&s.interface).unwrap_or_default()
+    Interface::named(&s.interface).unwrap_or_default()
 }
 
 /// A colour neither a swatch nor "#RRGGBB" is the default's. Blur, streaks and `blur_rate` show
@@ -76,9 +76,9 @@ pub fn glass(s: &Settings) -> glass::Settings {
             true => glass::Mode::Dark,
             false => glass::Mode::Light,
         },
-        material: glass::Material::parse(&s.glass_material).unwrap_or_default(),
-        frame: glass::Frame::parse(&s.glass_frame).unwrap_or_default(),
-        style: glass::Style::parse(&s.glass_style).unwrap_or_default(),
+        material: glass::Material::named(&s.glass_material).unwrap_or_default(),
+        frame: glass::Frame::named(&s.glass_frame).unwrap_or_default(),
+        style: glass::Style::named(&s.glass_style).unwrap_or_default(),
         notification: glass::NotifyStyle::parse(&s.glass_notification_style).unwrap_or_default(),
         intensity: s.glass_intensity.clamp(0, 100) as u8,
         transparency: s.glass_transparency,
@@ -111,11 +111,11 @@ fn classic_high_contrast(s: &Settings) -> bool {
 
 /// Only the compositor knows whether such a mode is dark now.
 fn scheduled(s: &Settings) -> bool {
-    s.mode == AppearanceMode::Night.as_str() || s.mode == AppearanceMode::Hours.as_str()
+    s.mode == AppearanceMode::Night.name() || s.mode == AppearanceMode::Hours.name()
 }
 
 pub fn mode_dark(s: &Settings) -> bool {
-    s.mode == AppearanceMode::Dark.as_str() || scheduled(s) && repriseapp::session_dark()
+    s.mode == AppearanceMode::Dark.name() || scheduled(s) && repriseapp::session_dark()
 }
 
 pub fn theme(s: &Settings) -> Theme {
@@ -413,10 +413,10 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         form.set_enabled(id, glassy && s.glass_transparency);
     }
     // Onyx's maximized band follows the box with or without transparency.
-    let onyx = glass::Style::parse(&s.glass_style).unwrap_or_default() == glass::Style::Onyx;
+    let onyx = glass::Style::named(&s.glass_style).unwrap_or_default() == glass::Style::Onyx;
     form.set_enabled("glass_opaque_max", glassy && (s.glass_transparency || onyx));
     let frosted =
-        glass::Material::parse(&s.glass_material).unwrap_or_default() == glass::Material::Frosted;
+        glass::Material::named(&s.glass_material).unwrap_or_default() == glass::Material::Frosted;
     form.set_enabled("glass_streaks", glassy && s.glass_transparency && frosted);
     for id in [
         "scheme_label",
@@ -433,10 +433,10 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         t.set(s.glass_intensity.clamp(0, 100) as usize);
     }
     for id in DARK_HOURS {
-        form.set_enabled(id, s.mode == AppearanceMode::Hours.as_str());
+        form.set_enabled(id, s.mode == AppearanceMode::Hours.name());
     }
     for id in [DARK_SCHEME_LABEL, DARK_SCHEME] {
-        form.set_enabled(id, s.mode != AppearanceMode::Light.as_str() && !classic_high_contrast(s));
+        form.set_enabled(id, s.mode != AppearanceMode::Light.name() && !classic_high_contrast(s));
     }
     let dark = face_dark(form);
     // Set every time: `Theme`'s equality cannot see the glass settings (the look compares by name).

@@ -907,7 +907,7 @@ fn panels() -> Vec<StartPanel> {
 #[test]
 fn the_glass_lies_under_every_pixel_the_panel_draws_and_no_other() {
     use reprisekit::glass::{Material, Settings};
-    let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+    let theme = reprisekit::interfaces::theme_for(Interface::Glass);
     let text = reprisekit::interfaces::start_panel_text(&theme);
     for p in panels() {
         let l = layout::layout(&p);
@@ -1067,7 +1067,7 @@ fn beside_a_side_bar_the_panel_hangs_level_with_start_its_picture_on_the_screen(
 #[test]
 fn opening_and_closing_start_redraws_only_its_own_bar() {
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = Interface::Glass;
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
@@ -1092,7 +1092,7 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
     for interface in ["classic", "glass"] {
         let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
         let mut config = crate::config::Config::parse(&toml).unwrap();
-        config.startmenu_style = crate::config::StartMenuStyle::Glass;
+        config.base.startmenu_style = Interface::Glass;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
@@ -1131,7 +1131,7 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
 #[test]
 fn opening_and_closing_start_asks_only_its_output_for_frames() {
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = Interface::Glass;
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
@@ -1316,7 +1316,7 @@ fn a_picture_whose_decoder_panics_is_no_picture() {
 fn the_remote_sides_shutdown_options_list_disconnect_first() {
     use std::os::unix::net::UnixStream;
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = Interface::Glass;
     let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode_with(config);
     let (ours, mut theirs) = UnixStream::pair().unwrap();
     crate::loginlink::install(&mut h.state, crate::loginlink::LoginLink::from_stream(ours));
@@ -1400,7 +1400,7 @@ fn a_program_menu_acts_on_its_program_after_a_rescan_moves_it() {
 #[test]
 fn the_panels_fade_in_steps_on_its_outputs_frames_over_its_time() {
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = Interface::Glass;
     config.effects.menu_animation = crate::config::MenuAnimation::Fade;
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
@@ -2319,7 +2319,7 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
     const K: u32 = 37;
     const R: u32 = 19;
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = Interface::Glass;
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.state.toggle_start_from_keys();
@@ -2345,11 +2345,10 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
 /// rows' letters; opened by the pointer it does not, and Glass never does.
 #[test]
 fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
-    use crate::config::StartMenuStyle;
     const ENTER: u32 = 28;
     let keys = |h: &crate::harness::Harness| h.state.start_panel.as_ref().map(|v| v.model.keys);
-    for (style, name) in [(StartMenuStyle::Blue, "blue"), (StartMenuStyle::Glass, "glass")] {
-        let blue = style == StartMenuStyle::Blue;
+    for (style, name) in [(Interface::Blue, "blue"), (Interface::Glass, "glass")] {
+        let blue = style == Interface::Blue;
         let config = format!("startmenu_style = \"{name}\"\n");
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
@@ -2475,9 +2474,8 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
 
 #[test]
 fn onyx_opens_under_glass_in_the_onyx_style_only() {
-    use crate::config::{Config, StartMenuStyle};
+    use crate::config::Config;
     use reprisekit::glass::Style;
-    use reprisekit::interface::Interface;
     use reprisekit::startpanel::Shape;
     let under = |interface, startmenu_style, style| {
         let mut c = Config::default();
@@ -2489,12 +2487,12 @@ fn onyx_opens_under_glass_in_the_onyx_style_only() {
         };
         start_shape(&c)
     };
-    let (glass, menu) = (Interface::Glass, StartMenuStyle::Glass);
-    assert_eq!(under(glass, menu, Style::Glass), Shape::Glass);
-    assert_eq!(under(glass, menu, Style::Onyx), Shape::Onyx);
-    assert_eq!(under(glass, StartMenuStyle::Blue, Style::Onyx), Shape::Blue);
+    let glass = Interface::Glass;
+    assert_eq!(under(glass, glass, Style::Glass), Shape::Glass);
+    assert_eq!(under(glass, glass, Style::Onyx), Shape::Onyx);
+    assert_eq!(under(glass, Interface::Blue, Style::Onyx), Shape::Blue);
     assert_eq!(
-        under(Interface::Classic, menu, Style::Onyx),
+        under(Interface::Classic, glass, Style::Onyx),
         Shape::Glass,
         "the style counts under Glass only"
     );
@@ -2506,7 +2504,7 @@ fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
     const DOWN: u32 = 108;
     const ENTER: u32 = 28;
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = Interface::Glass;
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.state.toggle_start_from_keys();

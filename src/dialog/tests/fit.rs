@@ -343,7 +343,7 @@ fn every_dialog_fits_its_text_under_every_interface() {
                 let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
                 let px = theme.fonts.size_px;
                 let mut put = |title: &str, what: String| {
-                    over.push(format!("{family}, {}, {pct}%, {title}: {what}", i.as_str()))
+                    over.push(format!("{family}, {}, {pct}%, {title}: {what}", i.name()))
                 };
                 for d in form_dialogs(&theme, &text) {
                     for (id, by) in d.form().unwrap().open_page().overflows(&text, px) {
@@ -405,7 +405,7 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
                         for c in cuts {
                             cut.push(format!(
                                 "{family}, {}, {pct}% @{s}, {}: {:?} {} rows, {} cols cut",
-                                i.as_str(),
+                                i.name(),
                                 d.title,
                                 c.text,
                                 c.rows,
@@ -557,9 +557,8 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
                     let (_, cuts) =
                         reprisekit::pins::clipped_ink(|| drawn_at(&theme, &text, d.clone(), s));
                     cut.extend(
-                        cuts.into_iter().map(|c| {
-                            (format!("{} {pct}% @{s} {title}", i.as_str()), c.text, c.rows)
-                        }),
+                        cuts.into_iter()
+                            .map(|c| (format!("{} {pct}% @{s} {title}", i.name()), c.text, c.rows)),
                     );
                 }
             }
@@ -583,7 +582,7 @@ fn boxes_with_a_bar_are_pinned_at_grown_text_and_scale_2() {
                 for s in [1, 2] {
                     let c = drawn_at(&theme, &text, d.clone(), s);
                     let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{} {name} {pct}% @{s}", i.as_str()), hash));
+                    got.push((format!("{} {name} {pct}% @{s}", i.name()), hash));
                 }
             }
         }

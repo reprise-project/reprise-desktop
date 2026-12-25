@@ -357,12 +357,14 @@ fn gone_is_done(r: io::Result<crate::trash::Trashed>, path: &Path) -> io::Result
     }
 }
 
-/// The right-drag menu's choice; a left drop takes the natural one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DropOp {
-    Copy,
-    Move,
-    Shortcut,
+reprisexdg::names! {
+    /// The right-drag menu's choice; a left drop takes the natural one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum DropOp {
+        Copy = "copy",
+        Move = "move",
+        Shortcut = "link",
+    }
 }
 
 /// The op the held modifiers force on a drop, the same everywhere a drag
@@ -440,7 +442,7 @@ impl DropOp {
     /// The box telling that this op on `name`, reported as not responding, landed after all
     /// ([`crate::jobs::PutJob::late`]), as its title and text.
     pub fn landed_late(self, name: &str) -> (String, String) {
-        let op = self.arg();
+        let op = self.name();
         (tr!("landed-late-title", op = op), tr!("landed-late", op = op, name = name))
     }
 
@@ -451,20 +453,6 @@ impl DropOp {
             DropOp::Copy => tr!("copy-failed-title"),
             DropOp::Shortcut => tr!("shortcut-failed-title"),
         }
-    }
-
-    /// The word `reprise-explorer --put` takes for this op.
-    pub fn arg(self) -> &'static str {
-        match self {
-            DropOp::Copy => "copy",
-            DropOp::Move => "move",
-            DropOp::Shortcut => "link",
-        }
-    }
-
-    /// The op [`DropOp::arg`] names.
-    pub fn from_arg(arg: &str) -> Option<DropOp> {
-        [DropOp::Copy, DropOp::Move, DropOp::Shortcut].into_iter().find(|op| op.arg() == arg)
     }
 }
 

@@ -138,7 +138,7 @@ pub fn sample_theme(
     glass: &glass::Settings,
     background: Option<Color>,
 ) -> Theme {
-    let variant = blue::Variant::from_name(scheme).unwrap_or_default();
+    let variant = blue::Variant::named(scheme).unwrap_or_default();
     let mut t = theme_with(i, variant, dark, glass);
     if i == Interface::Classic
         && let Some(colors) = crate::schemes::scheme(scheme)
@@ -205,7 +205,7 @@ pub(crate) fn short_label_gaps(
                         strip.clone().any(|x| at(x, y) != back)
                     });
                     if inked {
-                        short.push(format!("{family}, {}@{s}: {label}", i.as_str()));
+                        short.push(format!("{family}, {}@{s}: {label}", i.name()));
                     }
                 }
             }
@@ -231,10 +231,7 @@ pub fn overflows(
             for pct in [100, 125, 150, 175, 200] {
                 let theme = theme_for(i).with_form_text(pct);
                 for (name, id, by) in check(i, &theme, &text) {
-                    over.push(format!(
-                        "{family}, {}, {pct}%, {name}: {id} {by} px over",
-                        i.as_str()
-                    ));
+                    over.push(format!("{family}, {}, {pct}%, {name}: {id} {by} px over", i.name()));
                 }
             }
         }
@@ -272,7 +269,7 @@ pub fn sheets_unfit_without_tahoma(
                         let p = theme.paint();
                         controls::propsheet::draw(&mut c, &text, &p, &sheet, true, px);
                         let tab = sheet.tabs.labels.get(k).cloned().unwrap_or_default();
-                        crate::pins::surface_drawn(&format!("{}@{s} {name}, {tab}", i.as_str()));
+                        crate::pins::surface_drawn(&format!("{}@{s} {name}, {tab}", i.name()));
                     }
                 }
             }
@@ -1178,7 +1175,7 @@ mod tests {
                         c.height,
                         crate::wallpapers::SEED,
                     );
-                    let name = format!("{mode:?} {} @{s}", frame.as_str());
+                    let name = format!("{mode:?} {} @{s}", frame.name());
                     assert_eq!(c.get(1, 1), wall.get(1, 1), "{name}: the desktop");
                     got.push((name, crate::pins::fnv(&c)));
                     corners.push(c.get(1, 1));

@@ -3293,7 +3293,7 @@ mod tests {
                 for d in [1, 2] {
                     let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                     ctx.at_scale(d, |ctx| app.draw(STATUS_BOX, &mut c, ctx));
-                    got.push((format!("{name} {} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
+                    got.push((format!("{name} {} @{d}", i.name()), reprisekit::pins::fnv(&c)));
                 }
             }
         }
@@ -3365,7 +3365,7 @@ mod tests {
             for d in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                 ctx.at_scale(d, |ctx| app.draw(PROPS, &mut c, ctx));
-                got.push((format!("{} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
+                got.push((format!("{} @{d}", i.name()), reprisekit::pins::fnv(&c)));
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/wifiprops.txt");
@@ -3473,7 +3473,7 @@ mod tests {
                 for s in [1, 2] {
                     let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
                     ctx.at_scale(s, |ctx| app.draw(KEYS, &mut c, ctx));
-                    let name = format!("{state} {} @{s}", i.as_str());
+                    let name = format!("{state} {} @{s}", i.name());
                     got.push((name, reprisekit::pins::fnv(&c)));
                 }
             }
@@ -3715,7 +3715,7 @@ mod tests {
                     let size = keydlg::eap::CLIENT;
                     let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                     ctx.at_scale(d, |ctx| app.draw(EAP, &mut c, ctx));
-                    let key = format!("{} {state} @{d}", i.as_str());
+                    let key = format!("{} {state} @{d}", i.name());
                     got.push((key, reprisekit::pins::fnv(&c)));
                 }
             }
@@ -3790,7 +3790,7 @@ mod tests {
                     let size = app.key.as_ref().unwrap().client();
                     let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                     ctx.at_scale(d, |ctx| app.draw(KEY, &mut c, ctx));
-                    let key = format!("{} {state} @{d}", i.as_str());
+                    let key = format!("{} {state} @{d}", i.name());
                     got.push((key, reprisekit::pins::fnv(&c)));
                 }
             }

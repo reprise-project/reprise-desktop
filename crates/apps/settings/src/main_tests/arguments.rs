@@ -116,7 +116,7 @@ fn help_and_unknown_arguments_get_the_usage_instead_of_a_window() {
 fn the_usage_lists_every_page_name() {
     let text = usage();
     for p in Page::all() {
-        assert!(text.contains(&p.slug()), "the usage names {}", p.slug());
+        assert!(text.contains(p.name()), "the usage names {}", p.name());
     }
 }
 

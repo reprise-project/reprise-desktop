@@ -1308,7 +1308,7 @@ mod tests {
                     c.fill_rect(c.bounds(), theme.colors.button_face);
                     form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
                     let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{}-{pct}-remember-{remember}", i.as_str()), hash));
+                    got.push((format!("{}-{pct}-remember-{remember}", i.name()), hash));
                 }
             }
         }
@@ -1334,7 +1334,7 @@ mod tests {
                 c.fill_rect(c.bounds(), theme.colors.button_face);
                 form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
                 let hash = reprisekit::pins::fnv(&c);
-                got.push((format!("{}-{pct}-x{scale}", i.as_str()), hash));
+                got.push((format!("{}-{pct}-x{scale}", i.name()), hash));
             }
         }
         let file = reprisekit::crate_dir!().join("tests/pins/remote_prompt_prompts.txt");
@@ -1383,7 +1383,7 @@ mod tests {
                     c.fill_rect(c.bounds(), theme.colors.button_face);
                     form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
                     let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{}-{pct}-remember-{remember}", i.as_str()), hash));
+                    got.push((format!("{}-{pct}-remember-{remember}", i.name()), hash));
                 }
             }
         }
@@ -1478,7 +1478,7 @@ mod tests {
                     c.fill_rect(c.bounds(), theme.colors.button_face);
                     form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
                     let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{}-{pct}-{state}", i.as_str()), hash));
+                    got.push((format!("{}-{pct}-{state}", i.name()), hash));
                 }
             }
         }

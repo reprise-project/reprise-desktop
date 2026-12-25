@@ -15,44 +15,47 @@ pub type Lookup<'a> = &'a dyn Fn(&str, &[(&str, Value<'static>)]) -> String;
 /// The login manager's program; the Login Manager page applies only where it is installed.
 pub const LOGIN_MANAGER: &str = "/usr/bin/reprise-login";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    Appearance,
-    Background,
-    ScreenSaverLock,
-    FontsAndIcons,
-    Effects,
-    Taskbar,
-    StartMenu,
-    Search,
-    Switcher,
-    VirtualDesktops,
-    WindowBehavior,
-    WindowRules,
-    Display,
-    NightLight,
-    Sound,
-    ScreenCapture,
-    Notifications,
-    Keyboard,
-    Shortcuts,
-    Mouse,
-    Touchpad,
-    Cursor,
-    Tablet,
-    Thunderbolt,
-    TextKeys,
-    PointerAlerts,
-    MagnifierFilters,
-    Network,
-    RemoteDesktop,
-    Startup,
-    DefaultPrograms,
-    Privacy,
-    RegionLanguage,
-    LoginManager,
-    Advanced,
-    Backup,
+reprisexdg::names! {
+    /// By their `--page` names.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Page {
+        Appearance = "appearance",
+        Background = "background",
+        ScreenSaverLock = "screen-saver-and-lock",
+        FontsAndIcons = "fonts-and-icons",
+        Effects = "effects",
+        Taskbar = "taskbar",
+        StartMenu = "start-menu",
+        Search = "search",
+        Switcher = "window-switcher",
+        VirtualDesktops = "virtual-desktops",
+        WindowBehavior = "window-behavior",
+        WindowRules = "window-rules",
+        Display = "display",
+        NightLight = "night-light",
+        Sound = "sound",
+        ScreenCapture = "screen-capture",
+        Notifications = "notifications",
+        Keyboard = "keyboard",
+        Shortcuts = "shortcuts",
+        Mouse = "mouse",
+        Touchpad = "touchpad",
+        Cursor = "cursor",
+        Tablet = "tablet",
+        Thunderbolt = "thunderbolt",
+        TextKeys = "text-and-keys",
+        PointerAlerts = "pointer-and-alerts",
+        MagnifierFilters = "magnifier-and-filters",
+        Network = "airplane-and-proxy",
+        RemoteDesktop = "remote-desktop",
+        Startup = "startup",
+        DefaultPrograms = "default-programs",
+        Privacy = "privacy",
+        RegionLanguage = "region-and-language",
+        LoginManager = "login-manager",
+        Advanced = "advanced",
+        Backup = "backup",
+    }
 }
 
 /// A row under a heading of the Settings list: a page, or a separate program by its
@@ -93,15 +96,17 @@ impl Hit {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heading {
-    Personalize,
-    TaskbarWindows,
-    DisplaySound,
-    Devices,
-    Accessibility,
-    Network,
-    System,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Heading {
+        Personalize = "personalize",
+        TaskbarWindows = "taskbar-and-windows",
+        DisplaySound = "display-and-sound",
+        Devices = "devices",
+        Accessibility = "accessibility",
+        Network = "network",
+        System = "system",
+    }
 }
 
 impl Heading {
@@ -115,23 +120,6 @@ impl Heading {
             Heading::Network => tr!("heading-network"),
             Heading::System => tr!("heading-system"),
         }
-    }
-
-    /// The heading's name in a nav row's `heading:` target; [`Heading::named`] reads it back.
-    pub fn slug(self) -> &'static str {
-        match self {
-            Heading::Personalize => "personalize",
-            Heading::TaskbarWindows => "taskbar-and-windows",
-            Heading::DisplaySound => "display-and-sound",
-            Heading::Devices => "devices",
-            Heading::Accessibility => "accessibility",
-            Heading::Network => "network",
-            Heading::System => "system",
-        }
-    }
-
-    pub fn named(slug: &str) -> Option<Heading> {
-        GROUPS.iter().map(|(h, _)| *h).find(|h| h.slug() == slug)
     }
 
     pub fn of(entry: Entry) -> Option<Heading> {
@@ -261,7 +249,7 @@ const PROGRAM_ALIASES: &[(&str, &str)] = &[("power", "reprise-power.desktop")];
 
 /// The list entry a `--page` name opens.
 pub fn named(slug: &str) -> Option<Entry> {
-    Page::named(slug).map(Entry::Page).or_else(|| {
+    Page::opened_by(slug).map(Entry::Page).or_else(|| {
         PROGRAM_ALIASES.iter().find(|(old, _)| *old == slug).map(|&(_, id)| Entry::Program(id))
     })
 }
@@ -457,54 +445,9 @@ impl Page {
         ids.all(|other| other == id).then_some(id)
     }
 
-    /// Its `--page` name, fixed in code so a translated label never renames it.
-    pub fn slug(self) -> String {
-        match self {
-            Page::Appearance => "appearance",
-            Page::Background => "background",
-            Page::ScreenSaverLock => "screen-saver-and-lock",
-            Page::Display => "display",
-            Page::NightLight => "night-light",
-            Page::FontsAndIcons => "fonts-and-icons",
-            Page::Effects => "effects",
-            Page::Taskbar => "taskbar",
-            Page::StartMenu => "start-menu",
-            Page::Search => "search",
-            Page::Switcher => "window-switcher",
-            Page::VirtualDesktops => "virtual-desktops",
-            Page::WindowBehavior => "window-behavior",
-            Page::WindowRules => "window-rules",
-            Page::Keyboard => "keyboard",
-            Page::Shortcuts => "shortcuts",
-            Page::Mouse => "mouse",
-            Page::Touchpad => "touchpad",
-            Page::Tablet => "tablet",
-            Page::Thunderbolt => "thunderbolt",
-            Page::Cursor => "cursor",
-            Page::TextKeys => "text-and-keys",
-            Page::PointerAlerts => "pointer-and-alerts",
-            Page::MagnifierFilters => "magnifier-and-filters",
-            Page::Sound => "sound",
-            Page::ScreenCapture => "screen-capture",
-            Page::Notifications => "notifications",
-            Page::Startup => "startup",
-            Page::DefaultPrograms => "default-programs",
-            Page::Privacy => "privacy",
-            Page::RegionLanguage => "region-and-language",
-            Page::Network => "airplane-and-proxy",
-            Page::RemoteDesktop => "remote-desktop",
-            Page::LoginManager => "login-manager",
-            Page::Advanced => "advanced",
-            Page::Backup => "backup",
-        }
-        .to_string()
-    }
-
-    /// The page `name` opens: its slug, or an old name the page went by.
-    pub fn named(name: &str) -> Option<Page> {
-        Page::all()
-            .find(|p| p.slug() == name)
-            .or_else(|| ALIASES.iter().find(|(old, _)| *old == name).map(|&(_, p)| p))
+    /// The page `name` opens: its name, or an old one that the page went by.
+    pub fn opened_by(name: &str) -> Option<Page> {
+        Page::named(name).or_else(|| ALIASES.iter().find(|(old, _)| *old == name).map(|&(_, p)| p))
     }
 }
 
@@ -678,7 +621,7 @@ mod tests {
     fn the_slugs_the_compositor_and_portal_pass_are_current() {
         for s in ["night-light", "keyboard", "shortcuts", "taskbar", "background", "text-and-keys"]
         {
-            assert_eq!(Page::named(s).map(Page::slug).as_deref(), Some(s));
+            assert!(Page::named(s).is_some(), "{s}");
         }
     }
 
@@ -810,7 +753,6 @@ mod tests {
         for q in ["jxl", "hevc", "screen recording", "screenshots", "opus"] {
             assert!(matches!(Page::ScreenCapture.find(q), Some(Hit::Keyword(_))), "{q}");
         }
-        assert_eq!(Page::named("screen-capture"), Some(Page::ScreenCapture));
         assert_eq!(Page::Sound.find("screen recording"), None);
     }
 
@@ -854,7 +796,7 @@ mod tests {
 
     #[test]
     fn power_names_power_options() {
-        assert_eq!(Page::named("power"), None);
+        assert_eq!(Page::opened_by("power"), None);
         assert_eq!(named("power"), Some(Entry::Program("reprise-power.desktop")));
         let labels: Vec<String> = links().map(|p| p.label()).collect();
         assert_eq!(
@@ -869,58 +811,6 @@ mod tests {
                 "Software Updates"
             ]
         );
-    }
-
-    /// A test cannot swap the catalog (it loads once per process), so this pins the names
-    /// themselves; the old label-derived ones, and `network`, still open their pages.
-    #[test]
-    fn page_names_are_fixed_and_the_old_ones_still_open() {
-        let fixed: Vec<String> = Page::all().map(Page::slug).collect();
-        assert_eq!(
-            fixed,
-            [
-                "appearance",
-                "background",
-                "screen-saver-and-lock",
-                "fonts-and-icons",
-                "effects",
-                "taskbar",
-                "start-menu",
-                "search",
-                "window-switcher",
-                "virtual-desktops",
-                "window-behavior",
-                "window-rules",
-                "display",
-                "night-light",
-                "sound",
-                "screen-capture",
-                "notifications",
-                "keyboard",
-                "shortcuts",
-                "mouse",
-                "touchpad",
-                "cursor",
-                "tablet",
-                "thunderbolt",
-                "text-and-keys",
-                "pointer-and-alerts",
-                "magnifier-and-filters",
-                "airplane-and-proxy",
-                "remote-desktop",
-                "startup",
-                "default-programs",
-                "privacy",
-                "region-and-language",
-                "login-manager",
-                "advanced",
-                "backup",
-            ]
-        );
-        for (p, name) in Page::all().zip(&fixed) {
-            assert_eq!(Page::named(name), Some(p));
-        }
-        assert_eq!(Page::named("network"), Some(Page::Network));
     }
 
     #[test]
@@ -964,10 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn headings_read_back_from_their_slugs_and_label_from_fluent() {
-        for (h, _) in GROUPS {
-            assert_eq!(Heading::named(h.slug()), Some(*h));
-        }
+    fn headings_go_by_their_slugs_and_label_from_fluent() {
         assert_eq!(Heading::named("Network"), None, "a slug, not the label");
         let labels: Vec<String> = GROUPS.iter().map(|(h, _)| h.label()).collect();
         assert_eq!(

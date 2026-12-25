@@ -155,7 +155,7 @@ impl State {
         if sources.is_empty() {
             return;
         }
-        let mut args: Vec<OsString> = ["--put", op.arg()].map(OsString::from).into();
+        let mut args: Vec<OsString> = ["--put", op.name()].map(OsString::from).into();
         args.push(dir.into());
         args.push("--".into());
         args.extend(sources.iter().map(OsString::from));
@@ -219,7 +219,7 @@ impl State {
         if paths.is_empty() {
             return;
         }
-        let args = ["--extract".into(), at.arg().into()]
+        let args = ["--extract".into(), at.name().into()]
             .into_iter()
             .chain(paths.into_iter().map(OsString::from))
             .collect();

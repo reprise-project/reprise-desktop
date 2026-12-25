@@ -7,9 +7,9 @@ use reprisekit::taskbarfocus::{self, BarKey};
 use reprisescene::TreeId;
 
 use crate::compositor::State;
-use crate::config::StartMenuStyle;
 use crate::keys::{MOD_ALT, MOD_SHIFT};
 use crate::window::WindowId;
+use reprisekit::interface::Interface;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -305,7 +305,7 @@ impl State {
         }
         let start_panel = button == BTN_LEFT
             && at == TaskbarHit::Start
-            && self.config.startmenu_style != StartMenuStyle::Classic;
+            && self.config.startmenu_style != Interface::Classic;
         if menus_were == 0 && !self.menus.is_empty() && !start_panel {
             self.enter_menu_keys();
             if button == BTN_RIGHT {

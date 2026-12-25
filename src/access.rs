@@ -1092,7 +1092,7 @@ mod tests {
     fn a_readers_focus_in_a_field_blinks_its_resting_caret() {
         use reprisekit::startpanel::Spot;
         let mut config = crate::config::Config::default();
-        config.startmenu_style = crate::config::StartMenuStyle::Glass;
+        config.base.startmenu_style = reprisekit::interface::Interface::Glass;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let blinks = |h: &mut crate::harness::Harness, focus: &dyn Fn(&mut State)| {

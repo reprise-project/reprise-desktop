@@ -405,7 +405,7 @@ mod tests {
         use crate::input::{BTN_LEFT, BTN_RIGHT};
         use crate::menuview::MenuPick;
         use crate::tray::builtin::{self, Builtin};
-        assert_eq!(repriseconf::pages::Page::Keyboard.slug(), SETTINGS[2]);
+        assert_eq!(repriseconf::pages::Page::Keyboard.name(), SETTINGS[2]);
         for button in [BTN_LEFT, BTN_RIGHT] {
             let mut h = desk("layout = \"us,de\"");
             let output = h.state.scene.outputs()[0].clone();

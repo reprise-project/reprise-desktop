@@ -801,7 +801,7 @@ fn the_default_family_shows_whole_in_the_family_box() {
     let cut = Area::shown(&s, (s.size.0, s.size.1 - 100));
     assert!(cut.under_min() > 0, "a window cut short narrows the column");
     let over = reprisekit::interfaces::overflows(|i, theme, text| {
-        let family = Settings::for_interface(i.as_str()).font_family;
+        let family = Settings::for_interface(i.name()).font_family;
         let mut over = Vec::new();
         for (name, a) in [("smallest", Area::MIN), ("cut short", cut)] {
             let mut form = fonts_and_icons(a, &[], &[], true, SMOOTH_W);
