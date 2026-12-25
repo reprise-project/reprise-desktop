@@ -1,7 +1,6 @@
 //! The hand-over of a logged-on connection: its TLS keys go into the kernel and its socket to
 //! reprise-login, which passes it to the user's reprise-rdp.
 
-use std::fmt;
 use std::io;
 use std::os::fd::AsFd;
 
@@ -13,42 +12,23 @@ use tokio::net::TcpStream;
 use crate::accept::Pending;
 use crate::link::{LinkSender, Written};
 
-#[derive(Debug)]
-pub enum HandOffError {
-    /// Bytes of plaintext were read past the Client Info PDU.
-    Leftover(usize),
-    /// rustls still holds TLS records to send.
-    Unsent,
-    /// `ktls::hand_over` refused the connection.
-    Tls(io::Error),
-}
-
-impl fmt::Display for HandOffError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            HandOffError::Leftover(n) => write!(f, "{n} bytes were read past the logon info"),
-            HandOffError::Unsent => f.write_str("TLS records are still to be sent"),
-            HandOffError::Tls(e) => e.fmt(f),
-        }
-    }
-}
-
 /// Takes the socket out of `pending`, with the record its server replays and the TLS keys to
 /// install on it.
-pub fn prepare(pending: Pending) -> Result<(TcpStream, HandOver), HandOffError> {
+pub fn prepare(pending: Pending) -> io::Result<(TcpStream, HandOver)> {
     let Pending { conn, peer, security, steps, user, tls, leftover, key_log, .. } = pending;
     if !leftover.is_empty() {
-        return Err(HandOffError::Leftover(leftover.len()));
+        let why = format!("{} bytes were read past the logon info", leftover.len());
+        return Err(io::Error::other(why));
     }
     let (cork, server) = tls.into_inner();
     if server.wants_write() {
-        return Err(HandOffError::Unsent);
+        return Err(io::Error::other("TLS records are still to be sent"));
     }
     let secrets = match (key_log.client_secret(), key_log.server_secret()) {
         (Some(client), Some(server)) => Some(TrafficSecrets { client, server }),
         _ => None,
     };
-    let tls = ktls::hand_over(&cork, server, secrets).map_err(HandOffError::Tls)?;
+    let tls = ktls::hand_over(&cork, server, secrets)?;
     let handover = HandOver { conn, user, peer, security: security.bits(), steps, tls };
     Ok((cork.into_inner().into_inner(), handover))
 }
@@ -139,7 +119,7 @@ mod tests {
     async fn prepared(
         tls: TlsConnector,
         extra: &'static [u8],
-    ) -> (SupportedCipherSuite, Result<(TcpStream, HandOver), HandOffError>) {
+    ) -> (SupportedCipherSuite, io::Result<(TcpStream, HandOver)>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client = tokio::spawn(client(listener.local_addr().unwrap(), tls, extra));
         let (tcp, _) = listener.accept().await.unwrap();
@@ -207,11 +187,8 @@ mod tests {
     async fn a_connection_with_plaintext_left_unread_is_not_handed_over() {
         let tls = connector(&[&version::TLS13], None);
         let (_, prepared) = prepared(tls, b"0123456789").await;
-        assert!(
-            matches!(prepared, Err(HandOffError::Leftover(10))),
-            "{:?}",
-            prepared.map(|(_, h)| h)
-        );
+        let why = prepared.map(|(_, h)| h).unwrap_err();
+        assert_eq!(why.to_string(), "10 bytes were read past the logon info");
     }
 
     #[test]
