@@ -935,7 +935,6 @@ fn the_options_sheet_is_a_child_that_draws_under_every_interface() {
         let mut t = in_dir(dir.path(), Settings::default());
         assert!(t.children(&ctx).is_empty());
         let ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        t.forms = Some((ctx.text.clone(), ctx.forms()));
         assert!(t.open_options().redraw_all);
         let ids: Vec<_> = t.children(&ctx).iter().map(|c| c.id).collect();
         assert_eq!(ids, [OPTIONS], "{i:?}");
