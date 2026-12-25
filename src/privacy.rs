@@ -1842,22 +1842,16 @@ mod tests {
     }
 
     #[test]
-    fn only_an_older_portals_create_keys_counts_as_an_apps() {
+    fn create_keys_is_the_servers_and_create_app_keys_names_the_app() {
         let mut h = capturing();
         let mut portal = h.connect_portal();
-        let server = portal.create_keys(10);
+        let server = portal.create_keys();
         h.roundtrip(&mut portal);
-        assert_eq!(dot(&h), None, "a v10 create_keys is the server's");
-        let old = portal.create_keys(9);
-        h.roundtrip(&mut portal);
-        assert_eq!(dot(&h).as_deref(), Some("An application is controlling this computer"));
+        assert_eq!(dot(&h), None);
         let app = portal.create_app_keys("org.example.Remote");
         h.roundtrip(&mut portal);
-        assert_eq!(
-            dot(&h).as_deref(),
-            Some("An application and org.example.Remote are controlling this computer")
-        );
-        for k in [server, old, app] {
+        assert_eq!(dot(&h).as_deref(), Some("org.example.Remote is controlling this computer"));
+        for k in [server, app] {
             k.destroy();
         }
         h.roundtrip(&mut portal);

@@ -136,9 +136,7 @@
         connect_app_sender. From version 10 the portal makes an app's keys
         object this way and create_keys only for the session it starts
         for the remote desktop server. While an app's keys object lives,
-        the compositor shows the sharing indicator with the app's name; a
-        keys object made with create_keys on an older version counts as
-        an unnamed app's.
+        the compositor shows the sharing indicator with the app's name.
       </description>
       <arg name="id" type="new_id" interface="reprise_keys_v1"/>
       <arg name="app_id" type="string"/>
