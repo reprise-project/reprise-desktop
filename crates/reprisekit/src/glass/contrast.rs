@@ -284,26 +284,6 @@ fn clear_ends(mut img: PartImage) -> PartImage {
     img
 }
 
-/// A 1 px line down the two long edges (along the rows when `lying`) shows the track's extent on a
-/// ground of the face's colour.
-fn edged_track(mut img: PartImage, lying: bool, ink: impl Fn(State) -> Color) -> PartImage {
-    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
-    let k = img.scale.max(1) as usize;
-    for i in 0..img.states.len() {
-        let ink = ink(img.states[i]);
-        let (x0, y0, w, h) = frame_px(&img, i);
-        for y in 0..h {
-            for x in 0..w {
-                let (at, across) = if lying { (y, h) } else { (x, w) };
-                if at < k || at + k >= across {
-                    img.atlas.pixels[(y0 + y) * stride + x0 + x] = ink.argb();
-                }
-            }
-        }
-    }
-    img
-}
-
 fn copy_frame(mut img: PartImage, from: usize, to: usize) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     let ((fx, fy, w, h), (tx, ty, ..)) = (frame_px(&img, from), frame_px(&img, to));
@@ -344,21 +324,8 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             bar(img, inks(&cs, part, State::Normal), rule)
         }
         Role::Glow => clear(img),
-        _ if matches!(part, Part::SwitcherSelect | Part::SwitcherHot) => {
-            choice_box(img, part == Part::SwitcherSelect, &cs)
-        }
         _ if matches!(part, Part::Radio | Part::CheckBox) => {
             flat_choice(img, part, |state| inks(&cs, part, state))
-        }
-        _ if matches!(part, Part::CommandButton | Part::HeaderItem) => flat_box(img, part, &cs),
-        _ if part == Part::StartHotRight => {
-            ringed_row(img, inks(&cs, part, State::Normal), RIGHT_ROW_OUTLINE)
-        }
-        _ if LEFT_ROWS.contains(&part) => {
-            ringed_row(img, inks(&cs, part, State::Normal), LEFT_ROW_OUTLINE)
-        }
-        _ if matches!(part, Part::MenuItem | Part::MenuBarItem) => {
-            lit_filled(recolor(img, |state| inks(&cs, part, state)), cs.hilight)
         }
         _ => {
             let img = match HELD_FILLS.contains(&part) {
@@ -377,14 +344,7 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             let img = recolor(img, |state| inks(&cs, part, state));
             let img = match part {
                 Part::CrumbButton => clear_ends(img),
-                Part::ScrollTrackV | Part::ScrollTrackH => {
-                    let edge = |state| match state {
-                        State::Disabled => cs.gray_text,
-                        _ => cs.window_text,
-                    };
-                    edged_track(img, part == Part::ScrollTrackH, edge)
-                }
-                _ => img,
+                _ => flattened(img, part, &cs),
             };
             match outline(part) {
                 Some(o) => cued(img, o, |state| inks(&cs, part, state)),
@@ -403,19 +363,23 @@ struct Outline {
 }
 
 const BUTTON_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: super::sheet::BUTTON_RADIUS };
-const SPIN_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 0.0 };
 const KEY_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::calc::KEY_RADIUS };
 /// A tab is open at its foot, so its outline runs on past the frame's bottom.
 const TAB_OUTLINE: Outline = Outline { inset: [0.0, 0.0, 0.0, -FLAT_HOT_RING], radius: 0.0 };
 const COMMAND_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::commandbar::BOX_RADIUS };
-const HEADER_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 0.0 };
+const WHOLE: Outline = Outline { inset: [0.0; 4], radius: 0.0 };
+const SWITCHER_OUTLINE: Outline =
+    Outline { inset: [0.0; 4], radius: super::switcher::SELECT.radius };
+const LEFT_ROW_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 3.0 };
+/// 1 px inside its frame, rounded as a lit left-column row is.
+const RIGHT_ROW_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: 3.0 };
 
 /// The outline of a part whose lit art, flattened, keeps its rest shape.
 fn outline(part: Part) -> Option<Outline> {
     use Part::*;
     match part {
         PushButton => Some(BUTTON_OUTLINE),
-        SpinUp | SpinDown => Some(SPIN_OUTLINE),
+        SpinUp | SpinDown => Some(WHOLE),
         CalcDigit | CalcOperator | CalcMemory => Some(KEY_OUTLINE),
         TabItem => Some(TAB_OUTLINE),
         _ => None,
@@ -466,36 +430,66 @@ fn cued(mut img: PartImage, o: Outline, inks: impl Fn(State) -> Inks) -> PartIma
     img
 }
 
-/// 1 px inside its frame, rounded as a lit left-column row is.
-const RIGHT_ROW_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: 3.0 };
-
-/// The Start panel's lit left-column rows, whose boxes fill their frames.
-const LEFT_ROWS: [Part; 4] =
-    [Part::StartHotLeft, Part::StartHotAll, Part::StartHotJump, Part::StartLitResult];
-const LEFT_ROW_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 3.0 };
-
-/// From geometry: the ground in a 1 px ring of the ink along `o`.
-fn ringed_row(mut img: PartImage, inks: Inks, o: Outline) -> PartImage {
-    let bands = [(0.0, 1.0, inks.ink), (1.0, f64::INFINITY, inks.ground)];
-    for i in 0..img.states.len() {
-        let frame = frame_px(&img, i);
-        clear_frame(&mut img, frame);
-        paint_bands(&mut img, frame, o, &bands);
-    }
-    img
+/// The layers a frame `w` design px wide is drawn from in place of its art. None recolours the art.
+fn flat(part: Part, state: State, cs: &ColorScheme, w: f64) -> Option<Vec<(Outline, Vec<Band>)>> {
+    use Part::*;
+    use State::{Focused, Hot, Pressed};
+    let [rest, lit] = [State::Normal, Hot].map(|state| inks(cs, part, state));
+    let hot = if lit.ink == rest.ink { FLAT_HOT_RING } else { 1.0 };
+    let filled = |c: Color| vec![(0.0, f64::INFINITY, c)];
+    let ringed = |by: f64, c: Color| vec![(0.0, by, c), (by, f64::INFINITY, rest.ground)];
+    let o = match part {
+        SwitcherSelect | SwitcherHot => SWITCHER_OUTLINE,
+        StartHotRight => RIGHT_ROW_OUTLINE,
+        StartHotLeft | StartHotAll | StartHotJump | StartLitResult => LEFT_ROW_OUTLINE,
+        CommandButton => COMMAND_OUTLINE,
+        MenuItem | MenuBarItem | HeaderItem => WHOLE,
+        // The line shows the track's extent on a ground of the face's colour.
+        ScrollTrackV => Outline { inset: [0.0, -1.0, 0.0, -1.0], radius: 0.0 },
+        ScrollTrackH => Outline { inset: [-1.0, 0.0, -1.0, 0.0], radius: 0.0 },
+        _ => return None,
+    };
+    let bands = match (part, state) {
+        // The highlight alone is too dark on some schemes' face.
+        (SwitcherSelect, _) => {
+            vec![(0.0, 1.0, rest.ink), (1.0, 4.0, cs.hilight), (4.0, f64::INFINITY, rest.ground)]
+        }
+        (MenuItem | MenuBarItem, Hot | Pressed) => filled(cs.hilight),
+        (MenuItem | MenuBarItem, _) => return None,
+        (CommandButton | HeaderItem, Pressed) => filled(cs.hilight),
+        (CommandButton | HeaderItem, Hot) => ringed(hot, lit.ink),
+        (CommandButton, Focused) => {
+            let mut b = cue_bands(State::Default, lit, false);
+            b.push((b.last().map_or(0.0, |b| b.1), f64::INFINITY, rest.ground));
+            b
+        }
+        (CommandButton, _) => Vec::new(),
+        (HeaderItem, _) => {
+            let divider = Outline { inset: [w - 1.0, 0.0, 0.0, 0.0], radius: 0.0 };
+            return Some(vec![(o, filled(rest.ground)), (divider, filled(rest.ink))]);
+        }
+        (ScrollTrackV | ScrollTrackH, State::Disabled) => ringed(1.0, cs.gray_text),
+        (ScrollTrackV | ScrollTrackH, _) => ringed(1.0, cs.window_text),
+        _ => ringed(1.0, rest.ink),
+    };
+    Some(vec![(o, bands)])
 }
 
-/// Hot and open frames solid in `fill`, under the text [`restyle`] gives them.
-fn lit_filled(mut img: PartImage, fill: Color) -> PartImage {
-    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
-    let px = pack(premul(fill, 255));
+fn flattened(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
     for i in 0..img.states.len() {
-        if matches!(img.states[i], State::Hot | State::Pressed) {
-            let (x, y, w, h) = frame_px(&img, i);
-            for y in y..y + h {
-                img.atlas.pixels[y * stride + x..][..w].fill(px);
-            }
+        let frame = frame_px(&img, i);
+        let w = frame.2 as f64 / f64::from(img.scale);
+        let Some(layers) = flat(part, img.states[i], cs, w) else { continue };
+        clear_frame(&mut img, frame);
+        for (o, bands) in layers {
+            paint_bands(&mut img, frame, o, &bands);
         }
+    }
+    if matches!(part, Part::CommandButton | Part::HeaderItem) {
+        // The outline's rows sit in the grid's corners, so a box drawn at any height keeps them.
+        let edge = FLAT_HOT_RING.ceil() as i32;
+        img.sizing.top = img.sizing.top.max(edge);
+        img.sizing.bottom = img.sizing.bottom.max(edge);
     }
     img
 }
@@ -559,77 +553,11 @@ fn flat_choice(mut img: PartImage, part: Part, inks: impl Fn(State) -> Inks) -> 
     img
 }
 
-/// From geometry: the face in a line of its text colour, the `chosen` one with a wide band of the
-/// highlight inside it, as the highlight alone is too dark on some schemes' face.
-fn choice_box(mut img: PartImage, chosen: bool, cs: &ColorScheme) -> PartImage {
-    let o = Outline { inset: [0.0; 4], radius: super::switcher::SELECT.radius };
-    let band = 1.0 + if chosen { CHOICE_BAND } else { 0.0 };
-    let bands = [
-        (0.0, 1.0, cs.button_text),
-        (1.0, band, cs.hilight),
-        (band, f64::INFINITY, cs.button_face),
-    ];
-    for i in 0..img.states.len() {
-        let frame = frame_px(&img, i);
-        clear_frame(&mut img, frame);
-        paint_bands(&mut img, frame, o, &bands);
-    }
-    img
-}
-
-/// Design px, inside the line of a [`choice_box`].
-const CHOICE_BAND: f64 = 3.0;
-
 fn clear_frame(img: &mut PartImage, (x, y, w, h): (usize, usize, usize, usize)) {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     for y in y..y + h {
         img.atlas.pixels[y * stride + x..][..w].fill(0);
     }
-}
-
-/// From geometry, its frames those `img` holds: clear at rest (a header item the face with a
-/// divider on its trailing column), outlined in the highlight when hovered, filled with it when
-/// held. A focused command box takes the default's double frame.
-fn flat_box(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
-    let o = match part {
-        Part::CommandButton => COMMAND_OUTLINE,
-        _ => HEADER_OUTLINE,
-    };
-    let lit = inks(cs, part, State::Hot);
-    let hot = match lit.ink == inks(cs, part, State::Normal).ink {
-        true => FLAT_HOT_RING,
-        false => 1.0,
-    };
-    let fill = |c: Color| (0.0, f64::INFINITY, c);
-    let k = f64::from(img.scale.max(1));
-    // The outline's rows sit in the grid's corners, so a box drawn at any height keeps them.
-    let edge = FLAT_HOT_RING.ceil() as i32;
-    img.sizing.top = img.sizing.top.max(edge);
-    img.sizing.bottom = img.sizing.bottom.max(edge);
-    for i in 0..img.states.len() {
-        let frame = frame_px(&img, i);
-        clear_frame(&mut img, frame);
-        let face = cs.button_face;
-        let divider = Outline { inset: [frame.2 as f64 / k - 1.0, 0.0, 0.0, 0.0], radius: 0.0 };
-        let layers = match (part, img.states[i]) {
-            (_, State::Pressed) => vec![(o, vec![fill(cs.hilight)])],
-            (_, State::Hot) => vec![(o, vec![(0.0, hot, lit.ink), (hot, f64::INFINITY, face)])],
-            (Part::CommandButton, State::Focused) => {
-                let mut b = cue_bands(State::Default, lit, false);
-                let inner = b.last().map_or(0.0, |b| b.1);
-                b.push((inner, f64::INFINITY, face));
-                vec![(o, b)]
-            }
-            (Part::HeaderItem, _) => {
-                vec![(o, vec![fill(face)]), (divider, vec![fill(cs.button_text)])]
-            }
-            _ => Vec::new(),
-        };
-        for (o, bands) in layers {
-            paint_bands(&mut img, frame, o, &bands);
-        }
-    }
-    img
 }
 
 /// The frame is `(x, y, width, height)` in device px; bands share the pixels where they meet.
