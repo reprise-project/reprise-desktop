@@ -181,6 +181,23 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
+    /// Whether the leaf `node` lets nothing under `area` (layout) show on `output`.
+    pub fn hides(
+        &self,
+        node: impl Into<NodeId>,
+        area: Rectangle<i32, Logical>,
+        output: &Output,
+    ) -> bool {
+        let id = node.into();
+        let (Some(n), Some(view), Some((pos, _))) =
+            (self.node(id), View::of(output), self.coords(id))
+        else {
+            return false;
+        };
+        self.shown(id, Mode::Screen, &view).is_some_and(|(alpha, _)| alpha == 1.0)
+            && area.subtract_rects(opaque_parts(n, pos)).is_empty()
+    }
+
     /// The walk ends at the first sought leaf outside the opaque leaves above it. With none,
     /// [`Seek::Not`] holds what the output shows, which may still hold one (glass reads it).
     pub(crate) fn seek_on(&self, output: &Output, sought: &dyn Fn(NodeId) -> bool) -> Seek {

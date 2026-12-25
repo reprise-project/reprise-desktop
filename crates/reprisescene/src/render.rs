@@ -566,7 +566,7 @@ impl<R: Renderer, D> Scene<R, D> {
 
     /// The opacity `id` draws at, its ancestors' counted in, and whether it or one of them is left
     /// out of the backdrop. `None` when any of them hides it in `view`.
-    fn shown(&self, id: NodeId, mode: Mode, view: &View) -> Option<(f32, bool)> {
+    pub(crate) fn shown(&self, id: NodeId, mode: Mode, view: &View) -> Option<(f32, bool)> {
         let mut id = id;
         let mut alpha = 1.0;
         let mut left_out = false;

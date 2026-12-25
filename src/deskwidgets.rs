@@ -257,7 +257,7 @@ impl State {
         }
     }
 
-    fn desktop_covered(&self, output: &Output) -> bool {
+    pub fn desktop_covered(&self, output: &Output) -> bool {
         let b = self.layout_box(Some(output));
         self.locked_on(output) || crate::saverview::running(self) || self.fullscreen_on(b)
     }
