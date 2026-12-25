@@ -44,24 +44,30 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         210 + HINT_ROW + BUTTON_ROW,
         &tr!("pages-input-keyboard"),
     )];
-    items.push(Item::label_at("layouts_label", GX, LAYOUTS_Y + 4, 80, &tr!("pages-input-layouts")));
+    items.push(Item::label_at(
+        "layouts_label",
+        GX,
+        LAYOUTS_Y + 4,
+        80,
+        &tr!("label-keyboard-kb_layouts"),
+    ));
     items.push(Item::new(
         KB_LAYOUTS,
         layouts(a),
         Control::ListBox { list: ListBox::default(), icons: Vec::new() },
     ));
     let bx = a.gright() - BUTTON_W;
-    items.push(button(KB_ADD, bx, LAYOUTS_Y, &tr!("pages-input-add")));
-    items.push(button(KB_REMOVE, bx, LAYOUTS_Y + BUTTON_ROW, &tr!("pages-input-remove")));
-    items.push(button(KB_UP, bx, LAYOUTS_Y + 2 * BUTTON_ROW, &tr!("pages-input-move-up")));
-    items.push(button(KB_DOWN, bx, LAYOUTS_Y + 3 * BUTTON_ROW, &tr!("pages-input-move-down")));
+    items.push(button(KB_ADD, bx, LAYOUTS_Y, &tr!("label-keyboard-kb_add")));
+    items.push(button(KB_REMOVE, bx, LAYOUTS_Y + BUTTON_ROW, &tr!("label-keyboard-kb_remove")));
+    items.push(button(KB_UP, bx, LAYOUTS_Y + 2 * BUTTON_ROW, &tr!("label-keyboard-kb_up")));
+    items.push(button(KB_DOWN, bx, LAYOUTS_Y + 3 * BUTTON_ROW, &tr!("label-keyboard-kb_down")));
     let list = layouts(a);
     items.push(Item::label_at(KB_SWITCH_NOTE, list.x, list.bottom() + 5, list.width, ""));
     items.push(Item::check(
         "layout_per_window",
         GX + 84,
         146 + BUTTON_ROW,
-        &tr!("pages-input-remember-a-layout-for-each-window"),
+        &tr!("label-keyboard-layout_per_window"),
     ));
     let (x1, x2) = (GX + 84, GX + 182 + a.dw() / 2);
     items.push(Item::label_at(
@@ -69,7 +75,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         GX,
         170 + BUTTON_ROW,
         80,
-        &tr!("pages-input-compose-key"),
+        &tr!("label-keyboard-kb_compose"),
     ));
     items.push(choice(KB_COMPOSE, x1, 166 + BUTTON_ROW, 90 + a.dw() / 2, COMPOSE_KEY.rows));
     items.push(Item::label_at(
@@ -77,10 +83,16 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         x2,
         170 + BUTTON_ROW,
         56,
-        &tr!("pages-input-caps-lock"),
+        &tr!("label-keyboard-kb_caps"),
     ));
     items.push(choice(KB_CAPS, x2 + 60, 166 + BUTTON_ROW, a.gright() - x2 - 60, CAPS_LOCK.rows));
-    items.push(Item::label_at("model_label", GX, 196 + BUTTON_ROW, 80, &tr!("pages-input-model")));
+    items.push(Item::label_at(
+        "model_label",
+        GX,
+        196 + BUTTON_ROW,
+        80,
+        &tr!("label-keyboard-kb_model"),
+    ));
     let mut model = Combo::with_items(model_rows(models), 0, 8);
     model.elide = true;
     items.push(Item::new(
@@ -93,7 +105,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         x2,
         196 + BUTTON_ROW,
         56,
-        &tr!("pages-input-options"),
+        &tr!("label-keyboard-kb_options"),
     ));
     items.push(edit("kb_options", x2 + 60, 192 + BUTTON_ROW, a.gright() - x2 - 60));
     items.push(Item::new(
@@ -108,7 +120,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         GX,
         y,
         80,
-        &tr!("pages-input-repeat-rate"),
+        &tr!("label-keyboard-repeat_rate"),
         (1, repriseconf::config::REPEAT_RATE_MAX),
     ));
     items.push(Item::label_at("rate_units", GX + 140, y, 50, &tr!("pages-input-a-second")));
@@ -118,20 +130,20 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         GX + 196,
         y,
         40,
-        &tr!("pages-input-delay"),
+        &tr!("label-keyboard-repeat_delay"),
         (0, 9999),
     ));
     items.push(Item::label_at("delay_units", GX + 296, y, 20, &tr!("units-ms")));
     let y = 262 + HINT_ROW + BUTTON_ROW;
     items.push(group(a, "osd_group", y, 60, &tr!("pages-input-on-screen-display")));
-    items.push(Item::check("osd_caps_lock", GX, y + 18, &tr!("pages-input-show-caps-lock")));
+    items.push(Item::check("osd_caps_lock", GX, y + 18, &tr!("label-keyboard-osd_caps_lock")));
     items.push(Item::check(
         "osd_num_lock",
         GX + a.gw() / 2,
         y + 18,
-        &tr!("pages-input-show-num-lock"),
+        &tr!("label-keyboard-osd_num_lock"),
     ));
-    items.push(Item::check("osd_layout", GX, y + 38, &tr!("pages-input-show-layout")));
+    items.push(Item::check("osd_layout", GX, y + 38, &tr!("label-keyboard-osd_layout")));
     let y = y + 68;
     items.push(group(a, "osk_group", y, 40, &tr!("pages-input-on-screen-keyboard")));
     items.push(Item::new(
@@ -150,16 +162,21 @@ pub fn shortcuts_page(a: Area) -> Form {
         "shortcut_overlay",
         GX,
         62,
-        &tr!("pages-input-hold-super-to-show-them-after", super_key = shown_chord("Super")),
+        &tr!("label-shortcuts-shortcut_overlay", super_key = shown_chord("Super")),
     ));
     let (min, max) = repriseconf::config::ShortcutOverlay::DELAY_MS.into_inner();
     items.push(updown(SC_OVERLAY_MS, GX + 218, 58, min as i32, max as i32));
     items.push(Item::label_at("shortcut_overlay_ms_units", GX + 272, 62, 20, &tr!("units-ms")));
     let y = shortcuts(a).bottom() + 4;
     let r = shortcuts(a).right();
-    items.push(button(SC_ADD, r - 3 * BUTTON_W - 2 * BUTTON_GAP, y, &tr!("pages-input-add-2")));
-    items.push(button(SC_EDIT, r - 2 * BUTTON_W - BUTTON_GAP, y, &tr!("pages-input-edit")));
-    items.push(button(SC_REMOVE, r - BUTTON_W, y, &tr!("pages-input-delete")));
+    items.push(button(
+        SC_ADD,
+        r - 3 * BUTTON_W - 2 * BUTTON_GAP,
+        y,
+        &tr!("label-shortcuts-sc_add"),
+    ));
+    items.push(button(SC_EDIT, r - 2 * BUTTON_W - BUTTON_GAP, y, &tr!("label-shortcuts-sc_edit")));
+    items.push(button(SC_REMOVE, r - BUTTON_W, y, &tr!("label-shortcuts-sc_remove")));
     Form::new(items)
 }
 
@@ -181,7 +198,7 @@ fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
         GX,
         TrackBar::new(POINTER_SPEED.count / 2, POINTER_SPEED.count),
     ));
-    items.push(Item::check(check_id, GX, y + 49, &tr!("pages-input-enhance-pointer-precision")));
+    items.push(Item::check(check_id, GX, y + 49, &tr!("label-mouse-mouse_accel")));
     items
 }
 
@@ -195,7 +212,7 @@ fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
     items.extend(ends_track(
         a,
         [slow_id, track_id, fast_id, value_id],
-        Some(&tr!("pages-input-scroll-speed")),
+        Some(&tr!("label-mouse-mouse_scroll_speed")),
         y + 27,
         27,
         (&tr!("pages-input-slow"), &tr!("pages-input-fast")),
@@ -295,7 +312,7 @@ pub fn mouse(a: Area) -> Form {
     items.extend(ends_track(
         a,
         ["double_click_slow", "double_click_ms", "double_click_fast", "double_click_value"],
-        Some(&tr!("pages-input-double-click-speed-2")),
+        Some(&tr!("label-mouse-double_click_ms")),
         95,
         27,
         (&tr!("pages-input-slow"), &tr!("pages-input-fast")),
@@ -330,19 +347,14 @@ pub fn mouse(a: Area) -> Form {
             "mouse_speed_value",
             "mouse_accel",
         ],
-        &tr!("pages-input-pointer-speed"),
+        &tr!("label-mouse-mouse_speed"),
     ));
-    items.push(Item::check(
-        "mouse_middle",
-        GX,
-        191 + TEST_DY,
-        &tr!("pages-input-press-both-buttons-for-a-middle"),
-    ));
+    items.push(Item::check("mouse_middle", GX, 191 + TEST_DY, &tr!("label-mouse-mouse_middle")));
     items.push(Item::check(
         "mouse_left_handed",
         GX,
         213 + TEST_DY,
-        &tr!("pages-input-switch-primary-and-secondary-buttons"),
+        &tr!("label-mouse-mouse_left_handed"),
     ));
     items.push(group(a, "wheel_group", 254 + TEST_DY, 106, &tr!("pages-input-wheel")));
     items.extend(scroll_speed(
@@ -356,12 +368,7 @@ pub fn mouse(a: Area) -> Form {
             "mouse_scroll_value",
         ],
     ));
-    items.push(Item::check(
-        "mouse_natural",
-        GX,
-        330 + TEST_DY,
-        &tr!("pages-input-reverse-scrolling-direction"),
-    ));
+    items.push(Item::check("mouse_natural", GX, 330 + TEST_DY, &tr!("label-mouse-mouse_natural")));
     Form::new(items)
 }
 
@@ -369,11 +376,11 @@ pub fn touchpad(a: Area) -> Form {
     let x2 = GX + a.gw() / 2;
     let mut items = vec![
         group(a, "touchpad_group", 44, 144, &tr!("pages-input-touchpad")),
-        Item::check("touchpad_enabled", GX, 66, &tr!("pages-input-use-the-touchpad")),
-        Item::check("gestures_enabled", x2, 66, &tr!("pages-input-swipe-with")),
+        Item::check("touchpad_enabled", GX, 66, &tr!("label-touchpad-touchpad_enabled")),
+        Item::check("gestures_enabled", x2, 66, &tr!("label-touchpad-gestures_enabled")),
         choice("gesture_fingers", x2 + 88, 62, 78, GESTURE_FINGERS)
-            .named(tr!("pages-input-swipe-fingers")),
-        Item::check("disable_with_mouse", GX, 88, &tr!("pages-input-turn-it-off-while-a-mouse")),
+            .named(tr!("label-touchpad-gesture_fingers")),
+        Item::check("disable_with_mouse", GX, 88, &tr!("label-touchpad-disable_with_mouse")),
     ];
     items.extend(motion(
         a,
@@ -386,42 +393,32 @@ pub fn touchpad(a: Area) -> Form {
             "touchpad_speed_value",
             "touchpad_accel",
         ],
-        &tr!("pages-input-touchpad-speed"),
+        &tr!("label-touchpad-touchpad_speed"),
     ));
     items.push(Item::check(
         "disable_while_typing",
         x2,
         163,
-        &tr!("pages-input-disable-while-typing"),
+        &tr!("label-touchpad-disable_while_typing"),
     ));
 
     items.push(group(a, "clicking_group", 194, 121, &tr!("pages-input-clicking")));
-    items.push(Item::check("tap_to_click", GX, 216, &tr!("pages-input-tap-to-click")));
+    items.push(Item::check("tap_to_click", GX, 216, &tr!("label-touchpad-tap_to_click")));
     items.push(Item::check(
         "two_finger_tap_right_click",
         GX,
         238,
-        &tr!("pages-input-two-finger-tap-is-a-right"),
+        &tr!("label-touchpad-two_finger_tap_right_click"),
     ));
-    items.push(Item::check(
-        "touchpad_left_handed",
-        GX,
-        260,
-        &tr!("pages-input-switch-primary-and-secondary-buttons"),
-    ));
+    items.push(Item::check("touchpad_left_handed", GX, 260, &tr!("label-mouse-mouse_left_handed")));
     items.push(
-        Item::label_at("click_method_label", GX, 286, 90, &tr!("pages-input-click-method"))
+        Item::label_at("click_method_label", GX, 286, 90, &tr!("label-touchpad-click_method"))
             .belongs_to("click_method"),
     );
     items.push(choice("click_method", GX + 94, 282, 150, CLICK_METHODS));
 
     items.push(group(a, "touchpad_scroll_group", 321, 123, &tr!("pages-input-scrolling")));
-    items.push(Item::check(
-        "two_finger_scroll",
-        GX,
-        343,
-        &tr!("pages-input-scroll-with-two-fingers-edge-scrolling"),
-    ));
+    items.push(Item::check("two_finger_scroll", GX, 343, &tr!("label-touchpad-two_finger_scroll")));
     items.extend(scroll_speed(
         a,
         367,
@@ -433,12 +430,7 @@ pub fn touchpad(a: Area) -> Form {
             "touchpad_scroll_value",
         ],
     ));
-    items.push(Item::check(
-        "touchpad_natural",
-        GX,
-        419,
-        &tr!("pages-input-reverse-scrolling-direction-2"),
-    ));
+    items.push(Item::check("touchpad_natural", GX, 419, &tr!("label-touchpad-touchpad_natural")));
     Form::new(items)
 }
 
@@ -446,14 +438,14 @@ pub fn touchpad(a: Area) -> Form {
 pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
     Form::new(vec![
         group(a, "cursor_group", 44, 84, &tr!("pages-input-pointer-theme")),
-        Item::label_at("cursor_theme_label", GX, 66, 56, &tr!("pages-input-scheme")),
+        Item::label_at("cursor_theme_label", GX, 66, 56, &tr!("label-cursor-cursor_theme")),
         theme_combo(
             "cursor_theme",
             (GX + 60, 62, a.combo(Area::MIN.gw() - 60)),
             CURSOR_FIXED_ROWS,
             cursor_themes,
         ),
-        Item::label_at("cursor_size_label", GX, 96, 56, &tr!("pages-input-size")),
+        Item::label_at("cursor_size_label", GX, 96, 56, &tr!("label-cursor-cursor_size")),
         choice("cursor_size", GX + 60, 92, 110, CURSOR_SIZES),
         group(
             a,
@@ -537,7 +529,7 @@ pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();
     let note = |id, y, text: &str| Item::label_at(id, GX, y, gw, text);
     let mut items = vec![
-        Item::label_at("text_size_label", X, 48, 70, &tr!("pages-input-text-size")),
+        Item::label_at("text_size_label", X, 48, 70, &tr!("label-text-and-keys-text_size")),
         choice("text_size", X + 74, 44, 80, TEXT_SIZES),
     ];
     items.push(group(a, "sticky_group", 72, 99, &tr!("pages-input-stickykeys")));
@@ -552,18 +544,13 @@ pub fn text_and_keys(a: Area) -> Form {
             super_key = shown_chord("Super")
         ),
     ));
-    items.push(Item::check("sticky_keys", GX, 109, &tr!("pages-input-use-stickykeys")));
-    items.push(Item::check(
-        "sticky_lock",
-        GX,
-        131,
-        &tr!("pages-input-lock-a-modifier-key-when-it"),
-    ));
+    items.push(Item::check("sticky_keys", GX, 109, &tr!("label-text-and-keys-sticky_keys")));
+    items.push(Item::check("sticky_lock", GX, 131, &tr!("label-text-and-keys-sticky_lock")));
     items.push(Item::check(
         "sticky_two_keys_off",
         GX,
         153,
-        &tr!("pages-input-turn-stickykeys-off-when-two-keys"),
+        &tr!("label-text-and-keys-sticky_two_keys_off"),
     ));
     items.extend(delay_group(
         a,
@@ -571,8 +558,8 @@ pub fn text_and_keys(a: Area) -> Form {
         ["slow_group", "slow_keys", "slow_delay_label"],
         [
             &tr!("pages-input-slowkeys"),
-            &tr!("pages-input-use-slowkeys"),
-            &tr!("pages-input-keys-must-be-held-down-for"),
+            &tr!("label-text-and-keys-slow_keys"),
+            &tr!("label-text-and-keys-slow_keys_delay"),
         ],
         Some(("slow_note", &tr!("pages-input-a-key-counts-only-once-it"))),
         ["slow_short", "slow_keys_delay", "slow_long", "slow_delay_value"],
@@ -584,20 +571,15 @@ pub fn text_and_keys(a: Area) -> Form {
         ["bounce_group", "bounce_keys", "bounce_delay_label"],
         [
             &tr!("pages-input-bouncekeys"),
-            &tr!("pages-input-use-bouncekeys"),
-            &tr!("pages-input-ignore-a-key-pressed-again-within"),
+            &tr!("label-text-and-keys-bounce_keys"),
+            &tr!("label-text-and-keys-bounce_keys_delay"),
         ],
         None,
         ["bounce_short", "bounce_keys_delay", "bounce_long", "bounce_delay_value"],
         TrackBar::new(0, BOUNCE_DELAY.count),
     ));
     items.push(group(a, "shortcuts_group", 382, 85, &tr!("pages-input-shortcuts")));
-    items.push(Item::check(
-        "key_shortcuts",
-        GX,
-        400,
-        &tr!("pages-input-use-the-keyboard-shortcuts"),
-    ));
+    items.push(Item::check("key_shortcuts", GX, 400, &tr!("label-text-and-keys-key_shortcuts")));
     items.push(
         Item::new(
             "shortcuts_note",
@@ -615,7 +597,7 @@ pub fn text_and_keys(a: Area) -> Form {
         "high_contrast_shortcut",
         GX,
         449,
-        &tr!("pages-input-high-contrast-shortcut", keys = shown_chord("Super+Alt+H")),
+        &tr!("label-text-and-keys-high_contrast_shortcut", keys = shown_chord("Super+Alt+H")),
     ));
     Form::new(items)
 }
@@ -658,15 +640,20 @@ pub fn pointer_and_alerts(a: Area) -> Form {
     let gw = a.gw();
     let mut items = vec![
         group(a, "mouse_keys_group", 44, 120, &tr!("pages-input-mousekeys")),
-        Item::check("mouse_keys", GX, 62, &tr!("pages-input-use-mousekeys")),
-        Item::check("mouse_keys_num_lock", GX, 84, &tr!("pages-input-only-while-num-lock-is-on")),
+        Item::check("mouse_keys", GX, 62, &tr!("label-pointer-and-alerts-mouse_keys")),
+        Item::check(
+            "mouse_keys_num_lock",
+            GX,
+            84,
+            &tr!("label-pointer-and-alerts-mouse_keys_num_lock"),
+        ),
     ];
     items.extend(mouse_keys_track(
         a,
         110,
         ["mk_speed_label", "mk_speed_slow", "mouse_keys_speed", "mk_speed_fast"],
         &tr!("pages-input-speed"),
-        &tr!("pages-input-mousekeys-speed"),
+        &tr!("label-pointer-and-alerts-mouse_keys_speed"),
         MK_SPEED.count,
     ));
     items.extend(mouse_keys_track(
@@ -674,12 +661,12 @@ pub fn pointer_and_alerts(a: Area) -> Form {
         138,
         ["mk_accel_label", "mk_accel_slow", "mouse_keys_acceleration", "mk_accel_fast"],
         &tr!("pages-input-acceleration"),
-        &tr!("pages-input-mousekeys-acceleration"),
+        &tr!("label-pointer-and-alerts-mouse_keys_acceleration"),
         MK_ACCEL.count,
     ));
     items.extend([
         group(a, "locate_group", 170, 62, &tr!("pages-input-pointer-location")),
-        Item::check("locate_pointer", GX, 188, &tr!("pages-input-show-where-the-pointer-is-when")),
+        Item::check("locate_pointer", GX, 188, &tr!("label-pointer-and-alerts-locate_pointer")),
         Item::label_at(
             "locate_note",
             GX,
@@ -689,7 +676,13 @@ pub fn pointer_and_alerts(a: Area) -> Form {
         ),
         group(a, "visual_group", 238, 134, &tr!("pages-input-visual-alerts")),
         Item::label_at("visual_note", GX, 256, gw, &tr!("pages-input-for-when-the-bell-cant-be")),
-        Item::label_at("visual_bell_label", GX, 278, 110, &tr!("pages-input-flash-on-the-bell")),
+        Item::label_at(
+            "visual_bell_label",
+            GX,
+            278,
+            110,
+            &tr!("label-pointer-and-alerts-visual_bell"),
+        ),
         choice("visual_bell", GX + 114, 274, 150, VISUAL_BELLS),
         Item::label_at(
             "visual_sound_note",
@@ -705,7 +698,7 @@ pub fn pointer_and_alerts(a: Area) -> Form {
         GX,
         328,
         206,
-        &tr!("pages-input-flash-a-taskbar-button-for-attention"),
+        &tr!("label-pointer-and-alerts-taskbar_attention_flash"),
         (0, ATTENTION_FLASH_MAX as i32),
     ));
     items.extend([

@@ -55,14 +55,14 @@ pub fn thunderbolt(a: Area) -> Form {
                 icons: Vec::new(),
             },
         )
-        .named(tr!("pages-thunderbolt-devices")),
+        .named(tr!("label-thunderbolt-thunderbolt_devices")),
         button(
             TB_AUTHORIZE,
             list.right() - 2 * BUTTON_W - BUTTON_GAP,
             y,
-            &tr!("pages-thunderbolt-authorize"),
+            &tr!("label-thunderbolt-thunderbolt_authorize"),
         ),
-        button(TB_FORGET, list.right() - BUTTON_W, y, &tr!("pages-thunderbolt-forget")),
+        button(TB_FORGET, list.right() - BUTTON_W, y, &tr!("label-thunderbolt-thunderbolt_forget")),
         Item::label_at(TB_STATUS, X, y + 30, a.w, ""),
     ]);
     for id in [TB_AUTHORIZE, TB_FORGET] {

@@ -67,7 +67,7 @@ pub fn page(a: Area) -> Form {
             GX,
             TOP + 22,
             70,
-            &tr!("magnifierpage-color-filter-2"),
+            &tr!("label-magnifier-and-filters-color_filter"),
         ),
         choice("color_filter", GX + 74, TOP + 18, 150 - a.under_min(), FILTERS),
         Item::new(
@@ -75,7 +75,13 @@ pub fn page(a: Area) -> Form {
             preview_rect(a),
             Control::Picture { canvas: Some(swatch(Filter::None, 1.0)), frame: 2, sharp: None },
         ),
-        Item::label_at("cf_intensity_label", GX, TOP + 58, 60, &tr!("magnifierpage-intensity")),
+        Item::label_at(
+            "cf_intensity_label",
+            GX,
+            TOP + 58,
+            60,
+            &tr!("label-magnifier-and-filters-color_filter_intensity"),
+        ),
         Item::new("color_filter_intensity", track, Control::TrackBar(TrackBar::new(0, 101)))
             .valued_by("cf_intensity_value"),
         Item::value_at("cf_intensity_value", track.right() + 4, TOP + 58, 44, ""),
@@ -89,7 +95,7 @@ pub fn page(a: Area) -> Form {
             "magnifier_follow",
             GX,
             MAG_TOP + 20,
-            &tr!("magnifierpage-when-zoomed-in-follow-the-text"),
+            &tr!("label-magnifier-and-filters-magnifier_follow"),
         ),
         Item::new(
             MAG_NOTE,
@@ -102,7 +108,7 @@ pub fn page(a: Area) -> Form {
             REDUCE_MOTION,
             GX,
             MOTION_TOP + 20,
-            &tr!("magnifierpage-reduce-motion-everywhere"),
+            &tr!("label-magnifier-and-filters-vision_reduce_motion"),
         ),
         Item::new(
             "motion_note",
@@ -110,12 +116,12 @@ pub fn page(a: Area) -> Form {
             Control::Lines(vec![tr!("magnifierpage-gtk-programs-stop-animating-too")]),
         ),
         group(a, "reader_group", READER_TOP, 97, &tr!("magnifierpage-screen-reader")),
-        Item::check(READER, GX, READER_TOP + 20, &tr!("magnifierpage-use-the-screen-reader")),
+        Item::check(READER, GX, READER_TOP + 20, &tr!("label-magnifier-and-filters-screen_reader")),
         Item::check(
             READER_LOGON,
             GX,
             READER_TOP + 42,
-            &tr!("magnifierpage-start-the-screen-reader-when-i"),
+            &tr!("label-magnifier-and-filters-screen_reader_logon"),
         ),
         Item::new(
             READER_KEYS,

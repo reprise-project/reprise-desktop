@@ -62,9 +62,21 @@ pub fn page(a: Area) -> Form {
     let value_w = a.gright() - VALUE_X;
     let mut items = vec![
         group(a, "region_account_group", 44, 84, &tr!("regionpage-language-formats")),
-        Item::label_at("region_language_label", GX, 70, LABEL_W, &tr!("regionpage-language")),
+        Item::label_at(
+            "region_language_label",
+            GX,
+            70,
+            LABEL_W,
+            &tr!("label-region-and-language-region_language"),
+        ),
         Item::combo(LANGUAGE, VALUE_X, 66, a.combo(COMBO_W), &[], DROP_ROWS),
-        Item::label_at("region_formats_label", GX, 100, LABEL_W, &tr!("regionpage-formats")),
+        Item::label_at(
+            "region_formats_label",
+            GX,
+            100,
+            LABEL_W,
+            &tr!("label-region-and-language-region_formats"),
+        ),
         Item::combo(FORMATS, VALUE_X, 96, a.combo(COMBO_W), &[&same()], DROP_ROWS),
         group(
             a,
@@ -97,7 +109,7 @@ pub fn page(a: Area) -> Form {
             GX,
             SYSTEM_Y + 52,
             170,
-            &tr!("regionpage-apply-to-the-system"),
+            &tr!("label-region-and-language-region_system"),
             false,
         ),
         Item::new(

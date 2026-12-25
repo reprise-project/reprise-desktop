@@ -30,7 +30,7 @@ pub const KINDS: [Kind; 8] = [
     Kind {
         id: "dp_browser",
         label_id: "dp_browser_label",
-        label: || tr!("defaultspage-web-browser"),
+        label: || tr!("label-default-programs-dp_browser"),
         types: &[
             "x-scheme-handler/https",
             "x-scheme-handler/http",
@@ -42,14 +42,14 @@ pub const KINDS: [Kind; 8] = [
     Kind {
         id: "dp_mail",
         label_id: "dp_mail_label",
-        label: || tr!("defaultspage-mail"),
+        label: || tr!("label-default-programs-dp_mail"),
         types: &["x-scheme-handler/mailto"],
         always: 1,
     },
     Kind {
         id: "dp_music",
         label_id: "dp_music_label",
-        label: || tr!("defaultspage-music"),
+        label: || tr!("label-default-programs-dp_music"),
         types: &[
             "audio/mpeg",
             "audio/flac",
@@ -66,7 +66,7 @@ pub const KINDS: [Kind; 8] = [
     Kind {
         id: "dp_video",
         label_id: "dp_video_label",
-        label: || tr!("defaultspage-video"),
+        label: || tr!("label-default-programs-dp_video"),
         types: &[
             "video/mp4",
             "video/x-matroska",
@@ -81,7 +81,7 @@ pub const KINDS: [Kind; 8] = [
     Kind {
         id: "dp_photos",
         label_id: "dp_photos_label",
-        label: || tr!("defaultspage-photos"),
+        label: || tr!("label-default-programs-dp_photos"),
         types: &[
             "image/jpeg",
             "image/png",
@@ -99,21 +99,21 @@ pub const KINDS: [Kind; 8] = [
     Kind {
         id: "dp_documents",
         label_id: "dp_documents_label",
-        label: || tr!("defaultspage-documents"),
+        label: || tr!("label-default-programs-dp_documents"),
         types: &["application/pdf"],
         always: 1,
     },
     Kind {
         id: "dp_editor",
         label_id: "dp_editor_label",
-        label: || tr!("defaultspage-text-editor"),
+        label: || tr!("label-default-programs-dp_editor"),
         types: &["text/plain"],
         always: 1,
     },
     Kind {
         id: "dp_files",
         label_id: "dp_files_label",
-        label: || tr!("defaultspage-file-manager"),
+        label: || tr!("label-default-programs-dp_files"),
         types: &["inode/directory"],
         always: 1,
     },
@@ -169,7 +169,7 @@ pub fn page(a: Area) -> Form {
     let mut items = Vec::new();
     let labels = KINDS.iter().map(|k| (k.label_id, (k.label)(), k.id)).chain([(
         TERMINAL_LABEL,
-        tr!("defaultspage-terminal"),
+        tr!("label-default-programs-dp_terminal"),
         TERMINAL,
     )]);
     for (i, (label_id, label, id)) in labels.enumerate() {
@@ -190,7 +190,7 @@ pub fn page(a: Area) -> Form {
         X,
         y,
         LABEL_W,
-        &tr!("defaultspage-terminal-arguments"),
+        &tr!("label-default-programs-dp_terminal_args"),
     ));
     items.push(Item::edit(
         TERMINAL_ARGS,
@@ -204,7 +204,7 @@ pub fn page(a: Area) -> Form {
         X,
         y,
         LABEL_W,
-        &tr!("defaultspage-when-a-drive-is-plugged-in"),
+        &tr!("label-default-programs-dp_drive_insert"),
     ));
     items.push(crate::pages::choice(
         DRIVE_INSERT,
@@ -219,7 +219,7 @@ pub fn page(a: Area) -> Form {
         X,
         y,
         LABEL_W,
-        &tr!("defaultspage-when-a-script-is-opened"),
+        &tr!("label-default-programs-dp_script_open"),
     ));
     items.push(crate::pages::choice(
         SCRIPT_OPEN,
@@ -234,7 +234,7 @@ pub fn page(a: Area) -> Form {
         X,
         y,
         LABEL_W,
-        &tr!("defaultspage-when-a-script-ends"),
+        &tr!("label-default-programs-dp_script_end"),
     ));
     items.push(crate::pages::choice(
         SCRIPT_END,
@@ -247,7 +247,7 @@ pub fn page(a: Area) -> Form {
         CONFIRM_SCRIPTS,
         X,
         y + ROW_STEP,
-        &tr!("defaultspage-ask-before-running-a-program"),
+        &tr!("label-default-programs-dp_confirm_scripts"),
     ));
     let y = list.y - 20;
     items.push(Item::label_at("dp_types_label", X, y, 120, &tr!("defaultspage-file-types")));
@@ -257,7 +257,7 @@ pub fn page(a: Area) -> Form {
         a.right() - fw - 40,
         y,
         36,
-        &tr!("defaultspage-filter"),
+        &tr!("label-default-programs-dp_filter"),
     ));
     items.push(Item::edit(FILTER, Rect::new(a.right() - fw, y - 4, fw, 20), "", true));
     let types = Item::new(TYPES, list, Control::Blank);
@@ -270,12 +270,12 @@ pub fn page(a: Area) -> Form {
         CHANGE,
         list.right() - RESTORE_W - BUTTON_GAP - BUTTON_W,
         by,
-        &tr!("defaultspage-change"),
+        &tr!("label-default-programs-dp_change"),
     ));
     items.push(Item::button(
         RESTORE,
         Rect::new(list.right() - RESTORE_W, by, RESTORE_W, BUTTON_H),
-        &tr!("defaultspage-restore-default"),
+        &tr!("label-default-programs-dp_restore"),
         true,
         false,
     ));

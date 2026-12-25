@@ -116,20 +116,28 @@ pub fn page(s: &Settings, a: Area) -> Form {
     let delay_x = DELAY_X - a.under_min();
     let mut items = vec![
         group(a, "screenshots_group", 44, 116, &tr!("capturepage-screenshots")),
-        Item::check(SAVE, GX, 66, &tr!("capturepage-save-in-pictures-screenshots")),
+        Item::check(SAVE, GX, 66, &tr!("label-screen-capture-screenshot_save")),
         Item::label_at("delay_label", delay_x - 40, 66, 36, &tr!("capturepage-delay")),
         updown_w(DELAY, delay_x, 62, DELAY_W, 0, SHOT_DELAY_MAX.into())
-            .named(tr!("capturepage-screenshot-delay")),
+            .named(tr!("label-screen-capture-screenshot_delay")),
         Item::label_at("delay_units", delay_x + DELAY_W + 4, 66, 50, &tr!("units-seconds")),
     ];
-    let format = row(a, "format_label", FORMAT, 90, 110, &tr!("capturepage-format"), SHOT_FORMATS);
+    let format = row(
+        a,
+        "format_label",
+        FORMAT,
+        90,
+        110,
+        &tr!("label-screen-capture-screenshot_format"),
+        SHOT_FORMATS,
+    );
     let effort_x = format[1].rect.right() + 12;
     items.extend(format);
     match s.screenshot_format.as_str() {
         "jpg" => items.extend(level(
             a,
             JPG_LEVEL,
-            &tr!("capturepage-jpg-quality"),
+            &tr!("label-screen-capture-screenshot_jpg_quality"),
             114,
             &tr!("capturepage-quality"),
         )),
@@ -140,15 +148,20 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 effort_x,
                 90,
                 44,
-                &tr!("capturepage-effort"),
+                &tr!("label-screen-capture-screenshot_jxl_effort"),
                 (1, 9),
             ));
-            items.push(Item::check(JXL_LOSSLESS, GX, 114, &tr!("capturepage-lossless")));
+            items.push(Item::check(
+                JXL_LOSSLESS,
+                GX,
+                114,
+                &tr!("label-screen-capture-screenshot_jxl_lossless"),
+            ));
             items.extend(bar(
                 a,
                 JXL_QUALITY,
                 JXL_LEVEL[2],
-                &tr!("capturepage-jpeg-xl-quality"),
+                &tr!("label-screen-capture-screenshot_jxl_quality"),
                 114,
             ));
         }
@@ -162,15 +175,10 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("capturepage-compression"),
                 PNG_COMPRESSIONS,
             ),
-            &tr!("capturepage-png-compression"),
+            &tr!("label-screen-capture-screenshot_png_compression"),
         )),
     }
-    items.push(Item::check(
-        SCREEN,
-        GX,
-        138,
-        &tr!("capturepage-grab-only-the-screen-under-the-pointer"),
-    ));
+    items.push(Item::check(SCREEN, GX, 138, &tr!("label-screen-capture-screenshot_screen")));
 
     items.push(group(a, "video_group", 170, 184, &tr!("capturepage-video")));
     items.extend(row(
@@ -179,7 +187,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         CODEC,
         192,
         VIDEO_COMBO_W,
-        &tr!("capturepage-codec"),
+        &tr!("label-screen-capture-recording_codec"),
         VIDEO_CODECS,
     ));
     items.extend(row(
@@ -188,7 +196,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         ENCODER,
         216,
         VIDEO_COMBO_W,
-        &tr!("capturepage-encoder"),
+        &tr!("label-screen-capture-recording_encoder"),
         ENCODERS,
     ));
     items.push(Item::label_at(STATUS, CONTROL_X, 238, a.gright() - CONTROL_X, ""));
@@ -198,7 +206,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         RATE,
         258,
         VIDEO_COMBO_W,
-        &tr!("capturepage-rate-control"),
+        &tr!("label-screen-capture-recording_rate"),
         RATE_MODES,
     ));
     match s.recording_rate.as_str() {
@@ -209,7 +217,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 GX,
                 282,
                 LABEL_W,
-                &tr!("capturepage-bitrate"),
+                &tr!("label-screen-capture-recording_bitrate"),
                 (500, 100_000),
             ));
             items.push(units("bitrate_units", 282, &tr!("units-kbit-s")));
@@ -217,13 +225,19 @@ pub fn page(s: &Settings, a: Area) -> Form {
         _ => items.extend(level(
             a,
             VIDEO_LEVEL,
-            &tr!("capturepage-recording-quality"),
+            &tr!("label-screen-capture-recording_quality"),
             282,
             &tr!("capturepage-quality-2"),
         )),
     }
     items.extend([
-        Item::label_at("frame_rate_label", GX, 308, LABEL_W, &tr!("capturepage-frame-rate")),
+        Item::label_at(
+            "frame_rate_label",
+            GX,
+            308,
+            LABEL_W,
+            &tr!("label-screen-capture-recording_frame_rate"),
+        ),
         choice(FRAME_RATE, CONTROL_X, 304, a.combo(VIDEO_COMBO_W), RECORD_FRAME_RATES),
     ]);
     items.extend(spin(
@@ -232,19 +246,19 @@ pub fn page(s: &Settings, a: Area) -> Form {
         GX,
         332,
         LABEL_W,
-        &tr!("capturepage-keyframe-after"),
+        &tr!("label-screen-capture-recording_keyframe_interval"),
         (1, 60),
     ));
     items.push(units("keyframe_units", 332, &tr!("units-seconds")));
 
     items.extend([
         group(a, "audio_group", AUDIO_Y, AUDIO_H, &tr!("capturepage-audio")),
-        Item::check(RECORD_SOUND, GX, 386, &tr!("capturepage-record-what-plays")),
+        Item::check(RECORD_SOUND, GX, 386, &tr!("label-screen-capture-screenshot_record_sound")),
         Item::check(
             RECORD_MICROPHONE,
             MICROPHONE_X,
             386,
-            &tr!("capturepage-record-the-microphone"),
+            &tr!("label-screen-capture-screenshot_record_microphone"),
         ),
     ]);
     items.extend(naming(
@@ -257,7 +271,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
             &tr!("capturepage-codec-2"),
             AUDIO_CODECS,
         ),
-        &tr!("capturepage-audio-codec"),
+        &tr!("label-screen-capture-recording_audio_codec"),
     ));
     if s.recording_audio_codec == "flac" {
         items.extend(naming(
@@ -270,7 +284,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("capturepage-compression-2"),
                 (0, 12),
             ),
-            &tr!("capturepage-flac-compression"),
+            &tr!("label-screen-capture-recording_flac_compression"),
         ));
     } else {
         items.extend(naming(
@@ -283,12 +297,17 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("capturepage-bitrate-2"),
                 (32, 512),
             ),
-            &tr!("capturepage-audio-bitrate"),
+            &tr!("label-screen-capture-recording_audio_bitrate"),
         ));
         items.push(
             units("audio_bitrate_units", 434, &tr!("units-kbit-s")).belongs_to(AUDIO_BITRATE),
         );
-        items.push(Item::check(AUDIO_VBR, RIGHT_X, 434, &tr!("capturepage-variable-bitrate")));
+        items.push(Item::check(
+            AUDIO_VBR,
+            RIGHT_X,
+            434,
+            &tr!("label-screen-capture-recording_audio_vbr"),
+        ));
     }
     let note_h = NOTE_LINES as i32 * LINE_H;
     if NOTE_GAP + note_h <= a.foot {

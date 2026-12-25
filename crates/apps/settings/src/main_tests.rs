@@ -286,16 +286,16 @@ fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() 
             .collect()
     };
     for (group, check, caption) in [
-        (tr!("pages-input-stickykeys"), tr!("pages-input-use-stickykeys"), None),
+        (tr!("pages-input-stickykeys"), tr!("label-text-and-keys-sticky_keys"), None),
         (
             tr!("pages-input-slowkeys"),
-            tr!("pages-input-use-slowkeys"),
-            Some(tr!("pages-input-keys-must-be-held-down-for")),
+            tr!("label-text-and-keys-slow_keys"),
+            Some(tr!("label-text-and-keys-slow_keys_delay")),
         ),
         (
             tr!("pages-input-bouncekeys"),
-            tr!("pages-input-use-bouncekeys"),
-            Some(tr!("pages-input-ignore-a-key-pressed-again-within")),
+            tr!("label-text-and-keys-bounce_keys"),
+            Some(tr!("label-text-and-keys-bounce_keys_delay")),
         ),
     ] {
         let check = shown(check);

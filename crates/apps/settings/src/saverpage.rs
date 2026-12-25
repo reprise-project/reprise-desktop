@@ -46,12 +46,34 @@ pub fn page(a: Area) -> Form {
     let bw = BUTTON_W.min((rw - BUTTON_GAP) / 2);
     let mut items = vec![
         Item::new(MONITOR, MONITOR_RECT, Control::Monitor(Screen::Black)),
-        Item::label_at("saver_label", RX, 44, rw, &tr!("saverpage-screen-saver")),
+        Item::label_at("saver_label", RX, 44, rw, &tr!("label-screen-saver-and-lock-saver")),
         Item::combo(SAVER, RX, 60, rw, &rows, rows.len()),
-        Item::button_at(SETTINGS, RX, 89, bw, &tr!("saverpage-settings"), true),
-        Item::button_at(PREVIEW, RX + rw - bw, 89, bw, &tr!("saverpage-preview"), true),
+        Item::button_at(
+            SETTINGS,
+            RX,
+            89,
+            bw,
+            &tr!("label-screen-saver-and-lock-saver_settings"),
+            true,
+        ),
+        Item::button_at(
+            PREVIEW,
+            RX + rw - bw,
+            89,
+            bw,
+            &tr!("label-screen-saver-and-lock-saver_preview"),
+            true,
+        ),
     ];
-    items.extend(spin("wait_label", WAIT, RX, 126, 40, &tr!("saverpage-wait"), (1, 1440)));
+    items.extend(spin(
+        "wait_label",
+        WAIT,
+        RX,
+        126,
+        40,
+        &tr!("label-screen-saver-and-lock-saver_wait"),
+        (1, 1440),
+    ));
     items.push(
         Item::label_at("wait_units", RX + 100, 126, rw - 100, &tr!("units-minutes"))
             .belongs_to(WAIT),
@@ -66,7 +88,7 @@ pub fn page(a: Area) -> Form {
         GX,
         244,
         114,
-        &tr!("saverpage-lock-after"),
+        &tr!("label-screen-saver-and-lock-lock_after"),
         (0, 1440),
     ));
     items.push(units("lock_units", 244, tr!("saverpage-minutes-0-is-off")));
@@ -76,7 +98,7 @@ pub fn page(a: Area) -> Form {
         GX,
         268,
         114,
-        &tr!("saverpage-fade-before-lock"),
+        &tr!("label-screen-saver-and-lock-lock_fade"),
         (0, 99999),
     ));
     items.push(units("fade_units", 268, tr!("saverpage-seconds-0-is-off")));
@@ -84,14 +106,14 @@ pub fn page(a: Area) -> Form {
         "lock_on_sleep",
         GX,
         290,
-        &tr!("saverpage-lock-the-computer-when-it-goes"),
+        &tr!("label-screen-saver-and-lock-lock_on_sleep"),
     ));
     items.push(Item::label_at(
         "away_label",
         GX,
         312,
         gw,
-        &tr!("saverpage-lock-when-this-device-disconnects"),
+        &tr!("label-screen-saver-and-lock-away_device"),
     ));
     items.push(Item::combo(AWAY, GX, 328, 150, &[&none_row()], AWAY_ROWS));
     items.extend(spin(
@@ -100,14 +122,20 @@ pub fn page(a: Area) -> Form {
         GX + 160,
         332,
         40,
-        &tr!("saverpage-after"),
+        &tr!("label-screen-saver-and-lock-away_after_s"),
         (0, 3600),
     ));
     items.push(
         Item::label_at("away_units", GX + 260, 332, 60, &tr!("units-seconds"))
             .belongs_to(AWAY_AFTER),
     );
-    items.push(Item::label_at("lock_media_label", GX, 360, 90, &tr!("saverpage-now-playing")));
+    items.push(Item::label_at(
+        "lock_media_label",
+        GX,
+        360,
+        90,
+        &tr!("label-screen-saver-and-lock-lock_media"),
+    ));
     items.push(choice(LOCK_MEDIA_ID, GX + 90, 356, 170, LOCK_MEDIA));
     Form::new(items)
 }

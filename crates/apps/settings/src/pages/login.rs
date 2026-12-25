@@ -101,41 +101,64 @@ const COMBO_W: i32 = 150;
 pub fn login_manager(a: Area) -> Form {
     let mut items = vec![
         group(a, "login_screen_group", 44, 98 + REMOTE_DY, &tr!("pages-login-login-screen")),
-        Item::label_at("login_interface_label", GX, 70, LABEL_W, &tr!("pages-login-interface")),
+        Item::label_at(
+            "login_interface_label",
+            GX,
+            70,
+            LABEL_W,
+            &tr!("label-login-manager-login_interface"),
+        ),
         combo_of(LOGIN_INTERFACE, COMBO_X, 66, a.combo(COMBO_W), &INTERFACES),
-        Item::label_at("login_scheme_label", GX, 96, LABEL_W, &tr!("pages-login-color-scheme")),
+        Item::label_at(
+            "login_scheme_label",
+            GX,
+            96,
+            LABEL_W,
+            &tr!("label-login-manager-login_scheme"),
+        ),
         Item::combo(LOGIN_SCHEME, COMBO_X, 92, a.combo(COMBO_W), &[&default_row()], 1),
-        Item::check(LOGIN_SHOW_USERS, GX, 118, &tr!("pages-login-show-users")),
-        Item::check(LOGIN_ANIMATION, COMBO_X, 118, &tr!("pages-login-animate-the-screen")),
+        Item::check(LOGIN_SHOW_USERS, GX, 118, &tr!("label-login-manager-login_show_users")),
+        Item::check(LOGIN_ANIMATION, COMBO_X, 118, &tr!("label-login-manager-login_animation")),
         Item::label_at(
             "login_autologin_label",
             GX,
             142,
             LABEL_W,
-            &tr!("pages-login-log-on-automatically-as"),
+            &tr!("label-login-manager-login_autologin"),
         ),
         Item::combo(LOGIN_AUTOLOGIN, COMBO_X, 138, a.combo(COMBO_W), &[&nobody()], 1),
-        Item::label_at("login_background_label", GX, 172, LABEL_W, &tr!("pages-login-background")),
+        Item::label_at(
+            "login_background_label",
+            GX,
+            172,
+            LABEL_W,
+            &tr!("label-login-manager-login_background"),
+        ),
         Item::combo(LOGIN_BACKGROUND, COMBO_X, 168, a.combo(COMBO_W), &[&default_row()], 1),
-        Item::push_button(LOGIN_BROWSE, a.gright() - BUTTON_W, 194, &tr!("pages-login-browse")),
+        Item::push_button(
+            LOGIN_BROWSE,
+            a.gright() - BUTTON_W,
+            194,
+            &tr!("label-login-manager-login_browse"),
+        ),
         Item::label_at(LOGIN_SCREENS, GX, 228, a.gw() - 18, ""),
         Item::button_at(
             LOGIN_USE_DISPLAYS,
             GX,
             246,
             170,
-            &tr!("pages-login-use-my-display-settings"),
+            &tr!("label-login-manager-login_use_displays"),
             true,
         ),
-        Item::push_button(LOGIN_RESET_DISPLAYS, GX + 176, 246, &tr!("pages-login-reset"))
-            .enabled(false),
+        Item::push_button(
+            LOGIN_RESET_DISPLAYS,
+            GX + 176,
+            246,
+            &tr!("label-login-manager-login_reset_displays"),
+        )
+        .enabled(false),
         group(a, "login_remote_group", 152 + REMOTE_DY, 182, &tr!("pages-login-remote-logins")),
-        Item::check(
-            LOGIN_REMOTE,
-            GX,
-            174 + REMOTE_DY,
-            &tr!("pages-login-allow-remote-logins-to-this-computer"),
-        ),
+        Item::check(LOGIN_REMOTE, GX, 174 + REMOTE_DY, &tr!("label-login-manager-login_remote")),
     ];
     items.extend(spin(
         "login_port_label",
@@ -143,7 +166,7 @@ pub fn login_manager(a: Area) -> Form {
         a.gright() - 86,
         174 + REMOTE_DY,
         32,
-        &tr!("pages-login-port"),
+        &tr!("label-login-manager-login_port"),
         (1, 65535),
     ));
     items.push(
@@ -160,7 +183,7 @@ pub fn login_manager(a: Area) -> Form {
         GX,
         230 + REMOTE_DY,
         LABEL_W,
-        &tr!("pages-login-sessions-at-most"),
+        &tr!("label-login-manager-login_sessions"),
         (1, 50),
     ));
     items.extend([
@@ -169,7 +192,7 @@ pub fn login_manager(a: Area) -> Form {
             GX,
             256 + REMOTE_DY,
             LABEL_W + 60,
-            &tr!("pages-login-end-disconnected-sessions-after"),
+            &tr!("label-login-manager-login_end_after"),
         )
         .belongs_to(LOGIN_END_AFTER),
         combo_of(LOGIN_END_AFTER, COMBO_X + 60, 252 + REMOTE_DY, a.combo(COMBO_W - 60), &END_AFTER),

@@ -185,13 +185,13 @@ pub fn page(a: Area) -> Form {
             Rect::new(X, 222, 191, 160),
             &tr!("backgroundpage-desktop-icons"),
         ),
-        Item::check("documents", GX, 244, &tr!("backgroundpage-documents")),
-        Item::check("computer", GX, 266, &tr!("backgroundpage-computer")),
+        Item::check("documents", GX, 244, &tr!("label-background-documents")),
+        Item::check("computer", GX, 266, &tr!("label-background-computer")),
         Item::check("home", GX, 288, &home_check()),
-        Item::check("desktop_icons", GX, 310, &tr!("backgroundpage-show-the-files-in-desktop")),
-        Item::label_at(EXTENSIONS_LABEL, GX, 334, 167, &tr!("backgroundpage-file-name-extensions")),
+        Item::check("desktop_icons", GX, 310, &tr!("label-background-desktop_icons")),
+        Item::label_at(EXTENSIONS_LABEL, GX, 334, 167, &tr!("label-background-extensions")),
         choice(EXTENSIONS, GX, 350, 167, EXTENSION_CHOICES),
-        Item::label_at("wallpaper_label", RX, 44, 66, &tr!("backgroundpage-background")),
+        Item::label_at("wallpaper_label", RX, 44, 66, &tr!("label-background-wallpaper_mode")),
         choice(MODE, RX + 70, 40, rw(Area::MIN) - 70 - a.under_min(), WALLPAPER_MODES),
         Item::new(
             WALLPAPER,
@@ -201,18 +201,30 @@ pub fn page(a: Area) -> Form {
                 icons: vec![None],
             },
         )
-        .named(tr!("backgroundpage-pictures")),
-        button(BROWSE, right, 196 + dh, &tr!("backgroundpage-browse")),
-        Item::label_at("position_label", RX, 230 + dh, BUTTON_W, &tr!("backgroundpage-position"))
-            .belongs_to(POSITION),
+        .named(tr!("label-background-wallpaper")),
+        button(BROWSE, right, 196 + dh, &tr!("label-background-browse")),
+        Item::label_at(
+            "position_label",
+            RX,
+            230 + dh,
+            BUTTON_W,
+            &tr!("label-background-wallpaper_position"),
+        )
+        .belongs_to(POSITION),
         choice(POSITION, RX, 246 + dh, BUTTON_W, POSITIONS),
-        Item::label_at("color_label", color_x, 230 + dh, color_w, &tr!("backgroundpage-color")),
+        Item::label_at(
+            "color_label",
+            color_x,
+            230 + dh,
+            color_w,
+            &tr!("label-background-background"),
+        ),
         Item::new(
             "background",
             Rect::new(color_x, 246 + dh, color_w, 21),
             Control::Color(ColorButton::new(Color::rgb(0, 0, 0), schemes::PALETTE.to_vec())),
         ),
-        Item::label_at(USE_FOR_LABEL, RX, 276 + dh, 44, &tr!("backgroundpage-use-for"))
+        Item::label_at(USE_FOR_LABEL, RX, 276 + dh, 44, &tr!("label-background-wallpaper_for"))
             .belongs_to(USE_FOR),
         use_for(a),
         Item::group(
@@ -220,22 +232,27 @@ pub fn page(a: Area) -> Form {
             Rect::new(RX, 300 + dh, rw(a), 82),
             &tr!("backgroundpage-desktop-widgets"),
         ),
-        Item::check("widget_clock", RX + 12, 322 + dh, &tr!("backgroundpage-clock")),
-        Item::check("widget_calendar", RX + 12, 344 + dh, &tr!("backgroundpage-calendar")),
-        Item::check("widget_meter", RX + 12, 366 + dh, &tr!("backgroundpage-system-meter")),
+        Item::check("widget_clock", RX + 12, 322 + dh, &tr!("label-background-widget_clock")),
+        Item::check("widget_calendar", RX + 12, 344 + dh, &tr!("label-background-widget_calendar")),
+        Item::check("widget_meter", RX + 12, 366 + dh, &tr!("label-background-widget_meter")),
         Item::label_at(
             "interval_label",
             X,
             SLIDE_Y + 4 + dh,
             130,
-            &tr!("backgroundpage-change-picture-every"),
+            &tr!("label-background-slideshow_interval"),
         )
         .belongs_to(INTERVAL),
         choice(INTERVAL, X + 134, SLIDE_Y + dh, 120, SLIDE_INTERVALS),
-        Item::check("slideshow_shuffle", X + 264, SLIDE_Y + 4 + dh, &tr!("backgroundpage-shuffle")),
-        Item::check(WATER, X, SLIDE_Y + 32 + dh, &tr!("backgroundpage-desktop-water")),
+        Item::check(
+            "slideshow_shuffle",
+            X + 264,
+            SLIDE_Y + 4 + dh,
+            &tr!("label-background-slideshow_shuffle"),
+        ),
+        Item::check(WATER, X, SLIDE_Y + 32 + dh, &tr!("label-background-wallpaper_water")),
         choice(WATER_STYLE, X + 112, SLIDE_Y + 28 + dh, 80, WATER_STYLES)
-            .named(tr!("backgroundpage-water-style")),
+            .named(tr!("label-background-water_style")),
         Item::label_at(
             WATER_NOTE,
             X + 198,
@@ -520,7 +537,7 @@ pub fn slideshow_start(last: &str, wallpaper: &str) -> Option<String> {
 fn home_check() -> String {
     let label = reprisekit::text::escape_mnemonic(&reprisefs::places::home_label());
     match label.strip_suffix("Home") {
-        Some(owner) => tr!("backgroundpage-home-owned", owner = owner),
+        Some(owner) => tr!("label-background-home", owner = owner),
         None => label,
     }
 }

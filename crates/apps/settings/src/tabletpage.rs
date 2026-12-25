@@ -482,7 +482,7 @@ pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form 
         return Form::new(items);
     };
     let names: Vec<&str> = pads.iter().map(|p| p.name.as_str()).collect();
-    items.push(Item::label_at(PAD_LABEL, GX, 66, 40, &tr!("tabletpage-pad")));
+    items.push(Item::label_at(PAD_LABEL, GX, 66, 40, &tr!("label-tablet-tablet_pad")));
     let mut c =
         Item::combo(PAD, GX + 44, 62, a.combo(Area::MIN.gw() - 44), &names, names.len().min(8));
     if let reprisekit::controls::form::Control::Combo(combo) = &mut c.control {
@@ -504,8 +504,8 @@ pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form 
             Row::Step(step) => {
                 let (id, units_id, range, units) = step.spin();
                 let label = match step {
-                    Step::Ring => &tr!("tabletpage-ring-step"),
-                    Step::Strip => &tr!("tabletpage-strip-step"),
+                    Step::Ring => &tr!("label-tablet-tablet_ring_step"),
+                    Step::Strip => &tr!("label-tablet-tablet_strip_step"),
                 };
                 let v = entry.and_then(|e| e.step(step)).unwrap_or(step.default());
                 let mut spin = crate::pages::spin(LABEL_IDS[i], id, x, y, label_w, label, range);

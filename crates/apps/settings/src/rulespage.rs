@@ -42,7 +42,7 @@ pub fn page(a: Area) -> Form {
             Control::Lines(vec![tr!("rulespage-a-window-takes-every-rule-matching")]),
         ),
         Item::new(LIST, list, Control::ListBox { list: ListBox::default(), icons: Vec::new() })
-            .named(tr!("rulespage-window-rules")),
+            .named(tr!("label-window-rules-window_rules")),
         Item::label_at(
             "window_rules_menu_note",
             X,
@@ -52,11 +52,11 @@ pub fn page(a: Area) -> Form {
         ),
     ];
     let buttons = [
-        (ADD, &tr!("rulespage-add")),
-        (EDIT, &tr!("rulespage-edit")),
-        (REMOVE, &tr!("rulespage-remove")),
-        (UP, &tr!("rulespage-move-up")),
-        (DOWN, &tr!("rulespage-move-down")),
+        (ADD, &tr!("label-window-rules-wr_add")),
+        (EDIT, &tr!("label-window-rules-wr_edit")),
+        (REMOVE, &tr!("label-window-rules-wr_remove")),
+        (UP, &tr!("label-window-rules-wr_up")),
+        (DOWN, &tr!("label-window-rules-wr_down")),
     ];
     for (i, (id, text)) in buttons.into_iter().enumerate() {
         let r =
