@@ -360,11 +360,7 @@ fn the_compose_and_caps_lock_drop_downs_edit_the_options_field() {
         _ => panic!("kb_options is an edit"),
     };
     assert_eq!(edit(&s), got.kb_options, "the Options field follows the picks");
-    if let Some(Control::Edit { edit, .. }) =
-        s.pages[p.index()].item_mut("kb_options").map(|i| &mut i.control)
-    {
-        *edit = reprisekit::textedit::TextEdit::new("caps:escape", false);
-    }
+    type_in(&mut s.pages[p.index()], "kb_options", "caps:escape");
     read_one(&s, "kb_options", &mut got);
     follow(&mut s, &got);
     assert_eq!(s.pages[p.index()].combo_selected(KB_COMPOSE), Some(0));

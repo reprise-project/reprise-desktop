@@ -645,11 +645,7 @@ fn a_close_after_a_save_remembers_the_window() {
     a.window_dirty = true;
     a.sheet_event(propsheet::Event::Ok);
     assert!(!settle(&mut a, &mut ctx).quit);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !a.wake().quit {
-        assert!(std::time::Instant::now() < until, "the close waits for the window's place");
-        std::thread::yield_now();
-    }
+    reprisebus::testbus::until("the close waits for the window's place", || a.wake().quit);
     assert!(state.exists(), "the window's place is saved");
 }
 

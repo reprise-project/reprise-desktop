@@ -91,11 +91,7 @@ fn desktop_names_go_in_apart_by_commas_and_come_back_entry_for_entry() {
         ..Settings::default()
     });
     assert_eq!(s.pages[p.index()].edit_text(DESKTOP_NAMES), "Work, , Chat");
-    if let Some(Control::Edit { edit, .. }) =
-        s.pages[p.index()].item_mut(DESKTOP_NAMES).map(|i| &mut i.control)
-    {
-        *edit = reprisekit::textedit::TextEdit::new(" Mail ,,Music, , ".to_string(), false);
-    }
+    type_in(&mut s.pages[p.index()], DESKTOP_NAMES, " Mail ,,Music, , ");
     let mut got = Settings::default();
     read_one(&s, DESKTOP_NAMES, &mut got);
     assert_eq!(got.desktop_names, ["Mail", "", "Music"]);
@@ -107,10 +103,7 @@ fn the_desktop_names_rows_pin_their_pixels_in_every_look() {
     let mut pins = Vec::new();
     for names in [vec!["Work".to_string(), "Chat".into()], Vec::new()] {
         let mut f = virtual_desktops(Area::MIN);
-        if let Some(Control::Edit { edit, .. }) = f.item_mut(DESKTOP_NAMES).map(|i| &mut i.control)
-        {
-            *edit = reprisekit::textedit::TextEdit::new(names.join(", "), false);
-        }
+        type_in(&mut f, DESKTOP_NAMES, &names.join(", "));
         let h = row_pins(&f, row);
         pins.push(h);
     }
@@ -127,11 +120,7 @@ fn the_wheel_on_desktop_row_pins_its_pixels_in_every_look() {
     let mut f = virtual_desktops(Area::MIN);
     let row = Rect::new(50, 212, 328, 17);
     let off = row_pins(&f, row);
-    if let Some(Control::Check { checked, .. }) =
-        f.item_mut("wheel_on_desktop").map(|i| &mut i.control)
-    {
-        *checked = true;
-    }
+    check(&mut f, "wheel_on_desktop", true);
     let on = row_pins(&f, row);
     f.set_enabled("wheel_on_desktop", false);
     let greyed = row_pins(&f, row);
@@ -233,11 +222,7 @@ fn a_side_taskbars_size_box_holds_its_width() {
         lines(&s, p, "taskbar_height_note"),
         ["With 0, the interface decides how wide the taskbar is."]
     );
-    if let Some(Control::UpDown(u)) =
-        s.pages[p.index()].item_mut("taskbar_side_width").map(|i| &mut i.control)
-    {
-        u.set(120);
-    }
+    spin_to(&mut s.pages[p.index()], "taskbar_side_width", 120);
     read_one(&s, "taskbar_side_width", &mut got);
     assert_eq!((got.taskbar_side_width, got.taskbar_height), (120, 40));
     let keys = keys_on(&s, p);
@@ -312,9 +297,7 @@ fn the_hidden_frame_rate_row_pins_its_pixels_in_every_look() {
     let row = Rect::new(20, 404, 358, 34);
     let mut f = window_behavior(Area::MIN);
     let unlimited = row_pins(&f, row);
-    if let Some(Control::UpDown(u)) = f.item_mut("hidden_frame_rate").map(|i| &mut i.control) {
-        u.set(30);
-    }
+    spin_to(&mut f, "hidden_frame_rate", 30);
     let capped = row_pins(&f, row);
     check_rows("hidden_frame_rate_row", &["0", "30"], &[unlimited, capped]);
 }
