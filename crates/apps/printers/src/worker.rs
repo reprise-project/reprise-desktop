@@ -45,7 +45,7 @@ const DROP_WAIT: Duration = Duration::from_secs(60);
 /// How long the backends get to find devices.
 const DISCOVERY_SECS: i32 = 6;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Refresh,
     /// An lpoptions file changed.
@@ -743,7 +743,7 @@ impl State {
     fn hand_default(&self, printer: &str) {
         if let Err(e) = cups::set_default(&self.client, printer) {
             log::warn!("setting {printer} as the default: {e:?}");
-            if let Some(m) = handoff_failed(printer, &e) {
+            if let Some(m) = failed(&Cmd::SetDefault(printer.into()), Some(printer), &e) {
                 self.poster.post(m);
             }
         }
@@ -824,10 +824,6 @@ fn heir<'a>(after: &'a Snapshot, deleted: &str) -> Option<&'a str> {
         [p] if p.name != deleted => Some(&p.name),
         _ => None,
     }
-}
-
-fn handoff_failed(printer: &str, e: &cups::Error) -> Option<Msg> {
-    failed(&Cmd::SetDefault(printer.to_owned()), Some(printer), e)
 }
 
 /// A dismissed password prompt has no box.
@@ -1471,20 +1467,6 @@ mod tests {
             heir(&snap(&["CUPS-PDF"]), "CUPS-PDF"),
             None,
             "a read where the delete has not landed"
-        );
-    }
-
-    #[test]
-    fn a_refused_default_hand_off_gets_set_as_defaults_box_and_a_dismissed_one_none() {
-        assert!(handoff_failed("PDF", &cups::Error::Dismissed).is_none());
-        let Some(Msg::Failed { title, printer, .. }) =
-            handoff_failed("PDF", &cups::Error::NotAuthorized)
-        else {
-            panic!("a refused hand-off is told");
-        };
-        assert_eq!(
-            (title.as_str(), printer.as_deref()),
-            ("Could not set the default printer", Some("PDF"))
         );
     }
 

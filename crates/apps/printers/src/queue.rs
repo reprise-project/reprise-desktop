@@ -85,7 +85,6 @@ pub struct Queue {
     pub printer: String,
     pub icon: Option<std::rc::Rc<Canvas>>,
     pub list: List,
-    ids: Vec<i32>,
     jobs: Vec<Job>,
     bar: Bar,
     acts: [Vec<Option<Outcome>>; 2],
@@ -94,6 +93,8 @@ pub struct Queue {
     status: String,
     is_12h: bool,
     prompts: cups::Prompts,
+    /// The columns are fitted at the next draw.
+    pub refit: bool,
     /// The menu bar's rows waited for its open menu to close ([`Queue::freshen`]).
     stale: bool,
     /// The login name, whose own documents change without a password.
@@ -120,7 +121,6 @@ impl Queue {
                 Column::new(&tr!("queue-column-size"), SIZE_W),
                 Column::new(&tr!("queue-column-submitted"), SUBMITTED_W),
             ]),
-            ids: Vec::new(),
             jobs: Vec::new(),
             bar: Bar::new(Vec::<(&str, _)>::new()),
             acts: [Vec::new(), Vec::new()],
@@ -129,6 +129,7 @@ impl Queue {
             status: String::new(),
             is_12h: reprisefs::locale::is_12h(),
             prompts: cups::Prompts::default(),
+            refit: true,
             stale: false,
             user: login_name(),
         };
@@ -152,13 +153,12 @@ impl Queue {
     pub fn refresh(&mut self, s: &Snapshot) {
         let keep = self.selected_job().map(|j| j.id);
         self.jobs = s.queue_of(&self.printer);
-        self.ids = self.jobs.iter().map(|j| j.id).collect();
         self.list.view.rows = self
             .jobs
             .iter()
             .map(|j| listview::Row { icon: self.icon.clone(), cells: cells(j, self.is_12h) })
             .collect();
-        let at = keep.and_then(|k| self.ids.iter().position(|i| *i == k));
+        let at = keep.and_then(|k| self.jobs.iter().position(|j| j.id == k));
         self.list.view.selection.set_only(at);
         let n = self.jobs.len();
         self.list.view.top = self.list.view.top.min(n.saturating_sub(1));
@@ -531,7 +531,7 @@ mod tests {
     fn rows_are_the_printers_own_documents() {
         let mut q = Queue::new("Laser");
         q.refresh(&snap());
-        assert_eq!(q.ids, [1, 2, 4]);
+        assert_eq!(q.jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [1, 2, 4]);
         assert_eq!(q.list.view.rows[1].cells, ["doc2.pdf", "Paused", "ann", "3", "12 KB", ""]);
         assert_eq!(q.status, "3 documents in queue");
         assert_eq!(q.title(&snap()), "Laser");
@@ -649,7 +649,7 @@ mod tests {
         s.aborted = vec![Job { preserved: true, ..job(3, JobState::Aborted) }];
         let mut q = Queue::new("Laser");
         q.refresh(&s);
-        assert_eq!(q.ids, [1, 2, 3, 4]);
+        assert_eq!(q.jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(q.list.view.rows[2].cells[1], "Error");
         assert_eq!(q.list.view.rows[3].cells[1], "Stopped");
         assert_eq!(q.status, "4 documents in queue");

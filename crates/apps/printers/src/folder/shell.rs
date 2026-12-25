@@ -64,10 +64,10 @@ fn commands(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool, Option<Act>
     for (_, on, act) in actions(p, s, false) {
         let label = match &act {
             Some(Act::Out(Outcome::Open(_))) => tr!("folder-cmd-open"),
-            Some(Act::Out(Outcome::SetDefault(_))) => tr!("folder-cmd-default"),
-            Some(Act::Out(Outcome::Pause(_))) => tr!("folder-cmd-pause"),
-            Some(Act::Out(Outcome::Resume(_))) => tr!("folder-cmd-resume"),
-            Some(Act::Out(Outcome::CancelAll(_))) => tr!("folder-cmd-cancel-all"),
+            Some(Act::Out(Outcome::Do(Cmd::SetDefault(_)))) => tr!("folder-cmd-default"),
+            Some(Act::Out(Outcome::Do(Cmd::Pause(_)))) => tr!("folder-cmd-pause"),
+            Some(Act::Out(Outcome::Do(Cmd::Resume(_)))) => tr!("folder-cmd-resume"),
+            Some(Act::Out(Outcome::Do(Cmd::CancelAll(_)))) => tr!("folder-cmd-cancel-all"),
             Some(Act::Out(Outcome::Sharing(_))) => tr!("folder-cmd-share"),
             _ => continue,
         };

@@ -15,6 +15,7 @@ use reprisekit::textedit::keysym;
 use reprisekit::tr;
 
 use crate::cups::{self, Printer, PrinterState, Snapshot};
+use crate::worker::Cmd;
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::print::cups::{NoTarget, target};
@@ -41,17 +42,14 @@ const MODEL_W: i32 = CLIENT.0 - LIST_X - (NAME_W + DOCS_W + STATUS_W + COMMENT_W
 const TASKS: usize = 0;
 const DETAILS: usize = 1;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     None,
     Redraw,
     Add,
     Refresh,
     Open(String),
-    SetDefault(String),
-    Pause(String),
-    Resume(String),
-    CancelAll(String),
+    Do(Cmd),
     Sharing(String),
     Properties(String),
     /// Scanner `name`'s Properties, by its device name.
@@ -67,7 +65,7 @@ pub enum Outcome {
     NotFound(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Act {
     Out(Outcome),
     Rename,
@@ -99,6 +97,7 @@ pub fn cells(p: &Printer, s: &Snapshot) -> Vec<String> {
 fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<Act>)> {
     let name = &p.name;
     let out = |o: Outcome| Some(Act::Out(o));
+    let send = |cmd: Cmd| out(Outcome::Do(cmd));
     let is_default = s.default.as_deref() == Some(name.as_str());
     let jobs = s.documents_of(name).next().is_some();
     let stopped = p.state == PrinterState::Stopped;
@@ -106,13 +105,13 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
     if menu {
         rows.push((tr!("folder-open"), true, out(Outcome::Open(name.clone()))));
         rows.push((String::new(), false, None));
-        rows.push((tr!("folder-set-default"), !is_default, out(Outcome::SetDefault(name.clone()))));
+        rows.push((tr!("folder-set-default"), !is_default, send(Cmd::SetDefault(name.clone()))));
         rows.push(if stopped {
-            (tr!("folder-resume"), true, out(Outcome::Resume(name.clone())))
+            (tr!("folder-resume"), true, send(Cmd::Resume(name.clone())))
         } else {
-            (tr!("folder-pause"), true, out(Outcome::Pause(name.clone())))
+            (tr!("folder-pause"), true, send(Cmd::Pause(name.clone())))
         });
-        rows.push((tr!("folder-cancel-all"), jobs, out(Outcome::CancelAll(name.clone()))));
+        rows.push((tr!("folder-cancel-all"), jobs, send(Cmd::CancelAll(name.clone()))));
         rows.push((tr!("folder-sharing"), true, out(Outcome::Sharing(name.clone()))));
         rows.push((String::new(), false, None));
         rows.push((tr!("folder-delete"), true, out(Outcome::Delete(name.clone()))));
@@ -123,14 +122,14 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
     }
     rows.push((tr!("folder-task-open"), true, out(Outcome::Open(name.clone()))));
     if !is_default {
-        rows.push((tr!("folder-task-set-default"), true, out(Outcome::SetDefault(name.clone()))));
+        rows.push((tr!("folder-task-set-default"), true, send(Cmd::SetDefault(name.clone()))));
     }
     rows.push(if stopped {
-        (tr!("folder-task-resume"), true, out(Outcome::Resume(name.clone())))
+        (tr!("folder-task-resume"), true, send(Cmd::Resume(name.clone())))
     } else {
-        (tr!("folder-task-pause"), true, out(Outcome::Pause(name.clone())))
+        (tr!("folder-task-pause"), true, send(Cmd::Pause(name.clone())))
     });
-    rows.push((tr!("folder-task-cancel-all"), jobs, out(Outcome::CancelAll(name.clone()))));
+    rows.push((tr!("folder-task-cancel-all"), jobs, send(Cmd::CancelAll(name.clone()))));
     rows.push((tr!("folder-task-share"), true, out(Outcome::Sharing(name.clone()))));
     rows.push((tr!("folder-task-rename"), true, Some(Act::Rename)));
     rows.push((tr!("folder-task-delete"), true, out(Outcome::Delete(name.clone()))));
@@ -141,11 +140,11 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
 fn asks_admin(act: &Option<Act>, prompts: cups::Prompts) -> bool {
     match act {
         Some(Act::Out(
-            Outcome::Add | Outcome::Delete(_) | Outcome::Pause(_) | Outcome::Resume(_),
+            Outcome::Add | Outcome::Delete(_) | Outcome::Do(Cmd::Pause(_) | Cmd::Resume(_)),
         ))
         | Some(Act::Rename) => prompts.any,
-        Some(Act::Out(Outcome::SetDefault(_))) => prompts.set_default,
-        Some(Act::Out(Outcome::CancelAll(_))) => prompts.cancel_all,
+        Some(Act::Out(Outcome::Do(Cmd::SetDefault(_)))) => prompts.set_default,
+        Some(Act::Out(Outcome::Do(Cmd::CancelAll(_)))) => prompts.cancel_all,
         _ => false,
     }
 }
@@ -1084,7 +1083,7 @@ mod tests {
         let r = lay.rows[TASKS][3];
         assert_eq!(
             f.press(one(r.x + 4, r.y + 4), BTN_LEFT, &s, &ctx),
-            Outcome::Resume("Laser".into())
+            Outcome::Do(Cmd::Resume("Laser".into()))
         );
         let r = lay.rows[TASKS][6];
         assert_eq!(f.press(one(r.x + 4, r.y + 4), BTN_LEFT, &s, &ctx), Outcome::Redraw);
@@ -1149,7 +1148,7 @@ mod tests {
         assert!(f.popup.is_some());
         f.key(&key(keysym::DOWN), &s, &ctx);
         f.key(&key(keysym::DOWN), &s, &ctx);
-        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Pause("Inkjet".into()));
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Do(Cmd::Pause("Inkjet".into())));
         assert!(f.popup.is_none());
         let (_, r) = f.layout(&ctx);
         f.press(one(r.x + 40, r.bottom() - 20), BTN_RIGHT, &s, &ctx);
