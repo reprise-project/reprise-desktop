@@ -542,8 +542,7 @@ impl Paint {
                     }
                 }
                 if l.tools.contains(x, y) {
-                    let tb = self.toolbox(1, ctx);
-                    match toolbox::hit(&toolbox::layout(&tb, l.tools), x, y) {
+                    match self.tool_at(&l, x, y, ctx) {
                         Some(Hit::Tool(i)) => {
                             self.keys_in = KeysIn::Tools;
                             self.tool_focus = i;
@@ -670,8 +669,7 @@ impl Paint {
                 }
                 let over = self.bar_at(&l, x, y, ctx);
                 let lit = self.scroll.motion(over);
-                let tb = self.toolbox(1, ctx);
-                let hot = match toolbox::hit(&toolbox::layout(&tb, l.tools), x, y) {
+                let hot = match self.tool_at(&l, x, y, ctx) {
                     Some(Hit::Tool(i)) => Some(i),
                     _ => None,
                 };

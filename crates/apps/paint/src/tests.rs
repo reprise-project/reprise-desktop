@@ -92,7 +92,7 @@ fn set_edit(f: &mut Form, id: &str, s: &str) {
 
 fn tool_point(p: &Paint, ctx: &Ctx, tool: Tool) -> (i32, i32) {
     let l = p.lay(ctx);
-    let tb = p.toolbox(1, ctx);
+    let tb = p.toolbox(None, ctx);
     let i = doc::TOOLS.iter().position(|&t| t == tool).unwrap();
     let r = toolbox::layout(&tb, l.tools).tools[i];
     (r.x + r.width / 2, r.y + r.height / 2)
@@ -168,13 +168,13 @@ fn a_press_on_the_tool_box_picks_the_tool_and_its_option() {
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Line);
     let l = p.lay(&ctx);
-    let tb = p.toolbox(1, &ctx);
+    let tb = p.toolbox(None, &ctx);
     let lay = toolbox::layout(&tb, l.tools);
     let r = lay.options[3];
     assert_eq!(toolbox::hit(&lay, r.x + 1, r.y + 1), Some(Hit::Option(3)));
     p.event(MAIN, press(r.x + 1, r.y + 1, BTN_LEFT), &mut ctx);
     assert_eq!(p.doc.opts.width, view::WIDTHS[3]);
-    assert_eq!(p.toolbox(1, &ctx).option, Some(3));
+    assert_eq!(p.toolbox(None, &ctx).option, Some(3));
 }
 
 #[test]
@@ -283,6 +283,29 @@ fn a_click_on_a_swatch_or_a_tool_takes_the_keyboard_there() {
 }
 
 #[test]
+fn a_motion_keeps_the_tool_pictures_drawn_and_lights_a_tool_only_over_the_tool_box() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let (w, h) = ctx.size;
+    p.draw(MAIN, &mut Canvas::with_scale(w as u32, h as u32, 2), &ctx);
+    let l = p.lay(&ctx);
+    let brush = tool_point(&p, &ctx, Tool::Brush);
+    for (x, y) in [at(&p, &l, 5, 5), brush] {
+        p.event(MAIN, motion(x, y), &mut ctx);
+    }
+    assert_eq!(p.tool_hot, Some(Tool::Brush as usize));
+    let kept = p.glyphs.0.borrow().as_ref().map(|(s, _)| *s);
+    assert_eq!(kept, Some(2), "the next frame at scale 2 draws no tool again");
+
+    let mut ctx = glass_ctx(view::INITIAL_SIZE);
+    let mut p = Paint::new(None);
+    p.event(MAIN, Event::Focus(true), &mut ctx);
+    let view = p.lay(&ctx).view;
+    p.event(MAIN, motion(view.x + 5, view.y + 10), &mut ctx);
+    assert_eq!(p.tool_hot, None, "a look with the ribbon has no tool box");
+}
+
+#[test]
 fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
@@ -292,7 +315,7 @@ fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
         c
     };
     let l = p.lay(&ctx);
-    let tools = toolbox::layout(&p.toolbox(1, &ctx), l.tools);
+    let tools = toolbox::layout(&p.toolbox(None, &ctx), l.tools);
     let wells = palette::layout(&p.palette(&ctx), l.colors);
     let cells = |c: &Canvas, r: Rect| -> Vec<u32> {
         (r.y..r.bottom())
@@ -438,12 +461,12 @@ fn a_zoom_picked_in_the_magnifiers_box_applies_at_once_about_the_middle() {
         p.to_picture(&l, l.view.x + l.view.width / 2, l.view.y + l.view.height / 2)
     };
     let option = |p: &mut Paint, ctx: &mut Ctx, i: usize| {
-        let lay = toolbox::layout(&p.toolbox(1, ctx), p.lay(ctx).tools);
+        let lay = toolbox::layout(&p.toolbox(None, ctx), p.lay(ctx).tools);
         let r = lay.options[i];
         p.event(MAIN, press(r.x + 1, r.y + 1, BTN_LEFT), ctx);
     };
     option(&mut p, &mut ctx, 1);
-    assert_eq!((p.zoom, p.toolbox(1, &ctx).option), (Zoom::times(2), Some(1)));
+    assert_eq!((p.zoom, p.toolbox(None, &ctx).option), (Zoom::times(2), Some(1)));
     let (x, y) = middle(&p, &ctx);
     assert!((x - 300).abs() <= 1 && (y - 200).abs() <= 1, "{x},{y} stays in the middle");
     option(&mut p, &mut ctx, 0);
@@ -3441,7 +3464,7 @@ fn the_magnifiers_zoom_labels_keep_the_100_percent_font_until_the_box_doubles() 
             }
             let mut p = Paint::new(None);
             pick(&mut p, &mut ctx, Tool::Magnifier);
-            let r = toolbox::layout(&p.toolbox(1, &ctx), p.lay(&ctx).tools).well;
+            let r = toolbox::layout(&p.toolbox(None, &ctx), p.lay(&ctx).tools).well;
             let mut c = Canvas::with_scale(560, 800, s);
             ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
             if std::env::var_os("REPRISE_PAINT_PREVIEW").is_some() {
@@ -3482,7 +3505,7 @@ fn the_tool_buttons_and_swatches_grow_with_the_text_by_whole_steps() {
         assert_eq!(side(Role::Button, &fill), (tool, tool), "a tool at {pct}%");
         assert_eq!(side(Role::Button, "Red"), (swatch, swatch), "a swatch at {pct}%");
         let l = p.lay(&ctx);
-        let tb = p.toolbox(1, &ctx);
+        let tb = p.toolbox(None, &ctx);
         let lay = toolbox::layout(&tb, l.tools);
         assert!(
             lay.tools.iter().all(|r| l.tools.intersect(r) == *r),
@@ -3499,7 +3522,7 @@ fn a_window_too_short_for_the_grown_tool_box_keeps_it_at_its_100_percent_size() 
     ctx.size = (960, 540);
     let p = Paint::new(None);
     let l = p.lay(&ctx);
-    let tb = p.toolbox(1, &ctx);
+    let tb = p.toolbox(None, &ctx);
     assert_eq!(tb.unit, 1);
     let lay = toolbox::layout(&tb, l.tools);
     assert_eq!((lay.tools[0].width, lay.tools[0].height), (25, 25));

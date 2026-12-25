@@ -167,7 +167,7 @@ impl Paint {
         if !which(&options_of(self.tool)) {
             return Vec::new();
         }
-        let (choices, picked, _) = self.choices(1, ctx);
+        let (choices, picked, _) = self.choices(None, ctx);
         (choices.into_iter().enumerate())
             .map(|(i, c)| {
                 MenuItem::entry(c.name).radio(true).checked(picked == Some(i)).keyless(true)
