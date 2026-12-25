@@ -1811,9 +1811,7 @@ fn an_x11_window_drawing_its_own_shadow_dropped_above_the_work_area_shows_its_fr
     let text = "[window_snapping]\nenabled = false\n";
     let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
     let out = h.output("TEST-1", 1024, 768);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11_csd(&x, "test.app", (452, 352), [26, 26, 23, 29]);
     h.state.move_to(t, 300, 300);
     h.pointer_to(500.0, 400.0);
@@ -1836,9 +1834,7 @@ fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title
     let text = "[window_snapping]\nenabled = false\n";
     let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
     h.output("TEST-1", 1024, 768);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11_csd(&x, "test.app", (452, 352), [26, 26, 23, 29]);
     h.state.set_maximized(t, true);
     let top = h.state.win(t).expect("window").frame_rect().y;

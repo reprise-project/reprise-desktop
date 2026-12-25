@@ -872,9 +872,7 @@ mod tests {
     #[test]
     fn an_x11_launcher_opens_under_a_prompt() {
         let mut h = desk();
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let (_a, one) = prompt(&mut h, POLKIT);
         let launcher = h.map_x11_override(&x, 300, 20, None);
         h.state.win_mut(launcher).unwrap().x11_pid = Some(OTHER_APP);

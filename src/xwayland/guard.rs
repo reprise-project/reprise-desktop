@@ -322,9 +322,7 @@ mod tests {
     fn the_waits_of_a_turn_end_with_it() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(_x) = h.connect_x11() else {
-            return;
-        };
+        let _x = h.connect_x11();
         let guard = h.state.xwayland.guard.clone().expect("the guard");
         guard.begin();
         guard.end();

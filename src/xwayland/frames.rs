@@ -120,9 +120,7 @@ mod tests {
     fn an_x11_window_reads_its_frame_extents_and_the_root_the_work_area() {
         let mut h = Harness::new();
         let out = h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.frame", 200, 150);
         let win = h.state.win(w).expect("window");
         let id = win.x11().expect("an X11 window").window_id();
@@ -150,9 +148,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let root = x.root();
         let primary = |c: &RustConnection| {
             c.randr_query_version(1, 3).unwrap().reply().unwrap();
@@ -176,9 +172,7 @@ mod tests {
         use crate::config::Config;
         let mut h = Harness::new();
         let first = h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.frame", 200, 150);
         let id = h.state.win(w).and_then(|w| w.x11()).unwrap().window_id();
         let told = |h: &mut Harness| {

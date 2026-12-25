@@ -194,9 +194,7 @@ fn a_program_reopens_where_and_at_the_size_its_last_window_closed() {
 #[test]
 fn an_x11_window_drawing_its_own_shadow_is_kept_at_the_frame_it_shows_and_reopens_around_it() {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let set = h.state.output_set();
     let shadow = [26, 26, 23, 29];
     let t = h.map_x11_csd(&x, APP, (852, 699), shadow);
@@ -216,9 +214,7 @@ fn an_x11_window_drawing_its_own_shadow_is_kept_at_the_frame_it_shows_and_reopen
 fn an_x11_window_drawing_its_own_shadow_reopens_with_its_frame_at_the_work_areas_corner_and_height()
 {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let out = h.state.scene.outputs()[0].clone();
     let area = h.state.usable_area(Some(&out));
     let kept = Remembered {
@@ -250,9 +246,7 @@ fn an_x11_window_drawing_its_own_shadow_reopens_with_its_frame_at_the_work_areas
 #[test]
 fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_showed() {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
     h.state.move_to(t, 400, 300);
     h.state.set_maximized(t, true);
@@ -278,9 +272,7 @@ fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_s
 #[test]
 fn an_x11_window_restored_before_its_shadow_is_known_grows_around_the_frame_it_restored_to() {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
     h.state.move_to(t, 400, 300);
     h.state.set_maximized(t, true);
@@ -301,9 +293,7 @@ fn an_x11_window_restored_before_its_shadow_is_known_grows_around_the_frame_it_r
 fn an_x11_window_whose_shadow_comes_before_it_draws_its_restored_size_grows_the_size_it_was_asked()
 {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
     h.state.move_to(t, 400, 300);
     h.state.set_maximized(t, true);
@@ -331,9 +321,7 @@ fn an_x11_window_whose_shadow_comes_before_it_draws_its_restored_size_grows_the_
 #[test]
 fn an_x11_window_snapped_after_its_restore_keeps_its_zone_when_its_shadow_comes() {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
     h.state.move_to(t, 400, 300);
     h.state.set_maximized(t, true);
@@ -354,9 +342,7 @@ fn an_x11_window_snapped_after_its_restore_keeps_its_zone_when_its_shadow_comes(
 #[test]
 fn an_x11_window_switching_to_its_own_frame_keeps_the_shadow_it_set_before() {
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let shadow = [26, 26, 23, 29];
     let t = h.map_x11_set(&x, APP, (852, 699), ("_GTK_FRAME_EXTENTS", &shadow));
     h.set_x11_property(&x, t, "_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]);
@@ -530,9 +516,7 @@ fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept
 fn an_x11_window_shown_again_with_its_dragged_size_as_the_user_size_keeps_the_first_one() {
     use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
     let mut h = one_screen();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let set = h.state.output_set();
     let user = |w, hh| {
         let mut hints = WmSizeHints::new();

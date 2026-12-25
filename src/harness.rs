@@ -193,10 +193,6 @@ const CHILD: &str = "REPRISE_TEST_CHILD";
 /// [`StoppedMount`] test fails there instead of skipping.
 const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
 
-/// Set (to anything but 0) where Xwayland is installed: an X11 test fails there instead of
-/// skipping.
-const REQUIRE_XWAYLAND: &str = "REPRISE_TEST_XWAYLAND";
-
 /// A child's exit status when it found no FUSE mount (automake's "skipped").
 const SKIPPED: i32 = 77;
 
@@ -206,11 +202,11 @@ fn stand_for(d: &mut ClientState, pid: i32) {
     d.sandbox.pidfd = crate::hang::process_pidfd(pid).ok();
 }
 
-/// Reports that test `name` could not run here: fails it where variable `require` is set.
-fn skipped(name: &str, why: &str, require: &str) {
+/// Reports that test `name` could not run here: fails it where [`REQUIRE_MOUNTS`] is set.
+fn skipped(name: &str, why: &str) {
     use std::io::Write;
-    let required = std::env::var_os(require).is_some_and(|v| v != "0");
-    assert!(!required, "{name}: {why}, and {require} is set");
+    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
+    assert!(!required, "{name}: {why}, and {REQUIRE_MOUNTS} is set");
     // Written past libtest's capture, so a passing run's log shows it.
     let _ = writeln!(std::io::stderr(), "{name} skipped: {why}");
 }
@@ -229,7 +225,7 @@ pub fn in_child_with_mounts(name: &str) -> bool {
     if std::env::var_os(CHILD).is_none() {
         let probe = std::process::Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
         if !probe.is_ok_and(|s| s.success()) {
-            skipped(name, "no user and mount namespace here", REQUIRE_MOUNTS);
+            skipped(name, "no user and mount namespace here");
             return false;
         }
     }
@@ -270,7 +266,7 @@ fn rerun(name: &str, wrap: &[&str]) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     if status.code() == Some(SKIPPED) {
-        skipped(name, "no FUSE mount here", REQUIRE_MOUNTS);
+        skipped(name, "no FUSE mount here");
         return false;
     }
     let printed = std::fs::read_to_string(&out).unwrap_or_default();

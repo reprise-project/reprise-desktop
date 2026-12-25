@@ -2728,9 +2728,7 @@ pub(crate) mod tests {
     #[test]
     fn an_x11_window_shown_again_at_once_takes_the_keyboard_back_without_input() {
         let mut h = desk();
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let mut b = h.connect_as(i32::MAX - 960);
         let other = h.map_toplevel(&mut b, "test.other", 300, 200);
         let game = h.map_x11(&x, "test.game", 300, 200);
@@ -2744,9 +2742,7 @@ pub(crate) mod tests {
     #[test]
     fn an_x11_main_window_transient_for_the_root_shown_again_at_once_takes_the_keyboard_back() {
         let mut h = desk();
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let mut b = h.connect_as(i32::MAX - 967);
         let other = h.map_toplevel(&mut b, "test.other", 300, 200);
         let game = h.map_x11_for_root(&x, "test.game", 300, 200);

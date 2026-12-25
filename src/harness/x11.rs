@@ -1,6 +1,5 @@
 //! X11 programs for tests: the harness starts a real Xwayland as a session's first X11 program
-//! does, and an [`X11Client`] opens windows on it. A test without Xwayland installed skips, or
-//! fails under [`REQUIRE_XWAYLAND`].
+//! does, and an [`X11Client`] opens windows on it.
 
 use std::os::fd::{AsRawFd, OwnedFd};
 
@@ -14,7 +13,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
-use super::{Harness, REQUIRE_XWAYLAND, skipped};
+use super::Harness;
 use crate::window::{Kind, Window, WindowId};
 
 /// An X client on the harness's display. Its requests need no reply, so none waits on the loop.
@@ -125,14 +124,13 @@ impl X11Client {
 }
 
 impl Harness {
-    /// An X client on a display of the harness's own, Xwayland started for it; None where no
-    /// Xwayland is installed.
-    pub fn connect_x11(&mut self) -> Option<X11Client> {
+    /// An X client on a display of the harness's own, Xwayland started for it.
+    pub fn connect_x11(&mut self) -> X11Client {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        if !std::env::split_paths(&path).any(|d| d.join("Xwayland").is_file()) {
-            skipped("an X11 test", "no Xwayland", REQUIRE_XWAYLAND);
-            return None;
-        }
+        assert!(
+            std::env::split_paths(&path).any(|d| d.join("Xwayland").is_file()),
+            "the X11 tests need Xwayland, see docs/install.md"
+        );
         make_socket_dir();
         let end = std::time::Instant::now() + super::CEILING;
         let conn = loop {
@@ -169,7 +167,7 @@ impl Harness {
         let server = self.state.xwayland.server().expect("Xwayland's pidfd");
         // A message sent to the root window before the helper listens is lost.
         self.until("the helper listens", |s| s.xwayland.listening);
-        Some(X11Client { conn, root, server })
+        X11Client { conn, root, server }
     }
 
     /// A `w`x`h` window of class `class` from `x`, mapped with its first buffer. The server

@@ -1587,9 +1587,7 @@ mod tests {
     fn an_x11_menu_opens_over_the_fullscreen_window_of_its_program() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let show = h.map_x11(&x, "show", 400, 300);
         h.state.set_fullscreen(show, true);
         let menu = h.map_x11_override(&x, 120, 80, Some("_NET_WM_WINDOW_TYPE_POPUP_MENU"));
@@ -1822,15 +1820,15 @@ mod tests {
     /// keyboard.
     fn beside_x11(
         x11_heir: bool,
-    ) -> Option<(
+    ) -> (
         crate::harness::Harness,
         crate::harness::x11::X11Client,
         crate::harness::TestClient,
         WindowId,
-    )> {
+    ) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11()?;
+        let x = h.connect_x11();
         let mut term = h.connect_as(TERMINAL);
         let mut heir = h.map_toplevel(&mut term, "foot", 400, 300).id;
         if x11_heir {
@@ -1838,15 +1836,13 @@ mod tests {
             h.state.win_mut(heir).expect("the editor").x11_pid = Some(OTHER);
             h.state.focus_window(heir);
         }
-        Some((h, x, term, heir))
+        (h, x, term, heir)
     }
 
     #[test]
     fn the_next_window_of_an_x11_program_takes_the_place_of_its_closed_one() {
         for x11_heir in [false, true] {
-            let Some((mut h, x, _term, heir)) = beside_x11(x11_heir) else {
-                return;
-            };
+            let (mut h, x, _term, heir) = beside_x11(x11_heir);
             click_x11_box_away(&mut h, &x, heir, None);
             let next = h.map_x11(&x, "setup.exe", 500, 360);
             assert_eq!(h.state.focused, Some(next), "over an X11 one: {x11_heir}");
@@ -1858,9 +1854,7 @@ mod tests {
 
     #[test]
     fn a_closed_override_redirect_window_hands_the_keyboard_to_no_next_one() {
-        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, heir) = beside_x11(false);
         let splash = h.map_x11_override(&x, 200, 100, None);
         h.state.focus_window(splash);
         h.hide_x11(&x, splash);
@@ -1882,9 +1876,7 @@ mod tests {
 
     #[test]
     fn an_override_redirect_window_leaves_the_keyboard_with_its_programs_window() {
-        let Some((mut h, x, _term, _)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, _) = beside_x11(false);
         let own = h.map_x11(&x, "editor", 400, 300);
         h.state.focus_window(own);
         for kind in [None, Some("_NET_WM_WINDOW_TYPE_DIALOG")] {
@@ -1898,9 +1890,7 @@ mod tests {
     #[test]
     fn another_programs_override_redirect_window_takes_the_keyboard_only_at_a_press() {
         for x11_heir in [false, true] {
-            let Some((mut h, x, _term, heir)) = beside_x11(x11_heir) else {
-                return;
-            };
+            let (mut h, x, _term, heir) = beside_x11(x11_heir);
             let deaf = h.map_x11_override_deaf(&x, 120, 80);
             assert_eq!(h.state.focused, Some(heir), "over an X11 one: {x11_heir}");
             assert_eq!(press_popup(&mut h, deaf), Some(heir), "it refuses input");
@@ -1927,9 +1917,7 @@ mod tests {
 
     #[test]
     fn a_launcher_reprise_started_takes_the_keyboard_and_leaves_the_launch() {
-        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, heir) = beside_x11(false);
         let launcher = h.map_x11_override(&x, 300, 20, None);
         assert_eq!(h.state.focused, Some(heir));
         h.state.win_mut(launcher).expect("the launcher").x11_pid = Some(LAUNCHED);
@@ -1949,9 +1937,7 @@ mod tests {
     fn a_launcher_run_from_the_terminal_in_front_takes_the_keyboard() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         // The X11 windows are this test process's.
         let shell = i32::try_from(std::process::id()).expect("a pid");
         let mut term = h.connect_as(shell);
@@ -1981,9 +1967,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_shown_unfocused_opens_over_its_programs_window_without_the_keyboard() {
-        let Some((mut h, x, _term, _)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, _) = beside_x11(false);
         let editor = h.map_x11(&x, "editor", 400, 300);
         h.state.focus_window(editor);
         let owner = h.x11_id(editor);
@@ -2005,9 +1989,7 @@ mod tests {
         use x11rb::connection::Connection;
         use x11rb::protocol::xproto::PropMode;
         use x11rb::wrapper::ConnectionExt as _;
-        let Some((mut h, x, _term, _)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, _) = beside_x11(false);
         let editor = h.map_x11(&x, "editor", 400, 300);
         h.state.focus_window(editor);
         let list = h.map_x11(&x, "list", 120, 80);
@@ -2035,9 +2017,7 @@ mod tests {
     fn a_programs_only_window_shown_unfocused_has_the_keyboard_once_nothing_else_does() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let only = h.map_x11_set(&x, "player", (300, 200), UNFOCUSED);
         assert_eq!(h.state.focused, Some(only), "no window is in front");
         h.hide_x11(&x, only);
@@ -2058,9 +2038,7 @@ mod tests {
     fn a_window_reprise_started_and_shown_unfocused_opens_on_top_and_leaves_the_launch() {
         // A pid no other test grants: the recorded launches are shared.
         const SPLASH: i32 = i32::MAX - 705;
-        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, heir) = beside_x11(false);
         let splash = h.map_x11_set(&x, "splash", (120, 80), UNFOCUSED);
         h.state.win_mut(splash).expect("the splash").x11_pid = Some(SPLASH);
         assert_eq!(h.state.opens_unfocused(splash, false, false), Some(false));
@@ -2082,9 +2060,7 @@ mod tests {
     fn a_token_used_up_by_a_window_shown_unfocused_counts_for_its_programs_next_one() {
         // A pid no other test grants: the recorded launches are shared.
         const VIEWER: i32 = i32::MAX - 707;
-        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, heir) = beside_x11(false);
         let splash = h.map_x11_set(&x, "splash", (120, 80), UNFOCUSED);
         let main = h.map_x11(&x, "viewer", 300, 200);
         for w in [splash, main] {
@@ -2100,9 +2076,7 @@ mod tests {
     #[test]
     fn a_window_shown_unfocused_as_its_programs_one_closes_opens_on_top_and_leaves_the_handover() {
         for asked_to_close in [false, true] {
-            let Some((mut h, x, term, heir)) = beside_x11(false) else {
-                return;
-            };
+            let (mut h, x, term, heir) = beside_x11(false);
             if asked_to_close {
                 let tool = h.map_x11(&x, "setup.exe", 200, 100);
                 h.state.note_close_asked(tool);
@@ -2126,9 +2100,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_shown_unfocused_under_a_fullscreen_one_asks_for_attention() {
-        let Some((mut h, x, _term, _)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, _) = beside_x11(false);
         let show = h.map_x11(&x, "show", 400, 300);
         h.state.focus_window(show);
         h.state.set_fullscreen(show, true);
@@ -2174,20 +2146,18 @@ mod tests {
     /// A desk with an X11 program's window in front and one it shows unfocused, which never had
     /// the keyboard. The terminal is another program's.
     fn shown_unfocused()
-    -> Option<(crate::harness::Harness, X11Client, crate::harness::TestClient, [WindowId; 3])> {
-        let (mut h, x, term, terminal) = beside_x11(false)?;
+    -> (crate::harness::Harness, X11Client, crate::harness::TestClient, [WindowId; 3]) {
+        let (mut h, x, term, terminal) = beside_x11(false);
         let editor = h.map_x11(&x, "editor", 400, 300);
         h.state.focus_window(editor);
         let dialog = h.map_x11_set(&x, "editor", (120, 80), UNFOCUSED);
         assert_eq!(h.state.focused, Some(editor));
-        Some((h, x, term, [terminal, editor, dialog]))
+        (h, x, term, [terminal, editor, dialog])
     }
 
     #[test]
     fn an_x11_window_shown_unfocused_that_asks_to_be_active_takes_the_keyboard_from_its_program() {
-        let Some((mut h, x, _term, [_, editor, dialog])) = shown_unfocused() else {
-            return;
-        };
+        let (mut h, x, _term, [_, editor, dialog]) = shown_unfocused();
         let xid = h.x11_id(dialog);
         ask_active(&mut h, &x, xid);
         assert_eq!(h.state.focused, Some(dialog));
@@ -2201,9 +2171,7 @@ mod tests {
 
     #[test]
     fn an_ask_to_be_active_counts_once_as_it_arrives() {
-        let Some((mut h, x, _term, [terminal, editor, dialog])) = shown_unfocused() else {
-            return;
-        };
+        let (mut h, x, _term, [terminal, editor, dialog]) = shown_unfocused();
         let xid = h.x11_id(dialog);
         h.state.focus_window(terminal);
         ask_active(&mut h, &x, xid);
@@ -2215,9 +2183,7 @@ mod tests {
 
     #[test]
     fn an_ask_to_be_active_for_a_window_that_had_the_keyboard_is_ignored() {
-        let Some((mut h, x, _term, [_, editor, dialog])) = shown_unfocused() else {
-            return;
-        };
+        let (mut h, x, _term, [_, editor, dialog]) = shown_unfocused();
         click_middle(&mut h, dialog);
         h.state.focus_window(editor);
         let xid = h.x11_id(dialog);
@@ -2230,9 +2196,7 @@ mod tests {
         // A pid no other test grants: the recorded launches are shared.
         const STARTED: i32 = i32::MAX - 708;
         for locked in [true, false] {
-            let Some((mut h, x, _term, [_, editor, dialog])) = shown_unfocused() else {
-                return;
-            };
+            let (mut h, x, _term, [_, editor, dialog]) = shown_unfocused();
             let xid = h.x11_id(dialog);
             match locked {
                 true => crate::lockview::lock(&mut h.state),
@@ -2258,9 +2222,7 @@ mod tests {
     fn an_ask_to_be_active_under_a_prompt_gets_the_keyboard_once_that_closes() {
         // A pid no other test grants: the recorded launches are shared.
         const STARTED: i32 = i32::MAX - 709;
-        let Some((mut h, x, _term, [_, _, dialog])) = shown_unfocused() else {
-            return;
-        };
+        let (mut h, x, _term, [_, _, dialog]) = shown_unfocused();
         let mut asker = h.connect_as(mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut asker, "reprise.polkit", 300, 200);
         assert_eq!(h.state.focused, Some(prompt.id));
@@ -2276,9 +2238,7 @@ mod tests {
 
     #[test]
     fn an_ask_to_be_active_for_a_window_not_shown_unfocused_is_ignored() {
-        let Some((mut h, x, _term, terminal)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, terminal) = beside_x11(false);
         let behind = h.map_x11(&x, "editor", 200, 100);
         assert_eq!(h.state.focused, Some(terminal));
         let editor = h.map_x11(&x, "editor", 400, 300);
@@ -2292,9 +2252,7 @@ mod tests {
     fn an_override_redirect_window_mapping_under_the_lock_has_no_keyboard_after_it() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         crate::lockview::lock(&mut h.state);
         h.dispatch();
         h.map_x11_override(&x, 120, 80, None);
@@ -2325,9 +2283,7 @@ mod tests {
 
     #[test]
     fn the_x_focus_goes_back_when_another_program_moves_it() {
-        let Some((mut h, x, _term, editor)) = beside_x11(true) else {
-            return;
-        };
+        let (mut h, x, _term, editor) = beside_x11(true);
         let editor_xid = h.x11_id(editor);
         let thief = h.map_x11(&x, "thief", 200, 100);
         assert_eq!(h.state.focused, Some(editor), "it opens behind");
@@ -2354,9 +2310,7 @@ mod tests {
         use x11rb::connection::Connection;
         use x11rb::protocol::{Event, xproto};
         const FOR: std::time::Duration = std::time::Duration::from_millis(500);
-        let Some((mut h, x, _term, _)) = beside_x11(true) else {
-            return;
-        };
+        let (mut h, x, _term, _) = beside_x11(true);
         let thief = h.map_x11(&x, "thief", 200, 100);
         let thief = h.x11_id(thief);
         let lost = x_once(&mut h, &x, |c| {
@@ -2394,9 +2348,7 @@ mod tests {
 
     #[test]
     fn a_window_that_only_asks_for_the_x_focus_loses_it_to_no_other_program() {
-        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, heir) = beside_x11(false);
         let asker = map_asker(&mut h, &x);
         let asker_xid = h.x11_id(asker);
         let thief = h.map_x11(&x, "thief", 200, 100);
@@ -2420,9 +2372,7 @@ mod tests {
     fn a_window_that_loses_the_x_focus_soon_after_taking_it_is_asked_again() {
         use x11rb::connection::Connection;
         use x11rb::protocol::Event;
-        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, heir) = beside_x11(false);
         let asker = map_asker(&mut h, &x);
         let asker_xid = h.x11_id(asker);
         h.state.focus_window(heir);
@@ -2445,9 +2395,7 @@ mod tests {
 
     #[test]
     fn a_focused_x11_window_that_goes_is_no_longer_the_active_one() {
-        let Some((mut h, x, _term, editor)) = beside_x11(true) else {
-            return;
-        };
+        let (mut h, x, _term, editor) = beside_x11(true);
         let editor_xid = h.x11_id(editor);
         let root = x.root();
         let active = move |c: &x11rb::rust_connection::RustConnection| {
@@ -2466,9 +2414,7 @@ mod tests {
     #[test]
     fn a_program_moves_the_x_focus_among_its_own_windows() {
         use x11rb::connection::Connection;
-        let Some((mut h, x, _term, _)) = beside_x11(false) else {
-            return;
-        };
+        let (mut h, x, _term, _) = beside_x11(false);
         let main = h.map_x11(&x, "editor", 400, 300);
         let tools = h.map_x11(&x, "tools", 200, 100);
         let popup = h.map_x11_override(&x, 120, 80, None);
@@ -2531,9 +2477,7 @@ mod tests {
             }),
         ];
         for x11_heir in [false, true] {
-            let Some((mut h, x, _term, heir)) = beside_x11(x11_heir) else {
-                return;
-            };
+            let (mut h, x, _term, heir) = beside_x11(x11_heir);
             for (why, pid, between) in cases {
                 click_x11_box_away(&mut h, &x, heir, pid);
                 between(&mut h, heir);

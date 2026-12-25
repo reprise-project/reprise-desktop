@@ -267,9 +267,7 @@ fn an_x11_window_resizing_at_the_change_is_placed_once_its_size_lands() {
 fn resizing_at_the_change_is_placed_once_its_size_lands(x11: bool) {
     let (mut h, mut c) = glass_two();
     let (t, client) = if x11 {
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let t = h.map_x11(&x, "test.app", 400, 300);
         h.state.move_to(t, 2600, 300);
         h.x11_settle(t);

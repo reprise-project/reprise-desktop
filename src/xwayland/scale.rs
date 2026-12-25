@@ -431,9 +431,7 @@ mod tests {
     #[test]
     fn at_scale_2_an_x11_window_takes_twice_its_layout_rect_in_x_pixels() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.sharp", 400, 300);
         h.x11_settle(w);
         let win = h.state.win(w).unwrap();
@@ -489,9 +487,7 @@ mod tests {
     #[test]
     fn at_scale_2_an_x11_grab_confines_the_pointer_to_the_windows_layout_rect() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.confined", 400, 300);
         h.x11_settle(w);
         let id = xid(&h, w);
@@ -545,9 +541,7 @@ mod tests {
     #[test]
     fn at_scale_2_an_x11_pointer_lock_releases_at_its_hint_in_layout_pixels() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let (main, (cx, cy)) = x11_lock(&mut h, &x);
         assert_eq!(
             lock_hint(&h.state, &main),
@@ -579,9 +573,7 @@ mod tests {
     #[test]
     fn an_x11_pointer_lock_released_by_the_overview_puts_the_pointer_at_its_hint() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let (main, (cx, cy)) = x11_lock(&mut h, &x);
         assert_eq!(lock_hint(&h.state, &main), Some(Point::from((150.0, 50.0))));
 
@@ -599,9 +591,7 @@ mod tests {
     #[test]
     fn an_x11_pointer_lock_released_after_its_window_moved_puts_the_pointer_at_its_hint() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let (main, old) = x11_lock(&mut h, &x);
         let w = h.state.window_for_surface(&main).unwrap();
         h.state.move_to(w, 300, 200);
@@ -623,9 +613,7 @@ mod tests {
     #[test]
     fn at_scale_2_an_x11_window_past_16384_layout_pixels_stays_at_xs_last_position() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.far", 400, 300);
         h.x11_settle(w);
         h.state.move_to(w, 20_000, 100);
@@ -643,9 +631,7 @@ mod tests {
     #[test]
     fn at_scale_2_an_x11_menu_shows_at_half_its_x_position() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
         let win = h.state.win(menu).unwrap();
         assert!(win.override_redirect);
@@ -707,9 +693,7 @@ mod tests {
     #[test]
     fn an_output_scale_change_keeps_an_x11_windows_x_size() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.rescaled", 400, 300);
         h.x11_settle(w);
         let out = h.state.scene.outputs()[0].clone();
@@ -730,9 +714,7 @@ mod tests {
     #[test]
     fn a_program_that_follows_xsettings_keeps_its_layout_size_when_native_scale_turns_on() {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.follows", 400, 300);
         h.x11_settle(w);
         h.state.config.xwayland_native_scale = true;
@@ -751,9 +733,7 @@ mod tests {
     fn a_program_that_follows_xsettings_keeps_its_layout_rect_when_native_scale_turns_off() {
         for sends_origin in [None, Some((10, 10))] {
             let mut h = at_scale_2(true);
-            let Some(x) = h.connect_x11() else {
-                return;
-            };
+            let x = h.connect_x11();
             let w = h.map_x11(&x, "test.follows", 400, 300);
             h.x11_settle(w);
             // Twice its layout size would pass the output's right and bottom edges here.
@@ -788,9 +768,7 @@ mod tests {
     #[test]
     fn a_window_keeping_its_x_size_grows_no_larger_than_the_outputs() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.ignores", 1800, 1400);
         h.x11_settle(w);
         let (cw, ch) = h.state.win(w).unwrap().client_size();
@@ -992,9 +970,7 @@ mod tests {
     #[test]
     fn a_wide_and_a_snapped_window_keep_their_layout_size_while_native_scale_turns_on_and_off() {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.follows", 600, 400);
         h.x11_settle(w);
         let size = h.state.win(w).unwrap().client_size();
@@ -1045,9 +1021,7 @@ mod tests {
     fn a_snapped_window_wider_than_the_output_lays_out_its_layout_size_across_native_scale_switches()
      {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let min = (1300, 600);
         let w = h.map_x11(&x, "test.wide", min.0, min.1);
         let id = xid(&h, w);
@@ -1140,9 +1114,7 @@ mod tests {
     #[test]
     fn an_x11_programs_ask_before_it_draws_the_kept_size_holds_the_window_in_place() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.kept", 1200, 800);
         h.x11_settle(w);
         // Its X size kept at scale 1 passes the output's right and bottom edges.
@@ -1197,9 +1169,7 @@ mod tests {
     #[test]
     fn a_free_window_keeps_its_place_and_size_across_native_scale_switches() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.follows", 1200, 800);
         h.x11_settle(w);
         // Twice its layout size would pass the output's right and bottom edges.
@@ -1228,9 +1198,7 @@ mod tests {
     #[test]
     fn a_free_window_wider_than_the_output_stays_at_its_left_edge_across_native_scale_switches() {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let min = (1300, 600);
         let w = h.map_x11(&x, "test.wide", min.0, min.1);
         let id = xid(&h, w);
@@ -1267,9 +1235,7 @@ mod tests {
     #[test]
     fn a_maximized_x11_window_fills_its_output_after_native_scale_turns_on() {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.maximized", 400, 300);
         h.x11_settle(w);
         h.state.set_maximized(w, true);
@@ -1320,9 +1286,7 @@ mod tests {
     #[test]
     fn a_larger_output_scale_publishes_new_xsettings_under_the_next_serial_at_once() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let got = x_answer(&mut h, &x, &published(2, 2), xsettings);
         assert_eq!(got, published(2, 2));
         let out = h.state.scene.outputs()[0].clone();
@@ -1343,9 +1307,7 @@ mod tests {
     #[test]
     fn an_output_scale_change_moves_an_open_x11_menu_to_its_x_position() {
         let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
         let out = h.state.scene.outputs()[0].clone();
         out.change_current_state(None, None, Some(Scale::Integer(1)), None);
@@ -1357,9 +1319,7 @@ mod tests {
     #[test]
     fn turning_native_scale_off_puts_back_the_resources_own_xft_dpi() {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let own = "Xft.dpi:\t120\nXcursor.size:\t24\n";
         x.conn()
             .change_property8(
@@ -1398,9 +1358,7 @@ mod tests {
     #[test]
     fn with_native_scale_off_x11_coordinates_stay_layout_coordinates() {
         let mut h = at_scale_2(false);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let w = h.map_x11(&x, "test.plain", 400, 300);
         h.x11_settle(w);
         let win = h.state.win(w).unwrap();
@@ -1429,9 +1387,7 @@ mod tests {
         let mut h = Harness::with_config(cfg);
         h.output("TEST-1", 1024, 768);
         h.state.update_layout();
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let theme = |c: &RustConnection| xsetting_text(c, "Net/ThemeName");
         let light = Some("Adwaita".to_string());
         assert_eq!(x_answer(&mut h, &x, &light, theme), light);
@@ -1510,9 +1466,7 @@ mod tests {
         for on in [false, true] {
             let mut renderer = reprisefx::headless::renderer();
             let mut h = at_scale_2(on);
-            let Some(x) = h.connect_x11() else {
-                return;
-            };
+            let x = h.connect_x11();
             let w = h.map_x11(&x, "test.pointer", 400, 300);
             h.x11_settle(w);
             let id = xid(&h, w);

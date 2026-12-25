@@ -1697,9 +1697,7 @@ mod tests {
     fn an_x11_window_takes_its_sandboxs_app_and_a_menu_takes_none() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
         h.state.xwayland.proc = crate::sandbox::test_proc(snap, None);
         let app = |h: &crate::harness::Harness, w| h.state.win(w).unwrap().x11_sandbox.clone();
@@ -1718,9 +1716,7 @@ mod tests {
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let picture = h.map_x11_override(&x, 80, 40, Some("_NET_WM_WINDOW_TYPE_DND"));
         let on_desktop = |h: &crate::harness::Harness| {
             let w = h.state.win(picture).unwrap();
@@ -1743,9 +1739,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         for toggles in 1..=20 {
-            let Some(x) = h.connect_x11() else {
-                return;
-            };
+            let x = h.connect_x11();
             let root = x.root();
             crate::harness::x11::x_once(&mut h, &x, |c| {
                 let wm = x.wm_window();
@@ -1772,9 +1766,7 @@ mod tests {
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         h.map_x11(&x, "app", 300, 200);
         let guard = h.state.xwayland.guard.as_ref().expect("the guard");
         guard.limit.set(Duration::from_secs(1));
@@ -1814,7 +1806,7 @@ mod tests {
         flood.join().expect("the flood ends with its server");
         drop(x);
 
-        let x = h.connect_x11().expect("a new server");
+        let x = h.connect_x11();
         h.map_x11(&x, "next", 300, 200);
     }
 
@@ -1906,9 +1898,7 @@ mod tests {
 
     #[test]
     fn an_x11_program_refused_the_types_of_a_copy_hears_of_it_again_once_it_has_the_focus() {
-        let Some((mut h, x, (_files, wayland))) = typing_beside_x11() else {
-            return;
-        };
+        let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
         h.state.focus_window(wayland);
         let xid = h.x11_id(app);
@@ -1936,9 +1926,7 @@ mod tests {
 
     #[test]
     fn a_copied_password_is_not_announced_again_to_x11_programs_but_still_pastes() {
-        let Some((mut h, x, (_files, wayland))) = typing_beside_x11() else {
-            return;
-        };
+        let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
         let xid = h.x11_id(app);
         let gtk = AsksOnOwner::new(&mut h, &x, xid);
@@ -1960,9 +1948,7 @@ mod tests {
     fn a_refused_read_takes_no_selection_from_the_x11_program_that_holds_it_since() {
         use x11rb::protocol::xproto::ConnectionExt as _;
 
-        let Some((mut h, x, (_files, wayland))) = typing_beside_x11() else {
-            return;
-        };
+        let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
         h.state.focus_window(wayland);
         let xid = h.x11_id(app);
@@ -1990,27 +1976,25 @@ mod tests {
 
     /// A desk with a Wayland program's window holding the keyboard, and an X11 program that no
     /// start of Reprise's leads to.
-    fn typing_beside_x11() -> Option<(
+    fn typing_beside_x11() -> (
         crate::harness::Harness,
         crate::harness::x11::X11Client,
         (crate::harness::TestClient, WindowId),
-    )> {
+    ) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11()?;
+        let x = h.connect_x11();
         h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
         let mut files = h.connect_as(i32::MAX - 100);
         let w = h.map_toplevel(&mut files, "test.files", 300, 200).id;
         assert_eq!(h.state.focused, Some(w));
-        Some((h, x, (files, w)))
+        (h, x, (files, w))
     }
 
     #[test]
     fn an_x11_window_presents_its_startup_id_as_the_token_of_its_start() {
         for by_message in [TOKEN_PROPERTY, TOKEN_MESSAGE] {
-            let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
-                return;
-            };
+            let (mut h, x, (_files, files)) = typing_beside_x11();
             let stranger = h.map_x11_started(&x, "tool", "no-token", by_message);
             assert_eq!(h.state.win(stranger).unwrap().x11_startup, None);
             assert_eq!(h.state.focused, Some(files), "an id Reprise never gave");
@@ -2032,9 +2016,7 @@ mod tests {
 
     #[test]
     fn a_startup_id_heard_after_its_window_mapped_brings_the_window_up() {
-        let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
-            return;
-        };
+        let (mut h, x, (_files, files)) = typing_beside_x11();
         let tool = h.map_x11(&x, "tool", 300, 200);
         assert_eq!(h.state.focused, Some(files));
         let token = h.state.new_activation_token();
@@ -2048,9 +2030,7 @@ mod tests {
         let mut program = std::process::Command::new("sleep").arg("60").spawn().expect("sleep");
         let pid = i32::try_from(program.id()).expect("a pid");
         for by_token in [true, false] {
-            let Some((mut h, x, (files_client, files))) = typing_beside_x11() else {
-                break;
-            };
+            let (mut h, x, (files_client, files)) = typing_beside_x11();
             let proc = &h.state.xwayland.proc;
             let own = proc.join(std::process::id().to_string());
             std::os::unix::fs::symlink(own, proc.join(pid.to_string())).unwrap();
@@ -2093,9 +2073,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_of_a_sandboxed_or_unplaced_process_presents_no_startup_id() {
-        let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
-            return;
-        };
+        let (mut h, x, (_files, files)) = typing_beside_x11();
         let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
         let info = "[Application]\nname=org.example.Racer\n";
         let unplaced = crate::sandbox::test_proc("app-foot.scope", None);
@@ -2128,9 +2106,7 @@ mod tests {
     /// Wine shows a setup window of its own before a program's first start in a session.
     #[test]
     fn a_start_a_closed_setup_window_took_goes_to_the_programs_own_window() {
-        let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
-            return;
-        };
+        let (mut h, x, (_files, files)) = typing_beside_x11();
         let turns = h.state.turns.count();
         let start = |h: &mut crate::harness::Harness, pid| {
             let token = h.state.new_activation_token();
@@ -2224,9 +2200,7 @@ mod tests {
     fn a_display_stays_held_while_xwayland_runs_and_after_it_stops() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(_x) = h.connect_x11() else {
-            return;
-        };
+        let _x = h.connect_x11();
         let (display, _) = h.state.xwayland.display().expect("a display");
         assert_held(display);
 
@@ -2236,9 +2210,7 @@ mod tests {
         });
         assert_held(display);
 
-        let Some(_again) = h.connect_x11() else {
-            return;
-        };
+        let _again = h.connect_x11();
         assert_eq!(h.state.xwayland.display().map(|d| d.0), Some(display));
         assert_held(display);
     }
@@ -2492,7 +2464,7 @@ mod tests {
 
     /// An X11 client with the focus a second connection asks for the clipboard a Wayland client
     /// holds, as UTF8_STRING. None without Xwayland.
-    fn x11_read_waits_on_a_wayland_holder(h: &mut crate::harness::Harness) -> Option<WaitingRead> {
+    fn x11_read_waits_on_a_wayland_holder(h: &mut crate::harness::Harness) -> WaitingRead {
         use x11rb::connection::Connection as _;
         use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, WindowClass};
 
@@ -2501,7 +2473,7 @@ mod tests {
         h.map_toplevel(&mut holder, "test.holder", 300, 200);
         holder.copy(&[HELD_AS], b"held");
         h.roundtrip(&mut holder);
-        let x = h.connect_x11()?;
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.asker", 300, 200);
         h.state.focus_window(window);
         assert_eq!(h.state.bridge_focus(), bridge::Focus::X11);
@@ -2545,7 +2517,7 @@ mod tests {
         // The window manager hears the request and asks the holder, which stays silent.
         h.wait_out(500);
         assert!(h.state.xwayland.wm.is_some(), "the window manager runs");
-        Some(WaitingRead { holder, _x: x, asker, owner, heard })
+        WaitingRead { holder, _x: x, asker, owner, heard }
     }
 
     fn atom(conn: &x11rb::rust_connection::RustConnection, name: &[u8]) -> u32 {
@@ -2611,9 +2583,7 @@ mod tests {
     #[test]
     fn a_clipboard_pipe_closed_after_the_x_server_left_does_not_panic() {
         let mut h = crate::harness::Harness::new();
-        let Some(read) = x11_read_waits_on_a_wayland_holder(&mut h) else {
-            return;
-        };
+        let read = x11_read_waits_on_a_wayland_holder(&mut h);
         stop(&mut h.state);
         h.until("the window manager hears the server go", |s| s.xwayland.wm.is_none());
         h.wait_out(300);
@@ -2626,9 +2596,7 @@ mod tests {
         use x11rb::protocol::xproto::ConnectionExt as _;
 
         let mut h = crate::harness::Harness::new();
-        let Some(read) = x11_read_waits_on_a_wayland_holder(&mut h) else {
-            return;
-        };
+        let read = x11_read_waits_on_a_wayland_holder(&mut h);
         read.asker.kill_client(read.owner).expect("kill_client");
         read.asker.flush().expect("X flush");
         h.until("the window manager hears its connection close", |s| s.xwayland.wm.is_none());
@@ -2652,9 +2620,7 @@ mod tests {
         let copied: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
         holder.copy(&["image/png"], &copied);
         h.roundtrip(&mut holder);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.paint", 300, 200);
         h.state.focus_window(window);
 
@@ -2846,9 +2812,7 @@ mod tests {
     fn a_kept_offer_of_an_x11_copy_reads_nothing_of_a_later_one() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let claim = |s: &State| match current_data_device_selection_userdata(&s.seat).as_deref() {
@@ -2884,9 +2848,7 @@ mod tests {
     fn an_offer_of_an_x11_copy_reads_nothing_once_another_owner_took_the_clipboard() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2920,9 +2882,7 @@ mod tests {
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2954,9 +2914,7 @@ mod tests {
     fn the_history_keeps_no_half_of_an_x11_copy_another_owner_replaced() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2982,9 +2940,7 @@ mod tests {
     fn an_x11_owner_leaves_the_history_read_of_a_wayland_copy_alone() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         let mut app = h.connect();
         h.map_toplevel(&mut app, "test.app", 300, 200);
@@ -3007,9 +2963,7 @@ mod tests {
     fn a_refused_copy_empties_the_clipboard(locked: bool) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let from_x11 = |s: &State| {
@@ -3069,9 +3023,7 @@ mod tests {
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
+        let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

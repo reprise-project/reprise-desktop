@@ -756,9 +756,7 @@ fn a_restored_program_back_under_another_app_id_from_its_entrys_scope_takes_its_
 #[test]
 fn an_x11_window_drawing_its_own_shadow_is_saved_at_the_frame_it_shows_and_comes_back_there() {
     let (mut h, _c) = desk();
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     install(&mut h, "Gtk3-demo", true);
     let w = h.map_x11_csd(&x, "Gtk3-demo", (852, 699), [26, 26, 23, 29]);
     h.state.move_to(w, 560, 320);
@@ -782,9 +780,7 @@ fn a_native_window_saved_at_the_work_areas_corner_comes_back_under_x11_with_its_
     let at = frame(&h, native);
     let s = saved(&mut h);
     let (mut h, _c) = restoring(s);
-    let Some(x) = h.connect_x11() else {
-        return;
-    };
+    let x = h.connect_x11();
     let back = h.map_x11_csd(&x, "Gtk3-demo", (500, 400), [26, 26, 23, 29]);
     h.until("the X11 window takes its saved size", |s| {
         s.win(back).unwrap().frame_rect().width == at.width + 52
