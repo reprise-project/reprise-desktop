@@ -953,9 +953,7 @@ mod tests {
     fn a_window_drawn_alone_shows_its_frame_and_none_of_the_window_over_it() {
         const LOW: u32 = 0xff20_4060;
         const TOP: u32 = 0xffc0_1010;
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            return reprisekit::pins::skipped("no renderer");
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -978,9 +976,7 @@ mod tests {
 
     #[test]
     fn a_glass_window_drawn_alone_is_opaque_with_clear_corners() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            return reprisekit::pins::skipped("no renderer");
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let glass = "[appearance]\ninterface = \"glass\"\n";
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(glass).unwrap());
@@ -1015,9 +1011,7 @@ mod tests {
     #[test]
     fn in_lock_mode_a_picked_window_is_taken_if_the_remote_screen_shows_any_of_it() {
         const FILL: u32 = 0xff20_4060;
-        let Ok(renderer) = reprisefx::headless::renderer() else {
-            return reprisekit::pins::skipped("no renderer");
-        };
+        let renderer = reprisefx::headless::renderer();
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         h.state.shots.renderer = Some(renderer);
         let mut c = h.connect();
@@ -1043,9 +1037,7 @@ mod tests {
 
     #[test]
     fn a_picked_window_is_not_taken_under_the_lock_or_once_it_closed() {
-        let Ok(renderer) = reprisefx::headless::renderer() else {
-            return reprisekit::pins::skipped("no renderer");
-        };
+        let renderer = reprisefx::headless::renderer();
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         h.state.shots.renderer = Some(renderer);
         let mut c = h.connect();
@@ -1082,9 +1074,7 @@ mod tests {
     fn a_picked_translucent_window_is_opaque_over_black() {
         const HALF: u32 = 0x8010_2030;
         for look in ["classic", "blue"] {
-            let Ok(renderer) = reprisefx::headless::renderer() else {
-                return reprisekit::pins::skipped("no renderer");
-            };
+            let renderer = reprisefx::headless::renderer();
             let config = format!("[appearance]\ninterface = \"{look}\"\n");
             let mut h = crate::harness::Harness::with_config(
                 crate::config::Config::parse(&config).unwrap(),

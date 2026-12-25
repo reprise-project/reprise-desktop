@@ -151,7 +151,7 @@ fn main() {
     let seconds: f32 = args.next().map_or(5.0, |s| s.parse().expect("seconds"));
     let flood = args.next().is_some_and(|a| a == "flood");
     std::fs::create_dir_all(&dir).expect("the output directory");
-    let mut r = headless::renderer().expect("a headless renderer");
+    let mut r = headless::renderer();
     let fx = FluidFx::new(&mut r).expect("fluid on this device");
     let walls = [wallpaper(&mut r, false), wallpaper(&mut r, true)];
     let shots = [

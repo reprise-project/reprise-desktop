@@ -1,7 +1,6 @@
 //! Desktop water's field stepped on a real GLES renderer and read back.
 //! Runs on the first hardware EGL device, or Mesa's software one with
-//! `LIBGL_ALWAYS_SOFTWARE=1`; with no EGL device each test says so and
-//! passes.
+//! `LIBGL_ALWAYS_SOFTWARE=1`.
 
 use reprisefx::headless;
 use reprisefx::water::{Pool, WaterElement, WaterFx};
@@ -15,16 +14,10 @@ use smithay::backend::renderer::{Bind, ExportMem, ImportMem, Offscreen};
 use smithay::render_elements;
 use smithay::utils::{Physical, Rectangle, Size, Transform};
 
-fn rig() -> Option<(GlesRenderer, WaterFx)> {
-    let mut r = match headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return None;
-        }
-    };
+fn rig() -> (GlesRenderer, WaterFx) {
+    let mut r = headless::renderer();
     let fx = WaterFx::new(&mut r).expect("the water shaders compile");
-    Some((r, fx))
+    (r, fx)
 }
 
 fn pool(r: &mut GlesRenderer, fx: &WaterFx, w: i32, h: i32) -> Pool {
@@ -47,14 +40,14 @@ fn at(h: &[f32], w: i32, x: i32, y: i32) -> f32 {
 
 #[test]
 fn a_new_field_is_flat() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let p = pool(&mut r, &fx, 32, 16);
     assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
 }
 
 #[test]
 fn heights_round_trip_through_the_packing() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 32, 32);
     // No damping, one step: the disc's centre holds the splash depth.
     for depth in [-0.5f32, 0.25, -0.999] {
@@ -68,7 +61,7 @@ fn heights_round_trip_through_the_packing() {
 
 #[test]
 fn a_disc_spreads_to_a_ring() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 64, 64);
     p.step(&mut r, &fx, &[Splash::disc((32.5, 32.5), 3.0, -0.8)], &[], still()).unwrap();
     for _ in 0..12 {
@@ -86,7 +79,7 @@ fn a_disc_spreads_to_a_ring() {
 
 #[test]
 fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 128, 128);
     let step = Step::new(1.0, 60.0);
     p.step(&mut r, &fx, &[Splash::disc((64.5, 64.5), 2.0, -0.8)], &[], step).unwrap();
@@ -131,7 +124,7 @@ fn front_after_half_a_second(r: &mut GlesRenderer, fx: &WaterFx, hz: f32) -> i32
 
 #[test]
 fn waves_travel_as_far_a_second_at_any_rate() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let at60 = front_after_half_a_second(&mut r, &fx, 60.0);
     let at144 = front_after_half_a_second(&mut r, &fx, 144.0);
     let at240 = front_after_half_a_second(&mut r, &fx, 240.0);
@@ -145,7 +138,7 @@ fn waves_travel_as_far_a_second_at_any_rate() {
 
 #[test]
 fn an_obstacle_stays_flat_and_reflects() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let block: Rectangle<i32, Physical> = Rectangle::new((40, 0).into(), (8, 64).into());
     let run = |r: &mut GlesRenderer, obstacles: &[Rectangle<i32, Physical>]| {
         let mut p = pool(r, &fx, 64, 64);
@@ -169,7 +162,7 @@ fn an_obstacle_stays_flat_and_reflects() {
 
 #[test]
 fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let blocks: [Rectangle<i32, Physical>; 2] = [
         Rectangle::new((10, 12).into(), (6, 6).into()),
         Rectangle::new((18, 4).into(), (3, 9).into()),
@@ -191,7 +184,7 @@ fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
 
 #[test]
 fn damping_settles_the_field() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 32, 32);
     p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], calm()).unwrap();
     for _ in 0..240 {
@@ -228,7 +221,7 @@ fn rms_each_second(
 
 #[test]
 fn damping_settles_the_field_alike_at_240_hertz() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     // Calm settles in about 2 s, Lively in about 5.
     for (damping, seconds) in [(0.985, 4), (0.995, 6)] {
         let at60 = rms_each_second(&mut r, &fx, damping, 60.0, seconds);
@@ -248,7 +241,7 @@ fn damping_settles_the_field_alike_at_240_hertz() {
 
 #[test]
 fn a_resized_pool_starts_flat() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 32, 32);
     p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], still()).unwrap();
     assert!(!p.fit(&mut r, &fx, Size::from((32, 32))).unwrap(), "same size keeps the field");
@@ -312,7 +305,7 @@ fn checker(x: i32, y: i32) -> [u8; 3] {
 
 #[test]
 fn a_flat_field_draws_the_wallpaper_texel_for_texel() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let wall = picture(&mut r, 64, 48, checker);
     let p = pool(&mut r, &fx, 16, 12);
     let geo = Rectangle::from_size((64, 48).into());
@@ -328,7 +321,7 @@ fn a_flat_field_draws_the_wallpaper_texel_for_texel() {
 
 #[test]
 fn a_flat_field_on_a_turned_output_is_the_wallpaper() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let wall = picture(&mut r, 64, 48, checker);
     let p = pool(&mut r, &fx, 16, 12);
     let geo = Rectangle::from_size((64, 48).into());
@@ -354,7 +347,7 @@ fn a_flat_field_on_a_turned_output_is_the_wallpaper() {
 
 #[test]
 fn a_slope_shifts_the_wallpaper() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     // Left half red, right half blue; a ridge along x = 8 (field) bends
     // the lookup so pixels left of the border pick up the other colour.
     let wall = picture(&mut r, 64, 16, |x, _| if x < 32 { [255, 0, 0] } else { [0, 0, 255] });
@@ -388,7 +381,7 @@ fn a_slope_shifts_the_wallpaper() {
 
 #[test]
 fn a_splash_near_the_top_bends_only_the_top() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let wall = picture(&mut r, 64, 64, checker);
     let geo = Rectangle::from_size((64, 64).into());
     let flat = {
@@ -425,7 +418,7 @@ fn a_splash_near_the_top_bends_only_the_top() {
 #[test]
 fn an_unchanged_field_reports_no_damage() {
     use smithay::backend::renderer::element::Element;
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let wall = picture(&mut r, 8, 8, |_, _| [0; 3]);
     let mut p = pool(&mut r, &fx, 2, 2);
     let id = Id::new();
@@ -460,7 +453,7 @@ fn through(r: &mut GlesRenderer, fx: &WaterFx, p: &Pool, wall: &GlesTexture) -> 
 
 #[test]
 fn steps_and_normals_in_one_frame_match_a_frame_each() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let wall = picture(&mut r, 64, 48, checker);
     let obstacles = [Rectangle::new((10, 2).into(), (3, 4).into())];
     let laid = [

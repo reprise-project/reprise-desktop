@@ -260,21 +260,9 @@ mod tests {
         )
     }
 
-    fn renderer() -> Option<GlesRenderer> {
-        match reprisefx::headless::renderer() {
-            Ok(r) => Some(r),
-            Err(e) => {
-                reprisekit::pins::skipped(&e);
-                None
-            }
-        }
-    }
-
     #[test]
     fn a_translucent_element_reads_back_premultiplied_over_transparency() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut t = Target::new(&mut r, (8, 4).into(), 1.0).unwrap();
         let id = Id::new();
         let half_red = [0.5, 0.0, 0.0, 0.5];
@@ -314,9 +302,7 @@ mod tests {
 
     #[test]
     fn freeing_dropped_textures_leaves_none_of_its_own() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let live = |r: &mut GlesRenderer| {
             r.with_context(|gl| {
                 // SAFETY: the context is current; names alone are asked about.
@@ -333,9 +319,7 @@ mod tests {
 
     #[test]
     fn a_target_past_the_maximum_texture_side_is_refused() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let max = max_texture_side(&mut r).expect("the renderer reports its maximum");
         assert!(Target::new(&mut r, (max + 1, 1).into(), 1.0).is_err());
         assert!(Target::new(&mut r, (1, max + 1).into(), 1.0).is_err());
@@ -343,9 +327,7 @@ mod tests {
 
     #[test]
     fn a_kept_target_redraws_only_what_changed() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut t = Target::new(&mut r, (8, 2).into(), 1.0).unwrap();
         let (a, b) = (Id::new(), Id::new());
         let red = [1.0, 0.0, 0.0, 1.0];

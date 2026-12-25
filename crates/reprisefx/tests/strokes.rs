@@ -1,6 +1,5 @@
 //! Strokes drawn on a real GLES renderer and read back. Runs on the first hardware EGL device, or
-//! Mesa's software one with `LIBGL_ALWAYS_SOFTWARE=1`; with no EGL device each test says so and
-//! passes.
+//! Mesa's software one with `LIBGL_ALWAYS_SOFTWARE=1`.
 
 use reprisefx::{Stroke, StrokeElement, StrokeFx, Strokes, headless};
 use smithay::backend::allocator::Fourcc;
@@ -18,16 +17,10 @@ render_elements! {
 const W: i32 = 40;
 const H: i32 = 24;
 
-fn rig() -> Option<(GlesRenderer, StrokeFx)> {
-    let mut r = match headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return None;
-        }
-    };
+fn rig() -> (GlesRenderer, StrokeFx) {
+    let mut r = headless::renderer();
     let fx = StrokeFx::new(&mut r).expect("the stroke program links");
-    Some((r, fx))
+    (r, fx)
 }
 
 fn white(from: [f32; 2], to: [f32; 2], width: f32) -> Stroke {
@@ -78,7 +71,7 @@ fn at(px: &[u8], x: i32, y: i32) -> u8 {
 
 #[test]
 fn a_level_bar_fills_whole_pixels_and_nothing_else() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     // From x 5 to 15 on the line y = 10, 2 wide: pixels 4..=15 by 9..=10 once the caps add 1.
     let px =
         shoot(&mut r, &fx, &[white([5.0, 10.0], [15.0, 10.0], 2.0)], (0, 0), Transform::Normal);
@@ -92,7 +85,7 @@ fn a_level_bar_fills_whole_pixels_and_nothing_else() {
 
 #[test]
 fn a_dot_is_a_square_and_strokes_move_with_the_element() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let px = shoot(&mut r, &fx, &[white([4.0, 4.0], [4.0, 4.0], 2.0)], (10, 6), Transform::Normal);
     let lit: Vec<(i32, i32)> = (0..H)
         .flat_map(|y| (0..W).map(move |x| (x, y)))
@@ -104,7 +97,7 @@ fn a_dot_is_a_square_and_strokes_move_with_the_element() {
 
 #[test]
 fn a_slanted_line_has_soft_edges_and_reads_the_same_on_a_turned_output() {
-    let Some((mut r, fx)) = rig() else { return };
+    let (mut r, fx) = rig();
     let line = [white([3.5, 3.5], [33.5, 19.5], 1.0)];
     let px = shoot(&mut r, &fx, &line, (0, 0), Transform::Normal);
     assert!(px.iter().any(|&v| v > 0 && v < 255), "partly covered pixels on the edges");

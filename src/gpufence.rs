@@ -374,10 +374,7 @@ mod tests {
 
     #[test]
     fn a_renderer_refuses_renders_while_one_it_issued_is_lost() {
-        let r = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let r = reprisefx::headless::renderer();
         assert_eq!(ready(&r), Ok(()));
         let mut h = held(true);
         let long_ago = Instant::now() - STUCK * 2;

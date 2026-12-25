@@ -786,12 +786,9 @@ mod tests {
 
     #[test]
     fn only_neon_has_a_sparks_grid() {
-        let made = crate::headless::renderer().map_err(|e| e.to_string());
-        let Ok((mut r, fx)) = made.and_then(|mut r| {
-            let fx = FluidFx::new(&mut r).map_err(|e| e.to_string())?;
-            Ok((r, fx))
-        }) else {
-            reprisekit::pins::skipped("no renderer for the fluid");
+        let mut r = crate::headless::renderer();
+        let Ok(fx) = FluidFx::new(&mut r) else {
+            reprisekit::pins::skipped("no fluid on this device");
             return;
         };
         let mut p = FluidPool::new();

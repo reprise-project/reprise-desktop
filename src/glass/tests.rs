@@ -401,14 +401,8 @@ fn test_output() -> Output {
     o
 }
 
-fn red_over_a_caption(blur_frames: bool) -> Option<u32> {
-    let mut renderer = match reprisefx::headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return None;
-        }
-    };
+fn red_over_a_caption(blur_frames: bool) -> u32 {
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -440,28 +434,20 @@ fn red_over_a_caption(blur_frames: bool) -> Option<u32> {
     let mut target = crate::offscreen::Target::new(&mut renderer, (200, 120).into(), 1.0).unwrap();
     target.render(&mut renderer, &elements).unwrap();
     let canvas = target.read(&mut renderer).unwrap();
-    Some((canvas.pixels[24 * 200 + 100] >> 16) & 0xFF)
+    (canvas.pixels[24 * 200 + 100] >> 16) & 0xFF
 }
 
 #[test]
 fn glass_over_another_windows_caption_shows_it_blurred_unless_blur_frames_is_off() {
-    let Some(on) = red_over_a_caption(true) else {
-        return;
-    };
+    let on = red_over_a_caption(true);
     assert!(on < 80, "the black caption shows through the glass: {on}");
-    let off = red_over_a_caption(false).unwrap();
+    let off = red_over_a_caption(false);
     assert!(off > 230, "off, glass shows the white under the caption: {off}");
 }
 
 #[test]
 fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
-    let mut renderer = match reprisefx::headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return;
-        }
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -504,10 +490,7 @@ impl CustomNode<GlesRenderer> for Counted {
 
 #[test]
 fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -602,10 +585,7 @@ impl CustomNode<GlesRenderer> for CaptureNode {
 
 #[test]
 fn a_capturing_element_crops_the_outputs_backdrop_only_under_glass() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -701,10 +681,7 @@ fn red_at_quality(
 #[test]
 fn glass_over_other_glass_shows_that_glass_and_not_what_it_covers() {
     for material in [Material::Frosted, Material::Smoked, Material::Molten] {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let ctx = GlassCtx::new();
         let mut scene = DeskScene::new();
         let root = scene.root();
@@ -846,10 +823,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
     assert!(!output_sized(ago(3), now, 0), "stopped over two seconds ago");
     assert!(!output_sized(ago(1), now, 2), "two others hold one");
 
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     ctx.clock.set(Some(now));
     let mut scene = DeskScene::new();
@@ -913,10 +887,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
 
 #[test]
 fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -962,10 +933,7 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
 
 #[test]
 fn glass_beneath_other_glass_draws_its_own_backdrop_into_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -991,10 +959,7 @@ fn glass_beneath_other_glass_draws_its_own_backdrop_into_it() {
 
 #[test]
 fn a_change_away_from_glass_is_blurred_once_glass_reads_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let scene_with = |ctx: &Rc<GlassCtx>| {
         let mut scene = DeskScene::new();
         let root = scene.root();
@@ -1057,10 +1022,7 @@ fn overlapping_feeds_join_into_one_piece_and_apart_ones_stay_apart() {
 
 #[test]
 fn glass_far_apart_leaves_the_backdrop_between_undrawn() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1083,10 +1045,7 @@ fn glass_far_apart_leaves_the_backdrop_between_undrawn() {
 
 #[test]
 fn the_outputs_backdrop_draws_only_what_its_glass_reads() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1120,10 +1079,7 @@ fn mark_backdrop(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) {
 
 #[test]
 fn glass_moved_over_a_still_scene_draws_only_the_backdrop_it_newly_reads() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1182,10 +1138,7 @@ fn a_backdrop_drawn_within_pieces_keeps_each_and_draws_what_they_newly_read() {
 
 #[test]
 fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1220,10 +1173,7 @@ fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
 
 #[test]
 fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1261,10 +1211,7 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
 
 #[test]
 fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1284,10 +1231,7 @@ fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
 
 #[test]
 fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1313,10 +1257,7 @@ fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
 
 #[test]
 fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1345,10 +1286,7 @@ fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass()
 
 #[test]
 fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1384,10 +1322,7 @@ fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
 
 #[test]
 fn a_capture_of_a_screen_that_owes_a_catch_up_leaves_it_owed() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1511,10 +1446,7 @@ fn frame(renderer: &mut GlesRenderer, laid: &Laid, material: Material) -> Vec<u3
 
 #[test]
 fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let mut l = Layout {
         stripe: [0.8, 0.1, 0.1, 1.0],
         patch: (520, 120),
@@ -1581,10 +1513,7 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
 
 #[test]
 fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let mut l = Layout {
         stripe: [0.8, 0.1, 0.1, 1.0],
         patch: (520, 120),
@@ -1616,10 +1545,7 @@ fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
 
 #[test]
 fn a_removed_output_drops_its_backdrops() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let l = Layout {
         stripe: [0.8, 0.1, 0.1, 1.0],
         patch: (520, 120),
@@ -1641,10 +1567,7 @@ fn a_removed_output_drops_its_backdrops() {
 
 #[test]
 fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let l = Layout {
         stripe: [0.8, 0.1, 0.1, 1.0],
         patch: (520, 120),
@@ -1691,10 +1614,7 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
 
 #[test]
 fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let layers = crate::compositor::Layers::new(&mut scene);
@@ -1714,8 +1634,8 @@ fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
 
 /// The red channel just left of a black|white edge under glass at `opacity`, and how much glass the
 /// frame drew.
-fn faded_edge(material: Material, opacity: f32, over_glass: bool) -> Option<(u32, usize)> {
-    let mut renderer = reprisefx::headless::renderer().ok()?;
+fn faded_edge(material: Material, opacity: f32, over_glass: bool) -> (u32, usize) {
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1733,19 +1653,16 @@ fn faded_edge(material: Material, opacity: f32, over_glass: bool) -> Option<(u32
     let mut glass = Backdrop::new(&ctx);
     glass.set(&mut scene, &ctx, chrome, Some(sheet_pane((120, 100), &[])));
     let red = red_at(&mut renderer, &ctx, &scene, material, &[(157, 100)])[0];
-    Some((red, ctx.made.borrow().len()))
+    (red, ctx.made.borrow().len())
 }
 
 #[test]
 fn glass_in_a_faded_tree_blurs_in_proportion_to_the_trees_opacity() {
     for material in [Material::Frosted, Material::Smoked, Material::Molten] {
         for over_glass in [false, true] {
-            let Some((blurred, _)) = faded_edge(material, 1.0, over_glass) else {
-                reprisekit::pins::skipped("no renderer");
-                return;
-            };
-            let (half, _) = faded_edge(material, 0.5, over_glass).unwrap();
-            let (bare, _) = faded_edge(material, 0.0, over_glass).unwrap();
+            let (blurred, _) = faded_edge(material, 1.0, over_glass);
+            let (half, _) = faded_edge(material, 0.5, over_glass);
+            let (bare, _) = faded_edge(material, 0.0, over_glass);
             let what = format!("{material:?}, over glass {over_glass}");
             assert!(blurred > bare, "{what}: the glass blurs white into the black");
             let mid = (blurred + bare) / 2;
@@ -1756,10 +1673,7 @@ fn glass_in_a_faded_tree_blurs_in_proportion_to_the_trees_opacity() {
 
 #[test]
 fn glass_in_a_tree_at_opacity_0_makes_no_element() {
-    let Some((red, made)) = faded_edge(Material::Molten, 0.0, false) else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let (red, made) = faded_edge(Material::Molten, 0.0, false);
     assert_eq!(made, 0, "no glass element");
     assert_eq!(red, 0, "the black shows unblurred");
 }
@@ -1852,10 +1766,7 @@ fn shown_picture(ctx: &GlassCtx) -> Option<u64> {
 
 #[test]
 fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
@@ -1883,10 +1794,7 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
 
 #[test]
 fn a_late_update_that_fails_to_draw_asks_one_fresh_frame() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
@@ -1908,10 +1816,7 @@ fn a_late_update_that_fails_to_draw_asks_one_fresh_frame() {
 
 #[test]
 fn the_frame_after_a_drag_draws_fresh_glass() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let points: Vec<(i32, i32)> = (0..10).map(|i| (60 + i * 9, 50)).collect();
     let ctx = GlassCtx::new();
     let (mut scene, spot, window, _glass) = spot_under_glass(&ctx);
@@ -1945,10 +1850,7 @@ fn private_textures(ctx: &GlassCtx) -> Vec<(u32, Size<i32, Physical>)> {
 
 #[test]
 fn a_drag_starting_and_ending_keeps_the_private_backdrops_of_still_glass() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, _spot, _window, _lower) = spot_under_glass(&ctx);
     let windows = scene.tree_create(scene.root());
@@ -1974,10 +1876,7 @@ fn a_drag_starting_and_ending_keeps_the_private_backdrops_of_still_glass() {
 
 #[test]
 fn a_new_size_scale_or_look_updates_the_picture_before_the_frame() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
@@ -2002,10 +1901,7 @@ fn a_new_size_scale_or_look_updates_the_picture_before_the_frame() {
 
 #[test]
 fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
@@ -2035,10 +1931,7 @@ fn capture_update(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene
 
 #[test]
 fn a_capture_between_trailing_frames_of_a_still_drag_changes_no_picture() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, _spot, window, lower) = spot_under_glass(&ctx);
     let windows = scene.parent(window).unwrap();
@@ -2117,10 +2010,7 @@ fn drag_frame(
 
 #[test]
 fn only_the_output_a_drag_shows_on_trails() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, [a, b], dragged, spot, _glass) = two_outputs(&ctx);
     let at = [(60, 55)];
@@ -2142,10 +2032,7 @@ fn only_the_output_a_drag_shows_on_trails() {
 
 #[test]
 fn trailing_follows_a_drag_across_outputs_and_the_output_it_left_trails_once_then_draws_fresh() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, [a, b], dragged, _spot, _glass) = two_outputs(&ctx);
     let under = [(110, 90)];
@@ -2179,10 +2066,7 @@ fn trailing_follows_a_drag_across_outputs_and_the_output_it_left_trails_once_the
 
 #[test]
 fn hidden_glass_neither_trails_nor_draws_its_backdrop() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
@@ -2206,10 +2090,7 @@ fn hidden_glass_neither_trails_nor_draws_its_backdrop() {
 
 #[test]
 fn glass_past_what_the_last_update_drew_draws_first() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, _spot, window, _glass) = spot_under_glass(&ctx);
     let windows = scene.parent(window).unwrap();
@@ -2229,10 +2110,7 @@ fn glass_past_what_the_last_update_drew_draws_first() {
 
 #[test]
 fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let (mut scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let pass = Pass {
@@ -2265,10 +2143,7 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
 
 #[test]
 fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surface() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2324,10 +2199,7 @@ fn drew(x: i32, y: i32, w: i32, h: i32, window: Option<TreeId>) -> Under {
 
 #[test]
 fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_draws_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2380,10 +2252,7 @@ fn holed_window(
 
 #[test]
 fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2417,10 +2286,7 @@ fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
 
 #[test]
 fn glass_that_appears_draws_its_backdrop_in_a_frame_only_a_commit_asked_for() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2484,10 +2350,7 @@ fn a_windows_client_counts_as_unread_by_its_own_glass_at_fractional_scales() {
 
 #[test]
 fn a_held_frame_owes_a_windows_own_glass_only_what_it_draws_outside_its_client() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2525,11 +2388,8 @@ enum Left {
 
 /// Whether a commit far from every glass draws the backdrop again after a held frame `left` a
 /// change unblurred.
-fn commit_frame_after(left: Left) -> Option<bool> {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return None;
-    };
+fn commit_frame_after(left: Left) -> bool {
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2557,22 +2417,22 @@ fn commit_frame_after(left: Left) -> Option<bool> {
         "the held frame leaves the change undrawn"
     );
     asked_frame(&mut renderer, &ctx, &scene, drew(250, 150, 60, 40, Some(window)));
-    Some(backdrop_red(&mut renderer, &ctx, (70, 50)) < 20)
+    backdrop_red(&mut renderer, &ctx, (70, 50)) < 20
 }
 
 #[test]
 fn a_commit_only_frame_after_a_held_change_under_other_glass_draws_it() {
-    assert_ne!(commit_frame_after(Left::Skipped), Some(false));
+    assert!(commit_frame_after(Left::Skipped));
 }
 
 #[test]
 fn a_commit_only_frame_after_a_held_change_under_the_windows_own_glass_draws_it() {
-    assert_ne!(commit_frame_after(Left::Owed), Some(false));
+    assert!(commit_frame_after(Left::Owed));
 }
 
 #[test]
 fn a_commit_only_frame_after_the_catch_up_was_asked_for_draws_it() {
-    assert_ne!(commit_frame_after(Left::CatchingUp), Some(false));
+    assert!(commit_frame_after(Left::CatchingUp));
 }
 
 #[test]
@@ -2587,10 +2447,7 @@ fn no_glass_blurs_under_a_high_contrast_scheme_with_transparency_on() {
 
 #[test]
 fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2715,10 +2572,7 @@ fn heap(cover_shown: bool, cover_at: (i32, i32)) -> Heap {
 
 #[test]
 fn glass_an_opaque_window_hides_keeps_no_backdrop_and_shows_its_blur_at_once_when_uncovered() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let mut h = heap(false, (0, 0));
     let r = &mut renderer;
     let open = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
@@ -2742,10 +2596,7 @@ fn glass_an_opaque_window_hides_keeps_no_backdrop_and_shows_its_blur_at_once_whe
 
 #[test]
 fn a_window_moved_off_glass_shows_that_glass_as_a_first_frame_does() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let mut h = heap(true, (0, 0));
     screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
@@ -2769,10 +2620,7 @@ fn a_window_moved_off_glass_shows_that_glass_as_a_first_frame_does() {
 
 #[test]
 fn glass_hidden_and_uncovered_between_two_blurs_shows_its_own_backdrop() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let mut h = heap(false, (0, 0));
     let open = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
@@ -2802,10 +2650,7 @@ fn copied_pixels(renderer: &mut GlesRenderer, h: &Heap) -> Vec<u32> {
 
 #[test]
 fn a_capture_taken_before_the_screen_shows_glass_again_after_all_was_hidden_blurs_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let mut h = heap(false, (0, 0));
     let open = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
@@ -2825,10 +2670,7 @@ fn a_capture_taken_before_the_screen_shows_glass_again_after_all_was_hidden_blur
 
 #[test]
 fn a_capture_taken_before_the_screen_shows_uncovered_glass_blurs_it() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let mut h = heap(true, (0, 0));
     screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
@@ -2841,10 +2683,7 @@ fn a_capture_taken_before_the_screen_shows_uncovered_glass_blurs_it() {
 
 #[test]
 fn hidden_glass_that_a_shown_windows_ring_reads_keeps_its_backdrop() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let client = Rect::new(20, 20, 400, 300);
     let lay = |at: (i32, i32), on: bool| {
         let ctx = GlassCtx::new();
@@ -2881,10 +2720,7 @@ fn hidden_glass_that_a_shown_windows_ring_reads_keeps_its_backdrop() {
 
 #[test]
 fn a_commit_over_glass_it_hides_blurs_nothing() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let mut h = heap(true, (0, 0));
     screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
     let over = Drawn { r: Rectangle::new((200, 150).into(), (100, 60).into()), window: None };
@@ -2897,10 +2733,7 @@ fn a_commit_over_glass_it_hides_blurs_nothing() {
 
 #[test]
 fn hidden_glass_drops_its_backdrop_while_only_commits_ask_for_frames() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let mut h = heap(false, (0, 0));
     let start = Instant::now();
     h.ctx.clock.set(Some(start));
@@ -2994,10 +2827,7 @@ type DeskStep = (&'static str, u64, bool, fn(&mut Desk));
 
 #[test]
 fn the_backdrop_holds_the_bars_strip_grows_for_a_window_and_shrinks_later_with_no_pixel_changed() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let onyx = Settings {
         style: reprisekit::glass::Style::Onyx,
         material: Material::Smoked,
@@ -3047,10 +2877,7 @@ fn the_backdrop_holds_the_bars_strip_grows_for_a_window_and_shrinks_later_with_n
 
 #[test]
 fn a_held_frame_draws_a_backdrop_that_lacks_what_new_glass_reads() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let mut d = desk((1920, 1080), 1);
     screen_pixels(&mut renderer, &d.ctx, &d.scene, &d.output, NOW);
     let strip = d.area();
@@ -3064,10 +2891,7 @@ fn a_held_frame_draws_a_backdrop_that_lacks_what_new_glass_reads() {
 
 #[test]
 fn a_popup_that_closed_leaves_the_bars_strip_again() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let mut d = desk((1920, 1080), 1);
     let bar = d.area_after(r, 0);
@@ -3085,10 +2909,7 @@ fn a_popup_that_closed_leaves_the_bars_strip_again() {
 
 #[test]
 fn a_drag_on_another_output_leaves_the_strip_as_it_is() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let d = desk((1920, 1080), 1);
     let shown = d.area_after(r, 0);
@@ -3100,10 +2921,7 @@ fn a_drag_on_another_output_leaves_the_strip_as_it_is() {
 
 #[test]
 fn a_hidden_bar_that_slides_in_leaves_the_strip_as_it_is() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let shown = desk((1920, 1080), 1).area_after(r, 0);
     let mut d = desk((1920, 1080), 1);
@@ -3115,10 +2933,7 @@ fn a_hidden_bar_that_slides_in_leaves_the_strip_as_it_is() {
 
 #[test]
 fn an_output_without_glass_holds_a_cell_until_some_shows() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let bar = desk((1920, 1080), 1).area_after(r, 0);
     let mut d = desk((1920, 1080), 1);
@@ -3145,10 +2960,7 @@ fn an_output_without_glass_holds_a_cell_until_some_shows() {
 
 #[test]
 fn another_scale_of_the_same_mode_draws_as_a_fresh_start_would() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     for (from, to) in [(2.0, 1.0), (1.0, 2.0), (1.25, 2.5)] {
         let shown = |d: &Desk, r: &mut GlesRenderer, scale: f64| {
@@ -3167,10 +2979,7 @@ fn another_scale_of_the_same_mode_draws_as_a_fresh_start_would() {
 
 #[test]
 fn another_mode_with_as_many_texels_makes_the_backdrop_anew() {
-    let Ok(mut renderer) = reprisefx::headless::renderer() else {
-        reprisekit::pins::skipped("no renderer");
-        return;
-    };
+    let mut renderer = reprisefx::headless::renderer();
     let r = &mut renderer;
     let want = desk((1920, 1080), 1).area_after(r, 0);
     let d = desk((1920, 1080), 2);

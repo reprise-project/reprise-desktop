@@ -1,5 +1,5 @@
 //! The fluid sim stepped on the first EGL device (`LIBGL_ALWAYS_SOFTWARE=1` for Mesa's) and read
-//! back; with no EGL device or no half-float targets each test says so and passes.
+//! back; with no half-float targets each test says so and passes.
 
 use reprisefx::fluid::{FluidElement, FluidFx, FluidPool};
 use reprisefx::headless;
@@ -16,13 +16,7 @@ use smithay::utils::{Rectangle, Size, Transform};
 const DT: f32 = 1.0 / 60.0;
 
 fn rig() -> Option<(GlesRenderer, FluidFx)> {
-    let mut r = match headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return None;
-        }
-    };
+    let mut r = headless::renderer();
     match FluidFx::new(&mut r) {
         Ok(fx) => Some((r, fx)),
         Err(e) => {

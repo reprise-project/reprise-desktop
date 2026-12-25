@@ -334,10 +334,7 @@ mod tests {
 
     #[test]
     fn a_warm_up_compiles_only_what_the_config_draws_with() {
-        let mut renderer = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let glass = crate::glass::GlassCtx::new();
         let water = crate::waterview::WaterCtx::new();
         let classic =
@@ -376,10 +373,7 @@ mod tests {
             return;
         }
         const TABLES: usize = 3 << 20;
-        let mut renderer = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let freed = |renderer: &mut GlesRenderer| {
             let before = heap_in_use();
             release_compiler(renderer);

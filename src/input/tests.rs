@@ -704,10 +704,7 @@ fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
 #[test]
 fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
     use smithay::backend::renderer::element::{Element, Id};
-    let mut renderer = match reprisefx::headless::renderer() {
-        Ok(r) => r,
-        Err(e) => return reprisekit::pins::skipped(&e),
-    };
+    let mut renderer = reprisefx::headless::renderer();
     for scale in [1.5, 1.25, 1.75] {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);

@@ -687,10 +687,7 @@ mod tests {
 
     #[test]
     fn a_shown_buffer_is_uploaded_and_goes_back_before_the_frame_callbacks() {
-        let mut renderer = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let Some(mut shm) = textures(&mut renderer) else {
             eprintln!("skipped: no render node");
             return;
@@ -721,10 +718,7 @@ mod tests {
     #[test]
     fn a_frame_gives_back_the_buffers_it_drew() {
         use smithay::backend::renderer::utils::import_surface_tree;
-        let mut renderer = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let Some(mut shm) = textures(&mut renderer) else {
             eprintln!("skipped: no render node");
             return;
@@ -743,10 +737,7 @@ mod tests {
     fn an_uploaded_buffer_goes_back_to_its_client_unless_a_cursor_shows_it() {
         use smithay::backend::renderer::utils::import_surface_tree;
         use smithay::wayland::compositor::give_role;
-        let mut renderer = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let ctx = renderer.context_id();
         let mut h = crate::harness::Harness::new();
         let mut c = h.connect();

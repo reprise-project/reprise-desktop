@@ -408,10 +408,7 @@ mod tests {
 
     #[test]
     fn a_canvas_or_its_bytes_filled_on_another_thread_read_back_through_the_renderer() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let node = EGLDevice::device_for_display(renderer.egl_context().display())
             .ok()
             .and_then(|d| d.try_get_render_node().ok().flatten())
@@ -481,10 +478,7 @@ mod tests {
 
     #[test]
     fn the_device_closes_once_idle_and_the_next_picture_opens_another() {
-        let Ok(renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let renderer = reprisefx::headless::renderer();
         let node = EGLDevice::device_for_display(renderer.egl_context().display())
             .ok()
             .and_then(|d| d.try_get_render_node().ok().flatten())
@@ -524,10 +518,7 @@ mod tests {
 
     #[test]
     fn a_size_the_driver_refuses_is_copied_and_later_pictures_still_fill() {
-        let Ok(renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let renderer = reprisefx::headless::renderer();
         let node = EGLDevice::device_for_display(renderer.egl_context().display())
             .ok()
             .and_then(|d| d.try_get_render_node().ok().flatten())
@@ -551,10 +542,7 @@ mod tests {
 
     #[test]
     fn a_picture_composed_at_the_next_whole_scale_shows_alike_from_a_copy_at_the_screens_size() {
-        let Ok(mut r) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         for (scale, px) in [(1.25, (200, 120)), (1.5, (240, 144)), (1.75, (280, 168))] {
             let logical = (160, 96);
             let mut canvas = Canvas::new(320, 192);
@@ -596,10 +584,7 @@ mod tests {
             memory.show(&mut scene, None, sb, &canvas, 1, (8, 4)).is_none(),
             "a copy in pixel memory has no texture to hand back"
         );
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let node = EGLDevice::device_for_display(renderer.egl_context().display())
             .ok()
             .and_then(|d| d.try_get_render_node().ok().flatten())

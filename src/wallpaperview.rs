@@ -3058,10 +3058,7 @@ mod tests {
 
     #[test]
     fn water_waiting_for_a_fade_that_is_dropped_goes_still() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let mut h = own_picture_on_b_in_water();
         set_own_on_b(&mut h, Some("reprise:fold/teal"));
         let d = h.add_output("D-1", 320, 200, None);
@@ -3079,10 +3076,7 @@ mod tests {
 
     #[test]
     fn water_in_a_fade_another_output_cuts_short_goes_still() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let mut h = own_picture_on_b_in_water();
         h.state.water.import_panes(&mut renderer);
         h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
@@ -3099,10 +3093,7 @@ mod tests {
 
     #[test]
     fn a_picture_composed_for_a_fade_since_dropped_leaves_the_water_still() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let (mut h, dir) = file_shown("dropped-fade");
         h.state.config.wallpaper.water = reprisekit::water::Water::Calm;
         h.state.water_configured();

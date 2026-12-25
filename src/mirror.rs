@@ -255,10 +255,7 @@ mod tests {
 
     #[test]
     fn a_capture_of_a_copy_of_another_size_shows_the_fitted_frame_on_black() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let (mut h, _, b) = copied((1280, 1024));
         let mut shot = |origin: (i32, i32)| {
             let s = &mut h.state;
@@ -294,10 +291,7 @@ mod tests {
 
     #[test]
     fn a_copy_of_another_size_wears_its_own_night_light_not_its_sources() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let (mut h, a, b) = copied((1280, 1024));
         let mut frame = |h: &mut Harness| {
             let s = &mut h.state;

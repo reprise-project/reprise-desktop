@@ -369,16 +369,6 @@ mod tests {
         assert_eq!(pool.take(key(2, 1)), Some(1));
     }
 
-    fn renderer() -> Option<GlesRenderer> {
-        match reprisefx::headless::renderer() {
-            Ok(r) => Some(r),
-            Err(e) => {
-                reprisekit::pins::skipped(&e);
-                None
-            }
-        }
-    }
-
     fn fill(r: &mut GlesRenderer, slot: &mut Slot, colour: [f32; 4]) {
         use smithay::backend::renderer::{Bind, Frame, Renderer};
         use smithay::utils::Rectangle;
@@ -404,9 +394,7 @@ mod tests {
     fn rows_read_alone_are_those_rows_of_the_whole_picture() {
         use smithay::backend::renderer::{Bind, Frame, Renderer};
         use smithay::utils::Rectangle;
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let k = key(3, 4);
         let mut slot = readbacks.slot(&mut r, k).unwrap();
@@ -434,9 +422,7 @@ mod tests {
 
     #[test]
     fn a_reused_slot_reads_the_new_capture() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let k = key(3, 2);
         let mut slot = readbacks.slot(&mut r, k).unwrap();
@@ -453,9 +439,7 @@ mod tests {
 
     #[test]
     fn an_expired_slot_frees_its_texture_and_buffer_at_once() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let mut slot = readbacks.slot(&mut r, key(3, 2)).unwrap();
         fill(&mut r, &mut slot, [1.0, 0.0, 0.0, 1.0]);
@@ -477,9 +461,7 @@ mod tests {
     fn a_slot_reads_what_copy_framebuffer_reads() {
         use smithay::backend::renderer::{Bind, ExportMem};
         use smithay::utils::Rectangle;
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let k = Key { size: (5, 3).into(), fourcc: Fourcc::Argb8888 };
         let mut slot = readbacks.slot(&mut r, k).unwrap();
@@ -511,9 +493,7 @@ mod tests {
 
     #[test]
     fn a_dropped_slot_frees_its_buffer_on_the_next_take() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let slot = readbacks.slot(&mut r, key(2, 2)).unwrap();
         drop(slot);
