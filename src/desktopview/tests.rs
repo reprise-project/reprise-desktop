@@ -4208,9 +4208,9 @@ fn an_undone_move_delete_or_rename_selects_the_icon_explorer_puts_back_and_f2_re
     }
 }
 
-/// The names one file had, undone one by one with no read of the folder between them.
 #[test]
 fn an_undone_rename_gives_the_icon_its_cell_back() {
+    // The names one file had, undone one by one with no read of the folder between them.
     let rows: [&[&str]; 4] = [
         &["x.txt", "y.txt", "z.txt"],
         &["x.txt", ".x.txt"],
