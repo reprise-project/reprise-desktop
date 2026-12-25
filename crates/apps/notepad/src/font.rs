@@ -93,7 +93,8 @@ impl Notepad {
         let (Some(f), Some(sample)) = (&self.font, &self.font_sample) else {
             return;
         };
-        let p = self.forms.paint();
+        let forms = ctx.forms();
+        let p = forms.paint();
         c.fill_rect(c.bounds(), p.cs.button_face);
         let pick = fontdlg::pick(f);
         let style = pick.as_ref().map_or_else(Default::default, |p| p.style);
@@ -107,15 +108,14 @@ impl Notepad {
             bold: style.bold(),
             px: reprisekit::theme::text_px(fontdlg::px(size), ctx.text_size),
         };
-        let px = self.forms.fonts.size_px;
-        fontdlg::draw(c, &self.dialog_text, &p, f, px, &sample);
+        fontdlg::draw(c, &ctx.text, &p, f, forms.fonts.size_px, &sample);
     }
 
-    pub(crate) fn access_font(&self, tree: &mut Tree) {
+    pub(crate) fn access_font(&self, tree: &mut Tree, ctx: &Ctx) {
         if let Some(f) = &self.font {
-            let (text, px) = (&self.dialog_text, self.forms.fonts.size_px);
-            f.drawn_with(&self.forms.paint());
-            if let Some(focus) = fontdlg::access(f, tree, ROOT, text, px) {
+            let forms = ctx.forms();
+            f.drawn_with(&forms.paint());
+            if let Some(focus) = fontdlg::access(f, tree, ROOT, &ctx.text, forms.fonts.size_px) {
                 tree.set_focus(focus);
             }
         }

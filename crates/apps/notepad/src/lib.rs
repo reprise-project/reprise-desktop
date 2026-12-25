@@ -36,7 +36,7 @@ use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
 use repriseapp::keys::{dialog_input, fields_before, name_fields};
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::MsgBox;
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::stamp::{Seen, Stamp};
@@ -65,11 +65,9 @@ use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, access_key};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use settings::Settings;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use window::{EditFont, edit_font};
 
@@ -135,7 +133,6 @@ struct Notepad {
     last_query: Option<(String, multiedit::FindOpts)>,
     /// Replace with as Replace last acted on it, for the next Replace.
     last_with: String,
-    info_icon: Option<Canvas>,
     about: AboutBox,
     /// The window holds the keyboard.
     focused: bool,
@@ -150,10 +147,6 @@ struct Notepad {
     /// The main window's client size: a dialog's event lays the text out in it, as its `Ctx` holds
     /// the dialog's size.
     main_size: Option<(i32, i32)>,
-    app_icon: Option<Canvas>,
-    warn_icon: Option<Canvas>,
-    /// The icon scale `info_icon`, `app_icon` and `warn_icon` were fetched at.
-    icons_scale: i32,
     pending: Pending,
     asks: Asks<Ask>,
     rescue_dir: Option<PathBuf>,
@@ -200,11 +193,6 @@ struct Notepad {
     rescue_gate: Option<std::sync::mpsc::Receiver<()>>,
     recent: Recent,
     menu_files: MenuFiles,
-    /// Kept here because `children(&self)` has no `Ctx`.
-    dialog_text: Rc<TextRenderer>,
-    /// The dialog font at the text size: Find, Replace, Go To, About and the message boxes size
-    /// their windows with it.
-    forms: Theme,
     open: Option<FileDlg>,
     saveas: Option<FileDlg>,
     host: Host,
@@ -293,16 +281,12 @@ impl Notepad {
             font_sample: None,
             last_query: None,
             last_with: String::new(),
-            info_icon: None,
             about: AboutBox::default(),
             focused: false,
             find_focused: None,
             event_win: MAIN,
             aimed: MAIN,
             main_size: None,
-            app_icon: None,
-            warn_icon: None,
-            icons_scale: 0,
             pending: Pending::default(),
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
@@ -330,8 +314,6 @@ impl Notepad {
             rescue_gate: None,
             recent: Recent::at(DESKTOP, None),
             menu_files: MenuFiles::new(menu::row::RECENT),
-            dialog_text: repriseapp::start_text(),
-            forms: Theme::default(),
             open: None,
             saveas: None,
             host: Host::default(),
@@ -354,7 +336,6 @@ impl Notepad {
     }
 
     fn follow(&mut self, ctx: &Ctx) {
-        self.forms = ctx.forms();
         self.metrics.follow_look(&ctx.theme.controls());
         let px = reprisekit::theme::text_px(fontdlg::px(self.settings.size), ctx.text_size);
         let px = ((px * self.zoom + 50) / 100).max(1);
@@ -394,27 +375,6 @@ impl Notepad {
             _ => None,
         }
     }
-
-    /// `App::draw` gets `&Ctx` but `IconCache::get` needs `&mut`, so icons are fetched on events.
-    fn prime(&mut self, ctx: &mut Ctx) {
-        self.follow(ctx);
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-            self.app_icon = ctx.icons.get("accessories-text-editor", 32);
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-        }
-        for (b, ask) in self.asks.iter_mut() {
-            if b.fields.icon.is_none() {
-                b.fields.icon = match ask {
-                    Ask::NotFound | Ask::Replaced | Ask::Opening | Ask::Saving => {
-                        self.info_icon.clone()
-                    }
-                    _ => self.warn_icon.clone(),
-                };
-            }
-        }
-        self.host.icons.prime(&mut ctx.icons);
-    }
 }
 
 impl App for Notepad {
@@ -431,8 +391,8 @@ impl App for Notepad {
     fn app_id(&self) -> String {
         "reprise.notepad".into()
     }
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.forms.text.size((568, 328))
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size((568, 328))
     }
 
     fn start(&mut self, waker: Waker) -> Start {
@@ -447,19 +407,20 @@ impl App for Notepad {
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        let u = ctx.form_units();
         let mut kids = Vec::new();
         if self.goto.is_some() {
-            kids.push(Child::modal(GOTO, tr!("title-go-to"), self.forms.text.size(GOTO_CLIENT)));
+            kids.push(Child::modal(GOTO, tr!("title-go-to"), u.size(GOTO_CLIENT)));
         }
         if let Some((win, _)) = self.finder {
             let (title, client) = match win {
                 FIND => (reprisekit::kit_tr!("find-title"), finddlg::FIND_CLIENT),
                 _ => (tr!("title-replace"), finddlg::REPLACE_CLIENT),
             };
-            kids.push(Child::sheet(win, title, self.forms.text.size(client)));
+            kids.push(Child::sheet(win, title, u.size(client)));
         }
         if self.font.is_some() {
-            kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
+            kids.push(repriseapp::fontdlg::child(FONT, u));
         }
         kids.extend(self.about.child(ctx));
         if self.open.is_some() {
@@ -487,8 +448,8 @@ impl App for Notepad {
             self.printing.handoff(h.clone());
         }
         self.aim(win, ctx);
-        self.dialog_text = ctx.text.clone();
-        self.prime(ctx);
+        self.follow(ctx);
+        self.host.icons.prime(&mut ctx.icons);
         let named = matches!(
             ev,
             Event::Key(_)
@@ -557,7 +518,7 @@ impl App for Notepad {
             w if self.zip_save.owns(w) => self.zip_save.event(&ev, ctx),
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.asks.owns(w) => self.ask_event(w, ev, ctx),
-            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
+            w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             OPEN => self.open_event(ev, ctx),
             SAVEAS => self.saveas_event(ev, ctx),
             _ => self.main_event(ev, ctx),
@@ -600,39 +561,14 @@ impl App for Notepad {
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.aim(win, ctx);
-        self.dialog_text = ctx.text.clone();
         self.follow(ctx);
-        let cs = &ctx.theme.colors;
         match win {
-            GOTO | FIND | REPLACE_WIN => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(f) = self.fields_form(win) {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &self.forms.paint(),
-                        f,
-                        true,
-                        self.forms.fonts.size_px,
-                    );
-                }
-            }
+            GOTO | FIND | REPLACE_WIN => repriseapp::draw_form_of(self, win, c, ctx),
             FONT => self.draw_font(c, ctx),
             w if self.zip_save.owns(w) => self.zip_save.draw(c, ctx),
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
-            w if self.asks.owns(w) => self.asks.draw(c, &self.forms, &self.dialog_text),
-            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
-            OPEN | SAVEAS => {
-                if let Some(d) = self.file_dlg(win) {
-                    d.draw(
-                        c,
-                        &self.dialog_text,
-                        &self.forms.paint(),
-                        Rect::new(0, 0, d.client().0, d.client().1),
-                        self.forms.fonts.size_px,
-                    );
-                }
-            }
+            w if self.asks.owns(w) => self.asks.draw(c, &ctx.forms(), &ctx.text),
+            w if self.about.owns(w) => self.about.draw(c, &ctx.forms(), &ctx.text),
             _ => {
                 if win == MAIN {
                     self.hold_caret(ctx);
@@ -698,17 +634,14 @@ impl Extended for Notepad {
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
-        let (form, px) = match win {
-            GOTO => (self.goto.as_mut()?, None),
-            FIND | REPLACE_WIN => {
-                let px = self.forms.fonts.size_px;
-                (self.finder_form_mut(win)?, Some(px))
-            }
-            FONT => (self.font.as_mut()?, Some(self.forms.fonts.size_px)),
+        let form = match win {
+            GOTO => self.goto.as_mut()?,
+            FIND | REPLACE_WIN => self.finder_form_mut(win)?,
+            FONT => self.font.as_mut()?,
             w if self.printing.owns(w) => return self.printing.drop_form(w),
             _ => return None,
         };
-        Some(DropForm { form, px })
+        Some(DropForm { form, px: None })
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
@@ -723,24 +656,13 @@ impl Extended for Notepad {
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
         self.aim(win, ctx);
         self.follow(ctx);
-        let dt = &self.dialog_text;
-        let (forms, fpx) = (&self.forms, self.forms.fonts.size_px);
         match win {
-            GOTO | FIND | REPLACE_WIN => {
-                if let Some(f) = self.fields_form(win) {
-                    oneshot::access_form(f, tree, &ctx.text, fpx);
-                }
-            }
-            FONT => self.access_font(tree),
+            GOTO | FIND | REPLACE_WIN => repriseapp::access_form_of(self, win, tree, ctx),
+            FONT => self.access_font(tree, ctx),
             w if self.zip_save.owns(w) => self.zip_save.access(tree, ctx),
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
-            w if self.asks.owns(w) => self.asks.access(tree, dt, forms),
-            w if self.about.owns(w) => self.about.access(tree, dt, forms),
-            OPEN | SAVEAS => {
-                if let Some(d) = self.file_dlg(win) {
-                    d.access(tree, Rect::new(0, 0, d.client().0, d.client().1), dt, fpx);
-                }
-            }
+            w if self.asks.owns(w) => self.asks.access(tree, &ctx.text, &ctx.forms()),
+            w if self.about.owns(w) => self.about.access(tree, &ctx.text, &ctx.forms()),
             _ => self.access_main(tree, ctx),
         }
     }
@@ -759,7 +681,6 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         path => (path, None),
     };
     let mut notepad = Notepad::new(path);
-    notepad.forms = repriseapp::start_forms();
     notepad.recent = Recent::new(DESKTOP);
     notepad.settings_path = settings::path();
     notepad.load_settings();

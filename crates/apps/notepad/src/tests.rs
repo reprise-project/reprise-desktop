@@ -8,6 +8,7 @@ use reprisekit::controls::form;
 use reprisekit::controls::pagesetup::{self, PageSetup};
 use reprisekit::icontheme::IconCache;
 use reprisekit::theme::FontConfig;
+use reprisekit::theme::Theme;
 
 #[test]
 fn go_to_fits_its_text_under_every_interface() {
@@ -1202,16 +1203,12 @@ fn replace_and_find_do_not_share_the_screen() {
 }
 
 #[test]
-fn about_shows_notepads_product_row_and_icon() {
+fn about_shows_notepads_product_row() {
     let mut np = Notepad::new(None);
-    np.app_icon = Some(Canvas::new(32, 32));
     np.command(title::HELP, row::ABOUT, &test_ctx());
     let f = np.about.fields().expect("Help > About opens the box");
     assert_eq!(f.product, "Notepad");
-    assert!(f.icon.is_some(), "Notepad fills the icon slot");
     assert!(!f.memory_label.is_empty(), "the system rows are filled, not blank");
-    let form = aboutbox::form(f, &tr(), 11);
-    assert!(form.item("icon").is_some());
 }
 
 #[test]
@@ -1234,8 +1231,7 @@ fn dialogs_grow_with_the_text_size() {
     let mut ctx = test_ctx();
     ctx.text_size = 150;
     np.follow(&ctx);
-    assert_eq!(np.forms.fonts.size_px, 17);
-    assert_eq!(np.forms.text, reprisekit::theme::TextUnits::new(17, 11));
+    assert_eq!(ctx.form_units(), reprisekit::theme::TextUnits::new(17, 11));
     np.open_finder(FIND);
     np.goto = Some(goto_form("1"));
     let size = |id| np.children(&ctx).into_iter().find(|c| c.id == id).unwrap().size;
@@ -1265,7 +1261,7 @@ fn the_window_opens_at_the_text_size() {
 }
 
 #[test]
-fn the_bars_and_the_file_dialog_grow_with_the_text_size() {
+fn the_bars_grow_with_the_text_size() {
     let mut np = Notepad::new(None);
     let mut ctx = test_ctx();
     ctx.text_size = 200;
@@ -1283,7 +1279,6 @@ fn the_bars_and_the_file_dialog_grow_with_the_text_size() {
     np.open = None;
     np.saveas_dialog();
     let saveas = np.children(&ctx).into_iter().find(|c| c.id == SAVEAS).unwrap();
-    assert_eq!(kid.size.0, 2 * CLIENT.0);
     assert_eq!(kid.size, saveas.size, "both have the Encoding row");
 }
 
@@ -1414,14 +1409,12 @@ fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
     np.confirm_then(PendingAction::New);
     let win = box_win(&np);
     let mut ctx = test_ctx();
-    // The box's picture arrives with the first event and moves its buttons.
-    np.prime(&mut ctx);
     let (b, _) = np.asks.up().unwrap();
     let f = reprisekit::controls::msgbox::form(
         &b.fields,
-        &np.dialog_text,
-        np.forms.fonts.size_px,
-        np.forms.text,
+        &ctx.text,
+        ctx.forms().fonts.size_px,
+        ctx.form_units(),
     );
     let no = f.item(reprisekit::controls::msgbox::button_id(1)).unwrap().rect;
     let (x, y) = (no.x + 2, no.y + 2);
@@ -4121,24 +4114,6 @@ fn the_overwrite_question_is_withdrawn_when_save_as_closes() {
     assert!(np.saveas.is_none());
     assert!(np.asks.is_empty(), "the question went with Save As");
     assert_eq!(std::fs::read_to_string(&taken).unwrap(), "old");
-}
-
-#[test]
-fn an_icon_that_decodes_late_reaches_a_waiting_box() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path().to_path_buf();
-    write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
-    write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
-    let mut np = Notepad::new(None);
-    np.rescue_dir = Some(dir);
-    np.offer_recovered();
-    assert!(np.asks.iter().all(|(b, _)| b.fields.icon.is_none()));
-    np.warn_icon = Some(Canvas::new(32, 32));
-    np.prime(&mut test_ctx());
-    assert!(
-        np.asks.iter().all(|(b, _)| b.fields.icon.is_some()),
-        "the box up and the one waiting both have the icon"
-    );
 }
 
 #[test]

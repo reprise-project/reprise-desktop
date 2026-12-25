@@ -569,7 +569,7 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(look);
         ctx.size = (360, 200);
-        np.prime(&mut ctx);
+        np.follow(&ctx);
         np.turn_to(0, At::Top);
         let mut first = Canvas::new(360, 200);
         np.draw_main(&mut first, &ctx);
