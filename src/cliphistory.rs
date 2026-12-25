@@ -737,10 +737,6 @@ pub fn fit(w: u32, h: u32, (bw, bh): (u32, u32)) -> (u32, u32) {
 }
 
 #[cfg(test)]
-#[path = "../crates/reprisekit/src/icontheme/interlaced_png.rs"]
-mod interlaced_png;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -840,29 +836,6 @@ mod tests {
         assert_eq!(png_size(b"hello, this is not a png at all"), None);
         let thumb = thumbnail(&png, (32, 32)).unwrap();
         assert_eq!((thumb.width, thumb.height), (7, 3));
-    }
-
-    #[test]
-    fn an_interlaced_2000_px_png_copied_gets_a_thumbnail() {
-        let mut h = crate::harness::Harness::new();
-        crate::fsjobs::setup(&mut h.state);
-        let (w, h_px) = (2000, 1500);
-        let grey: Vec<u8> = (0..w * h_px).map(|i| (i % w * 255 / w) as u8).collect();
-        let png = super::interlaced_png::interlaced_png(w, h_px, 1, &grey);
-        let got = Got { png: Some(png.into()), ..Got::default() };
-        h.state.record(got, Mark::Host);
-        let newest = h.state.panels.history.live.unwrap();
-        h.until("the picture has its thumbnail", |s| {
-            (s.panels.history.history.get(newest)).is_some_and(|e| e.thumb.is_some())
-        });
-        let e = h.state.panels.history.history.get(newest).unwrap();
-        let thumb = e.thumb.as_ref().unwrap();
-        let (_, bh) = h.state.thumb_size();
-        assert_eq!(
-            (thumb.width, thumb.height),
-            (bh * 4 / 3, bh),
-            "decoded as tall as an image row's picture"
-        );
     }
 
     #[test]

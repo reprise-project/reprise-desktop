@@ -12,9 +12,19 @@ use image::metadata::Orientation;
 
 use repriseapp::decode::{Budget, HelperDecoder, Unread};
 use reprisefs::pictures::{Format, oriented, quarter_turned};
-use reprisekit::icontheme::ADAM7;
 use reprisekit::raster::Canvas;
 use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
+
+/// Per Adam7 pass, in the order its rows are stored: column step and offset, row step and offset.
+const ADAM7: [(u32, u32, u32, u32); 7] = [
+    (8, 0, 8, 0),
+    (8, 4, 8, 0),
+    (4, 0, 8, 4),
+    (4, 2, 4, 0),
+    (2, 0, 4, 2),
+    (2, 1, 2, 0),
+    (1, 0, 2, 1),
+];
 
 /// The bytes of a file read first to tell its format and size by.
 const HEAD: usize = 64 << 10;
