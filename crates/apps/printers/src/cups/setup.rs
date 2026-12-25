@@ -297,7 +297,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
             let calls = add_calls(p);
             let (made, then) = calls.split_first().expect("the add comes first");
             c.helper.call(made)?;
-            Ok(match pkhelper::run(c.helper.as_ref(), then) {
+            Ok(match pkhelper::run(c.helper.as_ref(), true, then) {
                 Ok(()) => Added::Done,
                 Err(e) => Added::Unfinished(e),
             })

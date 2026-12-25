@@ -80,8 +80,13 @@ pub trait Helper: Send + Sync + std::fmt::Debug {
     fn devices(&self, timeout: i32, exclude: &[&str]) -> Result<BTreeMap<String, String>>;
 }
 
-pub fn run(h: &dyn Helper, calls: &[Call]) -> Result<()> {
-    calls.iter().try_for_each(|c| h.call(c))
+/// Up to the first call that fails; `made` when one before `calls` went through.
+pub fn run(h: &dyn Helper, mut made: bool, calls: &[Call]) -> Result<()> {
+    for call in calls {
+        h.call(call).map_err(|e| e.after(made))?;
+        made = true;
+    }
+    Ok(())
 }
 
 fn outcome(method: &str, error: &str) -> Result<()> {
@@ -108,7 +113,7 @@ fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> E
             log::warn!("{method}: {e}");
             Error::Refused(tr!("pkhelper-failed-with", why = e.to_string()))
         }
-        Some(told) => Error::Refused(reprisebus::told_text!(told)),
+        Some(told) => Error::Prompt(told),
     }
 }
 
@@ -339,10 +344,8 @@ mod tests {
     #[test]
     fn a_call_that_gave_up_says_the_change_may_not_have_been_made() {
         let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
-        assert_eq!(
-            describe("PrinterAdd", late, || panic!("a timeout is no dismissal")),
-            Error::Refused(reprisekit::kit_tr!("polkit-gave-up"))
-        );
+        let told = describe("PrinterAdd", late, || panic!("a timeout is no dismissal"));
+        assert_eq!(told.text(), reprisekit::kit_tr!("polkit-gave-up"));
     }
 
     fn no_reply() -> zbus::Error {
@@ -397,11 +400,19 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_call_stops_the_rest() {
-        let f = fake::Fake { answer: Some(Error::NotAuthorized), ..fake::Fake::installed() };
-        let r = run(&f, &[Call::PrinterDelete("A".into()), Call::PrinterDelete("B".into())]);
-        assert_eq!(r, Err(Error::NotAuthorized));
-        assert_eq!(f.calls(), [Call::PrinterDelete("A".into())]);
+    fn a_failed_call_stops_the_rest_and_is_told_by_what_went_before() {
+        let calls = ["A", "B", "C"].map(|name| Call::PrinterDelete(name.into()));
+        let timed_out = Error::Prompt(Told::TimedOut);
+        for (answer_from, answer, told) in [
+            (0, Error::NotAuthorized, Error::NotAuthorized),
+            (0, timed_out.clone(), timed_out.clone()),
+            (1, Error::NotAuthorized, Error::Prompt(Told::NotAllowed)),
+            (1, timed_out, Error::Prompt(Told::GaveUp)),
+        ] {
+            let f = fake::Fake { answer: Some(answer), answer_from, ..fake::Fake::installed() };
+            assert_eq!(run(&f, false, &calls), Err(told));
+            assert_eq!(f.calls(), calls[..=answer_from]);
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use reprisebus::polkit::Told;
 use reprisekit::tr;
 
 use crate::avahi;
@@ -70,6 +71,8 @@ pub enum Error {
     NotAuthorized,
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
+    /// The password prompt was open too long, or its password was refused after a part was made.
+    Prompt(Told),
     Refused(String),
     /// No answer, or none that reads: what an earlier read showed may still hold.
     NoAnswer(String),
@@ -82,8 +85,18 @@ impl Error {
             Error::Denied => tr!("cups-denied"),
             Error::NeedsHelper => tr!("cups-needs-helper", denied = Error::Denied.text()),
             Error::NotAuthorized => tr!("cups-not-authorized"),
+            Error::Prompt(told) => reprisebus::told_text!(told.clone()),
             Error::Refused(why) | Error::NoAnswer(why) => why.clone(),
             Error::Dismissed => String::new(),
+        }
+    }
+
+    /// [`Told::after`]; the text of [`Error::NotAuthorized`] says that nothing was changed too.
+    pub(crate) fn after(self, made: bool) -> Error {
+        match self {
+            Error::Prompt(told) => Error::Prompt(told.after(made)),
+            Error::NotAuthorized if made => Error::Prompt(Told::NotAllowed),
+            e => e,
         }
     }
 }
@@ -138,7 +151,7 @@ impl Client {
     fn admin(&self, peer: Result<()>, calls: impl FnOnce() -> Vec<Call>) -> Result<()> {
         match peer {
             Err(Error::Denied) if self.helper.installed() => {
-                pkhelper::run(self.helper.as_ref(), &calls())
+                pkhelper::run(self.helper.as_ref(), false, &calls())
             }
             Err(Error::Denied) if self.pkexec => pkexec::run(&calls()),
             Err(Error::Denied) => Err(Error::NeedsHelper),

@@ -244,6 +244,17 @@ pub enum Told {
     Text(String),
 }
 
+impl Told {
+    /// For a change of several calls: with `made`, a call before this one went through, so a
+    /// prompt open too long no longer means that nothing was changed.
+    pub fn after(self, made: bool) -> Told {
+        match self {
+            Told::TimedOut if made => Told::GaveUp,
+            told => told,
+        }
+    }
+}
+
 /// A [`Told`] as the user's words, from reprisekit's `polkit-gave-up`, `polkit-timed-out` and
 /// `polkit-not-allowed`. The caller links reprisekit.
 #[macro_export]
@@ -702,6 +713,12 @@ mod tests {
         assert_eq!(p.withdrawals.get(), 1);
         let never = told(&e, |_| true, || panic!("a timeout is no dismissal"));
         assert_eq!(never, Some(Told::TimedOut));
+    }
+
+    #[test]
+    fn a_prompt_open_too_long_is_unsure_once_a_call_before_it_went_through() {
+        assert_eq!(Told::TimedOut.after(false), Told::TimedOut);
+        assert_eq!(Told::TimedOut.after(true), Told::GaveUp);
     }
 
     #[test]

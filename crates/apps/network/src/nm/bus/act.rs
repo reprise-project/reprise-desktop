@@ -273,6 +273,22 @@ async fn delete(conn: &Connection, conn_path: &str) -> Result<(), Failure> {
     call_auth(&p, "Delete", &()).await
 }
 
+/// Up to the first that fails, told by whether one before it went.
+pub(super) async fn delete_each<F: std::future::Future<Output = Result<(), Failure>>>(
+    paths: Vec<String>,
+    delete: impl Fn(String) -> F,
+) -> Result<(), Failure> {
+    let mut made = false;
+    for path in paths {
+        delete(path).await.map_err(|e| match e {
+            Failure::Told(told) => Failure::Told(told.after(made)),
+            e => e,
+        })?;
+        made = true;
+    }
+    Ok(())
+}
+
 async fn settings_of(
     conn: &Connection,
     conn_path: &str,
@@ -944,10 +960,8 @@ pub(super) async fn command(
         }
         Cmd::DeleteVpn(conn_path) => delete(conn, conn_path).await,
         Cmd::Forget { device, ssid } => {
-            for conn_path in connections_for(conn, device, ssid).await {
-                delete(conn, &conn_path).await?;
-            }
-            Ok(())
+            let paths = connections_for(conn, device, ssid).await;
+            delete_each(paths, |path| async move { delete(conn, &path).await }).await
         }
         Cmd::Import { path, kinds } => {
             let owner = new_owner(conn).await?;
