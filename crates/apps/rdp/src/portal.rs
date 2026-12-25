@@ -1,14 +1,14 @@
-//! A connection's RemoteDesktop portal session (keyboard, pointer, the shared outputs cast onto
-//! it), on a bus connection in its own thread that callers reach through a channel.
+//! A connection's RemoteDesktop portal session: keyboard, pointer, the shared outputs cast onto it.
 
 use reprisebus::portal::{self, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
-use std::sync::mpsc;
-use std::sync::{LazyLock, OnceLock};
+use std::sync::LazyLock;
 use std::time::Duration;
+use tokio::sync::OnceCell;
+use zbus::connection::Builder;
 use zbus::zvariant::{DeserializeDict, DynamicType, Type, Variant};
 use zbus::{Connection, OwnedObjectPath};
 
@@ -21,7 +21,8 @@ const POINTER: u32 = 2;
 const MONITOR: u32 = 1;
 const VIRTUAL: u32 = 4;
 const CURSOR_METADATA: u32 = 4;
-/// How long a request may go unanswered: no dialog is expected, so a silent portal is stuck.
+/// How long a call and then its request may go unanswered: no dialog is expected, so a silent
+/// portal is stuck. One that has yet to start takes longer than [`reprisebus::METHOD_TIMEOUT`].
 const ANSWER: Duration = Duration::from_secs(30);
 
 /// A started session: the shared screens, the EIS socket and the allowed input devices.
@@ -56,20 +57,28 @@ impl Grant {
     }
 }
 
-enum Command {
-    Open(tokio::sync::oneshot::Sender<Result<Grant, String>>),
-    Close(OwnedObjectPath),
+/// The one connection of every session: the portal closes them when it goes.
+static BUS: OnceCell<Connection> = OnceCell::const_new();
+
+async fn connect(bus: Builder<'_>, answer: Duration) -> zbus::Result<Connection> {
+    bus.method_timeout(answer).build().await
 }
 
 /// Start a session; ends with it closed again when any step fails.
 pub async fn open() -> Result<Grant, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
     OPEN.send_modify(|n| *n += 1);
-    if commands().send(Command::Open(tx)).is_err() {
-        OPEN.send_modify(|n| *n -= 1);
-        return Err(GONE.to_string());
-    }
-    rx.await.map_err(|_| GONE.to_string())?
+    // On a task, which runs on without its caller and then closes what it opened.
+    let opened = tokio::spawn(async {
+        let opened = match BUS.get_or_try_init(|| connect(Builder::session(), ANSWER)).await {
+            Ok(conn) => open_on(conn).await,
+            Err(e) => Err(e.to_string()),
+        };
+        if opened.is_err() {
+            OPEN.send_modify(|n| *n -= 1);
+        }
+        opened
+    });
+    opened.await.map_err(|e| e.to_string())?
 }
 
 /// `open` (production passes [`open`]), tried again every 250 ms until it succeeds or `deadline`
@@ -102,51 +111,15 @@ static OPEN: LazyLock<tokio::sync::watch::Sender<usize>> =
 
 impl Drop for Grant {
     fn drop(&mut self) {
-        if commands().send(Command::Close(self.session.clone())).is_err() {
+        let session = self.session.clone();
+        // Not on tokio: the last grants go once its runtime no longer runs.
+        zruntime::spawn(async move {
+            if let Some(conn) = BUS.get() {
+                close_on(conn, &session).await;
+            }
             OPEN.send_modify(|n| *n -= 1);
-        }
-    }
-}
-
-const GONE: &str = "the portal thread is gone";
-
-fn commands() -> &'static mpsc::Sender<Command> {
-    static COMMANDS: OnceLock<mpsc::Sender<Command>> = OnceLock::new();
-    COMMANDS.get_or_init(|| {
-        let (tx, rx) = mpsc::channel();
-        reprisebus::thread::start("reprise-rdp-portal", move || serve(rx));
-        tx
-    })
-}
-
-fn serve(rx: mpsc::Receiver<Command>) {
-    let mut bus: Option<Connection> = None;
-    for command in rx {
-        match command {
-            Command::Open(reply) => {
-                let opened = zbus::block_on(async {
-                    let conn = match &bus {
-                        Some(c) => c.clone(),
-                        None => {
-                            let c = Connection::session().await.map_err(|e| e.to_string())?;
-                            bus = Some(c.clone());
-                            c
-                        }
-                    };
-                    open_on(&conn).await
-                });
-                if opened.is_err() {
-                    OPEN.send_modify(|n| *n -= 1);
-                }
-                let _ = reply.send(opened);
-            }
-            Command::Close(session) => {
-                if let Some(conn) = &bus {
-                    zbus::block_on(close_on(conn, &session));
-                }
-                OPEN.send_modify(|n| *n -= 1);
-            }
-        }
+        })
+        .detach();
     }
 }
 
@@ -338,6 +311,27 @@ pub(crate) mod tests {
         .await;
         assert_eq!(failed, Err("no portal".to_string()));
         assert_eq!(start.elapsed(), Duration::from_secs(30));
+    }
+
+    /// It answers no call.
+    struct Hung;
+
+    #[zbus::interface(name = "org.freedesktop.portal.RemoteDesktop")]
+    impl Hung {
+        async fn create_session(&self, _options: Ignored) -> OwnedObjectPath {
+            std::future::pending().await
+        }
+    }
+
+    #[test]
+    fn a_portal_that_hangs_fails_the_session_once_the_limit_is_over() {
+        let bus = crate::control::tests::bus();
+        let address = || Builder::address(bus.1.as_str());
+        zbus::block_on(async {
+            let _portal = address().name(PORTAL).serve_at(PORTAL_PATH, Hung).build().await.unwrap();
+            let conn = connect(address(), Duration::from_millis(200)).await.unwrap();
+            assert!(open_on(&conn).await.is_err());
+        });
     }
 
     #[test]
