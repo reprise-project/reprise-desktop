@@ -8,7 +8,7 @@ use reprisekit::textedit::keysym;
 
 /// Drawing lays the form's parts out.
 fn shown(p: &mut Paint, ctx: &Ctx) -> colordlg::Layout {
-    let (w, h) = p.children().iter().find(|c| c.id == COLORS).unwrap().size;
+    let (w, h) = p.children(ctx).iter().find(|c| c.id == COLORS).unwrap().size;
     let mut c = Canvas::new(w as u32, h as u32);
     p.draw(COLORS, &mut c, ctx);
     colordlg::layout(&p.edit_colors.as_ref().unwrap().0.form)

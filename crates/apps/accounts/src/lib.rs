@@ -1204,7 +1204,7 @@ impl App for AccountsApp {
         "reprise.accounts".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         let forms = repriseapp::start_forms();
         let client = match page::inks(&forms.paint()) {
             Some(_) => users::PANE_CLIENT,
@@ -1219,7 +1219,7 @@ impl App for AccountsApp {
         (w, h + row)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut out = Vec::new();
         if let Some(p) = &self.props {
             out.push(Child::sheet(PROPS, p.window_title(), self.forms.text.size(p.sheet.size)));
@@ -1255,10 +1255,8 @@ impl App for AccountsApp {
                 self.browse.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
             ));
         }
-        if let Some(text) = &self.text {
-            out.extend(self.asking.child(text, &self.forms));
-            out.extend(self.error.child(text, &self.forms));
-        }
+        out.extend(self.asking.child(ctx));
+        out.extend(self.error.child(ctx));
         out
     }
 
@@ -1404,7 +1402,7 @@ impl repriseapp::Extended for AccountsApp {
         })
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.browse {
             Some(d) if win == BROWSE => Some(d.min_client()),
             _ => None,

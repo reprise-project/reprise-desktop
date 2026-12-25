@@ -232,7 +232,7 @@ mod tests {
         fn app_id(&self) -> String {
             String::new()
         }
-        fn initial_size(&self) -> (i32, i32) {
+        fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
             (1000, 800)
         }
         fn event(&mut self, _: WinId, ev: Event, _: &mut Ctx) -> Reply {
@@ -277,7 +277,7 @@ mod tests {
     fn fields(names: fn(Rect, Rect) -> Vec<Rect>) -> (Fields, Ctx) {
         let text = || TextEdit::new("name", false);
         let app = Fields { texts: [text(), text(), text()], at: 0, hot: None, names };
-        let ctx = Ctx::new(
+        let mut ctx = Ctx::new(
             reprisekit::theme::Theme::default(),
             std::rc::Rc::new(reprisekit::text::TextRenderer::stub(11, |_| 6)),
             reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
@@ -285,8 +285,8 @@ mod tests {
                 &[],
             )),
             crate::Waker::noop(),
-        )
-        .with_size(app.initial_size());
+        );
+        ctx.size = app.initial_size(&ctx);
         (app, ctx)
     }
 

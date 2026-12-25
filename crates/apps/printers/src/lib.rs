@@ -1000,11 +1000,11 @@ impl App for PrintersApp {
         "reprise.printers".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.forms.text.size(folder::CLIENT)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut out = Vec::new();
         for (id, q) in self.queues.iter() {
             out.push(Child {
@@ -1028,10 +1028,8 @@ impl App for PrintersApp {
         if let Some((_, d)) = &self.browse {
             out.push(Child::resizable(BROWSE, tr!("have-disk-title"), d.client()));
         }
-        if let Some(text) = &self.text {
-            out.extend(self.confirm.child(text, &self.forms));
-            out.extend(self.note.child(text, &self.forms));
-        }
+        out.extend(self.confirm.child(ctx));
+        out.extend(self.note.child(ctx));
         out
     }
 
@@ -1158,7 +1156,7 @@ impl repriseapp::Extended for PrintersApp {
 
     /// The Browse dialog resizes, down to its opening size; under the shell layout the folder
     /// keeps its nav row whole.
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.browse {
             Some((_, d)) if win == BROWSE => Some(d.min_client()),
             _ if win == MAIN => self.shell_min_w.map(|w| (w, 1)),
@@ -1267,7 +1265,7 @@ mod tests {
         let props = app.open_props("Laser", props::GENERAL).unwrap().id();
         let mut ctx = test_ctx(folder::CLIENT).with_text_size(150);
         app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
-        let size = |id| app.children().into_iter().find(|c| c.id == id).unwrap().size;
+        let size = |id| app.children(&ctx).into_iter().find(|c| c.id == id).unwrap().size;
         assert_eq!(size(WIZARD), (768, 556));
         assert_eq!(size(props), (587, 680));
     }
@@ -1385,6 +1383,7 @@ mod tests {
 
     #[test]
     fn have_disk_shrinks_back_to_the_dialog_minimum() {
+        let ctx = test_ctx(folder::CLIENT);
         let mut app = PrintersApp::default();
         let mut d = FileDlg::new(
             FileFields {
@@ -1400,20 +1399,21 @@ mod tests {
         let min = d.min_client();
         assert!(min.0 < 800 && min.1 < 600, "{min:?}");
         app.browse = Some((Host::default(), d));
-        assert_eq!(app.min_size(BROWSE), Some(min));
-        assert_eq!(app.min_size(WIZARD), None);
+        assert_eq!(app.min_size(BROWSE, &ctx), Some(min));
+        assert_eq!(app.min_size(WIZARD, &ctx), None);
     }
 
     #[test]
     fn the_folder_and_the_queue_open_at_the_text_size() {
+        let ctx = test_ctx(folder::CLIENT);
         let mut app = PrintersApp::default();
-        assert_eq!(app.initial_size(), folder::CLIENT);
+        assert_eq!(app.initial_size(&ctx), folder::CLIENT);
         let queue = app.open_queue("Laser").id();
         let mut ctx = test_ctx(folder::CLIENT).with_text_size(200);
         app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
         let twice = |(w, h): (i32, i32)| (2 * w, 2 * h);
-        assert_eq!(app.initial_size(), twice(folder::CLIENT));
-        let queue = app.children().into_iter().find(|c| c.id == queue);
+        assert_eq!(app.initial_size(&ctx), twice(folder::CLIENT));
+        let queue = app.children(&ctx).into_iter().find(|c| c.id == queue);
         assert_eq!(queue.map(|c| c.size), Some(twice(queue::CLIENT)));
     }
 
@@ -1612,7 +1612,7 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         app.folder_outcome(folder::Outcome::Open("Laser".into()), &mut ctx);
         let mut found = Vec::new();
-        let children: Vec<_> = app.children().into_iter().map(|c| c.id).collect();
+        let children: Vec<_> = app.children(&ctx).into_iter().map(|c| c.id).collect();
         assert!(!children.is_empty(), "Laser's queue is open");
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             ctx.theme = reprisekit::interfaces::theme_for(i);
@@ -1634,7 +1634,7 @@ mod tests {
             app.folder_outcome(folder::Outcome::Open(p.into()), &mut ctx);
             app.folder_outcome(folder::Outcome::Properties(p.into()), &mut ctx);
         }
-        let ids: HashSet<WinId> = app.children().into_iter().map(|c| c.id).collect();
+        let ids: HashSet<WinId> = app.children(&ctx).into_iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), 4, "every window has its own id");
     }
 
@@ -1654,7 +1654,7 @@ mod tests {
         app.folder_outcome(folder::Outcome::Scanner("gone:1".into()), &mut ctx);
         assert_eq!(app.note.win(), None, "a scanner no longer listed opens nothing");
         app.folder_outcome(folder::Outcome::Scanner("test:0".into()), &mut ctx);
-        let box_ = app.children().into_iter().find(|c| Some(c.id) == app.note.win());
+        let box_ = app.children(&ctx).into_iter().find(|c| Some(c.id) == app.note.win());
         assert_eq!(box_.map(|c| c.title), Some("frontend-tester Properties".to_string()));
     }
 
@@ -1671,7 +1671,7 @@ mod tests {
         let sheet = app.props.of("Laser");
         let again = open(&mut app, folder::Outcome::Sharing("Laser".into()), &mut ctx);
         assert_eq!(again, sheet);
-        assert_eq!(app.children().len(), 3);
+        assert_eq!(app.children(&ctx).len(), 3);
     }
 
     #[test]
@@ -1703,7 +1703,7 @@ mod tests {
         app.folder_outcome(rename("Laser"), &mut ctx);
         let (ask, win) = question(&app).expect("the question");
         assert!(matches!(ask, Ask::Rename { .. }));
-        let w = app.confirm.child(&ctx.text, &ctx.forms()).unwrap().size.0;
+        let w = app.confirm.child(&ctx).unwrap().size.0;
         let cap = reprisekit::controls::msgbox::WRAP_W;
         assert!(w <= cap, "the question wraps at {cap}, not {w}");
         let renames = |sent: &Receiver<Cmd>| {
@@ -1917,6 +1917,7 @@ mod tests {
 
     #[test]
     fn dropped_files_that_did_not_read_show_one_box_over_the_folder_that_takes_the_keyboard() {
+        let ctx = test_ctx(folder::CLIENT);
         let mut app = two_printers();
         app.open_queue("Laser");
         app.event(MAIN, Event::Blink, &mut test_ctx(folder::CLIENT));
@@ -1929,7 +1930,7 @@ mod tests {
         .unwrap();
         app.rx = Some(rx);
         let r = app.wake();
-        let boxes = app.children().into_iter().filter(|c| c.modal).count();
+        let boxes = app.children(&ctx).into_iter().filter(|c| c.modal).count();
         assert_eq!(boxes, 1, "one box");
         let shown = app.note.shown().expect("the box is up");
         assert_eq!(shown.title, "Could not print drop");
@@ -1950,7 +1951,7 @@ mod tests {
                 Msg::Failed { title: "Rename".into(), body, printer: Some("Laser".into()) };
             worker_says(&mut app, [failed]);
             assert_eq!(notice_over(&app), Some(sheet));
-            app.note.child(&ctx.text, &ctx.forms()).unwrap().size
+            app.note.child(&ctx).unwrap().size
         };
         let one_line = notice("Laser could not be paused.".into());
         let (w, h) = notice(format!(

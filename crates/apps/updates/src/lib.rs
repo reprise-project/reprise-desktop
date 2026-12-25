@@ -481,7 +481,7 @@ impl App for UpdatesApp {
         "reprise.updates".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.units.size(window::CLIENT)
     }
 
@@ -536,7 +536,7 @@ impl App for UpdatesApp {
 }
 
 impl repriseapp::Extended for UpdatesApp {
-    fn min_size(&self, _win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, _win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         Some(self.units.size(window::LEAST))
     }
 
@@ -670,14 +670,23 @@ mod tests {
     #[test]
     fn the_window_resizes_and_its_least_size_follows_the_text() {
         use repriseapp::{Extended, MAIN};
+        let ctx = Ctx::new(
+            reprisekit::theme::Theme::default(),
+            repriseapp::start_text(),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+                "test",
+                &[],
+            )),
+            repriseapp::Waker::noop(),
+        );
         let mut app = UpdatesApp::new(true);
         assert!(!app.fixed(), "its border drags and it maximizes");
-        assert_eq!(app.min_size(MAIN), Some(window::LEAST));
+        assert_eq!(app.min_size(MAIN, &ctx), Some(window::LEAST));
         assert!(window::LEAST.0 < window::CLIENT.0 && window::LEAST.1 < window::CLIENT.1);
         let classic = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
         app.units = classic.with_text_size(150).text;
-        assert_eq!(app.min_size(MAIN), Some(app.units.size(window::LEAST)));
-        assert!(app.min_size(MAIN).unwrap().0 > window::LEAST.0);
+        assert_eq!(app.min_size(MAIN, &ctx), Some(app.units.size(window::LEAST)));
+        assert!(app.min_size(MAIN, &ctx).unwrap().0 > window::LEAST.0);
     }
 
     #[test]

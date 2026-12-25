@@ -1066,13 +1066,13 @@ impl App for BtApp {
         "reprise.bluetooth".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         let forms = repriseapp::start_theme()
             .with_form_text(repriseconf::current().accessibility.text_size);
         forms.text.size(devices::CLIENT)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let u = self.forms.text;
         let mut out = Vec::new();
         if self.wizard.is_some() {
@@ -1084,13 +1084,11 @@ impl App for BtApp {
         if self.pair.is_some() {
             out.push(Child::modal(PAIR, tr!("pair-title"), u.size(pairdlg::CLIENT)));
         }
-        if let Some(text) = &self.text {
-            out.extend(self.remove.child(text, &self.forms));
-            out.extend(self.run.child(text, &self.forms));
-            out.extend(self.error.child(text, &self.forms));
-            if let Some((_, b)) = &self.offer {
-                out.push(b.child(OFFER, text, &self.forms));
-            }
+        out.extend(self.remove.child(ctx));
+        out.extend(self.run.child(ctx));
+        out.extend(self.error.child(ctx));
+        if let Some((_, b)) = &self.offer {
+            out.push(b.child(OFFER, &ctx.text, &self.forms));
         }
         out
     }
@@ -1735,7 +1733,8 @@ mod tests {
     }
 
     fn props_title(a: &BtApp) -> Option<String> {
-        a.children().into_iter().find(|c| c.id == PROPS).map(|c| c.title)
+        let ctx = test_ctx();
+        a.children(&ctx).into_iter().find(|c| c.id == PROPS).map(|c| c.title)
     }
 
     fn cans_as(alias: &str, trusted: bool, battery: u8) -> bz::BzMsg {
@@ -2034,7 +2033,7 @@ mod tests {
         a.event(MAIN, Event::Blink, &mut ctx);
         a.open_wizard();
         a.open_props("/a/cans");
-        let size = |a: &BtApp, id| a.children().iter().find(|c| c.id == id).unwrap().size;
+        let size = |a: &BtApp, id| a.children(&ctx).iter().find(|c| c.id == id).unwrap().size;
         assert_eq!(size(&a, WIZARD), (768, 556));
         assert_eq!(size(&a, PROPS), (558, 648));
     }
@@ -2239,8 +2238,10 @@ mod tests {
         a.agent(bz::AgentRequest { device: "/a/other".into(), ask: Ask::Authorize, done: None });
         let (o, _wait) = offer("/t/0");
         a.offer_in(o, &mut ctx);
-        let prompts: Vec<_> =
-            (a.children().into_iter()).filter(|c| a.device_prompt(c.id)).map(|c| c.title).collect();
+        let prompts: Vec<_> = (a.children(&ctx).into_iter())
+            .filter(|c| a.device_prompt(c.id))
+            .map(|c| c.title)
+            .collect();
         assert_eq!(prompts, ["Bluetooth Pairing Request", "Bluetooth File Transfer"]);
         assert!(!a.device_prompt(repriseapp::MAIN), "the devices window stacks as usual");
     }
@@ -2268,7 +2269,7 @@ mod tests {
         assert_eq!(b.fields.default, 1, "Cancel is the default");
         assert!(b.fields.text.contains("\"setup.exe\" is a program"));
         let win = a.run.win().expect("its window");
-        assert!(a.children().iter().any(|c| c.id == win));
+        assert!(a.children(&ctx).iter().any(|c| c.id == win));
         let reply = a.event(win, key(keysym::RETURN, false), &mut ctx);
         assert_eq!(reply.handoffs, 0, "Enter cancels");
         assert!(a.run.is_empty());
@@ -2302,7 +2303,7 @@ mod tests {
         let mut a = app();
         let (o, wait) = offer("/t/0");
         a.offer_in(o, &mut ctx);
-        assert!(a.children().iter().any(|c| c.id == OFFER));
+        assert!(a.children(&ctx).iter().any(|c| c.id == OFFER));
         armed_offer(&mut a);
         a.offer_event(key(keysym::RETURN, false), &mut ctx);
         assert_eq!(wait.try_recv(), Ok(false), "Enter declines");

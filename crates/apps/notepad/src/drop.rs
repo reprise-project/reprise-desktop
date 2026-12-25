@@ -44,7 +44,7 @@ impl Notepad {
     pub(crate) fn drop_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         match ev {
             Event::DragEnter { x, y, offered, source, .. } => {
-                let modal = self.children().iter().any(|c| c.modal);
+                let modal = self.children(ctx).iter().any(|c| c.modal);
                 let read_only = self.edit.is_read_only();
                 self.hover = (kind_for(offered))
                     .filter(|&kind| !modal && !(read_only && kind == DropKind::Text))

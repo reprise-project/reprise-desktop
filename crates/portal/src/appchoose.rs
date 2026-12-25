@@ -200,7 +200,7 @@ impl App for Choose {
         crate::APP_ID.into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         openwith::client(&crate::dialog::start_forms().controls())
     }
 

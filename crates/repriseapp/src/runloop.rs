@@ -169,8 +169,6 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         app.starts_by_reprise() && window_manager.is_some(),
         std::sync::atomic::Ordering::Relaxed,
     );
-    // `sync_main` makes the main window's surface, so a program that starts hidden never gets one.
-    let ((w, h), _) = opening_size(&*app);
     let started = reprisebus::instance::Handoff::from_env();
     let look = Look::from_env();
     let theme = look.theme();
@@ -270,9 +268,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         loop_handle: loop_handle.clone(),
         qh: qh.clone(),
         app,
-        ctx: Ctx::new(theme, text, icons, Waker(Arc::new(ping)))
-            .with_size((w, h))
-            .with_text_size(look.text_size),
+        ctx: Ctx::new(theme, text, icons, Waker(Arc::new(ping))).with_text_size(look.text_size),
         exit: false,
         last_serial: 0,
         a11y,
@@ -292,6 +288,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         trims: Default::default(),
         paste_wait: Default::default(),
     };
+    // `sync_main` makes the main window's surface, so a program that starts hidden never gets one.
+    host.ctx.size = opening_size(&*host.app, &host.ctx).0;
     // Started before the roundtrip, so the theme warms while the compositor answers.
     if host.app.hidden() {
         host.icons_deferred = true;

@@ -115,13 +115,16 @@ const MAIN: WinId = repriseapp::MAIN;
 /// their popups and let go of the pointer. Every window here sits over the main one, so the newest
 /// modal child gates all the others.
 fn fail_under_box(a: &mut SettingsApp, ctx: &Ctx, reason: &str) {
-    let kids = a.children();
+    let kids = a.children(ctx);
     let free: Vec<WinId> = match kids.iter().rev().find(|c| c.modal) {
         Some(m) => vec![m.id],
         None => std::iter::once(MAIN).chain(kids.iter().map(|c| c.id)).collect(),
     };
     a.fail(reason);
-    assert!(a.children().iter().any(|c| a.error.owns(c.id) && c.modal), "the error box is modal");
+    assert!(
+        a.children(ctx).iter().any(|c| a.error.owns(c.id) && c.modal),
+        "the error box is modal"
+    );
     for win in free {
         repriseapp::cover(a, win, ctx);
     }

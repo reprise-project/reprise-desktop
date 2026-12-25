@@ -33,7 +33,7 @@ impl App for Hello {
         "reprise.hello".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         SIZE
     }
 

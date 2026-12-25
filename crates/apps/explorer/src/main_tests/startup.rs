@@ -204,7 +204,7 @@ fn properties_shows_the_sheet_alone_and_ends_with_it() {
 
     let mut ctx = test_ctx();
     let _ = app.event(MAIN, Event::Wake, &mut ctx);
-    assert!(app.children().iter().any(|c| c.id == PROPS), "the sheet is up");
+    assert!(app.children(&ctx).iter().any(|c| c.id == PROPS));
     let reply = app.event(PROPS, Event::CloseRequest, &mut ctx);
     assert!(reply.quit, "closing the sheet ends the process");
 }
@@ -246,7 +246,7 @@ fn bin_properties_shows_recycle_bin_properties_alone_and_ends_with_it() {
     let _ = app.event(MAIN, Event::Wake, &mut ctx);
     let ex = app.inner.as_mut().expect("the explorer");
     wake_until(ex, &mut ctx, |ex| ex.bin_props.is_some());
-    let ids: Vec<WinId> = app.children().iter().map(|c| c.id).collect();
+    let ids: Vec<WinId> = app.children(&ctx).iter().map(|c| c.id).collect();
     assert_eq!(ids, [crate::bin_props::BIN_PROPS], "the sheet alone");
     let icon = repriseapp::Extended::window_icon(&app, crate::bin_props::BIN_PROPS);
     assert!(
@@ -269,7 +269,7 @@ fn open_with_shows_the_chooser_alone_and_ends_with_it() {
 
     let mut ctx = test_ctx();
     let _ = app.event(MAIN, Event::Wake, &mut ctx);
-    assert!(app.children().iter().any(|c| c.id == crate::dialogs::DIALOG), "the chooser is up");
+    assert!(app.children(&ctx).iter().any(|c| c.id == crate::dialogs::DIALOG));
     let reply = app.event(crate::dialogs::DIALOG, Event::CloseRequest, &mut ctx);
     assert!(reply.quit, "closing the chooser ends the process");
 }

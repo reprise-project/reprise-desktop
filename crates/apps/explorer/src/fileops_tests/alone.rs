@@ -92,7 +92,7 @@ fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
     let mut ctx = test_ctx();
     let ended = run(&mut app, &mut ctx, |ex| asked(ex).is_some());
     assert!(!ended, "the process waits on the replace prompt");
-    assert!(app.children().iter().any(|c| c.id == crate::dialogs::DIALOG), "the prompt is up");
+    assert!(app.children(&ctx).iter().any(|c| c.id == crate::dialogs::DIALOG));
     app.event(crate::dialogs::DIALOG, key_event_alt('y'), &mut ctx);
     run_out(&mut app, &mut ctx);
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "new");
@@ -311,7 +311,7 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
     assert!(!run(&mut app, &mut ctx, Explorer::holds_a_job));
     std::thread::sleep(reprisekit::controls::copyprogress::SHOW_AFTER);
     app.event(MAIN, repriseapp::Event::Wake, &mut ctx);
-    let ids: Vec<_> = app.children().iter().map(|c| c.id).collect();
+    let ids: Vec<_> = app.children(&ctx).iter().map(|c| c.id).collect();
     assert_eq!(ids, [crate::dialogs::DIALOG], "the failure box alone");
     app.event(crate::dialogs::DIALOG, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);
@@ -457,7 +457,7 @@ fn print_on_pictures_opens_print_and_ends_once_it_closes() {
     let mut app = started(&["--print".as_ref(), a.as_os_str(), b.as_os_str()]);
     let print = repriseapp::print::PRINT;
     assert!(!run(&mut app, &mut ctx, |ex| !ex.printing.idle()));
-    assert!(app.children().iter().any(|c| c.id == print), "Print is up");
+    assert!(app.children(&ctx).iter().any(|c| c.id == print));
     app.event(print, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);
 }

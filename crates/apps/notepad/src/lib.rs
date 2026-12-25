@@ -431,7 +431,7 @@ impl App for Notepad {
     fn app_id(&self) -> String {
         "reprise.notepad".into()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.forms.text.size((568, 328))
     }
 
@@ -446,7 +446,7 @@ impl App for Notepad {
         Start::Continue
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.goto.is_some() {
             kids.push(Child::modal(GOTO, tr!("title-go-to"), self.forms.text.size(GOTO_CLIENT)));
@@ -461,7 +461,7 @@ impl App for Notepad {
         if self.font.is_some() {
             kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
         }
-        kids.extend(self.about.child(&self.forms));
+        kids.extend(self.about.child(ctx));
         if self.open.is_some() {
             kids.push(Child::resizable(
                 OPEN,
@@ -477,8 +477,8 @@ impl App for Notepad {
             ));
         }
         kids.extend(self.printing.children());
-        kids.extend(self.zip_save.child(&self.forms));
-        kids.extend(self.asks.child(&self.dialog_text, &self.forms));
+        kids.extend(self.zip_save.child(ctx));
+        kids.extend(self.asks.child(ctx));
         kids
     }
 
@@ -683,7 +683,7 @@ impl Extended for Notepad {
         Some(self.asks.parent(win).filter(|&w| open(w)).unwrap_or(MAIN))
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         self.file_dlg(win).map(FileDlg::min_client)
     }
 

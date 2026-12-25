@@ -275,7 +275,7 @@ fn options_keeps_a_shell_that_names_no_program_until_it_does() {
     assert_eq!(t.settings.shell, "/bin/sh", "nothing is taken");
     let told = o.told.win().expect("a box says why");
     assert_eq!(t.parent(told), Some(OPTIONS));
-    assert_eq!(t.children().last().map(|c| c.id), Some(told));
+    assert_eq!(t.children(&ctx).last().map(|c| c.id), Some(told));
     t.event(told, key(keysym::RETURN, false, false), &mut ctx);
 
     fill(&mut t, "sh");
@@ -396,10 +396,10 @@ fn closing_a_busy_tab_asks_first() {
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[1]);
     t.event(MAIN, press(x, y, 0x112), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 2, "nothing closes before the answer");
-    assert_eq!(t.children().first().map(|c| c.id), Some(box_win(&t)));
+    assert_eq!(t.children(&ctx).first().map(|c| c.id), Some(box_win(&t)));
     t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 1, "Close closes the tab");
-    assert!(t.children().is_empty());
+    assert!(t.children(&ctx).is_empty());
 
     t.spawn_tab(&launch(&["/bin/sh", "-i"]), None).unwrap();
     t.w.tabs.list[1].write(b"sleep 30\n".as_slice().into());
@@ -677,7 +677,7 @@ fn ctrl_shift_comma_opens_options_and_ctrl_shift_space_the_new_tab_menu() {
     let mut t = terminal(&["cat"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     assert!(t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx).redraw_all);
-    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
+    assert_eq!(t.children(&ctx).first().map(|c| c.id), Some(OPTIONS));
     t.event(MAIN, key(u32::from(b' '), true, true), &mut ctx);
     assert!(t.w.chrome.menu.is_some(), "the menu opens");
     t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
@@ -714,9 +714,9 @@ fn escape_and_ok_on_the_profile_box_give_terminal_options_the_keyboard_back() {
     let add = |t: &mut Terminal| {
         let o = t.options.as_mut().unwrap();
         o.event(propsheet::Event::Page(2, form::Event::Pressed("add")));
-        assert!(t.children().iter().any(|c| c.id == PROFILE));
+        assert!(t.children(&test_ctx()).iter().any(|c| c.id == PROFILE));
     };
-    let ids = |t: &Terminal| t.children().iter().map(|c| c.id).collect::<Vec<_>>();
+    let ids = |t: &Terminal| t.children(&test_ctx()).iter().map(|c| c.id).collect::<Vec<_>>();
     add(&mut t);
     assert_eq!(
         t.parent(PROFILE),
@@ -742,7 +742,7 @@ fn the_font_box_opens_over_options_and_its_pick_sets_the_cells_in_points() {
     t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx);
     let o = t.options.as_mut().unwrap();
     o.event(propsheet::Event::Page(1, form::Event::Pressed("font")));
-    assert!(t.children().iter().any(|c| c.id == FONT));
+    assert!(t.children(&ctx).iter().any(|c| c.id == FONT));
     assert_eq!(t.parent(FONT), Some(OPTIONS));
     t.event(FONT, key(keysym::ESCAPE, false, false), &mut ctx);
     assert!(t.options.as_ref().unwrap().font_box.is_none(), "Escape closes it");
@@ -768,7 +768,7 @@ fn the_settings_button_opens_options() {
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     assert!(t.event(MAIN, Event::Pointer(release), &mut ctx).redraw_all);
-    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
+    assert_eq!(t.children(&ctx).first().map(|c| c.id), Some(OPTIONS));
 }
 
 #[test]
@@ -801,7 +801,7 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu() {
     t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
     assert!(t.w.chrome.menu.is_none());
     assert!(!t.w.chrome.bar.more_held);
-    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
+    assert_eq!(t.children(&ctx).first().map(|c| c.id), Some(OPTIONS));
 }
 
 fn themed_ctx(theme: Theme) -> Ctx {
@@ -924,21 +924,22 @@ fn window_size_in_state() {
     let reply = t.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
     assert!(quits(&mut t, reply));
     let next = in_dir(dir.path(), Settings::default());
-    assert_eq!(next.initial_size(), (900, 500));
+    assert_eq!(next.initial_size(&ctx), (900, 500));
 }
 
 #[test]
 fn the_options_sheet_is_a_child_that_draws_under_every_interface() {
+    let ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut t = in_dir(dir.path(), Settings::default());
-        assert!(t.children().is_empty());
+        assert!(t.children(&ctx).is_empty());
         let ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
         t.forms = Some((ctx.text.clone(), ctx.forms()));
         assert!(t.open_options().redraw_all);
-        let ids: Vec<_> = t.children().iter().map(|c| c.id).collect();
+        let ids: Vec<_> = t.children(&ctx).iter().map(|c| c.id).collect();
         assert_eq!(ids, [OPTIONS], "{i:?}");
-        let (w, h) = t.children()[0].size;
+        let (w, h) = t.children(&ctx)[0].size;
         let mut c = Canvas::new(w as u32, h as u32);
         t.draw(OPTIONS, &mut c, &ctx);
         let face = ctx.forms().colors.button_face;
@@ -1071,7 +1072,7 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
     t.open_options();
     let reply = t.event(MAIN, Event::CloseRequest, &mut ctx);
     assert!(!reply.quit, "the settings are still out");
-    assert!(t.children().is_empty(), "the Options sheet is hidden");
+    assert!(t.children(&ctx).is_empty(), "the Options sheet is hidden");
     assert!(repriseapp::Extended::hidden(&t), "the window is hidden");
     assert!(t.w.tabs.list.is_empty(), "the tabs' programs are hung up on");
     let config = dir.path().join("config.toml");
@@ -1083,7 +1084,7 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
     }
     assert_eq!(settings::load(&config), applied);
     let next = in_dir(dir.path(), Settings::default());
-    assert_eq!(next.initial_size(), (900, 500), "the window's size is kept");
+    assert_eq!(next.initial_size(&ctx), (900, 500), "the window's size is kept");
 }
 
 #[test]
@@ -1103,7 +1104,7 @@ fn a_window_closed_before_its_settings_fail_to_save_comes_back_to_say_so() {
     wake_until(&mut t, "it never said so", |t| question(t, MAIN).is_some());
     assert!(!repriseapp::Extended::hidden(&t), "the window is back");
     let win = box_win(&t);
-    assert!(t.children().iter().any(|c| c.id == win));
+    assert!(t.children(&ctx).iter().any(|c| c.id == win));
     let reply = t.event(win, key(keysym::RETURN, false, false), &mut ctx);
     assert!(quits(&mut t, reply));
 }
@@ -1313,7 +1314,11 @@ fn a_toolbar_press_survives_a_closed_tab() {
     let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     t.event(MAIN, Event::Pointer(release), &mut ctx);
     assert_eq!(t.w.chrome.bar.pressed, None);
-    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS), "the click still opens Options");
+    assert_eq!(
+        t.children(&ctx).first().map(|c| c.id),
+        Some(OPTIONS),
+        "the click still opens Options"
+    );
 }
 
 /// The calling thread's CPU time, which a busy host does not stretch the way it does wall time.
@@ -1437,9 +1442,9 @@ fn find_opens_beside_the_window_and_closes_with_it() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
     t.event(MAIN, key(0x46, true, true), &mut ctx);
-    assert!(t.children().iter().any(|c| c.id == FIND && !c.modal));
+    assert!(t.children(&ctx).iter().any(|c| c.id == FIND && !c.modal));
     t.event(FIND, Event::CloseRequest, &mut ctx);
-    assert!(t.children().iter().all(|c| c.id != FIND));
+    assert!(t.children(&ctx).iter().all(|c| c.id != FIND));
 }
 
 #[test]
@@ -1452,9 +1457,9 @@ fn a_miss_says_so() {
     assert_eq!(t.last_find.text, "zzqq-not-there", "Find Next searched for the seeded query");
     assert_eq!(question(&t, MAIN).map(|(w, _)| w), Some(Asking::NotFound));
     let notfound = box_win(&t);
-    assert!(t.children().iter().any(|c| c.id == notfound));
+    assert!(t.children(&ctx).iter().any(|c| c.id == notfound));
     t.event(notfound, key(0xff0d, false, false), &mut ctx);
-    assert!(t.children().iter().all(|c| c.id != notfound));
+    assert!(t.children(&ctx).iter().all(|c| c.id != notfound));
 }
 
 #[test]
@@ -1797,11 +1802,12 @@ fn the_cells_grow_with_the_text_size_and_zoom_from_the_100_percent_size() {
 
 #[test]
 fn the_window_opens_at_80_by_24_cells_of_the_text_size() {
+    let ctx = test_ctx();
     let nowhere = Path::new(NOWHERE).join("state.toml");
     for pct in [100, 200] {
         let t = Terminal::with_state(Settings::default(), None, nowhere.clone(), pct);
         let m = termgrid::metrics(&t.font, text_px(t.settings.size_px(), pct), 1);
-        let (w, h) = t.initial_size();
+        let (w, h) = t.initial_size(&ctx);
         assert!(w >= 80 * m.cell_w && h >= 24 * m.cell_h, "{pct}%: {w}x{h}");
     }
 }
@@ -2064,7 +2070,7 @@ fn in_caption_mode_a_new_tab_is_a_window_that_joins_this_ones_group() {
     assert_eq!(t.order, [MAIN, second]);
     assert_eq!(t.parent(second), None, "a window of its own");
     assert_eq!(t.tab_with(second), Some(MAIN));
-    assert!(t.children().iter().any(|c| c.id == second && !c.fixed && !c.modal));
+    assert!(t.children(&ctx).iter().any(|c| c.id == second && !c.fixed && !c.modal));
     assert_eq!(t.pane(MAIN).unwrap().tabs.list.len(), 1, "the first window keeps one tab");
     assert_eq!(t.pane(second).unwrap().tabs.list.len(), 1);
     t.event(second, keys(NEW_TAB), &mut ctx);
@@ -2103,7 +2109,7 @@ fn the_program_quits_with_its_last_window() {
     assert!(!t.event(MAIN, keys(CLOSE_TAB), &mut ctx).quit);
     assert!(t.hidden(), "the first window closes");
     assert_eq!(t.order, [second], "the second stays");
-    assert!(t.children().iter().any(|c| c.id == second));
+    assert!(t.children(&ctx).iter().any(|c| c.id == second));
     let reply = t.event(second, keys(CLOSE_TAB), &mut ctx);
     assert!(quits(&mut t, reply), "the last window closing quits");
 }
@@ -2185,7 +2191,7 @@ fn each_window_asks_its_own_question_while_another_is_up() {
     let (what, close) = question(&t, second).expect("the close question stays up");
     assert_eq!(what, Asking::Tab(pid));
     assert_eq!(t.parent(close), Some(second));
-    let ids: Vec<WinId> = t.children().iter().map(|c| c.id).collect();
+    let ids: Vec<WinId> = t.children(&ctx).iter().map(|c| c.id).collect();
     assert!(ids.contains(&paste) && ids.contains(&close), "{ids:?}");
 
     settle(&mut t, MAIN);
@@ -2742,7 +2748,7 @@ fn closing_find_leaves_its_match_selected_for_copy() {
     t.event(FIND, key(keysym::RETURN, false, false), &mut ctx);
     assert!(question(&t, MAIN).is_none(), "the query is found");
     let r = t.event(FIND, key(keysym::ESCAPE, false, false), &mut ctx);
-    assert!(t.children().iter().all(|c| c.id != FIND));
+    assert!(t.children(&ctx).iter().all(|c| c.id != FIND));
     assert_eq!(r.copy_primary.as_deref(), Some("col2"));
     let r = t.event(MAIN, key(0x43, true, true), &mut ctx);
     assert_eq!(r.copy.as_deref(), Some("col2"), "Ctrl+Shift+C copies the match");

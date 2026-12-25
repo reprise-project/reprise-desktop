@@ -916,19 +916,16 @@ impl App for WelcomeApp {
         "reprise.welcome".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         repriseapp::start_forms().text.size(welcome::CLIENT)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut out = Vec::new();
         if let Some((_, d)) = self.browse.as_ref().filter(|_| !self.closing) {
             out.push(Child::resizable(BROWSE, reprisekit::tr!("browse-title"), d.client()));
         }
-        out.extend(
-            (self.dialog.as_ref().filter(|_| !self.closing))
-                .and_then(|(text, forms)| self.error.child(text, forms)),
-        );
+        out.extend(self.error.child(ctx).filter(|_| !self.closing));
         out
     }
 
@@ -1014,7 +1011,7 @@ impl repriseapp::Extended for WelcomeApp {
         (win == BROWSE).then_some(MAIN)
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.browse {
             Some((_, d)) if win == BROWSE => Some(d.min_client()),
             _ => None,

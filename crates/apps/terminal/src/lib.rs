@@ -1258,7 +1258,7 @@ impl App for Terminal {
         "reprise.terminal".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.window.unwrap_or_else(|| {
             let m = termgrid::metrics(&self.font, self.font_px(), 1);
             let theme = repriseapp::start_theme().with_text_size(self.text_size);
@@ -1268,8 +1268,8 @@ impl App for Terminal {
         })
     }
 
-    fn children(&self) -> Vec<Child> {
-        let Some((text, forms)) = self.forms.as_ref().filter(|_| !self.closing) else {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        let Some((_, forms)) = self.forms.as_ref().filter(|_| !self.closing) else {
             return Vec::new();
         };
         let u = &forms.text;
@@ -1282,7 +1282,7 @@ impl App for Terminal {
                 id,
                 title: pane_title(Some(p)),
                 size: match p.size {
-                    (0, 0) => self.initial_size(),
+                    (0, 0) => self.initial_size(ctx),
                     size => size,
                 },
                 fixed: false,
@@ -1301,7 +1301,7 @@ impl App for Terminal {
             if o.font_box.is_some() {
                 out.push(repriseapp::fontdlg::child(FONT, *u));
             }
-            out.extend(o.told.child(text, forms));
+            out.extend(o.told.child(ctx));
         }
         if self.find.is_some() {
             out.push(Child::sheet(
@@ -1311,7 +1311,7 @@ impl App for Terminal {
             ));
         }
         let roots = self.order.iter().filter_map(|&id| self.asks(id));
-        out.extend(roots.filter_map(|a| a.child(text, forms)));
+        out.extend(roots.filter_map(|a| a.child(ctx)));
         out
     }
 
@@ -1435,7 +1435,7 @@ impl repriseapp::Extended for Terminal {
         Some(format!("{WORKING_DIRECTORY}{}", dir.to_str()?))
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         self.pane(win).map(|_| repriseapp::MIN_SIZE)
     }
 

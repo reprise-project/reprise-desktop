@@ -408,7 +408,12 @@ impl Printing {
             }
             None => Vec::new(),
         };
-        kids.extend(self.errors.child(&self.text, &self.forms));
+        kids.extend(
+            self.errors
+                .win()
+                .zip(self.errors.up())
+                .map(|(w, (b, _))| b.child(w, &self.text, &self.forms)),
+        );
         kids
     }
 

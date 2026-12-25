@@ -22,7 +22,7 @@ const SIZING_STEP: i32 = 32;
 impl Paint {
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         self.focus_cue |= matches!(ev, Event::Key(_)) || repriseapp::focus_cues();
-        let modal = || self.children().iter().any(|c| c.modal);
+        let modal = || self.children(ctx).iter().any(|c| c.modal);
         if let Some((reply, path)) = repriseapp::opendrop::event(&ev, modal) {
             return match path {
                 Some(path) => {

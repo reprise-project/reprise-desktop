@@ -289,8 +289,8 @@ fn shown_path(path: &Path) -> String {
 }
 
 impl App for Viewer {
-    fn children(&self) -> Vec<Child> {
-        let up = self.asks.child(&self.dialog_text, &self.forms);
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        let up = self.asks.child(ctx);
         up.into_iter().collect()
     }
 
@@ -302,7 +302,7 @@ impl App for Viewer {
         "reprise.fonts".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.asked
     }
 

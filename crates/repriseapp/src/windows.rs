@@ -307,7 +307,7 @@ impl Host {
     }
 
     fn make_main(&mut self) {
-        let ((w, h), min) = opening_size(&*self.app);
+        let ((w, h), min) = opening_size(&*self.app, &self.ctx);
         let surface = self.compositor.create_surface(&self.qh);
         let scaling = self.scaling(&surface);
         let caption = self.app.caption(MAIN);
@@ -376,14 +376,14 @@ impl Host {
             if self.app.fixed() {
                 (s.picked, Some(s.picked))
             } else {
-                (self.app.min_size(MAIN).map_or(MIN_SIZE, sane_size), None)
+                (self.app.min_size(MAIN, &self.ctx).map_or(MIN_SIZE, sane_size), None)
             }
         } else {
             let c = self.children().into_iter().find(|c| c.id == id)?;
             let size = self.child_size(&c);
             match c.fixed {
                 true => (size, Some(size)),
-                false => (self.app.min_size(id).map_or(size, sane_size), None),
+                false => (self.app.min_size(id, &self.ctx).map_or(size, sane_size), None),
             }
         };
         Some((bounded(min, s.bounds), max.map(|m| bounded(m, s.bounds))))
@@ -396,7 +396,7 @@ impl Host {
             if self.app.fixed() {
                 return self.slots.iter().find(|s| s.id == MAIN).map(|s| s.picked);
             }
-            return Some(opening_size(&*self.app).0);
+            return Some(opening_size(&*self.app, &self.ctx).0);
         }
         let c = self.children().into_iter().find(|c| c.id == id)?;
         Some(self.child_size(&c))
@@ -546,7 +546,7 @@ impl Host {
             window.set_app_id(wire::text(&app_id));
             let min = match c.fixed {
                 true => size,
-                false => self.app.min_size(c.id).map_or(size, sane_size),
+                false => self.app.min_size(c.id, &self.ctx).map_or(size, sane_size),
             };
             window.set_min_size(Some((min.0 as u32, min.1 as u32)));
             if c.fixed {

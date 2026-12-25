@@ -34,7 +34,7 @@ impl PrintersApp {
     pub(crate) fn drag_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
         let reply = match *ev {
             Event::DragEnter { x, y, offered, .. } => {
-                let modal = self.children().iter().any(|c| c.modal);
+                let modal = self.children(ctx).iter().any(|c| c.modal);
                 self.drag_files = offered.files && !offered.link && !modal;
                 self.drag_to(Some((x, y)), ctx)
             }

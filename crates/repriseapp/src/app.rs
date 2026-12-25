@@ -12,8 +12,8 @@ use reprisekit::raster::{Canvas, Rect};
 pub trait App: Extended {
     fn title(&self) -> String;
     fn app_id(&self) -> String;
-    fn initial_size(&self) -> (i32, i32);
-    fn children(&self) -> Vec<Child> {
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32);
+    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
         Vec::new()
     }
     /// Called once before the first dispatch, with the handle the
@@ -66,7 +66,7 @@ pub trait Extended {
     /// The smallest client size resizable window `win` can be dragged
     /// to, read when its window is made; `None` keeps a child's wanted
     /// size, or `MIN_SIZE` for the main window, as the floor.
-    fn min_size(&self, _win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, _win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         None
     }
     /// The flyout the program has open right now, if any. The host

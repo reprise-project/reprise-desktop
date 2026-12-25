@@ -149,13 +149,13 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     });
     app.event(MAIN, alt_h, &mut ctx);
     app.event(MAIN, key(0x61, Some('a'), false), &mut ctx);
-    let kids = app.children();
+    let kids = app.children(&ctx);
     assert_eq!(kids.len(), 1, "Help > About opens one window");
     assert_eq!(kids[0].id, repriseapp::about::ABOUT);
     assert_eq!(kids[0].title, "About Calculator");
     let reply = app.event(kids[0].id, key(keysym::ESCAPE, None, false), &mut ctx);
     assert!(reply.redraw_all, "closing the box redraws every window");
-    assert!(app.children().is_empty(), "Esc closes the About box");
+    assert!(app.children(&ctx).is_empty());
 }
 
 #[test]

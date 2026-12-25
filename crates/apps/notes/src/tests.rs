@@ -132,9 +132,10 @@ fn kept(dir: &Path) -> Vec<Saved> {
 
 #[test]
 fn a_first_start_opens_one_empty_note_and_keeps_it() {
+    let ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     let n = started(dir.path());
-    let kids = n.children();
+    let kids = n.children(&ctx);
     assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].title, "Sticky Note");
     assert_eq!(kids[0].size, NOTE_SIZE);
@@ -191,12 +192,13 @@ fn alt_and_a_letter_types_nothing() {
 
 #[test]
 fn a_new_note_grows_with_the_text_size() {
+    let ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), false);
     n.forms = Theme::default().with_form_text(200);
     n.start(repriseapp::Waker::noop());
-    assert_eq!(n.children()[0].size, (400, 360));
-    assert_eq!(n.initial_size(), (400, 360));
+    assert_eq!(n.children(&ctx)[0].size, (400, 360));
+    assert_eq!(n.initial_size(&ctx), (400, 360));
 }
 
 #[test]
@@ -241,7 +243,7 @@ fn typing_is_written_after_a_pause() {
     assert_eq!(kept(dir.path())[0].text, "", "not yet");
     assert!(!n.save_due(later()), "nothing waits after the write");
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
-    assert_eq!(n.children()[0].title, "Buy milk");
+    assert_eq!(n.children(&ctx)[0].title, "Buy milk");
 }
 
 #[test]
@@ -278,6 +280,7 @@ fn a_close_writes_what_waits_and_ends_the_program() {
 
 #[test]
 fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
+    let ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     for (id, text, colour) in [("1", "one", Colour::Green), ("2", "two\nlines", Colour::Blue)] {
         store::write(
@@ -288,7 +291,7 @@ fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
     }
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);
     assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
-    let kids = n.children();
+    let kids = n.children(&ctx);
     let titles: Vec<&str> = kids.iter().map(|k| k.title.as_str()).collect();
     assert_eq!(titles, ["one", "two"]);
     assert!(kids.iter().all(|k| k.size == (300, 220)));
@@ -475,7 +478,7 @@ fn a_delete_question_stays_on_its_note_and_answers_for_it_when_another_note_asks
     assert_ne!(ask_a, ask_b);
     assert_eq!(n.parent(ask_a), Some(a), "A's question stays on A");
     assert_eq!(n.parent(ask_b), Some(b));
-    let kids: Vec<WinId> = n.children().iter().map(|k| k.id).collect();
+    let kids: Vec<WinId> = n.children(&ctx).iter().map(|k| k.id).collect();
     assert!(kids.contains(&ask_a) && kids.contains(&ask_b));
     n.event(ask_a, sym_key(keysym::RETURN), &mut ctx);
     assert_eq!(n.notes.len(), 1, "Yes on A's question deletes A");
@@ -758,7 +761,7 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
     let go = stop_home(&n);
     let reply = n.event(win, Event::CloseRequest, &mut ctx);
     assert!(!reply.quit, "the save is still out");
-    assert!(n.children().is_empty(), "the notes are hidden");
+    assert!(n.children(&ctx).is_empty(), "the notes are hidden");
     go.send(()).unwrap();
     wake_until(&mut n, "it never quit", |_, r| r.quit);
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
@@ -773,13 +776,14 @@ fn refuse_writes(dir: &Path) {
 /// Checks that `n` stays open over its unsaved note, with No the default, and gives the question's
 /// window.
 fn asks_to_close_unsaved(n: &Notes) -> WinId {
+    let ctx = test_ctx();
     let note = &n.notes[0];
     let (b, ask) = note.asks.up().expect("the question is up");
     assert_eq!((*ask, b.fields.default), (Ask::CloseUnsaved, 1));
     assert!(b.fields.text.contains("Permission denied"), "{}", b.fields.text);
     assert!(!note.error.is_shown(), "one box says why");
     assert_eq!(note.edit.text(), "Buy milk");
-    assert!(!n.closing && n.children().iter().any(|c| c.id == note.win));
+    assert!(!n.closing && n.children(&ctx).iter().any(|c| c.id == note.win));
     note.asks.win().unwrap()
 }
 
@@ -817,7 +821,7 @@ fn the_box_that_says_a_note_was_not_saved_holds_back_no_close() {
     refuse_writes(dir.path());
     assert!(n.save_due(later()));
     let shown = n.notes[0].error.win().expect("the box");
-    let kids = n.children();
+    let kids = n.children(&ctx);
     let child = kids.iter().find(|c| c.id == shown).expect("its window");
     assert!(!child.modal, "a modal box would keep the close from the note");
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
@@ -835,7 +839,7 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     n.event(win, typed("Buy milk"), &mut ctx);
     let go = stop_home(&n);
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
-    assert!(n.children().is_empty(), "the notes are hidden");
+    assert!(n.children(&ctx).is_empty(), "the notes are hidden");
     refuse_writes(dir.path());
     go.send(()).unwrap();
     let reply = wake_until(&mut n, "the question never came", |n, r| {
@@ -846,7 +850,7 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     let ask = asks_to_close_unsaved(&n);
     let go = stop_home(&n);
     assert!(!n.event(ask, typed("y"), &mut ctx).quit);
-    assert!(n.children().is_empty(), "hidden until the last try ended");
+    assert!(n.children(&ctx).is_empty(), "hidden until the last try ended");
     go.send(()).unwrap();
     wake_until(&mut n, "it never quit", |_, r| r.quit);
     use std::os::unix::fs::PermissionsExt;

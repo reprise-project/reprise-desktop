@@ -968,11 +968,11 @@ impl App for DrivesApp {
         "reprise.drives".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         unlock::CLIENT
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
         self.unlock
             .iter()
             .map(|_| Child::sheet(self.unlock_win(), unlock::title(), self.unlock_size))
@@ -1497,10 +1497,10 @@ mod tests {
         let mut ctx = test_ctx(100);
         app.unlock_queue.push_back("/org/freedesktop/UDisks2/block_devices/sdc".into());
         app.open_unlock(&mut ctx);
-        assert_eq!(app.children()[0].size, unlock::CLIENT);
+        assert_eq!(app.children(&ctx)[0].size, unlock::CLIENT);
         let mut ctx = test_ctx(200);
         let _ = app.event(UNLOCK, Event::Resized, &mut ctx);
-        assert_eq!(app.children()[0].size, (2 * unlock::CLIENT.0, 2 * unlock::CLIENT.1));
+        assert_eq!(app.children(&ctx)[0].size, (2 * unlock::CLIENT.0, 2 * unlock::CLIENT.1));
         let fresh = unlock::Unlock::open("sdc".into(), "Removable Disk", &mut ctx);
         let u = app.unlock.as_ref().expect("the box stays up");
         assert_eq!(
@@ -1611,7 +1611,7 @@ mod tests {
         let first = app.unlock_win();
         let _ = app.event(first, Event::CloseRequest, &mut ctx);
         assert_eq!(app.unlock.as_ref().map(|u| u.volume.as_str()), Some(sdd));
-        let next = app.children();
+        let next = app.children(&ctx);
         assert_eq!(next.len(), 1);
         assert_ne!(next[0].id, first);
         let _ = app.event(first, Event::CloseRequest, &mut ctx);

@@ -212,7 +212,7 @@ pub(crate) mod tests {
         let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(!reply.quit, "the colours are still out");
         assert!(p.hidden(), "the window is hidden");
-        assert!(p.children().is_empty(), "the About box is hidden");
+        assert!(p.children(&ctx).is_empty(), "the About box is hidden");
         go.send(()).unwrap();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !p.event(MAIN, Event::Wake, &mut ctx).quit {

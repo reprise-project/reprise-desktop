@@ -316,11 +316,11 @@ impl App for NetAgent {
         "reprise.netagent".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.shown.as_ref().map_or((wifi::CLIENT_W, 160), |(_, b)| self.units.size(b.size()))
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
         self.shown
             .iter()
             .map(|(id, b)| {

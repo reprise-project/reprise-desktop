@@ -1023,17 +1023,16 @@ impl App for DiskUsage {
         "reprise.diskusage".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         repriseapp::start_forms().text.size(CLIENT)
     }
 
-    fn children(&self) -> Vec<repriseapp::Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<repriseapp::Child> {
         let forms = repriseapp::start_forms();
-        let text = repriseapp::start_text();
         let mut out = Vec::new();
-        out.extend(self.confirm.child(&text, &forms));
-        out.extend(self.note.child(&text, &forms));
-        out.extend(self.cleaned_box.child(&text, &forms));
+        out.extend(self.confirm.child(ctx));
+        out.extend(self.note.child(ctx));
+        out.extend(self.cleaned_box.child(ctx));
         if let Some(d) = &self.pick {
             out.push(repriseapp::Child::resizable(PICK, tr!("title-browse"), d.client()));
         }
@@ -1044,7 +1043,7 @@ impl App for DiskUsage {
                 forms.text.size(cleanup::client(c.parts.len(), c.banded)),
             ));
         }
-        out.extend(self.clean_ask.child(&text, &forms));
+        out.extend(self.clean_ask.child(ctx));
         out
     }
 
@@ -1116,7 +1115,7 @@ impl App for DiskUsage {
 }
 
 impl repriseapp::Extended for DiskUsage {
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match win {
             MAIN => Some((550, 240)),
             PICK => self.pick.as_ref().map(FileDlg::min_client),

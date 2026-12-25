@@ -414,7 +414,7 @@ impl App for Picker {
     fn app_id(&self) -> String {
         String::new()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         (600, 400)
     }
     fn event(&mut self, _: WinId, _: Event, _: &mut Ctx) -> Reply {
@@ -429,16 +429,15 @@ impl crate::Extended for Picker {
     }
 }
 
+fn test_ctx(theme: Theme) -> Ctx {
+    let text = Rc::new(TextRenderer::load(&theme.fonts));
+    Ctx::new(theme, text, IconCache::new(IconTheme::load("test", &[])), Waker::noop())
+}
+
 #[test]
 fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
     use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg, Hit};
-    let ctx = Ctx::new(
-        Theme::default(),
-        Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        Waker::noop(),
-    )
-    .with_size((600, 400));
+    let ctx = test_ctx(Theme::default()).with_size((600, 400));
     let fields = Fields {
         title: "Open".into(),
         accept_label: "Open".into(),
@@ -494,7 +493,7 @@ impl App for Kept {
     fn app_id(&self) -> String {
         String::new()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.kept
     }
     fn event(&mut self, _: WinId, _: Event, _: &mut Ctx) -> Reply {
@@ -507,7 +506,7 @@ impl crate::Extended for Kept {
     fn fixed(&self) -> bool {
         self.fixed
     }
-    fn min_size(&self, _: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, _: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         self.min
     }
 }
@@ -521,7 +520,7 @@ impl App for AtHundred {
     fn app_id(&self) -> String {
         String::new()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.0.kept
     }
     fn event(&mut self, _: WinId, _: Event, _: &mut Ctx) -> Reply {
@@ -550,11 +549,12 @@ fn a_program_gets_its_theme_at_the_text_size_unless_it_opts_out() {
 fn a_kept_size_under_the_minimum_opens_at_the_minimum() {
     let app = |kept, min, fixed| Kept { kept, min, fixed };
     let min = Some((544, 528));
-    assert_eq!(opening_size(&app((760, 500), min, false)), ((760, 528), (544, 528)));
-    assert_eq!(opening_size(&app((900, 700), min, false)), ((900, 700), (544, 528)));
-    assert_eq!(opening_size(&app((50, 20), None, false)), (MIN_SIZE, MIN_SIZE));
+    let ctx = test_ctx(Theme::default());
+    assert_eq!(opening_size(&app((760, 500), min, false), &ctx), ((760, 528), (544, 528)));
+    assert_eq!(opening_size(&app((900, 700), min, false), &ctx), ((900, 700), (544, 528)));
+    assert_eq!(opening_size(&app((50, 20), None, false), &ctx), (MIN_SIZE, MIN_SIZE));
     assert_eq!(
-        opening_size(&app((300, 200), min, true)),
+        opening_size(&app((300, 200), min, true), &ctx),
         ((300, 200), (300, 200)),
         "a fixed window is pinned to its own size"
     );
@@ -575,14 +575,7 @@ fn the_draw_scale_rounds_the_fraction_up_and_fits_max_side() {
 #[test]
 fn forms_grow_the_text_once() {
     let theme = Theme::default();
-    let mut ctx = Ctx::new(
-        theme.clone(),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
-    )
-    .with_size((40, 30))
-    .with_text_size(150);
+    let mut ctx = test_ctx(theme.clone()).with_text_size(150);
     let grown = reprisekit::theme::TextUnits::new(17, 11);
     assert_eq!(ctx.forms().fonts.size_px, 17);
     assert_eq!(ctx.forms().text, grown);
@@ -596,13 +589,7 @@ fn a_flyout_draws_over_glass_only_where_offered_in_a_look_that_frames_flyouts() 
     use reprisekit::flyout::Backdrop;
     use reprisekit::interface::Interface;
     let ctx = |look, offered| {
-        let theme = reprisekit::interfaces::theme_for(look);
-        let mut ctx = Ctx::new(
-            theme.clone(),
-            Rc::new(TextRenderer::load(&theme.fonts)),
-            IconCache::new(IconTheme::load("test", &[])),
-            Waker::noop(),
-        );
+        let mut ctx = test_ctx(reprisekit::interfaces::theme_for(look));
         ctx.blur_offered = offered;
         ctx.flyout_backdrop()
     };

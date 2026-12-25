@@ -812,7 +812,7 @@ impl App for Viewer {
     fn app_id(&self) -> String {
         "reprise.imageviewer".into()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.pick
     }
 
@@ -831,10 +831,10 @@ impl App for Viewer {
         repriseapp::Start::Continue
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
-        kids.extend(self.delete.child(&self.dialog_text, &self.forms));
-        kids.extend(self.error.child(&self.dialog_text, &self.forms));
+        kids.extend(self.delete.child(ctx));
+        kids.extend(self.error.child(ctx));
         kids.extend(self.printing.children());
         for (id, dlg, title) in [
             (OPEN, self.open.as_ref(), tr!("title-open")),
@@ -851,8 +851,8 @@ impl App for Viewer {
                 self.forms.text.size(resize::CLIENT),
             ));
         }
-        kids.extend(self.questions.child(&self.dialog_text, &self.forms));
-        kids.extend(self.about.child(&self.forms));
+        kids.extend(self.questions.child(ctx));
+        kids.extend(self.about.child(ctx));
         kids
     }
 
@@ -1002,7 +1002,7 @@ impl Extended for Viewer {
         self.printing.drop_form(win)
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match win {
             MAIN => (self.crop.as_ref()).map(|_| self.forms.text.size(window::CROP_MIN)),
             OPEN | save::SAVE_AS => Some(self.file_dlg(win).map_or(CLIENT, FileDlg::min_client)),

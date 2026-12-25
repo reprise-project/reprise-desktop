@@ -57,7 +57,7 @@ impl App for Controls {
     fn app_id(&self) -> String {
         "reprise.controls".into()
     }
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         (W, H)
     }
 

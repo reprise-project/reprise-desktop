@@ -351,7 +351,7 @@ impl Viewer {
         if let Some(r) = self.context_event(&ev, ctx) {
             return r;
         }
-        let modal = || self.children().iter().any(|c| c.modal);
+        let modal = || self.children(ctx).iter().any(|c| c.modal);
         if let Some((reply, path)) = repriseapp::opendrop::event(&ev, modal) {
             return match path {
                 Some(path) => {

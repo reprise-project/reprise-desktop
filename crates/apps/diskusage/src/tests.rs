@@ -1286,7 +1286,7 @@ fn browse_shows_the_folder_its_dialog_picks() {
     d.button("browse", &ctx);
     let dlg = d.pick.as_mut().expect("Browse... opens the folder dialog");
     assert_eq!(dlg.mode(), DlgMode::Folder);
-    assert!(d.children().iter().any(|c| c.id == PICK && c.modal));
+    assert!(d.children(&ctx).iter().any(|c| c.id == PICK && c.modal));
     let dlg = d.pick.as_mut().unwrap();
     dlg.type_file_name(&r.join("elsewhere").display().to_string());
     let enter = Event::Key(KeyInput {

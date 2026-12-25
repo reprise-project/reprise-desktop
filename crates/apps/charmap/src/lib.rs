@@ -303,7 +303,7 @@ impl App for CharMapWindow {
         "reprise.charmap".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         repriseapp::start_forms().text.size(charmap::CLIENT)
     }
 

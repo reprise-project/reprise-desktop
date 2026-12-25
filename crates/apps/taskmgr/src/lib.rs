@@ -2333,11 +2333,11 @@ impl App for TaskMgr {
         "reprise.taskmgr".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         repriseapp::start_forms().text.size(pages::CLIENT)
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
         if let Some((page, pick)) = &self.pick {
             kids.push(Child::modal(
@@ -2346,14 +2346,14 @@ impl App for TaskMgr {
                 (self.forms.as_ref()).map_or(pick.size(), |t| t.text.size(pick.size())),
             ));
         }
-        if let (Some(theme), Some(text)) = (&self.forms, &self.text) {
+        if let Some(theme) = &self.forms {
             if let Some(l) = &self.svc.log {
                 kids.push(Child::sheet(LOG, l.title(), theme.text.size(servicelog::CLIENT)));
             }
             kids.extend(self.details_children(theme));
-            kids.extend(self.asks.child(text, theme));
-            kids.extend(self.errors.child(text, theme));
-            kids.extend(self.about.child(theme));
+            kids.extend(self.asks.child(ctx));
+            kids.extend(self.errors.child(ctx));
+            kids.extend(self.about.child(ctx));
         }
         kids
     }
@@ -2459,7 +2459,7 @@ impl App for TaskMgr {
 }
 
 impl repriseapp::Extended for TaskMgr {
-    fn min_size(&self, _win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, _win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         Some(self.forms.as_ref().map_or(pages::MIN, |t| t.text.size(pages::MIN)))
     }
 

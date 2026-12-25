@@ -508,7 +508,7 @@ impl App for Prompt {
         crate::APP_ID.into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         start_forms().text.size(self.size)
     }
 

@@ -706,7 +706,7 @@ impl SettingsApp {
         app.text_size = repriseconf::current().accessibility.text_size;
         app.units = Theme::default().with_form_text(app.text_size).text;
         app.kept = saved.kept;
-        app.window = app.initial_size();
+        app.window = app.kept.at(app.text_size, app.min_window());
         app.last_slideshow = saved.slideshow;
         app.custom_colors = saved.custom_colors;
         app.state_path = Some(state);
@@ -1217,11 +1217,11 @@ impl App for SettingsApp {
         "reprise.settings".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         self.kept.at(self.text_size, self.min_window())
     }
 
-    fn children(&self) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.add.is_some() {
             kids.push(Child::resizable(
@@ -1298,8 +1298,8 @@ impl App for SettingsApp {
                 self.units.size(openwith::CLIENT),
             ));
         }
-        kids.extend(self.asking.child(&self.dialog_text, &self.dialog_theme(&Theme::default())));
-        kids.extend(self.error.child(&self.dialog_text, &self.dialog_theme(&Theme::default())));
+        kids.extend(self.asking.child(ctx));
+        kids.extend(self.error.child(ctx));
         kids
     }
 
@@ -1501,7 +1501,7 @@ impl repriseapp::Extended for SettingsApp {
         Some(repriseapp::MAIN)
     }
 
-    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.add {
             _ if win == repriseapp::MAIN => Some(self.min_window()),
             Some(d) if win == ADD_WIN => Some(d.min_client()),

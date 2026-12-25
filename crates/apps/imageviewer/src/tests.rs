@@ -1742,7 +1742,7 @@ fn the_window_grows_once_to_show_the_picture_it_opened_on_at_full_size() {
     let chrome = (ctx.size.0 - b.width, ctx.size.1 - b.height);
     let r = v.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(r.size, Some((600 + chrome.0, 500 + chrome.1)));
-    assert_eq!(Some(v.initial_size()), r.size, "its pick from now on");
+    assert_eq!(Some(v.initial_size(&ctx)), r.size, "its pick from now on");
     assert_eq!(v.event(MAIN, Event::Wake, &mut ctx).size, None, "once");
 
     let mut small = opened(dir.path().join("tiny.bmp"));
@@ -3693,7 +3693,7 @@ mod saving {
             v.saveas_dialog();
             v.saveas_picked(path.clone());
             let win = v.questions.win().expect("the question");
-            let child = (v.children().into_iter()).find(|c| c.id == win).expect("its window");
+            let child = (v.children(&ctx).into_iter()).find(|c| c.id == win).expect("its window");
             let mut c = Canvas::new(child.size.0 as u32, child.size.1 as u32);
             v.draw(win, &mut c, &ctx);
             got.push((format!("{i:?} replace-shown"), fnv(&c)));
@@ -4039,7 +4039,8 @@ mod resizing {
         let mut v = opened(dir.path().join("a.bmp"));
         v.prime(&mut ctx);
         v.command(title::IMAGE, row::RESIZE, &ctx);
-        let (w, h) = (v.children().into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
+        let (w, h) =
+            (v.children(&ctx).into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
         let mut drawn = |ctx: &Ctx| {
             let mut c = Canvas::new(w as u32, h as u32);
             v.draw(RESIZE, &mut c, ctx);
@@ -4062,7 +4063,7 @@ mod resizing {
             v.prime(&mut ctx);
             v.command(title::IMAGE, row::RESIZE, &ctx);
             let size =
-                (v.children().into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
+                (v.children(&ctx).into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
             ctx.size = size;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
@@ -4261,7 +4262,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     });
     v.event(MAIN, a, &mut ctx);
     let about = repriseapp::about::ABOUT;
-    let kids = v.children();
+    let kids = v.children(&ctx);
     let child = kids.iter().find(|k| k.id == about);
     assert_eq!(
         child.map(|k| k.title.as_str()),
@@ -4269,7 +4270,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         "Help > About opens the About box"
     );
     v.event(about, key(keysym::ESCAPE, Mods::default()), &mut ctx);
-    assert!(v.children().iter().all(|k| k.id != about), "Esc closes the About box");
+    assert!(v.children(&ctx).iter().all(|k| k.id != about));
 }
 
 #[test]
@@ -4800,9 +4801,9 @@ mod cropping {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(look);
             let mut v = opened(dir.path().join("a.bmp"));
-            assert_eq!(v.min_size(MAIN), None, "a window kept small stays small");
+            assert_eq!(v.min_size(MAIN, &ctx), None, "a window kept small stays small");
             v.command(title::IMAGE, row::CROP, &ctx);
-            let least = v.min_size(MAIN).unwrap();
+            let least = v.min_size(MAIN, &ctx).unwrap();
             for w in (least.0..700).step_by(5) {
                 ctx.size = (w, least.1);
                 let mut c = Canvas::new(w as u32, least.1 as u32);
@@ -4832,7 +4833,7 @@ mod cropping {
                 assert!(left >= 40, "{look:?} at {w}: {left} px of the picture");
             }
             press(&mut v, keysym::ESCAPE, &mut ctx);
-            assert_eq!(v.min_size(MAIN), None);
+            assert_eq!(v.min_size(MAIN, &ctx), None);
         }
     }
 

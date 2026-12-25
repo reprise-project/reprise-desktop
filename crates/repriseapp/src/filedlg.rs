@@ -1999,8 +1999,8 @@ impl Host {
     }
 
     /// The window of the box up.
-    pub(crate) fn box_child(&self, text: &TextRenderer, theme: &Theme) -> Option<crate::Child> {
-        self.ask.child(text, theme)
+    pub(crate) fn box_child(&self, ctx: &crate::Ctx) -> Option<crate::Child> {
+        self.ask.child(ctx)
     }
 
     /// Gives the box up its icon from `icons`, a blank stand-in while it decodes off the loop

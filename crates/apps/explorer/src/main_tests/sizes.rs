@@ -138,12 +138,12 @@ fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
     resized(&mut app, &mut ctx, 100, (792, 573));
     assert_eq!(saved(&mut app, &ctx), (792, 573));
     resized(&mut app, &mut ctx, 200, (792, 573));
-    assert_eq!(app.initial_size(), (1584, 1146), "a picked size regrows");
+    assert_eq!(app.initial_size(&ctx), (1584, 1146), "a picked size regrows");
     resized(&mut app, &mut ctx, 200, (1584, 1146));
     assert_eq!(saved(&mut app, &ctx), (792, 573));
     resized(&mut app, &mut ctx, 200, (1000, 700));
     assert_eq!(saved(&mut app, &ctx), (500, 350));
-    assert_eq!(app.initial_size(), (1000, 700));
+    assert_eq!(app.initial_size(&ctx), (1000, 700));
     resized(&mut app, &mut ctx, 100, (1000, 700));
     assert_eq!(
         saved(&mut app, &ctx),
@@ -223,23 +223,23 @@ fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
     let held = (1584, 1000);
 
     resized(&mut app, &mut ctx, 200, (792, 573), true);
-    assert_eq!(app.initial_size(), (1584, 1146));
+    assert_eq!(app.initial_size(&ctx), (1584, 1146));
     resized(&mut app, &mut ctx, 200, held, true);
     assert_eq!(saved(&mut app, &ctx), (792, 573), "a held pick keeps the default");
     resized(&mut app, &mut ctx, 100, held, true);
     resized(&mut app, &mut ctx, 100, (792, 573), true);
-    assert_eq!(app.initial_size(), (792, 573));
+    assert_eq!(app.initial_size(&ctx), (792, 573));
     assert_eq!(saved(&mut app, &ctx), (792, 573));
 
     resized(&mut app, &mut ctx, 100, (900, 600), false);
     assert_eq!(saved(&mut app, &ctx), (900, 600), "a size the user gives is saved");
     resized(&mut app, &mut ctx, 200, (1800, 1000), true);
-    assert_eq!(app.initial_size(), (1800, 1200));
+    assert_eq!(app.initial_size(&ctx), (1800, 1200));
     assert_eq!(saved(&mut app, &ctx), (900, 600), "a held pick keeps the user's size");
     resized(&mut app, &mut ctx, 200, (1400, 900), false);
     assert_eq!(saved(&mut app, &ctx), (700, 450), "a size the user gives at 200% is saved");
     resized(&mut app, &mut ctx, 100, (1400, 900), false);
-    assert_eq!(app.initial_size(), (700, 450));
+    assert_eq!(app.initial_size(&ctx), (700, 450));
 }
 
 #[test]

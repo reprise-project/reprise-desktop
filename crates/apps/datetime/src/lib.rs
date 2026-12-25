@@ -277,15 +277,12 @@ impl App for DateTimeApp {
         "reprise.datetime".into()
     }
 
-    fn initial_size(&self) -> (i32, i32) {
+    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
         sheet::CLIENT
     }
 
-    fn children(&self) -> Vec<Child> {
-        (self.dialog_text.as_ref())
-            .and_then(|text| self.error.child(text, &self.forms))
-            .into_iter()
-            .collect()
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        self.error.child(ctx).into_iter().collect()
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {

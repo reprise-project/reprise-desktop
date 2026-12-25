@@ -110,7 +110,7 @@ fn the_add_dialog_opens_at_the_text_size() {
     a.open_add(Pick::Autostart);
     let client = a.add.as_ref().map(|d| d.client()).expect("the dialog is open");
     assert_ne!(client, filedlg::CLIENT, "the dialog grows at 200%");
-    let kid = a.children().into_iter().find(|k| k.id == ADD_WIN);
+    let kid = a.children(&ctx).into_iter().find(|k| k.id == ADD_WIN);
     assert_eq!(kid.map(|k| k.size), Some(client), "its window opens at the grown size");
 }
 
@@ -128,7 +128,7 @@ fn browse_in_the_chooser_picks_a_program_file_into_its_list() {
     let alt_b = Event::Key(key_input('b' as u32, alt, Some("b")));
     a.event(CHOOSER_WIN, alt_b, &mut ctx);
     assert!(a.add.is_some() && a.add_for == Pick::Program, "Browse... opens the file dialog");
-    let kids = a.children();
+    let kids = a.children(&ctx);
     assert!(kids.iter().any(|k| k.id == ADD_WIN && k.modal));
     assert!(kids.iter().any(|k| k.id == CHOOSER_WIN), "the chooser stays up under it");
     a.browsed_program(std::path::Path::new("/opt/view"));

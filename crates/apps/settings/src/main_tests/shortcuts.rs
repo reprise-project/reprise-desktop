@@ -174,7 +174,7 @@ fn a_hover_over_the_shortcut_list_draws_its_rows_as_a_whole_frame_does() {
             .with_text_size(pct);
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
         let mut a = app("hover-rects");
-        ctx.size = a.initial_size();
+        ctx.size = a.initial_size(&ctx);
         let _ = a.event(MAIN, Event::Resized, &mut ctx);
         a.open_page(Page::Shortcuts, None);
         let target = reprisekit::raster::Target::plain(1);
