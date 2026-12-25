@@ -21,7 +21,7 @@ pub fn title() -> String {
 pub enum TrayMsg {
     Folder,
     Open,
-    Queue(usize),
+    Queue(String),
     Balloon(u32),
 }
 
@@ -73,7 +73,7 @@ pub fn menu(s: &Snapshot, user: &str) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     let busy = busy_printers(s, user);
     for (i, p) in busy.iter().enumerate() {
-        rows.add(TrayMsg::Queue(i), |id| {
+        rows.add(TrayMsg::Queue(p.clone()), |id| {
             let n = Node::row(id, p.clone());
             if i == 0 { n.as_default() } else { n }
         });
@@ -195,7 +195,8 @@ mod tests {
         let translate = |msg| translate(msg, &s, "ann");
         assert_eq!(translate(Msg::Activate(0, 0)), Some(TrayMsg::Open));
         assert_eq!(translate(Rows::clicked(&TrayMsg::Folder)), Some(TrayMsg::Folder));
-        assert_eq!(translate(Rows::clicked(&TrayMsg::Queue(1))), Some(TrayMsg::Queue(1)));
+        let queue = TrayMsg::Queue("Laser".into());
+        assert_eq!(translate(Rows::clicked(&queue)), Some(queue));
         assert_eq!(translate(Msg::BalloonClicked(4)), Some(TrayMsg::Balloon(4)));
         assert_eq!(translate(Msg::Scroll(1)), None);
     }

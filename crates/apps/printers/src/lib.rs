@@ -425,12 +425,7 @@ impl PrintersApp {
                         }
                     }
                 }
-                tray::TrayMsg::Queue(i) => {
-                    if let Some(p) = tray::busy_printers(&self.snapshot, &self.user).get(i).cloned()
-                    {
-                        shown = Some(self.open_queue(&p).id());
-                    }
-                }
+                tray::TrayMsg::Queue(p) => shown = Some(self.open_queue(&p).id()),
                 tray::TrayMsg::Balloon(tag) => {
                     if let Some(p) = self.balloons.get(tag as usize).cloned() {
                         shown = Some(self.open_queue(&p).id());
