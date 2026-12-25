@@ -151,10 +151,6 @@ pub fn greyed_on_glass(p: &Paint, ink: Color) -> Color {
 /// as the glow under it follows its coverage.
 pub const GREYED_ICON_ON_GLASS: (u32, u32) = (2, 3);
 
-pub fn glow_on_glass(canvas: &mut Canvas, theme: &Theme, r: Rect) {
-    glow_under(canvas, &theme.paint(), r)
-}
-
 /// Lays the look's label glow under whatever is drawn in `r`, so it reads on any tint of clear
 /// [`client_glass`].
 pub fn glow_under(canvas: &mut Canvas, p: &Paint, r: Rect) {

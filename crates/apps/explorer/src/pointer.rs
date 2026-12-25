@@ -9,10 +9,10 @@ use crate::{BTN_LEFT, BTN_RIGHT, Explorer, Focus};
 use repriseapp::{Ctx, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, FIELD_PAD, ScrollHit};
 use reprisekit::controls::addressbar;
+use reprisekit::controls::droplist;
 use reprisekit::controls::explorerbar;
 use reprisekit::controls::menu::{MenuAction, MenuItem};
 use reprisekit::controls::menubar::Action;
-use reprisekit::controls::pathcomplete;
 use reprisekit::controls::scrollbar::Press;
 use reprisekit::controls::searchfield;
 use reprisekit::controls::shellview;
@@ -1073,10 +1073,10 @@ impl Explorer {
 
     /// The address field's completion list when it shows under (`x`, `y`): the wheel there
     /// scrolls only the list.
-    fn completion_under(&self, x: i32, y: i32, ctx: &Ctx) -> Option<pathcomplete::Layout> {
+    fn completion_under(&self, x: i32, y: i32, ctx: &Ctx) -> Option<droplist::Layout> {
         let l = self.address_layout(ctx)?.complete?;
         let pc = self.address.combo.complete.as_deref()?;
-        (pc.is_open() && l.list.contains(x, y)).then_some(l)
+        (pc.list.is_open() && l.list.contains(x, y)).then_some(l)
     }
 
     /// A press on a completion row takes the row, anywhere else is

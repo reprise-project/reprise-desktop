@@ -6,8 +6,6 @@ use crate::controls::droplist::{self, DropList, Drops};
 use crate::controls::form::Key;
 use crate::textedit::{EditKey, TextEdit};
 
-pub use droplist::Layout;
-
 /// The most matches the list holds.
 pub const MAX_ROWS: usize = 10;
 
@@ -80,18 +78,6 @@ impl PathComplete {
     /// What a [`Scope::Shell`] line with no path completes to, in the order shown.
     pub fn set_names(&mut self, names: Vec<String>) {
         self.names = names;
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.list.is_open()
-    }
-
-    pub fn rows(&self) -> &[String] {
-        self.list.rows()
-    }
-
-    pub fn hot(&self) -> Option<usize> {
-        self.list.hot()
     }
 
     pub fn shows_tail(&self) -> bool {

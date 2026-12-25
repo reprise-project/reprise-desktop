@@ -362,39 +362,9 @@ pub fn picture_rect(picture: &Canvas, r: Rect) -> Rect {
     Rect::new(room.x + (room.width - w) / 2, room.y + (room.height - h) / 2, w, h)
 }
 
+/// On the ground the caller filled `r` with; a [`Body::Note`] is centred in grey.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
-    c: &mut Canvas,
-    p: &Paint,
-    text: &TextRenderer,
-    px: u32,
-    mono: &TextRenderer,
-    m: &Metrics,
-    qv: &FilePreview,
-    r: Rect,
-) {
-    c.fill_rect(r, p.cs.button_face);
-    draw_body(c, p, text, px, mono, m, qv, r);
-}
-
-/// [`draw`] on the window colour, a [`Body::Note`] centred in grey.
-#[expect(clippy::too_many_arguments)]
-pub fn draw_pane(
-    c: &mut Canvas,
-    p: &Paint,
-    text: &TextRenderer,
-    px: u32,
-    mono: &TextRenderer,
-    m: &Metrics,
-    qv: &FilePreview,
-    r: Rect,
-) {
-    c.fill_rect(r, p.cs.window);
-    draw_body(c, p, text, px, mono, m, qv, r);
-}
-
-#[expect(clippy::too_many_arguments)]
-fn draw_body(
     c: &mut Canvas,
     p: &Paint,
     text: &TextRenderer,

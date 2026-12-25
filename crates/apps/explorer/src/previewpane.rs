@@ -288,12 +288,12 @@ impl Explorer {
         let line = (ctx.theme.look.style().and_then(|st| st.panes))
             .map_or(ctx.theme.colors.button_face, |p| p.preview_edge);
         c.fill_rect(divider, line);
+        c.fill_rect(body, ctx.theme.colors.window);
         let Some(p) = &self.pane else {
-            c.fill_rect(body, ctx.theme.colors.window);
             return;
         };
         let px = ctx.theme.fonts.size_px;
-        filepreview::draw_pane(c, &paint, &ctx.text, px, &p.mono, &p.metrics, &p.qv, body);
+        filepreview::draw(c, &paint, &ctx.text, px, &p.mono, &p.metrics, &p.qv, body);
     }
 
     pub(crate) fn access_pane(&self, tree: &mut reprisekit::access::Tree, frame: Rect) {

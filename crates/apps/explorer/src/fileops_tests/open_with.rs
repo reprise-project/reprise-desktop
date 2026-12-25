@@ -669,12 +669,12 @@ fn set_as_background_writes_the_config_and_a_failure_says_so() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
     let config = dir.path().join("reprise.toml");
-    ex.set_background_in(config.clone(), &mut ctx);
+    ex.set_background(config.clone(), &mut ctx);
     let written = std::fs::read_to_string(&config).expect("the config is written");
     assert!(written.contains("shot.png"), "{written}");
     assert!(ex.dialog().is_none());
     let blocked = dir.path().join("shot.png").join("reprise.toml");
-    ex.set_background_in(blocked, &mut ctx);
+    ex.set_background(blocked, &mut ctx);
     match ex.dialog() {
         Some(Dialog::Message { title, .. }) => {
             assert_eq!(title, "Error Setting Desktop Background")
@@ -696,7 +696,7 @@ fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     let lock_path = dir.path().join(".reprise.toml.lock");
     let lock = std::fs::File::create(&lock_path).expect("lock file");
     lock.lock().expect("lock");
-    ex.set_background_in(config.clone(), &mut ctx);
+    ex.set_background(config.clone(), &mut ctx);
     // The deadline is checked on the wakes below; the work must be past its change by then.
     wait_for_flock_waiter(&lock_path);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());

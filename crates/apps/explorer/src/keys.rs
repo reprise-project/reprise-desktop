@@ -79,7 +79,7 @@ impl Explorer {
         // as a menu does, and F4 or Alt+Down open it from the field.
         let completing = (self.address.combo.complete)
             .as_ref()
-            .is_some_and(|pc| pc.is_open() || pc.shows_tail());
+            .is_some_and(|pc| pc.list.is_open() || pc.shows_tail());
         if (self.focus == Focus::Address || self.address.combo.open.is_some())
             && let Some(key) = form::special_key(k.sym, k.mods.shift, k.mods.alt)
             && let Some(ev) = self.address.list_key(&key)

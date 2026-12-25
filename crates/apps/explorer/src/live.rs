@@ -534,11 +534,13 @@ impl Explorer {
         let metadata = self.gvfs.take();
         let holders: BTreeSet<PathBuf> =
             (metadata.iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
-        // A subfolder made or removed outside the window under an open Folders node.
-        let regrown = match self.undoing_node_renames() {
-            true => Vec::new(),
-            false => (self.tree_watch.as_mut()).map_or_else(Vec::new, |w| w.take_changed()),
-        };
+        // Subfolders that came or went under an open Folders node. While an Undo or Redo renames a
+        // folder holding one they wait, so none closes the node before it follows the new name.
+        let regrown =
+            match crate::removing::renames_a_node(self.renames_running(), &self.tree_places) {
+                true => Vec::new(),
+                false => (self.tree_watch.as_mut()).map_or_else(Vec::new, |w| w.take_changed()),
+            };
         if !regrown.is_empty() {
             // A folder moved or deleted lost its watch: the next sync sets the watch again, so
             // one put back in its place under the same expanded node is watched.

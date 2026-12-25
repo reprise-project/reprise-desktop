@@ -456,7 +456,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     let ml = ex.bar_layout(ctx);
     if glass {
         ex.bar.draw_titles_on_glass(c, &ctx.text, &ctx.theme, &ml);
-        reprisekit::look::glow_on_glass(c, &ctx.theme, lay.rebar);
+        reprisekit::look::glow_under(c, &ctx.theme.paint(), lay.rebar);
         if let Some(rects) = &toolbar {
             toolbar::draw_glass_separators(c, &paint, &ex.toolbar, rects);
         }

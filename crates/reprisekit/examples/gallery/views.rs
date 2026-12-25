@@ -195,6 +195,7 @@ pub fn render_file_preview(scale: i32) -> Canvas {
             let (w, h) = qv.size(&mono, &m, (cell_w - 20, cell_h - 20));
             let mut c = Canvas::with_scale(w as u32, h as u32, scale);
             let r = Rect::new(0, 0, w, h);
+            c.fill_rect(r, p.cs.button_face);
             filepreview::draw(&mut c, &p, &text, 11, &mono, &m, &qv, r);
             out.blit_canvas(col as i32 * cell_w + 10, row as i32 * cell_h + 10, &c);
         }

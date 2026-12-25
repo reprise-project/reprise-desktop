@@ -372,6 +372,7 @@ impl Explorer {
         let r = Rect::new(0, 0, ctx.size.0, ctx.size.1);
         let px = ctx.theme.fonts.size_px;
         let paint = ctx.theme.paint();
+        c.fill_rect(r, paint.cs.button_face);
         filepreview::draw(c, &paint, &ctx.text, px, &p.mono, &p.metrics, &p.qv, r);
     }
 

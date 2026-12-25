@@ -110,7 +110,8 @@ fn pane_with_selection(c: &mut Canvas, preedit: Option<crate::textedit::Preedit>
     qv.set_body(Body::Text(MultiEdit::new("alpha beta\ngamma")));
     qv.select_all();
     c.set_preedit(preedit);
-    draw_pane(c, &theme.paint(), &text, 11, &text, &m, &qv, Rect::new(0, 0, 200, 120));
+    c.fill_rect(Rect::new(0, 0, 200, 120), theme.colors.window);
+    draw(c, &theme.paint(), &text, 11, &text, &m, &qv, Rect::new(0, 0, 200, 120));
 }
 
 #[test]
@@ -253,6 +254,7 @@ fn the_preview_is_pinned_per_interface_body_and_scale() {
                 let (w, h) = qv.size(&text, &m, (320, 160));
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
                 let r = Rect::new(0, 0, w, h);
+                c.fill_rect(r, p.cs.button_face);
                 draw(&mut c, &p, &text, 11, &text, &m, &qv, r);
                 got.push((format!("{name} {body_name} @{s}"), fnv(&c)));
             }
@@ -311,7 +313,8 @@ fn the_pane_is_pinned_per_body_mode_and_scale() {
                 qv.set_body(body);
                 let r = Rect::new(0, 0, 200, 240);
                 let mut c = Canvas::with_scale(200, 240, s);
-                draw_pane(&mut c, &p, &text, 11, &text, &m, &qv, r);
+                c.fill_rect(r, theme.colors.window);
+                draw(&mut c, &p, &text, 11, &text, &m, &qv, r);
                 got.push((format!("{mode:?} {body_name} @{s}"), fnv(&c)));
             }
         }
@@ -345,14 +348,17 @@ fn a_shrunk_picture_is_made_once_per_size_and_scale() {
     qv.set_body(Body::Picture(picture(1)));
     let small = Rect::new(0, 0, 80, 60);
     let mut c = Canvas::new(80, 60);
-    draw_pane(&mut c, &p, &text, 11, &text, &m, &qv, small);
+    c.fill_rect(small, theme.colors.window);
+    draw(&mut c, &p, &text, 11, &text, &m, &qv, small);
     let key = |qv: &FilePreview| qv.fitted.borrow().as_ref().map(|(k, _)| *k);
     let first = key(&qv).expect("shrunk once");
     let ptr = qv.fitted.borrow().as_ref().map(|(_, c)| c.pixels.as_ptr());
-    draw_pane(&mut c, &p, &text, 11, &text, &m, &qv, small);
+    c.fill_rect(small, theme.colors.window);
+    draw(&mut c, &p, &text, 11, &text, &m, &qv, small);
     assert_eq!(qv.fitted.borrow().as_ref().map(|(_, c)| c.pixels.as_ptr()), ptr, "reused");
     let mut big = Canvas::new(100, 80);
-    draw_pane(&mut big, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, 100, 80));
+    big.fill_rect(Rect::new(0, 0, 100, 80), theme.colors.window);
+    draw(&mut big, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, 100, 80));
     assert_ne!(key(&qv), Some(first), "made again for a new size");
     qv.set_body(Body::Note(String::new()));
     assert_eq!(key(&qv), None, "a new body drops it");
@@ -374,6 +380,7 @@ fn a_dark_symbolic_icon_takes_window_text_on_a_dark_card() {
                 qv.set_body(Body::Card);
                 let (w, h) = qv.size(&text, &m, (320, 160));
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                c.fill_rect(Rect::new(0, 0, w, h), p.cs.button_face);
                 draw(&mut c, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, w, h));
                 c
             };
