@@ -87,8 +87,6 @@ struct Marks {
     gone: Flag,
     /// Set once [`run`] leaves the end to the display, whose updates then end.
     released: Flag,
-    /// Set once the display's updates ended after [`Marks::released`].
-    display_ended: Flag,
     clipboard: Cut,
     /// The place in the console's run this connection took over as it logged in.
     taken_over: Mutex<Option<Place>>,
@@ -163,14 +161,6 @@ impl Ending {
 
     pub(crate) fn release(&self) {
         self.0.released.set();
-    }
-
-    pub(crate) fn display_ended(&self) {
-        self.0.display_ended.set();
-    }
-
-    pub(crate) fn has_display_ended(&self) -> bool {
-        self.0.display_ended.is_set()
     }
 
     pub(crate) fn took_over(&self, place: Option<Place>) {
@@ -633,11 +623,7 @@ async fn run<L: Leave + 'static, C: Login, S>(
                     None
                 }
                 LockModeEnd::NotClosed => {
-                    log::info!("{peer}: dropped; the client did not close in time");
-                    None
-                }
-                LockModeEnd::NotEnded => {
-                    log::info!("{peer}: dropped; lock mode's display did not end it in time");
+                    log::info!("{peer}: dropped; it did not close in time");
                     None
                 }
             }
@@ -726,10 +712,8 @@ enum LockModeEnd<T> {
     Ended(T),
     /// The console was unlocked; the client was told [`TOOK_OVER`].
     TookOver,
-    /// Its display ended the updates; the connection had not closed by [`run_told`]'s end.
+    /// It had not closed by [`run_told`]'s end.
     NotClosed,
-    /// Its display had not ended the updates within [`TOLD`].
-    NotEnded,
 }
 
 /// Ends a connection whose lock-mode grant's screens all went, its clipboard cut first: told
@@ -750,8 +734,7 @@ async fn lock_mode_gone<F: Future>(
     ending.release();
     match run_told(connection, closing).await {
         Some(ended) => LockModeEnd::Ended(ended),
-        None if ending.has_display_ended() => LockModeEnd::NotClosed,
-        None => LockModeEnd::NotEnded,
+        None => LockModeEnd::NotClosed,
     }
 }
 
