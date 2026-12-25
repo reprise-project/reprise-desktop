@@ -54,7 +54,8 @@ use smithay_client_toolkit::{
 };
 use std::sync::Arc;
 use std::time::Duration;
-use wayland_client::{Connection, QueueHandle, globals::registry_queue_init};
+use wayland_client::globals::{GlobalList, registry_queue_init};
+use wayland_client::{Connection, Proxy, QueueHandle};
 
 const BLINK_MS: u64 = 530;
 
@@ -162,80 +163,20 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let activation = ActivationState::bind(&globals, &qh).ok();
     let shm = Shm::bind(&globals, &qh).map_err(failed("wl_shm"))?;
     let data_device_manager = DataDeviceManagerState::bind(&globals, &qh).ok();
-    let viewporter = globals.bind::<wp_viewporter::WpViewporter, _, _>(&qh, 1..=1, NoEvents).ok();
     let subcompositor =
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
-    let fractional = globals
-        .bind::<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, _, _>(
-            &qh,
-            1..=1,
-            NoEvents,
-        )
-        .ok();
-    let text_input_manager = globals
-        .bind::<zwp_text_input_manager_v3::ZwpTextInputManagerV3, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let importer_v2 =
-        globals.bind::<zxdg_importer_v2::ZxdgImporterV2, _, _>(&qh, 1..=1, NoEvents).ok();
-    let importer_v1 =
-        globals.bind::<zxdg_importer_v1::ZxdgImporterV1, _, _>(&qh, 1..=1, NoEvents).ok();
-    let exporter_v2 =
-        globals.bind::<zxdg_exporter_v2::ZxdgExporterV2, _, _>(&qh, 1..=1, NoEvents).ok();
-    let wm_dialog =
-        globals.bind::<xdg_wm_dialog_v1::XdgWmDialogV1, _, _>(&qh, 1..=1, NoEvents).ok();
-    let inhibit_manager = globals
-        .bind::<zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1, _, _>(
-            &qh,
-            1..=1,
-            NoEvents,
-        )
-        .ok();
-    let idle_manager = globals
-        .bind::<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let tag_manager = globals
-        .bind::<xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let icon_manager = globals
-        .bind::<xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let system_bell =
-        globals.bind::<xdg_system_bell_v1::XdgSystemBellV1, _, _>(&qh, 1..=1, NoEvents).ok();
-    let effects = globals
-        .bind::<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, _, _>(
-            &qh,
-            1..=1,
-            BlurOffer,
-        )
-        .ok();
-    let tab_groups =
-        globals.bind::<reprise_tabs_v1::RepriseTabsV1, _, _>(&qh, 1..=1, NoEvents).ok();
+    let tab_groups: Option<reprise_tabs_v1::RepriseTabsV1> = offered(&globals, &qh, NoEvents);
     TAB_GROUPS.store(tab_groups.is_some(), std::sync::atomic::Ordering::Relaxed);
-    let on_top_manager = globals
-        .bind::<crate::ontop::reprise_on_top_v1::RepriseOnTopV1, _, _>(&qh, 1..=1, OnTopOf)
-        .ok();
-    let reopen_manager =
-        globals.bind::<reprise_reopen_v1::RepriseReopenV1, _, _>(&qh, 1..=1, NoEvents).ok();
-    let caption_manager =
-        globals.bind::<reprise_caption_v1::RepriseCaptionV1, _, _>(&qh, 1..=1, NoEvents).ok();
+    let caption_manager: Option<reprise_caption_v1::RepriseCaptionV1> =
+        offered(&globals, &qh, NoEvents);
     // Only Reprise offers reprise_caption_v1.
     BY_REPRISE.store(
         app.starts_by_reprise() && caption_manager.is_some(),
         std::sync::atomic::Ordering::Relaxed,
     );
-    let focus_reports = globals
-        .bind::<crate::focusreport::proto::reprise_focus_v1::RepriseFocusV1, _, _>(
-            &qh,
-            1..=1,
-            crate::focusreport::Follow,
-        )
-        .ok();
     // Bound for its events alone: the object lives on without its handle.
-    let _ = globals.bind::<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, _, _>(
-        &qh,
-        1..=1,
-        ToolFrames,
-    );
+    let _: Option<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1> =
+        offered(&globals, &qh, ToolFrames);
     // `sync_main` makes the main window's surface, so a program that starts hidden never gets one.
     let ((w, h), _) = opening_size(&*app);
     let started = reprisebus::instance::Handoff::from_env();
@@ -294,32 +235,32 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         xdg_shell,
         layer_shell,
         activation,
-        viewporter,
+        viewporter: offered(&globals, &qh, NoEvents),
         subcompositor,
-        fractional,
-        text_input_manager,
+        fractional: offered(&globals, &qh, NoEvents),
+        text_input_manager: offered(&globals, &qh, NoEvents),
         text_input: None,
-        importer_v2,
-        importer_v1,
-        exporter_v2,
+        importer_v2: offered(&globals, &qh, NoEvents),
+        importer_v1: offered(&globals, &qh, NoEvents),
+        exporter_v2: offered(&globals, &qh, NoEvents),
         main_export: None,
-        wm_dialog,
-        tag_manager,
-        icon_manager,
-        system_bell,
-        effects,
+        wm_dialog: offered(&globals, &qh, NoEvents),
+        tag_manager: offered(&globals, &qh, NoEvents),
+        icon_manager: offered(&globals, &qh, NoEvents),
+        system_bell: offered(&globals, &qh, NoEvents),
+        effects: offered(&globals, &qh, BlurOffer),
         tab_groups,
-        on_top_manager,
-        reopen_manager,
+        on_top_manager: offered(&globals, &qh, OnTopOf),
+        reopen_manager: offered(&globals, &qh, NoEvents),
         caption_manager,
-        focus_reports,
+        focus_reports: offered(&globals, &qh, crate::focusreport::Follow),
         focus_follow: false,
         on_top: false,
         outputs: None,
-        inhibit_manager,
+        inhibit_manager: offered(&globals, &qh, NoEvents),
         seat: None,
         inhibitor: None,
-        idle_manager,
+        idle_manager: offered(&globals, &qh, NoEvents),
         awake: None,
         foreign: None,
         output_scale: 1,
@@ -513,6 +454,15 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             }
         }
     }
+}
+
+fn offered<I, U>(globals: &GlobalList, qh: &QueueHandle<Host>, data: U) -> Option<I>
+where
+    I: Proxy + 'static,
+    U: Send + Sync + 'static,
+    Host: wayland_client::Dispatch<I, U>,
+{
+    globals.bind(qh, 1..=1, data).ok()
 }
 
 impl Host {
