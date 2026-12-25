@@ -1142,53 +1142,27 @@ impl App for SchedTasks {
         let text = repriseapp::start_text();
         let mut out = Vec::new();
         if let Some(p) = &self.props {
-            out.push(Child {
-                id: PROPS,
-                title: p.title(),
-                size: forms.text.size(props::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(PROPS, p.title(), forms.text.size(props::CLIENT)));
         }
         if let Some(d) = &self.new_task {
-            out.push(Child {
-                id: NEW_TASK,
-                title: match d.editing {
+            out.push(Child::modal(
+                NEW_TASK,
+                match d.editing {
                     Some(_) => tr!("edit-title"),
                     None => tr!("new-title"),
                 },
-                size: forms.text.size(newtask::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+                forms.text.size(newtask::CLIENT),
+            ));
         }
         if let Some(d) = &self.browse {
-            out.push(Child {
-                id: BROWSE,
-                title: self.picks.title(),
-                size: d.client(),
-                fixed: false,
-                modal: true,
-            });
+            out.push(Child::resizable(BROWSE, self.picks.title(), d.client()));
         }
         if self.date.is_some() {
-            out.push(Child {
-                id: DATE,
-                title: tr!("date-title"),
-                size: forms.text.size(datepick::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(DATE, tr!("date-title"), forms.text.size(datepick::CLIENT)));
         }
         out.extend(self.asking.child(&text, &forms));
         if let Some(o) = &self.output {
-            out.push(Child {
-                id: OUTPUT,
-                title: o.title(),
-                size: forms.text.size(output::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(OUTPUT, o.title(), forms.text.size(output::CLIENT)));
         }
         out.extend(self.note.child(&text, &forms));
         out

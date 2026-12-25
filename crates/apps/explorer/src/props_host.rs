@@ -997,13 +997,7 @@ impl Explorer {
     /// The sheet's child window, while it is up.
     pub fn props_child(&self) -> Option<Child> {
         let p = self.props.as_ref()?;
-        Some(Child {
-            id: PROPS,
-            title: p.title(),
-            size: self.forms.text.size(p.size()),
-            fixed: true,
-            modal: false,
-        })
+        Some(Child::sheet(PROPS, p.title(), self.forms.text.size(p.size())))
     }
 
     pub fn draw_props(&self, c: &mut Canvas, ctx: &Ctx) {

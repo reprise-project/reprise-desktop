@@ -1336,58 +1336,38 @@ impl App for AccountsApp {
     fn children(&self) -> Vec<Child> {
         let mut out = Vec::new();
         if let Some(p) = &self.props {
-            out.push(Child {
-                id: PROPS,
-                title: p.window_title(),
-                size: self.forms.text.size(p.sheet.size),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(PROPS, p.window_title(), self.forms.text.size(p.sheet.size)));
         }
         if self.add.is_some() {
-            out.push(Child {
-                id: ADD,
-                title: tr!("accounts-add-title"),
-                size: self.forms.text.size(adduser::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(
+                ADD,
+                tr!("accounts-add-title"),
+                self.forms.text.size(adduser::CLIENT),
+            ));
         }
         if self.keep_files.is_some() {
-            out.push(Child {
-                id: KEEP_FILES,
-                title: tr!("keep-files-title"),
-                size: self.forms.text.size(keepfiles::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(
+                KEEP_FILES,
+                tr!("keep-files-title"),
+                self.forms.text.size(keepfiles::CLIENT),
+            ));
         }
         if let Some(d) = &self.rd_password {
-            out.push(Child {
-                id: RD_PASSWORD,
-                title: d.title(),
-                size: self.forms.text.size(d.client()),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(RD_PASSWORD, d.title(), self.forms.text.size(d.client())));
         }
         if let Some(d) = &self.add_finger {
-            out.push(Child {
-                id: ADD_FINGER,
-                title: addfinger::title(),
-                size: self.forms.text.size(d.client()),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(
+                ADD_FINGER,
+                addfinger::title(),
+                self.forms.text.size(d.client()),
+            ));
         }
         if self.browse.is_some() {
-            out.push(Child {
-                id: BROWSE,
-                title: tr!("accounts-browse-title"),
-                size: self.browse.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
-                fixed: false,
-                modal: true,
-            });
+            out.push(Child::resizable(
+                BROWSE,
+                tr!("accounts-browse-title"),
+                self.browse.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
+            ));
         }
         if let Some(text) = &self.text {
             out.extend(self.asking.child(text, &self.forms));

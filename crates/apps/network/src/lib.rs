@@ -1845,40 +1845,20 @@ impl App for NetApp {
         let u = self.forms.text;
         let mut out = Vec::new();
         if let Some(c) = &self.chooser {
-            out.push(Child {
-                id: CHOOSER,
-                title: c.name.clone(),
-                size: u.size(chooser::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(CHOOSER, c.name.clone(), u.size(chooser::CLIENT)));
         }
         if let Some(k) = &self.key {
-            out.push(Child {
-                id: KEY,
-                title: keydlg::KeyDialog::window_title(),
-                size: u.size(k.client()),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(KEY, keydlg::KeyDialog::window_title(), u.size(k.client())));
         }
         if let Some(p) = &self.props {
-            out.push(Child {
-                id: PROPS,
-                title: p.title(),
-                size: u.size(p.client),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(PROPS, p.title(), u.size(p.client)));
         }
         if self.eap.is_some() {
-            out.push(Child {
-                id: EAP,
-                title: keydlg::eap::EapDialog::window_title(),
-                size: u.size(keydlg::eap::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(
+                EAP,
+                keydlg::eap::EapDialog::window_title(),
+                u.size(keydlg::eap::CLIENT),
+            ));
         }
         if let Some(s) = &self.status {
             let title = self
@@ -1888,58 +1868,30 @@ impl App for NetApp {
                 .find(|d| d.path == s.device_path)
                 .map(status::Status::window_title)
                 .unwrap_or_else(|| tr!("network-status-title"));
-            out.push(Child {
-                id: STATUS,
-                title,
-                size: u.size(status::CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(STATUS, title, u.size(status::CLIENT)));
         }
         if let Some(b) = &self.status_box {
-            out.push(Child {
-                id: STATUS_BOX,
-                title: b.title(),
-                size: u.size(b.client()),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(STATUS_BOX, b.title(), u.size(b.client())));
         }
         if let Some(w) = &self.vpn {
-            out.push(Child {
-                id: VPN,
-                title: w.title(),
-                size: u.size(w.sheet().size),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(VPN, w.title(), u.size(w.sheet().size)));
         }
         if self.import.is_some() {
-            out.push(Child {
-                id: IMPORT,
-                title: self.file_title(),
-                size: self.import.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
-                fixed: false,
-                modal: true,
-            });
+            out.push(Child::resizable(
+                IMPORT,
+                self.file_title(),
+                self.import.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
+            ));
         }
         if let Some(h) = &self.hotspot {
-            out.push(Child {
-                id: HOTSPOT,
-                title: hotspot::HotspotDialog::window_title(),
-                size: u.size(h.client),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(
+                HOTSPOT,
+                hotspot::HotspotDialog::window_title(),
+                u.size(h.client),
+            ));
         }
         if let Some(d) = &self.keys {
-            out.push(Child {
-                id: KEYS,
-                title: savedkeys::SavedKeys::window_title(),
-                size: u.size(d.client),
-                fixed: true,
-                modal: false,
-            });
+            out.push(Child::sheet(KEYS, savedkeys::SavedKeys::window_title(), u.size(d.client)));
         }
         if let Some(text) = &self.dialog_text {
             out.extend(self.notices.child(text, &self.forms));

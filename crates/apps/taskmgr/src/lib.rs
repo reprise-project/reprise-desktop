@@ -2699,23 +2699,15 @@ impl App for TaskMgr {
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
         if let Some(pick) = &self.pick {
-            kids.push(Child {
-                id: PICK,
-                title: selectcols::title(self.pick_for),
-                size: (self.forms.as_ref()).map_or(pick.size(), |t| t.text.size(pick.size())),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                PICK,
+                selectcols::title(self.pick_for),
+                (self.forms.as_ref()).map_or(pick.size(), |t| t.text.size(pick.size())),
+            ));
         }
         if let (Some(theme), Some(text)) = (&self.forms, &self.text) {
             if let Some(l) = &self.svc.log {
-                kids.push(Child {
-                    id: LOG,
-                    title: l.title(),
-                    size: theme.text.size(servicelog::CLIENT),
-                    fixed: true,
-                    modal: false,
-                });
+                kids.push(Child::sheet(LOG, l.title(), theme.text.size(servicelog::CLIENT)));
             }
             kids.extend(self.details_children(theme));
             kids.extend(self.asks.child(text, theme));

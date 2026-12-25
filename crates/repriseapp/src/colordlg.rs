@@ -22,13 +22,11 @@ impl ColorDialog {
     }
 
     pub fn child(&self, id: WinId, units: TextUnits) -> Child {
-        Child {
+        Child::modal(
             id,
-            title: reprisekit::kit_tr!("colordlg-title"),
-            size: units.size(colordlg::client(&self.dlg)),
-            fixed: true,
-            modal: true,
-        }
+            reprisekit::kit_tr!("colordlg-title"),
+            units.size(colordlg::client(&self.dlg)),
+        )
     }
 
     pub fn event(&mut self, ev: &Event, ctx: &Ctx) -> Outcome {

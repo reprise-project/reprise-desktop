@@ -470,53 +470,39 @@ impl App for Notepad {
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
         if self.goto.is_some() {
-            kids.push(Child {
-                id: GOTO,
-                title: tr!("title-go-to"),
-                size: self.forms.text.size(GOTO_CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(GOTO, tr!("title-go-to"), self.forms.text.size(GOTO_CLIENT)));
         }
         if self.find.is_some() {
-            kids.push(Child {
-                id: FIND,
-                title: reprisekit::kit_tr!("find-title"),
-                size: self.forms.text.size(finddlg::FIND_CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            kids.push(Child::sheet(
+                FIND,
+                reprisekit::kit_tr!("find-title"),
+                self.forms.text.size(finddlg::FIND_CLIENT),
+            ));
         }
         if self.replace.is_some() {
-            kids.push(Child {
-                id: REPLACE_WIN,
-                title: tr!("title-replace"),
-                size: self.forms.text.size(finddlg::REPLACE_CLIENT),
-                fixed: true,
-                modal: false,
-            });
+            kids.push(Child::sheet(
+                REPLACE_WIN,
+                tr!("title-replace"),
+                self.forms.text.size(finddlg::REPLACE_CLIENT),
+            ));
         }
         if self.font.is_some() {
             kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
         }
         kids.extend(self.about.child(&self.forms));
         if self.open.is_some() {
-            kids.push(Child {
-                id: OPEN,
-                title: tr!("title-open"),
-                size: self.open.as_ref().map_or(CLIENT, FileDlg::client),
-                fixed: false,
-                modal: true,
-            });
+            kids.push(Child::resizable(
+                OPEN,
+                tr!("title-open"),
+                self.open.as_ref().map_or(CLIENT, FileDlg::client),
+            ));
         }
         if self.saveas.is_some() {
-            kids.push(Child {
-                id: SAVEAS,
-                title: reprisekit::kit_tr!("save-as"),
-                size: self.saveas.as_ref().map_or(CLIENT, FileDlg::client),
-                fixed: false,
-                modal: true,
-            });
+            kids.push(Child::resizable(
+                SAVEAS,
+                reprisekit::kit_tr!("save-as"),
+                self.saveas.as_ref().map_or(CLIENT, FileDlg::client),
+            ));
         }
         kids.extend(self.printing.children());
         kids.extend(self.zip_save.child(&self.forms));

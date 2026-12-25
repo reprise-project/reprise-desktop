@@ -91,13 +91,7 @@ impl TaskMgr {
 
     pub(crate) fn details_children(&self, theme: &reprisekit::theme::Theme) -> Vec<Child> {
         (self.details.iter())
-            .map(|s| Child {
-                id: s.win,
-                title: s.title(),
-                size: theme.text.size(super::CLIENT),
-                fixed: true,
-                modal: false,
-            })
+            .map(|s| Child::sheet(s.win, s.title(), theme.text.size(super::CLIENT)))
             .collect()
     }
 

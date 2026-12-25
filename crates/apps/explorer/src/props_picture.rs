@@ -122,13 +122,7 @@ impl Explorer {
 
     pub(crate) fn picture_browse_child(&self) -> Option<Child> {
         let b = self.picture_browse()?;
-        Some(Child {
-            id: PICTURE_BROWSE,
-            title: tr!("browse"),
-            size: b.dlg.client(),
-            fixed: false,
-            modal: true,
-        })
+        Some(Child::resizable(PICTURE_BROWSE, tr!("browse"), b.dlg.client()))
     }
 
     pub(crate) fn picture_browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

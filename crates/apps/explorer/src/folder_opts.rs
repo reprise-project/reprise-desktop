@@ -112,13 +112,7 @@ impl Explorer {
 
     pub fn folder_opts_child(&self) -> Option<Child> {
         let f = self.folder_opts.as_ref()?;
-        Some(Child {
-            id: FOLDER_OPTS,
-            title: title(),
-            size: self.forms.text.size(f.sheet.sheet.size),
-            fixed: true,
-            modal: true,
-        })
+        Some(Child::modal(FOLDER_OPTS, title(), self.forms.text.size(f.sheet.sheet.size)))
     }
 
     pub fn draw_folder_opts(&self, c: &mut Canvas, ctx: &Ctx) {

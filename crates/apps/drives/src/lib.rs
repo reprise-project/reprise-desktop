@@ -980,13 +980,7 @@ impl App for DrivesApp {
     fn children(&self) -> Vec<Child> {
         self.unlock
             .iter()
-            .map(|_| Child {
-                id: self.unlock_win(),
-                title: unlock::title(),
-                size: self.unlock_size,
-                fixed: true,
-                modal: false,
-            })
+            .map(|_| Child::sheet(self.unlock_win(), unlock::title(), self.unlock_size))
             .collect()
     }
 

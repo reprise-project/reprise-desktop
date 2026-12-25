@@ -958,13 +958,7 @@ impl App for WelcomeApp {
     fn children(&self) -> Vec<Child> {
         let mut out = Vec::new();
         if let Some((_, d)) = self.browse.as_ref().filter(|_| !self.closing) {
-            out.push(Child {
-                id: BROWSE,
-                title: reprisekit::tr!("browse-title"),
-                size: d.client(),
-                fixed: false,
-                modal: true,
-            });
+            out.push(Child::resizable(BROWSE, reprisekit::tr!("browse-title"), d.client()));
         }
         out.extend(
             (self.dialog.as_ref().filter(|_| !self.closing))

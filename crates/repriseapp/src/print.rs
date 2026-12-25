@@ -384,39 +384,29 @@ impl Printing {
     pub fn children(&self) -> Vec<Child> {
         let units = self.forms.text;
         let mut kids: Vec<Child> = match &self.open {
-            Some(Open::Setup(_)) => vec![Child {
-                id: PAGE_SETUP,
-                title: kit_tr!("pagesetup-title"),
-                size: units.size(pagesetup::CLIENT),
-                fixed: true,
-                modal: true,
-            }],
+            Some(Open::Setup(_)) => vec![Child::modal(
+                PAGE_SETUP,
+                kit_tr!("pagesetup-title"),
+                units.size(pagesetup::CLIENT),
+            )],
             Some(Open::Print { sheet, .. }) => {
-                let mut kids = vec![Child {
-                    id: PRINT,
-                    title: kit_tr!("printdlg-title"),
-                    size: units.size(printdlg::CLIENT),
-                    fixed: true,
-                    modal: true,
-                }];
+                let mut kids = vec![Child::modal(
+                    PRINT,
+                    kit_tr!("printdlg-title"),
+                    units.size(printdlg::CLIENT),
+                )];
                 if sheet.is_some() {
-                    kids.push(Child {
-                        id: PREFS,
-                        title: kit_tr!("printprefs-title"),
-                        size: units.size(printprefs::CLIENT),
-                        fixed: true,
-                        modal: true,
-                    });
+                    kids.push(Child::modal(
+                        PREFS,
+                        kit_tr!("printprefs-title"),
+                        units.size(printprefs::CLIENT),
+                    ));
                 }
                 kids
             }
-            Some(Open::Preview { size, .. }) => vec![Child {
-                id: PREVIEW,
-                title: kit_tr!("printpreview-title"),
-                size: *size,
-                fixed: false,
-                modal: true,
-            }],
+            Some(Open::Preview { size, .. }) => {
+                vec![Child::resizable(PREVIEW, kit_tr!("printpreview-title"), *size)]
+            }
             None => Vec::new(),
         };
         kids.extend(self.errors.child(&self.text, &self.forms));

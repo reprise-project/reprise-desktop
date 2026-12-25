@@ -410,6 +410,21 @@ pub struct Child {
     pub modal: bool,
 }
 
+impl Child {
+    /// A box of a fixed size that blocks its parent.
+    pub fn modal(id: WinId, title: String, size: (i32, i32)) -> Child {
+        Child { id, title, size, fixed: true, modal: true }
+    }
+    /// A window of a fixed size beside its parent.
+    pub fn sheet(id: WinId, title: String, size: (i32, i32)) -> Child {
+        Child { id, title, size, fixed: true, modal: false }
+    }
+    /// A box that can be resized and blocks its parent: a file dialog.
+    pub fn resizable(id: WinId, title: String, size: (i32, i32)) -> Child {
+        Child { id, title, size, fixed: false, modal: true }
+    }
+}
+
 /// A panel popped up over everything at a point on screen: the tray's
 /// flyout. `at` is in global layout coordinates (what an SNI `Activate`
 /// carries). The host gives it an overlay layer surface covering the

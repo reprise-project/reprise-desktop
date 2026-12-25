@@ -161,13 +161,7 @@ impl Explorer {
 
     pub fn bin_props_child(&self) -> Option<Child> {
         let b = self.bin_props.as_ref()?;
-        Some(Child {
-            id: BIN_PROPS,
-            title: title(),
-            size: self.forms.text.size(b.sheet.sheet.size),
-            fixed: true,
-            modal: false,
-        })
+        Some(Child::sheet(BIN_PROPS, title(), self.forms.text.size(b.sheet.sheet.size)))
     }
 
     pub fn draw_bin_props(&self, c: &mut Canvas, ctx: &Ctx) {

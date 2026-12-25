@@ -255,13 +255,11 @@ impl MsgBox {
     }
 
     pub fn child(&self, id: WinId, text: &TextRenderer, theme: &Theme) -> Child {
-        Child {
+        Child::modal(
             id,
-            title: self.title.clone(),
-            size: theme.text.size(built(&self.fields, self.template, text, theme).0),
-            fixed: true,
-            modal: true,
-        }
+            self.title.clone(),
+            theme.text.size(built(&self.fields, self.template, text, theme).0),
+        )
     }
 
     /// [`SoundEvent::of_box_icon`] gives the event an icon stands for.

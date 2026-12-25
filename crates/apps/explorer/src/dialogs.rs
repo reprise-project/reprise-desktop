@@ -1286,22 +1286,14 @@ impl Explorer {
             && let Some(Dialog::Browse(b)) = self.dialogs.up()
             && let Some(r) = &b.refused
         {
-            out.push(Child {
-                id: crate::browse::ERROR,
-                title: r.title.clone(),
-                size: u.size(msgbox::client(&f, text, px, u)),
-                fixed: true,
-                modal: true,
-            });
+            out.push(Child::modal(
+                crate::browse::ERROR,
+                r.title.clone(),
+                u.size(msgbox::client(&f, text, px, u)),
+            ));
         }
         if let Some(b) = self.dialogs.up().and_then(crate::newshortcut::picker_of) {
-            out.push(Child {
-                id: PROGRAM_BROWSE,
-                title: tr!("browse"),
-                size: b.dlg.client(),
-                fixed: false,
-                modal: true,
-            });
+            out.push(Child::resizable(PROGRAM_BROWSE, tr!("browse"), b.dlg.client()));
         }
         out.extend(self.props_child());
         out.extend(self.picture_browse_child());
