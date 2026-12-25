@@ -613,9 +613,6 @@ impl Place {
         let mut chain = vec![self.clone()];
         while let Some(p) = chain.last().and_then(&parent) {
             chain.push(p);
-            if chain.len() > 64 {
-                break;
-            }
         }
         chain.reverse();
         chain
