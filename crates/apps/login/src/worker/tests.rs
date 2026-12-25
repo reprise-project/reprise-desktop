@@ -235,9 +235,7 @@ fn run_asking_worker(asks_in: &str) -> ! {
             conv,
             prompt: PASSWORD.filter(|_| asks_in == "authenticate"),
             session_prompt: PASSWORD.filter(|_| asks_in == "open_session"),
-            expired: false,
-            env: Vec::new(),
-            groups: Vec::new(),
+            ..FakePam::new()
         })
     };
     login(
@@ -498,50 +496,31 @@ fn sigterm_ends_a_blocked_socket_read() {
     drop(daemon);
 }
 
-#[derive(Default)]
-struct FakeCreds {
-    groups: Vec<libc::gid_t>,
-    added: libc::gid_t,
-    groups_fail: bool,
-    deleted: bool,
-}
-
-impl Creds for FakeCreds {
-    fn set_groups(&mut self, groups: &[libc::gid_t]) -> std::io::Result<()> {
-        self.groups = groups.to_vec();
-        Ok(())
-    }
-
-    fn establish_cred(&mut self) -> Result<(), PamError> {
-        self.groups.push(self.added);
-        Ok(())
-    }
-
-    fn groups(&self) -> std::io::Result<Vec<libc::gid_t>> {
-        match self.groups_fail {
-            true => Err(std::io::ErrorKind::OutOfMemory.into()),
-            false => Ok(self.groups.clone()),
-        }
-    }
-
-    fn delete_cred(&mut self) -> Result<(), PamError> {
-        self.deleted = true;
-        Ok(())
-    }
-}
-
 #[test]
 fn groups_added_by_setcred_reach_the_session() {
-    let mut creds = FakeCreds { groups: vec![0], added: 990, ..FakeCreds::default() };
-    assert_eq!(establish_creds(&mut creds, &[1000, 998]), Ok(vec![1000, 998, 990]));
-    assert!(!creds.deleted);
+    let mut pam = FakePam { groups: vec![0], added: Some(990), ..FakePam::new() };
+    assert_eq!(establish_creds(&mut pam, &[1000, 998]), Ok(vec![1000, 998, 990]));
+    assert_eq!(*pam.calls.borrow(), ["setcred"]);
 }
 
 #[test]
 fn a_getgroups_failure_after_setcred_deletes_the_credentials() {
-    let mut creds = FakeCreds { groups_fail: true, ..FakeCreds::default() };
-    assert!(establish_creds(&mut creds, &[1000]).is_err());
-    assert!(creds.deleted, "pam_setcred's credentials are deleted again");
+    let mut pam = FakePam { groups_fail: true, ..FakePam::new() };
+    assert!(establish_creds(&mut pam, &[1000]).is_err());
+    assert_eq!(*pam.calls.borrow(), ["setcred", "delete_cred"]);
+}
+
+#[test]
+fn a_refused_account_changes_no_password_and_a_refused_change_is_the_error() {
+    let refused = status(ffi::PAM_AUTH_ERR);
+    for (account, chauthtok, calls) in [
+        (ffi::PAM_AUTH_ERR, ffi::PAM_SUCCESS, vec!["acct_mgmt"]),
+        (ffi::PAM_NEW_AUTHTOK_REQD, ffi::PAM_AUTH_ERR, vec!["acct_mgmt", "chauthtok"]),
+    ] {
+        let mut pam = FakePam { account, chauthtok, ..FakePam::new() };
+        assert_eq!(pam.account(Some(&mut || {})), refused, "{calls:?}");
+        assert_eq!(*pam.calls.borrow(), calls);
+    }
 }
 
 fn disposition(sig: c_int) -> libc::sighandler_t {
@@ -604,12 +583,40 @@ struct FakePam {
     conv: Box<dyn Converse>,
     prompt: Option<(AuthKind, &'static str)>,
     session_prompt: Option<(AuthKind, &'static str)>,
-    expired: bool,
+    /// The codes `acct_mgmt` and `chauthtok` answer.
+    account: c_int,
+    chauthtok: c_int,
     env: Vec<(String, String)>,
     groups: Vec<libc::gid_t>,
+    /// The group `setcred` adds.
+    added: Option<libc::gid_t>,
+    groups_fail: bool,
+}
+
+fn status(code: c_int) -> Result<(), PamError> {
+    match code {
+        ffi::PAM_SUCCESS => Ok(()),
+        code => Err(PamError { code, text: format!("PAM error {code}") }),
+    }
 }
 
 impl FakePam {
+    /// Asks nothing and lets every call pass.
+    fn new() -> FakePam {
+        FakePam {
+            calls: Calls::default(),
+            conv: Box::new(Unattended { refused: Rc::default() }),
+            prompt: None,
+            session_prompt: None,
+            account: ffi::PAM_SUCCESS,
+            chauthtok: ffi::PAM_SUCCESS,
+            env: Vec::new(),
+            groups: Vec::new(),
+            added: None,
+            groups_fail: false,
+        }
+    }
+
     fn call(&self, call: impl Into<String>) -> Result<(), PamError> {
         self.calls.borrow_mut().push(call.into());
         Ok(())
@@ -619,31 +626,9 @@ impl FakePam {
         if let Some((kind, text)) = prompt
             && self.conv.prompt(kind, text).is_none()
         {
-            return Err(PamError {
-                code: reprisepam::ffi::PAM_CONV_ERR,
-                text: "Conversation error".into(),
-            });
+            return status(ffi::PAM_CONV_ERR);
         }
         Ok(())
-    }
-}
-
-impl Creds for FakePam {
-    fn set_groups(&mut self, groups: &[libc::gid_t]) -> std::io::Result<()> {
-        self.groups = groups.to_vec();
-        Ok(())
-    }
-
-    fn establish_cred(&mut self) -> Result<(), PamError> {
-        self.call("setcred")
-    }
-
-    fn groups(&self) -> std::io::Result<Vec<libc::gid_t>> {
-        Ok(self.groups.clone())
-    }
-
-    fn delete_cred(&mut self) -> Result<(), PamError> {
-        self.call("delete_cred")
     }
 }
 
@@ -657,23 +642,40 @@ impl LoginPam for FakePam {
         self.ask(self.prompt)
     }
 
-    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
+    fn acct_mgmt(&mut self) -> Result<(), PamError> {
         self.call("acct_mgmt")?;
-        match (self.expired, change) {
-            (false, _) => Ok(()),
-            (true, Some(change)) => {
-                change();
-                self.call("chauthtok")
-            }
-            (true, None) => Err(PamError {
-                code: reprisepam::ffi::PAM_NEW_AUTHTOK_REQD,
-                text: "Authentication token is no longer valid; new one required".into(),
-            }),
-        }
+        status(self.account)
+    }
+
+    fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError> {
+        assert_eq!(flags, ffi::PAM_CHANGE_EXPIRED_AUTHTOK);
+        self.call("chauthtok")?;
+        status(self.chauthtok)
     }
 
     fn user(&self) -> Option<String> {
         Some("anna".into())
+    }
+
+    fn set_groups(&mut self, groups: &[libc::gid_t]) -> std::io::Result<()> {
+        self.groups = groups.to_vec();
+        Ok(())
+    }
+
+    fn establish_cred(&mut self) -> Result<(), PamError> {
+        self.groups.extend(self.added);
+        self.call("setcred")
+    }
+
+    fn groups(&self) -> std::io::Result<Vec<libc::gid_t>> {
+        match self.groups_fail {
+            true => Err(std::io::ErrorKind::OutOfMemory.into()),
+            false => Ok(self.groups.clone()),
+        }
+    }
+
+    fn delete_cred(&mut self) -> Result<(), PamError> {
+        self.call("delete_cred")
     }
 
     fn set_tty(&mut self, tty: &str) -> Result<(), PamError> {
@@ -746,7 +748,7 @@ fn run_login_with(
     prompt: Option<(AuthKind, &'static str)>,
     own_fails: bool,
 ) -> Ran {
-    run_login_as(mode, queued, prompt, own_fails, false)
+    run_login_as(mode, queued, prompt, own_fails, ffi::PAM_SUCCESS)
 }
 
 fn run_login_as(
@@ -754,7 +756,7 @@ fn run_login_as(
     queued: Vec<ToWorker>,
     prompt: Option<(AuthKind, &'static str)>,
     own_fails: bool,
-    expired: bool,
+    account: c_int,
 ) -> Ran {
     let (mut worker, mut daemon) = UnixStream::pair().unwrap();
     for m in &queued {
@@ -763,15 +765,7 @@ fn run_login_as(
     daemon.shutdown(std::net::Shutdown::Write).unwrap();
     let calls = Calls::default();
     let start = |_: &str, _: &str, conv: Box<dyn Converse>| {
-        Ok(FakePam {
-            calls: calls.clone(),
-            conv,
-            prompt,
-            session_prompt: None,
-            expired,
-            env: Vec::new(),
-            groups: Vec::new(),
-        })
+        Ok(FakePam { calls: calls.clone(), conv, prompt, account, ..FakePam::new() })
     };
     let mut vts = FakeVts { calls: calls.clone(), own_fails, ..FakeVts::default() };
     let lookup = |_: &str| Ok(Some(anna()));
@@ -1050,13 +1044,14 @@ fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_
         (Mode::RemoteNla, Some("192.0.2.7"), None),
     ] {
         let queued = vec![begin(rhost), answer("pw")];
-        let ran = run_login_as(mode, queued, prompt, false, true);
+        let ran = run_login_as(mode, queued, prompt, false, ffi::PAM_NEW_AUTHTOK_REQD);
         assert!(!ran.pam.contains(&"chauthtok".into()), "{mode:?}: {:?}", ran.pam);
         assert_eq!(ran.sent.last(), Some(&authed(true)), "{mode:?}");
         assert!(!ran.sent.contains(&FromWorker::Changing), "{mode:?}");
     }
     for mode in [Mode::Login, Mode::Check] {
-        let ran = run_login_as(mode, vec![begin(None), answer("pw")], PASSWORD, false, true);
+        let queued = vec![begin(None), answer("pw")];
+        let ran = run_login_as(mode, queued, PASSWORD, false, ffi::PAM_NEW_AUTHTOK_REQD);
         assert_eq!(ran.pam[1..], ["acct_mgmt", "chauthtok"], "{mode:?}");
         assert_eq!(
             ran.sent[ran.sent.len() - 2..],
