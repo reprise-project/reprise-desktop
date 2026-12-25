@@ -6,9 +6,7 @@
 use crate::inputlink::{Link, MAX_SHORTCUTS, ShortcutEvent, ShortcutsHandle, live};
 use crate::permit::Answer;
 use crate::shortcutconf::{self, Entry, Wanted};
-use crate::{
-    RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, Results, SessionData, SessionKind, Sessions,
-};
+use crate::{RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, Results, SessionKind, Sessions};
 use std::collections::HashMap;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
@@ -357,7 +355,6 @@ impl GlobalShortcuts {
         2
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         _handle: ObjectPath<'_>,
@@ -365,7 +362,6 @@ impl GlobalShortcuts {
         app_id: String,
         _options: HashMap<String, Variant<'_>>,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
-        #[zbus(object_server)] server: &zbus::ObjectServer,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<(u32, Results)> {
         self.frontend.check(&hdr).await?;
@@ -404,29 +400,14 @@ impl GlobalShortcuts {
             },
             false => None,
         };
-        let path: OwnedObjectPath = session_handle.clone().into();
-        crate::replace_session(
-            &self.sessions,
-            session_handle.to_string(),
-            SessionData::new(
-                crate::sender(&hdr),
-                SessionKind::GlobalShortcuts(ShortcutsSession {
-                    app: app_id,
-                    sandboxed,
-                    ids: Vec::new(),
-                    live,
-                }),
-            ),
-        )
-        .await;
-        server
-            .at(session_handle.clone(), crate::Session { path, sessions: self.sessions.clone() })
-            .await?;
-        let (owner, key) = (crate::sender(&hdr), session_handle.as_str());
-        if crate::frontend_left(conn, &self.frontend, &self.sessions, &owner, key).await {
-            return Ok((RESPONSE_OTHER, Results::new()));
-        }
-        Ok((RESPONSE_OK, Results::new()))
+        let kind = SessionKind::GlobalShortcuts(ShortcutsSession {
+            app: app_id,
+            sandboxed,
+            ids: Vec::new(),
+            live,
+        });
+        let opened = self.frontend.open_session(conn, &self.sessions, &hdr, &session_handle, kind);
+        Ok((opened.await?, Results::new()))
     }
 
     /// Binds `shortcuts` for the session's app. The app's first bind asks
@@ -743,7 +724,7 @@ mod tests {
                 ids: Vec::new(),
                 live: Some(live),
             });
-            SessionData::new(String::new(), kind)
+            crate::SessionData::new(String::new(), kind)
         };
         for (key, app, sandboxed) in
             [("host", "t", false), ("flatpak", "t", true), ("other", "o", true)]
@@ -902,7 +883,7 @@ mod tests {
                 }),
             };
             let owner = client.unique_name().unwrap().to_string();
-            let data = SessionData::new(owner, SessionKind::GlobalShortcuts(shortcuts));
+            let data = crate::SessionData::new(owner, SessionKind::GlobalShortcuts(shortcuts));
             sessions.lock().unwrap().insert(key.clone(), data);
             let handle = format!("{}1_1/b", crate::REQUEST_PREFIX);
             let bound = zruntime::spawn({

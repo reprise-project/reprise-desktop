@@ -324,6 +324,30 @@ impl Frontend {
         there.await == Some(false)
     }
 
+    /// Store and serve a session of `kind` for the caller in `hdr`, in place of an older one at
+    /// `handle`; the response code of its CreateSession.
+    async fn open_session(
+        &self,
+        conn: &zbus::Connection,
+        sessions: &Sessions,
+        hdr: &zbus::message::Header<'_>,
+        handle: &ObjectPath<'_>,
+        kind: SessionKind,
+    ) -> zbus::fdo::Result<u32> {
+        let (owner, key) = (sender(hdr), handle.as_str());
+        let data = SessionData::new(owner.clone(), kind);
+        let old = sessions.lock().unwrap().insert(key.to_string(), data);
+        if let Some(mut s) = old {
+            stop_casts(s.take_casts()).await;
+        }
+        let session = Session { path: handle.clone().into(), sessions: sessions.clone() };
+        conn.object_server().at(handle.clone(), session).await?;
+        match frontend_left(conn, self, sessions, &owner, key).await {
+            true => Ok(RESPONSE_OTHER),
+            false => Ok(RESPONSE_OK),
+        }
+    }
+
     /// Whether `name` owns `FRONTEND` as `watch_frontends` last heard.
     pub(crate) fn owns(&self, name: &str) -> bool {
         lock(&self.owner).as_deref() == Some(name)
@@ -677,13 +701,6 @@ pub(crate) async fn frontend_left(
     true
 }
 
-async fn replace_session(sessions: &Sessions, key: String, data: SessionData) {
-    let old = sessions.lock().unwrap().insert(key, data);
-    if let Some(mut s) = old {
-        stop_casts(s.take_casts()).await;
-    }
-}
-
 #[derive(DeserializeDict, Type)]
 #[zvariant(signature = "a{sv}")]
 struct SelectSourcesOptions {
@@ -868,7 +885,6 @@ impl ScreenCast {
         CURSOR_HIDDEN | CURSOR_EMBEDDED | CURSOR_METADATA
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         _handle: ObjectPath<'_>,
@@ -876,38 +892,19 @@ impl ScreenCast {
         app_id: String,
         _options: HashMap<String, Variant<'_>>,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
-        #[zbus(object_server)] server: &zbus::ObjectServer,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<(u32, Results)> {
         self.frontend.check(&hdr).await?;
         check_session(&session_handle)?;
         self.grants.ready().await;
         log::info!("CreateSession {} for {app_id:?}", session_handle.as_str());
-        let key = session_handle.to_string();
-        replace_session(
-            &self.sessions,
-            key.clone(),
-            SessionData::new(
-                sender(&hdr),
-                SessionKind::ScreenCast(CastState {
-                    types: SOURCE_MONITOR,
-                    cursor_mode: CURSOR_HIDDEN,
-                    ..Default::default()
-                }),
-            ),
-        )
-        .await;
-        server
-            .at(
-                session_handle.clone(),
-                Session { path: session_handle.clone().into(), sessions: self.sessions.clone() },
-            )
-            .await?;
-        let (owner, key) = (sender(&hdr), session_handle.as_str());
-        if frontend_left(conn, &self.frontend, &self.sessions, &owner, key).await {
-            return Ok((RESPONSE_OTHER, Results::new()));
-        }
-        Ok((RESPONSE_OK, Results::new()))
+        let kind = SessionKind::ScreenCast(CastState {
+            types: SOURCE_MONITOR,
+            cursor_mode: CURSOR_HIDDEN,
+            ..Default::default()
+        });
+        let opened = self.frontend.open_session(conn, &self.sessions, &hdr, &session_handle, kind);
+        Ok((opened.await?, Results::new()))
     }
 
     async fn select_sources(

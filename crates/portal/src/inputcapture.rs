@@ -224,27 +224,13 @@ impl InputCapture {
         let events = capture.events();
         let path: OwnedObjectPath = session_handle.clone().into();
         // The task dies with the session's data.
-        let task = zruntime::spawn(relay(conn.clone(), path.clone(), events));
-        crate::replace_session(
-            &self.sessions,
-            session_handle.to_string(),
-            SessionData::new(
-                crate::sender(&hdr),
-                SessionKind::InputCapture(CaptureSession {
-                    capture,
-                    caps,
-                    eis: None,
-                    _relay: task,
-                }),
-            ),
-        )
-        .await;
-        server
-            .at(session_handle.clone(), crate::Session { path, sessions: self.sessions.clone() })
-            .await?;
-        let (owner, key) = (crate::sender(&hdr), session_handle.as_str());
-        if crate::frontend_left(conn, &self.frontend, &self.sessions, &owner, key).await {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
+        let task = zruntime::spawn(relay(conn.clone(), path, events));
+        let kind =
+            SessionKind::InputCapture(CaptureSession { capture, caps, eis: None, _relay: task });
+        let opened = self.frontend.open_session(conn, &self.sessions, &hdr, &session_handle, kind);
+        let code = opened.await?;
+        if code != RESPONSE_OK {
+            return Ok((code, HashMap::new()));
         }
         let mut r = HashMap::new();
         r.insert("capabilities".into(), Variant::from(caps).try_to_owned().expect("u32"));
