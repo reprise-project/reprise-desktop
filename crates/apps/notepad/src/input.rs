@@ -26,7 +26,7 @@ impl Notepad {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
             match self.bar.key(bk, &lay, &ctx.text, m, px) {
-                Action::Chosen { title, path, .. } => return self.chosen(title, &path, ctx),
+                Action::Chosen { title, path } => return self.chosen(title, &path, ctx),
                 Action::Redraw => return Reply::redraw(),
                 Action::Ignored | Action::Passed => {}
             }
@@ -112,7 +112,7 @@ impl Notepad {
         match p {
             PointerInput::Press { x, y, button: BTN_LEFT, time, mods } => {
                 match self.bar.press(x, y, &lay, &ctx.text, m, px) {
-                    Action::Chosen { title, path, .. } => return self.chosen(title, &path, ctx),
+                    Action::Chosen { title, path } => return self.chosen(title, &path, ctx),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
                         return Reply { redraw: true, ..self.pointer(p, ctx) };
@@ -163,7 +163,7 @@ impl Notepad {
                     x,
                     y,
                 ) {
-                    self.thumb.press(bar.axis(), hit);
+                    self.thumb.press(bar, hit);
                     self.view = self.view.press_bar(
                         self.mono.get(),
                         &self.metrics,
@@ -288,7 +288,7 @@ impl Notepad {
             return None;
         }
         multiedit::bar_hit(self.mono.get(), &self.metrics, &self.edit, el, self.view, x, y)
-            .and_then(|(bar, hit)| Some((bar.axis(), hit.part()?)))
+            .and_then(|(bar, hit)| Some((bar, hit.part()?)))
     }
 
     fn drag_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {

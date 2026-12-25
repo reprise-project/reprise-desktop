@@ -256,7 +256,7 @@ impl Notes {
                     return Reply::redraw();
                 }
                 if let Some((bar, hit)) = multiedit::bar_hit(text, &m, &n.edit, &el, n.view, x, y) {
-                    n.thumb.press(bar.axis(), hit);
+                    n.thumb.press(bar, hit);
                     n.view = n.view.press_bar(text, &m, &n.edit, &el, bar, hit);
                     return Reply::redraw();
                 }

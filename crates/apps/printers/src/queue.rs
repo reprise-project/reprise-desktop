@@ -301,7 +301,7 @@ impl Queue {
         let px = ctx.theme.fonts.size_px;
         if button == BTN_LEFT {
             match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme, px) {
-                Action::Chosen { title, row, .. } => return self.chosen(title, row, s),
+                Action::Chosen { title, path } => return self.chosen(title, path[0], s),
                 Action::Redraw => return Outcome::Redraw,
                 Action::Passed => {
                     return match self.press(at, button, s, ctx) {
@@ -392,7 +392,7 @@ impl Queue {
             let lay = self.bar_layout(ctx);
             let px = ctx.theme.fonts.size_px;
             match self.bar.key(bk, &lay, &ctx.text, &ctx.theme, px) {
-                Action::Chosen { title, row, .. } => return self.chosen(title, row, s),
+                Action::Chosen { title, path } => return self.chosen(title, path[0], s),
                 Action::Redraw => return Outcome::Redraw,
                 Action::Ignored | Action::Passed => {}
             }

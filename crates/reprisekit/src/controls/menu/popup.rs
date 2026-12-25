@@ -476,10 +476,6 @@ impl PopupMenu {
                 self.select(last, row);
                 MenuAction::Redraw
             }
-            KeyAct::SelectAnd(row, then) => {
-                self.select(last, Some(row));
-                self.apply_key(tree, last, *then, cx)
-            }
             KeyAct::CloseTopmost if last == 0 => MenuAction::Close,
             KeyAct::CloseSubmenu if last == 0 => MenuAction::None,
             KeyAct::CloseTopmost | KeyAct::CloseSubmenu => {
@@ -487,10 +483,14 @@ impl PopupMenu {
                 MenuAction::Redraw
             }
             KeyAct::OpenSubmenu(row) => {
+                self.select(last, Some(row));
                 self.open_child(tree, last, row, cx, true);
                 MenuAction::Redraw
             }
-            KeyAct::Activate(row) => self.pick(tree, last, Some(row), cx),
+            KeyAct::Activate(row) => {
+                self.select(last, Some(row));
+                self.pick(tree, last, Some(row), cx)
+            }
         }
     }
 

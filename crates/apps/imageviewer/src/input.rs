@@ -127,7 +127,7 @@ impl Viewer {
         let lay = self.bar_layout(ctx);
         let px = ctx.theme.fonts.size_px;
         match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme, px) {
-            Action::Chosen { title, row, .. } => Some(self.chosen(title, row, ctx)),
+            Action::Chosen { title, path } => Some(self.chosen(title, path[0], ctx)),
             Action::Redraw => Some(Reply::redraw()),
             Action::Ignored | Action::Passed => None,
         }
@@ -173,7 +173,7 @@ impl Viewer {
                 if !self.full {
                     let on_menus = menus.then(|| self.bar.press(x, y, &blay, &ctx.text, m, px));
                     match on_menus.unwrap_or(Action::Ignored) {
-                        Action::Chosen { title, row, .. } => return self.chosen(title, row, ctx),
+                        Action::Chosen { title, path } => return self.chosen(title, path[0], ctx),
                         Action::Redraw => return Reply::redraw(),
                         Action::Passed => {
                             return Reply { redraw: true, ..self.pointer(p, ctx) };

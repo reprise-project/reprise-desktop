@@ -40,9 +40,9 @@ impl MenuKey {
 pub enum KeyAct {
     Nothing,
     Select(Option<usize>),
-    SelectAnd(usize, Box<KeyAct>),
     CloseTopmost,
     CloseSubmenu,
+    /// The row lights first, as Enter and an access key also run one that is not lit.
     OpenSubmenu(usize),
     Activate(usize),
 }
@@ -79,15 +79,14 @@ pub fn key_act(
         },
         MenuKey::Enter => match (current, enter_row(items, current)) {
             (_, None) => KeyAct::Nothing,
-            (Some(row), _) => open_or_run(row),
-            (None, Some(row)) => KeyAct::SelectAnd(row, Box::new(open_or_run(row))),
+            (Some(row), _) | (None, Some(row)) => open_or_run(row),
         },
         MenuKey::Char(ch) => {
             let rows: Vec<usize> = rows_for_key(items, ch).collect();
             match rows.as_slice() {
                 [] => KeyAct::Nothing,
                 [only] if is_enter_only(items, *only) => KeyAct::Select(Some(*only)),
-                [only] => KeyAct::SelectAnd(*only, Box::new(open_or_run(*only))),
+                [only] => open_or_run(*only),
                 many => {
                     let next = many.iter().find(|&&r| Some(r) > current).or(many.first()).copied();
                     KeyAct::Select(next)

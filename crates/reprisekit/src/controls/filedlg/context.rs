@@ -393,7 +393,9 @@ impl FileDlg {
             form::Key::Char(ch) | form::Key::Access(ch) => {
                 match key_act(items, c.hot[depth], MenuKey::Char(ch), KeyStops::Enabled) {
                     KeyAct::Select(hot) => set(self, &|c| c.hot[depth] = hot),
-                    KeyAct::SelectAnd(r, _) => self.context_pick(depth, r, false),
+                    KeyAct::OpenSubmenu(r) | KeyAct::Activate(r) => {
+                        self.context_pick(depth, r, false)
+                    }
                     _ => Event::None,
                 }
             }

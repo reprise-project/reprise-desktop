@@ -222,7 +222,7 @@ fn a_memos_thumb_drags_its_view() {
         (lay.rows, multiedit::bar_parts(&t, &mm, &m.edit, &lay, v, bar).unwrap())
     };
     shot(&f, 1);
-    let (rows, p) = parts(&f, multiedit::ScrollBar::Vertical);
+    let (rows, p) = parts(&f, crate::pointer::Axis::Vertical);
     let thumb = p.thumb.expect("12 lines overflow the box");
     let (gx, gy) = (thumb.x + 4, thumb.y + 3);
     assert_eq!(f.click(f.hit(gx, gy, &t, PX)), Event::None, "the press moves nothing");
@@ -239,7 +239,7 @@ fn a_memos_thumb_drags_its_view() {
     let Control::Memo(m) = &mut f.items[0].control else { unreachable!() };
     m.edit = multiedit::MultiEdit::new(&"m".repeat(80));
     shot(&f, 2);
-    let (_, p) = parts(&f, multiedit::ScrollBar::Horizontal);
+    let (_, p) = parts(&f, crate::pointer::Axis::Horizontal);
     let thumb = p.thumb.expect("the line overflows the box");
     f.click(f.hit(thumb.x + 2, thumb.y + 4, &t, PX));
     assert_eq!(f.motion(p.track.right() + 50, thumb.y + 4, None), Event::Redraw);

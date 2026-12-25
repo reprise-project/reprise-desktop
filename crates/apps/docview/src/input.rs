@@ -146,7 +146,7 @@ impl Viewer {
         let lay = self.bar_layout(ctx);
         let px = ctx.theme.fonts.size_px;
         match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme, px) {
-            Action::Chosen { title, row, .. } => Some(self.command(title, row, ctx)),
+            Action::Chosen { title, path } => Some(self.command(title, path[0], ctx)),
             Action::Redraw => Some(Reply::redraw()),
             Action::Ignored | Action::Passed => None,
         }
@@ -184,7 +184,7 @@ impl Viewer {
         let on_menus =
             (self.menu_shown(ctx)).then(|| self.bar.press(x, y, &blay, &ctx.text, &ctx.theme, px));
         match on_menus.unwrap_or(Action::Ignored) {
-            Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
+            Action::Chosen { title, path } => return self.command(title, path[0], ctx),
             Action::Redraw => return Reply::redraw(),
             Action::Passed => {
                 return Reply { redraw: true, ..self.pointer(p, ctx) };
