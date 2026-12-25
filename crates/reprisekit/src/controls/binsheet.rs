@@ -7,7 +7,7 @@ use crate::controls::propsheet::{self, PropSheet};
 use crate::controls::updown::{self, UpDown};
 use crate::i18n::short_size;
 use crate::raster::Rect;
-use crate::text::Align;
+use crate::text::{Align, split_mnemonic};
 use crate::trackbar::{self, TrackBar};
 use std::collections::BTreeMap;
 
@@ -105,7 +105,7 @@ fn size_controls(
             .checked(rule.remove_immediately)
             .enabled(live),
         Item::new("size", Rect::new(bar_x, 143, 211, trackbar::HEIGHT), Control::TrackBar(bar))
-            .named(caption.join(" ")),
+            .named(split_mnemonic(&caption.join(" ")).0),
         Item::aligned(
             "pct",
             Rect::new(pct_x, 176, 41, 13),
