@@ -89,7 +89,7 @@ pub enum Timer {
     GreeterKill(WorkerId),
     /// `REFUSE_DELAY` after front conn `.0`'s `Authenticate`.
     Refuse(u64),
-    /// `ADMIN_REFUSE_DELAY` after the last answer to check worker `.0`'s conversation.
+    /// `REFUSE_DELAY` after the last answer to check worker `.0`'s conversation.
     AdminRefuse(WorkerId),
     /// `HANDOVER_DEADLINE` after front conn `.0`'s `Authenticate`.
     Handover(u64),
