@@ -452,6 +452,112 @@ impl State {
         self.repoint_hit(pos, time);
     }
 
+    fn interaction_moved(&mut self, pos: Point<f64, Logical>) {
+        match self.interaction {
+            Interaction::Move { window, mut dx, mut dy, press, .. } => {
+                let (cx, cy) = (pos.x, pos.y);
+                let slop = f64::from(crate::desktop::DRAG_PX);
+                let held = (cx - press.0).abs() < slop && (cy - press.1).abs() < slop;
+                let grouped = self.wm.snap.group_of(window).is_some();
+                if held && (self.fitted(window) || grouped) {
+                    return;
+                }
+                // Moved off its zone for real, not jittered.
+                if !held {
+                    self.wm.snap.leave_group(window);
+                }
+                if let Some((ndx, ndy)) = self.unfit_for_move(window, (cx, cy), press) {
+                    dx = ndx;
+                    dy = ndy;
+                    if let Interaction::Move { dx: idx, dy: idy, .. } = &mut self.interaction {
+                        *idx = ndx;
+                        *idy = ndy;
+                    }
+                }
+                let mut y = (cy - dy) as i32;
+                if let Some(o) = self.output_at(cx, cy) {
+                    y = crate::window::below_top_bar(y, &self.bar_placement(&o));
+                }
+                if let Some(old) = self.win(window).map(|w| w.frame_rect()) {
+                    self.water_edge_moved(old);
+                }
+                self.drag_to(window, (cx - dx) as i32, y);
+                crate::shakeview::motion(self, window, pos);
+            }
+            Interaction::Resize { window, edges, start, cx, cy, keyboard, .. } => {
+                if keyboard.is_some() && edges == Edges::NONE {
+                    // A keyboard size with no side yet takes the side the pointer heads for.
+                    if let Some(e) = crate::keyboard::edge_for_motion(pos.x - cx, pos.y - cy) {
+                        self.set_resize_edges(e);
+                        self.drag_resize(window, e, start, (cx, cy), (pos.x, pos.y));
+                    }
+                } else {
+                    self.owe_resize(pos);
+                }
+            }
+            Interaction::PressButton { window, button } => {
+                // Off it the held button pops up, and no other caption button lights up until the
+                // release.
+                let Some(w) = self.win(window) else {
+                    return;
+                };
+                let hit = w.hit_at(pos.x, pos.y, &self.config.theme.metrics);
+                let held = reprisekit::frame::held_button(hit, button);
+                self.frame_hover(Some(window), held.map_or(FrameHit::Outside, FrameHit::Button));
+                if self.win(window).is_some_and(|w| w.pressed != held) {
+                    if let Some(w) = self.win_mut(window) {
+                        w.pressed = held;
+                    }
+                    self.redraw_frame(window);
+                    self.redraw_window(window);
+                }
+            }
+            Interaction::TabPress { .. } => self.tab_press_moved(pos.x, pos.y),
+            Interaction::TaskPress { .. }
+            | Interaction::QuickPress { .. }
+            | Interaction::ArrowPress { .. }
+            | Interaction::TrayPress { .. }
+            | Interaction::Band { .. } => self.taskbar_press_moved(),
+            Interaction::BarMove { .. } | Interaction::BarSize { .. } => self.bar_drag_moved(),
+            Interaction::Drag { .. } => self.drag_view_motion(pos),
+            Interaction::StartRowDrag { .. } => self.start_row_drag_motion(pos),
+            Interaction::Marquee => self.drag_marquee(pos.x, pos.y),
+            Interaction::WidgetDrag(_) => self.widget_drag((pos.x, pos.y)),
+            Interaction::Stir => self.stir_move(Source::Pointer, pos),
+            Interaction::FieldDrag { editor } => match editor {
+                crate::caret::Editor::Rename => self.drag_rename(pos.x, pos.y),
+                crate::caret::Editor::Dialog => self.dialog_drag_field(pos.x, pos.y),
+                crate::caret::Editor::StartRename => self.start_rename_drag(pos),
+                // The launcher's and the panels' fields take no drag.
+                crate::caret::Editor::Launcher
+                | crate::caret::Editor::StartPanel
+                | crate::caret::Editor::ClipView
+                | crate::caret::Editor::EmojiView
+                | crate::caret::Editor::NotifyReply => {}
+            },
+            Interaction::MiniMove { .. } => crate::miniview::drag_to(self, pos.x, pos.y),
+            Interaction::MiniResize { id, start, cx, cy } => {
+                crate::miniview::size_to(self, id, start, (pos.x - cx, pos.y - cy))
+            }
+            Interaction::DialogMove { index, dx, dy } => {
+                self.move_dialog(index, (pos.x - dx) as i32, (pos.y - dy) as i32)
+            }
+            Interaction::DialogPress => self.dialog_drag_button(),
+            Interaction::NotifyPress => {
+                crate::notifyview::drag(self, pos.x, pos.y);
+                crate::notifycenter::drag(self, pos.x, pos.y);
+            }
+            Interaction::PreviewPress => crate::taskpreview::media_drag(self),
+            Interaction::DisplaysSlide => crate::displaysview::drag(self, pos.x),
+            Interaction::PanelBar => {
+                self.clipview_drag(pos.x, pos.y);
+                self.emoji_drag(pos.x, pos.y);
+                self.launcher_drag(pos.x, pos.y);
+            }
+            Interaction::Idle => {}
+        }
+    }
+
     /// What lies under `pos`; None when an interaction or a view holding the pointer took the
     /// motion first.
     fn repoint_hit(&mut self, pos: Point<f64, Logical>, time: InputTime) -> Option<Hit> {
@@ -481,179 +587,15 @@ impl State {
             self.color_pick_motion(pos.x, pos.y);
             return None;
         }
-        match self.interaction {
-            Interaction::Move { window, mut dx, mut dy, press, .. } => {
-                self.pointer_motion(None, pos, time);
-                let (cx, cy) = (pos.x, pos.y);
-                let slop = f64::from(crate::desktop::DRAG_PX);
-                let held = (cx - press.0).abs() < slop && (cy - press.1).abs() < slop;
-                let grouped = self.wm.snap.group_of(window).is_some();
-                if held && (self.fitted(window) || grouped) {
-                    return None;
-                }
-                // Moved off its zone for real, not jittered.
-                if !held {
-                    self.wm.snap.leave_group(window);
-                }
-                if let Some((ndx, ndy)) = self.unfit_for_move(window, (cx, cy), press) {
-                    dx = ndx;
-                    dy = ndy;
-                    if let Interaction::Move { dx: idx, dy: idy, .. } = &mut self.interaction {
-                        *idx = ndx;
-                        *idy = ndy;
-                    }
-                }
-                let mut y = (cy - dy) as i32;
-                if let Some(o) = self.output_at(cx, cy) {
-                    y = crate::window::below_top_bar(y, &self.bar_placement(&o));
-                }
-                if let Some(old) = self.win(window).map(|w| w.frame_rect()) {
-                    self.water_edge_moved(old);
-                }
-                self.drag_to(window, (cx - dx) as i32, y);
-                crate::shakeview::motion(self, window, pos);
-                return None;
-            }
-            Interaction::Resize { window, edges, start, cx, cy, keyboard, .. } => {
-                self.pointer_motion(None, pos, time);
-                if keyboard.is_some() && edges == Edges::NONE {
-                    // A keyboard size with no side yet takes the side the pointer heads for.
-                    let e = crate::keyboard::edge_for_motion(pos.x - cx, pos.y - cy)?;
-                    self.set_resize_edges(e);
-                    self.drag_resize(window, e, start, (cx, cy), (pos.x, pos.y));
-                    return None;
-                }
-                self.owe_resize(pos);
-                return None;
-            }
-            Interaction::PressButton { window, button } => {
-                self.pointer_motion(None, pos, time);
-                // Off it the held button pops up, and no other caption button lights up until the
-                // release.
-                let hit =
-                    self.win(window).map(|w| w.hit_at(pos.x, pos.y, &self.config.theme.metrics))?;
-                let held = reprisekit::frame::held_button(hit, button);
-                self.frame_hover(Some(window), held.map_or(FrameHit::Outside, FrameHit::Button));
-                if self.win(window).is_some_and(|w| w.pressed != held) {
-                    if let Some(w) = self.win_mut(window) {
-                        w.pressed = held;
-                    }
-                    self.redraw_frame(window);
-                    self.redraw_window(window);
-                }
-                return None;
-            }
-            Interaction::TabPress { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.tab_press_moved(pos.x, pos.y);
-                return None;
-            }
+        if self.interaction != Interaction::Idle {
             // The list a group's press opened lights its rows under the held pointer.
-            Interaction::TaskPress { .. } if !self.menus.is_empty() => {
-                self.pointer_motion(None, pos, time);
-                self.taskbar_press_moved();
-                if self.menus.is_empty() {
-                    return None;
-                }
-            }
-            Interaction::TaskPress { .. }
-            | Interaction::QuickPress { .. }
-            | Interaction::ArrowPress { .. }
-            | Interaction::TrayPress { .. }
-            | Interaction::Band { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.taskbar_press_moved();
+            let listed =
+                matches!(self.interaction, Interaction::TaskPress { .. }) && !self.menus.is_empty();
+            self.pointer_motion(None, pos, time);
+            self.interaction_moved(pos);
+            if !listed || self.menus.is_empty() {
                 return None;
             }
-            Interaction::BarMove { .. } | Interaction::BarSize { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.bar_drag_moved();
-                return None;
-            }
-            Interaction::Drag { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.drag_view_motion(pos);
-                return None;
-            }
-            Interaction::StartRowDrag { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.start_row_drag_motion(pos);
-                return None;
-            }
-            Interaction::Marquee => {
-                self.pointer_motion(None, pos, time);
-                self.drag_marquee(pos.x, pos.y);
-                return None;
-            }
-            Interaction::WidgetDrag(_) => {
-                self.pointer_motion(None, pos, time);
-                self.widget_drag((pos.x, pos.y));
-                return None;
-            }
-            Interaction::Stir => {
-                self.pointer_motion(None, pos, time);
-                self.stir_move(Source::Pointer, pos);
-                return None;
-            }
-            Interaction::FieldDrag { editor } => {
-                self.pointer_motion(None, pos, time);
-                match editor {
-                    crate::caret::Editor::Rename => self.drag_rename(pos.x, pos.y),
-                    crate::caret::Editor::Dialog => self.dialog_drag_field(pos.x, pos.y),
-                    crate::caret::Editor::StartRename => self.start_rename_drag(pos),
-                    // The launcher's and the panels' fields take no drag.
-                    crate::caret::Editor::Launcher
-                    | crate::caret::Editor::StartPanel
-                    | crate::caret::Editor::ClipView
-                    | crate::caret::Editor::EmojiView
-                    | crate::caret::Editor::NotifyReply => {}
-                }
-                return None;
-            }
-            Interaction::MiniMove { .. } => {
-                self.pointer_motion(None, pos, time);
-                crate::miniview::drag_to(self, pos.x, pos.y);
-                return None;
-            }
-            Interaction::MiniResize { id, start, cx, cy } => {
-                self.pointer_motion(None, pos, time);
-                crate::miniview::size_to(self, id, start, (pos.x - cx, pos.y - cy));
-                return None;
-            }
-            Interaction::DialogMove { index, dx, dy } => {
-                self.pointer_motion(None, pos, time);
-                self.move_dialog(index, (pos.x - dx) as i32, (pos.y - dy) as i32);
-                return None;
-            }
-            Interaction::DialogPress => {
-                self.pointer_motion(None, pos, time);
-                self.dialog_drag_button();
-                return None;
-            }
-            Interaction::NotifyPress => {
-                self.pointer_motion(None, pos, time);
-                crate::notifyview::drag(self, pos.x, pos.y);
-                crate::notifycenter::drag(self, pos.x, pos.y);
-                return None;
-            }
-            Interaction::PreviewPress => {
-                self.pointer_motion(None, pos, time);
-                crate::taskpreview::media_drag(self);
-                return None;
-            }
-            Interaction::DisplaysSlide => {
-                self.pointer_motion(None, pos, time);
-                crate::displaysview::drag(self, pos.x);
-                return None;
-            }
-            Interaction::PanelBar => {
-                self.pointer_motion(None, pos, time);
-                self.clipview_drag(pos.x, pos.y);
-                self.emoji_drag(pos.x, pos.y);
-                self.launcher_drag(pos.x, pos.y);
-                return None;
-            }
-            Interaction::Idle => {}
         }
         let hit = self.scene_hit(pos);
         let seen = hit.clone();
