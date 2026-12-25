@@ -73,18 +73,7 @@ pub fn private_copy(path: &Path, dir: PathBuf) -> io::Result<Copy> {
 
 /// A new folder in `parent` that only this user can open.
 pub fn fresh_dir(parent: &Path) -> io::Result<PathBuf> {
-    use std::hash::{BuildHasher, Hasher};
-    use std::os::unix::fs::DirBuilderExt;
-    let mut tries = 0;
-    loop {
-        let tag = std::hash::RandomState::new().build_hasher().finish();
-        let dir = parent.join(format!("reprise-install-{tag:016x}"));
-        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
-            Ok(()) => return Ok(dir),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 16 => tries += 1,
-            Err(e) => return Err(e),
-        }
-    }
+    reprisefs::archive::make_temp(parent, "reprise-install-XXXXXX")
 }
 
 fn copy_regular(from: &Path, to: &Path) -> io::Result<()> {

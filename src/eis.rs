@@ -1,5 +1,5 @@
 use std::ops::RangeInclusive;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::raw::c_int;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -1133,29 +1133,8 @@ pub(crate) fn evdev_key(code: u32) -> Keycode {
 }
 
 pub(crate) fn sealed_memfd(bytes: &[u8]) -> Option<OwnedFd> {
-    let name = c"reprise-keymap";
-    // SAFETY: `name` is a NUL-terminated C string literal.
-    let raw =
-        unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) };
-    if raw < 0 {
-        return None;
-    }
-    // SAFETY: memfd_create succeeded, so `raw` is an open fd nothing else owns.
-    let mut file = unsafe { std::fs::File::from_raw_fd(raw) };
-    std::io::Write::write_all(&mut file, bytes).ok()?;
-    let fd = OwnedFd::from(file);
-    // SAFETY: `raw` is open, owned by `fd`.
-    let sealed = unsafe {
-        libc::fcntl(
-            raw,
-            libc::F_ADD_SEALS,
-            libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE | libc::F_SEAL_SEAL,
-        )
-    };
-    if sealed < 0 {
-        return None;
-    }
-    Some(fd)
+    let file = smithay::utils::SealedFile::with_data(c"reprise-keymap", bytes).ok()?;
+    file.as_fd().try_clone_to_owned().ok()
 }
 
 pub(crate) const KEYS: RangeInclusive<u32> = 0..=0x2ff;
@@ -1225,6 +1204,7 @@ fn device_plan(caps: BitFlags<DeviceCapability>) -> DevicePlan {
 mod tests {
     use super::*;
     use crate::remotekeys::Pointer;
+    use std::os::fd::FromRawFd;
 
     fn send_byte(sock: &UnixStream, fd: Option<c_int>) -> std::io::Result<()> {
         let mut byte = [0u8; 1];

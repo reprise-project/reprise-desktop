@@ -1837,14 +1837,7 @@ pub fn spawn_waited<S: AsRef<std::ffi::OsStr>>(
     };
     detach(&mut c);
     if let Some(fd) = inherit.map(|f| std::os::fd::AsRawFd::as_raw_fd(&f)) {
-        // SAFETY: between fork and exec; fcntl is async-signal-safe and changes only the child's
-        // copy of `fd`.
-        unsafe {
-            c.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
-                0 => Ok(()),
-                _ => Err(std::io::Error::last_os_error()),
-            });
-        }
+        reprisefs::subprocess::keep_open(&mut c, fd);
     }
     c.stdout(std::process::Stdio::null());
     c.stderr(std::process::Stdio::piped());

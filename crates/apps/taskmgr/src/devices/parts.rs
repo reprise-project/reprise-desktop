@@ -212,16 +212,6 @@ pub fn usage(root: &Path, m: &Mount) -> Option<(u64, u64)> {
         }
         _ => {}
     }
-    let c = std::ffi::CString::new(p.into_os_string().into_encoded_bytes()).ok()?;
-    let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY: c is a NUL-terminated path and st is valid for statvfs to write.
-    if unsafe { libc::statvfs(c.as_ptr(), st.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: statvfs returned 0, so it filled st.
-    let st = unsafe { st.assume_init() };
-    let frag = st.f_frsize;
-    let total = st.f_blocks * frag;
-    let free = st.f_bfree * frag;
-    (total > 0).then(|| (total.saturating_sub(free), total))
+    let s = reprisefs::places::statvfs_space(&p)?;
+    (s.total > 0).then_some((s.used, s.total))
 }

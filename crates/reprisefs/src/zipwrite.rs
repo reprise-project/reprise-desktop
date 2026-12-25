@@ -2006,14 +2006,14 @@ fn run(
             cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
             archive::limit(cmd, cpu, fsize);
             for fd in keep {
-                archive::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(fd));
+                crate::subprocess::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(fd));
             }
         };
         let spawned = match keys {
             [] => extract::spawn_io(argv, (input, output), env),
             keys => extract::spawn_keyed_io(argv, output, keys, |cmd| {
                 env(cmd);
-                archive::keep_open(cmd, zip_fd);
+                crate::subprocess::keep_open(cmd, zip_fd);
             }),
         };
         let mut child = match spawned {

@@ -6,7 +6,7 @@ use reprisefs::software::Installation;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -846,10 +846,7 @@ pub struct Pidfd(OwnedFd);
 
 impl Pidfd {
     pub(crate) fn open(pid: u32) -> Option<Self> {
-        // SAFETY: pidfd_open takes a pid and flags, no pointers.
-        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
-        // SAFETY: a non-negative return is a new descriptor owned here.
-        (fd >= 0).then(|| Self(unsafe { OwnedFd::from_raw_fd(fd as RawFd) }))
+        reprisebus::pidfd::open(pid).ok().map(Self)
     }
 
     /// SIGINT; ESRCH once the process is reaped.
