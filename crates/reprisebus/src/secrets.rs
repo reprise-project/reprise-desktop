@@ -188,39 +188,29 @@ impl Secrets {
         crate::within(CALL, call).await
     }
 
-    /// The unlocked item saved last (then with fewest attributes) that `fits` takes, from the first
-    /// of `queries` with one. If every match is locked the unlock prompt comes first, until `stop`.
+    /// The unlocked item saved last (then with fewest attributes) with `attributes` that `fits`
+    /// takes. If every match is locked the unlock prompt comes first, until `stop`.
     pub fn lookup(
         &self,
-        queries: &[HashMap<&str, &str>],
+        attributes: &HashMap<&str, &str>,
         fits: impl Fn(&HashMap<String, String>) -> bool,
         stop: impl Future<Output = ()> + Send,
     ) -> Option<Found> {
         crate::wait(async {
             let mut until: Until<'_> = pin!(futures_lite::future::or(stop, prompt_wait()));
-            for attributes in queries {
-                let items = self.search(attributes, Some(until.as_mut())).await.ok()?;
-                let dismissed = !items.is_empty() && items.iter().all(|i| i.locked);
-                let mut newest: Option<((u64, Reverse<usize>), Item)> = None;
-                for item in items {
-                    if item.locked || !fits(&item.attributes) {
-                        continue;
-                    }
-                    let rank = (item.modified, Reverse(item.attributes.len()));
-                    if newest.as_ref().is_none_or(|(best, _)| rank > *best) {
-                        newest = Some((rank, item));
-                    }
+            let mut newest: Option<((u64, Reverse<usize>), Item)> = None;
+            for item in self.search(attributes, Some(until.as_mut())).await.ok()? {
+                if item.locked || !fits(&item.attributes) {
+                    continue;
                 }
-                if let Some((_, item)) = newest {
-                    let secret = self.secret(&item).await.ok()?;
-                    return Some(Found { attributes: item.attributes, secret });
-                }
-                // The next query would ask again.
-                if dismissed {
-                    return None;
+                let rank = (item.modified, Reverse(item.attributes.len()));
+                if newest.as_ref().is_none_or(|(best, _)| rank > *best) {
+                    newest = Some((rank, item));
                 }
             }
-            None
+            let (_, item) = newest?;
+            let secret = self.secret(&item).await.ok()?;
+            Some(Found { attributes: item.attributes, secret })
         })
     }
 
@@ -1005,13 +995,13 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_whose_unlock_prompt_ended_does_not_ask_again_for_its_next_query() {
+    fn a_lookup_told_to_stop_dismisses_its_unlock_prompt() {
         let bus = bus();
         let (shown, seen, tell) = Seen::new();
         let (service, secrets) = serving_to(&bus, false, shown);
         crate::wait(crate::testbus::serve(&service, PATH, Locked));
-        let queries = ["nas", "NAS"].map(|server| HashMap::from([("server", server)]));
-        let found = secrets.lookup(&queries, |_| true, told(&tell, "shown"));
+        let query = HashMap::from([("server", "nas")]);
+        let found = secrets.lookup(&query, |_| true, told(&tell, "shown"));
         assert!(found.is_none());
         assert_eq!(next(&seen, 2), ["shown", "dismissed"]);
     }
