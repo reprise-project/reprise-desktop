@@ -908,7 +908,9 @@ fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
             false,
         ),
     ] {
-        ex.clip_scratch.0 = Some(Scratch::new(&store).expect("a scratch folder"));
+        // A sweep on a thread can take a gone drive's folder before it is held.
+        let scratch = (0..100).find_map(|_| Scratch::new(&store).ok());
+        ex.clip_scratch.0 = Some(scratch.expect("a scratch folder"));
         ex.wake(&mut ctx);
         assert!(
             ex.clip_scratch.0.is_some(),
