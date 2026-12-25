@@ -468,11 +468,11 @@ fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
 }
 
 /// Counts the walks asking for its elements.
-struct Counted(Rc<Cell<u32>>);
+struct Counted(Rc<Cell<u32>>, Size<i32, Logical>);
 
 impl CustomNode<GlesRenderer> for Counted {
     fn size(&self) -> Size<i32, Logical> {
-        (320, 200).into()
+        self.1
     }
     fn in_backdrop(&self) -> bool {
         true
@@ -496,7 +496,7 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
     let mut scene = DeskScene::new();
     let root = scene.root();
     let walks = Rc::new(Cell::new(0));
-    scene.custom_create(root, Box::new(Counted(walks.clone())));
+    scene.custom_create(root, Box::new(Counted(walks.clone(), (320, 200).into())));
     let windows = scene.tree_create(root);
     let _left = glass_window(&mut scene, &ctx, windows, (0, 0), (40, 30), None);
     let _right = glass_window(&mut scene, &ctx, windows, (260, 160), (40, 30), None);
@@ -509,6 +509,30 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     ctx.update_backdrop(&mut renderer, &scene, &output, clear, true);
     assert_eq!(walks.get(), 1);
+}
+
+#[test]
+fn stacked_glass_makes_elements_only_of_what_lies_where_it_reads() {
+    let mut renderer = reprisefx::headless::renderer();
+    let ctx = GlassCtx::new();
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let walks = Rc::new(Cell::new(0));
+    let icon = scene.custom_create(root, Box::new(Counted(walks.clone(), (32, 32).into())));
+    let windows = scene.tree_create(root);
+    let _row: Vec<_> = (0..8)
+        .map(|i| glass_window(&mut scene, &ctx, windows, (140 * i, 40), (200, 120), None))
+        .collect();
+    let output = test_output_of(1280, 800);
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    for (x, made) in [(20, 2), (150, 3), (640, 3)] {
+        scene.set_position(icon, x, 60);
+        walks.set(0);
+        ctx.begin(&output, Settings::default(), Quality::Full, Hold::No);
+        ctx.update_backdrop(&mut renderer, &scene, &output, clear, true);
+        assert_eq!(ctx.own.borrow().len(), 8, "each overlaps the next");
+        assert_eq!(walks.get(), made, "the icon at {x}");
+    }
 }
 
 /// Captures the frame beneath it, as glass without a source does.

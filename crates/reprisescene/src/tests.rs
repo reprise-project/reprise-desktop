@@ -1372,7 +1372,7 @@ fn what_lies_below_a_subtree_keeps_the_chrome_and_leaves_out_the_glass() {
     let Stack { s, lower, upper, ids } = stack();
     let [wall, lower_frame, lower_client, ..] = ids;
     let below = |node| -> Vec<Id> {
-        s.elements_below(&mut TestRenderer, node, &view(100, 100))
+        s.elements_below(&mut TestRenderer, node, &view(100, 100), None)
             .iter()
             .map(|e| e.id().clone())
             .collect()
@@ -1388,17 +1388,22 @@ fn what_lies_below_a_subtree_keeps_the_chrome_and_leaves_out_the_glass() {
 #[test]
 fn chrome_below_a_subtree_is_found_where_it_meets_an_area() {
     let Stack { mut s, lower, upper, .. } = stack();
-    assert!(s.left_out_below(upper, rect(45, 20, 10, 10)), "the lower frame runs to x 50");
+    assert!(s.left_out_below(upper, &[rect(45, 20, 10, 10)]), "the lower frame runs to x 50");
     assert!(
-        !s.left_out_below(upper, rect(60, 20, 10, 10)),
+        !s.left_out_below(upper, &[rect(60, 20, 10, 10)]),
         "past the lower frame only the wallpaper"
     );
     assert!(
-        !s.left_out_below(lower, rect(0, 0, 100, 100)),
+        !s.left_out_below(upper, &[rect(0, 0, 5, 5), rect(60, 60, 5, 5)]),
+        "the lower frame lies between the two"
+    );
+    assert!(s.left_out_below(upper, &[rect(60, 60, 5, 5), rect(45, 20, 10, 10)]));
+    assert!(
+        !s.left_out_below(lower, &[rect(0, 0, 100, 100)]),
         "nothing is left out under the lowest window"
     );
     s.set_enabled(lower, false);
-    assert!(!s.left_out_below(upper, rect(45, 20, 10, 10)), "a hidden window is not there");
+    assert!(!s.left_out_below(upper, &[rect(45, 20, 10, 10)]), "a hidden window is not there");
 }
 
 struct Pond(Id);
@@ -1465,13 +1470,13 @@ fn glass_may_ask_to_lie_below_other_glass_and_stays_out_of_the_backdrop() {
     let upper = s.tree_create(root);
     s.custom_create(upper, Box::new(LowerGlass(Id::new())));
     let below: Vec<Id> = s
-        .elements_below(&mut TestRenderer, upper, &view(100, 100))
+        .elements_below(&mut TestRenderer, upper, &view(100, 100), None)
         .iter()
         .map(|e| e.id().clone())
         .collect();
     assert_eq!(below.len(), 2, "the lower glass over the wallpaper");
     assert_eq!(below[0], id);
-    assert!(s.left_out_below(upper, rect(0, 0, 10, 10)));
+    assert!(s.left_out_below(upper, &[rect(0, 0, 10, 10)]));
     s.set_in_backdrop(lower, true);
     let back = s.backdrop_elements(&mut TestRenderer, &view(100, 100));
     assert_eq!(back.len(), 1, "never in the backdrop itself");
@@ -1515,9 +1520,9 @@ fn left_out_glass_counts_below_only_where_it_draws() {
     s.custom_create(lower, Box::new(Band(Id::new())));
     let upper = s.tree_create(root);
     s.rect_create(upper, (50, 50), RED);
-    assert!(s.left_out_below(upper, rect(0, 15, 50, 2)), "rows 15-16 cross the band at 10-19");
+    assert!(s.left_out_below(upper, &[rect(0, 15, 50, 2)]), "rows 15-16 cross the band at 10-19");
     assert!(
-        !s.left_out_below(upper, rect(0, 25, 50, 10)),
+        !s.left_out_below(upper, &[rect(0, 25, 50, 10)]),
         "rows 25-34 lie in the node's size but under the band"
     );
 }
