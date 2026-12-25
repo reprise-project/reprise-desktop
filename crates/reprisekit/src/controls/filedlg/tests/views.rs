@@ -45,7 +45,10 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
                         let crate::controls::menu::MenuItem::Entry { label, .. } = item else {
                             continue;
                         };
-                        let end = row.x + l.text_x + text.measure(label, false, px) + l.right_pad;
+                        let end = row.x
+                            + l.style.text_x
+                            + text.measure(label, false, px)
+                            + l.style.right_pad;
                         if end > row.right() {
                             wrong.push(format!(
                                 "{} {px} px {m:?}: {label} ends at {end}, row at {}",
@@ -64,18 +67,19 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
         let lay = d.layout(text, px, R, &cm);
         let (_, menu) = lay.views.as_ref().expect("the menu is laid out while open");
         let own = MenuStyle::context(theme, ContextBitmaps::None);
-        if (menu.text_x, menu.gutter) != (own.text_x, own.gutter) {
+        if (menu.style.text_x, menu.style.gutter) != (own.text_x, own.gutter) {
             wrong.push(format!(
                 "{} {px} px: text at {} gutter {}, the look's text at {} gutter {}",
                 i.name(),
-                menu.text_x,
-                menu.gutter,
+                menu.style.text_x,
+                menu.style.gutter,
                 own.text_x,
                 own.gutter
             ));
         }
         for (row, (label, _)) in menu.rows.iter().zip(views_items()) {
-            let end = row.x + menu.text_x + text.measure(&label, false, px) + menu.right_pad;
+            let end =
+                row.x + menu.style.text_x + text.measure(&label, false, px) + menu.style.right_pad;
             if end > row.right() {
                 wrong.push(format!(
                     "{} {px} px: {label} ends at {end}, row at {}",

@@ -83,7 +83,7 @@ fn scene(v: impl Into<Tone>, d: i32, lit: Lit) -> (Canvas, MenuLayout) {
             row,
             (child.width, child.height),
             Rect::new(0, 0, W, H),
-            child.inset,
+            child.style.inset,
         );
         draw_level(&mut c, &theme, &text, at, &child, &child_items, None);
     }
