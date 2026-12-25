@@ -640,10 +640,7 @@ impl Viewer {
             return;
         };
         let boxes = self.picked_boxes(page);
-        let Some(b) = boxes
-            .into_iter()
-            .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
-        else {
+        let Some(b) = boxes.into_iter().reduce(text::union) else {
             return;
         };
         let (x0, y0, x1, y1) = device_box(&f, page, self.upright(page), b);

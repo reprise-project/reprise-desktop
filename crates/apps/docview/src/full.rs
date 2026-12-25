@@ -84,7 +84,7 @@ impl Viewer {
         let (area, d) = (self.client(ctx), self.d());
         let room = area.scaled_by(d);
         let fit = pagecolumn::fit_page(page, Spread::One, (room.width, room.height), 0.0, 0.0);
-        let most = max_ratio(page, f64::from(page[0].1), d) * POINT * d;
+        let most = max_ratio(page, d) * POINT * d;
         let scale = fit.min(most);
         let mut col = pagecolumn::pages(page, Spread::One, scale, 0.0, 0.0);
         let r = col.rects[0];

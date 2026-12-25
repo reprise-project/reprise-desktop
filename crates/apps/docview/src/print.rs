@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
 use repriseapp::print::{Doc, PageCopier, PageDrawer};
+use reprisekit::raster::Canvas;
 
 use crate::client::{Deadlines, PageError, Program, Renderer, Session};
 use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE, Password};
@@ -30,7 +31,7 @@ pub fn doc(
         let size = *page_sizes.get(i as usize)?;
         let ask = ask_for(i, size, px);
         let pixels = run(&drawing, &format!("page {}", i + 1), |s| s.render(&ask))?;
-        Some(crate::view::canvas((ask.rect[2], ask.rect[3]), pixels))
+        Some(Canvas::from_pixels(ask.rect[2], ask.rect[3], pixels))
     });
     let copy: PageCopier = Arc::new(move |pages: Range<u32>, first| {
         let first = u32::try_from(first).ok()?;
