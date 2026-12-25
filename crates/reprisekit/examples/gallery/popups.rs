@@ -227,7 +227,8 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         (drop_lay(&song, false), draw_drop(&drop_lay(&song, false), true, None)),
         (
             opening,
-            notifysheet::draw_sheet_opening(
+            notifysheet::SheetOpening::default().draw(
+                &mut notifysheet::SheetGlass::default(),
                 theme,
                 &text,
                 &drop_lay(&long, false),

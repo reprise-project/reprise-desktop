@@ -13,11 +13,6 @@ use crate::theme::Color;
 
 const ON_BAND: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// Blue's own scheme under Blue, navy under any other look.
-pub fn power_panel_variant(look: &Look) -> Tone {
-    Tone::of(look)
-}
-
 /// `c` is a device-px canvas at scale 1 for output scale `s`; `text` and `px` are for `s`. Cancel
 /// and Restart Into... wear `cancel`'s look, Blue's in `v` when it is `None`.
 #[expect(clippy::too_many_arguments)]
@@ -186,10 +181,10 @@ mod tests {
 
     #[test]
     fn the_panel_takes_blues_scheme_under_blue_and_navy_elsewhere() {
-        assert_eq!(power_panel_variant(&Theme::default().look), Variant::Blue.into());
-        assert_eq!(power_panel_variant(&theme_for(Interface::Glass).look), Variant::Blue.into());
+        assert_eq!(Tone::of(&Theme::default().look), Variant::Blue.into());
+        assert_eq!(Tone::of(&theme_for(Interface::Glass).look), Variant::Blue.into());
         let silver = crate::interfaces::blue_theme(Variant::Silver);
-        assert_eq!(power_panel_variant(&silver.look), Variant::Silver.into());
+        assert_eq!(Tone::of(&silver.look), Variant::Silver.into());
     }
 
     #[test]

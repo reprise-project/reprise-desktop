@@ -283,10 +283,6 @@ impl Dialog {
         }
     }
 
-    pub fn holding_button(&self) -> bool {
-        self.pointer.holding()
-    }
-
     /// The pointer is taken away mid-press (an overlay opened): what it held lets go without
     /// acting.
     pub fn cancel_press(&mut self) -> Outcome {
@@ -307,11 +303,6 @@ impl Dialog {
 
     pub fn drag_caption(&mut self, over: Option<DialogHit>) -> bool {
         self.caption_box.holding() && self.caption_box.motion(caption_button(over))
-    }
-
-    /// The pointer let go of the held caption button: the button when it was over it, which acts.
-    pub fn release_caption(&mut self) -> Option<CaptionButton> {
-        self.caption_box.release()
     }
 
     pub fn press_help(&mut self) {

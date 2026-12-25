@@ -191,7 +191,7 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
         draw_power_panel(
             &mut want,
             &text,
-            reprisekit::interfaces::power_panel_variant(&theme.look),
+            reprisekit::blue::Tone::of(&theme.look),
             paint.as_ref(),
             &w.panel,
             lay,

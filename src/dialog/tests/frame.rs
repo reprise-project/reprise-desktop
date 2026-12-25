@@ -311,11 +311,11 @@ fn the_close_box_closes_only_on_a_release_over_it() {
     assert_eq!(d.caption_box.of(CaptionButton::Close), Interaction::Pressed);
     assert!(d.drag_caption(None), "dragged off");
     assert_eq!(d.caption_box.of(CaptionButton::Close), Interaction::Idle);
-    assert!(d.release_caption().is_none(), "a release off the box does not close");
+    assert!(d.caption_box.release().is_none());
     assert!(!d.caption_box.holding());
     d.press_caption(CaptionButton::Close);
     assert!(!d.drag_caption(Some(DialogHit::Close)), "still on it");
-    assert!(d.release_caption().is_some(), "a release on the box closes");
+    assert!(d.caption_box.release().is_some());
     d.press_caption(CaptionButton::Close);
     d.cancel_press();
     assert!(!d.caption_box.holding(), "a taken pointer lets go of the close box");

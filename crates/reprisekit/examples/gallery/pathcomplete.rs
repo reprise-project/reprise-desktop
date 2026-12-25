@@ -119,6 +119,7 @@ pub fn render_run(scale: i32) -> Canvas {
             {
                 let (listed, _) = completing("~/Do");
                 let rows = listed
+                    .list
                     .rows()
                     .iter()
                     .map(|r| Entry { name: r.trim_end_matches('/').into(), dir: r.ends_with('/') });

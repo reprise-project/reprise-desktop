@@ -924,10 +924,13 @@ fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_li
             ["Documents", "Downloads"].map(|n| Entry { name: n.into(), dir: true }).to_vec();
         let (pc, e) = d.completion().unwrap();
         pc.set_listing(e, &want, entries);
-        assert!(!pc.is_open(), "a press on {hit:?}: the listing that lands leaves the list shut");
+        assert!(
+            !pc.list.is_open(),
+            "a press on {hit:?}: the listing that lands leaves the list shut"
+        );
         d.key(Key::Edit(EditKey::Insert("w".into())));
         assert_eq!(
-            d.completion().unwrap().0.rows(),
+            d.completion().unwrap().0.list.rows(),
             ["Downloads/"],
             "a press on {hit:?}: the next key opens the list"
         );
