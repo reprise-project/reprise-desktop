@@ -16,8 +16,9 @@ use crate::apptree::role_name;
 use crate::columns::Kind::{Figure, Id, Text};
 use crate::columns::{Cols, Shown, Spec, rate_text};
 use crate::resolve::{self, Hosts};
+use crate::sample::Key;
 use crate::sample::ProcRow;
-use crate::sockets::{Conn, Key, Net, Proto, State};
+use crate::sockets::{Conn, Net, Proto, State};
 use crate::{Act, Page, TaskMgr, count_text, kb_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

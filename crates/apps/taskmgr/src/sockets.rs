@@ -11,6 +11,8 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::sample::Key;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Proto {
     Tcp,
@@ -348,9 +350,6 @@ pub fn socket_inodes(root: &Path, pid: i32) -> Option<Vec<u64>> {
             .collect(),
     )
 }
-
-/// The start time tells a reused pid apart.
-pub type Key = (i32, u64);
 
 /// Which process holds each socket inode.
 ///
