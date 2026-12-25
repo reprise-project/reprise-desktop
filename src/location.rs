@@ -125,18 +125,16 @@ pub fn config_changed(state: &mut State) {
 /// The pin's tooltip: who reads the location, by the name in their
 /// desktop entries.
 pub fn tip(state: &State) -> String {
-    let mut names: Vec<String> = state.location.apps.iter().map(|id| app_name(state, id)).collect();
+    let mut names: Vec<String> = state
+        .location
+        .apps
+        .iter()
+        .map(|id| reprisefs::apps::app_name(&state.app_index, id))
+        .collect();
     names.sort();
     names.dedup();
     let who = crate::privacy::Who::of(&names);
     tr!("location-using", count = who.count, one = who.one, rest = who.rest, last = who.last)
-}
-
-fn app_name(state: &State, desktop_id: &str) -> String {
-    reprisefs::apps::AppId::new(desktop_id)
-        .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
-        .map(|e| e.name.clone())
-        .unwrap_or_else(|| desktop_id.to_string())
 }
 
 /// What answers `desktop_id` without asking: the location switched off
@@ -199,7 +197,7 @@ fn asked(state: &mut State, ask: Ask) {
         Slot::Open => {}
     }
     log::info!("location: asking about {desktop_id:?}");
-    let program = app_name(state, &desktop_id);
+    let program = reprisefs::apps::app_name(&state.app_index, &desktop_id);
     let waits = state.icons.waits();
     let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
     let icon = prompt_icon(state, &desktop_id, scale);
@@ -223,9 +221,8 @@ pub(crate) fn prompt_icon(
     desktop_id: &str,
     scale: i32,
 ) -> Option<crate::raster::Canvas> {
-    let own = reprisefs::apps::AppId::new(desktop_id)
-        .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
-        .and_then(|e| e.icon.clone());
+    let own =
+        reprisefs::apps::entry_named(&state.app_index, desktop_id).and_then(|e| e.icon.clone());
     let names = own.iter().map(String::as_str).chain(["dialog-question"]);
     let px = crate::dialog::ICON_PX * scale.max(1);
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)

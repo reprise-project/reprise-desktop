@@ -951,9 +951,7 @@ impl State {
 
     /// The desktop entry app id `app_id` names in the app index.
     pub fn desktop_id_of(&self, app_id: &str) -> Option<DesktopId> {
-        AppId::new(app_id)
-            .and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, &a, |_| true))
-            .map(|e| e.id.clone())
+        reprisefs::apps::entry_named(&self.app_index, app_id).map(|e| e.id.clone())
     }
 
     /// The program behind connection `id`. Xwayland's and Reprise's own connections carry no

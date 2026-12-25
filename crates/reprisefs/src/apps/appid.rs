@@ -90,6 +90,16 @@ pub fn entry_for_app_id<'a>(
         .or_else(|| take(&|e| e.startup_wm_class.as_deref().is_some_and(|c| app_id.is_like(c))))
 }
 
+/// [`entry_for_app_id`] for an id not checked yet; None for no app id.
+pub fn entry_named<'a>(entries: &'a [AppEntry], app_id: &str) -> Option<&'a AppEntry> {
+    entry_for_app_id(entries, &AppId::new(app_id)?, |_| true)
+}
+
+/// `app_id` itself without an entry.
+pub fn app_name(entries: &[AppEntry], app_id: &str) -> String {
+    entry_named(entries, app_id).map_or_else(|| app_id.to_string(), |e| e.name.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

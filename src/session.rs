@@ -294,9 +294,7 @@ pub fn pick(
                 if excluded(exclude, app_id) {
                     continue;
                 }
-                let Some(e) = reprisefs::apps::AppId::new(app_id)
-                    .and_then(|a| reprisefs::apps::entry_for_app_id(apps, &a, |_| true))
-                else {
+                let Some(e) = reprisefs::apps::entry_named(apps, app_id) else {
                     continue;
                 };
                 saved.push(SavedApp {
@@ -1357,8 +1355,7 @@ pub fn save(state: &mut State) {
                 .is_some()
         };
         let claims = |w: &crate::window::Window| {
-            reprisefs::apps::AppId::new(&w.app())
-                .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
+            reprisefs::apps::entry_named(&state.app_index, &w.app())
                 .is_none_or(|e| crate::sandbox::may_claim(w, &e.id))
         };
         let kept: std::collections::HashSet<crate::window::WindowId> = (state.windows.iter())

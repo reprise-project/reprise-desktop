@@ -399,9 +399,7 @@ impl State {
             .filter_map(|&id| windows.iter().find(|w| w.id == id))
             .map(|w| {
                 let app_id = w.entry_app(app_index);
-                let app = reprisefs::apps::AppId::new(&app_id)
-                    .and_then(|a| reprisefs::apps::entry_for_app_id(app_index, &a, |_| true))
-                    .map_or(app_id.clone(), |e| e.name.clone());
+                let app = reprisefs::apps::app_name(app_index, &app_id);
                 WindowName { title: w.shown_title(), app }
             })
             .collect();

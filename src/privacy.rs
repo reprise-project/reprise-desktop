@@ -144,13 +144,7 @@ pub fn camera_tip(state: &State) -> String {
             state.windows.iter().find(|w| w.mapped && state.client_pid(w.id) == Some(*pid))
         });
         let name = window
-            .map(|w| {
-                let app = w.app();
-                reprisefs::apps::AppId::new(&app)
-                    .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
-                    .map(|e| e.name.clone())
-                    .unwrap_or(app)
-            })
+            .map(|w| reprisefs::apps::app_name(&state.app_index, &w.app()))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| h.exe.clone());
         names.push(name);
@@ -266,10 +260,7 @@ pub(crate) fn app_name(state: &State, id: &str) -> String {
     if id.is_empty() {
         return tr!("privacy-app-unnamed");
     }
-    reprisefs::apps::AppId::new(id)
-        .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
-        .map(|e| e.name.clone())
-        .unwrap_or_else(|| id.to_string())
+    reprisefs::apps::app_name(&state.app_index, id)
 }
 
 /// Whom the shares of programs without an app id go to: the names the portal put on its casts that

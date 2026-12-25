@@ -2584,9 +2584,7 @@ pub fn is_client_of(
 /// The same id, or a window whose own entry is `app`'s.
 pub fn window_of(app: &AppId, entries: &[AppEntry], window: &str) -> bool {
     app.is_like(window)
-        || AppId::new(window)
-            .and_then(|w| reprisefs::apps::entry_for_app_id(entries, &w, |_| true))
-            .is_some_and(|e| e.id.matches_app_id(app))
+        || reprisefs::apps::entry_named(entries, window).is_some_and(|e| e.id.matches_app_id(app))
 }
 
 /// "12,345 K".
