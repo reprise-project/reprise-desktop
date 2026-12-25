@@ -9,6 +9,7 @@ use crate::doc::Loss;
 use crate::file::Said;
 use crate::files::{After, Dest, same_file};
 use reprisefs::exif::Fate;
+use reprisefs::names;
 use reprisefs::stillfile::{Coded, Still};
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::controls::msgbox;
@@ -35,10 +36,6 @@ pub(crate) fn aside<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static
 pub(crate) fn one_file(a: &Path, b: &Path) -> bool {
     let (x, y) = (a.to_path_buf(), b.to_path_buf());
     a == b || aside(move || same_file(&x, &y)) == Some(true)
-}
-
-pub(crate) fn name_of(path: &Path) -> String {
-    (path.file_name().unwrap_or_default().to_string_lossy()).into_owned()
 }
 
 /// None while `job` runs, Some(None) for one that died.
@@ -241,7 +238,7 @@ impl Paint {
         if let Some(found) = done {
             return self.save_found(how, to, found.unwrap_or_else(stopped));
         }
-        self.working(tr!("saving", name = name_of(&self.file_of(&to))));
+        self.working(tr!("saving", name = names::of(&self.file_of(&to))));
         self.saving = Some(Saving { job, how, to, close: false, settled });
         Reply::redraw_all()
     }
@@ -338,7 +335,7 @@ impl Paint {
         match found {
             Found::Cancelled => {}
             Found::StillWriting => {
-                self.save_refused(tr!("save-still-writing", name = name_of(&path)));
+                self.save_refused(tr!("save-still-writing", name = names::of(&path)));
             }
             Found::ReadOnly(why) => self.read_only(&path, why, to),
             Found::Recovery => {
@@ -355,7 +352,7 @@ impl Paint {
                 let gone = |gone: bool| if gone { "lost" } else { "none" };
                 let text = tr!(
                     "save-loses",
-                    name = name_of(&path),
+                    name = names::of(&path),
                     lost = said,
                     text = text,
                     frames = gone(loss.frames),
@@ -364,7 +361,7 @@ impl Paint {
                 self.ask(text, yes_no(), 1, Prompt::Loses(how, to));
             }
             Found::Changed(seen) => {
-                let text = reprisekit::kit_tr!("changed-on-disk", name = name_of(&path));
+                let text = reprisekit::kit_tr!("changed-on-disk", name = names::of(&path));
                 self.ask(text, yes_no(), 1, Prompt::Changed(how, to, seen));
             }
             Found::Encoded(coded) => {
@@ -425,10 +422,10 @@ impl Paint {
 
     /// For the picture's own file the box's OK opens Save As.
     fn read_only(&mut self, path: &Path, why: ErrorKind, to: Dest) {
-        let name = name_of(path);
+        let name = names::of(path);
         let own = self.path.as_deref() == Some(path);
         let text = match self.locked_zip.as_deref().filter(|_| own) {
-            Some(zip) => tr!("locked-archive", name = name, archive = name_of(zip)),
+            Some(zip) => tr!("locked-archive", name = name, archive = names::of(zip)),
             None if why == ErrorKind::ReadOnlyFilesystem => tr!("read-only-drive", name = name),
             None => tr!("read-only", name = name),
         };

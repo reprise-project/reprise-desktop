@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::file::Said;
-use crate::saving::{aside, ended, name_of, one_file};
+use crate::saving::{aside, ended, one_file};
 use repriseapp::filedlg::Driven;
 use repriseapp::saveas;
 use reprisefs::archivecopy::{ZipOrigin, zip_origin};
+use reprisefs::names;
 use reprisefs::pictures::is_picture;
 use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
@@ -350,7 +351,7 @@ impl Paint {
             Some((_, _, true)) => return self.start_save(how, Dest::Zip(then), false),
             Some((zip, _, false)) => zip,
         };
-        let text = tr!("update-archive", name = name_of(&path), archive = name_of(zip));
+        let text = tr!("update-archive", name = names::of(&path), archive = names::of(zip));
         let buttons = vec![
             reprisekit::kit_tr!("yes"),
             reprisekit::kit_tr!("no"),
@@ -379,7 +380,7 @@ impl Paint {
         else {
             return;
         };
-        let names = (name_of(&path), name_of(&zip));
+        let names = (names::of(&path), names::of(&zip));
         let wake = self.waker.clone();
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
@@ -672,7 +673,7 @@ impl Paint {
         if let Some(read) = done {
             return Some(read.unwrap_or_else(|| Err(tr!("unreadable"))));
         }
-        self.working(tr!("opening", name = name_of(path)));
+        self.working(tr!("opening", name = names::of(path)));
         self.loading = Some(Loading { job, path: path.to_path_buf(), what });
         None
     }

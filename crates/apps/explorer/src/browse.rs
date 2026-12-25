@@ -114,10 +114,7 @@ impl Browse {
 
 pub fn prompt(pick: Pick, items: &[PathBuf]) -> String {
     let what = match items {
-        [one] => format!(
-            "'{}'",
-            one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        ),
+        [one] => format!("'{}'", reprisefs::names::of(one)),
         many => tr!("browse-prompt-selected-items", count = many.len().to_string()),
     };
     let (verb, button) = match pick {
@@ -397,10 +394,7 @@ impl Explorer {
                 let kids = self.kids_reader_in(&b.bf.tree, &b.places, parent, holder);
                 let at = from.clone();
                 let rename = move || {
-                    let old = at
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
+                    let old = reprisefs::names::of(&at);
                     match rename_target(&at, &typed) {
                         None => Renamed::Kept,
                         Some(Err(why)) => Renamed::Refused(why),
@@ -585,7 +579,7 @@ impl Explorer {
         done: Renamed,
         ctx: &mut Ctx,
     ) -> Option<Reply> {
-        let old = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let old = reprisefs::names::of(from);
         let (to, id, kids) = match done {
             Renamed::Kept => return Some(Reply::none()),
             Renamed::Refused(text) => {

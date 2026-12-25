@@ -399,11 +399,7 @@ pub fn list(dirs: &[PathBuf], extra: &[PathBuf]) -> Vec<Listed> {
         if !p.display {
             continue;
         }
-        let name = if p.description.is_empty() {
-            path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        } else {
-            p.description
-        };
+        let name = if p.description.is_empty() { crate::names::of(&path) } else { p.description };
         out.push(Listed { path, name });
     }
     out.sort_by_key(|l| l.name.to_lowercase());

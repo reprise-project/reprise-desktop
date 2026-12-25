@@ -88,7 +88,7 @@ fn read(folder: &Path, shows: fn(&Path) -> bool, mut folders: impl FnMut(PathBuf
 }
 
 fn sort(paths: &mut [PathBuf]) {
-    paths.sort_by_cached_key(|p| (natural_key(&name(p)), p.clone()));
+    paths.sort_by_cached_key(|p| (natural_key(&crate::names::of(p)), p.clone()));
 }
 
 /// The most photos [`photos_under`] lists and the most folders it reads.
@@ -111,10 +111,6 @@ pub fn photos_under(folder: &Path, go_on: impl Fn() -> bool) -> Vec<PathBuf> {
     }
     out.truncate(MOST_UNDER);
     out
-}
-
-fn name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// The picture after `current`, wrapping round; the first when `current` is not in `list`.
