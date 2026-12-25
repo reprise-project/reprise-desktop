@@ -7,9 +7,9 @@
 
 use crate::stills::{Output, grab, grab_framed};
 use crate::wayland::{Target, Wayland};
-use reprisekit::controls::colorpick::Still;
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Canvas, Rect, to_png_with_alpha};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -450,11 +450,12 @@ fn take(shot: Shot, desk: Option<&[String]>) -> Result<PathBuf, String> {
     let now = SystemTime::now();
     prune(&dir, now, KEEP);
     let secs = now.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let (file, path) = reprisefs::ops::create_new_numbered(&dir, &format!("Screenshot {secs}.png"))
-        .map_err(|e| e.to_string())?;
-    if let Err(e) = write_png(file, &shot) {
+    let (mut file, path) =
+        reprisefs::ops::create_new_numbered(&dir, &format!("Screenshot {secs}.png"))
+            .map_err(|e| e.to_string())?;
+    if let Err(e) = file.write_all(&to_png_with_alpha(&shot)) {
         let _ = std::fs::remove_file(&path);
-        return Err(e);
+        return Err(e.to_string());
     }
     Ok(path)
 }
@@ -550,12 +551,12 @@ fn at_scale(v: i32, scale: f64) -> i32 {
 }
 
 fn geometry(outputs: &[Output]) -> Vec<(Rect, (u32, u32))> {
-    (outputs.iter()).map(|o| (o.layout, (o.still.width, o.still.height))).collect()
+    (outputs.iter()).map(|o| (o.layout, o.still.device_size())).collect()
 }
 
 /// The part of the desktop picture under `area` (layout coordinates), at its scale; Err for an
 /// area on no output's place.
-fn area_of(outputs: &[Output], area: Rect) -> Result<Still, String> {
+fn area_of(outputs: &[Output], area: Rect) -> Result<Canvas, String> {
     let whole = desktop(outputs)?;
     let (scale, (left, top)) = frame(&geometry(outputs));
     let (x, y) = (at_scale(area.x - left, scale), at_scale(area.y - top, scale));
@@ -565,80 +566,34 @@ fn area_of(outputs: &[Output], area: Rect) -> Result<Still, String> {
         at_scale(area.right() - left, scale) - x,
         at_scale(area.bottom() - top, scale) - y,
     )
-    .intersect(&Rect::new(0, 0, whole.width as i32, whole.height as i32));
+    .intersect(&whole.area());
     if r.is_empty() {
         return Err(format!("the area {area:?} is on no screen"));
     }
-    let mut pixels = Vec::with_capacity(r.width as usize * r.height as usize);
-    for row in r.y..r.bottom() {
-        let start = row as usize * whole.width as usize + r.x as usize;
-        pixels.extend_from_slice(&whole.pixels[start..start + r.width as usize]);
-    }
-    Ok(Still {
-        logical: (area.width, area.height),
-        width: r.width as u32,
-        height: r.height as u32,
-        pixels,
-    })
+    let mut part = Canvas::new(r.width as u32, r.height as u32);
+    part.blit_canvas(-r.x, -r.y, &whole);
+    Ok(part)
 }
 
 /// Every output's still drawn at its place in one picture, black between
 /// them; a still of another size than its place is resampled to it.
-fn desktop(outputs: &[Output]) -> Result<Still, String> {
+fn desktop(outputs: &[Output]) -> Result<Canvas, String> {
     let ((w, h), places) = arrange(&geometry(outputs));
     if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
         return Err(format!("no desktop picture {w}x{h}"));
     }
-    let mut pixels = vec![0xff00_0000u32; w as usize * h as usize];
-    for (o, place) in outputs.iter().zip(places) {
-        blit(&mut pixels, (w, h), &o.still, place);
+    let black = vec![0xff00_0000; w as usize * h as usize];
+    let mut whole = Canvas::from_pixels(w, h, black);
+    for (Output { still, .. }, to) in outputs.iter().zip(places) {
+        let (sw, sh) = still.device_size();
+        whole.compose_device(to, |x, y| {
+            let at = |v: i32, from: u32, len: i32| {
+                (i64::from(v) * i64::from(from) / i64::from(len)) as usize
+            };
+            still.pixels[at(y - to.y, sh, to.height) * sw as usize + at(x - to.x, sw, to.width)]
+        });
     }
-    Ok(Still { logical: (w as i32, h as i32), width: w, height: h, pixels })
-}
-
-/// `still` nearest-neighbour scaled into `place` of a `size` picture.
-fn blit(pixels: &mut [u32], size: (u32, u32), still: &Still, place: Rect) {
-    if place.width <= 0 || place.height <= 0 || still.width == 0 || still.height == 0 {
-        return;
-    }
-    let (pw, ph) = (place.width as u64, place.height as u64);
-    for dy in 0..place.height {
-        let y = place.y + dy;
-        if y < 0 || y >= size.1 as i32 {
-            continue;
-        }
-        let sy = (dy as u64 * u64::from(still.height) / ph) as usize;
-        for dx in 0..place.width {
-            let x = place.x + dx;
-            if x < 0 || x >= size.0 as i32 {
-                continue;
-            }
-            let sx = (dx as u64 * u64::from(still.width) / pw) as usize;
-            pixels[y as usize * size.0 as usize + x as usize] =
-                still.pixels[sy * still.width as usize + sx];
-        }
-    }
-}
-
-/// `shot` as a PNG: RGB, or RGBA when a pixel is not opaque (a framed window's round corners).
-fn write_png(file: impl std::io::Write, shot: &Still) -> Result<(), String> {
-    let alpha = shot.pixels.iter().any(|p| p >> 24 != 0xff);
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), shot.width, shot.height);
-    enc.set_color(match alpha {
-        true => png::ColorType::Rgba,
-        false => png::ColorType::Rgb,
-    });
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-    let mut data = Vec::with_capacity(shot.pixels.len() * 4);
-    for px in &shot.pixels {
-        let [a, r, g, b] = px.to_be_bytes();
-        data.extend_from_slice(&[r, g, b]);
-        if alpha {
-            data.push(a);
-        }
-    }
-    writer.write_image_data(&data).map_err(|e| e.to_string())
+    Ok(whole)
 }
 
 #[cfg(test)]
@@ -660,13 +615,8 @@ mod tests {
         pairs.iter().map(|(k, v)| (k.to_string(), Variant::from(*v))).collect()
     }
 
-    fn still(w: u32, h: u32, colour: u32) -> Still {
-        Still {
-            logical: (w as i32, h as i32),
-            width: w,
-            height: h,
-            pixels: vec![colour; (w * h) as usize],
-        }
+    fn still(w: u32, h: u32, colour: u32) -> Canvas {
+        Canvas::from_pixels(w, h, vec![colour; (w * h) as usize])
     }
 
     #[test]
@@ -700,7 +650,7 @@ mod tests {
             Output { layout: Rect::new(4, 1, 2, 2), still: still(2, 2, 0xff00_00ff) },
         ];
         let shot = desktop(&outputs).unwrap();
-        assert_eq!((shot.width, shot.height), (12, 6));
+        assert_eq!(shot.device_size(), (12, 6));
         let at = |x: usize, y: usize| shot.pixels[y * 12 + x];
         assert_eq!(at(0, 0), 0xffff_0000);
         assert_eq!(at(7, 3), 0xffff_0000);
@@ -826,10 +776,10 @@ mod tests {
         ];
         let (red, blue) = (0xffff_0000, 0xff00_00ff);
         let shot = area_of(&outputs, Rect::new(3, 1, 2, 1)).unwrap();
-        assert_eq!((shot.width, shot.height), (4, 2));
+        assert_eq!(shot.device_size(), (4, 2));
         assert_eq!(shot.pixels, [red, red, blue, blue, red, red, blue, blue]);
         let shot = area_of(&outputs, Rect::new(-2, 0, 3, 1)).unwrap();
-        assert_eq!((shot.width, shot.height), (2, 2), "clipped to the picture");
+        assert_eq!(shot.device_size(), (2, 2), "clipped to the picture");
         assert!(area_of(&outputs, Rect::new(-9, 0, 3, 1)).is_err());
     }
 
