@@ -132,7 +132,7 @@ impl SettingsApp {
 
     fn pick_found_row(&mut self, cm: &ControlMetrics) {
         let query = self.sheet.row.search.text().to_owned();
-        let Some((list, rect, _)) = self.side_list() else {
+        let Some((list, rect)) = self.side_list() else {
             return;
         };
         let holds = |i: usize| {
@@ -145,7 +145,7 @@ impl SettingsApp {
         };
         let lay = listview::layout(list, rect, cm);
         list.select(Some(row), &lay);
-        self.focus_side_list(true);
+        self.focus_side_list();
         self.found_row_due = true;
         self.sync_apply();
     }
@@ -159,7 +159,7 @@ impl SettingsApp {
         let forms = ctx.forms();
         (self.sheet.open()).lay_out_notes(&ctx.text, 1, forms.fonts.size_px);
         let cm = forms.controls();
-        let Some((list, rect, _)) = self.side_list() else {
+        let Some((list, rect)) = self.side_list() else {
             return;
         };
         let Some(row) = list.selection.picked() else {

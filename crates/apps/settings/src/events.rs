@@ -385,12 +385,11 @@ impl SettingsApp {
             self.tab_opened();
             return self.sheet_event(ev);
         }
-        if let Some((_, _, focus)) = self.side_list() {
-            let held = *focus;
+        if self.side_list().is_some() {
             if let form::Key::Tab { back } = key {
                 return self.side_tab(back);
             }
-            if held {
+            if self.side_held.is_some() {
                 // On the Startup and permissions lists Enter stays the
                 // sheet's OK.
                 if key == form::Key::Enter
@@ -484,17 +483,8 @@ impl SettingsApp {
             return self.chooser_event(ev, ctx);
         }
         let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
-        if self.sheet.tabs.open != Page::Startup.index() {
-            self.focus_list(false);
-        }
-        if self.sheet.tabs.open != Page::Shortcuts.index() {
-            self.focus_shortcuts(false);
-        }
-        if self.sheet.tabs.open != Page::DefaultPrograms.index() {
-            self.focus_types(false);
-        }
-        if self.sheet.tabs.open != Page::Privacy.index() {
-            self.focus_permissions(false);
+        if self.side_held.is_some_and(|p| p.index() != self.sheet.tabs.open) {
+            self.blur_side_lists();
         }
         match ev {
             Event::Heads(heads) => self.heads_changed(heads, &mut ctx.heads),

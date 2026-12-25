@@ -4,45 +4,15 @@ use repriseapp::{Ctx, Reply};
 use reprisekit::controls::form;
 use reprisekit::controls::listview::{self, IconRows, ListView, Took};
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::Shape;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
-/// The dotted rectangle goes with the keyboard, and the selection greys without it. With nothing
-/// focused it lands on the first row, unselected.
-pub(crate) fn hand_focus(
-    sheet: &mut PropSheet,
-    list: &mut ListView<IconRows>,
-    held: &mut bool,
-    on: bool,
-) {
-    *held = on;
-    list.focus_ring = on;
-    list.inactive = !on;
-    if on {
-        list.selection.enter(list.rows.len());
-        sheet.blur();
-    }
-}
-
 impl SettingsApp {
-    pub(crate) fn focus_list(&mut self, on: bool) {
-        hand_focus(&mut self.sheet, &mut self.list, &mut self.list_focus, on);
-    }
-
-    pub(crate) fn focus_shortcuts(&mut self, on: bool) {
-        hand_focus(&mut self.sheet, &mut self.shortcuts, &mut self.shortcuts_focus, on);
-    }
-
-    pub(crate) fn focus_permissions(&mut self, on: bool) {
-        hand_focus(&mut self.sheet, &mut self.permissions, &mut self.permissions_focus, on);
-    }
-
     /// None while the page list rests on a link and the page shows only its buttons. Keys and Tab
     /// go by [`Self::side_list`].
-    pub(crate) fn side_list_shown(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
+    pub(crate) fn side_list_shown(&mut self) -> Option<(&mut ListView<IconRows>, Rect)> {
         if self.sheet.resting_link().is_some() {
             return None;
         }
@@ -56,19 +26,17 @@ impl SettingsApp {
         page.rect(defaultspage::TYPES).unwrap_or_default()
     }
 
-    pub(crate) fn side_list(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
+    pub(crate) fn side_list(&mut self) -> Option<(&mut ListView<IconRows>, Rect)> {
         let a = self.area();
         let (list, shortcuts) =
             (self.sheet.on_page(pages::list(a)), self.sheet.on_page(pages::shortcuts(a)));
         let types = self.types_rect();
         let permissions = self.sheet.on_page(pages::permissions(a));
         match registry::open(&self.sheet) {
-            Page::Startup => Some((&mut self.list, list, &mut self.list_focus)),
-            Page::Shortcuts => Some((&mut self.shortcuts, shortcuts, &mut self.shortcuts_focus)),
-            Page::DefaultPrograms => Some((&mut self.types, types, &mut self.types_focus)),
-            Page::Privacy => {
-                Some((&mut self.permissions, permissions, &mut self.permissions_focus))
-            }
+            Page::Startup => Some((&mut self.list, list)),
+            Page::Shortcuts => Some((&mut self.shortcuts, shortcuts)),
+            Page::DefaultPrograms => Some((&mut self.types, types)),
+            Page::Privacy => Some((&mut self.permissions, permissions)),
             _ => None,
         }
     }
@@ -83,30 +51,34 @@ impl SettingsApp {
         }
     }
 
-    pub(crate) fn focus_side_list(&mut self, on: bool) {
-        match registry::open(&self.sheet) {
-            Page::Startup => self.focus_list(on),
-            Page::Shortcuts => self.focus_shortcuts(on),
-            Page::DefaultPrograms => self.focus_types(on),
-            Page::Privacy => self.focus_permissions(on),
-            _ => {}
-        }
+    /// The dotted rectangle goes with the keyboard, and the selection greys without it. With
+    /// nothing focused it lands on the first row, unselected.
+    pub(crate) fn focus_side_list(&mut self) {
+        self.blur_side_lists();
+        let page = registry::open(&self.sheet);
+        let Some((list, _)) = self.side_list() else {
+            return;
+        };
+        (list.focus_ring, list.inactive) = (true, false);
+        list.selection.enter(list.rows.len());
+        self.side_held = Some(page);
+        self.sheet.blur();
     }
 
     /// The page scrolls as little as it takes to show the list. A press leaves the page where it
     /// is, under the pointer.
     pub(crate) fn enter_side_list(&mut self) {
-        self.focus_side_list(true);
-        if let Some((_, r, _)) = self.side_list() {
+        self.focus_side_list();
+        if let Some((_, r)) = self.side_list() {
             self.sheet.show(r);
         }
     }
 
     pub(crate) fn blur_side_lists(&mut self) {
-        self.focus_list(false);
-        self.focus_shortcuts(false);
-        self.focus_types(false);
-        self.focus_permissions(false);
+        self.side_held = None;
+        for list in self.side_lists() {
+            (list.focus_ring, list.inactive) = (false, true);
+        }
     }
 
     /// One thing holds the keyboard: the search field, the page list and the page's controls take
@@ -122,7 +94,7 @@ impl SettingsApp {
 
     /// None for a key the list leaves to the sheet.
     pub(crate) fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Reply> {
-        let (list, rect, _) = self.side_list()?;
+        let (list, rect) = self.side_list()?;
         let lay = listview::layout(list, rect, cm);
         let checks = list.checks.is_some();
         let took = list.key(key, &lay, checks)?;
@@ -153,10 +125,8 @@ impl SettingsApp {
         if let Some(after) = self.side_list_after() {
             return self.mid_list_tab(after, back);
         }
-        let held =
-            self.list_focus || self.shortcuts_focus || self.types_focus || self.permissions_focus;
-        if held {
-            self.focus_side_list(false);
+        if self.side_held.is_some() {
+            self.blur_side_lists();
             if back {
                 self.sheet.focus_list();
             } else {
@@ -191,10 +161,8 @@ impl SettingsApp {
 
     /// The list is the stop between the form control `after` and the one following it.
     fn mid_list_tab(&mut self, after: usize, back: bool) -> Reply {
-        let held =
-            self.list_focus || self.shortcuts_focus || self.types_focus || self.permissions_focus;
-        if held {
-            self.focus_side_list(false);
+        if self.side_held.is_some() {
+            self.blur_side_lists();
             let page = self.sheet.open_mut();
             page.set_focus(Some(after));
             if !back {
@@ -230,10 +198,9 @@ impl SettingsApp {
         if !self.sheet.tabs.focused
             && !matches!(registry::open(&self.sheet), Page::Privacy | Page::DefaultPrograms)
         {
-            let entered =
-                (self.side_list()).is_some_and(|(l, _, _)| l.selection.picked().is_none());
-            self.focus_side_list(true);
-            if let Some((list, _, _)) = self.side_list().filter(|_| entered) {
+            let entered = (self.side_list()).is_some_and(|(l, _)| l.selection.picked().is_none());
+            self.focus_side_list();
+            if let Some((list, _)) = self.side_list().filter(|_| entered) {
                 list.focus_ring = false;
             }
         }
@@ -251,8 +218,8 @@ impl SettingsApp {
     pub(crate) fn list_press(&mut self, x: i32, y: i32, time: u32, ctx: &Ctx) -> Reply {
         let cm = &ctx.forms().controls();
         // `select` alone does not turn the focus ring on.
-        self.focus_side_list(true);
-        let Some((list, rect, _)) = self.side_list() else {
+        self.focus_side_list();
+        let Some((list, rect)) = self.side_list() else {
             return Reply::none();
         };
         let lay = listview::layout(list, rect, cm);
@@ -269,7 +236,7 @@ impl SettingsApp {
 
     /// A held box or thumb follows the pointer until the release.
     fn list_pointer(&mut self, ev: listview::Input, cm: &ControlMetrics) -> Option<Reply> {
-        let (list, rect, _) = self.side_list_shown()?;
+        let (list, rect) = self.side_list_shown()?;
         let lay = listview::layout(list, rect, cm);
         Some(match list.pointer(ev, &lay, rect, true)? {
             Took::Toggled(i) => {
@@ -286,7 +253,7 @@ impl SettingsApp {
     pub(crate) fn over_side_list(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
         self.sheet.reaches_page(x, y, &ctx.text, px)
-            && self.side_list_shown().is_some_and(|(_, rect, _)| rect.contains(x, y))
+            && self.side_list_shown().is_some_and(|(_, rect)| rect.contains(x, y))
     }
 
     /// Returns the rects of the list that draw anew.
@@ -295,7 +262,7 @@ impl SettingsApp {
         let styled = ctx.styled();
         let boxed = item::boxed(&ctx.theme.paint());
         let over = self.over_side_list(x, y, ctx);
-        let Some((list, rect, _)) = self.side_list_shown() else {
+        let Some((list, rect)) = self.side_list_shown() else {
             return Vec::new();
         };
         let lay = listview::layout(list, rect, &cm);
@@ -318,7 +285,7 @@ impl SettingsApp {
     /// True when that changed what draws.
     pub(crate) fn list_unhover(&mut self, release: bool, ctx: &Ctx) -> bool {
         let styled = ctx.styled();
-        let Some((list, _, _)) = self.side_list() else {
+        let Some((list, _)) = self.side_list() else {
             return false;
         };
         let changed = if release {
@@ -359,7 +326,7 @@ impl SettingsApp {
         let cm = ctx.forms().controls();
         let over = self.over_side_list(x, y, ctx);
         match self.side_list_shown() {
-            Some((list, rect, _)) if over || list.resizing.is_some() => {
+            Some((list, rect)) if over || list.resizing.is_some() => {
                 list.shape(&listview::layout(list, rect, &cm), x, y)
             }
             _ => Shape::Default,

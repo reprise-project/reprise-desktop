@@ -143,7 +143,7 @@ fn page_request(name: &str) -> instance::Request {
 /// In a window that shows the whole sheet.
 fn press_side_row(a: &mut SettingsApp, ctx: &mut Ctx, row: usize, time: u32) {
     ctx.size = (1920, 1080);
-    let (list, rect, _) = a.side_list().expect("a page with a side list");
+    let (list, rect) = a.side_list().expect("a page with a side list");
     let lay = listview::layout(list, rect, &ctx.forms().controls());
     let x = lay.body.x + 8;
     let y = (lay.body.y..lay.body.bottom())
@@ -188,7 +188,7 @@ fn tab(a: &mut SettingsApp, ctx: &Ctx, back: bool) {
 fn holders(a: &SettingsApp) -> [bool; 4] {
     [
         a.sheet.search_focused,
-        a.list_focus || a.shortcuts_focus || a.types_focus || a.permissions_focus,
+        a.side_held.is_some(),
         a.sheet.tabs.focused,
         a.sheet.open().focus().is_some(),
     ]

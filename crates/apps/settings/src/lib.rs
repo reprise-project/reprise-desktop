@@ -446,10 +446,8 @@ struct SettingsApp {
     desktops: Vec<String>,
     /// The list's own `checks` are the pending state.
     list: ListView<IconRows>,
-    list_focus: bool,
 
     shortcuts: ListView<IconRows>,
-    shortcuts_focus: bool,
     shortcut: Option<shortcutdlg::ShortcutDialog>,
     /// With the page and the colour button it sets.
     color_dlg: Option<(repriseapp::colordlg::ColorDialog, usize, &'static str)>,
@@ -481,11 +479,11 @@ struct SettingsApp {
     late_told: bool,
     close_by: Option<std::time::Instant>,
     types: ListView<IconRows>,
-    types_focus: bool,
     chooser: Option<Chooser>,
 
     permissions: ListView<IconRows>,
-    permissions_focus: bool,
+    /// The page whose side list holds the keyboard.
+    side_held: Option<Page>,
     permission_answers: Vec<PermissionAnswer>,
     permission_icons: Vec<Option<String>>,
     permission_icons_due: bool,
@@ -982,9 +980,7 @@ impl SettingsApp {
                 std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
             ),
             list: pages::new_list(),
-            list_focus: false,
             shortcuts: pages::new_shortcut_list(),
-            shortcuts_focus: false,
             shortcut: None,
             color_dlg: None,
             custom_colors: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
@@ -1047,10 +1043,9 @@ impl SettingsApp {
             login_poll: None,
             absent: absent_pages(),
             types: defaultspage::new_list(),
-            types_focus: false,
             chooser: None,
             permissions: pages::new_permission_list(),
-            permissions_focus: false,
+            side_held: None,
             permission_answers: Vec::new(),
             permission_icons: Vec::new(),
             permission_icons_due: false,
@@ -1159,6 +1154,7 @@ impl SettingsApp {
             found_row_due: false,
             nav: navhost::NavHost::default(),
         };
+        app.blur_side_lists();
         app.saved_display_from_config();
         app.read_proxy();
         app.rescan();

@@ -721,7 +721,7 @@ fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view(
     app.sheet.focus_list();
     app.sheet_took_keyboard();
     let mut stops = 0;
-    while !app.types_focus {
+    while app.side_held.is_none() {
         tab(&mut app, &ctx, false);
         stops += 1;
         assert!(stops < 40, "Tab never reaches the File types list");
@@ -743,7 +743,7 @@ fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view(
     assert_eq!(focused_id(&app), Some(defaultspage::FILTER), "the filter is the stop before");
     assert!(shows(&app).is_some(), "the filter shows in {clip:?}");
     tab(&mut app, &ctx, false);
-    assert!(app.types_focus, "Tab comes back into the list");
+    assert_eq!(app.side_held, Some(Page::DefaultPrograms), "Tab comes back into the list");
     plain_key(&mut app, &ctx, keysym::DOWN);
     tab(&mut app, &ctx, false);
     let after = focused_id(&app);
@@ -776,7 +776,7 @@ fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_
     );
     let cm = ctx.forms().controls();
     let (x, y, row) = {
-        let (list, rect, _) = app.side_list().expect("the File types list");
+        let (list, rect) = app.side_list().expect("the File types list");
         let lay = listview::layout(list, rect, &cm);
         let x = lay.body.x + 8;
         (lay.body.y..lay.body.bottom().min(clip.bottom()))
@@ -817,13 +817,17 @@ fn at_200_percent_a_search_hit_on_a_file_types_row_scrolls_the_page_to_it() {
     plain_key(&mut app, &ctx, keysym::RETURN);
     app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
     assert_eq!(registry::open(&app.sheet), Page::DefaultPrograms);
-    assert!(app.types_focus, "the File types list holds the keyboard");
+    assert_eq!(
+        app.side_held,
+        Some(Page::DefaultPrograms),
+        "the File types list holds the keyboard"
+    );
     let last = app.types.rows.len() - 1;
     assert_eq!(app.types.selection.picked(), Some(last), "the row holding pdf");
     let px = ctx.forms().fonts.size_px;
     let clip = (app.sheet.page_clip(&ctx.text, px)).expect("the page scrolls");
     let cm = ctx.forms().controls();
-    let (list, rect, _) = app.side_list().expect("the File types list");
+    let (list, rect) = app.side_list().expect("the File types list");
     let lay = listview::layout(list, rect, &cm);
     assert_eq!(list.top, last + 1 - lay.rows, "the picked row is the list's last shown");
     let row = list.row_rect(&lay, last);

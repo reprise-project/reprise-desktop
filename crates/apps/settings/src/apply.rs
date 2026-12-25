@@ -229,7 +229,7 @@ impl SettingsApp {
                     if row + 1 < self.entries.len() { Some(row + 1) } else { row.checked_sub(1) };
                 self.list.selection.set_only(next);
                 self.rescan();
-                self.focus_list(true);
+                self.focus_side_list();
             }
             Err(err) => {
                 log::warn!("remove {id}: {err}");

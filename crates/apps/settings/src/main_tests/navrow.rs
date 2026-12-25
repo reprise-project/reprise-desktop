@@ -158,7 +158,7 @@ fn the_permission_list_neither_draws_nor_takes_a_press_while_the_page_list_rests
     a.permissions_due = false;
     pages::fill_permissions(&mut a.permissions, &[("Maps".into(), "Location".into(), true)]);
     a.event(MAIN, Event::Resized, &mut ctx);
-    let (list, rect, _) = a.side_list().expect("Privacy's permission list");
+    let (list, rect) = a.side_list().expect("Privacy's permission list");
     let lay = listview::layout(list, rect, &ctx.forms().controls());
     let x = lay.body.x + 8;
     let y = (lay.body.y..lay.body.bottom())
@@ -181,7 +181,7 @@ fn the_permission_list_neither_draws_nor_takes_a_press_while_the_page_list_rests
 
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 1000, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(press), &mut ctx);
-    assert!(!a.permissions_focus, "the hidden list takes no keyboard");
+    assert!(a.side_held.is_none(), "the hidden list takes no keyboard");
     assert_eq!(a.permissions.selection.picked(), None, "and picks no row");
 }
 
@@ -196,7 +196,7 @@ fn tab_from_a_link_the_list_rests_on_reaches_the_startup_list() {
         .expect("a Printers link");
     a.sheet.list_mut().expect("the page list").cursor = Some(printers);
     tab(&mut a, &ctx, false);
-    assert!(a.list_focus, "the Startup list holds the keyboard");
+    assert_eq!(a.side_held, Some(Page::Startup), "the Startup list holds the keyboard");
     assert_eq!(a.sheet.resting_link(), None, "the page shows again");
 }
 
