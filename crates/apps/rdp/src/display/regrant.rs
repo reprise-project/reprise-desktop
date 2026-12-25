@@ -243,7 +243,7 @@ fn same_screens(a: &[Screen], b: &[Screen]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display::tests::{Frames, SMALL, Sizes, frame, links};
+    use crate::display::tests::{Frames, SMALL, frame, links};
     use crate::display::{Links, Told, ToldSize};
     use crate::encode::{Switch, Worker};
     use crate::input::SharedMoves;
@@ -273,8 +273,8 @@ mod tests {
         grant
     }
 
-    /// The senders of each started screen's frames and sizes, newest grant last.
-    type Senders = Arc<Mutex<Vec<Vec<(Frames, Sizes)>>>>;
+    /// The sender of each started screen's frames, newest grant last.
+    type Senders = Arc<Mutex<Vec<Vec<Frames>>>>;
 
     /// What a regrant's screens do once started.
     #[derive(Clone, Copy)]
@@ -308,13 +308,11 @@ mod tests {
             let mut lives = Vec::new();
             for _ in &grant.screens {
                 let (frames, frames_rx) = unbounded_channel();
-                let (sizes, sizes_rx) = unbounded_channel();
                 if regrant && matches!(regranted, Regranted::Frame) {
                     frames.send(frame((4, 2), SMALL)).unwrap();
                 }
                 lives.push(Live::new(
                     frames_rx,
-                    sizes_rx,
                     told.clone(),
                     Worker::spawn(Switch::bitmaps).unwrap(),
                     Offer::detached(),
@@ -322,7 +320,7 @@ mod tests {
                     SharedMoves::default(),
                     links.clone(),
                 ));
-                started.push((frames, sizes));
+                started.push(frames);
             }
             senders.lock().unwrap().push(started);
             let session = Session {

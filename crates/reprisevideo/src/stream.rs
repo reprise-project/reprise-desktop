@@ -128,12 +128,6 @@ pub struct CursorImage {
     pub bgra: Bytes,
 }
 
-/// After a format negotiation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SizeChange {
-    pub size: (u32, u32),
-}
-
 /// Dropping it ends the stream's thread.
 pub struct Stream {
     control: pipewire::channel::Sender<Control>,
@@ -205,7 +199,7 @@ impl Drop for Lease {
 }
 
 /// Offers `node`'s producer memfds and dma-bufs with `modifiers`, at up to `max_rate` frames a
-/// second. The receivers close when the stream ends, after `gone` runs if its screen went.
+/// second. The receiver closes when the stream ends, after `gone` runs if its screen went.
 pub fn spawn(
     fd: OwnedFd,
     node: u32,
@@ -213,23 +207,22 @@ pub fn spawn(
     max_rate: u32,
     app: &'static str,
     gone: impl Fn() + Send + 'static,
-) -> Result<(Stream, UnboundedReceiver<Frame>, UnboundedReceiver<SizeChange>), String> {
+) -> Result<(Stream, UnboundedReceiver<Frame>), String> {
     let offered = Offered { modifiers: modifiers.to_vec(), rate: max_rate.clamp(1, MAX_RATE) };
     let rate = Arc::new(AtomicU32::new(offered.rate));
     let (frames_tx, frames) = unbounded_channel();
-    let (sizes_tx, sizes) = unbounded_channel();
     let (control, control_rx) = pipewire::channel::channel();
     let back = control.clone();
     std::thread::Builder::new()
         .name("reprise-video-stream".into())
         .spawn(move || {
-            let out = Out { frames: frames_tx, sizes: sizes_tx, control: back };
+            let out = Out { frames: frames_tx, control: back };
             if let Err(e) = run(fd, node, offered, app, out, control_rx, gone) {
                 log::warn!("screen stream: {e}");
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok((Stream { control, rate }, frames, sizes))
+    Ok((Stream { control, rate }, frames))
 }
 
 struct Offered {
@@ -259,7 +252,6 @@ impl Offered {
 
 struct Out {
     frames: UnboundedSender<Frame>,
-    sizes: UnboundedSender<SizeChange>,
     control: pipewire::channel::Sender<Control>,
 }
 
@@ -306,7 +298,6 @@ enum Memory {
 struct Data {
     out: Out,
     format: Option<Negotiated>,
-    sent_size: Option<(u32, u32)>,
     held: Vec<Held>,
     generations: u64,
     /// The next frame is whole: the first after a negotiation.
@@ -366,7 +357,6 @@ fn run(
     let data = Rc::new(RefCell::new(Data {
         out,
         format: None,
-        sent_size: None,
         held: Vec::new(),
         generations: 0,
         fresh: true,
@@ -470,10 +460,6 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
     log::info!("screen stream: {:?} {size:?}, modifier {modifier:x?}", info.format());
     d.format = Some(Negotiated { size, fourcc, modifier });
     d.fresh = true;
-    if d.sent_size != Some(size) {
-        d.sent_size = Some(size);
-        let _ = d.out.sizes.send(SizeChange { size });
-    }
     let params = buffer_params(modifier.is_some());
     let mut refs: Vec<&Pod> = params.iter().map(|p| p.pod()).collect();
     if let Err(e) = stream.update_params(&mut refs) {
