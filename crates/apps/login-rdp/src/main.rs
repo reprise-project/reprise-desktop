@@ -304,10 +304,10 @@ fn hand_off(ctx: &Ctx, peer: SocketAddr, pending: Pending) {
     };
     let conn = pending.conn;
     let sent = match handoff::prepare(pending) {
-        Ok((tcp, handover)) => handoff::send(link, tcp, handover).map_err(|e| e.to_string()),
+        Ok((tcp, handover)) => handoff::send(link, tcp, handover),
         Err(e) => {
             let _ = link.send(&FrontRequest::Gone { conn }, None);
-            Err(e.to_string())
+            Err(e)
         }
     };
     match sent {
