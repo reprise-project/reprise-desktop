@@ -54,7 +54,7 @@ fn run<T>(
         *thread = here;
     }
     (renderer.ask(&AtomicBool::new(false), ask))
-        .inspect_err(|e| log::warn!("print: {what} failed: {e:?}"))
+        .inspect_err(|e| log::warn!("{what} failed: {e:?}"))
         .ok()
 }
 
