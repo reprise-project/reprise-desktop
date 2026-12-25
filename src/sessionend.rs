@@ -2463,7 +2463,7 @@ async fn poll(
     }
     // However the end stopped (Cancel, gone on, dropped), even with a query in flight when it did.
     if let Some(c) = asker.as_ref().and_then(|a| a.conn.as_ref())
-        && let Err(e) = portal_holders(c, &mut Told::Over, false).await
+        && let Err(e) = portal_holders(c, Told::Over, false).await
     {
         log::warn!("portal: {e}");
     }
@@ -2506,13 +2506,11 @@ struct PortalAsker<C> {
     conn: Option<zbus::Connection>,
     /// The end closes the programs.
     closing: bool,
-    /// The portal on this connection has no `Closing`.
-    no_closing: bool,
 }
 
 impl<C: AsyncFnMut() -> zbus::Result<zbus::Connection>> PortalAsker<C> {
     fn new(connect: C) -> PortalAsker<C> {
-        PortalAsker { connect, conn: None, closing: false, no_closing: false }
+        PortalAsker { connect, conn: None, closing: false }
     }
 
     async fn holders(&mut self) -> zbus::Result<Vec<Holder>> {
@@ -2520,14 +2518,8 @@ impl<C: AsyncFnMut() -> zbus::Result<zbus::Connection>> PortalAsker<C> {
             Some(c) => (c, false),
             None => ((self.connect)().await?, true),
         };
-        self.no_closing &= !start;
-        let mut told = match self.closing && !self.no_closing {
-            true => Told::Closing,
-            false => Told::Asking,
-        };
-        let holders = portal_holders(self.conn.insert(conn), &mut told, start).await;
-        self.no_closing |= self.closing && told == Told::Asking;
-        holders
+        let told = if self.closing { Told::Closing } else { Told::Asking };
+        portal_holders(self.conn.insert(conn), told, start).await
     }
 }
 
@@ -2547,11 +2539,11 @@ enum Told {
 /// frontend, whose programs then make their holds again; [`Told::Over`] starts neither.
 async fn portal_holders(
     conn: &zbus::Connection,
-    told: &mut Told,
+    told: Told,
     start: bool,
 ) -> zbus::Result<Vec<Holder>> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await?;
-    if *told != Told::Over {
+    if told != Told::Over {
         let name = zbus::names::WellKnownName::try_from(FRONTEND)?;
         let started = match reprisebus::on_bus(conn, FRONTEND).await {
             Some(true) => Ok(()),
@@ -2572,34 +2564,17 @@ async fn portal_holders(
     session_end_call(conn, told).await.map(portal_list)
 }
 
-/// The portal's `SessionEnd` answer to `told`. A portal without `Closing` is asked `Query(true)`
-/// instead, `told` becomes [`Told::Asking`], and its monitors stay at query-end.
+/// The portal's `SessionEnd` answer to `told`.
 async fn session_end_call(
     conn: &zbus::Connection,
-    told: &mut Told,
+    told: Told,
 ) -> zbus::Result<Vec<(String, String, u32)>> {
-    let query = async |ending: bool| {
-        let body = (ending,);
-        conn.call_method(Some(PORTAL), PORTAL_PATH, Some(SESSION_END), "Query", &body).await
-    };
-    let reply = match *told {
-        Told::Over => query(false).await,
-        Told::Asking => query(true).await,
-        Told::Closing => {
-            let closing = conn
-                .call_method(Some(PORTAL), PORTAL_PATH, Some(SESSION_END), "Closing", &())
-                .await;
-            match closing {
-                Err(zbus::Error::FDO(e)) if matches!(*e, zbus::fdo::Error::UnknownMethod(_)) => {
-                    log::debug!("session end: the portal has no Closing; asking Query instead");
-                    *told = Told::Asking;
-                    query(true).await
-                }
-                r => r,
-            }
-        }
-    };
-    reply.and_then(|m| m.body().deserialize())
+    let portal = zbus::Proxy::new(conn, PORTAL, PORTAL_PATH, SESSION_END).await?;
+    match told {
+        Told::Closing => portal.call("Closing", &()).await,
+        Told::Asking => portal.call("Query", &(true,)).await,
+        Told::Over => portal.call("Query", &(false,)).await,
+    }
 }
 
 /// logind's block inhibitors holding `blocked`.
@@ -5742,23 +5717,9 @@ mod tests {
         }
     }
 
-    /// A portal's `SessionEnd` without `Closing`.
-    struct QueryOnlyEnd(Calls);
-
-    #[zbus::interface(name = "org.reprise.SessionEnd")]
-    impl QueryOnlyEnd {
-        fn query(&self, ending: bool) -> Vec<(String, String, u32)> {
-            self.0.lock().unwrap().push(format!("Query({ending})"));
-            notepad_hold()
-        }
-    }
-
     /// A portal serving `end` on `bus`, owning the frontend's name too, so an ending query goes
     /// ahead.
-    async fn fake_portal(
-        bus: &reprisebus::testbus::Bus,
-        end: impl zbus::object_server::Interface,
-    ) -> zbus::Connection {
+    async fn fake_portal(bus: &reprisebus::testbus::Bus, end: ClosingEnd) -> zbus::Connection {
         zbus::connection::Builder::address(bus.1.as_str())
             .name(PORTAL)
             .name(FRONTEND)
@@ -5769,12 +5730,9 @@ mod tests {
     }
 
     #[test]
-    fn a_closing_poll_asks_the_portal_closing_and_one_without_it_query() {
-        let (new, old) = (
-            reprisebus::testbus::bus_with_no_services(),
-            reprisebus::testbus::bus_with_no_services(),
-        );
-        let (closing, query_only) = (Calls::default(), Calls::default());
+    fn a_closing_poll_asks_the_portal_closing() {
+        let bus = reprisebus::testbus::bus_with_no_services();
+        let calls = Calls::default();
         let held = vec![Holder {
             who: "reprise-notepad".into(),
             why: "Unsaved changes".into(),
@@ -5782,28 +5740,15 @@ mod tests {
             pid: Some(7),
         }];
         zbus::block_on(async {
-            let _portal = fake_portal(&new, ClosingEnd(closing.clone())).await;
-            let c = reprisebus::testbus::connect(&new.1).await;
+            let _portal = fake_portal(&bus, ClosingEnd(calls.clone())).await;
+            let c = reprisebus::testbus::connect(&bus.1).await;
             let mut asker = PortalAsker::new(async || Ok(c.clone()));
             assert_eq!(asker.holders().await.as_ref(), Ok(&held));
             asker.closing = true;
             assert_eq!(asker.holders().await.as_ref(), Ok(&held));
-            portal_holders(&c, &mut Told::Over, false).await.unwrap();
-
-            let _portal = fake_portal(&old, QueryOnlyEnd(query_only.clone())).await;
-            let c = reprisebus::testbus::connect(&old.1).await;
-            let mut asker = PortalAsker::new(async || Ok(c.clone()));
-            asker.closing = true;
-            assert_eq!(
-                asker.holders().await.as_ref(),
-                Ok(&held),
-                "a portal without Closing still lists its holds"
-            );
-            assert!(asker.no_closing, "and is not asked Closing again");
-            asker.holders().await.unwrap();
+            portal_holders(&c, Told::Over, false).await.unwrap();
         });
-        assert_eq!(*closing.lock().unwrap(), ["Query(true)", "Closing", "Query(false)"]);
-        assert_eq!(*query_only.lock().unwrap(), ["Query(true)", "Query(true)"]);
+        assert_eq!(*calls.lock().unwrap(), ["Query(true)", "Closing", "Query(false)"]);
     }
 
     #[test]
@@ -5871,7 +5816,7 @@ mod tests {
             let c = reprisebus::testbus::connect(&empty.1).await;
             let gone = PortalAsker::new(async || Ok(c.clone())).holders().await;
             assert!(gone.is_err(), "no portal");
-            let released = portal_holders(&c, &mut Told::Over, false).await;
+            let released = portal_holders(&c, Told::Over, false).await;
             assert_eq!(released, Ok(Vec::new()), "a release starts nothing");
             let f = reprisebus::testbus::connect(&failing.1).await;
             let mut asker = PortalAsker::new(async || Ok(f.clone()));
