@@ -73,9 +73,6 @@ struct BtApp {
     /// Confirm Device Removal, with the device's path.
     remove: Asks<String>,
     error: NoticeBox,
-    /// Fetched in an event at each new icon scale: error boxes are raised without a `Ctx`.
-    error_icon: Option<Canvas>,
-    icons_scale: i32,
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
     /// Received files by their balloon's tag, for its Open and Show in Folder.
@@ -93,11 +90,10 @@ struct BtApp {
     /// A device per SetAlias or SetTrusted not yet answered; its sheet waits on them.
     setting: Vec<String>,
     battery: battery::Warner,
-    /// Dialog renderer, loaded in `start`: `children` and the wake have no `Ctx` to measure with.
+    /// Dialog renderer, loaded in `start`: a worker's answer has no `Ctx` to measure with.
     text: Option<Rc<TextRenderer>>,
     /// The last event's [`Ctx::forms`], which dialogs are built and sized with.
     forms: Theme,
-    asked: (i32, i32),
     hidden: bool,
 }
 
@@ -119,8 +115,6 @@ impl BtApp {
             pair_queue: VecDeque::new(),
             remove: Asks::new(REMOVE),
             error: NoticeBox::default(),
-            error_icon: None,
-            icons_scale: 0,
             offer: None,
             offer_queue: VecDeque::new(),
             received: HashMap::new(),
@@ -134,7 +128,6 @@ impl BtApp {
             battery: battery::Warner::default(),
             text: None,
             forms: Theme::default(),
-            asked: devices::CLIENT,
             hidden,
         }
     }
@@ -318,7 +311,8 @@ impl BtApp {
             bz::Cmd::StartDiscovery(_) if self.wizard.is_some() => WIZARD,
             _ => repriseapp::MAIN,
         };
-        (self.error).show_over(over, &title, body, self.error_icon.clone());
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        self.error.show_over(over, &title, body, icon);
     }
 
     fn withdraw_orphans(&mut self) {
@@ -326,22 +320,12 @@ impl BtApp {
         self.error.withdraw(|w| (w == PROPS && !props) || (w == WIZARD && !wizard));
     }
 
-    /// Asked for by the bus messages that may show a box: login leaves the icon theme unread.
-    fn follow_error_icon(&mut self, ctx: &mut Ctx) {
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-        }
-    }
-
     /// Quits only on the tray's Exit.
-    fn wake(&mut self, ctx: &mut Ctx) -> Reply {
+    fn wake(&mut self) -> Reply {
         let mut latest = None;
         let mut any = false;
         while let Some(msg) = self.bz_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             any = true;
-            if !matches!(msg, bz::BzMsg::Snapshot(_) | bz::BzMsg::Obex(_)) {
-                self.follow_error_icon(ctx);
-            }
             match msg {
                 bz::BzMsg::Snapshot(s) => latest = Some(s),
                 bz::BzMsg::Failed { cmd, body } => self.failed(&cmd, body),
@@ -1044,16 +1028,12 @@ impl BtApp {
             let name = name.to_string_lossy();
             let text = reprisefs::program::run_failed_text(&name, &e);
             let title = reprisefs::program::ask_title();
-            self.error.show(&title, text, self.error_icon.clone());
+            let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+            self.error.show(&title, text, icon);
             return Reply::redraw_all();
         }
         repriseapp::spawn_opening(&received.open, handoff);
         Reply::none()
-    }
-
-    fn error_event(&mut self, win: WinId, ev: Event) -> Reply {
-        let (text, forms) = self.text_forms();
-        self.error.event(win, &ev, &text, &forms)
     }
 }
 
@@ -1066,14 +1046,12 @@ impl App for BtApp {
         "reprise.bluetooth".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        let forms = repriseapp::start_theme()
-            .with_form_text(repriseconf::current().accessibility.text_size);
-        forms.text.size(devices::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(devices::CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let u = self.forms.text;
+        let u = ctx.form_units();
         let mut out = Vec::new();
         if self.wizard.is_some() {
             out.push(Child::sheet(WIZARD, tr!("wizard-title"), u.size(wizard::CLIENT)));
@@ -1088,7 +1066,7 @@ impl App for BtApp {
         out.extend(self.run.child(ctx));
         out.extend(self.error.child(ctx));
         if let Some((_, b)) = &self.offer {
-            out.push(b.child(OFFER, &ctx.text, &self.forms));
+            out.push(b.child(OFFER, &ctx.text, &ctx.forms()));
         }
         out
     }
@@ -1110,35 +1088,29 @@ impl App for BtApp {
         self.text = Some(ctx.text.clone());
         self.forms = ctx.forms();
         if matches!(ev, Event::Wake) {
-            let reply = self.wake(ctx);
+            let reply = self.wake();
             self.withdraw_orphans();
             return reply;
         }
-        self.follow_error_icon(ctx);
         if let Event::Handoff(handoff) = &ev {
             return self.run_received(handoff);
         }
-        let mut reply = match win {
+        let reply = match win {
             WIZARD => self.wizard_event(ev, ctx),
             PROPS => self.props_event(ev, ctx),
             PAIR => self.pair_event(ev, ctx),
             w if self.remove.owns(w) => self.remove_event(w, ev),
             w if self.run.owns(w) => self.run_event(w, ev),
-            w if self.error.owns(w) => self.error_event(w, ev),
+            w if self.error.owns(w) => self.error.event(w, &ev, &ctx.text, &self.forms),
             OFFER => self.offer_event(ev),
             _ => self.main_event(ev, ctx),
         };
         self.withdraw_orphans();
-        let size = self.forms.text.size(devices::CLIENT);
-        reply.ask_size(&mut self.asked, size);
         reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.text = Some(ctx.text.clone());
-        let cs = &ctx.theme.colors;
         let forms = ctx.forms();
-        let px = forms.fonts.size_px;
         match win {
             WIZARD => {
                 if let Some(w) = &mut self.wizard {
@@ -1148,17 +1120,11 @@ impl App for BtApp {
                 }
             }
             PROPS => {
-                c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(p) = &self.props {
-                    propsheet::draw(c, &ctx.text, &forms.paint(), &p.sheet, true, px);
+                    oneshot::draw_sheet(c, &p.sheet, ctx);
                 }
             }
-            PAIR => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.pair {
-                    form::draw(c, &ctx.text, &forms.paint(), &d.form, true, px);
-                }
-            }
+            PAIR => repriseapp::draw_form_of(self, win, c, ctx),
             w if self.remove.owns(w) => self.remove.draw(c, &forms, &ctx.text),
             w if self.run.owns(w) => self.run.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
@@ -1200,7 +1166,6 @@ impl repriseapp::Extended for BtApp {
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let forms = ctx.forms();
-        let px = forms.fonts.size_px;
         match win {
             WIZARD => {
                 if let Some(w) = &mut self.wizard {
@@ -1210,14 +1175,10 @@ impl repriseapp::Extended for BtApp {
             }
             PROPS => {
                 if let Some(p) = &self.props {
-                    oneshot::access_sheet(&p.sheet, tree, &ctx.text, px);
+                    oneshot::access_sheet(&p.sheet, tree, &ctx.text, forms.fonts.size_px);
                 }
             }
-            PAIR => {
-                if let Some(d) = &self.pair {
-                    oneshot::access_form(&d.form, tree, &ctx.text, px);
-                }
-            }
+            PAIR => repriseapp::access_form_of(self, win, tree, ctx),
             w if self.remove.owns(w) => self.remove.access(tree, &ctx.text, &forms),
             w if self.run.owns(w) => self.run.access(tree, &ctx.text, &forms),
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
@@ -1571,35 +1532,6 @@ mod tests {
         a.toggle("/a/cans");
         a.connected("/a/cans".into(), Some("timed out".into()));
         assert_eq!(a.error.shown().and_then(|b| b.fields.icon.clone()), Some(error));
-    }
-
-    #[test]
-    fn a_login_s_snapshots_leave_the_icon_theme_unread_and_a_failure_s_box_wears_its_icon() {
-        use reprisekit::icontheme::{IconCache, IconTheme};
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let reads = Arc::new(AtomicUsize::new(0));
-        let mut ctx = test_ctx();
-        let read = reads.clone();
-        ctx.icons = IconCache::deferred(move || {
-            read.fetch_add(1, Ordering::Relaxed);
-            IconTheme::load("test", &[])
-        });
-        let mut a = app();
-        let (tx, rx) = std::sync::mpsc::channel();
-        a.bz_rx = Some(rx);
-        let snapshot = snap(true);
-        tx.send(bz::BzMsg::Snapshot(snapshot)).unwrap();
-        a.event(MAIN, Event::Wake, &mut ctx);
-        assert_eq!(reads.load(Ordering::Relaxed), 0);
-        tx.send(bz::BzMsg::Failed {
-            cmd: bz::Cmd::SetTrusted { device: "/a/cans".into(), on: true },
-            body: "no".into(),
-        })
-        .unwrap();
-        a.event(MAIN, Event::Wake, &mut ctx);
-        let icon = a.error.shown().map(|b| b.fields.icon.is_some());
-        assert_eq!(icon, Some(true));
     }
 
     fn ran(cmd: bz::Cmd) -> bz::BzMsg {
@@ -2025,32 +1957,6 @@ mod tests {
     }
 
     #[test]
-    fn dialogs_open_at_the_text_size() {
-        let mut a = app();
-        a.snapshot_in(snap(true));
-        let mut ctx = test_ctx().with_text_size(150);
-        a.event(MAIN, Event::Blink, &mut ctx);
-        a.open_wizard();
-        a.open_props("/a/cans");
-        let size = |a: &BtApp, id| a.children(&ctx).iter().find(|c| c.id == id).unwrap().size;
-        assert_eq!(size(&a, WIZARD), (768, 556));
-        assert_eq!(size(&a, PROPS), (558, 648));
-    }
-
-    #[test]
-    fn the_open_window_grows_with_the_text_size() {
-        let mut a = app();
-        let mut ctx = test_ctx();
-        a.event(MAIN, Event::Blink, &mut ctx);
-        assert_eq!(a.event(MAIN, Event::Blink, &mut ctx).size, None);
-        ctx.text_size = 150;
-        let u = ctx.forms().text;
-        let grown = a.event(MAIN, Event::Resized, &mut ctx);
-        assert_eq!(grown.size, Some(u.size(devices::CLIENT)));
-        assert_eq!(a.event(MAIN, Event::Blink, &mut ctx).size, None);
-    }
-
-    #[test]
     fn the_devices_list_scrolls_and_clips_with_a_short_page() {
         let mut a = app();
         let mut ctx = test_ctx();
@@ -2420,7 +2326,7 @@ mod tests {
         let list = vec![on_its_way("holiday.mp4", Some(100)), on_its_way("notes", None)];
         tx.send(bz::BzMsg::Receiving(list)).unwrap();
         tx.send(bz::BzMsg::Snapshot(snap(true))).unwrap();
-        a.wake(&mut test_ctx());
+        a.wake();
         let shown = sent.shown().unwrap();
         let rows: Vec<&str> = shown.nodes.iter().map(|n| n.label.as_str()).collect();
         assert_eq!(
@@ -2437,7 +2343,7 @@ mod tests {
         assert!(shown.tip.ends_with(tip), "{}", shown.tip);
         let stop = tray::TrayMsg::StopReceiving("/notes".into());
         clicks.send((reprisetray::Rows::clicked(&stop), None)).unwrap();
-        a.wake(&mut test_ctx());
+        a.wake();
         let sent = std::iter::from_fn(|| rx.try_recv().ok()).last();
         assert_eq!(sent, Some(bz::Cmd::StopReceiving("/notes".into())));
     }
@@ -2482,7 +2388,7 @@ mod tests {
         a.msgs = Some(rx);
         let mut wake = |row| {
             tx.send((reprisetray::Rows::clicked(&row), Some(handoff.clone()))).unwrap();
-            a.wake(&mut test_ctx()).activate
+            a.wake().activate
         };
         assert_eq!(wake(tray::TrayMsg::Add), Some((WIZARD, handoff.clone())));
         assert_eq!(wake(tray::TrayMsg::TogglePower), None);
