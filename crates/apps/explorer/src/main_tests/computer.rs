@@ -307,7 +307,8 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
 
     ex.tree.selected = Some([at.as_slice(), &[i]].concat());
     assert_eq!(ex.node_folder(), None, "the phone's node is no folder");
-    assert_eq!(ex.node_pin_dir(), None, "nor one to pin");
+    ex.note_node_subject();
+    assert_eq!(ex.subject_pin_dir(), None, "nor one to pin");
     assert!(
         matches!(ex.unmounted_at(&address), Some(crate::Unmounted::Device(d)) if d.name == "Pixel 7"),
         "opening it mounts the phone"
@@ -423,7 +424,8 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
     cd.push(computer_nodes(&ex).iter().position(|p| *p == sr0).expect("the CD's node"));
     ex.tree.selected = Some(cd);
     assert_eq!(ex.node_folder(), None, "the CD's node is no folder to copy or delete");
-    assert_eq!(ex.node_pin_dir(), None, "nor to pin");
+    ex.note_node_subject();
+    assert_eq!(ex.subject_pin_dir(), None, "nor to pin");
 
     ex.go(sr0, &mut ctx);
     assert_eq!(ex.place, Place::Computer, "the device is mounted, never listed");

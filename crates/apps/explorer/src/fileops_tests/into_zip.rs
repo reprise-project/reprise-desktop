@@ -542,7 +542,7 @@ fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothi
     assert_eq!(zip_holds(&zip).len(), 4, "the file and the folder went in");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(zip_holds(&zip), before, "the zip is back as it was");
@@ -564,7 +564,7 @@ fn a_paste_that_replaced_a_zips_file_leaves_undo_nothing_from_before_it_to_reach
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into())]);
     assert_eq!(ex.undo, None, "the replaced contents cannot come back");
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(earlier.is_dir(), "the entry from before the paste is gone");
 }
@@ -589,7 +589,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
     reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");
     let held = zip_holds(&zip);
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     match ex.dialog().expect("the refusal is reported") {
         Dialog::Message { text, .. } => {
@@ -611,7 +611,7 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(std::fs::read(&zip).expect("read"), reprisefs::zipwrite::EMPTY_ZIP);
@@ -665,7 +665,7 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
     );
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(zip_holds(&zip), before, "the entry is back");
@@ -690,7 +690,7 @@ fn a_zip_deletes_undo_outlives_a_permanent_delete_of_an_unrelated_file() {
     assert!(!log.exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete), "the zip's Delete is still on top");
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(zip_holds(&zip), before, "its kept copy put the entry back");
@@ -754,7 +754,7 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
     assert_eq!(ex.sv.selection.single(), ex.index_of(&renamed), "c.txt alone is selected");
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(zip_holds(&zip), before, "the name is back");

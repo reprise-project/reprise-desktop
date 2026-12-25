@@ -980,53 +980,52 @@ impl Explorer {
                 if let Some(r) = self.checksums_event(ev, ctx) {
                     return r;
                 }
-                if let form::Event::Pressed(CHANGE) = ev
-                    && let Some((path, sheet)) =
-                        (self.props.as_ref()).map(|p| (p.info.path.clone(), p.id))
-                {
-                    return self.change_default(&path, sheet, ctx);
-                }
-                if let form::Event::Pressed(filesheet::EJECT) = ev {
-                    let volume = self.sheet_volume().cloned();
-                    let closed = self.close_props(ctx);
-                    return match volume {
-                        Some(v) => closed.and(self.eject_volume(&v, ctx)),
-                        None => closed,
-                    };
-                }
-                if let form::Event::Pressed(RESTORE) = ev
-                    && let Some(item) = self.props.as_ref().and_then(|p| p.restore.clone())
-                {
-                    let closed = self.close_props(ctx);
-                    return closed.and(self.restore_items(vec![item], ctx));
-                }
-                if let form::Event::Pressed(filesheet::CHANGE_ICON) = ev {
-                    return self.change_icon(ctx);
-                }
-                if let form::Event::Pressed(filesheet::CHOOSE_PICTURE) = ev {
-                    return self.choose_picture(ctx);
-                }
-                if let form::Event::Pressed(filesheet::RESTORE_PICTURE) = ev {
-                    return self.picture_chosen(None, ctx);
-                }
-                if let form::Event::Pressed(filesheet::FIND_TARGET) = ev {
-                    return self.find_target(ctx);
-                }
-                if let form::Event::Pressed(ADVANCED) = ev {
-                    let subject = match self.props.as_ref() {
-                        Some(Props { set: Some(s), .. }) => {
-                            filesheet::Subject::Set { has_dir: s.has_dir }
+                match ev {
+                    form::Event::Pressed(CHANGE) => {
+                        let shown = self.props.as_ref().map(|p| (p.info.path.clone(), p.id));
+                        let Some((path, sheet)) = shown else {
+                            return Reply::none();
+                        };
+                        self.choose_program_for(&path, Some(sheet), ctx)
+                    }
+                    form::Event::Pressed(filesheet::EJECT) => {
+                        let volume = self.sheet_volume().cloned();
+                        let closed = self.close_props(ctx);
+                        match volume {
+                            Some(v) => closed.and(self.eject_volume(&v, ctx)),
+                            None => closed,
                         }
-                        p => filesheet::Subject::single(p.is_some_and(|p| p.info.is_dir)),
-                    };
-                    let robots = self.props.as_ref().and_then(|p| p.robots_shown());
-                    return self.advanced_attributes(subject, robots, ctx);
+                    }
+                    form::Event::Pressed(RESTORE) => {
+                        let Some(item) = self.props.as_ref().and_then(|p| p.restore.clone()) else {
+                            return Reply::none();
+                        };
+                        let closed = self.close_props(ctx);
+                        closed.and(self.restore_items(vec![item], ctx))
+                    }
+                    form::Event::Pressed(filesheet::CHANGE_ICON) => self.change_icon(ctx),
+                    form::Event::Pressed(filesheet::CHOOSE_PICTURE) => self.choose_picture(ctx),
+                    form::Event::Pressed(filesheet::RESTORE_PICTURE) => {
+                        self.picture_chosen(None, ctx)
+                    }
+                    form::Event::Pressed(filesheet::FIND_TARGET) => self.find_target(ctx),
+                    form::Event::Pressed(ADVANCED) => {
+                        let p = self.props.as_ref();
+                        let subject = match p.and_then(|p| p.set.as_ref()) {
+                            Some(s) => filesheet::Subject::Set { has_dir: s.has_dir },
+                            None => filesheet::Subject::single(p.is_some_and(|p| p.info.is_dir)),
+                        };
+                        let robots = p.and_then(|p| p.robots_shown());
+                        self.advanced_attributes(subject, robots, ctx)
+                    }
+                    _ => {
+                        if let Some(p) = self.props.as_mut() {
+                            let on = p.dirty();
+                            p.sheet.set_apply_enabled(on);
+                        }
+                        Reply::redraw()
+                    }
                 }
-                if let Some(p) = self.props.as_mut() {
-                    let on = p.dirty();
-                    p.sheet.set_apply_enabled(on);
-                }
-                Reply::redraw()
             }
         }
     }
@@ -1566,12 +1565,6 @@ impl Explorer {
         };
         let action = Action::reads(tr!("props-title"));
         reply.and(self.reread_sheet(target, &was, action, read, ctx))
-    }
-
-    /// The sheet's Change...: the Open With chooser with "always" checked and greyed, since this
-    /// one only writes the default.
-    fn change_default(&mut self, path: &Path, sheet: SheetId, ctx: &mut Ctx) -> Reply {
-        self.choose_program_for(path, Some(sheet), ctx)
     }
 
     /// Sheet `sheet`'s opens-with line names the program its Change... picked, and wears its

@@ -692,7 +692,7 @@ impl Explorer {
                     None => Reply::redraw(),
                 };
                 match done {
-                    Ok(()) => shown.and(ex.relabelled(ctx)),
+                    Ok(()) => shown.and(ex.rescan(ctx)),
                     Err(e) if e.kind == ErrorKind::Cancelled => shown,
                     Err(e) => {
                         log::info!("explorer: relabelling {}: {e}", picked.path);
@@ -766,16 +766,6 @@ impl Explorer {
         let mut v = p.volume.clone()?;
         v.label = (!label.is_empty()).then(|| label.to_string());
         Some(place::volume_item(&self.volumes, &v).name)
-    }
-
-    /// Computer's refresh scans the drives again; elsewhere only the scan runs.
-    fn relabelled(&mut self, ctx: &mut Ctx) -> Reply {
-        if self.place == Place::Computer {
-            return self.refresh(ctx);
-        }
-        self.mounts_seen.clear();
-        self.sync_drives(ctx);
-        Reply::redraw()
     }
 
     /// A box titled `title` over a failed UDisks2 call; nothing for a dismissed prompt.

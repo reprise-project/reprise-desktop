@@ -2240,17 +2240,7 @@ impl Explorer {
         let is_dir = only.is_some_and(|it| it.is_dir && !it.is_link);
         let name = only.map(|it| it.label().to_string()).unwrap_or_default();
         let kind = ConfirmKind::of(paths.len(), is_dir);
-        let selected = single.and_then(|i| self.sv.entries.get(i));
-        let own_icon = selected
-            .and_then(|e| {
-                e.icon32
-                    .as_ref()
-                    .or(e.icon.as_ref())
-                    .or(e.icon48.as_ref())
-                    .or(e.thumb_icon.as_ref())
-            })
-            .and_then(|worn| self.list_icons.name_of(worn))
-            .map(str::to_string);
+        let own_icon = single.and_then(|i| self.own_icon_name(i));
         let picked = in_bin.then(|| self.selected_bin_items());
         let read = paths.clone();
         let work = move |_: &Gate| {
@@ -2278,6 +2268,14 @@ impl Explorer {
             }
             ex.raise(Dialog::Confirm(c))
         })
+    }
+
+    /// The name of the theme icon that entry `i` wears, whatever its size.
+    fn own_icon_name(&self, i: usize) -> Option<String> {
+        let e = self.sv.entries.get(i)?;
+        let worn =
+            [&e.icon32, &e.icon, &e.icon48, &e.thumb_icon].into_iter().find_map(|w| w.as_ref())?;
+        self.list_icons.name_of(worn).map(str::to_string)
     }
 
     /// The Folders tree's Delete, or Shift+Delete (`erase`), on the folder `path` labelled
@@ -2328,16 +2326,7 @@ impl Explorer {
         let is_dir = only.is_some_and(|it| it.is_dir);
         let name = only.map(|it| it.label().to_string()).unwrap_or_default();
         let kind = ConfirmKind::of(roots.len(), is_dir);
-        let own_icon = (single.and_then(|i| self.sv.entries.get(i)))
-            .and_then(|e| {
-                e.icon32
-                    .as_ref()
-                    .or(e.icon.as_ref())
-                    .or(e.icon48.as_ref())
-                    .or(e.thumb_icon.as_ref())
-            })
-            .and_then(|worn| self.list_icons.name_of(worn))
-            .map(str::to_string);
+        let own_icon = single.and_then(|i| self.own_icon_name(i));
         let names: Vec<&str> =
             (own_icon.as_deref().into_iter()).chain(TRASH_ICON.iter().copied()).collect();
         let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
@@ -3021,17 +3010,7 @@ impl Explorer {
         let Some(app) = self.open_with_apps.get(i).and_then(|&a| self.app_index.get(a)) else {
             return Reply::none();
         };
-        if let Some(image) = reprisefs::appimage::of_entry(app) {
-            return self.open_in_image(image, vec![path], run_question(), ctx);
-        }
-        match reprisefs::apps::open_argv(app, &repriseconf::current().terminal, &path) {
-            Ok(argv) => {
-                let (scope, dir, name) =
-                    (Some(app.id.app_id()), app.path.clone(), app.name.clone());
-                Reply { redraw: true, ..self.start_app(vec![argv], scope, dir, &name) }
-            }
-            Err(refused) => self.exec_refused(&refused, ctx),
-        }
+        self.open_file_in(FileIn { app: app.clone(), file: path }, ctx)
     }
 
     /// Opens the text of each shortcut selected in Notepad; none is launched.
@@ -3345,21 +3324,8 @@ impl Explorer {
         Some(entry)
     }
 
-    /// Edit > Undo, the background menu's Undo and Ctrl+Z: Undo of the entry the Undo rows name,
-    /// or a box saying that another undo or a Rotate in another window still runs. While this window
-    /// rotates, it waits for that and takes it back. While this window's own edits of the history are
-    /// on their way, of the entry they leave on top once they land.
-    pub fn undo_last(&mut self, ctx: &mut Ctx) -> Reply {
-        self.reverse_last(false, ctx)
-    }
-
-    /// Edit > Redo, Organize's and the background menu's Redo and Ctrl+Y: [`Explorer::undo_last`]
-    /// off the Redo list. It runs as an undo does ([`Explorer::undo_with`]).
-    pub fn redo_last(&mut self, ctx: &mut Ctx) -> Reply {
-        self.reverse_last(true, ctx)
-    }
-
-    /// [`Explorer::undo_last`], or [`Explorer::redo_last`] when `redo`.
+    /// Undo, or Redo when `redo`. While this window rotates or its own edits of the history are on
+    /// their way, it waits for them and takes back what they leave on top.
     pub(crate) fn reverse_last(&mut self, redo: bool, ctx: &mut Ctx) -> Reply {
         if self.rotating() {
             self.after_rotate = Some(redo);
@@ -3429,22 +3395,9 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// Undo of `entry`, only while it is the top one of the session's history and no undo in any
-    /// window runs. With `erase` what the Recycle Bin refuses is removed for good; without it such
-    /// an item stops the undo and asks first. The entry leaves the history and its steps run on a
-    /// removal job with the progress dialog ([`crate::removing::PendingRemoval::undo`]); the
-    /// Recycle Bins are found on that thread first, as for a delete.
-    pub(crate) fn undo_with(
-        &mut self,
-        entry: reprisefs::undo::EntryId,
-        erase: bool,
-        ctx: &mut Ctx,
-    ) -> Reply {
-        self.reverse_entry(entry, erase, false, ctx)
-    }
-
-    /// [`Explorer::undo_with`], off the Redo list when `redo`.
-    fn reverse_entry(
+    /// Only while `entry` is on top of its list and no undo runs. What the Recycle Bin refuses is
+    /// removed for good with `erase`; without it such an item stops the undo and asks.
+    pub(crate) fn reverse_entry(
         &mut self,
         entry: reprisefs::undo::EntryId,
         erase: bool,
@@ -3607,19 +3560,12 @@ pub(crate) type ReadingSides = (Asking, repriseapp::listjob::Job<Option<[ReadSid
 
 /// A replace prompt waiting on its sides: the batch and its asker.
 pub(crate) struct Asking {
-    pending: Pending,
-    asker: Asker,
+    pub(crate) pending: Pending,
+    pub(crate) asker: Asker,
     /// The item or the file in it that the prompt is about.
     at: replace::FileAt,
     /// What has the focus once the prompt is up, in place of Yes.
     pub(crate) focus: Option<&'static str>,
-}
-
-impl Asking {
-    /// The paste or restore the prompt asks for and its asker.
-    pub(crate) fn into_paste(self) -> (Pending, Asker) {
-        (self.pending, self.asker)
-    }
 }
 
 /// One file of the replace prompt, read off the loop: its size and date lines and whether it is a folder.
