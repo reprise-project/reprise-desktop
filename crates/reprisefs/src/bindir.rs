@@ -14,8 +14,6 @@ use std::path::{Component, Path, PathBuf};
 /// The most of a `.trashinfo` read: a record is a path and a date.
 const INFO_MAX: u64 = 64 * 1024;
 
-const EXFAT_SUPER_MAGIC: libc::__fsword_t = 0x2011_BAB0;
-
 /// The most of a `directorysizes` read: a line per trashed folder.
 const SIZES_MAX: u64 = 1024 * 1024;
 
@@ -657,8 +655,7 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
 pub(crate) fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
     use std::io::Write;
     record.write_all(body.as_bytes())?;
-    let fat = |fs: u64| [libc::MSDOS_SUPER_MAGIC, EXFAT_SUPER_MAGIC].contains(&(fs as _));
-    if crate::ops::at::fs_type(&record).is_some_and(|fs| !fat(fs)) {
+    if crate::ops::at::fs_type(&record).is_some_and(|fs| !crate::ops::unfit::FATS.contains(&fs)) {
         #[cfg(test)]
         RECORDS_HANDED.set(RECORDS_HANDED.get() + 1);
         // SAFETY: `record` is open; the call takes no memory. A file system without it writes the

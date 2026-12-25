@@ -10,7 +10,7 @@ use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
 use reprisefs::names::{self, Ending, Verdict, ending, failed_text, verdict};
 use reprisefs::ops::unfit::Picky;
-use reprisefs::undo::{FileId, Undoable, file_id};
+use reprisefs::undo::{ItemId, Undoable, item_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::formscroll::FormScroll;
@@ -49,13 +49,13 @@ pub struct Typed {
 }
 
 impl Explorer {
-    /// `from` was renamed to `to`, the item there now having `id` ([`reprisefs::undo::file_id`]):
+    /// `from` was renamed to `to`, the item there now having `id` ([`reprisefs::undo::item_id`]):
     /// recorded for Undo and followed ([`Explorer::follow_rename`]). Some when the view moved.
     pub(crate) fn after_rename(
         &mut self,
         from: &Path,
         to: &Path,
-        id: Option<FileId>,
+        id: Option<ItemId>,
         ctx: &mut Ctx,
     ) -> Option<Reply> {
         let renamed = Undoable::Rename { from: from.to_path_buf(), to: to.to_path_buf(), id };
@@ -1163,7 +1163,7 @@ impl Explorer {
 fn undoables(steps: Vec<(PathBuf, PathBuf)>) -> Vec<Undoable> {
     (steps.into_iter())
         .map(|(from, to)| {
-            let id = file_id(&to);
+            let id = item_id(&to);
             Undoable::Rename { from, to, id }
         })
         .collect()

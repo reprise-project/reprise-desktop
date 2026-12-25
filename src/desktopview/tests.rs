@@ -3303,7 +3303,7 @@ fn the_desktop_menu_opened_while_a_rename_lands_offers_undo() {
 
 #[test]
 fn the_undo_rows_click_takes_only_the_entry_it_named() {
-    use reprisefs::undo::{Undoable, file_id};
+    use reprisefs::undo::{Undoable, item_id};
     let (mut h, desk) = desktop_in("desktop-undo-named", &[]);
     crate::fsjobs::setup(&mut h.state);
     h.state.desktop_command(DesktopCommand::NewFolder, None);
@@ -3313,7 +3313,7 @@ fn the_undo_rows_click_takes_only_the_entry_it_named() {
     std::fs::write(&later, "1").unwrap();
     let undos = &h.state.desktop.as_ref().unwrap().undos;
     let (named, _) = undos.head().expect("Undo New");
-    undos.push(Undoable::New(later.clone(), file_id(&later)));
+    undos.push(Undoable::New(later.clone(), item_id(&later)));
     let undone = |s: &crate::compositor::State| !s.desktop.as_ref().unwrap().undoing;
 
     h.state.desktop_command(DesktopCommand::Undo(named), None);

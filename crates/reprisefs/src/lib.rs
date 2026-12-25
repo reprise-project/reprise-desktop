@@ -384,6 +384,16 @@ pub(crate) mod testfs {
         }
     }
 
+    /// The file at `path` as FAT shows it once the kernel read it in again: with another inode
+    /// number, and its size, mode and modification time as they were.
+    pub fn renumber(path: &std::path::Path) {
+        let (was, twin) = (std::fs::metadata(path).unwrap(), path.with_extension("twin"));
+        std::fs::copy(path, &twin).unwrap();
+        let file = std::fs::File::options().write(true).open(&twin).unwrap();
+        file.set_modified(was.modified().unwrap()).unwrap();
+        std::fs::rename(&twin, path).unwrap();
+    }
+
     /// Folders where each entry a walk reads ([`crawl`]) takes a set time, as on a mount where
     /// every `lstat` is a round trip, and is logged with its job's step count.
     pub mod slow {

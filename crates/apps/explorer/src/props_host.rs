@@ -1417,7 +1417,7 @@ impl Explorer {
                 return (Some(Err(reprisefs::names::failed_text(&old, &e))), Vec::new());
             }
             let renamed = to.clone().map(|to| {
-                let id = reprisefs::undo::file_id(&to);
+                let id = reprisefs::undo::item_id(&to);
                 let from = from.clone();
                 Undoable::Rename { from, to, id }
             });

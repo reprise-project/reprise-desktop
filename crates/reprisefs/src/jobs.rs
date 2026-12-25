@@ -67,7 +67,7 @@ pub enum PutEvent {
         sub: String,
         id: crate::undo::FileId,
     },
-    /// `id` is the landed item's [`crate::undo::file_id`], and `copied` a copy's
+    /// `id` is the landed item's [`crate::undo::item_id`], and `copied` a copy's
     /// [`crate::undo::landed`], or a move's whose source stayed whole ([`ops::Stayed::Whole`]). `left`
     /// is what a copy left out or a move left where it was. `landed` is its path under the put's
     /// folder, its name alone but for a [`PutItem::sub`]. `over` is what a landing that `replaced` an
@@ -76,7 +76,7 @@ pub enum PutEvent {
     Landed {
         index: usize,
         landed: OsString,
-        id: Option<crate::undo::FileId>,
+        id: Option<crate::undo::ItemId>,
         copied: Option<crate::undo::Landed>,
         replaced: bool,
         overtaken: bool,
@@ -458,7 +458,7 @@ impl PutJob {
                         crate::testfs::dead::at("landed", &at);
                         let landed = PutEvent::Landed {
                             index,
-                            id: crate::undo::file_id(&at),
+                            id: crate::undo::item_id(&at),
                             copied: (it.op != DropOp::Move || left.stayed == ops::Stayed::Whole)
                                 .then(|| progress::metered(&m, || crate::undo::landed(&at)))
                                 .flatten(),

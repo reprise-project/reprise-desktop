@@ -4211,6 +4211,26 @@ mod tests {
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
     }
 
+    #[test]
+    fn undoing_a_restore_merge_on_fat_knows_its_files_by_another_inode_number() {
+        let (_t, bins, drive) = drives();
+        let (dir, put, mut back) = restore_merge(&bins, &drive, &[("a.txt", "a")], &[], &[]);
+        for u in &mut back.merged {
+            if let crate::undo::Undoable::Merged {
+                step: crate::undo::MergeStep::Came { landed: Some(l), .. },
+                ..
+            } = u
+            {
+                l.id.1 ^= 1 << 40;
+            }
+        }
+        crate::ops::FS_TYPE.set(Some(0x4d44));
+        let (error, reversed) = undo_merge(back, &bins);
+        crate::ops::FS_TYPE.set(None);
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
+        assert_eq!((names(&dir), names(&put.files)), (vec![], vec!["a.txt".into()]));
+    }
+
     /// Once the merge sent `D/r.txt` to the bin, `D` is moved aside and a link off the drive takes
     /// its name.
     #[test]
@@ -5646,6 +5666,34 @@ mod tests {
         assert_eq!(left, LeftOut::whole(Why::Changed));
         assert_eq!(std::fs::read_to_string(&from).unwrap(), "draft, saved again");
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "draft");
+    }
+
+    #[test]
+    fn a_move_off_fat_takes_an_original_the_kernel_read_in_again_meanwhile() {
+        for (fs, goes) in [(0x4d44, true), (0xef53, false)] {
+            for name in ["a.txt", "dir"] {
+                let t = tempfile::tempdir().unwrap();
+                let (from, dir) = (t.path().join(name), t.path().join("dir"));
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("in.txt"), "in").unwrap();
+                std::fs::write(t.path().join("a.txt"), "a").unwrap();
+                let was = t.path().join("was");
+                crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+                    crate::testfs::renumber(&dir.with_file_name("a.txt"));
+                    crate::testfs::renumber(&dir.join("in.txt"));
+                    std::fs::rename(&dir, &was).unwrap();
+                    std::fs::create_dir(&dir).unwrap();
+                    std::fs::rename(was.join("in.txt"), dir.join("in.txt")).unwrap();
+                })));
+                crate::ops::FS_TYPE.set(Some(fs));
+                let to = t.path().join("to");
+                let left =
+                    copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave);
+                crate::ops::FS_TYPE.set(None);
+                assert_eq!(left.unwrap().is_empty(), goes, "{name} {fs:x}");
+                assert_eq!(!from.exists(), goes, "{name} {fs:x}");
+            }
+        }
     }
 
     #[test]

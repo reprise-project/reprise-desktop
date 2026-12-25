@@ -4,7 +4,7 @@ use std::ffi::{CStr, CString, OsStr};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(test)]
 thread_local! {
@@ -204,10 +204,14 @@ pub(crate) fn read_link_at(dir: BorrowedFd, name: &CStr) -> io::Result<CString> 
     Ok(CString::new(buf)?)
 }
 
+/// The path that leads to what `fd` has open.
+pub(crate) fn proc_path(fd: BorrowedFd) -> PathBuf {
+    format!("/proc/self/fd/{}", fd.as_raw_fd()).into()
+}
+
 /// An `O_PATH` descriptor on the entry open as `fd`: it keeps the inode and asks the drive nothing.
 pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
-    let path = c_path(Path::new(&format!("/proc/self/fd/{}", fd.as_raw_fd())))?;
-    open_at(cwd(), &path, libc::O_PATH)
+    open_at(cwd(), &c_path(&proc_path(fd))?, libc::O_PATH)
 }
 
 /// The `statfs` type of the file system `file` is on.

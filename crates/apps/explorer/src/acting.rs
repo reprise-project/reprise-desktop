@@ -363,7 +363,7 @@ mod tests {
             changing.send(gate.change(&at)).expect("the test waits");
             wait.recv().expect("the test lets it go");
             std::fs::rename(&was, &new).expect("rename");
-            let id = reprisefs::undo::file_id(&new);
+            let id = reprisefs::undo::item_id(&new);
             let (from, to) = (was, new);
             ((), vec![vec![Undoable::Rename { from, to, id }]])
         };

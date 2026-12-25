@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use reprisefs::dropdata::Mark;
 use reprisefs::names::Ending;
-use reprisefs::undo::{EntryId, Hold, NoBin, SharedUndo, Undoable, file_id};
+use reprisefs::undo::{EntryId, Hold, NoBin, SharedUndo, Undoable, item_id};
 use reprisekit::selection::Mods;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
@@ -582,7 +582,7 @@ impl State {
                 h.push(Undoable::Rename {
                     from: entry.path.clone(),
                     to: to.clone(),
-                    id: file_id(to),
+                    id: item_id(to),
                 });
             }
             Box::new(move |state: &mut State| {

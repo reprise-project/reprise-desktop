@@ -854,7 +854,7 @@ mod tests {
             batch.push(Undoable::Binned { old, at: at.clone() });
             batch.push(Undoable::Move {
                 from: p("src").join(n),
-                id: crate::undo::file_id(&at),
+                id: crate::undo::item_id(&at),
                 to: at,
                 listed: false,
                 left: None,

@@ -454,7 +454,7 @@ pub(crate) fn new_undoably(
 ) -> (std::io::Result<PathBuf>, Entries) {
     let made = make();
     let entry = (made.as_ref().ok())
-        .map(|path| vec![Undoable::New(path.clone(), reprisefs::undo::file_id(path))]);
+        .map(|path| vec![Undoable::New(path.clone(), reprisefs::undo::item_id(path))]);
     (made, entry.into_iter().collect())
 }
 

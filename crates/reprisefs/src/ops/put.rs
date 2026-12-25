@@ -60,7 +60,7 @@ impl Over {
             (src, moving),
             to.to_path_buf(),
             false,
-            crate::undo::file_id(at),
+            crate::undo::item_id(at),
             copied.flatten(),
             left.stayed,
             None,
@@ -2301,7 +2301,7 @@ pub(super) fn replace_file(
 /// part new.
 fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
     let now = Ident::of(&std::fs::symlink_metadata(src)?);
-    match read.is_some_and(|read| read.matches(&now)) {
+    match read.is_some_and(|read| read.still(&now, src)) {
         true => Ok(()),
         false => Err(of_entry(io::ErrorKind::Other, reprisekit::tr!("copy-entry-changed"))),
     }
@@ -2313,7 +2313,7 @@ fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
 pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
     if let Some(read) = read {
         match std::fs::symlink_metadata(src) {
-            Ok(now) if !read.matches(&Ident::of(&now)) => {
+            Ok(now) if !read.still(&Ident::of(&now), src) => {
                 log::warn!("reprisefs: moved {}, but it changed since and stays", src.display());
                 return LeftOut::whole(Why::Changed);
             }

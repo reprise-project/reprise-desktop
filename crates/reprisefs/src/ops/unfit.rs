@@ -13,11 +13,17 @@ const SERVED: [u64; 2] = [
     0xfe53_4d42, // SMB2
 ];
 
-/// `statfs` types that refuse every name [`unfit`] finds fault with.
-const STRICT: [u64; 2] = [
+/// `statfs` types of FAT and exFAT, which refuse every name [`unfit`] finds fault with.
+pub(crate) const FATS: [u64; 2] = [
     0x4d44,      // FAT
     0x2011_bab0, // exFAT
 ];
+
+/// Whether the drive that has the item `path` gives it another inode number each time the kernel
+/// reads it in again, as FAT and exFAT do.
+pub(crate) fn renumbers(path: &Path) -> bool {
+    path.parent().and_then(super::put::fs_type).is_some_and(|t| FATS.contains(&t))
+}
 
 /// How a drive that ignores case in names takes the characters [`unfit`] finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +36,7 @@ pub enum Picky {
 /// None when `dir` is on none of FAT, exFAT, NTFS (also through FUSE) and SMB. Asks the drive.
 pub fn picky(dir: &Path) -> Option<Picky> {
     let t = super::put::fs_type(dir)?;
-    if STRICT.contains(&t) {
+    if FATS.contains(&t) {
         return Some(Picky::Strict);
     }
     let lenient = SERVED.contains(&t)
