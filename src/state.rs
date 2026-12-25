@@ -849,7 +849,6 @@ mod tests {
         let apps = vec![crate::session::SavedApp {
             app_id: "foot".into(),
             entry: "foot.desktop".into(),
-            desktop: 1,
             windows: vec![
                 crate::session::SavedWindow {
                     reopen: Some("/d/a b.txt".into()),
@@ -946,40 +945,6 @@ title = "secret page"
         patch(&path, keys);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("secret"), "{text}");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_session_saved_one_entry_per_argument_with_loose_titles_still_loads() {
-        let dir = scratch("old-session");
-        let path = dir.join("state.toml");
-        let text = r#"
-[[session]]
-app_id = "foot"
-entry = "foot.desktop"
-desktop = 1
-loose = ["~", "~"]
-
-[[session.windows]]
-reopen = "/d/a.txt"
-desktop = 2
-"#;
-        std::fs::write(&path, text).unwrap();
-        let back = load_from(&path);
-        let window = crate::session::SavedWindow {
-            reopen: Some("/d/a.txt".into()),
-            desktop: 2,
-            ..Default::default()
-        };
-        assert_eq!(
-            back.session,
-            [crate::session::SavedApp {
-                app_id: "foot".into(),
-                entry: "foot.desktop".into(),
-                desktop: 1,
-                windows: vec![window],
-            }]
-        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -636,7 +636,6 @@ fn restore_starts_a_program_at_most_32_times() {
     let foot = SavedApp {
         app_id: "foot".into(),
         entry: "foot.desktop".into(),
-        desktop: 0,
         windows: windows.chain([super::SavedWindow::default()]).collect(),
     };
     crate::spawn::record();
