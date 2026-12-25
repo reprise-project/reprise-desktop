@@ -275,13 +275,10 @@ struct Input {
     app: String,
     preselect: Option<usize>,
     /// Whether Remember starts ticked, where it is offered.
-    #[serde(default)]
     remember: Option<bool>,
     /// The Delay box's first value, for a screenshot that offers one.
-    #[serde(default)]
     delay: Option<u8>,
     /// Whether "Include the window frame" starts ticked, for a screenshot that offers it.
-    #[serde(default)]
     frame: Option<bool>,
     rows: Vec<Row>,
 }

@@ -149,7 +149,7 @@ pub struct Remembered {
     pub picked: bool,
     /// The size an X11 program gave as the user's (USSize) when it opened, in X pixels: the next
     /// window asking another one keeps its own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub asked: Option<(i32, i32)>,
 }
 

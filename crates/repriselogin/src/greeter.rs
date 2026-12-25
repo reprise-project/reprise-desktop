@@ -63,23 +63,19 @@ pub struct Greeting {
     pub last_user: Option<String>,
     /// The account that used the console last, running or not, for Switch User's tiles; unlike
     /// `last_user` it is never typed in or opened.
-    #[serde(default)]
     pub recent_user: Option<String>,
     pub keyboard: Keyboard,
     pub notice: Option<Notice>,
     /// `MACHINE_CONFIG`'s `[[outputs]]`, else the console's last session's.
     #[serde(default)]
     pub outputs: Vec<LoginOutput>,
-    #[serde(default)]
     pub background: Option<Background>,
     /// `[login] animation`.
     #[serde(default = "on")]
     pub animation: bool,
     /// `[login] color_scheme`; the greeter wears it when its interface has a scheme by that name.
-    #[serde(default)]
     pub color_scheme: Option<String>,
     /// The login screen's own switch, which outranks `color_scheme`; unset follows `color_scheme`.
-    #[serde(default)]
     pub high_contrast: Option<bool>,
 }
 

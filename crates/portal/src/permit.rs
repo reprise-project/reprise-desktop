@@ -453,7 +453,6 @@ pub struct Input {
     #[serde(default)]
     pub items: Vec<String>,
     /// A picture file shown on a monitor under the listed lines.
-    #[serde(default)]
     pub preview: Option<String>,
 }
 

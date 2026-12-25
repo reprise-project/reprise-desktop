@@ -102,15 +102,12 @@ pub struct Input {
     /// do rather than for a permission, so Allow is its default button.
     #[serde(default)]
     pub more: Vec<String>,
-    #[serde(default)]
     pub person: Option<Person>,
-    #[serde(default)]
     pub launcher: Option<Launcher>,
     /// The grant and each of `more` open a window: the activation token goes into the answer.
     #[serde(default)]
     pub opens: bool,
     /// The program that handed over the file the box is about.
-    #[serde(default)]
     pub asked_by: Option<Asker>,
 }
 
@@ -143,13 +140,10 @@ pub struct Output {
     #[serde(default)]
     pub denied: bool,
     /// Which of [`Input::more`]'s buttons was pressed instead of Allow or Deny.
-    #[serde(default)]
     pub more: Option<usize>,
     /// The launcher's name as the edit field held it on Allow.
-    #[serde(default)]
     pub name: Option<String>,
     /// The activation token of the button pressed, for [`Input::opens`].
-    #[serde(default)]
     pub token: Option<String>,
 }
 
