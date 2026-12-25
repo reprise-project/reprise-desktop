@@ -1,0 +1,8 @@
+Blue PageBack upright dbabc10edab2a802 6b0145e08596fcfd
+Blue PageBack flat 0df0286d2deea999 cdb3355c854f0369
+Blue PageForward upright 59efeb58cef993e2 8af864521c40d6ed
+Blue PageForward flat 8cc900750cc2cf89 af1a218501286679
+Glass PageBack upright ea01ed1b68b79e66 d6be86235b93c987
+Glass PageBack flat 0326734f21c72186 01c19b08e894009b
+Glass PageForward upright bf180cc1709c9256 23e6b0bda9279107
+Glass PageForward flat 4c7061c46e93cfc6 507ae64c7a624fdb

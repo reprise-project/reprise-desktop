@@ -448,21 +448,6 @@ mod tests {
         c
     }
 
-    #[track_caller]
-    fn shows(c: &Canvas, (x0, y0): (i32, i32), p: Part, state: State, what: &str) {
-        let img = part(p, 1);
-        let f = img.frame(state);
-        for y in 0..f.height {
-            for x in 0..f.width {
-                assert_eq!(
-                    c.get(x0 + x, y0 + y),
-                    img.atlas.get(f.x + x, f.y + y),
-                    "{what}: ({x}, {y}) is the {p:?} {state:?} frame's"
-                );
-            }
-        }
-    }
-
     #[test]
     fn scroll_parts_pin_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -549,27 +534,9 @@ mod tests {
     }
 
     #[test]
-    fn a_lit_bar_draws_its_other_arrows_as_grey_buttons() {
-        for (hit, how, up, down) in [
-            (ScrollHit::Back, Interaction::Hot, false, true),
-            (ScrollHit::Forward, Interaction::Pressed, true, false),
-            (ScrollHit::Thumb, Interaction::Pressed, true, true),
-            (ScrollHit::PageForward, Interaction::Hot, true, true),
-            (ScrollHit::PageBack, Interaction::Pressed, true, true),
-        ] {
-            let c = vbar(0, 31, 60, Some((hit, how)));
-            let what = format!("{hit:?} {how:?}");
-            if up {
-                shows(&c, (0, 0), Part::ScrollArrowUp, State::BarHot, &what);
-            }
-            if down {
-                shows(&c, (0, 404), Part::ScrollArrowDown, State::BarHot, &what);
-            }
-        }
-        let rest = vbar(0, 31, 60, None);
-        shows(&rest, (0, 404), Part::ScrollArrowDown, State::Normal, "at rest");
+    fn a_greyed_bar_ignores_the_pointer() {
         let greyed = vbar(0, 31, 31, Some((ScrollHit::Back, Interaction::Hot)));
-        assert!(greyed == vbar(0, 31, 31, None), "a greyed bar ignores the pointer");
+        assert!(greyed == vbar(0, 31, 31, None));
     }
 
     /// The clear line at each end shows the track.

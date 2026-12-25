@@ -1066,8 +1066,11 @@ mod tests {
                             "{at}: the label draws past the gap"
                         );
                     }
-                    if pct == 200 {
-                        hashes.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
+                    match pct {
+                        // A band taller than its chevron, which grows by whole steps.
+                        150 => hashes.push((format!("{i:?} 150% {s}"), crate::pins::fnv(&c))),
+                        200 => hashes.push((format!("{i:?} {s}"), crate::pins::fnv(&c))),
+                        _ => {}
                     }
                 }
             }
