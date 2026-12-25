@@ -349,8 +349,8 @@ pub struct Unread {
     pub seat: String,
 }
 
-/// What the backend reads fresh for each `Hello`, start, `Started`, power request and forwarded
-/// hand-over.
+/// What the backend reads from logind, NSS and the console; main's `reads_world` says when it is
+/// read again.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
     /// The login accounts, as `repriselogin::users::Source::listed` picks them; the greeting

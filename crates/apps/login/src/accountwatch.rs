@@ -1,4 +1,5 @@
-//! Wakes the daemon when an account file is written, so group look-ups see the change.
+//! Wakes the daemon when an account file is written, so group look-ups and the login screen's
+//! list see the change.
 
 use std::ffi::OsStr;
 use std::io;
