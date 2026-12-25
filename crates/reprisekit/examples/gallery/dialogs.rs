@@ -328,11 +328,7 @@ pub fn render_form_scroll() -> Canvas {
         };
         Form::new(vec![
             Item::label("note", Rect::new(11, 11, 184, 13), "Choose onl&y one of these."),
-            Item::new(
-                "group",
-                Rect::new(9, 32, 186, 160),
-                Control::Group { title: "Sources".into(), enabled: false },
-            ),
+            Item::group("group", Rect::new(9, 32, 186, 160), "Sources").enabled(false),
             Item::new("check", Rect::new(9, 200, 180, 13), check),
             button("ok", 56, "OK"),
             button("cancel", 136, "Cancel"),

@@ -879,18 +879,10 @@ fn a_dialog_draws_no_composed_text_in_the_next_field() {
 fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
     use crate::dialog::{FormDialog, Kind, Placement, Style};
     use crate::dialogview::DialogKey;
-    use reprisekit::controls::form::{Control, Form, Item};
+    use reprisekit::controls::form::{Form, Item};
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
-    let form = Form::new(vec![Item::new(
-        "field",
-        Rect::new(0, 0, 100, 20),
-        Control::Edit {
-            edit: crate::textedit::TextEdit::new(String::new(), false),
-            first: std::cell::Cell::new(0),
-            enabled: true,
-        },
-    )]);
+    let form = Form::new(vec![Item::edit("field", Rect::new(0, 0, 100, 20), "", true)]);
     let form = FormDialog::from_client((120, 40), form, Kind::EndSession);
     h.state.open_dialog(Dialog::new("Paste", Style::Form(Box::new(form)), Placement::Center));
     h.state.clip_copy("own");

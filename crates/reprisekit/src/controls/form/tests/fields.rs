@@ -52,15 +52,7 @@ fn a_form_that_heard_no_paste_key_takes_no_paste() {
 fn a_paste_whose_field_left_the_form_is_dropped() {
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
-    f.items[1] = Item::new(
-        "other",
-        Rect::new(80, 10, 100, 20),
-        Control::Edit {
-            edit: TextEdit::new(String::new(), false),
-            first: Cell::new(0),
-            enabled: true,
-        },
-    );
+    f.items[1] = Item::edit("other", Rect::new(80, 10, 100, 20), "", true);
     assert_eq!(f.paste("x".into()), Event::None);
     assert_eq!(f.edit_text("other"), "");
 }
@@ -71,14 +63,7 @@ fn a_paste_asked_before_a_rebuild_lands_in_the_rebuilt_field() {
     old.key(Key::Edit(EditKey::Paste));
     old.key(Key::Tab { back: false });
     let mut items = edit_form().items;
-    items.insert(
-        0,
-        Item::new(
-            "hint",
-            Rect::new(10, 0, 60, 13),
-            Control::Label { text: "Hint".into(), enabled: true, align: Align::Left },
-        ),
-    );
+    items.insert(0, Item::label("hint", Rect::new(10, 0, 60, 13), "Hint"));
     let mut f = Form::new(items);
     f.carry(&old);
     assert_eq!(f.paste("late".into()), Event::Changed("find"));

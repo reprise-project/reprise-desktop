@@ -43,20 +43,10 @@ fn check(id: &'static str, r: Rect, label: &str) -> Item {
 
 /// Controls that end before the bar in a client the form's width.
 fn form() -> Form {
-    let button = |id, r, label: &str| {
-        Item::new(
-            id,
-            r,
-            Control::Button { label: label.into(), enabled: true, default: id == "cancel" },
-        )
-    };
+    let button = |id, r, label: &str| Item::button(id, r, label, true, id == "cancel");
     Form::new(vec![
         Item::label("note", Rect::new(9, 9, 170, 13), "Pick one of these."),
-        Item::new(
-            "group",
-            Rect::new(9, 30, 170, 140),
-            Control::Group { title: "Rows".into(), enabled: true },
-        ),
+        Item::group("group", Rect::new(9, 30, 170, 140), "Rows"),
         check("first", Rect::new(20, 48, 150, 13), "&First"),
         check("check", CHECK, "&Keep it"),
         button("ok", OK, "OK"),

@@ -6,16 +6,7 @@ const RETURN: u32 = 0xff0d;
 
 fn prompt() -> Form {
     let mut f = Form::new(vec![
-        Item::new(
-            "remember",
-            Rect::new(10, 10, 13, 13),
-            Control::Check {
-                label: "&Remember this choice".into(),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
-        ),
+        Item::check("remember", 10, 10, "&Remember this choice"),
         Item::button("allow", Rect::new(10, 40, 75, 23), "&Allow", true, false),
         Item::button("deny", Rect::new(90, 40, 75, 23), "&Deny", true, true),
     ]);

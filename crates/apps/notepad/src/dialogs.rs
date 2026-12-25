@@ -42,15 +42,7 @@ const GOTO_OK_X: i32 = GOTO_CANCEL_X - widgets::BUTTON_GAP - widgets::BUTTON_W;
 
 pub(crate) fn goto_form(value: &str) -> Form {
     Form::new(vec![
-        Item::new(
-            "linelabel",
-            Rect::new(8, 12, 72, 20),
-            Control::Label {
-                text: tr!("go-to-line-number"),
-                enabled: true,
-                align: reprisekit::text::Align::Left,
-            },
-        ),
+        Item::label("linelabel", Rect::new(8, 12, 72, 20), &tr!("go-to-line-number")),
         Item::new(
             GOTO_LINE,
             Rect::new(80, 12, 86, 20),
@@ -60,16 +52,8 @@ pub(crate) fn goto_form(value: &str) -> Form {
                 enabled: true,
             },
         ),
-        Item::new(
-            GOTO_OK,
-            Rect::new(GOTO_OK_X, 56, widgets::BUTTON_W, widgets::BUTTON_H),
-            Control::Button { label: reprisekit::kit_tr!("ok"), enabled: true, default: true },
-        ),
-        Item::new(
-            GOTO_CANCEL,
-            Rect::new(GOTO_CANCEL_X, 56, widgets::BUTTON_W, widgets::BUTTON_H),
-            Control::Button { label: reprisekit::kit_tr!("cancel"), enabled: true, default: false },
-        ),
+        Item::push_button(GOTO_OK, GOTO_OK_X, 56, &reprisekit::kit_tr!("ok")).default(),
+        Item::push_button(GOTO_CANCEL, GOTO_CANCEL_X, 56, &reprisekit::kit_tr!("cancel")),
     ])
 }
 

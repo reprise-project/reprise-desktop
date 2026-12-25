@@ -622,30 +622,15 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
     }
     items.push(note);
     if input.offer_clipboard {
-        items.push(Item::new(
-            "clipboard",
-            Rect::new(TEXT_X, REMEMBER_Y + dy, 13, 13),
-            Control::Check {
-                label: tr!("permit-share-clipboard"),
-                checked: input.clipboard,
-                enabled: true,
-                mixed: None,
-            },
-        ));
+        items.push(
+            Item::check("clipboard", TEXT_X, REMEMBER_Y + dy, &tr!("permit-share-clipboard"))
+                .checked(input.clipboard),
+        );
     }
     let dy = dy + clipboard_h(input);
     if input.offer_prompts {
         let y = REMEMBER_Y + dy;
-        items.push(Item::new(
-            "prompts",
-            Rect::new(TEXT_X, y, 13, 13),
-            Control::Check {
-                label: tr!("permit-answer-prompts"),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
-        ));
+        items.push(Item::check("prompts", TEXT_X, y, &tr!("permit-answer-prompts")));
         let note = Control::Lines(vec![tr!("permit-answer-prompts-note")]);
         let at = Rect::new(TEXT_X, y + LINE_H + 2, w - TEXT_X - 11, PROMPTS_NOTE_H);
         let note = Item::new("prompts-note", at, note);
@@ -653,16 +638,10 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
     }
     let dy = dy + prompts_h(input);
     if input.offer_remember {
-        items.push(Item::new(
-            "remember",
-            Rect::new(TEXT_X, REMEMBER_Y + dy, 13, 13),
-            Control::Check {
-                label: tr!("remember-choice"),
-                checked: input.remember,
-                enabled: true,
-                mixed: None,
-            },
-        ));
+        items.push(
+            Item::check("remember", TEXT_X, REMEMBER_Y + dy, &tr!("remember-choice"))
+                .checked(input.remember),
+        );
     }
     items.extend(dialog::buttons(
         w - 11,

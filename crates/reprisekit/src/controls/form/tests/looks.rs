@@ -9,17 +9,7 @@ fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
     let p = theme.paint();
     let face = theme.colors.button_face;
     let page = Rect::new(9, 49, 386, 495);
-    let greyed = |id, r| {
-        Item::new(
-            id,
-            r,
-            Control::Edit {
-                edit: TextEdit::new("", false),
-                first: std::cell::Cell::new(0),
-                enabled: false,
-            },
-        )
-    };
+    let greyed = |id, r| Item::edit(id, r, "", false);
     let high = Rect::new(33, 100, 185, 23);
     let low = Rect::new(24, 512, 173, 20);
     let form = Form::new(vec![greyed("high", high), greyed("low", low)]);

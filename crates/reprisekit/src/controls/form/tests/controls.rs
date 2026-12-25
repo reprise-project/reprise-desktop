@@ -46,11 +46,7 @@ fn a_disabled_trackbar_is_not_a_tab_stop() {
     tb.enabled = false;
     let f = Form::new(vec![
         Item::new("t", Rect::new(10, 10, 71, trackbar::HEIGHT), Control::TrackBar(tb)),
-        Item::new(
-            "ok",
-            Rect::new(10, 50, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
+        Item::button("ok", Rect::new(10, 50, 75, 23), "OK", true, true),
     ]);
     assert_eq!(f.focus, Some(1), "the trackbar is skipped");
 }
@@ -396,11 +392,7 @@ fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
             Rect::new(10, 10, 100, 60),
             Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 3] },
         ),
-        Item::new(
-            "ok",
-            Rect::new(10, 80, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
+        Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, true),
     ]);
     f.focus_id("apps");
     assert_eq!(f.key(Key::Char('p')), Event::Changed("apps"));
@@ -596,16 +588,8 @@ fn a_readers_focus_moves_to_a_button_or_check_box_without_acting() {
             Rect::new(10, 10, 100, 17),
             Control::Check { label: "Wrap".into(), checked: false, enabled: true, mixed: None },
         ),
-        Item::new(
-            "ok",
-            Rect::new(10, 40, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
-        Item::new(
-            "off",
-            Rect::new(10, 70, 75, 23),
-            Control::Button { label: "Apply".into(), enabled: false, default: false },
-        ),
+        Item::button("ok", Rect::new(10, 40, 75, 23), "OK", true, true),
+        Item::button("off", Rect::new(10, 70, 75, 23), "Apply", false, false),
     ]);
     f.focus_id("wrap");
     assert_eq!(f.focus_at(40, 50, &tr(), PX), Event::Redraw);

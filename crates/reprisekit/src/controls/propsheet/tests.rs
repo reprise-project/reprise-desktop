@@ -7,7 +7,7 @@ use crate::look::classic_paint;
 use crate::look::widgets::draw_page;
 use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, DialogFont, TextRenderer};
+use crate::text::{DialogFont, TextRenderer};
 use crate::textedit::EditKey;
 use crate::theme::TextUnits;
 use crate::theme::{FontConfig, Theme};
@@ -23,25 +23,12 @@ mod search;
 mod tabs;
 
 fn sheet(labels: &[&str], size: (i32, i32)) -> PropSheet {
-    let pages = labels
-        .iter()
-        .map(|l| {
-            Form::new(vec![Item::new(
-                "check",
-                Rect::new(20, 50, 13, 13),
-                Control::Check { label: (*l).into(), checked: false, enabled: true, mixed: None },
-            )])
-        })
-        .collect();
+    let pages = labels.iter().map(|l| Form::new(vec![Item::check("check", 20, 50, l)])).collect();
     PropSheet::new(labels, pages, size)
 }
 
 fn check_page(label: &str) -> Form {
-    Form::new(vec![Item::new(
-        "check",
-        Rect::new(20, 50, 13, 13),
-        Control::Check { label: label.into(), checked: false, enabled: true, mixed: None },
-    )])
+    Form::new(vec![Item::check("check", 20, 50, label)])
 }
 
 const LIST_GROUPS: &[(&str, &[pagelist::Item])] = &[
