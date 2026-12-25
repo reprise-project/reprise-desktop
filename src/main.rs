@@ -495,7 +495,6 @@ fn run(
     }
     let active = backend::session_active(&state);
     crash::on_start(&mut state, after_crash, locked, active);
-    screenshot::sweep_temps(&mut state);
     configwatch::setup(&mut state, config_stamp);
     appindex::setup(&mut state);
     calendarview::setup(&mut state);
