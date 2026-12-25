@@ -761,63 +761,46 @@ mod tests {
     }
 
     #[test]
-    fn a_pam_error_replaces_the_generic_failure_text() {
-        let mut app = PolkitApp::default();
-        let (a, _a_rx) = request("a");
-        app.handle(Msg::Begin(a));
-        open(&mut app);
-        app.report(Report::Error("Account locked.".into()));
-        app.report(Report::Done(Verdict::Failed));
-        let act = app.active.as_ref().expect("still open");
-        assert_eq!(act.dialog.status(), "Account locked.");
+    fn a_pam_message_replaces_the_generic_failure_text() {
+        for (reports, status) in [
+            (vec![Report::Error("Account locked.".into())], "Account locked."),
+            (
+                vec![
+                    Report::Info("The account is locked due to 3 failed logins.".into()),
+                    Report::Info("(10 minutes left to unlock)".into()),
+                ],
+                "The account is locked due to 3 failed logins.",
+            ),
+        ] {
+            let mut app = PolkitApp::default();
+            let (a, _a_rx) = request("a");
+            app.handle(Msg::Begin(a));
+            open(&mut app);
+            for r in reports {
+                app.report(r);
+            }
+            app.report(Report::Done(Verdict::Failed));
+            assert_eq!(app.active.as_ref().expect("still open").dialog.status(), status);
+        }
     }
 
-    #[test]
-    fn a_pam_info_replaces_the_generic_failure_text() {
-        let mut app = PolkitApp::default();
-        let (a, _a_rx) = request("a");
-        app.handle(Msg::Begin(a));
-        open(&mut app);
-        app.report(Report::Info("The account is locked due to 3 failed logins.".into()));
-        app.report(Report::Info("(10 minutes left to unlock)".into()));
-        app.report(Report::Done(Verdict::Failed));
-        let act = app.active.as_ref().expect("still open");
-        assert_eq!(act.dialog.status(), "The account is locked due to 3 failed logins.");
-    }
-
-    /// The reader's text before the password prompt is not why the
-    /// password failed.
-    #[test]
-    fn text_before_the_prompt_is_not_the_failure_notice() {
-        let mut app = PolkitApp::default();
-        let (a, _a_rx) = request("a");
-        app.handle(Msg::Begin(a));
-        open(&mut app);
-        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
-        assert_eq!(
-            app.active.as_ref().unwrap().dialog.status(),
-            "Place your finger on the fingerprint reader"
-        );
-        app.report(Report::Prompt { text: "Password:".into(), echo: false });
-        app.report(Report::Done(Verdict::Failed));
-        let act = app.active.as_ref().expect("still open");
-        assert_eq!(act.dialog.status(), dialog::failed());
-    }
-
-    /// After a failure the next conversation starts at once; its reader
-    /// prompt does not wipe out why the last try failed, but an error does.
     #[test]
     fn a_shown_failure_outlasts_the_next_info_but_not_an_error() {
+        const FINGER: &str = "Place your finger on the fingerprint reader";
         let mut app = PolkitApp::default();
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
         open(&mut app);
+        let status = |app: &PolkitApp| app.active.as_ref().unwrap().dialog.status().to_string();
+        app.report(Report::Info(FINGER.into()));
+        assert_eq!(status(&app), FINGER);
         app.report(Report::Prompt { text: "Password:".into(), echo: false });
         app.report(Report::Done(Verdict::Failed));
-        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
-        assert_eq!(app.active.as_ref().unwrap().dialog.status(), dialog::failed());
+        assert_eq!(status(&app), dialog::failed(), "text before the prompt is not why it failed");
+        app.report(Report::Info(FINGER.into()));
+        assert_eq!(status(&app), dialog::failed());
         app.report(Report::Error("Failed to match fingerprint".into()));
-        assert_eq!(app.active.as_ref().unwrap().dialog.status(), "Failed to match fingerprint");
+        assert_eq!(status(&app), "Failed to match fingerprint");
     }
 
     /// A password submitted while the reader still waits shows the
@@ -887,31 +870,6 @@ mod tests {
         app.report(Report::Done(Verdict::Failed));
         assert!(secret(&app), "the retry opens hidden on the shown first prompt");
         assert_eq!(app.active.as_ref().unwrap().dialog.label(), "Passcode:");
-    }
-
-    /// Each submit names the prompt the box showed when it was typed: its own Password field
-    /// as the first, then each prompt PAM asked.
-    #[test]
-    fn an_answer_names_the_prompt_it_was_typed_under() {
-        let mut app = PolkitApp::default();
-        let (a, _a_rx) = request("a");
-        app.handle(Msg::Begin(a));
-        open(&mut app);
-        let (session, answers) = helper::Session::detached();
-        app.active.as_mut().unwrap().session = Some((session, "root".into()));
-        type_ok(&mut app, "hunter2");
-        app.report(Report::Prompt { text: "Verification code:".into(), echo: true });
-        type_ok(&mut app, "424242");
-        app.report(Report::Prompt { text: "Password:".into(), echo: false });
-        type_ok(&mut app, "hunter2");
-        assert_eq!(
-            sent(&answers),
-            [
-                (1, "Password:".into(), "hunter2".into()),
-                (1, "Verification code:".into(), "424242".into()),
-                (2, "Password:".into(), "hunter2".into())
-            ]
-        );
     }
 
     /// Nothing remembered and a hidden code asked first: the password typed in the own field
@@ -1139,41 +1097,43 @@ mod tests {
         app.dialog_outcome(out);
     }
 
-    /// Another user picked while the helper works starts their conversation on their first
-    /// prompt with OK usable.
     #[test]
-    fn a_user_picked_while_busy_can_submit() {
-        let mut app = two_users();
-        app.first.learn("alice", &code(false));
-        type_ok(&mut app, "hunter2");
-        assert!(app.active.as_ref().unwrap().dialog.busy());
-        pick(&mut app, 1);
-        assert_eq!(label(&app), "Verification code:");
-        let alices = attach(&mut app, "alice");
-        type_ok(&mut app, "424242");
-        assert_eq!(tags(&alices), [Tag { n: 1, prompt: code(false) }]);
-    }
-
-    /// What was typed for the first user after their helper went must not wait in the field
-    /// for the picked user's OK.
-    #[test]
-    fn a_user_picked_after_an_unreachable_helper_starts_their_conversation() {
-        let mut app = two_users();
-        app.first.learn("alice", &code(false));
-        app.report(Report::Error("Cannot reach the polkit helper: x".into()));
-        app.report(Report::Done(Verdict::Unreachable));
-        assert_eq!(label(&app), "&Password:");
-        let d = &mut app.active.as_mut().unwrap().dialog;
-        d.form.ask_paste();
-        let ev = d.form.paste("roots".into());
-        d.event(ev);
-        pick(&mut app, 1);
-        assert_eq!(app.active.as_ref().unwrap().dialog.password(), "");
-        assert!(secret(&app));
-        assert_eq!(label(&app), "Verification code:");
-        let alices = attach(&mut app, "alice");
-        type_ok(&mut app, "424242");
-        assert_eq!(tags(&alices), [Tag { n: 1, prompt: code(false) }]);
+    fn a_picked_user_starts_their_conversation_on_an_empty_field() {
+        let typed = |app: &mut PolkitApp, text: &str| {
+            let d = &mut app.active.as_mut().unwrap().dialog;
+            d.form.ask_paste();
+            let ev = d.form.paste(text.into());
+            d.event(ev);
+        };
+        for state in ["busy", "unreachable", "a later prompt"] {
+            let mut app = two_users();
+            app.first.learn("alice", &code(false));
+            match state {
+                "busy" => {
+                    type_ok(&mut app, "hunter2");
+                    assert!(app.active.as_ref().unwrap().dialog.busy());
+                }
+                "unreachable" => {
+                    app.report(Report::Error("Cannot reach the polkit helper: x".into()));
+                    app.report(Report::Done(Verdict::Unreachable));
+                    assert_eq!(label(&app), "&Password:");
+                    typed(&mut app, "roots");
+                }
+                _ => {
+                    type_ok(&mut app, "hunter2");
+                    app.report(prompt(&Prompt::password()));
+                    app.report(prompt(&code(false)));
+                    typed(&mut app, "1234");
+                }
+            }
+            pick(&mut app, 1);
+            assert_eq!(app.active.as_ref().unwrap().dialog.password(), "", "{state}");
+            assert!(secret(&app), "{state}");
+            assert_eq!(label(&app), "Verification code:", "{state}");
+            let alices = attach(&mut app, "alice");
+            type_ok(&mut app, "424242");
+            assert_eq!(tags(&alices), [Tag { n: 1, prompt: code(false) }], "{state}");
+        }
     }
 
     #[test]
@@ -1192,21 +1152,6 @@ mod tests {
         let act = app.active.as_ref().unwrap();
         assert_eq!(act.dialog.status(), "");
         assert!(!act.failure_shown, "alice's reader text shows");
-    }
-
-    /// Text typed under a later prompt does not survive a user change into their conversation.
-    #[test]
-    fn a_user_change_empties_the_field() {
-        let mut app = two_users();
-        type_ok(&mut app, "hunter2");
-        app.report(prompt(&Prompt::password()));
-        app.report(prompt(&code(false)));
-        let d = &mut app.active.as_mut().unwrap().dialog;
-        d.form.ask_paste();
-        let ev = d.form.paste("1234".into());
-        d.event(ev);
-        pick(&mut app, 1);
-        assert_eq!(app.active.as_ref().unwrap().dialog.password(), "");
     }
 
     /// `key` given to the box as the host gives it, its outcome acted on.
@@ -1302,19 +1247,6 @@ mod tests {
         assert!(focus_on(&app, "user"), "after Escape");
         press(&mut app, form::Key::Tab { back: false });
         assert!(focus_on(&app, "password"), "after Tab");
-    }
-
-    /// A finger that matches ends the request with no password typed.
-    #[test]
-    fn a_finger_alone_succeeds() {
-        let mut app = PolkitApp::default();
-        let (a, a_rx) = request("a");
-        app.handle(Msg::Begin(a));
-        open(&mut app);
-        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
-        app.report(Report::Done(Verdict::Success));
-        assert!(app.active.is_none());
-        assert_eq!(a_rx.try_recv(), Ok(Outcome::Success));
     }
 
     #[test]

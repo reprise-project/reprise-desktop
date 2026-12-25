@@ -526,26 +526,27 @@ mod tests {
     const UNCHECKED: &str = "Reprise could not check which processes this ends.";
 
     #[test]
-    fn the_end_box_names_the_process_pkexec_runs_the_helper_for() {
-        let term = end_box("term", ROOT_STATUS, &end(&["TERM", "812", "4567"]), "m");
-        assert_eq!(term, "End ssh?d (PID 812, running as root)?");
-        let kill = end_box("kill", ROOT_STATUS, &end(&["KILL", "812", "4567"]), "m");
-        assert_eq!(kill, "Kill ssh?d (PID 812, running as root)?");
-    }
-
-    #[test]
-    fn the_end_box_names_every_process_of_a_list_on_a_row_of_its_own() {
-        let line = end(&["TERM", "813", "5000", "812", "4567"]);
-        let term = end_box("list", ROOT_STATUS, &line, "m");
-        assert_eq!(
-            term,
-            "End these 2 processes?\n\
-             worker (PID 813, running as 4000000)\n\
-             ssh?d (PID 812, running as root)"
-        );
-        let line = end(&["KILL", "812", "4567", "813", "5000"]);
-        let kill = end_box("killlist", ROOT_STATUS, &line, "m");
-        assert!(kill.starts_with("Kill these 2 processes?\nssh?d (PID 812"), "{kill}");
+    fn the_end_box_names_each_process_pkexec_runs_the_helper_for() {
+        for (tag, args, text) in [
+            ("term", &["TERM", "812", "4567"][..], "End ssh?d (PID 812, running as root)?"),
+            ("kill", &["KILL", "812", "4567"], "Kill ssh?d (PID 812, running as root)?"),
+            (
+                "list",
+                &["TERM", "813", "5000", "812", "4567"],
+                "End these 2 processes?\n\
+                 worker (PID 813, running as 4000000)\n\
+                 ssh?d (PID 812, running as root)",
+            ),
+            (
+                "killlist",
+                &["KILL", "812", "4567", "813", "5000"],
+                "Kill these 2 processes?\n\
+                 ssh?d (PID 812, running as root)\n\
+                 worker (PID 813, running as 4000000)",
+            ),
+        ] {
+            assert_eq!(end_box(tag, ROOT_STATUS, &end(args), "m"), text, "{tag}");
+        }
     }
 
     #[test]

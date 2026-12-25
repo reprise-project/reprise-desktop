@@ -133,55 +133,49 @@ mod tests {
     }
 
     #[test]
-    fn the_box_names_the_account_and_whether_it_is_let_in() {
-        let ask = |on| shown_for(LOG_ON_ACTION, &[PATH, "--remote-log-on", "mia", on], 0);
-        assert_eq!(ask("on"), "Let Mia Long (mia) log on to this computer from another one?");
-        assert_eq!(
-            ask("off"),
-            "Stop letting Mia Long (mia) log on to this computer from another one?"
-        );
-    }
-
-    #[test]
-    fn the_box_names_who_is_switched_off_or_on() {
-        let ask = |login, on| shown_for(SWITCH_ACTION, &[PATH, "--switch", login, on], 0);
-        assert_eq!(
-            ask("mia", "off"),
-            "Switch the account of Mia Long (mia) off, so that nobody can log on with it?"
-        );
-        assert_eq!(ask("leo", "on"), "Switch the account of leo on again?");
-        assert_eq!(
-            ask("mia", "new-password"),
-            "Switch the account of Mia Long (mia) on again, with a new password?"
-        );
-    }
-
-    #[test]
-    fn the_box_names_who_is_asked_for_a_new_password() {
-        assert_eq!(
-            shown_for(EXPIRE_ACTION, &[PATH, "--expire", "mia"], 0),
-            "Ask Mia Long (mia) for a new password at the next log on?"
-        );
-    }
-
-    #[test]
-    fn the_box_names_the_deleted_account_its_home_and_who_gets_the_files() {
-        let line = [PATH, "--give-files", "1001", "1001", "/home/sam", "sam", "mia"];
-        assert_eq!(
-            shown_for(GIVE_ACTION, &line, 0),
-            "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia Long \
-             (mia), and remove its scheduled jobs and fingerprints?"
-        );
-    }
-
-    #[test]
-    fn the_box_names_the_deleted_account_whose_files_go_to_root() {
-        let line = [PATH, "--hand-over", "1001", "1001", "/srv/mia", "mia"];
-        assert_eq!(
-            shown_for(HAND_OVER_ACTION, &line, 0),
-            "Make root the owner of the files the deleted account mia (user ID 1001) left on this \
-             computer, and remove its scheduled jobs and fingerprints?"
-        );
+    fn each_action_names_what_it_does_to_which_account() {
+        for (action, args, text) in [
+            (
+                LOG_ON_ACTION,
+                &["--remote-log-on", "mia", "on"][..],
+                "Let Mia Long (mia) log on to this computer from another one?",
+            ),
+            (
+                LOG_ON_ACTION,
+                &["--remote-log-on", "mia", "off"],
+                "Stop letting Mia Long (mia) log on to this computer from another one?",
+            ),
+            (
+                SWITCH_ACTION,
+                &["--switch", "mia", "off"],
+                "Switch the account of Mia Long (mia) off, so that nobody can log on with it?",
+            ),
+            (SWITCH_ACTION, &["--switch", "leo", "on"], "Switch the account of leo on again?"),
+            (
+                SWITCH_ACTION,
+                &["--switch", "mia", "new-password"],
+                "Switch the account of Mia Long (mia) on again, with a new password?",
+            ),
+            (
+                EXPIRE_ACTION,
+                &["--expire", "mia"],
+                "Ask Mia Long (mia) for a new password at the next log on?",
+            ),
+            (
+                GIVE_ACTION,
+                &["--give-files", "1001", "1001", "/home/sam", "sam", "mia"],
+                "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia \
+                 Long (mia), and remove its scheduled jobs and fingerprints?",
+            ),
+            (
+                HAND_OVER_ACTION,
+                &["--hand-over", "1001", "1001", "/srv/mia", "mia"],
+                "Make root the owner of the files the deleted account mia (user ID 1001) left on \
+                 this computer, and remove its scheduled jobs and fingerprints?",
+            ),
+        ] {
+            assert_eq!(shown_for(action, &[&[PATH], args].concat(), 0), text, "{args:?}");
+        }
     }
 
     #[test]
