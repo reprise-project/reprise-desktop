@@ -330,15 +330,11 @@ impl Explorer {
                 return self.open_relabel_box(i, v, &label, ctx);
             }
             if self.system_drive(i) {
-                return self.message_box(
-                    &tr!("rename-begin-rename-rename"),
-                    crate::volumes::system_drive(),
-                    ctx,
-                );
+                return self.message_box(&tr!("rename-title"), crate::volumes::system_drive(), ctx);
             }
             if let Some(name) = self.read_only_drive(i) {
                 return self.message_box(
-                    &tr!("rename-begin-rename-rename"),
+                    &tr!("rename-title"),
                     tr!("volumes-read-only-drive", name = name),
                     ctx,
                 );
@@ -463,7 +459,7 @@ impl Explorer {
             (Verdict::Cancel, _) => Reply::none(),
             (Verdict::Refuse(why), _) => {
                 self.open_rename_box(i, &typed, true, ctx);
-                self.message_box(&tr!("rename-to-rename"), why, ctx)
+                self.message_box(&tr!("rename-title"), why, ctx)
             }
             (Verdict::Rename(name), loses) => {
                 let typed = Typed { tree: false, from: it.path, text: typed };
@@ -471,7 +467,7 @@ impl Explorer {
                     Some(old) => {
                         let text = names::new_ending_text(&name, &old);
                         let about = Asking::NewEnding(typed, name);
-                        self.ask_yes_no(tr!("rename-to-rename"), text, about, ctx)
+                        self.ask_yes_no(tr!("rename-title"), text, about, ctx)
                     }
                     None => self.rename_listed(typed, name, ctx),
                 }
@@ -525,12 +521,9 @@ impl Explorer {
                 Err(e) => (Err(reprisefs::netshare::met(&from, e)), Vec::new()),
             }
         };
-        self.act_undoably(
-            ctx,
-            Action::changes(tr!("rename-to-rename")),
-            work,
-            move |ex, done, ctx| ex.rename_done(&t, to, done, ctx),
-        )
+        self.act_undoably(ctx, Action::changes(tr!("rename-title")), work, move |ex, done, ctx| {
+            ex.rename_done(&t, to, done, ctx)
+        })
     }
 
     /// The rename of `t.from` to `to` answered `done`. A name the folder or its drive refuses
@@ -565,7 +558,7 @@ impl Explorer {
                 }
             }
             let name = t.from.file_name().unwrap_or_default().to_string_lossy();
-            return self.message_box(&tr!("rename-done-rename"), failed_text(&name, &e), ctx);
+            return self.message_box(&tr!("rename-title"), failed_text(&name, &e), ctx);
         }
         if let Some(moved) = self.follow_rename(&t.from, &to, ctx) {
             return moved;
@@ -641,7 +634,7 @@ impl Explorer {
             Verdict::Cancel => Reply::none(),
             Verdict::Refuse(why) => {
                 self.open_node_box(path.to_vec(), text, ctx);
-                self.message_box(&tr!("rename-to-rename"), why, ctx)
+                self.message_box(&tr!("rename-title"), why, ctx)
             }
             Verdict::Rename(name) => {
                 let to = from.with_file_name(&name);
@@ -664,14 +657,10 @@ impl Explorer {
         };
         let label = it.label().to_string();
         let path = it.path.clone();
-        self.act(ctx, Action::changes(tr!("rename-shortcut-rename")), work, move |ex, done, ctx| {
+        self.act(ctx, Action::changes(tr!("rename-title")), work, move |ex, done, ctx| {
             if let Err(e) = done {
                 log::warn!("explorer: rename {} failed: {e}", path.display());
-                return ex.message_box(
-                    &tr!("rename-shortcut-rename"),
-                    failed_text(&label, &e),
-                    ctx,
-                );
+                return ex.message_box(&tr!("rename-title"), failed_text(&label, &e), ctx);
             }
             ex.sync_undo();
             ex.refresh(ctx)
@@ -1134,7 +1123,7 @@ impl Explorer {
                 };
                 let reply = self.act_undoably(
                     ctx,
-                    Action::changes(tr!("rename-batch-rename-answered-rename")),
+                    Action::changes(tr!("rename-title")),
                     work,
                     move |ex, failed, ctx| ex.batch_renamed(failed, landed, dirs, ctx),
                 );
@@ -1160,11 +1149,7 @@ impl Explorer {
         if let Some(f) = failed {
             log::warn!("explorer: rename {} failed: {}", f.from.display(), f.error);
             let name = f.from.file_name().unwrap_or_default().to_string_lossy();
-            return self.message_box(
-                &tr!("rename-batch-renamed-rename"),
-                failed_text(&name, &f.error),
-                ctx,
-            );
+            return self.message_box(&tr!("rename-title"), failed_text(&name, &f.error), ctx);
         }
         if self.reading.is_none() {
             self.select_paths(&landed);

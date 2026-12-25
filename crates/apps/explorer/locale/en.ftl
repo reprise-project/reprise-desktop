@@ -245,7 +245,6 @@ place-build-computer-network-locations = Network Locations
 volumes-unlock-event-removable-disk = Removable Disk
 # The status line while a disk image is being mounted; $name is its file name.
 volumes-mounting-image = Mounting { $name }...
-volumes-relabel-rename = Rename
 volumes-label-limit-title = Name too long
 volumes-label-limit = This drive's name can be at most { $n } characters long.
 volumes-system-drive-reprise-doesn-t-rename-the-system = Reprise doesn't rename the system's own drives.
@@ -262,11 +261,10 @@ volumes-bad-char-listed =
 volumes-relabel-failed-text-you-do-not-have-permission-to = You do not have permission to rename { $name }.
 volumes-relabel-failed-text-name-is-in-use-close-any = { $name } is in use. Close any program or window using it, and then try again.
 volumes-relabel-failed-text-cannot-rename-name = Cannot rename { $name }.
-volumes-eject-device-problem-ejecting-name = Problem Ejecting { $name }
+volumes-problem-ejecting = Problem Ejecting { $name }
 volumes-eject-device-title = Eject { $name }
 volumes-eject-device-in-use = '{ $name }' could not be ejected. It may be in use. Eject it anyway? Anything still being copied to or from it stops.
 eject = Eject
-volumes-eject-selected-problem-ejecting-name = Problem Ejecting { $name }
 
 ## Why gio could not disconnect a share, or open or eject a phone or camera; $name is the share or device
 gio-problem-no-gio = gio is not installed.
@@ -293,7 +291,6 @@ dialogs-title-choose-details = Choose Details
 dialogs-title-move-items = Move Items
 dialogs-title-copy-items = Copy Items
 dialogs-title-extract-all = Extract Compressed (Zipped) Folders
-dialogs-title-rename = Rename
 sort-photos-title = Sort into Folders by Date
 explorer = Explorer
 browse = Browse
@@ -303,10 +300,7 @@ launcher-allow-failed = Cannot allow { $name } to launch: { $error }
 folder-options-title-folder-options = Folder Options
 folder-options-save-folders-cannot-save-the-folder-options-in = Cannot save the folder options in config.toml: { $e }
 
-rename-begin-rename-rename = Rename
-rename-to-rename = Rename
-rename-done-rename = Rename
-rename-shortcut-rename = Rename
+rename-title = Rename
 rename-replan-not-a-valid-name = not a valid name
 # Beside a new name in the Rename preview.
 rename-replan-slash = cannot contain /
@@ -337,8 +331,6 @@ rename-replan-reading-folder = Reading the folder for files that belong together
 rename-replan-folder-unread = Cannot read the folder { $name }: { $why }
 # Under either of the two before. "Keep extensions" is the check box of this dialog.
 rename-replan-each-by-itself = With Keep extensions off, each file is renamed by itself.
-rename-batch-rename-answered-rename = Rename
-rename-batch-renamed-rename = Rename
 
 ## Open over many items
 open-many-title = Open
@@ -365,9 +357,8 @@ new-folder-name = New Folder
 browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
-fileops-write-pasted-paste = Paste
+paste-title = Paste
 fileops-write-pasted-the-pasted-picture = the pasted picture
-fileops-asking-landed-paste = Paste
 # A cut Recycle Bin item from a drive's own Recycle Bin, pasted into a folder on another drive.
 fileops-bin-paste-off-drive = Cannot paste { $name } here: an item from a drive's Recycle Bin can be pasted only into a folder on that drive.
 # A cut Recycle Bin item pasted into a folder inside a Recycle Bin, opened as a folder.
@@ -375,7 +366,6 @@ fileops-bin-paste-into-bin = Cannot paste { $name } into a folder of the Recycle
 fileops-new-item-new-text-document = New Text Document
 fileops-new-from-template-new = New
 fileops-item-made-error-creating-file-or-folder = Error Creating File or Folder
-fileops-choose-program-for-properties = Properties
 # The file opened, but "Always use the selected program" could not be saved. $why is the system's reason.
 fileops-default-not-kept = { $program } could not be kept as the program for this kind of file: { $why }
 fileops-undo-last-error = Error
@@ -527,34 +517,17 @@ favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e =
 
 extracting-to-clipboard = Clipboard
 
-props-properties-properties = Properties
-props-open-properties-properties = Properties
-props-open-path-properties-properties = Properties
-props-open-paths-properties-properties = Properties
-props-glanced-cannot-show-the-properties-of-name = Cannot show the properties of { $name }: { $e }
-props-glanced-properties = Properties
-props-open-bin-item-properties-properties = Properties
-props-bin-glanced-properties = Properties
+props-title = Properties
+props-cannot-show = Cannot show the properties of { $name }: { $e }
 props-build-bin-props-general = General
 props-volume-locked = Encrypted (locked)
-props-open-set-properties-properties = Properties
 # The caption of one Properties sheet for several items: the first one's name, maybe cut short.
 props-set-caption = { $first }, ...
 props-find-target-problem-with-shortcut = Problem with Shortcut
-props-apply-props-properties = Properties
-props-apply-props-rename = Rename
-props-apply-props-cannot-change-name-e = Cannot change { $name }: { $e }
 props-apply-props-cannot-change-the-icon-of-name = Cannot change the icon of { $name }: { $e }
 props-apply-props-cannot-change-the-picture-of-name = Cannot change the picture of { $name }: { $e }
 props-apply-props-no-permission-for-the-picture-of-name = You do not have permission to change the picture of { $name }.
 props-apply-props-directory-is-a-link = Cannot change { $name }: its .directory file is a link.
-props-apply-set-props-properties = Properties
-props-write-set-props-properties = Properties
-props-finish-set-props-properties = Properties
-props-write-props-properties = Properties
-props-write-props-rename = Rename
-props-attrs-written-properties = Properties
-props-finish-props-properties = Properties
 
 shares-connecting-to-host = Connecting to { $host }...
 shares-problem-disconnecting = Problem Disconnecting { $name }
@@ -660,7 +633,6 @@ folder-unreadable = This folder can't be read.
 folder-denied = You can't open this folder. Access is denied.
 # $why is a sentence with no full stop: "The server nas no longer answers".
 folder-silent = { $why }.
-props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
 # A choice's own row, for several items whose permissions are not the same.
 props-choice-differs = Differs between the items
 # The size of a folder the user may not open.
