@@ -5,7 +5,8 @@ const INSTALLED: &str = include_str!("snaps.json");
 const REFRESHES: &str = include_str!("find-refresh.json");
 
 fn installed() -> HashMap<String, String> {
-    parse_installed(INSTALLED.as_bytes()).unwrap()
+    let snaps = parse_installed(INSTALLED.as_bytes()).unwrap();
+    snaps.into_iter().map(|s| (s.name, s.version)).collect()
 }
 
 #[test]
@@ -336,35 +337,24 @@ fn an_uninstall_asks_snapd_to_remove_the_one_snap_and_follows_the_change() {
 }
 
 #[test]
-fn an_installed_snap_tells_its_version_size_and_publisher() {
-    let body = br#"{"type":"sync","result":{"name":"calc","version":"46.0","installed-size":4096,
-        "publisher":{"username":"canonical","display-name":"Canonical"},"apps":[{"name":"calc"}]}}"#;
-    let info = Info {
-        version: "46.0".into(),
-        size: Some(4096),
-        publisher: "Canonical".into(),
-        runs_by_itself: false,
-    };
-    assert_eq!(parse_info(body), Ok(info));
-}
-
-#[test]
-fn a_snap_with_a_service_runs_by_itself() {
-    let body = br#"{"type":"sync","result":{"name":"cups",
-        "apps":[{"name":"lpstat"},{"name":"cupsd","daemon":"simple","enabled":true}]}}"#;
-    assert!(parse_info(body).unwrap().runs_by_itself);
-}
-
-#[test]
-fn only_snaps_with_a_program_somebody_starts_are_listed() {
+fn an_installed_snap_tells_its_details_and_whether_somebody_starts_it() {
     let body = br#"{"type":"sync","status-code":200,"result":[
-        {"name":"kolourpaint","title":"KolourPaint","type":"app","installed-size":9,
+        {"name":"kolourpaint","title":"KolourPaint","type":"app","version":"46.0","installed-size":9,
+         "publisher":{"username":"canonical","display-name":"Canonical"},
          "apps":[{"name":"kolourpaint","desktop-file":"/var/lib/snapd/desktop/applications/k.desktop"}]},
-        {"name":"plain","type":"app","apps":[{"name":"plain"},{"name":"d","daemon":"simple"}]},
+        {"name":"plain","type":"app","publisher":{"username":"me"},
+         "apps":[{"name":"plain"},{"name":"d","daemon":"simple"}]},
         {"name":"server","type":"app","apps":[{"name":"d","daemon":"simple"}]},
         {"name":"gnome-46-2404","type":"app"},
         {"name":"core24","type":"base"},{"name":"snapd","type":"snapd","apps":[{"name":"snap"}]}]}"#;
-    let got = parse_programs(body).unwrap();
-    let seen: Vec<_> = got.iter().map(|p| (&*p.name, &*p.title, p.files.len())).collect();
-    assert_eq!(seen, [("kolourpaint", "KolourPaint", 1), ("plain", "plain", 0)]);
+    let got = parse_installed(body).unwrap();
+    let paint = &got[0];
+    assert_eq!((&*paint.title, &*paint.version, paint.size), ("KolourPaint", "46.0", Some(9)));
+    assert_eq!((&*paint.publisher, paint.files.len()), ("Canonical", 1));
+    assert_eq!((&*got[1].title, &*got[1].publisher), ("plain", "me"));
+    let named = |is: fn(&Snap) -> bool| -> Vec<&str> {
+        got.iter().filter(|s| is(s)).map(|s| &*s.name).collect()
+    };
+    assert_eq!(named(|s| s.starts), ["kolourpaint", "plain"]);
+    assert_eq!(named(|s| s.runs_by_itself), ["plain", "server"]);
 }

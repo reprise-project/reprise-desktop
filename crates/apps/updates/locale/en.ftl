@@ -231,7 +231,6 @@ installer-settings-gone = Its settings and files are in the Recycle Bin.
 installer-settings-failed = Its settings and files stay in { $folder } in your home folder: { $why }
 # Shown under the progress bar.
 installer-doing-settings = Moving its settings to the Recycle Bin
-installer-note-no-details = Flatpak could not read its version, size and source.
 # $size is how much disk space they take.
 installer-left-runtimes = { $size } of Flatpak runtimes that no program uses now stay. Clean Up in Disk Usage removes them.
 # $command is typed as it is, and also removes $before packages that nothing needed before the uninstall.
@@ -249,6 +248,7 @@ installer-note-commands =
        *[other] The commands { $list } stop
     } working in a terminal and in scripts.
 installer-note-not-there = It is not installed any more.
+installer-note-branches = More than one version of it is installed, and Start does not say which one it runs. In Software Updates, click Programs... and uninstall the one you mean.
 # $why is what Flatpak or snapd said.
 installer-note-not-known = Reprise could not find out whether it is still installed. { $why }
 installer-note-not-listed = It is part of the system, or something installed or a setting of the system uses it, so Reprise does not uninstall it.

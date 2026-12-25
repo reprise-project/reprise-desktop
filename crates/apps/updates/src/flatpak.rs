@@ -8,9 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -53,21 +52,11 @@ fn installs() -> Vec<Install> {
 
 /// Its output, or the last thing it said on stderr.
 fn run(args: &[&str]) -> Result<String, String> {
-    said(&ran(args)?)
-}
-
-fn ran(args: &[&str]) -> Result<Output, String> {
-    command(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))
-}
-
-fn said(out: &Output) -> Result<String, String> {
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(complaint(&String::from_utf8_lossy(&out.stderr)))
+    let out = (command(args).stdin(Stdio::null()).output())
+        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
+    match out.status.success() {
+        true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+        false => Err(complaint(&String::from_utf8_lossy(&out.stderr))),
     }
 }
 
@@ -201,23 +190,27 @@ pub struct AppOf {
     /// `ID/ARCH/BRANCH`.
     pub reference: String,
     pub size: Option<u64>,
+    pub version: String,
+    pub origin: String,
 }
 
 pub fn apps(install: Install) -> Result<Vec<AppOf>, String> {
-    let columns = "--columns=ref,name,size";
+    let columns = "--columns=ref,name,size,version,origin";
     Ok(parse_apps(&run(&["list", &flag(install), "--app", columns])?))
 }
 
 fn parse_apps(out: &str) -> Vec<AppOf> {
     let read = |line: &str| {
         let mut cells = line.split('\t').map(str::trim);
-        let (reference, name, size) = (cells.next()?, cells.next()?, cells.next());
+        let (reference, name) = (cells.next()?, cells.next()?);
         let id = reference.split('/').next()?;
         reprisefs::flatpak::valid_app_id(id).then(|| AppOf {
             id: id.into(),
             name: reprisefs::names::shown_line(if name.is_empty() { id } else { name }, 60),
             reference: reference.into(),
-            size: size.and_then(crate::pkgfile::size_bytes),
+            size: cells.next().and_then(crate::pkgfile::size_bytes),
+            version: cells.next().unwrap_or_default().into(),
+            origin: cells.next().unwrap_or_default().into(),
         })
     };
     out.lines().filter_map(read).collect()
@@ -1091,48 +1084,6 @@ fn mount_of(cmdline: &[u8]) -> Option<PathBuf> {
     let last = cmdline.split(|&b| b == 0).rfind(|a| !a.is_empty())?;
     let path = PathBuf::from(std::ffi::OsStr::from_bytes(last));
     path.is_absolute().then_some(path)
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Info {
-    /// `app/ID/ARCH/BRANCH`.
-    pub reference: String,
-    pub version: String,
-    pub origin: String,
-    /// "34.2 MB", as Flatpak writes it.
-    pub size: String,
-}
-
-fn parse_info(out: &str) -> Info {
-    let mut info = Info::default();
-    for line in out.lines() {
-        let Some((k, v)) = line.split_once(':') else {
-            continue;
-        };
-        let v = v.trim().to_string();
-        match k.trim() {
-            "Ref" => info.reference = v,
-            "Version" => info.version = v,
-            "Origin" => info.origin = v,
-            "Installed Size" | "Installed" => info.size = v,
-            _ => {}
-        }
-    }
-    info
-}
-
-/// None when Flatpak dies reading it, as it does on metadata that names no SDK.
-pub fn info(install: Install, id: &str) -> Result<Option<Info>, String> {
-    told(&ran(&["info", &flag(install), id])?)
-}
-
-fn told(out: &Output) -> Result<Option<Info>, String> {
-    if let Some(signal) = out.status.signal() {
-        let why = String::from_utf8_lossy(&out.stderr);
-        log::warn!("flatpak info died of signal {signal}: {}", why.trim());
-        return Ok(None);
-    }
-    said(out).map(|out| Some(parse_info(&out)))
 }
 
 /// Flatpak touches an installation's `.changed` after every change to it, whoever made it.
@@ -2022,55 +1973,27 @@ mod tests {
     }
 
     #[test]
-    fn info_tells_nothing_when_flatpak_dies_and_its_complaint_when_it_fails() {
-        let out = |status: i32, stderr: &str| {
-            told(&Output {
-                status: std::process::ExitStatus::from_raw(status),
-                stdout: Vec::new(),
-                stderr: stderr.into(),
-            })
-        };
-        let assertion = "Flatpak:ERROR:info.c:1: assertion failed: (sdk != NULL)\n";
-        assert_eq!(out(libc::SIGABRT, assertion), Ok(None));
-        assert_eq!(
-            out(1 << 8, "error: org.a.App is not installed\n"),
-            Err("Org.a.App is not installed.".into())
-        );
-    }
-
-    #[test]
-    fn the_installed_apps_read_with_their_refs_and_sizes() {
-        let out = "org.example.Editor/x86_64/stable\tEditor\t2.0\u{a0}MB\n\
-                   org.example.Bare/x86_64/beta\t\t\nnot an app\tx\t1 MB\n";
+    fn the_installed_apps_read_with_their_refs_and_details() {
+        let out = "org.example.Editor/x86_64/stable\tEditor\t2.0\u{a0}MB\t2.1.0\tflathub\n\
+                   org.example.Bare/x86_64/beta\t\t\t\t\nnot an app\tx\t1 MB\t1\tx\n";
         let got = parse_apps(out);
-        let seen: Vec<_> = got.iter().map(|a| (&*a.id, &*a.name, &*a.reference)).collect();
+        let seen: Vec<_> = (got.iter())
+            .map(|a| [&a.id, &a.name, &a.reference, &a.version, &a.origin].map(|s| &**s))
+            .collect();
+        let bare = "org.example.Bare";
         assert_eq!(
             seen,
             [
-                ("org.example.Editor", "Editor", "org.example.Editor/x86_64/stable"),
-                ("org.example.Bare", "org.example.Bare", "org.example.Bare/x86_64/beta"),
+                [
+                    "org.example.Editor",
+                    "Editor",
+                    "org.example.Editor/x86_64/stable",
+                    "2.1.0",
+                    "flathub"
+                ],
+                [bare, bare, "org.example.Bare/x86_64/beta", "", ""],
             ]
         );
-        assert!(got[0].size.is_some() && got[1].size.is_none());
-    }
-
-    #[test]
-    fn info_reads_the_version_origin_and_size() {
-        let out = "Space Cadet Pinball - Game engine for Space Cadet Pinball\n\n\
-            \x20         ID: com.github.k4zmu2a.spacecadetpinball\n\
-            \x20        Ref: app/com.github.k4zmu2a.spacecadetpinball/x86_64/stable\n\
-            \x20    Version: 2.1.0\n\
-            \x20     Origin: flathub\n\
-            Installed Size: 34.2 MB\n\
-            \x20    Subject: Merge pull request #42 (8734c8ac3a5a)\n";
-        assert_eq!(
-            parse_info(out),
-            Info {
-                reference: "app/com.github.k4zmu2a.spacecadetpinball/x86_64/stable".into(),
-                version: "2.1.0".into(),
-                origin: "flathub".into(),
-                size: "34.2 MB".into(),
-            }
-        );
+        assert_eq!((got[0].size, got[1].size), (Some(2_000_000), None));
     }
 }
