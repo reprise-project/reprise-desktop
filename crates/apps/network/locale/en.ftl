@@ -67,40 +67,14 @@ chooser-forget-title = Forget Network
 chooser-forget-ask =
     { $shared ->
         [yes]
-            { $secret ->
-                [password]
-                    { $profiles ->
-                        [one] Forget { $name }? Its saved password and settings are deleted for every user of this computer.
-                       *[other] Forget { $name }? Its { $profiles } saved profiles, with their passwords and settings, are deleted for every user of this computer.
-                    }
-                [none]
-                    { $profiles ->
-                        [one] Forget { $name }? Its saved settings are deleted for every user of this computer.
-                       *[other] Forget { $name }? Its { $profiles } saved profiles are deleted for every user of this computer.
-                    }
-               *[key]
-                    { $profiles ->
-                        [one] Forget { $name }? Its saved key and settings are deleted for every user of this computer.
-                       *[other] Forget { $name }? Its { $profiles } saved profiles, with their keys and settings, are deleted for every user of this computer.
-                    }
+            { $profiles ->
+                [one] Forget { $name }? Its saved settings, with any key or password, are deleted for every user of this computer.
+               *[other] Forget { $name }? Its { $profiles } saved profiles, with any keys or passwords, are deleted for every user of this computer.
             }
        *[no]
-            { $secret ->
-                [password]
-                    { $profiles ->
-                        [one] Forget { $name }? Its saved password and settings are deleted.
-                       *[other] Forget { $name }? Its { $profiles } saved profiles, with their passwords and settings, are deleted.
-                    }
-                [none]
-                    { $profiles ->
-                        [one] Forget { $name }? Its saved settings are deleted.
-                       *[other] Forget { $name }? Its { $profiles } saved profiles are deleted.
-                    }
-               *[key]
-                    { $profiles ->
-                        [one] Forget { $name }? Its saved key and settings are deleted.
-                       *[other] Forget { $name }? Its { $profiles } saved profiles, with their keys and settings, are deleted.
-                    }
+            { $profiles ->
+                [one] Forget { $name }? Its saved settings, with any key or password, are deleted.
+               *[other] Forget { $name }? Its { $profiles } saved profiles, with any keys or passwords, are deleted.
             }
     }
 chooser-refresh = Refresh network list
@@ -289,7 +263,6 @@ tray-balloon-now-connected = { $name } is now connected
 key-title = Wireless Network Key
 key-intro = The network '{ $ssid }' requires a network key (also called a WEP key or WPA key). A network key helps prevent unknown intruders from connecting to this network.
 key-type-key = Type the key, and then click Connect.
-key-retype = Keys came too early, so the key was cleared.
 key-hidden-intro =
     Type the name of a network that does not broadcast it, and choose
     the security it uses.
@@ -328,7 +301,6 @@ eap-pkey = Private &key:
 eap-pkey-password = Private key pass&word:
 eap-show = &Show characters
 eap-remember = &Remember this password
-eap-retype = Keys came too early, so the password was cleared.
 eap-browse = Browse...
 # What a screen reader calls a Browse... button here or on the OpenVPN sheet, by the field it fills.
 browse-name = { $field ->
@@ -447,52 +419,32 @@ savedkeys-failed = Your keyring could not be read: { $why }
 savedkeys-not-removed = Some of this network's keys are still in your keyring.
 # The name of a row whose connection was deleted while its key stayed in the keyring.
 savedkeys-gone = Removed connection
-# $shared is "yes" for a connection other users share, whose settings Remove leaves alone.
-savedkeys-type = { $shared ->
-    [yes] { $kind ->
-        [wireless] Wireless, shared
-        [wired] Wired, shared
-        [vpn] VPN, shared
-        [wireguard] WireGuard, shared
-        [mobile] Mobile broadband, shared
-        [dsl] DSL, shared
-        [bluetooth] Bluetooth, shared
-       *[other] Other, shared
-    }
-   *[no] { $kind ->
-        [wireless] Wireless
-        [wired] Wired
-        [vpn] VPN
-        [wireguard] WireGuard
-        [mobile] Mobile broadband
-        [dsl] DSL
-        [bluetooth] Bluetooth
-       *[other] Other
-    }
+savedkeys-type = { $kind ->
+    [wireless] Wireless
+    [wired] Wired
+    [vpn] VPN
+    [wireguard] WireGuard
+    [mobile] Mobile broadband
+    [dsl] DSL
+    [bluetooth] Bluetooth
+   *[other] Other
 }
+# A connection other users share, whose settings Remove leaves alone; $type is savedkeys-type.
+savedkeys-type-shared = { $type }, shared
 savedkeys-remove-title = Remove Saved Key
-# $what is "key", "password", "pin", "private-key" (a WireGuard private key, perhaps kept nowhere else) or "mixed" (several kinds).
-savedkeys-remove-ask = { $what ->
-    [password] Remove the saved password of { $name }? It is asked for at every connect from now on.
-    [pin] Remove the saved PIN of { $name }? It is asked for at every connect from now on.
-    [private-key] Remove the saved WireGuard private key of { $name }? Unless you have a copy of it, the connection can't be made until it gets a new key.
-    [mixed] Remove the saved keys and passwords of { $name }? They are asked for at every connect from now on.
-   *[key] Remove the saved key of { $name }? It is asked for at every connect from now on.
+# $private is "yes" when a WireGuard private key goes, which is perhaps kept nowhere else.
+savedkeys-remove-ask = { $private ->
+    [yes] Remove the saved WireGuard private key of { $name }? Unless you have a copy of it, the connection can't be made until it gets a new key.
+   *[no] Remove the saved key of { $name }? It is asked for at every connect from now on.
 }
-savedkeys-remove-ask-shared = { $what ->
-    [password] Remove your saved copy of the password of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
-    [pin] Remove your saved copy of the PIN of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
-    [private-key] Remove your saved copy of the WireGuard private key of { $name }? Unless you have another copy of it, the connection can't be made until it gets a new key.
-    [mixed] Remove your saved copies of the keys and passwords of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for them.
-   *[key] Remove your saved copy of the key of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
+savedkeys-remove-ask-shared = { $private ->
+    [yes] Remove your saved copy of the WireGuard private key of { $name }? Unless you have another copy of it, the connection can't be made until it gets a new key.
+   *[no] Remove your saved copy of the key of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
 }
 # The question for a row whose connection was deleted while its key stayed in the keyring.
-savedkeys-remove-ask-gone = { $what ->
-    [password] Remove the saved password of a connection that no longer exists?
-    [pin] Remove the saved PIN of a connection that no longer exists?
-    [private-key] Remove the saved WireGuard private key of a connection that no longer exists? Unless you have a copy of it, it is gone for good.
-    [mixed] Remove the saved keys and passwords of a connection that no longer exists?
-   *[key] Remove the saved key of a connection that no longer exists?
+savedkeys-remove-ask-gone = { $private ->
+    [yes] Remove the saved WireGuard private key of a connection that no longer exists? Unless you have a copy of it, it is gone for good.
+   *[no] Remove the saved key of a connection that no longer exists?
 }
 
 ## Devices and secret agents

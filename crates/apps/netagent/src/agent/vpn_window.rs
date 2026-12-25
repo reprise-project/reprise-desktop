@@ -77,11 +77,7 @@ impl Agent {
                 });
             }
             Ended::Late => {
-                return Err(late(
-                    w.network.to_owned(),
-                    crate::wifi::icon_name(false),
-                    remember::PASSWORD,
-                ));
+                return Err(late(w.network.to_owned(), crate::wifi::icon_name(false)));
             }
         };
         let secrets = oldstyle::read(&out).map_err(|e| {

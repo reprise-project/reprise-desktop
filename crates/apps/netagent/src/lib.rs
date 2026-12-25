@@ -243,9 +243,7 @@ impl NetAgent {
             let lines = reprisekit::text::wrap_capped(&ctx.text, s, width, px, false, INTRO_LINES);
             lines.into_iter().map(String::from).collect::<Vec<_>>()
         };
-        let note = |what| {
-            (ask.remember.greyed).map(|g| wrap(&remember::note(g, what))).unwrap_or_default()
-        };
+        let mut note = (ask.remember.greyed).map(|g| wrap(&remember::note(g))).unwrap_or_default();
         let title = wifi::title(&ask.network);
         let mut b = match &ask.asked {
             Asked::One(secret) => {
@@ -256,7 +254,6 @@ impl NetAgent {
                 }
                 let names = wifi::icon_names(ask.wired, *secret);
                 let icon = names.iter().find_map(|n| ctx.icons.get(n, icon_px));
-                let mut note = note(wifi::what(*secret));
                 if *secret == need::Secret::MacsecCak {
                     note.extend(wrap(&tr!("netagent-macsec-note")));
                 }
@@ -267,14 +264,12 @@ impl NetAgent {
                 let lines = wrap(&wifi::tls_intro(&ask.network, secrets, ask.again));
                 let icon = ctx.icons.get(wifi::icon_name(ask.wired), icon_px);
                 let fields = wifi::tls_fields(secrets);
-                let note = note(fields.first().map_or("pin", |f| wifi::what(f.secret)));
                 let b = WifiBox::with_fields(title, &lines, icon, fields, ask.remember, &note);
                 Prompt::Wifi(b)
             }
             Asked::WireGuard(fields) => {
-                let lines = wrap(&wgbox::intro(&ask.network, fields, ask.again));
+                let lines = wrap(&wgbox::intro(&ask.network, ask.again));
                 let icon = ctx.icons.get(wgbox::ICON_NAME, icon_px);
-                let note = note(remember::keys(fields.len()));
                 Prompt::WireGuard(WgBox::new(title, &lines, icon, fields, ask.remember, &note))
             }
             Asked::Vpn(asked) => {
@@ -614,7 +609,7 @@ mod tests {
         enter(&mut app, &mut ctx);
         assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(1), "nothing goes out");
         assert_eq!(box_text(&app, "key"), "");
-        assert_eq!(status(&app), [tr!("netagent-retype", what = wifi::what(need::Secret::Psk))]);
+        assert_eq!(status(&app), [reprisekit::kit_tr!("keys-too-early")]);
         typed(&mut app, &mut ctx, "h");
         assert_eq!(
             status(&app),

@@ -940,9 +940,8 @@ fn identity(s: &dict::Settings, asked: &need::Asked) -> String {
     crate::shown(name, NAME_MAX, false)
 }
 
-/// `what` is worded by [`crate::wifi::what`].
-fn late(network: String, icon: &'static str, what: &'static str) -> Error {
-    blocking::unblock(move || timed_out(&network, icon, what)).detach();
+fn late(network: String, icon: &'static str) -> Error {
+    blocking::unblock(move || timed_out(&network, icon)).detach();
     Error::UserCanceled("nobody answered in time".into())
 }
 
@@ -999,7 +998,7 @@ impl Agent {
         let what = match &asked {
             need::Asked::One(secret) => crate::wifi::what(*secret),
             _ if tries => "pin",
-            _ => remember::PASSWORD,
+            _ => "password",
         };
         let window = answered::window_for(&settings, &asked);
         let carried = need::carried(&settings, &key.setting, &names, flags);
@@ -1197,7 +1196,7 @@ impl Agent {
             self.poster.post(Msg::Get { ask, done });
             row
         };
-        let (typed, remember) = self.typed(id, wait, end, (&network, icon, what)).await?;
+        let (typed, remember) = self.typed(id, wait, end, (&network, icon)).await?;
         if typed.len() != missing.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
@@ -1245,7 +1244,7 @@ impl Agent {
         id: Id,
         wait: async_channel::Receiver<Answer>,
         end: Instant,
-        (network, icon, what): (&str, &'static str, &'static str),
+        (network, icon): (&str, &'static str),
     ) -> Result<(Vec<Zeroizing<String>>, bool), Error> {
         let left = end.saturating_duration_since(Instant::now());
         let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
@@ -1257,7 +1256,7 @@ impl Agent {
             Ok(Ok(Answer::AgentCanceled) | Err(_)) => Err(withdrawn()),
             Err(_) => {
                 self.poster.post(Msg::Expired(id));
-                Err(late(network.to_owned(), icon, what))
+                Err(late(network.to_owned(), icon))
             }
         }
     }
@@ -2155,8 +2154,8 @@ impl Agent {
     }
 }
 
-fn timed_out(network: &str, icon: &str, what: &str) {
-    let text = tr!("netagent-timed-out", network = network, secret = what);
+fn timed_out(network: &str, icon: &str) {
+    let text = tr!("netagent-timed-out", network = network);
     let app = tr!("netagent-title");
     if let Err(e) = reprisebus::notify::notify(&app, icon, &text, "") {
         log::warn!("no balloon for the timeout: {e}");

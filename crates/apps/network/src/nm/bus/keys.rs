@@ -106,16 +106,6 @@ fn slot(attrs: &HashMap<String, String>) -> Option<(&str, Slot)> {
     Some((uuid, (setting.clone(), key.clone())))
 }
 
-fn what((setting, key): &Slot) -> KeptWhat {
-    match (setting.as_str(), key.as_str()) {
-        ("wireguard", "private-key") => KeptWhat::PrivateKey,
-        ("802-11-wireless-security", "leap-password") => KeptWhat::Password,
-        ("802-11-wireless-security" | "wireguard", _) => KeptWhat::Key,
-        ("802-1x" | "gsm", "pin") => KeptWhat::Pin,
-        _ => KeptWhat::Password,
-    }
-}
-
 /// One row per profile, in name order with the rows of gone profiles last. `me` is the login name
 /// the profiles' owner is matched against.
 pub(super) fn listed(
@@ -150,13 +140,8 @@ pub(super) fn listed(
                 (None, kind.unwrap_or(NetType::Other), false)
             }
         };
-        let whats: Vec<KeptWhat> = of.iter().map(what).collect();
-        let what = match whats.as_slice() {
-            w if w.contains(&KeptWhat::PrivateKey) => KeptWhat::PrivateKey,
-            [first, rest @ ..] if rest.iter().all(|w| w == first) => *first,
-            _ => KeptWhat::Mixed,
-        };
-        out.push(KeptKey { uuid: uuid.to_owned(), name, kind, shared, what });
+        let private = of.iter().any(|(s, k)| s == "wireguard" && k == "private-key");
+        out.push(KeptKey { uuid: uuid.to_owned(), name, kind, shared, private });
     }
     out.sort_by(|a, b| match (&a.name, &b.name) {
         (Some(a), Some(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
@@ -374,20 +359,20 @@ mod tests {
             HashMap::from([(KEYRING_UUID.to_string(), "u-other".to_string())]),
         ];
         let rows = listed(&items, &saved, Some("ann"));
-        let row = |uuid: &str, name: Option<&str>, kind, shared, what| KeptKey {
+        let row = |uuid: &str, name: Option<&str>, kind, shared, private| KeptKey {
             uuid: uuid.into(),
             name: name.map(Into::into),
             kind,
             shared,
-            what,
+            private,
         };
         assert_eq!(
             rows,
             [
-                row("u-home", Some("Home (home-ask)"), NetType::Wireless, false, KeptWhat::Key),
-                row("u-vpn", Some("Office"), NetType::Vpn, true, KeptWhat::Password),
-                row("u-wg", Some("Tunnel"), NetType::WireGuard, true, KeptWhat::PrivateKey),
-                row("u-gone", None, NetType::Wireless, false, KeptWhat::Mixed),
+                row("u-home", Some("Home (home-ask)"), NetType::Wireless, false, false),
+                row("u-vpn", Some("Office"), NetType::Vpn, true, false),
+                row("u-wg", Some("Tunnel"), NetType::WireGuard, true, true),
+                row("u-gone", None, NetType::Wireless, false, false),
             ],
             "one row per uuid in name order, a gone profile last, an item naming no slot left out"
         );

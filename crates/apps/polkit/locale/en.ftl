@@ -17,7 +17,6 @@ run-as-only-user = Type the password of this user:
 run-as-user-name = &User name:
 run-as-password = &Password:
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
-run-as-retype = Some keys were typed before this box was ready, so the password was cleared.
 
 ## Helper status
 polkit-helper-unreachable = Cannot reach the polkit helper
