@@ -1053,10 +1053,7 @@ impl State {
             mapfocus::KeyringMap::None => false,
             mapfocus::KeyringMap::Prompt { serial, focus } => {
                 self.note_prompt_became(w, was);
-                log::info!(
-                    "window {w:?} is the keyring's armed prompt {serial}{}",
-                    if focus { " and takes the keyboard" } else { "" }
-                );
+                log::info!("window {w:?} is the keyring's armed prompt {serial}, focus {focus}");
                 false
             }
             mapfocus::KeyringMap::Withdrawn => {

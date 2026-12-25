@@ -1185,11 +1185,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         }
         TrayEvent::ActivationFor { lineage, session, reply } => {
             let token = state.token_for_focus_holder(&lineage, session);
-            log::info!(
-                "activation for pid {:?}: {}",
-                lineage.first(),
-                if token.is_some() { "minted" } else { "not the focus holder" }
-            );
+            log::info!("activation for pid {:?}: token {}", lineage.first(), token.is_some());
             let _ = reply.try_send(token.unwrap_or_default());
             false
         }
