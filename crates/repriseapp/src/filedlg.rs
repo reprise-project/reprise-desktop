@@ -755,8 +755,8 @@ pub struct Host {
     /// in order, off the loop; None is the process's own, shared by every Host so that a Host
     /// made per dialog waits on a dead home once.
     home_files: Option<&'static reprisexdg::worker::Worker>,
-    /// This app's section of the memory file and the user folders, as last read.
-    kept: String,
+    /// This app's entry of the memory file and the user folders, as last read.
+    kept: repriseconf::filedialog::Entry,
     user_dirs: UserDirs,
     /// The folder read File name's completion asked for.
     completing: crate::pathjob::PathJob,
@@ -910,7 +910,7 @@ impl Host {
         let kept = self.read_home();
         let dir = match dir {
             Some(dir) => dir.to_path_buf(),
-            None => self.last_folder(repriseconf::filedialog::folder(&kept), fallback),
+            None => self.last_folder(kept.folder.as_ref().map(PathBuf::from), fallback),
         };
         self.folder = Some(self.folders.id(&dir));
         self.watched = None;
@@ -939,11 +939,10 @@ impl Host {
         if let Some(theme) = self.forms.take().or_else(crate::look::published_theme) {
             dlg.follow_look(&Paint { text: u, s: 1, ..theme.paint() });
         }
-        self.remembered = Remembered::parse(&kept);
-        let viewed =
-            kept.lines().any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == "view"));
+        let words = [kept.view.as_deref(), kept.sort.as_deref()];
+        self.remembered = Remembered::read(words, kept.ascending, kept.hidden);
         match self.first_view {
-            _ if viewed => {}
+            _ if kept.view.is_some() => {}
             Some(mode) => self.remembered.mode = mode,
             None if dlg.has_chrome() => self.remembered.mode = Mode::Details,
             None => {}
@@ -1247,17 +1246,12 @@ impl Host {
         self.home_files.unwrap_or(&HOME_FILES)
     }
 
-    /// This app's section of the memory file, and the user folders, read for [`LIST_WAIT`]; past
+    /// This app's entry of the memory file, and the user folders, read for [`LIST_WAIT`]; past
     /// it the last read.
-    fn read_home(&mut self) -> String {
+    fn read_home(&mut self) -> repriseconf::filedialog::Entry {
         let memory = self.memory();
         let read = self.home_files().ask(LIST_WAIT, move || {
-            let kept = memory.map(|m| {
-                repriseconf::filedialog::section(
-                    &repriseconf::filedialog::load_from(&m.file),
-                    &m.app,
-                )
-            });
+            let kept = memory.and_then(|m| repriseconf::filedialog::load(&m.file).remove(&m.app));
             (kept.unwrap_or_default(), UserDirs::read())
         });
         match read {
@@ -1267,15 +1261,14 @@ impl Host {
         self.kept.clone()
     }
 
-    /// Writes `lines` into this app's section of the memory file, waiting [`LIST_WAIT`] for it.
-    fn store(&self, lines: &str) {
+    /// Changes this app's entry of the memory file, waiting [`LIST_WAIT`] for it.
+    fn store(&self, change: impl FnOnce(&mut repriseconf::filedialog::Entry) + Send + 'static) {
         let Some(m) = self.memory() else {
             return;
         };
-        let lines = lines.to_string();
         self.home_files().run(LIST_WAIT, move || {
-            if let Err(e) = repriseconf::filedialog::save_to(&m.file, &m.app, &lines) {
-                log::warn!("file dialog: could not store {lines:?} in {}: {e}", m.file.display());
+            if let Err(e) = repriseconf::filedialog::change(&m.file, &m.app, change) {
+                log::warn!("file dialog: could not write {}: {e}", m.file.display());
             }
         });
     }
@@ -1287,14 +1280,17 @@ impl Host {
             return;
         }
         self.remembered = now;
-        self.store(&now.text());
+        self.store(move |e| {
+            [e.view, e.sort] = now.words().map(|w| Some(w.to_string()));
+            (e.ascending, e.hidden) = (Some(now.ascending), Some(now.hidden));
+        });
     }
 
     /// The next dialog of this app opens in `dir`, where this one was confirmed. [`Host::resolve`]
     /// keeps a picked file's folder; a host that confirms a folder pick keeps it here.
     pub fn keep_folder(&self, dir: &Path) {
-        if let Some(line) = repriseconf::filedialog::folder_text(dir) {
-            self.store(&line);
+        if let Some(dir) = dir.to_str().map(String::from) {
+            self.store(|e| e.folder = Some(dir));
         }
     }
 

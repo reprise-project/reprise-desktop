@@ -15,57 +15,24 @@ impl Default for Remembered {
     }
 }
 
-const FIELD_KEYS: [(Field, &str); 6] = [
-    (Field::Name, "name"),
-    (Field::Folder, "folder"),
-    (Field::Size, "size"),
-    (Field::Kind, "type"),
-    (Field::Modified, "modified"),
-    (Field::Deleted, "deleted"),
-];
-
 impl Remembered {
-    /// As TOML lines.
-    pub fn text(&self) -> String {
-        let sort = FIELD_KEYS.iter().find(|(f, _)| *f == self.sort).map_or("", |(_, s)| *s);
-        format!(
-            "view = \"{}\"\nsort = \"{}\"\nascending = {}\nhidden = {}\n",
-            self.mode.name(),
-            sort,
-            self.ascending,
-            self.hidden
-        )
+    /// The view and the sort by name.
+    pub fn words(&self) -> [&'static str; 2] {
+        [self.mode.name(), self.sort.name()]
     }
 
-    /// A missing or unknown value keeps its default.
-    pub fn parse(text: &str) -> Remembered {
-        let mut r = Remembered::default();
-        for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let value = value.trim();
-            let word = value.trim_matches('"');
-            match key.trim() {
-                "view" => r.mode = Mode::from_name(word).unwrap_or(r.mode),
-                "sort" => {
-                    if let Some((f, _)) = FIELD_KEYS.iter().find(|(_, s)| *s == word) {
-                        r.sort = *f;
-                    }
-                }
-                "ascending" => {
-                    if let Ok(b) = value.parse() {
-                        r.ascending = b;
-                    }
-                }
-                "hidden" => {
-                    if let Ok(b) = value.parse() {
-                        r.hidden = b;
-                    }
-                }
-                _ => {}
-            }
+    /// [`Remembered::words`] back; a missing or unknown value keeps its default.
+    pub fn read(
+        [view, sort]: [Option<&str>; 2],
+        ascending: Option<bool>,
+        hidden: Option<bool>,
+    ) -> Remembered {
+        let d = Remembered::default();
+        Remembered {
+            mode: view.and_then(Mode::from_name).unwrap_or(d.mode),
+            sort: sort.and_then(Field::named).unwrap_or(d.sort),
+            ascending: ascending.unwrap_or(d.ascending),
+            hidden: hidden.unwrap_or(d.hidden),
         }
-        r
     }
 }

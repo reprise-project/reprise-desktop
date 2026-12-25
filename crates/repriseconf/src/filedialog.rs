@@ -1,11 +1,11 @@
 //! What each app's Open and Save As dialogs open with, in `$XDG_STATE_HOME/reprise/filedialog.toml`:
-//! a table per app id (`""` for dialogs whose app is unknown) holding the last folder a dialog
-//! was confirmed in, the view and sort (`reprisekit::controls::filedlg::Remembered`'s keys) and the
-//! [`Geometry`] (written by the compositor), and `used`, when it was last written.
+//! an [`Entry`] per app id (`""` for dialogs whose app is unknown). The programs write the folder,
+//! the view and the sort, the compositor writes the [`Geometry`].
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use toml::{Table, Value};
+use serde::{Deserialize, Serialize};
 
 pub fn path() -> PathBuf {
     reprisexdg::state_home().unwrap_or_default().join("reprise").join("filedialog.toml")
@@ -14,87 +14,62 @@ pub fn path() -> PathBuf {
 /// The most apps the file keeps; writing another drops the one written longest ago.
 pub const MOST_APPS: usize = 32;
 
-pub fn load_from(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_default()
+/// `view` and `sort` by the names of `reprisekit::controls::filedlg::Remembered`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    /// Where a dialog was last confirmed.
+    pub folder: Option<String>,
+    pub view: Option<String>,
+    pub sort: Option<String>,
+    pub ascending: Option<bool>,
+    pub hidden: Option<bool>,
+    pub left: Option<i32>,
+    pub top: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    /// When it was last written, in seconds.
+    pub used: i64,
 }
 
-/// `text`'s app tables; text that is not TOML, and keys outside a table, read as none.
-fn tables(text: &str) -> Table {
-    let mut t: Table = toml::from_str(text).unwrap_or_default();
-    t.retain(|_, v| v.is_table());
-    t
+/// None of a text that is not TOML; an entry that does not read is left out.
+pub fn parse(text: &str) -> BTreeMap<String, Entry> {
+    let all: toml::Table = toml::from_str(text).unwrap_or_default();
+    all.into_iter().filter_map(|(app, v)| Some((app, v.try_into().ok()?))).collect()
 }
 
-/// `app`'s table in `text` as `key = value` lines; empty when it has none.
-pub fn section(text: &str, app: &str) -> String {
-    match tables(text).get(app) {
-        Some(Value::Table(t)) => t.to_string(),
-        _ => String::new(),
-    }
+pub fn load(path: &Path) -> BTreeMap<String, Entry> {
+    parse(&std::fs::read_to_string(path).unwrap_or_default())
 }
 
-pub fn sections(text: &str) -> Vec<(String, String)> {
-    tables(text)
-        .into_iter()
-        .filter_map(|(app, v)| match v {
-            Value::Table(t) => Some((app, t.to_string())),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The `folder` line for `dir`; None for a path that is not UTF-8, which TOML cannot hold.
-pub fn folder_text(dir: &Path) -> Option<String> {
-    let mut t = Table::new();
-    t.insert("folder".into(), Value::String(dir.to_str()?.into()));
-    Some(t.to_string())
-}
-
-pub fn folder(section: &str) -> Option<PathBuf> {
-    let t: Table = toml::from_str(section).ok()?;
-    t.get("folder")?.as_str().map(PathBuf::from)
-}
-
-/// Writes `lines`' keys over `app`'s table, keeping its other keys and every other app's, under
-/// [`crate::edit`]'s lock so that a program and the compositor writing at once both keep theirs.
-/// A file that is not UTF-8 is replaced.
-pub fn save_to(path: &Path, app: &str, lines: &str) -> std::io::Result<()> {
+/// Changes `app`'s entry under [`crate::edit`]'s lock, so that a program and the compositor writing
+/// at once both keep theirs. A file that is not UTF-8 is replaced.
+pub fn change(path: &Path, app: &str, edit: impl FnOnce(&mut Entry)) -> std::io::Result<()> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    crate::edit_or_reset(path, |old| {
-        Ok::<_, std::convert::Infallible>(merged(old, app, lines, now))
-    })
-    .map(|_| ())
+        .map_or(0, |d| d.as_secs() as i64);
+    crate::edit_or_reset(path, |old| changed(old, app, edit, now))?
+        .map(drop)
+        .map_err(std::io::Error::other)
 }
 
-/// The place keys of builds that kept every close's place, not only a dragged one: they read as
-/// nothing, and the entry's next write drops them.
-const RETIRED: [&str; 2] = ["x", "y"];
-
-fn merged(old: &str, app: &str, lines: &str, now: u64) -> String {
-    let mut all = tables(old);
-    let new: Table = toml::from_str(lines).unwrap_or_default();
-    let entry = all.entry(app).or_insert_with(|| Value::Table(Table::new()));
-    if let Value::Table(t) = entry {
-        for k in RETIRED {
-            t.remove(k);
-        }
-        t.extend(new);
-        t.insert("used".into(), Value::Integer(now as i64));
+fn changed(
+    old: &str,
+    app: &str,
+    edit: impl FnOnce(&mut Entry),
+    now: i64,
+) -> Result<String, toml::ser::Error> {
+    let mut all = parse(old);
+    let entry = all.entry(app.to_string()).or_default();
+    edit(entry);
+    entry.used = now;
+    let mut others: Vec<(i64, String)> =
+        (all.iter()).filter(|(k, _)| *k != app).map(|(k, e)| (e.used, k.clone())).collect();
+    others.sort();
+    for (_, oldest) in others.iter().rev().skip(MOST_APPS - 1) {
+        all.remove(oldest);
     }
-    let used = |v: &Value| v.get("used").and_then(Value::as_integer).unwrap_or(0);
-    while all.len() > MOST_APPS {
-        let Some(oldest) = (all.iter())
-            .filter(|(k, _)| k.as_str() != app)
-            .min_by_key(|(_, v)| used(v))
-            .map(|(k, _)| k.clone())
-        else {
-            break;
-        };
-        all.remove(&oldest);
-    }
-    all.to_string()
+    toml::to_string(&all)
 }
 
 /// What the user last did to an app's file dialogs: the frame's top-left in layout pixels where
@@ -119,27 +94,22 @@ impl Geometry {
         self.size.map(|(w, h)| (scale(w), scale(h)))
     }
 
-    /// `left` and `top` when moved, `width` and `height` when sized, as TOML lines.
-    pub fn text(&self) -> String {
-        let pair = |names: [&str; 2], v: Option<(i32, i32)>| {
-            v.map_or(String::new(), |(a, b)| format!("{} = {a}\n{} = {b}\n", names[0], names[1]))
-        };
-        pair(["left", "top"], self.at) + &pair(["width", "height"], self.size)
-    }
-
-    /// Reads [`Geometry::text`]'s lines: each pair only whole, the size only positive.
-    pub fn parse(text: &str) -> Option<Geometry> {
-        let value = |name: &str| {
-            text.lines()
-                .filter_map(|l| l.split_once('='))
-                .find(|(k, _)| k.trim() == name)
-                .and_then(|(_, v)| v.trim().parse::<i32>().ok())
-        };
+    /// Each pair only whole, the size only positive; None with neither.
+    pub fn of(e: &Entry) -> Option<Geometry> {
         let g = Geometry {
-            at: value("left").zip(value("top")),
-            size: (value("width").zip(value("height"))).filter(|&(w, h)| w > 0 && h > 0),
+            at: e.left.zip(e.top),
+            size: e.width.zip(e.height).filter(|&(w, h)| w > 0 && h > 0),
         };
         (g != Geometry::default()).then_some(g)
+    }
+
+    pub fn put(self, e: &mut Entry) {
+        if let Some((left, top)) = self.at {
+            (e.left, e.top) = (Some(left), Some(top));
+        }
+        if let Some((width, height)) = self.size {
+            (e.width, e.height) = (Some(width), Some(height));
+        }
     }
 }
 
@@ -159,97 +129,75 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("filedialog.toml");
         std::fs::write(&path, b"view = \"list\"\n\xff\xfe\n").unwrap();
-        save_to(&path, "a", "sort = \"size\"\n").unwrap();
-        assert_eq!(section(&load_from(&path), "a").lines().next(), Some("sort = \"size\""));
+        change(&path, "a", |e| e.sort = Some("size".into())).unwrap();
+        assert_eq!(load(&path)["a"].sort.as_deref(), Some("size"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn each_app_has_its_own_table_and_a_save_keeps_its_other_keys() {
-        let text = merged("", "reprise.notepad", "view = \"details\"\n", 10);
-        let text = merged(&text, "org.example.Editor", "left = 5\ntop = 6\n", 11);
-        let text = merged(&text, "reprise.notepad", "left = 1\ntop = 2\n", 12);
-        assert_eq!(
-            text,
-            "[\"org.example.Editor\"]\nleft = 5\ntop = 6\nused = 11\n\n\
-             [\"reprise.notepad\"]\nleft = 1\ntop = 2\nused = 12\nview = \"details\"\n"
-        );
-        assert_eq!(
-            section(&text, "reprise.notepad"),
-            "left = 1\ntop = 2\nused = 12\nview = \"details\"\n"
-        );
-        assert_eq!(section(&text, "org.example.Other"), "", "no table yet");
-        assert_eq!(sections(&text).len(), 2);
+    fn viewed(view: &str) -> impl FnOnce(&mut Entry) {
+        let view = view.to_string();
+        move |e| e.view = Some(view)
     }
 
     #[test]
-    fn the_shared_keys_of_an_older_file_are_dropped() {
-        let old = "view = \"list\"\nx = 3\ny = 4\nwidth = 600\nheight = 400\n";
-        assert_eq!(section(old, ""), "");
-        assert_eq!(
-            merged(old, "", "view = \"icons\"\n", 7),
-            "[\"\"]\nused = 7\nview = \"icons\"\n"
-        );
+    fn a_change_keeps_the_entrys_other_keys_and_every_other_app() {
+        let old = "[\"org.example.Editor\"]\nleft = 5\ntop = 6\nused = 11\n\n\
+                   [\"reprise.notepad\"]\nascending = false\nfolder = \"/home/u/My \\\"Docs\\\"\"\n\
+                   hidden = true\nused = 10\nview = \"details\"\n";
+        let moved = Geometry { at: Some((1, 2)), size: None };
+        let all = parse(&changed(old, "reprise.notepad", |e| moved.put(e), 12).unwrap());
+        let editor = Entry { left: Some(5), top: Some(6), used: 11, ..Entry::default() };
+        let notepad = Entry {
+            folder: Some("/home/u/My \"Docs\"".into()),
+            view: Some("details".into()),
+            ascending: Some(false),
+            hidden: Some(true),
+            left: Some(1),
+            top: Some(2),
+            used: 12,
+            ..Entry::default()
+        };
+        let want = [("org.example.Editor", editor), ("reprise.notepad", notepad)];
+        assert_eq!(all, want.map(|(app, e)| (app.to_string(), e)).into());
     }
 
     #[test]
-    fn an_old_place_reads_as_none_and_goes_at_the_entrys_next_write() {
-        let old = "[a]\nused = 1\nx = 20\ny = 30\nwidth = 640\nheight = 450\n";
-        assert_eq!(
-            Geometry::parse(&section(old, "a")),
-            Some(Geometry { at: None, size: Some((640, 450)) })
-        );
-        assert_eq!(
-            merged(old, "a", "width = 700\n", 2),
-            "[a]\nheight = 450\nused = 2\nwidth = 700\n"
-        );
+    fn a_value_that_does_not_read_costs_its_entry_and_a_key_outside_one_is_dropped() {
+        let old = "view = \"list\"\nx = 3\n[a]\nview = \"list\"\nwidth = \"big\"\n[b]\nleft = 1\n";
+        assert_eq!(parse(old).keys().collect::<Vec<_>>(), ["b"]);
+        let new = parse(&changed(old, "", viewed("icons"), 7).unwrap());
+        assert_eq!(new.keys().collect::<Vec<_>>(), ["", "b"]);
+        assert_eq!(parse("view = "), BTreeMap::new());
     }
 
     #[test]
     fn past_the_most_apps_the_one_written_longest_ago_goes() {
         let mut text = String::new();
-        for i in 0..MOST_APPS as u64 {
-            text = merged(&text, &format!("app{i}"), "view = \"list\"\n", 100 - i);
+        for i in 0..MOST_APPS as i64 {
+            text = changed(&text, &format!("app{i}"), viewed("list"), 100 - i).unwrap();
         }
-        let text = merged(&text, "new", "view = \"list\"\n", 200);
-        let apps: Vec<String> = sections(&text).into_iter().map(|(a, _)| a).collect();
+        let apps = parse(&changed(&text, "new", viewed("list"), 0).unwrap());
         assert_eq!(apps.len(), MOST_APPS);
-        assert!(apps.contains(&"new".to_string()));
+        assert!(apps.contains_key("new"));
         let last = format!("app{}", MOST_APPS - 1);
-        assert!(!apps.contains(&last), "{last} was written longest ago");
+        assert!(!apps.contains_key(&last), "{last} was written longest ago");
     }
 
     #[test]
-    fn a_folder_round_trips_through_its_line() {
-        let dir = Path::new("/home/u/My \"Docs\"");
-        let text = merged("", "a", &folder_text(dir).unwrap(), 1);
-        assert_eq!(folder(&section(&text, "a")), Some(dir.to_path_buf()));
-        assert_eq!(folder("view = \"list\"\n"), None);
-        use std::os::unix::ffi::OsStrExt;
-        let raw = Path::new(std::ffi::OsStr::from_bytes(b"/home/u/\xff"));
-        assert_eq!(folder_text(raw), None);
-    }
-
-    #[test]
-    fn geometry_text_round_trips_and_a_partial_or_bad_entry_reads_as_none() {
-        let g = Geometry { at: Some((-40, 120)), size: Some((700, 520)) };
-        assert_eq!(Geometry::parse(&g.text()), Some(g));
-        let unmoved = Geometry { at: None, ..g };
-        assert_eq!(Geometry::parse(&unmoved.text()), Some(unmoved));
-        let unsized_ = Geometry { size: None, ..g };
-        assert_eq!(Geometry::parse(&unsized_.text()), Some(unsized_));
-        assert_eq!(
-            Geometry::parse("left = 1\nwidth = 3\nheight = 4\n"),
-            Some(Geometry { at: None, size: Some((3, 4)) }),
-            "half a place is none"
-        );
-        let view = "view = \"details\"\nsort = \"size\"\nascending = false\n";
-        assert_eq!(Geometry::parse(&format!("{view}{}", g.text())), Some(g));
-        assert_eq!(Geometry::parse(view), None, "no geometry yet");
-        for half in ["width = 3\n", "width = big\nheight = 4\n", "width = 0\nheight = 4\n"] {
-            assert_eq!(Geometry::parse(half), None, "{half:?} is no size");
-            let moved = Geometry::parse(&format!("left = 1\ntop = 2\n{half}"));
-            assert_eq!(moved.map(|g| (g.at, g.size)), Some((Some((1, 2)), None)));
+    fn a_geometry_reads_back_from_an_entry_and_half_a_pair_is_none() {
+        let entry = |lines: &str| -> Entry { toml::from_str(lines).unwrap() };
+        let both = Geometry { at: Some((-40, 120)), size: Some((700, 520)) };
+        for g in [both, Geometry { at: None, ..both }, Geometry { size: None, ..both }] {
+            let mut e = entry("view = \"details\"\nx = 20\ny = 30\n");
+            assert_eq!(Geometry::of(&e), None, "no geometry yet");
+            g.put(&mut e);
+            assert_eq!((Geometry::of(&e), e.view.as_deref()), (Some(g), Some("details")));
+        }
+        let at = |lines: &str| Geometry::of(&entry(lines)).map(|g| (g.at, g.size));
+        assert_eq!(at("left = 1\nwidth = 3\nheight = 4\n"), Some((None, Some((3, 4)))));
+        for half in ["width = 3\n", "width = 0\nheight = 4\n"] {
+            assert_eq!(at(half), None, "{half:?} is no size");
+            assert_eq!(at(&format!("left = 1\ntop = 2\n{half}")), Some((Some((1, 2)), None)));
         }
     }
 
@@ -273,20 +221,18 @@ mod tests {
             s.spawn(|| {
                 go.wait();
                 for i in 0..rounds {
-                    save_to(&file, "a", &format!("view = \"v{i}\"\n")).unwrap();
+                    change(&file, "a", viewed(&format!("v{i}"))).unwrap();
                 }
             });
             s.spawn(|| {
                 go.wait();
                 for i in 0..rounds {
-                    save_to(&file, "a", &format!("width = {i}\n")).unwrap();
+                    change(&file, "a", |e| e.width = Some(i)).unwrap();
                 }
             });
         });
-        let text = section(&load_from(&file), "a");
-        let last = rounds - 1;
-        assert!(text.contains(&format!("view = \"v{last}\"\n")), "{text}");
-        assert!(text.contains(&format!("width = {last}\n")), "{text}");
+        let (a, last) = (&load(&file)["a"], rounds - 1);
+        assert_eq!((a.view.clone(), a.width), (Some(format!("v{last}")), Some(last)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

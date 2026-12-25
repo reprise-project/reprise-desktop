@@ -372,18 +372,11 @@ fn a_views_pick_and_a_column_click_change_what_is_remembered() {
 }
 
 #[test]
-fn remembered_text_round_trips_and_bad_values_keep_defaults() {
+fn remembered_words_read_back_and_unknown_ones_keep_defaults() {
     let r = Remembered { mode: Mode::Tiles, sort: Field::Kind, ascending: false, hidden: true };
-    assert_eq!(Remembered::parse(&r.text()), r);
-    assert_eq!(Remembered::parse(""), Remembered::default());
-    assert_eq!(
-        Remembered::parse("view = \"huge\"\nsort = 7\nascending = maybe\nhidden = 1\n\u{0}"),
-        Remembered::default()
-    );
-    assert_eq!(
-        Remembered::parse("view = \"icons\""),
-        Remembered { mode: Mode::Icons, ..Remembered::default() }
-    );
+    assert_eq!(r.words(), ["tiles", "type"]);
+    assert_eq!(Remembered::read(r.words().map(Some), Some(false), Some(true)), r);
+    assert_eq!(Remembered::read([Some("huge"), Some("7")], None, None), Remembered::default());
 }
 
 #[test]
