@@ -1,6 +1,8 @@
 //! Reads what a `Notify` call carries beyond its summary.
 
 use crate::raster::Canvas;
+use image::ImageFormat;
+use image::error::ImageFormatHint;
 use repriseaudio::sounds::Sound;
 use reprisebus::notify::ART_HINT;
 use reprisefs::apps::AppId;
@@ -416,7 +418,7 @@ pub fn picture_file_sources(path: &Path) -> Picture {
 
 /// The Exif orientation a PNG's or JPEG's `bytes` state, upright for anything else.
 fn exif_orientation(bytes: &[u8]) -> image::metadata::Orientation {
-    use image::{ImageDecoder as _, ImageFormat};
+    use image::ImageDecoder as _;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_PICTURE_ALLOC);
     (image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format())
@@ -430,8 +432,23 @@ fn exif_orientation(bytes: &[u8]) -> image::metadata::Orientation {
         .unwrap_or(image::metadata::Orientation::NoTransforms)
 }
 
+/// The kinds read here, in the desktop's own process (docs/security.md). The `image` crate comes
+/// with more, for Image Viewer.
+const PICTURE_FORMATS: [ImageFormat; 6] = [
+    ImageFormat::Png,
+    ImageFormat::Jpeg,
+    ImageFormat::Bmp,
+    ImageFormat::Ico,
+    ImageFormat::WebP,
+    ImageFormat::Gif,
+];
+
 fn decode_picture(bytes: Vec<u8>) -> image::ImageResult<image::DynamicImage> {
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    if !reader.format().is_some_and(|f| PICTURE_FORMATS.contains(&f)) {
+        let hint = reader.format().map_or(ImageFormatHint::Unknown, ImageFormatHint::Exact);
+        return Err(image::ImageError::Unsupported(hint.into()));
+    }
     crate::wallpaper::limited(reader, MAX_PICTURE_SIDE, Some(MAX_PICTURE_ALLOC))
 }
 
@@ -575,6 +592,29 @@ mod tests {
     fn a_picture_file_past_the_side_cap_is_refused_from_its_header() {
         let got = decode_picture(png_header(4097, 4097));
         assert!(matches!(got, Err(image::ImageError::Limits(_))), "refused for its size: {got:?}");
+    }
+
+    #[test]
+    fn only_a_picture_file_of_a_known_format_is_read() {
+        use image::ImageFormat::{Bmp, Gif, Hdr, Ico, Jpeg, OpenExr, Png, Pnm, Qoi, Tiff, WebP};
+        let img = image::DynamicImage::from(image::RgbaImage::from_pixel(4, 4, [9; 4].into()));
+        let read = |format| {
+            let img = match format {
+                OpenExr => image::DynamicImage::from(img.to_rgba32f()),
+                Hdr => img.to_rgb32f().into(),
+                Jpeg | Pnm => img.to_rgb8().into(),
+                _ => img.clone(),
+            };
+            let mut file = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut file, format).unwrap();
+            decode_picture(file.into_inner()).is_ok()
+        };
+        for format in [Png, Jpeg, Bmp, Ico, WebP, Gif] {
+            assert!(read(format), "{format:?}");
+        }
+        for format in [Tiff, Qoi, Pnm, Hdr, OpenExr] {
+            assert!(!read(format), "{format:?}");
+        }
     }
 
     fn plain(markup: &str) -> String {
