@@ -156,9 +156,6 @@ pub struct Sheet {
     /// Laid out as a settings page with a side pane ([`Sheet::restyle`]).
     pane: bool,
     parts: Parts,
-    /// Alarms was asked for on a machine without a battery; it opens once a battery comes,
-    /// unless the user turned to another tab first ([`Sheet::follow_tab`]).
-    alarms_asked: bool,
     interface: Interface,
     sleeps: Sleeps,
     /// Hibernate is no choice for the lid and the buttons.
@@ -206,7 +203,6 @@ impl Sheet {
             icon,
             pane: false,
             parts,
-            alarms_asked: false,
             interface: Interface::Classic,
             sleeps: Sleeps::default(),
             no_hibernate_row: false,
@@ -241,10 +237,10 @@ impl Sheet {
         self.rebuild();
     }
 
-    /// Keeps the tab to reopen ([`Sheet::wanted`]), what is pending, the nav row and the history. A
-    /// battery or lid that came or went drops the history, whose page numbers moved.
+    /// Keeps the open tab, what is pending, the nav row and the history. A battery or lid that came
+    /// or went drops the history, whose page numbers moved.
     fn rebuild(&mut self) {
-        let open = self.wanted();
+        let open = self.open();
         let awake = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
         let (row, history) = (self.sheet.row.clone(), self.sheet.history.clone());
         let parts = Parts::of(&self.power, Some(self.parts));
@@ -365,28 +361,10 @@ impl Sheet {
         self.write_meter();
     }
 
-    /// The tab to reopen in a sheet built afresh, a `TAB_*`: Alarms when it was asked for and
-    /// had no page, else the open tab.
-    pub fn wanted(&self) -> usize {
-        match self.alarms_asked {
-            true => TAB_ALARMS,
-            false => self.open(),
-        }
-    }
-
-    /// Note the tab the user turned to: one other than the Power Schemes that stood in for a
-    /// missing Alarms forgets that Alarms was asked for.
-    pub fn follow_tab(&mut self) {
-        if self.open() != TAB_SCHEMES {
-            self.alarms_asked = false;
-        }
-    }
-
     /// `tab` is a `TAB_*`; Alarms on a machine without a battery opens Power Schemes.
     pub fn open_tab(&mut self, tab: usize) {
         let tab = tab.min(TAB_ADVANCED);
-        self.alarms_asked = tab == TAB_ALARMS && !self.parts.battery;
-        let i = match self.alarms_asked {
+        let i = match tab == TAB_ALARMS && !self.parts.battery {
             true => TAB_SCHEMES,
             false => self.at(tab),
         };
@@ -1820,29 +1798,10 @@ mod tests {
     }
 
     #[test]
-    fn without_upower_the_lid_keeps_its_action_and_alarms_opens_once_a_battery_comes() {
-        let mut s = Sheet::new(&Settings::default(), &Power::default(), &Profiles::default(), None);
+    fn without_upower_the_lid_keeps_its_action() {
+        let s = Sheet::new(&Settings::default(), &Power::default(), &Profiles::default(), None);
         assert_eq!(s.sheet.tabs.labels.len(), 3, "no battery known, no Alarms");
         assert!(ids(&s.sheet.pages[s.at(TAB_ADVANCED)]).contains(&"lid"));
-        s.open_tab(TAB_ALARMS);
-        assert_eq!(s.open(), TAB_SCHEMES);
-        s.refresh_power(&laptop());
-        assert_eq!(s.open(), TAB_ALARMS, "the tab asked for opens with the battery");
-    }
-
-    #[test]
-    fn alarms_asked_for_without_a_battery_is_forgotten_once_the_user_turns_to_another_tab() {
-        let mut s = Sheet::new(&Settings::default(), &desktop(), &Profiles::default(), None);
-        s.open_tab(TAB_ALARMS);
-        assert_eq!(s.wanted(), TAB_ALARMS);
-        s.follow_tab();
-        assert_eq!(s.wanted(), TAB_ALARMS, "still on the Power Schemes it fell back to");
-        for page in [s.at(TAB_METER), s.at(TAB_SCHEMES)] {
-            s.sheet.set_open(page);
-            s.follow_tab();
-        }
-        s.refresh_power(&laptop());
-        assert_eq!(s.open(), TAB_SCHEMES, "the battery leaves the user's tab open");
     }
 
     #[test]
