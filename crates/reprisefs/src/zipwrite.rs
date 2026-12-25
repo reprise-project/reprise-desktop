@@ -1298,6 +1298,8 @@ fn rewrite_watched(
         (&*out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
     m.flush_wait(|| out.sync_all()).map_err(io)?;
+    #[cfg(test)]
+    tests::reached(zip, tests::Hook::Written);
     if password.is_some() && new_key.is_none() && archive::zip_encrypted(&tmp.0) {
         return Err(tr!("archive-update-mismatch"));
     }
@@ -2095,6 +2097,8 @@ mod tests {
     pub(super) enum Hook {
         /// Another rewrite holds the zip.
         Waiting,
+        /// The temp file is written and not read back yet.
+        Written,
         /// The zip and its copy passed their checks: unless the rewrite is cancelled, the temp
         /// file takes the zip's place next.
         Renaming,
@@ -2589,6 +2593,7 @@ mod tests {
                 let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(60));
             }
             Hook::Waiting => _ = seen_waiting.send(()),
+            Hook::Written => {}
         });
         let first = std::thread::spawn({
             let zip = zip.clone();
@@ -2946,8 +2951,8 @@ mod tests {
             // Only the deadline cancels the job.
             let _hook = hook(&zip, {
                 let meter = meter.clone();
-                move |_| {
-                    while !meter.wait().cancelled() {
+                move |at| {
+                    while at == Hook::Renaming && !meter.wait().cancelled() {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 }
@@ -2986,6 +2991,7 @@ mod tests {
                 let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(60));
             }
             Hook::Waiting => _ = seen_waiting.send(()),
+            Hook::Written => {}
         });
         let first = std::thread::spawn({
             let zip = zip.clone();
@@ -3071,6 +3077,25 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(TEMP_SUFFIX))
             .collect();
         assert!(left.is_empty(), "no temp file is left: {left:?}");
+    }
+
+    #[test]
+    fn a_rewrite_that_does_not_hold_what_it_should_never_takes_the_zips_place() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let old = std::fs::read(&zip).unwrap();
+        let _hook = hook(&zip, {
+            let (dir, old) = (zip.parent().unwrap().to_path_buf(), old.clone());
+            move |at| {
+                if at == Hook::Written {
+                    let mut all = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path());
+                    let new = all.find(|p| p.to_string_lossy().ends_with(TEMP_SUFFIX));
+                    std::fs::write(new.expect("the temp file"), &old).unwrap();
+                }
+            }
+        });
+        let out = paste(&zip, &["b.txt"]);
+        assert_eq!(out.err(), Some(tr!("archive-update-mismatch")));
+        assert_eq!(std::fs::read(&zip).unwrap(), old);
     }
 
     /// Every entry `zip` holds by its central directory: path, folder, CRC-32 and size.
