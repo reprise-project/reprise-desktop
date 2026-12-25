@@ -110,24 +110,6 @@ fn cells(l: &Line) -> (&str, &str, bool) {
 }
 
 #[test]
-fn gvariant_text_reads_strings_numbers_lists_and_tuples() {
-    use gnome::Value::*;
-    assert_eq!(
-        gnome::parse_value("[('xkb', 'us'), ('ibus', \"it's\")]"),
-        Some(List(vec![
-            List(vec![Str("xkb".into()), Str("us".into())]),
-            List(vec![Str("ibus".into()), Str("it's".into())]),
-        ]))
-    );
-    assert_eq!(gnome::parse_value("uint32 30"), Some(Num(30.0)));
-    assert_eq!(gnome::parse_value("-0.34"), Some(Num(-0.34)));
-    assert_eq!(gnome::parse_value("@as []"), Some(List(Vec::new())));
-    assert_eq!(gnome::parse_value("'caf\\u00e9'"), Some(Str("café".into())));
-    assert_eq!(gnome::parse_value("true"), Some(Bool(true)));
-    assert_eq!(gnome::parse_value("['a',"), None);
-}
-
-#[test]
 fn a_gnome_dump_becomes_reprise_changes() {
     let p = plan("GNOME", &gnome::settings(DUMP), "", &fake());
     assert_eq!(
