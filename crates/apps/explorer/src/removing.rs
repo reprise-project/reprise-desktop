@@ -264,24 +264,7 @@ impl PendingRemoval {
         shares: &[Share],
     ) -> Self {
         let (paths, items) = (undo.run(erase).into_iter())
-            .map(|step| {
-                let path = match &step.step {
-                    Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to.clone(),
-                    Undoable::Trash(t) | Undoable::Binned { old: t, .. } => t.files.clone(),
-                    Undoable::Merged { from, rel, .. } => from.bin.original.join(rel),
-                    Undoable::Copied(p, _)
-                    | Undoable::Extracted(p, _)
-                    | Undoable::Restored(p, _)
-                    | Undoable::Folder(p, _)
-                    | Undoable::Emptied(p, _)
-                    | Undoable::New(p, _) => p.clone(),
-                    Undoable::InZip { zip: p, .. }
-                    | Undoable::Turned { path: p, .. }
-                    | Undoable::Allowed { path: p, .. } => p.clone(),
-                    Undoable::Batch(_) | Undoable::Named(..) => PathBuf::new(),
-                };
-                (path, Removal::Undo(Box::new(step)))
-            })
+            .map(|step| (step.step.path().to_path_buf(), Removal::Undo(Box::new(step))))
             .unzip();
         let title = |p: &std::path::Path| p.parent().map(|d| Place::from_path(d).title_in(shares));
         let (kind, from, to) = match undo.steps().first() {
