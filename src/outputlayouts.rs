@@ -56,7 +56,7 @@ impl Default for SavedLayouts {
             stood_first: None,
             seen: None,
             refused: Vec::new(),
-            path: file(),
+            path: displays::path(),
             owed: false,
             unsaved: false,
             first: first_file(),
@@ -83,13 +83,6 @@ impl SavedLayouts {
     pub fn primary(&self) -> Option<&str> {
         self.primary.as_deref()
     }
-}
-
-fn file() -> std::path::PathBuf {
-    #[cfg(test)]
-    return crate::harness::scratch().join("displays.toml");
-    #[cfg(not(test))]
-    displays::path()
 }
 
 fn first_file() -> std::path::PathBuf {

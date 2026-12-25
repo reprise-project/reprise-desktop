@@ -179,21 +179,9 @@ fn drop_onto_b(bound: bool, takes: bool) -> (Harness, TestClient, TestClient, To
     (h, a, b, target)
 }
 
-/// The test process's own folder for the files a [`State`] saves; removed as the process exits.
+/// For the files a [`State`] saves: the test session's own folder, removed as the process exits.
 pub fn scratch() -> std::path::PathBuf {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    extern "C" fn remove() {
-        let _ = std::fs::remove_dir_all(dir());
-    }
-    fn dir() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("reprise-test-{}", std::process::id()))
-    }
-    // SAFETY: `remove` is a plain function that touches no state torn down before exit handlers.
-    ONCE.call_once(|| unsafe {
-        libc::atexit(remove);
-    });
-    let _ = std::fs::create_dir_all(dir());
-    dir()
+    std::env::temp_dir()
 }
 
 /// How long a test that [`in_child`] reruns may take before it counts as hung.
