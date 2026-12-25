@@ -7,7 +7,6 @@ use std::ops::Range;
 
 use super::*;
 use repriseapp::keys::dialog_input;
-use repriseapp::oneshot;
 use reprisekit::access::{self, accesskit::NodeId};
 use reprisekit::controls::finddlg::{self, FindFields, Query};
 use reprisekit::controls::form;
@@ -277,7 +276,7 @@ impl Viewer {
         .collect();
         let boxed = c.clipboard && !said.is_empty();
         if boxed {
-            let icon = self.warn_icon.clone();
+            let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
             self.error.inform_over(MAIN, &tr!("name"), said.join("\n"), icon);
         }
         let text = (!c.text.is_empty()).then_some(c.text);
@@ -598,7 +597,7 @@ impl Viewer {
     }
 
     fn not_found(&mut self, text: String, lost: usize) {
-        let icon = self.info_icon.clone();
+        let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
         let over = if self.find.is_some() { FIND } else { MAIN };
         let said = match lost {
             0 => reprisekit::kit_tr!("find-not-found", text = text),
@@ -616,7 +615,7 @@ impl Viewer {
             return r.intersects(own).then(|| r.intersect(&own));
         }
         let m = &ctx.theme.metrics;
-        let dialog = toolplace::frame_size(m, self.forms.text.size(finddlg::FIND_CLIENT));
+        let dialog = toolplace::frame_size(m, ctx.form_units().size(finddlg::FIND_CLIENT));
         let own = FrameGeometry::layout(m, ctx.size.0, ctx.size.1, false, Chrome::WINDOW).total;
         let cornered = ctx.maximized
             || (ctx.output_size).is_none_or(|out| !toolplace::room_everywhere(own, dialog, out));
@@ -679,22 +678,6 @@ impl Viewer {
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
-        }
-    }
-
-    pub(crate) fn draw_find(&self, c: &mut Canvas) {
-        let Some(f) = &self.find else {
-            return;
-        };
-        let paint = self.forms.paint();
-        c.fill_rect(c.bounds(), self.forms.colors.button_face);
-        form::draw(c, &self.dialog_text, &paint, f, true, self.forms.fonts.size_px);
-    }
-
-    pub(crate) fn access_find(&self, tree: &mut Tree) {
-        if let Some(f) = &self.find {
-            let px = self.forms.fonts.size_px;
-            oneshot::access_form(f, tree, &self.dialog_text, px);
         }
     }
 }

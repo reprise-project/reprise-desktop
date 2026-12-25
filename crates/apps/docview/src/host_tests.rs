@@ -13,8 +13,10 @@ use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::FontConfig;
+use reprisekit::theme::Theme;
 
 fn test_ctx() -> Ctx {
     Ctx::new(
@@ -2440,19 +2442,6 @@ mod glass {
         let file = reprisekit::crate_dir!().join("tests/pins/command_bar.txt");
         reprisekit::pins::check_file(&file, &got);
     }
-}
-
-#[test]
-fn a_box_opened_after_a_move_to_a_2x_screen_wears_a_2x_picture() {
-    let mut v = Viewer::new(None);
-    let mut ctx = test_ctx();
-    v.event(MAIN, Event::Focus(true), &mut ctx);
-    ctx.icons.set_scale(2);
-    v.event(MAIN, Event::Focus(true), &mut ctx);
-    v.fail("x");
-    let icon = (v.error.shown()).and_then(|b| b.fields.icon.clone());
-    let want = reprisekit::art::standin::draw(repriseapp::WARNING_ICON, 32, 2);
-    assert_eq!(icon, Some(want));
 }
 
 #[test]

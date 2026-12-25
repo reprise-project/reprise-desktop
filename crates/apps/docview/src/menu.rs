@@ -187,7 +187,11 @@ impl Viewer {
             (title::VIEW, row::FULL_SCREEN) => return self.full_screen(true),
             (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
             (title::HELP, row::ABOUT) => {
-                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
+                (self.about).open(
+                    tr!("title-about"),
+                    &tr!("name"),
+                    repriseapp::program_icon("x-office-document"),
+                );
             }
             _ => {}
         }
