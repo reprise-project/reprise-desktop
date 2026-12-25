@@ -344,6 +344,14 @@ pub struct Reader {
     pub placement: fn(i32) -> Placement,
 }
 
+/// Unknown too for a process that is gone.
+pub fn placement_of(pid: i32) -> Placement {
+    let fd = u32::try_from(pid).ok().and_then(|p| reprisebus::pidfd::open(p).ok());
+    fd.map_or(Placement::Unknown, |fd| {
+        reprisebus::peer::placement(fd.as_fd(), pid, Path::new("/proc"))
+    })
+}
+
 impl Reader {
     pub fn system() -> Reader {
         // SAFETY: sysconf only reads a configuration value.
@@ -351,12 +359,7 @@ impl Reader {
         Reader {
             hz: u64::try_from(hz).ok().filter(|h| *h > 0).unwrap_or(100),
             boot: Reader::boot_at(Path::new("/proc")),
-            placement: |pid| {
-                let fd = u32::try_from(pid).ok().and_then(|p| reprisebus::pidfd::open(p).ok());
-                fd.map_or(Placement::Unknown, |fd| {
-                    reprisebus::peer::placement(fd.as_fd(), pid, Path::new("/proc"))
-                })
-            },
+            placement: placement_of,
         }
     }
 
