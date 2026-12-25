@@ -28,23 +28,19 @@ const FILE_MAX: u64 = 64 * 1024 * 1024;
 /// How long a read of the database answers lookups, so a listing reads it once.
 const FRESH: Duration = Duration::from_secs(1);
 
-/// The icon is `metadata::custom-icon` (a `file://` URI) as a path, else
-/// `metadata::custom-icon-name`, a theme icon name; the picture is [`PICTURE_KEY`]'s path.
-pub fn look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
+/// `metadata::custom-icon` (a `file://` URI) as a path, else `metadata::custom-icon-name`, a theme
+/// icon name.
+pub fn icon(dir: &Path) -> Option<String> {
     let at = dir.to_path_buf();
-    asked(dir, move || with_places(|p| look_in(&at, p))).unwrap_or_default()
+    asked(dir, move || with_places(|p| icon_of(&at, p)).flatten())
 }
 
-pub(crate) const ICON_KEYS: [&str; 2] = ["custom-icon", "custom-icon-name"];
+const ICON_KEYS: [&str; 2] = ["custom-icon", "custom-icon-name"];
 
-/// A folder's picture, a `file://` URI, read where the folder's `.directory` has none
-/// ([`crate::meta::folder_picture`]).
-pub const PICTURE_KEY: &str = "reprise-folder-picture";
-
-/// Clears `keys` of `dir` through gvfsd-metadata. Nothing is asked of the bus when none is set.
-pub fn unset(dir: &Path, keys: &[&'static str]) -> zbus::Result<()> {
-    let (at, asked_keys) = (dir.to_path_buf(), keys.to_vec());
-    let found = looked_up(dir, move || with_places(|p| set_keys_in(&at, &asked_keys, p)).flatten());
+/// Clears `dir`'s icon through gvfsd-metadata. Nothing is asked of the bus when none is set.
+pub fn unset_icon(dir: &Path) -> zbus::Result<()> {
+    let at = dir.to_path_buf();
+    let found = looked_up(dir, move || with_places(|p| set_keys_in(&at, p)).flatten());
     let Some(found) = found else {
         return Err(zbus::Error::Failure("the gvfs metadata database did not answer".into()));
     };
@@ -174,31 +170,22 @@ fn places_in<'d, T>(
     f(places)
 }
 
-fn look_in(dir: &Path, places: &mut Places) -> (Option<String>, Option<PathBuf>) {
-    let mut found = || {
-        let (tree, path) = tree_of(dir, places)?;
-        let db = load(&tree)?;
-        let db = Db::parse(&db.0, db.1.as_deref())?;
-        let icon = match db.lookup(&path, ICON_KEYS[0]) {
-            Some(uri) => file_path(&uri),
-            None => (db.lookup(&path, ICON_KEYS[1])).filter(|n| !n.is_empty()),
-        };
-        let picture = db.lookup(&path, PICTURE_KEY);
-        Some((icon, picture.as_deref().and_then(file_path).map(PathBuf::from)))
-    };
-    found().unwrap_or_default()
-}
-
-/// The tree and path of `dir`, and which of `keys` it sets; None when it sets none.
-fn set_keys_in<'k>(
-    dir: &Path,
-    keys: &[&'k str],
-    places: &mut Places,
-) -> Option<(PathBuf, Vec<u8>, Vec<&'k str>)> {
+fn icon_of(dir: &Path, places: &mut Places) -> Option<String> {
     let (tree, path) = tree_of(dir, places)?;
     let db = load(&tree)?;
     let db = Db::parse(&db.0, db.1.as_deref())?;
-    let set: Vec<&str> = (keys.iter().copied()).filter(|k| db.lookup(&path, k).is_some()).collect();
+    match db.lookup(&path, ICON_KEYS[0]) {
+        Some(uri) => file_path(&uri),
+        None => (db.lookup(&path, ICON_KEYS[1])).filter(|n| !n.is_empty()),
+    }
+}
+
+/// The tree and path of `dir`, and which of [`ICON_KEYS`] it sets; None when it sets none.
+fn set_keys_in(dir: &Path, places: &mut Places) -> Option<(PathBuf, Vec<u8>, Vec<&'static str>)> {
+    let (tree, path) = tree_of(dir, places)?;
+    let db = load(&tree)?;
+    let db = Db::parse(&db.0, db.1.as_deref())?;
+    let set: Vec<&str> = ICON_KEYS.into_iter().filter(|k| db.lookup(&path, k).is_some()).collect();
     (!set.is_empty()).then_some((tree, path, set))
 }
 
@@ -678,35 +665,23 @@ mod tests {
     }
 
     #[test]
-    fn a_folders_picture_reads_and_unsets_through_the_journal() {
+    fn a_cleared_icon_unsets_the_keys_its_folder_sets() {
         let home = tempfile::tempdir().expect("a temp dir");
         let db = tempfile::tempdir().expect("a temp dir");
         let dir = home.path().join("gvfs-probe/a");
         std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(db.path().join("home"), tree()).expect("tree");
-        let log = db.path().join("home-256f3361.log");
-        let set = journal(&[(0, &["/gvfs-probe/a", PICTURE_KEY, "file:///srv/cover%20art.png"])]);
-        std::fs::write(&log, set).expect("journal");
-        let places = || Places::new(db.path().to_path_buf(), Some(home.path()), &no_drive);
-        let picture = || look_in(&dir, &mut places()).1;
-        assert_eq!(picture(), Some(PathBuf::from("/srv/cover art.png")));
-        let keys = [ICON_KEYS[0], ICON_KEYS[1], PICTURE_KEY];
-        let (_, path, set) = set_keys_in(&dir, &keys, &mut places()).expect("keys to unset");
-        assert_eq!(path, b"/gvfs-probe/a".to_vec());
-        assert_eq!(set, keys);
-
-        forget(&db.path().join("home"));
-        let cleared = journal(&[
-            (0, &["/gvfs-probe/a", PICTURE_KEY, "file:///srv/a.png"]),
-            (2, &["/gvfs-probe/a", PICTURE_KEY]),
-        ]);
-        std::fs::write(&log, cleared).expect("journal");
-        assert_eq!(picture(), None, "the newest entry unset it");
-        assert_eq!(
-            set_keys_in(&dir, &[PICTURE_KEY], &mut places()),
-            None,
-            "nothing to unset asks nothing of the bus"
-        );
+        let tree_file = db.path().join("home");
+        std::fs::write(&tree_file, tree()).expect("tree");
+        let to_unset = |entries: &[(u8, &[&str])]| {
+            std::fs::write(db.path().join("home-256f3361.log"), journal(entries)).expect("journal");
+            forget(&tree_file);
+            let mut places = Places::new(db.path().to_path_buf(), Some(home.path()), &no_drive);
+            set_keys_in(&dir, &mut places)
+        };
+        let path = b"/gvfs-probe/a".to_vec();
+        assert_eq!(to_unset(&[]), Some((tree_file.clone(), path, ICON_KEYS.to_vec())));
+        let gone = ICON_KEYS.map(|k| ["/gvfs-probe/a", k]);
+        assert_eq!(to_unset(&[(2, &gone[0]), (2, &gone[1])]), None, "the bus is not asked");
     }
 
     fn no_drive(_: u64) -> Option<(String, Vec<PathBuf>)> {
@@ -714,7 +689,7 @@ mod tests {
     }
 
     fn icon_in(dir: &Path, db: &Path, home: Option<&Path>, drive: DriveTree) -> Option<String> {
-        look_in(dir, &mut Places::new(db.to_path_buf(), home, drive)).0
+        icon_of(dir, &mut Places::new(db.to_path_buf(), home, drive))
     }
 
     #[test]
@@ -767,12 +742,12 @@ mod tests {
             let dir = drive.path().join(format!("f{i}"));
             std::fs::create_dir(&dir).expect("mkdir");
             let found =
-                places_in(&mut cached, db.path().to_path_buf(), None, &named, |p| look_in(&dir, p));
-            assert_eq!(found, (None, None));
+                places_in(&mut cached, db.path().to_path_buf(), None, &named, |p| icon_of(&dir, p));
+            assert_eq!(found, None);
         }
         let gone = db.path().join("gone");
-        let found = places_in(&mut None, gone, None, &named, |p| look_in(drive.path(), p));
-        assert_eq!(found, (None, None));
+        let found = places_in(&mut None, gone, None, &named, |p| icon_of(drive.path(), p));
+        assert_eq!(found, None);
         assert_eq!(asked.get(), 1, "one drive lookup for the device, none without a database");
     }
 
@@ -786,7 +761,7 @@ mod tests {
         let named = |_: u64| Some(("uuid-0EE3-8076".to_string(), vec![top.clone()]));
         let dir = drive.path().join("gvfs-probe/a");
         let mut cached = None;
-        let mut icon = || places_in(&mut cached, db.clone(), None, &named, |p| look_in(&dir, p)).0;
+        let mut icon = || places_in(&mut cached, db.clone(), None, &named, |p| icon_of(&dir, p));
         assert_eq!(icon(), None, "no database yet");
         std::fs::create_dir(&db).expect("mkdir");
         std::fs::write(db.join("uuid-0EE3-8076"), tree()).expect("tree");
@@ -863,7 +838,7 @@ mod tests {
         });
         let (asked, above) =
             (t.path().to_path_buf(), t.path().parent().expect("a temp dir").to_path_buf());
-        assert_eq!(crate::testfs::within(move || look(&asked)), (None, None));
+        assert_eq!(crate::testfs::within(move || icon(&asked)), None);
         assert!(due.take().is_empty(), "nothing landed yet");
         drop(stopped);
         let until = Instant::now() + Duration::from_secs(10);

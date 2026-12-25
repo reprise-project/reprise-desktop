@@ -140,22 +140,16 @@ const DIRECTORY_MAX: u64 = 64 * 1024;
 /// Folder `dir`'s own icon: its `.directory` Icon=, else the one Nautilus set in gvfs metadata.
 pub fn folder_icon(dir: &Path) -> Option<String> {
     let text = directory_text(dir);
-    (text.and_then(|t| entry_value(&t, ICON_KEY))).or_else(|| crate::gvfsmeta::look(dir).0)
+    (text.and_then(|t| entry_value(&t, ICON_KEY))).or_else(|| crate::gvfsmeta::icon(dir))
 }
 
-/// [`folder_icon`], and the picture from [`PICTURE_KEY`] (relative to `dir` unless absolute) or
-/// gvfs metadata, which may be gone. One read of the `.directory`, at most one of the metadata.
+/// Folder `dir`'s [`folder_icon`], and its picture: its `.directory`'s [`PICTURE_KEY`], relative to
+/// `dir` unless absolute. Nothing checks that the picture's file is there.
 pub fn folder_look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
     let text = directory_text(dir);
     let icon = text.as_deref().and_then(|t| entry_value(t, ICON_KEY));
     let picture = text.as_deref().and_then(|t| entry_value(t, PICTURE_KEY));
-    let gvfs =
-        if icon.is_some() && picture.is_some() { (None, None) } else { crate::gvfsmeta::look(dir) };
-    let picture = match picture {
-        Some(v) => picture_at(dir, &v),
-        None => gvfs.1,
-    };
-    (icon.or(gvfs.0), picture)
+    (icon.or_else(|| crate::gvfsmeta::icon(dir)), picture.and_then(|v| picture_at(dir, &v)))
 }
 
 /// The picture a `.directory` value names. A relative value with a `..` names nothing: Reprise
@@ -289,10 +283,8 @@ pub fn set_folder_icon(dir: &Path, icon: Option<&str>) -> io::Result<()> {
     set_folder_look(dir, FolderLook { icon: Some(icon), ..FolderLook::default() })
 }
 
-/// Into `dir`'s [`DIRECTORY_FILE`] in one write. A picture whose path is not UTF-8 is refused, and
-/// so is a link, a non-regular file or one over 64 KiB. A file left with only an empty `[Desktop
-/// Entry]` goes. A crash or a refused write leaves the old file. A part cleared also clears what
-/// gvfs metadata holds for it.
+/// Into `dir`'s [`DIRECTORY_FILE`] in one write; one refused, as for a picture whose path is not
+/// UTF-8, leaves the old file. An icon cleared is cleared in gvfs metadata too.
 pub fn set_folder_look(dir: &Path, look: FolderLook) -> io::Result<()> {
     let picture = match look.picture {
         Some(Some(p)) => Some(Some(picture_value(dir, p)?)),
@@ -306,15 +298,8 @@ pub fn set_folder_look(dir: &Path, look: FolderLook) -> io::Result<()> {
         return Ok(());
     }
     set_directory_keys(dir, &keys)?;
-    let mut unset: Vec<&str> = Vec::new();
-    if look.icon == Some(None) {
-        unset.extend(crate::gvfsmeta::ICON_KEYS);
-    }
-    if look.picture == Some(None) {
-        unset.push(crate::gvfsmeta::PICTURE_KEY);
-    }
-    if !unset.is_empty()
-        && let Err(e) = crate::gvfsmeta::unset(dir, &unset)
+    if look.icon == Some(None)
+        && let Err(e) = crate::gvfsmeta::unset_icon(dir)
     {
         log::warn!("{}: could not clear its gvfs metadata: {e}", dir.display());
     }

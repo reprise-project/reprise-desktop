@@ -283,7 +283,7 @@ struct Listing {
     aliases: Vec<(String, OsString)>,
     /// The paths of files with thumbnails ([`Item::thumbnailable`]); file `i`'s entry has id `i + 1`.
     pictures: Vec<PathBuf>,
-    /// Each folder with a picture of its own ([`reprisefs::meta::folder_picture`]): its entry's id
+    /// Each folder with a picture of its own ([`reprisefs::meta::folder_look`]): its entry's id
     /// and the picture, which Thumbnails view draws on it.
     worn: Vec<(u64, PathBuf)>,
     icons: ListingIcons,

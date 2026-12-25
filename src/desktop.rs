@@ -262,7 +262,7 @@ pub struct Zip {
     pub locked: bool,
 }
 
-/// A folder's picture ([`reprisefs::meta::folder_picture`]), or an AppImage, whose thumbnail is its
+/// A folder's picture ([`reprisefs::meta::folder_look`]), or an AppImage, whose thumbnail is its
 /// icon. One outside the folder may sit on a mount that never answers, so it has no stamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderPicture {
