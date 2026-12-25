@@ -193,8 +193,7 @@ impl BtApp {
         }
     }
 
-    /// `answered`: how many commands BlueZ had answered when the read began.
-    fn snapshot_in(&mut self, s: bz::Snapshot, answered: u64) {
+    fn snapshot_in(&mut self, s: bz::Snapshot) {
         let receiving = std::mem::take(&mut self.snapshot.receiving);
         self.snapshot = bz::Snapshot { receiving, ..s };
         self.warn_battery();
@@ -210,7 +209,7 @@ impl BtApp {
         match live {
             Some(d) => {
                 if let Some(p) = &mut self.props {
-                    p.refresh(&d, answered);
+                    p.refresh(&d);
                 }
             }
             None => self.props = None,
@@ -350,13 +349,19 @@ impl BtApp {
         let mut any = false;
         while let Some(msg) = self.bz_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             any = true;
-            if !matches!(msg, bz::BzMsg::Snapshot { .. } | bz::BzMsg::Obex(_)) {
+            if !matches!(msg, bz::BzMsg::Snapshot(_) | bz::BzMsg::Obex(_)) {
                 self.follow_error_icon(ctx);
             }
             match msg {
-                bz::BzMsg::Snapshot { snapshot, answered } => latest = Some((snapshot, answered)),
+                bz::BzMsg::Snapshot(s) => latest = Some(s),
                 bz::BzMsg::Failed { cmd, body } => self.failed(&cmd, body),
-                bz::BzMsg::Ran { cmd, answer } => self.ran(&cmd, answer),
+                // A snapshot before the answer may be from a read before it.
+                bz::BzMsg::Ran(cmd) => {
+                    if let Some(s) = latest.take() {
+                        self.snapshot_in(s);
+                    }
+                    self.ran(&cmd)
+                }
                 bz::BzMsg::Connected { device, error } => self.connected(device, error),
                 bz::BzMsg::Paired { device, connect_error } => {
                     let (text, forms) = self.text_forms();
@@ -372,8 +377,8 @@ impl BtApp {
                 }
                 // The request's device may be in this same burst; the box names it by alias.
                 bz::BzMsg::Agent(req) => {
-                    if let Some((s, answered)) = latest.take() {
-                        self.snapshot_in(s, answered);
+                    if let Some(s) = latest.take() {
+                        self.snapshot_in(s);
                     }
                     self.agent(req)
                 }
@@ -406,8 +411,8 @@ impl BtApp {
                 }
             }
         }
-        if let Some((s, answered)) = latest {
-            self.snapshot_in(s, answered);
+        if let Some(s) = latest {
+            self.snapshot_in(s);
         }
         let mut shown = None;
         let mut raised = false;
@@ -573,14 +578,11 @@ impl BtApp {
         self.sync_props_busy();
     }
 
-    fn ran(&mut self, cmd: &bz::Cmd, answer: u64) {
+    fn ran(&mut self, cmd: &bz::Cmd) {
         if let bz::Cmd::SetAlias { device, .. } | bz::Cmd::SetTrusted { device, .. } = cmd
             && let Some(i) = self.setting.iter().position(|d| d == device)
         {
             self.setting.remove(i);
-            if let Some(p) = self.props.as_mut().filter(|p| &p.path == device) {
-                p.answered(answer);
-            }
             if self.props.as_ref().is_some_and(|p| p.leaving && !self.setting.contains(&p.path)) {
                 self.props = None;
             }
@@ -1379,7 +1381,7 @@ mod tests {
     fn every_control_in_the_folder_and_on_every_properties_page_has_a_name() {
         let ctx = test_ctx();
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let mut found = Vec::new();
         let mut tree = Tree::window("Bluetooth", ctx.size);
         a.access(repriseapp::MAIN, &mut tree, &ctx);
@@ -1394,7 +1396,7 @@ mod tests {
     #[test]
     fn adapter_loss_closes_props_and_the_pairing_box_and_fails_the_wizard() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         a.open_wizard();
         let (text, forms) = a.text_forms();
@@ -1409,7 +1411,7 @@ mod tests {
             done: Some(done),
         });
         assert!(a.pair.is_some());
-        a.snapshot_in(bz::Snapshot::default(), 0);
+        a.snapshot_in(bz::Snapshot::default());
         assert!(a.props.is_none());
         assert!(a.pair.is_none());
         assert!(
@@ -1425,19 +1427,19 @@ mod tests {
     #[test]
     fn a_removed_device_closes_its_properties() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         assert!(a.props.is_some());
         let mut s = snap(true);
         s.devices.clear();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         assert!(a.props.is_none());
     }
 
     #[test]
     fn the_properties_sheet_takes_drops_on_its_open_page() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         assert!(a.drop_form(PROPS).is_none());
         a.open_props("/a/cans");
         let d = a.drop_form(PROPS).expect("the open sheet's page");
@@ -1448,7 +1450,7 @@ mod tests {
     #[test]
     fn agent_requests_route_to_the_wizard_or_the_dialog() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let (d1, w1) = async_channel::bounded(1);
         a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: Ask::Authorize, done: Some(d1) });
         assert!(a.pair.is_some(), "no wizard: the dialog opens");
@@ -1475,7 +1477,7 @@ mod tests {
         let mut a = app();
         let mut s = snap(true);
         s.devices[0].address = "AA:BB:CC:DD:EE:FF".into();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         let (done, _wait) = async_channel::bounded(1);
         a.agent(bz::AgentRequest {
             device: "/a/cans".into(),
@@ -1496,7 +1498,7 @@ mod tests {
         let mut s = snap(true);
         s.devices[0].address = "AA:BB:CC:DD:EE:FF".into();
         s.devices[0].alias = "Cans\n999999\u{202e}".into();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         let (done, _wait) = async_channel::bounded(1);
         a.agent(bz::AgentRequest {
             device: "/a/cans".into(),
@@ -1514,7 +1516,7 @@ mod tests {
     #[test]
     fn bluez_cancel_closes_a_waiting_prompt_only() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.agent(bz::AgentRequest {
             device: "/a/cans".into(),
             ask: Ask::ShowPasskey(123456),
@@ -1578,7 +1580,7 @@ mod tests {
     #[test]
     fn the_pairing_box_holds_back_a_paste_until_its_wait_passes() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let (done, _wait) = async_channel::bounded(1);
         a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: Ask::PinCode, done: Some(done) });
         let paste = Event::Pasted("1234".into());
@@ -1591,7 +1593,7 @@ mod tests {
         let mut a = app();
         let (h, rx) = bz::BzHandle::detached();
         a.bz = Some(h);
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         (a, rx)
     }
 
@@ -1616,17 +1618,17 @@ mod tests {
     #[test]
     fn a_connect_failing_after_a_disconnect_shows_no_box() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.toggle("/a/cans");
         let mut s = snap(true);
         s.devices = vec![cans(true)];
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         a.toggle("/a/cans");
         a.connected("/a/cans".into(), Some("canceled".into()));
         assert!(!a.error.is_shown(), "the user asked to disconnect it");
 
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.toggle("/a/cans");
         a.connected("/a/cans".into(), Some("timed out".into()));
         assert_eq!(
@@ -1641,7 +1643,7 @@ mod tests {
         let mut a = app();
         a.event(MAIN, Event::Focus(true), &mut test_ctx());
         let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.toggle("/a/cans");
         a.connected("/a/cans".into(), Some("timed out".into()));
         assert_eq!(a.error.shown().and_then(|b| b.fields.icon.clone()), Some(error));
@@ -1663,7 +1665,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         a.bz_rx = Some(rx);
         let snapshot = snap(true);
-        tx.send(bz::BzMsg::Snapshot { snapshot, answered: 0 }).unwrap();
+        tx.send(bz::BzMsg::Snapshot(snapshot)).unwrap();
         a.event(MAIN, Event::Wake, &mut ctx);
         assert_eq!(reads.load(Ordering::Relaxed), 0);
         tx.send(bz::BzMsg::Failed {
@@ -1676,8 +1678,8 @@ mod tests {
         assert_eq!(icon, Some(true));
     }
 
-    fn ran(cmd: bz::Cmd, answer: u64) -> bz::BzMsg {
-        bz::BzMsg::Ran { cmd, answer }
+    fn ran(cmd: bz::Cmd) -> bz::BzMsg {
+        bz::BzMsg::Ran(cmd)
     }
 
     fn bus_says(a: &mut BtApp, msgs: impl IntoIterator<Item = bz::BzMsg>) {
@@ -1692,7 +1694,7 @@ mod tests {
     #[test]
     fn a_failure_covers_the_sheet_or_wizard_it_is_about_and_leaves_with_it() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         a.open_wizard();
         let failed = |cmd| bz::BzMsg::Failed { cmd, body: "Not ready".into() };
@@ -1746,7 +1748,7 @@ mod tests {
         assert!(!sheet_button_enabled(&a, form::OK));
         assert!(!sheet_button_enabled(&a, propsheet::APPLY));
 
-        bus_says(&mut a, [ran(alias, 1)]);
+        bus_says(&mut a, [ran(alias)]);
         assert!(a.props.is_none(), "the sheet closes once BlueZ answers");
     }
 
@@ -1758,7 +1760,7 @@ mod tests {
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(keysym::RETURN, false), &mut ctx);
         let failed = bz::BzMsg::Failed { cmd: alias.clone(), body: "I/O error: timed out".into() };
-        bus_says(&mut a, [failed, ran(alias, 1)]);
+        bus_says(&mut a, [failed, ran(alias)]);
 
         let p = a.props.as_ref().expect("the sheet stays");
         assert_eq!(p.sheet.open().edit_text(props::NAME), "Mine");
@@ -1779,7 +1781,7 @@ mod tests {
             a.event(PROPS, close, &mut ctx);
             assert!(a.props.is_some(), "the sheet waits for BlueZ");
 
-            bus_says(&mut a, [ran(alias, 1)]);
+            bus_says(&mut a, [ran(alias)]);
             assert!(a.props.is_none());
 
             a.open_props("/a/cans");
@@ -1801,7 +1803,7 @@ mod tests {
         let p = a.props.as_mut().unwrap();
         assert_eq!(p.event(propsheet::Event::Ok), props::Outcome::None);
 
-        bus_says(&mut a, [ran(alias, 1)]);
+        bus_says(&mut a, [ran(alias)]);
         assert!(sheet_button_enabled(&a, form::OK), "OK is back once BlueZ answers");
         assert!(!sheet_button_enabled(&a, propsheet::APPLY), "nothing left to apply");
     }
@@ -1810,12 +1812,12 @@ mod tests {
         a.children().into_iter().find(|c| c.id == PROPS).map(|c| c.title)
     }
 
-    fn cans_as(alias: &str, trusted: bool, battery: u8, answered: u64) -> bz::BzMsg {
+    fn cans_as(alias: &str, trusted: bool, battery: u8) -> bz::BzMsg {
         let mut s = snap(true);
         s.devices[0].alias = alias.into();
         s.devices[0].trusted = trusted;
         s.devices[0].battery = Some(battery);
-        bz::BzMsg::Snapshot { snapshot: s, answered }
+        bz::BzMsg::Snapshot(s)
     }
 
     #[test]
@@ -1832,48 +1834,39 @@ mod tests {
         rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
         assert_eq!(props_title(&a).as_deref(), Some("Cans Properties"));
-        bus_says(&mut a, [ran(alias, 1)]);
+        bus_says(&mut a, [ran(alias)]);
         assert_eq!(props_title(&a).as_deref(), Some("Cans Properties"));
-        bus_says(&mut a, [cans_as("Mine", false, 80, 1)]);
+        bus_says(&mut a, [cans_as("Mine", false, 80)]);
         assert_eq!(props_title(&a).as_deref(), Some("Mine Properties"));
 
-        bus_says(&mut a, [cans_as("Other", false, 80, 1)]);
+        bus_says(&mut a, [cans_as("Other", false, 80)]);
         assert_eq!(props_title(&a).as_deref(), Some("Other Properties"));
         let p = a.props.as_ref().unwrap();
         assert_eq!(p.sheet.open().edit_text(props::NAME), "Other");
     }
 
     #[test]
-    fn a_snapshot_read_before_bluez_answered_keeps_the_sent_name_and_trust_however_late_it_lands() {
-        for in_one_wake in [true, false] {
-            let (mut a, rx) = wired();
-            let mut ctx = test_ctx();
-            a.open_props("/a/cans");
-            let alias = rename_to_mine(&mut a, &mut ctx);
-            a.event(PROPS, key(u32::from(b'm'), true), &mut ctx);
-            a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
-            let trust = bz::Cmd::SetTrusted { device: "/a/cans".into(), on: true };
-            let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-            assert_eq!(sent, [alias.clone(), trust.clone()]);
+    fn a_snapshot_read_before_bluez_answered_keeps_the_sent_name_and_trust() {
+        let (mut a, rx) = wired();
+        let mut ctx = test_ctx();
+        a.open_props("/a/cans");
+        let alias = rename_to_mine(&mut a, &mut ctx);
+        a.event(PROPS, key(u32::from(b'm'), true), &mut ctx);
+        a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
+        let trust = bz::Cmd::SetTrusted { device: "/a/cans".into(), on: true };
+        let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(sent, [alias.clone(), trust.clone()]);
 
-            let (alias, trust) = (ran(alias, 1), ran(trust, 2));
-            let stale = cans_as("Cans", false, 70, 0);
-            if in_one_wake {
-                bus_says(&mut a, [stale, alias, trust]);
-            } else {
-                bus_says(&mut a, [alias, trust]);
-                bus_says(&mut a, [stale]);
-            }
-            let page = a.props.as_ref().unwrap().sheet.open();
-            assert_eq!(page.edit_text(props::NAME), "Mine", "in one wake: {in_one_wake}");
-            assert_eq!(page.checked(props::AUTO), Some(true), "in one wake: {in_one_wake}");
-            assert!(!sheet_button_enabled(&a, propsheet::APPLY));
+        bus_says(&mut a, [cans_as("Cans", false, 70), ran(alias), ran(trust)]);
+        let page = a.props.as_ref().unwrap().sheet.open();
+        assert_eq!(page.edit_text(props::NAME), "Mine");
+        assert_eq!(page.checked(props::AUTO), Some(true));
+        assert!(!sheet_button_enabled(&a, propsheet::APPLY));
 
-            bus_says(&mut a, [cans_as("Other", false, 70, 2)]);
-            let page = a.props.as_ref().unwrap().sheet.open();
-            assert_eq!(page.edit_text(props::NAME), "Other", "a later change shows");
-            assert_eq!(page.checked(props::AUTO), Some(false));
-        }
+        bus_says(&mut a, [cans_as("Other", false, 70)]);
+        let page = a.props.as_ref().unwrap().sheet.open();
+        assert_eq!(page.edit_text(props::NAME), "Other", "a later change shows");
+        assert_eq!(page.checked(props::AUTO), Some(false));
     }
 
     #[test]
@@ -1888,7 +1881,7 @@ mod tests {
         let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
         assert_eq!(sent, [alias.clone(), trust.clone()]);
 
-        bus_says(&mut a, [cans_as("Cans", false, 70, 0)]);
+        bus_says(&mut a, [cans_as("Cans", false, 70)]);
         let page = a.props.as_ref().unwrap().sheet.open();
         assert_eq!(page.edit_text(props::NAME), "Mine");
         assert_eq!(page.checked(props::AUTO), Some(true));
@@ -1897,7 +1890,7 @@ mod tests {
             cmd: cmd.clone(),
             body: "I/O error: timed out".into(),
         };
-        bus_says(&mut a, [failed(&alias), ran(alias, 1), failed(&trust), ran(trust, 2)]);
+        bus_says(&mut a, [failed(&alias), ran(alias), failed(&trust), ran(trust)]);
         let page = a.props.as_ref().unwrap().sheet.open();
         assert_eq!(page.edit_text(props::NAME), "Mine");
         assert_eq!(page.checked(props::AUTO), Some(true));
@@ -1907,7 +1900,7 @@ mod tests {
     #[test]
     fn delete_with_ctrl_or_alt_held_asks_nothing() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.devices.list.select_row(Some(0));
         let mut ctx = test_ctx();
         for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
@@ -1929,13 +1922,13 @@ mod tests {
     #[test]
     fn a_vanished_device_closes_its_remove_box() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let mut ctx = test_ctx();
         a.ask_remove("/a/cans".into(), &mut ctx);
         assert!(!a.remove.is_empty());
         let mut s = snap(true);
         s.devices.clear();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         assert!(a.remove.is_empty());
     }
 
@@ -2011,7 +2004,7 @@ mod tests {
                 ..cans(false)
             })
             .collect();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         let cm = ctx.theme.controls();
         let sb = tilelist::layout(&a.devices.list, devices::LIST, &cm)
             .scrollbar
@@ -2047,7 +2040,7 @@ mod tests {
         let mut ctx = test_ctx();
         ctx.size = wizard::CLIENT;
         ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.open_wizard();
         let w = a.wizard.as_mut().unwrap();
         w.step = addwiz::Step::Search;
@@ -2080,7 +2073,7 @@ mod tests {
     fn the_name_field_copies_and_cuts() {
         let mut ctx = test_ctx();
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         let page = a.props.as_mut().unwrap().sheet.open_mut();
         page.focus_id("name");
@@ -2108,7 +2101,7 @@ mod tests {
     #[test]
     fn dialogs_open_at_the_text_size() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let mut ctx = test_ctx().with_text_size(150);
         a.event(MAIN, Event::Blink, &mut ctx);
         a.open_wizard();
@@ -2143,7 +2136,7 @@ mod tests {
                 ..cans(false)
             })
             .collect();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         ctx.size = (devices::CLIENT.0, 150);
         a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         let px = ctx.theme.fonts.size_px;
@@ -2199,7 +2192,7 @@ mod tests {
                 ..cans(false)
             })
             .collect();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         a.draw(MAIN, &mut c, &ctx);
         a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
@@ -2241,7 +2234,7 @@ mod tests {
                 ..cans(false)
             })
             .collect();
-        a.snapshot_in(s, 0);
+        a.snapshot_in(s);
         a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         a.draw(MAIN, &mut c, &ctx);
@@ -2322,7 +2315,7 @@ mod tests {
     fn the_pairing_box_and_the_file_offer_are_the_device_prompts() {
         let mut ctx = test_ctx();
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         a.open_wizard();
         a.agent(bz::AgentRequest { device: "/a/other".into(), ask: Ask::Authorize, done: None });
@@ -2508,7 +2501,7 @@ mod tests {
         };
         let list = vec![on_its_way("holiday.mp4", Some(100)), on_its_way("notes", None)];
         tx.send(bz::BzMsg::Receiving(list)).unwrap();
-        tx.send(bz::BzMsg::Snapshot { snapshot: snap(true), answered: 0 }).unwrap();
+        tx.send(bz::BzMsg::Snapshot(snap(true))).unwrap();
         a.wake(&mut test_ctx());
         let shown = a.tray_state.clone().unwrap();
         let rows: Vec<&str> = shown.nodes.iter().map(|n| n.label.as_str()).collect();
@@ -2565,7 +2558,7 @@ mod tests {
     #[test]
     fn add_from_the_tray_hands_its_token_to_the_wizard() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let (handoff, tx) = holding_tray(&mut a);
         tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Add)).unwrap();
         assert_eq!(a.wake(&mut test_ctx()).activate, Some((WIZARD, handoff)));
@@ -2574,7 +2567,7 @@ mod tests {
     #[test]
     fn a_tray_row_that_shows_nothing_drops_its_handoff() {
         let mut a = app();
-        a.snapshot_in(snap(true), 0);
+        a.snapshot_in(snap(true));
         let (_, tx) = holding_tray(&mut a);
         tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::TogglePower)).unwrap();
         assert_eq!(a.wake(&mut test_ctx()).activate, None);

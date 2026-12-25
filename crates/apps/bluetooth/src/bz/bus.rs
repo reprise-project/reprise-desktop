@@ -8,7 +8,6 @@ use reprisebus::mutex::lock;
 use reprisebus::{On, PROPERTIES};
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -108,7 +107,7 @@ async fn run(poster: Poster, cmds: async_channel::Receiver<Cmd>, done: Sender<()
         Ok(c) => c,
         Err(e) => {
             log::info!("no system bus ({e}); no Bluetooth to show");
-            poster.post(BzMsg::Snapshot { snapshot: Snapshot::default(), answered: 0 });
+            poster.post(BzMsg::Snapshot(Snapshot::default()));
             while let Ok(cmd) = cmds.recv().await {
                 if cmd == Cmd::Quit {
                     let _ = done.send(());
@@ -129,25 +128,17 @@ async fn run(poster: Poster, cmds: async_channel::Receiver<Cmd>, done: Sender<()
     let (wake_tx, wake_rx) = async_channel::unbounded::<Wake>();
     let _pump = pump(&conn, wake_tx.clone()).await;
     follow_switches(wake_tx.clone());
-    let answered = Arc::new(AtomicU64::new(0));
-    let _commands = commands(&conn, cmds, wake_tx, poster.clone(), obex, answered.clone());
-    follow(&conn, &wake_rx, &poster, &answered).await;
+    let _commands = commands(&conn, cmds, wake_tx, poster.clone(), obex);
+    follow(&conn, &wake_rx, &poster).await;
     let _ = done.send(());
 }
 
 /// Posts the snapshot, then again after a wake that changed it, at most once per [`READ_GAP`].
-/// Airplane mode is read only at the start and after a radio switch. Each post is stamped with
-/// `answered` as its read began.
-async fn follow(
-    conn: &Connection,
-    wakes: &async_channel::Receiver<Wake>,
-    poster: &Poster,
-    answered: &AtomicU64,
-) {
+/// Airplane mode is read only at the start and after a radio switch.
+async fn follow(conn: &Connection, wakes: &async_channel::Receiver<Wake>, poster: &Poster) {
     let mut airplane = reprisebus::airplane::read(conn).await;
-    let seen = answered.load(Ordering::SeqCst);
     let mut last = snapshot(conn, airplane).await;
-    poster.post(BzMsg::Snapshot { snapshot: last.clone(), answered: seen });
+    poster.post(BzMsg::Snapshot(last.clone()));
     let mut read_at = Instant::now();
     loop {
         let mut woke = Vec::new();
@@ -175,11 +166,10 @@ async fn follow(
         if woke.contains(&Wake::Switch) {
             airplane = reprisebus::airplane::read(conn).await;
         }
-        let seen = answered.load(Ordering::SeqCst);
         let next = snapshot(conn, airplane).await;
         read_at = Instant::now();
         if next != last {
-            poster.post(BzMsg::Snapshot { snapshot: next.clone(), answered: seen });
+            poster.post(BzMsg::Snapshot(next.clone()));
             last = next;
         }
     }
@@ -288,7 +278,6 @@ fn commands(
     wakes: async_channel::Sender<Wake>,
     poster: Poster,
     obex: async_channel::Sender<Cmd>,
-    answered: Arc<AtomicU64>,
 ) -> zruntime::Task<(), zruntime::Shared> {
     let bus = conn.clone();
     let pairings = Pairings::default();
@@ -338,8 +327,8 @@ fn commands(
                 }
                 // Disconnect returns once the link is down, seconds on BR/EDR; the loop goes on.
                 cmd @ Cmd::Disconnect(_) => {
-                    let (b, p, a) = (bus.clone(), poster.clone(), answered.clone());
-                    zruntime::spawn(async move { in_turn(&b, cmd, &p, &a).await }).detach();
+                    let (b, p) = (bus.clone(), poster.clone());
+                    zruntime::spawn(async move { in_turn(&b, cmd, &p).await }).detach();
                 }
                 Cmd::EndLink(device) => {
                     let b = bus.clone();
@@ -350,22 +339,21 @@ fn commands(
                     })
                     .detach();
                 }
-                cmd => in_turn(&bus, cmd, &poster, &answered).await,
+                cmd => in_turn(&bus, cmd, &poster).await,
             }
         }
     })
 }
 
 /// [`command`], then its [`BzMsg::Failed`] and [`BzMsg::Ran`].
-async fn in_turn(bus: &Connection, cmd: Cmd, poster: &Poster, answered: &AtomicU64) {
+async fn in_turn(bus: &Connection, cmd: Cmd, poster: &Poster) {
     if let Err(e) = command(bus, &cmd).await {
         log::warn!("{cmd:?} failed: {e}");
         if !quiet(&cmd) {
             poster.post(BzMsg::Failed { body: error_of(&e), cmd: cmd.clone() });
         }
     }
-    let answer = answered.fetch_add(1, Ordering::SeqCst) + 1;
-    poster.post(BzMsg::Ran { cmd, answer });
+    poster.post(BzMsg::Ran(cmd));
 }
 
 /// Once `cancelled` closes, a device that paired anyway is removed again.
@@ -491,14 +479,7 @@ async fn set(
 ) -> zbus::Result<()> {
     let body = (iface, prop, value);
     let call = conn.call_method(Some(NAME), path, Some(PROPERTIES), "Set", &body);
-    let Ok(rt) = zruntime::SharedRuntime::current() else {
-        return call.await.map(|_| ());
-    };
-    match rt.timeout(SET_TIMEOUT, call).await {
-        Ok(r) => r.map(|_| ()),
-        // The error zbus gives a call past the connection's timeout.
-        Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out").into()),
-    }
+    reprisebus::within(SET_TIMEOUT, call).await.map(drop)
 }
 
 async fn pump(
@@ -607,24 +588,25 @@ mod tests {
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         zbus::block_on(async {
             let conn = connect(&bus.1).await;
-            let answered = Arc::new(AtomicU64::new(0));
             let (wakes_tx, wakes) = async_channel::unbounded();
             let (cmds_tx, cmds) = async_channel::unbounded();
             let hung = std::future::pending();
             let obex = super::super::obex::start(hung, conn.clone(), poster.clone());
-            let (p, a) = (poster.clone(), answered.clone());
-            let _commands = commands(&conn, cmds, wakes_tx, p, obex, a);
+            let _commands = commands(&conn, cmds, wakes_tx, poster.clone(), obex);
             let receive = Cmd::Receive { on: true, asked: true };
             cmds_tx.send(receive).await.unwrap();
             let gone = Cmd::Disconnect("/gone".into());
             cmds_tx.send(gone).await.unwrap();
-            let drive =
-                until("the disconnect is answered", || answered.load(Ordering::SeqCst) == 1);
-            let followed = follow(&conn, &wakes, &poster, &answered);
+            let said = std::cell::RefCell::new(Vec::new());
+            let drive = until("a snapshot and the disconnect's answer", || {
+                said.borrow_mut().extend(posted.try_iter());
+                let said = said.borrow();
+                said.iter().any(|m| matches!(m, BzMsg::Snapshot(_)))
+                    && said.iter().any(|m| matches!(m, BzMsg::Ran(_)))
+            });
+            let followed = follow(&conn, &wakes, &poster);
             future::select(pin!(followed), pin!(drive)).await;
         });
-        let first = posted.recv_timeout(reprisebus::testbus::CEILING);
-        assert!(matches!(first, Ok(BzMsg::Snapshot { .. } | BzMsg::Failed { .. })));
     }
 
     #[test]
@@ -679,8 +661,7 @@ mod tests {
                 tx.send(Wake::Quit).await.unwrap();
                 quiet
             };
-            let answered = AtomicU64::new(0);
-            let following = follow(&conn, &rx, &poster, &answered);
+            let following = follow(&conn, &rx, &poster);
             let ((), quiet) = futures_util::future::join(following, drive).await;
             (quiet, reads.load(Ordering::Relaxed))
         });
@@ -691,57 +672,11 @@ mod tests {
         );
         let shown: Vec<bool> = std::iter::from_fn(|| posted.try_recv().ok())
             .map(|m| match m {
-                BzMsg::Snapshot { snapshot, .. } => snapshot.devices[0].connected,
+                BzMsg::Snapshot(s) => s.devices[0].connected,
                 other => panic!("{other:?}"),
             })
             .collect();
         assert_eq!(shown, [false, true], "one snapshot per change");
-    }
-
-    /// BlueZ's object manager, holding each `GetManagedObjects` reply until `gate` lets one go.
-    /// The reply names its device after the read's number and has it trusted as when it came.
-    struct HeldManager {
-        trusted: Arc<Mutex<bool>>,
-        gate: async_channel::Receiver<()>,
-        reads: Arc<AtomicUsize>,
-    }
-
-    #[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
-    impl HeldManager {
-        async fn get_managed_objects(&self) -> Objects {
-            let n = self.reads.fetch_add(1, Ordering::SeqCst) + 1;
-            let trusted = *self.trusted.lock().unwrap();
-            let _ = self.gate.recv().await;
-            let device = [
-                ("Alias", Variant::from(format!("Cans {n}"))),
-                ("Trusted", Variant::from(trusted)),
-            ];
-            let device = (device.into_iter())
-                .map(|(k, v)| (k.to_string(), OwnedVariant::try_from(v).unwrap()))
-                .collect();
-            let path = |p: &str| zbus::OwnedObjectPath::try_from(p).unwrap();
-            Objects::from([
-                (
-                    path("/org/bluez/hci0"),
-                    HashMap::from([(ADAPTER_IFACE.to_string(), Props::new())]),
-                ),
-                (path(DEVICE), HashMap::from([(DEVICE_IFACE.to_string(), device)])),
-            ])
-        }
-    }
-
-    struct TrustedDevice(Arc<Mutex<bool>>);
-
-    #[zbus::interface(name = "org.bluez.Device1")]
-    impl TrustedDevice {
-        #[zbus(property)]
-        fn trusted(&self) -> bool {
-            *self.0.lock().unwrap()
-        }
-        #[zbus(property)]
-        fn set_trusted(&mut self, on: bool) {
-            *self.0.lock().unwrap() = on;
-        }
     }
 
     async fn until(what: &str, done: impl Fn() -> bool) {
@@ -752,68 +687,6 @@ mod tests {
             }
         });
         polled.await.expect(what);
-    }
-
-    #[test]
-    fn a_read_begun_before_a_command_was_answered_is_stamped_before_it_however_late_it_lands() {
-        let bus = bus();
-        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
-        zbus::block_on(async {
-            let bluez = connect(&bus.1).await;
-            let trusted = Arc::new(Mutex::new(false));
-            let reads = Arc::new(AtomicUsize::new(0));
-            let (gate_tx, gate) = async_channel::unbounded();
-            let manager = HeldManager { trusted: trusted.clone(), gate, reads: reads.clone() };
-            reprisebus::testbus::serve(&bluez, "/", manager).await;
-            reprisebus::testbus::serve(&bluez, DEVICE, TrustedDevice(trusted)).await;
-            bluez.request_name(NAME).await.unwrap();
-            let conn = connect(&bus.1).await;
-            let answered = Arc::new(AtomicU64::new(0));
-            let (wakes_tx, wakes) = async_channel::unbounded();
-            let (cmds_tx, cmds) = async_channel::unbounded();
-            let _commands = commands(
-                &conn,
-                cmds,
-                wakes_tx.clone(),
-                poster.clone(),
-                no_obex(),
-                answered.clone(),
-            );
-            let drive = async {
-                gate_tx.send(()).await.unwrap();
-                wakes_tx.send(Wake::Objects).await.unwrap();
-                until("the second read is held", || reads.load(Ordering::SeqCst) == 2).await;
-                let trust = Cmd::SetTrusted { device: DEVICE.into(), on: true };
-                cmds_tx.send(trust).await.unwrap();
-                until("the set is answered", || answered.load(Ordering::SeqCst) == 1).await;
-                gate_tx.send(()).await.unwrap();
-                gate_tx.send(()).await.unwrap();
-                wakes_tx.send(Wake::Objects).await.unwrap();
-                until("the third read", || reads.load(Ordering::SeqCst) == 3).await;
-                pause(100).await;
-                cmds_tx.send(Cmd::Quit).await.unwrap();
-            };
-            futures_util::future::join(follow(&conn, &wakes, &poster, &answered), drive).await;
-        });
-        let seen: Vec<String> = std::iter::from_fn(|| posted.try_recv().ok())
-            .map(|m| match m {
-                BzMsg::Snapshot { snapshot, answered } => {
-                    let d = &snapshot.devices[0];
-                    format!("{} trusted {} after {answered}", d.alias, d.trusted)
-                }
-                BzMsg::Ran { answer, .. } => format!("Ran {answer}"),
-                other => panic!("{other:?}"),
-            })
-            .collect();
-        assert_eq!(
-            seen,
-            [
-                "Cans 1 trusted false after 0",
-                "Ran 1",
-                "Cans 2 trusted false after 0",
-                "Cans 3 trusted true after 1"
-            ]
-        );
     }
 
     /// A device whose `Connect` never answers when `hang`, reporting it on `calls`.
@@ -890,7 +763,7 @@ mod tests {
             let conn = connect(&bus.1).await;
             let (cmds_tx, cmds) = async_channel::unbounded();
             let (wakes, _wakes_rx) = async_channel::unbounded();
-            let _commands = commands(&conn, cmds, wakes, poster, no_obex(), Arc::default());
+            let _commands = commands(&conn, cmds, wakes, poster, no_obex());
             cmds_tx.send(Cmd::Pair(DEVICE.into())).await.unwrap();
             let rt = zruntime::SharedRuntime::current().unwrap();
             let connecting = rt.timeout(reprisebus::testbus::CEILING, async {
@@ -942,7 +815,7 @@ mod tests {
             let conn = connect(&bus.1).await;
             let (cmds_tx, cmds) = async_channel::unbounded();
             let (wakes, _wakes_rx) = async_channel::unbounded();
-            let _commands = commands(&conn, cmds, wakes, poster, no_obex(), Arc::default());
+            let _commands = commands(&conn, cmds, wakes, poster, no_obex());
             cmds_tx.send(Cmd::Pair(DEVICE.into())).await.unwrap();
             let rt = zruntime::SharedRuntime::current().unwrap();
             let reported = rt.timeout(reprisebus::testbus::CEILING, async {

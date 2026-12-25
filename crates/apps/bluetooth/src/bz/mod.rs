@@ -54,7 +54,6 @@ impl Transfer {
 pub struct Adapter {
     pub path: String,
     pub powered: bool,
-    pub blocked: bool,
     pub discoverable: bool,
     pub discovering: bool,
 }
@@ -205,7 +204,7 @@ impl Kind {
 }
 
 /// What [`fold`] reads; RSSI only for whether BlueZ reports one.
-const ADAPTER_KEYS: &[&str] = &["Powered", "PowerState", "Discoverable", "Discovering"];
+const ADAPTER_KEYS: &[&str] = &["Powered", "Discoverable", "Discovering"];
 const DEVICE_KEYS: &[&str] =
     &["Address", "Name", "Alias", "Icon", "Class", "Paired", "Trusted", "Connected"];
 const BATTERY_KEYS: &[&str] = &["Percentage"];
@@ -255,7 +254,6 @@ fn adapter_of(path: &str, p: &Props) -> Adapter {
     Adapter {
         path: path.to_string(),
         powered: flag(p, "Powered"),
-        blocked: prop::<String>(p, "PowerState").as_deref() == Some("off-blocked"),
         discoverable: flag(p, "Discoverable"),
         discovering: flag(p, "Discovering"),
     }
@@ -347,15 +345,10 @@ pub fn one_line(name: &str) -> String {
     clean.trim().to_string()
 }
 
+/// `devs` in [`fold`]'s order, which each group keeps.
 pub fn by_group<'a>(devs: impl IntoIterator<Item = &'a Device>) -> Vec<Device> {
     let mut out: Vec<Device> = devs.into_iter().cloned().collect();
-    out.sort_by(|a, b| {
-        a.kind
-            .group()
-            .cmp(&b.kind.group())
-            .then(a.alias.to_lowercase().cmp(&b.alias.to_lowercase()))
-            .then(a.address.cmp(&b.address))
-    });
+    out.sort_by_key(|d| d.kind.group());
     out
 }
 
@@ -422,18 +415,10 @@ pub enum Cmd {
 
 #[derive(Debug)]
 pub enum BzMsg {
-    /// `answered` is how many `Ran`s BlueZ had answered when the read began. Reads and commands
-    /// post from separate tasks, so a read begun before a `Ran`'s answer can land after it.
-    Snapshot {
-        snapshot: Snapshot,
-        answered: u64,
-    },
-    /// `cmd`, one run in turn (not `Pair`, `Connect` or `Airplane`, nor obexd's), finished as the
-    /// `answer`th; a failure posts its `Failed` first.
-    Ran {
-        cmd: Cmd,
-        answer: u64,
-    },
+    Snapshot(Snapshot),
+    /// One run in turn (not `Pair`, `Connect` or `Airplane`, nor obexd's) finished; a failure posts
+    /// its `Failed` first.
+    Ran(Cmd),
     Failed {
         cmd: Cmd,
         body: String,
@@ -594,12 +579,11 @@ mod tests {
         pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
     }
 
-    fn adapter(powered: bool, state: &str) -> HashMap<String, Props> {
+    fn adapter(powered: bool) -> HashMap<String, Props> {
         HashMap::from([(
             ADAPTER_IFACE.to_string(),
             props(vec![
                 ("Powered", OwnedVariant::from(powered)),
-                ("PowerState", s(state)),
                 ("Discoverable", OwnedVariant::from(false)),
                 ("Discovering", OwnedVariant::from(true)),
             ]),
@@ -649,8 +633,8 @@ mod tests {
             ifaces
         };
         let mut o = Objects::new();
-        o.insert(path("/org/bluez/hci0"), with_address(adapter(true, "on"), "00:AA:01:00:00:00"));
-        o.insert(path("/org/bluez/hci1"), with_address(adapter(true, "on"), "00:AA:01:01:00:00"));
+        o.insert(path("/org/bluez/hci0"), with_address(adapter(true), "00:AA:01:00:00:00"));
+        o.insert(path("/org/bluez/hci1"), with_address(adapter(true), "00:AA:01:01:00:00"));
         o.insert(
             path("/org/bluez/hci1/dev_AA_BB_CC_DD_EE_01"),
             device(Some("Phone"), "Phone", "phone", true),
@@ -673,9 +657,9 @@ mod tests {
     #[test]
     fn the_first_powered_adapter_and_only_its_devices_are_read() {
         let mut o = Objects::new();
-        o.insert(path("/org/bluez/hci2"), adapter(true, "on"));
-        o.insert(path("/org/bluez/hci1"), adapter(true, "on"));
-        o.insert(path("/org/bluez/hci0"), adapter(false, "off-blocked"));
+        o.insert(path("/org/bluez/hci2"), adapter(true));
+        o.insert(path("/org/bluez/hci1"), adapter(true));
+        o.insert(path("/org/bluez/hci0"), adapter(false));
         o.insert(path("/org/bluez/hci0/dev_AA"), device(Some("Pad"), "Pad", "input-gaming", true));
         o.insert(
             path("/org/bluez/hci1/dev_BB"),
@@ -690,20 +674,20 @@ mod tests {
     #[test]
     fn with_every_adapter_off_the_first_is_read() {
         let mut o = Objects::new();
-        o.insert(path("/org/bluez/hci1"), adapter(false, "off"));
-        o.insert(path("/org/bluez/hci0"), adapter(false, "off-blocked"));
+        o.insert(path("/org/bluez/hci1"), adapter(false));
+        o.insert(path("/org/bluez/hci0"), adapter(false));
         o.insert(path("/org/bluez/hci0/dev_AA"), device(Some("Pad"), "Pad", "input-gaming", true));
         let snap = fold(&o);
         let a = snap.adapter.expect("hci0");
         assert_eq!(a.path, "/org/bluez/hci0");
-        assert!(!a.powered && a.blocked && a.discovering);
+        assert!(!a.powered && a.discovering);
         assert_eq!(snap.devices[0].kind, Kind::Gamepad);
     }
 
     #[test]
     fn alias_is_the_title_and_name_is_optional() {
         let mut o = Objects::new();
-        o.insert(path("/org/bluez/hci0"), adapter(true, "on"));
+        o.insert(path("/org/bluez/hci0"), adapter(true));
         o.insert(path("/org/bluez/hci0/dev_AA"), device(None, "AA-BB-CC-DD-EE-01", "", false));
         let d = &fold(&o).devices[0];
         assert_eq!(d.name, None);
@@ -715,7 +699,7 @@ mod tests {
     #[test]
     fn battery_comes_from_its_own_interface() {
         let mut o = Objects::new();
-        o.insert(path("/org/bluez/hci0"), adapter(true, "on"));
+        o.insert(path("/org/bluez/hci0"), adapter(true));
         let mut dev = device(Some("Cans"), "Cans", "audio-headphones", true);
         dev.insert(BATTERY_IFACE.into(), props(vec![("Percentage", OwnedVariant::from(80u8))]));
         o.insert(path("/org/bluez/hci0/dev_AA"), dev);
@@ -743,11 +727,11 @@ mod tests {
     fn by_group_orders_groups_then_names() {
         let d = |alias: &str, kind| Device { alias: alias.into(), kind, ..Device::default() };
         let devs = [
-            d("zed pad", Kind::Gamepad),
-            d("Phone", Kind::Phone),
-            d("buds", Kind::Headphones),
             d("Aux", Kind::Speaker),
+            d("buds", Kind::Headphones),
             d("mouse", Kind::Mouse),
+            d("Phone", Kind::Phone),
+            d("zed pad", Kind::Gamepad),
         ];
         let names: Vec<String> = by_group(&devs).into_iter().map(|d| d.alias).collect();
         assert_eq!(names, ["Aux", "buds", "mouse", "zed pad", "Phone"]);
