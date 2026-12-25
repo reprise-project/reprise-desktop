@@ -95,13 +95,14 @@ impl FontDialog {
 }
 
 impl SettingsApp {
-    pub(crate) fn open_font_dialog(&mut self, target: Target) {
+    pub(crate) fn open_font_dialog(&mut self, target: Target) -> Reply {
         let current = match target {
             Target::Family => &self.want.font_family,
             Target::ShellDlg => &self.want.font_shell_dlg,
         };
         let families = reprisekit::text::families();
         self.font_dlg = Some(FontDialog::new(target, current, &families));
+        Reply::redraw_all()
     }
 
     pub(crate) fn font_dialog_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {

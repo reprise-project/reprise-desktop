@@ -812,10 +812,7 @@ impl Notepad {
                 self.adopt_origin(None);
                 Reply::redraw_all()
             }
-            PendingAction::Open => {
-                self.open_dialog();
-                Reply::redraw_all()
-            }
+            PendingAction::Open => self.open_dialog(),
             PendingAction::OpenFile(path) => {
                 self.open_file(path, None, crate::opening::Missing::New);
                 Reply::redraw_all()

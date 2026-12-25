@@ -276,7 +276,7 @@ impl Notepad {
     }
 
     /// `at` is its top-left.
-    pub(crate) fn open_context(&mut self, at: (i32, i32), by_keyboard: bool, ctx: &Ctx) {
+    pub(crate) fn open_context(&mut self, at: (i32, i32), by_keyboard: bool, ctx: &Ctx) -> Reply {
         let live = editmenu::Live {
             undo: self.edit.can_undo(),
             redo: self.edit.can_redo(),
@@ -286,6 +286,7 @@ impl Notepad {
             read_only: self.edit.is_read_only(),
         };
         self.context = Some(editmenu::Menu::open(live, at, &self.menu_ctx(ctx), by_keyboard));
+        Reply::redraw()
     }
 
     /// Opens Read Again As off the status bar's panel `part`.

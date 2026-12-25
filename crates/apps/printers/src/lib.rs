@@ -491,7 +491,7 @@ impl PrintersApp {
         Some(opened)
     }
 
-    fn open_wizard(&mut self) {
+    fn open_wizard(&mut self) -> Reply {
         if self.wizard.is_none() {
             let mut w = addwiz::AddWizard::new(&self.snapshot, self.icon32.clone());
             self.wizards += 1;
@@ -501,6 +501,7 @@ impl PrintersApp {
             self.send(Cmd::Network(true));
             self.send(Cmd::Devices { prompt: false });
         }
+        Reply::redraw_all()
     }
 
     fn close_wizard(&mut self) {
@@ -670,10 +671,7 @@ impl PrintersApp {
         match out {
             O::None => Reply::none(),
             O::Redraw => Reply::redraw(),
-            O::Add => {
-                self.open_wizard();
-                Reply::redraw_all()
-            }
+            O::Add => self.open_wizard(),
             O::Refresh => {
                 self.send(Cmd::Refresh);
                 self.list_scanners();

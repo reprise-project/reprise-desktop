@@ -446,16 +446,17 @@ impl DrivesApp {
 
     /// Opens the next drive's box once no unlock or mount is under way: either may still bring up a
     /// password box, which would come over a passphrase being typed.
-    fn open_unlock(&mut self, ctx: &mut Ctx) {
+    fn open_unlock(&mut self, ctx: &mut Ctx) -> Reply {
         if self.unlock.is_some() || !self.unlocking.is_empty() || self.mounting > 0 {
-            return;
+            return Reply::redraw_all();
         }
         let Some(volume) = self.unlock_queue.pop_front() else {
-            return;
+            return Reply::redraw_all();
         };
         let name = model::container_name(self.snap(), &volume);
         self.unlock = Some(unlock::Unlock::open(volume, &name, ctx).armed());
         self.unlock_size = unlock::Unlock::client(ctx);
+        Reply::redraw_all()
     }
 
     fn mounted(&mut self, volume: &str, result: Result<PathBuf, reprisefs::udisks::Error>) {
@@ -865,8 +866,7 @@ impl DrivesApp {
         if let Some(u) = self.unlock.as_mut() {
             u.land_icon(ctx);
         }
-        self.open_unlock(ctx);
-        Reply::redraw_all()
+        self.open_unlock(ctx)
     }
 
     fn menu<'a>(f: &'a mut Flyout, ctx: &Ctx) -> &'a mut PopupMenu {
@@ -950,8 +950,7 @@ impl DrivesApp {
                     std::thread::spawn(reprisebus::polkit::withdraw_alone);
                 }
                 self.close_unlock();
-                self.open_unlock(ctx);
-                Reply::redraw_all()
+                self.open_unlock(ctx)
             }
             unlock::Outcome::Submit(pass) => {
                 self.unlocking.insert(u.volume.clone(), true);

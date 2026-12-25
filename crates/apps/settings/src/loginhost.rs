@@ -2,7 +2,7 @@
 //! saves them on Apply through `pkexec reprise-login-settings`, off the loop.
 
 use crate::registry::{self, Page};
-use crate::{SettingsApp, pages, take};
+use crate::{Reply, SettingsApp, pages, take};
 use repriseapp::heads::Head;
 use reprisebus::mutex::lock;
 use reprisefs::pkexec;
@@ -500,12 +500,13 @@ impl SettingsApp {
     }
 
     /// Each output goes back to its preferred mode at 100% on the login screen.
-    pub(crate) fn login_reset_displays(&mut self) {
+    pub(crate) fn login_reset_displays(&mut self) -> Reply {
         if let Some(l) = &mut self.login {
             l.want.outputs.clear();
         }
         self.show_login();
         self.sync_apply();
+        Reply::redraw()
     }
 
     pub(crate) fn login_picture(&mut self, path: PathBuf) {

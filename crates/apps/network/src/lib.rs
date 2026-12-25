@@ -540,7 +540,7 @@ impl NetApp {
         None
     }
 
-    fn ask_delete(&mut self, conn_path: &str) {
+    fn ask_delete(&mut self, conn_path: &str) -> Reply {
         let name = self
             .snapshot
             .vpns
@@ -560,14 +560,15 @@ impl NetApp {
             },
         );
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
+        Reply::redraw_all()
     }
 
     /// No is the default.
-    fn ask_forget(&mut self, device: String, ssid: nm::Ssid) {
+    fn ask_forget(&mut self, device: String, ssid: nm::Ssid) -> Reply {
         let Some(row) =
             (self.chooser.as_ref()).and_then(|c| c.rows.iter().find(|r| r.ssid == ssid))
         else {
-            return;
+            return Reply::redraw_all();
         };
         let name = match row.profiles.as_slice() {
             [one] => rules::network_name(&ssid.to_string(), &one.id),
@@ -598,6 +599,7 @@ impl NetApp {
             },
         );
         self.notices.ask_over(CHOOSER, b, Notice::Forget { device, ssid });
+        Reply::redraw_all()
     }
 
     fn toggle_vpn(&mut self, key: u64) {
@@ -638,7 +640,7 @@ impl NetApp {
         None
     }
 
-    fn open_import(&mut self, u: TextUnits) {
+    fn open_import(&mut self, u: TextUnits) -> Reply {
         self.browse_for = None;
         self.import = Some(self.import_host.open_last(
             home_dir,
@@ -651,18 +653,19 @@ impl NetApp {
             },
             u,
         ));
+        Reply::redraw_all()
     }
 
     /// Opens where the field's file is.
-    fn open_browse(&mut self, to: Browse, u: TextUnits) {
+    fn open_browse(&mut self, to: Browse, u: TextUnits) -> Reply {
         let current = match to {
             Browse::Ovpn { field, .. } => match &self.vpn {
                 Some(VpnWin::OpenVpn(s)) => s.path_of(field),
-                _ => return,
+                _ => return Reply::redraw_all(),
             },
             Browse::Eap(field) => match &self.eap {
                 Some(d) => d.path_of(field),
-                None => return,
+                None => return Reply::redraw_all(),
             },
         };
         let start = current.and_then(|p| p.parent().map(PathBuf::from));
@@ -675,6 +678,7 @@ impl NetApp {
             filters: vec![tr!("network-filter-keys"), kit_tr!("filter-all-files")],
         };
         self.import = Some((self.import_host).open_at(start.as_deref(), home_dir, fields, u));
+        Reply::redraw_all()
     }
 
     fn file_title(&self) -> String {
@@ -1066,18 +1070,12 @@ impl NetApp {
                 self.send(nm::Cmd::LoadVpn(p));
                 Reply::redraw()
             }
-            folder::Outcome::VpnDelete(p) => {
-                self.ask_delete(&p);
-                Reply::redraw_all()
-            }
+            folder::Outcome::VpnDelete(p) => self.ask_delete(&p),
             folder::Outcome::NewWireGuard => {
                 let fresh = vpnsheet::WgSheet::fresh(&self.snapshot.vpns, &self.ifaces());
                 Reply { raise: self.show_vpn(VpnWin::WireGuard(fresh)), ..Reply::redraw_all() }
             }
-            folder::Outcome::Import => {
-                self.open_import(ctx.forms().text);
-                Reply::redraw_all()
-            }
+            folder::Outcome::Import => self.open_import(ctx.forms().text),
             folder::Outcome::CreateHotspot(p) => {
                 Reply { raise: self.open_hotspot(&p), ..Reply::redraw_all() }
             }
@@ -1179,8 +1177,7 @@ impl NetApp {
             }
             vpnsheet::Outcome::Browse(field) => {
                 let sheet = self.vpn_opened;
-                self.open_browse(Browse::Ovpn { field, sheet }, ctx.forms().text);
-                Reply::redraw_all()
+                self.open_browse(Browse::Ovpn { field, sheet }, ctx.forms().text)
             }
         }
     }
@@ -1562,10 +1559,7 @@ impl NetApp {
                 self.send(nm::Cmd::Disconnect(device));
                 Reply::redraw()
             }
-            chooser::Outcome::Forget(ssid) => {
-                self.ask_forget(device, ssid);
-                Reply::redraw_all()
-            }
+            chooser::Outcome::Forget(ssid) => self.ask_forget(device, ssid),
             chooser::Outcome::Properties(ssid) => {
                 let c = self.chooser.as_ref();
                 let row = c.and_then(|c| c.rows.iter().find(|r| r.ssid == ssid));
@@ -1693,8 +1687,7 @@ impl NetApp {
             keydlg::eap::Outcome::None => Reply::none(),
             keydlg::eap::Outcome::Redraw => Reply::redraw(),
             keydlg::eap::Outcome::Browse(field) => {
-                self.open_browse(Browse::Eap(field), ctx.forms().text);
-                Reply::redraw_all()
+                self.open_browse(Browse::Eap(field), ctx.forms().text)
             }
             keydlg::eap::Outcome::Cancel => {
                 self.eap = None;

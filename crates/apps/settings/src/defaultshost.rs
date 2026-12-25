@@ -282,8 +282,7 @@ impl SettingsApp {
                     Choosing::Default(_) => Pick::Program,
                     Choosing::Startup(_) => Pick::Autostart,
                 };
-                self.open_add(pick);
-                Reply::redraw_all()
+                self.open_add(pick)
             }
             openwith::Event::Redraw => Reply::redraw(),
             openwith::Event::Cancel => {

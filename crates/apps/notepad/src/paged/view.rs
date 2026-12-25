@@ -454,11 +454,12 @@ impl Notepad {
     }
 
     /// By Cancel, Escape or its close box.
-    pub(crate) fn walk_cancelled(&mut self) {
+    pub(crate) fn walk_cancelled(&mut self) -> Reply {
         if let Some(w) = &mut self.walking {
             w.walk.cancel();
             w.cancelled_at.get_or_insert_with(Instant::now);
         }
+        Reply::redraw_all()
     }
 
     /// `settling` is the wait a page turn it starts shares: the one its end was waited for, else a

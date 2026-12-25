@@ -427,10 +427,7 @@ impl Paint {
             return Reply::none();
         };
         let out = match repriseapp::keys::form_input(f, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => {
-                self.close_dialog();
-                return Reply::redraw_all();
-            }
+            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => return self.close_dialog(),
             Some(form::Event::Changed(DEVICE)) => {
                 if let Some(i) = f.combo_selected(DEVICE) {
                     scan.pick_device(i);

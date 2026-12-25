@@ -3,7 +3,7 @@
 
 use crate::regionpage::{self, System};
 use crate::registry::{self, Page};
-use crate::{SettingsApp, take};
+use crate::{Reply, SettingsApp, take};
 use reprisebus::polkit::{self, Refusal};
 use reprisefs::region::{self, Choice};
 use reprisekit::tr;
@@ -261,20 +261,21 @@ impl SettingsApp {
         self.show_region(true);
     }
 
-    pub(crate) fn region_to_system(&mut self) {
+    pub(crate) fn region_to_system(&mut self) -> Reply {
         let Some(r) = &mut self.region else {
-            return;
+            return Reply::redraw();
         };
         let System::Read { locale, .. } = &r.system else {
-            return;
+            return Reply::redraw();
         };
         if r.setting || Choice::of(locale).as_ref() == Some(&r.want) {
-            return;
+            return Reply::redraw();
         }
         r.setting = true;
         let pairs = localed_pairs(&r.want, locale);
         self.start_region_set(move || set_system(pairs));
         self.show_region(false);
+        Reply::redraw()
     }
 
     /// On success the language goes to AccountsService. Whether the file was written.

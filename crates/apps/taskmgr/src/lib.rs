@@ -1847,13 +1847,13 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    fn answered(&mut self, ask: Ask, button: Option<usize>, ctx: &Ctx) {
+    fn answered(&mut self, ask: Ask, button: Option<usize>, ctx: &Ctx) -> Reply {
         // Answered either way, End Now ends the wait, and with it the pidfds it holds.
         if let Ask::EndNow(t) = &ask {
             self.ending.retain(|e| &e.target != t);
         }
         if button != Some(0) {
-            return;
+            return Reply::redraw_all();
         }
         match ask {
             Ask::EndProcess { name, procs } => {
@@ -1913,6 +1913,7 @@ impl TaskMgr {
             Ask::StopService(job) => self.run_service_job(job, ctx),
             Ask::LogOff(job) => self.run_user_job(job, ctx),
         }
+        Reply::redraw_all()
     }
 
     /// Returns the call's number, which the helper's reports carry.
@@ -1978,10 +1979,7 @@ impl TaskMgr {
         match self.asks.event(win, &ev, &ctx.text, &theme) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
-            Answer::Closed(ask, button) => {
-                self.answered(ask, button, ctx);
-                Reply::redraw_all()
-            }
+            Answer::Closed(ask, button) => self.answered(ask, button, ctx),
         }
     }
 

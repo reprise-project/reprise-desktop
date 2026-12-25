@@ -542,12 +542,12 @@ impl PowerApp {
     }
 
     /// On a thread; a change while one runs shows the known limit again.
-    fn charge(&mut self, device: String, on: bool) {
+    fn charge(&mut self, device: String, on: bool) -> Reply {
         if self.charging.is_some() {
             if let Some(s) = &mut self.sheet {
                 s.charge_done(self.power.limit.clone());
             }
-            return;
+            return Reply::redraw();
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
@@ -558,6 +558,7 @@ impl PowerApp {
             }
         });
         self.charging = Some(rx);
+        Reply::redraw()
     }
 
     fn ask_sleeps(&mut self) {
@@ -641,10 +642,7 @@ impl PowerApp {
                 self.hidden = true;
                 Reply::redraw()
             }
-            sheet::Outcome::Charge { device, on } => {
-                self.charge(device, on);
-                Reply::redraw()
-            }
+            sheet::Outcome::Charge { device, on } => self.charge(device, on),
             sheet::Outcome::KeepAwake(on) => {
                 self.set_awake(on);
                 Reply::redraw()

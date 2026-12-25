@@ -493,20 +493,14 @@ impl SchedTasks {
                 self.open_output(output::Source::new(&t.service, ""), t.name());
                 return Reply::redraw_all();
             }
-            Act::Edit if t.ours => {
-                self.open_edit(&t);
-                return Reply::redraw_all();
-            }
-            Act::Delete if t.ours => {
-                self.ask_delete(&t);
-                return Reply::redraw_all();
-            }
+            Act::Edit if t.ours => return self.open_edit(&t),
+            Act::Delete if t.ours => return self.ask_delete(&t),
             _ => {}
         }
         Reply::redraw()
     }
 
-    fn ask_delete(&mut self, t: &Task) {
+    fn ask_delete(&mut self, t: &Task) -> Reply {
         let b = MsgBox::new(
             tr!("delete-title"),
             Fields {
@@ -520,15 +514,17 @@ impl SchedTasks {
         )
         .sounding(repriseapp::sound::Event::Warning);
         self.asking.ask(b, DeleteAsk(t.timer.clone()));
+        Reply::redraw_all()
     }
 
-    fn open_edit(&mut self, t: &Task) {
+    fn open_edit(&mut self, t: &Task) -> Reply {
         if self.new_task.is_none()
             && let Some(task) = self.read_task(t)
         {
             let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task, &task);
             self.new_task = Some(b.with_taken(self.names_but(&t.timer)));
         }
+        Reply::redraw_all()
     }
 
     /// None once a box says the files no longer read as New Task wrote them.
@@ -549,11 +545,12 @@ impl SchedTasks {
         }
     }
 
-    fn close_new(&mut self) {
+    fn close_new(&mut self) -> Reply {
         self.new_task = None;
         self.browse = None;
         self.date = None;
         self.note.withdraw(|w| w == NEW_TASK);
+        Reply::redraw_all()
     }
 
     /// Opens the box behind the refused `cmd` again as it was filled. False for a command with
@@ -919,13 +916,9 @@ impl SchedTasks {
                         self.send(Cmd::Create { task, taken });
                     }
                 }
-                self.close_new();
-                Reply::redraw_all()
+                self.close_new()
             }
-            newtask::Outcome::Cancel => {
-                self.close_new();
-                Reply::redraw_all()
-            }
+            newtask::Outcome::Cancel => self.close_new(),
         }
     }
 

@@ -3,7 +3,7 @@
 
 use crate::homeread::Then;
 use crate::registry::{self, Page};
-use crate::{Chooser, Choosing, SettingsApp, autostart};
+use crate::{Chooser, Choosing, Reply, SettingsApp, autostart};
 use repriseapp::openwith::ChooserInput;
 use reprisefs::apps::DesktopId;
 use reprisekit::controls::openwith::{OpenWith, Program, Target};
@@ -53,7 +53,7 @@ pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
 
 impl SettingsApp {
     /// A read past its wait greys Add... and offers the programs when it lands.
-    pub(crate) fn open_startup_chooser(&mut self) {
+    pub(crate) fn open_startup_chooser(&mut self) -> Reply {
         let dirs = self.app_dirs.clone();
         let user = self.user_autostart();
         let config_dirs = self.autostart_config_dirs.clone();
@@ -65,6 +65,7 @@ impl SettingsApp {
                 self.sync_startup_buttons();
             }
         }
+        Reply::redraw_all()
     }
 
     /// The chooser opens only while the Startup page still shows and no dialog covers it.

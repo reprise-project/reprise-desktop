@@ -20,11 +20,12 @@ impl SettingsApp {
             .is_some_and(|i| matches!(i.control, Control::Color(_)))
     }
 
-    pub(crate) fn open_color(&mut self, p: usize, id: &'static str) {
+    pub(crate) fn open_color(&mut self, p: usize, id: &'static str) -> Reply {
         let Some(Control::Color(b)) = self.sheet.pages[p].item(id).map(|i| &i.control) else {
-            return;
+            return Reply::redraw_all();
         };
         self.color_dlg = Some((ColorDialog::new(b.color, self.custom_colors), p, id));
+        Reply::redraw_all()
     }
 
     /// Opens the Color dialog when `ev` chooses the Custom... row from the open list, or steps

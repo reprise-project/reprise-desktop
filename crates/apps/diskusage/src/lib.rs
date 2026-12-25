@@ -329,7 +329,7 @@ impl DiskUsage {
         self.list.view.selection = Default::default();
     }
 
-    fn browse(&mut self, ctx: &Ctx) {
+    fn browse(&mut self, ctx: &Ctx) -> Reply {
         let fields = filedlg::Fields {
             title: tr!("title-browse"),
             accept_label: reprisekit::kit_tr!("ok"),
@@ -338,6 +338,7 @@ impl DiskUsage {
             filters: Vec::new(),
         };
         self.pick = Some(self.host.open(&self.at, fields, ctx.forms().text));
+        Reply::redraw_all()
     }
 
     fn pick_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -872,10 +873,7 @@ impl DiskUsage {
 
     fn button(&mut self, id: &str, ctx: &Ctx) -> Reply {
         match id {
-            "browse" => {
-                self.browse(ctx);
-                return Reply::redraw_all();
-            }
+            "browse" => return self.browse(ctx),
             "back" => {
                 if let Some(p) = self.back.pop() {
                     self.go(p, false);

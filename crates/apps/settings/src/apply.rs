@@ -387,13 +387,14 @@ impl SettingsApp {
         crate::appearancepage::show_mode_face(&mut self.sheet, &self.want);
     }
 
-    pub(crate) fn ask_restore(&mut self) {
+    pub(crate) fn ask_restore(&mut self) -> Reply {
         let p = registry::open(&self.sheet);
         let r = self.restorable(p);
         if r.is_empty() {
-            return;
+            return Reply::redraw_all();
         }
         self.ask(restore_question(p, &r), Then::RestoreDefaults(p));
+        Reply::redraw_all()
     }
 
     /// The other pages' unapplied changes stay unapplied.

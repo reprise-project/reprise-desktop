@@ -395,7 +395,7 @@ impl Paint {
     }
 
     /// Takes an effect's preview back.
-    pub(crate) fn close_dialog(&mut self) {
+    pub(crate) fn close_dialog(&mut self) -> Reply {
         match self.dialog.take() {
             Some((Kind::Effect(_), _)) => self.take_back_effect(),
             Some((Kind::Scan, _)) => {
@@ -404,12 +404,12 @@ impl Paint {
             }
             _ => {}
         }
+        Reply::redraw_all()
     }
 
     pub(crate) fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if ev == Event::CloseRequest {
-            self.close_dialog();
-            return Reply::redraw_all();
+            return self.close_dialog();
         }
         let Some((kind, f)) = &mut self.dialog else {
             return Reply::none();
@@ -423,10 +423,7 @@ impl Paint {
             return Reply { tick: self.effect_tick(e, Instant::now()), ..Reply::none() };
         }
         match repriseapp::keys::form_input(f, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => {
-                self.close_dialog();
-                Reply::redraw_all()
-            }
+            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => self.close_dialog(),
             Some(form::Event::Default | form::Event::Pressed(OK)) => {
                 if self.apply(kind) {
                     self.dialog = None;

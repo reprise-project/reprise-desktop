@@ -42,7 +42,7 @@ fn pick_keep(
 }
 
 impl SettingsApp {
-    pub(crate) fn open_add(&mut self, pick: Pick) {
+    pub(crate) fn open_add(&mut self, pick: Pick) -> Reply {
         self.add_for = pick;
         // `last`: the dialog opens where Settings' last one was confirmed, `dir` without one.
         let (dir, last, fields) = match pick {
@@ -139,6 +139,7 @@ impl SettingsApp {
             d.set_file_name(&crate::backup::suggested_name(crate::backup::today()));
         }
         self.add = Some(d);
+        Reply::redraw_all()
     }
 
     fn close_add(&mut self) -> Reply {

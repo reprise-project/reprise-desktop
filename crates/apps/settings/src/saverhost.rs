@@ -42,10 +42,7 @@ impl SettingsApp {
                 self.saver_dlg = None;
                 Reply::redraw_all()
             }
-            saverdlg::Outcome::Browse => {
-                self.open_add(crate::Pick::SaverFolder);
-                Reply::redraw_all()
-            }
+            saverdlg::Outcome::Browse => self.open_add(crate::Pick::SaverFolder),
             saverdlg::Outcome::Accept => {
                 let missing = self.saver_dlg.as_ref().and_then(|d| d.missing_folder());
                 if let Some(folder) = missing {
