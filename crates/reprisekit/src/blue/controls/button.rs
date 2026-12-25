@@ -117,10 +117,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    fn img(v: Tone, d: i32) -> PartImage {
-        parts(v, d).into_iter().next().unwrap().1
-    }
-
     /// Slate and ember draw the default button with the hot button's ring; Focused repeats Default.
     #[test]
     fn each_state_draws_its_own_frame() {
@@ -178,14 +174,5 @@ mod tests {
                 assert_eq!(p(&a, 74 - x), p(&b, 149 - x), "right ({x}, {y})");
             }
         }
-    }
-
-    #[test]
-    fn push_button_pins_at_scale_1_and_2() {
-        let got: Vec<_> = Tone::ALL
-            .into_iter()
-            .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&img(v, d).atlas))))
-            .collect();
-        crate::pins::check("blue/push_button", &got);
     }
 }

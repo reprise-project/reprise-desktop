@@ -113,25 +113,4 @@ fn pane(p: &Face, bar: &Face, d: i32) -> Canvas {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::pins::fnv;
-
-    fn part(v: Tone, d: i32, p: Part) -> PartImage {
-        parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
-    }
-
-    #[test]
-    fn status_parts_pin_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::StatusBar, Part::StatusPane] {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, d, p).atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/status_bar", &got);
-    }
-}
+mod tests {}

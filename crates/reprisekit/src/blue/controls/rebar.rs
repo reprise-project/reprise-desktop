@@ -100,8 +100,6 @@ mod tests {
         parts(v, d).into_iter().find(|(p, _)| *p == part).expect("the part").1
     }
 
-    use crate::pins::fnv;
-
     fn drawn(v: Tone, w: i32, h: i32, s: i32) -> Canvas {
         let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
         crate::blue::style_for(v).at_scale(s).draw(
@@ -112,19 +110,6 @@ mod tests {
             s,
         );
         c
-    }
-
-    #[test]
-    fn rebar_pins_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::Rebar, Part::RebarBand] {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, p, d).atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/rebar", &got);
     }
 
     #[test]

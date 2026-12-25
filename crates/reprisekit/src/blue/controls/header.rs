@@ -187,25 +187,8 @@ fn arrow(ink: Color, falling: bool, d: i32) -> Canvas {
 mod tests {
     use super::*;
 
-    fn fnv(img: &PartImage) -> u64 {
-        crate::pins::fnv(&img.atlas)
-    }
-
     fn part(v: Tone, d: i32, p: Part) -> PartImage {
         parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
-    }
-
-    #[test]
-    fn header_pins_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::HeaderItem, Part::HeaderFiller, Part::HeaderSortArrow] {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, d, p))));
-                }
-            }
-        }
-        crate::pins::check("blue/header", &got);
     }
 
     #[test]

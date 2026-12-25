@@ -136,19 +136,4 @@ fn face(f: &RadioFaces, check: Check, state: State) -> &Face {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn fnv(img: &PartImage) -> u64 {
-        crate::pins::fnv(&img.atlas)
-    }
-
-    #[test]
-    fn radio_pins_at_scale_1_and_2() {
-        let got: Vec<_> = Tone::ALL
-            .into_iter()
-            .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&radio(v, d)))))
-            .collect();
-        crate::pins::check("blue/radio", &got);
-    }
-}
+mod tests {}

@@ -162,6 +162,40 @@ mod tests {
     }
 
     #[test]
+    fn every_blue_control_pins_its_parts_at_scale_1_and_2() {
+        let mut fields = Vec::new();
+        for v in Tone::ALL {
+            for (part, img) in eager(v) {
+                fields.push((format!("{v:?} {part:?}"), crate::pins::fnv(&img.atlas)));
+            }
+        }
+        std::thread::scope(|s| {
+            for (names, paint) in GROUPS {
+                // These pin each frame beside their painter.
+                if matches!(names[0], Part::TabItem | Part::SpinUp | Part::HelpButton) {
+                    continue;
+                }
+                s.spawn(move || {
+                    let mut got = Vec::new();
+                    for v in Tone::ALL {
+                        for d in [1, 2] {
+                            for (part, img) in paint(v, d) {
+                                let key = match names {
+                                    [_] => format!("{v:?} {d}"),
+                                    _ => format!("{v:?} {part:?} {d}"),
+                                };
+                                got.push((key, crate::pins::fnv(&img.atlas)));
+                            }
+                        }
+                    }
+                    crate::pins::check(&format!("blue/controls/{:?}", names[0]), &got);
+                });
+            }
+        });
+        crate::pins::check("blue/controls/fields", &fields);
+    }
+
+    #[test]
     fn a_greyed_label_inks_each_variants_own_grey() {
         use crate::style::State;
         for v in Variant::ALL {

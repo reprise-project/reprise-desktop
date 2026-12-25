@@ -234,19 +234,6 @@ mod tests {
     use super::*;
     use crate::raster::Rect;
 
-    const PARTS: [Part; 10] = [
-        Part::ScrollArrowUp,
-        Part::ScrollArrowDown,
-        Part::ScrollArrowLeft,
-        Part::ScrollArrowRight,
-        Part::ScrollThumbV,
-        Part::ScrollThumbH,
-        Part::ScrollGripV,
-        Part::ScrollGripH,
-        Part::ScrollTrackV,
-        Part::ScrollTrackH,
-    ];
-
     fn part(v: Tone, p: Part, d: i32) -> PartImage {
         parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
     }
@@ -272,10 +259,6 @@ mod tests {
     fn luma(p: u32) -> f64 {
         let ch = |s: u32| f64::from((p >> s) & 0xFF);
         0.3 * ch(16) + 0.59 * ch(8) + 0.11 * ch(0)
-    }
-
-    fn fnv(img: &PartImage) -> u64 {
-        crate::pins::fnv(&img.atlas)
     }
 
     #[test]
@@ -368,18 +351,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn scrollbar_parts_pin_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in PARTS {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, p, d))));
-                }
-            }
-        }
-        crate::pins::check("blue/scrollbar", &got);
     }
 }

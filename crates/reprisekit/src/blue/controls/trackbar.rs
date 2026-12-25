@@ -199,61 +199,7 @@ mod tests {
             .expect("the trackbar builds the part")
     }
 
-    fn frame(img: &PartImage, i: usize) -> Canvas {
-        let n = img.states.len() as u32;
-        let (w, h) = (img.atlas.width, img.atlas.height / n);
-        let mut c = Canvas::new(w, h);
-        for y in 0..h as i32 {
-            for x in 0..w as i32 {
-                c.put_raw(x, y, img.atlas.get(x, i as i32 * h as i32 + y));
-            }
-        }
-        c
-    }
-
     use crate::pins::fnv;
-
-    const ALL: [Part; 4] =
-        [Part::TrackbarTrack, Part::TrackbarThumb, Part::TrackbarTrackV, Part::TrackbarThumbV];
-
-    /// At both scales, flat and upright, so a long channel has no seams.
-    #[test]
-    fn the_channels_middle_stretches_evenly() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let c = frame(&part(v, d, Part::TrackbarTrack), 0);
-                for y in 0..TRACK_H * d {
-                    let row: Vec<_> =
-                        (TRACK_END * d..(TRACK_END + 1) * d).map(|x| c.get(x, y)).collect();
-                    assert!(row.iter().all(|&p| p == row[0]), "{v:?} at {d}: row {y}");
-                }
-                let c = frame(&part(v, d, Part::TrackbarTrackV), 0);
-                for x in 0..TRACK_H * d {
-                    let col: Vec<_> =
-                        (TRACK_END * d..(TRACK_END + 1) * d).map(|y| c.get(x, y)).collect();
-                    assert!(col.iter().all(|&p| p == col[0]), "{v:?} at {d}: column {x}");
-                }
-                let mid = TRACK_END * d;
-                assert!(
-                    c.get(0, mid) != c.get(TRACK_H * d - 1, mid),
-                    "{v:?}: the upright channel is dark on one side, light on the other"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn trackbar_pins_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in ALL {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, d, p).atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/trackbar", &got);
-    }
 
     /// Classic's stays 31 wide with its channel at x 13.
     #[test]

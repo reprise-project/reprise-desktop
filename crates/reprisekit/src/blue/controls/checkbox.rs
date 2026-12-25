@@ -186,10 +186,6 @@ impl Well {
 mod tests {
     use super::*;
 
-    fn fnv(img: &PartImage) -> u64 {
-        crate::pins::fnv(&img.atlas)
-    }
-
     #[test]
     fn the_ticks_edges_blend_at_scale_2() {
         for v in Tone::ALL {
@@ -209,14 +205,5 @@ mod tests {
                 .count();
             assert!(soft >= 20, "{v:?}: the tick's edges blend at 2 ({soft} px)");
         }
-    }
-
-    #[test]
-    fn check_box_pins_at_scale_1_and_2() {
-        let got: Vec<_> = Tone::ALL
-            .into_iter()
-            .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&check_box(v, d)))))
-            .collect();
-        crate::pins::check("blue/check_box", &got);
     }
 }
