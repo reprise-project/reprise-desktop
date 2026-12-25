@@ -113,7 +113,8 @@ fn an_apply_while_the_manager_call_runs_is_sent_after_it() {
     assert!(a.apply());
     let first = PUBLISHED.with_borrow_mut(std::mem::take);
     assert_eq!(first.len(), 1, "the second waits for the first call");
-    assert_eq!(a.proxy_done(), None, "the second call is under way");
+    a.proxy_done();
+    assert!(a.proxy.job.is_some(), "the second call is under way");
     let second = published(&mut a);
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].set[0], "http_proxy=http://two.lan:3128");

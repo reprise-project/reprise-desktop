@@ -116,8 +116,7 @@ impl SettingsApp {
         if let Err(e) = set {
             log::warn!("screen reader autostart: {e}");
             // A close held for the write shows the sheet again, under its box.
-            self.closing = false;
-            self.close_by = None;
+            self.stay_open();
             self.fail(&tr!("apply-the-autostart-entry-could-not-be"));
         }
         if self.writes.reader_logon_out() > 0 {

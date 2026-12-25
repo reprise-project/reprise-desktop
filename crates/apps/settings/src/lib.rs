@@ -551,9 +551,8 @@ struct SettingsApp {
     region_set: Option<Receiver<regionhost::Set>>,
     /// AccountsService taking the language Apply wrote.
     language_set: Option<Receiver<()>>,
-    quit_after_language: bool,
-    /// The window is gone while localed or boltd waits on a password prompt; Settings ends once
-    /// they answered and any error is read.
+    /// The window is gone while [`SettingsApp::jobs_hold`]; Settings ends once they ended and any
+    /// error is read.
     closing: bool,
     /// At the last look, so an opening is told from a stay.
     region_open: bool,
@@ -1036,7 +1035,6 @@ impl SettingsApp {
             region_read: None,
             region_set: None,
             language_set: None,
-            quit_after_language: false,
             closing: false,
             region_open: false,
             contents: Default::default(),

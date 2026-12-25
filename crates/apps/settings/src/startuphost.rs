@@ -120,8 +120,7 @@ impl SettingsApp {
             log::warn!("add {}: {e}", path.display());
             self.startup_new = None;
             // A close held for the write shows the sheet again, under its box.
-            self.closing = false;
-            self.close_by = None;
+            self.stay_open();
             self.fail(&tr!(
                 "filepick-cannot-add",
                 path = path.display().to_string(),
