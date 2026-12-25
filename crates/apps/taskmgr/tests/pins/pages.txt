@@ -11,7 +11,7 @@ Classic Applications open 3bb9641536d12a75 49e7b509e0ae2de5
 Classic Processes menu f116c7162847a280 9ebd946e9260e3c1
 Classic Select Columns 72ffe146cbc21346 6fd580d46a8d382f
 Classic Services menu 235981e576fcff8c 053525c32900c3a1
-Classic Service log e628bfbc24d8a3bc f749f19e86319fa7
+Classic Service log a3e1d502ee78e41d b753ca943f11fd1f
 Classic Applications socket columns 6a7c661a70eed791 da052ee5fb797185
 Classic Networking optional columns b54581fab7abdd29 f2802dc0d5e0fe99
 Blue Applications 23609584ccf4b736 985a40fd4b62cb9a
@@ -27,7 +27,7 @@ Blue Applications open e5c50bf89d0ab20a e77c5eb17fd414f4
 Blue Processes menu 08f73296a66c5af8 bda45ec3492afe86
 Blue Select Columns 63a9003f442a8771 a3b921d8a0c46405
 Blue Services menu 8b222603ae3d0dac 0b69e1535ed3a2a9
-Blue Service log 0ed1d102c737d752 e66952ed0c52e2bb
+Blue Service log 11bb1ad983961873 2b67f1b39274221f
 Blue Applications socket columns d500ea69249f10d6 92211a0308331368
 Blue Networking optional columns 2bf5cb69f1978770 fee63934dff9e904
 Glass Applications 29f32810d95de490 94f1b265e807bf19
@@ -43,6 +43,6 @@ Glass Applications open c8bfc7c0ca19f68e 47d3de69cff93a71
 Glass Processes menu 7afe78da2f552dea a85a76cb7ac7c6de
 Glass Select Columns 647e0df3da511a84 1be490e83b470c19
 Glass Services menu 8810b01dd29b8fbd 9ec9202ff295de68
-Glass Service log adf5f4dc81271175 22b3a9e6e03d3a22
+Glass Service log 1172d8b181626c1d 258457fd08b0a9f8
 Glass Applications socket columns 863f54c85d7cbb5c 41cd0283a05c5ffb
 Glass Networking optional columns 2e7437d8a2f852eb 6153916fbdc06449
