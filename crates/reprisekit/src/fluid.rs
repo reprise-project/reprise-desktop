@@ -4,6 +4,8 @@
 pub const SIM_DIV: i32 = 8;
 /// Dye grid, as a divisor of the output's physical size.
 pub const DYE_DIV: i32 = 2;
+/// Seconds.
+pub const DYE_HALF_LIFE: f32 = 30.0;
 /// Jacobi iterations a step; the pressure carries over as the next step's first guess.
 pub const PRESSURE_ITERS: u32 = 12;
 
@@ -26,8 +28,6 @@ pub struct Look {
     pub bloom: f32,
     /// Seconds.
     pub velocity_half_life: f32,
-    /// Seconds.
-    pub dye_half_life: f32,
     pub vorticity: f32,
     /// Splat radius as a fraction of the output's shorter side.
     pub splat_radius: f32,
@@ -56,7 +56,6 @@ static INK: Look = Look {
     dim: 0.85,
     bloom: 0.5,
     velocity_half_life: 12.0,
-    dye_half_life: 30.0,
     vorticity: 10.0,
     splat_radius: 0.04,
     glitter: 0.0,
@@ -68,7 +67,6 @@ static GLOW: Look = Look {
     dim: 0.8,
     bloom: 0.6,
     velocity_half_life: 10.0,
-    dye_half_life: 30.0,
     vorticity: 16.0,
     splat_radius: 0.035,
     glitter: 0.0,
@@ -80,7 +78,6 @@ static SPARKS: Look = Look {
     dim: 0.85,
     bloom: 1.2,
     velocity_half_life: 9.0,
-    dye_half_life: 30.0,
     vorticity: 14.0,
     splat_radius: 0.03,
     glitter: 0.2,
@@ -98,7 +95,6 @@ static NEON: Look = Look {
     dim: 0.9,
     bloom: 0.9,
     velocity_half_life: 10.0,
-    dye_half_life: 30.0,
     vorticity: 12.0,
     splat_radius: 0.03,
     glitter: 0.5,

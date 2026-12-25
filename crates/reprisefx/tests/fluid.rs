@@ -3,7 +3,7 @@
 
 use reprisefx::fluid::{FluidElement, FluidFx, FluidPool};
 use reprisefx::headless;
-use reprisekit::fluid::{DYE_DIV, Force, Hands, Look, Profile, SIM_DIV, Source};
+use reprisekit::fluid::{DYE_DIV, DYE_HALF_LIFE, Force, Hands, Look, Profile, SIM_DIV, Source};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::Id;
@@ -244,7 +244,7 @@ fn dye_halves_over_its_half_life() {
     let at = 90 * w + 160;
     p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), 0.0).unwrap();
     let full = p.dye(&mut r).unwrap()[at][0];
-    p.step(&mut r, &fx, &[], 1.0, look(), look().dye_half_life).unwrap();
+    p.step(&mut r, &fx, &[], 1.0, look(), DYE_HALF_LIFE).unwrap();
     let half = p.dye(&mut r).unwrap()[at][0];
     assert!((half / full - 0.5).abs() < 0.01, "{full} -> {half}");
 }
@@ -261,7 +261,7 @@ fn dye_fades_at_144_hz() {
         p.step(&mut r, &fx, &[], 1.0, look(), 1.0 / 144.0).unwrap();
     }
     let end = p.dye(&mut r).unwrap()[at][0];
-    let want = 0.5f32.powf(600.0 / 144.0 / look().dye_half_life);
+    let want = 0.5f32.powf(600.0 / 144.0 / DYE_HALF_LIFE);
     assert!((end / start - want).abs() < 0.02, "{start} -> {end}, want {want} of it");
 }
 
