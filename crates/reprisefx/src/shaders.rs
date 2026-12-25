@@ -503,11 +503,6 @@ void main() {
 #endif
     c.rgb = clamp(c.rgb + n.z * shine * c.a, 0.0, c.a);
     gl_FragColor = c * alpha;
-#if defined(DEBUG_FLAGS)
-    if (tint == 1.0) {
-        gl_FragColor = vec4(0.0, 0.2, 0.0, 0.2) + gl_FragColor * 0.8;
-    }
-#endif
 }
 "#;
 
@@ -592,11 +587,6 @@ void main() {
         o = to_srgb(o);
     }
     gl_FragColor = vec4(o * c.a, c.a) * alpha;
-#if defined(DEBUG_FLAGS)
-    if (tint == 1.0) {
-        gl_FragColor = vec4(0.0, 0.2, 0.0, 0.2) + gl_FragColor * 0.8;
-    }
-#endif
 }
 "#;
 

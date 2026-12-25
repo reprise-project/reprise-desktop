@@ -457,11 +457,6 @@ void main() {
         c = base * (1.0 - d.a * level) + (1.0 - exp(-e)) * level;
     }
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0) * w.a * alpha;
-#if defined(DEBUG_FLAGS)
-    if (tint == 1.0) {
-        gl_FragColor = vec4(0.0, 0.2, 0.0, 0.2) + gl_FragColor * 0.8;
-    }
-#endif
 }
 "#;
 
@@ -501,7 +496,6 @@ pub(crate) fn compile(r: &mut GlesRenderer) -> Result<Programs, GlesError> {
     let draw = r.compile_custom_texture_shader(
         format!("{HEAD}{DRAW}"),
         &[
-            u("size", UniformType::_2f),
             u("display", UniformType::_1i),
             u("bloom0", UniformType::_1i),
             u("bloom1", UniformType::_1i),

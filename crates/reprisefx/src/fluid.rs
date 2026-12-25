@@ -380,67 +380,55 @@ impl Grids {
     fn splat(&mut self, run: &Run<'_>, forces: &[Force], scale: f32, look: &Look, seed: f32) {
         let shorter = self.output.w.min(self.output.h) as f32;
         let per_cell = scale / SIM_DIV as f32;
-        let mut m = vec![[0.0f32; 16]; forces.len()];
-        let mut reach = Vec::with_capacity(forces.len());
-        for (slot, f) in m.iter_mut().zip(forces) {
-            let columns = match *f {
+        let grids =
+            [(&self.velocity, SIM_DIV, false, Blend::Pull), (&self.dye, DYE_DIV, true, Blend::Add)];
+        // One blended draw per force over the texels it reaches; overlaps add up as they land.
+        for f in forces {
+            let (columns, reach): ([[f32; 4]; 4], Reach) = match *f {
                 Force::Splat { from, at, vel, radius, colour, amount } => {
                     let r = radius * look.splat_radius * shorter;
                     let [cr, cg, cb] = colour.map(|c| c * amount);
                     let (a, b) = ((from.0 * scale, from.1 * scale), (at.0 * scale, at.1 * scale));
-                    reach.push(Reach::Splat(
-                        a.0.min(b.0),
-                        a.1.min(b.1),
-                        a.0.max(b.0),
-                        a.1.max(b.1),
-                        r,
-                    ));
+                    let reach =
+                        Reach::Splat(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1), r);
                     let (vx, vy) = (vel.0 * per_cell, vel.1 * per_cell);
                     let k = (FASTEST_CELLS_PER_S / vx.hypot(vy)).min(1.0);
-                    [
+                    let columns = [
                         [b.0, b.1, r, 0.0],
                         [vx * k, vy * k, 0.0, 0.0],
                         [cr, cg, cb, 0.0],
                         [a.0, a.1, 0.0, 0.0],
-                    ]
+                    ];
+                    (columns, reach)
                 }
                 Force::Swirl { centre, radius, spin } => {
                     let (c, r) = ((centre.0 * scale, centre.1 * scale), radius * scale);
-                    reach.push(Reach::Swirl(c.0 - r, c.1 - r, c.0 + r, c.1 + r));
                     // Its rim turns at spin * r / SIM_DIV cells/s.
                     let most = FASTEST_CELLS_PER_S * SIM_DIV as f32 / r.max(1.0);
-                    [
+                    let columns = [
                         [c.0, c.1, r, 1.0],
                         [0.0, 0.0, spin.clamp(-most, most), 0.0],
                         [0.0; 4],
                         [0.0; 4],
-                    ]
+                    ];
+                    (columns, Reach::Swirl(c.0 - r, c.1 - r, c.0 + r, c.1 + r))
                 }
                 Force::Clear => unreachable!("a step applies only the forces after the last Clear"),
             };
-            *slot = std::array::from_fn(|i| columns[i / 4][i % 4]);
-        }
-        // One blended draw per force over the texels it reaches; overlaps add up as they land.
-        let uniforms = |i: usize, t: &GlesTexture, cell: i32, dye: bool| {
-            [
-                ("size", size(t)),
-                ("force", Value::Mat4s(&m[i..=i])),
-                ("cell", Value::Float(cell as f32)),
-                ("dye", Value::Float(if dye { 1.0 } else { 0.0 })),
-                ("seed", Value::Float(seed)),
-                ("glitter", Value::Float(look.glitter)),
-            ]
-        };
-        for (i, reach) in reach.iter().enumerate() {
-            let grids = [
-                (&self.velocity, SIM_DIV, false, Blend::Pull),
-                (&self.dye, DYE_DIV, true, Blend::Add),
-            ];
+            let force = std::array::from_fn(|i| columns[i / 4][i % 4]);
             for (pair, cell, dye, blend) in grids {
-                if let Some(r) = reach.texels(pair[0].size(), cell, dye) {
-                    let u = uniforms(i, &pair[0], cell, dye);
-                    run.blend(&run.p.splat, pair, &u, r, blend);
-                }
+                let Some(r) = reach.texels(pair[0].size(), cell, dye) else {
+                    continue;
+                };
+                let u = [
+                    ("size", size(&pair[0])),
+                    ("force", Value::Mat4(force)),
+                    ("cell", Value::Float(cell as f32)),
+                    ("dye", Value::Float(if dye { 1.0 } else { 0.0 })),
+                    ("seed", Value::Float(seed)),
+                    ("glitter", Value::Float(look.glitter)),
+                ];
+                run.blend(&run.p.splat, pair, &u, r, blend);
             }
         }
     }
@@ -449,23 +437,20 @@ impl Grids {
         let p = run.p;
         let size = ("size", Value::Vec2(self.sim()));
         run.pass(&p.curl, &self.velocity[0], &[], &self.curl, &[size]);
-        let size = || ("size", Value::Vec2(self.sim()));
         let u = [
-            size(),
+            size,
             ("curl", Value::Int(1)),
             ("strength", Value::Float(vorticity)),
             ("dt", Value::Float(dt)),
         ];
         let curl = self.curl.clone();
-        let sim = self.sim();
         run.swap(&p.vorticity, &mut self.velocity, &[&curl], &u);
-        let size = || ("size", Value::Vec2(sim));
-        run.pass(&p.divergence, &self.velocity[0], &[], &self.divergence, &[size()]);
-        let u = [size(), ("divergence", Value::Int(1))];
+        run.pass(&p.divergence, &self.velocity[0], &[], &self.divergence, &[size]);
+        let u = [size, ("divergence", Value::Int(1))];
         for _ in 0..iters {
             run.swap(&p.jacobi, &mut self.pressure, &[&self.divergence], &u);
         }
-        let u = [size(), ("pressure", Value::Int(1))];
+        let u = [size, ("pressure", Value::Int(1))];
         run.swap(&p.gradient, &mut self.velocity, &[&self.pressure[0]], &u);
     }
 
@@ -509,7 +494,7 @@ impl Grids {
 }
 
 /// `size`: a texture's texels.
-fn size(t: &GlesTexture) -> Value<'static> {
+fn size(t: &GlesTexture) -> Value {
     let s = t.size();
     Value::Vec2([s.w as f32, s.h as f32])
 }
@@ -534,7 +519,7 @@ impl Run<'_> {
         from: &GlesTexture,
         extra: &[&GlesTexture],
         to: &GlesTexture,
-        uniforms: &[(&str, Value<'_>)],
+        uniforms: &[(&str, Value)],
     ) {
         let extra: Vec<Tex> = extra.iter().map(|t| tex(t)).collect();
         let to = tex(to);
@@ -546,7 +531,7 @@ impl Run<'_> {
             &extra,
             to,
             uniforms,
-            &[to.full()],
+            to.full(),
             Blend::Replace,
         );
     }
@@ -557,7 +542,7 @@ impl Run<'_> {
         prog: &Prog,
         pair: &mut [GlesTexture; 2],
         extra: &[&GlesTexture],
-        uniforms: &[(&str, Value<'_>)],
+        uniforms: &[(&str, Value)],
     ) {
         self.pass(prog, &pair[0], extra, &pair[1], uniforms);
         pair.swap(0, 1);
@@ -568,13 +553,13 @@ impl Run<'_> {
         &self,
         prog: &Prog,
         pair: &[GlesTexture; 2],
-        uniforms: &[(&str, Value<'_>)],
+        uniforms: &[(&str, Value)],
         rect: Rectangle<i32, Physical>,
         blend: Blend,
     ) {
         // `tex` is the other buffer: the target is never bound to a unit while drawn.
         let (to, other) = (tex(&pair[0]), tex(&pair[1]));
-        fluid_gl::draw(self.gl, self.fbo, prog, other, &[], to, uniforms, &[rect], blend);
+        fluid_gl::draw(self.gl, self.fbo, prog, other, &[], to, uniforms, rect, blend);
     }
 }
 
