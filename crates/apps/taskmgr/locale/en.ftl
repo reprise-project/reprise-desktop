@@ -581,6 +581,7 @@ own-session-refused =
         [log-off] The desktop is locked.
        *[disconnect] The desktop is locked, or there is no login screen to go to.
     }
+own-session-no-answer = The desktop does not answer. Wait a moment, then try again.
 
 ## Networking page
 tab-networking = Networking

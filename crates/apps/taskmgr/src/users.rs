@@ -219,7 +219,12 @@ pub fn follow(post: Post) {
 pub fn run(job: Job, post: Post) {
     std::thread::spawn(move || {
         let r = match (job.route, job.verb) {
-            (Route::Compositor, verb) => compositor(&job.id, verb),
+            (Route::Compositor, Verb::LogOff) => {
+                own_session(reprisebus::tray::log_off(&job.id), "log-off")
+            }
+            (Route::Compositor, Verb::Disconnect) => {
+                own_session(reprisebus::tray::disconnect(&job.id), "disconnect")
+            }
             (Route::Logind, Verb::LogOff) => reprisebus::sessions::terminate_session(&job.id),
             (Route::Logind, Verb::Disconnect) => reprisebus::sessions::lock_session(&job.id),
         };
@@ -227,20 +232,20 @@ pub fn run(job: Job, post: Post) {
     });
 }
 
-/// False: the desktop is locked, has no login screen to go to, or runs in another session.
-fn compositor(id: &str, verb: Verb) -> Result<(), Option<Told>> {
-    let (answer, word) = match verb {
-        Verb::LogOff => (reprisebus::tray::log_off(id), "log-off"),
-        Verb::Disconnect => (reprisebus::tray::disconnect(id), "disconnect"),
-    };
-    match answer {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(Some(Told::Text(tr!("own-session-refused", verb = word)))),
+/// `Ok(false)`: the desktop is locked, has no login screen to go to, or runs in another session.
+fn own_session(
+    answer: Result<bool, impl std::fmt::Display>,
+    verb: &'static str,
+) -> Result<(), Option<Told>> {
+    let why = match answer {
+        Ok(true) => return Ok(()),
+        Ok(false) => tr!("own-session-refused", verb = verb),
         Err(e) => {
             log::warn!("the compositor: {e}");
-            Err(Some(Told::Text(e.to_string())))
+            tr!("own-session-no-answer")
         }
-    }
+    };
+    Err(Some(Told::Text(why)))
 }
 
 #[cfg(test)]
