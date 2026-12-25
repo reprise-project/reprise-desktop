@@ -29,8 +29,9 @@ use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reader, Reply, WinId,
 };
+use reprisebus::fprint::Adding;
 use reprisekit::access::Tree;
-use reprisekit::controls::addfinger::{self, AddFinger};
+use reprisekit::controls::addfinger::{self, AddFinger, Scanned};
 use reprisekit::controls::filedlg::{self, DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::fingerprints;
 use reprisekit::controls::hosted::Hosted;
@@ -310,8 +311,10 @@ impl AccountsApp {
             if let Some(d) = dialog {
                 for step in steps {
                     match step {
-                        fingers::Step::Started => d.started(),
-                        fingers::Step::Scanned(s) => d.scanned(s),
+                        Adding::Started => d.started(),
+                        Adding::Status { result, .. } => {
+                            d.scanned(Scanned::named(&result).unwrap_or(Scanned::Error))
+                        }
                     }
                 }
                 if let Some(Err(r)) = ended {
@@ -1252,8 +1255,7 @@ impl AccountsApp {
                 }
             }
             None => {
-                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
-                self.fail_over(PROPS, tr!("accounts-not-a-picture", name = name.as_ref()));
+                self.fail_over(PROPS, welcome::not_a_picture(path));
             }
         }
     }
@@ -2501,7 +2503,6 @@ mod tests {
 
     #[test]
     fn an_adds_steps_reach_only_the_dialog_that_started_it() {
-        use reprisebus::fprint::Adding;
         let mut app = with_reader();
         app.open_props(1000);
         app.fingers_done();
@@ -2528,7 +2529,6 @@ mod tests {
 
     #[test]
     fn a_start_while_the_last_add_lets_the_reader_go_waits_for_it() {
-        use reprisebus::fprint::Adding;
         let mut app = with_reader();
         app.open_props(1000);
         app.fingers_done();
