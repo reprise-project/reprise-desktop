@@ -1046,6 +1046,14 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
 
     assert!(!ex.undos.retrying(), "the work ended with the retry");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move), "the batch's rest is back");
+    ex.event(crate::DIALOG, key_event_escape(), &mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a message box");
+    };
+    assert!(text.contains("Undo failed twice"), "{text}");
+    assert_eq!(ex.undo, None);
 }
 
 #[test]

@@ -5900,11 +5900,9 @@ fn an_undo_that_cannot_move_the_new_file_back_keeps_the_old_ones_step_too() {
     let landing = b.put("a.txt", DropOp::Move, &AtomicBool::new(false)).unwrap();
     let mut u = b.history("a.txt", DropOp::Move, landing);
     fs::rename(b.p("src"), b.p("away")).unwrap();
-    for _ in 0..2 {
-        u.undo_in(Some(&b.bins), false).unwrap().unwrap();
-        assert_eq!(b.read("dest/a.txt"), "new");
-        assert_eq!(b.binned(), ["dest/a.txt"]);
-    }
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    assert_eq!(b.read("dest/a.txt"), "new");
+    assert_eq!(b.binned(), ["dest/a.txt"]);
     fs::rename(b.p("away"), b.p("src")).unwrap();
     u.undo_in(Some(&b.bins), false).unwrap().unwrap();
     assert_eq!(b.tree(), before);

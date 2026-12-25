@@ -3432,16 +3432,18 @@ impl Explorer {
 
     /// The box after an undo, or a Redo when `redoing`, that `e` stopped: the question whether
     /// to erase what a Recycle Bin refused, about the entry `left` of so many items that went
-    /// back on the stack, else the error.
+    /// back on the stack, else the error, with what [`reprisefs::undo::Undo::gives_up`] adds.
     pub(crate) fn undo_failed(
         &mut self,
         e: &std::io::Error,
         left: Option<(reprisefs::undo::EntryId, usize)>,
         redoing: bool,
+        gives_up: Option<String>,
         ctx: &mut Ctx,
     ) -> Reply {
         let (Some(no_bin), Some((entry, items))) = (reprisefs::undo::NoBin::of(e), left) else {
             let (title, text) = undo_failure(e, redoing);
+            let text = [text].into_iter().chain(gives_up).collect::<Vec<_>>().join("\n\n");
             return self.message_box(&title, text, ctx);
         };
         let many = items > 1;

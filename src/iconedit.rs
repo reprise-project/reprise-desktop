@@ -717,6 +717,7 @@ impl State {
                 .collect();
             let question = (error.as_ref()).and_then(NoBin::of).map(|n| n.question(false));
             let filled = reversed.filled();
+            let gives_up = undo.gives_up(done, error.as_ref(), &reversed);
             let left = history.put_back(undo, running, done, error.as_ref(), reversed);
             if let Some(bins) = &bins {
                 history.make_room(bins, filled);
@@ -734,6 +735,8 @@ impl State {
                     }
                     (None, Some(e)) => {
                         let text = tr!("dlg-edit-undo-failed", error = e.to_string());
+                        let text = [text].into_iter().chain(gives_up);
+                        let text = text.collect::<Vec<_>>().join("\n\n");
                         state.open_dialog(Dialog::error(&tr!("dlg-edit-error"), text));
                     }
                     (None, None) => {}

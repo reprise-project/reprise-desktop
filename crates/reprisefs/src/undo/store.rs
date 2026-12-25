@@ -718,9 +718,10 @@ impl SharedUndo {
         let rewrote = std::mem::take(&mut reversed.rewrote);
         let replaced = std::mem::take(&mut reversed.replaced);
         let passed = reversed.again();
+        let failed = undo.failed(done, error, &reversed);
         let turn = undo.turn(reversed);
         let mut copies = undo.copies(done);
-        let left = undo.leftover(done, error, passed);
+        let left = undo.leftover(done, error, passed, failed);
         if left.is_none() {
             copies.drain(..).for_each(|c| remove_copy(&c));
             if rewrote.is_empty() && replaced.is_empty() && turn.inverses.is_empty() && !turn.lost {
@@ -965,7 +966,8 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
 }
 
 /// NUL-terminated fields: [`MAGIC`], the top entry's label and id or `-` twice, the Redo list's the
-/// same way, the nonce, the clear, push, action and entry counts, each entry's number and item,
+/// same way, the nonce, the clear, push and action counts, the number of the entry that is stuck or
+/// `-`, the entry count, each entry's number and item,
 /// then the Redo list's count and each one's number, label and item. A trashed item's record is
 /// left out: it is always the one beside its `files/` entry.
 ///
@@ -996,6 +998,7 @@ fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     out.num(stack.epoch);
     out.num(stack.pushed);
     out.num(stack.actions);
+    out.opt(stack.stuck.map(|id| id.n));
     out.num(stack.entries.len());
     kept.into_iter().rev().for_each(|bytes| out.0.extend(bytes));
     out.num(stack.redo.len());
@@ -1061,6 +1064,7 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
     (0..4).try_for_each(|_| i.field().map(drop))?;
     let (nonce, epoch, pushed, actions) = (i.num()?, i.num()?, i.num()?, i.num()?);
     let id = |n| EntryId { history: nonce, n };
+    let stuck = i.opt()?.map(id);
     let entries =
         (0..i.num::<usize>()?).map(|_| Some((id(i.num()?), i.item(0)?))).collect::<Option<_>>()?;
     let redo = (0..i.num::<usize>()?)
@@ -1072,7 +1076,15 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
             Some(Redo { id, item, label })
         })
         .collect::<Option<_>>()?;
-    fields.next().is_none().then_some(UndoStack { entries, nonce, epoch, pushed, redo, actions })
+    fields.next().is_none().then_some(UndoStack {
+        entries,
+        nonce,
+        epoch,
+        pushed,
+        redo,
+        actions,
+        stuck,
+    })
 }
 
 /// The bytes, and the last merge's header written: the next step of that merge refers to it.
@@ -1829,6 +1841,7 @@ mod tests {
                 "1",
                 "0",
                 "0",
+                "-",
                 "1",
                 "1",
                 "trash",
@@ -1851,9 +1864,10 @@ mod tests {
     fn a_history_nested_or_grown_past_what_reprise_writes_is_unreadable() {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
-            let mut fields = [magic(), "Undo New", "0:1", "-", "-", "0", "1", "0", "0", "1", "1"]
-                .map(String::from)
-                .to_vec();
+            let mut fields =
+                [magic(), "Undo New", "0:1", "-", "-", "0", "1", "0", "0", "-", "1", "1"]
+                    .map(String::from)
+                    .to_vec();
             fields.extend((0..depth).flat_map(|_| ["batch".into(), "1".into()]));
             fields.extend(["new", "/a/x", "-", "-", "0"].map(String::from));
             fields.iter().map(|f| format!("{f}\0")).collect::<String>()
@@ -2632,9 +2646,11 @@ mod tests {
             let (t, a, b) = two_windows();
             let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
             a.push(u);
-            let (undo, running) = a.take().unwrap();
-            let left = a.put_back(undo, running, 0, Some(&error), Reversed::default());
-            assert!(left.is_some(), "{why}: the entry goes back");
+            for _ in 0..3 {
+                let (undo, running) = a.take().unwrap();
+                let left = a.put_back(undo, running, 0, Some(&error), Reversed::default());
+                assert!(left.is_some(), "{why}: the entry goes back");
+            }
             assert_eq!(b.label(), Some(crate::undo::Label::Delete), "{why}");
             assert!(copy.is_file(), "{why}: the copy stays with its entry");
         }
@@ -2642,10 +2658,12 @@ mod tests {
         let (t, a, b) = two_windows();
         let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
         a.push(u);
-        let (undo, running) = a.take().unwrap();
         std::fs::remove_file(&copy).unwrap();
-        let left = a.put_back(undo, running, 0, Some(&other()), Reversed::default());
-        assert_eq!(left, None, "a Delete whose copy is gone can never be undone");
+        for (window, stays) in [(&a, true), (&b, false)] {
+            let (undo, running) = window.take().unwrap();
+            let left = window.put_back(undo, running, 0, Some(&other()), Reversed::default());
+            assert_eq!(left.is_some(), stays, "a Delete whose copy is gone goes at the second try");
+        }
         assert_eq!(b.label(), None);
     }
 

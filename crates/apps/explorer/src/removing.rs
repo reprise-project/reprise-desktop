@@ -604,7 +604,20 @@ impl Explorer {
             repriseapp::sound::event(repriseapp::sound::Event::TrashEmpty);
         }
         let undo = r.undo.take();
-        let unmerged = undo.as_ref().and_then(|u| u.reversed.unmerged_box());
+        let gives_up = undo.as_ref().and_then(|u| {
+            let error = u.error.as_ref();
+            u.undo.gives_up(r.done, error, &u.reversed)
+        });
+        let unmerged = undo.as_ref().and_then(|u| {
+            let (title, text) = u.reversed.unmerged_box()?;
+            Some((
+                title,
+                match gives_up.clone().filter(|_| u.error.is_none()) {
+                    Some(more) => text.then(more),
+                    None => text,
+                },
+            ))
+        });
         let mut restored = Vec::new();
         let mut moved = None;
         if let Some(u) = &undo {
@@ -673,7 +686,8 @@ impl Explorer {
                 ex.sync_undo();
                 // What a step put back only in part is told first; a failure after it queues.
                 let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
-                let failed = error.map(|(e, left)| ex.undo_failed(&e, left, redoing, ctx));
+                let failed =
+                    error.map(|(e, left)| ex.undo_failed(&e, left, redoing, gives_up, ctx));
                 warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });

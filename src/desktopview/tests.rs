@@ -3326,6 +3326,25 @@ fn the_undo_rows_click_takes_only_the_entry_it_named() {
 }
 
 #[test]
+fn a_desktop_undo_that_fails_twice_says_that_it_left_the_list() {
+    use reprisefs::undo::{Undoable, item_id};
+    let (mut h, desk) = desktop_in("desktop-undo-twice", &[]);
+    crate::fsjobs::setup(&mut h.state);
+    let [taken, renamed] = ["a.txt", "b.txt"].map(|n| desk.join(n));
+    std::fs::write(&taken, "taken since").unwrap();
+    std::fs::write(&renamed, "renamed").unwrap();
+    let id = item_id(&renamed);
+    h.state.desktop.as_ref().unwrap().undos.push(Undoable::Rename { from: taken, to: renamed, id });
+    for (said, left) in [(false, Some(reprisefs::undo::Label::Rename)), (true, None)] {
+        h.state.undo_icons_head();
+        h.until("the undo", |s| !s.desktop.as_ref().unwrap().undoing);
+        let text = h.state.dialogs.views.last().expect("an error box").dialog.text.clone();
+        assert_eq!(text.contains("no longer on the Undo list"), said, "{text}");
+        assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), left);
+    }
+}
+
+#[test]
 fn undo_is_greyed_with_nothing_to_undo() {
     let (items, commands) = desktop_menu(Pastable::Nothing, true, None, false);
     assert!(matches!(
