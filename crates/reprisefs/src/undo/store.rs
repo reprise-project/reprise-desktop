@@ -1972,14 +1972,6 @@ mod tests {
         hold(&t.path().join("reprise-undo.lock"), None).unwrap()
     }
 
-    fn until(what: &str, done: impl Fn() -> bool) {
-        let start = Instant::now();
-        while !done() {
-            assert!(start.elapsed() < Duration::from_secs(10), "{what}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
     #[test]
     fn a_take_the_lock_keeps_out_does_nothing_and_leaves_the_entry() {
         let (t, a, b) = two_windows();
@@ -2000,7 +1992,7 @@ mod tests {
         b.clear();
         drop(lock);
         assert!(a.take().is_none(), "the retry holds every Undo off");
-        until("the clear lands", || a.label().is_none());
+        reprisebus::testbus::until("the clear lands", || a.label().is_none());
         assert!(a.take().is_none());
     }
 
@@ -2024,7 +2016,7 @@ mod tests {
         b.forget_erased(&["/x".into()]);
         drop(lock);
         assert!(a.take().is_none(), "the retry holds every Undo off");
-        until("the forget lands", || a.label().is_none());
+        reprisebus::testbus::until("the forget lands", || a.label().is_none());
     }
 
     #[test]
@@ -2359,7 +2351,7 @@ mod tests {
         assert_eq!(bin.names(), ["deleted", "older"], "the child still runs");
         drop(child);
         // A child that another test forked meanwhile may hold the lock a little longer.
-        until("the next job makes the room", || {
+        reprisebus::testbus::until("the next job makes the room", || {
             bin.end_put(&a, &deleted.files);
             bin.names() == ["deleted"]
         });
@@ -2382,7 +2374,7 @@ mod tests {
         assert_eq!(bin.names(), ["older", "replaced"], "the child still runs");
         drop(child);
         // A child that another test forked meanwhile may hold the lock a little longer.
-        until("the next job makes the room", || {
+        reprisebus::testbus::until("the next job makes the room", || {
             bin.end_put(&a, &replaced.files);
             bin.names() == ["replaced"]
         });
@@ -2453,7 +2445,7 @@ mod tests {
         drop(lock);
         assert_eq!(a.held(), Some(Hold::Clear));
         assert!(a.take().is_none(), "no Undo reaches past the clear");
-        until("the clear lands", || a.label().is_none());
+        reprisebus::testbus::until("the clear lands", || a.label().is_none());
         b.clone().settle();
         assert_eq!(a.held(), None, "every hold is let go");
     }

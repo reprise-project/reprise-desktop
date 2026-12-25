@@ -16,6 +16,7 @@ use crate::tray::{
 use repriseaudio::sounds::Sound;
 use reprisebus::launcher;
 use reprisebus::peer::AppIdentity;
+use reprisebus::testbus::until_async;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
@@ -831,17 +832,9 @@ async fn register(wakes: &async_channel::Sender<Wake>, path: &str) {
 
 const CEILING: Duration = Duration::from_secs(10);
 
-async fn until(what: &str, done: impl Fn() -> bool) {
-    let end = Instant::now() + CEILING;
-    while !done() {
-        assert!(Instant::now() < end, "{what} within {CEILING:?}");
-        async_io::Timer::after(Duration::from_millis(10)).await;
-    }
-}
-
 /// Waits 300 ms more for any extra read.
 async fn reads_after(h: &Harness, n: usize) -> usize {
-    until(&format!("{n} Title reads"), || h.titles.load(Ordering::Relaxed) >= n).await;
+    until_async(&format!("{n} Title reads"), || h.titles.load(Ordering::Relaxed) >= n).await;
     async_io::Timer::after(Duration::from_millis(300)).await;
     h.titles.load(Ordering::Relaxed)
 }
@@ -880,7 +873,7 @@ fn a_busy_programs_item_waits_for_its_answer_and_a_path_without_an_item_goes_at_
             lock(&h.published).push(Published { key, app: ":1.1".into() });
             register(&h.wakes, path).await;
         }
-        until("each path without an item is off the list", || listed().len() < 2).await;
+        until_async("each path without an item is off the list", || listed().len() < 2).await;
         let added = match next_event(&h.events, Duration::from_secs(2)).await {
             Some(TrayEvent::Added(item)) => Some(item.id),
             _ => None,
@@ -909,7 +902,7 @@ fn a_click_by_key_hands_the_token_then_the_by_key_mark_then_activates() {
             by_key: true,
         };
         h.wakes.send(Wake::Command(click)).await.unwrap();
-        until("three calls on the item", || lock(&h.heard).len() >= 3).await;
+        until_async("three calls on the item", || lock(&h.heard).len() >= 3).await;
         lock(&h.heard).clone()
     });
     let by_key = reprisebus::instance::Handoff { token: Some("tok".into()), by_key: true };
@@ -940,7 +933,7 @@ fn an_item_with_a_menu_and_no_activate_says_so_on_a_click() {
                 by_key: false,
             };
             h.wakes.send(Wake::Command(click)).await.unwrap();
-            until("the click", || !lock(&h.heard).is_empty()).await;
+            until_async("the click", || !lock(&h.heard).is_empty()).await;
             let event = next_event(&h.events, Duration::from_millis(300)).await;
             matches!(event, Some(TrayEvent::NoActivate(id)) if id == item.id)
         })
@@ -1007,7 +1000,7 @@ fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
         let calls = zbus::MessageStream::from(&item);
         let mut lp = test_loop(ours, tx);
         lp.fetch(":1.1".into(), "/answering".into(), Duration::ZERO, false);
-        let busy = until("the Title read", || titles.load(Ordering::Relaxed) > 0);
+        let busy = until_async("the Title read", || titles.load(Ordering::Relaxed) > 0);
         let serve = async {
             serve_items(item.clone(), calls, &titles, &Heard::default()).await;
             std::future::pending().await
@@ -1676,7 +1669,7 @@ fn a_name_held_at_log_on_is_taken_once_free_but_for_the_notifications_or_when_th
                     holder.release_name(name).await.unwrap();
                     // Its event comes once the loop is past the release.
                     server.request_name(reprisebus::remote::NAME).await.unwrap();
-                    until("the loop hears of the later name", || {
+                    until_async("the loop hears of the later name", || {
                         events.try_iter().any(|e| matches!(e, TrayEvent::RemoteServer(true)))
                     })
                     .await;

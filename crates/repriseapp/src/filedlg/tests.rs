@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::mutex::lock;
+use reprisebus::testbus;
 use reprisekit::controls::filedlg::CLIENT;
 
 /// Folder `id` as [`Host::list`] lists it, read on the test's thread.
@@ -1097,13 +1098,7 @@ fn view(h: &mut Host, dlg: &mut FileDlg, mode: Mode) {
 
 /// Takes thumbnails and icon files until some are in.
 fn settle_thumbs(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache) {
-    for _ in 0..500 {
-        if h.take_thumbs(dlg, icons) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("nothing arrived");
+    testbus::until("a thumbnail or an icon arrives", || h.take_thumbs(dlg, icons));
 }
 
 fn thumbs_without_cache(h: &mut Host) {
@@ -1208,17 +1203,13 @@ fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
     assert!(!h.take_thumbs(&mut dlg, &mut icons), "nothing landed yet");
 
     assert!(crate::iconjobs::decode_now(&mut icons));
-    for _ in 0..500 {
+    testbus::until("the plain folder's icon", || {
         crate::iconjobs::decode_now(&mut icons);
         h.take_thumbs(&mut dlg, &mut icons);
-        if sizes(&dlg, "music") == each(FOLDER) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        sizes(&dlg, "music") == each(FOLDER)
+    });
     assert_eq!(sizes(&dlg, "sub"), each(FOLDER));
     assert_eq!(sizes(&dlg, "notes.txt"), each(TEXT));
-    assert_eq!(sizes(&dlg, "music"), each(FOLDER), "the plain folder");
     assert_eq!(up(&h), Some(FOLDER));
     let want = open_dlg(&mut h);
     assert_eq!(
@@ -1840,13 +1831,10 @@ fn every_programs_file_dialog_shows_thumbnails_without_wiring() {
     host.ensure_listed(dlg, &mut icons, &|_| true);
     view(host, dlg, Mode::Thumbnails);
     let mut redrawn = Vec::new();
-    for _ in 0..500 {
+    testbus::until("a window redraws", || {
         redrawn = take_thumbs(&mut app, [crate::MAIN, DLG], &mut icons);
-        if !redrawn.is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        !redrawn.is_empty()
+    });
     assert_eq!(redrawn, [DLG], "the dialog's window redraws");
     assert!(entry(&app.dlg, "pic.png").thumb.is_some());
     assert!(take_thumbs(&mut app, [DLG], &mut icons).is_empty(), "nothing new to show");
@@ -1929,24 +1917,16 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
 
 /// As the program's loop does on each wake.
 fn until(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(&FileDlg) -> bool) {
-    for _ in 0..1000 {
+    testbus::until("the dialog catches up with the folder", || {
         h.take_thumbs(dlg, icons);
-        if done(dlg) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("the dialog never caught up with the folder");
+        done(dlg)
+    });
 }
 
 /// The folder watch's add runs on a listing thread: a watch the kernel holds but the add has not
 /// recorded drops its events.
 fn until_watched(h: &Host) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !h.watch.as_ref().is_some_and(|w| w.added()) {
-        assert!(std::time::Instant::now() < until, "the folder was never watched");
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    testbus::until("the folder is watched", || h.watch.as_ref().is_some_and(|w| w.added()));
 }
 
 fn has(dlg: &FileDlg, name: &str) -> bool {
@@ -2104,14 +2084,10 @@ impl Drop for FakeBins {
 
 /// Takes the host's work off the loop until `done` holds.
 fn settle(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(&Host) -> bool) {
-    for _ in 0..1000 {
+    testbus::until("the host gets there", || {
         h.take_thumbs(dlg, icons);
-        if done(h) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("the host never got there");
+        done(h)
+    });
 }
 
 /// The box's title and text, once it is up.
@@ -2504,13 +2480,7 @@ fn f5_and_ctrl_r_read_the_folder_again_and_a_right_press_opens_the_list_menu() {
     for key in [press(keysym::F5, false, false, None), press('r' as u32, true, false, Some("r"))] {
         send(&mut h, &mut dlg, &key);
         assert!(h.reading.is_some(), "{key:?} reads the folder again");
-        for _ in 0..1000 {
-            h.take_thumbs(&mut dlg, &mut icons);
-            if h.reading.is_none() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        settle(&mut h, &mut dlg, &mut icons, |h| h.reading.is_none());
         assert!(has(&dlg, "b.txt"));
     }
 
@@ -3270,14 +3240,7 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
     until(&mut h, &mut dlg, &mut icons, |d| d.found_shown());
     let id = h.folder.expect("a folder");
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
-    for _ in 0..1000 {
-        h.take_thumbs(&mut dlg, &mut icons);
-        if h.reading.is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(h.reading.is_none(), "the relist lands");
+    settle(&mut h, &mut dlg, &mut icons, |h| h.reading.is_none());
     assert!(dlg.found_shown(), "the results stay");
     assert!(
         h.aliases.values().any(|v| *v == *raw.as_os_str()),
