@@ -110,7 +110,7 @@ impl State {
     }
 
     /// The owners up `w`'s chain, nearest first.
-    fn owner_chain(&self, w: WindowId) -> Vec<WindowId> {
+    pub(crate) fn owner_chain(&self, w: WindowId) -> Vec<WindowId> {
         std::iter::successors(self.parent_window(w), |&p| self.parent_window(p))
             .take(self.windows.len())
             .collect()

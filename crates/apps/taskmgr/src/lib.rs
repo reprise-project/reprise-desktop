@@ -118,16 +118,12 @@ const LOG: WinId = WinId::named("log");
 
 /// How many samples a history graph spans.
 const HISTORY: usize = 100;
-/// How long after End Task or End Process End Now is offered. A program that answers with a box
-/// waits for the user instead, until it stops answering pings.
+/// How long after End Task or End Process End Now is offered. The desktop gives a program as long to
+/// answer the close.
 pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
-/// A program's box gone this long, its windows still up, reads as Cancel: a Save opens its file
-/// chooser a moment after the box closes.
-pub(crate) const SETTLE: Duration = Duration::from_secs(2);
-/// How soon to sample again when End Now is due but the window list is older than the wait.
-const LOOK_AGAIN: Duration = Duration::from_secs(1);
-/// How long past [`END_WAIT`] End Now waits for a window list asked after it.
-const LIST_LATE: Duration = Duration::from_secs(3);
+/// That time starts once the close is with the desktop: only a window list asked this long past
+/// [`END_WAIT`] says whether a program answered.
+const CLOSE_LATE: Duration = Duration::from_secs(1);
 const TIP_DELAY: Duration = Duration::from_millis(600);
 
 const SIGTERM: i32 = 15;
@@ -217,28 +213,8 @@ impl PartialEq for Held {
 
 impl Eq for Held {}
 
-/// An [`Ending::mark`] and the windows mapped before its close went out.
-type Mark = (u64, Before);
-
 /// A program's scope unit and name.
 type UnheardOf = (String, String);
-
-/// The windows mapped before an ending's close went out.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Before {
-    /// As the compositor read them, in order with the close.
-    Read(Vec<u64>),
-    /// The compositor could not say: those of the last sample before the close.
-    Sampled(Vec<u64>),
-}
-
-impl Before {
-    fn ids(&self) -> &[u64] {
-        match self {
-            Before::Read(ids) | Before::Sampled(ids) => ids,
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Ending {
@@ -247,32 +223,6 @@ struct Ending {
     since: Instant,
     /// End Now was offered already.
     asked: bool,
-    /// Names the answer on [`TaskMgr::marks`]; the endings of one End Task share it.
-    mark: u64,
-    /// None until the mapped windows are read; a window of the program's not among them is its box
-    /// in answer.
-    before: Option<Before>,
-    /// When it began: its boxes are read only from a window list asked since.
-    began: Instant,
-    /// The program's other windows while its box is up.
-    shown: Vec<u64>,
-    /// It answered with a box, which the user has yet to answer.
-    answered: bool,
-    /// When the first list showing its box gone, the other windows up, was asked.
-    settling: Option<Instant>,
-    /// When the sample it asked for, for a newer window list, is due.
-    look_again: Option<Instant>,
-}
-
-impl Ending {
-    /// A sample `after` from `now`, unless one it asked for is still to come.
-    fn look_again(&mut self, now: Instant, after: Duration) -> Option<Duration> {
-        let due = self.look_again.is_none_or(|at| now >= at);
-        due.then(|| {
-            self.look_again = Some(now + after);
-            after
-        })
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -309,13 +259,7 @@ fn alive(starts: &HashMap<i32, u64>, scopes: &[Scope], t: &Target) -> bool {
     }
 }
 
-/// `t`'s own windows, then those they own from other clients, as a portal's file chooser.
-fn windows_of<'a>(
-    snap: &'a Snapshot,
-    entries: &[AppEntry],
-    t: &Target,
-) -> (Vec<&'a AppWindow>, Vec<&'a AppWindow>) {
-    let windows = snap.windows.as_deref().unwrap_or(&[]);
+fn windows_of<'a>(snap: &'a Snapshot, entries: &[AppEntry], t: &Target) -> Vec<&'a AppWindow> {
     let pid = |w: &AppWindow| i32::try_from(w.pid).unwrap_or(0);
     let mine = |w: &&AppWindow| match t {
         Target::Scope(unit) => (snap.scopes.iter())
@@ -324,12 +268,7 @@ fn windows_of<'a>(
         Target::Client { pid: p, .. } => pid(w) == *p,
         Target::Processes(ps) => ps.iter().any(|p| p.pid == pid(w)),
     };
-    let own: Vec<&AppWindow> = windows.iter().filter(mine).collect();
-    let owned = (windows.iter())
-        .filter(|w| w.owner != 0 && !own.iter().any(|o| o.id == w.id))
-        .filter(|w| own.iter().any(|o| o.id == w.owner));
-    let owned = owned.collect();
-    (own, owned)
+    snap.windows.iter().flatten().filter(mine).collect()
 }
 
 /// A program showing no window is done: End Task spares a tray program that closed them.
@@ -468,11 +407,6 @@ pub struct TaskMgr {
     /// The programs showing no window that End Task got no word on.
     unheard: (Sender<UnheardOf>, Receiver<UnheardOf>),
     on_window: fn(AppWindow, WindowAct),
-    /// Reads the mapped windows in order with the window acts ([`worker::mapped_windows`]).
-    mapped_windows: fn(worker::GotWindows),
-    /// What [`TaskMgr::mapped_windows`] read for each [`Ending::mark`].
-    marks: (Sender<Mark>, Receiver<Mark>),
-    next_mark: u64,
     new_task: fn(),
     open_process: fn(i32, u64) -> std::io::Result<OwnedFd>,
     in_service: fn(i32) -> bool,
@@ -546,9 +480,6 @@ impl TaskMgr {
             end_task: worker::end_task,
             unheard: channel(),
             on_window: worker::on_window,
-            mapped_windows: worker::mapped_windows,
-            marks: channel(),
-            next_mark: 0,
             new_task: worker::new_task,
             open_process: worker::open_process,
             in_service: worker::in_service,
@@ -1410,13 +1341,8 @@ impl TaskMgr {
         self.forest.programs.get(l.program?)
     }
 
-    /// Follows docs/programs.md's End Task. A box is a window not up before the close went out.
+    /// Follows docs/programs.md's End Task.
     fn check_ending(&mut self) {
-        for (mark, before) in self.marks.1.try_iter() {
-            for e in self.ending.iter_mut().filter(|e| e.mark == mark) {
-                e.before = Some(before.clone());
-            }
-        }
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);
         let waits = |t: &Target| waits_on(starts, snap, entries, t);
         let runs = |unit: &String| snap.scopes.iter().any(|s| &s.unit == unit);
@@ -1430,76 +1356,37 @@ impl TaskMgr {
             let waited = self.ending.iter().any(|e| Some(&e.target) == target.as_ref());
             let up = self.asks.iter().any(|(_, a)| a.target() == target);
             if runs(&unit) && !waited && !up {
-                let b = end_now_box(&name, true, self.warn_icon.clone());
+                let text = tr!("end-now-asked", name = name.as_str());
+                let b = end_now_box(&name, text, self.warn_icon.clone());
                 self.asks.ask(b, Ask::EndUnheard(unit));
             }
         }
-        let now = Instant::now();
-        let mut cancelled = Vec::new();
-        // The longest wait an ending asked a sample after.
-        let mut look = None;
-        let listed = snap.listed;
-        let asked_since = |t: Instant| listed.is_some_and(|l| l >= t);
+        let mut answered = Vec::new();
         for e in self.ending.iter_mut().filter(|e| !e.asked) {
-            let (own, owned) = windows_of(snap, entries, &e.target);
-            let hung = own.iter().any(|w| w.hung);
-            let list = listed.filter(|&l| snap.windows.is_some() && l >= e.began);
-            if let (Some(l), Some(before)) = (list, &e.before) {
-                let shows = [own, owned].concat();
-                let boxes: Vec<u64> = (shows.iter())
-                    .filter(|w| !before.ids().contains(&w.id))
-                    .map(|w| w.id)
-                    .collect();
-                if !boxes.is_empty() {
-                    e.shown =
-                        (shows.iter()).map(|w| w.id).filter(|id| !boxes.contains(id)).collect();
-                    e.settling = None;
-                } else if e.answered {
-                    if (e.shown.iter()).all(|id| shows.iter().any(|w| w.id == *id)) {
-                        match e.settling {
-                            Some(at) if l >= at + SETTLE => cancelled.push(e.target.clone()),
-                            Some(_) => look = look.max(e.look_again(now, LOOK_AGAIN)),
-                            None => {
-                                e.settling = Some(l);
-                                look = look.max(e.look_again(now, SETTLE));
-                            }
-                        }
-                        continue;
-                    }
-                    e.answered = false;
-                    e.settling = None;
-                    e.since = now;
-                    e.look_again = None;
-                    look = look.max(e.look_again(now, END_WAIT));
-                }
-                e.answered |= !boxes.is_empty();
-            }
-            let due = now.duration_since(e.since) >= END_WAIT;
-            // With no list asked after the wait (none, or late past LIST_LATE), "no box" is
-            // decided only where the compositor could not list the windows before the close.
-            let fresh = snap.windows.is_some() && asked_since(e.since + END_WAIT);
-            let late =
-                snap.windows.is_none() || now.duration_since(e.since) >= END_WAIT + LIST_LATE;
-            let unanswered = !e.answered
-                && match &e.before {
-                    None => false,
-                    Some(_) if fresh => true,
-                    Some(b) => late && matches!(b, Before::Sampled(_)),
-                };
-            if (due && hung) || (due && unanswered) {
+            let up = e.since + END_WAIT;
+            let Some(past) = snap.listed.and_then(|l| l.checked_duration_since(up)) else {
+                continue;
+            };
+            let own = windows_of(snap, entries, &e.target);
+            let boxed =
+                (snap.windows.iter().flatten()).any(|w| own.iter().any(|o| o.id == w.owner));
+            let signalled = matches!(e.target, Target::Processes(_));
+            let hung = own.iter().any(|w| w.hung) || signalled && !boxed;
+            let late = past >= CLOSE_LATE;
+            if hung || late && own.iter().any(|w| w.close_ignored) {
                 e.asked = true;
-                self.asks.ask(
-                    end_now_box(&e.name, true, self.warn_icon.clone()),
-                    Ask::EndNow(e.target.clone()),
-                );
-            } else if due && !e.answered {
-                look = look.max(e.look_again(now, LOOK_AGAIN));
+                let name = e.name.as_str();
+                let text = match hung {
+                    true => tr!("end-now-asked", name = name),
+                    false => tr!("end-now-open", name = name),
+                };
+                let b = end_now_box(name, text, self.warn_icon.clone());
+                self.asks.ask(b, Ask::EndNow(e.target.clone()));
+            } else if !boxed && late {
+                answered.push(e.target.clone());
             }
         }
-        if let (Some(after), Some(w)) = (look, &self.worker) {
-            worker::sample_after(w.tx.clone(), after);
-        }
-        self.ending.retain(|e| !cancelled.contains(&e.target));
+        self.ending.retain(|e| !answered.contains(&e.target));
     }
 
     /// Windows in no scope, or outside the program's, are asked to close one by one, which never
@@ -1557,7 +1444,8 @@ impl TaskMgr {
     fn offer_end_now(&mut self, target: Target, task: &str) {
         self.ending.retain(|e| e.target != target);
         if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
-            let b = end_now_box(task, false, self.warn_icon.clone());
+            let text = tr!("end-now-hung", name = task);
+            let b = end_now_box(task, text, self.warn_icon.clone());
             self.asks.ask(b, Ask::EndNow(target));
         }
     }
@@ -1583,11 +1471,10 @@ impl TaskMgr {
                 return Reply::redraw_all();
             }
         }
-        let mark = self.read_mapped();
         for w in windows {
             let act = match self.client_of(&w) {
                 Some(target) => {
-                    self.wait_marked(target, task.clone(), mark);
+                    self.wait_for(target, task.clone());
                     WindowAct::EndTask
                 }
                 None => WindowAct::Close,
@@ -1606,51 +1493,15 @@ impl TaskMgr {
             .then_some(Target::Client { window: w.id, pid, start })
     }
 
-    /// Callers send the close or signal after this, so the window read predates it.
+    /// With samples of its own, for when Update Speed is paused or the window minimized.
     fn wait_for(&mut self, target: Target, name: String) {
-        let mark = self.read_mapped();
-        self.wait_marked(target, name, mark);
-    }
-
-    /// Reads the mapped windows in order with the window acts sent after it.
-    fn read_mapped(&mut self) -> u64 {
-        let mark = self.next_mark;
-        self.next_mark += 1;
-        let tx = self.marks.0.clone();
-        let sampled: Vec<u64> = (self.snap.windows.iter().flatten()).map(|w| w.id).collect();
-        (self.mapped_windows)(Box::new(move |ids| {
-            let before = ids.map_or(Before::Sampled(sampled), Before::Read);
-            let _ = tx.send((mark, before));
-        }));
-        mark
-    }
-
-    /// Samples again once [`END_WAIT`] is up, so End Now is offered with Update Speed paused or the
-    /// window minimized too.
-    fn wait_marked(&mut self, target: Target, name: String, mark: u64) {
+        self.ending.retain(|e| e.target != target);
+        self.ending.push(Ending { target, name, since: Instant::now(), asked: false });
         if let Some(w) = &self.worker {
-            worker::sample_after(w.tx.clone(), END_WAIT);
+            for after in [END_WAIT, END_WAIT + CLOSE_LATE] {
+                worker::sample_after(w.tx.clone(), after);
+            }
         }
-        // Asked again while its box is up, it is still answering the first time; once the box
-        // went, it is asked afresh.
-        self.ending.retain(|e| e.target != target || e.settling.is_none());
-        let e = match self.ending.iter().position(|e| e.target == target) {
-            Some(i) => self.ending.remove(i),
-            None => Ending {
-                target,
-                name,
-                since: Instant::now(),
-                asked: false,
-                mark,
-                before: None,
-                began: Instant::now(),
-                shown: Vec::new(),
-                answered: false,
-                settling: None,
-                look_again: None,
-            },
-        };
-        self.ending.push(Ending { since: Instant::now(), asked: false, ..e });
     }
 
     fn activate(&mut self, row: usize, ctx: &mut Ctx) -> Reply {
@@ -1761,23 +1612,16 @@ impl TaskMgr {
         }
         match ask {
             Ask::EndProcess { name, procs } => {
-                // Signal 0 only checks; SIGTERM goes after the window read, so a box it raises
-                // is never among the windows up before.
-                let mut fds: Vec<(i32, OwnedFd)> = Vec::new();
                 let (mut own, mut others) = (Vec::new(), Vec::new());
                 for h in procs {
-                    match worker::signal(&h.fd, 0).and_then(|()| h.fd.try_clone()) {
-                        Ok(fd) => {
-                            fds.push((h.pid, fd));
-                            own.push(h);
-                        }
+                    match worker::signal(&h.fd, SIGTERM) {
+                        Ok(()) => own.push(h),
                         Err(e) if self.denied(&e) => others.push(h),
                         Err(e) => log::info!("end process {}: {e}", h.pid),
                     }
                 }
                 if !own.is_empty() {
                     self.wait_for(Target::Processes(own.clone()), name.clone());
-                    worker::signal_in_order(fds, SIGTERM);
                 }
                 if !others.is_empty() {
                     let keys = others.iter().map(|h| (h.pid, h.start)).collect();
@@ -2455,9 +2299,7 @@ fn pid_width(ctx: &Ctx) -> i32 {
     listview::cell_width(PID_MAX, &ctx.text, px, u)
 }
 
-fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
-    let text =
-        if asked { tr!("end-now-asked", name = name) } else { tr!("end-now-hung", name = name) };
+fn end_now_box(name: &str, text: String, icon: Option<Canvas>) -> MsgBox {
     MsgBox::ask(tr!("end-now-title", name = name), text, icon)
         .buttons(vec![tr!("end-now"), reprisekit::kit_tr!("cancel")], 1)
 }

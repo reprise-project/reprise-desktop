@@ -2960,6 +2960,7 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
             owner: 0,
             icon: String::new(),
             hung: false,
+            close_ignored: false,
         };
     let windows = vec![
         window(3, "org.kde.ark", 41, "notes.zip - Ark", true),
