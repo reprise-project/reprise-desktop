@@ -1,5 +1,5 @@
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{Control, Form, Item, OK};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits};
@@ -9,8 +9,6 @@ pub const BANNER_H: i32 = 77;
 
 /// The compositor draws the frame and caption round it.
 pub const CLIENT: (i32, i32) = (413, 324);
-
-pub const OK: &str = "ok";
 
 // Literals, not scheme colours: the banner is a picture, not a themed surface.
 const BASE: Color = Color::rgb(98, 134, 225);
@@ -202,7 +200,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
         Rect::new(VALUE_X, row(MEMORY_BASE), VALUE_W, line_h),
         &f.memory_value,
     ));
-    items.push(Item::button(OK, Rect::new(OK_X, OK_Y, BUTTON_W, BUTTON_H), &tr!("ok"), true, true));
+    items.push(Item::push_button(OK, OK_X, OK_Y, &tr!("ok")).default());
     Form::new(items)
 }
 
@@ -324,14 +322,8 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     let (sep, by) = system_footer(s);
     items.push(Item::new("sep", Rect::new(RIGHT, sep, w - 2 * RIGHT, 2), Control::Separator));
     let ok_x = w - RIGHT - BUTTON_W;
-    items.push(Item::button(
-        COPY,
-        Rect::new(ok_x - BUTTON_SPACE - BUTTON_W, by, BUTTON_W, BUTTON_H),
-        &tr!("edit-copy"),
-        true,
-        false,
-    ));
-    items.push(Item::button(OK, Rect::new(ok_x, by, BUTTON_W, BUTTON_H), &tr!("ok"), true, true));
+    items.push(Item::push_button(COPY, ok_x - BUTTON_SPACE - BUTTON_W, by, &tr!("edit-copy")));
+    items.push(Item::push_button(OK, ok_x, by, &tr!("ok")).default());
     let mut form = Form::new(items);
     form.focus_id(OK);
     form.band = Some(Rect::new(0, sep, w, h - sep));

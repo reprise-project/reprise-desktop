@@ -762,7 +762,7 @@ fn about_opens_the_shared_box_with_the_explorer_name() {
     }
     assert_eq!(
         form.default_button().map(|i| form.items[i].id),
-        Some(reprisekit::controls::aboutbox::OK)
+        Some(reprisekit::controls::form::OK)
     );
 
     let esc = repriseapp::KeyInput {
