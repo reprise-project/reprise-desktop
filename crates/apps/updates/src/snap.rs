@@ -421,7 +421,7 @@ fn parse_installed(body: &[u8]) -> Result<Vec<Snap>, Failure> {
         .map(|s| {
             let title = if s.title.is_empty() { &s.name } else { &s.title };
             Snap {
-                title: reprisefs::names::shown_line(title, 60),
+                title: reprisefs::names::said_name(title),
                 name: s.name,
                 version: s.version,
                 size: s.size,

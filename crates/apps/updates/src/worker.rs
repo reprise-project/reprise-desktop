@@ -502,9 +502,6 @@ fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<(Vec<Op>, Plans), Stri
     Ok((out, plans))
 }
 
-/// The most of a name in a sentence, in characters: its source picks it.
-const NAME_MOST: usize = 60;
-
 fn ref_name(refs: &[Update], id: &str) -> String {
     refs.iter()
         .find(|u| u.id.split('/').nth(1) == Some(id))
@@ -550,7 +547,7 @@ async fn install(
                 let name = |id: String| {
                     let planned = plan.iter().find(|op| op.id == id);
                     let name = planned.map_or(id, |op| op.name.clone());
-                    reprisefs::names::shown_line(&name, NAME_MOST)
+                    reprisefs::names::said_name(&name)
                 };
                 Ended {
                     installed: ran.some.then_some(Restart::None),

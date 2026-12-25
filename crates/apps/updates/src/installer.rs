@@ -2039,7 +2039,7 @@ impl Installer {
             return Reply::none();
         };
         if is_gone(app) {
-            let name = startplace::said_name(app);
+            let name = reprisefs::names::said_name(&app.name);
             return self.not_run(tr!("installer-run-gone", name = name));
         }
         match reprisefs::apps::program_argv(app, &repriseconf::current().terminal) {

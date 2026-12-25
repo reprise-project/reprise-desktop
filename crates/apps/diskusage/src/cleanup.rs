@@ -111,17 +111,9 @@ fn list_h(parts: usize) -> i32 {
     listbox::ROW_H * (parts + CACHES_SHOWN) as i32 + LIST_EXTRA
 }
 
-/// The most characters of a cache's name shown; a longer one ends in an ellipsis.
-const NAME_MAX: usize = 60;
-
 /// The name of a cache's entry in the cache folder, which its program chose.
 fn cache_name(c: &Cache) -> Option<String> {
-    let name = c.name()?.to_string_lossy();
-    let shown = reprisefs::names::shown_line(&name, NAME_MAX + 1);
-    Some(match shown.char_indices().nth(NAME_MAX - 1) {
-        Some((cut, _)) if shown.chars().count() > NAME_MAX => format!("{}\u{2026}", &shown[..cut]),
-        _ => shown,
-    })
+    Some(reprisefs::names::said_name(&c.name()?.to_string_lossy()))
 }
 
 fn cache_row(c: &Cache) -> String {

@@ -5,7 +5,6 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::{self, AppEntry, DesktopId, EntryFile};
-use reprisefs::names::shown_line;
 use reprisefs::software::Installation;
 use reprisefs::sysinfo::Family;
 use reprisekit::tr;
@@ -15,9 +14,6 @@ use crate::pkgfile::output;
 
 /// The desktop entries an install brought, each with its file.
 pub type Entries = HashMap<DesktopId, PathBuf>;
-
-/// The longest program name the sheet says, in characters.
-pub const NAME_MAX: usize = 60;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct InStart {
@@ -54,7 +50,7 @@ impl InStart {
     pub fn note(&self) -> Option<String> {
         let folders: Vec<&str> = self.folders.iter().map(String::as_str).collect();
         let (count, folders) = (self.apps.len(), guard::listed(&folders));
-        let name = said_name(self.apps.first()?);
+        let name = reprisefs::names::said_name(&self.apps.first()?.name);
         Some(tr!("installer-in-start", count = count, name = name, folders = folders))
     }
 
@@ -64,10 +60,6 @@ impl InStart {
             _ => None,
         }
     }
-}
-
-pub fn said_name(app: &AppEntry) -> String {
-    shown_line(&app.name, NAME_MAX)
 }
 
 pub fn of_package(name: &str, family: Family) -> Entries {

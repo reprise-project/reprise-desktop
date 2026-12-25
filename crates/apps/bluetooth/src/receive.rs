@@ -24,8 +24,6 @@ pub fn balloon_buttons() -> [String; 2] {
 
 /// Longest saved name in bytes, under the usual 255-byte limit with room for " (99)".
 const NAME_MAX: usize = 200;
-/// Longest offered name the prompt and balloons show in full, in characters.
-const SHOWN_MAX: usize = 60;
 
 /// `offered` as one file name: separators, control and format characters (bidi marks) become
 /// `_`, leading dots and spaces go, and a name over [`NAME_MAX`] bytes keeps a short extension.
@@ -90,15 +88,7 @@ fn as_new_file(path: &Path) -> io::Result<()> {
 
 /// [`safe_name`], cut to fit a line.
 pub fn shown_offered(name: &str) -> String {
-    shown(&safe_name(name))
-}
-
-fn shown(name: &str) -> String {
-    if name.chars().count() <= SHOWN_MAX {
-        return name.to_string();
-    }
-    let cut: String = name.chars().take(SHOWN_MAX - 3).collect();
-    format!("{cut}...")
+    names::said_name(&safe_name(name))
 }
 
 pub fn prompt(o: &Offer) -> String {
@@ -117,7 +107,7 @@ pub fn prompt(o: &Offer) -> String {
 
 pub fn received(path: &Path, sender: &str) -> (String, String) {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    (tr!("received-summary"), tr!("received-body", name = shown(&name), sender = sender))
+    (tr!("received-summary"), tr!("received-body", name = names::said_name(&name), sender = sender))
 }
 
 #[derive(Debug, PartialEq, Eq)]
