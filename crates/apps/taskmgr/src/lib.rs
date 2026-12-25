@@ -1747,6 +1747,7 @@ impl TaskMgr {
             form::Event::Pressed(pages::END_PROCESS) => self.ask_end_process(ctx),
             form::Event::Changed(pages::ALL_USERS) => {
                 self.all_users = self.form.checked(pages::ALL_USERS).unwrap_or(false);
+                self.send(worker::Cmd::KernelDisk(self.all_users));
                 self.refresh_procs();
                 Reply::redraw()
             }
@@ -2492,8 +2493,8 @@ impl repriseapp::Extended for TaskMgr {
         (self.bar.open.is_some()).then(|| Box::new(&mut self.bar) as Box<dyn Hosted>)
     }
 
-    fn follow_scale(&mut self, _win: WinId, scale: i32, ctx: &mut Ctx) {
-        if self.icons.values().flatten().any(|c| c.scale() != scale) {
+    fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
+        if win == repriseapp::MAIN && self.icons.values().flatten().any(|c| c.scale() != scale) {
             self.icons.clear();
             self.refresh_apps(ctx);
         }

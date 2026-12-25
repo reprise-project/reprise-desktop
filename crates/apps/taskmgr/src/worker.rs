@@ -15,6 +15,8 @@ pub enum Cmd {
     Now,
     /// Read each process's storage I/O.
     Disk(bool),
+    /// Read the kernel threads' too, for a list that shows them.
+    KernelDisk(bool),
     Gpu(bool),
     /// Read the user's processes' swap, for the Applications page.
     Programs(bool),
@@ -52,6 +54,10 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
                 }
                 Ok(Cmd::Disk(on)) => {
                     sampler.disk = on;
+                    continue;
+                }
+                Ok(Cmd::KernelDisk(on)) => {
+                    sampler.kernel_disk = on;
                     continue;
                 }
                 Ok(Cmd::Programs(on)) => {

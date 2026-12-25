@@ -150,6 +150,7 @@ fn a_socket_row_reads_its_process_addresses_state_and_traffic() {
     let gone = Row {
         conn: conn(None, Proto::Tcp, "192.0.2.20:51000", "198.51.100.7:443", State::TimeWait),
         name: None,
+        name_key: (2, None),
         host: None,
         host_key: None,
     };

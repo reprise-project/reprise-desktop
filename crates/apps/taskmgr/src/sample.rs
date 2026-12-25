@@ -168,6 +168,8 @@ pub struct Sampler {
     page_kb: u64,
     /// Read `/proc/<pid>/io` too, for the disk columns.
     pub disk: bool,
+    /// Of kernel threads too: `/proc` refuses them all, so each costs the helper a request.
+    pub kernel_disk: bool,
     /// Read the swap of `uid`'s processes too, for the Applications page, which lists them.
     pub programs: bool,
     uid: u32,
@@ -207,6 +209,7 @@ impl Sampler {
             sandboxed: |_| false,
             page_kb: (page.max(4096) as u64) / 1024,
             disk: false,
+            kernel_disk: false,
             programs: false,
             // SAFETY: getuid has no failure case and touches no memory.
             uid: unsafe { libc::getuid() },
@@ -327,7 +330,8 @@ impl Sampler {
                 true => procfs::runs_reprise(root, pid, dirs),
                 false => Some(false),
             };
-            let bytes = if self.disk { self.elevated.io(slot, pid) } else { None };
+            let disk = self.disk && (self.kernel_disk || !p.stat.kernel);
+            let bytes = if disk { self.elevated.io(slot, pid) } else { None };
             let io_row = bytes.map(|now| {
                 io.insert(key, now);
                 let was = self.io.get(&key).zip(secs);
@@ -586,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kernel_thread_whose_comm_changes_never_asks_the_helper_for_its_file() {
+    fn a_kernel_thread_asks_the_helper_only_for_its_disk_figures_and_only_where_it_shows() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
@@ -598,6 +602,7 @@ mod tests {
         });
         let mut s = Sampler::new(r, None, HashMap::new());
         s.elevated.set_helper(Some(helper));
+        s.disk = true;
         for queue in ["events_unbound", "kcryptd", "writeback", "mm_percpu_wq"] {
             let comm = format!("kworker/u16:3-{queue}");
             write(r, cpu, &[(40, stat_exec(40, &comm, 0x0020_0040, 0))]);
@@ -607,8 +612,11 @@ mod tests {
         assert_eq!(
             asks.load(std::sync::atomic::Ordering::SeqCst),
             0,
-            "a kernel thread has no program file to ask for"
+            "it has no program file, and no list shows it"
         );
+        s.kernel_disk = true;
+        s.sample();
+        assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]
