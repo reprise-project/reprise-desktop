@@ -485,8 +485,10 @@ fn words_wrap_across_lines_and_double_click_selects_them() {
     assert_eq!(t.caret, p(0, 5), "at a line start, up to the previous line's end");
     k(&mut t, MultiKey::Edit(EditKey::Left { select: false, word: true }));
     assert_eq!(t.caret, p(0, 3));
-    t.select_word_at(p(0, 1));
-    assert_eq!(t.selected_text(), "ab ");
+    for col in [1, 2] {
+        t.select_word_at(p(0, col));
+        assert_eq!(t.selected_text(), "ab ", "a click nearest byte {col}");
+    }
     k(&mut t, MultiKey::Edit(EditKey::Backspace { word: true }));
     assert_eq!(t.lines, ["cd", "ef"]);
 }

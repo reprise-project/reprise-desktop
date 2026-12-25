@@ -147,10 +147,10 @@ fn a_caret_steps_over_an_emoji_drawn_in_pieces_whole() {
 }
 
 #[test]
-fn a_click_at_any_caret_puts_the_caret_there() {
+fn a_click_at_any_caret_of_a_line_of_one_direction_puts_the_caret_there() {
     use unicode_segmentation::UnicodeSegmentation;
     let r = tahoma();
-    for text in [MIXED, ARABIC, "سَلام (abc) 12"] {
+    for text in [ARABIC, "سَلام (سلام)"] {
         let caret = |at: usize| r.caret_x(text, at, 0, false, PX, 1);
         let ends = text.grapheme_indices(true).map(|(i, g)| i + g.len());
         for at in std::iter::once(0).chain(ends) {
@@ -158,6 +158,30 @@ fn a_click_at_any_caret_puts_the_caret_there() {
             assert_eq!(caret(hit), caret(at), "{text}: byte {at}, hit {hit}");
         }
     }
+}
+
+#[test]
+fn the_pointer_picks_the_word_under_it_in_a_mixed_line() {
+    let r = tahoma();
+    // Drawn "abc مكيلع مالس end".
+    let text = "abc سلام عليكم end";
+    let at = |x: i32| index_at(&r, text, x, PX);
+    let mut e = TextEdit::new(text, false);
+    for word in text.split(' ') {
+        let start = text.find(word).unwrap();
+        let boxes = r.selection_boxes(text, start..start + word.len(), false, PX);
+        let [(_, left, right)] = boxes[..] else { panic!("{word}: {boxes:?}") };
+        for (from, to) in [(left, right - 1), (right - 1, left)] {
+            e.place(at(from), false);
+            e.place(at(to), true);
+            assert_eq!(e.selected_text(), word, "a drag from {from} to {to}");
+        }
+        for x in left..right {
+            e.select_word_at(at(x));
+            assert_eq!(e.selected_text().trim_end(), word, "a double click at {x}");
+        }
+    }
+    assert_eq!((at(-1), at(1000)), (0, text.len()), "past the line's sides");
 }
 
 #[test]
