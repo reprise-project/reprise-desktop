@@ -15,6 +15,7 @@ use reprisekit::raster::Rect;
 use reprisekit::text::{Align, escape_mnemonic};
 use reprisekit::trackbar::{self, TrackBar};
 
+use crate::outputwrite::OutputKeys;
 use crate::pages::Area;
 use crate::registry::Page;
 
@@ -86,8 +87,6 @@ pub struct Display {
     picks: Vec<Pick>,
     places: Vec<(i32, i32)>,
     primary_saved: Option<String>,
-    /// `primary_saved` before the pick being written, which a failed write puts back.
-    primary_before: Option<String>,
     primary: Option<String>,
     /// The "Multiple displays" row picked, while it differs from what the displays show.
     projection: Option<Projection>,
@@ -186,19 +185,6 @@ impl Display {
         self.primary_saved.is_some()
     }
 
-    pub fn primary_saved(&mut self) {
-        self.primary_before = std::mem::replace(&mut self.primary_saved, self.primary.clone());
-    }
-
-    /// The page goes back to the one saved before the failed write, unless another was picked
-    /// since.
-    pub fn primary_unsaved(&mut self) {
-        let failed = std::mem::replace(&mut self.primary_saved, self.primary_before.take());
-        if self.primary == failed {
-            self.primary = self.primary_saved.clone();
-        }
-    }
-
     pub fn set_profiles(&mut self, found: Vec<reprisefs::icc::Listed>, gone: Vec<PathBuf>) {
         self.profiles = found;
         self.profiles_gone = gone;
@@ -229,12 +215,15 @@ impl Display {
         }
     }
 
-    pub fn profiles_written(&mut self) {
-        for (name, p) in std::mem::take(&mut self.profile_picks) {
-            self.profiles_saved.retain(|(n, _)| *n != name);
-            if let Some(p) = p {
-                self.profiles_saved.push((name, p));
-            }
+    /// The file holds `keys` for the output now.
+    pub fn written(&mut self, name: &str, keys: OutputKeys) {
+        if let Some(p) = keys.adaptive_sync {
+            self.vrr_saved.insert(name.into(), p);
+        }
+        if let Some(p) = keys.icc_profile {
+            self.profile_picks.retain(|(n, _)| n != name);
+            self.profiles_saved.retain(|(n, _)| n != name);
+            self.profiles_saved.extend(p.map(|p| (name.into(), p)));
         }
     }
 
@@ -425,10 +414,6 @@ impl Display {
 
     pub fn set_vrr_saved(&mut self, saved: HashMap<String, VrrPolicy>) {
         self.vrr_saved = saved;
-    }
-
-    pub fn vrr_written(&mut self, name: &str, p: VrrPolicy) {
-        self.vrr_saved.insert(name.into(), p);
     }
 
     pub fn reset_vrr(&mut self, name: &str) {
@@ -1119,7 +1104,7 @@ mod tests {
         runs.adaptive_sync = AdaptiveSync::On;
         assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen, "while a window is fullscreen");
         assert_eq!(vrr(&d, &none), VrrPolicy::Off, "an output without VRR");
-        d.vrr_written("DP-1", VrrPolicy::On);
+        d.written("DP-1", OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..Default::default() });
         assert_eq!(vrr(&d, &runs), VrrPolicy::On);
     }
 
@@ -1255,7 +1240,9 @@ mod tests {
             [("HDMI-A-1".to_string(), None), ("DP-1".to_string(), Some(PathBuf::from("/p/b.icc")))]
         );
         assert!(ch.set.is_empty() && ch.vrr.is_empty());
-        d.profiles_written();
+        for (name, p) in ch.profiles {
+            d.written(&name, OutputKeys { icc_profile: Some(p), ..Default::default() });
+        }
         assert!(!d.dirty());
         assert_eq!(d.profile_of("DP-1"), Some(&PathBuf::from("/p/b.icc")));
         assert_eq!(d.profile_of("HDMI-A-1"), None);
@@ -1418,7 +1405,7 @@ mod tests {
         assert_eq!(d.primary_index(), Some(1));
         assert_eq!(d.changes().unwrap().primary.as_deref(), Some("HDMI-A-1"));
         assert!(d.changes().unwrap().set.is_empty(), "nothing for the outputs");
-        d.primary_saved();
+        d.set_primary_saved(Some("HDMI-A-1".into()));
         assert!(!d.dirty());
         d.set_primary_saved(Some("HDMI-A-9".into()));
         assert_eq!(d.primary_index(), Some(0), "an output not connected: the first");
