@@ -715,7 +715,7 @@ impl Undoable {
     }
 
     /// The item it names; none for several steps.
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         match self {
             Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
             Undoable::Trash(t) => &t.original,
