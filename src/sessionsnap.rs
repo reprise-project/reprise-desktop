@@ -328,7 +328,6 @@ mod tests {
         SavedApp {
             app_id: id.into(),
             entry: format!("{id}.desktop"),
-            desktop: 0,
             windows: (loose.iter())
                 .map(|t| crate::session::SavedWindow { mark: mark(t), ..Default::default() })
                 .collect(),

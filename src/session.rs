@@ -73,10 +73,6 @@ pub struct SavedApp {
     pub app_id: String,
     /// The id of the desktop entry that starts it.
     pub entry: String,
-    /// The virtual desktop its newest window was on, from 0: where its window goes back when
-    /// `windows` is empty, as in a file an older session wrote.
-    #[serde(default)]
-    pub desktop: usize,
     /// Its windows, in the order they came.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<SavedWindow>,
@@ -188,17 +184,9 @@ impl SavedApp {
         starts
     }
 
-    /// Whether it has a window naming no argument, or, as an older session's entry, none.
+    /// Whether it has a window naming no argument.
     fn plain(&self) -> bool {
-        self.windows.is_empty() || self.windows.iter().any(|w| w.reopen.is_none())
-    }
-
-    /// Its windows, or for an older session's entry that kept none, one on `desktop`.
-    fn saved_windows(&self) -> Vec<SavedWindow> {
-        match self.windows.is_empty() {
-            true => vec![SavedWindow { desktop: self.desktop, ..SavedWindow::default() }],
-            false => self.windows.clone(),
-        }
+        self.windows.iter().any(|w| w.reopen.is_none())
     }
 
     /// The title marks of its windows outside the tab groups.
@@ -273,11 +261,8 @@ const TEST_UNITS: [(i32, &str); 5] = [
     (TEST_RESTORED_DEMO_PID, r"app-reprise-gtk3\x2ddemo-s2x1ax2x0.scope"),
 ];
 
-/// The apps to save from the `open` windows, as (app_id, window) oldest first: one per app, in
-/// the order its first window came, with its windows and its newest window's desktop. Apps
-/// without an entry in `apps`, and excluded ones, are left out. A window past an app's first
-/// `MAX_STARTS - 1` naming an argument counts as naming none. Only an app with two or more
-/// windows keeps their titles' marks, which tell them apart.
+/// `open` is (app_id, window), oldest first. Only an app with two or more windows keeps their
+/// titles' marks, which tell them apart.
 pub fn pick(
     open: &[(String, SavedWindow)],
     apps: &[AppEntry],
@@ -297,7 +282,6 @@ pub fn pick(
                 saved.push(SavedApp {
                     app_id: app_id.clone(),
                     entry: e.id.to_string(),
-                    desktop: w.desktop,
                     windows: Vec::new(),
                 });
                 saved.len() - 1
@@ -309,7 +293,6 @@ pub fn pick(
         if named >= MAX_STARTS - 1 {
             w.reopen = None;
         }
-        s.desktop = w.desktop;
         s.windows.push(w);
     }
     for s in saved.iter_mut().filter(|s| s.windows.len() == 1) {
@@ -527,7 +510,7 @@ impl Pending {
     pub fn new(apps: &[&SavedApp], own: &[&SavedApp], now: Instant) -> Pending {
         let awaited = |apps: &[&SavedApp]| -> Vec<Awaited> {
             let windows = apps.iter().flat_map(|a| {
-                (a.saved_windows().into_iter()).map(|saved| Awaited {
+                (a.windows.iter().cloned()).map(|saved| Awaited {
                     app: a.app_id.clone(),
                     saved,
                     back: false,
@@ -1638,7 +1621,7 @@ fn without_open(s: &SavedApp, open: &[(String, Option<String>)]) -> Option<Saved
     if open.is_empty() {
         return Some(s.clone());
     }
-    let mut windows = s.saved_windows();
+    let mut windows = s.windows.clone();
     for reopen in open {
         let at = windows.iter().position(|w| w.reopen == *reopen);
         windows.remove(at.or(windows.len().checked_sub(1))?);
@@ -2099,15 +2082,13 @@ mod tests {
     }
 
     fn saved(app_id: &str, entry: &str, desktop: usize) -> SavedApp {
-        SavedApp { app_id: app_id.into(), entry: entry.into(), desktop, windows: Vec::new() }
+        saved_on(app_id, entry, &[desktop])
     }
 
-    /// `saved` with a window naming nothing on each of `desktops`.
+    /// With a window naming nothing on each of `desktops`.
     fn saved_on(app_id: &str, entry: &str, desktops: &[usize]) -> SavedApp {
-        SavedApp {
-            windows: desktops.iter().map(|&d| window(None, d)).collect(),
-            ..saved(app_id, entry, *desktops.last().unwrap())
-        }
+        let windows = desktops.iter().map(|&d| window(None, d)).collect();
+        SavedApp { app_id: app_id.into(), entry: entry.into(), windows }
     }
 
     #[test]
@@ -2308,9 +2289,6 @@ mod tests {
         let mut left = 1;
         let one = capped(&many("d"), &mut left).unwrap();
         assert_eq!(one.starts(), [None], "the one start left is the plain one");
-        let mut left = 3;
-        let old = capped(&saved("e", "e.desktop", 2), &mut left).unwrap();
-        assert_eq!((old.starts(), left), (vec![None], 2), "an older entry starts once");
     }
 
     #[test]
@@ -3001,19 +2979,6 @@ mod tests {
     }
 
     #[test]
-    fn saved_tabs_without_a_frame_still_load() {
-        #[derive(Deserialize)]
-        struct Wrap {
-            session_tabs: Vec<SavedTabs>,
-        }
-        let old: Wrap = toml::from_str(
-            "[[session_tabs]]\napps = [\"foot\", \"foot\"]\nshown = 1\ndesktop = 0\n",
-        )
-        .unwrap();
-        assert_eq!(old.session_tabs, [tabs(&["foot", "foot"], 1, 0)]);
-    }
-
-    #[test]
     fn regrouping_ends_with_the_restore_window() {
         let t = Instant::now();
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
@@ -3033,9 +2998,6 @@ mod tests {
         let w = Wrap { session: vec![saved("foot", "foot.desktop", 2)] };
         let text = toml::to_string(&w).unwrap();
         assert_eq!(toml::from_str::<Wrap>(&text).unwrap(), w);
-        let old: Wrap =
-            toml::from_str("[[session]]\napp_id = \"foot\"\nentry = \"foot.desktop\"\n").unwrap();
-        assert_eq!(old.session[0].desktop, 0);
         let old: Wrap = toml::from_str(
             "[[session]]\napp_id = \"foot\"\nentry = \"foot.desktop\"\n[[session.windows]]\ntitle = \"a\"\n",
         )

@@ -3386,8 +3386,7 @@ mod tests {
         h.state.session.apps = vec![crate::session::SavedApp {
             app_id: "foot".into(),
             entry: "foot.desktop".into(),
-            desktop: 0,
-            windows: Vec::new(),
+            windows: vec![Default::default()],
         }];
         go_on(
             &mut h.state,
@@ -5049,8 +5048,7 @@ mod tests {
         h.state.session.apps = vec![crate::session::SavedApp {
             app_id: id.into(),
             entry: format!("{id}.desktop"),
-            desktop: 0,
-            windows: Vec::new(),
+            windows: vec![Default::default()],
         }];
         h.state.session.returning = vec![Returning {
             window: WindowId::next(),
