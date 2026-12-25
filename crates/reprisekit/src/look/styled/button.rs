@@ -114,21 +114,6 @@ fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
     }
 }
 
-pub fn draw_button_face(
-    st: &Style,
-    c: &mut Canvas,
-    r: Rect,
-    enabled: bool,
-    ptr: Interaction,
-    s: i32,
-) -> bool {
-    if st.part(Part::PushButton).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::PushButton, super::state(enabled, ptr), s);
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use crate::blue::{self, Variant};

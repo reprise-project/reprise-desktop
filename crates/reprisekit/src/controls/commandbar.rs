@@ -442,11 +442,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
     // The marks and icons grow by the text's whole multiple, as small controls do.
     let icon = ICON * s * p.text.small();
     let band = l.bar.scaled(s);
-    match p.look.style() {
-        Some(st) if st.part(Part::CommandBar).is_some() => {
-            st.draw(c, band, Part::CommandBar, State::Normal, s);
-        }
-        _ => tb::draw_background(c, p, band),
+    if !p.part(c, band, Part::CommandBar, State::Normal) {
+        tb::draw_background(c, p, band);
     }
     let pad = p.text.len(PAD) * s;
     for (i, (slot, item)) in l.items.iter().zip(&bar.left).enumerate() {

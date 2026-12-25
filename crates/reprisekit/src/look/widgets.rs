@@ -168,14 +168,9 @@ pub fn draw_calc_face(c: &mut Canvas, p: &Paint, r: Rect) {
 }
 
 pub fn draw_calc_display(c: &mut Canvas, p: &Paint, r: Rect) {
-    match p.look.style() {
-        Some(st) if st.part(Part::CalcDisplay).is_some() => {
-            st.draw(c, r, Part::CalcDisplay, State::Normal, p.s);
-        }
-        _ => {
-            c.fill_rect(r, p.cs.window);
-            draw_field_frame(c, p, r, p.cs.window);
-        }
+    if !p.part(c, r, Part::CalcDisplay, State::Normal) {
+        c.fill_rect(r, p.cs.window);
+        draw_field_frame(c, p, r, p.cs.window);
     }
 }
 
@@ -187,9 +182,7 @@ pub fn draw_small_arrow(c: &mut Canvas, s: i32, r: Rect, ink: Color) {
 
 /// For a control that draws its own content over it (the colour button).
 pub fn draw_button_face(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, ptr: Interaction) {
-    if let Some(st) = p.look.style()
-        && styled::button::draw_button_face(st, c, r, enabled, ptr, p.s)
-    {
+    if p.part(c, r, Part::PushButton, styled::state(enabled, ptr)) {
         return;
     }
     c.fill_rect(r, p.cs.button_face);
@@ -451,13 +444,9 @@ pub(super) fn draw_size_box(st: &crate::style::Style, c: &mut Canvas, p: &Paint,
 /// Round the box `r` (scaled), over its fill.
 pub fn draw_calendar_frame(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) {
     let state = if enabled { State::Normal } else { State::Disabled };
-    if let Some(st) = p.look.style()
-        && st.part(Part::CalendarFrame).is_some()
-    {
-        st.draw(c, r, Part::CalendarFrame, state, p.s);
-        return;
+    if !p.part(c, r, Part::CalendarFrame, state) {
+        c.edge_t(r, EdgeStyle::ButtonSunken, p.cs, p.s);
     }
-    c.edge_t(r, EdgeStyle::ButtonSunken, p.cs, p.s);
 }
 
 /// The box behind today's number (`number` is its scaled text box): 24 px wide for a
@@ -502,11 +491,7 @@ pub fn draw_calendar_arrow(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, hot
     let look = p.small_look(c);
     let p = &p.small(&look);
     let part = if arrow == Arrow::Left { Part::CalendarPrev } else { Part::CalendarNext };
-    if let Some(st) = p.look.style()
-        && st.part(part).is_some()
-    {
-        let state = if hot { State::Hot } else { State::Normal };
-        st.draw(c, r, part, state, p.s);
+    if p.part(c, r, part, if hot { State::Hot } else { State::Normal }) {
         return;
     }
     if !styled_button(p) {
@@ -714,10 +699,7 @@ pub fn draw_edit_frame(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
 
 /// Classic's 16x14 caption button is centred in `r`; a style's [`Part::CloseButton`] fills it.
 pub fn draw_close_box(c: &mut Canvas, p: &Paint, r: Rect) {
-    if let Some(st) = p.look.style()
-        && st.part(Part::CloseButton).is_some()
-    {
-        st.draw(c, r, Part::CloseButton, State::Normal, p.s);
+    if p.part(c, r, Part::CloseButton, State::Normal) {
         return;
     }
     let (w, h) = (classic::widgets::CLOSE_W * p.s, classic::widgets::CLOSE_H * p.s);

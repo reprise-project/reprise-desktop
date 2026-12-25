@@ -19,9 +19,7 @@ const CHEVRON: [&[i32]; 4] = [&[3], &[2, 3, 4], &[1, 2, 4, 5], &[0, 1, 5, 6]];
 const CHEVRON_W: i32 = 7;
 
 pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect) {
-    if let Some(st) = p.look.style()
-        && styled::taskpane::draw_back(st, c, r, p.s)
-    {
+    if p.part(c, r, Part::TaskPane, State::Normal) {
         return;
     }
     c.fill_rect(r, p.cs.window);
@@ -70,9 +68,7 @@ fn draw_chevron(c: &mut Canvas, x: i32, y: i32, up: bool, ink: Color, s: i32) {
 
 /// The title band covers where the top border would be.
 pub fn draw_body(c: &mut Canvas, p: &Paint, r: Rect) {
-    if let Some(st) = p.look.style()
-        && styled::taskpane::draw_body(st, c, r, p.s)
-    {
+    if p.part(c, r, Part::TaskGroupBody, State::Normal) {
         return;
     }
     let Paint { cs, s, .. } = *p;

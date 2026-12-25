@@ -3,14 +3,12 @@
 use crate::look::Paint;
 use crate::look::styled;
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::style::Part;
+use crate::style::{Part, State};
 
 const PANE_SHORT: i32 = 3;
 
 pub fn draw_bar(c: &mut Canvas, p: &Paint, r: Rect) {
-    if let Some(st) = p.look.style()
-        && styled::statusbar::draw_bar(st, c, p, r)
-    {
+    if p.part(c, r, Part::StatusBar, State::Normal) {
         return;
     }
     c.fill_rect(r, p.cs.button_face);

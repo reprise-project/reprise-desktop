@@ -5,7 +5,10 @@ use super::layout::{
 };
 use crate::classic::widgets::{BULLET_D, draw_bullet};
 use crate::keycap;
+use crate::look::styled::state;
+use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::style::{Part, State};
 use crate::text::{Align, Cut, TextRenderer};
 use crate::theme::Theme;
 use std::borrow::Cow;
@@ -561,11 +564,9 @@ fn draw_gutter_menu(
         };
         let lit = hovered == Some(i);
         if lit {
-            look::draw_lit_row(st, canvas, r, !*enabled, s);
+            st.draw(canvas, r, Part::MenuItem, state(*enabled, Interaction::Hot), s);
         }
-        let lit_ink = lit
-            .then(|| st.text_color(crate::style::Part::MenuItem, crate::style::State::Hot))
-            .flatten();
+        let lit_ink = lit.then(|| st.text_color(Part::MenuItem, State::Hot)).flatten();
         let fg = match (*enabled, lit_ink) {
             (false, _) => m.greyed,
             (true, Some(ink)) => ink,

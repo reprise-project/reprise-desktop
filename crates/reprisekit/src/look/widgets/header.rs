@@ -4,7 +4,7 @@ use crate::look::Paint;
 use crate::look::styled;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::style::Part;
+use crate::style::{Part, State};
 use crate::theme::Color;
 
 /// Rows of 1, 3, 5 and 7 px.
@@ -17,9 +17,7 @@ const CLASSIC_GHOST: f32 = 0.5;
 const STYLED_GHOST: f32 = 0.6;
 
 pub fn draw_strip(c: &mut Canvas, p: &Paint, r: Rect) {
-    if let Some(st) = p.look.style()
-        && styled::header::draw_strip(st, c, p, r)
-    {
+    if p.part(c, r, Part::HeaderFiller, State::Normal) {
         return;
     }
     c.fill_rect(r, p.cs.button_face);

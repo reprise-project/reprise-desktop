@@ -5,7 +5,6 @@
 use crate::art::glyph::Glyph;
 use crate::classic::frame::{Chrome, caption_buttons};
 use crate::classic::widgets::{Arrow, DROP_W, draw_caption, draw_disabled_label};
-use crate::look::styled;
 use crate::look::widgets::{
     dialog_banded, draw_arrow_button, draw_button, draw_dialog_band, draw_field_frame,
     draw_scrollbar,
@@ -96,7 +95,7 @@ const SELECTED_PAD: i32 = 6;
 /// Returns the ink for the item's text.
 fn draw_selected(c: &mut Canvas, p: &Paint, r: Rect) -> Color {
     if let Some(st) = p.look.style()
-        && styled::menu::draw_title(st, c, r, State::Hot, p.s)
+        && p.part(c, r, Part::MenuBarItem, State::Hot)
     {
         let lit = st.text_color(Part::MenuBarItem, State::Hot);
         return lit.unwrap_or(p.cs.menu_text);

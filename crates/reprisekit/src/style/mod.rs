@@ -928,6 +928,12 @@ impl Style {
         self.draw_nth(c, r, part, state, 0, s);
     }
 
+    /// False, drawing nothing, in a style without `part`.
+    pub fn try_draw(&self, c: &mut Canvas, r: Rect, part: Part, state: State, s: i32) -> bool {
+        self.draw(c, r, part, state, s);
+        self.part(part).is_some()
+    }
+
     pub fn draw_nth(&self, c: &mut Canvas, r: Rect, part: Part, state: State, n: usize, s: i32) {
         let Some(p) = self.part(part) else { return };
         p.blit(c, p.frame_nth(state, n), r, s);

@@ -7,8 +7,7 @@ use crate::theme::Color;
 
 /// `face` stands in for a look without a [`Part::MenuFrame`] or a face of its own.
 pub fn draw_frame(st: &Style, m: &MenuLook, c: &mut Canvas, r: Rect, face: Color, s: i32) {
-    if st.part(Part::MenuFrame).is_some() {
-        st.draw(c, r, Part::MenuFrame, State::Normal, s);
+    if st.try_draw(c, r, Part::MenuFrame, State::Normal, s) {
         return;
     }
     c.fill_rect(r, m.face.unwrap_or(face));
@@ -18,15 +17,6 @@ pub fn draw_frame(st: &Style, m: &MenuLook, c: &mut Canvas, r: Rect, face: Color
             c.ring_t(r.inset(i * s), ring, ring, s);
         }
     }
-}
-
-pub fn draw_lit_row(st: &Style, c: &mut Canvas, r: Rect, greyed: bool, s: i32) -> bool {
-    if st.part(Part::MenuItem).is_none() {
-        return false;
-    }
-    let state = if greyed { State::Disabled } else { State::Hot };
-    st.draw(c, r, Part::MenuItem, state, s);
-    true
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -64,11 +54,7 @@ pub fn draw_check_box(
     greyed: bool,
     s: i32,
 ) -> bool {
-    if st.part(Part::MenuCheck).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::MenuCheck, row_state(lit, greyed), s);
-    true
+    st.try_draw(c, r, Part::MenuCheck, row_state(lit, greyed), s)
 }
 
 fn row_state(lit: bool, greyed: bool) -> State {
@@ -77,22 +63,6 @@ fn row_state(lit: bool, greyed: bool) -> State {
         (false, true) => State::Hot,
         (false, false) => State::Normal,
     }
-}
-
-pub fn draw_bar(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
-    if st.part(Part::MenuBar).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::MenuBar, State::Normal, s);
-    true
-}
-
-pub fn draw_title(st: &Style, c: &mut Canvas, r: Rect, state: State, s: i32) -> bool {
-    if st.part(Part::MenuBarItem).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::MenuBarItem, state, s);
-    true
 }
 
 /// `r` is the menu; the shadow falls past its right and bottom edges.

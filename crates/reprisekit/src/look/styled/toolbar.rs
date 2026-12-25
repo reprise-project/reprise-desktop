@@ -29,14 +29,6 @@ pub fn draw_button(
     true
 }
 
-pub fn draw_separator(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> bool {
-    if st.part(Part::ToolbarSeparator).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::ToolbarSeparator, State::Normal, p.s);
-    true
-}
-
 #[expect(clippy::too_many_arguments)]
 pub fn draw_label(
     st: &Style,

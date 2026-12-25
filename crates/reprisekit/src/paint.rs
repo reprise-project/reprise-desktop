@@ -1,7 +1,7 @@
 //! What a widget paints with: the [`Look`] a theme draws in and the [`Paint`] a widget gets.
 
 use crate::raster::{Canvas, Rect};
-use crate::style::{GlassSpec, Style};
+use crate::style::{GlassSpec, Part, State, Style};
 use crate::taskbar::TaskbarShape;
 use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
 use crate::textedit::{Caret, Preedit, TextEdit, edit_first_visible, field_pen, field_shown};
@@ -90,6 +90,11 @@ pub struct Paint<'a> {
 }
 
 impl<'a> Paint<'a> {
+    /// Draws the look's own `part`; false in a look without it.
+    pub fn part(&self, c: &mut Canvas, r: Rect, part: Part, state: State) -> bool {
+        self.look.style().is_some_and(|st| st.try_draw(c, r, part, state, self.s))
+    }
+
     /// Without the access key's marker while the underlines hide.
     pub fn label<'l>(&self, label: &'l str) -> std::borrow::Cow<'l, str> {
         crate::cues::Cues { focus: false, keys: self.access_keys }.label(label)

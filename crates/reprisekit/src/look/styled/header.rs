@@ -7,14 +7,6 @@ use crate::raster::Canvas;
 use crate::raster::Rect;
 use crate::style::{Part, State, Style};
 
-pub fn draw_strip(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> bool {
-    if st.part(Part::HeaderFiller).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::HeaderFiller, State::Normal, p.s);
-    true
-}
-
 /// How much further in a sorted column's title sits, for its arrow.
 const SORTED_DX: i32 = 3;
 
