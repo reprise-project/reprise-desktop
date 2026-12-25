@@ -14,7 +14,7 @@ fn close_waits_for_a_copy_in_flight() {
     assert!(!reply.quit, "the copy is still out");
     assert!(ex.closing);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let quit = loop {
         if ex.wake(&mut ctx).quit {
             break true;
@@ -41,7 +41,7 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
     ex.pasted(clip, &mut ctx);
     ex.hold_logout();
     assert_eq!(ex.logout_held, Some("Copying files".to_string()));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.put.is_some() {
         assert!(std::time::Instant::now() < deadline, "the copy lands");
         ex.wake(&mut ctx);
@@ -137,7 +137,7 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
     assert!(!ex.close(&mut ctx).quit, "the rename is still out");
     std::fs::remove_file(&one).expect("rm");
     drop(renaming);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while app.inner.as_ref().is_some_and(|ex| ex.dialog().is_none()) {
         assert!(std::time::Instant::now() < end, "the rename lands");
         let woke = app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx);

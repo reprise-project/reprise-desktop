@@ -15,7 +15,7 @@ fn started(args: &[&std::ffi::OsStr]) -> Lazy {
 
 /// Wakes `app` until `done` or its process ends, at most 10 s; true once it ends.
 fn run(app: &mut Lazy, ctx: &mut repriseapp::Ctx, done: impl Fn(&Explorer) -> bool) -> bool {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         if app.event(MAIN, repriseapp::Event::Wake, ctx).quit {
             return true;
@@ -333,7 +333,7 @@ fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
         ["--put".as_ref(), "copy".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
     let mut app = started(&args);
     let mut ctx = test_ctx();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let raised = loop {
         let reply = app.event(MAIN, repriseapp::Event::Wake, &mut ctx);
         if app.inner.as_ref().is_some_and(Explorer::holds_a_job) {

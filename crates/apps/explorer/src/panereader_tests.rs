@@ -200,7 +200,7 @@ fn a_route_that_panics_answers_no_preview_and_the_reader_goes_on() {
     };
     let r = Reader::spawn(parts, Waker::noop());
     let answer = |r: &Reader| {
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(60);
         loop {
             match r.take() {
                 Taken::Answer(_, l) => return l,

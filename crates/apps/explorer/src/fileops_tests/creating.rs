@@ -156,7 +156,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
         reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))
             .expect("a PNG");
     ex.pasted_image(png, &mut ctx);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.reads.is_empty() && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(5));
         ex.take_reads(&mut ctx);

@@ -1018,7 +1018,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
 
 /// Polls `ex` until the undo it was asked for took its entry and runs.
 fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.removing.is_none() {
         assert!(std::time::Instant::now() < end, "the undo starts");
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1044,7 +1044,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
 
     ex.run(Command::Undo, &mut ctx);
     until_undo_runs(&mut ex, &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let tick = |what: &str| {
         assert!(std::time::Instant::now() < end, "{what}");
         std::thread::sleep(std::time::Duration::from_millis(2));

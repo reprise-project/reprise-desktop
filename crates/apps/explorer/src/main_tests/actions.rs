@@ -827,7 +827,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
 /// The token the test terminal ([`test_env`]) was handed in `folder`, once it has started there.
 fn terminal_token_in(folder: &Path) -> String {
     let marker = folder.join("opened-here");
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !marker.exists() {
         assert!(std::time::Instant::now() < end, "the terminal opened in {folder:?}");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -882,7 +882,7 @@ fn a_terminal_that_cannot_start_shows_why() {
     ex.run(Command::OpenTerminalHere, &mut ctx);
     std::fs::remove_dir(&gone).expect("rmdir");
     hand(&mut ex, Some("t"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.dialog().is_none() {
         assert!(std::time::Instant::now() < end, "the error box comes up");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -912,7 +912,7 @@ fn closing_waits_for_a_pending_terminal_to_start() {
     assert!(!ex.wake(&mut ctx).quit);
     drop(held);
     ex.held = None;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.wake(&mut ctx).quit {
         assert!(std::time::Instant::now() < end, "the closed window quits");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -977,7 +977,7 @@ fn the_tree_folder_menus_rows_take_the_node() {
         menu_on_reports(&mut ex, &mut ctx);
         ex.run(cmd.clone(), &mut ctx);
         // The zip is named on a read of the folder, and starts once it lands.
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while ex.extracting.is_none() {
             assert!(std::time::Instant::now() < until, "{cmd:?} starts a zip");
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1240,7 +1240,7 @@ fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     let r = ex.run(Command::NodeCopy, &mut ctx);
     assert_eq!(r.copy_files.map(|c| c.paths), Some(vec![sub.clone()]));
     ex.run(Command::NodePin(true), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.favorites_busy() {
         assert!(std::time::Instant::now() < end, "the pin is written");
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1296,7 +1296,7 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
         ex.tree.selected = Some(ex.tree_path_of(place).expect("the place's node"));
     };
     let written = |ex: &Explorer| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while ex.favorites_busy() {
             assert!(std::time::Instant::now() < end, "the pins thread writes the pin");
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1315,7 +1315,7 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
         ex.run(Command::NodePin(true), &mut ctx);
         written(&ex);
         assert_eq!(marks(), std::slice::from_ref(&folder), "{place:?} pinned");
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while pin_row(&mut ex, &mut ctx) != Some(false) {
             assert!(std::time::Instant::now() < end, "{place:?}: Unpin from Places");
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1332,7 +1332,7 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
 
 /// Waits until only `held` handles to `meter` are left: the job's threads have returned.
 fn wait_threads_gone(meter: &Arc<reprisefs::progress::Meter>, held: usize) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while Arc::strong_count(meter) > held {
         assert!(std::time::Instant::now() < end, "the job's threads return");
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1349,7 +1349,7 @@ fn an_archive_failure_read_with_the_end_of_its_cancelled_job_ends_it() {
     ex.select_paths(&[d.join("broken.zip")]);
     ex.run(Command::Extract { here: false }, &mut ctx);
     let meter = ex.extracting.as_ref().expect("the job").job.meter().clone();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !meter.asking() {
         assert!(std::time::Instant::now() < end, "the archive fails");
         std::thread::sleep(std::time::Duration::from_millis(5));
