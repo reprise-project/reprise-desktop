@@ -24,22 +24,22 @@ pub const ICON_PX: i32 = 32;
 const PREVIEW_W: i32 = 400;
 const PREVIEW_H: i32 = 250;
 const PREVIEW_GAP: i32 = 5;
+const ROW_GAP: i32 = 8;
+const MAX_COLS: i32 = 7;
+/// How far the icon's bottom-right sits past the picture's.
+const BADGE: i32 = 3;
 const THUMB_MAX_ROWS: usize = 3;
 
 /// At scale 1. The cell is the selection box and columns abut; `pad`'s top holds the title band;
-/// `title_px` 0 is the theme's font size; `picture` is cell-relative; `badge` is how far the icon's
-/// bottom-right sits past the picture's. `shadow` and `corner` are as in
-/// [`crate::taskpreview::Grid`].
+/// `title_px` 0 is the theme's font size; `picture` is cell-relative; `shadow`
+/// and `corner` are as in [`crate::taskpreview::Grid`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grid {
     pub cell: (i32, i32),
-    pub row_gap: i32,
     pub pad: Insets,
     pub title_baseline: i32,
     pub title_px: u32,
     pub picture: Rect,
-    pub badge: (i32, i32),
-    pub max_cols: usize,
     pub shadow: Insets,
     pub corner: &'static [i32],
 }
@@ -254,9 +254,8 @@ impl SwitcherLayout {
     pub fn thumbnails(count: usize, selected: usize, area: Rect, grid: Grid) -> SwitcherLayout {
         let (cw, ch) = grid.cell;
         let p = grid.pad;
-        let fit_cols =
-            ((area.width - p.left - p.right) / cw).clamp(1, grid.max_cols as i32) as usize;
-        let fit_rows = ((area.height - p.top - p.bottom + grid.row_gap) / (ch + grid.row_gap))
+        let fit_cols = ((area.width - p.left - p.right) / cw).clamp(1, MAX_COLS) as usize;
+        let fit_rows = ((area.height - p.top - p.bottom + ROW_GAP) / (ch + ROW_GAP))
             .clamp(1, THUMB_MAX_ROWS as i32) as usize;
         let page = fit_cols * fit_rows;
         let first = (selected / page) * page;
@@ -264,11 +263,11 @@ impl SwitcherLayout {
         let cols = shown.clamp(1, fit_cols);
         let rows = shown.div_ceil(cols).max(1) as i32;
         let width = p.left + cols as i32 * cw + p.right;
-        let height = p.top + rows * ch + (rows - 1) * grid.row_gap + p.bottom;
+        let height = p.top + rows * ch + (rows - 1) * ROW_GAP + p.bottom;
         let cells: Vec<Rect> = (0..shown)
             .map(|i| {
                 let (c, r) = ((i % cols) as i32, (i / cols) as i32);
-                Rect::new(p.left + c * cw, p.top + r * (ch + grid.row_gap), cw, ch)
+                Rect::new(p.left + c * cw, p.top + r * (ch + ROW_GAP), cw, ch)
             })
             .collect();
         let wells = cells
@@ -304,12 +303,12 @@ impl SwitcherLayout {
         if !well_fits(area, grid) {
             return Self::thumbnails(count, selected, area, grid);
         }
-        let rest = Rect::new(area.x, area.y, area.width, area.height - PREVIEW_H - grid.row_gap);
+        let rest = Rect::new(area.x, area.y, area.width, area.height - PREVIEW_H - ROW_GAP);
         let l = Self::thumbnails(count, selected, rest, grid);
         let p = grid.pad;
         let width = l.rect.width.max(p.left + PREVIEW_W + p.right);
-        let height = l.rect.height + PREVIEW_H + grid.row_gap;
-        let (dx, dy) = ((width - l.rect.width) / 2, PREVIEW_H + grid.row_gap);
+        let height = l.rect.height + PREVIEW_H + ROW_GAP;
+        let (dx, dy) = ((width - l.rect.width) / 2, PREVIEW_H + ROW_GAP);
         let shift = |r: &Rect| Rect::new(r.x + dx, r.y + dy, r.width, r.height);
         SwitcherLayout {
             rect: Rect::new(
@@ -364,7 +363,7 @@ impl SwitcherLayout {
 /// Above one row of `grid`'s cells.
 pub fn well_fits(area: Rect, grid: Grid) -> bool {
     let p = grid.pad;
-    let height = p.top + PREVIEW_H + grid.row_gap + grid.cell.1 + p.bottom;
+    let height = p.top + PREVIEW_H + ROW_GAP + grid.cell.1 + p.bottom;
     let width = (p.left + PREVIEW_W + p.right).max(p.left + grid.cell.0 + p.right);
     height <= area.height && width <= area.width
 }
@@ -374,11 +373,11 @@ pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
     layout.cells.iter().position(|c| c.contains(x, y)).map(|k| layout.first + k)
 }
 
-/// An `icon_px` square's bottom-right goes `grid.badge` past `picture`'s (device pixels at
+/// An `icon_px` square's bottom-right goes [`BADGE`] past `picture`'s (device pixels at
 /// `scale`).
-pub fn badge(grid: &Grid, picture: Rect, icon_px: i32, scale: i32) -> (i32, i32) {
+pub fn badge(picture: Rect, icon_px: i32, scale: i32) -> (i32, i32) {
     let s = scale.max(1);
-    (picture.right() + grid.badge.0 * s - icon_px, picture.bottom() + grid.badge.1 * s - icon_px)
+    (picture.right() + BADGE * s - icon_px, picture.bottom() + BADGE * s - icon_px)
 }
 
 #[cfg(test)]
@@ -470,7 +469,7 @@ mod tests {
         assert_eq!(G.sized(Size::Small), G);
         let margins = |g: Grid| {
             let p = g.picture;
-            (p.x, p.y, g.cell.0 - p.width, g.cell.1 - p.height, g.row_gap, g.pad, g.max_cols)
+            (p.x, p.y, g.cell.0 - p.width, g.cell.1 - p.height, g.pad)
         };
         for (size, room, fits) in [
             (Size::Medium, (3440, 1400), 21),
@@ -538,11 +537,8 @@ mod tests {
     #[test]
     fn badge_sits_on_the_fitted_picture() {
         let pic = Rect::new(19, 53, 122, 70);
-        assert_eq!(badge(&G, pic, 32, 1), (19 + 122 + 3 - 32, 53 + 70 + 3 - 32));
-        assert_eq!(
-            badge(&G, pic.scaled(2), 64, 2),
-            ((19 + 122 + 3) * 2 - 64, (53 + 70 + 3) * 2 - 64)
-        );
+        assert_eq!(badge(pic, 32, 1), (19 + 122 + 3 - 32, 53 + 70 + 3 - 32));
+        assert_eq!(badge(pic.scaled(2), 64, 2), ((19 + 122 + 3) * 2 - 64, (53 + 70 + 3) * 2 - 64));
     }
 
     #[test]

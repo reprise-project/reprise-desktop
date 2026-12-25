@@ -11,13 +11,10 @@ use crate::theme::Color;
 
 pub const GRID: Grid = Grid {
     cell: (144, 85),
-    row_gap: 8,
     pad: Insets::new(8, 45, 8, 8),
     title_baseline: 30,
     title_px: 16,
     picture: Rect::new(11, 8, 122, 69),
-    badge: (3, 3),
-    max_cols: 7,
     shadow: Insets::new(13, 12, 18, 19),
     corner: &[5, 3, 2, 1, 1],
 };
@@ -318,12 +315,11 @@ pub(super) fn draw_title(
 pub fn draw_badges(canvas: &mut Canvas, layout: &SwitcherLayout, cells: &[ThumbCell]) {
     let s = layout.scale.max(1);
     let area = layout.canvas();
-    let grid = layout.grid.unwrap_or(GRID);
     for c in cells {
         let (Some(r), Some(icon)) = (c.picture, c.icon) else {
             continue;
         };
-        let (x, y) = badge(&grid, r, ICON_PX * s, s);
+        let (x, y) = badge(r, ICON_PX * s, s);
         canvas.blit_over(x - area.x, y - area.y, icon);
     }
 }
