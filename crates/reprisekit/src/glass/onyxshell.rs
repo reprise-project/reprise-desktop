@@ -153,11 +153,7 @@ const DARK_HEADING: Color = Color::rgb(0x7F, 0xA8, 0xF0);
 const DARK_HEADING_RULE: Color = Color::rgb(0x3A, 0x4F, 0x78);
 
 pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::style::Style {
-    let dark_mode = s.mode == Mode::Dark;
-    let remap = move |img: PartImage| match dark_mode {
-        true => dark::remap_part(img),
-        false => img,
-    };
+    let mode = s.mode;
     let kept: [(Part, Painter); 5] = [
         (Part::NavPill, pill),
         (Part::NavBack, |d| navrow::orbs(orb_inks, false, d)),
@@ -174,8 +170,7 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
     let st = kept.into_iter().fold(st, |st, (part, paint)| st.with_painted(part, move || paint(d)));
     let st = darkened
         .into_iter()
-        .fold(st, |st, (part, paint)| st.with_painted(part, move || remap(paint(d))));
-    let mode = s.mode;
+        .fold(st, |st, (part, paint)| st.with_painted(part, move || mode.art(paint(d))));
     st.with_painted(Part::CommandBar, move || band(mode, d))
         .with_painted(Part::CommandButton, move || boxes(mode, d))
         .with_painted(Part::CommandHelp, move || commandbar::help(d))
@@ -186,7 +181,7 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
             docstrip::parts(&docstrip::ONYX, mode, d).into()
         })
         // The close box's and new-tab part's glyph ink; the tab's label keeps the button text.
-        .with_text_color(Part::DocTab, State::Normal, docstrip::glyph_ink(&docstrip::ONYX, mode))
+        .with_text_color(Part::DocTab, State::Normal, mode.ink(docstrip::ONYX.glyph))
         .with_panes(panes(mode))
 }
 

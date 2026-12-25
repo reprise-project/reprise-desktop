@@ -1,17 +1,13 @@
 //! The work area round a program's document, as a picture editor's canvas surround.
 
 use crate::glass::Mode;
-use crate::glass::dark::remap_color;
 use crate::theme::Color;
 
 const TOP: Color = Color::rgb(0xDB, 0xE5, 0xF1);
 const FOOT: Color = Color::rgb(0xC4, 0xD2, 0xE4);
 
 pub fn inks(mode: Mode) -> [Color; 2] {
-    match mode {
-        Mode::Light => [TOP, FOOT],
-        Mode::Dark => [remap_color(TOP), remap_color(FOOT)],
-    }
+    [mode.ink(TOP), mode.ink(FOOT)]
 }
 
 #[cfg(test)]

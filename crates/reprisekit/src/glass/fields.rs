@@ -24,16 +24,13 @@ const DROP_LIST: DropList = DropList {
 const DROP_SHADOW: DropShadow = DropShadow { opacity: 0.5, blur: 1.2, spread: 2.0, inset: 7.0 };
 
 pub fn drop_list(mode: Mode) -> DropList {
-    match mode {
-        Mode::Light => DROP_LIST,
-        Mode::Dark => DropList {
-            top: remap_color(DROP_LIST.top),
-            sides: remap_color(DROP_LIST.sides),
-            bottom: remap_color(DROP_LIST.bottom),
-            top_corners: remap_color(DROP_LIST.top_corners),
-            bottom_corners: remap_color(DROP_LIST.bottom_corners),
-            ..DROP_LIST
-        },
+    DropList {
+        top: mode.ink(DROP_LIST.top),
+        sides: mode.ink(DROP_LIST.sides),
+        bottom: mode.ink(DROP_LIST.bottom),
+        top_corners: mode.ink(DROP_LIST.top_corners),
+        bottom_corners: mode.ink(DROP_LIST.bottom_corners),
+        ..DROP_LIST
     }
 }
 

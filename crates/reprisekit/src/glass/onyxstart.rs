@@ -169,25 +169,21 @@ fn picture_frame(d: i32) -> Canvas {
 /// The Onyx parts over Glass's `glass`. Dark Glass remaps the pane's pieces and takes its own lit
 /// rows.
 pub(super) fn parts(s: &Settings, d: i32, glass: Vec<(Part, PartImage)>) -> Vec<(Part, PartImage)> {
-    let dark = s.mode == Mode::Dark;
-    let pane_part = |img: PartImage| {
-        if dark { super::dark::remap_part(img) } else { img }
-    };
-    let [hot_left, hot_all, lit_result] = if dark {
+    let [hot_left, hot_all, lit_result] = if s.mode == Mode::Dark {
         [&DARK_SELECTED_HOT, &DARK_SELECTED_HOT, &DARK_SELECTED]
     } else {
         [&HOT_LEFT, &HOT_ALL, &HOT_LEFT]
     };
     let none = Insets::ZERO;
     let onyx = vec![
-        (Part::StartPane, pane_part(one(pane(d), PANE_GRID, d))),
+        (Part::StartPane, s.mode.art(one(pane(d), PANE_GRID, d))),
         (Part::StartHotLeft, row_part(hot_left, 36, d)),
         (Part::StartHotAll, row_part(hot_all, 23, d)),
         (Part::StartLitResult, row_part(lit_result, 22, d)),
         (Part::StartHotRight, one(hot_right(d), HOT_RIGHT_GRID, d)),
-        (Part::StartRuleLeft, pane_part(one(rule(&[RULE_LEFT]), none, 1))),
+        (Part::StartRuleLeft, s.mode.art(one(rule(&[RULE_LEFT]), none, 1))),
         (Part::StartRuleRight, one(rule(&RULE_RIGHT), none, 1)),
-        (Part::StartSearchField, pane_part(one(field_in(&FIELD, d), FIELD_GRID, d))),
+        (Part::StartSearchField, s.mode.art(one(field_in(&FIELD, d), FIELD_GRID, d))),
         (Part::StartPictureFrame, one(picture_frame(d), none, d)),
     ];
     glass

@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use crate::glass::Mode;
 use crate::oklab::{curve, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
 use crate::style::PartImage;
 use crate::theme::Color;
@@ -79,6 +80,24 @@ pub fn remap_part(mut img: PartImage) -> PartImage {
         *p = *seen.entry(*p).or_insert_with(|| remap_px(*p));
     }
     img
+}
+
+impl Mode {
+    /// In the dark mode a light ink turns through the remap.
+    pub(super) fn ink(self, light: Color) -> Color {
+        match self {
+            Mode::Light => light,
+            Mode::Dark => remap_color(light),
+        }
+    }
+
+    /// [`Mode::ink`] for a drawn part.
+    pub(super) fn art(self, light: PartImage) -> PartImage {
+        match self {
+            Mode::Light => light,
+            Mode::Dark => remap_part(light),
+        }
+    }
 }
 
 #[cfg(test)]

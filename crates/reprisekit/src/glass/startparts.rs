@@ -6,7 +6,7 @@ use reprisexdg::mutex::lock;
 use std::sync::{Mutex, OnceLock};
 
 use super::buttons::Hue;
-use super::dark::{remap_part, remap_px};
+use super::dark::remap_px;
 use super::glyph;
 use super::items::{DARK_SELECTED, DARK_SELECTED_HOT};
 use super::panel::{self, Fade, Glass, LightBox, Shadow};
@@ -746,7 +746,6 @@ pub(super) fn parts(s: &Settings, d: i32) -> Vec<(Part, PartImage)> {
 fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
     let dark = mode == Mode::Dark;
     let none = Insets::ZERO;
-    let pane_part = |img: PartImage| if dark { remap_part(img) } else { img };
     let ink_of = |c: u32| {
         if dark { remap_px(0xFF00_0000 | c) & 0xFF_FFFF } else { c }
     };
@@ -774,8 +773,8 @@ fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
         [&HOT_LEFT, &HOT_ALL, &HOT_JUMP, &LIT_RESULT, &NEW_PIN]
     };
     vec![
-        (Part::StartPane, pane_part(one(pane(d), PANE_GRID, d))),
-        (Part::StartJumpPane, pane_part(one(jump_pane(d), JUMP_GRID, d))),
+        (Part::StartPane, mode.art(one(pane(d), PANE_GRID, d))),
+        (Part::StartJumpPane, mode.art(one(jump_pane(d), JUMP_GRID, d))),
         (Part::StartHotLeft, row_part(hot_left, 36, d)),
         (Part::StartNewPin, row_part(new_pin, 36, d)),
         (Part::StartHotAll, row_part(hot_all, 23, d)),
@@ -783,15 +782,15 @@ fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
         (Part::StartHotJump, row_part(hot_jump, 20, d)),
         (Part::StartLitResult, row_part(lit_result, 22, d)),
         (Part::StartHotRight, one(hot_right, HOT_RIGHT_GRID, d)),
-        (Part::StartRuleLeft, pane_part(one(rule(&[(255.0, RULE_LEFT)]), none, 1))),
+        (Part::StartRuleLeft, mode.art(one(rule(&[(255.0, RULE_LEFT)]), none, 1))),
         (Part::StartRuleRight, one(rule(&RULE_RIGHT), none, 1)),
-        (Part::StartJumpRule, pane_part(one(rule(&[(255.0, RULE_JUMP)]), none, 1))),
-        (Part::StartSearchRule, pane_part(one(rule(&[(255.0, RULE_SEARCH)]), none, 1))),
+        (Part::StartJumpRule, mode.art(one(rule(&[(255.0, RULE_JUMP)]), none, 1))),
+        (Part::StartSearchRule, mode.art(one(rule(&[(255.0, RULE_SEARCH)]), none, 1))),
         (Part::StartShutdown, glass),
         (Part::StartShutdownArrow, glass_arrow),
         (Part::StartShutdownLight, light),
         (Part::StartShutdownArrowLight, light_arrow),
-        (Part::StartSearchField, pane_part(one(field(d), FIELD_GRID, d))),
+        (Part::StartSearchField, mode.art(one(field(d), FIELD_GRID, d))),
         (Part::StartMagnifier, glyph_part(&glyph::MAGNIFIER, &MAGNIFIER_INK, &|_| MAGNIFIER_LEVEL)),
         (Part::StartClear, glyph_part(&glyph::CLEAR, &CLEAR_INK, &|_| CLEAR_LEVEL)),
         (
@@ -1124,7 +1123,7 @@ mod tests {
                 Part::StartSearchRule,
                 Part::StartSearchField,
             ] {
-                let want = remap_part(find(&light, p).clone()).atlas.pixels;
+                let want = crate::glass::dark::remap_part(find(&light, p).clone()).atlas.pixels;
                 assert_eq!(find(&dim, p).atlas.pixels, want, "{p:?} at {d} is remapped");
             }
             for p in [

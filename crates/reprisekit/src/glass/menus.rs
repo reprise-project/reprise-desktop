@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 
 use super::Mode;
-use super::dark::remap_color;
 use super::glyph::{Mark, Piece};
 use super::panel::{self, Fade, LightBox};
 use crate::raster::{Canvas, Insets};
@@ -60,20 +59,17 @@ pub fn start_popup_look(mode: Mode) -> MenuLook {
 }
 
 fn in_mode(mode: Mode, light: MenuLook) -> MenuLook {
-    match mode {
-        Mode::Light => light,
-        Mode::Dark => MenuLook {
-            frame: remap_color(light.frame),
-            ring: light.ring.map(remap_color),
-            face: light.face.map(remap_color),
-            gutter_fill: remap_color(light.gutter_fill),
-            divider: (remap_color(light.divider.0), remap_color(light.divider.1)),
-            rule: (remap_color(light.rule.0), remap_color(light.rule.1)),
-            arrow: remap_color(light.arrow),
-            greyed: remap_color(light.greyed),
-            heading: remap_color(light.heading),
-            ..light
-        },
+    MenuLook {
+        frame: mode.ink(light.frame),
+        ring: light.ring.map(|c| mode.ink(c)),
+        face: light.face.map(|c| mode.ink(c)),
+        gutter_fill: mode.ink(light.gutter_fill),
+        divider: (mode.ink(light.divider.0), mode.ink(light.divider.1)),
+        rule: (mode.ink(light.rule.0), mode.ink(light.rule.1)),
+        arrow: mode.ink(light.arrow),
+        greyed: mode.ink(light.greyed),
+        heading: mode.ink(light.heading),
+        ..light
     }
 }
 

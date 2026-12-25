@@ -1,7 +1,7 @@
 //! Glass's ribbon ([`Part::RibbonBar`] and the rest). Dark mode remaps all but the application
 //! button, which stays blue.
 
-use super::{Mode, commandbar, dark, doctab};
+use super::{Mode, commandbar, doctab};
 use crate::raster::Insets;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, premul, rounded, rounded4, shares};
 use crate::style::{Part, PartImage, State};
@@ -147,34 +147,26 @@ fn between(pair: [Color; 2], t: f64) -> Px {
 }
 
 pub(super) fn parts(mode: Mode, d: i32) -> Vec<(Part, PartImage)> {
-    let remapped = |img: PartImage| match mode {
-        Mode::Light => img,
-        Mode::Dark => dark::remap_part(img),
-    };
     vec![
-        (Part::RibbonBar, remapped(bar(d))),
-        (Part::RibbonPanel, remapped(panel(d))),
-        (Part::RibbonTab, remapped(doctab::tab(d, tab_inks))),
-        (Part::RibbonGroup, remapped(group(d))),
-        (Part::RibbonButton, remapped(boxes(d))),
+        (Part::RibbonBar, mode.art(bar(d))),
+        (Part::RibbonPanel, mode.art(panel(d))),
+        (Part::RibbonTab, mode.art(doctab::tab(d, tab_inks))),
+        (Part::RibbonGroup, mode.art(group(d))),
+        (Part::RibbonButton, mode.art(boxes(d))),
         (Part::RibbonApp, app(d)),
-        (Part::RibbonKeyTip, remapped(tip(d))),
+        (Part::RibbonKeyTip, mode.art(tip(d))),
     ]
 }
 
 pub(super) fn inks(mode: Mode) -> Vec<(Part, State, Color)> {
-    let m = |v: Color| match mode {
-        Mode::Light => v,
-        Mode::Dark => dark::remap_color(v),
-    };
     vec![
-        (Part::RibbonTab, State::Normal, m(INK)),
-        (Part::RibbonButton, State::Normal, m(INK)),
-        (Part::RibbonButton, State::Disabled, m(GREYED_INK)),
-        (Part::RibbonGroup, State::Normal, m(GROUP_INK)),
+        (Part::RibbonTab, State::Normal, mode.ink(INK)),
+        (Part::RibbonButton, State::Normal, mode.ink(INK)),
+        (Part::RibbonButton, State::Disabled, mode.ink(GREYED_INK)),
+        (Part::RibbonGroup, State::Normal, mode.ink(GROUP_INK)),
         (Part::RibbonApp, State::Normal, APP_INK),
-        (Part::RibbonKeyTip, State::Normal, m(TIP_INK)),
-        (Part::RibbonKeyTip, State::Disabled, m(TIP_GREYED_INK)),
+        (Part::RibbonKeyTip, State::Normal, mode.ink(TIP_INK)),
+        (Part::RibbonKeyTip, State::Disabled, mode.ink(TIP_GREYED_INK)),
     ]
 }
 
