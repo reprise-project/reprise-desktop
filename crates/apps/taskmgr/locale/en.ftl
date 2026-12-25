@@ -468,6 +468,8 @@ svc-starting = Starting
 svc-stopping = Stopping
 svc-stopped = Stopped
 svc-failed = Failed
+# Shown in the empty list.
+services-unread = The services could not be read. Press F5 to try again.
 startup-automatic = Automatic
 startup-manual = Manual
 startup-disabled = Disabled
@@ -534,6 +536,8 @@ col-user-login = User
 col-user-full-name = Full Name
 col-session-id = ID
 col-session-client = Session
+# Shown in the empty list.
+sessions-unread = The sessions could not be read. Press F5 to try again.
 user-status =
     { $status ->
         [active] Active

@@ -43,8 +43,10 @@ fn rows_join_the_loaded_services_and_the_files_not_loaded() {
         unit("pipewire.service", "loaded", "active", "running"),
         unit("gone.service", "not-found", "inactive", "dead"),
         unit("getty@tty1.service", "loaded", "active", "running"),
+        unit("getty@tty2.service", "loaded", "active", "running"),
     ];
     let files = [
+        file("/etc/systemd/user/getty@tty2.service", "disabled"),
         file("/usr/lib/systemd/user/pipewire.service", "enabled"),
         file("/usr/lib/systemd/user/wireplumber.service", "disabled"),
         file("/home/u/.config/systemd/user/sync.service", "disabled"),
@@ -52,8 +54,12 @@ fn rows_join_the_loaded_services_and_the_files_not_loaded() {
         file("/usr/lib/systemd/user/pipewire-alias.service", "alias"),
         file("/etc/systemd/user/hidden.service", "masked"),
     ];
-    let mut asked = Vec::new();
-    let got = rows(Manager::User, &loaded, &files, |p| {
+    let (mut asked, mut instances) = (Vec::new(), Vec::new());
+    let instance = |name: &str| {
+        instances.push(name.to_string());
+        "enabled".into()
+    };
+    let got = rows(Manager::User, &loaded, &files, instance, |p| {
         asked.push(p.to_string());
         "Sync files".into()
     });
@@ -70,8 +76,14 @@ fn rows_join_the_loaded_services_and_the_files_not_loaded() {
             row(
                 "getty@tty1.service",
                 Status::Running,
-                Startup::OnDemand,
+                Startup::Automatic,
                 "getty@tty1.service described"
+            ),
+            row(
+                "getty@tty2.service",
+                Status::Running,
+                Startup::Manual,
+                "getty@tty2.service described"
             ),
             row("hidden.service", Status::Stopped, Startup::Disabled, "Sync files"),
             row(
@@ -95,6 +107,43 @@ fn rows_join_the_loaded_services_and_the_files_not_loaded() {
         ["/home/u/.config/systemd/user/sync.service", "/etc/systemd/user/hidden.service"],
         "only a file not loaded is read for its description"
     );
+    assert_eq!(instances, ["getty@tty1.service"], "no file of its own names its state");
+}
+
+#[test]
+fn a_read_is_posted_only_when_it_changes_the_list_and_a_failed_one_keeps_the_rows() {
+    let row = |name: &str, manager, status| Service {
+        name: name.into(),
+        description: String::new(),
+        manager,
+        status,
+        startup: Startup::Automatic,
+    };
+    let user = |status| Ok(vec![row("pipewire.service", Manager::User, status)]);
+    let system = || Ok(vec![row("sshd.service", Manager::System, Status::Running)]);
+    let failed = || Err("no reply".to_string());
+    use Status::{Running, Stopped};
+    // Whether the files are read too, each manager's answer, and the statuses posted.
+    let rows: [(&str, bool, [Result<Vec<Service>, String>; 2], Option<Vec<Status>>); 7] = [
+        ("nothing read yet", true, [failed(), failed()], Some(vec![])),
+        ("still nothing", false, [failed(), failed()], None),
+        ("the first rows", false, [user(Running), system()], Some(vec![Running, Running])),
+        ("the same again", false, [user(Running), system()], None),
+        ("a service stopped", false, [user(Stopped), system()], Some(vec![Stopped, Running])),
+        ("no answer", false, [failed(), failed()], None),
+        ("F5 with one manager silent", true, [failed(), system()], Some(vec![Stopped, Running])),
+    ];
+    let mut kept = HashMap::new();
+    for (case, files, [u, s], posted) in rows {
+        let got = vec![(Manager::User, u), (Manager::System, s)];
+        let news = news(&mut kept, got, Read { system: true, files }, true);
+        let statuses = news.map(|m| match m {
+            Msg::Listed { rows, .. } => rows.iter().map(|r| r.status).collect(),
+            Msg::Unread => vec![],
+            _ => panic!("{case}: no answer to a read"),
+        });
+        assert_eq!(statuses, posted, "{case}");
+    }
 }
 
 #[test]
@@ -108,7 +157,7 @@ fn the_autostart_generator_s_units_are_left_out_loaded_or_not() {
         file(&format!("{generated}/app-reprise\\x2dsound@autostart.service"), "generated"),
         file(&format!("{generated}/app-syncthing@autostart.service"), "generated"),
     ];
-    let got = rows(Manager::User, &loaded, &files, |_| String::new());
+    let got = rows(Manager::User, &loaded, &files, |_| String::new(), |_| String::new());
     let names: Vec<&str> = got.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["app-sync@1.service"]);
 }

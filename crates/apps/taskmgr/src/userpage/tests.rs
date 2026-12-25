@@ -27,6 +27,16 @@ fn list(
     t.event(MAIN, Event::Wake, ctx);
 }
 
+/// A read of the sessions with no bus to ask.
+fn unread(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let post = users::Post { tx, wake: repriseapp::Waker::noop() };
+    users::spawn(post, None).send(()).unwrap();
+    let got = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+    t.users.tx.send(got).unwrap();
+    t.event(MAIN, Event::Wake, ctx);
+}
+
 fn users_mgr(ctx: &mut repriseapp::Ctx, may_manage: bool) -> TaskMgr {
     let mut t = loaded(ctx);
     t.users.own = Some("2".into());
@@ -183,6 +193,8 @@ fn a_log_off_question_goes_with_its_session() {
     log_off_asked(&mut t, &mut ctx, "5");
     list_users(&mut t, &mut ctx, true);
     assert!(t.asks.up().is_some(), "still listed");
+    unread(&mut t, &mut ctx);
+    assert!(t.asks.up().is_some(), "a failed read says nothing of it");
     let left: Vec<_> = (sessions().into_iter()).filter(|s| s.id != "5").collect();
     list(&mut t, &mut ctx, left, true);
     assert!(t.asks.up().is_none(), "emma logged off meanwhile");

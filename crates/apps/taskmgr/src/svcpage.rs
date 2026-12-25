@@ -185,6 +185,7 @@ impl TaskMgr {
 
     pub(crate) fn take_services(&mut self, rows: Vec<Service>, manage_system: bool) {
         self.svc.manage_system = manage_system;
+        self.svc.list.view.note = None;
         let keep = self.selected_key();
         self.svc.rows = rows;
         self.show_services(keep);
@@ -331,6 +332,7 @@ impl TaskMgr {
                 // A read asked before the box last changed would bring back or hide rows.
                 Msg::Listed { system, .. } if system != self.svc.system => {}
                 Msg::Listed { rows, manage_system, .. } => self.take_services(rows, manage_system),
+                Msg::Unread => self.svc.list.view.note = Some(tr!("services-unread")),
                 Msg::Done(job, r) => {
                     self.svc.busy.remove(&(job.manager, job.name.clone()));
                     if let Err(failed) = r

@@ -3594,6 +3594,22 @@ fn turning_off_start_at_login_for_a_service_every_user_starts_says_why() {
 }
 
 #[test]
+fn a_list_that_could_not_be_read_says_so_until_a_read_answers() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.svc.follow = |_| {};
+    open(&mut t, &mut ctx, Page::Services);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = services::spawn(services::Post { tx, wake: repriseapp::Waker::noop() });
+    reader.send(services::Read { system: false, files: true }).unwrap();
+    t.svc.tx.send(rx.recv_timeout(Duration::from_secs(60)).unwrap()).unwrap();
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(t.svc.list.view.note, Some(tr!("services-unread")));
+    list_services(&mut t, &mut ctx, service_rows(), true);
+    assert_eq!(t.svc.list.view.note, None);
+}
+
+#[test]
 fn a_list_read_before_the_box_changed_is_dropped() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
