@@ -14,6 +14,9 @@ use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio::task::AbortHandle;
 
 const PACKET_MS: u32 = 20;
+/// Silent packets in a row that are still sent: Opus fades out in them, and a pause inside a tune
+/// stays one stream.
+const QUIET_AFTER: u32 = 25;
 /// Bytes in one stereo frame of 16-bit samples.
 const FRAME_BYTES: usize = 4;
 const PCM_RATE: u32 = 44_100;
@@ -143,15 +146,11 @@ fn play(format: &AudioFormat, events: UnboundedSender<ServerEvent>) -> Result<Pl
     let mut coder = Coder::new(format)?;
     let rate = format.n_samples_per_sec;
     let mut packets = Packets::new(rate);
-    let mut sent = 0u32;
     let sink = Sink::open(rate, move |samples| {
-        packets.push(samples, |pcm| {
-            let Some(wave) = coder.code(pcm) else {
-                return;
-            };
-            let at = sent.wrapping_mul(PACKET_MS);
-            sent = sent.wrapping_add(1);
-            let _ = events.send(ServerEvent::Rdpsnd(RdpsndServerMessage::Wave(wave, at)));
+        packets.push(samples, |pcm, at| {
+            if let Some(wave) = coder.code(pcm) {
+                let _ = events.send(ServerEvent::Rdpsnd(RdpsndServerMessage::Wave(wave, at)));
+            }
         });
     })
     .map_err(|e| e.to_string())?;
@@ -188,20 +187,29 @@ impl RdpsndServerHandler for Backend {
 struct Packets {
     bytes: usize,
     pending: Vec<u8>,
+    /// Milliseconds of sound captured before the next packet, sent or not.
+    at: u32,
+    /// Silent packets since the last one with a sample in it.
+    quiet: u32,
 }
 
 impl Packets {
     fn new(rate: u32) -> Packets {
         let bytes = (rate * PACKET_MS / 1000) as usize * FRAME_BYTES;
-        Packets { bytes, pending: Vec::with_capacity(2 * bytes) }
+        Packets { bytes, pending: Vec::with_capacity(2 * bytes), at: 0, quiet: 0 }
     }
 
-    /// Add `samples` and pass on each packet they complete.
-    fn push(&mut self, samples: &[u8], mut packet: impl FnMut(&[u8])) {
+    /// Add `samples` and pass on each packet they complete, with its time in milliseconds, but
+    /// none of a silence past [`QUIET_AFTER`]: the null sink captures zeros without end.
+    fn push(&mut self, samples: &[u8], mut packet: impl FnMut(&[u8], u32)) {
         self.pending.extend_from_slice(samples);
         let whole = self.pending.len() / self.bytes * self.bytes;
         for p in self.pending[..whole].chunks_exact(self.bytes) {
-            packet(p);
+            self.quiet = if p.iter().all(|&b| b == 0) { self.quiet.saturating_add(1) } else { 0 };
+            if self.quiet <= QUIET_AFTER {
+                packet(p, self.at);
+            }
+            self.at = self.at.wrapping_add(PACKET_MS);
         }
         self.pending.drain(..whole);
     }
@@ -347,10 +355,22 @@ mod tests {
         let mut packets = Packets::new(PCM_RATE);
         let mut out = Vec::new();
         for chunk in [1000, 4096, 4096, 3] {
-            packets.push(&vec![1; chunk * FRAME_BYTES], |p| out.push(p.len()));
+            packets.push(&vec![1; chunk * FRAME_BYTES], |p, _| out.push(p.len()));
         }
         assert_eq!(out, vec![882 * FRAME_BYTES; 10], "882 frames are 20 ms at 44.1 kHz");
         assert_eq!(packets.pending.len(), (9195 - 8820) * FRAME_BYTES);
+    }
+
+    #[test]
+    fn a_long_silence_is_not_sent_and_the_next_sample_keeps_its_time() {
+        let mut packets = Packets::new(PCM_RATE);
+        let mut played = vec![0; 40 * packets.bytes];
+        played[30 * packets.bytes + 7] = 1;
+        let mut out = Vec::new();
+        packets.push(&played, |p, at| out.push((p.contains(&1), at)));
+        let times: Vec<u32> = out.iter().map(|&(_, at)| at / PACKET_MS).collect();
+        assert_eq!(times, (0..25).chain(30..40).collect::<Vec<u32>>());
+        assert_eq!(out.iter().find(|(sample, _)| *sample), Some(&(true, 30 * PACKET_MS)));
     }
 
     #[test]
