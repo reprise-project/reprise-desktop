@@ -974,19 +974,9 @@ fn albums(ctx: &mut Ctx, files: &[&str]) -> (tempfile::TempDir, Explorer) {
     crate::tests::wake_until(&mut ex, ctx, |_| crate::place::user_dirs_landed());
     ex.land_specials();
     ex.roots.music = vec![dir.path().to_path_buf()];
-    ex.read_playable_below(ctx);
-    read_below(&mut ex, ctx);
+    ex.pane_key = None;
+    ex.refresh_chrome(ctx);
     (dir, ex)
-}
-
-/// Lands every read [`Explorer::read_playable_below`] started.
-fn read_below(ex: &mut Explorer, ctx: &mut Ctx) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !ex.reads.is_empty() && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        ex.take_reads(ctx);
-    }
-    assert!(ex.reads.is_empty(), "the songs below were read");
 }
 
 #[test]
@@ -1035,86 +1025,21 @@ fn a_videos_folder_of_folders_plays_the_videos_below() {
         "50:audio/mpeg:*.mp3\n50:video/mp4:*.mp4\n",
     ]));
     ex.roots.videos = std::mem::take(&mut ex.roots.music);
-    ex.read_playable_below(&mut ctx);
-    read_below(&mut ex, &mut ctx);
-    assert_eq!(
-        ex.playable_below_here(),
-        Some(("video/mp4", &[dir.path().join("Trip/01.mp4")][..]))
-    );
-}
+    let mut player = app("Player", "player", &["video/mp4"]);
+    player.exec_line = "/bin/sh %F".into();
+    ex.app_index = vec![player].into();
+    let reply = ex.run(Command::PlayAll, &mut ctx);
+    assert_eq!(args(&reply.spawn[0]), [dir.path().join("Trip/01.mp4").to_string_lossy()]);
 
-#[test]
-fn a_music_folder_with_no_songs_below_either_greys_play_all() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = albums(&mut ctx, &["Album/notes.txt", "Album/.hidden/01 Hidden.mp3"]);
-    let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
-        panic!("links");
+    std::fs::remove_file(dir.path().join("Trip/01.mp4")).expect("rm");
+    assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
+    let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a box says there is none");
     };
-    assert!(!rows[0].enabled, "greyed");
-    assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
-}
-
-#[test]
-fn a_relist_keeps_the_songs_below_only_while_the_subfolders_stand() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = albums(&mut ctx, &["Album/01 First.mp3"]);
-    assert!(ex.playable_below_here().is_some(), "the album's song");
-    ex.read_playable_below(&mut ctx);
-    assert!(ex.reads.is_empty(), "the same subfolders are not walked again");
-    assert!(ex.playable_below_here().is_some(), "and keep their songs");
-
-    std::fs::remove_dir_all(dir.path().join("Album")).expect("rm");
-    ex.items.retain(|it| !it.is_folder());
-    ex.read_playable_below(&mut ctx);
-    assert_eq!(ex.playable_below_here(), None, "the removed album's song");
-    assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
-}
-
-#[test]
-fn f5_walks_again_for_a_song_added_two_folders_down() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = albums(&mut ctx, &["Artist/Album/01 First.mp3"]);
-    std::fs::write(dir.path().join("Artist/Album/02 Second.mp3"), "x").expect("write");
-    ex.run(Command::Refresh, &mut ctx);
-    let expected =
-        ["01 First.mp3", "02 Second.mp3"].map(|n| dir.path().join("Artist/Album").join(n));
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.playable_below_here() == Some(("audio/mpeg", &expected[..]))
-    });
-}
-
-#[test]
-fn a_walk_a_newer_listing_superseded_lands_nothing() {
-    let mut ctx = test_ctx();
-    let (first, mut ex) = albums(&mut ctx, &["Album/01 First.mp3"]);
-    let (second, other) = albums(&mut ctx, &["Album/02 Second.mp3"]);
-    ex.playable_below = Default::default();
-    ex.read_playable_below(&mut ctx);
-    ex.place = other.place.clone();
-    ex.items = other.items.clone();
-    ex.roots.music = vec![first.path().to_path_buf(), second.path().to_path_buf()];
-    ex.read_playable_below(&mut ctx);
-    let reads = std::mem::take(&mut ex.reads);
-    assert_eq!(reads.len(), 2, "two walks");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let mut done: Vec<_> = reads.iter().map(|_| None).collect();
-    while done.iter().any(Option::is_none) {
-        assert!(std::time::Instant::now() < until, "the walks end");
-        for (read, slot) in reads.iter().zip(&mut done) {
-            if slot.is_none() {
-                *slot = read.take();
-            }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    for land in done.into_iter().rev().flatten() {
-        land(&mut ex, &mut ctx);
-    }
-    let expected = [second.path().join("Album/02 Second.mp3")];
+    let name = crate::fileops::file_label(dir.path());
     assert_eq!(
-        ex.playable_below_here(),
-        Some(("audio/mpeg", &expected[..])),
-        "the second folder's song, though the first walk landed last"
+        (title.as_str(), text.to_string()),
+        ("Play", format!("There are no videos in '{name}'."))
     );
 }
 
@@ -1127,7 +1052,7 @@ fn songs_below_leave_out_links_to_folders() {
     std::fs::write(elsewhere.path().join("02.mp3"), "x").expect("write");
     std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("Linked")).expect("link");
     let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
-    let below = crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false);
+    let below = crate::fileops::playable_below(Plays::Songs, dir.path(), &globs);
     assert!(!below.more && below.unread.is_none());
     let (_, songs) = below.files.expect("songs");
     assert_eq!(songs, [dir.path().join("Album/01.mp3")]);
@@ -1143,7 +1068,7 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
     }
     std::fs::write(album.join("z cover.jpg"), "x").expect("write");
     let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
-    let below = || crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false);
+    let below = || crate::fileops::playable_below(Plays::Songs, dir.path(), &globs);
     assert!(!below().more, "every song is taken");
     std::fs::write(album.join("1000.mp3"), "x").expect("write");
     assert!(below().more, "one is left out");

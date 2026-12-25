@@ -668,75 +668,24 @@ impl Explorer {
         (self.picked().map(|(_, it)| it)).filter(move |it| is_playable(it, plays))
     }
 
-    /// Play all: the folder's songs or videos in the order the view shows them, else those in its
-    /// subfolders, through [`Explorer::play`].
+    /// Play all: the folder's songs or videos in the order the view shows them, else those below it
+    /// ([`playable_below`]), through [`Explorer::play`].
     pub(crate) fn play_all(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(plays) = Plays::of(&self.roots, &self.place) else {
+        let (Some(plays), Some(dir)) = (Plays::of(&self.roots, &self.place), self.place.path())
+        else {
             return Reply::none();
         };
-        let below =
-            self.playable_below_here().map(|(mime, paths)| (mime.to_string(), paths.to_vec()));
-        match playlist(self.playable(plays)).or(below) {
-            Some((mime, paths)) => self.play(&mime, &paths, ctx),
-            None => Reply::none(),
+        if let Some((mime, paths)) = playlist(self.playable(plays)) {
+            return self.play(&mime, &paths, ctx);
         }
-    }
-
-    /// The first file's type and the files of [`Explorer::read_playable_below`] while its folder is
-    /// shown.
-    pub(crate) fn playable_below_here(&self) -> Option<(&str, &[PathBuf])> {
-        let below = &self.playable_below;
-        let ((_, dir, _), (mime, paths)) = (below.walked.as_ref()?, below.found.as_ref()?);
-        (self.place.path().as_ref() == Some(dir)).then_some((mime.as_str(), paths.as_slice()))
-    }
-
-    /// The Music or Videos folder shown and its subfolders, when it holds subfolders and nothing
-    /// to play itself.
-    fn playable_below_wanted(&self) -> Option<PlayableWalk> {
-        let plays = Plays::of(&self.roots, &self.place)?;
-        let Place::Folder(dir) = &self.place else {
-            return None;
-        };
-        let mut subfolders: Vec<_> = (self.items.iter().filter(|it| it.is_folder()))
-            .map(|it| (it.path.clone(), it.modified))
-            .collect();
-        subfolders.sort();
-        (self.playable(plays).next().is_none() && !subfolders.is_empty())
-            .then(|| (plays, dir.clone(), subfolders))
-    }
-
-    /// At each listing: reads what Play all plays below the Music or Videos folder shown when it
-    /// holds subfolders and nothing to play itself ([`playable_below`]); the pane and command bar
-    /// follow once they land. A listing with the same subfolders as the last walk's (the folder watch relists
-    /// unasked) keeps that walk, unless [`PlayableBelow::rewalk`] asked for another; any other drops
-    /// its files and stops it.
-    pub(crate) fn read_playable_below(&mut self, ctx: &mut Ctx) {
-        use std::sync::atomic::Ordering::SeqCst;
-        let want = self.playable_below_wanted();
-        let below = &mut self.playable_below;
-        let rewalk = std::mem::take(&mut below.rewalk);
-        if !rewalk && want.is_some() && want == below.walked {
-            return;
-        }
-        let generation = below.generation.fetch_add(1, SeqCst) + 1;
-        below.found = None;
-        below.walked = want.clone();
-        let Some((plays, dir, _)) = want else {
-            return;
-        };
-        let (globs, now) = (self.globs.clone(), below.generation.clone());
-        self.spawn_read_job(ctx, move || {
-            let found = playable_below(plays, &dir, &globs, &|| now.load(SeqCst) != generation);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                if ex.playable_below.generation.load(SeqCst) != generation {
-                    return Reply::none();
-                }
-                ex.playable_below.found = found.files;
-                ex.pane_key = None;
-                ex.refresh_chrome(ctx);
-                Reply::redraw_all()
-            })
-        });
+        let (globs, name, title) = (self.globs.clone(), file_label(&dir), play_title(false));
+        let work = move |_: &Gate| playable_below(plays, &dir, &globs);
+        self.act(ctx, Action::looks(title.clone()), work, move |ex, found, ctx| {
+            match &found.files {
+                Some((mime, paths)) => ex.play(mime, paths, ctx),
+                None => ex.warning_over(None, &title, found.why_none(plays, &name), ctx),
+            }
+        })
     }
 
     /// What the selection plays: its songs or its videos when it is those alone, all local, or
@@ -806,21 +755,11 @@ impl Explorer {
     fn play_folder(&mut self, dir: PathBuf, enqueue: bool, ctx: &mut Ctx) -> Reply {
         let globs = self.globs.clone();
         let name = file_label(&dir);
-        let work = move |_: &Gate| playable_below(Plays::Songs, &dir, &globs, &|| false);
+        let work = move |_: &Gate| playable_below(Plays::Songs, &dir, &globs);
         let title = play_title(enqueue);
-        self.act(ctx, Action::reads(title.clone()), work, move |ex, found, ctx| {
+        self.act(ctx, Action::looks(title.clone()), work, move |ex, found, ctx| {
             let Some((mime, paths)) = found.files else {
-                let text = match found.unread {
-                    Some((folder, why)) => tr!(
-                        "play-folder-unread",
-                        folder = file_label(&folder),
-                        why = reprisekit::ioerr::why(&why)
-                    ),
-                    None if found.more => {
-                        tr!("play-folder-none-among", folder = name.as_str(), count = ENTRIES_BELOW)
-                    }
-                    None => tr!("play-folder-no-songs", folder = name.as_str()),
-                };
+                let text = found.why_none(Plays::Songs, &name);
                 return ex.warning_over(None, &title, text, ctx);
             };
             let to = if enqueue { "yes" } else { "no" };
@@ -3631,33 +3570,6 @@ fn is_playable(it: &reprisefs::listing::Item, plays: Plays) -> bool {
     !it.is_dir && (it.mime.as_deref()).is_some_and(|m| plays.takes(m))
 }
 
-/// What a folder plays, the folder, and its subfolders as listed, by path with their modified
-/// times.
-type PlayableWalk = (Plays, PathBuf, Vec<(PathBuf, Option<i64>)>);
-
-/// What Play all plays in a Music or Videos folder whose songs or videos are all in its
-/// subfolders.
-#[derive(Default)]
-pub(crate) struct PlayableBelow {
-    /// What the last walk was started for.
-    walked: Option<PlayableWalk>,
-    /// Bumped as each walk starts: an older walk stops at its next folder and its files are
-    /// dropped.
-    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    /// The last walk's first file type and files, once it landed with any.
-    found: Option<(String, Vec<PathBuf>)>,
-    /// Set by a refresh the user asked for: the next listing walks again, since a file added or
-    /// removed two folders down leaves the subfolders' modified times alone.
-    rewalk: bool,
-}
-
-impl PlayableBelow {
-    /// The next [`Explorer::read_playable_below`] walks again whatever the subfolders.
-    pub(crate) fn rewalk(&mut self) {
-        self.rewalk = true;
-    }
-}
-
 /// How many files Play all takes from below a folder.
 pub(crate) const PLAYED_BELOW: usize = 1000;
 /// How many entries below a folder Play all reads finding them.
@@ -3674,19 +3586,33 @@ pub(crate) struct Below {
     pub unread: Option<(PathBuf, std::io::Error)>,
 }
 
-/// The files `plays` takes in `dir` and its subfolders, by path with each name in natural order, as
-/// `globs` types their names: the first [`PLAYED_BELOW`] of the first [`ENTRIES_BELOW`] entries.
-/// Hidden entries and links to folders are left out. The walk ends early once `stop` says so.
-pub(crate) fn playable_below(
-    plays: Plays,
-    dir: &Path,
-    globs: &reprisefs::apps::MimeDb,
-    stop: &dyn Fn() -> bool,
-) -> Below {
+impl Below {
+    /// Why there are no [`Below::files`] in the folder labelled `name`.
+    fn why_none(&self, plays: Plays, name: &str) -> String {
+        let plays = match plays {
+            Plays::Songs => "songs",
+            Plays::Videos => "videos",
+        };
+        match &self.unread {
+            Some((folder, why)) => tr!(
+                "play-folder-unread",
+                folder = file_label(folder),
+                why = reprisekit::ioerr::why(why)
+            ),
+            None if self.more => {
+                tr!("play-folder-none-among", plays = plays, folder = name, count = ENTRIES_BELOW)
+            }
+            None => tr!("play-folder-none", plays = plays, folder = name),
+        }
+    }
+}
+
+/// By path, each name in natural order: the first [`PLAYED_BELOW`] of the first [`ENTRIES_BELOW`]
+/// entries. Hidden ones and links to folders are left out.
+pub(crate) fn playable_below(plays: Plays, dir: &Path, globs: &reprisefs::apps::MimeDb) -> Below {
     struct Walk<'a> {
         plays: Plays,
         globs: &'a reprisefs::apps::MimeDb,
-        stop: &'a dyn Fn() -> bool,
         read: usize,
         found: Vec<(PathBuf, String)>,
         /// One more file than are taken was found.
@@ -3696,7 +3622,7 @@ pub(crate) fn playable_below(
         unread: Option<(PathBuf, std::io::Error)>,
     }
     fn walk(w: &mut Walk, dir: &Path) {
-        if (w.stop)() {
+        if !progress::go_on() {
             return;
         }
         if w.read >= ENTRIES_BELOW {
@@ -3739,16 +3665,8 @@ pub(crate) fn playable_below(
             }
         }
     }
-    let mut w = Walk {
-        plays,
-        globs,
-        stop,
-        read: 0,
-        found: Vec::new(),
-        full: false,
-        cut: false,
-        unread: None,
-    };
+    let mut w =
+        Walk { plays, globs, read: 0, found: Vec::new(), full: false, cut: false, unread: None };
     walk(&mut w, dir);
     let mime = w.found.first().map(|(_, mime)| mime.clone());
     Below {

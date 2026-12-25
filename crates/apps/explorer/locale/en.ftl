@@ -372,12 +372,18 @@ fileops-undo-last-error = Error
 play-enqueue-title = Add to Playlist
 # Play all, Play selection or Play with no installed program for these files. "Open With" is the item menu's row.
 play-no-player-title = Play
-# Play Songs or Add to Playlist on a folder's menu.
-play-folder-no-songs = There are no songs in '{ $folder }'.
+# Play all in a folder of folders, or Play Songs or Add to Playlist on a folder's menu. $plays: what the folder is for.
+play-folder-none = { $plays ->
+    [videos] There are no videos in '{ $folder }'.
+   *[songs] There are no songs in '{ $folder }'.
+}
 # $folder is the folder picked or one in it, and $why the system's reason: "Access is denied"
 play-folder-unread = Cannot read '{ $folder }': { $why }
 # The folder holds more items than are looked through. $count is how many are.
-play-folder-none-among = There are no songs among the first { $count } items in '{ $folder }'. Open a folder in it, and play the songs there.
+play-folder-none-among = { $plays ->
+    [videos] There are no videos among the first { $count } items in '{ $folder }'. Open a folder in it, and play the videos there.
+   *[songs] There are no songs among the first { $count } items in '{ $folder }'. Open a folder in it, and play the songs there.
+}
 # Before the songs start or, with $enqueue "yes", go to the playlist. $count is how many.
 play-folder-part = { $enqueue ->
     [yes] '{ $folder }' is too large to add whole. Only the first { $count ->
