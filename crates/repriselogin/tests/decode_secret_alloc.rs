@@ -1,8 +1,6 @@
 //! Fails when a block freed while a secret-carrying message is encoded and decoded still holds
 //! the secret. Own binary: it installs a global allocator.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::fmt::Debug;
 
 use repriselogin::account::AccountRequest;
@@ -26,13 +24,6 @@ const NEEDLES: [&[u8]; 6] =
 /// Aligned words holding `SECRET_BYTE` alone, as a buffered sequence of numbers stores them.
 const WORDS: usize = 8;
 
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COPIES: Cell<usize> = const { Cell::new(0) };
-}
-
-struct Scanning;
-
 fn holds_a_secret(block: &[u8]) -> bool {
     let words = (block.as_chunks().0.iter())
         .filter(|w| u64::from_le_bytes(**w) == u64::from(SECRET_BYTE))
@@ -40,38 +31,12 @@ fn holds_a_secret(block: &[u8]) -> bool {
     words >= WORDS || NEEDLES.iter().any(|n| block.windows(n.len()).any(|w| w == *n))
 }
 
-// SAFETY: forwards every call to `System`, zero-filling fresh blocks so `dealloc` can read them
-// whole before freeing them.
-unsafe impl GlobalAlloc for Scanning {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's contract is `System::alloc_zeroed`'s.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if ARMED.try_with(Cell::get).unwrap_or(false) {
-            // SAFETY: `ptr` is a live block of `layout.size()` bytes until the call below, and
-            // `alloc` zero-filled it, so spare capacity past a `Vec`'s length is initialised.
-            let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
-            if holds_a_secret(block) {
-                let _ = COPIES.try_with(|n| n.set(n.get() + 1));
-            }
-        }
-        // SAFETY: the caller's contract is `System::dealloc`'s.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
+#[path = "../../reprisefs/tests/alloc/scanning.rs"]
+mod scanning;
+use scanning::{Scanning, copies_freed_by};
 
 #[global_allocator]
-static GLOBAL: Scanning = Scanning;
-
-fn copies_freed_by(f: impl FnOnce()) -> usize {
-    COPIES.set(0);
-    ARMED.set(true);
-    f();
-    ARMED.set(false);
-    COPIES.get()
-}
+static GLOBAL: Scanning = Scanning(holds_a_secret);
 
 fn copies_left<T: Serialize + DeserializeOwned + PartialEq + Debug>(sent: &T) -> usize {
     let mut same = false;
