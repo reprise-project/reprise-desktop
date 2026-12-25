@@ -10,27 +10,6 @@ use zeroize::Zeroizing;
 
 pub const GROUPS_MAX: usize = 64;
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Bad {
-    NotText,
-    TooManyGroups,
-    /// Line `n` (from 1) is no group, key, comment or blank line, or comes before any group.
-    Line(usize),
-    /// A value in group `.0` under key `.1` has an escape GLib refuses.
-    Escape(String, String),
-}
-
-impl fmt::Display for Bad {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Bad::NotText => f.write_str("not UTF-8"),
-            Bad::TooManyGroups => write!(f, "more than {GROUPS_MAX} groups"),
-            Bad::Line(n) => write!(f, "line {n} is not a key file line"),
-            Bad::Escape(g, k) => write!(f, "[{g}] {k} has a bad escape"),
-        }
-    }
-}
-
 /// In the order the keys first came.
 pub type Group = Vec<(String, Zeroizing<String>)>;
 
@@ -51,8 +30,9 @@ impl fmt::Debug for KeyFile {
 }
 
 impl KeyFile {
-    pub fn parse(bytes: &[u8]) -> Result<KeyFile, Bad> {
-        let text = std::str::from_utf8(bytes).map_err(|_| Bad::NotText)?;
+    pub fn parse(bytes: &[u8]) -> Result<KeyFile, String> {
+        let text = std::str::from_utf8(bytes).map_err(|_| "not UTF-8")?;
+        let not_a_line = |n| Err(format!("line {} is not a key file line", n + 1));
         let mut out = KeyFile::default();
         let mut current: Option<usize> = None;
         // Where each (group, key) sits in its group.
@@ -66,11 +46,13 @@ impl KeyFile {
                 trimmed.strip_prefix('[').and_then(|s| s.trim_end().strip_suffix(']'))
             {
                 if name.contains(['[', ']']) || name.chars().any(char::is_control) {
-                    return Err(Bad::Line(n + 1));
+                    return not_a_line(n);
                 }
                 current = Some(match out.groups.iter().position(|(g, _)| g == name) {
                     Some(i) => i,
-                    None if out.groups.len() >= GROUPS_MAX => return Err(Bad::TooManyGroups),
+                    None if out.groups.len() >= GROUPS_MAX => {
+                        return Err(format!("more than {GROUPS_MAX} groups"));
+                    }
                     None => {
                         out.groups.push((name.to_owned(), Group::new()));
                         out.groups.len() - 1
@@ -79,11 +61,11 @@ impl KeyFile {
                 continue;
             }
             let (Some(i), Some((key, value))) = (current, trimmed.split_once('=')) else {
-                return Err(Bad::Line(n + 1));
+                return not_a_line(n);
             };
             let key = key.trim_end();
             if key.is_empty() {
-                return Err(Bad::Line(n + 1));
+                return not_a_line(n);
             }
             let value = Zeroizing::new(value.trim_start().to_owned());
             let group = &mut out.groups[i].1;
@@ -108,11 +90,11 @@ impl KeyFile {
     }
 
     /// Unescaped; None when missing.
-    pub fn string(&self, group: &str, key: &str) -> Result<Option<Zeroizing<String>>, Bad> {
+    pub fn string(&self, group: &str, key: &str) -> Result<Option<Zeroizing<String>>, String> {
         let Some(raw) = self.raw(group, key) else {
             return Ok(None);
         };
-        unescape(raw).map(Some).ok_or_else(|| Bad::Escape(group.to_owned(), key.to_owned()))
+        unescape(raw).map(Some).ok_or_else(|| format!("[{group}] {key} has a bad escape"))
     }
 
     /// `true`/`1` or `false`/`0`, as GLib reads them; None for anything else.
@@ -181,7 +163,7 @@ mod tests {
     fn glibs_escapes_are_undone_and_an_unknown_one_is_refused() {
         let k = KeyFile::parse(b"[g]\na=\\sx\\ty\\nz\\\\\nb=bad\\q\n").unwrap();
         assert_eq!(text(&k, "g", "a").as_deref(), Some(" x\ty\nz\\"));
-        assert_eq!(k.string("g", "b").err(), Some(Bad::Escape("g".into(), "b".into())));
+        assert_eq!(k.string("g", "b").err().as_deref(), Some("[g] b has a bad escape"));
         let trailing = KeyFile::parse(b"[g]\nc=x\\\n").unwrap();
         assert!(trailing.string("g", "c").is_err(), "a lone backslash");
     }
@@ -212,11 +194,24 @@ mod tests {
 
     #[test]
     fn what_is_no_key_file_is_refused() {
-        assert_eq!(KeyFile::parse(b"a=1\n").err(), Some(Bad::Line(1)), "no group yet");
-        assert_eq!(KeyFile::parse(b"[g]\njunk\n").err(), Some(Bad::Line(2)));
-        assert_eq!(KeyFile::parse(b"[g]\n=1\n").err(), Some(Bad::Line(2)));
-        assert_eq!(KeyFile::parse(b"[g]]\n").err(), Some(Bad::Line(1)));
-        assert_eq!(KeyFile::parse(b"[g]\n\xff=1\n").err(), Some(Bad::NotText));
+        assert_eq!(
+            KeyFile::parse(b"a=1\n").err().as_deref(),
+            Some("line 1 is not a key file line"),
+            "no group yet"
+        );
+        assert_eq!(
+            KeyFile::parse(b"[g]\njunk\n").err().as_deref(),
+            Some("line 2 is not a key file line")
+        );
+        assert_eq!(
+            KeyFile::parse(b"[g]\n=1\n").err().as_deref(),
+            Some("line 2 is not a key file line")
+        );
+        assert_eq!(
+            KeyFile::parse(b"[g]]\n").err().as_deref(),
+            Some("line 1 is not a key file line")
+        );
+        assert_eq!(KeyFile::parse(b"[g]\n\xff=1\n").err().as_deref(), Some("not UTF-8"));
     }
 
     #[test]
@@ -227,7 +222,7 @@ mod tests {
         }
         assert!(KeyFile::parse(many.as_bytes()).is_ok());
         many.push_str("[one more]\n");
-        assert_eq!(KeyFile::parse(many.as_bytes()).err(), Some(Bad::TooManyGroups));
+        assert!(KeyFile::parse(many.as_bytes()).err().unwrap().starts_with("more than"));
     }
 
     #[test]

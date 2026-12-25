@@ -1,6 +1,6 @@
 //! A strict reader for NetworkManager's `a{sa{sv}}` connection dicts. It copies only the keys
 //! [`kind`] names, each under its cap, and skips every other value unread. A value past its cap,
-//! or of another type than its key's, makes the whole dict [`Invalid`]: nothing is truncated.
+//! or of another type than its key's, makes the whole dict invalid: nothing is truncated.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -194,32 +194,17 @@ impl Settings {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Invalid {
-    TooLarge(String),
-    WrongType(String),
-}
-
-impl fmt::Display for Invalid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Invalid::TooLarge(at) => write!(f, "{at} is past its size limit"),
-            Invalid::WrongType(at) => write!(f, "{at} has the wrong type"),
-        }
-    }
-}
-
 /// The first problem a read met; later ones are skipped like any unread value.
-struct Problems(Cell<Option<Invalid>>);
+struct Problems(Cell<Option<String>>);
 
 impl Problems {
-    fn note(&self, p: Invalid) {
-        let first = self.0.take().unwrap_or(p);
+    fn note(&self, at: &str, what: &str) {
+        let first = self.0.take().unwrap_or_else(|| format!("{at} {what}"));
         self.0.set(Some(first));
     }
 }
 
-pub struct Decoded(pub Result<Settings, Invalid>);
+pub struct Decoded(pub Result<Settings, String>);
 
 impl Type for Decoded {
     const SIGNATURE: &'static Signature =
@@ -237,7 +222,7 @@ impl<'de> de::Deserialize<'de> for Decoded {
     }
 }
 
-pub struct Hints(pub Result<Vec<String>, Invalid>);
+pub struct Hints(pub Result<Vec<String>, String>);
 
 impl Type for Hints {
     const SIGNATURE: &'static Signature = <Vec<String> as Type>::SIGNATURE;
@@ -346,7 +331,7 @@ impl<'de> Visitor<'de> for Variant<'_> {
             .ok_or_else(|| de::Error::custom("a variant without a signature"))?;
         if signature != self.kind.signature() {
             seq.next_element::<IgnoredAny>()?;
-            self.problems.note(Invalid::WrongType(self.at.to_owned()));
+            self.problems.note(self.at, "has the wrong type");
             return Ok(None);
         }
         let read = Read { kind: self.kind, at: self.at, problems: self.problems };
@@ -363,7 +348,7 @@ struct Read<'a> {
 
 impl Read<'_> {
     fn too_large<T>(&self) -> Option<T> {
-        self.problems.note(Invalid::TooLarge(self.at.to_owned()));
+        self.problems.note(self.at, "is past its size limit");
         None
     }
 
@@ -430,7 +415,7 @@ impl<'de> Visitor<'de> for List<'_> {
             }
         }
         if over {
-            self.problems.note(Invalid::TooLarge(self.at.to_owned()));
+            self.problems.note(self.at, "is past its size limit");
             out.clear();
         }
         Ok(out)
@@ -510,7 +495,7 @@ mod tests {
 
     type Dict<'a> = HashMap<&'a str, HashMap<&'a str, V<'a>>>;
 
-    fn read(dict: &Dict<'_>) -> Result<Settings, Invalid> {
+    fn read(dict: &Dict<'_>) -> Result<Settings, String> {
         let ctxt = Context::new(LE, 0);
         let bytes = to_bytes(ctxt, dict).unwrap();
         let (d, _): (Decoded, _) = bytes.deserialize().unwrap();
@@ -699,7 +684,7 @@ mod tests {
         ];
         for (g, k, v) in over {
             let d = dict(&[(g, vec![(k, v)])]);
-            assert_eq!(read(&d).unwrap_err(), Invalid::TooLarge(format!("{g}.{k}")), "{g}.{k}");
+            assert_eq!(read(&d).unwrap_err(), format!("{g}.{k} is past its size limit"));
         }
         let at_limit = dict(&[
             ("connection", vec![("id", V::from("x".repeat(STR_MAX)))]),
@@ -721,16 +706,13 @@ mod tests {
         assert_eq!(p.len(), PEERS_MAX);
         assert!(matches!(p[0].get("preshared-key"), Some(Value::Secret(s)) if s.as_str() == "p"));
         let d = dict(&[("wireguard", vec![("peers", peers(PEERS_MAX + 1))])]);
-        assert_eq!(read(&d).unwrap_err(), Invalid::TooLarge("wireguard.peers".into()));
+        assert_eq!(read(&d).unwrap_err(), "wireguard.peers is past its size limit");
     }
 
     #[test]
     fn a_read_key_of_another_type_refuses_the_dict() {
         let d = dict(&[("802-11-wireless-security", vec![("psk-flags", V::from("2"))])]);
-        assert_eq!(
-            read(&d).unwrap_err(),
-            Invalid::WrongType("802-11-wireless-security.psk-flags".into())
-        );
+        assert_eq!(read(&d).unwrap_err(), "802-11-wireless-security.psk-flags has the wrong type");
     }
 
     #[test]
@@ -742,7 +724,7 @@ mod tests {
             h.0
         };
         assert_eq!(hints(HINTS_MAX).unwrap().len(), HINTS_MAX);
-        assert_eq!(hints(HINTS_MAX + 1).unwrap_err(), Invalid::TooLarge("hints".into()));
+        assert_eq!(hints(HINTS_MAX + 1).unwrap_err(), "hints is past its size limit");
     }
 
     #[test]

@@ -2162,8 +2162,8 @@ impl Agent {
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<Reply, Error> {
         self.owner.check(&hdr)?;
-        let settings = connection.0.map_err(|e| Error::InvalidConnection(e.to_string()))?;
-        let hints = hints.0.map_err(|e| Error::InvalidConnection(e.to_string()))?;
+        let settings = connection.0.map_err(Error::InvalidConnection)?;
+        let hints = hints.0.map_err(Error::InvalidConnection)?;
         if setting_name.len() > dict::STR_MAX {
             return Err(Error::InvalidConnection("the setting name is too long".into()));
         }
@@ -2269,7 +2269,7 @@ impl Agent {
 
 /// Fails when the profile names no uuid.
 fn profile(connection: Decoded) -> Result<dict::Settings, Error> {
-    let settings = connection.0.map_err(|e| Error::InvalidConnection(e.to_string()))?;
+    let settings = connection.0.map_err(Error::InvalidConnection)?;
     match settings.text("connection", "uuid") {
         "" => Err(Error::InvalidConnection("the profile has no uuid".into())),
         _ => Ok(settings),

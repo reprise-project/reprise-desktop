@@ -5,7 +5,6 @@
 //! agent's, so it maps behind the focused one.
 
 use std::ffi::OsString;
-use std::fmt;
 use std::io;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -39,24 +38,6 @@ pub fn env(
     dialog::with_no_bus(
         (vars.filter(|(k, _)| dialog::kept(k) || DISPLAY_ENV.iter().any(|d| k == d))).chain(a11y),
     )
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Bad {
-    NotText,
-    /// The pair at this index, from 0, has no secret's name; its text may be a secret.
-    Key(usize),
-    TooMany,
-}
-
-impl fmt::Display for Bad {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Bad::NotText => f.write_str("it wrote a value that is not UTF-8"),
-            Bad::Key(i) => write!(f, "pair {i} has no secret's name"),
-            Bad::TooMany => write!(f, "it gave more than {PAIRS_MAX} secrets"),
-        }
-    }
 }
 
 /// Splits the dialog's output into pairs, up to the two empty lines that end them.
@@ -95,12 +76,12 @@ impl Reader {
 
     /// A last line without its newline counts. An empty value is no secret, and a key given twice
     /// keeps its last value.
-    pub fn finish(mut self, out: &[u8]) -> Result<Secrets, Bad> {
+    pub fn finish(mut self, out: &[u8]) -> Result<Secrets, String> {
         if !self.feed(out) && self.at < out.len() {
             self.line(self.at..out.len());
         }
         if self.pairs.len() > PAIRS_MAX {
-            return Err(Bad::TooMany);
+            return Err(format!("it gave more than {PAIRS_MAX} secrets"));
         }
         let mut secrets = Secrets::default();
         for (i, (k, v)) in self.pairs.into_iter().enumerate() {
@@ -108,9 +89,11 @@ impl Reader {
                 !k.is_empty() && k.len() <= KEY_MAX && !k.chars().any(char::is_control)
             });
             let Some(key) = key else {
-                return Err(Bad::Key(i));
+                // The pair's text may be a secret.
+                return Err(format!("pair {i} has no secret's name"));
             };
-            let value = std::str::from_utf8(&out[v]).map_err(|_| Bad::NotText)?;
+            let value =
+                std::str::from_utf8(&out[v]).map_err(|_| "it wrote a value that is not UTF-8")?;
             if !value.is_empty() {
                 secrets.set(key, Zeroizing::new(value.to_owned()));
             }
@@ -119,7 +102,7 @@ impl Reader {
     }
 }
 
-pub fn read(out: &[u8]) -> Result<Secrets, Bad> {
+pub fn read(out: &[u8]) -> Result<Secrets, String> {
     Reader::default().finish(out)
 }
 
@@ -277,19 +260,19 @@ mod tests {
 
     #[test]
     fn a_bad_name_a_value_not_utf8_or_too_many_secrets_are_refused() {
-        assert_eq!(read(b"\nvalue\n"), Err(Bad::Key(0)));
+        assert_eq!(read(b"\nvalue\n"), Err("pair 0 has no secret's name".into()));
         let cr = read(b"user\nalice\nhunter22\r\nv\n");
-        assert_eq!(cr, Err(Bad::Key(1)));
+        assert_eq!(cr, Err("pair 1 has no secret's name".into()));
         assert_eq!(
             cr.unwrap_err().to_string(),
             "pair 1 has no secret's name",
             "the text, which may be a secret, stays out"
         );
         let long = format!("{}\nv\n", "k".repeat(KEY_MAX + 1));
-        assert_eq!(read(long.as_bytes()), Err(Bad::Key(0)));
-        assert_eq!(read(b"password\n\xff\n"), Err(Bad::NotText));
+        assert_eq!(read(long.as_bytes()), Err("pair 0 has no secret's name".into()));
+        assert_eq!(read(b"password\n\xff\n"), Err("it wrote a value that is not UTF-8".into()));
         let many: String = (0..=PAIRS_MAX).map(|i| format!("k{i}\nv\n")).collect();
-        assert_eq!(read(many.as_bytes()), Err(Bad::TooMany));
+        assert!(read(many.as_bytes()).unwrap_err().contains("gave more than"));
         let fits: String = (0..PAIRS_MAX).map(|i| format!("k{i}\nv\n")).collect();
         assert_eq!(read(fits.as_bytes()).unwrap().0.len(), PAIRS_MAX);
     }
