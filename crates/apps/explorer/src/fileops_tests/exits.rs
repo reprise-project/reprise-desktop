@@ -81,7 +81,7 @@ fn raise(i: usize) -> Option<Raised> {
             meter = Some(m);
         }
         2 => {
-            ex.put_all(&[src.join("a.txt")], &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
+            ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, false, &mut ctx);
             crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
             kept = Some(dest.join("a.txt"));
         }

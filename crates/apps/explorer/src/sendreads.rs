@@ -142,7 +142,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         match self.send.drives.send_stat(&dir) {
-            None => self.put_all(&paths, &dir, &|_| Some(DropOp::Copy), false, ctx),
+            None => self.put_all(&paths, &dir, DropOp::Copy, false, ctx),
             Some(false) => self.send_not_responding(&dir, ctx),
             Some(true) => {
                 self.stat_send_drive(dir.clone(), ctx);
@@ -204,7 +204,7 @@ impl Explorer {
                 std::mem::take(&mut self.send.sends).into_iter().partition(|s| s.top == top);
             self.send.sends = wait;
             for s in go.into_iter().filter(|_| usable) {
-                and(self.put_all(&s.paths, &s.top, &|_| Some(DropOp::Copy), false, ctx));
+                and(self.put_all(&s.paths, &s.top, DropOp::Copy, false, ctx));
             }
         }
         let now = Instant::now();

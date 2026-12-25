@@ -687,7 +687,7 @@ impl Explorer {
                 // The put holds the copies until it has read them.
                 Then::Into(dir) => {
                     self.put_holds.extend(ex.scratch);
-                    self.put_all(&landed, &dir, &|_| Some(DropOp::Copy), true, ctx)
+                    self.put_all(&landed, &dir, DropOp::Copy, true, ctx)
                 }
             };
             return Some(match boxed {

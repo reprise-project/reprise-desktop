@@ -374,7 +374,7 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
     assert_eq!(labels(&ex, &from), ["moved"]);
 
     let op = reprisefs::ops::DropOp::Move;
-    ex.put_all(&[from.join("moved")], &to, &|_| Some(op), false, &mut ctx);
+    ex.put_all(&[from.join("moved")], &to, op, false, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(to.join("moved").is_dir());

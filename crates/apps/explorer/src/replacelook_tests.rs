@@ -3,7 +3,6 @@ use crate::place::Place;
 use crate::tests::{test_ctx, wake_until};
 use reprisefs::apps::MimeDb;
 use reprisefs::ops::DropOp;
-use std::path::Path;
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
     let pixels = [rgb[0], rgb[1], rgb[2], 255].repeat(800);
@@ -22,8 +21,7 @@ fn asked(name: &str, there: &[u8], coming: &[u8], ctx: &mut Ctx) -> (tempfile::T
     let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), ctx);
     ex.globs = Arc::new(MimeDb::parse(["50:image/png:*.png\n50:text/plain:*.txt\n"]));
     ex.globs_landed = true;
-    let copy = |_: &Path| Some(DropOp::Copy);
-    ex.put_all(&[src.join(name)], &dest, &copy, false, ctx);
+    ex.put_all(&[src.join(name)], &dest, DropOp::Copy, false, ctx);
     wake_until(&mut ex, ctx, |ex| matches!(ex.dialog(), Some(Dialog::Replace(_))));
     (t, ex)
 }
@@ -83,8 +81,7 @@ fn the_prompt_shows_each_pictures_width_and_height() {
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     std::fs::remove_file(src.join("a.png")).expect("remove");
     std::os::unix::fs::symlink(dest.join("a.png"), src.join("a.png")).expect("a link");
-    let copy = |_: &Path| Some(DropOp::Copy);
-    ex.put_all(&[src.join("a.png")], &dest, &copy, false, &mut ctx);
+    ex.put_all(&[src.join("a.png")], &dest, DropOp::Copy, false, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| matches!(ex.dialog(), Some(Dialog::Replace(_))));
     assert_eq!(measured(&mut ex, &mut ctx), [Some((40, 20)), None], "a link");
 }

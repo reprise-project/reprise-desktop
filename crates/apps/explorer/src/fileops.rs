@@ -72,7 +72,8 @@ pub enum PasteTo {
 pub(crate) struct Put {
     pub(crate) job: PutJob,
     pub(crate) dir: PathBuf,
-    pub(crate) ops: Vec<ItemOp>,
+    op: DropOp,
+    pub(crate) items: Vec<Item>,
     batch: Vec<Undoable>,
     /// A file an item replaced is gone for good: the put cannot be undone, and its end leaves
     /// nothing earlier to undo.
@@ -109,7 +110,8 @@ impl Put {
 pub(crate) struct Unsettled {
     pub(crate) job: PutJob,
     dir: PathBuf,
-    ops: Vec<ItemOp>,
+    op: DropOp,
+    items: Vec<Item>,
     /// [`Put::label`].
     label: Option<Label>,
 }
@@ -131,8 +133,8 @@ pub(crate) type JobDone = Box<dyn FnOnce(&mut Explorer, &mut Ctx) -> Reply + Sen
 /// Work on the session's undo history for [`Explorer::edit_undos`].
 pub(crate) type UndoEdit = Box<dyn FnOnce(&reprisefs::undo::SharedUndo) -> JobDone + Send>;
 
-/// An item of a put: its source, op, display name and whether it is a folder ([`Checked`]).
-pub(crate) type ItemOp = (PathBuf, DropOp, String, bool);
+/// An item of a put: its source, display name and whether it is a folder ([`Checked`]).
+pub(crate) type Item = (PathBuf, String, bool);
 
 /// Whether a put of `op` that left `left` took its whole source away.
 fn moved_whole(op: DropOp, left: &reprisefs::ops::LeftOut) -> bool {
@@ -158,6 +160,8 @@ pub enum New {
 }
 
 pub struct PendingPut {
+    /// Of all `items`.
+    op: DropOp,
     pub(crate) items: Vec<PutItem>,
     /// Whether each of `items` is a folder, as [`Checked`] read it.
     folders: Vec<bool>,
@@ -172,8 +176,6 @@ pub struct PendingPut {
     pub(crate) taken: reprisefs::ops::LeftOut,
     /// The files left out as the ones there hold the same contents ([`Asker::skip_same`]).
     same: Vec<replace::Same>,
-    /// What its progress says it does, also once every item is skipped.
-    kind: Kind,
     label: Option<Label>,
     /// Where the files it replaces go, as read with its clashes.
     bins: Option<Box<Bins>>,
@@ -187,28 +189,17 @@ fn named(label: Option<Label>, batch: Vec<Undoable>) -> Vec<Undoable> {
     }
 }
 
-/// What a put of `items` does.
-fn kind_of(items: &[PutItem]) -> Kind {
-    let all = |op| items.iter().all(|it| it.op == op);
-    match () {
-        _ if items.is_empty() => Kind::Copy,
-        _ if all(DropOp::Move) => Kind::Move,
-        _ if all(DropOp::Shortcut) => Kind::Shortcut,
-        _ => Kind::Copy,
-    }
-}
-
 impl PendingPut {
     pub(crate) fn new(
+        op: DropOp,
         items: Vec<PutItem>,
         folders: Vec<bool>,
         dir: PathBuf,
         zip: Option<crate::intozip::IntoZip>,
     ) -> PendingPut {
-        let kind = kind_of(&items);
         PendingPut {
-            label: matches!(kind, Kind::Shortcut).then_some(Label::Shortcut),
-            kind,
+            op,
+            label: (op == DropOp::Shortcut).then_some(Label::Shortcut),
             items,
             folders,
             dir,
@@ -232,15 +223,15 @@ impl PendingPut {
             select_landed: false,
             label: Some(Label::Sort),
             bins,
-            ..PendingPut::new(items, folders, dir, None)
+            ..PendingPut::new(DropOp::Move, items, folders, dir, None)
         }
     }
 
-    pub(crate) fn ops(&self) -> Vec<ItemOp> {
+    pub(crate) fn items(&self) -> Vec<Item> {
         self.items
             .iter()
             .zip(&self.folders)
-            .map(|(it, &folder)| (it.src.clone(), it.op, it.display_name.clone(), folder))
+            .map(|(it, &folder)| (it.src.clone(), it.display_name.clone(), folder))
             .collect()
     }
 
@@ -284,9 +275,6 @@ impl PendingPut {
         for (it, folder) in beside {
             self.items.push(it);
             self.folders.push(folder);
-        }
-        if !self.items.is_empty() {
-            self.kind = kind_of(&self.items);
         }
     }
 }
@@ -373,10 +361,8 @@ impl Pending {
         let Pending::Put(p) = self else {
             return None;
         };
-        (p.zip.is_none() && !asker.skips_same() && asker.repeats()).then(|| replacebox::SkipSame {
-            ticked: false,
-            moves: p.items.iter().any(|it| it.op == DropOp::Move),
-        })
+        (p.zip.is_none() && !asker.skips_same() && asker.repeats())
+            .then(|| replacebox::SkipSame { ticked: false, moves: p.op == DropOp::Move })
     }
 
     /// What Cancel at a question of the prompt stops, `inside` a merge or about an item of its own:
@@ -387,12 +373,10 @@ impl Pending {
         let (many, work) = match self {
             Pending::Restore(r) => (r.items.len() > 1, Work::Restore),
             Pending::Put(p) => {
-                let all = |op| p.items.iter().all(|it| it.op == op);
-                let work = match p.zip.is_some() {
-                    true => Work::Zip,
-                    false if all(DropOp::Copy) => Work::Copy,
-                    false if all(DropOp::Move) => Work::Move,
-                    false => Work::CopyMove,
+                let work = match p.op {
+                    _ if p.zip.is_some() => Work::Zip,
+                    DropOp::Move => Work::Move,
+                    DropOp::Copy | DropOp::Shortcut => Work::Copy,
                 };
                 (p.items.len() > 1, work)
             }
@@ -419,20 +403,18 @@ impl Pending {
     }
 }
 
-/// A batch's items as (source, op, is a folder, is a program, the program's desktop-file id) and
-/// their clashes in the target folder, read on a listing thread before the replace prompt.
-/// `into_itself` is the first item that would land inside its own tree, which refuses the whole
-/// batch.
+/// A batch and its clashes in the target folder, read on a listing thread before the replace prompt.
 pub struct Checked {
+    op: DropOp,
     puts: Vec<CheckedPut>,
     clashes: replace::Clashes,
+    /// The first item that would land inside its own tree, which refuses the whole batch.
     into_itself: Option<usize>,
 }
 
 /// One item of a batch: the program an entry's copy stands for in place of `src`, with its id.
 struct CheckedPut {
     src: PathBuf,
-    op: DropOp,
     is_dir: bool,
     /// Its shortcut stands for a file that runs when opened.
     runs: bool,
@@ -440,16 +422,10 @@ struct CheckedPut {
     id: Option<apps::DesktopId>,
 }
 
-/// What a paste does with one path, or `None` to ignore it (a cut file pasted back into its own
-/// folder).
-pub fn plan_paste(cut: bool, shortcut: bool, src: &Path, dir: &Path) -> Option<DropOp> {
-    if shortcut {
-        return Some(DropOp::Shortcut);
-    }
-    if !cut {
-        return Some(DropOp::Copy);
-    }
-    (src.parent() != Some(dir)).then_some(DropOp::Move)
+/// `paths` without those that a paste by `op` ignores: a cut file pasted back into its own folder.
+fn pasteable(op: DropOp, mut paths: Vec<PathBuf>, dir: &Path) -> Vec<PathBuf> {
+    paths.retain(|src| op != DropOp::Move || src.parent() != Some(dir));
+    paths
 }
 
 /// A file and the program picked to open it in ([`Explorer::open_file_in`]).
@@ -1192,12 +1168,15 @@ impl Explorer {
         if clip.paths.is_empty() {
             return Reply::none();
         }
-        let cut = clip.cut;
-        if cut && all_bin_entries(&clip.paths) {
+        if clip.cut && all_bin_entries(&clip.paths) {
             return self.paste_from_bin(clip.paths, dir, read, ctx);
         }
-        let plan = |src: &Path| plan_paste(cut, shortcut, src, &dir);
-        self.put_batch(&clip.paths, &dir, &plan, true, read, ctx)
+        let op = match clip.cut {
+            _ if shortcut => DropOp::Shortcut,
+            true => DropOp::Move,
+            false => DropOp::Copy,
+        };
+        self.put_batch(&pasteable(op, clip.paths, &dir), &dir, op, true, read, ctx)
     }
 
     /// A paste of items cut in the Recycle Bin: a Restore into `dir`, which Undo sends back to
@@ -1224,20 +1203,17 @@ impl Explorer {
         self.restore_into(items, Some(dir), read, ctx)
     }
 
-    /// Copy, move or link `paths` into `dir` on a `PutJob`; `plan` picks each op (`None` skips).
-    /// One undo, re-list and error box per batch; a batch started while one runs waits in
-    /// `put_queue`. Which items are folders and which names clash is read on a listing thread
-    /// ([`Checked`]); a later answer (a dead mount) lands through [`Explorer::take_clashes`]. A
-    /// batch putting a folder inside its own tree is refused whole with a message box.
+    /// One undo, re-list and error box per batch; one started while another runs waits in
+    /// `put_queue`. A check ([`Checked`]) that answers late lands in [`Explorer::take_clashes`].
     pub(crate) fn put_all(
         &mut self,
         paths: &[PathBuf],
         dir: &Path,
-        plan: &dyn Fn(&Path) -> Option<DropOp>,
+        op: DropOp,
         select_landed: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.put_batch(paths, dir, plan, select_landed, None, ctx)
+        self.put_batch(paths, dir, op, select_landed, None, ctx)
     }
 
     /// [`Explorer::put_all`] for a paste of the cut read `cut`, whose moved files the job's end
@@ -1246,7 +1222,7 @@ impl Explorer {
         &mut self,
         paths: &[PathBuf],
         dir: &Path,
-        plan: &dyn Fn(&Path) -> Option<DropOp>,
+        op: DropOp,
         select_landed: bool,
         cut: Option<CutId>,
         ctx: &mut Ctx,
@@ -1254,26 +1230,24 @@ impl Explorer {
         if let Some((zip, inner)) = self.zip_into(dir) {
             return self.put_in_zip(paths, (&zip, &inner), ctx);
         }
-        let puts: Vec<(PathBuf, DropOp)> =
-            paths.iter().filter_map(|src| Some((src.clone(), plan(src)?))).collect();
-        if puts.is_empty() {
+        if paths.is_empty() {
             return Reply::none();
         }
-        for (src, _) in &puts {
+        for src in paths {
             if !self.put_holds.iter().any(|h| src.starts_with(h.path()))
                 && let Some(held) = reprisefs::archive::Scratch::hold(src)
             {
                 self.put_holds.push(held);
             }
         }
-        let title = puts[0].1.failure_title();
-        let into = dir.to_path_buf();
+        let title = op.failure_title();
+        let (paths, into) = (paths.to_vec(), dir.to_path_buf());
         let apps_dirs = apps::default_dirs();
         let read = move || {
-            let puts: Vec<_> = puts
+            let puts: Vec<_> = paths
                 .into_iter()
                 .take_while(|_| progress::go_on())
-                .map(|(src, op)| {
+                .map(|src| {
                     // A link put as a link is never read through (its target may be a dead mount),
                     // so any link counts as a folder and the tree refills either way.
                     let is_dir = match op {
@@ -1291,7 +1265,6 @@ impl Explorer {
                             && std::fs::metadata(&src)
                                 .is_ok_and(|m| reprisefs::program::is_program(&src, &m)),
                         src: program.unwrap_or(src),
-                        op,
                         is_dir,
                         is_app,
                         id,
@@ -1299,12 +1272,12 @@ impl Explorer {
                 })
                 .collect();
             let into_itself = (puts.iter())
-                .position(|p| reprisefs::ops::into_own_tree(&p.src, &into, p.op, p.is_app));
+                .position(|p| reprisefs::ops::into_own_tree(&p.src, &into, op, p.is_app));
             let clashes =
-                replace::clashes(puts.iter().map(|p| (p.src.as_path(), p.op, p.is_app)), &into);
-            let sources = puts.iter().map(|p| (p.src.as_path(), p.op));
+                replace::clashes(puts.iter().map(|p| (p.src.as_path(), op, p.is_app)), &into);
+            let sources = puts.iter().map(|p| (p.src.as_path(), op));
             let clashes = replace::Clashes::read(clashes, sources, |_| into.clone());
-            Checked { into_itself, clashes, puts }
+            Checked { op, into_itself, clashes, puts }
         };
         let to = (dir.to_path_buf(), select_landed);
         let check = move || -> JobDone {
@@ -1376,10 +1349,11 @@ impl Explorer {
     ) -> Reply {
         if let Some(p) = c.into_itself.and_then(|i| c.puts.get(i)) {
             let (title, text) =
-                (p.op).failure(&file_label(&p.src), &reprisefs::ops::PutError::Subfolder);
+                (c.op).failure(&file_label(&p.src), &reprisefs::ops::PutError::Subfolder);
             return self.message_box(&title, text, ctx);
         }
-        let folders = c.puts.iter().map(|p| p.is_dir && p.op != DropOp::Shortcut).collect();
+        let op = c.op;
+        let folders = c.puts.iter().map(|p| p.is_dir && op != DropOp::Shortcut).collect();
         if c.puts.iter().any(|p| p.id.is_some()) {
             self.app_index.ready();
         }
@@ -1391,7 +1365,7 @@ impl Explorer {
                     true => self.program_icon_name(&p.src, ctx),
                     false => self.icon_name_as(&p.src, p.is_dir, ctx),
                 };
-                let CheckedPut { src, op, is_app, id, .. } = p;
+                let CheckedPut { src, is_app, id, .. } = p;
                 let command = apps::open_command_as(&src, p.is_dir);
                 let index = &self.app_index;
                 let entry = id.and_then(|id| index.iter().find(|a| a.id == id));
@@ -1414,7 +1388,7 @@ impl Explorer {
             select_landed,
             cut,
             bins: c.clashes.bins,
-            ..PendingPut::new(items, folders, dir, None)
+            ..PendingPut::new(op, items, folders, dir, None)
         };
         let asker = Asker::new(c.clashes.found).losing(c.clashes.gone);
         self.ask_replace(Pending::Put(pending), asker, ctx)
@@ -1508,8 +1482,8 @@ impl Explorer {
                     if self.put.is_some() {
                         self.put_queue.push_back(pending);
                     } else {
-                        let ops = pending.ops();
-                        self.start_put(pending, ops, ctx);
+                        let items = pending.items();
+                        self.start_put(pending, items, ctx);
                     }
                 }
                 Reply::none()
@@ -1651,9 +1625,9 @@ impl Explorer {
         Some(self.open_replace(ask, read, ctx))
     }
 
-    pub(crate) fn start_put(&mut self, pending: PendingPut, ops: Vec<ItemOp>, ctx: &Ctx) {
+    pub(crate) fn start_put(&mut self, pending: PendingPut, items: Vec<Item>, ctx: &Ctx) {
         let wake = ctx.wake.clone();
-        let from = (ops.first().map(|(src, ..)| src))
+        let from = (items.first().map(|(src, ..)| src))
             .or(pending.same.first().map(|s| &s.src))
             .and_then(|src| src.parent())
             .map(|p| self.title_of(&Place::from_path(p)))
@@ -1670,11 +1644,17 @@ impl Explorer {
             });
         wake_to_show(ctx);
         let to = self.title_of(&Place::from_path(&pending.dir));
-        let progress = crate::copydlg::Progress::new(job.meter().clone(), pending.kind, from, to);
+        let kind = match pending.op {
+            DropOp::Copy => Kind::Copy,
+            DropOp::Move => Kind::Move,
+            DropOp::Shortcut => Kind::Shortcut,
+        };
+        let progress = crate::copydlg::Progress::new(job.meter().clone(), kind, from, to);
         self.put = Some(Put {
             job,
             dir: pending.dir,
-            ops,
+            op: pending.op,
+            items,
             batch: Vec::new(),
             gone: false,
             label: pending.label,
@@ -1722,7 +1702,7 @@ impl Explorer {
                     PutEvent::Beside { path, name, changed } => amiss.beside(path, name, *changed),
                     PutEvent::OldBeside { path, name } => amiss.old_beside(path, name),
                     PutEvent::Apart { index, how } => {
-                        if let Some((src, ..)) = u.ops.get(*index) {
+                        if let Some((src, ..)) = u.items.get(*index) {
                             amiss.apart(src, &u.dir, how);
                         }
                     }
@@ -1751,21 +1731,21 @@ impl Explorer {
                 else {
                     continue;
                 };
-                let Some((src, op, name, folder)) = u.ops.get(index) else {
+                let Some((src, name, folder)) = u.items.get(index) else {
                     continue;
                 };
-                if moved_whole(*op, &left) {
+                if moved_whole(u.op, &left) {
                     self.departures.removed(src.clone());
                 }
                 let dest = u.dir.join(&landed);
-                let (title, text) = op.landed_late(&landed.to_string_lossy());
+                let (title, text) = u.op.landed_late(&landed.to_string_lossy());
                 let mut text = Message::from(text);
                 if !left.is_empty() {
-                    text = text.then(op.left_out(name, &left).1);
+                    text = text.then(u.op.left_out(name, &left).1);
                 }
                 told.push((title, text));
                 if *folder {
-                    let moved = (*op == DropOp::Move).then_some(src.as_path());
+                    let moved = (u.op == DropOp::Move).then_some(src.as_path());
                     for d in tree_refills(&u.dir, moved) {
                         if !folders.contains(&d) {
                             folders.push(d);
@@ -1776,7 +1756,7 @@ impl Explorer {
                 batch.extend(over.steps);
                 if !over.merge && !overtaken {
                     batch.push(Undoable::landed(
-                        (src, *op == DropOp::Move),
+                        (src, u.op == DropOp::Move),
                         dest,
                         unlisted,
                         id,
@@ -1841,17 +1821,17 @@ impl Explorer {
                 } => {
                     let dest = put.dir.join(&landed);
                     put.note_landed(dest.clone(), overtaken);
-                    let (src, op, name, folder) = &put.ops[index];
+                    let (src, name, folder) = &put.items[index];
                     put.landed_folder |= folder;
-                    if moved_whole(*op, &left) {
+                    if moved_whole(put.op, &left) {
                         self.departures.removed(src.clone());
                         if put.cut.is_some() {
                             put.cut_moved.push(src.clone());
                         }
                     }
                     if !left.is_empty() {
-                        let failed = |why| Reason::Put(*op, why);
-                        let told = op.left_out(name, &left);
+                        let failed = |why| Reason::Put(put.op, why);
+                        let told = put.op.left_out(name, &left);
                         put.left_out.left_out(told, name, &left, failed);
                     }
                     put.gone |= over.gone;
@@ -1860,7 +1840,7 @@ impl Explorer {
                         continue;
                     }
                     put.batch.push(Undoable::landed(
-                        (src, *op == DropOp::Move),
+                        (src, put.op == DropOp::Move),
                         dest,
                         unlisted,
                         id,
@@ -1874,12 +1854,12 @@ impl Explorer {
                     put.batch.extend(over.steps);
                 }
                 PutEvent::Failed { index, error, merged, inside } => {
-                    let (_, op, name, _) = &put.ops[index];
+                    let (op, (_, name, _)) = (put.op, &put.items[index]);
                     let failure = match merged || inside {
                         true => op.failure(name, &error),
                         false => op.whole_failure(name, &error),
                     };
-                    let why = Reason::Put(*op, error.to_string());
+                    let why = Reason::Put(op, error.to_string());
                     let meter = &put.progress.meter;
                     if meter.cancelled() {
                         put.failed = Some(failure);
@@ -1893,15 +1873,14 @@ impl Explorer {
                     }
                 }
                 PutEvent::Unflushed { error } => {
-                    let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
-                    put.failed.get_or_insert(op.unflushed(&error));
+                    put.failed.get_or_insert(put.op.unflushed(&error));
                 }
                 PutEvent::Beside { path, name, changed } => {
                     put.left_out.beside(&path, &name, changed)
                 }
                 PutEvent::OldBeside { path, name } => put.left_out.old_beside(&path, &name),
                 PutEvent::Apart { index, how } => {
-                    put.left_out.apart(&put.ops[index].0, &put.dir, &how);
+                    put.left_out.apart(&put.items[index].0, &put.dir, &how);
                 }
                 PutEvent::StaysSame { src } => put.left_out.stays_same(&src),
                 PutEvent::Differs { src } => put.left_out.differs(&src),
@@ -1939,13 +1918,14 @@ impl Explorer {
         self.unsettled.push(Unsettled {
             job: put.job,
             dir: put.dir.clone(),
-            ops: put.ops.clone(),
+            op: put.op,
+            items: put.items.clone(),
             label: put.label,
         });
         let failed = put.failed.take();
         let failed = failed.map(|(title, text)| (title, reprisefs::ops::on_a_line(&text)));
         let first = (put.landed.iter().flatten().next())
-            .or(put.ops.first().map(|(src, ..)| src))
+            .or(put.items.first().map(|(src, ..)| src))
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy())
             .unwrap_or_default();
@@ -1958,8 +1938,8 @@ impl Explorer {
             false => self.record_undos(ctx, move |undos| undos.push_all(batch)),
         }
         if put.landed_folder {
-            let moved = (put.ops.iter())
-                .filter(|(_, op, ..)| *op == DropOp::Move)
+            let moved = (put.items.iter())
+                .filter(|_| put.op == DropOp::Move)
                 .map(|(src, ..)| src.as_path());
             for d in tree_refills(&put.dir, moved) {
                 self.refill_tree_node(&Place::from_path(&d), ctx);
@@ -1982,8 +1962,8 @@ impl Explorer {
             (None, None) => {}
         }
         if let Some(next) = self.put_queue.pop_front() {
-            let ops = next.ops();
-            self.start_put(next, ops, ctx);
+            let items = next.items();
+            self.start_put(next, items, ctx);
         }
         Some(Reply {
             cut_moved: (put.cut)
@@ -2605,9 +2585,7 @@ impl Explorer {
         if op == DropOp::Move && all_bin_entries(sources) {
             return self.paste_from_bin(sources.to_vec(), dir.to_path_buf(), None, ctx);
         }
-        let (cut, shortcut) = (op == DropOp::Move, op == DropOp::Shortcut);
-        let plan = |src: &Path| plan_paste(cut, shortcut, src, dir);
-        self.put_all(sources, dir, &plan, false, ctx)
+        self.put_all(&pasteable(op, sources.to_vec(), dir), dir, op, false, ctx)
     }
 
     /// Yes on [`Explorer::confirm_empty_bin`]'s question: what it `counted` goes, and with it the
@@ -2930,7 +2908,7 @@ impl Explorer {
         if paths.is_empty() || self.place.read_only() {
             return Reply::none();
         }
-        self.put_all(&paths, &dir, &|_| Some(DropOp::Shortcut), false, ctx)
+        self.put_all(&paths, &dir, DropOp::Shortcut, false, ctx)
     }
 
     /// Send To rows for the selection as (label, enabled, icon), cached so the menu's row
@@ -3006,7 +2984,7 @@ impl Explorer {
             }
             SendTo::Zip | SendTo::Mail => return Reply::none(),
         };
-        self.put_all(&paths, &dir, &|_| Some(op), false, ctx)
+        self.put_all(&paths, &dir, op, false, ctx)
     }
 
     /// Mail Recipient: a new mail with `paths` attached, or a box saying why none can be written.

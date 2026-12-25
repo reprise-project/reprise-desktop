@@ -1288,7 +1288,7 @@ impl Explorer {
             };
         }
         let select = self.place.path().as_deref() == Some(dir);
-        self.put_all(paths, dir, &|_| Some(op), select, ctx)
+        self.put_all(paths, dir, op, select, ctx)
     }
 
     fn drop_links(&mut self, links: Vec<Uri>, dir: &Path, ctx: &mut Ctx) -> Reply {

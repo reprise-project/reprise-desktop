@@ -232,7 +232,7 @@ fn a_put_of_shortcuts_runs_as_making_shortcuts() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
-    ex.put_all(&paths, dest.path(), &|_| Some(DropOp::Shortcut), false, &mut ctx);
+    ex.put_all(&paths, dest.path(), DropOp::Shortcut, false, &mut ctx);
     let kind = ex.put.as_ref().expect("the shortcuts' job").progress.kind;
     assert_eq!(kind, reprisekit::controls::copyprogress::Kind::Shortcut);
     ex.finish_puts(&mut ctx);
