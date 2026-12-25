@@ -355,7 +355,6 @@ impl Sharing {
         let count = grant.screens.len();
         let armed = Arc::new(Mutex::new(true));
         let gone = gone_with_all(self.ending.clone(), count, armed.clone());
-        let split = self.links.config.borrow().avc444_split_encoders;
         let (mut streams, mut lives) = (Vec::new(), Vec::new());
         let started = (|| -> ServerResult<()> {
             for (screen, fd) in grant.screens.iter().zip(fds) {
@@ -378,7 +377,7 @@ impl Sharing {
                 let worker = Worker::spawn(move || {
                     Switch::new(Box::new(move |backend, quality, frame_rate| {
                         let mut f = Ffmpeg::new(backend, &device, frame_rate, quality)?;
-                        f.set_split_encoders(split, count);
+                        f.set_screens(count);
                         Ok(Box::new(f) as Box<dyn Encoder>)
                     }))
                 })

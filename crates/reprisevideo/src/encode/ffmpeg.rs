@@ -50,8 +50,7 @@ pub struct Ffmpeg {
     /// Each AVC444 view on its own encoder, merged into one stream; `None` codes both through one
     /// encoder, in the v1 layout.
     merge: Option<Merge>,
-    /// `[remote_desktop] avc444_split_encoders` and the connection's screen count.
-    split: (bool, usize),
+    screens: usize,
     views_logged: bool,
     open: Option<Open>,
 }
@@ -131,16 +130,16 @@ impl Ffmpeg {
             target: None,
             merge: matches!(backend, Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software)
                 .then(Merge::default),
-            split: (true, 1),
+            screens: 1,
             views_logged: false,
             open: None,
         })
     }
 
     /// `screens` is how many the connection has.
-    pub fn set_split_encoders(&mut self, on: bool, screens: usize) {
-        self.split = (on, screens);
-        if !split_encoders(self.backend, on, screens) {
+    pub fn set_screens(&mut self, screens: usize) {
+        self.screens = screens;
+        if !split_encoders(self.backend, screens) {
             self.merge = None;
         }
     }
@@ -148,12 +147,10 @@ impl Ffmpeg {
     /// The journal line on how AVC444 codes its views, and why.
     fn views_line(&self) -> String {
         let label = self.backend.label(Codec::H264);
-        let (on, screens) = self.split;
+        let screens = self.screens;
         let why = if self.merge.is_some() {
             return format!("AVC444 views: two {label} encoders, merged");
-        } else if !on {
-            "avc444_split_encoders is off".to_string()
-        } else if !split_encoders(self.backend, on, screens) {
+        } else if !split_encoders(self.backend, screens) {
             let sessions = 2 * screens;
             format!("{screens} screens need {sessions} sessions, NVENC has {NVENC_SESSIONS}")
         } else {
@@ -387,8 +384,8 @@ impl Ffmpeg {
 }
 
 /// NVENC only while two sessions per screen fit in [`NVENC_SESSIONS`].
-fn split_encoders(backend: Backend, on: bool, screens: usize) -> bool {
-    on && (backend != Backend::Nvenc || 2 * screens <= NVENC_SESSIONS)
+fn split_encoders(backend: Backend, screens: usize) -> bool {
+    backend != Backend::Nvenc || 2 * screens <= NVENC_SESSIONS
 }
 
 fn carry(mut carried: Vec<Vec<Rect>>, damage: Vec<Rect>) -> Vec<Vec<Rect>> {
@@ -2390,10 +2387,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn split_encoders_off_codes_both_views_on_one_encoder_in_v1() {
+    fn one_encoder_codes_both_views_in_v1() {
         crate::testlog::capture_log();
         let mut encoder = x264_avc444();
-        encoder.set_split_encoders(false, 1);
+        encoder.merge = None;
         tapped();
         let mut decoder = Decoder::new();
         for t in 0..3 {
@@ -2409,7 +2406,7 @@ pub(crate) mod tests {
             let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), (160, 96));
             assert!(chroma_psnr(&back, &planes) > 35.0, "frame {t}");
         }
-        let line = "AVC444 views: one Software H.264 encoder, avc444_split_encoders is off";
+        let line = "AVC444 views: one Software H.264 encoder, merging them failed";
         assert_eq!(crate::testlog::times_logged(line), 1, "one journal line for the encoder");
     }
 
@@ -2420,14 +2417,9 @@ pub(crate) mod tests {
         assert_eq!(line(&encoder), "AVC444 views: two Software H.264 encoders, merged");
         encoder.merge = None;
         assert_eq!(line(&encoder), "AVC444 views: one Software H.264 encoder, merging them failed");
-        encoder.set_split_encoders(false, 1);
-        assert_eq!(
-            line(&encoder),
-            "AVC444 views: one Software H.264 encoder, avc444_split_encoders is off"
-        );
         let mut capped = x264_avc444();
         capped.backend = Backend::Nvenc;
-        capped.set_split_encoders(true, 5);
+        capped.set_screens(5);
         assert_eq!(
             line(&capped),
             "AVC444 views: one NVENC H.264 encoder, 5 screens need 10 sessions, NVENC has 8"
@@ -2436,12 +2428,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_connection_past_four_screens_codes_each_on_one_gpu_encoder_where_sessions_are_capped() {
-        assert!(split_encoders(Backend::Nvenc, true, 4), "8 sessions fit");
-        assert!(!split_encoders(Backend::Nvenc, true, 5), "10 sessions don't");
+        assert!(split_encoders(Backend::Nvenc, 4), "8 sessions fit");
+        assert!(!split_encoders(Backend::Nvenc, 5), "10 sessions don't");
         for backend in [Backend::Vaapi { low_power: false }, Backend::Software] {
-            assert!(split_encoders(backend, true, 16), "{backend:?} has no session cap");
+            assert!(split_encoders(backend, 16), "{backend:?} has no session cap");
         }
-        assert!(!split_encoders(Backend::Software, false, 1), "the key turns them off");
     }
 
     #[test]

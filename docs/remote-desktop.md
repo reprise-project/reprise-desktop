@@ -106,7 +106,7 @@ If an encoder fails while running, the server moves to the next working one, the
 
 Picture quality runs from Speed to Sharp. Frame rate (`frame_rate`) is 30, 60, 120, or 144, capped at the screen's refresh rate. Both apply right away.
 
-At Balanced and Sharp, VA-API, NVENC, and x264 send full colour (AVC444) so small coloured text stays sharp. Two encoders split the work by default ([`avc444_split_encoders`](configuration.md#remote-desktop) disables this). Speed and Vulkan send reduced colour to save bandwidth.
+At Balanced and Sharp, VA-API, NVENC, and x264 send full colour (AVC444) so small coloured text stays sharp. Two encoders split the work. Speed and Vulkan send reduced colour to save bandwidth.
 
 ## What this screen shows while connected
 
