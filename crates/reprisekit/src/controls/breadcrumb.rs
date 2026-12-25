@@ -45,16 +45,6 @@ impl Crumb {
     }
 }
 
-/// A part the pointer lights or presses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    Segment(usize),
-    Chevron(usize),
-    Overflow,
-    History,
-    Refresh,
-}
-
 #[derive(Clone, Debug)]
 pub struct Breadcrumb {
     pub crumbs: Vec<Crumb>,
@@ -63,10 +53,10 @@ pub struct Breadcrumb {
     editing: bool,
     /// The field takes it back when an edit is cancelled.
     place_text: String,
-    pub hot: Option<Part>,
-    pub pressed: Option<Part>,
+    pub hot: Option<Hit>,
+    pub pressed: Option<Hit>,
     /// Drawn pressed until [`Breadcrumb::menu_closed`].
-    pub open_menu: Option<Part>,
+    pub open_menu: Option<Hit>,
     pub field_hot: bool,
     /// The magnifier stands in for the place's icon.
     pub searching: bool,
@@ -175,19 +165,19 @@ impl Breadcrumb {
                 Event::Redraw
             }
             Hit::Segment(i) => {
-                self.pressed = Some(Part::Segment(i));
+                self.pressed = Some(Hit::Segment(i));
                 Event::Redraw
             }
             Hit::Refresh => {
-                self.pressed = Some(Part::Refresh);
+                self.pressed = Some(Hit::Refresh);
                 Event::Redraw
             }
             Hit::Chevron(i) => {
-                self.open_menu = Some(Part::Chevron(i));
+                self.open_menu = Some(Hit::Chevron(i));
                 Event::OpenChevron(i)
             }
             Hit::Overflow => {
-                self.open_menu = Some(Part::Overflow);
+                self.open_menu = Some(Hit::Overflow);
                 Event::OpenOverflow
             }
             Hit::History => {
@@ -211,24 +201,21 @@ impl Breadcrumb {
             return Event::None;
         };
         match (pressed, hit) {
-            (Part::Segment(i), Hit::Segment(j)) if i == j => {
+            (Hit::Segment(i), Hit::Segment(j)) if i == j => {
                 self.crumbs.get(i).map_or(Event::Redraw, |c| Event::Go(c.target.clone()))
             }
-            (Part::Refresh, Hit::Refresh) => Event::Refresh,
+            (Hit::Refresh, Hit::Refresh) => Event::Refresh,
             _ => Event::Redraw,
         }
     }
 
     /// Returns whether anything lit or went out.
     pub fn hover(&mut self, hit: Hit) -> bool {
-        let hot = match hit {
-            Hit::Segment(i) => Some(Part::Segment(i)),
-            Hit::Chevron(i) => Some(Part::Chevron(i)),
-            Hit::Overflow => Some(Part::Overflow),
-            Hit::History => Some(Part::History),
-            Hit::Refresh => Some(Part::Refresh),
-            _ => None,
-        };
+        let lights = matches!(
+            hit,
+            Hit::Segment(_) | Hit::Chevron(_) | Hit::Overflow | Hit::History | Hit::Refresh
+        );
+        let hot = lights.then_some(hit);
         let field_hot = hit != Hit::None;
         let listed = match hit {
             Hit::Edit(h) => self.edit.hover(h),
@@ -528,7 +515,7 @@ pub fn draw(
         State::Normal
     };
     draw_frame(c, p, lay.refresh, face);
-    if let Some(state) = lit(b, Part::Refresh) {
+    if let Some(state) = lit(b, Hit::Refresh) {
         draw_box(c, p, inner(lay.refresh), state);
     }
     let refresh = shape::glyph(
@@ -568,10 +555,10 @@ pub fn draw(
         let art = shape::glyph(g, GLYPH * small, s, 1.0, premul(ink, 255));
         blit_centred(c, &art, r.scaled(s));
     };
-    if let Some(state) = lit(b, Part::Overflow) {
+    if let Some(state) = lit(b, Hit::Overflow) {
         draw_box(c, p, lay.overflow, state);
     }
-    let lead = match (lay.folded, b.open_menu == Some(Part::Overflow)) {
+    let lead = match (lay.folded, b.open_menu == Some(Hit::Overflow)) {
         (0, false) => Glyph::ArrowRight,
         (0, true) => Glyph::ArrowDown,
         _ => Glyph::ChevronsLeft,
@@ -579,10 +566,10 @@ pub fn draw(
     arrow(c, lead, lay.overflow);
     let pad = p.text.len(SEG_PAD);
     for seg in &lay.segments {
-        if let Some(state) = lit(b, Part::Segment(seg.crumb)) {
+        if let Some(state) = lit(b, Hit::Segment(seg.crumb)) {
             draw_box(c, p, seg.button, state);
         }
-        if let Some(state) = lit(b, Part::Chevron(seg.crumb)).filter(|_| seg.chevron.width > 0) {
+        if let Some(state) = lit(b, Hit::Chevron(seg.crumb)).filter(|_| seg.chevron.width > 0) {
             draw_box(c, p, seg.chevron, state);
         }
         let label = &b.crumbs[seg.crumb].label;
@@ -598,11 +585,11 @@ pub fn draw(
         if seg.chevron.width == 0 {
             continue;
         }
-        let open = b.open_menu == Some(Part::Chevron(seg.crumb));
+        let open = b.open_menu == Some(Hit::Chevron(seg.crumb));
         let g = if open { Glyph::ArrowDown } else { Glyph::ArrowRight };
         arrow(c, g, seg.chevron);
     }
-    if let Some(state) = lit(b, Part::History) {
+    if let Some(state) = lit(b, Hit::History) {
         draw_box(c, p, lay.history, state);
     }
     arrow(c, Glyph::ArrowDown, lay.history);
@@ -610,24 +597,24 @@ pub fn draw(
 
 /// A segment and its chevron light together: the one under the pointer blue, its partner grey when
 /// the chevron is the one lit.
-fn lit(b: &Breadcrumb, part: Part) -> Option<State> {
-    if let Part::Segment(i) = part
+fn lit(b: &Breadcrumb, part: Hit) -> Option<State> {
+    if let Hit::Segment(i) = part
         && b.crumbs.get(i).is_some_and(Crumb::inert)
     {
         return None;
     }
     let partner = match part {
-        Part::Segment(i) => Some(Part::Chevron(i)),
-        Part::Chevron(i) => Some(Part::Segment(i)),
+        Hit::Segment(i) => Some(Hit::Chevron(i)),
+        Hit::Chevron(i) => Some(Hit::Segment(i)),
         _ => None,
     };
-    let held = |p: Option<Part>| p.is_some_and(|p| b.pressed == Some(p) || b.open_menu == Some(p));
+    let held = |p: Option<Hit>| p.is_some_and(|p| b.pressed == Some(p) || b.open_menu == Some(p));
     if held(Some(part)) || held(partner) {
         return Some(State::Pressed);
     }
     match (b.hot == Some(part), b.hot.is_some() && b.hot == partner) {
         (true, _) => Some(State::Hot),
-        (false, true) if matches!(part, Part::Segment(_)) => Some(State::Checked),
+        (false, true) if matches!(part, Hit::Segment(_)) => Some(State::Checked),
         (false, true) => Some(State::Hot),
         _ => None,
     }

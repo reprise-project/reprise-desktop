@@ -380,7 +380,7 @@ fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
         let text = TextRenderer::load(&theme.fonts);
         let rest = row_sheet(&theme);
         let mut hot = row_sheet(&theme);
-        hot.row.crumbs.hot = Some(breadcrumb::Part::Segment(1));
+        hot.row.crumbs.hot = Some(breadcrumb::Hit::Segment(1));
         let mut back = row_sheet(&theme);
         back.set_open(2);
         let mut typed = row_sheet(&theme);

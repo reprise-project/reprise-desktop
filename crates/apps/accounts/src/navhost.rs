@@ -5,6 +5,7 @@ use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::navrow::{self as nav, panel};
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::navrow;
+use reprisekit::controls::propsheet::RowMenu;
 use std::ffi::OsString;
 
 pub(crate) const ME: &str = "reprise-accounts.desktop";
@@ -118,9 +119,9 @@ impl AccountsApp {
             nav::Out::Go(t) => row_go(&t),
             nav::Out::Menu(m, under) => {
                 let rows = match m {
-                    nav::Menu::Chevron(i) => panel::chevron(ME, i),
-                    nav::Menu::Folded => self.users.nav.folded(lay, ctx),
-                    nav::Menu::Recent => Vec::new(),
+                    RowMenu::Chevron(i) => panel::chevron(ME, i),
+                    RowMenu::Folded => self.users.nav.folded(lay, ctx),
+                    RowMenu::Recent => Vec::new(),
                 };
                 let rows = (rows.into_iter())
                     .map(|(m, t)| (m, t.and_then(|t| panel::Target::parse(&t)?.argv(ME))))

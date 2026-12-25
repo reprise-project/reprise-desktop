@@ -8,6 +8,7 @@ use repriseapp::navrow::{self as nav, Nav, panel};
 use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
+use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::controls::shellview;
 
 pub const ME: &str = "reprise-network.desktop";
@@ -343,9 +344,9 @@ impl Folder {
             }
             nav::Out::Menu(m, under) => {
                 let rows = match m {
-                    nav::Menu::Chevron(i) => panel::chevron(ME, i),
-                    nav::Menu::Folded => self.shell.nav.folded(l, ctx),
-                    nav::Menu::Recent => Vec::new(),
+                    RowMenu::Chevron(i) => panel::chevron(ME, i),
+                    RowMenu::Folded => self.shell.nav.folded(l, ctx),
+                    RowMenu::Recent => Vec::new(),
                 };
                 let rows = (rows.into_iter())
                     .map(|(m, t)| {

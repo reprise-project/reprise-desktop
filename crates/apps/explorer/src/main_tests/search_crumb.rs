@@ -162,7 +162,7 @@ fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
         ex.sync_search_crumb();
         let look = if dark { "dark" } else { "light" };
         let n = ex.navrow.crumbs.crumbs.len();
-        for (state, hot) in [("rest", None), ("hot", Some(breadcrumb::Part::Segment(n - 1)))] {
+        for (state, hot) in [("rest", None), ("hot", Some(breadcrumb::Hit::Segment(n - 1)))] {
             ex.navrow.crumbs.hot = hot;
             let r = shell(&ex, &ctx).address;
             for s in [1, 2] {

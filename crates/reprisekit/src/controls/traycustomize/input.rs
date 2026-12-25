@@ -199,11 +199,7 @@ impl TrayCustomize {
                 self.scroll_page_to(to);
                 Event::Redraw
             }
-            Hit::AllIcons => self.arm(Focus::AllIcons),
-            Hit::System => self.arm(Focus::System),
-            Hit::Restore => self.arm(Focus::Restore),
-            Hit::Ok => self.arm(Focus::Ok),
-            Hit::Cancel => self.arm(Focus::Cancel),
+            Hit::Button(f) => self.arm(f),
             _ => Event::None,
         }
     }
@@ -264,11 +260,7 @@ impl TrayCustomize {
 
     fn button(hit: Option<Hit>) -> Option<Focus> {
         match hit {
-            Some(Hit::AllIcons) => Some(Focus::AllIcons),
-            Some(Hit::System) => Some(Focus::System),
-            Some(Hit::Restore) => Some(Focus::Restore),
-            Some(Hit::Ok) => Some(Focus::Ok),
-            Some(Hit::Cancel) => Some(Focus::Cancel),
+            Some(Hit::Button(f)) => Some(f),
             _ => None,
         }
     }

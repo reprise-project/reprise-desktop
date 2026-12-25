@@ -898,7 +898,7 @@ impl Explorer {
             return false;
         }
         self.crumb_drop = i;
-        self.navrow.crumbs.hot = i.map(breadcrumb::Part::Segment);
+        self.navrow.crumbs.hot = i.map(breadcrumb::Hit::Segment);
         true
     }
 

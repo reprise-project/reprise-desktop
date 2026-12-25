@@ -17,7 +17,7 @@ use crate::theme::Theme;
 use super::layout::{ColumnLayout, Layout, StripLayout};
 use super::{
     Column, Dir, Focus, METER_FRAME, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, STEPS, Transport,
-    VolumePopup, combo_focus, input, output, settings,
+    VolumePopup, input, output, settings,
 };
 
 /// The border draws over `under`; an open device list draws last, over the columns.
@@ -132,7 +132,7 @@ fn draw_combo(
         p,
         combo,
         cl,
-        vp.focus == combo_focus(pick),
+        vp.focus == Focus::Combo(pick),
         vp.cues,
         Caret::default(),
         ComboLit { frame: lit, drop: lit },

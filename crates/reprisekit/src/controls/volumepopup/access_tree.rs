@@ -7,9 +7,7 @@ use accesskit::{NodeId, Role};
 
 use super::draw::level_text;
 use super::layout::Layout;
-use super::{
-    Dir, Focus, Pick, Transport, VolumePopup, combo_focus, mute, now_playing, settings, volume,
-};
+use super::{Dir, Focus, Pick, Transport, VolumePopup, mute, now_playing, settings, volume};
 
 impl VolumePopup {
     /// Returns the focused node.
@@ -31,7 +29,7 @@ impl VolumePopup {
             (Dir::Input, &tr!("volumepopup-access_tree-input")),
         ] {
             let f = combo::access(self.combo(dir), lay.combo(dir), text, px, tree, win, name, name);
-            if self.focus == combo_focus(Pick::Device(dir)) {
+            if self.focus == Focus::Combo(Pick::Device(dir)) {
                 focus = f;
             }
         }
@@ -70,7 +68,7 @@ impl VolumePopup {
             );
             if let (Some(c), Some(ol)) = (&col.output, &cl.output) {
                 let f = combo::access(c, ol, text, px, tree, g, "output", &tr!("mixer-output"));
-                if self.focus == Focus::Device(i) {
+                if self.focus == Focus::Combo(Pick::App(i)) {
                     focus = f;
                 }
             }

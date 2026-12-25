@@ -136,7 +136,7 @@ fn a_segment_click_goes_to_its_target() {
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Segment(1));
     assert_eq!(b.press(h, x, false, &l, &stub(), PX, 1), Event::Redraw);
-    assert_eq!(lit(&b, Part::Segment(1)), Some(State::Pressed));
+    assert_eq!(lit(&b, Hit::Segment(1)), Some(State::Pressed));
     assert_eq!(b.release(h), Event::Go("/home/u/Music".to_string()));
     b.press(h, x, false, &l, &stub(), PX, 1);
     assert_eq!(b.release(Hit::Empty), Event::Redraw, "released off the segment");
@@ -150,24 +150,24 @@ fn a_chevron_press_opens_its_menu_and_draws_it_held_until_closed() {
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Chevron(0));
     assert_eq!(b.press(h, x, false, &l, &stub(), PX, 1), Event::OpenChevron(0));
-    assert_eq!(lit(&b, Part::Chevron(0)), Some(State::Pressed));
-    assert_eq!(lit(&b, Part::Segment(0)), Some(State::Pressed));
+    assert_eq!(lit(&b, Hit::Chevron(0)), Some(State::Pressed));
+    assert_eq!(lit(&b, Hit::Segment(0)), Some(State::Pressed));
     b.menu_closed();
-    assert_eq!(lit(&b, Part::Chevron(0)), None);
+    assert_eq!(lit(&b, Hit::Chevron(0)), None);
 }
 
 #[test]
 fn a_lit_chevron_greys_its_segment_and_a_lit_segment_lights_its_chevron() {
     let mut b = home_music();
     b.hover(Hit::Chevron(1));
-    assert_eq!(lit(&b, Part::Chevron(1)), Some(State::Hot));
-    assert_eq!(lit(&b, Part::Segment(1)), Some(State::Checked));
+    assert_eq!(lit(&b, Hit::Chevron(1)), Some(State::Hot));
+    assert_eq!(lit(&b, Hit::Segment(1)), Some(State::Checked));
     b.hover(Hit::Segment(1));
-    assert_eq!(lit(&b, Part::Segment(1)), Some(State::Hot));
-    assert_eq!(lit(&b, Part::Chevron(1)), Some(State::Hot));
-    assert_eq!(lit(&b, Part::Segment(0)), None);
+    assert_eq!(lit(&b, Hit::Segment(1)), Some(State::Hot));
+    assert_eq!(lit(&b, Hit::Chevron(1)), Some(State::Hot));
+    assert_eq!(lit(&b, Hit::Segment(0)), None);
     assert!(b.leave());
-    assert_eq!(lit(&b, Part::Segment(1)), None);
+    assert_eq!(lit(&b, Hit::Segment(1)), None);
 }
 
 #[test]
@@ -179,14 +179,14 @@ fn a_crumb_without_a_target_is_inert_but_keeps_its_chevron() {
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Empty);
     b.hover(h);
-    assert_eq!(lit(&b, Part::Segment(0)), None);
+    assert_eq!(lit(&b, Hit::Segment(0)), None);
     let (x, y) = mid(l.segments[0].chevron);
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Chevron(0));
     b.hover(h);
-    assert_eq!(lit(&b, Part::Segment(0)), None, "no grey partner");
+    assert_eq!(lit(&b, Hit::Segment(0)), None, "no grey partner");
     assert_eq!(b.press(h, x, false, &l, &stub(), PX, 1), Event::OpenChevron(0));
-    assert_eq!(lit(&b, Part::Segment(0)), None, "not held with its menu");
+    assert_eq!(lit(&b, Hit::Segment(0)), None, "not held with its menu");
     let mut tree = Tree::window("Settings", (420, 30));
     access(&b, &l, &stub(), PX, &mut tree, access::ROOT);
     assert!(tree.find(Role::Button, "Control Panel").is_none());
@@ -332,14 +332,14 @@ fn states() -> Vec<(&'static str, Breadcrumb)> {
                 b.hover(Hit::Segment(1));
             }),
         ),
-        ("segment pressed", with(&|b| b.pressed = Some(Part::Segment(1)))),
+        ("segment pressed", with(&|b| b.pressed = Some(Hit::Segment(1)))),
         (
             "chevron hot",
             with(&|b| {
                 b.hover(Hit::Chevron(1));
             }),
         ),
-        ("chevron open", with(&|b| b.open_menu = Some(Part::Chevron(1)))),
+        ("chevron open", with(&|b| b.open_menu = Some(Hit::Chevron(1)))),
         (
             "refresh hot",
             with(&|b| {
@@ -449,7 +449,7 @@ fn a_lit_crumb_leaves_the_high_contrast_fields_lit_edge_whole() {
                 if hovered {
                     open.hover(Hit::Chevron(1));
                 }
-                open.open_menu = Some(Part::Chevron(1));
+                open.open_menu = Some(Hit::Chevron(1));
                 for s in [1, 2] {
                     let canvas = drawn(&theme, &open, FIELD, s);
                     let x = (seg.x + seg.width / 2) * s;

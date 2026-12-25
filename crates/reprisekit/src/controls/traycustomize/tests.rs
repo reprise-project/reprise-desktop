@@ -279,8 +279,8 @@ fn classic_picks_mute_on_its_own_row_and_ok_carries_it() {
     assert_eq!(t.entries[3].behaviour, Behaviour::Mute);
     t.select(3);
     assert_eq!(t.combo.selected, 3, "the combo shows Hide, no notification");
-    t.click(Some(Hit::Ok));
-    let Event::Accept(ch) = t.release(Some(Hit::Ok)) else {
+    t.click(Some(Hit::Button(Focus::Ok)));
+    let Event::Accept(ch) = t.release(Some(Hit::Button(Focus::Ok))) else {
         panic!("OK accepts");
     };
     assert_eq!(ch.behaviours[3], ("sticky".into(), Behaviour::Mute));
@@ -492,8 +492,8 @@ fn picking_a_behaviour_changes_only_the_selected_item() {
     t.click(hit);
     assert_eq!(t.entries[0].behaviour, Behaviour::Show);
     assert_eq!(t.entries[1].behaviour, Behaviour::Auto);
-    assert_eq!(t.click(Some(Hit::Ok)), Event::Redraw);
-    let Event::Accept(ch) = t.release(Some(Hit::Ok)) else {
+    assert_eq!(t.click(Some(Hit::Button(Focus::Ok))), Event::Redraw);
+    let Event::Accept(ch) = t.release(Some(Hit::Button(Focus::Ok))) else {
         panic!("OK accepts");
     };
     assert_eq!(ch.behaviours[0], ("nm-applet".into(), Behaviour::Show));
@@ -547,8 +547,8 @@ fn glass_ticks_its_box_and_greys_the_list() {
     let cm = theme.look.controls_at_100();
     let l = t.layout(&text, theme.fonts.size_px, (0, 0));
     assert_eq!(l.check, Some(Rect::new(92, 534, cm.check, cm.check)));
-    t.click(Some(Hit::AllIcons));
-    t.release(Some(Hit::AllIcons));
+    t.click(Some(Hit::Button(Focus::AllIcons)));
+    t.release(Some(Hit::Button(Focus::AllIcons)));
     assert_eq!(t.all_icons, Some(true));
     assert!(!t.list_enabled());
     assert_eq!(t.click(Some(Hit::Row(0))), Event::None, "greyed");
@@ -766,7 +766,7 @@ fn the_glass_box_greys_the_combos_and_the_link_but_not_the_rows() {
     assert_eq!(c.get(133, 137), 0xFFFF_0000);
     assert_eq!(c.get(93, 85), white);
     assert_eq!(t.click(Some(Hit::Row(1))), Event::None, "the combos are greyed");
-    assert_eq!(t.click(Some(Hit::Restore)), Event::None, "so is the link");
+    assert_eq!(t.click(Some(Hit::Button(Focus::Restore))), Event::None, "so is the link");
 }
 
 #[test]
@@ -778,7 +778,7 @@ fn the_glass_pointer_lights_a_combo_and_the_link() {
     assert_eq!(c.get(750, 236), 0xFF3B_77AD);
     assert_eq!(c.get(750, 238), 0xFFE9_F5FD);
     assert_eq!(c.get(750, 188), 0xFF6D_6D6D);
-    t.motion(Some(Hit::Restore));
+    t.motion(Some(Hit::Button(Focus::Restore)));
     let (c, l, theme) = page_pixels(&t);
     let inks = theme.look.style().and_then(|st| st.page).unwrap();
     assert_eq!(c.get(750, 236), 0xFF6D_6D6D, "back at rest");
@@ -1216,9 +1216,9 @@ fn the_items_list_opens_the_system_icons_from_its_button_or_link() {
     let button = l.system.expect("Classic's System Icons... button");
     assert_eq!((button.x, button.y), (9, 307));
     assert!(button.right() < l.restore.x);
-    assert_eq!(t.hit(&l, button.x + 2, button.y + 2), Some(Hit::System));
-    assert_eq!(t.click(Some(Hit::System)), Event::Redraw);
-    assert_eq!(t.release(Some(Hit::System)), Event::System);
+    assert_eq!(t.hit(&l, button.x + 2, button.y + 2), Some(Hit::Button(Focus::System)));
+    assert_eq!(t.click(Some(Hit::Button(Focus::System))), Event::Redraw);
+    assert_eq!(t.release(Some(Hit::Button(Focus::System))), Event::System);
     assert_eq!(t.key(form::Key::Access('s')), Event::System);
     t.focus = Focus::Combo;
     t.select(0);
@@ -1234,7 +1234,7 @@ fn the_items_list_opens_the_system_icons_from_its_button_or_link() {
     let link = l.system.expect("Glass's link");
     assert_eq!((link.x, link.y), (92, 481));
     assert!(link.bottom() <= l.restore.y, "over Restore");
-    assert_eq!(t.hit(&l, link.x + 2, link.y + 5), Some(Hit::System));
+    assert_eq!(t.hit(&l, link.x + 2, link.y + 5), Some(Hit::Button(Focus::System)));
     let mut tree = crate::access::Tree::window("", t.client());
     t.access(&mut tree, &l, &text, 11);
     assert!(tree.find(Role::Link, "Turn system icons on or off").is_some());

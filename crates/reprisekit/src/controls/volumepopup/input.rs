@@ -6,7 +6,7 @@ use crate::pointer::Pointer;
 use crate::trackbar::{self, TrackBar};
 
 use super::layout::{Hit, Layout, bar_parts, hit};
-use super::{ColumnLayout, Dir, Event, Focus, Part, Pick, Transport, VolumePopup, combo_focus};
+use super::{ColumnLayout, Dir, Event, Focus, Part, Pick, Transport, VolumePopup};
 
 impl StripEvent for Event {
     const NONE: Event = Event::None;
@@ -129,7 +129,10 @@ impl Strip for VolumePopup {
 
     fn focus_order(&self) -> Vec<Focus> {
         let mut v = Vec::new();
-        for (f, c) in [(Focus::Output, &self.output), (Focus::Input, &self.input)] {
+        for (f, c) in [
+            (Focus::Combo(Pick::Device(Dir::Output)), &self.output),
+            (Focus::Combo(Pick::Device(Dir::Input)), &self.input),
+        ] {
             if c.enabled {
                 v.push(f);
             }
@@ -139,7 +142,7 @@ impl Strip for VolumePopup {
                 v.extend([Focus::Thumb(i), Focus::Mute(i)]);
             }
             if c.output.as_ref().is_some_and(|o| o.enabled) {
-                v.push(Focus::Device(i));
+                v.push(Focus::Combo(Pick::App(i)));
             }
         }
         v.extend(Transport::ALL.into_iter().filter(|&t| self.can(t)).map(Focus::Media));
@@ -149,8 +152,8 @@ impl Strip for VolumePopup {
 
     fn focus_column(f: Focus) -> Option<usize> {
         match f {
-            Focus::Thumb(i) | Focus::Mute(i) | Focus::Device(i) => Some(i),
-            Focus::Output | Focus::Input | Focus::Media(_) | Focus::Settings => None,
+            Focus::Thumb(i) | Focus::Mute(i) | Focus::Combo(Pick::App(i)) => Some(i),
+            Focus::Combo(Pick::Device(_)) | Focus::Media(_) | Focus::Settings => None,
         }
     }
 
@@ -196,7 +199,7 @@ impl VolumePopup {
             Hit::Mute(i) => Focus::Mute(i),
             Hit::Media(t) => Focus::Media(t),
             Hit::Settings => Focus::Settings,
-            Hit::Combo(p, combo::Hit::Field | combo::Hit::Drop) => combo_focus(p),
+            Hit::Combo(p, combo::Hit::Field | combo::Hit::Drop) => Focus::Combo(p),
             _ => return Event::None,
         };
         self.focus_to(f)
@@ -241,7 +244,7 @@ impl VolumePopup {
             Hit::Combo(p, combo::Hit::Field | combo::Hit::Drop)
                 if self.pick(p).is_some_and(|c| c.enabled) =>
             {
-                self.focus = combo_focus(p);
+                self.focus = Focus::Combo(p);
                 if let Some(c) = self.pick_mut(p) {
                     c.toggle();
                 }
@@ -330,9 +333,7 @@ impl VolumePopup {
             (K::Space, Focus::Mute(i)) => vp.flip(i),
             (K::Space | K::Enter, Focus::Media(t)) if vp.can(t) => Event::Media(t),
             (K::Space | K::Enter, Focus::Settings) => Event::Settings,
-            (k, Focus::Output) => vp.on_combo(Pick::Device(Dir::Output), |c| c.key(k)),
-            (k, Focus::Input) => vp.on_combo(Pick::Device(Dir::Input), |c| c.key(k)),
-            (k, Focus::Device(i)) => vp.on_combo(Pick::App(i), |c| c.key(k)),
+            (k, Focus::Combo(p)) => vp.on_combo(p, |c| c.key(k)),
             (k, Focus::Thumb(i)) => match k {
                 K::Up | K::Right => vp.slide(i, |t| t.step(1)),
                 K::Down | K::Left => vp.slide(i, |t| t.step(-1)),

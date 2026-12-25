@@ -734,7 +734,7 @@ fn the_wheel_does_nothing_to_a_greyed_master() {
 fn tab_walks_the_combos_then_each_column() {
     let mut vp = VolumePopup::new(&mix(&[app("mpv", 8)]));
     let l = lay(&vp);
-    vp.focus = Focus::Output;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
     let order: Vec<Focus> = (0..7)
         .map(|_| {
             vp.key(&l, form::Key::Tab { back: false });
@@ -744,17 +744,17 @@ fn tab_walks_the_combos_then_each_column() {
     assert_eq!(
         order,
         [
-            Focus::Input,
+            Focus::Combo(Pick::Device(Dir::Input)),
             Focus::Thumb(0),
             Focus::Mute(0),
             Focus::Thumb(1),
             Focus::Mute(1),
-            Focus::Device(1),
+            Focus::Combo(Pick::App(1)),
             Focus::Settings
         ]
     );
     vp.key(&l, form::Key::Tab { back: true });
-    assert_eq!(vp.focus, Focus::Device(1), "Shift+Tab walks back");
+    assert_eq!(vp.focus, Focus::Combo(Pick::App(1)), "Shift+Tab walks back");
 }
 
 #[test]
@@ -764,7 +764,7 @@ fn tab_passes_over_what_is_greyed() {
     m.inputs.clear();
     let mut vp = VolumePopup::new(&m);
     let l = lay(&vp);
-    vp.focus = Focus::Output;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
     vp.key(&l, form::Key::Tab { back: false });
     assert_eq!(vp.focus, Focus::Thumb(1));
 }
@@ -780,7 +780,7 @@ fn keys_act_on_the_focused_program() {
     vp.key(&l, form::Key::Tab { back: false });
     assert_eq!(vp.key(&l, form::Key::Space), Event::Mute(mpv(), true));
     assert_eq!(vp.columns[0].volume.pos, 10, "master unchanged");
-    vp.focus = Focus::Output;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
     assert_eq!(vp.key(&l, form::Key::Up), Event::None);
 }
 
@@ -914,7 +914,7 @@ fn opening_one_list_closes_the_other() {
     let l = lay(&vp);
     assert_eq!(vp.press(&l, x, y), Event::Redraw);
     assert!(vp.output.open.is_some());
-    assert_eq!(vp.focus, Focus::Output);
+    assert_eq!(vp.focus, Focus::Combo(Pick::Device(Dir::Output)));
 }
 
 #[test]
@@ -951,7 +951,7 @@ fn the_list_arrows_and_track_scroll_it_and_its_thumb_stays() {
 fn down_on_a_closed_output_picks_the_next_device() {
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);
-    vp.focus = Focus::Output;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
     assert_eq!(vp.key(&l, form::Key::Down), Event::Default(Dir::Output, 1));
     assert_eq!(vp.key(&l, form::Key::Down), Event::None, "already last");
     assert_eq!(vp.key(&l, form::Key::Home), Event::Default(Dir::Output, 0));
@@ -961,7 +961,7 @@ fn down_on_a_closed_output_picks_the_next_device() {
 fn keys_on_an_open_list_move_the_highlight_and_enter_takes_it() {
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);
-    vp.focus = Focus::Output;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
     assert_eq!(vp.key(&l, form::Key::Drop), Event::Redraw);
     assert_eq!(vp.output.open, Some(0));
     assert_eq!(vp.key(&l, form::Key::Down), Event::Redraw);
@@ -1029,7 +1029,7 @@ fn no_devices_greys_the_row() {
     let (x, y) = mid(l.input.drop);
     assert_eq!(vp.press(&l, x, y), Event::None);
     assert!(vp.input.open.is_none());
-    vp.focus = Focus::Input;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Input));
     assert_eq!(vp.key(&l, form::Key::Drop), Event::Redraw, "the first key");
     assert_eq!(vp.key(&l, form::Key::Drop), Event::None);
     assert!(vp.input.open.is_none());
@@ -1446,7 +1446,7 @@ fn an_open_device_list_has_its_rows_and_the_focus_on_the_highlighted_one() {
     assert!(got.contains(&("Headphones".into(), Some(false))));
     assert!(got.contains(&("Microphone".into(), Some(true))));
     assert_eq!(tree.get(output).and_then(|n| n.is_expanded()), Some(false));
-    vp.focus = Focus::Output;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
     vp.key(&l, form::Key::Drop);
     vp.key(&l, form::Key::Down);
     let (tree, focus) = accessed(&vp, &l);
@@ -1475,7 +1475,7 @@ fn access_lists_the_choosers_and_each_column() {
         assert!(roles.contains(&Some(Role::Slider)), "{name}: a slider");
         assert!(roles.contains(&Some(Role::Button)), "{name}: Mute");
     }
-    vp.focus = Focus::Input;
+    vp.focus = Focus::Combo(Pick::Device(Dir::Input));
     let (tree, focus) = accessed(&vp, &l);
     assert_eq!(Some(focus), tree.find(Role::ComboBox, "Input"));
     vp.focus = Focus::Mute(2);
@@ -1683,8 +1683,8 @@ fn tab_reaches_the_live_transport_buttons_and_enter_clicks() {
             Focus::Media(Transport::Previous),
             Focus::Media(Transport::PlayPause),
             Focus::Settings,
-            Focus::Output,
-            Focus::Input,
+            Focus::Combo(Pick::Device(Dir::Output)),
+            Focus::Combo(Pick::Device(Dir::Input)),
         ],
         "Next is greyed and no stop"
     );
@@ -2130,7 +2130,7 @@ fn a_program_output_list_opens_above_its_combo_inside_the_screen() {
     let (x, y) = mid(col(&l, 2).output.as_ref().unwrap().drop);
     assert_eq!(vp.press(&l, x, y), Event::Redraw);
     vp.release();
-    assert_eq!(vp.focus, Focus::Device(2));
+    assert_eq!(vp.focus, Focus::Combo(Pick::App(2)));
     let l = lay(&vp);
     let ol = col(&l, 2).output.as_ref().unwrap();
     assert_eq!(ol.list.bottom(), ol.field.y);
@@ -2146,7 +2146,7 @@ fn a_program_output_list_scrolled_out_of_view_closes() {
     let apps: Vec<_> = (0..8).map(|i| app(&format!("p{i}"), 10)).collect();
     let mut vp = VolumePopup::new(&mix(&apps));
     let l = lay(&vp);
-    vp.focus = Focus::Device(2);
+    vp.focus = Focus::Combo(Pick::App(2));
     vp.key(&l, form::Key::Drop);
     assert_eq!(vp.open_list(), Some(Pick::App(2)));
     let l = lay(&vp);
@@ -2171,7 +2171,7 @@ fn keys_on_a_program_output_pick_at_once_and_default_follows_the_default() {
     a.output = Some(0);
     let mut vp = VolumePopup::new(&mix(&[a]));
     let l = lay(&vp);
-    vp.focus = Focus::Device(1);
+    vp.focus = Focus::Combo(Pick::App(1));
     assert_eq!(vp.key(&l, form::Key::Down), Event::AppOutput("mpv".into(), Some(1)));
     assert_eq!(vp.key(&l, form::Key::Home), Event::AppOutput("mpv".into(), None));
     vp.key(&l, form::Key::Drop);
@@ -2184,11 +2184,11 @@ fn keys_on_a_program_output_pick_at_once_and_default_follows_the_default() {
 fn sync_keeps_a_program_output_list_open_until_its_rows_change() {
     let mut vp = VolumePopup::new(&mix(&[app("firefox", 16), app("mpv", 8)]));
     let l = lay(&vp);
-    vp.focus = Focus::Device(2);
+    vp.focus = Focus::Combo(Pick::App(2));
     vp.key(&l, form::Key::Drop);
     // firefox leaves: mpv moves to column 1 with its list still open.
     vp.sync(&l, &mix(&[app("mpv", 8)]));
-    assert_eq!(vp.focus, Focus::Device(1));
+    assert_eq!(vp.focus, Focus::Combo(Pick::App(1)));
     assert_eq!(vp.open_list(), Some(Pick::App(1)));
     let mut more = mix(&[app("mpv", 8)]);
     more.outputs.push("HDMI".into());
@@ -2202,7 +2202,7 @@ fn sync_keeps_a_program_output_list_open_until_its_rows_change() {
 fn access_names_a_programs_output_combo() {
     let mut vp = VolumePopup::new(&mix(&[app("mpv", 8)]));
     let l = lay(&vp);
-    vp.focus = Focus::Device(1);
+    vp.focus = Focus::Combo(Pick::App(1));
     let (tree, focus) = accessed(&vp, &l);
     let g = tree.find(Role::Group, "mpv").expect("mpv's group");
     let combo = Tree::id_of(g, "output");
