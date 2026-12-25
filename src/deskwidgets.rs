@@ -85,10 +85,10 @@ fn clock_now(store: &Store) -> Clock {
     let tm = local_now();
     let field = |v: i32| v.max(0) as u32;
     let time = (field(tm.tm_hour), field(tm.tm_min), field(tm.tm_sec));
-    let (text, date) = match store.face {
+    let (text, date) = match store.clock.face {
         Face::Analog => (String::new(), String::new()),
         Face::Digital => {
-            let fmt = match (reprisefs::locale::is_12h(), store.seconds) {
+            let fmt = match (reprisefs::locale::is_12h(), store.clock.seconds) {
                 (true, true) => c"%l:%M:%S %p",
                 (true, false) => c"%l:%M %p",
                 (false, true) => c"%H:%M:%S",
@@ -98,7 +98,7 @@ fn clock_now(store: &Store) -> Clock {
             (text, crate::taskbar::date_text())
         }
     };
-    Clock::new(store.face, store.seconds, time, &text, &date)
+    Clock::new(store.clock.face, store.clock.seconds, time, &text, &date)
 }
 
 fn calendar_now() -> Calendar {
@@ -116,26 +116,26 @@ pub fn widget_menu(kind: Kind, store: &Store) -> (Vec<MenuItem>, Vec<Option<Desk
     let mut rows: Vec<(MenuItem, Option<Dc>)> = match kind {
         Kind::Clock => vec![
             (
-                radio(&tr!("desk-widget-analog"), store.face == Face::Analog),
+                radio(&tr!("desk-widget-analog"), store.clock.face == Face::Analog),
                 Some(Dc::ClockFace(Face::Analog)),
             ),
             (
-                radio(&tr!("desk-widget-digital"), store.face == Face::Digital),
+                radio(&tr!("desk-widget-digital"), store.clock.face == Face::Digital),
                 Some(Dc::ClockFace(Face::Digital)),
             ),
             (MenuItem::Separator, None),
             (
-                entry(&tr!("desk-widget-show-seconds")).checked(store.seconds),
+                entry(&tr!("desk-widget-show-seconds")).checked(store.clock.seconds),
                 Some(Dc::ClockSeconds),
             ),
         ],
         Kind::Meter => vec![
             (
-                radio(&tr!("desk-widget-bars"), store.meter == MeterStyle::Bars),
+                radio(&tr!("desk-widget-bars"), store.meter.style == MeterStyle::Bars),
                 Some(Dc::MeterLook(MeterStyle::Bars)),
             ),
             (
-                radio(&tr!("desk-widget-graph"), store.meter == MeterStyle::Graph),
+                radio(&tr!("desk-widget-graph"), store.meter.style == MeterStyle::Graph),
                 Some(Dc::MeterLook(MeterStyle::Graph)),
             ),
         ],
@@ -194,7 +194,7 @@ pub fn arrange(
 
 impl DeskWidgets {
     pub fn new(store: Store) -> DeskWidgets {
-        DeskWidgets { meter: Meter::new(store.meter), store, ..DeskWidgets::default() }
+        DeskWidgets { meter: Meter::new(store.meter.style), store, ..DeskWidgets::default() }
     }
 
     pub fn redraw_all(&mut self) {
@@ -228,7 +228,7 @@ impl State {
 
     /// The widgets as `store` keeps them, from the next layout on.
     pub fn take_widgets(&mut self, store: Store) {
-        self.widgets.meter = Meter::new(store.meter);
+        self.widgets.meter = Meter::new(store.meter.style);
         self.widgets.store = store;
     }
 
@@ -250,7 +250,7 @@ impl State {
             Kind::Calendar => Content::Calendar(calendar_now()),
             Kind::Meter => {
                 let mut m = self.widgets.meter.clone();
-                m.style = self.widgets.store.meter;
+                m.style = self.widgets.store.meter.style;
                 Content::Meter(m)
             }
         }
@@ -289,7 +289,7 @@ impl State {
                 continue;
             }
             let home = |k: Kind| {
-                let saved = self.widgets.store.homes.get(&k);
+                let saved = self.widgets.store.of(k).monitor.as_deref();
                 saved.and_then(|h| named(&ids, h)).unwrap_or(&primary) == out
             };
             let here: Vec<Placing> = (wanted.iter().copied())
@@ -297,14 +297,13 @@ impl State {
                 .map(|kind| Placing {
                     kind,
                     size: deskwidget::size(&self.widget_content(kind), &cm),
-                    saved: (self.widgets.store.cells.get(&kind))
-                        .and_then(|c| saved_on(c, &ids, out, id).copied()),
+                    saved: saved_on(&self.widgets.store.of(kind).cells, &ids, out, id).copied(),
                 })
                 .collect();
             let icons = self.icon_cells(area);
             for (p, (spot, new)) in here.iter().zip(arrange(grid, area, &here, &icons)) {
                 if new && !crate::virtualout::is_remote(out) {
-                    let cells = self.widgets.store.cells.entry(p.kind).or_default();
+                    let cells = &mut self.widgets.store.of_mut(p.kind).cells;
                     cells.insert(id.clone(), desktop::to_saved(grid, spot.cell));
                     saved_any = true;
                 }
@@ -471,7 +470,7 @@ impl State {
         let each_second = showing
             && self.widgets.shown.iter().any(|s| match s.kind {
                 Kind::Meter => true,
-                Kind::Clock => self.widgets.store.seconds,
+                Kind::Clock => self.widgets.store.clock.seconds,
                 Kind::Calendar => false,
             });
         let want = (!self.widgets.shown.is_empty()).then_some(each_second);
@@ -525,7 +524,7 @@ impl State {
                 ids.into_iter().find(|(o, _)| *o == out).map(|(_, id)| id)
             });
             if let Some(id) = under {
-                self.widgets.store.homes.insert(kind, id);
+                self.widgets.store.of_mut(kind).monitor = Some(id);
                 self.save_widgets();
             }
         }
@@ -542,9 +541,9 @@ impl State {
     pub fn widget_option(&mut self, cmd: &DesktopCommand) {
         let store = &mut self.widgets.store;
         match *cmd {
-            DesktopCommand::ClockFace(f) => store.face = f,
-            DesktopCommand::ClockSeconds => store.seconds = !store.seconds,
-            DesktopCommand::MeterLook(m) => store.meter = m,
+            DesktopCommand::ClockFace(f) => store.clock.face = f,
+            DesktopCommand::ClockSeconds => store.clock.seconds = !store.clock.seconds,
+            DesktopCommand::MeterLook(m) => store.meter.style = m,
             _ => return,
         }
         self.save_widgets();
@@ -624,9 +623,9 @@ impl State {
         let Some(id) = self.monitor_ids().into_iter().find(|(o, _)| *o == out).map(|p| p.1) else {
             return;
         };
-        let store = &mut self.widgets.store;
-        store.homes.insert(held.kind, id.clone());
-        store.cells.entry(held.kind).or_default().insert(id, desktop::to_saved(grid, cell));
+        let saved = self.widgets.store.of_mut(held.kind);
+        saved.monitor = Some(id.clone());
+        saved.cells.insert(id, desktop::to_saved(grid, cell));
         self.save_widgets();
         // Back where it stood, so `stand_widget` sees the move and redraws both places.
         if let Some(s) = self.widgets.shown.iter_mut().find(|s| s.kind == held.kind) {
