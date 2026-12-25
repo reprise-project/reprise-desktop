@@ -77,15 +77,6 @@ pub struct Layout {
     pub rows: Vec<Row>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hit {
-    Icon,
-    Title,
-    Row(usize),
-    Pane,
-    Nothing,
-}
-
 pub fn layout(
     dp: &DetailsPane,
     text: &TextRenderer,
@@ -142,21 +133,6 @@ pub fn layout(
         col_x = value_x + value_w + u.len(COLUMN_GAP);
     }
     Layout { frame: r, icon, title, subtitle, rows }
-}
-
-pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
-    let on = |r: &Rect| r.contains(x, y);
-    if !on(&lay.frame) {
-        Hit::Nothing
-    } else if on(&lay.icon) {
-        Hit::Icon
-    } else if on(&lay.title) || lay.subtitle.as_ref().is_some_and(on) {
-        Hit::Title
-    } else if let Some(i) = (lay.rows.iter()).position(|r| on(&r.name) || on(&r.value)) {
-        Hit::Row(i)
-    } else {
-        Hit::Pane
-    }
 }
 
 /// The subtitle and names take the look's label ink (grey text without one), the values its value

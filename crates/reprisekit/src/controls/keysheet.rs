@@ -216,14 +216,6 @@ fn body(
     }
 }
 
-/// The group and row under (`x`, `y`), sheet coordinates.
-pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<(usize, usize)> {
-    lay.rows.iter().enumerate().find_map(|(g, rows)| {
-        let i = rows.iter().position(|(k, w)| k.union(w).contains(x, y))?;
-        Some((g, i))
-    })
-}
-
 /// A group per heading with a "keys: what" label per row. `at` is the sheet's rect.
 pub fn access(k: &KeySheet, lay: &Layout, at: Rect, tree: &mut Tree, parent: NodeId) -> NodeId {
     let shift = |r: Rect| Rect::new(at.x + r.x, at.y + r.y, r.width, r.height);
@@ -346,16 +338,6 @@ mod tests {
         let lay = layout(&sample(), &big, &fonts(), (4000, 4000));
         assert_eq!(lay.headings[0].y, 2 * small.headings[0].y);
         assert_eq!(lay.rows[0][0].0.height, 2 * LINE_H);
-    }
-
-    #[test]
-    fn a_row_hits_as_its_group_and_index() {
-        let lay = layout(&sample(), &Theme::default(), &fonts(), (1920, 1080));
-        let (k, w) = lay.rows[1][2];
-        assert_eq!(hit(&lay, k.x + 1, k.y + 1), Some((1, 2)));
-        assert_eq!(hit(&lay, w.right() - 1, w.y + 1), Some((1, 2)));
-        let h = lay.headings[1];
-        assert_eq!(hit(&lay, h.x + 1, h.y + 1), None, "a heading");
     }
 
     #[test]

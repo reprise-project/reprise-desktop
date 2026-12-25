@@ -113,14 +113,6 @@ fn placing_keeps_off_other_widgets_and_off_icons_where_it_can() {
     assert_eq!(place(dims, (2, 2), (9, 9), &full, &none), (4, 2), "no room: kept in the grid");
 }
 
-#[test]
-fn a_press_on_the_panel_hits_and_one_beside_it_does_not() {
-    assert!(hit((100, 50), 0, 0));
-    assert!(hit((100, 50), 99, 49));
-    assert!(!hit((100, 50), 100, 10));
-    assert!(!hit((100, 50), -1, 10));
-}
-
 fn sample(kind: Kind, alt: bool) -> Content {
     match kind {
         Kind::Clock if alt => Content::Clock(Clock::new(

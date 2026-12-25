@@ -94,10 +94,6 @@ pub fn layout(r: Rect) -> Layout {
     Layout { bounds: r }
 }
 
-pub fn hit(lay: &Layout, x: i32, y: i32) -> bool {
-    lay.bounds.contains(x, y)
-}
-
 pub fn draw(c: &mut Canvas, p: &Paint, m: &PeakMeter, lay: &Layout) {
     draw_peak_meter(c, p, lay.bounds, m);
 }
@@ -287,7 +283,5 @@ mod tests {
         let off = PeakMeter { enabled: false, ..m };
         let id = access(&off, &lay, &mut tree, access::ROOT);
         assert!(tree.get(id).unwrap().is_disabled(), "greyed");
-        assert!(!hit(&lay, WIDTH, 0), "right of the meter");
-        assert!(hit(&lay, 0, H - 1));
     }
 }

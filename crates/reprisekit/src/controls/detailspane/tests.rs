@@ -79,17 +79,6 @@ fn nothing_but_a_title_lays_no_subtitle_or_facts() {
 }
 
 #[test]
-fn hit_finds_the_icon_the_title_and_each_fact() {
-    let lay = layout(&pane(file()), &text(), 12, PANE, &glass_cm());
-    let at = |r: Rect| hit(&lay, r.x + 1, r.y + 1);
-    assert_eq!(at(lay.icon), Hit::Icon);
-    assert_eq!(at(lay.title), Hit::Title);
-    assert_eq!(at(lay.rows[1].value), Hit::Row(1));
-    assert_eq!(hit(&lay, PANE.right() - 2, PANE.y + 2), Hit::Pane);
-    assert_eq!(hit(&lay, PANE.right() + 2, PANE.y + 2), Hit::Nothing);
-}
-
-#[test]
 fn access_names_the_pane_and_reads_each_fact() {
     let dp = pane(file());
     let lay = layout(&dp, &text(), 12, PANE, &glass_cm());

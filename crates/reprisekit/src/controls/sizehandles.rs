@@ -130,11 +130,7 @@ pub fn device_layout(sheet: Rect, k: i32) -> Layout {
     }
 }
 
-pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Handle> {
-    device_hit(lay, 1, x, y)
-}
-
-/// [`hit`] on a [`device_layout`] of `k` device px a handle px, at device px `(x, y)`.
+/// On a [`device_layout`] of `k` device px a handle px, at device px `(x, y)`; [`layout`] has 1.
 pub fn device_hit(lay: &Layout, k: i32, x: i32, y: i32) -> Option<Handle> {
     Handle::ALL.into_iter().find(|&h| lay.rect(h).inset(-SLOP * k).contains(x, y))
 }
@@ -225,13 +221,13 @@ mod tests {
     #[test]
     fn hit_takes_each_handle_and_a_pixel_around_it() {
         let lay = layout(SHEET);
-        assert_eq!(hit(&lay, 45, 13), Some(Handle::Right));
-        assert_eq!(hit(&lay, 43, 11), Some(Handle::Right), "one px of slop");
-        assert_eq!(hit(&lay, 23, 25), Some(Handle::Bottom));
-        assert_eq!(hit(&lay, 45, 25), Some(Handle::Corner));
-        assert_eq!(hit(&lay, 47, 27), Some(Handle::Corner));
-        assert_eq!(hit(&lay, 30, 14), None, "the sheet itself");
-        assert_eq!(hit(&lay, 45, 4), None, "the right edge away from its handle");
+        assert_eq!(device_hit(&lay, 1, 45, 13), Some(Handle::Right));
+        assert_eq!(device_hit(&lay, 1, 43, 11), Some(Handle::Right), "one px of slop");
+        assert_eq!(device_hit(&lay, 1, 23, 25), Some(Handle::Bottom));
+        assert_eq!(device_hit(&lay, 1, 45, 25), Some(Handle::Corner));
+        assert_eq!(device_hit(&lay, 1, 47, 27), Some(Handle::Corner));
+        assert_eq!(device_hit(&lay, 1, 30, 14), None, "the sheet itself");
+        assert_eq!(device_hit(&lay, 1, 45, 4), None, "the right edge away from its handle");
     }
 
     #[test]
