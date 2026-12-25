@@ -310,7 +310,7 @@ fn a_libei_sender_answers_and_types_text_only_with_the_right() {
             })
             .expect("the keyboard is resumed");
         let sender = h.state.inputproto.eis.get_mut(peer.id).unwrap();
-        sender.answer_prompts(allowed);
+        sender.answers_prompts = allowed;
         device.device().start_emulating(0, 0);
         let text = device.interface::<reis::ei::Text>().expect("text");
         for state in [reis::ei::keyboard::KeyState::Press, reis::ei::keyboard::KeyState::Released] {
@@ -346,7 +346,7 @@ fn a_libei_sender_the_portal_connects_starts_without_the_right() {
     h.roundtrip(&mut portal.c);
     let right = |h: &Harness| {
         (h.state.inputproto.eis.clients().iter())
-            .map(|c| (c.app().to_string(), c.answers_prompts()))
+            .map(|c| (c.app.clone(), c.answers_prompts))
             .collect::<Vec<_>>()
     };
     assert_eq!(right(&h), [(DESK.to_string(), false)]);

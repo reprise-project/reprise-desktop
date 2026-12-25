@@ -12,11 +12,7 @@ use crate::keyroute::{GlobalBind, GlobalHit};
 /// reprise-portal's `inputlink::MAX_SHORTCUTS` must not be higher.
 pub const MAX_PER_CLIENT: usize = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShortcutsId(u64);
-
 struct Shortcuts {
-    id: ShortcutsId,
     resource: RepriseShortcutsV1,
     app: String,
 }
@@ -24,21 +20,15 @@ struct Shortcuts {
 #[derive(Default)]
 pub struct ShortcutsState {
     objects: Vec<Shortcuts>,
-    next_id: u64,
 }
 
 impl ShortcutsState {
-    pub fn next_id(&mut self) -> ShortcutsId {
-        self.next_id += 1;
-        ShortcutsId(self.next_id)
+    pub fn create(&mut self, resource: RepriseShortcutsV1, app: String) {
+        self.objects.push(Shortcuts { resource, app });
     }
 
-    pub fn create(&mut self, id: ShortcutsId, resource: RepriseShortcutsV1, app: String) {
-        self.objects.push(Shortcuts { id, resource, app });
-    }
-
-    pub fn destroy(&mut self, id: ShortcutsId) {
-        self.objects.retain(|o| o.id != id);
+    pub fn destroy(&mut self, resource: &RepriseShortcutsV1) {
+        self.objects.retain(|o| o.resource != *resource);
     }
 
     pub fn count_for_client(&self, resource: &impl Resource) -> usize {

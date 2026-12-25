@@ -68,16 +68,16 @@ pub struct EisClient {
     /// A sender with someone at the other end: `reprise_input_v1`'s remote_session.
     present: bool,
     /// The app id the portal named for an app's sender, "" when it named none.
-    app: String,
+    pub(crate) app: String,
     /// `answer_prompts`: the person let the app's session answer permission prompts.
-    answers_prompts: bool,
+    pub(crate) answers_prompts: bool,
     allowed: BitFlags<DeviceCapability>,
     pub capture: Option<CaptureId>,
     context: eis::Context,
     relay: Relay,
     phase: Phase,
     seat: Option<Seat>,
-    devices: Option<Devices>,
+    pub(crate) devices: Option<Devices>,
     pressed_keys: Vec<u32>,
     pressed_buttons: Vec<u32>,
     source: RegistrationToken,
@@ -102,22 +102,6 @@ pub struct EisClient {
 }
 
 impl EisClient {
-    pub fn devices(&self) -> Option<&Devices> {
-        self.devices.as_ref()
-    }
-
-    pub fn app(&self) -> &str {
-        &self.app
-    }
-
-    pub fn answers_prompts(&self) -> bool {
-        self.answers_prompts
-    }
-
-    pub fn answer_prompts(&mut self, allow: bool) {
-        self.answers_prompts = allow;
-    }
-
     /// Whose input this sender's is: the remote desktop server's when `present`, else an app's.
     fn source(&self) -> InputSource {
         if self.present { InputSource::Remote } else { InputSource::App }

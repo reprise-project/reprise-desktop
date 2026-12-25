@@ -220,7 +220,7 @@ fn release_forwarded(d: &Devices, keys: Vec<u32>, buttons: Vec<u32>, time_us: u6
 impl State {
     fn capture_devices(&self, cap: CaptureId) -> Option<&Devices> {
         let receiver = self.inputproto.capture.get(cap)?.receiver?;
-        self.inputproto.eis.get(receiver)?.devices()
+        self.inputproto.eis.get(receiver)?.devices.as_ref()
     }
 
     fn monotonic_us(&self) -> u64 {
