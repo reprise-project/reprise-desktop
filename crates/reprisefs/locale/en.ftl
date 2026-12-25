@@ -653,7 +653,7 @@ not-turned-why =
     { $why ->
         [exif] This JPEG's Exif cannot be read
         [exif-full] This JPEG's Exif has no room for its orientation
-        [exif-conflict] This JPEG's Exif blocks cannot be made to agree
+        [exif-conflict] This JPEG has more than one Exif block
         [read-only] The file is read-only
         [changed] Another program changed the file meanwhile
         [png] This PNG cannot be read
