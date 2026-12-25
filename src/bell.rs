@@ -5,10 +5,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     reexports::wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
-    wayland::{
-        compositor::get_parent,
-        xdg_system_bell::{XdgSystemBellHandler, XdgSystemBellState},
-    },
+    wayland::xdg_system_bell::{XdgSystemBellHandler, XdgSystemBellState},
 };
 
 use crate::compositor::State;
@@ -43,10 +40,7 @@ impl Bell {
 impl State {
     /// The toplevel of `surface`, when mapped.
     fn ringing_window(&self, surface: &WlSurface) -> Option<WindowId> {
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = crate::constraint::root_of(surface);
         let w = self.window_for_surface(&root).or_else(|| self.window_for_popup(&root))?;
         self.win(w).is_some_and(|win| win.mapped).then_some(w)
     }
