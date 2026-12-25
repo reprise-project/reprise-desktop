@@ -339,7 +339,7 @@ bar-bell-scheduled = { " " }during quiet hours
 # why is one of the bar-bell- reasons above, with its leading space.
 bar-bell-dnd = Do not disturb is on{ $why }
 # The seconds left, drawn in the tray cell.
-bar-shot-countdown-cell = { NUMBER($seconds, useGrouping: "false") }
+bar-shot-countdown-cell = { $seconds }
 bar-shot-countdown =
     { $seconds ->
         [one] Screenshot in 1 second. Click to cancel.
@@ -563,11 +563,11 @@ dlg-clip-files =
     { $twin ->
         [yes] { $more ->
             [0] { $names } in { $folder }
-           *[other] { $names } and { NUMBER($more, useGrouping: "false") } more in { $folder }
+           *[other] { $names } and { $more } more in { $folder }
         }
        *[no] { $more ->
             [0] { $names }
-           *[other] { $names } and { NUMBER($more, useGrouping: "false") } more
+           *[other] { $names } and { $more } more
         }
     }
 dlg-emoji-title = Emoji

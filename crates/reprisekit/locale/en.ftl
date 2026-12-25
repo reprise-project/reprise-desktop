@@ -10,8 +10,8 @@ number-decimal-separator = .
 # A size under a kilobyte.
 size-bytes =
     { $bytes ->
-        [one] { NUMBER($bytes, useGrouping: "false") } byte
-       *[other] { NUMBER($bytes, useGrouping: "false") } bytes
+        [one] { $bytes } byte
+       *[other] { $bytes } bytes
     }
 # A size of a kilobyte or more: three significant digits, cut rather than rounded. $places is
 # "hundredths", "tenths" or "whole"; $unit is kb, mb, gb or tb.
@@ -305,7 +305,7 @@ colordlg-blue = Bl&ue:
 colordlg-field = Hue and saturation
 colordlg-lum-bar = Luminosity
 # A colour box in Basic or Custom colors, by its place in the grid and its colour.
-colordlg-well = Color { NUMBER($n, useGrouping: "false") }: { $color }
+colordlg-well = Color { $n }: { $color }
 
 ## About boxes
 # The About banner's copyright, drawn on two lines: this one, then about-banner-holder.
@@ -564,7 +564,7 @@ key-middle-button = Middle Button
 key-back-button = Back Button
 key-forward-button = Forward Button
 # A mouse button past the named ones, by its number.
-key-button = Button { NUMBER($n, useGrouping: "false") }
+key-button = Button { $n }
 ## The last page of the welcome wizard
 welcome-ready-start-hold = Press the { $super_key } key, the one with a logo beside { $alt }, for the Start menu. Hold it a second to see every shortcut.
 welcome-ready-start = Press the { $super_key } key, the one with a logo beside { $alt }, for the Start menu.
@@ -1284,8 +1284,8 @@ batchrename-loading =
     }
 batchrename-bad-names =
     { $count ->
-        [one] { NUMBER($count, useGrouping: "false") } new name cannot be used.
-       *[other] { NUMBER($count, useGrouping: "false") } new names cannot be used.
+        [one] { $count } new name cannot be used.
+       *[other] { $count } new names cannot be used.
     }
 locationprompt-question = Allow { $program } to use your location?
 regionselect-shot-app = Screenshot for an app: drag an area.
@@ -1348,18 +1348,18 @@ replacebox-size-dims = { $size }, { NUMBER($w, useGrouping: "false") } x { NUMBE
 replacebox-same = { $size }, the same contents as the existing file
 ## The date line under a file.
 replacebox-modified = modified: { $date }
-snappicker-layout-suggestion = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, suggestion
-snappicker-layout = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }
-snappicker-zone-titled = Zone { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, { $title }
-snappicker-zone = Zone { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }
+snappicker-layout-suggestion = Layout { $index } of { $count }, suggestion
+snappicker-layout = Layout { $index } of { $count }
+snappicker-zone-titled = Zone { $index } of { $count }, { $title }
+snappicker-zone = Zone { $index } of { $count }
 tooltip-app-said = { $app }: { $text }
 tooltip-answer-with = { $said }. Answer with { $key }
 projection-extend = Extend
 projection-duplicate = Duplicate
-projection-only = Only { NUMBER($display, useGrouping: "false") }
+projection-only = Only { $display }
 projection-row-extend = Extend these displays
 projection-row-duplicate = Duplicate these displays
-projection-row-only = Show only on { NUMBER($display, useGrouping: "false") }
+projection-row-only = Show only on { $display }
 frame-minimize = Minimize
 frame-restore-down = Restore Down
 frame-maximize = Maximize
@@ -1375,8 +1375,8 @@ saver-no-pictures = No pictures to show
 # Image Viewer, and the Photos screen saver when its folder holds HEIC pictures alone, while libde265,
 # their optional decoder, is missing.
 no-heic-decoder = To show HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
-taskbar-unread = { $title }, { NUMBER($count, useGrouping: "false") } unread
-taskbar-desktop-n = Desktop { NUMBER($n, useGrouping: "false") }
+taskbar-unread = { $title }, { $count } unread
+taskbar-desktop-n = Desktop { $n }
 toolbar-back = Back
 toolbar-forward = Forward
 toolbar-up = Up
@@ -1449,9 +1449,9 @@ calendar-title = { $month } { NUMBER($year, useGrouping: "false") }
 ## $sep is what it writes between a leading year and the month.
 calendar-date =
     { $order ->
-        [dmy] { NUMBER($day, useGrouping: "false") } { $month } { NUMBER($year, useGrouping: "false") }
-        [ymd] { NUMBER($year, useGrouping: "false") }{ $sep }{ $month } { NUMBER($day, useGrouping: "false") }
-       *[mdy] { $month } { NUMBER($day, useGrouping: "false") }, { NUMBER($year, useGrouping: "false") }
+        [dmy] { $day } { $month } { NUMBER($year, useGrouping: "false") }
+        [ymd] { NUMBER($year, useGrouping: "false") }{ $sep }{ $month } { $day }
+       *[mdy] { $month } { $day }, { NUMBER($year, useGrouping: "false") }
     }
 calendar-previous-month = Previous month
 calendar-next-month = Next month
@@ -1459,19 +1459,19 @@ calendar-clock = Clock
 calendar-today = Today
 calendar-agenda-day =
     { $order ->
-        [dmy] { $weekday } { NUMBER($day, useGrouping: "false") } { $month }
-       *[other] { $weekday }, { $month } { NUMBER($day, useGrouping: "false") }
+        [dmy] { $weekday } { $day } { $month }
+       *[other] { $weekday }, { $month } { $day }
     }
 calendar-agenda-year =
     { $order ->
-        [dmy] { $weekday } { NUMBER($day, useGrouping: "false") } { $month } { NUMBER($year, useGrouping: "false") }
-        [ymd] { $weekday }, { NUMBER($year, useGrouping: "false") }{ $sep }{ $month } { NUMBER($day, useGrouping: "false") }
-       *[mdy] { $weekday }, { $month } { NUMBER($day, useGrouping: "false") }, { NUMBER($year, useGrouping: "false") }
+        [dmy] { $weekday } { $day } { $month } { NUMBER($year, useGrouping: "false") }
+        [ymd] { $weekday }, { NUMBER($year, useGrouping: "false") }{ $sep }{ $month } { $day }
+       *[mdy] { $weekday }, { $month } { $day }, { NUMBER($year, useGrouping: "false") }
     }
 calendar-more-events =
     { $count ->
         [one] 1 more event
-       *[other] { NUMBER($count, useGrouping: "false") } more events
+       *[other] { $count } more events
     }
 calendar-no-events = No events
 
@@ -1526,14 +1526,14 @@ deskwidget-memory = Memory
 copyprogress-items =
     { $count ->
         [one] 1 item
-       *[other] { NUMBER($count, useGrouping: "false") } items
+       *[other] { $count } items
     }
 # What a finished job dealt with, as $what in the lines below it: $name is its first item and
 # $more how many others there were. A balloon says "Copied 3 items", then "'a.txt' and 2 more to Pictures".
 copyprogress-done-what =
     { $more ->
         [0] '{ $name }'
-       *[other] '{ $name }' and { NUMBER($more, useGrouping: "false") } more
+       *[other] '{ $name }' and { $more } more
     }
 copyprogress-done-copy = Copied { $items }
 copyprogress-done-copy-body = { $what } to { $to }
@@ -1547,7 +1547,7 @@ copyprogress-done-compress-body = Into { $to }
 copyprogress-shortcuts =
     { $count ->
         [one] 1 shortcut
-       *[other] { NUMBER($count, useGrouping: "false") } shortcuts
+       *[other] { $count } shortcuts
     }
 copyprogress-done-shortcut = Created { $shortcuts }
 copyprogress-done-shortcut-body = { $what } in { $to }
@@ -1612,17 +1612,17 @@ copyprogress-waiting-other = Waiting for another change to '{ $to }' to end...
 copyprogress-waiting-heading = Waiting...
 copyprogress-from-to = From '{ $from }' to '{ $to }'
 copyprogress-from = From '{ $from }'
-copyprogress-waiting = { NUMBER($count, useGrouping: "false") } more waiting
+copyprogress-waiting = { $count } more waiting
 copyprogress-speed-items =
     Speed: { $count ->
         [one] 1 item
-       *[other] { NUMBER($count, useGrouping: "false") } items
+       *[other] { $count } items
     }/s
 copyprogress-speed-bytes = Speed: { $size }/s
 copyprogress-name = Name:
 copyprogress-time-remaining = Time remaining:
 copyprogress-items-remaining = Items remaining:
-copyprogress-items-left = { NUMBER($count, useGrouping: "false") } ({ $size })
+copyprogress-items-left = { $count } ({ $size })
 copyprogress-fewer-details = Fewer &details
 copyprogress-more-details = More &details
 copyprogress-access-from-to = From { $from } to { $to }
@@ -1636,17 +1636,17 @@ copyprogress-few-seconds = A few seconds
 copyprogress-seconds =
     { $count ->
         [one] 1 second
-       *[other] { NUMBER($count, useGrouping: "false") } seconds
+       *[other] { $count } seconds
     }
 copyprogress-minutes =
     { $count ->
         [one] 1 minute
-       *[other] { NUMBER($count, useGrouping: "false") } minutes
+       *[other] { $count } minutes
     }
 copyprogress-hours =
     { $count ->
         [one] 1 hour
-       *[other] { NUMBER($count, useGrouping: "false") } hours
+       *[other] { $count } hours
     }
 copyprogress-hours-minutes = { $hours } and { $minutes }
 
@@ -1667,7 +1667,7 @@ replacebox-folder-contains =
     } named '{ $name }'.
 overview-close = Close { $title }
 overview-desktops = Desktops
-notifyhistory-group = { $name } ({ NUMBER($count, useGrouping: "false") })
+notifyhistory-group = { $name } ({ $count })
 
 ## Restore Defaults with an access key
 filesheet-customize-restore-defaults = &Restore Defaults
@@ -1689,7 +1689,7 @@ addfinger-waiting = Waiting for the fingerprint reader...
 addfinger-start = &Start
 addfinger-retry = &Try Again
 addfinger-scans = Scans
-addfinger-count = { NUMBER($done, useGrouping: "false") } of { NUMBER($of, useGrouping: "false") } scans
+addfinger-count = { $done } of { $of } scans
 addfinger-how-press = Put your { $finger } on the reader, then lift it. Do it again each time the bar moves on, until it is full.
 addfinger-how-swipe = Swipe your { $finger } across the reader. Swipe it again each time the bar moves on, until it is full.
 addfinger-added = Your { $finger } is added. It can unlock the screen from now on.

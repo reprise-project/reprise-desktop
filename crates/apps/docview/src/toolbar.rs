@@ -127,7 +127,7 @@ impl Viewer {
 
     pub(crate) fn count_text(&self) -> String {
         match self.doc {
-            Some(_) => tr!("page-count", count = self.page_count().max(1).to_string()),
+            Some(_) => tr!("page-count", count = self.page_count().max(1)),
             None => String::new(),
         }
     }

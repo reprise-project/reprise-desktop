@@ -353,7 +353,7 @@ fn cleared_text(state: Clearing) -> String {
             tr!("pages-removed-one", size = short_size(bytes))
         }
         Clearing::Done(Cleared { files, bytes }) => {
-            tr!("pages-removed-many", files = files.to_string(), size = short_size(bytes))
+            tr!("pages-removed-many", files = files, size = short_size(bytes))
         }
     }
 }

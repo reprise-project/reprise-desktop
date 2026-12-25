@@ -130,7 +130,7 @@ wizard-search-asks = Press Search Again to look for printers.
 wizard-found =
     { $count ->
         [one] 1 printer was found
-       *[other] { NUMBER($count, useGrouping: "false") } printers were found
+       *[other] { $count } printers were found
     }
 wizard-found-network = { $found } on the network.
 wizard-found-local = { $found }.
@@ -230,20 +230,20 @@ queue-column-submitted = Submitted
 queue-status =
     { $count ->
         [one] 1 document in queue
-       *[other] { NUMBER($count, useGrouping: "false") } documents in queue
+       *[other] { $count } documents in queue
     }
 queue-close = &Close
 
 ##
 
 tray-could-not-print = { $name } could not be printed
-tray-could-not-print-many = { NUMBER($count, useGrouping: "false") } documents could not be printed
+tray-could-not-print-many = { $count } documents could not be printed
 tray-printing = Printing { $name }
 tray-printing-message = Printing { $name }: { $message }
 tray-pending =
     { $count ->
         [one] 1 document pending for { $user }
-       *[other] { NUMBER($count, useGrouping: "false") } documents pending for { $user }
+       *[other] { $count } documents pending for { $user }
     }
 
 ## Notifications and dialogs

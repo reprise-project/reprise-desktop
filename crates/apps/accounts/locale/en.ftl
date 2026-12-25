@@ -102,7 +102,7 @@ accounts-caption =
 
 ## Remote Desktop password dialog
 rdpassword-wrong-password = The password is incorrect.
-rdpassword-too-short = Use { NUMBER($min, useGrouping: "false") } or more characters.
+rdpassword-too-short = Use { $min } or more characters.
 rdpassword-differ = The two new passwords do not match.
 rdpassword-same-as-login = Use a password other than your login password.
 rdpassword-too-common = That password is too common. Use another.
@@ -152,11 +152,11 @@ accounts-delete-text =
 accounts-delete-others = { $least ->
     [yes] { $count ->
         [one] At least 1 file in it belongs to { $people }.
-       *[other] At least { NUMBER($count, useGrouping: "false") } files in it belong to { $people }.
+       *[other] At least { $count } files in it belong to { $people }.
     }
    *[no] { $count ->
         [one] 1 file in it belongs to { $people }.
-       *[other] { NUMBER($count, useGrouping: "false") } files in it belong to { $people }.
+       *[other] { $count } files in it belong to { $people }.
     }
 }
 # The same line when that folder, or a part of it, could not be looked at. Delete Files is accounts-delete-files.

@@ -156,7 +156,7 @@ print-files-none =
 print-files-failed =
     { $count ->
         [one] Could not print { $file }
-       *[other] Could not print { NUMBER($count, useGrouping: "false") } files
+       *[other] Could not print { $count } files
     }
 print-refused-folder = { $file } is a folder, and only files print.
 print-refused-not-file = { $file } is not a regular file, and only files print.
@@ -167,7 +167,7 @@ print-refused-unreadable = { $file } could not be read: { $why }
 print-sent-anyway =
     { $count ->
         [one] { $file } was sent to { $printer }.
-       *[other] The other { NUMBER($count, useGrouping: "false") } files were sent to { $printer }.
+       *[other] The other { $count } files were sent to { $printer }.
     }
 
 ## Open With's Browse...: the file dialog for a program

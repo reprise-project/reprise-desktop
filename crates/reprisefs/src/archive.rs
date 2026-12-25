@@ -4837,11 +4837,11 @@ pub(crate) mod tests {
         assert_eq!(plan(1, 1993).map(|p| p.nodes.len()), Ok(1994));
         assert_eq!(
             plan(1, 1992).map(|p| p.nodes.len()),
-            Err("it holds more than 1992 items.".into())
+            Err("it holds more than 1,992 items.".into())
         );
         assert_eq!(
             plan(601, 1000).map(|p| p.nodes.len()),
-            Err("it holds more than 1000 items.".into())
+            Err("it holds more than 1,000 items.".into())
         );
     }
 

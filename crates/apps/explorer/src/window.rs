@@ -1045,7 +1045,7 @@ pub fn details_text(
             }
         }
         many => {
-            out.push((tr!("status-details-items-selected", count = many.len().to_string()), true));
+            out.push((tr!("status-details-items-selected", count = many.len()), true));
             let bytes: u64 = many.iter().filter(|i| crate::place::sized(i)).map(|i| i.size).sum();
             out.push((String::new(), false));
             out.push((tr!("status-infotip-size", size = short_size(bytes)), false));

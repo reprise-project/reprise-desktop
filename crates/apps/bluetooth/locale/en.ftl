@@ -146,7 +146,7 @@ not-received-body = { $name } from { $sender } was not received.
 # Reprise ended while these were on their way, though the sender may show them as sent.
 left-behind-body = { $count ->
     [one] A file sent over Bluetooth was not saved when Reprise last ended. Send it again.
-   *[other] { NUMBER($count, useGrouping: "false") } files sent over Bluetooth were not saved when Reprise last ended. Send them again.
+   *[other] { $count } files sent over Bluetooth were not saved when Reprise last ended. Send them again.
 }
 
 ## Battery warning balloon

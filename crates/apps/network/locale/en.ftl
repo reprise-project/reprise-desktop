@@ -186,8 +186,8 @@ status-tab-support = Support
 status-title = { $name } Status
 status-elapsed-days =
     { $days ->
-        [one] { NUMBER($days, useGrouping: "false") } day { $time }
-       *[other] { NUMBER($days, useGrouping: "false") } days { $time }
+        [one] { $days } day { $time }
+       *[other] { $days } days { $time }
     }
 status-disabled = Disabled
 status-cable-unplugged = Network cable unplugged
@@ -506,7 +506,7 @@ hotspot-no-devices = { $ssid } (no devices)
 hotspot-clients =
     { $ssid } ({ $count ->
         [one] 1 device
-       *[other] { NUMBER($count, useGrouping: "false") } devices
+       *[other] { $count } devices
     })
 # $secret is "password" for an 802.1X login, else "key".
 wifi-secret-unasked = { $secret ->
@@ -514,7 +514,7 @@ wifi-secret-unasked = { $secret ->
    *[key] This network asks for its key each time it connects, and Reprise can't ask for it in this session.
 }
 wireguard-key-unasked = This connection asks for its keys when it connects, and Reprise can't ask for them in this session.
-wireguard-too-many-keys = This connection asks for { NUMBER($count, useGrouping: "false") } keys each time it connects, and Reprise can ask for at most { NUMBER($max, useGrouping: "false") } at once.
+wireguard-too-many-keys = This connection asks for { $count } keys each time it connects, and Reprise can ask for at most { $max } at once.
 vpn-secret-unasked = This connection asks for its password or key, and Reprise can't ask for it in this session.
 
 ## Failures reported by the NetworkManager side

@@ -523,14 +523,14 @@ pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
     let pct = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0);
     let cpu = (t.cpu.latest().unwrap_or(0.0) * 100.0).round() as u64;
     let processes =
-        |shown: &str, count: String| tr!("status-processes", shown = shown, count = count);
+        |shown: &str, count: usize| tr!("status-processes", shown = shown, count = count);
     let shown = [
-        processes(if t.all_users { "all" } else { "own" }, t.proc_rows.len().to_string()),
+        processes(if t.all_users { "all" } else { "own" }, t.proc_rows.len()),
         tr!("status-cpu", percent = cpu.to_string()),
         tr!("status-memory", percent = pct(s.mem.used(), s.mem.total).to_string()),
     ];
     let widest = [
-        ["own", "all"].map(|shown| processes(shown, "9999".into())).into(),
+        ["own", "all"].map(|shown| processes(shown, 9999)).into(),
         vec![tr!("status-cpu", percent = "100")],
         vec![tr!("status-memory", percent = "100")],
     ];

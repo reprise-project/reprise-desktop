@@ -111,7 +111,7 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
     }
     if let Some((more, r)) = chip {
         let at = Rect::new(r.x - rect.x, r.y - rect.y, r.width, r.height);
-        let name = tr!("notify-more", count = more.to_string());
+        let name = tr!("notify-more", count = more);
         tree.push(ROOT, "chip", reprisekit::access::button(at, &name, true, false));
     }
     tree.set_focus(focus.unwrap_or(ROOT));

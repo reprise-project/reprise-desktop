@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(said(Folder, &["Ann"], 0, false), "This folder belongs to Ann. Sure?");
         assert_eq!(
             said(Folder, &["Ann", "Bob"], 1204, false),
-            "1204 files in this folder belong to Ann and Bob. Sure?"
+            "1,204 files in this folder belong to Ann and Bob. Sure?"
         );
         assert_eq!(
             said(Folder, &["Ann"], 1, true),

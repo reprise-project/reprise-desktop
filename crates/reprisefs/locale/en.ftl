@@ -71,7 +71,7 @@ extract-failed-many =
        *[other] Cannot extract { $count } items: { $why }
     }
 extract-cancelled = the operation was cancelled.
-extract-too-many = it holds { NUMBER($entries, useGrouping: "false") } entries, more than the { NUMBER($most, useGrouping: "false") } one extraction here takes.
+extract-too-many = it holds { $entries } entries, more than the { $most } one extraction here takes.
 extract-no-room = it takes { $size } once extracted, and there is room for { $room } here.
 extract-lone-no-room = it takes more than { $room } once extracted, and there is no room for that here.
 extract-climbs = it holds { $entry }, which would land outside the folder.
@@ -91,11 +91,11 @@ extract-tool-failed = { $tool } could not read it.
 extract-and-others =
     { $others ->
         [one] { $why }, and 1 other item could not be extracted
-       *[other] { $why }, and { NUMBER($others, useGrouping: "false") } other items could not be extracted
+       *[other] { $why }, and { $others } other items could not be extracted
     }
 archive-unread = bsdtar could not read it.
 archive-unknown = it is not an archive that can be opened here, or it is damaged.
-archive-too-many = it holds more than { NUMBER($most, useGrouping: "false") } items.
+archive-too-many = it holds more than { $most } items.
 archive-no-room = it takes { $size }, and there is not that much room here.
 # What came off an encrypted drive goes into memory; $most is how much still goes there.
 archive-no-room-in-memory = it takes { $size }, and what comes out of a compressed folder on an encrypted drive is held in memory, which has room for { $most }. Use Copy To Folder... or Extract All... instead.
@@ -117,7 +117,7 @@ archive-line-too-long = bsdtar listed a name too long to read.
 archive-links-left =
     { $links ->
         [one] 1 link among the items was not copied. Extract All brings out everything that { $name } holds.
-       *[other] { NUMBER($links, useGrouping: "false") } links among the items were not copied. Extract All brings out everything that { $name } holds.
+       *[other] { $links } links among the items were not copied. Extract All brings out everything that { $name } holds.
     }
 archive-names-too-long = its names add up to more than { $most }.
 archive-update-failed = Cannot update { $name }: { $why }
@@ -288,7 +288,7 @@ landed-late =
        *[copy] The location answered again, and { $name } was copied after all.
     }
 operation-cancelled = The operation was cancelled.
-folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
+folder-too-deep = The folder is more than { $depth } levels deep.
 
 # Why a move to another drive is refused before it copies; each follows "Cannot move NAME: " or
 # "Cannot move 3 items: ".
@@ -568,28 +568,28 @@ delete-file-recycle = Are you sure you want to send '{ $name }' to the Recycle B
 delete-file-erase = Are you sure you want to delete '{ $name }'?
 delete-folder-recycle = Are you sure you want to remove the folder '{ $name }' and move all its contents to the Recycle Bin?
 delete-folder-erase = Are you sure you want to remove the folder '{ $name }' and all its contents?
-delete-multiple-recycle = Are you sure you want to send these { NUMBER($count, useGrouping: "false") } items to the Recycle Bin?
-delete-multiple-erase = Are you sure you want to delete these { NUMBER($count, useGrouping: "false") } items?
+delete-multiple-recycle = Are you sure you want to send these { $count } items to the Recycle Bin?
+delete-multiple-erase = Are you sure you want to delete these { $count } items?
 delete-no-bin-one = This drive has no Recycle Bin.
 delete-no-bin-all = None of these items can go to the Recycle Bin.
 delete-file-erase-for-good = Are you sure you want to permanently delete '{ $name }'?
 delete-folder-erase-for-good = Are you sure you want to permanently remove the folder '{ $name }' and all its contents?
-delete-multiple-erase-for-good = Are you sure you want to permanently delete these { NUMBER($count, useGrouping: "false") } items?
+delete-multiple-erase-for-good = Are you sure you want to permanently delete these { $count } items?
 # Leads a Delete's box when some of the items are recycled and others deleted permanently, one sentence per group.
 delete-no-bin-some =
     { $erased ->
         [one] 1 of these items cannot go to the Recycle Bin and will be deleted permanently.
-       *[other] { NUMBER($erased, useGrouping: "false") } of these items cannot go to the Recycle Bin and will be deleted permanently.
+       *[other] { $erased } of these items cannot go to the Recycle Bin and will be deleted permanently.
     }
 delete-in-bin-some =
     { $erased ->
         [one] 1 of these items is already in the Recycle Bin and will be deleted permanently.
-       *[other] { NUMBER($erased, useGrouping: "false") } of these items are already in the Recycle Bin and will be deleted permanently.
+       *[other] { $erased } of these items are already in the Recycle Bin and will be deleted permanently.
     }
 delete-kept-some =
     { $kept ->
         [one] The other one goes to the Recycle Bin.
-       *[other] The other { NUMBER($kept, useGrouping: "false") } go to the Recycle Bin.
+       *[other] The other { $kept } go to the Recycle Bin.
     }
 # Two sentences of a lead, one after the other.
 delete-lead-join = { $first } { $then }
@@ -605,32 +605,32 @@ delete-others-folders = Some of these folders belong to { $people }.
 delete-others-in-folder = { $least ->
     [yes] { $count ->
         [one] At least 1 file in this folder belongs to { $people }.
-       *[other] At least { NUMBER($count, useGrouping: "false") } files in this folder belong to { $people }.
+       *[other] At least { $count } files in this folder belong to { $people }.
     }
    *[no] { $count ->
         [one] 1 file in this folder belongs to { $people }.
-       *[other] { NUMBER($count, useGrouping: "false") } files in this folder belong to { $people }.
+       *[other] { $count } files in this folder belong to { $people }.
     }
 }
 delete-others-among = { $least ->
     [yes] { $count ->
         [one] At least 1 file among these items belongs to { $people }.
-       *[other] At least { NUMBER($count, useGrouping: "false") } files among these items belong to { $people }.
+       *[other] At least { $count } files among these items belong to { $people }.
     }
    *[no] { $count ->
         [one] 1 file among these items belongs to { $people }.
-       *[other] { NUMBER($count, useGrouping: "false") } files among these items belong to { $people }.
+       *[other] { $count } files among these items belong to { $people }.
     }
 }
 # Folders of theirs deeper in what goes, with no file of theirs found. $many is yes for several items.
 delete-others-inside = { $many ->
     [yes] { $count ->
         [one] 1 folder among these items belongs to { $people }.
-       *[other] { NUMBER($count, useGrouping: "false") } folders among these items belong to { $people }.
+       *[other] { $count } folders among these items belong to { $people }.
     }
    *[no] { $count ->
         [one] 1 folder in this folder belongs to { $people }.
-       *[other] { NUMBER($count, useGrouping: "false") } folders in this folder belong to { $people }.
+       *[other] { $count } folders in this folder belong to { $people }.
     }
 }
 # A closed folder of another's, or too much to look at. It may follow one of the sentences above.
@@ -644,18 +644,18 @@ delete-others-nameless = user ID { NUMBER($uid, useGrouping: "false") }
 delete-others-people = { $others ->
     [0] { $first }
     [1] { $first } and { $second }
-   *[other] { $first } and { NUMBER($others, useGrouping: "false") } others
+   *[other] { $first } and { $others } others
 }
 # Leads the question of Empty Recycle Bin, which counts hidden items too, while hidden files are not shown.
 delete-hidden-in-bin = { $hidden ->
-    [one] { NUMBER($hidden, useGrouping: "false") } item in the Recycle Bin is hidden.
-   *[other] { NUMBER($hidden, useGrouping: "false") } items in the Recycle Bin are hidden.
+    [one] { $hidden } item in the Recycle Bin is hidden.
+   *[other] { $hidden } items in the Recycle Bin are hidden.
 }
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete inside a compressed folder cannot be undone.
 delete-zip-no-undo = { $why ->
-    [many] This cannot be undone: it is more than { NUMBER($most, useGrouping: "false") } items at once.
+    [many] This cannot be undone: it is more than { $most } items at once.
     [copy] This cannot be undone: Undo could not keep a copy of it, as { $reason }
    *[large] This cannot be undone: it holds more than { $size }.
 }
@@ -906,8 +906,8 @@ bin-drive-away = the drive { $drive } is not connected
 # Why emptying the Recycle Bin stopped, after "Cannot empty the Recycle Bin: "; $error is the first failure.
 empty-bin-not-deleted =
     { $failed ->
-        [one] { NUMBER($failed, useGrouping: "false") } item could not be deleted: { $error }
-       *[other] { NUMBER($failed, useGrouping: "false") } items could not be deleted: { $error }
+        [one] { $failed } item could not be deleted: { $error }
+       *[other] { $failed } items could not be deleted: { $error }
     }
 exec-refused = Reprise cannot run '{ $name }' safely: { $why }
 # Why Reprise won't run a launcher, ending a sentence; $value is the path, program or terminal named.
@@ -1072,11 +1072,11 @@ attr-change-index = { $on ->
 attr-items-unchanged = { $own ->
     [yes] it and { $count ->
         [one] 1 item
-       *[other] { NUMBER($count, useGrouping: "false") } items
+       *[other] { $count } items
     } in it could not be changed: { $why }
    *[no] { $count ->
         [one] it and 1 item
-       *[other] { NUMBER($count, useGrouping: "false") } items
+       *[other] { $count } items
     } in it could not be changed, the first of them { $path }: { $why }
 }
 # Several of them on one line: $line holds the ones before $next.
@@ -1097,17 +1097,17 @@ props-no-program = No program chosen
 # $files and $folders are ungrouped counts that pick the plural. $partial is "yes" when the folder was too big to count to the end.
 props-contains =
     { $partial ->
-        [yes] At least { NUMBER($files, useGrouping: "false") } { $files ->
+        [yes] At least { $files } { $files ->
             [one] File
            *[other] Files
-        }, { NUMBER($folders, useGrouping: "false") } { $folders ->
+        }, { $folders } { $folders ->
             [one] Folder
            *[other] Folders
         }
-       *[no] { NUMBER($files, useGrouping: "false") } { $files ->
+       *[no] { $files } { $files ->
             [one] File
            *[other] Files
-        }, { NUMBER($folders, useGrouping: "false") } { $folders ->
+        }, { $folders } { $folders ->
             [one] Folder
            *[other] Folders
         }
