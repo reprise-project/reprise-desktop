@@ -1,4 +1,4 @@
-//! What the helper does to itself before it reads its request: no new privileges, no descriptor
+//! What the helper does to itself before it reads its input: no new privileges, no descriptor
 //! but stdin, stdout and stderr, not dumpable, address space and CPU time capped, every Landlock
 //! right handled and none granted, and a seccomp filter that fails every open and kills the
 //! process on any other system call but reading stdin, writing stdout and stderr, memory,
@@ -8,7 +8,7 @@ use std::io;
 
 use repriseconfine::child::{self, Confined};
 
-use crate::Limits;
+use crate::Request;
 
 /// Room for the executable, the codec's libraries, their data and the main heap's slack.
 const PROGRAM: u64 = 512 << 20;
@@ -31,24 +31,24 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// `limits` with half the cores as workers, each thread's stack as RLIMIT_STACK sets it.
-    pub fn new(limits: Limits) -> Plan {
+    /// `r`'s limits with half the cores as workers, each thread's stack as RLIMIT_STACK sets it.
+    pub fn new(r: Request) -> Plan {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Plan::of(limits, (cores / 2).max(1), child::stack_size(STACK))
+        Plan::of(r, (cores / 2).max(1), child::stack_size(STACK))
     }
 
     /// The address space holds the codec's budget, the pixels (refused past the budget) and up
     /// to three times their size for the file on its way out, plus each thread's stack and arena.
-    fn of(limits: Limits, threads: usize, stack: u64) -> Plan {
+    fn of(r: Request, threads: usize, stack: u64) -> Plan {
         let per_thread = stack.saturating_add(ARENA);
-        let address_space = (limits.budget.saturating_mul(5))
+        let address_space = (r.budget.saturating_mul(5))
             .saturating_add(PROGRAM)
             .saturating_add(per_thread.saturating_mul(threads as u64 + 1));
         Plan {
             threads,
             arenas: threads + 1,
             address_space,
-            cpu_seconds: limits.deadline.as_secs().saturating_mul(threads as u64 + 1),
+            cpu_seconds: r.deadline.as_secs().saturating_mul(threads as u64 + 1),
         }
     }
 }
@@ -93,12 +93,21 @@ fn filter(pid: u32) -> Vec<libc::sock_filter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Channels, Jxl};
     use std::time::Duration;
 
     #[test]
     fn the_address_space_holds_the_budget_the_pixels_the_file_and_each_threads_stack_and_arena() {
-        let limits = Limits { budget: 1 << 30, deadline: Duration::from_secs(600) };
-        let plan = Plan::of(limits, 4, 8 << 20);
+        let r = Request {
+            w: 1,
+            h: 1,
+            channels: Channels::Rgb,
+            jxl: Jxl { lossless: true, quality: 90, effort: 7 },
+            profile: 0,
+            budget: 1 << 30,
+            deadline: Duration::from_secs(600),
+        };
+        let plan = Plan::of(r, 4, 8 << 20);
         assert_eq!(plan.arenas, 5);
         assert_eq!(plan.address_space, (5 << 30) + (512 << 20) + 5 * ((8 << 20) + (128 << 20)));
         assert_eq!(plan.cpu_seconds, 3000, "the deadline on every thread");
