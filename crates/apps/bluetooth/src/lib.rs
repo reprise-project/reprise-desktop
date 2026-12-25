@@ -39,7 +39,6 @@ use reprisefs::props::Opening;
 use reprisekit::access::Tree;
 
 use reprisekit::controls::{form, propsheet, wizard};
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -1199,20 +1198,13 @@ impl App for BtApp {
             PROPS => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(p) = &self.props {
-                    propsheet::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        &p.sheet,
-                        true,
-                        px,
-                    );
+                    propsheet::draw(c, &ctx.text, &forms.paint(), &p.sheet, true, px);
                 }
             }
             PAIR => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &self.pair {
-                    form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &d.form, true, px);
+                    form::draw(c, &ctx.text, &forms.paint(), &d.form, true, px);
                 }
             }
             w if self.remove.owns(w) => self.remove.draw(c, &forms, &ctx.text),

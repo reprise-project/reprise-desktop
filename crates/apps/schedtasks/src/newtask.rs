@@ -565,7 +565,6 @@ mod tests {
     #[test]
     fn every_run_and_day_row_draws_whole_at_scale_1_and_2() {
         use reprisekit::interface::Interface;
-        use reprisekit::look::Paint;
         use reprisekit::raster::Canvas;
         reprisekit::pins::fonts();
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
@@ -573,7 +572,7 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100u32, 150, 200] {
                 let forms = reprisekit::interfaces::theme_for(i).with_form_text(pct);
-                let p = Paint { s: 1, ..forms.paint() };
+                let p = forms.paint();
                 for s in [1, 2] {
                     for kind in KINDS {
                         let mut b = NewTaskBox::new(|| NOW, false);

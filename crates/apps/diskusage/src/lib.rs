@@ -37,7 +37,6 @@ use reprisekit::controls::listview::{self, Column, Rows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::msgbox::{Fields, Message};
 use reprisekit::icontheme::IconCache;
-use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
@@ -747,7 +746,7 @@ impl DiskUsage {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(cl) = &self.cleanup {
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             form::draw(c, &ctx.text, &paint, &cl.form, true, forms.fonts.size_px);
         }
     }
@@ -993,7 +992,7 @@ impl DiskUsage {
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
         if self.glass {
             let l = self.bar_layout(ctx);
@@ -1101,7 +1100,7 @@ impl App for DiskUsage {
             PICK => {
                 if let Some(d) = &self.pick {
                     let (w, h) = d.client();
-                    let paint = Paint { s: 1, ..forms.paint() };
+                    let paint = forms.paint();
                     let r = Rect::new(0, 0, w, h);
                     d.draw(c, &ctx.text, &paint, r, forms.fonts.size_px);
                 }

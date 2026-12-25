@@ -20,7 +20,6 @@ use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::icontheme::{IconCache, IconTheme};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
 use reprisekit::theme::Theme;
@@ -581,7 +580,7 @@ impl App for Prompt {
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &self.form, true, px);
+        form::draw(c, &ctx.text, &forms.paint(), &self.form, true, px);
         let (left, top) = self.fit.as_ref().map_or((0, 0), FormScroll::offset);
         if let Some(ic) = self.icon.as_ref() {
             let u = forms.text;
@@ -593,7 +592,7 @@ impl App for Prompt {
             c.blit_over_clipped(x, y, ic, clip);
         }
         if let Some(fit) = &self.fit {
-            fit.draw(c, &Paint { s: 1, ..forms.paint() }, &self.form);
+            fit.draw(c, &forms.paint(), &self.form);
         }
     }
 }

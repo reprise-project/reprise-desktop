@@ -1675,7 +1675,7 @@ impl Terminal {
             return;
         };
         let forms = ctx.forms();
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
         match win {

@@ -35,7 +35,6 @@ use reprisekit::controls::listview::{Column, Rows};
 use reprisekit::controls::menu::MenuItem;
 
 use reprisekit::controls::propsheet;
-use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
@@ -1050,7 +1049,7 @@ impl SchedTasks {
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
         if self.glass {
             self.cmdbar.draw(c, &ctx.text, &forms, &self.bar_layout(ctx));
@@ -1065,7 +1064,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(d) = &self.new_task {
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
         }
     }
@@ -1074,7 +1073,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(d) = &self.date {
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
         }
     }
@@ -1082,7 +1081,7 @@ impl SchedTasks {
     fn draw_browse(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         if let Some(d) = &self.browse {
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             let r = Rect::new(0, 0, d.client().0, d.client().1);
             d.draw(c, &ctx.text, &paint, r, forms.fonts.size_px);
         }
@@ -1092,7 +1091,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(o) = &self.output {
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             form::draw(c, &ctx.text, &paint, &o.form, true, forms.fonts.size_px);
         }
     }
@@ -1101,7 +1100,7 @@ impl SchedTasks {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(p) = &self.props {
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             propsheet::draw(c, &ctx.text, &paint, &p.sheet, true, forms.fonts.size_px);
         }
     }

@@ -858,7 +858,7 @@ mod tests {
         w.add_failed("The printer refused the queue.", &s);
         let forms = Theme::default().with_form_text(200);
         let u = forms.text;
-        w.page.form.drawn_with(&Paint { s: 1, ..forms.paint() });
+        w.page.form.drawn_with(&forms.paint());
         let text = TextRenderer::load(&forms.fonts);
         let client = (u.len(wizard::CLIENT.0), 464);
         w.page.fit.fit(&mut w.page.form, client, &text, forms.fonts.size_px);
@@ -1542,7 +1542,7 @@ mod tests {
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
-        let paint = Paint { s: 1, ..theme.paint() };
+        let paint = theme.paint();
         let s = snap();
         let mut w = AddWizard::new(&s, None);
         w.devices_in(Ok(found()));

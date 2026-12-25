@@ -7,7 +7,6 @@ use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::{Phase as JobPhase, Snapshot};
 use reprisekit::access::Tree;
 use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, Phase, SHOW_AFTER, Status};
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
 use std::time::Instant;
@@ -242,7 +241,7 @@ impl JobBox {
 
     pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         if let Some(cp) = self.0.as_mut().and_then(|r| r.shown.as_mut()) {
             cp.follow(&p);
             cp.draw(c, &ctx.text, &p, forms.fonts.size_px);

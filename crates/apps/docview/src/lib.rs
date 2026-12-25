@@ -650,7 +650,7 @@ impl App for Viewer {
             OPEN => {
                 if let Some(d) = &self.open {
                     let (w, h) = d.client();
-                    let paint = Paint { s: 1, ..self.forms.paint() };
+                    let paint = self.forms.paint();
                     d.draw(
                         c,
                         &self.dialog_text,

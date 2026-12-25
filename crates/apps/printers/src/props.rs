@@ -969,7 +969,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_props() {
-        use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme { access_keys: true, ..Theme::default() };
@@ -980,7 +979,7 @@ mod tests {
             p.open_tab(tab);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            let paint = Paint { s: 1, ..theme.paint() };
+            let paint = theme.paint();
             propsheet::draw(&mut c, &text, &paint, &p.sheet, true, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, &format!("printers-props-{tab}.png"));
         }

@@ -5,7 +5,6 @@ use repriseapp::keys::form_input;
 use repriseapp::{App, Ctx, Event, Extended, Reply, WinId};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Form, Item};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 
 const SIZE: (i32, i32) = (240, 100);
@@ -54,7 +53,7 @@ impl App for Hello {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let p = Paint { s: 1, ..ctx.theme.paint() };
+        let p = ctx.theme.paint();
         form::draw(c, &ctx.text, &p, &self.form, true, ctx.theme.fonts.size_px);
     }
 }

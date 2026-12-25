@@ -179,7 +179,7 @@ impl Viewer {
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
         self.scale = c.scale().max(1);
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let lay = self.view_layout(ctx);
         self.want_render(&lay);
         let ground = self.ground(ctx);

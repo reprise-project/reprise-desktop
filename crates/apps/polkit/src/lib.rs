@@ -32,7 +32,6 @@ use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
 use reprisekit::controls::form;
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -537,14 +536,7 @@ impl App for PolkitApp {
             && let Some(a) = &mut self.active
         {
             a.dialog.set_caps_lock(repriseapp::caps_lock());
-            form::draw(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..forms.paint() },
-                &a.dialog.form,
-                true,
-                forms.fonts.size_px,
-            );
+            form::draw(c, &ctx.text, &forms.paint(), &a.dialog.form, true, forms.fonts.size_px);
         }
     }
 }

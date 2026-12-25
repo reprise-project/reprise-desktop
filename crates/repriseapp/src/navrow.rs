@@ -16,7 +16,6 @@ use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
 use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::controls::searchfield;
 use reprisekit::icontheme::IconCache;
-use reprisekit::look::Paint;
 use reprisekit::pointer::Shape;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{Caret, TextEdit, keysym};
@@ -470,7 +469,7 @@ impl Nav {
 
     /// The row; the address's open lists are [`Nav::draw_lists`], drawn last.
     pub fn draw(&self, c: &mut Canvas, l: &Layout, ctx: &Ctx) {
-        let p = Paint { s: 1, ..ctx.theme.paint() };
+        let p = ctx.theme.paint();
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let caret = Caret::new(self.keyboard, ctx.caret_on);
         let field = self.field();
@@ -481,7 +480,7 @@ impl Nav {
         let Some(edit) = self.field() else {
             return;
         };
-        let p = Paint { s: 1, ..ctx.theme.paint() };
+        let p = ctx.theme.paint();
         let al = addressbar::field_layout(edit, l.address, &ctx.theme.controls());
         addressbar::draw_list(c, &ctx.text, &p, edit, &al, ctx.theme.fonts.size_px);
     }

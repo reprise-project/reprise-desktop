@@ -566,7 +566,7 @@ impl Host {
         // another dialog font, and its window refits. A window that keeps its size still sends it:
         // the dialog picked a size of its own.
         let theme = self.ctx.forms();
-        let forms = reprisekit::look::Paint { s: 1, ..theme.paint() };
+        let forms = theme.paint();
         let ids: Vec<WinId> = self.slots.iter().map(|s| s.id).collect();
         for id in ids {
             let relaid =

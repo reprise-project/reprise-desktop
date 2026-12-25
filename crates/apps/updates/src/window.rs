@@ -10,7 +10,6 @@ use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listview::{self, Column, Group, ListView, Row};
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_running_progress;
 use reprisekit::pointer::Shape;
 use reprisekit::raster::{Canvas, Rect};
@@ -645,11 +644,11 @@ impl Window {
         forms: &Theme,
         phase: &Phase,
     ) {
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(c, text, &paint, &self.form, true, forms.fonts.size_px);
         let lay = listview::layout(&self.list, self.list_rect(), &theme.controls());
-        let list_paint = self.form.on_content(&Paint { s: 1, ..theme.paint() });
+        let list_paint = self.form.on_content(&theme.paint());
         listview::draw(c, text, &list_paint, &self.list, &lay, None, theme.fonts.size_px);
         if let Phase::Installing { fraction, .. } = phase {
             let bar = forms.text.rect(self.bar());

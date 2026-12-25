@@ -36,7 +36,6 @@ use reprisekit::controls::mixer::{self, Mixer};
 use reprisekit::controls::scrollview::ScrollView;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::tooltip;
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
@@ -753,7 +752,7 @@ impl Volume {
     }
 
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
-        let p = Paint { s: 1, ..ctx.theme.paint() };
+        let p = ctx.theme.paint();
         c.fill_rect(c.bounds(), p.cs.button_face);
         let ml = self.mixer_layout(ctx);
         let placed = self.placed(ctx);
@@ -780,7 +779,7 @@ impl Volume {
     }
 
     fn draw_form(c: &mut Canvas, forms: &Theme, f: &Form, text: &TextRenderer) {
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         c.fill_rect(c.bounds(), p.cs.button_face);
         form::draw(c, text, &p, f, true, forms.fonts.size_px);
     }

@@ -11,7 +11,6 @@ use reprisekit::classic::widgets::BarHit;
 use reprisekit::controls::charmap::{self, CharMap, Hit, Step};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::scrollbar::ThumbDrag;
-use reprisekit::look::Paint;
 use reprisekit::pointer::{Axis, DoubleClick};
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -330,7 +329,7 @@ impl App for CharMapWindow {
         self.fit(ctx);
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         charmap::draw_window(
             c,
             &ctx.text,

@@ -12,7 +12,6 @@ use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::{App, Caption, Ctx, Event, PointerInput, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::importsheet::{self, Outcome, Sheet};
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::ffi::OsString;
@@ -150,7 +149,7 @@ impl App for ImportApp {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         let s = self.sheet(ctx);
         importsheet::draw(c, &ctx.text, &p, s, forms.fonts.size_px);
     }

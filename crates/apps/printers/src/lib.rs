@@ -40,7 +40,6 @@ use reprisekit::controls::filedlg::{DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::hosted::Hosted;
 
 use reprisekit::controls::{form, listview, propsheet, wizard};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -1115,7 +1114,7 @@ impl App for PrintersApp {
         self.text = Some(ctx.text.clone());
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         match win {
             _ if let Some(q) = self.queues.get_mut(win) => {
                 if std::mem::take(&mut q.refit) {
@@ -1136,7 +1135,7 @@ impl App for PrintersApp {
             BROWSE => {
                 if let Some((_, d)) = &self.browse {
                     let (w, h) = d.client();
-                    let paint = Paint { s: 1, ..forms.paint() };
+                    let paint = forms.paint();
                     d.draw(c, &ctx.text, &paint, Rect::new(0, 0, w, h), forms.fonts.size_px);
                 }
             }
@@ -1456,7 +1455,7 @@ mod tests {
             theme: &reprisekit::theme::Theme,
             text: &reprisekit::text::TextRenderer,
         ) -> Vec<(String, &'static str, i32)> {
-            let p = reprisekit::look::Paint { s: 1, ..theme.paint() };
+            let p = theme.paint();
             let r = reprisekit::raster::Rect::new(0, 0, 900, 400);
             let lay = listview::layout(view, r, &theme.controls());
             let over = listview::header_overflows(view, &lay, text, &p, theme.fonts.size_px);

@@ -7,7 +7,6 @@ use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::{self, Action, Bar, Key};
 use reprisekit::controls::shellview::size_text;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
-use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
@@ -439,7 +438,7 @@ impl Queue {
         c.fill_rect(r, ctx.theme.colors.window);
         self.list.draw(c, r, ctx);
         let (sb, sr) = self.status_bar(ctx);
-        let p = Paint { s: 1, ..ctx.theme.paint() };
+        let p = ctx.theme.paint();
         statusbar::draw(c, &ctx.text, &p, &sb, sr, ctx.theme.fonts.size_px);
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);

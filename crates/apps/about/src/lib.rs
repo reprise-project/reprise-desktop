@@ -7,7 +7,6 @@ use repriseapp::{App, BTN_LEFT, Caption, Ctx, Event, PointerInput, Reply, WinId}
 use reprisekit::access::Tree;
 use reprisekit::controls::aboutbox::{self, System};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 
@@ -155,7 +154,7 @@ impl App for AboutBox {
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, self.form(ctx), true, px);
+        form::draw(c, &ctx.text, &forms.paint(), self.form(ctx), true, px);
     }
 }
 

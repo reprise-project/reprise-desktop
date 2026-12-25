@@ -26,7 +26,6 @@ use reprisekit::controls::printdlg::{self, Dest, Dests, NoDest, Range};
 use reprisekit::controls::printprefs::{self, Kind, Prefs};
 use reprisekit::controls::printpreview::{self, Action, Preview};
 use reprisekit::kit_tr;
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -849,7 +848,7 @@ impl Printing {
             if let Some(want) = preview.wanted(&lay) {
                 pages.send(want).ok();
             }
-            let p = Paint { s: 1, ..forms.paint() };
+            let p = forms.paint();
             c.fill_rect(c.bounds(), p.cs.button_face);
             printpreview::draw(c, &ctx.text, &p, preview, &lay, forms.fonts.size_px);
             return;
@@ -857,7 +856,7 @@ impl Printing {
         let Some(f) = self.dialog(win) else {
             return;
         };
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         c.fill_rect(c.bounds(), p.cs.button_face);
         let px = forms.fonts.size_px;
         match win {

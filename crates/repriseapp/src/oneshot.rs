@@ -10,7 +10,6 @@ use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::msgbox::{self, Fields, Message};
 use reprisekit::controls::propsheet::PropSheet;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -52,7 +51,7 @@ impl Shown {
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Form) {
         self.show(f, |f| {
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            let p = Paint { s: 1, ..theme.paint() };
+            let p = theme.paint();
             form::draw(c, text, &p, f, true, theme.fonts.size_px);
         });
     }

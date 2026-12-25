@@ -41,7 +41,7 @@ impl Viewer {
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
         self.scale = c.scale().max(1);
         self.cache.draws();
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         c.fill_rect(self.client(ctx), ctx.theme.colors.button_face);
         if let Some(page) = self.resume.take() {
             self.go_to(page, ctx);

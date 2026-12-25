@@ -468,7 +468,7 @@ impl Users {
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
-        let form_paint = Paint { s: 1, ..forms.paint() };
+        let form_paint = forms.paint();
         c.fill_rect(c.bounds(), cs.button_face);
         let fpx = forms.fonts.size_px;
         self.form.drawn_with(&form_paint);
@@ -482,7 +482,7 @@ impl Users {
             self.nav.draw(c, lay, ctx);
         }
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let cm = ctx.theme.controls();
         let list = self.list_rect();
         if let Some(line) = self.blank_text() {

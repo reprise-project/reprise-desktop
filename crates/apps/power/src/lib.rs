@@ -29,7 +29,6 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet;
-use reprisekit::look::Paint;
 use reprisekit::look::widgets::page;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -321,7 +320,7 @@ impl PowerApp {
             return;
         };
         let forms = ctx.forms();
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         s.restyle(page::inks(&p).is_some());
         s.follow_interface(reprisekit::interfaces::interface_of(&ctx.theme));
         s.sheet.drawn_with(&p);
@@ -794,14 +793,7 @@ impl App for PowerApp {
         self.restyle(ctx);
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(s) = &self.sheet {
-            propsheet::draw(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..forms.paint() },
-                &s.sheet,
-                true,
-                forms.fonts.size_px,
-            );
+            propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, forms.fonts.size_px);
         }
     }
 }

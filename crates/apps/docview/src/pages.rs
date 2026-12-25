@@ -366,7 +366,7 @@ impl Viewer {
         if self.full {
             return;
         }
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         imageview::draw_bars(c, &paint, &self.pages, &f.lay);
     }
 

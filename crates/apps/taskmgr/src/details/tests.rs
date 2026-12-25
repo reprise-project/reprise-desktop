@@ -724,7 +724,7 @@ fn a_press_in_the_list_picks_a_row_and_a_title_release_sorts() {
 #[test]
 fn every_list_title_fits_its_header_with_the_sort_arrow() {
     let over = reprisekit::interfaces::overflows(|_, theme, text| {
-        let p = reprisekit::look::Paint { s: 1, ..theme.paint() };
+        let p = theme.paint();
         let lists = lists::Lists::new();
         let mut over = Vec::new();
         for list in [&lists.threads.list, &lists.files.list] {

@@ -16,7 +16,6 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::{self, Action, Bar, Key};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::Theme;
@@ -384,7 +383,7 @@ impl App for Calculator {
         let (forms, origin) = self.pad(ctx);
         self.form.origin = origin;
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         calculator::draw(c, &ctx.text, &p, &self.form, &self.calc, forms.fonts.size_px);
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);

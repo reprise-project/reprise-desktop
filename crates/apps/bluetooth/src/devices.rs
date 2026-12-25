@@ -10,7 +10,6 @@ use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::controls::updown::{self, UpDown};
-use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::room;
@@ -442,14 +441,7 @@ impl Devices {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), cs.button_face);
-        propsheet::draw(
-            c,
-            &ctx.text,
-            &Paint { s: 1, ..forms.paint() },
-            &self.sheet,
-            true,
-            forms.fonts.size_px,
-        );
+        propsheet::draw(c, &ctx.text, &forms.paint(), &self.sheet, true, forms.fonts.size_px);
         if self.sheet.tabs.open != TAB_DEVICES {
             return;
         }
@@ -461,7 +453,7 @@ impl Devices {
         let px = ctx.theme.fonts.size_px;
         let list = self.list_rect();
         let cm = ctx.theme.controls();
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         if let Some(line) = self.blank_text() {
             tilelist::draw_blank(c, &ctx.text, &paint, list, &cm, &line, px);
             return;

@@ -40,7 +40,6 @@ use reprisekit::controls::remotepassword;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::{form, propsheet};
 use reprisekit::interface::Interface;
-use reprisekit::look::Paint;
 use reprisekit::look::widgets::page;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -1360,7 +1359,7 @@ impl App for AccountsApp {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         match win {
             PROPS => {
                 c.fill_rect(c.bounds(), cs.button_face);

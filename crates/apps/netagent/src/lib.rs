@@ -41,7 +41,6 @@ use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form;
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -390,7 +389,7 @@ impl App for NetAgent {
             && win == box_win(*id)
         {
             b.set_caps_lock(repriseapp::caps_lock());
-            let paint = Paint { s: 1, ..forms.paint() };
+            let paint = forms.paint();
             form::draw(c, &ctx.text, &paint, b.form(), true, forms.fonts.size_px);
         }
     }

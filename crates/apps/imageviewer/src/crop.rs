@@ -361,7 +361,7 @@ impl Viewer {
         let r = self.crop_bar_rect(ctx);
         if let Some(k) = &self.crop {
             c.fill_rect(r, ctx.theme.colors.button_face);
-            let paint = Paint { s: 1, ..ctx.theme.paint() };
+            let paint = ctx.theme.paint();
             let px = ctx.theme.fonts.size_px;
             c.with_clip(r, |c| form::draw(c, &ctx.text, &paint, &k.bar, false, px));
         }
