@@ -12,5 +12,6 @@
     cargo run -p repriseapp --example hello        # label and button window
     cargo run -p repriseapp --example controls     # live form window
     cargo run -p repriseapp --example twowin       # main window with dialog
+    cargo run -p repriseapp --example dnd -- FILE  # files dragged in and out
 
 The `repriseapp` examples run on any Wayland compositor.
