@@ -7,7 +7,7 @@ use reprisekit::controls::printdlg::Range;
 use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 /// The first failed write ends the drawing.
@@ -37,41 +37,11 @@ pub fn to_file(laid: &Laid, range: Range) -> io::Result<(File, Missed)> {
     Ok((out.into_inner().map_err(io::IntoInnerError::into_error)?, missed))
 }
 
-/// Uses `O_TMPFILE` where the file system has it, else a fresh name unlinked at once. Makes `dir`
-/// if missing, private to the user.
+/// Makes `dir` if missing, private to the user.
 fn unnamed_in(dir: &Path) -> io::Result<File> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    let open = |flags, path: &Path| {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(flags == 0)
-            .mode(0o600)
-            .custom_flags(flags | libc::O_NOFOLLOW)
-            .open(path)
-    };
-    match open(libc::O_TMPFILE, dir) {
-        Err(e) if matches!(e.raw_os_error(), Some(libc::EOPNOTSUPP | libc::EISDIR)) => {}
-        opened => return opened,
-    }
-    loop {
-        let path = dir.join(format!(".job-{:016x}", fresh_tag()));
-        match open(0, &path) {
-            Ok(f) => {
-                std::fs::remove_file(&path)?;
-                return Ok(f);
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-}
-
-fn fresh_tag() -> u64 {
-    use std::hash::{BuildHasher, Hasher};
-    // RandomState keys are OS-random per thread and step on every call.
-    std::hash::RandomState::new().build_hasher().finish()
+    tempfile::tempfile_in(dir)
 }
 
 #[cfg(test)]
