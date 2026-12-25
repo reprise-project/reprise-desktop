@@ -1107,7 +1107,11 @@ mod tests {
         let ret =
             unsafe { ffi::av_hwdevice_ctx_create(&mut ptr, kind, ptr::null(), ptr::null_mut(), 0) };
         let Some(device) = Ref::new(ptr).filter(|_| ret >= 0) else {
-            eprintln!("skipped: no Vulkan device ({})", ffmpeg::Error::from(ret));
+            use std::io::Write;
+            let why = ffmpeg::Error::from(ret);
+            // Straight to stderr: scripts/hw-tests counts it, and libtest hides an eprintln!.
+            let _ =
+                writeln!(std::io::stderr(), "skipped: no Vulkan device on this computer ({why})");
             return;
         };
         let (gpu, size) = (Gpu::Vulkan, (64, 32));

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Usage: scripts/hw-tests
+# Runs the tests that CI has no hardware for: the video encoders (a graphics card) and kernel TLS
+# (`modprobe tls`). Each encoder test looks for what it needs and says what it misses. Ends with a
+# line for each group: how many ran, and what this machine lacks. Exit 1 when a test failed.
+set -u -o pipefail
+cd "$(dirname "$0")/.." || exit 2
+log=$(mktemp) || exit 2
+trap 'rm -f "$log"' EXIT
+failed=0
+# One at a time: a card codes a few streams at once, and one test measures its speed.
+ignored() { cargo test "$@" -- --ignored --test-threads=1 2>&1 | tee -a "$log" || failed=1; }
+
+ignored -p reprisevideo --lib
+ran=$(grep -c '^test .* \.\.\. ' "$log")
+lacks=$(sed -n 's/.* skipped: no \(.* on .*\)/\1/p' "$log" | sort | uniq -c)
+encoders="video encoders: $((ran - $(awk '{ n += $1 } END { print n + 0 }' <<<"$lacks"))) ran"
+[ -z "$lacks" ] || encoders+=$'\nnot here:\n'"$lacks"
+
+: >"$log"
+if grep -qw tls /proc/sys/net/ipv4/tcp_available_ulp; then
+	export REPRISE_KTLS_TESTS=1
+	ignored -p reprisetls --test kernel
+	ignored -p reprise-rdp
+	tls="kernel TLS: $(grep -c '^test .* \.\.\. ' "$log") ran"
+else
+	tls="kernel TLS: not here, the kernel has no tls module loaded"
+fi
+printf '\n%s\n%s\n' "$encoders" "$tls"
+exit $failed
