@@ -192,12 +192,8 @@ impl State {
         self.redraw_all();
     }
 
-    pub fn show_desktop(&mut self, n: usize) -> bool {
-        self.show_desktop_as(n, true)
-    }
-
-    /// `show_desktop`, starting the switch animation when `animate` (a swipe's slide is already on screen).
-    fn show_desktop_as(&mut self, n: usize, animate: bool) -> bool {
+    /// Starts the switch animation when `animate` (a swipe's slide is already on screen).
+    pub fn show_desktop(&mut self, n: usize, animate: bool) -> bool {
         if n >= self.desktops.count || n == self.desktops.current {
             return false;
         }
@@ -221,7 +217,7 @@ impl State {
     pub fn switch_desktop_as(&mut self, n: usize, animate: bool) {
         let shown = self.hold_taskbars(|s| {
             let before = s.focused;
-            let shown = !s.desktop_locked() && s.show_desktop_as(n, animate);
+            let shown = !s.desktop_locked() && s.show_desktop(n, animate);
             if shown {
                 s.desktop_pressed = false;
                 s.focus_top();

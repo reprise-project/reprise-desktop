@@ -19,15 +19,7 @@ use reprisekit::wallpapers::{self, Builtin};
 
 /// `path` decoded by its content, refused past `MAX_SIDE` a side before it is read whole.
 pub fn decode(path: &Path) -> image::ImageResult<image::DynamicImage> {
-    decode_with(path, MAX_SIDE, Some(MAX_BYTES))
-}
-
-pub fn decode_with(
-    path: &Path,
-    max_side: u32,
-    max_alloc: Option<u64>,
-) -> image::ImageResult<image::DynamicImage> {
-    limited(image::ImageReader::open(path)?, max_side, max_alloc)
+    limited(image::ImageReader::open(path)?, MAX_SIDE, Some(MAX_BYTES))
 }
 
 /// Turned upright by its Exif orientation; `max_alloc` also counts a quarter turn's copy.

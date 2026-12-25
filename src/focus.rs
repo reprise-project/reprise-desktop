@@ -567,7 +567,7 @@ impl State {
         if let Some(d) = self.desktop_of(owner)
             && d != self.desktops.current
         {
-            self.show_desktop(d);
+            self.show_desktop(d, true);
         }
         let w = match keys {
             Keys::Itself => self.modal_target(owner),

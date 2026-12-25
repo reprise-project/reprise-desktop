@@ -40,7 +40,7 @@ pub fn side_at(r: Rect, side: Edges) -> i32 {
     }
 }
 
-fn with_side(r: Rect, side: Edges, v: i32) -> Rect {
+pub(crate) fn with_side(r: Rect, side: Edges, v: i32) -> Rect {
     match side {
         Edges::LEFT => Rect::new(v, r.y, r.right() - v, r.height),
         Edges::RIGHT => Rect::new(r.x, r.y, v - r.x, r.height),
@@ -76,10 +76,6 @@ pub fn line_followers(start: Rect, side: Edges, others: &[Rect]) -> Vec<(usize, 
             }
         })
         .collect()
-}
-
-pub fn follow(b: Rect, edge: Edges, line: i32) -> Rect {
-    with_side(b, edge, line)
 }
 
 pub fn hold_for(a: Rect, side: Edges, b: Rect, edge: Edges, min: (i32, i32)) -> Rect {
@@ -453,14 +449,6 @@ impl ActiveLayout {
     pub fn default_for(work: Rect) -> ActiveLayout {
         let halves = ZoneLayout { columns: true, bands: vec![(1.0, 1), (1.0, 1)] };
         ActiveLayout::new(halves, false, work)
-    }
-
-    pub fn zones(&mut self, work: Rect) -> &[Rect] {
-        self.splits.zones(work)
-    }
-
-    pub fn move_split(&mut self, vertical: bool, from: i32, to: i32) {
-        self.splits.move_split(vertical, from, to);
     }
 }
 
@@ -915,9 +903,9 @@ mod tests {
     fn the_follower_takes_the_new_edge_and_holds_the_drag_at_its_minimum() {
         let left = Rect::new(0, 0, 1000, 1050);
         let right = Rect::new(960, 0, 960, 1050);
-        assert_eq!(follow(right, Edges::LEFT, left.right()), Rect::new(1000, 0, 920, 1050));
+        assert_eq!(with_side(right, Edges::LEFT, left.right()), Rect::new(1000, 0, 920, 1050));
         assert_eq!(
-            follow(Rect::new(0, 0, 960, 1050), Edges::RIGHT, 900),
+            with_side(Rect::new(0, 0, 960, 1050), Edges::RIGHT, 900),
             Rect::new(0, 0, 900, 1050)
         );
         let far = Rect::new(0, 0, 1800, 1050);
@@ -1173,8 +1161,8 @@ mod tests {
     #[test]
     fn an_edge_snap_follows_a_moved_split() {
         let mut a = ActiveLayout::new(zl("1|1"), false, WORK);
-        a.move_split(true, 960, 1100);
-        let zones = a.zones(WORK).to_vec();
+        a.splits.move_split(true, 960, 1100);
+        let zones = a.splits.zones(WORK).to_vec();
         assert_eq!(zones, vec![Rect::new(0, 0, 1100, 1032), Rect::new(1100, 0, 820, 1032)]);
         assert_eq!(
             edge_target(WORK, &zones, BAND, EVERY_SIDE, 0, 400),
@@ -1182,47 +1170,47 @@ mod tests {
         );
         // A split within SNUG of the dragged edge moves too; the outer edges never do.
         let mut q = ActiveLayout::new(zl("1:2|1:2"), true, WORK);
-        q.move_split(true, 950, 800);
-        assert_eq!(q.zones(WORK)[2], Rect::new(800, 0, 1120, 516));
-        q.move_split(true, 0, 300);
-        assert_eq!(q.zones(WORK)[0].x, 0, "the work area's edge stays");
+        q.splits.move_split(true, 950, 800);
+        assert_eq!(q.splits.zones(WORK)[2], Rect::new(800, 0, 1120, 516));
+        q.splits.move_split(true, 0, 300);
+        assert_eq!(q.splits.zones(WORK)[0].x, 0, "the work area's edge stays");
         let mut q = ActiveLayout::new(zl("1:2|1:2"), true, WORK);
-        q.move_split(false, 516, 400);
-        let z = q.zones(WORK).to_vec();
+        q.splits.move_split(false, 516, 400);
+        let z = q.splits.zones(WORK).to_vec();
         assert_eq!((z[0].bottom(), z[1].y), (400, 400));
         assert_eq!((z[2].bottom(), z[3].y), (400, 400));
-        q.move_split(false, 1032, 900);
-        assert_eq!(q.zones(WORK)[1].bottom(), 1032, "the work area's foot stays");
+        q.splits.move_split(false, 1032, 900);
+        assert_eq!(q.splits.zones(WORK)[1].bottom(), 1032, "the work area's foot stays");
     }
 
     #[test]
     fn a_split_moved_past_a_zone_stops_a_pixel_short() {
         let mut a = ActiveLayout::new(zl("1|1"), false, WORK);
-        a.move_split(true, 960, 2500);
-        assert_eq!(a.zones(WORK)[1], Rect::new(1919, 0, 1, 1032));
-        a.move_split(true, 1919, -40);
-        assert_eq!(a.zones(WORK)[0], Rect::new(0, 0, 1, 1032));
+        a.splits.move_split(true, 960, 2500);
+        assert_eq!(a.splits.zones(WORK)[1], Rect::new(1919, 0, 1, 1032));
+        a.splits.move_split(true, 1919, -40);
+        assert_eq!(a.splits.zones(WORK)[0], Rect::new(0, 0, 1, 1032));
         let mut r = ActiveLayout::new(zl("1-1-1"), false, WORK);
-        r.move_split(false, 344, 900);
-        let z = r.zones(WORK).to_vec();
+        r.splits.move_split(false, 344, 900);
+        let z = r.splits.zones(WORK).to_vec();
         assert_eq!((z[0].height, z[1].height), (687, 1), "held at the next cut");
     }
 
     #[test]
     fn a_new_usable_area_scales_the_zones() {
         let mut a = ActiveLayout::new(zl("1|1"), false, WORK);
-        a.move_split(true, 960, 1100);
+        a.splits.move_split(true, 960, 1100);
         assert_eq!(a.splits.work(), WORK);
         // 1100 of 1920 is 1066 of 1860 (1066.125 rounded), from x 60.
         let moved = Rect::new(60, 0, 1860, 1080);
         assert_eq!(
-            a.zones(moved).to_vec(),
+            a.splits.zones(moved).to_vec(),
             vec![Rect::new(60, 0, 1066, 1080), Rect::new(1126, 0, 794, 1080)],
             "the moved split keeps its share"
         );
         assert_eq!(a.splits.work(), moved);
         let mut q = ActiveLayout::new(zl("1:2|1:2"), true, WORK);
-        let z = q.zones(Rect::new(0, 30, 1920, 1050)).to_vec();
+        let z = q.splits.zones(Rect::new(0, 30, 1920, 1050)).to_vec();
         assert_eq!(z[0], Rect::new(0, 30, 960, 525), "rows scale too");
         assert_eq!(z[3].bottom(), 1080, "the far edges land on the area's");
     }

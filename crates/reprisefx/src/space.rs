@@ -16,15 +16,6 @@ pub(crate) struct Space {
     frame: Transform,
 }
 
-/// Between the projection's naming of the flipped quarter turns and `transform_point_in`'s.
-fn swap_flipped(t: Transform) -> Transform {
-    match t {
-        Transform::Flipped90 => Transform::Flipped270,
-        Transform::Flipped270 => Transform::Flipped90,
-        other => other,
-    }
-}
-
 impl Space {
     /// The space of a frame drawn with `transform` at `size` (the frame's `transformation` and
     /// `output_size`).
@@ -74,7 +65,12 @@ impl Space {
     /// The source transform that draws a texture in the frame's orientation into one in framebuffer
     /// orientation (through an untransformed offscreen frame).
     pub fn toward_fb(self) -> Transform {
-        swap_flipped(self.frame)
+        // `transform_point_in` names the flipped quarter turns the other way round.
+        match self.frame {
+            Transform::Flipped90 => Transform::Flipped270,
+            Transform::Flipped270 => Transform::Flipped90,
+            other => other,
+        }
     }
 }
 

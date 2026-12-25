@@ -399,7 +399,7 @@ fn main() {
     if let Some(n) = cli.after_crash {
         log::warn!("starting after crash {n} of this login");
     }
-    let config_path = cli.config.clone().unwrap_or_else(config::Config::default_path);
+    let config_path = cli.config.clone().unwrap_or_else(repriseconf::config_path);
     // Absolute, since children get it as REPRISE_CONFIG and may start in another directory.
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));

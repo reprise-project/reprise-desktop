@@ -533,31 +533,23 @@ impl WaterCtx {
         }
     }
 
-    /// Before `output`'s frame: notes `covered` and lays Rain's due drops on an uncovered desktop.
-    pub fn prepare(&self, output: &Output, covered: bool, now: Instant) {
-        self.prepare_named(&output.name(), covered, now);
-    }
-
     /// `output` powered off: its fluid lets go of its grids now, as no frame comes to do it.
-    pub fn powered_off(&self, output: &Output) {
-        self.powered_off_named(&output.name(), Instant::now());
-    }
-
-    fn powered_off_named(&self, name: &str, now: Instant) {
+    pub fn powered_off(&self, output: &str, now: Instant) {
         let Some(profile) = self.style.get().fluid() else {
             return;
         };
         for ((n, _), p) in self.panes.borrow_mut().iter_mut() {
-            if n == name && p.running {
+            if n == output && p.running {
                 p.still_fluid(profile, now);
             }
         }
     }
 
-    fn prepare_named(&self, name: &str, covered: bool, now: Instant) {
+    /// Before `output`'s frame: notes `covered` and lays Rain's due drops on an uncovered desktop.
+    fn prepare(&self, output: &str, covered: bool, now: Instant) {
         let rain = self.style.get().preset().and_then(|p| p.rain);
         for ((n, pane), p) in self.panes.borrow_mut().iter_mut() {
-            if n != name || p.failed {
+            if n != output || p.failed {
                 continue;
             }
             p.covered = *pane == Pane::Desktop && covered;
@@ -936,7 +928,7 @@ impl State {
         let b = self.layout_box(Some(output));
         let covered =
             self.locked_on(output) || crate::saverview::running(self) || self.fullscreen_on(b);
-        self.water.prepare(output, covered, Instant::now());
+        self.water.prepare(&output.name(), covered, Instant::now());
     }
 
     /// The picture `pane` of `out` draws, once imported; None while another waits or a colour shows.
@@ -1389,7 +1381,7 @@ mod tests {
     /// The frame `DP-1`'s water asks for after one begun `covered` or not.
     fn wants(ctx: &WaterCtx, covered: bool) -> Option<Instant> {
         let now = Instant::now();
-        ctx.prepare_named("DP-1", covered, now);
+        ctx.prepare("DP-1", covered, now);
         ctx.next_step_named("DP-1", now)
     }
 
@@ -1662,9 +1654,9 @@ mod tests {
         ctx.configure(Water::Ink, [dp1()].into_iter());
         ctx.stir("DP-1", true, |h, ms| h.down(Source::Finger(0), (5.0, 5.0), ms));
         let running = |ctx: &WaterCtx| ctx.panes.borrow()[&dp1()].running;
-        ctx.powered_off_named("DP-2", Instant::now());
+        ctx.powered_off("DP-2", Instant::now());
         assert!(running(&ctx), "another screen's");
-        ctx.powered_off_named("DP-1", Instant::now());
+        ctx.powered_off("DP-1", Instant::now());
         assert!(!running(&ctx));
         assert_eq!(wants(&ctx, false), None, "it asks for no frame");
     }

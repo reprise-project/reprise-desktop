@@ -187,8 +187,6 @@ pub struct NotifyView {
     drafts: Vec<(u32, ReplyField)>,
     /// The actions of the compositor's own notices by id and key, while the history holds them.
     own_actions: Vec<(u32, String, OwnAction)>,
-    /// The id the last own notice took; 0 before the first.
-    own_last: u32,
     /// The id the last own notice that keeps its entry counted down to; 0 before the first.
     own_counted: u32,
     /// The latest balloon of each kind that keeps its entries, which the next one replaces.
@@ -539,7 +537,7 @@ pub(crate) fn is_own(id: u32) -> bool {
 
 #[cfg(test)]
 pub(crate) fn last_own(state: &State) -> u32 {
-    state.notify.own_last
+    state.notify.log.entries.iter().map(|e| e.n.id).find(|&id| is_own(id)).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -599,10 +597,6 @@ pub fn notice(state: &mut State, kind: Own, summary: &str, body: &str) {
     notice_with_actions(state, kind, summary, body, Vec::new());
 }
 
-pub fn notice_with_image(state: &mut State, kind: Own, summary: &str, body: &str, image: Canvas) {
-    show_own(state, kind, summary, body, Vec::new(), vec![image.into()].into());
-}
-
 /// `notice`, and a click on the balloon runs `argv`.
 pub fn notice_opening(
     state: &mut State,
@@ -627,25 +621,14 @@ pub fn notice_with_actions(
     notice_with_picture(state, kind, summary, body, actions, Picture::default());
 }
 
-/// `picture` is as `tray::notify::canvas_sources` gives.
-pub fn notice_with_picture(
-    state: &mut State,
-    kind: Own,
-    summary: &str,
-    body: &str,
-    actions: Vec<(String, String, OwnAction)>,
-    picture: Picture,
-) {
-    show_own(state, kind, summary, body, actions, picture);
-}
-
 /// For a kind that replaces its last notice.
 pub fn withdraw(state: &mut State, kind: Own) {
     close(state, kind.fixed_id(), REASON_CLOSED);
 }
 
-/// A kind that keeps its entries takes the next counted id, and its last balloon comes down.
-fn show_own(
+/// `picture` is as `tray::notify::canvas_sources` gives. A kind that keeps its entries takes the
+/// next counted id, and its last balloon comes down.
+pub fn notice_with_picture(
     state: &mut State,
     kind: Own,
     summary: &str,
@@ -671,7 +654,6 @@ fn show_own(
         kind.fixed_id()
     };
     let v = &mut state.notify;
-    v.own_last = id;
     let log = &v.log;
     v.own_actions.retain(|(i, ..)| *i != id && log.get(*i).is_some());
     let mut buttons = Vec::new();

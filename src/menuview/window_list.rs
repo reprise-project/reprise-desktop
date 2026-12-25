@@ -26,7 +26,6 @@ impl State {
             return;
         }
         self.close_menu();
-        let style = MenuStyle::context(&self.config.theme, ContextBitmaps::Icons);
         let px = self.context_icon_px(&output);
         let titles: Vec<String> = wins
             .iter()
@@ -44,21 +43,8 @@ impl State {
                 _ => item,
             })
             .collect();
-        let usable = self.usable_area(Some(&output));
-        let layout = (style.at_scale(self.draw_scale_at(Some(&output)))).layout_in(
-            &self.config.theme,
-            &self.text,
-            &items,
-            usable,
-        );
-        let p = self.bar_placement(&output);
-        let at =
-            p.anchor_point(Rect::new(p.shown.x + btn.x, p.shown.y + btn.y, btn.width, btn.height));
-        let pos = place_popup(at, (layout.width, layout.height), usable);
         let kind = MenuKind::WindowList { windows: wins, rows, button: i };
-        self.push_menu(0, pos, layout, items, output, kind, MenuFrom::Bar);
-        self.set_row_icons(0, waits);
-        self.redraw_menu(0);
+        self.push_bar_menu(output, btn, items, kind, waits);
     }
 
     pub fn open_task_overflow(&mut self, tree: TreeId) {
@@ -90,7 +76,7 @@ impl State {
             })
             .collect();
         let kind = MenuKind::TaskOverflow { bar: tree, keys };
-        self.push_overflow(output, more, items, kind, waits);
+        self.push_bar_menu(output, more, items, kind, waits);
     }
 
     /// Called as the bar redraws, so a window's ask or its answer shows while the menu is open.
@@ -143,11 +129,11 @@ impl State {
             files.push(file);
         }
         let kind = MenuKind::QuickOverflow { bar: tree, files };
-        self.push_overflow(output, more, items, kind, waits);
+        self.push_bar_menu(output, more, items, kind, waits);
     }
 
     /// Off the bar cell `cell` (bar coordinates).
-    fn push_overflow(
+    fn push_bar_menu(
         &mut self,
         output: Output,
         cell: Rect,

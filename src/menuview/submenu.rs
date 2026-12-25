@@ -453,9 +453,11 @@ impl State {
         self.redraw_menu(depth + 1);
     }
 
-    /// See [`room_beside_menu`].
+    /// The wider side, so a long name is cut rather than the menu covering its parent; all of
+    /// `usable` when neither side has [`RECENT_LEAST`].
     fn documents_room(&self, parent: Rect, usable: Rect) -> i32 {
-        room_beside_menu(parent, usable, self.config.theme.text.len(RECENT_LEAST))
+        let clear = (usable.right() - parent.right()).max(parent.x - usable.x);
+        if clear >= self.config.theme.text.len(RECENT_LEAST) { clear } else { usable.width }
     }
 
     /// For a submenu standing at `y` on `output`: set while the Start menu is open there.
@@ -574,11 +576,4 @@ pub(super) fn place_beside(
             layout.inset,
         ),
     })
-}
-
-/// The wider side, so a long name is cut rather than the menu covering its parent; all of `usable`
-/// when neither side has `least`.
-fn room_beside_menu(parent: Rect, usable: Rect, least: i32) -> i32 {
-    let clear = (usable.right() - parent.right()).max(parent.x - usable.x);
-    if clear >= least { clear } else { usable.width }
 }

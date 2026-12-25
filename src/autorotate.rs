@@ -64,7 +64,7 @@ pub fn outputs_changed(state: &mut State) {
 fn sync(state: &mut State) {
     let on = state.config.auto_rotate;
     let mut outputs = state.scene.outputs().iter();
-    if !on || outputs.any(|o| crate::power::is_internal_output(&o.name())) {
+    if !on || outputs.any(|o| repriseconf::displays::is_built_in(&o.name())) {
         state.auto_rotate.sensor.want(on);
     }
 }

@@ -141,12 +141,8 @@ impl State {
             .map(|w| w.id)
     }
 
-    pub(crate) fn plan_window(&self, w: WindowId) -> Option<Want> {
-        self.plan_window_as(w, None)
-    }
-
-    /// `restored` is the caller's answer from [`crate::session::restored_app`].
-    pub(crate) fn plan_window_as(&self, w: WindowId, restored: Option<&str>) -> Option<Want> {
+    /// `restored` is what [`crate::session::restored_app`] told the caller.
+    pub(crate) fn plan_window(&self, w: WindowId, restored: Option<&str>) -> Option<Want> {
         let win = self.win(w)?;
         let subject = Subject {
             app: win.app(),
@@ -164,7 +160,7 @@ impl State {
     }
 
     /// What the rules, the app's remembered frame and a restoring session give `s`; `w` is its
-    /// window once it has one. `restored` as in [`State::plan_window_as`].
+    /// window once it has one. `restored` as in [`State::plan_window`].
     pub(crate) fn plan_for(
         &self,
         s: &Subject,
@@ -423,7 +419,7 @@ impl State {
                 s.size = None;
             });
         }
-        let want = self.plan_window(w);
+        let want = self.plan_window(w, None);
         let asked = (self.win(w).and_then(Window::xdg)).and_then(|t| {
             t.with_pending_state(|s| {
                 if s.states.contains(xdg_toplevel::State::Fullscreen) {

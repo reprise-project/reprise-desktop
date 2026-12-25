@@ -37,7 +37,6 @@ use crate::{
     compositor::State,
     input::{BTN_LEFT, Hit, Interaction},
     popups::Popup,
-    power::is_internal_output,
     window::WindowId,
     xdnd::PointerFocus,
 };
@@ -126,7 +125,7 @@ pub fn target_output<'a>(
     if let Some(o) = present(configured).or_else(|| present(device)) {
         return Some(o);
     }
-    let mut builtin = outputs.iter().copied().filter(|o| is_internal_output(o));
+    let mut builtin = outputs.iter().copied().filter(|o| repriseconf::displays::is_built_in(o));
     match (builtin.next(), builtin.next()) {
         (Some(o), None) => Some(o),
         _ => None,
@@ -295,15 +294,10 @@ pub(crate) fn udev_property(device: &impl Device, key: &str) -> Option<String> {
     dev.property_value(key).map(|v| v.to_string_lossy().into_owned())
 }
 
-/// The output udev tags `device` with (`WL_OUTPUT`).
-fn udev_output(device: &impl Device) -> Option<String> {
-    udev_property(device, "WL_OUTPUT")
-}
-
 impl State {
     /// A new touchscreen: the seat offers wl_touch while one is plugged in.
     pub fn touch_added(&mut self, device: &impl Device) {
-        let output = udev_output(device);
+        let output = udev_property(device, "WL_OUTPUT");
         self.devices.touch.devices.push((device.id(), output));
         if self.seat.get_touch().is_none() {
             self.seat.add_touch_with_default_grab(|| {

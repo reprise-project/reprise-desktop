@@ -1080,7 +1080,8 @@ impl State {
         // the source's action).
         let over = match focus {
             Some((surface, origin)) => {
-                self.reprise_left();
+                self.own_left();
+                self.drop_left();
                 self.drag_pointer_motion(Some((surface.into(), origin)), pos, time);
                 None
             }
@@ -1268,11 +1269,6 @@ impl State {
             d.source.set_reprise_target(over.is_some());
         }
         self.update_drag_cursor();
-    }
-
-    fn reprise_left(&mut self) {
-        self.own_left();
-        self.drop_left();
     }
 
     pub(crate) fn drag_source(&self) -> Option<DragSource> {

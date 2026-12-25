@@ -33,7 +33,7 @@ pub(super) fn followed(start: Rect, sides: &[(Edges, Edges)], r: Rect) -> (Rect,
     let mut next = start;
     let mut edges = Edges::NONE;
     for &(side, edge) in sides {
-        next = crate::snap::follow(next, edge, crate::snap::side_at(r, side));
+        next = crate::snap::with_side(next, edge, crate::snap::side_at(r, side));
         edges |= edge;
     }
     (next, edges)
@@ -322,7 +322,7 @@ impl Snapping {
             *a = ActiveLayout::new(layout.clone(), explicit, work);
         }
         a.explicit |= explicit;
-        a.zones(work);
+        a.splits.zones(work);
         let splits = a.splits.clone();
         match target {
             Some(id) => Some(self.join_zone(id, w, zone, work, live)).filter(|z| zone < z.len()),
@@ -664,7 +664,7 @@ impl Snapping {
             return Vec::new();
         }
         for (_, a) in (self.active.iter_mut()).filter(|((o, _), _)| o == output) {
-            a.zones(work);
+            a.splits.zones(work);
         }
         let mut out = Vec::new();
         for g in self.groups.iter_mut().filter(|g| g.output == output) {
@@ -704,9 +704,9 @@ impl Snapping {
         let Some(a) = (self.active.get_mut(&key)).filter(|a| a.layout == g.layout) else {
             return;
         };
-        a.zones(work);
+        a.splits.zones(work);
         for &(vertical, from, to) in moves {
-            a.move_split(vertical, from, to);
+            a.splits.move_split(vertical, from, to);
         }
     }
 
