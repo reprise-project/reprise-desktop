@@ -41,7 +41,7 @@ fn states() -> Vec<(&'static str, Logon)> {
     open.click(Part::Tile(1));
     let mut message = open.clone();
     message.key(LogonKey::Text("x"));
-    message.fail(strings::incorrect());
+    message.fail(tr!("logon-incorrect"));
     message.caps_lock = true;
     message.layout = Some("EN".into());
     let mut badge = open.clone();
@@ -385,7 +385,7 @@ fn turn_off_and_switch_user_show_their_whole_words_at_every_scale_and_text_size(
             let text = TextRenderer::load(&theme.fonts);
             let l = layout(&m, &theme, &text, OUTPUT);
             for (part, words) in
-                [(Part::Power, strings::turn_off()), (Part::SwitchUser, switch_label())]
+                [(Part::Power, tr!("logon-turn-off")), (Part::SwitchUser, switch_label())]
             {
                 let r = l.rect(part).expect("the lock offers both");
                 let room = (r.width - POWER - POWER_GAP) * s;
@@ -551,7 +551,7 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     typed.layout = Some("EN".into());
     let mut failed = rest.clone();
     failed.key(LogonKey::Text("x"));
-    failed.fail(strings::incorrect());
+    failed.fail(tr!("logon-incorrect"));
     let mut busy = rest.clone();
     busy.key(LogonKey::Text("hunter2"));
     busy.set_busy(true);
@@ -790,7 +790,7 @@ fn the_admin_heading_shows_whole_in_a_wider_face_at_every_text_size() {
             let text = TextRenderer::load(&theme.fonts);
             let t = text.for_output(s);
             let px = design_px(&theme) * s as u32;
-            let heading = crate::text::wrap(t, &strings::admin_shut_down(), TILE_W * s, px);
+            let heading = crate::text::wrap(t, &tr!("logon-admin-shut-down"), TILE_W * s, px);
             let drawn = |m: &Logon| {
                 let l = layout(m, &theme, &text, OUTPUT);
                 let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);

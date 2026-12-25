@@ -15,149 +15,6 @@ pub mod media;
 mod motion;
 pub use motion::{Change, Motion, Moves, Plan, Slice, Was, Window};
 
-pub mod text {
-    pub fn title() -> String {
-        tr!("logon-title")
-    }
-    pub fn user_name() -> String {
-        tr!("logon-user-name")
-    }
-    pub fn password() -> String {
-        tr!("logon-password")
-    }
-    pub fn ok() -> String {
-        tr!("ok")
-    }
-    pub fn cancel() -> String {
-        tr!("cancel")
-    }
-    pub fn shut_down() -> String {
-        tr!("logon-shut-down")
-    }
-    pub fn begin() -> String {
-        tr!("logon-begin")
-    }
-    pub fn turn_off() -> String {
-        tr!("logon-turn-off")
-    }
-    pub fn switch_user() -> String {
-        tr!("powerpanel-switch-user")
-    }
-    pub fn other_user() -> String {
-        tr!("logon-other-user")
-    }
-    pub fn logged_on() -> String {
-        tr!("logon-logged-on")
-    }
-    pub fn password_cue() -> String {
-        tr!("logon-password-cue")
-    }
-    pub fn incorrect() -> String {
-        tr!("logon-incorrect")
-    }
-    pub fn caps_lock() -> String {
-        tr!("caps-lock-on")
-    }
-    pub fn now_playing() -> String {
-        tr!("logon-now-playing")
-    }
-    pub fn power_refused() -> String {
-        tr!("logon-power-refused")
-    }
-    pub fn power_failed() -> String {
-        tr!("logon-power-failed")
-    }
-    pub fn failed() -> String {
-        tr!("logon-failed")
-    }
-    pub fn backoff() -> String {
-        tr!("logon-backoff")
-    }
-    pub fn checking() -> String {
-        tr!("logon-checking")
-    }
-    pub fn session_ended_early() -> String {
-        tr!("logon-session-ended-early")
-    }
-    pub fn restart() -> String {
-        tr!("powerpanel-restart")
-    }
-    pub fn power_off() -> String {
-        tr!("logon-power-off")
-    }
-    pub fn verifying() -> String {
-        tr!("logon-verifying")
-    }
-    pub fn welcome() -> String {
-        tr!("logon-welcome")
-    }
-    pub fn power_options() -> String {
-        tr!("logon-power-options")
-    }
-    pub fn user_name_cue() -> String {
-        tr!("logon-user-name-cue")
-    }
-    pub fn admin_shut_down() -> String {
-        tr!("logon-admin-shut-down")
-    }
-    pub fn admin_restart() -> String {
-        tr!("logon-admin-restart")
-    }
-    pub fn shutting_down() -> String {
-        tr!("logon-shutting-down")
-    }
-    pub fn restarting() -> String {
-        tr!("logon-restarting")
-    }
-    pub fn remote() -> String {
-        tr!("logon-remote")
-    }
-    pub fn locked() -> String {
-        tr!("logon-locked")
-    }
-    pub fn unlock_title() -> String {
-        tr!("logon-unlock-title")
-    }
-    pub fn ease_of_access() -> String {
-        tr!("logon-ease-of-access")
-    }
-    pub fn locked_heading() -> String {
-        tr!("logon-locked-heading")
-    }
-    pub fn remote_in_use(since: &super::RemoteSince) -> String {
-        let today = if since.date.is_none() { "yes" } else { "no" };
-        let date = since.date.as_deref().unwrap_or_default();
-        let Some(address) = since.clients.first() else {
-            return tr!(
-                "logon-remote-in-use",
-                today = today,
-                date = date,
-                time = since.time.as_str()
-            );
-        };
-        tr!(
-            "logon-remote-in-use-from",
-            address = address.as_str(),
-            others = since.clients.len() - 1,
-            today = today,
-            date = date,
-            time = since.time.as_str()
-        )
-    }
-    pub fn unlock_begin() -> String {
-        tr!("logon-unlock-begin")
-    }
-    pub fn stand_by() -> String {
-        tr!("powerpanel-stand-by")
-    }
-    pub fn turn_off_row() -> String {
-        tr!("powerpanel-turn-off")
-    }
-    pub fn unlock_to_power() -> String {
-        tr!("logon-unlock-to-power")
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogonUser {
     pub name: String,
@@ -197,9 +54,9 @@ pub enum UserNote {
 impl UserNote {
     pub fn text(self) -> String {
         match self {
-            UserNote::LoggedOn => text::logged_on(),
-            UserNote::Remote => text::remote(),
-            UserNote::Locked => text::locked(),
+            UserNote::LoggedOn => tr!("logon-logged-on"),
+            UserNote::Remote => tr!("logon-remote"),
+            UserNote::Locked => tr!("logon-locked"),
         }
     }
 }
@@ -321,6 +178,25 @@ pub struct RemoteSince {
     pub date: Option<String>,
     /// IP addresses, when the host knows them.
     pub clients: Vec<String>,
+}
+
+impl RemoteSince {
+    pub fn notice(&self) -> String {
+        let today = if self.date.is_none() { "yes" } else { "no" };
+        let date = self.date.as_deref().unwrap_or_default();
+        let time = self.time.as_str();
+        let Some(address) = self.clients.first() else {
+            return tr!("logon-remote-in-use", today = today, date = date, time = time);
+        };
+        tr!(
+            "logon-remote-in-use-from",
+            address = address.as_str(),
+            others = self.clients.len() - 1,
+            today = today,
+            date = date,
+            time = time
+        )
+    }
 }
 
 /// `name` holds the user the screen is about, typed or the tile's; on a lock, what the user is
@@ -547,8 +423,8 @@ impl Logon {
 
     pub fn title(&self) -> String {
         match self.purpose {
-            Purpose::Unlock { .. } => text::unlock_title(),
-            _ => text::title(),
+            Purpose::Unlock { .. } => tr!("logon-unlock-title"),
+            _ => tr!("logon-title"),
         }
     }
 
@@ -713,8 +589,8 @@ impl Logon {
             return None;
         }
         let stops = self.stops();
-        let password = self.prompt.is_none().then(|| (Part::Password, text::password()));
-        [(Part::Name, text::user_name())]
+        let password = self.prompt.is_none().then(|| (Part::Password, tr!("logon-password")));
+        [(Part::Name, tr!("logon-user-name"))]
             .into_iter()
             .chain(password)
             .find(|(p, label)| stops.contains(p) && access_key(label) == Some(key))
@@ -871,17 +747,17 @@ impl Logon {
         match self.purpose {
             Purpose::Login => None,
             Purpose::Unlock { .. } if self.interface == Interface::Classic => {
-                Some(text::locked_heading())
+                Some(tr!("logon-locked-heading"))
             }
             Purpose::Unlock { .. } => None,
-            Purpose::Admin(PowerAction::PowerOff) => Some(text::admin_shut_down()),
-            Purpose::Admin(PowerAction::Reboot) => Some(text::admin_restart()),
+            Purpose::Admin(PowerAction::PowerOff) => Some(tr!("logon-admin-shut-down")),
+            Purpose::Admin(PowerAction::Reboot) => Some(tr!("logon-admin-restart")),
         }
     }
 
     pub fn remote_notice(&self) -> Option<String> {
         match (self.purpose, &self.remote_since) {
-            (Purpose::Unlock { .. }, Some(since)) => Some(text::remote_in_use(since)),
+            (Purpose::Unlock { .. }, Some(since)) => Some(since.notice()),
             _ => None,
         }
     }
@@ -899,10 +775,10 @@ impl Logon {
 
     pub fn busy_text(&self) -> String {
         match self.purpose {
-            Purpose::Admin(PowerAction::PowerOff) if self.going_down => text::shutting_down(),
-            Purpose::Admin(PowerAction::Reboot) if self.going_down => text::restarting(),
-            _ if self.starting => text::welcome(),
-            _ => text::verifying(),
+            Purpose::Admin(PowerAction::PowerOff) if self.going_down => tr!("logon-shutting-down"),
+            Purpose::Admin(PowerAction::Reboot) if self.going_down => tr!("logon-restarting"),
+            _ if self.starting => tr!("logon-welcome"),
+            _ => tr!("logon-verifying"),
         }
     }
 
@@ -1156,26 +1032,31 @@ impl Logon {
     /// For a screen reader.
     pub fn name_of(&self, part: Part) -> String {
         match part {
-            Part::Name => split_mnemonic(&text::user_name()).0,
+            Part::Name => split_mnemonic(&tr!("logon-user-name")).0,
             Part::Password => self
                 .prompt
                 .as_ref()
-                .map_or_else(|| split_mnemonic(&text::password()).0, |p| p.text.clone()),
-            Part::Submit | Part::MessageOk => text::ok(),
-            Part::Cancel => text::cancel(),
+                .map_or_else(|| split_mnemonic(&tr!("logon-password")).0, |p| p.text.clone()),
+            Part::Submit | Part::MessageOk => tr!("ok"),
+            Part::Cancel => tr!("cancel"),
             Part::Tile(i) => self.users.get(i).map(|u| u.shown().to_owned()).unwrap_or_default(),
-            Part::OtherUser => text::other_user(),
-            Part::SwitchUser => text::switch_user(),
-            Part::Power => match self.interface {
-                Interface::Classic => text::shut_down(),
-                Interface::Blue => text::turn_off(),
-                Interface::Glass => text::power_off(),
-            },
-            Part::PowerMenu => text::power_options(),
+            Part::OtherUser => tr!("logon-other-user"),
+            Part::SwitchUser => tr!("powerpanel-switch-user"),
+            Part::Power => power_name(self.interface),
+            Part::PowerMenu => tr!("logon-power-options"),
             Part::Layout => self.layout.clone().unwrap_or_default(),
-            Part::EaseOfAccess => text::ease_of_access(),
+            Part::EaseOfAccess => tr!("logon-ease-of-access"),
             Part::Media(t) => (self.media.as_ref()).map(|np| np.glyph(t).1).unwrap_or_default(),
         }
+    }
+}
+
+/// The words the power button says.
+pub(crate) fn power_name(interface: Interface) -> String {
+    match interface {
+        Interface::Classic => tr!("logon-shut-down"),
+        Interface::Blue => tr!("logon-turn-off"),
+        Interface::Glass => tr!("logon-power-off"),
     }
 }
 
@@ -1262,7 +1143,8 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     };
     let strip = match (&m.media, l.media) {
         (Some(np), Some(r)) => {
-            let group = tree.push(ROOT, "media", ax::named(Role::Group, r, &text::now_playing()));
+            let group =
+                tree.push(ROOT, "media", ax::named(Role::Group, r, &tr!("logon-now-playing")));
             let said = media::label(np);
             if !said.is_empty() {
                 tree.push(group, "media text", ax::static_text(r, &said, true));
@@ -1311,7 +1193,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
             focus = Some(id);
         }
     }
-    let notice = (m.caps_lock && l.rect(Part::Password).is_some()).then(text::caps_lock);
+    let notice = (m.caps_lock && l.rect(Part::Password).is_some()).then(|| tr!("caps-lock-on"));
     let message = m.standing();
     let said: Vec<String> = notice.into_iter().chain(message).collect();
     if !said.is_empty() {

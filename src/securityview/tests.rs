@@ -210,7 +210,7 @@ fn a_reader_finds_the_page_titled_with_its_focus_on_lock() {
     let focus = tree.get(tree.focus()).expect("the focused node");
     assert_eq!(
         tree.name_of(focus),
-        Some(reprisekit::text::split_mnemonic(&security::text::lock()).0)
+        Some(reprisekit::text::split_mnemonic(&reprisekit::kit_tr!("security-lock")).0)
     );
     hide(&mut h.state);
     assert!(access(&h.state).is_none());

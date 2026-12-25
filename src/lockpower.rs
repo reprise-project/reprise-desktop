@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use reprisekit::controls::endsession::Goal;
-use reprisekit::logon;
+use reprisekit::kit_tr;
 
 use crate::compositor::State;
 use crate::console::Side;
@@ -66,7 +66,7 @@ fn show(state: &mut State, alone: bool) {
     }
     let rows = rows(standby(state), alone);
     if !alone {
-        lockview::refused(state, logon::text::unlock_to_power());
+        lockview::refused(state, kit_tr!("logon-unlock-to-power"));
     }
     if rows.is_empty() {
         return;
@@ -85,9 +85,9 @@ fn rows(standby: bool, alone: bool) -> Vec<LockPower> {
 
 pub(crate) fn label(p: LockPower) -> String {
     match p {
-        LockPower::StandBy => logon::text::stand_by(),
-        LockPower::Restart => logon::text::restart(),
-        LockPower::TurnOff => logon::text::turn_off_row(),
+        LockPower::StandBy => kit_tr!("powerpanel-stand-by"),
+        LockPower::Restart => kit_tr!("powerpanel-restart"),
+        LockPower::TurnOff => kit_tr!("powerpanel-turn-off"),
     }
 }
 
@@ -112,7 +112,7 @@ fn end(state: &mut State, p: LockPower, alone: bool) {
         return;
     }
     if !alone {
-        return lockview::refused(state, logon::text::unlock_to_power());
+        return lockview::refused(state, kit_tr!("logon-unlock-to-power"));
     }
     let cfg = &state.config.power;
     let (goal, cmd) = match p {

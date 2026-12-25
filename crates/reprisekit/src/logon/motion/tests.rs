@@ -1,5 +1,5 @@
 use super::*;
-use crate::logon::{LogonKey, LogonUser, PowerAction, Prompt, text as strings};
+use crate::logon::{LogonKey, LogonUser, PowerAction, Prompt};
 
 fn users(n: usize) -> Vec<LogonUser> {
     (0..n)
@@ -44,7 +44,7 @@ fn every_screen_change_is_noted_with_its_change() {
     assert_eq!(change(&mut m), Some(Change::Busy));
     m.starting();
     assert_eq!(change(&mut m), Some(Change::Status));
-    m.fail(strings::incorrect());
+    m.fail(tr!("logon-incorrect"));
     assert_eq!(change(&mut m), Some(Change::Fail));
     m.click(Part::MessageOk);
     assert_eq!(change(&mut m), Some(Change::MessageOk));
@@ -88,7 +88,7 @@ fn nothing_is_noted_when_off_or_under_classic() {
     classic.moves = Moves::Full;
     classic.key(LogonKey::Text("user0"));
     classic.sent();
-    classic.fail(strings::incorrect());
+    classic.fail(tr!("logon-incorrect"));
     classic.enter();
     assert!(classic.motion.is_none(), "Classic notes nothing");
 }
@@ -151,10 +151,10 @@ fn a_starting_session_is_welcomed_until_the_screen_is_idle_again() {
     let mut m = tiles();
     m.click(Part::Tile(0));
     m.sent();
-    assert_eq!(m.busy_text(), strings::verifying());
+    assert_eq!(m.busy_text(), tr!("logon-verifying"));
     m.starting();
-    assert_eq!(m.busy_text(), strings::welcome());
+    assert_eq!(m.busy_text(), tr!("logon-welcome"));
     m.set_busy(false);
     m.set_busy(true);
-    assert_eq!(m.busy_text(), strings::verifying());
+    assert_eq!(m.busy_text(), tr!("logon-verifying"));
 }

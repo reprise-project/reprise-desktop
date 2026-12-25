@@ -10,7 +10,7 @@ use reprisekit::art::userpic;
 use reprisekit::blue::{Tone, Variant};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::logon::{draw_logon, logon_layout};
-use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, PowerAction, UserNote, text};
+use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, PowerAction, UserNote};
 use reprisekit::media::{NowPlaying, Transport};
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
@@ -42,7 +42,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
     let mut filled = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     filled.key(LogonKey::Text("hunter2"));
     let mut message = filled.clone();
-    message.fail(text::incorrect());
+    message.fail(reprisekit::kit_tr!("logon-incorrect"));
     let mut alt = filled.clone();
     alt.key(LogonKey::Alt);
     let mut busy = filled.clone();
@@ -51,7 +51,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
     caps.caps_lock = true;
     let mut badge = filled.clone();
     badge.layout = Some("EN".into());
-    badge.message = Some(text::power_refused());
+    badge.message = Some(reprisekit::kit_tr!("logon-power-refused"));
     badge.focus = Part::Layout;
     let starts = [Interface::Classic, Interface::Blue, Interface::Glass]
         .map(|i| Logon::new(i, users(), true, Some("carol")));
@@ -113,7 +113,7 @@ fn blue_screens() -> Vec<(Logon, Tone)> {
     open.click(Part::Tile(1));
     let mut message = open.clone();
     message.key(LogonKey::Text("x"));
-    message.fail(text::incorrect());
+    message.fail(reprisekit::kit_tr!("logon-incorrect"));
     message.caps_lock = true;
     message.layout = Some("EN".into());
     let mut busy = open.clone();

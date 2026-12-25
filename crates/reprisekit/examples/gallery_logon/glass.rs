@@ -3,7 +3,7 @@
 use reprisekit::art::userpic;
 use reprisekit::glass::contrast::Contrast;
 use reprisekit::interface::Interface;
-use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, UserNote, text};
+use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, UserNote};
 use reprisekit::pointer::Interaction;
 
 fn users() -> Vec<LogonUser> {
@@ -36,7 +36,7 @@ pub fn screens() -> Vec<Logon> {
     tiles.lit = Some((Part::Tile(0), Interaction::Hot));
     let mut message = typed.clone();
     message.lit = None;
-    message.fail(text::incorrect());
+    message.fail(reprisekit::kit_tr!("logon-incorrect"));
     let mut after_ok = message.clone();
     after_ok.click(Part::MessageOk);
     let mut busy = typed.clone();

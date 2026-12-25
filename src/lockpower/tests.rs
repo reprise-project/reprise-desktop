@@ -86,7 +86,7 @@ fn the_lock_offers_restart_and_turn_off_only_while_the_session_is_alone() {
     let (mut h, _daemon) = locked(|| false);
     press(&mut h, Part::Power);
     assert_eq!(menu_rows(&mut h), [StandBy], "another session or autologin");
-    assert_eq!(message(&h.state), Some(logon::text::unlock_to_power()), "the lock says why");
+    assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")), "the lock says why");
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_menu_opened_from_the_keyboard_lights_its_first_row_and_takes_the_buttons_na
     let menu = (tree.nodes())
         .find(|(_, n)| n.role() == reprisekit::access::accesskit::Role::Menu)
         .map(|(_, n)| n.label().map(str::to_owned));
-    assert_eq!(menu, Some(Some(logon::text::shut_down())));
+    assert_eq!(menu, Some(Some(kit_tr!("logon-shut-down"))));
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn a_turn_off_picked_after_someone_else_logged_on_ends_nothing() {
     for p in [LockPower::Restart, LockPower::TurnOff] {
         pick_from(&mut h, InputSource::Physical, p);
         h.until("the lock says why", |s| message(s).is_some());
-        assert_eq!(message(&h.state), Some(logon::text::unlock_to_power()));
+        assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")));
         assert!(!ending(&h.state), "{p:?} ends nothing");
     }
 }

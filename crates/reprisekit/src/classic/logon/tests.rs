@@ -1,6 +1,6 @@
 use super::*;
 use crate::interface::Interface;
-use crate::logon::{Part, PowerAction, text as strings};
+use crate::logon::{Part, PowerAction};
 
 const OUTPUT: Rect = Rect::new(0, 0, 1024, 768);
 
@@ -11,12 +11,12 @@ fn states() -> Vec<(&'static str, Logon)> {
     let mut filled = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     filled.key(crate::logon::LogonKey::Text("hunter2"));
     let mut message = filled.clone();
-    message.fail(strings::session_ended_early());
+    message.fail(tr!("logon-session-ended-early"));
     let mut busy = filled.clone();
     busy.set_busy(true);
     let mut caps = filled.clone();
     caps.caps_lock = true;
-    caps.message = Some(strings::incorrect());
+    caps.message = Some(tr!("logon-incorrect"));
     let mut badge = filled.clone();
     badge.layout = Some("EN".into());
     badge.caps_lock = true;
@@ -351,7 +351,7 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     caps.caps_lock = true;
     caps.layout = Some("EN".into());
     let mut failed = typed.clone();
-    failed.fail(strings::incorrect());
+    failed.fail(tr!("logon-incorrect"));
     let mut busy = typed.clone();
     busy.set_busy(true);
     let mut switch_focused = rest.clone();
@@ -526,7 +526,7 @@ fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
     caps.caps_lock = true;
     let width = (CLIENT_W - 2 * PAD) * s;
     let t = text.for_output(s);
-    let n = crate::text::wrap(t, &strings::admin_shut_down(), width, theme.fonts.size_px).len();
+    let n = crate::text::wrap(t, &tr!("logon-admin-shut-down"), width, theme.fonts.size_px).len();
     for m in [&m, &caps] {
         let l = layout(m, theme, text, OUTPUT);
         let rows = n + usize::from(m.caps_lock);
@@ -573,7 +573,7 @@ fn the_admin_heading_shows_whole_in_a_wider_face_under_caps_lock_too() {
         let width = (CLIENT_W - 2 * PAD) * s;
         let lines = crate::text::wrap(
             text.for_output(s),
-            &strings::admin_shut_down(),
+            &tr!("logon-admin-shut-down"),
             width,
             theme.fonts.size_px,
         );

@@ -6,8 +6,7 @@ use crate::classic::indicator;
 use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::icon::ICON_SIZE;
 use crate::logon::{
-    Logon, LogonLayout, Notes, Part, fitted_label, fixed_name, media, message_lines,
-    text as strings, wrapped_rows,
+    Logon, LogonLayout, Notes, Part, fitted_label, fixed_name, media, message_lines, wrapped_rows,
 };
 use crate::paint::Paint;
 use crate::pointer::Interaction;
@@ -151,7 +150,7 @@ fn said_lines(
 ) -> Vec<crate::text::Cut<'static>> {
     let mut lines = Vec::new();
     if m.caps_lock {
-        lines.push(text.ellipsize(&strings::caps_lock(), width, false, px).into_owned());
+        lines.push(text.ellipsize(&tr!("caps-lock-on"), width, false, px).into_owned());
     }
     if let Some(msg) = m.said() {
         let room = rows - lines.len();
@@ -279,9 +278,9 @@ pub fn draw(
     let name = at(name);
     // The lock's user name is fixed, so its label carries no access key.
     let user_name = if m.unlocking() {
-        split_mnemonic(&strings::user_name()).0.replace('&', "&&")
+        split_mnemonic(&tr!("logon-user-name")).0.replace('&', "&&")
     } else {
-        strings::user_name()
+        tr!("logon-user-name")
     };
     label(c, name, &user_name);
     let short = short_name(m, text, name.width - 2 * widgets::FIELD_PAD * s, px);
@@ -295,7 +294,7 @@ pub fn draw(
             let r = label_at(password);
             text.pinned(asked.lang).draw(c, r, &asked.text, false, cs.button_text, Align::Left, px);
         }
-        None => label(c, password, &strings::password()),
+        None => label(c, password, &tr!("logon-password")),
     }
     let shown = if m.password.is_secret() { m.password.masked() } else { m.password.clone() };
     field(c, text, &p, password, &shown, caret(Part::Password), px);
@@ -338,10 +337,10 @@ pub fn draw(
     // No Alt chord presses a button, so their access keys stay hidden.
     let buttons = Paint { access_keys: false, ..p };
     for (part, caption) in [
-        (Part::Submit, strings::ok()),
-        (Part::Cancel, strings::cancel()),
-        (Part::Power, strings::shut_down()),
-        (Part::SwitchUser, strings::switch_user()),
+        (Part::Submit, tr!("ok")),
+        (Part::Cancel, tr!("cancel")),
+        (Part::Power, tr!("logon-shut-down")),
+        (Part::SwitchUser, tr!("powerpanel-switch-user")),
         // The mark is drawn below.
         (Part::EaseOfAccess, String::new()),
     ] {
