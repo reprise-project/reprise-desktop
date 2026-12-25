@@ -1124,19 +1124,29 @@ fn silent_agent(w: &World) -> zbus::Connection {
 }
 
 #[test]
-fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
-    let w = world();
-    let _silent = silent_agent(&w);
-    let started = Instant::now();
-    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    std::thread::sleep(Duration::from_millis(300));
-    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
-    let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
-    assert_eq!(reply(&cancel), Ok(Dict::new()));
-    assert_eq!(reply(&rx), error("AgentCanceled"));
-    assert!(started.elapsed() < ASK_OTHERS * 3, "a silent agent holds it up a second at most");
-    assert!(matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))), "the cancel reached the model");
-    assert!(w.msgs.try_recv().is_err(), "and no box after it");
+fn a_cancel_while_other_agents_are_asked_or_a_mark_is_written_ends_the_request_and_no_box_opens() {
+    for marking in [false, true] {
+        let w = world();
+        let _silent = silent_agent(&w);
+        let at = scratch_marks("cancelled-get");
+        let held = marking.then(|| {
+            let agent = w._agent.object_server().interface::<_, Agent>(PATH);
+            let agent = zbus::block_on(agent).unwrap();
+            zbus::block_on(agent.get_mut()).seen_shared = Some(at.clone());
+            at.file().lock().unwrap()
+        });
+        let started = Instant::now();
+        let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+        std::thread::sleep(Duration::from_millis(300));
+        let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+        let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
+        assert_eq!(reply(&cancel), Ok(Dict::new()));
+        drop(held);
+        assert_eq!(reply(&rx), error("AgentCanceled"), "marking: {marking}");
+        assert!(started.elapsed() < ASK_OTHERS * 3, "a silent agent holds it up a second at most");
+        assert!(matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))), "the cancel reached the model");
+        assert!(w.msgs.try_recv().is_err(), "and no box after it");
+    }
 }
 
 #[test]

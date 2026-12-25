@@ -930,7 +930,7 @@ impl Agent {
     /// The reply carries both the keys read from the keyring and those typed in the box.
     async fn answer(
         &self,
-        hdr: &Header<'_>,
+        (hdr, watch): (&Header<'_>, Watch),
         settings: dict::Settings,
         key: Key,
         flags: u32,
@@ -974,7 +974,6 @@ impl Agent {
         drop(settings);
         let start = Instant::now();
         let end = start + DEADLINE;
-        let watch = self.owner.watch(hdr, Some(key.clone())).ok_or_else(withdrawn)?;
         // REQUEST_NEW refuses a key password too: one NetworkManager doesn't check on the key
         // reaches the supplicant, and its failure comes back as REQUEST_NEW.
         let refused = flags & rules::REQUEST_NEW != 0;
@@ -2134,14 +2133,16 @@ impl Agent {
         if setting_name.len() > dict::STR_MAX {
             return Err(Error::InvalidConnection("the setting name is too long".into()));
         }
+        let key = Key { path: connection_path.to_string(), setting: setting_name };
+        let watch = self.owner.watch(&hdr, Some(key.clone())).ok_or_else(withdrawn)?;
         let uuid = settings.text("connection", "uuid").to_owned();
         let shared = self.shared_now(&settings, &hdr, &connection_path);
         mark(&self.expected, self.seen_shared.as_ref(), &uuid, shared).await;
-        let key = Key { path: connection_path.to_string(), setting: setting_name };
         let setting = key.setting.clone();
+        let call = (&hdr, watch);
         let out = match setting.as_str() {
-            vpn::SETTING => (self.vpn(&hdr, settings, key, flags, &hints).await).map(Reply::Vpn),
-            _ => (self.answer(&hdr, settings, key, flags, &hints).await).map(Reply::Key),
+            vpn::SETTING => (self.vpn(call, settings, key, flags, &hints).await).map(Reply::Vpn),
+            _ => (self.answer(call, settings, key, flags, &hints).await).map(Reply::Key),
         };
         let outcome = match &out {
             Ok(_) => "answered".to_owned(),
