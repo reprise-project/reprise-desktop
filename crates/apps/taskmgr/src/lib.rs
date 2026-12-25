@@ -1087,18 +1087,21 @@ impl TaskMgr {
             }
             (AllDetails::Starting, Err(e)) => {
                 self.all_details = AllDetails::Off;
-                match e {
-                    elevated::Failure::Dismissed => {}
+                let text = match e {
+                    elevated::Failure::Dismissed => None,
                     elevated::Failure::NotAllowed => {
-                        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
-                        let text = reprisekit::kit_tr!("polkit-not-allowed");
-                        self.errors.show(&tr!("title"), text, icon);
+                        Some(reprisekit::kit_tr!("polkit-not-allowed"))
                     }
                     elevated::Failure::NoPkexec(why)
                     | elevated::Failure::NoGreeting(why)
                     | elevated::Failure::Other(why) => {
                         log::warn!("no details helper: {why}");
+                        Some(tr!("all-details-failed"))
                     }
+                };
+                if let Some(text) = text {
+                    let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+                    self.errors.show(&tr!("title"), text, icon);
                 }
             }
             (_, Ok(h)) => {
