@@ -564,13 +564,16 @@ async fn follow_seat(logind: Logind, events: Events) {
 /// On a thread: tokio's reactor cannot wait for the `poll` wake of a sysfs attribute.
 fn follow_console(events: Events) {
     reprisebus::thread::start("console", move || {
-        vt::follow_active(|vt| {
+        let followed = vt::follow_active(|vt| {
             let input = match vt {
                 GREETER_VT => Input::ConsoleOnGreeterVt,
                 vt => Input::ConsoleOnVt(vt),
             };
             events.send(Event::Input(input)).is_ok()
         });
+        if let Err(e) = followed {
+            let _ = events.send(Event::Lost(format!("following the console's VT: {e}")));
+        }
     });
 }
 
