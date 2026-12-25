@@ -67,7 +67,7 @@ pub fn band(btn_y: i32) -> Rect {
 /// In bytes.
 fn key_max(secret: Secret) -> usize {
     match secret {
-        Secret::Psk | Secret::Wep { .. } => 64,
+        Secret::Psk => 64,
         Secret::SimPin => 8,
         // Room past the key's length, so a longer paste shows the rule instead of being cut.
         Secret::MacsecCak => 2 * crate::need::CAK_LEN + 1,
@@ -97,7 +97,7 @@ pub fn title(network: &str) -> String {
 /// The `$what` of the box's messages.
 pub fn what(secret: Secret) -> &'static str {
     match secret {
-        Secret::Psk | Secret::Sae | Secret::Wep { .. } | Secret::MacsecCak => "key",
+        Secret::Psk | Secret::Sae | Secret::MacsecCak => "key",
         Secret::SimPin | Secret::CardPin { .. } => "pin",
         _ => remember::PASSWORD,
     }
@@ -118,7 +118,6 @@ fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
     match (again, secret) {
         (true, _) => tr!("netagent-wifi-again", network = network, secret = what(secret)),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
-        (false, Secret::Wep { .. }) => tr!("netagent-wep-intro", network = network),
         (false, Secret::Leap | Secret::Password) if identity.is_empty() => {
             tr!("netagent-eap-intro", network = network)
         }
@@ -145,7 +144,6 @@ pub fn wps() -> String {
 fn label(secret: Secret) -> String {
     match secret {
         Secret::Psk | Secret::Sae => tr!("netagent-key"),
-        Secret::Wep { .. } => tr!("netagent-wep-key"),
         Secret::Leap
         | Secret::Password
         | Secret::DslPassword
@@ -436,8 +434,6 @@ mod tests {
     /// Characters that fit [`INTRO_W`] in the test font, for wrapping without a renderer.
     const INTRO_COLS: usize = 52;
 
-    const WEP: Secret = Secret::Wep { index: 0, kind: crate::need::WepKind::Key };
-
     const REMEMBERED: Row = Row { checked: true, greyed: None };
 
     fn wifi_box(network: &str, again: bool, secret: Secret) -> WifiBox {
@@ -488,7 +484,6 @@ mod tests {
             intro("Home", "", Secret::Psk, true),
             "The key for 'Home' was not accepted. Type it again."
         );
-        assert_eq!(intro("Home", "", WEP, false), "The network 'Home' needs a WEP key.");
         assert_eq!(
             intro("Home", "", Secret::Leap, true),
             "The password for 'Home' was not accepted. Type it again."
@@ -501,16 +496,6 @@ mod tests {
             Control::Label { text, .. } => text.clone(),
             _ => panic!("a label"),
         };
-        let mut b = wifi_box("Lab", false, WEP);
-        assert_eq!(label_of(&b), "&WEP key:");
-        type_into(&mut b, "abcd");
-        assert!(!connect_enabled(&b));
-        type_into(&mut b, "e");
-        assert!(connect_enabled(&b), "five characters are a WEP key");
-        let Outcome::Connect(keys, true) = b.event(form::Event::Default) else {
-            panic!("Enter connects, remembering");
-        };
-        assert_eq!(keys[0].as_str(), "abcde");
         for (secret, label) in [
             (Secret::Leap, "&Password:"),
             (Secret::Password, "&Password:"),
@@ -716,7 +701,7 @@ mod tests {
             };
             (label.clone(), note.join(" "))
         };
-        for secret in [Secret::Psk, Secret::Sae, WEP] {
+        for secret in [Secret::Psk, Secret::Sae] {
             let (label, note) = texts(&remembering("Home", false, secret, no_keyring));
             assert_eq!(label, "&Remember this key", "{secret:?}");
             assert_eq!(
@@ -776,7 +761,6 @@ mod tests {
             let greyed = [Greyed::Shared, Greyed::NoKeyring];
             let secrets = [
                 Secret::Psk,
-                WEP,
                 Secret::Leap,
                 Secret::KeyPassword,
                 Secret::DslPassword,
@@ -841,7 +825,6 @@ mod tests {
             State { name: "refused", again: true, ..EMPTY },
             State { name: "wps", wps: true, ..EMPTY },
             State { name: "caps", typed: "short", caps: true, ..EMPTY },
-            State { name: "wep", secret: WEP, ..EMPTY },
             State { name: "leap", secret: Secret::Leap, ..EMPTY },
             State { name: "forget", remember: Row { checked: false, greyed: None }, ..EMPTY },
             State {

@@ -50,7 +50,6 @@ pub(super) fn wifi_settings<'a>(
 #[derive(Clone, Copy, Default)]
 struct Held {
     psk: u32,
-    wep: u32,
     password: u32,
     key_password: u32,
     phase2_key_password: u32,
@@ -64,7 +63,6 @@ impl Held {
         let mut held = Held::default();
         match (key_mgmt.as_str(), security) {
             ("wpa-psk" | "sae", Some(s)) => held.psk = flags(s, "psk-flags"),
-            ("none", Some(s)) => held.wep = flags(s, "wep-key-flags"),
             ("wpa-eap" | "wpa-eap-suite-b-192" | "ieee8021x", _) => {
                 let Some(dot1x) = current.get("802-1x") else {
                     return held;
@@ -94,7 +92,6 @@ impl Held {
     fn of_key(self, key: &Key) -> u32 {
         match key {
             Key::Psk(_) | Key::Sae(_) => self.psk,
-            Key::Wep(_) => self.wep,
             Key::Enterprise(e) => match e.secret() {
                 LoginSecret::Password => self.password,
                 LoginSecret::KeyPassword => self.key_password,
@@ -156,7 +153,6 @@ impl Keep {
     }
 }
 
-/// A WEP key goes into the slot `wep-tx-keyidx` names and keeps a `wep-key-type` that is set.
 fn secure<'a>(
     settings: &mut HashMap<String, HashMap<String, Variant<'a>>>,
     key: &'a Key,
@@ -175,27 +171,6 @@ fn secure<'a>(
                 security.remove("psk");
             }
             security.insert("psk-flags".into(), Variant::from(flags));
-        }
-        Key::Wep(wep) => {
-            security.insert("key-mgmt".into(), Variant::from("none"));
-            let slot = crate::nm::WEP_KEYS[match security.get("wep-tx-keyidx") {
-                Some(Variant::U32(n @ 0..=3)) => *n as usize,
-                _ => 0,
-            }];
-            let (flags, value) = keep.secret(|h| h.wep);
-            if value {
-                if !matches!(security.get("wep-key-type"), Some(Variant::U32(1 | 2))) {
-                    let kind = match crate::rules::wep_valid(wep, crate::rules::WEP_KEY) {
-                        true => crate::rules::WEP_KEY,
-                        false => crate::rules::WEP_PASSPHRASE,
-                    };
-                    security.insert("wep-key-type".into(), Variant::from(kind));
-                }
-                security.insert(slot.into(), Variant::from(&**wep));
-            } else {
-                security.remove(slot);
-            }
-            security.insert("wep-key-flags".into(), Variant::from(flags));
         }
         Key::Enterprise(e) => {
             let key_mgmt = match key_mgmt {
@@ -334,7 +309,6 @@ pub(super) fn rekey_offered(key: &Key, current: &str, ap: Option<(u32, u32)>) ->
 pub(super) fn mgmt_for(key: Option<&Key>, wpa: u32, rsn: u32) -> &'static str {
     match key {
         Some(Key::Enterprise(_)) => eap_mgmt_for(rsn),
-        Some(Key::Wep(_)) => "none",
         Some(_) => key_mgmt_for(wpa, rsn),
         None => keyless_mgmt(wpa, rsn).unwrap_or_default(),
     }
@@ -380,10 +354,8 @@ pub(super) async fn radio_of(conn: &Connection, device: &str) -> Radio {
     Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default())
 }
 
-/// The profile's uuid, whether the agent asks for the key, and whether a kept key moved to the
-/// agent. Refuses Remember off on a shared profile ([`forgets`]), and an empty
-/// secret the profile would keep itself: the agent no longer asks for it. `keyring`: the agent runs
-/// and the keyring is unlocked, so a kept key may move there.
+/// The profile's uuid, whether the agent asks for the key, and whether a kept key moved to it, as
+/// it may with `keyring`. Refuses an empty secret the profile would keep, which nobody asks for.
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
@@ -403,18 +375,9 @@ async fn rekey_once(
     unsaved: bool,
     keyring: bool,
 ) -> Result<(String, bool, bool), Write> {
-    let wep_keys = match (key, unsaved) {
-        (Key::Wep(_), false) => kept_wep_keys(conn, conn_path).await?,
-        _ => Props::new(),
-    };
     let (version, current) = read_versioned(conn, conn_path).await?;
     let security = current.get("802-11-wireless-security");
     let key_mgmt = security.map(|s| text(s, "key-mgmt")).unwrap_or_default();
-    // A WEP key retypes only a static WEP profile, never a LEAP or dynamic WEP one.
-    if matches!(key, Key::Wep(_)) && key_mgmt != "none" {
-        return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
-    }
-    let wep_index = security.map_or(0, crate::nm::wep_index);
     let offered = rekey_offered(key, &key_mgmt, ap);
     let uuid = uuid_of(&current);
     let held = agent_held(&current, key);
@@ -425,62 +388,19 @@ async fn rekey_once(
     let asked_each_time = Held::of(&current).of_key(key) & NOT_SAVED != 0;
     let unsaved = forgets(unsaved, !asked_each_time && (held || key.has_secret()), mine)
         .ok_or_else(|| Failure::from(reprisekit::tr!("nm-remember-shared")))?;
-    if !held && !unsaved && key.has_secret() && key.secret_slot(wep_index).2.is_empty() {
+    if !held && !unsaved && key.has_secret() && key.secret_slot().2.is_empty() {
         return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
     }
     if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
         return Ok((uuid, true, false));
     }
-    let moved =
-        keyring && mine && !held && key.has_secret() && !other_wep_keys(&wep_keys, wep_index);
+    let moved = keyring && mine && !held && key.has_secret();
     log::info!("a retyped key moves into the keyring: {moved}");
-    let current = with_wep_keys(current, wep_keys);
     let settings = rekeyed(current, key, offered, unsaved, moved);
-    let told: Vec<_> = key.has_secret().then(|| key.secret_slot(wep_index)).into_iter().collect();
+    let told: Vec<_> = key.has_secret().then(|| key.secret_slot()).into_iter().collect();
     let update = update_at(conn, conn_path, settings, version);
     super::act::typed_update(&uuid, &told, update).await?;
     Ok((uuid, held || unsaved, moved))
-}
-
-/// NetworkManager folds its own WEP keys only into an `Update` that carries no secret, so one with
-/// a retyped key passes these back ([`with_wep_keys`]). `GetSecrets` moves the `VersionId`, so
-/// these are read before it, and another client's write between the two reads is overwritten. A
-/// refused read fails the save rather than dropping the other keys.
-pub(super) async fn kept_wep_keys(conn: &Connection, conn_path: &str) -> Result<Props, Failure> {
-    const WIFI: &str = "802-11-wireless-security";
-    let (_, current) = read_versioned(conn, conn_path).await?;
-    if !current.get(WIFI).is_some_and(static_wep_kept) {
-        return Ok(Props::new());
-    }
-    let p = super::call::proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    let mut s = super::call::call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &(WIFI,))
-        .await
-        .inspect_err(|e| log::warn!("the WEP keys of {conn_path} are not readable: {e}"))?;
-    let mut got = s.remove(WIFI).unwrap_or_default();
-    got.retain(|k, _| crate::nm::WEP_KEYS.contains(&k.as_str()));
-    Ok(got)
-}
-
-/// Whether `keys` ([`kept_wep_keys`]) hold a key in a slot other than `wep_index`. Such a
-/// profile's keys stay in its keyfile: the agent would be told of the typed one alone.
-pub(super) fn other_wep_keys(keys: &Props, wep_index: usize) -> bool {
-    keys.keys().any(|k| k != crate::nm::WEP_KEYS[wep_index & 3])
-}
-
-fn static_wep_kept(security: &Props) -> bool {
-    text(security, "key-mgmt") == "none" && uint(security, "wep-key-flags") == 0
-}
-
-pub(super) fn with_wep_keys(
-    mut current: HashMap<String, Props>,
-    keys: Props,
-) -> HashMap<String, Props> {
-    if let Some(security) =
-        (current.get_mut("802-11-wireless-security")).filter(|s| static_wep_kept(s))
-    {
-        security.extend(keys);
-    }
-    current
 }
 
 /// None refuses: a profile not this user's alone (`mine`) keeps its flags, so Remember off would
@@ -508,7 +428,7 @@ pub(super) fn new_uuid() -> Result<String, Failure> {
 }
 
 pub(super) fn key_flags(current: &HashMap<String, Props>) -> u32 {
-    current.get("802-11-wireless-security").map_or(0, crate::nm::key_flags)
+    current.get("802-11-wireless-security").map_or(0, |s| uint(s, "psk-flags"))
 }
 
 /// Not `remember`ed, the secrets go NOT_SAVED with no value; else a typed `key` replaces its slot
@@ -527,14 +447,8 @@ pub(super) fn with_props<'a>(
     let mut settings = crate::nm::owned_to_values(current);
     if !remember {
         if let Some(security) = settings.get_mut("802-11-wireless-security") {
-            let (flags, secrets): (_, &[_]) = match current_mgmt.as_str() {
-                "none" => ("wep-key-flags", &["wep-key0", "wep-key1", "wep-key2", "wep-key3"]),
-                _ => ("psk-flags", &["psk"]),
-            };
-            for s in secrets {
-                security.remove(*s);
-            }
-            security.insert(flags.into(), Variant::from(NOT_SAVED));
+            security.remove("psk");
+            security.insert("psk-flags".into(), Variant::from(NOT_SAVED));
         }
     } else if let Some(key) = key {
         secure(&mut settings, key, &key_mgmt, Keep::New(flags));

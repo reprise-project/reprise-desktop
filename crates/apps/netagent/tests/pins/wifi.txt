@@ -16,9 +16,6 @@ wps Glass 1b3f1829cccb0d35 323c6d2dbf894ef8
 caps Classic acbca7b6a074625a c0a1f5da49edf8b1
 caps Blue 7b69a1ce0e0e78ef f7fae0e2ef62416e
 caps Glass 153c7ca14a7565c5 4058de5008b7ca45
-wep Classic 6ef40e89b41eac06 66ffd60ceb53259a
-wep Blue 1a35542d492a127f e15b036d4820baa1
-wep Glass 5237c014c91656a9 42e5d687b9487f95
 leap Classic b86d549b068b5186 353cd2ff55a8d0ce
 leap Blue beb56294664be5af ad48756f75a98d03
 leap Glass e37afacf6d4b8ede 36ee13da14007999

@@ -329,11 +329,6 @@ mod tests {
                 "flags {flags}"
             );
         }
-
-        let wep = Secret::Wep { index: 2, kind: crate::need::WepKind::Key };
-        let on = updated(profile(), WIFI, &Asked::One(wep), AGENT_OWNED).unwrap();
-        assert_eq!(u32::try_from(&on[WIFI]["wep-key-flags"]).unwrap(), AGENT_OWNED);
-        assert!(!on[WIFI].contains_key("wep-key2"));
     }
 
     const PEER_A: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";

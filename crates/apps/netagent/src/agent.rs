@@ -1183,14 +1183,10 @@ impl Agent {
         // A kept PIN counts every answer, as each wrong one spends one of the card's tries.
         let interactive = model::interactive(flags).is_ok();
         let counts: Vec<bool> = kept.iter().map(|k| *k && (interactive || tries)).collect();
-        // An activation that took the answer ends its repeat window, but a WireGuard, MACsec or
-        // open-system WEP connection activates whatever the key, and a PIN follows its own
-        // activation (`follow_pins`).
-        let any_key = matches!(
-            asked,
-            need::Asked::WireGuard(_)
-                | need::Asked::One(need::Secret::Wep { .. } | need::Secret::MacsecCak)
-        );
+        // An activation that took the answer ends its repeat window, but WireGuard and MACsec
+        // activate whatever the key, and a PIN follows its own activation (`follow_pins`).
+        let any_key =
+            matches!(asked, need::Asked::WireGuard(_) | need::Asked::One(need::Secret::MacsecCak));
         let clears = !tries && !any_key && counts.contains(&true);
         let repeated = (slots.iter().zip(&counts))
             .any(|(slot, c)| *c && self.answered.repeated(&uuid, slot, start));
@@ -1503,9 +1499,8 @@ impl Agent {
                     Settled::Unknown
                 };
                 let settled = async {
-                    // Unread activations leave the answer unknown: the profile's others, another
-                    // device's up among them, would decide for it. So do two pending ones for a
-                    // PIN, as the one that comes up may have taken an earlier PIN.
+                    // Unread, the profile's activation on another device would decide. Of two
+                    // pending ones the one that comes up may have taken an earlier PIN.
                     match answered_by {
                         Some(a) if !unproven || a.len() == 1 => {
                             settled_from(&system, &path, &a).await
@@ -1842,8 +1837,8 @@ async fn active_props(
     }
 }
 
-/// The active connections whose `Connection` is `path`, with their `State`. None when they can't all
-/// be read, as a pending one would go unseen.
+/// With their `State`, those whose `Connection` is `path`. None unless all are read, as a pending
+/// one would go unseen.
 async fn activations(
     system: &zbus::Connection,
     path: &str,
@@ -1965,9 +1960,8 @@ const NEVER_SAVE_RETRY: [Duration; 4] = [
     Duration::from_secs(300),
 ];
 
-/// Makes those of `keys` the profile still keeps itself (flags 0) never saved, trying after each of
-/// `waits` while `hold` gives a hold. True once it keeps none. A try picks the keys from the
-/// version it writes, so a PIN saved meanwhile waits for the next try.
+/// True once the profile keeps none of `keys` itself (flags 0). A try after each of `waits` picks
+/// them from the version it writes, so a PIN saved meanwhile waits for the next one.
 async fn never_save<H>(
     system: &zbus::Connection,
     path: &str,
@@ -2140,9 +2134,8 @@ const RESUME_FIRST: Duration = Duration::from_secs(5);
 /// this user's alone just before the start is still checked.
 const SCAN_FIRST: Duration = Duration::from_secs(5);
 
-/// Makes the noted PINs never saved: the agent stopped, or NetworkManager refused the change, before
-/// it landed. A note naming anything but card PINs of a profile only `user` may use is dropped
-/// untouched. Returns the notes still waiting.
+/// Returns the notes still waiting. One naming anything but card PINs of a profile only `user` may
+/// use is dropped untouched.
 async fn resume_unproven(
     system: &zbus::Connection,
     at: &StateFile,

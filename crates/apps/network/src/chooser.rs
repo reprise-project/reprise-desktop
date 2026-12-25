@@ -639,14 +639,10 @@ impl Chooser {
         if !row.joinable() {
             return Outcome::None;
         }
-        // A profile whose key a secret agent keeps joins as it is: the agent asks. A WEP row is
-        // joinable only through its saved profile, so it asks for a key only once refused, and
-        // only of a static WEP profile: a LEAP or dynamic WEP one joins as it is.
-        let keyed = match row.security {
-            nm::Security::Open | nm::Security::Owe => false,
-            nm::Security::Wep => (row.profiles.first()).is_some_and(|p| p.key_mgmt == "none"),
-            _ => true,
-        };
+        // A profile whose key a secret agent keeps joins as it is: the agent asks. A WEP row joins
+        // only as its saved profile is.
+        let keyed =
+            !matches!(row.security, nm::Security::Open | nm::Security::Owe | nm::Security::Wep);
         Outcome::Connect {
             ap: row.ap.clone(),
             ssid: row.ssid.clone(),
@@ -1224,44 +1220,20 @@ mod tests {
         let (x, y) = slot_point(&ctx, &c, 0);
         c.press(one(x, y), BTN_LEFT, &ctx);
         assert!(button_live(&c), "a saved WEP network's Connect is live");
-        let join = |needs_key| Outcome::Connect {
+        c.refused.insert("Work".into());
+        let join = Outcome::Connect {
             ap: "/ap/4".into(),
             ssid: "Work".into(),
             security: nm::Security::Wep,
-            needs_key,
+            needs_key: false,
         };
-        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), join(false));
-        c.refused.insert("Work".into());
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), join(true), "a refused key is asked again");
+        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), join, "no key is asked, a refused one too");
         for (slot, why) in [(1, "with a WPA2 profile"), (2, "with no profile")] {
             let (x, y) = slot_point(&ctx, &c, slot);
             c.press(one(x, y), BTN_LEFT, &ctx);
             assert!(!button_live(&c), "a WEP network {why} has Connect greyed");
             assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::None, "{why}");
         }
-    }
-
-    /// The key box builds no login.
-    #[test]
-    fn a_refused_8021x_wep_profile_asks_for_no_key() {
-        let ctx = ctx();
-        let mut w = wep_wifi();
-        w.aps[0].profiles = vec![profile("ieee8021x")];
-        let d = nm::Device { wifi: Some(w), ..device() };
-        let mut c = Chooser::new(&d, TextUnits::ONE);
-        c.refused.insert("Work".into());
-        let (x, y) = slot_point(&ctx, &c, 0);
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(
-            c.press(two(x, y), BTN_LEFT, &ctx),
-            Outcome::Connect {
-                ap: "/ap/4".into(),
-                ssid: "Work".into(),
-                security: nm::Security::Wep,
-                needs_key: false,
-            }
-        );
     }
 
     #[test]

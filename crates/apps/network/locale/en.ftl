@@ -303,8 +303,6 @@ key-security-sae = WPA3-SAE
 key-security-enterprise = Enterprise (802.1X)
 key-next = &Next >
 key-remember = &Remember this key
-key-wep-rule = A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits.
-key-wep-passphrase-rule = A WEP passphrase is at most 64 characters.
 
 ## Enterprise network login dialog
 eap-title = Enterprise Network Login
