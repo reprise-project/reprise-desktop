@@ -1361,13 +1361,18 @@ impl Paint {
     }
 }
 
+fn recovery_files(dir: &Path) -> Vec<PathBuf> {
+    let found = reprisefs::recovery::claim_found(dir, "png");
+    found.iter().map(|claim| claim.path().to_path_buf()).collect()
+}
+
 #[test]
 fn emergency_with_an_edited_picture_writes_a_recovery_file_with_its_pixels() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = edited_picture(dir.path(), &mut ctx);
     p.emergency();
-    let kept = reprisefs::recovery::found(dir.path(), "png");
+    let kept = recovery_files(dir.path());
     assert_eq!(kept.len(), 1);
     assert_eq!(file::load(&kept[0]).unwrap(), p.doc.img);
 }
@@ -1383,7 +1388,7 @@ fn emergency_with_a_saved_or_untouched_picture_writes_nothing() {
     p.path = Some(dir.path().join("drawing.png"));
     p.event(MAIN, key(0x73, true), &mut ctx);
     p.emergency();
-    assert!(reprisefs::recovery::found(dir.path(), "png").is_empty());
+    assert!(recovery_files(dir.path()).is_empty());
 }
 
 #[test]
@@ -1392,7 +1397,7 @@ fn yes_on_the_recovered_question_opens_the_picture_unsaved_and_a_save_removes_th
     let mut ctx = test_ctx();
     let mut p = edited_picture(dir.path(), &mut ctx);
     p.emergency();
-    let kept = reprisefs::recovery::found(dir.path(), "png");
+    let kept = recovery_files(dir.path());
 
     let mut next = Paint::new(None);
     next.rescue_dir = Some(dir.path().to_path_buf());
@@ -1416,7 +1421,7 @@ fn a_recovery_file_one_paint_offers_or_holds_open_is_not_offered_by_another() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     edited_picture(dir.path(), &mut ctx).keep_for_recovery(dir.path(), 1, "cat");
-    let kept = reprisefs::recovery::found(dir.path(), "png");
+    let kept = recovery_files(dir.path());
     let started = || {
         let mut p = Paint::new(None);
         p.rescue_dir = Some(dir.path().to_path_buf());
@@ -1449,7 +1454,7 @@ fn no_on_the_recovered_question_sends_the_picture_to_the_recycle_bin_and_offers_
     let picture = edited_picture(&dir, &mut ctx);
     picture.keep_for_recovery(&dir, 1, "cat");
     picture.keep_for_recovery(&dir, 2, "Untitled");
-    let kept = reprisefs::recovery::found(&dir, "png");
+    let kept = recovery_files(&dir);
     assert_eq!(kept.len(), 2);
 
     let mut next = Paint::new(None);
@@ -1470,7 +1475,7 @@ fn no_on_the_recovered_question_sends_the_picture_to_the_recycle_bin_and_offers_
     assert!(!next.doc.dirty);
     assert_eq!(next.doc.img.get(3, 3), Some(WHITE));
 
-    assert!(reprisefs::recovery::found(&dir, "png").is_empty());
+    assert!(recovery_files(&dir).is_empty());
     let files = tmp.path().join("Trash/files");
     let mut binned: Vec<String> = std::fs::read_dir(&files)
         .expect("the bin")
@@ -1496,7 +1501,7 @@ fn no_when_the_bin_refuses_the_picture_keeps_it_and_says_so() {
     let dir = tmp.path().join("recovery");
     let mut ctx = test_ctx();
     edited_picture(&dir, &mut ctx).keep_for_recovery(&dir, 1, "cat");
-    let kept = reprisefs::recovery::found(&dir, "png");
+    let kept = recovery_files(&dir);
 
     let mut next = Paint::new(None);
     next.rescue_dir = Some(dir.clone());
@@ -1504,7 +1509,7 @@ fn no_when_the_bin_refuses_the_picture_keeps_it_and_says_so() {
     next.prompt.up_mut().expect("the question").fields.default = 1;
     let win = next.prompt.win().unwrap();
     next.event(win, key(0xff0d, false), &mut ctx);
-    assert_eq!(reprisefs::recovery::found(&dir, "png"), kept, "kept for the next start");
+    assert_eq!(recovery_files(&dir), kept, "kept for the next start");
     let text = &next.prompt.up_mut().expect("a box says so").fields.text;
     assert!(
         text.starts_with("The unsaved picture cat could not go to the Recycle Bin: ")
@@ -5271,7 +5276,7 @@ fn a_recovered_photo_still_has_its_date_taken() {
     p.rescue_dir = Some(dir.path().join("recovery"));
     p.doc.dirty = true;
     p.emergency();
-    let kept = reprisefs::recovery::found(&dir.path().join("recovery"), "png").remove(0);
+    let kept = recovery_files(&dir.path().join("recovery")).remove(0);
     let mut next = Paint::new(None);
     next.recovered_answered(kept, Some(0));
     next.saveas_dialog();
@@ -5399,7 +5404,7 @@ fn a_picture_keeps_its_color_profile_when_drawn_on_saved_and_recovered() {
     p.rescue_dir = Some(dir.path().join("recovery"));
     p.doc.dirty = true;
     p.emergency();
-    let left = reprisefs::recovery::found(&dir.path().join("recovery"), "png").remove(0);
+    let left = recovery_files(&dir.path().join("recovery")).remove(0);
     let mut next = Paint::new(None);
     next.recovered_answered(left, Some(0));
     next.saveas_dialog();

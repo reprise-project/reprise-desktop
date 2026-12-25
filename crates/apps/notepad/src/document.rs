@@ -480,10 +480,14 @@ pub(crate) fn write_recovery(
     reprisefs::recovery::write(dir, pid, stem, "txt", &bytes)
 }
 
-/// By name.
+/// By name, those that a Notepad holds too.
 #[cfg(test)]
 pub(crate) fn recovered_in(dir: &Path) -> Vec<PathBuf> {
-    reprisefs::recovery::found(dir, "txt")
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut found: Vec<_> =
+        entries.map(|e| e.path()).filter(|p| reprisefs::recovery::stem(p).is_some()).collect();
+    found.sort();
+    found
 }
 
 #[cfg(test)]
