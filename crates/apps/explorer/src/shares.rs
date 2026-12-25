@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::netshare::mount::{self, Answer, Connecting, Credentials, Failed, Step};
@@ -15,6 +14,7 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::netconnect::{self as nc, Login};
 
 use crate::dialogs::Dialog;
+use crate::icons::IconSlot;
 use crate::place::{self, Place};
 use crate::{AfterRead, Explorer};
 
@@ -25,7 +25,7 @@ pub struct ConnectBox {
     then: Then,
     /// The status unwrapped, wrapped again at each text size.
     status: String,
-    waits: IconWaits,
+    pub(crate) icon: IconSlot,
 }
 
 /// What a connection is for: what happens in the folder it mounts.
@@ -41,7 +41,7 @@ pub struct LoginBox {
     pub host: String,
     /// The message unwrapped, wrapped again at each text size.
     message: String,
-    waits: IconWaits,
+    pub(crate) icon: IconSlot,
 }
 
 pub(crate) struct Connection {
@@ -73,28 +73,16 @@ fn wrapped_to(width: i32, text: &str, ctx: &Ctx) -> Vec<String> {
     out
 }
 
-fn icon(ctx: &mut Ctx, waits: &mut IconWaits, name: &str) -> Option<reprisekit::raster::Canvas> {
+fn slot(ctx: &mut Ctx, name: &str) -> IconSlot {
     let px = ctx.forms().text.len(32);
-    waits.first(&mut ctx.icons, &[name], px)
+    IconSlot::chrome(&mut ctx.icons, &[name], px)
 }
 
 impl ConnectBox {
     fn open(address: &str, ctx: &mut Ctx) -> ConnectBox {
-        let mut waits = IconWaits::default();
-        let icon = icon(ctx, &mut waits, nc::CONNECT_ICON);
-        let form = nc::connect_form(&wrapped(&nc::connect_message(), ctx), address, icon);
-        ConnectBox { form, then: Then::default(), status: String::new(), waits }
-    }
-
-    pub fn land_icon(&mut self, ctx: &mut Ctx) -> bool {
-        if !self.waits.landed(&mut ctx.icons) {
-            return false;
-        }
-        self.waits = IconWaits::default();
-        if let Some(c) = icon(ctx, &mut self.waits, nc::CONNECT_ICON) {
-            self.form.set_picture("icon", c);
-        }
-        true
+        let icon = slot(ctx, nc::CONNECT_ICON);
+        let form = nc::connect_form(&wrapped(&nc::connect_message(), ctx), address, icon.icon());
+        ConnectBox { form, then: Then::default(), status: String::new(), icon }
     }
 
     fn rewrap(&mut self, ctx: &Ctx) {
@@ -112,8 +100,7 @@ impl ConnectBox {
 
 impl LoginBox {
     fn open(l: &mount::Login, host: &str, ctx: &mut Ctx) -> LoginBox {
-        let mut waits = IconWaits::default();
-        let icon = icon(ctx, &mut waits, nc::LOGIN_ICON);
+        let icon = slot(ctx, nc::LOGIN_ICON);
         let lines = wrapped(&l.message, ctx);
         let mut form = nc::login_form(
             &Login {
@@ -123,23 +110,12 @@ impl LoginBox {
                 domain: l.domain.as_deref(),
                 can_remember: l.can_remember,
             },
-            icon,
+            icon.icon(),
         );
         if l.retry {
             form.set_text(nc::STATUS, &nc::wrong());
         }
-        LoginBox { form, host: host.to_string(), message: l.message.clone(), waits }
-    }
-
-    pub fn land_icon(&mut self, ctx: &mut Ctx) -> bool {
-        if !self.waits.landed(&mut ctx.icons) {
-            return false;
-        }
-        self.waits = IconWaits::default();
-        if let Some(c) = icon(ctx, &mut self.waits, nc::LOGIN_ICON) {
-            self.form.set_picture("icon", c);
-        }
-        true
+        LoginBox { form, host: host.to_string(), message: l.message.clone(), icon }
     }
 
     fn credentials(&self) -> Credentials {
@@ -998,7 +974,7 @@ pub(crate) mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.pinned().is_empty());
         let written = std::fs::read_to_string(&file).expect("the bookmarks");
         assert_eq!(written, "smb://nas/public\n");
-        let mut waits = IconWaits::default();
+        let mut waits = repriseapp::iconjobs::IconWaits::default();
         let menu = ex.item_menu_state(0, &mut waits, &mut ctx);
         assert_eq!(menu.pinned, Some(true));
     }
@@ -1064,7 +1040,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let mut ex = listing_a_share(&mut ctx);
         let enabled = |ex: &mut Explorer, ctx: &mut Ctx, cmd: Command| {
-            let state = ex.item_menu_state(0, &mut IconWaits::default(), ctx);
+            let state = ex.item_menu_state(0, &mut repriseapp::iconjobs::IconWaits::default(), ctx);
             let menu = crate::menus::item_menu(&state, crate::menus::ItemKind::Folder, &[], &[]);
             (menu.items().iter().enumerate()).any(|(i, it)| {
                 matches!(it, MenuItem::Entry { enabled: true, .. }) && menu.command(&[i]) == cmd

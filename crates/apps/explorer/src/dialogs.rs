@@ -429,8 +429,8 @@ impl Dialog {
                 crate::foldertree::land_icons(&mut b.bf.tree, &mut b.places, icons)
             }
             Dialog::Unlock(u, _) => u.land_icon(ctx),
-            Dialog::Connect(b) => b.land_icon(ctx),
-            Dialog::Login(b) => b.land_icon(ctx),
+            Dialog::Connect(b) => land_picture(&mut b.form, "icon", &mut b.icon, icons),
+            Dialog::Login(b) => land_picture(&mut b.form, "icon", &mut b.icon, icons),
             Dialog::Message { .. }
             | Dialog::AttrConfirm(_)
             | Dialog::BatchRename(_)
