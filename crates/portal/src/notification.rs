@@ -413,10 +413,8 @@ fn replied(book: &Book, server_id: u32) -> Option<(Key, Action)> {
     Some((of.clone(), s.reply.clone()?))
 }
 
-/// Run `action` of `app_id`'s notification `id`, None activating the app. An `app.` action's
-/// parameter is its target then `text`, a reply's. Any other, or one the app does not answer on
-/// the bus (not running, not D-Bus activatable, no app id), goes back as `ActionInvoked`, `text`
-/// after the platform data.
+/// No `action` activates the app; `text` is a reply's. An `app.` action that nobody answers on the
+/// bus goes back as `ActionInvoked` too.
 async fn invoke(
     conn: &zbus::Connection,
     (app_id, id): &Key,
@@ -971,7 +969,7 @@ mod tests {
             assert_eq!((&param[0], &param[2]), (&owned("chat-7"), &owned("Thanks")));
 
             let (tx, rx) = async_channel::unbounded();
-            server.object_server().at("/org/example/App", FakeApp(tx)).await.unwrap();
+            reprisebus::testbus::serve(server, "/org/example/App", FakeApp(tx)).await;
             server.request_name("org.example.App").await.unwrap();
             emitter.emit(SERVER, "NotificationReplied", &replied).await.unwrap();
             let ran = rx.recv().await.unwrap();

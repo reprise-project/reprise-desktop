@@ -225,9 +225,8 @@ pub struct Parent {
 const EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Parent {
-    /// The parent `parent_window` names for the request at `handle`. An `x11:` window is exported
-    /// through `link` only when its X client is the process that made the request; otherwise the
-    /// dialog opens ownerless.
+    /// An `x11:` window counts only when its X client is the process that made the request at
+    /// `handle`; otherwise the dialog opens ownerless.
     pub async fn resolve(
         frontend: &crate::Frontend,
         link: &crate::inputlink::Link,

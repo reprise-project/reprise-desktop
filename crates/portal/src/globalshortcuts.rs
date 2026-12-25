@@ -289,9 +289,7 @@ impl GlobalShortcuts {
             true => {
                 let made = go_live(&self.link, conn, &self.sessions, key, &app, self.config);
                 if made.is_none() {
-                    log::warn!(
-                        "GlobalShortcuts: {app:?} binds with no compositor object: {MAX_SHORTCUTS} are open"
-                    );
+                    log::warn!("{app:?} binds with no compositor object: {MAX_SHORTCUTS} are open");
                     return (RESPONSE_OTHER, Results::new());
                 }
                 made
