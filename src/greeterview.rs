@@ -249,7 +249,9 @@ fn apply(state: &mut State, step: Step) {
         state.signal.stop();
         return;
     }
-    crate::greeterconv::show(&mut g.view.model, step);
+    if let Some(action) = crate::greeterconv::show(&mut g.view.model, step) {
+        act(state, action);
+    }
 }
 
 /// The greeter started or its seat came back to it.

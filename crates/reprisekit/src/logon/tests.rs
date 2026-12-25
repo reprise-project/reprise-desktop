@@ -302,7 +302,7 @@ fn down_past_the_column_scrolls_the_first_tile() {
 fn fail_clears_the_password_and_keeps_the_name() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut m, "wrong");
-    m.set_busy(true);
+    m.sent();
     m.fail(tr!("logon-incorrect"));
     assert!(m.password.text().is_empty());
     assert!(m.password.is_secret());
@@ -403,22 +403,14 @@ fn a_logon_keys_debug_hides_the_typed_text() {
 }
 
 #[test]
-fn busy_ignores_everything_but_tab_and_power() {
+fn busy_ignores_everything_but_tab_power_and_the_password() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut m, "pw");
-    m.set_busy(true);
-    let ignored = [
-        LogonKey::Text("x"),
-        LogonKey::Edit(EditKey::Backspace { word: false }),
-        LogonKey::Enter,
-        LogonKey::Escape,
-        LogonKey::Up,
-        LogonKey::Down,
-    ];
-    for key in &ignored {
+    m.sent();
+    for key in [LogonKey::Enter, LogonKey::Up, LogonKey::Down] {
         assert_eq!(m.key(key.clone()), None, "{key:?}");
     }
-    assert_eq!((m.password.text(), m.focus), ("pw", Part::Password));
+    assert_eq!((m.password.text(), m.focus), ("", Part::Password));
     for part in [Part::Submit, Part::Cancel, Part::Name, Part::Layout] {
         assert_eq!(m.click(part), None, "{part:?}");
     }
@@ -433,12 +425,66 @@ fn busy_ignores_everything_but_tab_and_power() {
     m.key(LogonKey::Tab { back: true });
     assert_eq!(m.focus, Part::Power, "Shut Down... is reachable");
     assert_eq!(m.key(LogonKey::Enter), Some(LogonAction::Power));
-    for key in &ignored[..2] {
+    for key in [LogonKey::Text("x"), LogonKey::Edit(EditKey::Backspace { word: false })] {
         m.key(LogonKey::Tab { back: false });
-        m.key(key.clone());
+        m.key(key);
     }
-    assert_eq!(m.name.text(), "alice", "no text goes in while busy");
-    assert_eq!(m.password.text(), "pw");
+    assert_eq!((m.name.text(), m.password.text()), ("alice", ""), "typed on the name and a button");
+}
+
+#[test]
+fn what_is_typed_during_a_check_is_the_next_try_once_it_is_refused() {
+    type End = (&'static str, fn(&mut Logon));
+    let ends: [End; 5] = [
+        ("accepted", |m| m.set_busy(false)),
+        ("the session starts", |m| m.starting()),
+        ("going down", |m| m.going_down()),
+        ("nobody answered", |m| m.reset()),
+        ("a further prompt", |m| m.ask(Prompt { text: "Code:".into(), echo: true })),
+    ];
+    let no = || tr!("logon-incorrect");
+    for i in ALL {
+        for lock in [false, true] {
+            let checking = || {
+                let mut m = match lock {
+                    true => locked(i, true),
+                    false => Logon::new(i, users(2), true, Some("user1")),
+                };
+                m.focus = m.home();
+                if let Part::Tile(_) = m.focus {
+                    m.key(LogonKey::Enter);
+                }
+                typed(&mut m, "wrong");
+                m.sent();
+                typed(&mut m, "pww");
+                m.key(LogonKey::Edit(EditKey::Backspace { word: false }));
+                m
+            };
+            let at = format!("{i:?}, lock: {lock}");
+            let mut m = checking();
+            assert_eq!(m.fail(no()), None, "{at}: no Enter yet");
+            typed(&mut m, "d");
+            assert_eq!((m.password.text(), m.message), ("pwd", Some(no())), "{at}");
+
+            let mut m = checking();
+            m.key(LogonKey::Enter);
+            typed(&mut m, "x");
+            assert!(matches!(m.fail(no()), Some(LogonAction::Submit { .. })), "{at}");
+            assert_eq!(m.password.text(), "pw", "{at}: until Enter");
+
+            for (end, f) in ends {
+                let mut m = checking();
+                m.key(LogonKey::Enter);
+                f(&mut m);
+                assert_eq!(m.password.text(), "", "{at}: {end}");
+                if m.busy {
+                    typed(&mut m, "x");
+                    assert_eq!(m.password.text(), "", "{at}: {end}, typed after it");
+                }
+                assert_eq!(m.fail(no()), None, "{at}: {end}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -889,7 +935,7 @@ fn a_failed_unlock_keeps_the_user_fixed() {
         typed(&mut m, "wrong");
         let sent = m.key(LogonKey::Enter);
         assert_eq!(sent, Some(LogonAction::Submit { user: "user0".into() }), "{i:?}");
-        m.set_busy(true);
+        m.sent();
         m.fail(tr!("logon-incorrect"));
         assert!(m.password.text().is_empty(), "{i:?}");
         assert!(m.name.is_read_only(), "{i:?}");

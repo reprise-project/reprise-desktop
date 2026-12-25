@@ -163,6 +163,7 @@ impl Logon {
     /// The password was right; the busy text welcomes.
     pub fn starting(&mut self) {
         self.note(Change::Status);
+        self.wipe_password();
         self.starting = true;
         self.busy = true;
     }

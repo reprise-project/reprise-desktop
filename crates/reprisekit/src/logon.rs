@@ -239,6 +239,8 @@ pub struct Logon {
     /// Until the host takes it.
     pub motion: Option<Motion>,
     starting: bool,
+    /// Enter was pressed on what the field took during the check.
+    again: bool,
     /// Where [`Screen::Message`]'s OK goes back to.
     back: Screen,
     going_down: bool,
@@ -294,6 +296,7 @@ impl Logon {
             moves: Moves::Off,
             motion: None,
             starting: false,
+            again: false,
             back: Screen::Typed,
             going_down: false,
             admin_from: Part::Tile(0),
@@ -519,8 +522,9 @@ impl Logon {
         stops
     }
 
-    /// While busy only Tab, and Enter or Space on Power or a media button, do anything. Space presses a
-    /// focused button; on the lock, other typing goes into the password wherever the focus is.
+    /// While busy Tab works, Enter and Space on Power and the media buttons, and typing for the next
+    /// try. Space presses a focused button; on the lock, other typing goes into the password wherever
+    /// the focus is.
     pub fn key(&mut self, key: LogonKey) -> Option<LogonAction> {
         if matches!(key, LogonKey::Alt | LogonKey::Access(_)) {
             self.underlined = true;
@@ -535,7 +539,12 @@ impl Logon {
                 _ if space && matches!(self.focus, Part::Power | Part::Media(_)) => {
                     self.press(self.focus)
                 }
-                _ => None,
+                key => {
+                    if self.typing_ahead() {
+                        self.type_ahead(key);
+                    }
+                    None
+                }
             };
         }
         if space {
@@ -580,6 +589,32 @@ impl Logon {
             LogonKey::Tab { back } => self.tab(back),
             LogonKey::Up => self.step(false),
             LogonKey::Down => self.step(true),
+        }
+    }
+
+    /// Whether typing during the check that runs is for the try after it.
+    pub fn typing_ahead(&self) -> bool {
+        self.busy
+            && !(self.starting || self.going_down || self.again)
+            && (self.unlocking() || self.focus == Part::Password)
+    }
+
+    /// Into the field that [`Logon::sent`] emptied: a refusal leaves it there, any other end wipes it.
+    fn type_ahead(&mut self, key: LogonKey) {
+        if matches!(key, LogonKey::Text(_)) {
+            self.focus = Part::Password;
+        }
+        match key {
+            _ if self.focus != Part::Password => {}
+            LogonKey::Text(s) => {
+                self.password.key(EditKey::Insert(s.to_owned()));
+            }
+            LogonKey::Edit(k) => {
+                self.password.key(k);
+            }
+            LogonKey::Escape => self.password.wipe(),
+            LogonKey::Enter => self.again = !self.password.text().is_empty(),
+            _ => {}
         }
     }
 
@@ -922,6 +957,7 @@ impl Logon {
     }
 
     fn wipe_password(&mut self) {
+        self.again = false;
         self.password.wipe();
         if !self.password.is_secret() {
             self.password = self.fresh_password(false);
@@ -977,6 +1013,7 @@ impl Logon {
         self.note(Change::Ask);
         self.starting = false;
         self.password = self.fresh_password(prompt.echo);
+        self.again = false;
         self.name.set_read_only(true);
         self.prompt = Some(prompt);
         self.busy = false;
@@ -986,12 +1023,14 @@ impl Logon {
         self.focus = Part::Password;
     }
 
-    /// The password is wiped and the name stays. Glass shows `text` on its own screen, whose OK
-    /// comes back here.
-    pub fn fail(&mut self, text: String) {
+    /// The name stays, and of the password what was typed during the check; Enter after it submits
+    /// that. Glass shows `text` on its own screen, whose OK comes back here, unless typing goes on.
+    pub fn fail(&mut self, text: String) -> Option<LogonAction> {
         self.note(Change::Fail);
         self.starting = false;
-        self.wipe_password();
+        if !self.busy {
+            self.wipe_password();
+        }
         self.going_down = false;
         self.prompt = None;
         self.name.set_read_only(self.unlocking());
@@ -999,11 +1038,14 @@ impl Logon {
         self.message = Some(text);
         self.failures = self.failures.wrapping_add(1);
         self.focus = self.home();
-        if self.interface == Interface::Glass && self.screen != Screen::Message {
+        let typing = !self.password.text().is_empty();
+        if self.interface == Interface::Glass && self.screen != Screen::Message && !typing {
             self.back = self.screen;
             self.screen = Screen::Message;
             self.focus = Part::MessageOk;
         }
+        let again = std::mem::take(&mut self.again);
+        again.then(|| self.submit()).flatten()
     }
 
     /// The conversation ended at a prompt nobody answered: the field takes a password again and
@@ -1022,7 +1064,10 @@ impl Logon {
     pub fn set_busy(&mut self, busy: bool) {
         match (self.busy, busy) {
             (false, true) => self.note(Change::Busy),
-            (true, false) => self.note(Change::Idle),
+            (true, false) => {
+                self.note(Change::Idle);
+                self.wipe_password();
+            }
             _ => {}
         }
         self.busy = busy;
