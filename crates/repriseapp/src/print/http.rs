@@ -1,7 +1,7 @@
 //! The HTTP under IPP, one request per connection. On its local socket cupsd takes the peer's uid
 //! as credentials.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::ToSocketAddrs;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -189,61 +189,19 @@ pub fn get(server: &Server, resource: &str, user: &str) -> Result<Reply, Error> 
 }
 
 /// cupsd can leave the connection open after an error reply despite `Connection: close`, so the
-/// body's length or last chunk says when it is complete.
-fn read_reply(s: &mut dyn Stream) -> Result<Reply, Error> {
-    let mut raw = Vec::new();
-    let mut buf = [0u8; 16 * 1024];
-    let mut progress = Progress::default();
-    while !progress.whole(&raw) {
-        match s.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) if raw.len() + n > MAX_REPLY => return Err(Error::BadReply("too long")),
-            Ok(n) => raw.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(io(e)),
+/// body's length or last chunk says when it is complete. With neither it runs to the end.
+fn read_reply(s: &mut impl Read) -> Result<Reply, Error> {
+    let mut r = BufReader::new(s.take(MAX_REPLY as u64));
+    let status = line(&mut r)?;
+    let status = (status.split_whitespace().nth(1))
+        .and_then(|c| c.parse::<u16>().ok())
+        .ok_or(Error::BadReply("status line"))?;
+    let (mut chunked, mut length) = (false, None);
+    loop {
+        let l = line(&mut r)?;
+        if l.is_empty() {
+            break;
         }
-    }
-    let reply = parse_reply(&raw)?;
-    match reply.status {
-        200..=299 => Ok(reply),
-        401 | 403 => Err(Error::Denied),
-        code => Err(Error::Status(code)),
-    }
-}
-
-/// With neither a length nor chunking the body runs to the end.
-fn parse_reply(raw: &[u8]) -> Result<Reply, Error> {
-    let bad = Error::BadReply;
-    let Head { end, status, chunked, length } =
-        reply_head(raw).ok_or_else(|| bad("no header end"))?;
-    let status = status.ok_or_else(|| bad("status line"))?;
-    let rest = &raw[end..];
-    let body = if chunked {
-        dechunk(rest).ok_or_else(|| bad("chunks"))?
-    } else if let Some(n) = length {
-        rest.get(..n).ok_or_else(|| bad("short body"))?.to_vec()
-    } else {
-        rest.to_vec()
-    };
-    Ok(Reply { status, body })
-}
-
-struct Head {
-    end: usize,
-    status: Option<u16>,
-    chunked: bool,
-    length: Option<usize>,
-}
-
-fn reply_head(raw: &[u8]) -> Option<Head> {
-    let end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let text = String::from_utf8_lossy(&raw[..end]);
-    let mut lines = text.split("\r\n");
-    let status =
-        lines.next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse::<u16>().ok());
-    let mut chunked = false;
-    let mut length = None;
-    for l in lines {
         let Some((k, v)) = l.split_once(':') else {
             continue;
         };
@@ -251,83 +209,49 @@ fn reply_head(raw: &[u8]) -> Option<Head> {
         if k.eq_ignore_ascii_case("transfer-encoding") && v.eq_ignore_ascii_case("chunked") {
             chunked = true;
         } else if k.eq_ignore_ascii_case("content-length") {
-            length = v.parse::<usize>().ok();
+            length = v.parse::<u64>().ok();
         }
     }
-    Some(Head { end: end + 4, status, chunked, length })
-}
-
-/// How far a reply has been read, so each read scans only the new bytes.
-#[derive(Default)]
-struct Progress {
-    head: Option<Head>,
-    /// Bytes searched for the head's end so far.
-    scanned: usize,
-    /// Where the next chunk's size line starts.
-    chunk: usize,
-}
-
-impl Progress {
-    /// Whether `raw`, which only ever grows, is a whole reply. A bad chunk size ends it too, for
-    /// `parse_reply` to refuse.
-    fn whole(&mut self, raw: &[u8]) -> bool {
-        if self.head.is_none() {
-            let from = self.scanned.saturating_sub(3);
-            self.scanned = raw.len();
-            if !raw[from..].windows(4).any(|w| w == b"\r\n\r\n") {
-                return false;
-            }
-            self.head = reply_head(raw);
-            self.chunk = self.head.as_ref().map_or(0, |h| h.end);
-        }
-        match &self.head {
-            Some(h) if h.chunked => self.last_chunk_in(raw),
-            Some(h) => h.length.is_some_and(|n| raw.len() >= h.end + n),
-            None => false,
-        }
-    }
-
-    fn last_chunk_in(&mut self, raw: &[u8]) -> bool {
+    let mut body = Vec::new();
+    if chunked {
         loop {
-            let b = &raw[self.chunk..];
-            let Some(eol) = b.windows(2).position(|w| w == b"\r\n") else {
-                return false;
-            };
-            let Some(size) = chunk_size(&b[..eol]) else {
-                return true;
-            };
+            let l = line(&mut r)?;
+            // Extensions dropped.
+            let size = l.split(';').next().unwrap_or_default().trim();
+            let size = u64::from_str_radix(size, 16).map_err(|_| Error::BadReply("chunks"))?;
             if size == 0 {
-                return true;
+                break;
             }
-            // Overflows: `parse_reply` refuses it.
-            let Some(next) = size.checked_add(eol + 4) else {
-                return true;
-            };
-            if b.len() < next {
-                return false;
-            }
-            self.chunk += next;
+            part(&mut r, size, &mut body)?;
+            line(&mut r)?;
         }
+    } else if let Some(n) = length {
+        part(&mut r, n, &mut body)?;
+    } else {
+        r.read_to_end(&mut body).map_err(io)?;
+        if r.get_ref().limit() == 0 {
+            return Err(Error::BadReply("too long"));
+        }
+    }
+    match status {
+        200..=299 => Ok(Reply { status, body }),
+        401 | 403 => Err(Error::Denied),
+        code => Err(Error::Status(code)),
     }
 }
 
-/// Extensions dropped.
-fn chunk_size(line: &[u8]) -> Option<usize> {
-    let s = std::str::from_utf8(line).ok()?;
-    usize::from_str_radix(s.split(';').next()?.trim(), 16).ok()
+/// Without its line end.
+fn line(r: &mut impl BufRead) -> Result<String, Error> {
+    let mut l = Vec::new();
+    r.read_until(b'\n', &mut l).map_err(io)?;
+    let l = l.strip_suffix(b"\r\n").ok_or(Error::BadReply("cut off"))?;
+    Ok(String::from_utf8_lossy(l).into_owned())
 }
 
-fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    loop {
-        let eol = b.windows(2).position(|w| w == b"\r\n")?;
-        let size = chunk_size(&b[..eol])?;
-        b = &b[eol + 2..];
-        if size == 0 {
-            return Some(out);
-        }
-        out.extend_from_slice(b.get(..size)?);
-        b = b.get(size.checked_add(2)?..)?;
+fn part(r: &mut impl Read, n: u64, body: &mut Vec<u8>) -> Result<(), Error> {
+    match r.take(n).read_to_end(body).map_err(io)? {
+        got if got as u64 == n => Ok(()),
+        _ => Err(Error::BadReply("cut off")),
     }
 }
 
@@ -409,10 +333,6 @@ mod tests {
         assert!(got.ends_with(b"IPPshort"));
     }
 
-    fn whole(raw: &[u8]) -> bool {
-        Progress::default().whole(raw)
-    }
-
     /// Hands out its reply `step` bytes per read.
     struct Trickle {
         reply: Vec<u8>,
@@ -426,15 +346,6 @@ mod tests {
             buf[..n].copy_from_slice(&self.reply[self.at..self.at + n]);
             self.at += n;
             Ok(n)
-        }
-    }
-
-    impl Write for Trickle {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
         }
     }
 
@@ -458,17 +369,6 @@ mod tests {
                 assert_eq!(got.as_deref(), Some(body.as_slice()), "{step} bytes a read");
             }
         }
-    }
-
-    #[test]
-    fn a_reply_is_whole_by_its_length_or_last_chunk() {
-        assert!(!whole(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n"));
-        assert!(!whole(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nab"));
-        assert!(whole(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nabc"));
-        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n";
-        assert!(!whole(chunked));
-        assert!(whole(&[&chunked[..], b"0\r\n\r\n"].concat()));
-        assert!(!whole(b"HTTP/1.0 200 OK\r\n\r\nno length"), "runs to the end");
     }
 
     /// cupsd answers a refused job operation and keeps the socket open; the reply is read by length.
@@ -501,25 +401,18 @@ mod tests {
 
     #[test]
     fn bodies_by_length_by_chunks_and_to_the_end() {
-        let r = parse_reply(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabcdef").unwrap();
-        assert_eq!((r.status, r.body.as_slice()), (200, &b"abc"[..]));
-        let r = parse_reply(
-            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n",
-        )
-        .unwrap();
-        assert_eq!(r.body, b"abcde");
-        let r = parse_reply(b"HTTP/1.0 401 Unauthorized\r\n\r\nno").unwrap();
-        assert_eq!((r.status, r.body.as_slice()), (401, &b"no"[..]));
-        assert!(parse_reply(b"HTTP/1.1 200 OK\r\n").is_err());
-        assert!(
-            parse_reply(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nab").is_err()
-        );
-    }
-
-    #[test]
-    fn a_chunk_size_past_memory_ends_the_read_and_is_refused() {
-        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffec\r\nab";
-        assert!(whole(raw), "the read stops instead of spinning");
-        assert!(parse_reply(raw).is_err());
+        let body = |raw: &[u8]| read_reply(&mut &raw[..]).map(|r| r.body);
+        let chunked = |rest: &[u8]| {
+            body(&[b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", rest].concat())
+        };
+        assert_eq!(body(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabcdef"), Ok(b"abc".into()));
+        assert_eq!(chunked(b"3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n"), Ok(b"abcde".into()));
+        assert_eq!(body(b"HTTP/1.0 200 OK\r\n\r\nno length"), Ok(b"no length".into()));
+        assert!(body(b"HTTP/1.1 200 OK\r\n").is_err());
+        assert!(body(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nab").is_err());
+        assert!(chunked(b"9\r\nab").is_err());
+        assert!(chunked(b"ffffffffffffffec\r\nab").is_err(), "a size past memory");
+        let mut endless = b"HTTP/1.0 200 OK\r\n\r\n".chain(std::io::repeat(0));
+        assert_eq!(read_reply(&mut endless).err(), Some(Error::BadReply("too long")));
     }
 }
