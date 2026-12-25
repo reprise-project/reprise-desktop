@@ -691,7 +691,6 @@ impl Undoable {
             }
             Undoable::Emptied(path, mode) => {
                 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-                out.lost = true;
                 match std::fs::DirBuilder::new().mode(0o700).create(path) {
                     Ok(()) => {
                         let mode = std::fs::Permissions::from_mode(mode & 0o7777);
@@ -1067,7 +1066,8 @@ impl Undo {
             redoing: self.redoing,
             label: self.label,
             inverses: reversed.inverses,
-            lost: reversed.lost,
+            // A folder made again brings nothing back by itself ([`Undo::failed`]).
+            lost: reversed.lost || self.steps.iter().any(|s| matches!(s, Undoable::Emptied(..))),
         }
     }
 
@@ -3862,11 +3862,11 @@ mod tests {
     fn an_undo_that_brings_nothing_back_twice_frees_the_entry_below() {
         let t = tempfile::tempdir().unwrap();
         let p = |n: &str| t.path().join(n);
-        for names in [&["a"][..], &["a", "b"]] {
+        for (names, merged) in [(&["a"][..], false), (&["a", "b"], false), (&["a", "b"], true)] {
             let moved = names.iter().map(|n| {
                 fs::write(p(n), n).unwrap();
                 Undoable::Move {
-                    from: p("gone").join(n),
+                    from: p("gone/in").join(n),
                     to: p(n),
                     listed: false,
                     id: item_id(&p(n)),
@@ -3876,11 +3876,12 @@ mod tests {
             });
             let mut u = UndoStack::default();
             u.push(Undoable::New(p("new"), None));
-            u.push_all(moved.collect());
+            let emptied = merged.then(|| Undoable::Emptied(p("gone"), 0o755));
+            u.push_all(moved.chain(emptied).collect());
             let _ = u.undo().unwrap();
-            assert_eq!(u.label(), Some(Label::Move), "{names:?}: another try");
+            assert_eq!(u.label(), Some(Label::Move), "{names:?} {merged}: another try");
             let _ = u.undo().unwrap();
-            assert_eq!(u.label(), Some(Label::New), "{names:?}");
+            assert_eq!(u.label(), Some(Label::New), "{names:?} {merged}");
         }
     }
 
