@@ -21,24 +21,6 @@ use reprisefs::netspeed::{self, Counters, Rate};
 /// A disk or adapter that comes or goes shows by then.
 pub const RESCAN: Duration = Duration::from_secs(10);
 
-/// For [`AutoUsage`]'s failed reads.
-const AUTO_RETRY_MAX: Duration = Duration::from_secs(600);
-
-/// Read once when the automount shows up mounted, since each read keeps it from idling out. A
-/// failed read is tried again at rescans twice as far apart each time, up to [`AUTO_RETRY_MAX`].
-#[derive(Clone, Copy, Debug)]
-struct AutoUsage {
-    usage: Option<(u64, u64)>,
-    /// When, and the wait it came after.
-    retry: (Instant, Duration),
-}
-
-impl AutoUsage {
-    fn read(root: &Path, m: &parts::Mount, now: Instant, wait: Duration) -> AutoUsage {
-        AutoUsage { usage: parts::usage(root, m), retry: (now + wait, wait) }
-    }
-}
-
 const CPU_CHIPS: [&str; 4] = ["k10temp", "coretemp", "zenpower", "cpu_thermal"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -154,7 +136,9 @@ pub struct Sampler {
     modules: mem::Modules,
     parts: HashMap<String, Vec<(parts::Partition, Vec<parts::Mount>)>>,
     /// By mount point.
-    auto_usage: HashMap<String, AutoUsage>,
+    /// By automount. Read once, as each read keeps it from idling out; a failed read is tried again at
+    /// the next rescan.
+    auto_usage: HashMap<String, Option<(u64, u64)>>,
     scanned: Option<Instant>,
     cpus: Vec<PathBuf>,
     /// With its device, resolved, to find its sensor chip.
@@ -234,11 +218,7 @@ impl Sampler {
         let mounts = parts::read_mounts(root);
         let was = std::mem::take(&mut self.auto_usage);
         for m in mounts.iter().filter(|m| m.automount) {
-            let usage = match was.get(&m.target) {
-                Some(u) if u.usage.is_some() || now < u.retry.0 => *u,
-                Some(u) => AutoUsage::read(root, m, now, (u.retry.1 * 2).min(AUTO_RETRY_MAX)),
-                None => AutoUsage::read(root, m, now, RESCAN),
-            };
+            let usage = was.get(&m.target).copied().flatten().or_else(|| parts::usage(root, m));
             self.auto_usage.insert(m.target.clone(), usage);
         }
         self.parts = (self.disks.iter())
@@ -325,7 +305,7 @@ impl Sampler {
                 let parts: Vec<PartReading> = (self.parts.get(&d.name).into_iter().flatten())
                     .map(|(p, on)| PartReading {
                         usage: parts::usage_of(on, |m| match m.automount {
-                            true => self.auto_usage.get(&m.target).and_then(|u| u.usage),
+                            true => self.auto_usage.get(&m.target).copied().flatten(),
                             false => parts::usage(&self.root, m),
                         }),
                         part: p.clone(),

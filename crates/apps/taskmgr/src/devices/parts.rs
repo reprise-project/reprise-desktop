@@ -13,8 +13,7 @@ pub struct Mount {
     /// "259:2", which `target` reports while the mount stands. None for btrfs, whose files report
     /// an anonymous one.
     pub dev: Option<String>,
-    /// Behind an autofs mount, which every path walk keeps from idling out, so its usage is read
-    /// once (`AutoUsage`).
+    /// Behind an autofs mount, which every path walk keeps from idling out.
     pub automount: bool,
 }
 
