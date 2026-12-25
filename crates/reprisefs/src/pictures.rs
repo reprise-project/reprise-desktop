@@ -76,10 +76,13 @@ fn read(folder: &Path, shows: fn(&Path) -> bool, mut folders: impl FnMut(PathBuf
         if e.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
+        let Ok(kind) = e.file_type() else {
+            continue;
+        };
         let path = e.path();
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
+        if kind.is_dir() {
             folders(path);
-        } else if shows(&path) && path.is_file() {
+        } else if shows(&path) && (kind.is_file() || kind.is_symlink() && path.is_file()) {
             out.push(path);
         }
     }
@@ -293,6 +296,26 @@ mod tests {
         let twice = || read.replace(read.get() + 1) < 2;
         let first_two = ["z.png", "2024/sea 2.jpg", "2024/sea 10.jpg"];
         assert_eq!(photos_under(dir, twice), first_two.map(|f| dir.join(f)));
+    }
+
+    /// Its entries cannot be looked up, so what tells a picture is the type its listing gives.
+    #[test]
+    fn a_listing_asks_the_drive_about_no_picture_but_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("shut");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a.png"), b"").unwrap();
+        std::os::unix::fs::symlink(dir.join("a.png"), dir.join("link.png")).unwrap();
+        assert_eq!(in_folder(&dir), ["a.png", "link.png"].map(|f| dir.join(f)));
+        let mode = |m| std::fs::set_permissions(&dir, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o644);
+        let (found, looks) = (in_folder(&dir), dir.join("a.png").metadata().is_ok());
+        mode(0o755);
+        if looks {
+            return; // root looks up everything
+        }
+        assert_eq!(found, [dir.join("a.png")]);
     }
 
     fn list() -> Vec<PathBuf> {
