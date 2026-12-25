@@ -360,13 +360,12 @@ pub struct Explorer {
     /// new scale.
     tree_art: Vec<Place>,
     /// The drives Computer lists. The scan stats every mount (a hung network
-    /// mount blocks it), so it runs on a listing thread in [`Explorer::sync_drives`].
+    /// mount blocks it), so it runs on a listing thread in [`Explorer::scan_drives`].
     pub drives: Vec<reprisefs::places::Drive>,
     /// Tells a drive's root apart from a plain folder in the tree.
     pub drive_mounts: Vec<PathBuf>,
     /// Where gvfs mounts shares and phones ([`reprisefs::netshare::mounts_dir`]).
     pub(crate) gvfs_dir: PathBuf,
-    mounts_seen: String,
     /// Computer's drives' space, read at each listing ([`space`]).
     pub(crate) spaces: space::Spaces,
     pub(crate) statvfs: space::Statvfs,
@@ -374,8 +373,9 @@ pub struct Explorer {
     /// What Play all plays in a Music or Videos folder that holds only subfolders
     /// ([`Explorer::read_playable_below`]).
     pub(crate) playable_below: fileops::PlayableBelow,
-    /// A drive scan still being read, with the `/proc/mounts` it was started for.
-    pub(crate) scanning: Option<(String, Job<Vec<reprisefs::places::Drive>>)>,
+    pub(crate) scanning: Option<Job<Vec<reprisefs::places::Drive>>>,
+    /// The mounts changed while [`Explorer::scanning`] was read.
+    scan_again: bool,
     pub(crate) udisks: Option<reprisefs::udisks::Udisks>,
     /// Whether the user is an administrator to polkit, read on first use ([`Explorer::is_admin`]).
     pub(crate) admin: std::cell::OnceCell<bool>,
@@ -1443,13 +1443,13 @@ impl Explorer {
             drive_mounts: Vec::new(),
             gvfs_dir: reprisefs::netshare::mounts_dir(),
             drives: Vec::new(),
-            mounts_seen: String::new(),
             spaces: Default::default(),
             // A test's numbers are its own: the host's disks would land at any moment.
             statvfs: if cfg!(test) { |_| None } else { reprisefs::places::statvfs_totals },
             folder_free: Default::default(),
             playable_below: Default::default(),
             scanning: None,
+            scan_again: false,
             volumes: reprisefs::udisks::Snapshot::default(),
             admin: Default::default(),
             volume_changes: None,
@@ -1746,11 +1746,11 @@ impl Explorer {
     }
 
     /// Builds the chrome and lists `start`. The drives are scanned first, on a listing thread
-    /// ([`Explorer::sync_drives`]): the address drop and a start under a drive need them.
+    /// ([`Explorer::scan_drives`]): the address drop and a start under a drive need them.
     fn first_show(&mut self, start: Place, ctx: &mut Ctx) {
         self.follow_forms(ctx);
         self.follow_look(ctx);
-        self.sync_drives(ctx);
+        self.scan_drives(ctx);
         self.build_toolbar(ctx);
         self.build_address(ctx, false);
         self.build_tree(ctx);
@@ -2486,8 +2486,8 @@ impl Explorer {
             return Reply::none();
         }
         let here = self.place.clone();
-        if here == Place::Computer {
-            self.mounts_seen.clear();
+        if asked && here == Place::Computer {
+            self.scan_drives(ctx);
         }
         if asked {
             self.playable_below.rewalk();
@@ -2611,7 +2611,6 @@ impl Explorer {
         }
         self.opened_to_search &= place == self.place;
         self.search_job = None;
-        self.sync_drives(ctx);
         let archive = |p: &Place| match p {
             Place::Archive(file, _) => Some(file.clone()),
             _ => None,
@@ -3458,43 +3457,30 @@ impl Explorer {
         true
     }
 
-    /// Rescan the drives when `/proc/mounts` changed: the tree, address drop and Recycle Bin
-    /// Properties' tabs follow the mounts. Returns whether it rescanned. The scan stats every
-    /// mount on a listing thread; one that does not answer (a dead mount) lands through
-    /// [`Explorer::take_drives`].
-    fn sync_drives(&mut self, ctx: &mut Ctx) -> bool {
-        let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-        if mounts == self.mounts_seen {
-            self.scanning = None;
-            return false;
-        }
-        if self.scanning.as_ref().is_some_and(|(m, _)| *m == mounts) {
+    /// False when the scan lands later ([`Explorer::take_drives`]): it stats every mount on a
+    /// listing thread, and a dead one does not answer.
+    pub(crate) fn scan_drives(&mut self, ctx: &mut Ctx) -> bool {
+        self.scan_again = self.scanning.is_some();
+        if self.scan_again {
             return false;
         }
         self.bin_drives_changed(ctx);
         match self.read_job(ctx, reprisefs::places::drives) {
             Ok(drives) => {
-                self.drives_read(mounts, drives, ctx);
+                self.drives_read(drives, ctx);
                 true
             }
             Err(job) => {
-                self.scanning = Some((mounts, job));
+                self.scanning = Some(job);
                 false
             }
         }
     }
 
-    fn drives_read(
-        &mut self,
-        mounts: String,
-        drives: Vec<reprisefs::places::Drive>,
-        ctx: &mut Ctx,
-    ) {
-        self.scanning = None;
+    fn drives_read(&mut self, drives: Vec<reprisefs::places::Drive>, ctx: &mut Ctx) {
         let before = std::mem::take(&mut self.drive_mounts);
         self.drives = drives;
         self.drive_mounts = place::drive_mounts(&self.drives, &self.shares.shares);
-        self.mounts_seen = mounts;
         self.mark_volumes();
         if self.drive_mounts != before {
             _ = self.rewalk(&before);
@@ -3530,11 +3516,14 @@ impl Explorer {
         true
     }
 
-    /// Takes a drive scan ([`Explorer::sync_drives`]) that answered late; Computer re-lists on it.
+    /// Takes a drive scan ([`Explorer::scan_drives`]) that answered late; Computer re-lists on it.
     pub(crate) fn take_drives(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let drives = self.scanning.as_ref()?.1.take()?;
-        let (mounts, _) = self.scanning.take()?;
-        self.drives_read(mounts, drives, ctx);
+        let drives = self.scanning.as_ref()?.take()?;
+        self.scanning = None;
+        self.drives_read(drives, ctx);
+        if self.scan_again {
+            self.scan_drives(ctx);
+        }
         if self.place == Place::Computer {
             return Some(self.refresh(ctx));
         }

@@ -215,7 +215,6 @@ fn computer_lists_while_udisks_does_not_answer() {
         Some(udisks),
         &mut ctx,
     );
-    ex.mounts_seen.clear();
     ex.go(Place::Computer, &mut ctx);
     let took = start.elapsed();
     drop(bus);
@@ -656,10 +655,10 @@ fn computer_in_the_folders_tree_holds_home_and_the_drives_across_a_stick_mount_a
             .collect()
     };
 
-    ex.drives_read("plugged".into(), plugged.clone(), &mut ctx);
+    ex.drives_read(plugged.clone(), &mut ctx);
     assert_eq!(computer_nodes(&ex), places(&plugged));
 
-    ex.drives_read("pulled".into(), before.clone(), &mut ctx);
+    ex.drives_read(before.clone(), &mut ctx);
     assert_eq!(computer_nodes(&ex), places(&before), "removed, Home and the drives stay");
 }
 
@@ -692,7 +691,7 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
         );
     }
     let rows = ex.address.combo.items.len();
-    ex.drives_read("plugged".into(), plugged, &mut ctx);
+    ex.drives_read(plugged, &mut ctx);
     assert_eq!(ex.address.text(), "/srv");
     assert_eq!(ex.focus, Focus::Address);
     assert_eq!(ex.address.combo.items.len(), rows + 1, "the stick's row");
@@ -760,25 +759,26 @@ fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let scanned = reprisefs::places::drives();
     ex.drives.clear();
-    ex.mounts_seen.clear();
+    let mount = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
+        ex.mounts_moved.store(true, std::sync::atomic::Ordering::Release);
+        ex.wake(ctx);
+    };
 
     let gate = Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
-    ex.refresh(&mut ctx);
+    mount(&mut ex, &mut ctx);
     assert!(ex.drives.is_empty(), "the drives wait for the scan");
     assert!(ex.scanning.is_some());
-    ex.refresh(&mut ctx);
+    mount(&mut ex, &mut ctx);
     drop(closed);
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.scanning.is_none());
     assert!(!ex.drives.is_empty() || scanned.is_empty(), "the scan landed");
-    assert!(!ex.mounts_seen.is_empty(), "the mount table it scanned is kept");
 }
 
 #[test]
 fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
-    use reprisefs::udisks::{Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a temp dir");
     let drive = tempfile::tempdir().expect("a temp dir");
     let photos = drive.path().join("Photos");
@@ -788,14 +788,7 @@ fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
     assert!(ex.items[0].broken_link);
 
     std::fs::create_dir(&photos).expect("mkdir");
-    ex.mounts_seen.clear();
-    let stick = Volume {
-        device: "/dev/sdz1".into(),
-        mounts: vec![drive.path().to_path_buf()],
-        ..Default::default()
-    };
-    let snap = Snapshot { volumes: vec![stick], ..Default::default() };
-    ex.volumes_changed(snap, &mut ctx);
+    ex.mounts_moved.store(true, std::sync::atomic::Ordering::Release);
     wake_until(&mut ex, &mut ctx, |ex| !ex.items[0].broken_link);
     assert!(ex.items[0].is_dir);
 }
@@ -1072,7 +1065,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
         space: Default::default(),
         twin: false,
     });
-    ex.drives_read("plugged".into(), plugged, &mut ctx);
+    ex.drives_read(plugged, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
     });
@@ -1554,7 +1547,6 @@ fn rename_sets_a_drives_label_through_udisks() {
     assert_eq!(labels.lock().unwrap().last().map(String::as_str), Some("MOON"));
     assert!(ex.props.is_none(), "OK closes once the label is set");
 
-    ex.volumes.volumes = vec![Volume { label: Some("SUN".into()), ..unmounted }];
     let unmounted = Volume { mounts: Vec::new(), ..stick };
     ex.volumes.volumes = vec![unmounted.clone()];
     let mut sheet = drive_sheet(unmounted.clone(), "STICK");
@@ -1562,6 +1554,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.props = Some(sheet);
     apply(&mut ex, &mut ctx, "SUN");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    ex.volumes.volumes = vec![Volume { label: Some("SUN".into()), ..unmounted }];
     assert_eq!(title(&ex), "SUN (/dev/sdz1) Properties");
 }
 
