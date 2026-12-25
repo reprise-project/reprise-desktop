@@ -3,8 +3,6 @@
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, Want, coming};
 use inotify::WatchMask;
-use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
-use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 
 /// The folder above too: a move of that one gives this one no event.
@@ -32,26 +30,16 @@ pub fn setup(state: &mut State) {
     let Some(dir) = reprisefs::quicklaunch::dir() else {
         return;
     };
-    let watch = match DirWatch::new() {
-        Ok(w) => w,
-        Err(e) => return log::warn!("quick launch watch: inotify unavailable: {e}"),
-    };
-    // SAFETY: the fd is the watch's inotify fd, open for this call.
-    let fd = match unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned() {
-        Ok(fd) => fd,
-        Err(e) => return log::warn!("quick launch watch: no fd: {e}"),
-    };
-    let source = Generic::new(fd, Interest::READ, Mode::Level);
     let folder = dir.clone();
-    let added = state.handle.insert_source(source, move |_, _, state| {
+    let watch = DirWatch::on_loop(&state.handle, move |state| {
         if state.quick_watch.drain() {
             sync(state, folder.clone());
         }
-        Ok(PostAction::Continue)
     });
-    if let Err(e) = added {
-        return log::warn!("quick launch watch: {}", e.error);
-    }
+    let watch = match watch {
+        Ok(w) => w,
+        Err(e) => return log::warn!("quick launch watch: {e}"),
+    };
     state.quick_watch.watch = Some(watch);
     sync(state, dir);
 }

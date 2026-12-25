@@ -17,7 +17,6 @@ use smithay::reexports::{
 };
 use std::ffi::OsString;
 use std::io::ErrorKind;
-use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,8 +240,7 @@ fn watch_printers(state: &mut State) {
         }
     };
     sync(&mut watch);
-    // SAFETY: `watch` holds the descriptor open for the call.
-    let fd = match unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned() {
+    let fd = match watch.fd().try_clone_to_owned() {
         Ok(fd) => fd,
         Err(e) => return log::warn!("autostart: no watch for printers: {e}"),
     };

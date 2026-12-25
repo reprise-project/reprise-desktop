@@ -3,10 +3,11 @@
 
 use crate::compositor::State;
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,8 +248,25 @@ impl DirWatch {
         })
     }
 
-    pub fn fd(&self) -> RawFd {
-        self.ino.as_raw_fd()
+    /// `ready` runs on the loop at each event and drains the watch.
+    pub fn on_loop(
+        handle: &LoopHandle<'static, State>,
+        mut ready: impl FnMut(&mut State) + 'static,
+    ) -> io::Result<DirWatch> {
+        let watch = DirWatch::new()?;
+        // A copy of the descriptor shares its queue.
+        let fd = watch.fd().try_clone_to_owned()?;
+        let source = Generic::new(fd, Interest::READ, Mode::Level);
+        let added = handle.insert_source(source, move |_, _, state| {
+            ready(state);
+            Ok(PostAction::Continue)
+        });
+        added.map_err(|e| io::Error::other(e.error))?;
+        Ok(watch)
+    }
+
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.ino.as_fd()
     }
 
     /// Makes the watched set `want` at once. Wants naming the same path are merged; two paths

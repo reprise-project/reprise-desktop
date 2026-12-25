@@ -6,11 +6,8 @@
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want, coming};
 use inotify::WatchMask;
+use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::ping::make_ping;
-use smithay::reexports::calloop::{
-    Interest, Mode, PostAction, RegistrationToken, generic::Generic,
-};
-use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -104,8 +101,18 @@ pub fn setup(state: &mut State) {
         Box::new(move |state: &mut State| state.apps_watch.tools = tools)
     });
     rescan_when_links_answer(state);
-    match watch(state) {
-        Ok(()) => sync(state),
+    let watch = DirWatch::on_loop(&state.handle, |state| {
+        if state.apps_watch.watch.drain() {
+            // Sync before the scan, so a directory made since is watched before it is read.
+            sync(state);
+            arm(state);
+        }
+    });
+    match watch {
+        Ok(w) => {
+            state.apps_watch.watch.watch = Some(w);
+            sync(state);
+        }
         Err(e) => {
             log::warn!("app index: {e}");
             // Without the watch's first sync, the scan owed since start runs here.
@@ -114,25 +121,6 @@ pub fn setup(state: &mut State) {
             }
         }
     }
-}
-
-fn watch(state: &mut State) -> Result<(), String> {
-    let watch = DirWatch::new().map_err(|e| format!("inotify unavailable: {e}"))?;
-    // SAFETY: the fd is the watch's inotify fd, open for this call.
-    let fd = (unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned())
-        .map_err(|e| format!("no watch fd: {e}"))?;
-    let source = Generic::new(fd, Interest::READ, Mode::Level);
-    let added = state.handle.insert_source(source, |_, _, state| {
-        if state.apps_watch.watch.drain() {
-            // Sync before the scan, so a directory made since is watched before it is read.
-            sync(state);
-            arm(state);
-        }
-        Ok(PostAction::Continue)
-    });
-    added.map_err(|e| e.error.to_string())?;
-    state.apps_watch.watch.watch = Some(watch);
-    Ok(())
 }
 
 /// A folder linked into an applications directory may answer only after the walk.
