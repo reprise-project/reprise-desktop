@@ -429,6 +429,20 @@ impl Paint {
         }
     }
 
+    /// Takes what the threads finished.
+    fn woke(&mut self, ctx: &Ctx) -> Reply {
+        self.take_custom();
+        let redraw_all = self.printing.wake() | self.recent.wake();
+        let zipped = match self.zip_save.wake() {
+            Woke::Nothing => None,
+            Woke::Shown => Some(Reply::redraw_all()),
+            Woke::Ended(ended) => Some(self.zip_saved(ended)),
+        };
+        let landed =
+            [zipped, self.save_woke(), self.load_woke(ctx), self.effect_woke(), self.scan_woke()];
+        landed.into_iter().flatten().fold(Reply { redraw_all, ..Reply::none() }, Reply::and)
+    }
+
     fn form_look(&self) -> Look<'_> {
         Look { s: 1, ..self.forms.paint() }
     }
@@ -537,31 +551,6 @@ impl App for Paint {
         if win != MAIN {
             self.alt_arm.interrupt();
         }
-        if win == MAIN && matches!(ev, Event::Wake) {
-            self.take_custom();
-        }
-        let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
-        let listed = win == MAIN && matches!(ev, Event::Wake) && self.recent.wake();
-        let saved = match (win, &ev) {
-            (MAIN, Event::Wake) => self.zip_save.wake(),
-            _ => Woke::Nothing,
-        };
-        let written = match (win, &ev) {
-            (MAIN, Event::Wake) => self.save_woke(),
-            _ => None,
-        };
-        let loaded = match (win, &ev) {
-            (MAIN, Event::Wake) => self.load_woke(ctx),
-            _ => None,
-        };
-        let effected = match (win, &ev) {
-            (MAIN, Event::Wake) => self.effect_woke(),
-            _ => None,
-        };
-        let scanned = match (win, &ev) {
-            (MAIN, Event::Wake) => self.scan_woke(),
-            _ => None,
-        };
         let reply = match win {
             _ if self.zip_save.owns(win) => self.zip_save.event(&ev, ctx),
             _ if self.printing.owns(win) => self.print_event(win, ev, ctx),
@@ -572,35 +561,15 @@ impl App for Paint {
             COLORS => self.colors_event(ev, ctx),
             OPEN => self.open_event(ev, ctx),
             SAVEAS => self.saveas_event(ev, ctx),
+            MAIN if matches!(ev, Event::Wake) => self.woke(ctx),
             _ => self.main_event(ev, ctx),
-        };
-        let reply = match saved {
-            Woke::Nothing => reply,
-            Woke::Shown => reply.and(Reply::redraw_all()),
-            Woke::Ended(ended) => reply.and(self.zip_saved(ended)),
-        };
-        let reply = match written {
-            Some(landed) => reply.and(landed),
-            None => reply,
-        };
-        let reply = match loaded {
-            Some(landed) => reply.and(landed),
-            None => reply,
-        };
-        let reply = match effected {
-            Some(landed) => reply.and(landed),
-            None => reply,
-        };
-        let reply = match scanned {
-            Some(landed) => reply.and(landed),
-            None => reply,
         };
         self.sync_menus();
         if ribbon::shown(&ctx.theme) {
             self.sync_ribbon(ctx, None);
         }
         *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
-        Reply { redraw_all: reply.redraw_all || printed || listed, ..reply }
+        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
