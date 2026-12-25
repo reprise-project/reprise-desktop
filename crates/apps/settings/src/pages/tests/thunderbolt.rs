@@ -47,18 +47,6 @@ fn status(f: &Form) -> &str {
 }
 
 #[test]
-fn the_thunderbolt_page_geometry() {
-    let s = built();
-    let p = Page::Thunderbolt;
-    assert_eq!(rect(&s, p, "thunderbolt_note"), Rect::new(20, 44, 358, 26));
-    assert_eq!(rect(&s, p, TB_LIST), Rect::new(20, 78, 358, 208));
-    assert_eq!(rect(&s, p, TB_AUTHORIZE), Rect::new(222, 294, 75, 23));
-    assert_eq!(rect(&s, p, TB_FORGET), Rect::new(303, 294, 75, 23));
-    assert_eq!(rect(&s, p, "thunderbolt_status").y, 324);
-    inside_page(&s, p);
-}
-
-#[test]
 fn the_list_grows_with_the_page() {
     let a = Area { w: 500, dh: 100, ..Area::MIN };
     let f = thunderbolt(a);

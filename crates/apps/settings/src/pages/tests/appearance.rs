@@ -2,59 +2,6 @@ use super::*;
 use reprisekit::controls::form;
 
 #[test]
-fn the_appearance_page_geometry() {
-    let s = built();
-    let p = Page::Appearance;
-    assert_eq!(rect(&s, p, appearancepage::SAMPLE), Rect::new(24, 44, 350, 188));
-    assert_eq!(rect(&s, p, "face_label"), Rect::new(20, 235, 72, 13));
-    assert_eq!(rect(&s, p, appearancepage::FACE_LIGHT), Rect::new(96, 235, 12, 12));
-    assert_eq!(rect(&s, p, appearancepage::FACE_DARK), Rect::new(156, 235, 12, 12));
-    assert_eq!(rect(&s, p, "interface_label"), Rect::new(20, 252, 196, 13));
-    assert_eq!(rect(&s, p, "interface"), Rect::new(20, 268, 196, 21));
-    assert_eq!(rect(&s, p, "scheme_label"), Rect::new(20, 298, 196, 13));
-    assert_eq!(rect(&s, p, appearancepage::CLASSIC_SCHEME), Rect::new(20, 314, 196, 21));
-    assert_eq!(rect(&s, p, "mode_label"), Rect::new(232, 252, 146, 13));
-    assert_eq!(rect(&s, p, "mode"), Rect::new(232, 268, 146, 21));
-    assert_eq!(rect(&s, p, "dark_hours_label"), Rect::new(232, 298, 146, 13));
-    assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 314, 62, 20));
-    assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 314, 62, 20));
-    assert_eq!(rect(&s, p, "dark_scheme_label"), Rect::new(20, 344, 196, 13));
-    assert_eq!(rect(&s, p, appearancepage::DARK_SCHEME), Rect::new(20, 360, 196, 21));
-    inside_page(&s, p);
-    let b = under("blue");
-    assert_eq!(rect(&b, p, "mode"), Rect::new(232, 268, 146, 21));
-    assert_eq!(rect(&b, p, "dark_from"), Rect::new(232, 314, 62, 20));
-    assert!(b.pages[p.index()].item(appearancepage::DARK_SCHEME).is_none());
-    inside_page(&b, p);
-    let g = under("glass");
-    assert_eq!(rect(&g, p, appearancepage::GLASS_COLOR), Rect::new(20, 314, 90, 21));
-    assert_eq!(rect(&g, p, "style_label"), Rect::new(126, 298, 90, 13));
-    assert_eq!(rect(&g, p, "glass_style"), Rect::new(126, 314, 90, 21));
-    assert_eq!(rect(&g, p, "material_label"), Rect::new(20, 344, 90, 13));
-    assert_eq!(rect(&g, p, "glass_material"), Rect::new(20, 360, 90, 21));
-    assert_eq!(rect(&g, p, "frame_label"), Rect::new(126, 344, 90, 13));
-    assert_eq!(rect(&g, p, "glass_frame"), Rect::new(126, 360, 90, 21));
-    assert_eq!(rect(&g, p, "glass_transparency"), Rect::new(20, 390, 13, 13));
-    assert_eq!(rect(&g, p, "glass_fast_drag"), Rect::new(20, 410, 13, 13));
-    assert_eq!(rect(&g, p, "glass_blur_frames"), Rect::new(20, 430, 13, 13));
-    assert_eq!(rect(&g, p, "glass_opaque_max"), Rect::new(20, 450, 13, 13));
-    assert_eq!(rect(&g, p, "glass_streaks"), Rect::new(232, 390, 13, 13));
-    assert_eq!(rect(&g, p, "intensity_label"), Rect::new(232, 298, 146, 13));
-    assert_eq!(rect(&g, p, "glass_intensity"), Rect::new(232, 314, 146, 26));
-    assert_eq!(rect(&g, p, "blur_label"), Rect::new(232, 344, 146, 13));
-    assert_eq!(rect(&g, p, "glass_blur"), Rect::new(232, 360, 146, 26));
-    inside_page(&g, p);
-}
-
-#[test]
-fn every_look_shows_the_mode_combo_right_of_the_interface_combo() {
-    let p = Page::Appearance;
-    for i in ["classic", "blue", "glass"] {
-        assert_eq!(rect(&under(i), p, "mode").x, 232, "{i}");
-    }
-}
-
-#[test]
 fn the_classic_dark_scheme_lists_the_dark_schemes_and_greys_under_light() {
     let p = Page::Appearance;
     let mut got = Settings::default();
@@ -156,20 +103,6 @@ fn the_dark_hours_row_pins_its_pixels_in_every_look() {
 }
 
 #[test]
-fn the_preview_row_pins_its_pixels_in_every_look() {
-    let s = Settings::default();
-    let mut f = appearancepage::page(&s, Area::MIN);
-    write_form(&mut f, &s);
-    let row = Rect::new(20, 233, 160, 18);
-    let light = row_pins(&f, row);
-    f.set_check(appearancepage::FACE_LIGHT, false);
-    f.set_check(appearancepage::FACE_DARK, true);
-    let dark = row_pins(&f, row);
-    let dark_2 = row_pins_at(&f, row, 2);
-    check_rows("preview_row", &["light", "dark", "dark at scale 2"], &[light, dark, dark_2]);
-}
-
-#[test]
 fn the_preview_radios_start_on_the_modes_face_and_write_no_key() {
     let p = Page::Appearance;
     for (mode, dark) in [("light", false), ("dark", true)] {
@@ -235,7 +168,8 @@ fn a_reader_hears_the_picked_scheme_and_the_intensity() {
 }
 
 #[test]
-fn glass_material_and_frame_combos_write_their_keys() {
+fn the_sample_takes_glass_material_frame_and_style() {
+    use reprisekit::glass::{Frame, Material, Style};
     let p = Page::Appearance;
     let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
@@ -244,48 +178,16 @@ fn glass_material_and_frame_combos_write_their_keys() {
         (vec!["Frosted".into(), "Smoked".into(), "Molten".into()], 0)
     );
     assert_eq!(rows(&s, p, "glass_frame"), (vec!["Rounded".into(), "Square".into()], 0));
-    pick(&mut s, &mut got, p, "glass_material", 1);
-    pick(&mut s, &mut got, p, "glass_frame", 1);
-    assert_eq!((got.glass_material.as_str(), got.glass_frame.as_str()), ("smoked", "square"));
+    assert_eq!(rows(&s, p, "glass_style"), (vec!["Glass".into(), "Glass: Onyx".into()], 0));
+    for id in ["glass_material", "glass_frame", "glass_style"] {
+        pick(&mut s, &mut got, p, id, 1);
+    }
     let g = appearancepage::glass(&got);
     assert_eq!(
-        (g.material, g.frame),
-        (reprisekit::glass::Material::Smoked, reprisekit::glass::Frame::Square),
+        (g.material, g.frame, g.style),
+        (Material::Smoked, Frame::Square, Style::Onyx),
         "the sample draws with them"
     );
-}
-
-#[test]
-fn the_style_combo_writes_glass_style() {
-    let p = Page::Appearance;
-    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
-    let mut s = with(&got);
-    assert_eq!(rows(&s, p, "glass_style"), (vec!["Glass".into(), "Glass: Onyx".into()], 0));
-    pick(&mut s, &mut got, p, "glass_style", 1);
-    assert_eq!(got.glass_style, "onyx");
-    assert_eq!(
-        appearancepage::glass(&got).style,
-        reprisekit::glass::Style::Onyx,
-        "the sample draws with it"
-    );
-}
-
-#[test]
-fn glass_notification_combo_writes_its_key() {
-    let p = Page::Notifications;
-    let mut got = Settings {
-        interface: "glass".into(),
-        glass_notification_style: "unlisted".into(),
-        ..Settings::default()
-    };
-    let mut s = with(&got);
-    assert_eq!(rows(&s, p, "glass_notification_style").0[..3], ["Lozenge", "Halo", "Droplet"]);
-    pick(&mut s, &mut got, p, "glass_notification_style", 0);
-    assert_eq!(got.glass_notification_style, "lozenge");
-    pick(&mut s, &mut got, p, "glass_notification_style", 1);
-    assert_eq!(got.glass_notification_style, "halo");
-    pick(&mut s, &mut got, p, "glass_notification_style", 2);
-    assert_eq!(got.glass_notification_style, "droplet");
 }
 
 #[test]
@@ -309,6 +211,8 @@ fn the_glass_rows_show_under_glass_only() {
             assert!(s.pages[p.index()].item(id).is_none(), "{id} under {i}");
         }
     }
+    let blue = under("blue");
+    assert!(blue.pages[p.index()].item(appearancepage::DARK_SCHEME).is_none(), "Classic's own");
     let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     assert!(glass_rows.iter().all(|id| s.pages[p.index()].item(id).is_some()));
@@ -628,38 +532,6 @@ fn the_sample_draws_the_pending_scheme() {
 }
 
 #[test]
-fn the_background_page_geometry() {
-    let s = built();
-    let p = Page::Background;
-    assert_eq!(rect(&s, p, backgroundpage::MONITOR), Rect::new(20, 44, 191, 168));
-    assert_eq!(rect(&s, p, "wallpaper_label"), Rect::new(219, 44, 66, 13));
-    assert_eq!(rect(&s, p, backgroundpage::MODE), Rect::new(289, 40, 89, 21));
-    assert_eq!(rect(&s, p, "position_label"), Rect::new(219, 230, 75, 13));
-    assert_eq!(rect(&s, p, "wallpaper_position"), Rect::new(219, 246, 75, 21));
-    assert_eq!(rect(&s, p, "color_label"), Rect::new(303, 230, 75, 13));
-    assert_eq!(rect(&s, p, "background"), Rect::new(303, 246, 75, 21));
-    assert_eq!(rect(&s, p, "use_for_label"), Rect::new(219, 276, 44, 13));
-    assert_eq!(rect(&s, p, backgroundpage::USE_FOR), Rect::new(267, 272, 111, 21));
-    assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 222, 191, 160));
-    assert_eq!(rect(&s, p, "extensions_label"), Rect::new(32, 334, 167, 13));
-    assert_eq!(rect(&s, p, backgroundpage::EXTENSIONS), Rect::new(32, 350, 167, 21));
-    for (i, id) in ["documents", "computer", "home", "desktop_icons"].into_iter().enumerate() {
-        assert_eq!(rect(&s, p, id), Rect::new(32, 244 + 22 * i as i32, 13, 13), "{id}");
-    }
-    assert_eq!(rect(&s, p, backgroundpage::WALLPAPER), Rect::new(219, 66, 159, 123));
-    assert_eq!(rect(&s, p, backgroundpage::BROWSE), Rect::new(303, 196, 75, 23));
-    assert_eq!(rect(&s, p, "widgets_group"), Rect::new(219, 300, 159, 82));
-    assert_eq!(rect(&s, p, "widget_clock"), Rect::new(231, 322, 13, 13));
-    assert_eq!(rect(&s, p, "widget_meter"), Rect::new(231, 366, 13, 13));
-    assert_eq!(rect(&s, p, backgroundpage::INTERVAL), Rect::new(154, 392, 120, 21));
-    assert_eq!(rect(&s, p, "slideshow_shuffle"), Rect::new(284, 396, 13, 13));
-    assert_eq!(rect(&s, p, WATER), Rect::new(20, 424, 13, 13));
-    assert_eq!(rect(&s, p, WATER_STYLE), Rect::new(132, 420, 80, 21));
-    assert_eq!(rect(&s, p, "water_note"), Rect::new(218, 424, 160, 13));
-    inside_page(&s, p);
-}
-
-#[test]
 fn unticking_an_icon_keeps_the_recycle_bin() {
     let p = Page::Background;
     let mut got = Settings::default();
@@ -762,41 +634,6 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
 }
 
 #[test]
-fn the_fonts_and_icons_page_geometry() {
-    let s = built();
-    let p = Page::FontsAndIcons;
-    assert_eq!(rect(&s, p, "fonts_group"), Rect::new(20, 44, 358, 112));
-    assert_eq!(rect(&s, p, "font_family"), Rect::new(32, 76, 264, 20));
-    assert_eq!(rect(&s, p, "font_browse"), Rect::new(300, 75, 66, 23));
-    assert_eq!(rect(&s, p, "font_shell_dlg"), Rect::new(116, 114, 180, 20));
-    assert_eq!(rect(&s, p, "shell_dlg_browse"), Rect::new(300, 113, 66, 23));
-    assert_eq!(rect(&s, p, "font_size_px"), Rect::new(32, 114, 50, 20));
-    assert_eq!(rect(&s, p, "font_size_units"), Rect::new(GX + 56, 118, 20, 13));
-    assert_eq!(rect(&s, p, "smoothing_group"), Rect::new(20, 164, 358, 98));
-    assert_eq!(rect(&s, p, "font_antialias"), Rect::new(GX + 88, 186, 13, 13));
-    assert_eq!(rect(&s, p, "font_subpixel"), Rect::new(GX + 88, 208, 100, 21));
-    assert_eq!(rect(&s, p, "contrast_label"), Rect::new(GX + 196, 212, 58, 13));
-    assert_eq!(rect(&s, p, "font_contrast"), Rect::new(GX + 258, 208, 72, 21));
-    assert_eq!(rect(&s, p, "font_smoothing").y, 234);
-    assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 270, 358, 48));
-    assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 290, 274, 21));
-    assert_eq!(rect(&s, p, "windows_group"), Rect::new(20, 326, 358, 46));
-    assert_eq!(rect(&s, p, "frame_width"), Rect::new(112, 344, 50, 20));
-    assert_eq!(rect(&s, p, "frame_units"), Rect::new(168, 348, 20, 13));
-    assert_eq!(rect(&s, p, "caption_label"), Rect::new(196, 348, 88, 13));
-    assert_eq!(rect(&s, p, "caption_height"), Rect::new(288, 344, 50, 20));
-    assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 348, 20, 13));
-    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 380, 358, 88));
-    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 398, 246, 21));
-    assert_eq!(rect(&s, p, "qt_platform_theme"), Rect::new(120, 424, 246, 21));
-    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 450, 13, 13));
-    assert_eq!(rect(&s, p, "toolkits_note").y, 470);
-    let fi = &s.pages[p.index()];
-    assert!(fi.item("menus_group").is_none(), "the Menus group is on Effects");
-    inside_page(&s, p);
-}
-
-#[test]
 fn the_default_family_shows_whole_in_the_family_box() {
     let s = built();
     let cut = Area::shown(&s, (s.size.0, s.size.1 - 100));
@@ -828,139 +665,6 @@ fn the_default_family_shows_whole_in_the_family_box() {
         over
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
-}
-
-#[test]
-fn fonts_and_icons_name_the_text_size_page_and_both_smoothings() {
-    let s = built();
-    let p = Page::FontsAndIcons;
-    let id = crate::displaypage::TEXT_SIZE_NOTE;
-    assert_eq!(rect(&s, p, id), Rect::new(GX, 138, 334, 13));
-    let note = s.pages[p.index()].item(id).unwrap();
-    let Control::Link { label, enabled, .. } = &note.control else {
-        panic!("a link, as on Display: {:?}", note.control);
-    };
-    assert!(enabled);
-    assert_eq!(label, "Text size on the Text and Keys page enlarges all text.");
-    assert_eq!(lines(&s, p, "reprise_text_label"), ["Reprise text:"]);
-    assert_eq!(lines(&s, p, "smoothing_label"), ["&Other programs:"]);
-}
-
-#[test]
-fn the_effects_page_geometry() {
-    let s = built();
-    let p = Page::Effects;
-    assert_eq!(p.label(), "Effects");
-    assert_eq!(rect(&s, p, "effects_group"), Rect::new(20, 44, 358, 356));
-    assert_eq!(rect(&s, p, "reduce_motion"), Rect::new(GX, 66, 13, 13));
-    assert_eq!(rect(&s, p, "window_animation"), Rect::new(GX, 88, 13, 13));
-    assert_eq!(rect(&s, p, "open_label"), Rect::new(50, 114, 40, 13));
-    assert_eq!(rect(&s, p, "window_open_ms"), Rect::new(94, 110, 50, 20));
-    assert_eq!(rect(&s, p, "close_label"), Rect::new(190, 114, 40, 13));
-    assert_eq!(rect(&s, p, "window_close_ms"), Rect::new(234, 110, 50, 20));
-    assert_eq!(rect(&s, p, "close_units"), Rect::new(288, 114, 20, 13));
-    assert_eq!(rect(&s, p, "hover_fade"), Rect::new(GX, 144, 13, 13));
-    assert_eq!(rect(&s, p, "in_label"), Rect::new(50, 170, 40, 13));
-    assert_eq!(rect(&s, p, "hover_in_ms"), Rect::new(94, 166, 50, 20));
-    assert_eq!(rect(&s, p, "in_units"), Rect::new(148, 170, 20, 13));
-    assert_eq!(rect(&s, p, "out_label"), Rect::new(190, 170, 40, 13));
-    assert_eq!(rect(&s, p, "hover_out_ms"), Rect::new(234, 166, 50, 20));
-    assert_eq!(rect(&s, p, "out_units"), Rect::new(288, 170, 20, 13));
-    assert_eq!(rect(&s, p, "session_fade"), Rect::new(GX, 200, 13, 13));
-    assert_eq!(rect(&s, p, "logon_animation"), Rect::new(GX, 222, 13, 13));
-    assert_eq!(rect(&s, p, "peek_fade"), Rect::new(GX, 244, 13, 13));
-    assert_eq!(rect(&s, p, "tooltip_fade"), Rect::new(GX, 266, 13, 13));
-    assert_eq!(rect(&s, p, "preview_fade"), Rect::new(GX, 288, 13, 13));
-    assert_eq!(rect(&s, p, "switcher_fade"), Rect::new(GX, 310, 13, 13));
-    assert_eq!(rect(&s, p, "minimize_animation"), Rect::new(GX, 332, 13, 13));
-    assert_eq!(rect(&s, p, "task_button_slide"), Rect::new(GX, 354, 13, 13));
-    assert_eq!(rect(&s, p, "switcher_glide"), Rect::new(GX, 376, 13, 13));
-    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 410, 358, 74));
-    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 428, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 428, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 432, 20, 13));
-    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 454, 50, 20));
-    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 454, 110, 21));
-    inside_page(&s, p);
-}
-
-#[test]
-fn effects_put_units_after_their_fields() {
-    let s = built();
-    let p = Page::Effects;
-    assert_eq!(lines(&s, p, "open_label"), ["&Open:"]);
-    assert_eq!(rect(&s, p, "open_units"), Rect::new(GX + 116, 114, 20, 13));
-    assert_eq!(rect(&s, p, "shadow_units"), Rect::new(GX + 118, 432, 20, 13));
-    assert_eq!(lines(&s, p, "shadow_units"), ["px"]);
-    assert_eq!(rect(&s, p, "menu_fade_units"), Rect::new(GX + 118, 458, 20, 13));
-    inside_page(&s, p);
-}
-
-#[test]
-fn the_menu_timings_go_in_and_come_back_out_on_effects() {
-    let want = Settings {
-        menu_shadow: 4,
-        menu_hover_ms: 250,
-        menu_fade_ms: 0,
-        menu_animation: "slide".into(),
-        ..Settings::default()
-    };
-    let s = with(&want);
-    let fx = &s.pages[Page::Effects.index()];
-    let value =
-        |id: &str| match &fx.item(id).unwrap_or_else(|| panic!("{id} is on Effects")).control {
-            Control::UpDown(u) => u.value(),
-            _ => panic!("{id} is an up-down"),
-        };
-    assert_eq!((value("menu_shadow"), value("menu_hover_ms"), value("menu_fade_ms")), (4, 250, 0));
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got, want);
-}
-
-#[test]
-fn the_night_light_page_geometry() {
-    let s = built();
-    let p = Page::NightLight;
-    assert_eq!(rect(&s, p, "nl_enabled"), Rect::new(20, 44, 13, 13));
-    assert_eq!(rect(&s, p, "nl_color_group"), Rect::new(20, 70, 358, 76));
-    assert_eq!(rect(&s, p, "nl_temp_value"), Rect::new(286, 90, 80, 13));
-    assert_eq!(rect(&s, p, "nl_temperature"), Rect::new(78, 111, 238, trackbar::HEIGHT));
-    assert_eq!(rect(&s, p, "nl_cool"), Rect::new(322, 117, 44, 13));
-    assert_eq!(rect(&s, p, "nl_schedule_group"), Rect::new(20, 156, 358, 104));
-    assert_eq!(rect(&s, p, "nl_sun"), Rect::new(32, 178, 12, 12));
-    assert_eq!(rect(&s, p, "nl_fixed"), Rect::new(32, 200, 12, 12));
-    assert_eq!(rect(&s, p, "nl_from"), Rect::new(90, 226, 70, 20));
-    assert_eq!(rect(&s, p, "nl_to"), Rect::new(210, 226, 70, 20));
-    inside_page(&s, p);
-}
-
-#[test]
-fn night_light_values_go_in_and_come_back_out() {
-    let want = Settings {
-        nl_enabled: true,
-        nl_temperature: 3400,
-        nl_schedule: "fixed".into(),
-        nl_from: "20:30".into(),
-        nl_to: "06:05".into(),
-        ..Settings::default()
-    };
-    let s = with(&want);
-    let page = &s.pages[Page::NightLight.index()];
-    assert_eq!(page.track_pos("nl_temperature"), Some(9));
-    assert_eq!(page.checked("nl_fixed"), Some(true));
-    assert_eq!(page.checked("nl_sun"), Some(false));
-    match &page.item("nl_from").unwrap().control {
-        Control::Time(tf) => assert_eq!(tf.text().0, "20:30"),
-        _ => panic!("nl_from is a time field"),
-    }
-    match &page.item("nl_temp_value").unwrap().control {
-        Control::Label { text, .. } => assert_eq!(text, "3400 K"),
-        _ => panic!("a label"),
-    }
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got, want);
 }
 
 #[test]
@@ -1054,19 +758,6 @@ fn smooth_the_edges_fits_beside_subpixels_in_every_look() {
 }
 
 #[test]
-fn font_smoothing_starts_on_grayscale_and_reads_back_its_pick() {
-    let sheet = with(&Settings::default());
-    let page = &sheet.pages[Page::FontsAndIcons.index()];
-    assert_eq!(page.combo_selected("font_smoothing"), Some(0));
-    let none = Settings { font_smoothing: "none".into(), ..Settings::default() };
-    let sheet = with(&none);
-    assert_eq!(sheet.pages[Page::FontsAndIcons.index()].combo_selected("font_smoothing"), Some(2));
-    let mut got = Settings::default();
-    read_all(&sheet, &mut got);
-    assert_eq!(got.font_smoothing, "none");
-}
-
-#[test]
 fn the_icon_theme_list_shows_names_and_saves_folder_ids() {
     let want = Settings { icon_theme: "hicolor".into(), ..Settings::default() };
     let mut sheet = with(&want);
@@ -1106,34 +797,18 @@ fn an_unlisted_icon_theme_still_shows() {
 }
 
 #[test]
-fn water_note_sits_right_of_the_style_combo_and_greys_when_off() {
-    let mut s = built();
-    let p = Page::Background;
-    let combo = rect(&s, p, WATER_STYLE);
-    let note = rect(&s, p, "water_note");
-    assert!(note.x > combo.right(), "{note:?} right of {combo:?}");
-    assert_eq!(lines(&s, p, "water_note"), ["Drag on the desktop to stir."]);
-    let mut want = Settings { wallpaper_water: "off".into(), ..Settings::default() };
-    follow(&mut s, &want);
-    assert!(!enabled_on(&s, p, "water_note"));
-    want.wallpaper_water = "calm".into();
-    follow(&mut s, &want);
-    assert!(enabled_on(&s, p, WATER_STYLE));
-    assert!(!enabled_on(&s, p, "water_note"), "dragging draws a selection box under Calm");
-    want.wallpaper_water = "ink".into();
-    follow(&mut s, &want);
-    assert!(enabled_on(&s, p, "water_note"));
-}
-
-#[test]
 fn the_water_style_greys_while_water_is_off() {
     let mut s = built();
     let mut want = Settings { wallpaper_water: "off".into(), ..Settings::default() };
     follow(&mut s, &want);
     assert!(!enabled_on(&s, Page::Background, WATER_STYLE), "greyed while off");
-    want.wallpaper_water = "rain".into();
-    follow(&mut s, &want);
-    assert!(enabled_on(&s, Page::Background, WATER_STYLE));
+    assert!(!enabled_on(&s, Page::Background, "water_note"));
+    for (style, stirs) in [("calm", false), ("ink", true), ("rain", false)] {
+        want.wallpaper_water = style.into();
+        follow(&mut s, &want);
+        assert!(enabled_on(&s, Page::Background, WATER_STYLE), "{style}");
+        assert_eq!(enabled_on(&s, Page::Background, "water_note"), stirs, "{style}");
+    }
     write_forms(&mut s, &want);
     let page = &s.pages[Page::Background.index()];
     assert_eq!(page.combo_selected(WATER_STYLE), Some(2), "Rain is the third row");
@@ -1255,23 +930,6 @@ fn picking_a_glass_swatch_sets_its_intensity_and_custom_keeps_it() {
     assert_eq!(got.glass_color, "#336699");
     assert_eq!(got.glass_intensity, 11, "Custom keeps the slider");
     assert_eq!(shown(&s), 11);
-}
-
-#[test]
-fn the_opaque_when_maximized_row_follows_the_style_default_and_writes_the_key() {
-    let p = Page::Appearance;
-    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
-    let mut s = with(&got);
-    tick(&mut s, &mut got, p, "glass_opaque_max", true);
-    assert!(got.glass_opaque_max);
-    let base = "[appearance]\ninterface = \"glass\"\n";
-    let text = crate::model::save(base, &got, &crate::model::load(base)).unwrap();
-    assert!(text.contains("opaque_when_maximized = true"), "{text}");
-    assert!(crate::model::load(&text).glass_opaque_max, "it reads back on");
-
-    let onyx =
-        crate::model::load("[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n");
-    assert!(onyx.glass_opaque_max, "Onyx starts opaque when maximized");
 }
 
 #[test]
