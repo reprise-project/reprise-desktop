@@ -63,8 +63,8 @@ pub struct Users {
     pub rows: Vec<User>,
     pub pictures: Vec<Canvas>,
     pub list_focus: bool,
-    pub failed: Option<String>,
-    pub loaded: bool,
+    /// None before the first; why it failed.
+    read: Option<Result<(), String>>,
     pub busy: bool,
     /// What a long change is doing, shown in place of the intro while it runs.
     status: Option<String>,
@@ -135,8 +135,7 @@ impl Users {
             rows: Vec::new(),
             pictures: Vec::new(),
             list_focus: false,
-            failed: None,
-            loaded: false,
+            read: None,
             busy: false,
             status: None,
             pane: false,
@@ -268,7 +267,7 @@ impl Users {
     /// The selection follows its account; with none, yours is picked. The first read gives the
     /// list the keyboard.
     pub fn refresh(&mut self, rows: Vec<User>, pictures: Vec<Canvas>) {
-        let first = !self.loaded;
+        let first = self.read.is_none();
         let keep = self.selected_uid();
         self.rows = rows;
         self.pictures = pictures;
@@ -278,8 +277,7 @@ impl Users {
         let pick = keep.and_then(|uid| self.rows.iter().position(|u| u.uid == uid)).or(yours);
         self.list.select_row(pick);
         self.list.clamp(self.list_rect(), self.form.units());
-        self.failed = None;
-        self.loaded = true;
+        self.read = Some(Ok(()));
         self.write();
         if first {
             self.focus_first();
@@ -301,8 +299,7 @@ impl Users {
         self.list.entries.clear();
         self.list.labels.clear();
         self.list.select_row(None);
-        self.failed = Some(why);
-        self.loaded = true;
+        self.read = Some(Err(why));
         self.write();
         if self.list_focus {
             self.list_focus = false;
@@ -311,17 +308,15 @@ impl Users {
     }
 
     pub fn blank_text(&self) -> Option<String> {
-        match &self.failed {
-            Some(why) => Some(why.clone()),
-            None if !self.loaded => Some(tr!("accounts-reading")),
-            None => None,
+        match &self.read {
+            Some(read) => read.clone().err(),
+            None => Some(tr!("accounts-reading")),
         }
     }
 
     fn write(&mut self) {
         let picked = self.selected().map(|u| u.you);
-        let live = self.failed.is_none() && self.loaded;
-        self.form.set_enabled(ADD, live);
+        self.form.set_enabled(ADD, self.read == Some(Ok(())));
         // Your own account cannot be deleted from inside its session.
         self.form.set_enabled(REMOVE, picked == Some(false) && !self.busy);
         self.form.set_enabled(PROPS, picked.is_some());

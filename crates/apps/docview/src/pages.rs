@@ -344,8 +344,7 @@ impl Viewer {
     }
 
     pub(crate) fn draw_pages(&mut self, c: &mut Canvas, ctx: &Ctx, wants: &mut Vec<Ask>) {
-        self.layer_at = None;
-        self.layer_key = None;
+        self.layer = None;
         let Some(f) = self.frame(ctx) else {
             let area = self.page_area(ctx);
             let cs = &ctx.theme.colors;
@@ -357,8 +356,7 @@ impl Viewer {
         self.ask_pages(&f, wants);
         match self.fraction {
             Some(_) => {
-                self.layer_at = Some(f.lay.view);
-                self.layer_key = Some(self.column_key(&f));
+                self.layer = Some((f.lay.view, self.column_key(&f)));
                 c.clear_rect(f.lay.view);
             }
             None => c.with_clip(f.lay.view, |c| self.draw_column(c, ctx, &f, (0, 0))),
@@ -371,7 +369,7 @@ impl Viewer {
     }
 
     pub(crate) fn draw_layer_pages(&mut self, c: &mut Canvas, ctx: &Ctx) {
-        if self.layer_at.is_none() {
+        if self.layer.is_none() {
             return;
         }
         if let Some(f) = self.frame(ctx) {

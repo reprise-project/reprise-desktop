@@ -1091,17 +1091,15 @@ struct Saver {
     path: PathBuf,
     events: Events,
     pending: Option<Remembered>,
-    armed: bool,
 }
 
 impl Saver {
     fn new(path: PathBuf, events: Events) -> Saver {
-        Saver { path, events, pending: None, armed: false }
+        Saver { path, events, pending: None }
     }
 
     fn remember(&mut self, remembered: Remembered) {
-        self.pending = Some(remembered);
-        if !std::mem::replace(&mut self.armed, true) {
+        if self.pending.replace(remembered).is_none() {
             let events = self.events.clone();
             tokio::task::spawn_local(async move {
                 tokio::time::sleep(REMEMBER_DELAY).await;
@@ -1111,7 +1109,6 @@ impl Saver {
     }
 
     fn save(&mut self) {
-        self.armed = false;
         let Some(remembered) = self.pending.take() else {
             return;
         };

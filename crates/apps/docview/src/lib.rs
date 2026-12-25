@@ -234,10 +234,9 @@ struct Viewer {
     scale: i32,
     /// The output's fractional scale the page column lays out at and shows in the window's layer.
     fraction: Option<f64>,
-    /// The page view shown in the layer, logical px, while the last draw left it clear.
-    layer_at: Option<Rect>,
-    /// What the layer shows at the last draw, hashed ([`Extended::layer_key`]).
-    layer_key: Option<u64>,
+    /// The page view shown in the layer, logical px, while the last draw left it clear, and what
+    /// it shows, hashed ([`Extended::layer_key`]).
+    layer: Option<(Rect, u64)>,
     icons_at: (i32, i32),
     ctrl: bool,
     /// Wheel rows not yet a whole notch, for the zoom.
@@ -324,8 +323,7 @@ impl Viewer {
             full: false,
             scale: 1,
             fraction: None,
-            layer_at: None,
-            layer_key: None,
+            layer: None,
             icons_at: (0, 0),
             ctrl: false,
             wheel_rows: RowCarry::default(),
@@ -693,7 +691,7 @@ impl Extended for Viewer {
     }
 
     fn layer(&self, win: WinId) -> Option<Rect> {
-        (win == MAIN).then_some(self.layer_at).flatten()
+        self.layer.filter(|_| win == MAIN).map(|(at, _)| at)
     }
 
     fn draw_layer(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -703,7 +701,7 @@ impl Extended for Viewer {
     }
 
     fn layer_key(&self, win: WinId, _: &Ctx) -> Option<u64> {
-        (win == MAIN).then_some(self.layer_key).flatten()
+        self.layer.filter(|_| win == MAIN).map(|(_, key)| key)
     }
 
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
