@@ -1,5 +1,6 @@
 //! How a program is uninstalled, and what a `.flatpakref` file installs.
 
+use crate::ops::lexical;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,22 +89,6 @@ fn remover_in(
 /// answering.
 pub fn remover_unread(file: &Path, installs: &[PathBuf]) -> Remover {
     remover_in(file, None, installs, data_home().as_deref())
-}
-
-/// Resolves `.` and `..` without reading the file system.
-pub(crate) fn lexical(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 /// Deletes the link in `applications`, the entry and the icon the portal saved, as

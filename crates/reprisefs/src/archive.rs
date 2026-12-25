@@ -1873,15 +1873,7 @@ pub fn is_copy(path: &Path) -> bool {
     let Ok(joined) = std::path::absolute(path) else {
         return false;
     };
-    let mut clean = PathBuf::new();
-    for c in joined.components() {
-        match c {
-            Component::ParentDir => {
-                clean.pop();
-            }
-            c => clean.push(c),
-        }
-    }
+    let clean = crate::ops::lexical(&joined);
     store::bases().any(|base| clean.starts_with(base))
 }
 
