@@ -434,12 +434,15 @@ pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kin
     state.redraw_menu(0);
 }
 
-/// Left to right, then top to bottom.
+/// Left to right, then top to bottom. A copy shows what is on the output it copies, whose place it
+/// has: a cover of its own would lie over that one's.
 pub fn shown_outputs(state: &State) -> Vec<Output> {
-    let mut shown: Vec<(Output, Rect)> =
-        (state.scene.outputs().iter()).map(|o| (o.clone(), state.layout_box(Some(o)))).collect();
-    shown.sort_by_key(|(_, b)| (b.x, b.y));
-    shown.into_iter().map(|(o, _)| o).collect()
+    let mut shown = state.own_outputs();
+    shown.sort_by_key(|o| {
+        let b = state.layout_box(Some(o));
+        (b.x, b.y)
+    });
+    shown
 }
 
 /// None on Glass, where a picture shows, unless a High Contrast scheme is worn.

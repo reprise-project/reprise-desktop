@@ -523,7 +523,7 @@ impl State {
     }
 
     /// The computer's own primary output: the one [`State::primary_name`] names while in the
-    /// layout, else the first.
+    /// layout, else the first. The one it copies when it is a copy, which has no shell of its own.
     pub(crate) fn console_primary(&self) -> Option<Output> {
         let shown = |o: &&Output| !crate::virtualout::is_remote(o);
         let outputs = self.scene.outputs();
@@ -533,7 +533,7 @@ impl State {
             .filter(shown)
             .find(|o| primary == Some(o.name().as_str()))
             .or_else(|| outputs.iter().find(shown))
-            .cloned()
+            .map(|o| self.copy_source(o).unwrap_or(o).clone())
     }
 
     /// Whether the desktop shows icons on an output, so a reader has a list to walk.

@@ -810,7 +810,7 @@ impl State {
             true => self.remote_primary(),
             false => self.console_primary(),
         };
-        primary.as_ref().map(|p| self.copy_source(p).unwrap_or(p)) == Some(output)
+        primary.as_ref() == Some(output)
     }
 
     /// Else the one on `output`'s side, else the first.

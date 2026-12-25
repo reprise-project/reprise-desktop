@@ -225,6 +225,40 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_mirrored_pair_has_one_cover_with_the_password_field() {
+        let (mut h, _, b) = copied((1920, 1080));
+        crate::lockview::lock(&mut h.state);
+        let shown = |h: &Harness| {
+            let lock = h.state.lock.console.as_ref().expect("locked");
+            (lock.covered(), lock.screens())
+        };
+        let one = |name: &str| (vec![name.to_string()], vec![name.to_string()]);
+        assert_eq!(shown(&h), one("DP-1"));
+        assert!(h.state.set_primary("DP-2"));
+        assert_eq!(shown(&h), one("DP-2"));
+        at(&mut h, &b, (1920, 0));
+        assert_eq!(shown(&h), (vec!["DP-2".into(), "DP-1".into()], vec!["DP-2".into()]));
+    }
+
+    #[test]
+    fn a_copy_that_the_config_makes_the_primary_locks_with_the_password_field() {
+        let (mut h, _, _) = copied((1920, 1080));
+        h.state.config.outputs = vec![crate::config::OutputConfig {
+            name: "DP-2".into(),
+            scale: None,
+            mode: None,
+            adaptive_sync: None,
+            transform: Default::default(),
+            position: None,
+            primary: true,
+            icc_profile: None,
+        }];
+        assert_eq!(h.state.primary_name(), Some("DP-2"));
+        crate::lockview::lock(&mut h.state);
+        assert_eq!(h.state.lock.console.as_ref().expect("locked").screens(), ["DP-1"]);
+    }
+
+    #[test]
     fn a_picker_the_keys_open_on_a_copy_opens_at_the_pointer_on_its_source() {
         let (mut h, _, b) = copied((1920, 1080));
         h.pointer_to(500.0, 400.0);
