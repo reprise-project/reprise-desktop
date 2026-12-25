@@ -364,7 +364,11 @@ impl Paint {
             current: self.tool as usize,
             hot: self.tool_hot,
             pressed: self.tool_pressed,
-            focus: (self.keys_in == KeysIn::Tools).then_some(self.tool_focus),
+            focus: match self.keys_in {
+                KeysIn::Tools => Some(toolbox::Hit::Tool(self.tool_focus)),
+                KeysIn::Options => option.map(toolbox::Hit::Option),
+                KeysIn::Colors => None,
+            },
             options,
             option_cols,
             option,
@@ -550,13 +554,12 @@ impl Paint {
             }
         }
         if l.ribbon.is_none() {
-            let cue = |focus: Option<usize>| focus.filter(|_| self.focus_cue);
             let mut tb = self.toolbox(Some(s), ctx);
-            tb.focus = cue(tb.focus);
+            tb.focus = tb.focus.filter(|_| self.focus_cue);
             let tlay = toolbox::layout(&tb, l.tools);
             c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
             let mut pal = self.palette(ctx);
-            pal.focus = cue(pal.focus);
+            pal.focus = pal.focus.filter(|_| self.focus_cue);
             let play = palette::layout(&pal, l.colors);
             c.in_device_px(|d| palette::draw(d, &dev, &pal, &play));
         }
@@ -797,7 +800,7 @@ impl Paint {
                 let pal = self.palette(ctx);
                 let well = palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
                 menus.unwrap_or(match self.keys_in {
-                    KeysIn::Tools => tool,
+                    KeysIn::Tools | KeysIn::Options => tool,
                     KeysIn::Colors => well,
                 })
             }

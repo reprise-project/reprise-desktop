@@ -224,11 +224,23 @@ fn the_keyboard_picks_a_tool_and_both_colours_in_the_tool_and_colour_boxes() {
     assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Brush"));
     p.event(MAIN, key(keysym::SPACE, false), &mut ctx);
     assert_eq!(p.tool, Tool::Brush);
+
+    let tip = |p: &Paint| (p.doc.opts.brush.tip, p.doc.opts.brush.size);
+    p.event(MAIN, key(keysym::TAB, false), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Round, 4 pixels"));
+    p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
+    assert_eq!(tip(&p), view::TIPS[4], "the tip under it, at once");
+    p.event(MAIN, key(keysym::LEFT, false), &mut ctx);
+    assert_eq!(tip(&p), view::TIPS[3]);
+    p.event(MAIN, shift_key(keysym::ISO_LEFT_TAB), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Brush"));
+
     p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
     p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
     p.event(MAIN, key(keysym::RETURN, false), &mut ctx);
     assert_eq!(p.tool, Tool::Curve, "two rows down from Brush");
 
+    p.event(MAIN, key(keysym::TAB, false), &mut ctx);
     p.event(MAIN, key(keysym::TAB, false), &mut ctx);
     assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Black"));
     p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
@@ -248,6 +260,7 @@ fn the_keyboard_picks_a_tool_and_both_colours_in_the_tool_and_colour_boxes() {
     assert_eq!(p.tool, Tool::Curve, "the colour box leaves the tool alone");
 
     p.event(MAIN, shift_key(keysym::ISO_LEFT_TAB), &mut ctx);
+    p.event(MAIN, shift_key(keysym::ISO_LEFT_TAB), &mut ctx);
     assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Curve"));
 }
 
@@ -258,6 +271,7 @@ fn enter_in_the_colour_box_closes_a_polygon_in_progress_and_leaves_the_colour() 
     pick(&mut p, &mut ctx, Tool::Polygon);
     drag(&mut p, &mut ctx, (1, 1), (8, 1), BTN_LEFT);
     assert!(p.doc.pending());
+    p.event(MAIN, key(keysym::TAB, false), &mut ctx);
     p.event(MAIN, key(keysym::TAB, false), &mut ctx);
     let primary = p.doc.primary;
     p.event(MAIN, key(keysym::RETURN, false), &mut ctx);

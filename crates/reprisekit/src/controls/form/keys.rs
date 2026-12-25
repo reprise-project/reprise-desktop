@@ -13,7 +13,7 @@ use super::state::toggle_check;
 use super::{Control, Event, Form};
 
 /// The stop Tab goes to from `at`. Loops for ever unless some stop is `focusable`.
-pub(crate) fn next_focus<F: Copy + PartialEq>(
+pub fn next_focus<F: Copy + PartialEq>(
     order: &[F],
     at: F,
     back: bool,
