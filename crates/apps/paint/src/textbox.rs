@@ -2,7 +2,7 @@
 //! down as rows are added; a box a click opened also widens with its widest line, up to the
 //! picture's right edge.
 
-use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, Pos};
+use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, Pos, View};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
 use reprisekit::textedit::Preedit;
@@ -308,6 +308,47 @@ impl TextBox {
             let hook = rt.hook_room(&lines[line][start..end], bold, px, w);
             let x = hook + rt.pen_at(&lines[line][start..end.max(col)], col - start, bold, px);
             Rect::new(x, row as i32 * lh, 1, lh)
+        })
+    }
+
+    /// The place in the text by `(x, y)` in a box `w` px wide.
+    pub fn pos_at(&self, x: i32, y: i32, w: i32) -> Pos {
+        let (edit, m) = (&self.edit, self.metrics());
+        let (px, bold) = (self.font.px, self.font.bold);
+        self.with_renderer(|r| {
+            let lay = Self::laid(r, &m, edit, w);
+            let row = edit.row(r, &m, lay.wrap, (y / m.line_h).max(0) as usize);
+            let line = &edit.lines()[row.line];
+            let hook =
+                multiedit::line_text(r, line).hook_room(&line[row.start..row.end], bold, px, w);
+            // The kit's text starts a px into its box.
+            multiedit::pos_at(r, &m, edit, &lay, View::default(), x - hook + 1, y + 1, 1)
+        })
+    }
+
+    /// What is picked of each row in a box `w` px wide.
+    pub fn picked(&self, w: i32) -> Vec<Rect> {
+        let (edit, m) = (self.shown(), self.metrics());
+        let (px, bold) = (self.font.px, self.font.bold);
+        let (from, to) = edit.selection();
+        self.with_renderer(|r| {
+            let wrap = Self::laid(r, &m, edit, w).wrap;
+            let rows = edit.row_of(r, &m, wrap, from)..=edit.row_of(r, &m, wrap, to);
+            let boxes = rows.flat_map(|i| {
+                let row = edit.row(r, &m, wrap, i);
+                let line = &edit.lines()[row.line];
+                let text = &line[row.start..row.end];
+                let r = multiedit::line_text(r, line);
+                let hook = r.hook_room(text, bold, px, w);
+                let picked = multiedit::selected_in(&row, row.start, text.len(), (from, to));
+                let boxes = picked.map(|(cols, breaks)| {
+                    multiedit::selected_boxes(r, text, cols, breaks, bold, px)
+                });
+                boxes.into_iter().flatten().map(move |(_, from, to)| {
+                    Rect::new(hook + from, i as i32 * m.line_h, to - from, m.line_h)
+                })
+            });
+            boxes.collect()
         })
     }
 

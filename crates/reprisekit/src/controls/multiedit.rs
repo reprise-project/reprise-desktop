@@ -19,7 +19,7 @@ pub use wrap::{Row, breaks, take_wrapped};
 
 mod shown;
 mod wrap;
-pub use shown::{Shown, shown};
+pub use shown::{Shown, selected_in, shown};
 
 /// A place in the text: line index and byte offset on that line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -2035,6 +2035,33 @@ pub fn select_drag(
     }
 }
 
+/// [`TextRenderer::selection_boxes`], at least one; `breaks` adds a space's width for the line's
+/// break, on the side its last cluster ends.
+pub fn selected_boxes(
+    rt: &TextRenderer,
+    line: &str,
+    sel: std::ops::Range<usize>,
+    breaks: bool,
+    bold: bool,
+    px: u32,
+) -> Vec<(std::ops::Range<usize>, i32, i32)> {
+    let last = sel.end;
+    let mut boxes = rt.selection_boxes(line, sel.clone(), bold, px);
+    if boxes.is_empty() {
+        let x = rt.pen_at(line, sel.start, bold, px);
+        boxes.push((sel, x, x));
+    }
+    if breaks {
+        let (end, pad) = (rt.pen_at(line, last, bold, px), rt.measure(" ", bold, px));
+        if let Some(right) = boxes.iter_mut().find(|b| b.2 == end) {
+            right.2 += pad;
+        } else if let Some(left) = boxes.iter_mut().find(|b| b.1 == end) {
+            left.1 -= pad;
+        }
+    }
+    boxes
+}
+
 /// Whether the ink of `line`, a row drawn at `place`, runs past the rows beside it into what `c`
 /// draws, as a pile of marks does. ASCII never does.
 fn tall_ink_reaches(c: &Canvas, rt: &TextRenderer, m: &Metrics, line: &str, place: Rect) -> bool {
@@ -2152,20 +2179,7 @@ pub fn draw(
             let sa = expanded_col(line, selected.start, m.tab_cols);
             let sb = expanded_col(line, selected.end, m.tab_cols);
             let (bold, px) = (m.bold, m.font_px);
-            let mut boxes = rt.selection_boxes(&shown, sa..sb, bold, px);
-            if boxes.is_empty() {
-                let x = rt.pen_at(&shown, sa, bold, px);
-                boxes.push((sa..sb, x, x));
-            }
-            if breaks {
-                // The line's break: a space's width on the side its last cluster ends.
-                let (end, pad) = (rt.pen_at(&shown, sb, bold, px), rt.measure(" ", bold, px));
-                if let Some(right) = boxes.iter_mut().find(|b| b.2 == end) {
-                    right.2 += pad;
-                } else if let Some(left) = boxes.iter_mut().find(|b| b.1 == end) {
-                    left.1 -= pad;
-                }
-            }
+            let boxes = selected_boxes(rt, &shown, sa..sb, breaks, bold, px);
             // A pixel below the row clears a descender; the next row's text draws over it.
             let room = Rect::new(ink_clip.x, y, ink_clip.width, line_h + 1).intersect(&ink_clip);
             for (part, xa, xb) in boxes {

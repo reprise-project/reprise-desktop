@@ -397,9 +397,11 @@ impl Paint {
     /// Commits the drag on the picture at `at` as its button's release would.
     fn release_held(&mut self, at: (i32, i32), m: Mods) -> Effect {
         self.held = None;
-        let had_box = self.doc.text_box.is_some();
+        if self.doc.text_box.is_some() {
+            return Effect::None;
+        }
         let fx = self.doc.release(self.tool, at, m);
-        if !had_box && let Some(b) = self.doc.text_box {
+        if let Some(b) = self.doc.text_box {
             let bounds = self.doc.img.bounds();
             let b = self.text.opened(b, bounds.right() - b.x);
             self.doc.text_box = Some(b.intersect(&bounds));
@@ -610,6 +612,19 @@ impl Paint {
                     let inside =
                         self.doc.text_box.is_some_and(|b| self.text.fit(b).contains(at.0, at.1));
                     if inside && self.tool == Tool::Text {
+                        // The input method's text would stay where it was composed.
+                        if button == BTN_LEFT
+                            && !self.text.composing()
+                            && let Some(pos) = self.text_pos(at)
+                        {
+                            if self.clicks.press((), ctx.theme.metrics.click(x, y, time)) {
+                                self.text.edit.select_word_at(pos);
+                            } else {
+                                self.text.edit.place(pos, mods.shift);
+                                self.held = Some((button, at));
+                            }
+                            return Reply::redraw();
+                        }
                         return Reply::none();
                     }
                     self.commit_text();
@@ -629,23 +644,26 @@ impl Paint {
                 let at = self.to_picture(&l, x, y);
                 let boxed = self.doc.text_box.map(|b| self.text.fit(b));
                 let inside = boxed.is_some_and(|b| b.contains(at.0, at.1));
-                Reply {
-                    paste_primary: inside && self.tool == Tool::Text && l.view.contains(x, y),
-                    ..Reply::none()
+                let composing = self.text.composing();
+                if !inside || composing || self.tool != Tool::Text || !l.view.contains(x, y) {
+                    return Reply::none();
                 }
+                let took = self.text_pos(at).is_some_and(|pos| self.text.edit.press_middle(pos));
+                Reply { redraw: true, paste_primary: took, ..Reply::none() }
             }
             PointerInput::Release { x, y, button, mods, .. } => {
                 let bars = self.release_bars();
+                let copy_primary = self.text.edit.settle_pick();
                 if button == BTN_LEFT && self.sizing.is_some() {
                     self.finish_sizing(ctx);
                     return Reply::redraw();
                 }
                 if self.held.map(|(b, _)| b) != Some(button) {
-                    return if bars { Reply::redraw() } else { Reply::none() };
+                    return Reply { redraw: bars, copy_primary, ..Reply::none() };
                 }
                 let at = self.to_picture(&l, x, y);
                 let fx = self.release_held(at, self.mods(mods));
-                self.effect(fx, ctx)
+                Reply { copy_primary, ..self.effect(fx, ctx) }
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
@@ -689,8 +707,13 @@ impl Paint {
                 let moved = std::mem::replace(&mut self.hover, on) != on;
                 let drew = if let Some((_, last)) = &mut self.held {
                     *last = at;
-                    let m = self.motion_mods();
-                    self.doc.motion(self.tool, at, m) != Effect::None
+                    match self.text_pos(at) {
+                        Some(pos) => self.text.edit.place(pos, true),
+                        None => {
+                            let m = self.motion_mods();
+                            self.doc.motion(self.tool, at, m) != Effect::None
+                        }
+                    }
                 } else {
                     false
                 };

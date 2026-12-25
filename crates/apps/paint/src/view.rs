@@ -8,6 +8,7 @@ use crate::shapes::{Brush, Tip};
 use reprisekit::access::ROOT;
 use reprisekit::controls::colordlg;
 use reprisekit::controls::menubar;
+use reprisekit::controls::multiedit::Pos;
 use reprisekit::controls::palette::{self, Palette};
 use reprisekit::controls::scrollview::{self, Frame, Hit};
 use reprisekit::controls::statusbar::{self, Panel, Slider, StatusBar};
@@ -586,6 +587,12 @@ impl Paint {
         Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
     }
 
+    /// The place in the open box's text by picture px `at`.
+    pub(crate) fn text_pos(&self, at: (i32, i32)) -> Option<Pos> {
+        let b = self.text_ink_box()?;
+        Some(self.text.pos_at(at.0 - b.x, at.1 - b.y, b.width))
+    }
+
     /// The caret may lie below [`Paint::text_ink_box`].
     fn box_and_caret(&self) -> Option<(Rect, Rect)> {
         let b = self.text_ink_box()?;
@@ -621,7 +628,8 @@ impl Paint {
         (!k.is_empty() && !r.is_empty()).then_some(r)
     }
 
-    /// With a moved selection, the text box's text and its caret, which inverts what it covers.
+    /// With a moved selection, the text box's text, and its picked part and caret, which invert
+    /// what they cover.
     pub(crate) fn shown(&self, r: Rect, caret_on: bool) -> Bitmap {
         let mut out = self.doc.composite(r);
         if let Some(b) = self.text_ink_box() {
@@ -631,6 +639,10 @@ impl Paint {
             }
             let cover = self.text.cover(b.width, b.height);
             doc::blend_cover(&mut out, moved, &cover, self.doc.primary);
+            for p in self.text.picked(b.width) {
+                let p = Rect::new(moved.x + p.x, moved.y + p.y, p.width, p.height);
+                out.invert_rect(p.intersect(&moved));
+            }
             let caret_on = caret_on && self.text.caret_shows();
             if let Some(k) = self.text_caret().filter(|_| caret_on) {
                 out.invert_rect(Rect::new(k.x - r.x, k.y - r.y, k.width, k.height));
