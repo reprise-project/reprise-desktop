@@ -250,12 +250,7 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
     let mut named: Vec<_> = answers
         .into_iter()
         .map(|a| {
-            let e = (!a.app.is_empty())
-                .then(|| {
-                    reprisefs::apps::AppId::new(&a.app)
-                        .and_then(|a| reprisefs::apps::entry_for_app_id(&entries, &a, |_| true))
-                })
-                .flatten();
+            let e = reprisefs::apps::entry_named(&entries, &a.app);
             let name = program_name(&a.app, e.map(|e| e.name.as_str()));
             let icon = e.and_then(|e| e.icon.clone());
             (name, icon, a)

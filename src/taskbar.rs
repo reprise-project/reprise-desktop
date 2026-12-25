@@ -1129,8 +1129,7 @@ pub fn group_app<'a>(
 
 /// The Name of its desktop entry, else the id's last dotted segment, else `Window`.
 pub fn group_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> String {
-    let entry = reprisefs::apps::AppId::new(app_id)
-        .and_then(|a| reprisefs::apps::entry_for_app_id(index, &a, |_| true));
+    let entry = reprisefs::apps::entry_named(index, app_id);
     if let Some(e) = entry {
         return e.name.clone();
     }

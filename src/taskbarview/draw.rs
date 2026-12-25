@@ -168,8 +168,7 @@ impl State {
                     .map(|&id| {
                         let win = self.windows.iter().find(|w| w.id == id);
                         let a = &win.map(|w| w.entry_app(index)).unwrap_or_default();
-                        let id = reprisefs::apps::AppId::new(a)
-                            .and_then(|a| reprisefs::apps::entry_for_app_id(index, &a, |_| true));
+                        let id = reprisefs::apps::entry_named(index, a);
                         let file = id.map(|e| e.id.as_str());
                         crate::taskbar::pin_for(pins, a, file)
                             .or_else(|| crate::taskbar::action_pin_for(runs, a, file))
