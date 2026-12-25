@@ -2366,15 +2366,9 @@ impl Host {
     /// Runs `ev` through `dlg`: lists its folder, lists again for a filter change, a typed
     /// pattern or a typed folder name, and leaves the program a picked file (a folder in folder
     /// mode) or a cancel. Listings keep what [`type_keep`] keeps.
-    pub fn drive(
-        &mut self,
-        dlg: &mut FileDlg,
-        ev: &Event,
-        text: &TextRenderer,
-        forms: &Theme,
-        ctx: &mut crate::Ctx,
-    ) -> Driven {
-        self.drive_keeping(dlg, ev, text, forms, ctx, type_keep)
+    pub fn drive(&mut self, dlg: &mut FileDlg, ev: &Event, ctx: &mut crate::Ctx) -> Driven {
+        let (text, forms) = (ctx.text.clone(), ctx.forms());
+        self.drive_keeping(dlg, ev, &text, &forms, ctx, type_keep)
     }
 
     /// [`Host::drive`] with listings that keep what `keep`, made from the dialog as it is at

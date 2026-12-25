@@ -942,8 +942,7 @@ impl PrintersApp {
         let Some((host, d)) = self.browse.as_mut() else {
             return Reply::none();
         };
-        let (text, forms) = (ctx.text.clone(), ctx.forms());
-        match host.drive(d, &ev, &text, &forms, ctx) {
+        match host.drive(d, &ev, ctx) {
             Driven::Reply(r) => *r,
             Driven::Cancelled => {
                 self.browse = None;

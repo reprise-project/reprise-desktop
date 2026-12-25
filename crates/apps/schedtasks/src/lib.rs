@@ -947,8 +947,7 @@ impl SchedTasks {
         let Some(d) = &mut self.browse else {
             return Reply::none();
         };
-        let (text, forms) = (ctx.text.clone(), ctx.forms());
-        let picked = match self.browse_host.drive(d, &ev, &text, &forms, ctx) {
+        let picked = match self.browse_host.drive(d, &ev, ctx) {
             Driven::Reply(r) => return *r,
             Driven::Cancelled => None,
             Driven::Picked(path) => Some(path),

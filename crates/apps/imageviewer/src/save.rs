@@ -349,7 +349,7 @@ impl Viewer {
         let Some(s) = self.saveas.as_mut() else {
             return Reply::none();
         };
-        match (self.host).drive(&mut s.dlg, &ev, &self.dialog_text, &self.forms, ctx) {
+        match (self.host).drive(&mut s.dlg, &ev, ctx) {
             Driven::Reply(r) => *r,
             Driven::Picked(path) => self.saveas_picked(path),
             Driven::Cancelled => {
