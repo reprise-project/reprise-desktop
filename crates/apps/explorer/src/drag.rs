@@ -103,6 +103,15 @@ pub(crate) const DROP_MENU_GRACE: std::time::Duration = std::time::Duration::fro
 /// before it expands.
 pub(crate) const TAB_OPENS_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// What opens under a drag that rests on it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Rest {
+    /// A closed tab, by its [`crate::tabs::TabState::id`].
+    Tab(u64),
+    /// A collapsed Folders node with folders under it.
+    Node(treeview::Path),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingDrop {
     pub paths: Vec<PathBuf>,
@@ -830,7 +839,7 @@ impl Explorer {
         self.sv.drop_target = None;
         self.tree.drop_hilight = None;
         self.light_crumb(None);
-        (self.drop_tab, self.drop_node) = (None, None);
+        self.resting = None;
         if self.tab_press.is_none() {
             self.tabs.strip.hover(None);
         }
@@ -902,76 +911,59 @@ impl Explorer {
         true
     }
 
-    /// The drag rests on tab `tab`, or on none: a closed tab lights and starts its wait to open
-    /// ([`Explorer::drop_tab_tick`]). Whether the lit tab changed, and whether one waits.
-    fn rest_on_tab(&mut self, tab: Option<usize>) -> (bool, bool) {
-        let closed = tab.filter(|&i| i != self.tabs.strip.open);
-        let id = closed.and_then(|i| self.tabs.list.get(i)).map(|t| t.id);
-        if self.drop_tab.map(|(id, _)| id) != id {
-            self.drop_tab = id.map(|id| (id, std::time::Instant::now()));
+    /// The drag is at (`x`, `y`): a closed tab there lights, and what opens there starts its wait
+    /// ([`Explorer::rest_tick`]). Whether the lit tab changed, and whether one waits.
+    fn rest_on(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
+        let closed = self.tab_at(x, y, ctx).filter(|&i| i != self.tabs.strip.open);
+        let tab = closed.and_then(|i| self.tabs.list.get(i)).map(|t| Rest::Tab(t.id));
+        let rest = tab.or_else(|| {
+            let row = self.tree_row_at(x, y, ctx)?;
+            let path = self.tree.visible().get(row)?.path.clone();
+            let opens = self.tree.node(&path).is_some_and(|n| n.has_children && !n.expanded);
+            opens.then_some(Rest::Node(path))
+        });
+        if self.resting.as_ref().map(|(r, _)| r) != rest.as_ref() {
+            self.resting = rest.map(|r| (r, Instant::now()));
         }
-        (self.tabs.strip.hover(closed), self.drop_tab.is_some())
+        (self.tabs.strip.hover(closed), self.resting.is_some())
     }
 
-    /// A tick at `now` while a drag rests on a closed tab: past [`TAB_OPENS_AFTER`] the tab opens
-    /// and the drag is answered for what it shows.
-    pub(crate) fn drop_tab_tick(&mut self, now: std::time::Instant, ctx: &mut Ctx) -> Reply {
-        let Some((tab, since)) = self.drop_tab else {
+    /// A tick at `now` while a drag rests: past [`TAB_OPENS_AFTER`] the tab opens or the node
+    /// expands, and the drag is answered for what it shows.
+    pub(crate) fn rest_tick(&mut self, now: Instant, ctx: &mut Ctx) -> Reply {
+        let Some((rest, since)) = self.resting.clone() else {
             return Reply::none();
         };
         let Some((x, y)) = self.incoming.as_ref().map(|i| i.at) else {
-            self.drop_tab = None;
+            self.resting = None;
             return Reply::none();
         };
         if now.saturating_duration_since(since) < TAB_OPENS_AFTER {
             return Reply { tick: true, ..Reply::none() };
         }
-        self.drop_tab = None;
-        let Some(tab) = self.tabs.list.iter().position(|t| t.id == tab) else {
-            return Reply::none();
+        self.resting = None;
+        let opened = match rest {
+            Rest::Tab(id) => {
+                let Some(tab) = self.tabs.list.iter().position(|t| t.id == id) else {
+                    return Reply::none();
+                };
+                self.switch_tab(tab, ctx)
+            }
+            Rest::Node(path) => {
+                let row = self.tree.visible().iter().position(|r| r.path == path);
+                let (Some(i), Some(tl)) = (row, self.tree_layout(ctx)) else {
+                    return Reply::none();
+                };
+                if self.tree.node(&path).is_none_or(|n| n.expanded) {
+                    return Reply::none();
+                }
+                if let Some(p) = self.tree.toggle(i, &tl).fill {
+                    self.fill_node(p, ctx);
+                }
+                Reply::redraw()
+            }
         };
-        let opened = self.switch_tab(tab, ctx);
         opened.and(self.drag_answer(x, y, ctx))
-    }
-
-    /// The drag rests on Folders row `row`: a collapsed node with folders under it waits to
-    /// expand ([`Explorer::drop_node_tick`]). Whether one waits.
-    fn rest_on_node(&mut self, row: Option<usize>) -> bool {
-        let path = row
-            .and_then(|i| self.tree.visible().get(i).map(|r| r.path.clone()))
-            .filter(|p| (self.tree.node(p)).is_some_and(|n| n.has_children && !n.expanded));
-        if self.drop_node.as_ref().map(|(p, _)| p) != path.as_ref() {
-            self.drop_node = path.map(|p| (p, std::time::Instant::now()));
-        }
-        self.drop_node.is_some()
-    }
-
-    /// A tick at `now` while a drag rests on a collapsed Folders node: past [`TAB_OPENS_AFTER`]
-    /// the node expands and the drag is answered for the rows it shows.
-    pub(crate) fn drop_node_tick(&mut self, now: std::time::Instant, ctx: &mut Ctx) -> Reply {
-        let Some((path, since)) = self.drop_node.clone() else {
-            return Reply::none();
-        };
-        let (Some((x, y)), Some(tl)) =
-            (self.incoming.as_ref().map(|i| i.at), self.tree_layout(ctx))
-        else {
-            self.drop_node = None;
-            return Reply::none();
-        };
-        if now.saturating_duration_since(since) < TAB_OPENS_AFTER {
-            return Reply { tick: true, ..Reply::none() };
-        }
-        self.drop_node = None;
-        let Some(i) = self.tree.visible().iter().position(|r| r.path == path) else {
-            return Reply::none();
-        };
-        if self.tree.node(&path).is_none_or(|n| n.expanded) {
-            return Reply::none();
-        }
-        if let Some(p) = self.tree.toggle(i, &tl).fill {
-            self.fill_node(p, ctx);
-        }
-        Reply::redraw().and(self.drag_answer(x, y, ctx))
     }
 
     /// The Folders row under (`x`, `y`), its expander included.
@@ -990,8 +982,7 @@ impl Explorer {
         let Some(offered) = self.incoming.as_ref().map(|i| i.offered) else {
             return Reply::none();
         };
-        let (tab_lit, tab_waits) = self.rest_on_tab(self.tab_at(x, y, ctx));
-        let node_waits = self.rest_on_node(self.tree_row_at(x, y, ctx));
+        let (tab_lit, waits) = self.rest_on(x, y, ctx);
         // A crumb takes the drop as a folder, so the field's caret from a pass over it goes.
         let on_crumb = self.crumb_at(x, y, ctx).is_some();
         if on_crumb {
@@ -1006,7 +997,7 @@ impl Explorer {
             self.light_crumb(None);
             return Reply {
                 redraw: true,
-                tick: self.address_scroll(ctx).is_some() || tab_waits || node_waits,
+                tick: self.address_scroll(ctx).is_some() || waits,
                 ..Reply::drag_accept(Some(fielddrop::accept_as(kind, Actions::default())))
             };
         }
@@ -1036,7 +1027,7 @@ impl Explorer {
         let redraw = self.light_crumb(crumb) || redraw || tab_lit;
         self.sv.drop_target = entry;
         self.tree.drop_hilight = row;
-        Reply { redraw, tick: tab_waits || node_waits, ..Reply::drag_accept(accept) }
+        Reply { redraw, tick: waits, ..Reply::drag_accept(accept) }
     }
 
     /// What a drop on folder target `over` is answered with, None where it lands in no folder.
@@ -1105,10 +1096,7 @@ impl Explorer {
                 return nothing(asks);
             }
             let reply = self.drop_links(links, &dir, ctx);
-            return match asks {
-                true => Reply { answer_drop: Some(Some(DragAction::Copy)), ..reply },
-                false => reply,
-            };
+            return answered(reply, asks, DragAction::Copy);
         }
         let op = match action {
             DragAction::Move => DropOp::Move,
@@ -1140,10 +1128,7 @@ impl Explorer {
             return nothing(asks);
         }
         let reply = self.confirm_delete_paths(paths, false, ctx);
-        match asks {
-            true => Reply { answer_drop: Some(Some(DragAction::Move)), ..reply },
-            false => reply,
-        }
+        answered(reply, asks, DragAction::Move)
     }
 
     /// Files dropped on launcher `launcher` open in its program; web links and the launcher itself
@@ -1162,10 +1147,7 @@ impl Explorer {
             return nothing(asks);
         }
         let reply = self.open_in_app(app, &paths, ctx);
-        match asks {
-            true => Reply { answer_drop: Some(Some(DragAction::Copy)), ..reply },
-            false => reply,
-        }
+        answered(reply, asks, DragAction::Copy)
     }
 
     fn land(
@@ -1615,6 +1597,14 @@ impl Explorer {
 
 fn nothing(asks: bool) -> Reply {
     if asks { Reply::answer_drop(None) } else { Reply::redraw() }
+}
+
+/// `reply` to a drop, with the action it took when the drag `asks` for it.
+fn answered(reply: Reply, asks: bool, action: DragAction) -> Reply {
+    match asks {
+        true => Reply { answer_drop: Some(Some(action)), ..reply },
+        false => reply,
+    }
 }
 
 fn covers(paths: &[PathBuf], path: &Path) -> bool {
