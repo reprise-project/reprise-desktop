@@ -105,7 +105,7 @@ pub struct Lay {
 
 /// At one scale, kept until the scale changes.
 #[derive(Default)]
-pub struct Glyphs(RefCell<Option<(i32, Vec<Canvas>)>>);
+pub struct Glyphs(pub(crate) RefCell<Option<(i32, Vec<Canvas>)>>);
 
 impl Glyphs {
     pub(crate) fn tools(&self, s: i32) -> Vec<Canvas> {
@@ -301,6 +301,13 @@ impl Paint {
         self.scroll.hit(&l.frame, &l.bars, thumb_min, x, y)
     }
 
+    pub(crate) fn tool_at(&self, l: &Lay, x: i32, y: i32, ctx: &Ctx) -> Option<toolbox::Hit> {
+        if !l.tools.contains(x, y) {
+            return None;
+        }
+        toolbox::hit(&toolbox::layout(&self.toolbox(None, ctx), l.tools), x, y)
+    }
+
     /// In logical px, for the access tree.
     pub(crate) fn handles(&self, l: &Lay) -> sizehandles::Layout {
         sizehandles::layout(self.on_window(l, self.doc.img.bounds()))
@@ -342,16 +349,16 @@ impl Paint {
             .unwrap_or(1)
     }
 
-    /// Glyphs at scale `s`, grown with the text by whole steps.
-    pub(crate) fn toolbox(&self, s: i32, ctx: &Ctx) -> ToolBox {
+    /// Glyphs at scale `s`, grown with the text by whole steps; None leaves them out.
+    pub(crate) fn toolbox(&self, s: Option<i32>, ctx: &Ctx) -> ToolBox {
         let unit = self.box_unit(ctx);
-        let tools = self.glyphs.tools(s * unit);
+        let s = s.map(|s| s * unit);
+        let mut glyphs = s.map(|s| self.glyphs.tools(s)).unwrap_or_default().into_iter();
         let tools = TOOLS
             .iter()
-            .zip(tools)
-            .map(|(&t, g)| toolbox::Tool { name: tool_name(t), glyph: Some(g) })
+            .map(|&t| toolbox::Tool { name: tool_name(t), glyph: glyphs.next() })
             .collect();
-        let (options, option, option_cols) = self.choices(s * unit, ctx);
+        let (options, option, option_cols) = self.choices(s, ctx);
         ToolBox {
             tools,
             current: self.tool as usize,
@@ -365,10 +372,11 @@ impl Paint {
         }
     }
 
-    /// The current tool's choices, the picked one, and the columns.
-    pub(crate) fn choices(&self, s: i32, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
+    /// The current tool's choices, with glyphs as [`Paint::toolbox`], the picked one, and the
+    /// columns.
+    pub(crate) fn choices(&self, s: Option<i32>, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
         let o = &self.doc.opts;
-        let ch = |name: String, glyph: Canvas| Choice { name, glyph: Some(glyph) };
+        let ch = |name: String, glyph: &dyn Fn(i32) -> Canvas| Choice { name, glyph: s.map(glyph) };
         match options_of(self.tool) {
             Options::None => (Vec::new(), None, 1),
             back @ (Options::Opaque | Options::TextOpaque) => {
@@ -378,8 +386,8 @@ impl Paint {
                 };
                 (
                     vec![
-                        ch(tr!("option-opaque"), art::opaque_glyph(true, s)),
-                        ch(tr!("option-transparent"), art::opaque_glyph(false, s)),
+                        ch(tr!("option-opaque"), &|s| art::opaque_glyph(true, s)),
+                        ch(tr!("option-transparent"), &|s| art::opaque_glyph(false, s)),
                     ],
                     Some(if opaque { 0 } else { 1 }),
                     1,
@@ -388,7 +396,7 @@ impl Paint {
             Options::Eraser => (
                 ERASERS
                     .iter()
-                    .map(|&n| ch(tr!("option-eraser", n = n), art::eraser_glyph(n, s)))
+                    .map(|&n| ch(tr!("option-eraser", n = n), &|s| art::eraser_glyph(n, s)))
                     .collect(),
                 ERASERS.iter().position(|&n| n == o.eraser),
                 1,
@@ -398,8 +406,7 @@ impl Paint {
                     .iter()
                     .map(|&n| {
                         let name = tr!("option-zoom", n = n);
-                        let g = zoom_glyph(&name, s, ctx);
-                        ch(name, g)
+                        ch(name.clone(), &|s| zoom_glyph(&name, s, ctx))
                     })
                     .collect(),
                 MAGNIFY.iter().position(|&n| n == self.magnify),
@@ -414,7 +421,7 @@ impl Paint {
                             Tip::Slash => tr!("option-tip-slash", n = n),
                             Tip::Backslash => tr!("option-tip-backslash", n = n),
                         };
-                        ch(name, art::tip_glyph(tip, n, s))
+                        ch(name, &|s| art::tip_glyph(tip, n, s))
                     })
                     .collect(),
                 TIPS.iter().position(|&(tip, size)| Brush { tip, size } == o.brush),
@@ -423,7 +430,7 @@ impl Paint {
             Options::Spray => (
                 SPRAYS
                     .iter()
-                    .map(|&n| ch(tr!("option-spray", n = n), art::spray_glyph(n, s)))
+                    .map(|&n| ch(tr!("option-spray", n = n), &|s| art::spray_glyph(n, s)))
                     .collect(),
                 SPRAYS.iter().position(|&n| n == o.spray),
                 1,
@@ -431,7 +438,7 @@ impl Paint {
             Options::Widths => (
                 WIDTHS
                     .iter()
-                    .map(|&n| ch(tr!("option-width", n = n), art::width_glyph(n, s)))
+                    .map(|&n| ch(tr!("option-width", n = n), &|s| art::width_glyph(n, s)))
                     .collect(),
                 WIDTHS.iter().position(|&n| n == o.width),
                 1,
@@ -445,7 +452,7 @@ impl Paint {
                             FillStyle::Both => tr!("option-both"),
                             FillStyle::Fill => tr!("option-fill"),
                         };
-                        ch(name, art::fill_glyph(f, s))
+                        ch(name, &|s| art::fill_glyph(f, s))
                     })
                     .collect(),
                 FILLS.iter().position(|&f| f == o.fill),
@@ -544,7 +551,7 @@ impl Paint {
         }
         if l.ribbon.is_none() {
             let cue = |focus: Option<usize>| focus.filter(|_| self.focus_cue);
-            let mut tb = self.toolbox(s, ctx);
+            let mut tb = self.toolbox(Some(s), ctx);
             tb.focus = cue(tb.focus);
             let tlay = toolbox::layout(&tb, l.tools);
             c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
@@ -785,7 +792,7 @@ impl Paint {
             }
             None => {
                 let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
-                let tb = self.toolbox(1, ctx);
+                let tb = self.toolbox(None, ctx);
                 let tool = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);
                 let pal = self.palette(ctx);
                 let well = palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
