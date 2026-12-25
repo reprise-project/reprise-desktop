@@ -39,9 +39,7 @@ pub struct NmHandle {
 
 impl NmHandle {
     pub fn send(&self, cmd: Cmd) {
-        if let Err(e) = self.cmds.send_blocking(cmd) {
-            log::warn!("the NetworkManager thread is gone: {e}");
-        }
+        let _ = self.cmds.send_blocking(cmd);
     }
 
     #[cfg(test)]
@@ -54,11 +52,7 @@ impl NmHandle {
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<NmMsg>, NmHandle) {
     let (tx, rx) = channel();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
-    if !reprisebus::thread::start("reprise-network-nm", move || {
-        zbus::block_on(run(tx, waker, cmd_rx))
-    }) {
-        cmd_tx.close();
-    }
+    reprisebus::thread::start("reprise-network-nm", move || zbus::block_on(run(tx, waker, cmd_rx)));
     (rx, NmHandle { cmds: cmd_tx })
 }
 

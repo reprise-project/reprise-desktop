@@ -11,7 +11,6 @@ use zbus::zvariant::{DeserializeDict, DynamicType, Type, Variant};
 use zbus::{Connection, OwnedObjectPath};
 
 const SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
-const SESSION: &str = "org.freedesktop.portal.Session";
 
 const MONITOR: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
@@ -74,17 +73,6 @@ impl Cast {
         let fd: zbus::OwnedFd =
             (reply.body().deserialize()).map_err(|e| format!("OpenPipeWireRemote: {e}"))?;
         Ok(fd.into())
-    }
-}
-
-impl Drop for Cast {
-    fn drop(&mut self) {
-        let close =
-            (self.conn).call_method(Some(PORTAL), &self.session, Some(SESSION), "Close", &());
-        let closed = zbus::block_on(close);
-        if let Err(e) = closed {
-            log::debug!("closing the portal session: {e}");
-        }
     }
 }
 

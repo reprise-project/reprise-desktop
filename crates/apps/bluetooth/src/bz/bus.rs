@@ -35,9 +35,7 @@ pub struct BzHandle {
 
 impl BzHandle {
     pub fn send(&self, cmd: Cmd) {
-        if let Err(e) = self.cmds.send_blocking(cmd) {
-            log::warn!("the BlueZ thread is gone: {e}");
-        }
+        let _ = self.cmds.send_blocking(cmd);
     }
 
     pub fn quit(&self) {
@@ -65,11 +63,9 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<BzMsg>, BzHandle) {
     let (done_tx, done_rx) = channel();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
     let (poster, rx) = Poster::channel(waker);
-    if !reprisebus::thread::start("reprise-bluetooth-bz", move || {
+    reprisebus::thread::start("reprise-bluetooth-bz", move || {
         zbus::block_on(run(poster, cmd_rx, done_tx))
-    }) {
-        cmd_tx.close();
-    }
+    });
     (rx, BzHandle { cmds: cmd_tx, done: done_rx })
 }
 

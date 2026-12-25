@@ -996,10 +996,8 @@ impl State {
     }
 
     pub(crate) fn send_job(&self, job: Job) {
-        if let Some(tx) = self.key_input.media.jobs.as_ref()
-            && let Err(e) = tx.send(job)
-        {
-            log::warn!("media: the worker is gone; {:?} does nothing", e.0);
+        if let Some(tx) = self.key_input.media.jobs.as_ref() {
+            let _ = tx.send(job);
         }
     }
 }

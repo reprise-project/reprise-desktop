@@ -841,7 +841,7 @@ impl Watch {
     }
 
     /// The thread reaps the killed `pw-dump` and ends.
-    pub fn stop(&self) {
+    fn stop(&self) {
         self.pump.stopped.store(true, Ordering::SeqCst);
         if let Some(c) = self.pump.child.lock().unwrap().as_mut() {
             let _ = c.kill();
