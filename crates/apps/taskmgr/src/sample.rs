@@ -1,16 +1,16 @@
 //! One reading of the machine. [`Sampler`] keeps what the next reading is measured against.
 
 use std::collections::{HashMap, HashSet};
-use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 pub mod watch;
 
+use reprisebus::peer::Placement;
 use reprisebus::tray::AppWindow;
 
-use crate::details::read::{Reader, Reading};
+use crate::details::read::{Reader, Reading, placement_of};
 use crate::devices;
 use crate::elevated;
 use crate::procfs::{self, CpuTimes, IoBytes, MemInfo};
@@ -130,12 +130,10 @@ fn watcher(root: &Path, reader: Reader) -> Watcher {
     }))
 }
 
-/// In whole seconds.
-fn uptime(root: &Path) -> u64 {
-    std::fs::read_to_string(root.join("uptime"))
-        .ok()
-        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
-        .map_or(0, |s| s as u64)
+/// In whole seconds; `root` is `/proc`.
+pub fn uptime(root: &Path) -> Option<u64> {
+    let s = std::fs::read_to_string(root.join("uptime")).ok()?;
+    Some(s.split_whitespace().next()?.parse::<f64>().ok()? as u64)
 }
 
 /// The start time tells a reused pid apart.
@@ -234,7 +232,7 @@ impl Sampler {
                 root,
                 Reader {
                     boot: Reader::boot_at(root),
-                    placement: |_| reprisebus::peer::Placement::Unknown,
+                    placement: |_| Placement::Unknown,
                     ..Reader::system()
                 },
             ),
@@ -282,7 +280,7 @@ impl Sampler {
     /// `now` times the disk rates.
     pub fn sample_at(&mut self, now: Instant) -> Snapshot {
         let until = Instant::now() + watch::WAIT;
-        let uptime = if self.watch.is_empty() { 0 } else { uptime(&self.root) };
+        let uptime = if self.watch.is_empty() { 0 } else { uptime(&self.root).unwrap_or(0) };
         let sockets = (self.net || self.watch.iter().any(|w| w.sockets))
             .then(|| std::sync::Arc::new(Sockets::new(self.list_sockets)));
         // Networking's rates divide by the time since the last sample's `now`, so its list is
@@ -516,15 +514,10 @@ enum NoList {
 const WINDOWS_WAIT: Duration = Duration::from_millis(200);
 
 /// Whether process `pid` runs in a Flatpak or snap sandbox, by the rules the compositor's sandbox
-/// filter reads ([`reprisebus::peer::placement`]); one gone or hiding in a pid namespace counts.
+/// filter reads; one gone or hiding in a pid namespace counts.
 fn sandboxed(pid: u32) -> bool {
-    let (Ok(fd), Ok(p)) = (reprisebus::pidfd::open(pid), i32::try_from(pid)) else {
-        return true;
-    };
-    !matches!(
-        reprisebus::peer::placement(fd.as_fd(), p, Path::new("/proc")),
-        reprisebus::peer::Placement::Host { .. }
-    )
+    let placement = i32::try_from(pid).map_or(Placement::Unknown, placement_of);
+    !matches!(placement, Placement::Host { .. })
 }
 
 /// The socket uid whose processes' `fd` folders we may read: our own, or any as root.
