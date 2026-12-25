@@ -387,10 +387,8 @@ fn add_in(data: &Path, file: &Path, inside: &Inside, locales: &[String]) -> io::
         text.push_str(&format!("Categories={};\n", categories.join(";")));
     }
     if let Some(png) = &inside.icon {
-        std::fs::create_dir_all(data.join("icons"))?;
         crate::ops::write_atomic(&icon, png)?;
     }
-    std::fs::create_dir_all(data.join("applications"))?;
     crate::ops::write_atomic(&entry, text.as_bytes())?;
     Ok(Added { name, folder: apps::folder_for(&categories) })
 }

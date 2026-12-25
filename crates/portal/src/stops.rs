@@ -196,8 +196,7 @@ impl Stops {
 
 /// Write `text` whole to `file`, making its folder; whether it is there now. Blocking.
 pub(crate) fn write_state(file: &Path, text: &str) -> bool {
-    let written = (file.parent().map_or(Ok(()), std::fs::create_dir_all))
-        .and_then(|()| reprisefs::ops::write_atomic(file, text.as_bytes()));
+    let written = reprisefs::ops::write_atomic(file, text.as_bytes());
     if let Err(e) = &written {
         log::warn!("{}: {e}", file.display());
     }

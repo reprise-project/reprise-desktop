@@ -57,7 +57,6 @@ pub fn ids(dir: &Path) -> HashSet<String> {
 
 /// Writes `note`'s two files, each replaced whole.
 pub fn write(dir: &Path, note: &Saved) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{}.txt", note.id));
     reprisefs::ops::write_atomic(&path, note.text.as_bytes())?;
     reprisefs::ops::write_atomic(

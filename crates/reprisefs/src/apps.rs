@@ -1022,7 +1022,6 @@ pub fn program_entry_in(
             _ => '_',
         })
         .collect();
-    std::fs::create_dir_all(dir)?;
     for n in 1..100 {
         let id = match n {
             1 => format!("{BROWSED_PREFIX}{stem}.desktop"),

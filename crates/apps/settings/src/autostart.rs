@@ -34,7 +34,6 @@ pub fn set_enabled(
             let text = std::fs::read_to_string(&path)?;
             return repriseconf::write_atomic(&path, &autostart::set_hidden(&text, true));
         }
-        std::fs::create_dir_all(dir)?;
         let shadow = Entry { hidden: true, ..e.clone() };
         return repriseconf::write_atomic(&path, &autostart::override_text(&shadow));
     }
@@ -54,7 +53,6 @@ pub fn set_enabled(
             return std::fs::remove_file(&path);
         }
     }
-    std::fs::create_dir_all(dir)?;
     repriseconf::write_atomic(&path, &autostart::copy_text(&admitted))
 }
 
@@ -117,7 +115,6 @@ pub fn set_reader_at_logon(
         user: true,
         stand_in: false,
     };
-    std::fs::create_dir_all(dir)?;
     repriseconf::write_atomic(&dir.join(format!("{READER}.desktop")), &autostart::copy_text(&e))
 }
 
@@ -188,7 +185,6 @@ pub fn add(
             tr!("autostart-already-an-entry", path = found.display().to_string()),
         ));
     }
-    std::fs::create_dir_all(dir)?;
     repriseconf::write_atomic(&dir.join(format!("{stem}.desktop")), &text)?;
     Ok(stem)
 }

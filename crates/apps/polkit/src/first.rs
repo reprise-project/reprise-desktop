@@ -81,7 +81,7 @@ impl FirstPrompts {
         let Some(path) = self.path.clone() else {
             return;
         };
-        let text = toml::to_string(&self.users).map_err(std::io::Error::other);
+        let text = toml::to_string(&self.users).expect("strings, numbers and lists");
         let previous = self.writing.take();
         // Off the UI thread: the write syncs the file and its directory. Each write waits for
         // the one before, so the file ends on the newest memory.
@@ -91,9 +91,7 @@ impl FirstPrompts {
                 if let Some(previous) = previous {
                     let _ = previous.join();
                 }
-                let written =
-                    text.and_then(|text| reprisefs::ops::write_private(&path, text.as_bytes()));
-                if let Err(e) = written {
+                if let Err(e) = reprisefs::ops::write_private(&path, text.as_bytes()) {
                     log::warn!("{}: could not remember the prompt: {e}", path.display());
                 }
             })
