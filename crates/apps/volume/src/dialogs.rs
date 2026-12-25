@@ -6,7 +6,7 @@ use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{CANCEL, CLOSE, Control, Form, Item, OK};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::DialogFont;
+use reprisekit::text::{DialogFont, split_mnemonic};
 use reprisekit::trackbar::{self, TrackBar};
 use reprisekit::{kit_tr, tr};
 
@@ -155,10 +155,11 @@ pub const ADVANCED: (i32, i32) = (383, 345);
 /// Advanced Controls for the first column's line. Its sliders are greyed at Low: PipeWire's nodes
 /// carry no tone controls and no switches of a card's own.
 pub fn advanced(icon: Option<Canvas>) -> Form {
-    let track = |id: &'static str, y: i32| {
+    let track = |id: &'static str, y: i32, label: &str| {
         let mut t = TrackBar::new(0, 7);
         t.enabled = false;
         Item::new(id, Rect::new(154, y, 104, trackbar::HEIGHT), Control::TrackBar(t))
+            .named(split_mnemonic(label).0)
     };
     let greyed = |id, x, y, w, text| Item::label_at(id, x, y, w, text).enabled(false);
     Form::new(vec![
@@ -168,11 +169,11 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
         Item::lines_at("tone_text", 27, 79, 330, &[&tr!("advanced-tone-text")]),
         Item::label_at("bass_label", 27, 102, 40, &tr!("advanced-bass")),
         greyed("bass_low", 117, 102, 30, &tr!("advanced-low")),
-        track("bass", 104),
+        track("bass", 104, &tr!("advanced-bass")),
         greyed("bass_high", 274, 102, 30, &tr!("advanced-high")),
         Item::label_at("treble_label", 27, 147, 40, &tr!("advanced-treble")),
         greyed("treble_low", 117, 147, 30, &tr!("advanced-low")),
-        track("treble", 149),
+        track("treble", 149, &tr!("advanced-treble")),
         greyed("treble_high", 274, 147, 30, &tr!("advanced-high")),
         Item::group("other_group", Rect::new(11, 200, 360, 101), &tr!("advanced-other-group")),
         Item::lines_at(

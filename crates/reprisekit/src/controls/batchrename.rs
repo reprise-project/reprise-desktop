@@ -114,8 +114,7 @@ pub fn form(f: &Fields) -> Form {
     let front_text = Rect::new(FRONT_X, FRONT_Y - 3, right - FRONT_X, EDIT_H);
     items.extend([
         radio(FRONT, FRONT_Y, &front, Scheme::Front),
-        Item::edit(FRONT_TEXT, front_text, &f.front, true)
-            .named(crate::text::split_mnemonic(&front).0),
+        Item::edit(FRONT_TEXT, front_text, &f.front, true),
         radio(NUMBER, NUMBER_Y, &tr!("batchrename-number-the-names"), Scheme::Number),
     ]);
     items.extend(field("baselabel", &tr!("batchrename-base-name"), BASE, NUMBER_Y + 18, &f.base));

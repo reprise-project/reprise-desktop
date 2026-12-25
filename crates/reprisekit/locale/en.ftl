@@ -428,6 +428,7 @@ security-task-manager = &Task Manager
 calc-degrees = &Degrees
 calc-radians = &Radians
 calc-grads = &Grads
+calc-history = History
 calc-clear-history = Clear &History
 calc-divide-by-zero = Cannot divide by zero
 calc-invalid = Invalid input

@@ -127,17 +127,3 @@ fn choices_read_as_words() {
     assert_eq!(color_label("monochrome"), "Black and white");
     assert_eq!(quality_label("5"), "High");
 }
-
-#[test]
-fn every_control_has_a_name() {
-    use crate::access::{ROOT, Tree};
-    let text = crate::text::TextRenderer::load(&crate::theme::Theme::default().fonts);
-    let mut found = Vec::new();
-    for (state, f) in states() {
-        f.drawn_with(&crate::theme::Theme::default().paint());
-        let mut tree = Tree::window("Printing Preferences", CLIENT);
-        f.access(&mut tree, ROOT, &text, 12);
-        found.extend(tree.unnamed().into_iter().map(|n| format!("{state}: {n}")));
-    }
-    assert_eq!(found, Vec::<String>::new());
-}

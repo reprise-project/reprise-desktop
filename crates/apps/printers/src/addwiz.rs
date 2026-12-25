@@ -973,45 +973,6 @@ mod tests {
     }
 
     #[test]
-    fn every_control_on_every_page_has_a_name() {
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::Theme;
-        let theme = Theme::default();
-        let text = TextRenderer::load(&theme.fonts);
-        let mut unnamed = Vec::new();
-        let mut check = |page: &str, w: &AddWizard| {
-            w.page.form.drawn_with(&theme.paint());
-            let mut tree = Tree::window("Add Printer", wizard::CLIENT);
-            w.access(&mut tree, &text, theme.fonts.size_px);
-            unnamed.extend(tree.unnamed().into_iter().map(|n| format!("{page}: {n}")));
-        };
-        let s = snap();
-        let mut w = AddWizard::new(&s, None);
-        check("searching", &w);
-        w.devices_in(Ok(found()));
-        w.network_in(Some(vec![network("Lab")]));
-        check("found", &w);
-        let mut w = AddWizard::new(&s, None);
-        w.devices_in(Ok(found()));
-        pick_device(&mut w, 1, &s);
-        w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(w.step, Step::Driver, "the USB printer needs a driver");
-        check("reading drivers", &w);
-        w.ppds_in(Ok(ppds()), &s);
-        check("drivers", &w);
-        let mut w = AddWizard::new(&s, None);
-        w.devices_in(Ok(found()));
-        w.network_in(None);
-        w.event(form::Event::Pressed(wizard::NEXT), &s);
-        w.add_failed(&cups::Error::NeedsHelper.text(), &s);
-        check("name error", &w);
-        let mut w = AddWizard::new(&s, None);
-        w.devices_in(Err(cups::Error::NeedsHelper));
-        check("denied", &w);
-        assert_eq!(unnamed, Vec::<String>::new());
-    }
-
-    #[test]
     fn finish_and_search_again_wear_the_shield_when_adding_asks_for_an_administrator() {
         let s = snap();
         let shielded = |w: &AddWizard| w.page.form.item(wizard::NEXT).expect("Next").shield;

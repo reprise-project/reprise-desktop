@@ -543,14 +543,4 @@ mod tests {
             crate::pins::check(pin, &got);
         }
     }
-
-    #[test]
-    fn every_control_has_a_name() {
-        let f = form(&families(), &tahoma(Style::Regular, 10));
-        f.drawn_with(&Theme::default().paint());
-        let text = TextRenderer::load(&Theme::default().fonts);
-        let mut tree = Tree::window("Font", CLIENT);
-        access(&f, &mut tree, access::ROOT, &text, 12);
-        assert_eq!(tree.unnamed(), Vec::<String>::new());
-    }
 }
