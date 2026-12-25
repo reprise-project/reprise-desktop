@@ -3,6 +3,7 @@
 use futures_util::stream::StreamExt;
 use reprisekit::tr;
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 use zbus::{Connection, Proxy};
 
 use reprisebus::follow::{self, Feed, Run, follow};
@@ -180,7 +181,7 @@ impl Hold {
             for on in rx {
                 held = zbus::block_on(async {
                     match (on, held.take()) {
-                        (true, None) => take_hold().await,
+                        (true, None) => take_hold(zbus::connection::Builder::system()).await,
                         (false, Some((daemon, cookie))) => {
                             if let Err(e) = daemon.call_method("ReleaseProfile", &(cookie,)).await {
                                 log::debug!("hold {cookie} was already gone: {e}");
@@ -209,8 +210,12 @@ impl Hold {
     }
 }
 
-async fn take_hold() -> Option<(Proxy<'static>, u32)> {
-    let conn = Connection::system().await.ok()?;
+/// A call past it counts as refused, so the low balloon goes out without power saver.
+const HOLD_WAIT: Duration =
+    if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(3) };
+
+async fn take_hold(bus: zbus::connection::Builder<'_>) -> Option<(Proxy<'static>, u32)> {
+    let conn = bus.method_timeout(HOLD_WAIT).build().await.ok()?;
     let daemon: Proxy<'static> = Proxy::new(&conn, NAME, PATH, NAME).await.ok()?;
     let cookie = daemon
         .call_method("HoldProfile", &(SAVER, "Low battery", "reprise.power"))
@@ -248,8 +253,10 @@ mod tests {
     struct Daemon {
         set: Arc<Mutex<Vec<String>>>,
         asked: Sender<String>,
-        gate: Arc<futures_util::lock::Mutex<()>>,
+        gate: Gate,
     }
+
+    type Gate = Arc<futures_util::lock::Mutex<()>>;
 
     #[zbus::interface(name = "org.freedesktop.UPower.PowerProfiles")]
     impl Daemon {
@@ -264,6 +271,40 @@ mod tests {
             let _open = self.gate.lock().await;
             self.set.lock().unwrap().push(profile);
         }
+
+        async fn hold_profile(&self, _profile: String, _reason: String, _app: String) -> u32 {
+            let _open = self.gate.lock().await;
+            7
+        }
+    }
+
+    /// Owns the daemon's name on a bus of its own.
+    fn served(
+        set: Arc<Mutex<Vec<String>>>,
+        asked: Sender<String>,
+        gate: Gate,
+    ) -> (testbus::Bus, Connection) {
+        let bus = testbus::bus_with_no_services();
+        let daemon = reprisebus::wait(testbus::connect(&bus.1));
+        reprisebus::wait(testbus::serve(&daemon, PATH, Daemon { set, asked, gate }));
+        reprisebus::wait(daemon.request_name(NAME)).unwrap();
+        (bus, daemon)
+    }
+
+    #[test]
+    fn a_hold_that_the_daemon_does_not_answer_counts_as_refused() {
+        let gate = Gate::default();
+        let (bus, _daemon) = served(Arc::default(), std::sync::mpsc::channel().0, gate.clone());
+        let address = bus.1.clone();
+        let hold = move || {
+            let bus = zbus::connection::Builder::address(address.as_str());
+            zbus::block_on(take_hold(bus)).map(|(_, cookie)| cookie)
+        };
+        assert_eq!(hold(), Some(7));
+        let _shut = reprisebus::wait(gate.lock());
+        let refused = std::thread::spawn(hold);
+        testbus::until("the limit of the call", || refused.is_finished());
+        assert_eq!(refused.join().unwrap(), None);
     }
 
     fn profile(name: &str) -> HashMap<String, Variant<'static>> {
@@ -309,14 +350,10 @@ mod tests {
 
     #[test]
     fn the_last_pick_stays_and_the_picks_behind_a_slow_one_are_left_out() {
-        let bus = testbus::bus_with_no_services();
-        let connect = || reprisebus::wait(testbus::connect(&bus.1));
-        let (daemon, me) = (connect(), connect());
-        let (set, gate) = (Arc::default(), Arc::default());
+        let (set, gate) = (Arc::<Mutex<Vec<String>>>::default(), Gate::default());
         let (asked, asks) = std::sync::mpsc::channel();
-        let served = Daemon { set: Arc::clone(&set), asked, gate: Arc::clone(&gate) };
-        reprisebus::wait(testbus::serve(&daemon, PATH, served));
-        reprisebus::wait(daemon.request_name(NAME)).unwrap();
+        let (bus, _daemon) = served(Arc::clone(&set), asked, gate.clone());
+        let me = reprisebus::wait(testbus::connect(&bus.1));
         let (tx, _states) = std::sync::mpsc::channel();
         let setter = Setter::start(move || Ok(me.clone()), tx, repriseapp::Waker::noop());
         let pick = |p: &str| assert!(setter.set(p.into(), Profiles::default()));
