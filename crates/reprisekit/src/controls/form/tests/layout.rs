@@ -372,26 +372,15 @@ fn a_form_draws_in_its_dialog_font() {
     assert!(ink(DialogFont::Ui).len() > 2, "the UI font inks whole glyphs");
 }
 
-/// In the second font the line's break opens 7 px in, in the UI font 8.
 #[test]
 fn labels_at_their_ink_start_on_the_same_column_in_either_dialog_font() {
-    let path = "/usr/share/wine/fonts/sserife.fon";
     crate::pins::fonts();
-    if !std::path::Path::new(path).exists() {
-        crate::pins::skip!(face path);
-    }
     let theme = Theme::default();
     let cs = &theme.colors;
     let tahoma = TextRenderer::load(&FontConfig::default());
-    let second =
-        TextRenderer::load(&FontConfig { shell_dlg: Some(path.into()), ..FontConfig::default() });
+    let second = crate::text::tests::with_strike();
     let frame = Rect::new(20, 30, 200, 60);
-    let items = || {
-        vec![
-            Item::group("g", frame, "Sound playback"),
-            Item::label_at("l", 7, 100, 60, "Fi&nd what:"),
-        ]
-    };
+    let items = || vec![Item::group("g", frame, "NENE"), Item::label_at("l", 7, 100, 60, "EN")];
     let draw_with = |text: &TextRenderer, form: Form| {
         let mut c = Canvas::new(240, 120);
         c.fill_rect(c.bounds(), cs.button_face);

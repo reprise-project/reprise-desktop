@@ -290,29 +290,26 @@ fn the_second_dialog_font_loads_by_family_or_file_on_the_ui_baseline() {
     }
 }
 
+/// Its second dialog font is an 11 px strike that holds only E and N.
+pub(crate) fn with_strike() -> TextRenderer {
+    let path = crate::crate_dir!().join("tests/fixtures/fonts/strike-11.bdf");
+    let shell_dlg = Some(path.to_string_lossy().into_owned());
+    TextRenderer::load(&FontConfig { shell_dlg, ..FontConfig::default() })
+}
+
 #[test]
 fn a_bitmap_font_file_loads_as_the_second_dialog_font() {
-    let path = "/usr/share/wine/fonts/sserife.fon";
-    if !std::path::Path::new(path).exists() {
-        return;
-    }
-    let r =
-        TextRenderer::load(&FontConfig { shell_dlg: Some(path.into()), ..FontConfig::default() });
+    let r = with_strike();
     let second = r.dialog(DialogFont::ShellDlg);
     assert!(r.has_shell_dlg());
-    assert_eq!(['E', 'N'].map(|c| second.advance(c, false, 11)), [7, 8]);
+    assert_eq!(['E', 'N'].map(|c| second.advance(c, false, 11)), [7, 10]);
 }
 
 #[test]
 fn a_bitmap_font_doubles_its_strike_at_scale_2_and_else_takes_the_ui_font() {
-    let path = "/usr/share/wine/fonts/sserife.fon";
-    if !std::path::Path::new(path).exists() {
-        return;
-    }
-    let r =
-        TextRenderer::load(&FontConfig { shell_dlg: Some(path.into()), ..FontConfig::default() });
+    let r = with_strike();
     let second = r.dialog(DialogFont::ShellDlg);
-    let text = "Reprise Settings";
+    let text = "ENNENE";
     let rect = Rect::new(0, 0, 120, 20);
     let draw = |font: &TextRenderer, size, scale| {
         let mut c = Canvas::with_scale(120, 20, scale);

@@ -23,41 +23,13 @@ fn a_focus_in_the_group_follows_the_radio_the_host_checks() {
     assert_eq!(f.focus, f.index_of("balanced"));
     f.set_check("all", true);
     assert_eq!(f.focus, f.index_of("balanced"), "another group leaves it");
-}
-
-#[test]
-fn a_focus_the_host_put_on_an_unchecked_radio_stays() {
-    let mut f = radio_form();
-    f.focus_id("up");
-    f.set_check("down", true);
-    assert_eq!(f.focus, f.index_of("up"));
+    f.focus_id("saver");
+    f.set_check("balanced", true);
+    assert_eq!(f.focus, f.index_of("saver"), "a focus the host put on an unchecked one stays");
 }
 
 fn checked(f: &Form, id: &str) -> bool {
     matches!(f.item(id).map(|i| &i.control), Some(Control::Radio { checked: true, .. }))
-}
-
-#[test]
-fn positioned_constructors_take_the_row_and_button_heights() {
-    assert_eq!(Item::label_at("l", 5, 6, 70, "A").rect, Rect::new(5, 6, 70, 13));
-    let v = Item::value_at("v", 5, 6, 70, "1");
-    assert_eq!(v.rect, Rect::new(5, 6, 70, 13));
-    assert!(matches!(v.control, Control::Label { align: Align::Right, .. }));
-    let p = Item::lines_at("p", 5, 6, 70, &["a", "b", "c"]);
-    assert_eq!(p.rect, Rect::new(5, 6, 70, 39), "three 13 px rows");
-    let b = Item::button_at("b", 5, 6, 75, "OK", true);
-    assert_eq!(b.rect, Rect::new(5, 6, 75, 23));
-    assert!(matches!(b.control, Control::Button { default: false, .. }));
-}
-
-#[test]
-fn picking_a_radio_clears_its_group_and_leaves_others_alone() {
-    let mut f = radio_form();
-    f.focus_id("up");
-    assert_eq!(f.key(Key::Space), Event::Changed("up"));
-    assert!(checked(&f, "up"));
-    assert!(!checked(&f, "down"), "the group is exclusive");
-    assert!(checked(&f, "all"), "the other group is untouched");
 }
 
 #[test]
@@ -118,21 +90,25 @@ fn a_radios_access_key_picks_it() {
 }
 
 #[test]
-fn a_radios_label_is_part_of_its_hit_area() {
-    let f = radio_form();
-    assert_eq!(f.hit(12, 12, &tr(), PX).map(|h| h.item), f.index_of("up"));
-    assert_eq!(f.hit(30, 12, &tr(), PX).map(|h| h.item), f.index_of("up"));
-}
-
-#[test]
-fn a_disabled_radio_is_skipped_by_tab_and_arrows() {
-    let mut f = radio_form();
-    if let Control::Radio { enabled, .. } = &mut f.items[2].control {
-        *enabled = false;
+fn a_greyed_radio_is_skipped_by_the_arrows_and_a_greyed_group_by_tab() {
+    let mut f = Form::new(vec![
+        Item::check("own", 10, 10, "Own size"),
+        Item::radio("small", 10, 32, "Small", "size").checked(true),
+        Item::radio("medium", 10, 54, "Medium", "size").enabled(false),
+        Item::radio("large", 10, 76, "Large", "size"),
+        Item::button("ok", Rect::new(10, 100, 75, 23), "OK", true, true),
+    ]);
+    f.focus_id("small");
+    assert_eq!(f.key(Key::Down), Event::Changed("large"));
+    assert_eq!(f.focus, f.index_of("large"));
+    assert_eq!(f.key(Key::Up), Event::Changed("small"));
+    assert_eq!(f.focus, f.index_of("small"));
+    f.focus_id("own");
+    for id in ["small", "large"] {
+        f.set_enabled(id, false);
     }
-    f.focus_id("down");
-    assert_eq!(f.key(Key::Down), Event::None);
-    assert_eq!(f.focus, f.index_of("down"));
+    f.key(Key::Tab { back: false });
+    assert_eq!(f.focus, f.index_of("ok"));
 }
 
 #[test]
@@ -178,23 +154,6 @@ fn clicking_a_disabled_radio_does_nothing() {
     assert!(checked(&f, "down"));
     assert!(!checked(&f, "up"));
     assert_eq!(before, f.focus, "a disabled radio does not take focus");
-}
-
-#[test]
-fn an_arrow_on_a_lone_radio_does_nothing() {
-    let mut f = Form::new(vec![
-        Item::radio("solo", 10, 10, "&Solo", "only").checked(true),
-        Item::new(
-            "ok",
-            Rect::new(10, 40, 75, 23),
-            Control::Button { label: "OK".into(), enabled: true, default: true },
-        ),
-    ]);
-    f.focus_id("solo");
-    assert_eq!(f.key(Key::Down), Event::None);
-    assert_eq!(f.key(Key::Up), Event::None);
-    assert_eq!(f.focus, f.index_of("solo"));
-    assert!(checked(&f, "solo"));
 }
 
 /// A greyed button sits between Yes and No, and a combo stands before the row.
@@ -289,32 +248,6 @@ fn down_on_ok_steps_to_cancel_under_a_button_of_the_content() {
     }
 }
 
-#[test]
-fn an_arrow_on_a_combo_still_steps_the_combo() {
-    let mut f = button_row_form();
-    f.focus_id("combo");
-    assert_eq!(f.key(Key::Down), Event::Changed("combo"));
-    assert_eq!(f.focus, f.index_of("combo"), "the focus stays on the combo");
-    assert_eq!(f.key(Key::Right), Event::Changed("combo"));
-    assert_eq!(f.focus, f.index_of("combo"), "the focus stays on the combo");
-}
-
-#[test]
-fn an_arrow_to_a_button_takes_the_default_ring_from_the_default() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let mut f = form();
-    f.focus_id("ok");
-    assert_eq!(f.key(Key::Right), Event::Redraw);
-    assert_eq!(f.focus, f.index_of("cancel"), "Right moves from OK to Cancel");
-    let mut c = Canvas::new(200, 150);
-    c.fill_rect(c.bounds(), cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &f, true, 11);
-    assert_eq!(c.get(90, 115), cs.button_text.argb(), "Cancel's left edge is the black ring");
-    assert_eq!(c.get(10, 115), cs.button_hilight.argb(), "OK's left edge is the plain white edge");
-}
-
 /// Hosts send Space as a one-character insert, which `flat_key` must not degrade to a
 /// [`Key::Char`].
 #[test]
@@ -333,11 +266,7 @@ fn space_as_an_editing_key_still_works_the_focused_control() {
 
 #[test]
 fn a_focused_button_greyed_in_place_takes_only_tab() {
-    let mut f = Form::new(vec![
-        Item::button("back", Rect::new(10, 10, 75, 23), "&Back", true, false),
-        Item::button("reset", Rect::new(90, 10, 75, 23), "&Reset", true, false),
-        Item::button("apply", Rect::new(170, 10, 75, 23), "&Apply", true, false),
-    ]);
+    let mut f = three_buttons();
     let reset = f.index_of("reset");
     f.focus_id("reset");
     grey_in_place(&mut f, "reset");

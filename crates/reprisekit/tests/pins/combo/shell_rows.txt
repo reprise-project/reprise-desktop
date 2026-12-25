@@ -1,0 +1,9 @@
+Classic text 100 icon 16 987687fa1f7aa36b 810a9832296fee33
+Classic text 200 icon 16 8777f9b9969e4cff 21686727314099bb
+Classic text 200 icon 32 c71f257c9033387f 42bf425faed529bb
+Blue text 100 icon 16 1dca3717f9095d8a d8339ee62124e8d2
+Blue text 200 icon 16 912fa5f3787d392c 04a579f1e66d141b
+Blue text 200 icon 32 e19491eebaf4da2c 699a6f29ff3abf9b
+Glass text 100 icon 16 b485a7a1070e3ec0 903f7e0b97e0e647
+Glass text 200 icon 16 679391f96ed164a3 df0eeb6d054aa292
+Glass text 200 icon 32 5fa5e168c7d67fe3 15fdb2ac4b084412

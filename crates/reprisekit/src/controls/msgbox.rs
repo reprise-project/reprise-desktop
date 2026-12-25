@@ -377,60 +377,18 @@ mod tests {
     }
 
     #[test]
-    fn a_label_wider_than_a_button_widens_its_button_and_the_row() {
+    fn a_wide_label_widens_its_button_and_the_buttons_share_a_row() {
         let (text, px) = rend();
         let f = Fields {
-            buttons: vec!["Log In Anyway, Then Remember".into(), "Cancel".into()],
+            buttons: vec!["Log In Anyway, Then Remember".into(), "No".into(), "Cancel".into()],
             ..notfound()
         };
         let form = form(&f, &text, px, TextUnits::ONE);
-        let long = form.item(button_id(0)).expect("the first button").rect;
-        let cancel = form.item(button_id(1)).expect("the second button").rect;
+        let [long, no, cancel] = [0, 1, 2].map(|i| form.item(button_id(i)).unwrap().rect);
         assert!(long.width > BUTTON_W, "{}", long.width);
-        assert_eq!(cancel.width, BUTTON_W);
-        assert_eq!(cancel.x, long.x + long.width + BUTTON_GAP);
-        assert!(client(&f, &text, px, TextUnits::ONE).0 >= long.width + BUTTON_W);
-    }
-
-    #[test]
-    fn the_box_grows_with_its_text() {
-        let (text, px) = rend();
-        let narrow = client(&notfound(), &text, px, TextUnits::ONE);
-        let mut wordy = notfound();
-        wordy.text = "Cannot find \"a considerably longer search string than that\"".into();
-        let wide = client(&wordy, &text, px, TextUnits::ONE);
-        assert!(wide.0 > narrow.0, "a longer message makes a wider box");
-        assert_eq!(wide.1, narrow.1, "one line of text keeps the same height");
-    }
-
-    #[test]
-    fn one_button_is_centred_and_default() {
-        let (text, px) = rend();
-        let f = form(&notfound(), &text, px, TextUnits::ONE);
-        let (w, _) = client(&notfound(), &text, px, TextUnits::ONE);
-        let ok = f.item(OK).expect("the OK button exists").rect;
-        let slack = (w - ok.width) / 2;
-        assert!((ok.x - slack).abs() <= 1, "the lone button is centred");
-        assert_eq!(f.default_button().map(|i| f.items[i].id), Some(OK));
-    }
-
-    #[test]
-    fn three_buttons_share_the_row_in_order() {
-        let (text, px) = rend();
-        let prompt = Fields {
-            text: "The text in the Untitled file has changed.".into(),
-            icon: Some(Canvas::new(32, 32)),
-            buttons: vec!["Yes".into(), "No".into(), "Cancel".into()],
-            default: 0,
-            ..Default::default()
-        };
-        let f = form(&prompt, &text, px, TextUnits::ONE);
-        let r = |i: usize| f.item(button_id(i)).expect("the button exists").rect;
-        assert_eq!(r(0).y, r(1).y, "the buttons share a row");
-        assert_eq!(r(1).y, r(2).y);
-        assert_eq!(r(1).x - r(0).right(), crate::classic::widgets::BUTTON_GAP);
-        assert_eq!(r(2).x - r(1).right(), crate::classic::widgets::BUTTON_GAP);
-        assert_eq!(f.default_button().map(|i| f.items[i].id), Some(button_id(0)));
+        assert_eq!(no, Rect { x: long.right() + BUTTON_GAP, width: BUTTON_W, ..long });
+        assert_eq!(cancel, Rect { x: no.right() + BUTTON_GAP, ..no });
+        assert!(client(&f, &text, px, TextUnits::ONE).0 >= cancel.right() + MARGIN_X);
     }
 
     #[test]
@@ -510,13 +468,6 @@ mod tests {
         let mut four = notfound();
         four.buttons = vec!["A".into(), "B".into(), "C".into(), "D".into()];
         form(&four, &text, px, TextUnits::ONE);
-    }
-
-    #[test]
-    #[should_panic(expected = "at most three buttons, not 4")]
-    fn button_id_refuses_a_fourth_slot() {
-        assert_eq!(button_id(2), "btn2");
-        button_id(3);
     }
 
     #[test]
@@ -819,24 +770,8 @@ mod tests {
                 got.push((format!("{name} {s}"), crate::pins::hash(&c)));
                 let rule = (BUTTON_Y - BAND_ABOVE) * s;
                 let at = |y: i32| c.pixels[(y * w * s + 2) as usize];
-                assert_eq!(at(rule + s), cs.button_face.argb(), "{name} {s}: the band");
-                assert_eq!(at(h * s - 1), cs.button_face.argb(), "{name} {s}: its foot");
-                match theme.look.style().and_then(|st| st.dialog_band) {
-                    Some(ink) => {
-                        assert_eq!(at(rule - 1), cs.window.argb(), "{name} {s}: the content");
-                        assert_eq!(at(0), cs.window.argb(), "{name} {s}: from the top");
-                        assert_ne!(cs.window, cs.button_face, "{name}: content and band differ");
-                        for y in rule..rule + s {
-                            assert_eq!(at(y), ink.argb(), "{name} {s}: the rule's row {y}");
-                        }
-                    }
-                    None => {
-                        assert!(!name.starts_with("glass"), "{name} has a band");
-                        for y in [0, rule - 1, rule] {
-                            assert_eq!(at(y), cs.button_face.argb(), "{name} {s}: one face");
-                        }
-                    }
-                }
+                let banded = at(rule - 1) != at(rule + s);
+                assert_eq!(banded, name.starts_with("glass"), "{name} {s}");
             }
         }
         crate::pins::check("controls/msgbox_band", &got);

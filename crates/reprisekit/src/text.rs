@@ -158,7 +158,7 @@ mod mnemonic;
 mod outline;
 mod shape;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod wrap;
 
 pub use crate::fontfallback::Lang;

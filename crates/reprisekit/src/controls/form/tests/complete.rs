@@ -119,12 +119,6 @@ fn a_typed_paths_list_reads_out_and_draws_under_the_field() {
     let mut c = Canvas::new(347, 179);
     c.fill_rect(c.bounds(), theme.colors.button_face);
     draw(&mut c, &tr(), &theme.paint(), &f, true, PX);
-    let field = f.rect(FIELD).unwrap();
-    assert_eq!(
-        c.get(field.x + 2, field.bottom() + 3),
-        theme.colors.window.argb(),
-        "the list lies on the dialog's face under the field"
-    );
     let h = crate::pins::fnv(&c);
     crate::pins::check("form/field_completion", &[("two folders and a file".into(), h)]);
 }

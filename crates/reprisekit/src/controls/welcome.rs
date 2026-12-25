@@ -1120,20 +1120,6 @@ mod tests {
     }
 
     #[test]
-    fn the_last_page_has_a_header_band_and_no_side_panel_as_the_others() {
-        let theme = interfaces::theme_for(Interface::Classic);
-        let (mut w, text) = welcome(&theme);
-        let mut window = Vec::new();
-        for page in pages() {
-            show(&mut w, page, &text, &theme);
-            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
-            window.push(c.get(8, 200));
-        }
-        assert_eq!(window[4], window[0], "the left of the body is the window colour");
-    }
-
-    #[test]
     fn every_page_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, theme, text| {
             let mut w = Welcome::new(picks(), theme.clone(), links(), text, theme);

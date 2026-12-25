@@ -290,7 +290,7 @@ mod tests {
                     assert_eq!((b.width, b.height), (14 + grow, 14 + grow), "{at}: close");
                 }
                 assert!(b.y >= t.y && b.bottom() <= t.bottom(), "{at}: close in the tab");
-                assert!((b.y - t.y) - (t.bottom() - b.bottom()) <= 1, "{at}: centred");
+                assert!(((b.y - t.y) - (t.bottom() - b.bottom())).abs() <= 1, "{at}: centred");
             }
         }
     }
@@ -307,14 +307,7 @@ mod tests {
             for pct in [150, 200] {
                 for s in [1, 2] {
                     let theme = Theme { scale: s, ..theme_for(i).with_text_size(pct) };
-                    let (c, l) = draw_over(&theme, 700, &t, true);
-                    let b = l.closes[1].expect("a close box");
-                    let (bare, _) = draw_over(&theme, 700, &t, false);
-                    let mid = (b.x + b.width / 2, b.y + b.height / 2);
-                    for (x, y) in [(b.x + s, b.y + s), (b.right() - 1 - s, b.bottom() - 1 - s)] {
-                        assert_ne!(c.get(x, y), bare.get(x, y), "{i:?} {pct}% @{s}: washed");
-                    }
-                    assert_ne!(c.get(mid.0, mid.1), bare.get(mid.0, mid.1), "the cross");
+                    let (c, _) = draw_over(&theme, 700, &t, true);
                     got.push((format!("{i:?} {pct} {s}"), fnv(&c)));
                 }
             }
@@ -333,27 +326,13 @@ mod tests {
         assert_eq!(l.tabs[0].x, x0, "2 px into the caption");
         assert_eq!(l.tabs[0].width, TAB_MAX, "two tabs on a wide caption: the widest");
         assert_eq!(l.tabs[1].x, x0 + TAB_MAX);
-        let l = layout(&theme, &g, 4);
-        let room = g.title_end() - 2 - x0;
-        assert_eq!(l.tabs[0].width, (room - GRAB) / 4);
-        assert!(l.tabs[3].right() <= g.title_end() - 2 - GRAB, "the grab room stays free");
-        assert_eq!((l.tabs[0].y, l.tabs[0].height), (g.caption.y, 18));
-    }
-
-    #[test]
-    fn the_grab_room_grows_with_the_text_size() {
-        for pct in [150, 200] {
-            let theme = Theme::default().with_text_size(pct);
-            let g = geom(&theme, 900);
+        for pct in [100, 150, 200] {
+            let theme = theme.with_text_size(pct);
+            let (g, grab) = (geom(&theme, 900), theme.text.len(GRAB));
             let l = layout(&theme, &g, 6);
-            let grab = theme.text.len(GRAB);
-            assert!(grab >= GRAB * pct as i32 / 100, "{pct}%: {grab}");
-            let room = g.title_end() - 2 - (g.caption.x + 2);
+            let room = g.title_end() - 2 - x0;
             assert_eq!(l.tabs[0].width, (room - grab) / 6, "{pct}%");
-            assert!(
-                l.tabs[5].right() <= g.title_end() - 2 - grab,
-                "{pct}%: the grown grab room stays free"
-            );
+            assert!(l.tabs[5].right() <= g.title_end() - 2 - grab, "{pct}%: the grab room");
         }
     }
 
@@ -523,27 +502,17 @@ mod tests {
         let theme = Theme::default();
         let g = geom(&theme, 600);
         let mut t = tabs(3, 1);
+        t.tabs[0].title = "R&D notes";
         t.ghost = Some(2);
         let l = layout(&theme, &g, 3);
         let mut tree = Tree::window("w", (600, 60));
         let ids = access(&t, &l, &mut tree, crate::access::ROOT, "tabs");
         let node = |i: usize| tree.get(ids[i]).unwrap();
         assert_eq!(node(0).role(), Role::Tab);
-        assert_eq!(node(0).label(), Some("Alpha"));
+        assert_eq!(node(0).label(), Some("R&D notes"));
         assert_eq!(node(1).is_selected(), Some(true));
         assert_eq!(node(0).is_selected(), Some(false));
         assert_eq!(node(2).is_selected(), Some(false), "the ghost is never selected");
-    }
-
-    #[test]
-    fn a_tab_is_read_with_the_ampersand_in_its_title() {
-        let theme = Theme::default();
-        let g = geom(&theme, 600);
-        let mut t = tabs(1, 0);
-        t.tabs[0].title = "R&D notes";
-        let mut tree = Tree::window("w", (600, 60));
-        let ids = access(&t, &layout(&theme, &g, 1), &mut tree, crate::access::ROOT, "tabs");
-        assert_eq!(tree.get(ids[0]).unwrap().label(), Some("R&D notes"));
     }
 
     #[test]

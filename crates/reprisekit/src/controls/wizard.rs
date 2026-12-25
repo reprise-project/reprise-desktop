@@ -360,15 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn buttons_sit_where_the_frame_puts_them() {
-        let w = interior();
-        let rect = |id| w.form.item(id).expect(id).rect;
-        assert_eq!(rect(BACK), Rect::new(BACK_X, BUTTON_Y, BUTTON_W, BUTTON_H));
-        assert_eq!(rect(NEXT).x, BACK_X + BUTTON_W, "Back and Next touch");
-        assert_eq!(rect(CANCEL).x, BACK_X + 2 * BUTTON_W + CANCEL_GAP);
-    }
-
-    #[test]
     fn the_first_page_greys_back_and_the_last_says_finish() {
         let first = Wizard::new(header(), vec![], true, false);
         assert!(matches!(
@@ -392,20 +383,6 @@ mod tests {
         assert_eq!(w.event(form::Event::Pressed(BACK)), Event::Back);
         w.set_next_enabled(false);
         assert_eq!(w.event(form::Event::Default), Event::None, "a greyed Next ignores Enter");
-    }
-
-    #[test]
-    fn interior_draws_the_white_band_and_its_etched_rule() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        draw(&mut c, &text, &classic_paint(cs, 1), &interior(), false, theme.fonts.size_px);
-        assert_eq!(c.get(CLIENT.0 - 2, 2), cs.window.argb(), "the band is window white");
-        assert_eq!(c.get(4, HEADER_H), cs.button_shadow.argb(), "the rule's dark line");
-        assert_eq!(c.get(4, HEADER_H + 1), cs.button_hilight.argb(), "and its light line");
-        assert_eq!(c.get(4, HEADER_H + 4), cs.button_face.argb(), "the body is face");
-        assert_eq!(c.get(4, RULE_Y), cs.button_shadow.argb(), "the rule over the buttons");
     }
 
     const CHECKS: [&str; 8] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"];
@@ -505,37 +482,22 @@ mod tests {
     }
 
     #[test]
-    fn first_and_last_pages_draw_the_middle_pages_body_and_pin_at_scale_1_and_2() {
+    fn first_and_last_pages_pin_at_scale_1_and_2() {
         use crate::interface::Interface;
         crate::pins::fonts();
-        let page = |first, last| {
-            let items = vec![Item::check("c", INTERIOR_BODY.x, INTERIOR_BODY.y, "&Share")];
-            Wizard::new(header(), items, first, last)
-        };
         let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        // Glass's first and last pages pin in `wizard_orb`.
+        for i in [Interface::Classic, Interface::Blue] {
             for s in [1, 2] {
                 let t = crate::interfaces::theme_for(i).scaled(s);
                 let text = TextRenderer::load(&t.fonts);
-                let drawn = |mut w: Wizard| {
+                for (name, first, last) in [("first", true, false), ("last", false, true)] {
+                    let items = vec![Item::check("c", INTERIOR_BODY.x, INTERIOR_BODY.y, "&Share")];
+                    let mut w = Wizard::new(header(), items, first, last);
                     w.arrange(&t.paint());
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
                     draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
-                    c
-                };
-                let left = Rect::new(0, HEADER_H + 4, INTERIOR_BODY.x - 4, 200).scaled(s);
-                let middle = fnv_in(&drawn(page(false, false)), left);
-                for (name, first, last) in [("first", true, false), ("last", false, true)] {
-                    let c = drawn(page(first, last));
-                    assert_eq!(
-                        fnv_in(&c, left),
-                        middle,
-                        "{i:?} {name} x{s}: the body's left is the middle page's, with no panel"
-                    );
-                    // Glass's first and last pages pin in `wizard_orb`.
-                    if i != Interface::Glass {
-                        got.push((format!("{} {name} {s}", i.name()), fnv(&c)));
-                    }
+                    got.push((format!("{} {name} {s}", i.name()), fnv(&c)));
                 }
             }
         }

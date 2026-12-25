@@ -1,32 +1,5 @@
 use super::*;
 
-#[test]
-fn display_properties_geometry() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    let s = sheet(&["Themes", "Desktop", "Screen Saver"], (398, 424));
-    let l = s.layout(&text, px);
-    assert_eq!(l.strip, (6, 8));
-    assert_eq!(l.page, Rect::new(6, 28, 386, 360));
-    assert_eq!(l.ok, Rect::new(155, 394, BUTTON_W, BUTTON_H));
-    assert_eq!(l.cancel, Rect::new(236, 394, BUTTON_W, BUTTON_H));
-    assert_eq!(l.apply, Rect::new(317, 394, BUTTON_W, BUTTON_H));
-    assert_eq!(l.tabs[0].y, 8);
-    assert_eq!(l.tabs[0].bottom(), l.page.y);
-}
-
-#[test]
-fn the_audio_sheets_geometry() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    let s = sheet(&["Volume", "Sounds", "Audio"], (361, 292));
-    let l = s.layout(&text, px);
-    assert_eq!(l.page, Rect::new(6, 28, 349, 228));
-    assert_eq!(l.ok, Rect::new(118, 262, BUTTON_W, BUTTON_H));
-    assert_eq!(l.cancel, Rect::new(199, 262, BUTTON_W, BUTTON_H));
-    assert_eq!(l.apply, Rect::new(280, 262, BUTTON_W, BUTTON_H));
-}
-
 const FOLDER_SIZE: (i32, i32) = (361, 424);
 
 const FOLDER_STRIP_Y: i32 = 8;
@@ -46,19 +19,6 @@ const FOLDER_CANCEL_X: i32 = 199;
 const FOLDER_APPLY_X: i32 = 280;
 
 const FOLDER_BUTTON_Y: i32 = 394;
-
-/// Recycle Bin Properties' client.
-const BIN: (i32, i32) = (338, 376);
-
-const BIN_PAGE: Rect = Rect::new(6, 28, 326, 312);
-
-const BIN_BUTTONS: (i32, i32, i32, i32) = (95, 176, 257, 346);
-
-const DISPLAY: (i32, i32) = (398, 424);
-
-const DISPLAY_PAGE: Rect = Rect::new(6, 28, 386, 360);
-
-const DISPLAY_BUTTONS: (i32, i32, i32, i32) = (155, 236, 317, 394);
 
 fn folder_page(id: &'static str) -> Form {
     Form::new(vec![
@@ -94,41 +54,25 @@ fn folder_sheet() -> PropSheet {
 }
 
 #[test]
-fn folder_properties_geometry() {
+fn a_sheet_of_any_size_keeps_its_margins_and_its_button_row() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
-    let l = folder_sheet().layout(&text, px);
-    assert_eq!(l.tabs[0].y, FOLDER_STRIP_Y);
-    assert_eq!(l.tabs[0].x, FOLDER_PAGE_LEFT, "the open tab starts at the margin");
-    assert_eq!((l.page.x, l.page.y), (FOLDER_PAGE_LEFT, FOLDER_PAGE_TOP));
-    assert_eq!(l.page.right() - 1, FOLDER_PAGE_RIGHT);
-    assert_eq!(l.page.bottom() - 1, FOLDER_PAGE_BOTTOM);
-    for r in [l.ok, l.cancel, l.apply] {
-        assert_eq!((r.width, r.height, r.y), (BUTTON_W, BUTTON_H, FOLDER_BUTTON_Y));
-    }
-    assert_eq!((l.ok.x, l.cancel.x, l.apply.x), (FOLDER_OK_X, FOLDER_CANCEL_X, FOLDER_APPLY_X));
-    assert_eq!(l.apply.right(), FOLDER_SIZE.0 - MARGIN);
-    assert_eq!(l.cancel.x - l.ok.right(), BUTTON_PITCH - BUTTON_W);
-}
-
-#[test]
-fn the_same_rule_gives_the_compositors_sheets() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    for (size, want_page, want_buttons) in
-        [(BIN, BIN_PAGE, BIN_BUTTONS), (DISPLAY, DISPLAY_PAGE, DISPLAY_BUTTONS)]
-    {
+    let folder = [FOLDER_OK_X, FOLDER_CANCEL_X, FOLDER_APPLY_X];
+    for (size, page, button_xs, button_y) in [
+        ((338, 376), Rect::new(6, 28, 326, 312), [95, 176, 257], 346),
+        ((361, 292), Rect::new(6, 28, 349, 228), [118, 199, 280], 262),
+        ((398, 424), Rect::new(6, 28, 386, 360), [155, 236, 317], 394),
+        (FOLDER_SIZE, Rect::new(6, 28, 349, 360), folder, FOLDER_BUTTON_Y),
+    ] {
         let mut s = folder_sheet();
         s.size = size;
         let l = s.layout(&text, px);
-        assert_eq!(l.page, want_page, "page of {size:?}");
-        let (ok, cancel, apply, y) = want_buttons;
-        assert_eq!(
-            (l.ok.x, l.cancel.x, l.apply.x, l.ok.y),
-            (ok, cancel, apply, y),
-            "buttons of {size:?}"
-        );
-        assert_eq!(l.strip, STRIP);
+        assert_eq!(l.page, page, "{size:?}");
+        let buttons = button_xs.map(|x| Rect::new(x, button_y, BUTTON_W, BUTTON_H));
+        assert_eq!([l.ok, l.cancel, l.apply], buttons, "{size:?}");
+        assert_eq!(l.strip, (6, 8), "{size:?}");
+        let open = l.tabs[0];
+        assert_eq!((open.x, open.y, open.bottom()), (page.x, 8, page.y), "{size:?}: the open tab");
     }
 }
 

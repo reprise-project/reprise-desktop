@@ -169,95 +169,24 @@ mod tests {
     }
 
     #[test]
-    fn find_lays_out_on_its_grid() {
-        const EXPECTED_QUERY: (i32, i32, i32, i32) = (71, 12, 192, 20);
-        const EXPECTED_FIND_NEXT: (i32, i32) = (273, 9);
-        const EXPECTED_CANCEL: (i32, i32) = (273, 38);
-        let f = find_form(&find_sample());
-        let r = |id: &str| f.item(id).expect("the item exists").rect;
-        let q = r(QUERY);
-        assert_eq!((q.x, q.y, q.width, q.height), EXPECTED_QUERY);
-        assert_eq!((r(FIND_NEXT).x, r(FIND_NEXT).y), EXPECTED_FIND_NEXT);
-        assert_eq!((r(CANCEL).x, r(CANCEL).y), EXPECTED_CANCEL);
-        assert_eq!(r(FIND_NEXT).width, crate::classic::widgets::BUTTON_W);
-        assert_eq!(r(FIND_NEXT).height, crate::classic::widgets::BUTTON_H);
-    }
-
-    fn drawn(f: &Form, size: (i32, i32)) -> (crate::raster::Canvas, crate::theme::Theme) {
-        use crate::theme::{FontConfig, Theme};
-        let theme = Theme::default();
-        let text = crate::text::TextRenderer::load(&FontConfig::default());
-        let mut c = crate::raster::Canvas::new(size.0 as u32, size.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        crate::controls::form::draw(&mut c, &text, &theme.paint(), f, false, 11);
-        (c, theme)
-    }
-
-    #[test]
-    fn find_draws_its_rows_from_the_client_top() {
-        const EXPECTED_CLIENT: (i32, i32) = (354, 102);
-        assert_eq!(FIND_CLIENT, EXPECTED_CLIENT);
-        let (c, theme) = drawn(&find_form(&find_sample()), FIND_CLIENT);
-        let cs = &theme.colors;
-        let (face, shadow, light) =
-            (cs.button_face.argb(), cs.button_shadow.argb(), cs.button_hilight.argb());
-        assert_eq!(c.get(150, 11), face, "the row over the field is face");
-        assert_eq!(c.get(150, 12), shadow, "the field's border starts on row 12");
-        assert_eq!(c.get(150, 31), light, "the field's last row is 31");
-        assert_eq!(c.get(150, 32), face);
-        assert_eq!(c.get(300, 8), face, "the row over Find Next is face");
-        assert_ne!(c.get(300, 9), face, "Find Next's ring starts on row 9");
-        assert_eq!(c.get(10, 71), face, "the row over the check box is face");
-        assert_eq!(c.get(10, 72), shadow, "the check box starts on row 72");
-        assert_eq!(c.get(200, 87), shadow, "the group's etched bottom");
-        assert_eq!(c.get(200, 88), light);
-        assert_eq!(c.get(200, 89), face);
-        assert_eq!(c.get(261, 60), shadow, "the group's etched right edge");
-        assert_eq!(c.get(262, 60), light);
-        assert_eq!(c.get(263, 60), face, "the group ends at column 263");
-    }
-
-    #[test]
-    fn replace_draws_its_rows_from_the_client_top() {
-        const EXPECTED_CLIENT: (i32, i32) = (345, 154);
-        assert_eq!(REPLACE_CLIENT, EXPECTED_CLIENT);
-        let (c, theme) = drawn(&replace_form(&replace_sample()), REPLACE_CLIENT);
-        let cs = &theme.colors;
-        let (face, shadow) = (cs.button_face.argb(), cs.button_shadow.argb());
-        for top in [12, 40] {
-            assert_eq!(c.get(150, top - 1), face, "the row over the field at {top}");
-            assert_eq!(c.get(150, top), shadow, "a field's border starts on row {top}");
+    fn find_and_replace_are_drawn_as_pinned() {
+        use crate::controls::fingerprints::tests::hash_form;
+        use crate::interface::Interface;
+        use crate::theme::Theme;
+        let forms = [
+            ("find", find_form(&find_sample()), FIND_CLIENT),
+            ("replace", replace_form(&replace_sample()), REPLACE_CLIENT),
+        ];
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = Theme { access_keys: true, ..crate::interfaces::theme_for(look) };
+            for (name, form, size) in &forms {
+                for s in [1, 2] {
+                    got.push((format!("{look:?} {name} {s}"), hash_form(&theme, form, *size, s)));
+                }
+            }
         }
-        for top in [8, 35, 63, 90] {
-            assert_eq!(c.get(290, top - 1), face, "the row over the button at {top}");
-            assert_ne!(c.get(290, top), face, "a button's ring starts on row {top}");
-        }
-        assert_eq!(c.get(12, 104), face, "the row over the check box is face");
-        assert_eq!(c.get(12, 105), shadow, "the check box starts on row 105");
-    }
-
-    #[test]
-    fn only_find_has_a_direction_group() {
-        let find = find_form(&find_sample());
-        assert!(find.item(UP).is_some(), "Find has an Up radio");
-        assert!(find.item(DOWN).is_some(), "Find has a Down radio");
-        let replace = replace_form(&replace_sample());
-        assert!(replace.item(UP).is_none(), "Replace has no Direction group");
-        assert!(replace.item(DOWN).is_none());
-        assert!(replace.item(WITH).is_some(), "Replace has a second field");
-        assert!(find.item(WITH).is_none(), "Find has only one field");
-    }
-
-    #[test]
-    fn replace_stacks_four_buttons() {
-        const EXPECTED_BUTTON_X: i32 = 261;
-        const EXPECTED_BUTTON_Y: [i32; 4] = [8, 35, 63, 90];
-        let f = replace_form(&replace_sample());
-        let r = |id: &str| f.item(id).expect("the item exists").rect;
-        for (id, want) in [FIND_NEXT, REPLACE, REPLACE_ALL, CANCEL].iter().zip(EXPECTED_BUTTON_Y) {
-            assert_eq!(r(id).x, EXPECTED_BUTTON_X, "{id} is in the button column");
-            assert_eq!(r(id).y, want, "{id} is on row {want}");
-        }
+        crate::pins::check("controls/finddlg", &got);
     }
 
     #[test]
@@ -290,17 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn the_fields_carry_their_values() {
-        let value = |f: &Form, id: &str| match &f.item(id).expect("the item exists").control {
-            Control::Edit { edit, .. } => edit.text().to_string(),
-            other => panic!("{id} is {other:?}, not an edit"),
-        };
-        let f = replace_form(&replace_sample());
-        assert_eq!(value(&f, QUERY), "hello");
-        assert_eq!(value(&f, WITH), "world");
-    }
-
-    #[test]
     fn both_dialogs_open_on_find_what_with_the_query_selected() {
         use crate::controls::form::Key;
         use crate::textedit::EditKey;
@@ -308,7 +226,9 @@ mod tests {
             Control::Edit { edit, .. } => edit.all_selected(),
             other => panic!("{other:?} is not an edit"),
         };
-        for mut f in [find_form(&find_sample()), replace_form(&replace_sample())] {
+        let replace = replace_form(&replace_sample());
+        assert_eq!(replace.edit_text(WITH), "world");
+        for mut f in [find_form(&find_sample()), replace] {
             assert_eq!(f.focus(), f.index_of(QUERY), "Find what takes the keyboard");
             assert!(selected(&f), "the query opens selected");
             f.key(Key::Edit(EditKey::Insert("x".into())));

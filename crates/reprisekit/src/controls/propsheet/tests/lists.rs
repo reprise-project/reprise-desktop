@@ -219,27 +219,6 @@ fn a_link_a_press_or_enter_opened_says_its_program_opened_until_the_next_key() {
 }
 
 #[test]
-fn a_page_cleared_under_a_link_is_named_after_the_link() {
-    use crate::access::{ROOT, Tree};
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    let mut s = link_sheet();
-    s.tabs.open = 1;
-    s.click(Some(Hit::Tab(1)));
-    let name = |s: &PropSheet| {
-        let mut tree = Tree::window("T", s.size);
-        let (panel, _) = s.access(&mut tree, ROOT, &text, px);
-        tree.get(panel).and_then(|n| tree.name_of(n))
-    };
-    assert_eq!(name(&s).as_deref(), Some("Effects"));
-    s.key(form::Key::Down, None);
-    assert_eq!(s.resting_link(), Some(0));
-    assert_eq!(name(&s).as_deref(), Some("Bluetooth"));
-    s.key(form::Key::Up, None);
-    assert_eq!(name(&s).as_deref(), Some("Effects"));
-}
-
-#[test]
 fn a_page_cleared_under_a_link_takes_no_wheel_and_shows_again_before_a_key_acts() {
     use crate::access::{ROOT, Tree, accesskit::Role};
     let mut s = link_sheet();

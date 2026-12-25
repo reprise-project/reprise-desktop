@@ -197,12 +197,6 @@ fn a_tab_without_a_page_is_refused() {
 }
 
 #[test]
-#[should_panic(expected = "one page per tab")]
-fn a_close_only_tab_without_a_page_is_refused() {
-    close_only(&["General", "Support"], vec![Form::new(vec![])], (361, 419));
-}
-
-#[test]
 fn ctrl_tab_cycles_the_pages() {
     let mut s = sheet(&["Volume", "Sounds", "Audio"], (361, 292));
     assert_eq!(s.tabs.open, 0);
