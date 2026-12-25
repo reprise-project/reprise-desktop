@@ -160,24 +160,13 @@ fn label(secret: Secret) -> String {
     }
 }
 
+#[derive(Debug)]
 pub enum Outcome {
     None,
     Redraw,
     /// The keys in field order, and whether Remember is checked.
     Connect(Vec<Zeroizing<String>>, bool),
     Cancel,
-}
-
-// `Zeroizing` forwards `Debug` to its contents; this prints everything but the key.
-impl std::fmt::Debug for Outcome {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Outcome::None => "None",
-            Outcome::Redraw => "Redraw",
-            Outcome::Connect(..) => "Connect(<redacted>)",
-            Outcome::Cancel => "Cancel",
-        })
-    }
 }
 
 /// `keys` is how many of the asked keys, in order, the value answers.

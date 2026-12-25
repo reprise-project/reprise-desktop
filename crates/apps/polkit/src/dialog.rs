@@ -72,6 +72,7 @@ pub fn client_size(lines: usize) -> (i32, i32) {
     (CLIENT.0, CLIENT.1 + extra_rows(lines) * LINE_H)
 }
 
+#[derive(Debug)]
 pub enum Outcome {
     None,
     Redraw,
@@ -84,25 +85,6 @@ pub enum Outcome {
     /// Another user was picked: the conversation starts over for them.
     UserChanged(String),
     Cancel,
-}
-
-// `Zeroizing` forwards `Debug` to its contents, so a derived `Debug`
-// here would print the password; this prints everything but it.
-impl std::fmt::Debug for Outcome {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Outcome::None => write!(f, "None"),
-            Outcome::Redraw => write!(f, "Redraw"),
-            Outcome::Submit { user, tag, .. } => f
-                .debug_struct("Submit")
-                .field("user", user)
-                .field("tag", tag)
-                .field("password", &"<redacted>")
-                .finish(),
-            Outcome::UserChanged(user) => f.debug_tuple("UserChanged").field(user).finish(),
-            Outcome::Cancel => write!(f, "Cancel"),
-        }
-    }
 }
 
 /// A user polkit offered: the box shows `shown`, and the password goes to `login`.

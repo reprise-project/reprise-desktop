@@ -675,7 +675,7 @@ pub fn sort_aps(aps: &mut [AccessPoint]) {
 
 /// Any typed secret: a Wi-Fi passphrase, a login password or a WireGuard key. Zeroized on drop;
 /// `Debug` redacts it, so a logged `Cmd` doesn't carry it.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Psk(Zeroizing<String>);
 
 impl Psk {
@@ -688,12 +688,6 @@ impl Psk {
 impl From<String> for Psk {
     fn from(key: String) -> Psk {
         Psk(Zeroizing::new(key))
-    }
-}
-
-impl std::fmt::Debug for Psk {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Psk(<redacted>)")
     }
 }
 

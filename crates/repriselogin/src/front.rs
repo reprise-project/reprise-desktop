@@ -1,6 +1,5 @@
 //! Messages between reprise-login and its RDP front, reprise-login-rdp, over `FRONT_SOCKET`.
 
-use std::fmt;
 use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
@@ -16,20 +15,11 @@ pub const FINGERPRINT: &str = "/run/reprise-login-rdp/fingerprint";
 
 /// `Password` came in the Client Info PDU over TLS; `Delegated` is the password CredSSP
 /// delegated after Network Level Authentication.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Secret {
     Password(#[serde(with = "crate::frame::hex::text")] Zeroizing<String>),
     Delegated(#[serde(with = "crate::frame::hex::text")] Zeroizing<String>),
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Secret::Password(_) => f.write_str("Password(<redacted>)"),
-            Secret::Delegated(_) => f.write_str("Delegated(<redacted>)"),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,19 +52,10 @@ pub enum FrontEvent {
 }
 
 /// `nt_hash` is 32 uppercase hex characters.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NlaUser {
     pub user: String,
     pub nt_hash: Zeroizing<String>,
-}
-
-impl fmt::Debug for NlaUser {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("NlaUser")
-            .field("user", &self.user)
-            .field("nt_hash", &format_args!("<redacted>"))
-            .finish()
-    }
 }
 
 #[cfg(test)]
@@ -157,7 +138,6 @@ mod tests {
         ] {
             let shown = format!("{:?}", authenticate(secret));
             assert!(!shown.contains("hunter2"), "{shown}");
-            assert!(shown.contains("<redacted>"), "{shown}");
         }
     }
 

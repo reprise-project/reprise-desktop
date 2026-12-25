@@ -58,6 +58,7 @@ pub struct Ask {
     pub remember: Row,
 }
 
+#[derive(Debug)]
 pub enum Answer {
     /// One typed value per asked key, in its order, and the Remember row as the box closed.
     Secrets { values: Vec<Zeroizing<String>>, remember: bool },
@@ -69,20 +70,6 @@ pub enum Answer {
     AgentCanceled,
     /// NetworkManager asks the next agent.
     NoSecrets(Refusal),
-}
-
-impl fmt::Debug for Answer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Answer::Secrets { remember, .. } => {
-                return write!(f, "Secrets(<redacted>, remember {remember})");
-            }
-            Answer::UserCanceled => "UserCanceled",
-            Answer::Locked => "Locked",
-            Answer::AgentCanceled => "AgentCanceled",
-            Answer::NoSecrets(r) => return write!(f, "NoSecrets({r:?})"),
-        })
-    }
 }
 
 impl PartialEq for Answer {

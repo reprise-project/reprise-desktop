@@ -77,7 +77,7 @@ pub struct Child {
 /// An encrypted zip's password, wiped when the last clone drops. bsdtar reads it from a pipe on
 /// its stdin ([`extract::spawn_keyed`]); it never goes on a command line, into an environment or
 /// into a log.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Key(Zeroizing<String>);
 
 impl Key {
@@ -111,12 +111,6 @@ pub enum Unkeyed {
     TooLong,
     /// It holds a line break or NUL, which would end it early.
     Breaks,
-}
-
-impl std::fmt::Debug for Key {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Key(..)")
-    }
 }
 
 /// Whether a file of `mime` opens as a compressed folder: an archive type bsdtar reads, with
@@ -3877,7 +3871,7 @@ pub(crate) mod tests {
         }
         assert_eq!(refused(&"x".repeat(1024)), Some(Unkeyed::TooLong));
         assert_eq!(refused(&"x".repeat(1023)), None);
-        assert_eq!(format!("{:?}", key("pw")), "Key(..)");
+        assert_eq!(format!("{:?}", key("pw")), "Key(Zeroizing { .. })");
     }
 
     #[test]

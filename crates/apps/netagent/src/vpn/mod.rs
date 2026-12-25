@@ -29,7 +29,7 @@ const TITLE_MAX: usize = 100;
 const LABEL_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 1000;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub key: String,
     pub label: String,
@@ -37,12 +37,6 @@ pub struct Row {
     pub value: Zeroizing<String>,
     /// Typed as a password, masked.
     pub secret: bool,
-}
-
-impl fmt::Debug for Row {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Row({:?}, {:?}, secret {})", self.key, self.label, self.secret)
-    }
 }
 
 /// `title` and `description` may be empty.
@@ -213,14 +207,8 @@ pub fn never_saved(data: &HashMap<String, Zeroizing<String>>) -> bool {
 }
 
 /// `vpn.secrets`, an `a{ss}`.
-#[derive(Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Secrets(pub Vec<(String, Zeroizing<String>)>);
-
-impl fmt::Debug for Secrets {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_set().entries(self.0.iter().map(|(k, _)| k)).finish()
-    }
-}
 
 impl Secrets {
     pub fn set(&mut self, key: &str, value: Zeroizing<String>) {

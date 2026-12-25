@@ -59,22 +59,12 @@ pub fn intro_lines(
     lines.into_iter().map(String::from).collect()
 }
 
+#[derive(Debug)]
 pub enum Outcome {
     None,
     Redraw,
     Connect(Vec<Zeroizing<String>>),
     Cancel,
-}
-
-impl std::fmt::Debug for Outcome {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Outcome::None => f.write_str("None"),
-            Outcome::Redraw => f.write_str("Redraw"),
-            Outcome::Connect(v) => write!(f, "Connect(<{} redacted>)", v.len()),
-            Outcome::Cancel => f.write_str("Cancel"),
-        }
-    }
 }
 
 pub struct VpnBox {

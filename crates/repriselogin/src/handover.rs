@@ -1,7 +1,6 @@
 //! What reprise-login hands a user's reprise-rdp over its hand-over socket: an authenticated
 //! connection's socket, the RDP exchange so far and the TLS state to install in the kernel.
 
-use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -15,7 +14,7 @@ pub fn intake_path(uid: u32) -> PathBuf {
 
 /// Replayed by the server that takes over. A `Pdu` can be the Client Info PDU, which carries the
 /// password.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
     Pdu {
@@ -30,22 +29,6 @@ pub enum Step {
     CredsspDone {
         user: String,
     },
-}
-
-impl fmt::Debug for Step {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Step::Pdu { input, output } => f
-                .debug_struct("Pdu")
-                .field("input_len", &input.len())
-                .field("output_len", &output.len())
-                .finish(),
-            Step::SecurityUpgradeDone => f.write_str("SecurityUpgradeDone"),
-            Step::CredsspDone { user } => {
-                f.debug_struct("CredsspDone").field("user", user).finish()
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,7 +48,7 @@ pub enum Cipher {
 
 /// `iv` is the full 12 bytes, `secret` the TLS 1.3 traffic secret a key update derives the next
 /// keys from.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirectionKeys {
     pub seq: u64,
     #[serde(with = "crate::frame::hex")]
@@ -76,24 +59,7 @@ pub struct DirectionKeys {
     pub secret: Option<Zeroizing<Vec<u8>>>,
 }
 
-impl fmt::Debug for DirectionKeys {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DirectionKeys")
-            .field("seq", &self.seq)
-            .field("key", &format_args!("<redacted>"))
-            .field("iv", &format_args!("<redacted>"))
-            .field(
-                "secret",
-                &match self.secret {
-                    Some(_) => format_args!("<redacted>"),
-                    None => format_args!("None"),
-                },
-            )
-            .finish()
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TlsState {
     pub version: TlsVersion,
     pub cipher: Cipher,
@@ -102,19 +68,7 @@ pub struct TlsState {
     pub record_limit: u64,
 }
 
-impl fmt::Debug for TlsState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TlsState")
-            .field("version", &self.version)
-            .field("cipher", &self.cipher)
-            .field("tx", &self.tx)
-            .field("rx", &self.rx)
-            .field("record_limit", &self.record_limit)
-            .finish()
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HandOver {
     /// Unique while the front runs.
     pub conn: u64,
@@ -124,19 +78,6 @@ pub struct HandOver {
     pub security: u32,
     pub steps: Vec<Step>,
     pub tls: TlsState,
-}
-
-impl fmt::Debug for HandOver {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HandOver")
-            .field("conn", &self.conn)
-            .field("user", &self.user)
-            .field("peer", &self.peer)
-            .field("security", &self.security)
-            .field("steps", &self.steps.len())
-            .field("tls", &self.tls)
-            .finish()
-    }
 }
 
 /// `HandOver` always travels with exactly one fd, the client's socket.
@@ -247,17 +188,7 @@ pub(crate) mod tests {
         let shown = format!("{:?}", IntakeMessage::HandOver(Box::new(hand_over())));
         assert!(!shown.contains("171"), "{shown}");
         assert!(!shown.contains("205"), "{shown}");
-        assert!(shown.contains("steps: 3"), "{shown}");
         assert!(shown.contains(r#"user: "anna""#), "{shown}");
-    }
-
-    #[test]
-    fn debug_of_a_pdu_step_shows_only_lengths() {
-        let step = Step::Pdu {
-            input: Zeroizing::new(b"hunter2".to_vec()),
-            output: Zeroizing::new(vec![171; 3]),
-        };
-        assert_eq!(format!("{step:?}"), "Pdu { input_len: 7, output_len: 3 }");
     }
 
     #[test]

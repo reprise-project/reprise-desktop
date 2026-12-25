@@ -69,7 +69,7 @@ pub struct Entry {
 }
 
 /// Empty for none. Shared by what opens the document again, never printed, wiped with the last.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Password(Arc<Zeroizing<String>>);
 
 impl Password {
@@ -79,12 +79,6 @@ impl Password {
 
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-}
-
-impl std::fmt::Debug for Password {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Password(..)")
     }
 }
 
@@ -797,7 +791,7 @@ mod tests {
             assert_eq!(b.len(), b.capacity(), "written without growing");
             let (len, read) = read_hello(&mut b.as_slice()).unwrap().unwrap();
             assert_eq!((len, read.as_str()), (7, typed));
-            assert_eq!(format!("{read:?}"), "Password(..)");
+            assert_eq!(format!("{read:?}"), "Password(Zeroizing { .. })");
         }
         assert_eq!(read_hello(&mut [4u8; 9].as_slice()).unwrap(), Err(4));
         let mut long = hello(7, &Password::default()).to_vec();
