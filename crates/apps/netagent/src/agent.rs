@@ -2208,7 +2208,7 @@ fn start_time(stat: &str) -> Option<u64> {
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
 
-/// A part that is unknown ([`statefile`]) is None.
+/// A part that can't be read is None.
 struct State {
     /// The uuids are those marked in it and in the unkeyed one ([`seen_shared::unkeyed`]).
     marks: Option<(StateFile, Vec<String>)>,
@@ -2217,18 +2217,12 @@ struct State {
 
 impl State {
     const UNKNOWN: State = State { marks: None, notes: None };
-
-    fn files(&self) -> Vec<StateFile> {
-        let marks = self.marks.iter().map(|(f, _)| f.clone());
-        marks.chain(self.notes.iter().map(|(f, _)| f.clone())).collect()
-    }
 }
 
 /// The PIN notes to try at start ([`resume_at_start`]), and their file.
 type Resumable = (StateFile, Vec<unproven::Pending>);
 
-/// Without `state_home` or `machine`, or when the folder, a file or its lock is unknown
-/// ([`statefile`]), that part is unknown.
+/// Without `state_home` or `machine` both parts are unknown.
 fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -> State {
     let (Some(home), Some(machine)) = (state_home, machine) else {
         log::warn!(
@@ -2236,23 +2230,21 @@ fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -
         );
         return State::UNKNOWN;
     };
-    let dir = statefile::dir(&home);
-    let folder = match statefile::Folder::open(&dir).known() {
-        Ok(folder) => folder,
+    let dir = match statefile::dir(&home) {
+        Ok(dir) => dir,
         Err(e) => {
             log::warn!(
-                "{}: the state folder is unknown ({e}); every profile counts as shared, no PIN \
-                 is noted",
-                dir.display()
+                "the state folder in {} can't be used ({e}); every profile counts as shared, no \
+                 PIN is noted",
+                home.display()
             );
             return State::UNKNOWN;
         }
     };
-    let marks = seen_shared::file(&folder, &machine);
+    let marks = seen_shared::file(&dir, &machine);
     let marked = (|| {
-        marks.check_lock()?;
         let mut marked = seen_shared::load(&marks)?;
-        for uuid in seen_shared::load(&seen_shared::unkeyed(&folder))? {
+        for uuid in seen_shared::load(&seen_shared::unkeyed(&dir))? {
             if !marked.contains(&uuid) {
                 marked.push(uuid);
             }
@@ -2265,9 +2257,8 @@ fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -
         })
         .ok()
         .map(|marked| (marks, marked));
-    let notes = unproven::file(&folder, &machine);
-    let noted = notes.check_lock().and_then(|()| unproven::load(&notes));
-    let notes = noted
+    let notes = unproven::file(&dir, &machine);
+    let notes = unproven::load(&notes)
         .inspect_err(|e| log::warn!("{notes}: the PIN notes are unknown ({e}); no PIN is noted"))
         .ok()
         .map(|noted| (notes, noted));
@@ -2310,8 +2301,7 @@ impl Kept {
         Some((file, noted))
     }
 
-    /// A read that runs past `wait` is returned, to take in when it lands. Its thread then sweeps
-    /// the files' stray temp files ([`StateFile::sweep`]).
+    /// A read that runs past `wait` is returned, to take in when it lands.
     fn read(
         &self,
         read: impl FnOnce() -> State + Send + 'static,
@@ -2319,14 +2309,7 @@ impl Kept {
     ) -> Result<Option<Resumable>, async_channel::Receiver<State>> {
         let (tx, rx) = async_channel::bounded(1);
         blocking::unblock(move || {
-            let state = read();
-            let files = state.files();
-            let _ = tx.try_send(state);
-            for file in files {
-                if let Err(e) = file.sweep() {
-                    log::info!("{file}: its stray temp files stay ({e})");
-                }
-            }
+            let _ = tx.try_send(read());
         })
         .detach();
         match reprisebus::wait(reprisebus::or_late(wait, rx.recv())) {

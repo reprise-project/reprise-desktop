@@ -2,12 +2,15 @@
 //! file till its exec, which `scope::hold` can put off for seconds, so a close alone keeps the lock
 //! that long.
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
-pub(crate) struct Locked(File);
+pub struct Locked(File);
 
 impl Locked {
     /// `file`, which this process holds a `flock` on.
@@ -50,6 +53,42 @@ impl Drop for Locked {
     }
 }
 
+/// Takes an exclusive `flock` on `path` (made 0600 when missing), waiting up to `patience`; then
+/// `WouldBlock`.
+pub fn hold(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
+    hold_with(path, patience, File::try_lock)
+}
+
+/// [`hold`] with a shared `flock`.
+pub(crate) fn hold_shared(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
+    hold_with(path, patience, File::try_lock_shared)
+}
+
+fn hold_with(
+    path: &Path,
+    patience: Option<Duration>,
+    try_lock: fn(&File) -> Result<(), std::fs::TryLockError>,
+) -> io::Result<Locked> {
+    let f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    let deadline = Instant::now() + patience.unwrap_or_default();
+    loop {
+        match try_lock(&f) {
+            Ok(()) => return Ok(Locked::new(f)),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(1))
+            }
+            Err(std::fs::TryLockError::WouldBlock) => return Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+}
+
 /// NFS answers an exclusive lock on a file not open for writing with EBADF.
 pub(crate) fn refuses_locks(e: &io::Error) -> bool {
     /// The kernel's own ENOTSUPP, which a share of another share lets through.
@@ -78,7 +117,7 @@ fn flock_now(file: &File, how: libc::c_int) -> io::Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::Mutex;
 
     /// None as the error refuses only what NFS does.

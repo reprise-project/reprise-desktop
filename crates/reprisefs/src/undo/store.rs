@@ -28,7 +28,7 @@ use super::{
 };
 use crate::bincap::Room;
 use crate::bindir::BinDir;
-use crate::flock::Locked;
+use crate::flock::{Locked, hold, hold_shared};
 use crate::rights::Stand;
 use crate::trash::{Bins, Trashed};
 use crate::zipwrite::{Entries, ZipUndo};
@@ -875,42 +875,6 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
     let mut name = file.as_os_str().to_owned();
     name.push(suffix);
     name.into()
-}
-
-/// Takes an exclusive `flock` on `path` (made 0600 when missing), waiting up to `patience`; then
-/// `WouldBlock`.
-fn hold(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
-    hold_with(path, patience, File::try_lock)
-}
-
-/// [`hold`] with a shared `flock`.
-fn hold_shared(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
-    hold_with(path, patience, File::try_lock_shared)
-}
-
-fn hold_with(
-    path: &Path,
-    patience: Option<Duration>,
-    try_lock: fn(&File) -> Result<(), std::fs::TryLockError>,
-) -> io::Result<Locked> {
-    let f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)?;
-    let deadline = Instant::now() + patience.unwrap_or_default();
-    loop {
-        match try_lock(&f) {
-            Ok(()) => return Ok(Locked::new(f)),
-            Err(std::fs::TryLockError::Error(e)) => return Err(e),
-            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(1))
-            }
-            Err(std::fs::TryLockError::WouldBlock) => return Err(io::ErrorKind::WouldBlock.into()),
-        }
-    }
 }
 
 /// Shares `.clearing`, and holds `.run` unless an undo or another clear has it.

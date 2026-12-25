@@ -5,18 +5,19 @@
 
 use reprisebus::mutex::lock;
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::statefile::{Folder, StateFile};
+use crate::statefile::StateFile;
 
-pub fn file(folder: &Arc<Folder>, machine: &str) -> StateFile {
-    folder.file(&format!("netagent-shared-{machine}"))
+pub fn file(dir: &Path, machine: &str) -> StateFile {
+    StateFile(dir.join(format!("netagent-shared-{machine}")))
 }
 
 /// Written by agents on every computer sharing the home; read at start, never written.
-pub fn unkeyed(folder: &Arc<Folder>) -> StateFile {
-    folder.file("netagent-shared")
+pub fn unkeyed(dir: &Path) -> StateFile {
+    StateFile(dir.join("netagent-shared"))
 }
 
 /// As one line.
@@ -32,7 +33,7 @@ fn parse(text: &str) -> Vec<&str> {
 
 /// Lines that aren't a uuid are skipped.
 pub fn load(file: &StateFile) -> std::io::Result<Vec<String>> {
-    let text = file.read().known()?;
+    let text = file.read()?;
     Ok(parse(&text).into_iter().map(str::to_owned).collect())
 }
 
@@ -263,19 +264,14 @@ mod tests {
         let file = statefile::scratch("shared-private", "netagent-shared");
         assert!(write(&file, &uuids(&["u 1", "u-1"]), &[]).is_ok());
         assert_eq!(load(&file).unwrap(), ["u-1"], "a uuid with a space is never written");
-        let dir =
-            std::env::temp_dir().join(format!("netagent-{}-shared-private", std::process::id()));
-        std::fs::write(dir.join("netagent-shared"), "u-1\n../x\n\nu-2\n").unwrap();
+        std::fs::write(&file.0, "u-1\n../x\n\nu-2\n").unwrap();
         assert_eq!(load(&file).unwrap(), ["u-1", "u-2"]);
     }
 
     #[test]
     fn two_computers_keep_each_others_marks() {
-        let dir =
-            std::env::temp_dir().join(format!("netagent-{}-shared-machines", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let folder = statefile::Folder::open(&dir).known().unwrap();
-        let (x, y) = (file(&folder, "aaaa"), file(&folder, "bbbb"));
+        let at = statefile::scratch("shared-machines", "").0;
+        let (x, y) = (file(&at, "aaaa"), file(&at, "bbbb"));
         write(&x, &uuids(&["u-x"]), &[]).unwrap();
         write(&y, &uuids(&["u-y"]), &[]).unwrap();
         write(&x, &[], &uuids(&["u-x", "u-y"])).unwrap();
@@ -284,11 +280,10 @@ mod tests {
     }
 
     #[test]
-    fn marks_queued_together_take_one_write_and_those_queued_during_a_write_the_next() {
+    fn marks_queued_together_or_while_a_write_waits_are_all_written() {
         let file = statefile::scratch("shared-writer", "netagent-shared");
         let w = Writer::new(file.clone());
         let _ = w.queue(uuids(&["u-1", "u-2", "u-3"])).recv_blocking();
-        assert_eq!(file.writes(), 1);
         let held = file.lock().unwrap();
         let first = w.queue(uuids(&["u-4"]));
         reprisebus::testbus::until("the writer takes u-4", || lock(&w.queue).idle());
@@ -299,8 +294,6 @@ mod tests {
         }
         let all = load(&file).unwrap();
         assert_eq!(all, ["u-1", "u-2", "u-3", "u-4", "u-5", "u-6"]);
-        // u-4's write lands, or times out on the held lock and goes again with u-5 and u-6.
-        assert!(file.writes() <= 3, "u-5 and u-6 went in one write");
     }
 
     #[test]

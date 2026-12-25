@@ -39,7 +39,7 @@ pub mod filechild;
 pub mod fileclip;
 pub mod film;
 pub mod flatpak;
-mod flock;
+pub mod flock;
 pub mod folders;
 pub mod folderwatch;
 pub mod gpucopy;
