@@ -418,20 +418,16 @@ fn axis(
     order.sort_by_key(|&i| along(&layout[i]).0);
     let mut at: Vec<Option<i32>> = vec![None; layout.len()];
     for &i in &order {
-        let (start, _, across, across_len) = wide(along(&layout[i]));
+        let (start, _, across, across_len) = along(&layout[i]);
         let meets = (0..layout.len()).find_map(|j| {
             let placed = at[j]?;
-            let (s, len, a, a_len) = wide(along(&layout[j]));
+            let (s, len, a, a_len) = along(&layout[j]);
             (s + len == start && a < across + across_len && across < a + a_len)
-                .then_some(placed.saturating_add(logical[j]))
+                .then_some(placed + logical[j])
         });
         at[i] = Some(meets.unwrap_or_else(|| (start as f64 / scales[i]).round() as i32));
     }
     at.into_iter().map(|a| a.unwrap_or(0)).collect()
-}
-
-fn wide((a, b, c, d): (i32, i32, i32, i32)) -> (i64, i64, i64, i64) {
-    (a.into(), b.into(), c.into(), d.into())
 }
 
 pub mod homes;

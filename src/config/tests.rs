@@ -381,7 +381,7 @@ fn load_drops_only_the_keys_that_fail() {
 fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
     let notice = |text: &str| {
         let (c, dropped, _) = Config::parse_over(text, &toml::Table::new()).unwrap();
-        read_notice(&c, &dropped).map(|n| n.body)
+        read_notice(std::path::Path::new("config.toml"), &c, &dropped).map(|n| n.body)
     };
     assert_eq!(
         notice("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n").as_deref(),
