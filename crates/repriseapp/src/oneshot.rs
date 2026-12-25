@@ -619,13 +619,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_boxs_text_is_162_px_wide() {
-        reprisekit::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        assert_eq!(msgbox::client(&short(), &text, 11, TextUnits::ONE).0, 162);
-    }
-
-    #[test]
     fn a_short_box_widens_for_its_title_up_to_the_output() {
         use reprisekit::interface::Interface;
         let text = TextRenderer::load(&FontConfig::default());

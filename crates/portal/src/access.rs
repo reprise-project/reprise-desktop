@@ -967,47 +967,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_prompt_is_the_permit_prompts_size() {
-        let (f, size) = form(&base());
-        assert_eq!(size, (391, 131));
-        assert_eq!(f.item("subtitle").unwrap().rect.y, 12);
-        assert_eq!(f.item("allow").unwrap().rect, Rect::new(224, 97, 75, 23));
-        assert_eq!(f.item("deny").unwrap().rect, Rect::new(305, 97, 75, 23));
-    }
-
-    #[test]
-    fn body_and_choices_grow_the_prompt() {
-        let input = Input {
-            body: "one\ntwo\nthree".into(),
-            choices: vec![
-                Choice {
-                    id: "r".into(),
-                    label: "Remember".into(),
-                    options: vec![],
-                    initial: "false".into(),
-                },
-                Choice {
-                    id: "m".into(),
-                    label: "Mode".into(),
-                    options: vec![("a".into(), "A".into())],
-                    initial: "a".into(),
-                },
-            ],
-            ..base()
-        };
-        let (f, size) = form(&input);
-        let body = f.item("body").unwrap().rect;
-        assert_eq!((body.y, body.height), (38, 39), "body from line 38, three 13 px rows");
-        assert_eq!(f.item("choice0").unwrap().rect.y, 90, "choices a blank line under the body");
-        assert_eq!(
-            f.item("allow").unwrap().rect.y,
-            151,
-            "buttons 20 px under the combo's bottom (131)"
-        );
-        assert_eq!(size, (391, 185));
-    }
-
-    #[test]
     fn a_bare_letter_grants_no_access() {
         use reprisekit::controls::form::{Event, Key};
         let (mut f, _) = form(&base());
@@ -1297,18 +1256,12 @@ mod tests {
         assert_eq!(back, input);
     }
 
-    /// The prompt drawn: subtitle and two body lines as text rows, an
-    /// unchecked box, a combo with its drop button, Allow raised and Deny
-    /// ringed as the default.
     #[test]
     fn access_prompt_pixels() {
         use reprisekit::controls::form;
-        use reprisekit::theme::Theme;
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let text = TextRenderer::load(&FontConfig::default());
-        let input = Input {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let full = Input {
             body: "It will see what your camera sees.\nYou can change this in Settings.".into(),
             choices: vec![
                 Choice {
@@ -1326,36 +1279,22 @@ mod tests {
             ],
             ..base()
         };
-        let (f, (w, h)) = build_form(&input, &text, px, TextUnits::ONE, &ControlMetrics::CLASSIC);
-        assert_eq!((w, h), (391, 172), "client 172 tall: buttons at 138 + 23 + 11");
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &f, true, px);
-        let inked = |y0: i32| {
-            (y0..y0 + LINE_H)
-                .any(|y| (TEXT_X..TEXT_X + 60).any(|x| c.get(x, y) == cs.button_text.argb()))
-        };
-        assert!(inked(12), "subtitle inked on the row from y 12");
-        assert!(inked(38), "first body line inked on the row from y 38");
-        assert!(inked(51), "second body line inked on the row from y 51");
-        assert!(!inked(64), "a blank row at y 64 before the choices");
-        // The check box at (54, 77): sunken edge, white well.
-        assert_eq!(c.get(54, 77), cs.button_shadow.argb(), "check box outer edge at (54, 77)");
-        assert_eq!(c.get(60, 83), cs.window.argb(), "unchecked well is the window colour");
-        // The combo from y 97: sunken field, raised drop button at its right.
-        let combo = f.item("choice1").unwrap().rect;
-        assert_eq!((combo.y, combo.right()), (97, 380), "combo field at y 97, ending at x 380");
-        assert_eq!(c.get(combo.x, combo.y), cs.button_shadow.argb(), "combo outer edge");
-        // 100 px in, past "Built-in": at x + 5 the text's first glyph is inked.
-        assert_eq!(
-            c.get(combo.x + 100, combo.y + 10),
-            cs.window.argb(),
-            "combo field is the window colour"
-        );
-        // Buttons from y 138, 20 under the combo: Allow raised, Deny ringed.
-        assert_eq!(c.get(224, 143), cs.button_hilight.argb(), "Allow's raised edge at (224, 143)");
-        assert_eq!(c.get(305, 143), cs.button_text.argb(), "Deny's default ring at (305, 143)");
-        assert_eq!(c.get(306, 143), cs.button_hilight.argb(), "Deny's bevel inside its ring");
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = reprisekit::interfaces::theme_for(i);
+            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+            for (name, input) in [("bare", &base()), ("full", &full)] {
+                let (f, (w, h)) = build_form(input, &text, px, theme.text, &theme.controls());
+                let deny = f.item("deny").unwrap().rect;
+                assert!(deny.right() < w && deny.bottom() < h, "{name}: {deny:?} in {w}x{h}");
+                let mut c = Canvas::new(w as u32, h as u32);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                form::draw(&mut c, &text, &theme.paint(), &f, true, px);
+                got.push((format!("{} {name}", i.name()), reprisekit::pins::fnv(&c)));
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/access_prompt.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     #[test]

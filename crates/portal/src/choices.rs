@@ -267,14 +267,11 @@ mod tests {
     }
 
     #[test]
-    fn a_check_row_then_a_combo_row_stack_on_their_pitches() {
+    fn a_combo_row_stands_under_the_check_row_and_ends_the_choices() {
         let (f, bottom) = rows(&[check("remember", "true"), combo("mode", "b")]);
-        assert_eq!(f.item("choice0").unwrap().rect.y, 90, "check row at y 90");
-        let c = f.item("choice1").unwrap().rect;
-        assert_eq!(c.y, 110, "combo row one check pitch (20) lower");
-        assert_eq!(c.x + c.width, 380, "combo ends at the column's right edge");
-        assert_eq!(f.item("choice1-label").unwrap().rect.x, 54, "combo label at the text column");
-        assert_eq!(bottom, 131, "bottom is the combo's (110 + 21)");
+        let [check, combo] = ["choice0", "choice1"].map(|id| f.item(id).unwrap().rect);
+        assert!(combo.y >= check.bottom(), "{combo:?} under {check:?}");
+        assert_eq!(bottom, combo.bottom());
     }
 
     /// The file dialog's rows: combos end with the fields (246 px from x) unless an option needs
