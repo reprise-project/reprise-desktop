@@ -302,6 +302,8 @@ fn a_turn_off_that_turns_nothing_off_says_when_the_update_stays_set() {
         let mut h = harness(&Fake::new(stays, Ok(())));
         let install = Updates::Install;
         crate::sessionend::begin_updates(&mut h.state, Goal::TurnOff, "true".into(), install);
+        answered(&mut h);
+        crate::harness::clock::advance(Duration::from_secs(120));
         h.until("the box", |s| {
             (s.dialogs.views.last()).is_some_and(|v| v.dialog.text.contains("2 minutes"))
         });

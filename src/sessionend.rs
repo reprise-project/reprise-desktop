@@ -1284,7 +1284,7 @@ pub struct Powering {
     newest: Arc<AtomicU64>,
     /// The attempt waiting for its answer.
     under_way: Option<u64>,
-    /// The Turn Off or Restart that answered it is done, until [`DOWN_WITHIN`] shows whether the
+    /// The Turn Off or Restart that answered it is done, until [`ANSWER_WITHIN`] shows whether the
     /// computer went down, or that ran [`late`], until its box shows.
     done: Option<u64>,
     /// Custom Stand By and Hibernate commands still running past [`ANSWER_WITHIN`] ([`late`]).
@@ -1387,18 +1387,11 @@ thread_local! {
 /// stops waiting for a password after 25 s a call, and a Restart Into makes up to three.
 const ANSWER_WITHIN: Duration = Duration::from_secs(120);
 
-/// How long the session waits, its programs closed and the screen black, for a Turn Off or Restart
-/// that answered it is done.
-const DOWN_WITHIN: Duration = match cfg!(test) {
-    true => Duration::from_millis(100),
-    false => ANSWER_WITHIN,
-};
-
 /// Attempt `id` answered that `act` is done: bring the desktop back if the session still runs
-/// after [`DOWN_WITHIN`], as when a command ends well and turns nothing off.
+/// [`ANSWER_WITHIN`] later, as when a command ends well and turns nothing off.
 fn await_down(state: &mut State, id: u64, act: Act, updates: Updates) {
     state.powering.done = Some(id);
-    crate::timers::once(&state.handle, DOWN_WITHIN, move |state| {
+    crate::timers::once(&state.handle, ANSWER_WITHIN, move |state| {
         if state.powering.done == Some(id) {
             still_up(state, id, act, updates);
         }
@@ -3285,6 +3278,7 @@ mod tests {
         h.until("the answer", |s| s.powering.done.is_some());
         assert!(h.state.session_fade.darkens());
         assert!(!sleeps(&mut h), "on the black screen");
+        crate::harness::clock::advance(ANSWER_WITHIN);
         h.until("the desktop", |s| !s.session_fade.darkens());
         assert_eq!(dialogs(&h), 1);
         assert!(!crate::crash::is_ending() && !h.state.session.kept);
