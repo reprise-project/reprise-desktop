@@ -4,7 +4,6 @@
 use super::TrayEvent;
 use reprisebus::mutex::lock;
 use std::os::fd::RawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use zbus::message::Header;
@@ -77,29 +76,20 @@ impl Inhibits {
 #[derive(Clone)]
 pub struct Shared {
     inhibits: Arc<Mutex<Inhibits>>,
-    /// Whether the desktop is locked; locked until the compositor first reports it.
-    active: Arc<AtomicBool>,
+    /// Its lock is what `GetActive` answers.
+    view: super::view::Shared,
     events: Sender<TrayEvent>,
     eventfd: RawFd,
 }
 
 impl Shared {
-    pub fn new(events: Sender<TrayEvent>, eventfd: RawFd) -> Shared {
-        Shared {
-            inhibits: Arc::new(Mutex::new(Inhibits::default())),
-            active: Arc::new(AtomicBool::new(true)),
-            events,
-            eventfd,
-        }
+    pub fn new(events: Sender<TrayEvent>, eventfd: RawFd, view: super::view::Shared) -> Shared {
+        Shared { inhibits: Arc::new(Mutex::new(Inhibits::default())), view, events, eventfd }
     }
 
     pub fn holders(&self) -> Vec<String> {
         let held = lock(&self.inhibits);
         held.held.iter().map(|h| h.sender.clone()).collect()
-    }
-
-    pub fn set_active(&self, locked: bool) {
-        self.active.store(locked, Ordering::Release);
     }
 
     /// Tells the main loop when `f` took the set from empty to held or back. The event goes out
@@ -155,7 +145,7 @@ impl ScreenSaver {
     }
 
     fn get_active(&self) -> bool {
-        self.0.active.load(Ordering::Acquire)
+        lock(&self.0.view).locked
     }
 
     #[zbus(signal)]
@@ -169,6 +159,15 @@ impl ScreenSaver {
         match self.0.update(|h| h.remove(&sender, cookie)) {
             Some(app) => log::info!("screensaver: {app:?} ({sender}) released cookie {cookie}"),
             None => log::info!("screensaver: {sender} holds no cookie {cookie}"),
+        }
+    }
+}
+
+/// `ActiveChanged` on each path that is served.
+pub async fn tell_active(conn: &zbus::Connection, active: bool) {
+    for path in SCREENSAVER_PATHS {
+        if let Ok(iface) = conn.object_server().interface::<_, ScreenSaver>(path).await {
+            let _ = ScreenSaver::active_changed(iface.signal_emitter(), active).await;
         }
     }
 }
@@ -236,7 +235,7 @@ mod tests {
     #[test]
     fn the_main_loop_hears_only_when_the_set_fills_or_empties() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let s = Shared::new(tx, -1);
+        let s = Shared::new(tx, -1, crate::tray::view::unseen());
         let a = s.update(|h| h.add(":1.5", "deskflow")).unwrap();
         s.update(|h| h.add(":1.5", "deskflow")).unwrap();
         s.update(|h| h.remove(":1.5", a));

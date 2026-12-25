@@ -435,11 +435,8 @@ pub enum TrayCommand {
     Apps(std::sync::Arc<[reprisefs::apps::AppEntry]>),
     /// The px item icons are drawn at ([`icons::icon_sizes`]): every icon is decoded again at them.
     IconSizes(Vec<i32>),
-    /// The desktop locked or unlocked ([`State::desktop_locked`]): `GetActive` answers it and
-    /// `ActiveChanged` goes out.
-    Locked(bool),
     /// Who sees the desktop or whether that view is locked changed ([`State::view`]):
-    /// `reprise.View`'s properties follow it.
+    /// `reprise.View`'s properties and the ScreenSaver's `GetActive` follow it.
     View(reprisebus::view::View),
     /// The session this one gave way to ended: ask again for the names nobody holds now.
     RetakeNames,
@@ -507,8 +504,6 @@ pub struct Tray {
     icon_cache: HashMap<(String, i32, bool), Option<Arc<reprisekit::icon::TrayIcon>>>,
     /// The [`icons::icon_sizes`] the D-Bus thread decodes item icons at.
     icon_sizes: Vec<i32>,
-    /// The desktop's lock as last sent, `None` before the first.
-    locked: Option<bool>,
     /// The session's view as last sent, `None` before the first.
     view: Option<reprisebus::view::View>,
     restore: Option<restore::Pending>,
@@ -822,7 +817,6 @@ fn install(
         wheel: None,
         icon_cache: HashMap::new(),
         icon_sizes: drawn_sizes(state),
-        locked: None,
         view: None,
         restore: None,
     });
@@ -864,16 +858,12 @@ pub fn notification_closed(state: &mut State, id: u32, reason: u32) {
     send(state, TrayCommand::NotificationClosed { id, reason });
 }
 
-/// Sends [`TrayCommand::Locked`] when the desktop's lock changed, and [`TrayCommand::View`] when
-/// the session's view did.
-pub(crate) fn publish_lock(state: &mut State) {
-    let (locked, view) = (state.desktop_locked(), state.view());
+/// Sends [`TrayCommand::View`] when the session's view changed.
+pub(crate) fn publish_view(state: &mut State) {
+    let view = state.view();
     let Some(tray) = state.tray.as_mut() else {
         return;
     };
-    if tray.locked.replace(locked) != Some(locked) {
-        tray.send(TrayCommand::Locked(locked));
-    }
     if tray.view.replace(view) != Some(view) {
         tray.send(TrayCommand::View(view));
     }

@@ -1141,7 +1141,7 @@ impl State {
         crate::idle::inhibitors_settle(self);
         crate::sessionend::tick(self);
         crate::session::settle(self);
-        crate::tray::publish_lock(self);
+        crate::tray::publish_view(self);
         self.ime_field_sync();
         crate::promptnotice::sync(self);
         self.decode_wanted_icons();

@@ -20,7 +20,6 @@ pub mod bolt;
 pub mod bounded;
 pub mod charge;
 pub mod colord;
-pub mod desklock;
 pub mod eds;
 pub mod error;
 pub mod filemanager1;
@@ -67,6 +66,7 @@ use crate::mutex::lock;
 use futures_util::future::ready;
 use futures_util::stream::{BoxStream, SelectAll, Stream, StreamExt};
 pub use reprisexdg::mutex;
+use std::borrow::Cow;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use zbus::proxy::CacheProperties;
@@ -331,7 +331,7 @@ pub struct On {
     under: bool,
     iface: &'static str,
     member: &'static str,
-    arg0: &'static str,
+    arg0: Cow<'static, str>,
 }
 
 impl On {
@@ -341,7 +341,7 @@ impl On {
 
     /// `PropertiesChanged` of `iface`.
     pub fn changed(path: impl Into<String>, iface: &'static str) -> On {
-        On { arg0: iface, ..On::signal(path, PROPERTIES, "PropertiesChanged") }
+        On { arg0: iface.into(), ..On::signal(path, PROPERTIES, "PropertiesChanged") }
     }
 
     /// [`On::changed`] of the object at `path` and of all below it.
@@ -354,7 +354,7 @@ impl On {
         On { under: true, ..On::signal(path, iface, member) }
     }
 
-    fn rule(&self, sender: &'static str) -> zbus::Result<OwnedMatchRule> {
+    fn rule(&self, sender: &str) -> zbus::Result<OwnedMatchRule> {
         let mut rule = MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(sender);
         if self.under {
             rule = rule.path_namespace(self.path.as_str());
@@ -368,7 +368,7 @@ impl On {
             rule = rule.member(self.member);
         }
         if !self.arg0.is_empty() {
-            rule = rule.add_arg(self.arg0);
+            rule = rule.add_arg(self.arg0.as_ref());
         }
         rule.build().map(Into::into)
     }
@@ -380,11 +380,7 @@ impl On {
 ///
 /// Each rule's zbus queue blocks the connection's reader when full: poll the stream continuously,
 /// through [`while_reading`] while a call on the same connection runs.
-pub async fn signals(
-    conn: &Connection,
-    name: &'static str,
-    rules: &[On],
-) -> BoxStream<'static, Signal> {
+pub async fn signals(conn: &Connection, name: &str, rules: &[On]) -> BoxStream<'static, Signal> {
     owner_stream(conn, name, rules, false).await.0
 }
 
@@ -392,7 +388,7 @@ pub async fn signals(
 /// added, for a caller that cannot run without them.
 pub async fn required_signals(
     conn: &Connection,
-    name: &'static str,
+    name: &str,
     rules: &[On],
 ) -> zbus::Result<BoxStream<'static, Signal>> {
     match owner_stream(conn, name, rules, false).await {
@@ -405,7 +401,7 @@ pub async fn required_signals(
 /// sends a notification's signals to the program that sent it.
 pub async fn owner_signals(
     conn: &Connection,
-    name: &'static str,
+    name: &str,
     rules: &[On],
 ) -> BoxStream<'static, Signal> {
     owner_stream(conn, name, rules, true).await.0
@@ -519,7 +515,7 @@ fn settle(
 /// The stream [`signals`] describes, and the first error of a subscription left out.
 async fn owner_stream(
     conn: &Connection,
-    name: &'static str,
+    name: &str,
     rules: &[On],
     addressed: bool,
 ) -> (BoxStream<'static, Signal>, Option<zbus::Error>) {
@@ -528,10 +524,14 @@ async fn owner_stream(
     let follow =
         async |on: &On, sender| MessageStream::for_match_rule(on.rule(sender)?, conn, None).await;
     // Subscribed before the owner is read, so a change in between is seen.
-    let owners = On { arg0: name, ..On::signal(DBUS_PATH, DBUS, "NameOwnerChanged") };
+    let owners =
+        On { arg0: name.to_owned().into(), ..On::signal(DBUS_PATH, DBUS, "NameOwnerChanged") };
     match follow(&owners, DBUS).await {
-        Ok(s) => items
-            .push(s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, name)))).boxed()),
+        Ok(s) => {
+            let name = name.to_owned();
+            let owners = s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, &name))));
+            items.push(owners.boxed());
+        }
         Err(e) => {
             log::warn!("cannot follow the owner of {name}: {e}");
             failed = Some(e);
@@ -554,8 +554,9 @@ async fn owner_stream(
             }
         }
     }
+    let name = name.to_owned();
     let later = items
-        .scan(owner, move |owner, item| ready(Some(accept(owner, item, name, addressed))))
+        .scan(owner, move |owner, item| ready(Some(accept(owner, item, &name, addressed))))
         .filter_map(ready);
     let signals = futures_util::stream::iter(early).chain(later).boxed();
     (signals, failed)

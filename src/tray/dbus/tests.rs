@@ -683,6 +683,7 @@ fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
 }
 
 fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loop {
+    let view = view::unseen();
     Loop {
         conn,
         events: events.clone(),
@@ -696,8 +697,8 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         muted_for: MUTED_FOR,
         published: None,
         idle_watcher: None,
-        screensaver: screensaver::Shared::new(events, eventfd),
-        view: view::unseen(),
+        screensaver: screensaver::Shared::new(events, eventfd, view.clone()),
+        view,
         streams: SelectAll::new(),
         appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
         icons: Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[])))),
@@ -1436,7 +1437,8 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
             .build()
             .unwrap();
         let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None).await.unwrap();
-        lp.handle_command(TrayCommand::Locked(true)).await;
+        let unlocked = reprisebus::view::View { viewed: true, locked: false };
+        lp.handle_command(TrayCommand::View(unlocked)).await;
         let mut heard = Vec::new();
         for _ in SCREENSAVER_PATHS {
             let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
@@ -1448,9 +1450,9 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
         }
         heard.sort();
         let mut want: Vec<_> =
-            (SCREENSAVER_PATHS.iter()).map(|p| (Some(p.to_string()), true)).collect();
+            (SCREENSAVER_PATHS.iter()).map(|p| (Some(p.to_string()), false)).collect();
         want.sort();
-        assert_eq!(heard, want, "ActiveChanged(true) on each path");
+        assert_eq!(heard, want, "ActiveChanged(false) on each path");
         for path in SCREENSAVER_PATHS {
             let reply = other
                 .call_method(
@@ -1462,7 +1464,7 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
                 )
                 .await
                 .unwrap();
-            assert!(reply.body().deserialize::<bool>().unwrap(), "{path}");
+            assert!(!reply.body().deserialize::<bool>().unwrap(), "{path}");
         }
     });
 }
@@ -2528,6 +2530,7 @@ impl Relayed {
         let relay = Relay::to(&bus.1);
         let (events, heard) = std::sync::mpsc::channel();
         let (commands, rx) = async_channel::unbounded();
+        let view = view::unseen();
         let kept = Kept {
             events: events.clone(),
             eventfd: -1,
@@ -2542,8 +2545,8 @@ impl Relayed {
             ending: Arc::default(),
             identities: Arc::default(),
             apps: Arc::new(Mutex::new(Arc::from([]))),
-            screensaver: screensaver::Shared::new(events, -1),
-            view: view::unseen(),
+            screensaver: screensaver::Shared::new(events, -1, view.clone()),
+            view,
             view_name: None,
             next_id: Arc::new(AtomicU32::new(1)),
             defers: false,

@@ -1,6 +1,6 @@
 //! `reprise.View`, under the session's own name ([`reprisebus::view::name`]): who sees the desktop
-//! and whether that view is locked, for the network secret agent, and the agent's arm for the
-//! keyring's prompt.
+//! and whether that view is locked, for what must not act on a locked desktop, and the network
+//! agent's arm for the keyring's prompt.
 
 use super::{KeyringCall, TrayEvent};
 use reprisebus::mutex::lock;
@@ -106,8 +106,12 @@ pub async fn host(conn: &Connection, object: ViewObject, name: &str) -> Result<(
     Ok(())
 }
 
+/// The ScreenSaver's `GetActive` reads `shared` too, and is served where no session has the view.
 pub async fn set(conn: &Connection, shared: &Shared, view: View) {
     let was = std::mem::replace(&mut *lock(shared), view);
+    if was.locked != view.locked {
+        super::screensaver::tell_active(conn, view.locked).await;
+    }
     let iface = (conn.object_server()).interface::<_, ViewObject>(reprisebus::view::PATH).await;
     let Ok(iface) = iface else {
         return;

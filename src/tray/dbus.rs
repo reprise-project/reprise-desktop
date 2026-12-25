@@ -972,18 +972,6 @@ impl Loop {
                 }
                 lock(&self.senders).0.remove(&id);
             }
-            TrayCommand::Locked(locked) => {
-                self.screensaver.set_active(locked);
-                for path in SCREENSAVER_PATHS {
-                    let iface = (self.conn.object_server())
-                        .interface::<_, screensaver::ScreenSaver>(path)
-                        .await;
-                    if let Ok(iface) = iface {
-                        let emitter = iface.signal_emitter();
-                        let _ = screensaver::ScreenSaver::active_changed(emitter, locked).await;
-                    }
-                }
-            }
             TrayCommand::View(v) => view::set(&self.conn, &self.view, v).await,
             TrayCommand::Replied { id, text } => {
                 if let Some(to) = self.to_sender(id).await {
@@ -1560,6 +1548,7 @@ pub fn start(
             // The thread's own copy, so the loop side can close its own without waiting for a stalled
             // peer.
             let fd = eventfd.as_raw_fd();
+            let view = view::unseen();
             let kept = Kept {
                 events: events.clone(),
                 eventfd: fd,
@@ -1574,8 +1563,8 @@ pub fn start(
                 ending: Arc::default(),
                 identities: Arc::default(),
                 apps: Arc::new(Mutex::new(Arc::from([]))),
-                screensaver: screensaver::Shared::new(events, fd),
-                view: view::unseen(),
+                screensaver: screensaver::Shared::new(events, fd, view.clone()),
+                view,
                 view_name: names.view,
                 next_id: Arc::new(AtomicU32::new(1)),
                 defers: names.defers,

@@ -174,25 +174,6 @@ fn a_remote_password_that_must_be_changed_unlocks_with_a_notice_and_no_back_off(
     );
 }
 
-#[test]
-fn lock_mode_publishes_only_the_remote_sides_lock() {
-    let (mut h, _portal, _lock) = in_lock_mode();
-    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
-    let sent = |h: &mut Harness| -> Vec<bool> {
-        h.dispatch();
-        (std::iter::from_fn(|| heard.try_recv().ok()))
-            .filter_map(|c| match c {
-                crate::tray::TrayCommand::Locked(l) => Some(l),
-                _ => None,
-            })
-            .collect()
-    };
-    assert_eq!(sent(&mut h), [false], "unlocked while only the console is locked");
-    lockview::lock_remote(&mut h.state);
-    assert_eq!(sent(&mut h), [true]);
-    assert!(sent(&mut h).is_empty(), "once per change");
-}
-
 fn views_sent(
     h: &mut Harness,
     heard: &async_channel::Receiver<crate::tray::TrayCommand>,

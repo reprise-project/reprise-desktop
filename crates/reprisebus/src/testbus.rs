@@ -1,5 +1,6 @@
 //! Test support: a private bus daemon and connections to it.
 
+use crate::view::View;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -114,6 +115,55 @@ async fn pinged(
 ) -> bool {
     let ping = peer.call_method(to, path, Some("org.freedesktop.DBus.Peer"), "Ping", &());
     matches!(crate::or_late(Duration::from_millis(50), ping).await, Some(Ok(_)))
+}
+
+/// The compositor of a logind session on the bus, whose view a test changes.
+pub struct Compositor(pub zbus::Connection);
+
+struct Seen(View);
+
+#[zbus::interface(name = "reprise.View")]
+impl Seen {
+    #[zbus(property)]
+    fn viewed(&self) -> bool {
+        self.0.viewed
+    }
+
+    #[zbus(property)]
+    fn locked(&self) -> bool {
+        self.0.locked
+    }
+}
+
+impl Compositor {
+    pub async fn on(address: &str, session: &str, view: View) -> Compositor {
+        let compositor = Compositor(connect(address).await);
+        compositor.answer(view).await;
+        compositor.0.request_name(crate::view::name(session).unwrap()).await.unwrap();
+        compositor
+    }
+
+    /// Serves `view`, at first and after [`Self::hang_up`]; nothing is signalled.
+    pub async fn answer(&self, view: View) {
+        serve(&self.0, crate::view::PATH, Seen(view)).await;
+    }
+
+    pub async fn show(&self, to: View) {
+        let server = self.0.object_server();
+        let seen = server.interface::<_, Seen>(crate::view::PATH).await.unwrap();
+        let was = std::mem::replace(&mut seen.get_mut().await.0, to);
+        let (now, emitter) = (seen.get().await, seen.signal_emitter());
+        if was.viewed != to.viewed {
+            now.viewed_changed(emitter).await.unwrap();
+        }
+        if was.locked != to.locked {
+            now.locked_changed(emitter).await.unwrap();
+        }
+    }
+
+    pub async fn hang_up(&self) {
+        self.0.object_server().remove::<Seen, _>(crate::view::PATH).await.unwrap();
+    }
 }
 
 /// A `dbus-daemon`, its address, and the folder of its socket. Drop kills the daemon, which then
