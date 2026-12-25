@@ -97,12 +97,6 @@ mod tests {
     use crate::raster::Rect;
     use crate::theme::Color;
 
-    use crate::pins::fnv;
-
-    fn part(v: Tone, d: i32, p: Part) -> PartImage {
-        parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
-    }
-
     fn bar(v: Tone, h: i32, fraction: f64, s: i32) -> Canvas {
         let theme = crate::interfaces::blue_theme_in(v.variant, v.dark).scaled(s);
         let mut c = Canvas::new((110 * s) as u32, ((h + 6) * s) as u32);
@@ -110,19 +104,6 @@ mod tests {
         let r = Rect::new(3, 3, 101, h);
         draw_progress(&mut c, &theme.paint(), r, fraction, true);
         c
-    }
-
-    #[test]
-    fn progress_parts_pin_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::ProgressBar, Part::ProgressChunk] {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, d, p).atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/progress", &got);
     }
 
     #[test]

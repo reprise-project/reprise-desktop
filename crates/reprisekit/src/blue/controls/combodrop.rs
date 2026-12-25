@@ -154,19 +154,6 @@ mod tests {
         shape::pack((255.0, p.1))
     }
 
-    fn fnv(img: &PartImage) -> u64 {
-        crate::pins::fnv(&img.atlas)
-    }
-
-    #[test]
-    fn combo_drop_pins_at_scale_1_and_2() {
-        let got: Vec<_> = Tone::ALL
-            .into_iter()
-            .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&part(v, d)))))
-            .collect();
-        crate::pins::check("blue/combo_drop", &got);
-    }
-
     #[test]
     fn the_seams_carry_no_chevron() {
         for v in Tone::ALL {

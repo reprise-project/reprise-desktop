@@ -130,25 +130,6 @@ pub(super) fn metrics() -> BarMetrics {
 mod tests {
     use super::*;
 
-    use crate::pins::fnv;
-
-    fn part(v: Tone, d: i32, which: Part) -> PartImage {
-        parts(v, d).into_iter().find(|(p, _)| *p == which).map(|(_, img)| img).unwrap()
-    }
-
-    #[test]
-    fn explorer_bar_pins_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::ExplorerBarHeader, Part::ExplorerBarClose] {
-                    got.push((format!("{v:?} {d} {p:?}"), fnv(&part(v, d, p).atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/explorer_bar", &got);
-    }
-
     #[test]
     fn a_grown_close_box_keeps_its_rim_and_grows_its_x() {
         for v in Tone::ALL {

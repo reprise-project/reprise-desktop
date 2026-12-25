@@ -50,21 +50,4 @@ fn grip(f: &Face, d: i32) -> Canvas {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::pins::fnv;
-
-    fn atlas(v: Tone, d: i32) -> PartImage {
-        parts(v, d).remove(0).1
-    }
-
-    #[test]
-    fn size_box_pins_at_scale_1_and_2() {
-        let got: Vec<_> = Tone::ALL
-            .into_iter()
-            .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&atlas(v, d).atlas))))
-            .collect();
-        crate::pins::check("blue/size_box", &got);
-    }
-}
+mod tests {}

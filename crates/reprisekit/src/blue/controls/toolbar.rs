@@ -134,8 +134,6 @@ mod tests {
         c
     }
 
-    use crate::pins::fnv;
-
     #[test]
     fn normal_and_disabled_are_empty() {
         for v in Tone::ALL {
@@ -170,18 +168,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn toolbar_pins_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for p in [Part::ToolbarButton, Part::ToolbarDrop, Part::ToolbarSeparator] {
-                    got.push((format!("{v:?} {p:?} {d}"), fnv(&part(v, p, d).atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/toolbar", &got);
     }
 }

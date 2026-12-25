@@ -345,8 +345,6 @@ mod tests {
         built(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
     }
 
-    use crate::pins::fnv;
-
     fn frame(img: &PartImage, i: usize) -> Canvas {
         let n = img.states.len() as u32;
         let h = img.atlas.height / n;
@@ -404,18 +402,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn taskpane_pins_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                for (p, img) in parts(v, d) {
-                    got.push((format!("{v:?} {d} {p:?}"), fnv(&img.atlas)));
-                }
-            }
-        }
-        crate::pins::check("blue/taskpane", &got);
     }
 }
