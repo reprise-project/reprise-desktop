@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use super::*;
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::oneshot;
 use reprisekit::access::{self, accesskit::NodeId};
 use reprisekit::controls::finddlg::{self, FindFields, Query};
@@ -660,11 +660,7 @@ impl Viewer {
         let Some(form) = &mut self.find else {
             return Reply::none();
         };
-        let out = match &ev {
-            Event::CloseRequest => form::Event::Cancel,
-            ev => form_input(form, ev, ctx).unwrap_or(form::Event::None),
-        };
-        match out {
+        match dialog_input(form, &ev, ctx) {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.find = None;
                 self.seek = None;

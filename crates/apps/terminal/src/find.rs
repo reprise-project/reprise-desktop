@@ -6,7 +6,7 @@ use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::access::Tree;
@@ -212,11 +212,7 @@ impl Terminal {
         let Some((_, form)) = &mut self.find else {
             return Reply::none();
         };
-        let out = match &ev {
-            Event::CloseRequest => form::Event::Cancel,
-            ev => form_input(form, ev, ctx).unwrap_or(form::Event::None),
-        };
-        match out {
+        match dialog_input(form, &ev, ctx) {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(ctx),
             form::Event::Changed(finddlg::QUERY) => {
