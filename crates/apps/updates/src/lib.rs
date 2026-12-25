@@ -68,7 +68,6 @@ struct UpdatesApp {
     /// Flatpak operations a stopped install named, each with its row: the next Install brings along
     /// the ones still checked.
     brought: Vec<(model::Op, Update)>,
-    tray_state: Option<model::TrayLook>,
     /// What the restart watch last said, and `[updates] restart_notice`, reread on each config change.
     restart_due: Option<restart::Due>,
     notice_on: bool,
@@ -81,7 +80,6 @@ struct UpdatesApp {
     window: window::Window,
     icon_loaded: bool,
     hidden: bool,
-    tray_only: bool,
     /// The text size at the last event, which `initial_size` grows the window by.
     units: TextUnits,
     /// The client size last asked for the window.
@@ -91,7 +89,7 @@ struct UpdatesApp {
 }
 
 impl UpdatesApp {
-    fn new(tray_only: bool) -> UpdatesApp {
+    fn new(hidden: bool) -> UpdatesApp {
         UpdatesApp {
             tray: None,
             msgs: None,
@@ -106,7 +104,6 @@ impl UpdatesApp {
             install_failed: false,
             rights: model::Rights::ALL,
             brought: Vec::new(),
-            tray_state: None,
             restart_due: None,
             notice_on: repriseconf::current().restart_notice,
             config: None,
@@ -117,8 +114,7 @@ impl UpdatesApp {
             asked: window::CLIENT,
             grown: (0, 0),
             icon_loaded: false,
-            hidden: tray_only,
-            tray_only,
+            hidden,
         }
     }
 
@@ -136,14 +132,10 @@ impl UpdatesApp {
     }
 
     fn push_state(&mut self) {
-        let next = model::tray_look(&self.phase, &self.updates, self.window.skipped);
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
         if let Some(t) = &self.tray {
-            t.set_state(tray::shown(&next));
+            let look = model::tray_look(&self.phase, &self.updates, self.window.skipped);
+            t.set_state(tray::shown(&look));
         }
-        self.tray_state = Some(next);
     }
 
     /// A restart or log off an install asked for holds until it happens: later checks leave it up.
@@ -498,18 +490,13 @@ impl App for UpdatesApp {
         // The tray goes first: it takes the `reprise.updates` bus name, and a second instance
         // exits here once it has raised the first.
         let first = model::tray_look(&self.phase, &self.updates, self.window.skipped);
-        match tray::start(waker.clone(), &first).or_exit(self.tray_only) {
-            Ok(Some((t, msgs))) => {
-                self.tray = Some(t);
-                self.msgs = Some(msgs);
-                self.tray_state = Some(first);
-            }
-            Ok(None) => {}
+        match tray::start(waker.clone(), &first).or_exit(self.hidden) {
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         let w = waker.clone();
         self.config = repriseconf::watch(move || w.wake());
-        let (rx, jobs) = worker::start(waker, !self.tray_only);
+        let (rx, jobs) = worker::start(waker, !self.hidden);
         self.worker = Some(rx);
         self.jobs = Some(jobs);
         repriseapp::Start::Continue

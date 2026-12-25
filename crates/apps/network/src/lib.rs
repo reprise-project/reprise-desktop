@@ -265,7 +265,6 @@ struct NetApp {
     nm: Option<nm::NmHandle>,
     snapshot: nm::Snapshot,
     edges: tray::Edges,
-    tray_state: Option<(TrayArt, String, bool, tray::MenuShape)>,
     folder: folder::Folder,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
@@ -311,7 +310,6 @@ struct NetApp {
     /// As of the last draw; None outside the shell layout.
     shell_min_w: Option<i32>,
     hidden: bool,
-    tray_only: bool,
 }
 
 impl NetApp {
@@ -423,21 +421,16 @@ impl NetApp {
         tray::wifi_device(&self.snapshot).map(|d| d.path.clone())
     }
 
-    fn push_state(&mut self) {
-        let (icon, vpn) = tray::icon_for(&self.snapshot);
-        let next = (
-            TrayArt::Net { icon, vpn, limited: tray::limited(&self.snapshot) },
-            tray::tooltip(&self.snapshot),
-            self.snapshot.nm_running && !self.snapshot.devices.is_empty(),
-            tray::menu_shape(&self.snapshot),
-        );
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
+    fn push_state(&self) {
         if let Some(t) = &self.tray {
-            t.set_state(tray::shown(next.0, next.1.clone(), next.2, &next.3));
+            let (icon, vpn) = tray::icon_for(&self.snapshot);
+            t.set_state(tray::shown(
+                TrayArt::Net { icon, vpn, limited: tray::limited(&self.snapshot) },
+                tray::tooltip(&self.snapshot),
+                self.snapshot.nm_running && !self.snapshot.devices.is_empty(),
+                &tray::menu_shape(&self.snapshot),
+            ));
         }
-        self.tray_state = Some(next);
     }
 
     /// Every snapshot goes through here, so a burst drained in one wake still shows each edge.
@@ -1860,12 +1853,8 @@ impl App for NetApp {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         // The tray goes first: it takes the bus name, and a second instance exits here.
-        match tray::start(waker.clone()).or_exit(self.tray_only) {
-            Ok(Some((tray, msgs))) => {
-                self.tray = Some(tray);
-                self.msgs = Some(msgs);
-            }
-            Ok(None) => {}
+        match tray::start(waker.clone()).or_exit(self.hidden) {
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         self.waker = Some(waker.clone());
@@ -2263,9 +2252,8 @@ fn hotspot_clients(d: &nm::Device) -> Option<usize> {
 }
 
 pub fn main(args: Vec<std::ffi::OsString>) {
-    repriseapp::applet_main(&args, |tray_only| NetApp {
-        hidden: tray_only,
-        tray_only,
+    repriseapp::applet_main(&args, |hidden| NetApp {
+        hidden,
         forms: repriseapp::start_forms(),
         ..NetApp::default()
     });

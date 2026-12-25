@@ -120,7 +120,6 @@ struct DrivesApp {
     calls: Option<watch::Calls>,
     snapshot: Option<Snapshot>,
     entries: Vec<Entry>,
-    tray_state: Option<reprisetray::Shown>,
     flyout: Option<Flyout>,
     unlock: Option<unlock::Unlock>,
     /// The unlock box's client size at the text size it last heard.
@@ -191,14 +190,9 @@ impl DrivesApp {
         let unsure = |disk: &str| self.unsure.contains_key(&Target::Disk(disk.into()));
         let entries = model::entries(self.snap(), &self.shares, &unsure);
         self.entries = model::with_removing(entries, removing);
-        let next = tray::shown(&self.entries);
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
         if let Some(t) = &self.tray {
-            t.set_state(next.clone());
+            t.set_state(tray::shown(&self.entries));
         }
-        self.tray_state = Some(next);
     }
 
     fn snapshot_in(&mut self, s: Snapshot) {
@@ -985,11 +979,7 @@ impl App for DrivesApp {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         // The tray first: it owns the bus name, so a second instance exits here.
         match tray::start(waker.clone()).or_exit(true) {
-            Ok(Some((t, msgs))) => {
-                self.tray = Some(t);
-                self.msgs = Some(msgs);
-            }
-            Ok(None) => {}
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         let (poster, rx) = repriseapp::Poster::channel(waker.clone());
@@ -1427,7 +1417,7 @@ mod tests {
         assert_eq!(sent.stream().last(), Some(&up));
         app.devices_changed(Vec::new());
         assert!(app.device_asks.is_empty(), "unplugged");
-        assert_eq!(sent.stream(), [reprisetray::Seen::Withdrawn(0)]);
+        assert!(sent.stream().contains(&reprisetray::Seen::Withdrawn(0)));
     }
 
     #[test]

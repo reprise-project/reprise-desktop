@@ -64,7 +64,6 @@ struct Sound {
     msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
     snapshots: Option<pipewire::Watch>,
     snapshot: pipewire::Snapshot,
-    tray_state: Option<reprisetray::Shown>,
     /// Until a snapshot arrives the tray keeps its start state.
     snapped: bool,
     no_device: tray::NoDeviceHold,
@@ -72,7 +71,6 @@ struct Sound {
     hidden: bool,
     /// `--tray` was given: the tray item is the only way to the sheet, so a tray that will not
     /// start is fatal.
-    tray_only: bool,
     error: NoticeBox,
     /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
     /// event.
@@ -279,16 +277,9 @@ impl Sound {
                 return;
             }
         };
-        let next = tray::shown(level);
-        // `pw-dump -m` reports every property change; re-sending what did not change would have the
-        // tray redraw for nothing.
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
         if let Some(tray) = &self.tray {
-            tray.set_state(next.clone());
+            tray.set_state(tray::shown(level));
         }
-        self.tray_state = Some(next);
     }
 
     /// Without its icons, which [`Self::ensure`] adds: `draw` may come before the first event.
@@ -908,12 +899,8 @@ impl App for Sound {
         self.asked = sheet::CLIENT;
         // The tray goes first: it takes the `reprise.sound` bus name, and a second instance exits
         // here once it has raised the first. A `pw-dump` started before that would be left behind.
-        match tray::start(waker.clone()).or_exit(self.tray_only) {
-            Ok(Some((tray, msgs))) => {
-                self.tray = Some(tray);
-                self.msgs = Some(msgs);
-            }
-            Ok(None) => {}
+        match tray::start(waker.clone()).or_exit(self.hidden) {
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         let (w, metered) = (waker.clone(), self.metered.clone());
@@ -1088,11 +1075,7 @@ impl Sound {
 
 /// `args` leave out the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
-    repriseapp::applet_main(&args, |tray_only| Sound {
-        hidden: tray_only,
-        tray_only,
-        ..Sound::default()
-    });
+    repriseapp::applet_main(&args, |hidden| Sound { hidden, ..Sound::default() });
 }
 
 #[cfg(test)]
@@ -1413,21 +1396,22 @@ mod tests {
 
     #[test]
     fn a_moment_without_a_device_keeps_the_trays_state() {
-        let mut s = Sound { snapshot: snap(), ..Default::default() };
-        let tip = |s: &Sound| s.tray_state.as_ref().map(|t| t.tip.clone()).unwrap_or_default();
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut s = Sound { tray: Some(tray), snapshot: snap(), ..Default::default() };
+        let tip = || sent.shown().map(|t| t.tip);
         let t0 = Instant::now();
         s.push_state(t0);
-        assert_eq!(tip(&s), "Volume: 50%");
+        assert_eq!(tip().as_deref(), Some("Volume: 50%"));
         s.snapshot = pipewire::Snapshot::default();
         let emptied = t0 + Duration::from_millis(500);
         s.push_state(emptied);
         s.push_state(emptied + tray::NO_DEVICE_HOLD / 2);
-        assert_eq!(tip(&s), "Volume: 50%", "held while the list is empty");
+        assert_eq!(tip(), None, "held while the list is empty");
         s.push_state(emptied + tray::NO_DEVICE_HOLD);
-        assert_eq!(tip(&s), "Volume: No audio device");
+        assert_eq!(tip().as_deref(), Some("Volume: No audio device"));
         s.snapshot = snap();
         s.push_state(emptied + tray::NO_DEVICE_HOLD * 2);
-        assert_eq!(tip(&s), "Volume: 50%", "a device back shows at once");
+        assert_eq!(tip().as_deref(), Some("Volume: 50%"), "a device back shows at once");
     }
 
     #[test]
