@@ -12,6 +12,13 @@ use crate::textedit::TextEdit;
 use crate::theme::{ColorScheme, FontConfig, Theme};
 
 #[test]
+fn the_views_button_cycles_the_modes() {
+    let mut want = Mode::ALL;
+    want.rotate_left(1);
+    assert_eq!(Mode::ALL.map(Mode::next), want);
+}
+
+#[test]
 fn a_thumbnail_fits_the_frame_at_the_windows_scale() {
     let big = Canvas::from_pixels(256, 192, vec![0xff00_00ff; 256 * 192]);
     let one = fit_thumb(big.clone(), (800, 600), THUMB_INNER, 1);

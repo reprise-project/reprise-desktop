@@ -28,7 +28,7 @@ pub struct FolderSort {
     pub by: String,
     pub ascending: bool,
     pub groups: bool,
-    /// By [`crate::commands::mode_name`]; None for its kind's view ([`Settings::folder_view`]).
+    /// By [`shellview::Mode::name`]; None for its kind's view ([`Settings::folder_view`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// When it was last set, counted across the folders: the lowest goes first past [`MAX_SORTS`].

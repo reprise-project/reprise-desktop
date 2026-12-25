@@ -8,6 +8,7 @@
 //! (`with_details`). The icon modes live in [`crate::controls::shellgrid`]. List and Details rename
 //! in `listview`'s single-line box, the icon modes in `iconview`'s wrapped one.
 
+use crate::art::cmdglyph::CmdGlyph;
 use crate::classic::widgets::{Axis, BarHit, ScrollHit};
 use crate::controls::iconview::Cell;
 use crate::controls::listview;
@@ -171,16 +172,58 @@ pub use crate::controls::listview::Group;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    List,
-    Details,
     /// Thumbnails with pictures twice as large.
     LargeThumbnails,
     Thumbnails,
     Tiles,
     Icons,
+    List,
+    Details,
 }
 
 impl Mode {
+    /// In the order of the variants, which is the View menu's: largest first.
+    pub const ALL: [Mode; 6] = [
+        Mode::LargeThumbnails,
+        Mode::Thumbnails,
+        Mode::Tiles,
+        Mode::Icons,
+        Mode::List,
+        Mode::Details,
+    ];
+
+    /// The word that settings files keep.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::LargeThumbnails => "large-thumbnails",
+            Mode::Thumbnails => "thumbnails",
+            Mode::Tiles => "tiles",
+            Mode::Icons => "icons",
+            Mode::List => "list",
+            Mode::Details => "details",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Mode> {
+        Mode::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    pub fn glyph(self) -> CmdGlyph {
+        match self {
+            Mode::LargeThumbnails => CmdGlyph::LargeThumbnails,
+            Mode::Thumbnails => CmdGlyph::Thumbnails,
+            Mode::Tiles => CmdGlyph::Tiles,
+            Mode::Icons => CmdGlyph::Icons,
+            Mode::List => CmdGlyph::List,
+            Mode::Details => CmdGlyph::Details,
+        }
+    }
+
+    /// The Views button's: Details goes back to the first.
+    pub fn next(self) -> Mode {
+        Mode::ALL[(self as usize + 1) % Mode::ALL.len()]
+    }
+
     /// Whether each entry shows its picture in a frame.
     pub fn frames(self) -> bool {
         matches!(self, Mode::Thumbnails | Mode::LargeThumbnails)

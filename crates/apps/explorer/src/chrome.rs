@@ -455,7 +455,7 @@ impl Explorer {
                 (m, IconWaits::default())
             }
             Hit::ViewsCycle => {
-                return self.run(Command::Mode(crate::commands::next_mode(self.sv.mode)), ctx);
+                return self.run(Command::Mode(self.sv.mode.next()), ctx);
             }
             Hit::ViewsDrop => {
                 let glyph = menu_glyph(ctx);

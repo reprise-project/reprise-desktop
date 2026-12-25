@@ -25,7 +25,7 @@ use crate::controls::listview::NUDGE;
 use crate::controls::menu::{ContextBitmaps, MenuItem, MenuStyle};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navrow::{self, NavRow};
-use crate::controls::shellview::{self, Mode};
+use crate::controls::shellview;
 use crate::controls::treeview::{self, Node, Style, TreeView};
 use crate::glob;
 use crate::look::Paint;
@@ -536,7 +536,7 @@ impl FileDlg {
                 .into_iter()
                 .map(|(label, mode)| {
                     let item = MenuItem::entry(label).radio(true).checked(mode == self.shell.mode);
-                    Row::Cmd(worn(item, mode_glyph(mode)), Cmd::View(mode))
+                    Row::Cmd(worn(item, mode.glyph()), Cmd::View(mode))
                 })
                 .collect(),
             Menu::More => {
@@ -1343,7 +1343,7 @@ impl FileDlg {
                 _ => Event::Redraw,
             },
             commandbar::Hit::ViewsCycle => {
-                self.pick_view(next_mode(self.shell.mode));
+                self.pick_view(self.shell.mode.next());
                 Event::Redraw
             }
             _ => Event::Redraw,
@@ -1681,25 +1681,3 @@ impl FileDlg {
 }
 
 use crate::access::accesskit;
-
-fn mode_glyph(mode: Mode) -> CmdGlyph {
-    match mode {
-        Mode::LargeThumbnails => CmdGlyph::LargeThumbnails,
-        Mode::Thumbnails => CmdGlyph::Thumbnails,
-        Mode::Tiles => CmdGlyph::Tiles,
-        Mode::Icons => CmdGlyph::Icons,
-        Mode::List => CmdGlyph::List,
-        Mode::Details => CmdGlyph::Details,
-    }
-}
-
-fn next_mode(m: Mode) -> Mode {
-    match m {
-        Mode::LargeThumbnails => Mode::Thumbnails,
-        Mode::Thumbnails => Mode::Tiles,
-        Mode::Tiles => Mode::Icons,
-        Mode::Icons => Mode::List,
-        Mode::List => Mode::Details,
-        Mode::Details => Mode::LargeThumbnails,
-    }
-}

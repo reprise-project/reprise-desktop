@@ -228,7 +228,7 @@ fn views_click_cycles_and_its_arrow_opens_the_list_and_help_does_nothing() {
     ex.refresh_chrome(&mut ctx);
     let before = ex.sv.mode;
     ex.command_bar_press(Hit::ViewsCycle, BAR, false, &mut ctx);
-    assert_eq!(ex.sv.mode, crate::commands::next_mode(before));
+    assert_eq!(ex.sv.mode, before.next());
     assert!(ex.popup.is_none());
     ex.command_bar_press(Hit::ViewsDrop, BAR, false, &mut ctx);
     let popup = ex.popup.take().expect("the modes' list");
