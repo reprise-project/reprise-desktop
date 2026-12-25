@@ -1,6 +1,7 @@
 //! The keyboard layouts and models of xkeyboard-config's registry (`rules/<rules>.xml`), and the
 //! `[keyboard] layout`/`variant` pair as a list.
 
+use roxmltree::{Document, Node, ParsingOptions};
 use std::path::PathBuf;
 
 /// xkb has four groups to a keymap.
@@ -61,16 +62,35 @@ fn read(rules: &str) -> Option<String> {
         .ok()
 }
 
+fn open(xml: &str) -> Option<Document<'_>> {
+    let options = ParsingOptions { allow_dtd: true, ..Default::default() };
+    (Document::parse_with_options(xml, options))
+        .inspect_err(|e| log::warn!("xkb registry: {e}"))
+        .ok()
+}
+
+fn children<'a>(n: Node<'a, 'a>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'a>> {
+    n.children().filter(move |c| c.has_tag_name(tag))
+}
+
+/// The items of the registry's list `tag`.
+fn list<'a>(doc: &'a Document<'a>, tag: &'static str) -> impl Iterator<Item = Node<'a, 'a>> {
+    (doc.descendants().find(|n| n.has_tag_name(tag)).into_iter()).flat_map(|n| n.children())
+}
+
+fn text(item: Node, tag: &'static str) -> Option<String> {
+    let t = children(item, tag).next()?;
+    Some(t.text().unwrap_or_default().trim().to_string())
+}
+
 /// In the registry's order. A model with no name is left out.
 pub fn parse_models(xml: &str) -> Vec<Model> {
-    let xml = strip_comments(xml);
-    let Some(list) = blocks(&xml, "modelList").into_iter().next() else {
+    let Some(doc) = open(xml) else {
         return Vec::new();
     };
-    blocks(list, "model")
-        .into_iter()
-        .filter_map(|block| {
-            let item = blocks(block, "configItem").into_iter().next()?;
+    list(&doc, "modelList")
+        .filter_map(|model| {
+            let item = children(model, "configItem").next()?;
             Some(Model {
                 name: text(item, "name").filter(|n| !n.is_empty())?,
                 description: text(item, "description").unwrap_or_default(),
@@ -80,18 +100,16 @@ pub fn parse_models(xml: &str) -> Vec<Model> {
 }
 
 pub fn parse(xml: &str) -> Vec<Layout> {
-    let xml = strip_comments(xml);
-    let Some(list) = blocks(&xml, "layoutList").into_iter().next() else {
+    let Some(doc) = open(xml) else {
         return Vec::new();
     };
-    blocks(list, "layout")
-        .into_iter()
-        .filter_map(|block| {
-            let own = blocks(block, "configItem").into_iter().next()?;
-            let variants = blocks(block, "variant")
-                .into_iter()
+    list(&doc, "layoutList")
+        .filter_map(|layout| {
+            let own = children(layout, "configItem").next()?;
+            let variants = children(layout, "variantList")
+                .flat_map(|list| children(list, "variant"))
                 .filter_map(|v| {
-                    let item = blocks(v, "configItem").into_iter().next()?;
+                    let item = children(v, "configItem").next()?;
                     Some(Variant {
                         name: text(item, "name")?,
                         short: text(item, "shortDescription").unwrap_or_default(),
@@ -153,54 +171,6 @@ pub fn join(pairs: &[(String, String)]) -> (String, String) {
         pairs.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>().join(",")
     };
     (layout, variant)
-}
-
-fn strip_comments(xml: &str) -> String {
-    let mut out = String::with_capacity(xml.len());
-    let mut rest = xml;
-    while let Some(start) = rest.find("<!--") {
-        out.push_str(&rest[..start]);
-        rest = match rest[start..].find("-->") {
-            Some(end) => &rest[start + end + 3..],
-            None => "",
-        };
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The contents of each `<tag>` element. The registry never nests a tag in itself.
-fn blocks<'a>(s: &'a str, tag: &str) -> Vec<&'a str> {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
-    let mut out = Vec::new();
-    let mut rest = s;
-    while let Some(at) = rest.find(&open) {
-        let after = &rest[at + open.len()..];
-        // `<layout` also starts `<layoutList`.
-        if !after.starts_with('>') && !after.starts_with(char::is_whitespace) {
-            rest = after;
-            continue;
-        }
-        let Some(gt) = after.find('>') else { break };
-        let body = &after[gt + 1..];
-        let Some(end) = body.find(&close) else { break };
-        out.push(&body[..end]);
-        rest = &body[end + close.len()..];
-    }
-    out
-}
-
-fn text(s: &str, tag: &str) -> Option<String> {
-    let body = blocks(s, tag).into_iter().next()?;
-    Some(
-        body.trim()
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&"),
-    )
 }
 
 #[cfg(test)]

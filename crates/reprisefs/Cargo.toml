@@ -37,8 +37,10 @@ repriseapp-pins = { path = "../repriseapp-pins" }
 # The JPEG XL encoder process and its protocol.
 reprise-encode = { path = "../apps/encode" }
 repriseconfine = { path = "../repriseconfine" }
-# A picture's XMP. It reads no DTD unless asked to.
+# A picture's XMP, and the list of keyboard layouts, whose DTD line alone it is asked to pass over.
 roxmltree = "0.21"
+# The checksum of a PNG's chunks.
+crc32fast = "1"
 rustc-hash = "2"
 serde = { workspace = true, features = ["derive"] }
 # Clean Up reads `coredumpctl list --json`.
