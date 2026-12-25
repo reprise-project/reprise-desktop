@@ -25,7 +25,7 @@ fn filters() -> Vec<String> {
 
 impl Viewer {
     pub(crate) fn fail(&mut self, text: &str) {
-        let icon = self.warn_icon.clone();
+        let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         self.error.show(&tr!("name"), text.into(), icon);
     }
 
@@ -38,7 +38,7 @@ impl Viewer {
     }
 
     pub(crate) fn fail_over(&mut self, parent: WinId, text: &str) {
-        let icon = self.warn_icon.clone();
+        let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         self.error.show_over(parent, &tr!("name"), text.into(), icon);
     }
 
@@ -46,7 +46,7 @@ impl Viewer {
     pub(crate) fn ask_screens(&mut self, path: PathBuf) -> Reply {
         let fields = msgbox::Fields {
             text: tr!("background-which-screens"),
-            icon: self.question_icon.clone(),
+            icon: Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
             buttons: vec![
                 tr!("background-all-screens"),
                 tr!("background-this-screen"),
@@ -96,7 +96,7 @@ impl Viewer {
         let default = dlgtemplate::delete_default_index(&buttons, mode.erases_all());
         let fields = msgbox::Fields {
             text,
-            icon: self.trash_icon.clone(),
+            icon: Some(repriseapp::box_icon(&["user-trash-full"])),
             buttons,
             default,
             ..Default::default()
@@ -110,8 +110,8 @@ impl Viewer {
         self.send(Job::Delete { path, erase, seen });
     }
 
-    pub(crate) fn delete_event(&mut self, win: WinId, ev: Event) -> Reply {
-        match self.delete.event(win, &ev, &self.dialog_text, &self.forms) {
+    pub(crate) fn delete_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
+        match self.delete.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::Closed((path, erase, seen), picked) => {
                 if picked == Some(0) {
                     self.delete_now(path, erase, seen);
@@ -163,7 +163,7 @@ impl Viewer {
             multiple: false,
             filters: filters(),
         };
-        let units = self.forms.text;
+        let units = repriseapp::start_forms().text;
         let dir = self.folder.current().and_then(Path::parent);
         self.open = Some(self.host.open_at(dir, pictures, fields, units));
     }

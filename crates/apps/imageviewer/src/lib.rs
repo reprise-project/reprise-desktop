@@ -48,11 +48,8 @@ use reprisekit::controls::shellview::Field;
 use reprisekit::look::Paint;
 use reprisekit::pointer::{DoubleClick, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -187,16 +184,8 @@ struct Viewer {
     /// None under test.
     waker: Option<repriseapp::Waker>,
     host: Host,
-    dialog_text: Rc<TextRenderer>,
-    forms: Theme,
     /// The config file Set as Desktop Background writes.
     config: PathBuf,
-    trash_icon: Option<Canvas>,
-    warn_icon: Option<Canvas>,
-    question_icon: Option<Canvas>,
-    app_icon: Option<Canvas>,
-    /// The icon scale the pictures above were fetched at.
-    icons_scale: i32,
     about: AboutBox,
     /// Takes each picture opened once it loads, not the ones stepped to beside it.
     recent: Recent,
@@ -287,14 +276,7 @@ impl Viewer {
             note: None,
             waker: None,
             host: Host::default(),
-            dialog_text: repriseapp::start_text(),
-            forms: Theme::default(),
             config: repriseconf::config_path(),
-            trash_icon: None,
-            warn_icon: None,
-            question_icon: None,
-            app_icon: None,
-            icons_scale: 0,
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
             opening: None,
@@ -757,25 +739,6 @@ impl Viewer {
         Reply::none()
     }
 
-    /// The dialogs' theme and font from the window drawn or handled, so a dialog shows its own
-    /// keyboard cues and active state.
-    fn follow(&mut self, ctx: &Ctx) {
-        self.forms = ctx.forms();
-        self.dialog_text = ctx.text.clone();
-    }
-
-    /// Fetch the icons the dialogs show while an event has the cache.
-    fn prime(&mut self, ctx: &mut Ctx) {
-        self.follow(ctx);
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.trash_icon = Some(repriseapp::box_icon(&["user-trash-full"]));
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-            self.question_icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
-            self.app_icon = ctx.icons.get("image-x-generic", 32);
-        }
-        self.host.icons.prime(&mut ctx.icons);
-    }
-
     fn file_dlg(&self, win: WinId) -> Option<&FileDlg> {
         match win {
             OPEN => self.open.as_ref(),
@@ -848,7 +811,7 @@ impl App for Viewer {
             kids.push(Child::modal(
                 resize::RESIZE,
                 tr!("title-resize"),
-                self.forms.text.size(resize::CLIENT),
+                ctx.form_units().size(resize::CLIENT),
             ));
         }
         kids.extend(self.questions.child(ctx));
@@ -860,7 +823,7 @@ impl App for Viewer {
         if let Event::Handoff(h) = &ev {
             self.printing.handoff(h.clone());
         }
-        self.prime(ctx);
+        self.host.icons.prime(&mut ctx.icons);
         if self.saving.is_some() && repriseapp::jobbox::is_input(&ev) {
             if (win, &ev) == (MAIN, &Event::CloseRequest) {
                 self.then = Some(save::Leave::Quit);
@@ -875,10 +838,10 @@ impl App for Viewer {
         let saved = woke.then(|| self.save_woke()).flatten();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
-            w if self.delete.owns(w) => self.delete_event(w, ev),
-            w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
+            w if self.delete.owns(w) => self.delete_event(w, ev, ctx),
+            w if self.error.owns(w) => self.error.event(w, &ev, &ctx.text, &ctx.forms()),
             w if self.questions.owns(w) => self.question_event(w, ev, ctx),
-            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
+            w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             OPEN => self.open_event(ev, ctx),
             save::SAVE_AS => self.saveas_event(ev, ctx),
             resize::RESIZE => self.resize_event(ev, ctx),
@@ -911,34 +874,13 @@ impl App for Viewer {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.follow(ctx);
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
-            w if self.delete.owns(w) => self.delete.draw(c, &self.forms, &self.dialog_text),
-            w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
-            w if self.questions.owns(w) => self.questions.draw(c, &self.forms, &self.dialog_text),
-            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
-            OPEN | save::SAVE_AS => {
-                if let Some(d) = self.file_dlg(win) {
-                    let (w, h) = d.client();
-                    let paint = self.forms.paint();
-                    d.draw(
-                        c,
-                        &self.dialog_text,
-                        &paint,
-                        Rect::new(0, 0, w, h),
-                        self.forms.fonts.size_px,
-                    );
-                }
-            }
-            resize::RESIZE => {
-                c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-                if let Some(f) = self.resize.as_ref().map(|d| &d.form) {
-                    let paint = self.forms.paint();
-                    let px = self.forms.fonts.size_px;
-                    reprisekit::controls::form::draw(c, &self.dialog_text, &paint, f, true, px);
-                }
-            }
+            w if self.delete.owns(w) => self.delete.draw(c, &ctx.forms(), &ctx.text),
+            w if self.error.owns(w) => self.error.draw(c, &ctx.forms(), &ctx.text),
+            w if self.questions.owns(w) => self.questions.draw(c, &ctx.forms(), &ctx.text),
+            w if self.about.owns(w) => self.about.draw(c, &ctx.forms(), &ctx.text),
+            resize::RESIZE => repriseapp::draw_form_of(self, win, c, ctx),
             _ => self.draw_main(c, ctx),
         }
     }
@@ -996,15 +938,14 @@ impl Extended for Viewer {
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
         if win == resize::RESIZE {
-            let px = Some(self.forms.fonts.size_px);
-            return Some(DropForm { form: &mut self.resize.as_mut()?.form, px });
+            return Some(DropForm { form: &mut self.resize.as_mut()?.form, px: None });
         }
         self.printing.drop_form(win)
     }
 
-    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, ctx: &Ctx) -> Option<(i32, i32)> {
         match win {
-            MAIN => (self.crop.as_ref()).map(|_| self.forms.text.size(window::CROP_MIN)),
+            MAIN => (self.crop.as_ref()).map(|_| ctx.form_units().size(window::CROP_MIN)),
             OPEN | save::SAVE_AS => Some(self.file_dlg(win).map_or(CLIENT, FileDlg::min_client)),
             _ => None,
         }
@@ -1031,25 +972,13 @@ impl Extended for Viewer {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        self.follow(ctx);
-        let (dt, forms) = (&self.dialog_text, &self.forms);
         match win {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
-            w if self.delete.owns(w) => self.delete.access(tree, dt, forms),
-            w if self.error.owns(w) => self.error.access(tree, dt, forms),
-            w if self.questions.owns(w) => self.questions.access(tree, dt, forms),
-            w if self.about.owns(w) => self.about.access(tree, dt, forms),
-            OPEN | save::SAVE_AS => {
-                if let Some(d) = self.file_dlg(win) {
-                    let (w, h) = d.client();
-                    d.access(tree, Rect::new(0, 0, w, h), dt, forms.fonts.size_px);
-                }
-            }
-            resize::RESIZE => {
-                if let Some(d) = &self.resize {
-                    repriseapp::oneshot::access_form(&d.form, tree, dt, forms.fonts.size_px);
-                }
-            }
+            w if self.delete.owns(w) => self.delete.access(tree, &ctx.text, &ctx.forms()),
+            w if self.error.owns(w) => self.error.access(tree, &ctx.text, &ctx.forms()),
+            w if self.questions.owns(w) => self.questions.access(tree, &ctx.text, &ctx.forms()),
+            w if self.about.owns(w) => self.about.access(tree, &ctx.text, &ctx.forms()),
+            resize::RESIZE => repriseapp::access_form_of(self, win, tree, ctx),
             _ => self.access_main(tree, ctx),
         }
     }
@@ -1090,7 +1019,6 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     viewer.order = launch.order;
     viewer.slideshow_at_start = launch.slideshow;
     viewer.step_through(launch.found);
-    viewer.forms = repriseapp::start_forms();
     let state = repriseconf::statefile::path("imageviewer");
     viewer.slides.restore(state);
     viewer.recent = Recent::new(DESKTOP);
