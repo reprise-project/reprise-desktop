@@ -61,7 +61,7 @@ const METER_FRAME: Duration = Duration::from_millis(100);
 #[derive(Default)]
 struct Sound {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
+    msgs: Option<std::sync::mpsc::Receiver<reprisetray::Raised>>,
     snapshots: Option<pipewire::Watch>,
     snapshot: pipewire::Snapshot,
     /// Until a snapshot arrives the tray keeps its start state.
@@ -729,21 +729,23 @@ impl Sound {
                 f.popup.sync(&lay, &mix);
             }
         }
-        let msgs: Vec<tray::TrayMsg> = self
+        let msgs: Vec<(tray::TrayMsg, _)> = self
             .msgs
             .as_ref()
-            .map(|rx| rx.try_iter().filter_map(tray::translate).collect())
+            .map(|rx| {
+                rx.try_iter()
+                    .filter_map(|(m, handoff)| Some((tray::translate(m)?, handoff)))
+                    .collect()
+            })
             .unwrap_or_default();
         let changed = edited || resync || !msgs.is_empty();
-        // A wheel step never comes with a handoff.
-        let raised = msgs.iter().any(|m| !matches!(m, tray::TrayMsg::Scroll(_)));
-        let handoff = (self.tray.as_ref()).filter(|_| raised).and_then(|t| t.take_handoff());
         let mut show = false;
+        let mut activate = None;
         // A fast wheel burst arrives as several messages in one wake; each recomputed from the same
         // snapshot would move the volume one step, so the steps are summed.
         let mut steps = 0i32;
         let mut spawn = Vec::new();
-        for msg in msgs {
+        for (msg, handoff) in msgs {
             match msg {
                 tray::TrayMsg::Exit => {
                     // The pw-dump child should not run on until its next write fails.
@@ -766,7 +768,7 @@ impl Sound {
                             spawn.push(vec![VOLUME_CONTROL.into()]);
                         }
                         tray::Press::First => {
-                            self.gate_by_key = handoff.as_ref().is_some_and(|h| h.by_key);
+                            self.gate_by_key = handoff.is_some_and(|h| h.by_key);
                             if let Some(w) = self.waker.clone() {
                                 std::thread::spawn(move || {
                                     std::thread::sleep(interval + Duration::from_millis(10));
@@ -786,6 +788,7 @@ impl Sound {
                     }
                     self.flyout = None;
                     show = true;
+                    activate = handoff.map(|h| (repriseapp::MAIN, h)).or(activate);
                 }
                 tray::TrayMsg::VolumeControl => {
                     self.flyout = None;
@@ -826,11 +829,7 @@ impl Sound {
             // Showing makes a fresh window, whose first configure is never suspended.
             self.suspended = false;
         }
-        Reply {
-            activate: show.then_some(repriseapp::MAIN).zip(handoff),
-            spawn,
-            ..Reply::redraw_all()
-        }
+        Reply { activate, spawn, ..Reply::redraw_all() }
     }
 }
 
@@ -1387,7 +1386,7 @@ mod tests {
         let mut s = Sound { msgs: Some(rx), hidden: true, ..Sound::default() };
         s.wake(&mut ctx);
         assert!(!ctx.text.has_read_fonts() && reads.load(Ordering::Relaxed) == 0);
-        tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
+        tx.send((reprisetray::Msg::Activate(5, 5), None)).unwrap();
         s.wake(&mut ctx);
         assert!(s.flyout.is_none(), "the popup waits for the hold's end");
         assert!(ctx.text.has_read_fonts());
@@ -1424,18 +1423,13 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_waits_for_the_wake_that_shows_the_window() {
+    fn a_raise_hands_its_token_to_the_window() {
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = Sound {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
-            msgs: Some(rx),
-            hidden: true,
-            ..Sound::default()
-        };
+        let mut app = Sound { msgs: Some(rx), hidden: true, ..Sound::default() };
         let mut ctx = test_ctx();
-        assert_eq!(app.wake(&mut ctx).activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties)).unwrap();
+        tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Properties), Some(handoff.clone())))
+            .unwrap();
         assert_eq!(app.wake(&mut ctx).activate, Some((repriseapp::MAIN, handoff)));
     }
 
@@ -1444,8 +1438,8 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = Sound { msgs: Some(rx), hidden: true, ..Sound::default() };
         let mut ctx = test_ctx();
-        tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
-        tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
+        tx.send((reprisetray::Msg::Activate(5, 5), None)).unwrap();
+        tx.send((reprisetray::Msg::Activate(5, 5), None)).unwrap();
         let r = app.wake(&mut ctx);
         assert_eq!(r.spawn, [vec![std::ffi::OsString::from(VOLUME_CONTROL)]]);
         assert!(app.hidden, "the sheet stays hidden");
@@ -1454,45 +1448,21 @@ mod tests {
     }
 
     #[test]
-    fn a_first_click_that_opens_only_the_flyout_drops_its_handoff() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = Sound {
-            tray: Some(reprisetray::TrayHandle::holding(reprisebus::instance::Handoff {
-                token: Some("t".into()),
-                by_key: false,
-            })),
-            msgs: Some(rx),
-            hidden: true,
-            ..Sound::default()
-        };
-        let mut ctx = test_ctx();
-        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
-        assert_eq!(app.wake(&mut ctx).activate, None);
-        assert_eq!(app.tray.as_ref().unwrap().take_handoff(), None);
-    }
-
-    #[test]
     fn a_click_by_key_opens_the_popup_with_its_focus_mark_and_one_by_pointer_without() {
         let (tx, rx) = std::sync::mpsc::channel();
         let handoff = |by_key| reprisebus::instance::Handoff { token: Some("t".into()), by_key };
-        let mut app = Sound {
-            tray: Some(reprisetray::TrayHandle::holding(handoff(true))),
-            msgs: Some(rx),
-            hidden: true,
-            ..Sound::default()
-        };
+        let mut app = Sound { msgs: Some(rx), hidden: true, ..Sound::default() };
         let mut ctx = test_ctx();
         ctx.theme.metrics.double_click_ms = 0;
-        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
-        app.wake(&mut ctx);
+        tx.send((reprisetray::Msg::Activate(0, 0), Some(handoff(true)))).unwrap();
+        assert_eq!(app.wake(&mut ctx).activate, None, "the sheet stays hidden");
         let cues = |app: &Sound| {
             let f = repriseapp::Extended::flyout(app).expect("the popup is open");
             (f.by_key, app.flyout.as_ref().expect("open").popup.cues)
         };
         assert_eq!(cues(&app), (true, true), "opened by key, the cues are out");
         app.flyout = None;
-        app.tray = Some(reprisetray::TrayHandle::holding(handoff(false)));
-        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
+        tx.send((reprisetray::Msg::Activate(0, 0), Some(handoff(false)))).unwrap();
         app.wake(&mut ctx);
         assert_eq!(cues(&app), (false, false), "opened by pointer, no cues");
     }
@@ -1560,7 +1530,7 @@ mod tests {
         s.event(repriseapp::MAIN, Event::Suspended(true), &mut ctx);
         s.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
         assert_eq!(s.meter_targets(), [], "closed while minimized");
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties)).unwrap();
+        tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Properties), None)).unwrap();
         s.wake(&mut ctx);
         assert!(s.meter_targets().contains(&mic), "reopened after closing while minimized");
     }
@@ -1636,20 +1606,5 @@ mod tests {
         let want: Vec<std::ffi::OsString> =
             ["reprise-settings", "--page", "sound"].iter().map(|&a| a.into()).collect();
         assert_eq!(r.spawn, [want]);
-    }
-
-    #[test]
-    fn a_wheel_step_leaves_the_handoff_for_the_raise() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = Sound {
-            tray: Some(reprisetray::TrayHandle::holding(reprisebus::instance::Handoff::default())),
-            msgs: Some(rx),
-            hidden: true,
-            ..Sound::default()
-        };
-        let mut ctx = test_ctx();
-        tx.send(reprisetray::Msg::Scroll(1)).unwrap();
-        app.wake(&mut ctx);
-        assert!(app.tray.as_ref().unwrap().take_handoff().is_some());
     }
 }

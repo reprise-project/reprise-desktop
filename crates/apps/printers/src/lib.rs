@@ -79,7 +79,7 @@ impl Ask {
 #[derive(Default)]
 struct PrintersApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<Receiver<reprisetray::Msg>>,
+    msgs: Option<Receiver<reprisetray::Raised>>,
     rx: Option<Receiver<Msg>>,
     worker: Option<worker::Handle>,
     snapshot: Snapshot,
@@ -401,18 +401,17 @@ impl PrintersApp {
         for j in ended {
             self.job_ended(j);
         }
-        let mut shown = None;
-        let mut raised = false;
+        let mut activate = None;
         let ports = self
             .ports_after
             .take_if(|n| self.snapshot.printer(n).is_some())
             .and_then(|n| self.open_props(&n, props::PORTS))
             .and_then(Opened::raise);
-        while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        while let Some((raw, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(msg) = tray::translate(raw, &self.snapshot, &self.user) else {
                 continue;
             };
-            raised = true;
+            let mut shown = None;
             match msg {
                 tray::TrayMsg::Folder => {
                     self.hidden = false;
@@ -439,13 +438,10 @@ impl PrintersApp {
                     }
                 }
             }
+            activate = shown.zip(handoff).or(activate);
         }
         self.sync_watching();
-        Reply {
-            activate: reprisetray::handoff_for(self.tray.as_ref(), raised, shown),
-            raise: drop_box.or(ports),
-            ..Reply::redraw_all()
-        }
+        Reply { activate, raise: drop_box.or(ports), ..Reply::redraw_all() }
     }
 
     fn open_queue(&mut self, printer: &str) -> Opened {
@@ -1551,26 +1547,10 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = PrintersApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
-            msgs: Some(rx),
-            hidden: true,
-            ..PrintersApp::default()
-        };
-        assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
-        assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
-    }
-
-    #[test]
     fn the_folder_looks_for_scanners_again_each_time_it_shows() {
-        let handoff = reprisebus::instance::Handoff { token: None, by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PrintersApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff)),
+            tray: Some(reprisetray::TrayHandle::recording().0),
             msgs: Some(rx),
             scanners_asked: true,
             ..PrintersApp::default()
@@ -1578,7 +1558,7 @@ mod tests {
         assert!(!app.scanners_due(), "shown, the folder looked already");
         app.close_main();
         assert!(!app.scanners_due(), "hidden, the folder does not look");
-        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
+        tx.send((reprisetray::Msg::Activate(0, 0), None)).unwrap();
         app.wake();
         assert!(app.scanners_due(), "shown again, the folder looks again");
     }
@@ -1588,7 +1568,6 @@ mod tests {
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PrintersApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
             msgs: Some(rx),
             hidden: true,
             user: "u".into(),
@@ -1603,7 +1582,7 @@ mod tests {
             },
             ..PrintersApp::default()
         };
-        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
+        tx.send((reprisetray::Msg::Activate(0, 0), Some(handoff.clone()))).unwrap();
         let activate = app.wake().activate;
         let queue = app.queues.of("Laser").expect("the Laser queue opened");
         assert_eq!(activate, Some((queue, handoff)));

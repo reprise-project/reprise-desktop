@@ -59,7 +59,7 @@ enum Pick {
 #[derive(Default)]
 struct PowerApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
+    msgs: Option<std::sync::mpsc::Receiver<reprisetray::Raised>>,
     snapshots: Option<std::sync::mpsc::Receiver<Power>>,
     power: Power,
     profile_snapshots: Option<std::sync::mpsc::Receiver<profiles::Profiles>>,
@@ -677,14 +677,17 @@ impl PowerApp {
             let saving = self.check_saver();
             spawn = self.check_alarms(saving);
         }
-        let msgs: Vec<tray::TrayMsg> = self
+        let msgs: Vec<(tray::TrayMsg, _)> = self
             .msgs
             .as_ref()
-            .map(|rx| rx.try_iter().filter_map(|m| tray::translate(m, &self.profiles)).collect())
+            .map(|rx| {
+                rx.try_iter()
+                    .filter_map(|(m, handoff)| Some((tray::translate(m, &self.profiles)?, handoff)))
+                    .collect()
+            })
             .unwrap_or_default();
-        let raised = !msgs.is_empty();
-        let mut shown = None;
-        for msg in msgs {
+        let mut activate = None;
+        for (msg, handoff) in msgs {
             match msg {
                 tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::KeepAwake => self.set_awake(self.awake.is_none()),
@@ -703,18 +706,13 @@ impl PowerApp {
                     self.hidden = false;
                     // A size asked while hidden never reached the window: ask again.
                     self.asked = (0, 0);
-                    shown = Some(repriseapp::MAIN);
+                    activate = handoff.map(|h| (repriseapp::MAIN, h)).or(activate);
                 }
             }
         }
         let spawn: Vec<Vec<std::ffi::OsString>> =
             spawn.map(|cmd| vec!["sh".into(), "-c".into(), cmd.into()]).into_iter().collect();
-        Reply {
-            redraw: true,
-            spawn,
-            activate: reprisetray::handoff_for(self.tray.as_ref(), raised, shown),
-            ..Reply::none()
-        }
+        Reply { redraw: true, spawn, activate, ..Reply::none() }
     }
 }
 
@@ -1192,7 +1190,7 @@ mod tests {
     fn a_sheet_opened_from_the_tray_shows_what_logind_says_it_cannot_do() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PowerApp { msgs: Some(rx), ..PowerApp::default() };
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties)).unwrap();
+        tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties), None)).unwrap();
         app.wake();
         let asked = app.asked_sleeps.as_ref().expect("logind is asked");
         asked.recv_timeout(reprisebus::testbus::CEILING).unwrap();
@@ -1317,17 +1315,15 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_waits_for_the_wake_that_shows_the_window() {
+    fn a_raise_hands_its_token_to_the_window() {
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = PowerApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
-            msgs: Some(rx),
-            hidden: true,
-            ..PowerApp::default()
-        };
-        assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties)).unwrap();
+        let mut app = PowerApp { msgs: Some(rx), hidden: true, ..PowerApp::default() };
+        tx.send((
+            reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties),
+            Some(handoff.clone()),
+        ))
+        .unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
     }
 
