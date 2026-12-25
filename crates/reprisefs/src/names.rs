@@ -80,13 +80,6 @@ pub fn numbered_as(name: &OsStr, folder: bool) -> impl Iterator<Item = OsString>
     numbered_at(name, at, paren, NAME_MAX)
 }
 
-/// `stem`, `stem (2)`... for names that share it, each cut to leave room for the `longest` ending.
-pub(crate) fn numbered_stem(stem: &[u8], longest: usize) -> impl Iterator<Item = OsString> {
-    use std::os::unix::ffi::OsStrExt;
-    let room = NAME_MAX.saturating_sub(longest);
-    numbered_at(OsStr::from_bytes(stem), stem.len(), paren, room)
-}
-
 /// `mark(n)` goes in at byte `at`, and the stem before it is cut so the whole fits `max` bytes.
 fn numbered_at(
     name: &OsStr,

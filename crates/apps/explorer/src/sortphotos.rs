@@ -13,10 +13,10 @@ use reprisefs::batchrename::Folder;
 use reprisefs::bydate::{self, Beside, By, Move, Photo};
 use reprisefs::film;
 use reprisefs::hidden::Listed;
-use reprisefs::jobs::{PutItem, With};
+use reprisefs::jobs::PutItem;
 use reprisefs::listing::Item;
-use reprisefs::ops::DropOp;
 use reprisefs::ops::unfit::{self, Picky};
+use reprisefs::ops::{DropOp, Told};
 use reprisefs::replace::{self, Asker, Clashes, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
@@ -378,6 +378,23 @@ fn clashes(dir: &Path, moves: &[Move]) -> Vec<Option<Found>> {
     out
 }
 
+/// The files that go, each with its clash, and the photos and films that stay with all their files,
+/// as one of them clashes. The clash of a file that moves alone is asked about.
+fn go_or_stay(
+    moves: Vec<Move>,
+    found: Vec<Option<Found>>,
+) -> (Vec<(Move, Option<Found>)>, Vec<Move>) {
+    let (mut go, mut stay) = (Vec::new(), Vec::new());
+    let moves: Vec<_> = moves.into_iter().zip(found).collect();
+    for unit in moves.chunk_by(|_, (next, _)| next.along) {
+        match unit.len() > 1 && unit.iter().any(|(_, found)| found.is_some()) {
+            true => stay.push(unit[0].0.clone()),
+            false => go.extend_from_slice(unit),
+        }
+    }
+    (go, stay)
+}
+
 fn title() -> String {
     tr!("sort-photos-title")
 }
@@ -563,9 +580,20 @@ impl Explorer {
                 let at = dir.clone();
                 let check = move || -> JobDone {
                     let found = clashes(&dir, &moves);
+                    let (go, stay) = go_or_stay(moves, found);
+                    let (moves, found): (Vec<_>, Vec<_>) = go.into_iter().unzip();
                     let sources = moves.iter().map(|m| (m.path.as_path(), DropOp::Move));
                     let found = Clashes::read(found, sources, |i| dir.join(&moves[i].folder));
-                    Box::new(move |ex, ctx| ex.sort_photos(dir, moves, found, ctx))
+                    let mut told = Told::default();
+                    for photo in stay {
+                        told.photo_stays(&photo.path, &photo.folder);
+                    }
+                    let told = told.into_box();
+                    Box::new(move |ex, ctx| {
+                        let told =
+                            told.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
+                        told.unwrap_or_default().and(ex.sort_photos(dir, moves, found, ctx))
+                    })
                 };
                 let sorting = self.check_put(&at, &title(), check, ctx);
                 Reply::redraw_all().and(sorting)
@@ -582,8 +610,7 @@ impl Explorer {
         found: Clashes,
         ctx: &mut Ctx,
     ) -> Reply {
-        let along = moves.iter().map(|m| m.with.is_some()).collect();
-        let asker = Asker::new(found.found).together(along).losing(found.gone);
+        let asker = Asker::new(found.found).losing(found.gone);
         let items = moves
             .into_iter()
             .map(|m| PutItem {
@@ -595,7 +622,6 @@ impl Explorer {
                 shortcut: Box::new(|_| None),
                 replace: None,
                 sub: Some(m.folder),
-                with: m.with.map(With::Photo),
             })
             .collect();
         let pending = Pending::Put(PendingPut::sorting(items, dir, found.bins));
@@ -619,7 +645,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::tests::{test_ctx, test_explorer, wake_until};
-    use reprisefs::jobs::{Apart, PutEvent, PutJob};
+    use reprisefs::jobs::{PutEvent, PutJob};
     use reprisekit::controls::form::Control;
     use reprisekit::controls::replacebox;
     use std::collections::BTreeMap;
@@ -1143,25 +1169,6 @@ pub(crate) mod tests {
         out
     }
 
-    /// The replace question's name, how many other files it is for and how many of those are there.
-    fn question(ex: &Explorer) -> Option<(String, (usize, usize))> {
-        match ex.dialog() {
-            Some(Dialog::Replace(r)) => {
-                let others = &r.fields.others;
-                Some((r.fields.name.clone(), (others.count, others.taken)))
-            }
-            _ => None,
-        }
-    }
-
-    /// The other files the replace question says it would put over different ones.
-    fn differing(ex: &Explorer) -> &[String] {
-        match ex.dialog() {
-            Some(Dialog::Replace(r)) => &r.fields.others.differ,
-            _ => &[],
-        }
-    }
-
     fn ends(ex: &mut Explorer, ctx: &mut Ctx) {
         ex.finish_puts(ctx);
         wake_until(ex, ctx, |ex| !ex.busy());
@@ -1185,174 +1192,55 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn keep_both_gives_a_photo_and_its_files_one_number_and_undo_their_own_names() {
-        let raw = ["DSC_1.JPG", "DSC_1.NEF"];
-        let edited = ["a.jpg", "a.jpg.xmp", "a.nef", "a.nef.xmp"];
-        for (files, taken, asks, number, alone) in [
-            // Only the raw file's name is taken: `DSC_1.jpg` is another.
-            (&raw[..], &["DSC_1.jpg", "DSC_1.NEF"][..], ("DSC_1.NEF", (1, 0)), ("DSC_1", 2), None),
-            // 2 is free for the photo alone.
-            (&edited, &["a.jpg", "a (2).nef"], ("a.jpg", (3, 0)), ("a", 3), None),
-            // Two photos with one raw file: it goes with the first.
-            (
-                &["a.jpg", "a.nef", "a.png"],
-                &["a.jpg", "a.nef"],
-                ("a.jpg", (1, 1)),
-                ("a", 2),
-                Some("a.png"),
-            ),
+    fn a_photo_stays_whole_where_a_name_of_its_files_is_taken_and_a_box_names_it() {
+        let of_a = ["a.jpg", "a.nef", "a.nef.xmp"];
+        let all = [&of_a[..], &["b.jpg", "b.nef", "c.jpg"]].concat();
+        let one = "{dir}/a.jpg and the files that go with it stay where they are, because the \
+                   folder 2024 already has a file with the same name as one of them.";
+        let two = "2 photos or films and the files that go with them stay where they are, because \
+                   the folders for them already have files with the same names\n{dir}/a.jpg\n{dir}/b.jpg";
+        for (files, taken, went, says) in [
+            (&all[..], &["a.nef"][..], &["b.jpg", "b.nef", "c.jpg"][..], one),
+            (&all, &["a.jpg", "a.nef"], &["b.jpg", "b.nef", "c.jpg"], one),
+            (&all, &["a.nef.xmp", "b.jpg"], &["c.jpg"], two),
+            (&all, &["a.jpg", "c.jpg"], &["b.jpg", "b.nef"], one),
+            (&of_a, &["a.nef"], &[], one),
         ] {
             let mut ctx = test_ctx();
             let (t, mut ex) = sorted((files, taken, &[]), &mut ctx);
-            assert_eq!(question(&ex), Some((asks.0.into(), asks.1)));
-            let before = held(t.path());
-            ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
-            ends(&mut ex, &mut ctx);
-            assert!(ex.dialog().is_none(), "asked once");
-            let mut after = before.clone();
-            for n in files {
-                let bytes = after.remove(*n).unwrap();
-                let end = n.strip_prefix(number.0).unwrap();
-                let name = match Some(*n) == alone {
-                    true => format!("2024/{n}"),
-                    false => format!("2024/{} ({}){end}", number.0, number.1),
-                };
-                after.insert(name, bytes);
+            let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
+                panic!("{taken:?}: a box");
+            };
+            assert_eq!(title, "Some Items Stay Where They Were");
+            let dir = reprisefs::netshare::shown_path(t.path());
+            assert_eq!(text.text, says.replace("{dir}", &dir));
+            let reply = ex.dismiss_up(&mut ctx);
+            ex.raise_waiting(reply, &mut ctx);
+            if taken.contains(&"c.jpg") {
+                wake_until(
+                    &mut ex,
+                    &mut ctx,
+                    |ex| matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.name == "c.jpg"),
+                );
+                ex.dialog_outcome(form::Event::Pressed(replacebox::NO), &mut ctx);
             }
-            assert_eq!(held(t.path()), after);
-            undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
-        }
-    }
-
-    #[test]
-    fn skip_and_yes_are_for_a_photo_and_its_files_alike() {
-        let _turn = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
-        let files = ["DSC_1.JPG", "DSC_1.NEF", "b.jpg", "b.xmp"];
-        for (button, moved) in
-            [(replacebox::NO, &["b.jpg", "b.xmp"][..]), (replacebox::YES, &files)]
-        {
-            let mut ctx = test_ctx();
-            let (t, mut ex) = sorted((&files, &["DSC_1.jpg", "DSC_1.NEF"], &[]), &mut ctx);
-            assert_eq!(question(&ex), Some(("DSC_1.NEF".into(), (1, 0))));
-            let before = held(t.path());
-            ex.dialog_outcome(form::Event::Pressed(button), &mut ctx);
             ends(&mut ex, &mut ctx);
-            assert!(ex.dialog().is_none(), "asked once");
-            let mut after = before.clone();
-            for n in moved {
-                let bytes = after.remove(*n).unwrap();
-                after.insert(format!("2024/{n}"), bytes);
+            assert!(ex.dialog().is_none(), "{taken:?}");
+            let after = held(t.path());
+            let there = taken.iter().map(|n| format!("2024/{n}"));
+            assert!(there.clone().all(|n| after[&n] == b"other"), "{taken:?}");
+            let mut before = after.clone();
+            for n in went {
+                let bytes = before.remove(&format!("2024/{n}")).unwrap();
+                before.insert(n.to_string(), bytes);
             }
-            assert_eq!(held(t.path()), after);
-            undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
-        }
-    }
-
-    #[test]
-    fn a_photo_there_already_is_asked_about_by_the_file_that_differs() {
-        let files = ["a.jpg", "b.jpg", "b.nef", "b.xmp"];
-        for (same, name, differ) in [
-            (&["b.jpg", "b.xmp"][..], "b.nef", &[][..]),
-            (&["b.jpg"], "b.nef", &["b.xmp"]),
-            (&["b.nef"], "b.jpg", &["b.xmp"]),
-            (&[], "b.jpg", &["b.nef", "b.xmp"]),
-        ] {
-            for skips in [false, true] {
-                let mut ctx = test_ctx();
-                let (t, mut ex) = sorted((&files, &files, &[]), &mut ctx);
-                for n in same {
-                    std::fs::copy(t.path().join(n), t.path().join("2024").join(n)).unwrap();
-                }
-                let before = held(t.path());
-                assert_eq!(question(&ex), Some(("a.jpg".into(), (0, 0))));
-                if skips {
-                    ex.dialog_outcome(form::Event::Changed(replacebox::SAME), &mut ctx);
-                }
-                ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
-                let b = Some((name.to_string(), (2, 2)));
-                wake_until(&mut ex, &mut ctx, |ex| question(ex) == b);
-                assert_eq!(differing(&ex), differ);
-                ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
-                ends(&mut ex, &mut ctx);
-                let mut after = before.clone();
-                for n in files {
-                    let bytes = after.remove(n).unwrap();
-                    after.insert(format!("2024/{}", n.replace('.', " (2).")), bytes);
-                }
-                assert_eq!(held(t.path()), after);
+            let names: BTreeSet<_> = files.iter().map(|n| n.to_string()).chain(there).collect();
+            assert!(before.keys().eq(&names), "{taken:?}: {after:?}");
+            assert_eq!(ex.undo.is_some(), !went.is_empty(), "{taken:?}");
+            if !went.is_empty() {
                 undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
             }
         }
-    }
-
-    /// The box for a photo with files comes up by itself once they are compared, and an Enter typed
-    /// just then cancels; a box that is up at once, or one about a lone file, has its Yes.
-    #[test]
-    fn a_question_about_a_photo_that_took_a_while_has_the_focus_on_cancel() {
-        let files = ["a.jpg", "b.jpg", "b.nef", "c.jpg"];
-        for (late, focus) in [(true, Some(form::CANCEL)), (false, None)] {
-            let mut ctx = test_ctx();
-            let (t, mut ex) = sorted((&files, &files, &[]), &mut ctx);
-            let before = held(t.path());
-            let gate = Arc::new(std::sync::RwLock::new(()));
-            let mut focused = Vec::new();
-            for next in ["b.jpg", "c.jpg"] {
-                let shut = gate.write().unwrap();
-                ex.held = late.then(|| gate.clone());
-                ex.dialog_outcome(form::Event::Pressed(replacebox::YES), &mut ctx);
-                assert_eq!(question(&ex).is_none(), late, "{next}");
-                drop(shut);
-                wake_until(&mut ex, &mut ctx, |ex| question(ex).is_some_and(|q| q.0 == next));
-                focused.push(match ex.dialog() {
-                    Some(Dialog::Replace(r)) => r.focus,
-                    _ => None,
-                });
-            }
-            assert_eq!(focused, [focus, None]);
-            ex.held = None;
-            ex.dialog_outcome(form::Event::Pressed(form::CANCEL), &mut ctx);
-            ends(&mut ex, &mut ctx);
-            assert_eq!(held(t.path()), before);
-        }
-    }
-
-    #[test]
-    fn a_photo_skipped_as_the_same_has_its_missing_files_put_beside_the_one_there() {
-        let files =
-            ["a.jpg", "b.jpg", "b.nef", "b.nef.xmp", "c.jpg", "c.nef", "d.jpg", "d.nef", "d.xmp"];
-        let there = ["b.jpg", "c.jpg", "c.nef", "d.nef"];
-        let mut ctx = test_ctx();
-        let taken = [&["a.jpg"][..], &there].concat();
-        let (t, mut ex) = sorted((&files, &taken, &[]), &mut ctx);
-        for n in there {
-            std::fs::copy(t.path().join(n), t.path().join("2024").join(n)).unwrap();
-        }
-        let before = held(t.path());
-        ex.dialog_outcome(form::Event::Changed(replacebox::SAME), &mut ctx);
-        ex.dialog_outcome(form::Event::Pressed(replacebox::NO), &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| matches!(ex.dialog(), Some(Dialog::Message { .. })));
-        let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
-            panic!("a box");
-        };
-        assert_eq!(title, "Some Items Stay Where They Were");
-        let dir = reprisefs::netshare::shown_path(t.path());
-        assert_eq!(
-            text.text,
-            format!(
-                "2 files stay where they were, because the folder held files with the same \
-                 contents when they were compared. Other files of the photos were moved there\n{dir}/b.jpg\n{dir}/d.nef"
-            )
-        );
-        ex.take_up();
-        ends(&mut ex, &mut ctx);
-        assert!(ex.dialog().is_none(), "asked once and told once");
-        let mut after = before.clone();
-        for n in ["b.nef", "b.nef.xmp", "d.jpg", "d.xmp"] {
-            let bytes = after.remove(n).unwrap();
-            after.insert(format!("2024/{n}"), bytes);
-        }
-        assert_eq!(held(t.path()), after);
-        undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
     }
 
     #[test]
@@ -1422,60 +1310,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_box_at_the_end_names_the_files_that_are_not_with_their_photo() {
-        let apart = |index, how| PutEvent::Apart { index, how };
-        let full = |i| apart(i, Apart::Stays("The disk is full.".into()));
-        let renamed = |i, n: &str| apart(i, Apart::Renamed(format!("2024/{n}").into()));
-        for (events, says) in [
-            (
-                vec![full(1), full(2), PutEvent::Finished],
-                "2 files could not go with their photos, so they stay where they were: The disk is \
-                 full.\n{dir}/a.nef\n{dir}/a.nef.xmp",
-            ),
-            (
-                vec![PutEvent::Finished, full(1), full(2), full(3)],
-                "3 files could not go with their photos, so they stay where they were: The disk is \
-                 full.\n{dir}/a.nef\n{dir}/a.nef.xmp\n{dir}/a.xmp",
-            ),
-            (
-                vec![renamed(3, "a (2).xmp"), PutEvent::Finished],
-                "{dir}/a.xmp was moved, but its name is now {dir}/2024/a (2).xmp, not that of the \
-                 files it belongs with, because a name was taken in the meantime.",
-            ),
-            (
-                vec![renamed(0, "a (2).jpg"), PutEvent::Finished],
-                "{dir}/a.jpg was moved, but its name is now {dir}/2024/a (2).jpg, not that of the \
-                 files it belongs with, because a name was taken in the meantime.",
-            ),
-            (
-                vec![renamed(1, "a (2).nef"), renamed(2, "a (2).nef.xmp"), PutEvent::Finished],
-                "2 files were moved, but their names are no longer those of the files they belong \
-                 with, because names were taken in the meantime\n{dir}/2024/a (2).nef\n{dir}/2024/a (2).nef.xmp",
-            ),
-        ] {
-            let mut ctx = test_ctx();
-            let (t, mut ex) = folder(&mut ctx);
-            let moves = ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp"].map(|n| Move {
-                path: t.path().join(n),
-                folder: "2024".into(),
-                with: (n != "a.jpg").then(|| t.path().join("a.jpg")),
-            });
-            let found = Clashes { found: vec![None; 4], ..Clashes::default() };
-            ex.sort_photos(t.path().into(), moves.into(), found, &mut ctx);
-            ex.put.as_mut().unwrap().job = PutJob::replaying(4, events);
-            wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-            let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
-                panic!("a box");
-            };
-            assert_eq!(title, "Some Files Are Not With Their Photo");
-            let dir = reprisefs::netshare::shown_path(t.path());
-            assert_eq!(text.text, says.replace("{dir}", &dir));
-            ex.take_up();
-            assert!(ex.dialog().is_none(), "one box for all");
-        }
-    }
-
-    #[test]
     fn a_read_waits_for_a_place_while_others_hold_all_of_the_drives() {
         let t = tempfile::tempdir().unwrap();
         let open = Arc::new(AtomicBool::new(false));
@@ -1540,7 +1374,6 @@ pub(crate) mod tests {
             shortcut: Box::new(|_| None),
             replace: None,
             sub: Some("elsewhere".into()),
-            with: None,
         };
         let pending = PendingPut::sorting(vec![item], t.path().into(), None);
         let items = pending.items();

@@ -13,10 +13,6 @@
 //! A copy into its own folder never asks ("Copy of x"); nor do shortcuts and
 //! launchers, which number past a taken name.
 //!
-//! A photo and the files that go with it are asked about once and share the answer
-//! ([`Asker::together`]): the question is about the first of them that is not the same as the file
-//! holding its name ([`Asker::compared`]).
-//!
 //! A Restore from the Recycle Bin asks the same ([`restore_clashes`]), but its Yes sends each
 //! file it replaces to the bin first ([`crate::trash::restore_over`]), but for those that no bin
 //! takes ([`restore_losses`]), whose question says that they are deleted for good.
@@ -330,9 +326,7 @@ impl Same {
         run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
     ) -> Option<Same> {
         match same_within(src, dest, stop, (SAME_MAX, SAME_WITHIN), run) {
-            Ok(Bytes::Same(seen)) => {
-                Some(Same { src: src.to_path_buf(), dest: dest.to_path_buf(), seen })
-            }
+            Ok(Some(seen)) => Some(Same { src: src.to_path_buf(), dest: dest.to_path_buf(), seen }),
             _ => None,
         }
     }
@@ -624,10 +618,6 @@ pub struct Asker {
     merging: Option<(Replacing, usize)>,
     cancelled: bool,
     keep: KeepBoth,
-    /// The items that go with the one before them ([`Asker::together`]).
-    along: Vec<bool>,
-    /// What [`Asker::compared`] was told.
-    alike: BTreeMap<usize, bool>,
     /// The answers that stand for every later question about a file and about a folder.
     files: Option<Answer>,
     folders: Option<Answer>,
@@ -648,8 +638,6 @@ impl Asker {
             merging: None,
             cancelled: false,
             keep: KeepBoth::default(),
-            along: Vec::new(),
-            alike: BTreeMap::new(),
             files: None,
             folders: None,
             gone: BTreeSet::new(),
@@ -670,7 +658,7 @@ impl Asker {
     /// Whether a Yes to the question asked deletes a file for good.
     pub fn for_good(&self) -> bool {
         match (self.kind(), self.gone.is_empty()) {
-            (Some(Clash::File), false) => self.asked().iter().any(|at| self.gone.contains(at)),
+            (Some(Clash::File), false) => self.asked().is_some_and(|at| self.gone.contains(&at)),
             _ => false,
         }
     }
@@ -679,65 +667,14 @@ impl Asker {
         Asker { keep, ..self }
     }
 
-    /// With each file `i` that has `along[i]` going with the item before it, as the files of a
-    /// photo do ([`crate::jobs::PutItem::with`]): they and that item get one answer. For a batch
-    /// nothing was answered of yet.
-    pub fn together(self, along: Vec<bool>) -> Asker {
-        let verdicts = Vec::with_capacity(self.clashes.len());
-        let mut asker = Asker { along, verdicts, ..self };
-        asker.settle();
-        asker
-    }
-
-    /// The items the question asked answers for: one, or a photo and its files.
-    fn unit(&self) -> std::ops::Range<usize> {
-        let first = self.verdicts.len();
-        let along = self.along.iter().skip(first + 1).take_while(|&&a| a);
-        first..first + 1 + along.count()
-    }
-
-    /// The clashes of the unit asked about.
-    fn clashing(&self) -> impl Iterator<Item = (usize, &Found)> {
-        self.unit().filter_map(move |i| Some((i, self.clashes.get(i)?.as_ref()?)))
-    }
-
-    /// The item asked about: the first of its unit that clashes and is not known to be the same as
-    /// what holds its name, else the first that clashes.
     fn asking(&self) -> Option<(usize, &Found)> {
-        let mut others = self.clashing().filter(|(i, _)| self.alike.get(i) != Some(&true));
-        others.next().or_else(|| self.clashing().next())
+        let i = self.verdicts.len();
+        Some((i, self.clashes.get(i)?.as_ref()?))
     }
 
-    /// The files the question asked may be about: one, or each of a photo's that is there.
-    pub fn asked(&self) -> Vec<FileAt> {
-        match (&self.merging, self.asking()) {
-            (Some((_, k)), Some((i, found))) => vec![(i, Some(found.inside[*k].0.clone()))],
-            _ => self.clashing().map(|(i, _)| (i, None)).collect(),
-        }
-    }
-
-    /// Takes in what [`alike`] found of the files of [`Asker::asked`], for the question to be about
-    /// one that Yes would lose.
-    pub fn compared(&mut self, alike: BTreeMap<usize, bool>) {
-        self.alike = alike;
-    }
-
-    /// How many other files the question asked answers for, and how many of those clash too.
-    pub fn others(&self) -> (usize, usize) {
-        let clashing = self.clashing().count();
-        (self.unit().len() - 1, clashing.saturating_sub(1))
-    }
-
-    /// Those of [`Asker::others`] known to hold other bytes than the files of their names there,
-    /// and how many more [`Asker::compared`] was told nothing of.
-    pub fn others_differing(&self) -> (Vec<usize>, usize) {
-        let asked = self.asking().map(|(i, _)| i);
-        let others = self.clashing().map(|(i, _)| i);
-        let others: Vec<_> = others.filter(|i| Some(*i) != asked).collect();
-        let unread = others.iter().filter(|i| !self.alike.contains_key(i));
-        let unread = unread.count();
-        let differ = |i: &usize| self.alike.get(i) == Some(&false);
-        (others.into_iter().filter(differ).collect(), unread)
+    fn asked(&self) -> Option<FileAt> {
+        let (i, found) = self.asking()?;
+        Some((i, self.merging.as_ref().map(|(_, k)| found.inside[*k].0.clone())))
     }
 
     /// What the question asked is about.
@@ -781,7 +718,7 @@ impl Asker {
         };
         let inside = (self.merging.as_ref().zip(self.asking()))
             .is_some_and(|((_, k), (_, found))| k + 1 < found.inside.len());
-        let mut later = self.clashes.iter().skip(self.unit().end).flatten();
+        let mut later = self.clashes.iter().skip(self.verdicts.len() + 1).flatten();
         inside || later.any(|f| f.clash == kind || (kind == Clash::File && !f.inside.is_empty()))
     }
 
@@ -796,7 +733,7 @@ impl Asker {
             (Some((now, found)), Some((_, k))) => within(now, found, k + 1),
             _ => Vec::new(),
         };
-        for (i, found) in self.clashes.iter().enumerate().skip(self.unit().end) {
+        for (i, found) in self.clashes.iter().enumerate().skip(self.verdicts.len() + 1) {
             match found {
                 Some(found) if found.clash == Clash::File => files.push((i, None)),
                 Some(found) if matches!(self.folders, None | Some(Answer::Yes)) => {
@@ -808,10 +745,8 @@ impl Asker {
         files
     }
 
-    /// Leaves out each later file in `same` unasked, before any answer for all. A photo and its
-    /// files are left out only when each that is there is in `same`, and then those not there are
-    /// put, beside the ones left out ([`crate::jobs::With::There`]). The question asked still waits
-    /// for its own answer.
+    /// Leaves out each later file in `same` unasked, before any answer for all. The question asked
+    /// still waits for its own answer.
     pub fn skip_same(&mut self, same: BTreeMap<FileAt, Same>) {
         self.same = Some(same);
     }
@@ -826,31 +761,22 @@ impl Asker {
         self.skipped
     }
 
-    /// The files asked about, if [`Asker::skip_same`] leaves each of them out.
-    fn take_same(&mut self) -> Option<Vec<Same>> {
-        let at = self.asked();
-        let same = self.same.as_mut()?;
-        (at.iter().all(|at| same.contains_key(at)))
-            .then(|| at.iter().filter_map(|at| same.remove(at)).collect())
+    /// The file asked about, if [`Asker::skip_same`] leaves it out.
+    fn take_same(&mut self) -> Option<Same> {
+        let at = self.asked()?;
+        self.same.as_mut()?.remove(&at)
     }
 
     /// Records the verdicts that need no asking, up to the next question no answer stands for.
     fn settle(&mut self) {
         while self.verdicts.len() < self.clashes.len() {
             if self.asking().is_none() {
-                self.give(Verdict::Put);
+                self.verdicts.push(Verdict::Put);
                 continue;
             }
             if let Some(same) = self.take_same() {
-                self.skipped.extend(same);
-                let unit = self.unit();
-                match self.merging {
-                    Some(_) => self.apply(Answer::No),
-                    None => self.verdicts.extend(unit.map(|i| match self.clashes[i] {
-                        Some(_) => Verdict::Skip,
-                        None => Verdict::Put,
-                    })),
-                }
+                self.skipped.push(same);
+                self.apply(Answer::No);
                 continue;
             }
             let standing = match self.kind() {
@@ -869,32 +795,18 @@ impl Asker {
         }
     }
 
-    /// Records `verdict` for each item of the unit asked about.
-    fn give(&mut self, verdict: Verdict) {
-        let all = std::iter::repeat_n(verdict, self.unit().len());
-        self.verdicts.extend(all);
-    }
-
     /// Records answer `a` to the question asked.
     fn apply(&mut self, a: Answer) {
-        let unit = self.unit();
-        let mut clashing = unit.clone().filter_map(|i| self.clashes.get(i)?.as_ref());
-        let Some(found) = clashing.next() else {
+        let i = self.verdicts.len();
+        let Some(Some(found)) = self.clashes.get(i) else {
             return;
-        };
-        let over = |i: usize, found: &Found| Replacing {
-            seen: found.seen,
-            folder: found.folder.clone(),
-            gone: (self.gone.contains(&(i, None))).then(PathBuf::new).into_iter().collect(),
-            keeps: found.clash == Clash::Folder && self.files == Some(Answer::No),
-            ..Replacing::default()
         };
         let verdict = match &mut self.merging {
             Some((merge, k)) => {
                 let (path, seen) = &found.inside[*k];
                 match a {
                     Answer::Yes => {
-                        if self.gone.contains(&(unit.start, Some(path.clone()))) {
+                        if self.gone.contains(&(i, Some(path.clone()))) {
                             merge.gone.insert(path.clone());
                         }
                         merge.files.insert(path.clone(), *seen);
@@ -910,17 +822,15 @@ impl Asker {
                 Verdict::Replace(std::mem::take(merge))
             }
             None => match a {
-                Answer::Yes if unit.len() > 1 => {
-                    self.verdicts.extend(unit.map(|i| {
-                        let Some(Some(found)) = self.clashes.get(i) else {
-                            return Verdict::Put;
-                        };
-                        Verdict::Replace(over(i, found))
-                    }));
-                    return;
-                }
                 Answer::Yes => {
-                    let over = over(unit.start, found);
+                    let gone = self.gone.contains(&(i, None)).then(PathBuf::new);
+                    let over = Replacing {
+                        seen: found.seen,
+                        folder: found.folder.clone(),
+                        gone: gone.into_iter().collect(),
+                        keeps: found.clash == Clash::Folder && self.files == Some(Answer::No),
+                        ..Replacing::default()
+                    };
                     if !found.inside.is_empty() {
                         self.merging = Some((over, 0));
                         return;
@@ -932,7 +842,7 @@ impl Asker {
             },
         };
         self.merging = None;
-        self.give(verdict);
+        self.verdicts.push(verdict);
     }
 
     pub fn step(&self) -> Step {
@@ -1023,42 +933,15 @@ pub struct Part {
 /// One read of one file, for [`Same::of`]'s `run` to make.
 pub type PartRead = Box<dyn FnOnce() -> std::io::Result<Part> + Send>;
 
-/// Whether each of a photo's `files`, an item's number with the file coming in and the one there,
-/// holds the same bytes as that one, for [`Asker::compared`]. One is left out where [`SAME_WITHIN`]
-/// for all of them was too short to find out, or it cannot be read. Nothing is read of one file
-/// alone.
-pub fn alike(files: &[(usize, [PathBuf; 2])]) -> BTreeMap<usize, bool> {
-    let end = std::time::Instant::now() + SAME_WITHIN;
-    let go = std::sync::atomic::AtomicBool::new(false);
-    let same = |[src, dest]: &[PathBuf; 2]| {
-        let within = end.saturating_duration_since(std::time::Instant::now());
-        match same_within(src, dest, &go, (SAME_MAX, within), |_, read| read()) {
-            Ok(Bytes::Same(_)) => Some(true),
-            Ok(Bytes::Differ) => Some(false),
-            Ok(Bytes::Unread) | Err(_) => None,
-        }
-    };
-    let files = files.iter().filter(|_| files.len() > 1);
-    files.filter_map(|(i, f)| Some((*i, same(f)?))).collect()
-}
-
-/// What [`same_within`] found.
-#[derive(Debug)]
-enum Bytes {
-    /// The same bytes, with both files as they were.
-    Same([Seen; 2]),
-    Differ,
-    /// Not read to the end.
-    Unread,
-}
-
+/// The two files as they were, if they hold the same bytes; None too when they were not read to the
+/// end.
 fn same_within(
     a: &Path,
     b: &Path,
     stop: &std::sync::atomic::AtomicBool,
     (most, within): (u64, std::time::Duration),
     run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
-) -> std::io::Result<Bytes> {
+) -> std::io::Result<Option<[Seen; 2]>> {
     let end = std::time::Instant::now() + within;
     let open = |p: &Path| {
         let at = p.to_path_buf();
@@ -1069,26 +952,20 @@ fn same_within(
         run(p, Box::new(move || part.next(&at)))
     };
     let (mut x, mut y) = (open(a)?, open(b)?);
-    if x.seen.len != y.seen.len {
-        return Ok(Bytes::Differ);
-    }
-    if x.seen.len > most {
-        return Ok(Bytes::Unread);
+    if x.seen.len != y.seen.len || x.seen.len > most {
+        return Ok(None);
     }
     let mut read = 0;
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) || std::time::Instant::now() >= end {
-            return Ok(Bytes::Unread);
+            return Ok(None);
         }
         (x, y) = (next(a, x)?, next(b, y)?);
         if x.bytes != y.bytes {
-            return Ok(Bytes::Differ);
+            return Ok(None);
         }
         if x.bytes.is_empty() {
-            return Ok(match read == x.seen.len {
-                true => Bytes::Same([x.seen, y.seen]),
-                false => Bytes::Unread,
-            });
+            return Ok((read == x.seen.len).then_some([x.seen, y.seen]));
         }
         read += x.bytes.len() as u64;
     }
@@ -1371,102 +1248,6 @@ mod tests {
         let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
         assert_eq!(a.answer(Answer::KeepBoth), ask(1, Clash::File, None));
         assert_eq!(a.answer(Answer::No), Step::Done(vec![Verdict::Beside, Verdict::Skip]));
-    }
-
-    /// Two photos with two files each: the first's raw file and edits are there, then the second's
-    /// photo and raw file. Then a photo alone, and one alone whose name is free.
-    fn photos() -> Asker {
-        let taken = || c(Clash::File);
-        let clashes = vec![None, taken(), taken(), taken(), taken(), None, taken(), None];
-        let along = [false, true, true, false, true, true, false, false];
-        Asker::new(clashes).together(along.into())
-    }
-
-    #[test]
-    fn a_photo_and_its_files_are_asked_about_once_and_share_the_answer() {
-        use Verdict::{Beside, Put, Skip};
-        for (answer, [free, taken]) in [
-            (Answer::No, [Skip, Skip]),
-            (Answer::KeepBoth, [Beside, Beside]),
-            (Answer::Yes, [Put, R]),
-        ] {
-            let all = |v: [&Verdict; 7]| {
-                let mut all: Vec<_> = v.into_iter().cloned().collect();
-                all.push(Put);
-                Step::Done(all)
-            };
-            let (f, t) = (&free, &taken);
-            let mut a = photos();
-            assert_eq!(a.step(), ask(1, Clash::File, None), "the photo is free");
-            assert_eq!(a.others(), (2, 1));
-            assert_eq!(a.answer(answer), ask(3, Clash::File, None));
-            assert_eq!(a.others(), (2, 1));
-            assert_eq!(a.answer(Answer::No), ask(6, Clash::File, None));
-            assert_eq!((a.others(), a.repeats()), ((0, 0), false));
-            let one = [f, t, t, &Skip, &Skip, &Skip, t];
-            assert_eq!(a.answer(answer), all(one), "{answer:?}");
-            let every = [f, t, t, t, t, f, t];
-            assert_eq!(photos().answer_all(answer), all(every), "{answer:?}");
-        }
-        assert_eq!(photos().answer(Answer::Cancel), Step::Cancelled);
-    }
-
-    /// Yes must not put a file over one that differs under a question that shows another.
-    #[test]
-    fn the_question_is_about_the_first_file_of_a_photo_not_known_to_be_the_same() {
-        for (found, asked, differing) in [
-            (&[(1, true), (2, false)][..], 2, (vec![], 0)),
-            (&[(1, false), (2, false)], 1, (vec![2], 0)),
-            (&[(1, false), (2, true)], 1, (vec![], 0)),
-            (&[(1, true), (2, true)], 1, (vec![], 0)),
-            (&[(1, true)], 2, (vec![], 0)),
-            (&[(1, false)], 1, (vec![], 1)),
-            (&[(2, false)], 1, (vec![2], 0)),
-        ] {
-            let mut a = photos();
-            assert_eq!(a.asked(), [(1, None), (2, None)]);
-            a.compared(found.iter().copied().collect());
-            assert_eq!(a.step(), ask(asked, Clash::File, None), "{found:?}");
-            assert_eq!(a.others_differing(), differing, "{found:?}");
-            assert_eq!(a.others(), (2, 1));
-            assert_eq!(a.answer(Answer::Yes), ask(3, Clash::File, None));
-            assert_eq!(a.verdicts, [Verdict::Put, R, R]);
-        }
-    }
-
-    #[test]
-    fn a_photo_is_skipped_as_the_same_only_when_each_of_its_files_there_is() {
-        use Verdict::{Put, Skip};
-        let mut a = photos();
-        let later: Vec<_> = a.later_files().into_iter().map(|(i, _)| i).collect();
-        assert_eq!(later, [3, 4, 6], "not the other file of the photo asked");
-        let same = |of: &[usize]| {
-            let same = |&i: &usize| {
-                let [src, dest] = ["src", "dest"].map(|d| PathBuf::from(format!("{d}{i}")));
-                let seen = [Seen::default(); 2];
-                ((i, None), Same { src, dest, seen })
-            };
-            of.iter().map(same).collect::<BTreeMap<_, _>>()
-        };
-        a.skip_same(same(&[3, 6]));
-        assert_eq!(a.answer(Answer::Yes), ask(3, Clash::File, None), "4 differs");
-        assert_eq!(a.answer(Answer::Yes), Step::Done(vec![Put, R, R, R, R, Put, Skip, Put]));
-        assert_eq!(a.into_skipped().len(), 1);
-
-        let mut a = photos();
-        a.skip_same(same(&[3, 4, 6]));
-        assert_eq!(
-            a.answer(Answer::Yes),
-            Step::Done(vec![Put, R, R, Skip, Skip, Put, Skip, Put]),
-            "the file not there goes beside the same two"
-        );
-        let skipped: Vec<_> = a.into_skipped().into_iter().map(|s| s.src).collect();
-        assert_eq!(skipped, ["src3", "src4", "src6"].map(PathBuf::from));
-
-        let whole = [Clash::File; 3].map(c);
-        let mut a = Asker::new(whole.into()).together([false, false, true].into());
-        a.skip_same(same(&[1, 2]));
-        assert_eq!(a.answer(Answer::Yes), Step::Done(vec![R, Skip, Skip]));
     }
 
     /// Keep both on a file inside a merge lists it to land beside the file there, and the merge
@@ -1937,16 +1718,7 @@ mod tests {
             assert!(Same::of(&a, p, &go, run).is_none(), "{why}");
             assert!(Same::of(p, &a, &go, run).is_none(), "{why}");
         }
-        let gone = t.path().join("gone");
-        let files = [&b, &other, &short, &gone].map(|p| [a.clone(), p.clone()]);
-        let files: Vec<_> = files.into_iter().enumerate().collect();
-        let found = BTreeMap::from([(0, true), (1, false), (2, false)]);
-        assert_eq!(alike(&files), found, "nothing is said of one not read");
-        assert!(alike(&files[..1]).is_empty(), "one alone is not read");
-        let within = |most, time| {
-            let read = same_within(&a, &b, &go, (most, time), run).unwrap();
-            matches!(read, Bytes::Same(_))
-        };
+        let within = |most, time| same_within(&a, &b, &go, (most, time), run).unwrap().is_some();
         let (len, time) = (long.len() as u64, Duration::from_secs(60));
         assert!(within(len, time));
         assert!(!within(len - 1, time), "over the size read");
