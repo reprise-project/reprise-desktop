@@ -388,10 +388,11 @@ mod tests {
     }
 
     #[test]
-    fn blue_and_glass_sheets_are_pinned() {
+    fn the_gtk3_sheets_are_pinned() {
         let tokyo = crate::schemes::scheme("Tokyo Night").unwrap();
         let std = ColorScheme::default();
         let got = [
+            ("Classic".into(), fnv(&gtk3_css(&std, Interface::Classic, 100))),
             ("Blue".into(), fnv(&gtk3_css(&std, Interface::Blue, 100))),
             ("Glass".into(), fnv(&gtk3_css(&std, Interface::Glass, 100))),
             ("Glass Tokyo Night".into(), fnv(&gtk3_css(&tokyo, Interface::Glass, 100))),

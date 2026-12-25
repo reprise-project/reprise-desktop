@@ -48,6 +48,3 @@ fn grip(f: &Face, d: i32) -> Canvas {
         px
     })
 }
-
-#[cfg(test)]
-mod tests {}

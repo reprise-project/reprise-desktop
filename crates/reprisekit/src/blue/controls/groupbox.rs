@@ -34,6 +34,3 @@ fn frame(face: &Face, d: i32) -> Vec<Px> {
         _ => CLEAR,
     })
 }
-
-#[cfg(test)]
-mod tests {}
