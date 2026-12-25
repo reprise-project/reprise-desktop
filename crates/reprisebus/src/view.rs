@@ -97,10 +97,8 @@ pub async fn read(conn: &zbus::Connection, owner: &str) -> Result<View, String> 
     Ok(View { viewed: flag("Viewed")?, locked: flag("Locked")? })
 }
 
-/// Reports session `session`'s view at first and at each change; Err says why it can't be told: no
-/// answer, or nobody or another process than `compositor` holds the name. Returns why it ended.
-///
-/// A signal alone can only lock: what it says else is read from the compositor first.
+/// Reports `session`'s view at first and at each change, Err with why it can't be told; returns why
+/// it ended. A signal alone can only lock: an unlock counts once read from process `compositor`.
 pub async fn follow<F: Future<Output = ()>>(
     conn: &zbus::Connection,
     session: &str,

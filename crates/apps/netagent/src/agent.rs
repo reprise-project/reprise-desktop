@@ -46,7 +46,7 @@ use crate::answered::{self, Answered};
 use crate::balloon;
 use crate::dict::{self, Decoded, Hints};
 use crate::keyring::{self, Slot};
-use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
+use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal};
 use crate::need;
 use crate::remember;
 use crate::seen_shared;
@@ -67,8 +67,6 @@ const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Doubles up to [`READ_RETRY_MAX`].
 const READ_RETRY: Duration = Duration::from_millis(500);
 const READ_RETRY_MAX: Duration = Duration::from_secs(8);
-/// How many times one read of the session's state reads its seat before giving up on it.
-const SETTLE_TRIES: usize = 3;
 const READ_LIMIT: Duration = Duration::from_secs(5);
 /// How long the first registration waits for the session's state to be read.
 const STATE_WAIT: Duration = Duration::from_secs(2);
@@ -86,8 +84,6 @@ const LOGIN_PATH: &str = "/org/freedesktop/login1";
 const SEATS: &str = "/org/freedesktop/login1/seat";
 const SESSION_IFACE: &str = "org.freedesktop.login1.Session";
 const SEAT_IFACE: &str = "org.freedesktop.login1.Seat";
-const DBUS: &str = "org.freedesktop.DBus";
-const DBUS_PATH: &str = "/org/freedesktop/DBus";
 
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const ACTIVES: &str = "/org/freedesktop/NetworkManager/ActiveConnection";
@@ -471,163 +467,48 @@ where
     }
 }
 
-/// Where the compositor's view is read; `pid` is the compositor's, None when it couldn't be told.
-struct Shell<'a> {
-    bus: &'a zbus::Connection,
-    session: &'a str,
-    pid: Option<u32>,
-    /// A view was read since the agent started.
-    published: Cell<bool>,
+/// Whether logind session `session` is its seat's `ActiveSession`.
+async fn in_front(conn: &zbus::Connection, session: &str) -> Option<bool> {
+    let manager = "org.freedesktop.login1.Manager";
+    let path: OwnedObjectPath = login(conn, LOGIN_PATH, manager, "GetSession", &(session,)).await?;
+    let seat: OwnedVariant =
+        login(conn, path.as_str(), PROPERTIES, "Get", &(SESSION_IFACE, "Seat")).await?;
+    let (seat, at) = <(String, OwnedObjectPath)>::try_from(seat).ok()?;
+    if seat.is_empty() {
+        return Some(false);
+    }
+    let front: OwnedVariant =
+        login(conn, at.as_str(), PROPERTIES, "Get", &(SEAT_IFACE, "ActiveSession")).await?;
+    let (front, _) = <(String, OwnedObjectPath)>::try_from(front).ok()?;
+    Some(front == session)
 }
 
-/// None when logind or the compositor's [`view`] can't say.
-async fn facts(
+/// Reports [`in_front`] at first and after each change of a seat, None while logind can't say.
+/// Returns why it ended.
+async fn follow_front(
     conn: &zbus::Connection,
     session: &str,
-    path: &str,
-    shell: &Shell<'_>,
-) -> Option<Facts> {
-    let (locked, active, in_front) = logind_state(conn, session, path).await?;
-    let view = view(shell).await?;
-    Some(Facts { locked, active, in_front, view })
-}
-
-/// `(locked, active, in_front)`, read again after the seat until both reads agree, as a switch
-/// between the calls would pair the session before it with the seat after it.
-async fn logind_state(
-    conn: &zbus::Connection,
-    session: &str,
-    path: &str,
-) -> Option<(bool, bool, bool)> {
-    let mut first = session_props(conn, path).await?;
-    for _ in 0..SETTLE_TRIES {
-        let (locked, active, seat) = &first;
-        let Some(seat) = seat else {
-            return Some((*locked, *active, false));
+    report: impl Fn(Option<bool>),
+) -> String {
+    let on = reprisebus::On::changed_under(SEATS, SEAT_IFACE);
+    let mut signals = match reprisebus::required_signals(conn, LOGIN, &[on]).await {
+        Ok(signals) => signals,
+        Err(e) => return format!("cannot follow the seats: {e}"),
+    };
+    let mut reading = reprisebus::Reading::default();
+    loop {
+        let read = reprisebus::or_late(READ_LIMIT, in_front(conn, session));
+        let Some((now, again)) = reprisebus::while_reading(&mut signals, read, |_| true).await
+        else {
+            break;
         };
-        let front: OwnedVariant =
-            login(conn, seat.as_str(), PROPERTIES, "Get", &(SEAT_IFACE, "ActiveSession")).await?;
-        let (front, _) = <(String, OwnedObjectPath)>::try_from(front).ok()?;
-        let again = session_props(conn, path).await?;
-        if again == first {
-            return Some((*locked, *active, front == session));
-        }
-        first = again;
-    }
-    log::warn!("session {session} changed on each read of its seat");
-    None
-}
-
-/// `LockedHint`, `Active`, and the seat's path, None for no seat.
-async fn session_props(
-    conn: &zbus::Connection,
-    path: &str,
-) -> Option<(bool, bool, Option<OwnedObjectPath>)> {
-    let props: reprisebus::Props =
-        login(conn, path, PROPERTIES, "GetAll", &(SESSION_IFACE,)).await?;
-    let locked = reprisebus::prop::<bool>(&props, "LockedHint")?;
-    let active = reprisebus::prop::<bool>(&props, "Active")?;
-    let (seat, seat_path) = reprisebus::prop::<(String, OwnedObjectPath)>(&props, "Seat")?;
-    Some((locked, active, (!seat.is_empty()).then_some(seat_path)))
-}
-
-/// Some(None) while nobody has published a view since the agent started, as with a compositor that
-/// publishes none, so logind decides. None when it can't be read, when another process than the
-/// compositor holds its name, or once its publisher has left.
-async fn view(shell: &Shell<'_>) -> Option<Option<View>> {
-    let (bus, published) = (shell.bus, &shell.published);
-    let name = reprisebus::view::name(shell.session)?;
-    let owner = bus
-        .call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetNameOwner", &(&name,))
-        .await
-        .map_err(zbus::fdo::Error::from)
-        .and_then(|m| m.body().deserialize::<String>().map_err(Into::into));
-    let owner = match owner {
-        Ok(owner) => owner,
-        Err(zbus::fdo::Error::NameHasNoOwner(_)) if !published.get() => return Some(None),
-        Err(e) => {
-            log::warn!("cannot read {name}'s owner: {e}");
-            return None;
-        }
-    };
-    let Some(pid) = shell.pid else {
-        log::warn!("no compositor to check {name}'s owner against");
-        return None;
-    };
-    match reprisebus::peer::is_process(bus, &owner, pid).await {
-        Ok(true) => {}
-        Ok(false) => {
-            log::warn!(
-                "{name}'s owner {owner} is not the compositor, or the bus names no process for it"
-            );
-            return None;
-        }
-        Err(e) => {
-            log::warn!("the process behind {owner}: {e}");
-            return None;
+        let now = now.flatten();
+        report(now);
+        if !again && !reading.due(&mut signals, now.is_none()).await {
+            break;
         }
     }
-    match reprisebus::view::read(bus, &owner).await {
-        Ok(v) => {
-            published.set(true);
-            Some(Some(v))
-        }
-        Err(e) => {
-            log::warn!("cannot read {name}'s view: {e}");
-            None
-        }
-    }
-}
-
-fn session_rules(path: &str) -> zbus::Result<Vec<zbus::MatchRule<'_>>> {
-    let changed = || {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(LOGIN)
-            .interface(PROPERTIES)
-            .member("PropertiesChanged")
-    };
-    let session = changed().path(path).arg(0, SESSION_IFACE).build()?;
-    let seats = changed().path_namespace(SEATS).arg(0, SEAT_IFACE).build()?;
-    Ok(vec![session, seats])
-}
-
-fn view_rules(name: &str) -> zbus::Result<[zbus::MatchRule<'_>; 2]> {
-    let changed = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(name)
-        .path(reprisebus::view::PATH)
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .arg(0, reprisebus::view::INTERFACE)
-        .build()?;
-    let owner = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(DBUS)
-        .path(DBUS_PATH)
-        .interface(DBUS)
-        .member("NameOwnerChanged")
-        .arg(0, name)
-        .build()?;
-    Ok([changed, owner])
-}
-
-/// Every one of the view's signals on `bus`, or None: a change unheard would leave a box up.
-async fn subscribe_view(bus: &zbus::Connection, session: &str) -> Option<Vec<zbus::MessageStream>> {
-    let name = reprisebus::view::name(session)?;
-    let rules = view_rules(&name).inspect_err(|e| log::warn!("cannot follow {name}: {e}")).ok()?;
-    let mut streams = Vec::new();
-    for rule in rules {
-        let shown = rule.to_string();
-        match zbus::MessageStream::for_match_rule(rule, bus, None).await {
-            Ok(s) => streams.push(s),
-            Err(e) => {
-                log::warn!("cannot watch {shown}: {e}");
-                return None;
-            }
-        }
-    }
-    Some(streams)
+    "the system bus connection ended".into()
 }
 
 /// None when none could be added.
@@ -650,93 +531,44 @@ fn read_retry(last: Option<Duration>) -> Duration {
     last.map_or(READ_RETRY, |d| (d * 2).min(READ_RETRY_MAX))
 }
 
-/// `read` within [`READ_LIMIT`], tried again after [`read_retry`] until it gives a value. Each
-/// failure posts `Msg::Facts(None)`, so no box is up while the session's state is unknown.
-async fn retried<T, F: Future<Output = Option<T>>>(
-    mut read: impl FnMut() -> F,
-    post: &mut impl FnMut(Option<Facts>),
-) -> T {
-    let mut pause = None;
-    loop {
-        if let Some(v) = reprisebus::or_late(READ_LIMIT, read()).await.flatten() {
-            return v;
-        }
-        post(None);
-        let p = read_retry(pause);
-        pause = Some(p);
-        async_io::Timer::after(p).await;
-    }
-}
-
-/// Posts None while the state can't be read or followed, for good once either connection ends. A
-/// signal only prompts a read, so a forged one changes nothing; those that come during a read make
-/// one read after it. `known` is dropped once a state is known.
+/// Posts each change of the session's state, None while it can't be told, for good once either
+/// connection ends. `known` is dropped once a state is known.
 async fn follow_session(
     conn: &zbus::Connection,
     bus: &zbus::Connection,
-    compositor: Option<u32>,
+    compositor: u32,
     session: &str,
     poster: &repriseapp::Poster<Msg>,
     expected: &Shared,
     known: async_channel::Sender<()>,
 ) {
-    let (mut last, mut known) = (None, Some(known));
-    let mut post = |f: Option<Facts>| {
-        if last != Some(f) {
+    let (front, view) = (Cell::new(None), Cell::new(None));
+    let (last, known) = (Cell::new(None), Cell::new(Some(known)));
+    let post = || {
+        let now = front.get().zip(view.get()).map(|(in_front, view)| Facts { in_front, view });
+        if last.replace(now) != now {
             // Set before `known` drops, so a request NetworkManager sends after it sees the state.
-            lock(expected).facts = f;
-            if f.is_some() {
+            lock(expected).facts = now;
+            if now.is_some() {
                 known.take();
             }
-            poster.post(Msg::Facts(f));
-            last = Some(f);
+            poster.post(Msg::Facts(now));
         }
     };
-    let (manager, body) = ("org.freedesktop.login1.Manager", (session,));
-    let path: OwnedObjectPath =
-        retried(|| login(conn, LOGIN_PATH, manager, "GetSession", &body), &mut post).await;
-    // Subscribed before the first read, so a change in between is seen.
-    let (logind, view) = retried(
-        || async {
-            let rules = session_rules(path.as_str())
-                .inspect_err(|e| log::warn!("cannot follow session {session}: {e}"))
-                .ok()?;
-            let view = subscribe_view(bus, session).await?;
-            Some((subscribe(conn, rules).await?, view))
-        },
-        &mut post,
-    )
-    .await;
-    let (kick, kicked) = async_channel::bounded::<()>(1);
-    let watch = |s: futures_util::stream::LocalBoxStream<'static, zbus::Result<zbus::Message>>| {
-        s.for_each(|_| {
-            let _ = kick.try_send(());
-            std::future::ready(())
-        })
-    };
-    // A view stream ends only with its connection; the follow ends with the first that does.
-    let streams =
-        std::iter::once(logind.boxed_local()).chain(view.into_iter().map(|s| s.boxed_local()));
-    let drain = futures_util::future::select_all(streams.map(watch));
-    let shell = Shell { bus, session, pid: compositor, published: Cell::new(false) };
-    let read = async {
-        loop {
-            let now = retried(|| facts(conn, session, path.as_str(), &shell), &mut post).await;
-            post(Some(now));
-            if kicked.recv().await.is_err() {
-                return;
-            }
-        }
-    };
-    futures_lite::future::or(
-        async {
-            let _ = drain.await;
-        },
-        read,
-    )
-    .await;
-    log::warn!("a bus connection following session {session} ended; no box from now on");
-    post(None);
+    let seat = follow_front(conn, session, |now| {
+        front.set(now);
+        post();
+    });
+    let seen = reprisebus::view::follow(bus, session, compositor, |now| {
+        let why = |e: &String| log::warn!("who sees the session is unknown, so no box: {e}");
+        view.set(now.inspect_err(why).ok());
+        post();
+        std::future::ready(())
+    });
+    let ended = futures_lite::future::or(seat, seen).await;
+    log::warn!("{ended}; no box from now on");
+    view.set(None);
+    post();
 }
 
 /// None when they can't all be read; an active connection gone before its read is left out.
@@ -2623,10 +2455,9 @@ static SESSION: OnceLock<zbus::Connection> = OnceLock::new();
 /// Keeps the agent running on a thread of its own, which posts [`Msg::Closed`] once the system bus
 /// closes. None when there is no session to serve, another agent holds its name, or no system bus.
 pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
-    let compositor = repriseapp::compositor_pid()
-        .inspect_err(|e| log::warn!("{e}; no box until logind or the compositor can be trusted"))
-        .ok();
-    let session = reprisebus::netagent::session(compositor);
+    let compositor =
+        repriseapp::compositor_pid().inspect_err(|e| log::warn!("{e}; no secret agent")).ok()?;
+    let session = reprisebus::netagent::session(Some(compositor));
     let xdg = std::env::var("XDG_SESSION_ID").unwrap_or_default();
     if !xdg.is_empty() && xdg != session {
         log::info!("serving the compositor's session {session}, not XDG_SESSION_ID {xdg}");
@@ -2672,8 +2503,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         return None;
     }
     let _ = SESSION.set(bus.clone());
-    if let (Some(view), Some(pid)) = (reprisebus::view::name(&session), compositor) {
-        keyring::arm_prompts_at(view, pid);
+    if let Some(view) = reprisebus::view::name(&session) {
+        keyring::arm_prompts_at(view, compositor);
     }
     let system =
         match reprisebus::connect(zbus::connection::Builder::system().method_timeout(timeout)) {

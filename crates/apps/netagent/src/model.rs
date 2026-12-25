@@ -89,7 +89,6 @@ pub enum Refusal {
     NoInteraction,
     NoSession,
     Locked,
-    Inactive,
     /// A remote desktop session with no client, for one.
     Unseen,
     NotInFront,
@@ -105,7 +104,6 @@ impl fmt::Display for Refusal {
             Refusal::NoInteraction => "interaction not allowed",
             Refusal::NoSession => "the session's state is unknown",
             Refusal::Locked => "the session is locked",
-            Refusal::Inactive => "the session is not active",
             Refusal::Unseen => "nobody sees the session",
             Refusal::NotInFront => "the session is not its seat's active session",
             Refusal::ExpectedElsewhere => "another session started the connection",
@@ -126,30 +124,33 @@ pub fn interactive(flags: u32) -> Result<(), Refusal> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Facts {
-    pub locked: bool,
-    pub active: bool,
     /// This session is its seat's `ActiveSession`. A seatless session never is.
     pub in_front: bool,
-    /// None from a compositor that publishes no view; then `locked` and `active` stand for it.
-    pub view: Option<View>,
+    pub view: View,
 }
 
 impl Facts {
     pub fn allow(&self, expected: bool) -> Result<(), Refusal> {
-        let (locked, seen, unseen) = match self.view {
-            Some(v) => (v.locked, v.viewed, Refusal::Unseen),
-            None => (self.locked, self.active, Refusal::Inactive),
-        };
-        if locked {
+        if self.view.locked {
             Err(Refusal::Locked)
-        } else if !seen {
-            Err(unseen)
+        } else if !self.view.viewed {
+            Err(Refusal::Unseen)
         } else if !self.in_front && !expected {
             Err(Refusal::NotInFront)
         } else {
             Ok(())
         }
     }
+}
+
+#[cfg(test)]
+impl Facts {
+    /// Seen, unlocked and in front.
+    pub const FRONT: Facts = Facts { in_front: true, view: View { viewed: true, locked: false } };
+    pub const LOCKED: Facts = Facts { view: View { viewed: true, locked: true }, ..Facts::FRONT };
+    pub const UNSEEN: Facts = Facts { view: View { viewed: false, locked: false }, ..Facts::FRONT };
+    /// Also a remote desktop session in the background, seen by its client.
+    pub const BEHIND: Facts = Facts { in_front: false, ..Facts::FRONT };
 }
 
 #[derive(Default)]
@@ -457,16 +458,9 @@ mod tests {
         Ask { expected: true, ..ask(id, path) }
     }
 
-    const FRONT: Facts = Facts { locked: false, active: true, in_front: true, view: None };
-
-    const SEEN: View = View { viewed: true, locked: false };
-    /// A remote desktop session on its own VT with a client: logind has it locked and inactive.
-    const BACKGROUND: Facts =
-        Facts { locked: true, active: false, in_front: false, view: Some(SEEN) };
-
     fn requests() -> Requests {
         let mut r = Requests::default();
-        assert!(r.session(Some(FRONT)).is_empty());
+        assert!(r.session(Some(Facts::FRONT)).is_empty());
         r
     }
 
@@ -513,72 +507,34 @@ mod tests {
     }
 
     #[test]
-    fn a_box_needs_an_unlocked_active_session_in_front_of_its_seat() {
-        let front = FRONT;
-        assert_eq!(front.allow(false), Ok(()));
-        let locked = Facts { locked: true, ..front };
-        assert_eq!(locked.allow(false), Err(Refusal::Locked));
-        assert_eq!(locked.allow(true), Err(Refusal::Locked));
-        let inactive = Facts { active: false, in_front: false, ..front };
-        assert_eq!(inactive.allow(false), Err(Refusal::Inactive));
-        assert_eq!(inactive.allow(true), Err(Refusal::Inactive));
-        let seatless = Facts { in_front: false, ..front };
-        assert_eq!(seatless.allow(false), Err(Refusal::NotInFront));
-        assert_eq!(seatless.allow(true), Ok(()), "a connection the session started");
-    }
-
-    #[test]
-    fn the_compositors_view_stands_for_loginds_lock_and_activity() {
-        let view = |viewed, locked| Some(View { viewed, locked });
-        let (ok, locked, unseen) = (Ok(()), Err(Refusal::Locked), Err(Refusal::Unseen));
-        for (logind_locked, active) in [(false, true), (true, true), (true, false), (false, false)]
-        {
-            for (seen, want) in [
-                (view(true, false), ok),
-                (view(true, true), locked),
-                (view(false, true), locked),
-                (view(false, false), unseen),
-            ] {
-                let facts = Facts { locked: logind_locked, active, in_front: true, view: seen };
-                assert_eq!(facts.allow(true), want, "{facts:?}");
-                assert_eq!(facts.allow(false), want, "{facts:?}");
-            }
+    fn a_box_needs_a_seen_unlocked_session_in_front_of_its_seat_or_expecting_it() {
+        use Refusal::{Locked, NotInFront, Unseen};
+        let nobody = Facts { view: View { viewed: false, locked: true }, ..Facts::FRONT };
+        let locked_behind = Facts { in_front: false, ..Facts::LOCKED };
+        for (facts, asked, expected) in [
+            (Facts::FRONT, Ok(()), Ok(())),
+            (Facts::LOCKED, Err(Locked), Err(Locked)),
+            (nobody, Err(Locked), Err(Locked)),
+            (Facts::UNSEEN, Err(Unseen), Err(Unseen)),
+            (Facts::BEHIND, Err(NotInFront), Ok(())),
+            (locked_behind, Err(Locked), Err(Locked)),
+        ] {
+            assert_eq!((facts.allow(false), facts.allow(true)), (asked, expected), "{facts:?}");
         }
-    }
-
-    #[test]
-    fn a_seen_remote_session_boxes_what_it_expected_and_the_seats_front_keeps_the_rest() {
-        assert_eq!(BACKGROUND.allow(true), Ok(()));
-        assert_eq!(BACKGROUND.allow(false), Err(Refusal::NotInFront));
-        let lock_mode = Facts { locked: true, active: true, in_front: true, view: Some(SEEN) };
-        assert_eq!(lock_mode.allow(true), Ok(()), "the remote side unlocked");
-        assert_eq!(lock_mode.allow(false), Ok(()));
-        let disconnected = Facts { view: Some(View { viewed: false, locked: true }), ..BACKGROUND };
-        assert_eq!(disconnected.allow(true), Err(Refusal::Locked));
-    }
-
-    #[test]
-    fn without_a_view_logind_decides() {
-        let lock_mode = Facts { locked: true, ..FRONT };
-        assert_eq!(lock_mode.allow(true), Err(Refusal::Locked));
-        let background = Facts { view: None, ..BACKGROUND };
-        assert_eq!(background.allow(true), Err(Refusal::Locked));
-        let behind = Facts { active: false, ..FRONT };
-        assert_eq!(behind.allow(true), Err(Refusal::Inactive));
     }
 
     #[test]
     fn a_remote_box_closes_as_the_remote_side_locks_or_its_client_leaves() {
         let mut r = Requests::default();
-        r.session(Some(BACKGROUND));
+        r.session(Some(Facts::BEHIND));
         r.get(expected(1, "/a"));
         assert_eq!(ids(&r), (Some(1), vec![]), "the box is up");
-        let locked = Facts { view: Some(View { viewed: true, locked: true }), ..BACKGROUND };
+        let locked = Facts { in_front: false, ..Facts::LOCKED };
         assert_eq!(r.session(Some(locked)), [(1, Answer::Locked)]);
 
-        r.session(Some(BACKGROUND));
+        r.session(Some(Facts::BEHIND));
         r.get(expected(2, "/b"));
-        let gone = Facts { view: Some(View { viewed: false, locked: false }), ..BACKGROUND };
+        let gone = Facts { in_front: false, ..Facts::UNSEEN };
         assert_eq!(r.session(Some(gone)), [(2, Answer::NoSecrets(Refusal::Unseen))]);
         assert_eq!(r.get(expected(3, "/c")), [(3, Answer::NoSecrets(Refusal::Unseen))]);
     }
@@ -656,7 +612,7 @@ mod tests {
     #[test]
     fn a_request_while_the_session_is_locked_is_handed_on_at_once() {
         let mut r = requests();
-        r.session(Some(Facts { locked: true, ..FRONT }));
+        r.session(Some(Facts::LOCKED));
         assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::Locked))]);
         assert_eq!(ids(&r), (None, vec![]));
     }
@@ -667,7 +623,7 @@ mod tests {
         r.get(ask(1, "/a"));
         r.get(ask(2, "/b"));
         r.get(ask(3, "/c"));
-        let locked = Facts { locked: true, ..FRONT };
+        let locked = Facts::LOCKED;
         assert_eq!(
             r.session(Some(locked)),
             [
@@ -677,7 +633,7 @@ mod tests {
             ]
         );
         assert_eq!(ids(&r), (None, vec![]));
-        assert!(r.session(Some(FRONT)).is_empty());
+        assert!(r.session(Some(Facts::FRONT)).is_empty());
         assert!(r.get(ask(4, "/d")).is_empty());
         assert_eq!(ids(&r), (Some(4), vec![]), "unlocked, a box opens again");
     }
@@ -686,13 +642,13 @@ mod tests {
     fn leaving_the_front_unlocked_hands_the_open_box_on() {
         let mut r = requests();
         r.get(ask(1, "/a"));
-        let behind = Facts { in_front: false, ..FRONT };
+        let behind = Facts::BEHIND;
         assert_eq!(r.session(Some(behind)), [(1, Answer::NoSecrets(Refusal::NotInFront))]);
         assert!(r.session(Some(behind)).is_empty(), "an unchanged state ends nothing more");
-        r.session(Some(FRONT));
+        r.session(Some(Facts::FRONT));
         r.get(ask(2, "/b"));
-        let away = Facts { active: false, in_front: false, ..FRONT };
-        assert_eq!(r.session(Some(away)), [(2, Answer::NoSecrets(Refusal::Inactive))]);
+        let away = Facts { in_front: false, ..Facts::UNSEEN };
+        assert_eq!(r.session(Some(away)), [(2, Answer::NoSecrets(Refusal::Unseen))]);
     }
 
     #[test]
@@ -701,7 +657,7 @@ mod tests {
         r.get(ask(1, "/a"));
         assert_eq!(r.session(None), [(1, Answer::NoSecrets(Refusal::NoSession))]);
         assert_eq!(r.get(ask(2, "/b")), [(2, Answer::NoSecrets(Refusal::NoSession))]);
-        r.session(Some(FRONT));
+        r.session(Some(Facts::FRONT));
         assert!(r.get(ask(3, "/c")).is_empty(), "a good read boxes again");
     }
 
@@ -710,20 +666,20 @@ mod tests {
         let mut r = requests();
         r.get(ask(1, "/a"));
         r.get(ask(2, "/b"));
-        assert!(r.session(Some(FRONT)).is_empty());
+        assert!(r.session(Some(Facts::FRONT)).is_empty());
         assert_eq!(ids(&r), (Some(1), vec![2]));
     }
 
     #[test]
     fn a_seatless_session_boxes_only_what_it_expected() {
         let mut r = Requests::default();
-        let seatless = Facts { in_front: false, ..FRONT };
+        let seatless = Facts::BEHIND;
         r.session(Some(seatless));
         assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::NotInFront))]);
         assert!(r.get(expected(2, "/b")).is_empty());
         assert_eq!(ids(&r), (Some(2), vec![]));
         assert!(r.session(Some(seatless)).is_empty(), "an expected box stays up behind no seat");
-        let locked = Facts { locked: true, ..seatless };
+        let locked = Facts { in_front: false, ..Facts::LOCKED };
         assert_eq!(r.session(Some(locked)), [(2, Answer::Locked)]);
     }
 
@@ -732,7 +688,7 @@ mod tests {
         let mut r = requests();
         r.get(expected(1, "/a"));
         r.get(ask(2, "/b"));
-        let behind = Facts { in_front: false, ..FRONT };
+        let behind = Facts::BEHIND;
         assert!(r.session(Some(behind)).is_empty());
         assert_eq!(
             r.answered(Answer::UserCanceled),
@@ -798,18 +754,12 @@ mod tests {
     }
 
     #[test]
-    fn an_expected_box_may_open_only_in_an_unlocked_active_session() {
+    fn an_expected_box_may_open_only_in_a_seen_unlocked_session() {
         let mut e = Expected::default();
-        assert!(!e.may_box(), "before logind gives the state");
-        e.facts = Some(Facts { in_front: false, ..FRONT });
+        assert!(!e.may_box(), "before the state is read");
+        e.facts = Some(Facts::BEHIND);
         assert!(e.may_box(), "a session behind no seat");
-        e.facts = Some(BACKGROUND);
-        assert!(e.may_box(), "a remote session its client sees");
-        for facts in [
-            Facts { view: Some(View { viewed: false, locked: false }), ..BACKGROUND },
-            Facts { active: false, ..FRONT },
-            Facts { locked: true, ..FRONT },
-        ] {
+        for facts in [Facts::UNSEEN, Facts::LOCKED] {
             e.facts = Some(facts);
             assert!(!e.may_box(), "{facts:?}");
         }
@@ -820,26 +770,15 @@ mod tests {
         let t = Instant::now();
         let mut e = Expected::default();
         assert!(!e.may_prompt("u", t), "no facts yet");
-        e.facts = Some(Facts { in_front: false, ..FRONT });
+        e.facts = Some(Facts::BEHIND);
         assert!(!e.may_prompt("u", t), "behind, not expected");
         e.expect("u", t);
         assert!(e.may_prompt("u", t), "behind, expected");
-        e.facts = Some(FRONT);
+        e.facts = Some(Facts::FRONT);
         assert!(e.may_prompt("v", t), "in front");
-        e.facts = Some(Facts { locked: true, ..FRONT });
+        e.facts = Some(Facts::LOCKED);
         assert!(!e.may_prompt("u", t), "locked");
-    }
-
-    #[test]
-    fn a_remote_desktop_session_its_client_sees_unlocked_may_show_the_keyrings_prompt() {
-        let t = Instant::now();
-        let mut e = Expected { facts: Some(BACKGROUND), ..Default::default() };
-        assert!(!e.may_prompt("u", t), "behind, not expected");
-        e.expect("u", t);
-        assert!(e.may_prompt("u", t), "logind's lock and activity are left aside");
-        e.facts = Some(Facts { view: Some(View { viewed: true, locked: true }), ..BACKGROUND });
-        assert!(!e.may_prompt("u", t), "the remote side locked");
-        e.facts = Some(Facts { view: Some(View { viewed: false, locked: false }), ..BACKGROUND });
+        e.facts = Some(Facts::UNSEEN);
         assert!(!e.may_prompt("u", t), "nobody sees it");
     }
 
