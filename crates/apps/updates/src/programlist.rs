@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::keys::{dialog_key, form_input};
+use repriseapp::oneshot;
 use repriseapp::{App, BTN_LEFT, Caption, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
@@ -15,9 +16,7 @@ use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CLOSE, Form, Item};
 use reprisekit::controls::listview::{self, Column, Hit, Input, ListView, Row, Took};
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
 
 use crate::guard;
@@ -103,8 +102,6 @@ struct ProgramList {
     waker: Option<repriseapp::Waker>,
     /// A sheet was opened, so what is installed may change behind the list.
     opened: bool,
-    units: TextUnits,
-    asked: (i32, i32),
 }
 
 impl ProgramList {
@@ -129,8 +126,6 @@ impl ProgramList {
             found: None,
             waker: None,
             opened: false,
-            units: TextUnits::ONE,
-            asked: CLIENT,
         }
     }
 
@@ -145,7 +140,7 @@ impl ProgramList {
     }
 
     fn list_rect(&self) -> Rect {
-        self.units.rect(LIST)
+        self.form.units().rect(LIST)
     }
 
     fn selected(&self) -> Option<&Program> {
@@ -287,8 +282,6 @@ impl ProgramList {
     fn sync(&mut self, ctx: &Ctx) {
         let forms = ctx.forms();
         let paint = forms.paint();
-        let room = self.list.beside_bar(self.list_rect(), &ctx.theme.controls());
-        self.list.fit(NAME, room, &ctx.text, &paint, forms.fonts.size_px);
         let on = self.selected().is_some();
         if self.form.units() != paint.text || self.form.can_focus(ACT) != on {
             let focus = self.form.focus().map(|i| self.form.items[i].id);
@@ -303,6 +296,8 @@ impl ProgramList {
                 self.focus_list(true);
             }
         }
+        let room = self.list.beside_bar(self.list_rect(), &ctx.theme.controls());
+        self.list.fit(NAME, room, &ctx.text, &paint, forms.fonts.size_px);
         let more = unread_note(&self.unread).unwrap_or_else(|| tr!("programs-more"));
         self.form.set_text("more", &more);
     }
@@ -317,8 +312,8 @@ impl App for ProgramList {
         "reprise.install".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.asked
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(CLIENT)
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
@@ -328,7 +323,6 @@ impl App for ProgramList {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.units = ctx.forms().text;
         let motion = match ev {
             Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
             _ => None,
@@ -345,22 +339,14 @@ impl App for ProgramList {
             let px = ctx.theme.fonts.size_px;
             reply.redraw |= self.list.rest_at(&lay, x, y, &ctx.text, px);
         }
-        let size = self.units.size(CLIENT);
-        reply.ask_size(&mut self.asked, size);
         reply
     }
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.sync(ctx);
-        let forms = ctx.forms();
-        fn one(p: Paint<'_>) -> Paint<'_> {
-            Paint { s: 1, ..p }
-        }
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let px = forms.fonts.size_px;
-        form::draw(c, &ctx.text, &one(forms.paint()), &self.form, true, px);
+        oneshot::draw_form(c, &self.form, ctx);
         let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
-        let paint = self.form.on_content(&one(ctx.theme.paint()));
+        let paint = self.form.on_content(&ctx.theme.paint());
         let px = ctx.theme.fonts.size_px;
         listview::draw(c, &ctx.text, &paint, &self.list, &lay, None, px);
     }

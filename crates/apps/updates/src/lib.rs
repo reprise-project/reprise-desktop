@@ -40,7 +40,6 @@ use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::{App, Ctx, Event, PointerInput, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::raster::Canvas;
-use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 use model::{Announced, Change, Phase, Restart, Update};
@@ -80,11 +79,7 @@ struct UpdatesApp {
     window: window::Window,
     icon_loaded: bool,
     hidden: bool,
-    /// The text size at the last event, which `initial_size` grows the window by.
-    units: TextUnits,
-    /// The client size last asked for the window.
-    asked: (i32, i32),
-    /// The one asked for a text that has to show whole.
+    /// The client size last asked for a text that has to show whole.
     grown: (i32, i32),
 }
 
@@ -110,8 +105,6 @@ impl UpdatesApp {
             mark: restart::mark_path(),
             restarter: reprisebus::tray::restart,
             window: window::Window::new(None, reprisefs::sysinfo::family()),
-            units: TextUnits::ONE,
-            asked: window::CLIENT,
             grown: (0, 0),
             icon_loaded: false,
             hidden,
@@ -481,8 +474,8 @@ impl App for UpdatesApp {
         "reprise.updates".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.units.size(window::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(window::CLIENT)
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
@@ -502,7 +495,6 @@ impl App for UpdatesApp {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.units = ctx.forms().text;
         let motion = match ev {
             Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
             _ => None,
@@ -516,14 +508,14 @@ impl App for UpdatesApp {
         if left {
             self.window.list_leave();
         }
-        let size = self.units.size(window::CLIENT);
-        reply.ask_size(&mut self.asked, size);
         match self.window.lacks() {
             0 if matches!(self.phase, Phase::Needs(..) | Phase::Failed(_)) => {}
             0 => self.grown = (0, 0),
             more => {
-                let size = (ctx.size.0, ctx.size.1 + self.units.len(more));
-                reply.ask_size(&mut self.grown, size);
+                let size = (ctx.size.0, ctx.size.1 + ctx.form_units().len(more));
+                if std::mem::replace(&mut self.grown, size) != size {
+                    (reply.size, reply.redraw) = (Some(size), true);
+                }
             }
         }
         reply
@@ -536,8 +528,8 @@ impl App for UpdatesApp {
 }
 
 impl repriseapp::Extended for UpdatesApp {
-    fn min_size(&self, _win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
-        Some(self.units.size(window::LEAST))
+    fn min_size(&self, _win: WinId, ctx: &Ctx) -> Option<(i32, i32)> {
+        Some(ctx.form_units().size(window::LEAST))
     }
 
     fn hidden(&self) -> bool {
@@ -679,13 +671,12 @@ mod tests {
             )),
             repriseapp::Waker::noop(),
         );
-        let mut app = UpdatesApp::new(true);
+        let app = UpdatesApp::new(true);
         assert!(!app.fixed(), "its border drags and it maximizes");
         assert_eq!(app.min_size(MAIN, &ctx), Some(window::LEAST));
         assert!(window::LEAST.0 < window::CLIENT.0 && window::LEAST.1 < window::CLIENT.1);
-        let classic = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
-        app.units = classic.with_text_size(150).text;
-        assert_eq!(app.min_size(MAIN, &ctx), Some(app.units.size(window::LEAST)));
+        let ctx = ctx.with_text_size(150);
+        assert_eq!(app.min_size(MAIN, &ctx), Some(ctx.form_units().size(window::LEAST)));
         assert!(app.min_size(MAIN, &ctx).unwrap().0 > window::LEAST.0);
     }
 
