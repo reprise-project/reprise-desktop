@@ -2264,10 +2264,13 @@ pub(crate) mod tests {
                 let (first, rest) = whole.split_at(whole.len() / 2);
                 to.write_all(first).unwrap();
                 let until = Instant::now() + Duration::from_secs(60);
-                while m.snapshot().bytes < 100 + (1 << 20) && Instant::now() < until {
+                let mut half = m.snapshot();
+                while (half.bytes < 100 + (1 << 20) || half.current.is_empty())
+                    && Instant::now() < until
+                {
                     std::thread::sleep(Duration::from_millis(5));
+                    half = m.snapshot();
                 }
-                let half = m.snapshot();
                 to.write_all(rest).unwrap();
                 half
             })
