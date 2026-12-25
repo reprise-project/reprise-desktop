@@ -190,7 +190,6 @@ impl Explorer {
                 sheet.open_mut().blink(on);
                 return Reply::redraw();
             }
-            Event::Pasted(text) => sheet.paste(text),
             ev => repriseapp::keys::sheet_input(sheet, &ev, ctx).unwrap_or(propsheet::Event::None),
         };
         let reply = match b.sheet.event(out) {

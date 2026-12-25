@@ -209,7 +209,7 @@ fn a_shift_pick_in_the_address_settles_and_a_middle_press_pastes_at_the_press() 
     let t = al.combo.text;
     assert!(!s.row_middle_press(t.x + 1, lay.row.bottom() + 10, &text, 11), "off the field");
     assert!(s.row_middle_press(t.x + 1, t.y + t.height / 2, &text, 11));
-    assert_eq!(s.paste("x".into()), Event::Redraw);
+    assert_eq!(s.paste("x"), Event::Redraw);
     assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text() == "xmouse"));
 }
 
@@ -229,7 +229,7 @@ fn a_middle_press_on_the_row_search_takes_it_from_the_address_and_pastes_at_the_
     assert!(s.row_middle_press(x, y, &text, 11));
     assert!(s.search_focused, "the search took the keyboard");
     assert!(!s.editing_address(), "the address left edit mode");
-    assert_eq!(s.paste("x".into()), Event::Search);
+    assert_eq!(s.paste("x"), Event::Search);
     assert_eq!(s.row.search.edit.text(), "xmouse");
 }
 

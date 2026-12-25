@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use zeroize::Zeroize;
 
 use crate::classic::widgets::{self, LINE_H};
 use crate::controls::combo;
@@ -77,42 +76,38 @@ impl Form {
     }
 
     /// Puts clipboard text in the edit [`Form::ask_paste`] noted; nothing when the form no longer
-    /// holds it. The text is zeroized once used, since the field may be a password.
-    pub fn paste(&mut self, mut text: String) -> Event {
+    /// holds it.
+    pub fn paste(&mut self, text: &str) -> Event {
         let field = (self.paste_to)
             .filter(|&(i, id)| self.items.get(i).is_some_and(|it| it.id == id))
             .map(|(i, _)| i);
         if let Some(i) = field.filter(|&i| matches!(self.items[i].control, Control::Combo(_))) {
-            let ev = self.combo_paste(i, &text);
-            text.zeroize();
-            return ev;
+            return self.combo_paste(i, text);
         }
-        let ev = match field.map(|i| (self.items[i].id, &mut self.items[i].control)) {
+        match field.map(|i| (self.items[i].id, &mut self.items[i].control)) {
             Some((id, Control::Memo(m))) => {
-                if m.edit.paste(&text) {
+                if m.edit.paste(text) {
                     Event::Changed(id)
                 } else {
                     Event::Redraw
                 }
             }
             Some((id, Control::Edit { edit, .. })) => {
-                if edit.paste(&text, &[]) {
+                if edit.paste(text, &[]) {
                     Event::Changed(id)
                 } else {
                     Event::Redraw
                 }
             }
             Some((id, Control::UpDown(u))) if u.enabled => {
-                if u.paste(&text) {
+                if u.paste(text) {
                     Event::Changed(id)
                 } else {
                     Event::Redraw
                 }
             }
             _ => Event::None,
-        };
-        text.zeroize();
-        ev
+        }
     }
 
     /// `true`, with a drop caret, over an enabled, unmasked, writable field or editable combo.

@@ -965,7 +965,6 @@ impl Explorer {
                 p.sheet.open_mut().blink(on);
                 return Reply::redraw();
             }
-            Event::Pasted(text) => p.sheet.paste(text),
             ev => match repriseapp::keys::sheet_input(&mut p.sheet, &ev, ctx) {
                 Some(ev) => ev,
                 None => propsheet::Event::None,

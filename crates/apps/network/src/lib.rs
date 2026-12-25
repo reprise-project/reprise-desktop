@@ -1075,7 +1075,6 @@ impl NetApp {
             }
             let ev = match ev {
                 Event::CloseRequest => propsheet::Event::Cancel,
-                Event::Pasted(text) => w.sheet_mut().paste(text),
                 ev => match sheet_input(w.sheet_mut(), &ev, ctx) {
                     Some(ev) => ev,
                     None => return Reply::none(),
@@ -1160,10 +1159,6 @@ impl NetApp {
             }
             match ev {
                 Event::CloseRequest => wifiprops::Outcome::Cancel,
-                Event::Pasted(text) => {
-                    let ev = p.form.paste(text);
-                    p.event(ev)
-                }
                 ev => match form_input(&mut p.form, &ev, ctx) {
                     Some(ev) => p.event(ev),
                     None => return Reply::none(),
@@ -1207,7 +1202,6 @@ impl NetApp {
         }
         let ev = match ev {
             Event::CloseRequest => form::Event::Cancel,
-            Event::Pasted(text) => b.form_mut().paste(text),
             ev => match form_input(b.form_mut(), &ev, ctx) {
                 Some(ev) => ev,
                 None => return Reply::none(),
@@ -1344,10 +1338,6 @@ impl NetApp {
             };
             match ev {
                 Event::CloseRequest => hotspot::Outcome::Cancel,
-                Event::Pasted(text) => {
-                    let ev = d.form.paste(text);
-                    d.event(ev)
-                }
                 ev => match form_input(&mut d.form, &ev, ctx) {
                     Some(ev) => d.event(ev),
                     None => return Reply::none(),
@@ -1563,10 +1553,6 @@ impl NetApp {
             };
             match ev {
                 Event::CloseRequest => keydlg::Outcome::Cancel,
-                Event::Pasted(text) => {
-                    let ev = k.form.paste(text);
-                    k.event(ev)
-                }
                 ev => match form_input(&mut k.form, &ev, ctx) {
                     Some(ev) => k.event(ev),
                     None => return Reply::none(),
@@ -1615,10 +1601,6 @@ impl NetApp {
         let before = formscroll::focus(&d.form);
         let out = match &ev {
             Event::CloseRequest => keydlg::eap::Outcome::Cancel,
-            Event::Pasted(text) => {
-                let e = d.form.paste(text.clone());
-                d.event(e)
-            }
             ev => match form_input(&mut d.form, ev, ctx) {
                 Some(e) => d.event(e),
                 None => keydlg::eap::Outcome::None,

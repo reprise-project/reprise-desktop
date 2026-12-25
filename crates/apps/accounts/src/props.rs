@@ -734,11 +734,6 @@ impl Props {
     pub fn fingers(&self) -> &[Finger] {
         &self.fingers.fingers
     }
-
-    pub fn paste(&mut self, t: String) -> Outcome {
-        let ev = self.sheet.paste(t);
-        self.event(ev, |_| Err(String::new()))
-    }
 }
 
 fn face_of(preview: &Canvas, u: TextUnits) -> Canvas {

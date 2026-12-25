@@ -1345,7 +1345,7 @@ fn paste_arrives(bracketed: bool) {
     assert_eq!(text.len(), MB);
     t.w.tabs.current().unwrap().written.borrow_mut().clear();
     let start = thread_cpu_time();
-    t.event(MAIN, Event::Pasted(text), &mut ctx);
+    t.event(MAIN, Event::Pasted(text.into()), &mut ctx);
     // Only an O(n^2) pass gets near this; a linear one takes a few ms even unoptimised.
     let took = thread_cpu_time() - start;
     assert!(took < std::time::Duration::from_millis(250), "the paste took {took:?} of CPU");

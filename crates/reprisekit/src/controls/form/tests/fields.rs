@@ -23,11 +23,11 @@ fn moving_the_caret_in_a_field_is_no_change() {
 fn a_paste_into_a_field_takes_its_first_line_only() {
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
-    assert_eq!(f.paste("pw\nsecond".into()), Event::Changed("find"));
+    assert_eq!(f.paste("pw\nsecond"), Event::Changed("find"));
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "pw"));
     f.focus_id("ok");
     f.key(Key::Edit(EditKey::Paste));
-    assert_eq!(f.paste("x".into()), Event::None, "a button takes no paste");
+    assert_eq!(f.paste("x"), Event::None, "a button takes no paste");
     assert_eq!(f.edit_text("find"), "pw");
 }
 
@@ -36,7 +36,7 @@ fn a_paste_lands_in_the_field_its_paste_key_was_pressed_in_after_the_focus_moves
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
     f.key(Key::Tab { back: false });
-    assert_eq!(f.paste("late".into()), Event::Changed("find"));
+    assert_eq!(f.paste("late"), Event::Changed("find"));
     assert_eq!(f.edit_text("find"), "late");
     assert_eq!(f.focus, Some(2), "the paste leaves the focus on OK");
 }
@@ -44,7 +44,7 @@ fn a_paste_lands_in_the_field_its_paste_key_was_pressed_in_after_the_focus_moves
 #[test]
 fn a_form_that_heard_no_paste_key_takes_no_paste() {
     let mut f = edit_form();
-    assert_eq!(f.paste("x".into()), Event::None);
+    assert_eq!(f.paste("x"), Event::None);
     assert_eq!(f.edit_text("find"), "");
 }
 
@@ -53,7 +53,7 @@ fn a_paste_whose_field_left_the_form_is_dropped() {
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
     f.items[1] = Item::edit("other", Rect::new(80, 10, 100, 20), "", true);
-    assert_eq!(f.paste("x".into()), Event::None);
+    assert_eq!(f.paste("x"), Event::None);
     assert_eq!(f.edit_text("other"), "");
 }
 
@@ -66,7 +66,7 @@ fn a_paste_asked_before_a_rebuild_lands_in_the_rebuilt_field() {
     items.insert(0, Item::label("hint", Rect::new(10, 0, 60, 13), "Hint"));
     let mut f = Form::new(items);
     f.carry(&old);
-    assert_eq!(f.paste("late".into()), Event::Changed("find"));
+    assert_eq!(f.paste("late"), Event::Changed("find"));
     assert_eq!(f.edit_text("find"), "late");
 }
 
@@ -264,7 +264,7 @@ fn a_drag_over_a_field_drops_its_text_at_the_drop_caret() {
     let t = tr();
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
-    f.paste("hello world".into());
+    f.paste("hello world");
     f.set_focus(None);
     let inner_x = 80 + crate::classic::widgets::FIELD_PAD;
     let x = inner_x + t.measure("hello", false, PX);
@@ -310,7 +310,7 @@ fn a_read_only_field_takes_the_focus_and_copies_but_no_typing_paste_or_drop() {
     assert_eq!(f.focus, Some(1), "it still takes the focus");
     assert_eq!(f.key(Key::Char('x')), Event::Redraw);
     f.key(Key::Edit(EditKey::Paste));
-    assert_eq!(f.paste("pasted".into()), Event::Redraw);
+    assert_eq!(f.paste("pasted"), Event::Redraw);
     assert_eq!(
         f.key(Key::Edit(EditKey::Home { select: true })),
         Event::Redraw,
@@ -356,7 +356,7 @@ fn a_drag_resting_at_a_fields_edge_scrolls_it_without_moving_the_caret() {
     let theme = Theme::default();
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
-    f.paste("abcdefghijklmnopqrstuvwxyz0123456789".into());
+    f.paste("abcdefghijklmnopqrstuvwxyz0123456789");
     let mut c = Canvas::new(200, 80);
     draw(&mut c, &t, &classic_paint(&theme.colors, 1), &f, true, PX);
     let end = field(&f).1;
@@ -388,7 +388,7 @@ fn the_drop_caret_is_a_bar_where_the_text_would_land() {
     let cs = &theme.colors;
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
-    f.paste("hello world".into());
+    f.paste("hello world");
     f.set_focus(None);
     let inner_x = 80 + crate::classic::widgets::FIELD_PAD;
     let x = inner_x + t.measure("hello", false, PX);
@@ -637,7 +637,7 @@ fn a_focused_field_hides_its_selection_and_caret_while_its_window_is_inactive() 
     let cs = &Theme::default().colors;
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
-    f.paste("found".into());
+    f.paste("found");
     f.key(Key::Edit(EditKey::SelectAll));
     let shot = |f: &Form, active: bool| {
         let mut c = Canvas::new(200, 40);
@@ -672,7 +672,7 @@ fn a_middle_press_on_a_number_field_pastes_the_primary_selection_at_its_point() 
     let hit = Hit { item: 1, part: Part::UpDown(crate::controls::updown::Hit::Edit(1)) };
     assert!(f.middle_press(Some(hit)));
     assert_eq!(f.focus, Some(1));
-    assert_eq!(f.paste("7".into()), Event::Changed("copies"));
+    assert_eq!(f.paste("7"), Event::Changed("copies"));
     let Control::UpDown(u) = &f.items[1].control else { unreachable!() };
     assert_eq!(u.value(), 175, "the digit lands where the press was");
 }

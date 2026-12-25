@@ -15,7 +15,7 @@ fn a_memo_edits_lines_and_keeps_its_scrollbar() {
     assert_eq!(f.key(Key::Char('a')), Event::Changed("m"));
     f.key(Key::Space);
     f.key(Key::Edit(EditKey::Paste));
-    assert_eq!(f.paste("b\ncd".into()), Event::Changed("m"));
+    assert_eq!(f.paste("b\ncd"), Event::Changed("m"));
     assert_eq!(memo(&f), "a b\ncd");
     f.key(Key::Up);
     f.key(Key::Char('X'));
@@ -99,7 +99,7 @@ fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
     ] {
         assert_ne!(f.key(key), Event::Changed("m"));
     }
-    assert_ne!(f.paste("x".into()), Event::Changed("m"));
+    assert_ne!(f.paste("x"), Event::Changed("m"));
     f.key(Key::Down);
     f.key(Key::Edit(EditKey::SelectAll));
     let (text, caret) = memo(&f);
@@ -319,7 +319,7 @@ fn page_keys_move_a_memos_caret_a_page() {
         _ => unreachable!(),
     };
     f.key(Key::Edit(EditKey::Paste));
-    assert_eq!(f.paste(text.join("\n")), Event::Changed("m"));
+    assert_eq!(f.paste(&text.join("\n")), Event::Changed("m"));
     shot(&f);
     let rows = memo(&f).2;
     assert!(rows > 1 && rows < 20, "the box shows part of the text: {rows}");

@@ -594,7 +594,7 @@ mod tests {
         let mut d = dialog();
         d.form.focus_id("key");
         d.form.ask_paste();
-        let ev = d.form.paste("correct horse\n".into());
+        let ev = d.form.paste("correct horse\n");
         d.event(ev);
         assert!(d.valid());
         assert_eq!(d.field("key"), "correct horse");

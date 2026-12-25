@@ -234,7 +234,7 @@ impl Window<'_> {
             }
             Paste(s) => {
                 self.form.ask_paste();
-                self.form.paste(s.into());
+                self.form.paste(s);
             }
             Press(id, dx) => {
                 let r = at(&self.form, id);

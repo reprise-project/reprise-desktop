@@ -760,10 +760,6 @@ impl BtApp {
                 w.page.form.blink(ctx.caret_on);
                 return Reply::redraw();
             }
-            Event::Pasted(t) => {
-                let e = w.page.form.paste(t);
-                w.event(e, &text, &forms)
-            }
             Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. })
                 if searching && w.on_list(x, y) =>
             {
@@ -864,7 +860,6 @@ impl BtApp {
                 p.sheet.open_mut().blink(ctx.caret_on);
                 return Reply::redraw();
             }
-            Event::Pasted(t) => p.paste(t),
             ev => match sheet_input(&mut p.sheet, &ev, ctx) {
                 Some(e) => p.event(e),
                 None => return Reply::none(),
@@ -910,10 +905,6 @@ impl BtApp {
             Event::Blink => {
                 d.form.blink(ctx.caret_on);
                 return Reply::redraw();
-            }
-            Event::Pasted(t) => {
-                let e = d.form.paste(t);
-                d.event(e)
             }
             ev => match form_input(&mut d.form, &ev, ctx) {
                 Some(e) => d.event(e),

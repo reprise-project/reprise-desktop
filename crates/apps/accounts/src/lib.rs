@@ -455,10 +455,6 @@ impl AccountsApp {
                     d.form.blink(ctx.caret_on);
                     return Reply::redraw();
                 }
-                Event::Pasted(t) => {
-                    let e = d.form.paste(t);
-                    d.event(e)
-                }
                 ev => match form_input(&mut d.form, &ev, ctx) {
                     Some(e) => d.event(e),
                     None => return Reply::none(),
@@ -1007,7 +1003,6 @@ impl AccountsApp {
                 p.sheet.open_mut().blink(ctx.caret_on);
                 return Reply::redraw();
             }
-            Event::Pasted(t) => p.paste(t),
             ev => match sheet_input(&mut p.sheet, &ev, ctx) {
                 Some(e) => return self.sheet_event(e, ctx),
                 None => return Reply::none(),
@@ -1082,10 +1077,6 @@ impl AccountsApp {
             Event::Blink => {
                 d.form.blink(ctx.caret_on);
                 return Reply::redraw();
-            }
-            Event::Pasted(t) => {
-                let e = d.form.paste(t.clone());
-                d.event(e)
             }
             ev => match form_input(&mut d.form, ev, ctx) {
                 Some(e) => d.event(e),

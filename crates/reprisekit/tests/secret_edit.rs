@@ -46,7 +46,7 @@ fn a_secret_edit_leaves_no_copy_of_its_text_in_freed_memory() {
                     enabled: true,
                 },
             )]);
-            form.paste(String::from("qZ7 pasted\nnext"));
+            form.paste("qZ7 pasted\nnext");
         }
     });
     assert_eq!(left, 0, "no freed block holds the secret");

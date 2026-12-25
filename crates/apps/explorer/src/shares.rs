@@ -362,12 +362,8 @@ impl Explorer {
         }
         let clip =
             clip.unwrap_or_else(|| repriseapp::keys::form_clipboard(form.focused_edit(), &ev));
-        let out = match ev {
-            Event::Pasted(text) => form.paste(text),
-            ev => match repriseapp::keys::form_input(form, &ev, ctx) {
-                Some(out) => out,
-                None => return Reply::none().with_clipboard(clip),
-            },
+        let Some(out) = repriseapp::keys::form_input(form, &ev, ctx) else {
+            return Reply::none().with_clipboard(clip);
         };
         self.connect_answered(out, ctx).with_clipboard(clip)
     }

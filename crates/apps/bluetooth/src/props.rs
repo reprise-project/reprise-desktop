@@ -239,11 +239,6 @@ impl PropsSheet {
             propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
         }
     }
-
-    pub fn paste(&mut self, text: String) -> Outcome {
-        let ev = self.sheet.paste(text);
-        self.event(ev)
-    }
 }
 
 #[cfg(test)]

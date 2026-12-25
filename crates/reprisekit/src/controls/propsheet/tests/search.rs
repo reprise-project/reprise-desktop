@@ -21,7 +21,7 @@ fn a_press_in_the_search_field_takes_the_keyboard_and_edits_report_the_text() {
     );
     edit(&mut s, EditKey::SelectAll);
     edit(&mut s, EditKey::Paste);
-    assert_eq!(s.paste("power\nignored".into()), Event::Search);
+    assert_eq!(s.paste("power\nignored"), Event::Search);
     assert_eq!(s.row.search.text(), "power");
     assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text() == "power"));
     assert_eq!(s.wheel(Some(Hit::Search(0)), 3), Event::None);
@@ -592,7 +592,7 @@ fn a_middle_press_pastes_into_the_search_field_or_a_page_field_and_a_search_pick
     s.key(form::Key::Edit(left), None);
     assert_eq!(s.settle_pick().as_deref(), Some("se"), "the search field's pick");
     assert!(s.middle_press(Some(Hit::Search(0))));
-    assert_eq!(s.paste("x".into()), Event::Search);
+    assert_eq!(s.paste("x"), Event::Search);
     assert_eq!(s.row.search.text(), "xmouse");
 
     let page = Form::new(vec![Item::edit("name", Rect::new(10, 10, 100, 14), "ab", true)]);
@@ -602,6 +602,6 @@ fn a_middle_press_pastes_into_the_search_field_or_a_page_field_and_a_search_pick
     assert!(s.middle_press(Some(Hit::Control(field))));
     assert!(!s.tabs.focused, "the strip lets go");
     assert_eq!(s.open().focus(), Some(0));
-    s.paste("cd".into());
+    s.paste("cd");
     assert_eq!(s.open().edit_text("name"), "abcd");
 }

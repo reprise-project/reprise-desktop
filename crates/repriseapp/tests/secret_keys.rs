@@ -1,11 +1,14 @@
-//! A key typed into a password field leaves no copy of its text in freed memory. Its own binary, as
+//! A key typed or a text pasted into a password field leaves no copy of its text in freed memory. Its own binary, as
 //! the check is a global allocator that scans every block it frees.
 
-use repriseapp::KeyInput;
-use repriseapp::keys::dialog_key;
+use repriseapp::keys::{dialog_key, form_input};
+use repriseapp::{Ctx, Event, KeyInput, Waker};
 use reprisekit::controls::form::{self, Form};
+use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::raster::Rect;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{TextEdit, key_for};
+use reprisekit::theme::Theme;
 use std::cell::Cell;
 
 /// What one key press types (a compose result can be several chars).
@@ -19,9 +22,13 @@ use scanning::{Scanning, copies_freed_by};
 static GLOBAL: Scanning = Scanning(|block| block.windows(NEEDLE.len()).any(|w| w == NEEDLE));
 
 #[test]
-fn a_key_typed_into_a_password_field_leaves_no_copy_in_freed_memory() {
+fn what_goes_into_a_password_field_leaves_no_copy_in_freed_memory() {
     let planted = copies_freed_by(|| drop(std::hint::black_box(NEEDLE.to_vec())));
     assert_eq!(planted, 1, "the search sees a planted copy");
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts).into();
+    let icons = IconCache::new(IconTheme::load("test", &[]));
+    let ctx = Ctx::new(theme, text, icons, Waker::noop());
     let left = copies_freed_by(|| {
         let mut form = Form::new(vec![form::Item::new(
             "pw",
@@ -34,8 +41,10 @@ fn a_key_typed_into_a_password_field_leaves_no_copy_in_freed_memory() {
         let key = KeyInput { sym: 0x71, utf8, mods: repriseapp::Mods::default(), edit };
         form.key(dialog_key(&key).expect("an insert"));
         drop(key);
-        let form::Control::Edit { edit, .. } = &form.items[0].control else { unreachable!() };
-        assert_eq!(edit.text(), "qZ7", "the key reached the field");
+        assert_eq!(form.edit_text("pw"), "qZ7", "the key reached the field");
+        form.ask_paste();
+        form_input(&mut form, &Event::Pasted("qZ7 too".into()), &ctx);
+        assert_eq!(form.edit_text("pw"), "qZ7qZ7 too", "and so did the paste");
     });
     assert_eq!(left, 0, "no freed block holds the typed text");
 }

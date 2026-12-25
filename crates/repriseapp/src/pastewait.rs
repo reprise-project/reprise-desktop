@@ -9,7 +9,6 @@ use crate::{Event, PointerInput, WinId};
 use reprisekit::access::Request;
 use std::collections::VecDeque;
 use std::time::Duration;
-use zeroize::Zeroize;
 
 /// From the ask.
 pub const PASTE_HOLD: Duration = Duration::from_secs(5);
@@ -56,9 +55,6 @@ impl PasteWait {
     /// `ev` is None when the read failed. Dropped when the paste is no longer out.
     pub fn land(&mut self, id: PasteId, ev: Option<Event>) {
         let Some(i) = self.out.iter().position(|o| o.id == id) else {
-            if let Some(ev) = ev {
-                wipe(ev);
-            }
             return;
         };
         let o = self.out.remove(i);
@@ -71,9 +67,7 @@ impl PasteWait {
     pub fn close(&mut self, open: impl Fn(WinId) -> bool) -> bool {
         let before = self.out.len();
         self.out.retain(|o| open(o.win));
-        let (gone, kept) = std::mem::take(&mut self.landed).into_iter().partition(|l| !open(l.1));
-        self.landed = kept;
-        gone.into_iter().for_each(|(_, _, ev): (_, _, Event)| wipe(ev));
+        self.landed.retain(|l| open(l.1));
         self.out.len() != before
     }
 
@@ -81,7 +75,7 @@ impl PasteWait {
     /// so a key or button the program saw go down still comes up.
     pub fn forget(&mut self) {
         self.out.clear();
-        self.landed.drain(..).for_each(|(_, _, ev)| wipe(ev));
+        self.landed.clear();
         let release = |h: &Held| {
             matches!(h, Held::Event(Event::KeyUp(_) | Event::Pointer(PointerInput::Release { .. })))
         };
@@ -129,12 +123,6 @@ impl PasteWait {
             None => self.held.pop_front(),
             Some(_) => None,
         }
-    }
-}
-
-fn wipe(ev: Event) {
-    if let Event::Pasted(mut t) | Event::PastedPrimary(mut t) = ev {
-        t.zeroize();
     }
 }
 
@@ -194,12 +182,12 @@ mod tests {
                 }
                 Held::Event(Event::Key(k)) => name(k),
                 Held::Event(Event::KeyUp(k)) => format!("{} up", name(k)),
-                Held::Event(Event::Pasted(t)) if t == "clash" => {
+                Held::Event(Event::Pasted(t)) if &**t == "clash" => {
                     self.modal = true;
                     "clash opens the box".into()
                 }
-                Held::Event(Event::Pasted(t)) if self.box_up => format!("{t} under the box"),
-                Held::Event(Event::Pasted(t)) => t.clone(),
+                Held::Event(Event::Pasted(t)) if self.box_up => format!("{} under the box", &**t),
+                Held::Event(Event::Pasted(t)) => t.to_string(),
                 Held::Event(other) => format!("{other:?}"),
             };
             let win = if win == MAIN { "MAIN" } else { "BOX" };

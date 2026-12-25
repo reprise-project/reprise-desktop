@@ -539,7 +539,7 @@ impl SettingsApp {
                 self.key(k, &ctx.forms().controls()).with_clipboard(clip)
             }
             Event::Pasted(text) | Event::PastedPrimary(text) => {
-                let ev = self.sheet.paste(text);
+                let ev = self.sheet.paste(&text);
                 self.sheet_event(ev)
             }
             Event::FieldDropped(e) => {
