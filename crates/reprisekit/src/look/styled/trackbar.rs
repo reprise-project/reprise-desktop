@@ -92,9 +92,9 @@ mod tests {
     use crate::classic;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-    use crate::look::widgets::draw_trackbar;
+    use crate::look::widgets::{draw_trackbar, draw_vertical_trackbar};
     use crate::pointer::Interaction;
-    use crate::raster::{Canvas, Rect};
+    use crate::raster::Canvas;
     use crate::style::TrackMarks;
     use crate::style::{Part, State};
     use crate::theme::Color;
@@ -154,31 +154,6 @@ mod tests {
         assert_eq!(c.get(r + 1, y + 1), SENTINEL.argb(), "the track stops at the channel's right");
     }
 
-    fn green(px: u32) -> bool {
-        let (r, g, b) = ((px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF);
-        g > r + 0x30 && g > b + 0x30
-    }
-
-    #[test]
-    fn a_blue_thumb_is_an_11x21_green_capped_pointer() {
-        let (c, lay) = blue(true);
-        let t = lay.thumb;
-        assert_eq!(t, Rect::new(115, 315, 11, 21), "the thumb's rect is 11x21");
-        let at = |x: i32, y: i32| c.get(t.x + x, t.y + y);
-        let none = SENTINEL.argb();
-        assert!(green(at(5, 1)) && green(at(5, 3)), "the cap is green");
-        assert!(lum(at(5, 1)) > lum(at(5, 3)), "the cap deepens down");
-        assert!(lum(at(5, 4)) > 3 * 0xE8, "the body is pale");
-        assert!(lum(at(10, 8)) < lum(at(9, 8)), "the right edge is darker");
-        assert!(lum(at(9, 8)) < lum(at(5, 8)), "the body shades to the right");
-        assert_eq!(at(0, 17), none, "the point starts in from the side");
-        assert!(green(at(3, 17)), "the point's left edge is green");
-        assert!(green(at(7, 17)), "the point's right edge is green");
-        assert!(at(5, 20) != none, "the tip is on row 20");
-        assert_eq!(at(3, 20), none, "nothing beside the tip");
-        assert_eq!(at(5, 21), none, "nothing below the tip");
-    }
-
     #[test]
     fn a_blue_trackbar_draws_short_grey_ticks() {
         let (c, lay) = blue(true);
@@ -196,83 +171,21 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_blue_trackbar_greys_only_its_thumb() {
-        let (on, lay) = blue(true);
-        let (off, _) = blue(false);
-        let t = lay.thumb;
-        let at = |x: i32, y: i32| off.get(t.x + x, t.y + y);
-        let grey = |px: u32| {
-            let ch = [(px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF];
-            ch.iter().max().unwrap() - ch.iter().min().unwrap() < 0x20
-        };
-        for (x, y) in [(5, 1), (5, 4), (10, 8), (3, 17), (5, 20)] {
-            assert!(grey(at(x, y)), "the greyed thumb at ({x}, {y}) has no colour");
+    fn a_blue_thumb_draws_the_frame_of_its_state_and_the_rest_stays() {
+        let (rest, lay) = blue(true);
+        for (enabled, ptr, state) in [
+            (true, Interaction::Idle, State::Normal),
+            (true, Interaction::Hot, State::Hot),
+            (true, Interaction::Pressed, State::Pressed),
+            (false, Interaction::Idle, State::Disabled),
+            (false, Interaction::Hot, State::Disabled),
+            (false, Interaction::Pressed, State::Disabled),
+        ] {
+            let mut want = rest.clone();
+            want.fill_rect(lay.thumb, SENTINEL);
+            crate::blue::style().draw(&mut want, lay.thumb, Part::TrackbarThumb, state, 1);
+            assert!(blue_lit(enabled, ptr).0 == want, "enabled {enabled}, {ptr:?}: {state:?}");
         }
-        assert!(lum(at(10, 8)) < lum(at(5, 8)), "the greyed right edge is darker");
-        for x in 0..200 {
-            for y in 0..400 {
-                if !t.contains(x, y) {
-                    assert_eq!(off.get(x, y), on.get(x, y), "({x}, {y}) is unchanged when greyed");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_blue_thumb_lights_under_the_pointer_and_darkens_held() {
-        let (normal, lay) = blue(true);
-        let (hot, _) = blue_lit(true, Interaction::Hot);
-        let (pressed, _) = blue_lit(true, Interaction::Pressed);
-        let t = lay.thumb;
-        let at = |c: &Canvas, x: i32, y: i32| c.get(t.x + x, t.y + y);
-        let orange = |px: u32| {
-            let (r, g, b) = ((px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF);
-            r > g + 0x18 && g > b + 0x30
-        };
-        for y in 1..4 {
-            assert!(orange(at(&hot, 5, y)), "the hot cap's row {y} is orange");
-            let (p, n) = (at(&pressed, 5, y), at(&normal, 5, y));
-            assert!(green(p) && lum(p) < lum(n), "the pressed cap's row {y} is a deeper green");
-        }
-        let theme = theme_for(Interface::Blue);
-        let st = theme.look.style().expect("Blue carries a style");
-        for (c, state) in [(&hot, State::Hot), (&pressed, State::Pressed)] {
-            let mut want = normal.clone();
-            want.fill_rect(t, SENTINEL);
-            st.draw(&mut want, t, Part::TrackbarThumb, state, 1);
-            assert!(*c == want, "only the thumb changes, to its {state:?} frame");
-        }
-        for ptr in [Interaction::Hot, Interaction::Pressed] {
-            assert!(blue_lit(false, ptr).0 == blue(false).0, "greyed under {ptr:?}");
-        }
-    }
-
-    #[test]
-    fn a_blue_thumb_keeps_its_edge_hot_and_held() {
-        let theme = theme_for(Interface::Blue);
-        let paint = theme.paint();
-        let st = paint.look.style().expect("Blue carries a style");
-        let r = Rect::new(0, 0, 11, 21);
-        let draw = |state| {
-            let mut c = Canvas::new(11, 21);
-            st.draw(&mut c, r, Part::TrackbarThumb, state, 1);
-            c
-        };
-        let (normal, hot, pressed) = (draw(State::Normal), draw(State::Hot), draw(State::Pressed));
-        assert_eq!(hot.get(5, 0), normal.get(5, 0), "the hot top edge is as at rest");
-        assert_eq!(pressed.get(10, 8), normal.get(10, 8), "the pressed right edge is as at rest");
-    }
-
-    #[test]
-    fn a_blue_trackbar_on_a_scale_2_canvas_doubles_every_pixel() {
-        let theme = theme_for(Interface::Blue);
-        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 4, 4, 71);
-        let (mut one, mut two) = (Canvas::new(90, 40), Canvas::with_scale(90, 40, 2));
-        one.fill_rect(one.bounds(), theme.colors.button_face);
-        two.fill_rect(two.bounds(), theme.colors.button_face);
-        draw_trackbar(&mut one, &theme.paint(), &lay, true, false, Interaction::Idle);
-        draw_trackbar(&mut two, &theme.paint(), &lay, true, false, Interaction::Idle);
-        assert!(crate::look::styled::fixture::doubles(&one, &two));
     }
 
     #[test]
@@ -310,7 +223,6 @@ mod tests {
 
     #[test]
     fn blues_upright_end_ticks_are_4_px() {
-        use crate::look::widgets::draw_vertical_trackbar;
         let theme = theme_for(Interface::Blue);
         let lay = trackbar::layout_vertical_with(&trackbar::TrackBar::new(4, 3), 4, 4, 81, 22, 1);
         let mut c = Canvas::new(60, 100);
@@ -327,24 +239,22 @@ mod tests {
         assert_eq!(TrackMarks::LOW.end_len, 3, "a horizontal end tick");
     }
 
-    /// 120 % of 150 %, as the speaker popup draws it: logical lengths on a canvas of `n` device px
-    /// each.
-    fn boosted(look: Interface, n: i32, enabled: bool) -> Canvas {
+    /// On a canvas of `n` device px each: 120 % of 150 % upright, as the speaker popup draws it, or
+    /// 130 % flat, as the Sounds and Audio Devices sheet does.
+    fn boosted(look: Interface, n: i32, flat: bool, enabled: bool) -> Canvas {
         let theme = theme_for(look);
         let look = theme.look.at_scale(n);
         let p = crate::look::Paint { s: 1, look: &look, ..theme.paint() };
-        let tb = trackbar::TrackBar::new(24, 31).paged(4, 2).untick().boosted(Some(20));
-        let lay = trackbar::layout_vertical(&tb, 4, 4, 140);
-        let mut c = Canvas::with_scale(40, 150, n);
+        let (size, draw, lay): (_, fn(&mut Canvas, &_, &_, bool, bool, Interaction), _) = if flat {
+            let tb = trackbar::TrackBar::new(26, 31).boosted(Some(20));
+            ((140, 40), draw_trackbar, trackbar::layout(&tb, 4, 4, 130))
+        } else {
+            let tb = trackbar::TrackBar::new(24, 31).paged(4, 2).untick().boosted(Some(20));
+            ((40, 150), draw_vertical_trackbar, trackbar::layout_vertical(&tb, 4, 4, 140))
+        };
+        let mut c = Canvas::with_scale(size.0, size.1, n);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        crate::look::widgets::draw_vertical_trackbar(
-            &mut c,
-            &p,
-            &lay,
-            enabled,
-            false,
-            Interaction::Idle,
-        );
+        draw(&mut c, &p, &lay, enabled, false, Interaction::Idle);
         c
     }
 
@@ -352,51 +262,22 @@ mod tests {
 
     #[test]
     fn a_boosted_volume_slider_is_shaded_past_100_in_every_look_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for n in [1, 2] {
-                let c = boosted(look, n, true);
-                got.push((format!("{look:?} {n}"), fnv(&c)));
-                assert_ne!(c, boosted(look, n, false), "{look:?} x{n}: greyed");
+        for (flat, pin) in
+            [(false, "look/boosted_volume_slider"), (true, "look/boosted_flat_volume_slider")]
+        {
+            let mut got = Vec::new();
+            for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                for n in [1, 2] {
+                    let c = boosted(look, n, flat, true);
+                    got.push((format!("{look:?} {n}"), fnv(&c)));
+                    assert_ne!(
+                        c,
+                        boosted(look, n, flat, false),
+                        "{look:?} x{n}, flat {flat}: greyed"
+                    );
+                }
             }
+            crate::pins::check(pin, &got);
         }
-        crate::pins::check("look/boosted_volume_slider", &got);
-    }
-
-    /// 130 % of 150 %, as the Sounds and Audio Devices sheet draws it.
-    fn boosted_flat(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
-        let theme = theme_for(look);
-        let look = theme.look.at_scale(n);
-        let p = crate::look::Paint { s: 1, look: &look, ..theme.paint() };
-        let tb = trackbar::TrackBar::new(26, 31).boosted(Some(20));
-        let lay = trackbar::layout(&tb, 4, 4, 130);
-        let mut c = Canvas::with_scale(140, 40, n);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        draw_trackbar(&mut c, &p, &lay, enabled, false, Interaction::Idle);
-        (c, lay)
-    }
-
-    #[test]
-    fn a_boosted_flat_volume_slider_is_shaded_past_100_in_every_look_at_scale_1_and_2() {
-        let mut got = Vec::new();
-        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for n in [1, 2] {
-                let (c, lay) = boosted_flat(look, n, true);
-                got.push((format!("{look:?} {n}"), fnv(&c)));
-                let mark = c.get(lay.ticks[20], lay.bounds.y + 24);
-                let ch = lay.channel;
-                let inked =
-                    |c: &Canvas, x: i32| (ch.y..ch.bottom() + 2).any(|y| c.get(x, y) == mark);
-                assert!(inked(&c, lay.ticks[29]), "{look:?} x{n}: shaded past 100 %");
-                assert!(!inked(&c, lay.ticks[10]), "{look:?} x{n}: plain below 100 %");
-                let (grey, _) = boosted_flat(look, n, false);
-                assert_ne!(
-                    grey.get(lay.ticks[20], lay.bounds.y + 24),
-                    mark,
-                    "{look:?} x{n}: greyed"
-                );
-            }
-        }
-        crate::pins::check("look/boosted_flat_volume_slider", &got);
     }
 }

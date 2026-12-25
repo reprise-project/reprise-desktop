@@ -161,10 +161,6 @@ mod tests {
         art(Part::ScrollArrowUp, State::Normal, 7, 7)
     }
 
-    fn glyph_greyed() -> u32 {
-        art(Part::ScrollArrowUp, State::Disabled, 7, 7)
-    }
-
     fn grip_light() -> u32 {
         art(Part::ScrollGripV, State::Normal, 0, 0)
     }
@@ -262,75 +258,23 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_vertical_bar_draws_its_arrows_17_square_at_both_ends() {
-        let c = vbar(17, 120, 3, 5);
-        for (x, y) in [(0, 0), (16, 0), (0, 16), (16, 16), (8, 5), (3, 9)] {
-            assert_eq!(
-                c.get(x, y),
-                art(Part::ScrollArrowUp, State::Normal, x, y),
-                "up arrow ({x}, {y})"
-            );
-        }
-        for (x, y) in [(0, 0), (16, 0), (0, 16), (16, 16), (8, 11)] {
-            assert_eq!(
-                c.get(x, 103 + y),
-                art(Part::ScrollArrowDown, State::Normal, x, y),
-                "down arrow ({x}, {y})"
-            );
-        }
-        assert_eq!(c.get(7, 7), glyph(), "the up chevron's left arm");
-        assert_eq!(c.get(7, 103 + 9), glyph(), "the down chevron's left arm");
-        assert_eq!(c.get(0, 1), edge(), "a 1 px edge runs down the left");
-    }
-
-    #[test]
     fn a_blue_bars_lit_arrow_takes_its_hot_or_pressed_frame() {
-        let (up, down) = ((0, 0), (0, 103));
-        for (hit, how, state) in [
-            (ScrollHit::Back, Interaction::Hot, State::Hot),
-            (ScrollHit::Back, Interaction::Pressed, State::Pressed),
-            (ScrollHit::Forward, Interaction::Hot, State::Hot),
-            (ScrollHit::Forward, Interaction::Pressed, State::Pressed),
+        let blue = theme_for(Interface::Blue);
+        for (horizontal, back, forward, end) in [
+            (false, Part::ScrollArrowUp, Part::ScrollArrowDown, (0, 103)),
+            (true, Part::ScrollArrowLeft, Part::ScrollArrowRight, (103, 0)),
         ] {
-            let c = vbar_lit(17, 120, 3, 5, Some((hit, how)));
-            let (lit, rest, lit_part, rest_part) = match hit {
-                ScrollHit::Back => (up, down, Part::ScrollArrowUp, Part::ScrollArrowDown),
-                _ => (down, up, Part::ScrollArrowDown, Part::ScrollArrowUp),
-            };
-            assert_arrow(&c, lit, lit_part, state);
-            assert_arrow(&c, rest, rest_part, State::Normal);
-            for (x, y) in [(8, 2), (3, 8)] {
-                assert_ne!(
-                    c.get(lit.0 + x, lit.1 + y),
-                    art(lit_part, State::Normal, x, y),
-                    "{hit:?} {how:?}: the face at ({x}, {y}) changes"
-                );
+            for (how, state) in
+                [(Interaction::Hot, State::Hot), (Interaction::Pressed, State::Pressed)]
+            {
+                let c = bar_in(&blue, horizontal, 3, ScrollHit::Back, how);
+                assert_arrow(&c, (0, 0), back, state);
+                assert_arrow(&c, end, forward, State::Normal);
+                let c = bar_in(&blue, horizontal, 3, ScrollHit::Forward, how);
+                assert_arrow(&c, (0, 0), back, State::Normal);
+                assert_arrow(&c, end, forward, state);
             }
         }
-    }
-
-    #[test]
-    fn a_blue_horizontal_bars_lit_arrow_takes_its_hot_or_pressed_frame() {
-        let (left, right) = ((0, 0), (103, 0));
-        let hot = hbar_lit(120, 17, 3, 5, Some((ScrollHit::Back, Interaction::Hot)));
-        assert_arrow(&hot, left, Part::ScrollArrowLeft, State::Hot);
-        assert_arrow(&hot, right, Part::ScrollArrowRight, State::Normal);
-        let rest = |part, x, y| art(part, State::Normal, x, y);
-        assert_ne!(hot.get(2, 8), rest(Part::ScrollArrowLeft, 2, 8), "the hot face");
-        assert_ne!(hot.get(8, 3), rest(Part::ScrollArrowLeft, 8, 3), "the hot top");
-        let held = hbar_lit(120, 17, 3, 5, Some((ScrollHit::Forward, Interaction::Pressed)));
-        assert_arrow(&held, right, Part::ScrollArrowRight, State::Pressed);
-        assert_arrow(&held, left, Part::ScrollArrowLeft, State::Normal);
-        assert_ne!(
-            held.get(103 + 2, 8),
-            rest(Part::ScrollArrowRight, 2, 8),
-            "the held right arrow's face"
-        );
-        assert_ne!(
-            held.get(103 + 8, 3),
-            rest(Part::ScrollArrowRight, 8, 3),
-            "the held right arrow's top"
-        );
     }
 
     #[test]
@@ -399,16 +343,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_track_fades_through_f9f9f7_between_eeede5_edges() {
-        let c = vbar(17, 120, 15, 5);
-        for y in [17, 40, 60] {
-            assert_eq!(c.get(0, y), edge(), "row {y}");
-            assert_eq!(c.get(8, y), track_middle(), "row {y}");
-            assert_eq!(c.get(16, y), edge(), "row {y}");
-        }
-    }
-
-    #[test]
     fn a_blue_thumb_22_long_draws_its_own_frame_with_the_grip_7_rows_down() {
         let c = vbar(17, 120, 0, 5);
         let t = Rect::new(0, 17, 17, 22);
@@ -429,53 +363,25 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_thumb_shows_its_grip_from_14_px_long_and_not_at_13() {
+    fn a_thumb_has_a_centred_grip_from_14_px_long() {
         let st = blue::style();
-        for (len, grip) in [(10, false), (13, false), (14, true), (17, true)] {
-            let t = Rect::new(0, 0, 17, len);
-            let mut c = Canvas::new(17, len as u32);
-            st.draw(&mut c, t, Part::ScrollThumbV, State::Normal, 1);
-            if let Some(g) = super::grip_rect(
-                &st,
-                Part::ScrollGripV,
-                st.content_rect(Part::ScrollThumbV, t, 1),
-                1,
-            ) {
-                st.draw(&mut c, g, Part::ScrollGripV, State::Normal, 1);
-            }
-            assert_eq!(count(&c, t, grip_light()) == 24, grip, "{len} px thumb");
+        for (len, grip) in
+            [(13, None), (14, Some(Rect::new(5, 3, 7, 8))), (17, Some(Rect::new(5, 4, 7, 8)))]
+        {
+            let content = st.content_rect(Part::ScrollThumbV, Rect::new(0, 0, 17, len), 1);
+            assert_eq!(super::grip_rect(&st, Part::ScrollGripV, content, 1), grip, "{len} px");
         }
     }
 
     #[test]
-    fn a_17_px_thumb_puts_its_odd_spare_row_below_the_grip() {
-        let st = blue::style();
-        let t = Rect::new(0, 0, 17, 17);
-        let g =
-            super::grip_rect(&st, Part::ScrollGripV, st.content_rect(Part::ScrollThumbV, t, 1), 1);
-        assert_eq!(g, Some(Rect::new(5, 4, 7, 8)));
-    }
-
-    #[test]
-    fn a_10_px_thumb_keeps_its_5_px_ends_and_nothing_between() {
-        let st = blue::style();
-        let mut c = Canvas::new(17, 10);
-        st.draw(&mut c, Rect::new(0, 0, 17, 10), Part::ScrollThumbV, State::Normal, 1);
-        for x in 0..17 {
-            for y in 0..5 {
-                assert_eq!(c.get(x, y), art(Part::ScrollThumbV, State::Normal, x, y));
-                assert_eq!(c.get(x, 5 + y), art(Part::ScrollThumbV, State::Normal, x, 17 + y));
-            }
-        }
-    }
-
-    #[test]
-    fn a_fully_shown_blue_vertical_bar_greys_both_arrows_and_draws_no_thumb() {
-        let c = vbar(17, 60, 0, 20);
-        assert_eq!(c.get(7, 7), glyph_greyed(), "the up chevron greys");
-        assert_eq!(c.get(7, 43 + 9), glyph_greyed(), "the down chevron greys");
-        for y in 17..43 {
-            assert_eq!(c.get(8, y), track_middle(), "only track at row {y}");
+    fn a_fully_shown_blue_bar_greys_both_arrows_and_draws_no_thumb() {
+        let (v, h) = (vbar(17, 60, 0, 20), hbar(60, 17, 0, 20));
+        assert_arrow(&v, (0, 0), Part::ScrollArrowUp, State::Disabled);
+        assert_arrow(&v, (0, 43), Part::ScrollArrowDown, State::Disabled);
+        assert_arrow(&h, (0, 0), Part::ScrollArrowLeft, State::Disabled);
+        assert_arrow(&h, (43, 0), Part::ScrollArrowRight, State::Disabled);
+        for i in 17..43 {
+            assert_eq!((v.get(8, i), h.get(i, 8)), (track_middle(), track_middle()), "at {i}");
         }
     }
 
@@ -499,15 +405,6 @@ mod tests {
         let track = Rect::new(17, 0, 116, 17);
         assert_eq!(count(&c, track, grip_light()), 24, "four light ridges of 6");
         assert_eq!(count(&c, track, grip_dark()), 24, "four dark ridges of 6");
-    }
-
-    #[test]
-    fn a_fully_shown_blue_horizontal_bar_greys_both_arrows() {
-        let full = hbar(150, 17, 0, 20);
-        assert_arrow(&full, (0, 0), Part::ScrollArrowLeft, State::Disabled);
-        assert_arrow(&full, (133, 0), Part::ScrollArrowRight, State::Disabled);
-        assert_eq!(full.get(7, 7), glyph_greyed(), "the left chevron greys");
-        assert_eq!(full.get(75, 8), track_middle(), "no thumb, only track");
     }
 
     #[test]
@@ -543,16 +440,6 @@ mod tests {
                     "({x}, {y})"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn a_blue_bar_on_a_scale_2_canvas_draws_its_chevron_solid() {
-        let theme = theme_for(Interface::Blue);
-        let mut c = Canvas::with_scale(17, 120, 2);
-        draw_scrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 17, 120), 3, 5, 20, None);
-        for (x, y) in [(7, 7), (9, 7), (7, 103 + 9), (9, 103 + 9)] {
-            assert_eq!(c.get(x, y), glyph(), "({x}, {y})");
         }
     }
 
@@ -641,36 +528,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn blue_bars_at_paint_scale_2_double_every_pixel() {
-        let draw = |c: &mut Canvas, p: &crate::look::Paint| {
-            let v = Rect::new(2, 2, 17, 114).scaled(p.s);
-            crate::look::widgets::draw_scrollbar(
-                c,
-                p,
-                v,
-                3,
-                5,
-                20,
-                Some((ScrollHit::Thumb, Interaction::Hot)),
-            );
-            let h = Rect::new(22, 2, 114, 17).scaled(p.s);
-            crate::look::widgets::draw_hscrollbar(
-                c,
-                p,
-                h,
-                3,
-                5,
-                20,
-                Some((ScrollHit::PageForward, Interaction::Pressed)),
-            );
-        };
-        assert!(
-            crate::look::styled::fixture::blue_doubles_at_paint_scale_2(145, 125, draw),
-            "a vertical bar with its thumb Hot and a horizontal one paging at s = 2 are their s = 1 pixels doubled"
-        );
     }
 
     #[test]

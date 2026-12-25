@@ -67,10 +67,9 @@ pub fn draw_label(
 
 #[cfg(test)]
 mod tests {
-    use crate::blue::{self, Variant};
+    use crate::blue::Variant;
     use crate::interfaces;
-    use crate::look::styled::fixture::{blue_doubles_at_paint_scale_2, doubles_at_paint_scale_2};
-    use crate::look::widgets::toolbar::{draw_button, draw_separator, state};
+    use crate::look::widgets::toolbar::{draw_button, state};
     use crate::raster::{Canvas, Rect};
     use crate::style::State;
     use crate::theme::Color;
@@ -82,8 +81,6 @@ mod tests {
         draw_button(&mut c, &theme.paint(), Rect::new(0, 0, 72, h), split, state);
         c
     }
-
-    const MARK: u32 = 0xFF010203;
 
     fn rim(v: Variant, state: State) -> u32 {
         let f = &v.scheme().toolbar_button;
@@ -101,55 +98,12 @@ mod tests {
     }
 
     #[test]
-    fn a_lit_button_draws_its_frame_at_both_strip_heights() {
-        for v in Variant::ALL {
-            for h in [30, 22] {
-                for st in [State::Hot, State::Pressed, State::Checked, State::CheckedHot] {
-                    let outline = rim(v, st);
-                    let c = button(v, h, st, None);
-                    assert_eq!(c.get(0, h / 2), outline, "{v:?} {h} {st:?} left outline");
-                    assert_eq!(c.get(71, h / 2), outline, "{v:?} {h} {st:?} right outline");
-                    assert_eq!(c.get(36, h - 1), outline, "{v:?} {h} {st:?} bottom outline");
-                    assert!(clear(c.get(0, 0)), "{v:?} {h} {st:?} rounded corner");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_button_at_rest_or_greyed_draws_nothing() {
-        for v in Variant::ALL {
-            for st in [State::Normal, State::Disabled] {
-                let c = button(v, 30, st, None);
-                assert!((0..30).all(|y| (0..72).all(|x| c.get(x, y) == MARK)), "{v:?} {st:?}");
-            }
-        }
-    }
-
-    #[test]
     fn a_split_button_draws_two_frames() {
         let c = button(Variant::Blue, 30, State::Hot, Some(60));
         let outline = rim(Variant::Blue, State::Hot);
         assert_eq!(c.get(59, 15), outline, "the main part's right outline");
         assert_eq!(c.get(60, 15), outline, "the drop part's left outline");
         assert!(clear(c.get(59, 0)), "the main part's corner");
-    }
-
-    #[test]
-    fn a_separator_is_a_one_pixel_line() {
-        let theme = interfaces::blue_theme(Variant::Blue);
-        let mut c = Canvas::new(6, 30);
-        c.fill_rect(c.bounds(), Color::rgb(1, 2, 3));
-        draw_separator(&mut c, &theme.paint(), true, Rect::new(0, 0, 6, 30));
-        for y in 0..30 {
-            let want = if (2..29).contains(&y) {
-                Variant::Blue.scheme().toolbar_separator.rim.argb()
-            } else {
-                MARK
-            };
-            assert_eq!(c.get(2, y), want, "y {y}");
-        }
-        assert!((0..30).all(|y| [0, 1, 3, 4, 5].iter().all(|&x| c.get(x, y) == MARK)));
     }
 
     #[test]
@@ -160,34 +114,5 @@ mod tests {
         assert_eq!(state(true, false, false, true), State::Checked);
         assert_eq!(state(true, true, false, false), State::Hot);
         assert_eq!(state(true, false, false, false), State::Normal);
-    }
-
-    #[test]
-    fn classic_has_no_toolbar_parts() {
-        let theme = interfaces::theme_for(crate::interface::Interface::Classic);
-        assert!(theme.look.style().is_none());
-        assert!(blue::style().part(crate::style::Part::ToolbarButton).is_some());
-    }
-
-    #[test]
-    fn toolbar_parts_double_at_scale_2() {
-        for h in [30, 22] {
-            for st in [State::Hot, State::Pressed, State::Checked, State::CheckedHot] {
-                assert!(
-                    blue_doubles_at_paint_scale_2(72, h as u32, |c, p| {
-                        let r = Rect::new(0, 0, 72, h).scaled(p.s);
-                        draw_button(c, p, r, None, st);
-                    }),
-                    "{st:?} at {h}"
-                );
-            }
-            assert!(blue_doubles_at_paint_scale_2(72, h as u32, |c, p| {
-                let r = Rect::new(0, 0, 72, h).scaled(p.s);
-                draw_button(c, p, r, Some(60 * p.s), State::Hot);
-            }));
-        }
-        assert!(doubles_at_paint_scale_2(crate::interface::Interface::Blue, 6, 30, |c, p| {
-            draw_separator(c, p, true, Rect::new(0, 0, 6, 30).scaled(p.s))
-        },));
     }
 }

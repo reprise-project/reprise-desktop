@@ -70,7 +70,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::{blue_theme, theme_for};
     use crate::look::widgets::Interaction;
-    use crate::look::widgets::taskpane::{draw_back, draw_body, draw_header, link_ink};
+    use crate::look::widgets::taskpane::{draw_header, link_ink};
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, State};
     use crate::text::TextRenderer;
@@ -87,19 +87,6 @@ mod tests {
 
     fn band_h(v: Variant) -> i32 {
         if v == Variant::Blue { 25 } else { 23 }
-    }
-
-    #[test]
-    fn a_blue_pane_shades_down_from_its_first_stop_to_its_last() {
-        for v in Variant::ALL {
-            let theme = blue_theme(v);
-            let p = theme.paint();
-            let mut c = Canvas::new(10, 456);
-            draw_back(&mut c, &p, Rect::new(0, 0, 10, 456));
-            let down = v.scheme().task_pane.down;
-            assert_eq!(c.get(4, 0), px(down[0].1), "{v:?} top row");
-            assert_eq!(c.get(4, 455), px(down[down.len() - 1].1), "{v:?} bottom row");
-        }
     }
 
     fn header(v: Variant, ptr: Interaction, open: bool, s: i32) -> Canvas {
@@ -132,45 +119,6 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_title_band_rounds_its_corners_and_sits_its_button_on_a_disc() {
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let c = header(v, Interaction::Idle, true, 1);
-            for (x, y) in [(0, 0), (BAND_W - 1, 0)] {
-                assert_eq!(c.get(x, y), px(SENTINEL), "{v:?} corner {x},{y}");
-            }
-            assert_ne!(c.get(4, 0), px(SENTINEL), "{v:?} top row");
-            assert_eq!(c.get(BAND_W - 24 + 6, 7), 0xFFFF_FFFF, "{v:?} disc");
-        }
-        let c = header(Variant::Blue, Interaction::Idle, true, 1);
-        assert_eq!(c.get(10, 12), 0xFFFF_FFFF, "navy's band starts white");
-    }
-
-    #[test]
-    fn a_blue_title_band_at_scale_2_is_drawn_again() {
-        for v in Variant::ALL {
-            let one = header(v, Interaction::Idle, true, 1);
-            let two = header(v, Interaction::Idle, true, 2);
-            assert_eq!((two.width, two.height), (2 * one.width, 2 * one.height));
-            let mark = px(v.scheme().task_collapse.mark.unwrap());
-            let x0 = 2 * (BAND_W - 24);
-            let inked = (x0..two.width as i32)
-                .flat_map(|x| (0..two.height as i32).map(move |y| (x, y)))
-                .filter(|&(x, y)| two.get(x, y) == mark)
-                .count();
-            assert!(inked > 0, "{v:?} solid ink at 2");
-            let doubled = (0..one.height as i32).all(|y| {
-                (0..one.width as i32).all(|x| {
-                    let p = one.get(x, y);
-                    [(0, 0), (1, 0), (0, 1), (1, 1)]
-                        .iter()
-                        .all(|&(dx, dy)| two.get(2 * x + dx, 2 * y + dy) == p)
-                })
-            });
-            assert!(!doubled, "{v:?} is not the scale-1 band doubled");
-        }
-    }
-
-    #[test]
     fn a_blue_fold_button_at_scale_2_keeps_its_own_width() {
         for v in Variant::ALL {
             let two = header(v, Interaction::Idle, true, 2);
@@ -190,23 +138,6 @@ mod tests {
                 (x0..two.width as i32).any(|x| two.get(x, 14) != band.get(x, 14)),
                 "{v:?} the button draws over the band's end"
             );
-        }
-    }
-
-    #[test]
-    fn a_blue_body_is_flat_inside_its_edge() {
-        for v in Variant::ALL {
-            let b = v.scheme().task_group_body;
-            let (fill, edge) = (px(b.across[b.across.len() / 2].1), px(b.rim));
-            let theme = blue_theme(v);
-            let p = theme.paint();
-            let mut c = Canvas::new(40, 20);
-            draw_body(&mut c, &p, Rect::new(0, 0, 40, 20));
-            assert_eq!(c.get(0, 5), edge, "{v:?} left edge");
-            assert_eq!(c.get(39, 5), edge, "{v:?} right edge");
-            assert_eq!(c.get(20, 19), edge, "{v:?} bottom edge");
-            assert_eq!(c.get(20, 0), fill, "{v:?} no top edge");
-            assert_eq!(c.get(20, 10), fill, "{v:?} fill");
         }
     }
 

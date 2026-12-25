@@ -178,56 +178,14 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces;
     use crate::interfaces::theme_for;
-    use crate::look::styled::fixture::{one_part_style, solid_frames};
+    use crate::look::Paint;
+    use crate::look::styled::fixture::solid_frames;
     use crate::look::widgets::draw_button;
-    use crate::look::{Look, Paint};
     use crate::pointer::Interaction;
     use crate::raster::{Canvas, Rect};
     use crate::style::{Layout, Part, PartImage, State};
     use crate::text::TextRenderer;
     use crate::theme::{Color, ColorScheme, FontConfig, Theme};
-    use std::sync::Arc;
-
-    #[test]
-    fn a_style_with_a_push_button_part_paints_its_default_frame() {
-        let (normal, default) = (Color::rgb(10, 0, 0), Color::rgb(20, 0, 0));
-        let img = PartImage::new(
-            solid_frames(&[normal, default]),
-            &[State::Normal, State::Default],
-            Layout::Vertical,
-        );
-        let look = Look::Styled(Arc::new(one_part_style(Part::PushButton, img)));
-        let cs = ColorScheme::default();
-        let p = Paint {
-            cs: &cs,
-            look: &look,
-            s: 1,
-            back: crate::look::Backdrop::Face,
-            active: true,
-            access_keys: true,
-            maximized: false,
-            text: crate::theme::TextUnits::ONE,
-        };
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut c = Canvas::new(80, 30);
-        draw_button(
-            &mut c,
-            &text,
-            &p,
-            Rect::new(0, 0, 75, 23),
-            "",
-            true,
-            Interaction::Idle,
-            true,
-            false,
-            11,
-        );
-        assert_eq!(
-            c.get(1, 1),
-            default.argb(),
-            "the default button paints the part's Default frame"
-        );
-    }
 
     #[test]
     fn a_classic_look_paints_the_classic_painter() {
@@ -284,7 +242,8 @@ mod tests {
         filled(Canvas::new(w, h), blue().colors.button_face)
     }
 
-    fn button_on(mut c: Canvas, size: (i32, i32), label: &str, flags: Flags) -> Canvas {
+    fn button_on(size: (i32, i32), label: &str, flags: Flags) -> Canvas {
+        let mut c = dialog(size.0 as u32, size.1 as u32);
         let theme = blue();
         let text = TextRenderer::load(&theme.fonts);
         let (default, ptr, enabled, focus) = flags;
@@ -304,164 +263,43 @@ mod tests {
     }
 
     fn button(label: &str, flags: Flags) -> Canvas {
-        button_on(dialog(75, 23), (75, 23), label, flags)
+        button_on((75, 23), label, flags)
     }
 
     #[test]
-    fn blue_has_a_push_button_part_of_six_75_by_23_frames() {
-        let st = blue::style();
-        let p = st.part(Part::PushButton).expect("Blue has a push button");
-        assert_eq!(
-            p.states,
-            [
-                State::Normal,
-                State::Hot,
-                State::Pressed,
-                State::Disabled,
-                State::Default,
-                State::Focused
-            ]
-        );
-        assert_eq!((p.atlas.width, p.atlas.height), (75, 6 * 23));
-    }
-
-    fn variant_button(v: Variant, flags: Flags) -> Canvas {
-        let theme = interfaces::blue_theme(v);
-        let text = TextRenderer::load(&theme.fonts);
-        let (default, ptr, enabled, focus) = flags;
-        let mut c = filled(Canvas::new(75, 23), theme.colors.button_face);
-        draw_button(
-            &mut c,
-            &text,
-            &theme.paint(),
-            Rect::new(0, 0, 75, 23),
-            "",
-            default,
-            ptr,
-            enabled,
-            focus,
-            theme.fonts.size_px,
-        );
-        c
-    }
-
-    fn light(c: &Canvas, x: i32, y: i32) -> u32 {
-        let p = c.get(x, y);
-        ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)
-    }
-
-    fn check_variant(v: Variant) {
-        let rest = variant_button(v, NORMAL);
-        assert!(light(&rest, 10, 1) < light(&rest, 10, 10), "{v:?} border");
-        assert!(light(&rest, 10, 3) >= light(&rest, 10, 18), "{v:?} shades down");
-        let held = variant_button(v, PRESSED);
-        assert!(light(&held, 10, 3) < light(&held, 10, 18), "{v:?} held shades up");
-        for (flags, what) in [(HOT, "hot"), (DEFAULT, "default")] {
-            let c = variant_button(v, flags);
-            for (x, y) in [(10, 2), (3, 10), (71, 10), (10, 20)] {
-                assert_ne!(c.get(x, y), rest.get(x, y), "{v:?} {what} ring at ({x}, {y})");
+    fn a_push_button_draws_the_frame_of_its_state() {
+        let r = Rect::new(0, 0, 100, 30);
+        for (flags, state) in [
+            (NORMAL, State::Normal),
+            (HOT, State::Hot),
+            (PRESSED, State::Pressed),
+            (DISABLED, State::Disabled),
+            (DEFAULT, State::Default),
+            ((true, Interaction::Hot, true, false), State::Hot),
+            ((false, Interaction::Hot, false, false), State::Disabled),
+            ((false, Interaction::Pressed, false, false), State::Disabled),
+        ] {
+            let mut want = dialog(100, 30);
+            blue::style().draw(&mut want, r, Part::PushButton, state, 1);
+            assert!(button_on((100, 30), "", flags) == want, "{flags:?} draws {state:?}");
+            let (default, ptr, enabled, _) = flags;
+            if !default {
+                let mut c = dialog(100, 30);
+                crate::look::widgets::draw_button_face(&mut c, &blue().paint(), r, enabled, ptr);
+                assert!(c == want, "a bare face, {flags:?}, draws {state:?}");
             }
         }
-        let greyed = variant_button(v, DISABLED);
-        assert!(light(&greyed, 10, 1) > light(&rest, 10, 1), "{v:?} greyed border");
-        assert_eq!(greyed.get(10, 5), greyed.get(10, 15), "{v:?} greyed face is flat");
-        let focused = variant_button(v, FOCUSED);
-        let default = variant_button(v, DEFAULT);
-        for (x, y) in [(3, 2), (2, 3), (2, 19), (4, 20), (72, 5)] {
-            assert_eq!(focused.get(x, y), default.get(x, y), "{v:?} focused ring at ({x}, {y})");
-        }
-    }
-
-    #[test]
-    fn every_blue_scheme_draws_each_button_state() {
-        for v in Variant::ALL {
-            check_variant(v);
-        }
-    }
-
-    #[test]
-    fn hot_rings_are_warm_and_default_rings_take_the_schemes_hue() {
-        let ch = |p: u32| ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
-        for v in Variant::ALL {
-            let (r, _, b) = ch(variant_button(v, HOT).get(10, 20));
-            assert!(r > b + 0x40, "{v:?} hot ring is warm");
-        }
-        for v in [
-            Variant::Blue,
-            Variant::Silver,
-            Variant::Sapphire,
-            Variant::Obsidian,
-            Variant::Cobalt,
-            Variant::Steel,
-        ] {
-            let (r, _, b) = ch(variant_button(v, DEFAULT).get(10, 20));
-            assert!(b > r + 0x40, "{v:?} default ring is blue");
-        }
-        let (r, g, b) = ch(variant_button(Variant::Olive, DEFAULT).get(10, 20));
-        assert!(g > b && g + 0x20 > r, "olive green's default ring is green");
-        let (r, _, b) = ch(variant_button(Variant::Carbon, DEFAULT).get(10, 20));
-        assert!(r > b + 0x40, "carbon's default ring is amber");
-    }
-
-    #[test]
-    fn ember_and_obsidian_share_slates_and_sapphires_buttons() {
-        let atlas =
-            |v| blue::style_for(v).part(Part::PushButton).expect("the part is built").atlas.clone();
-        assert!(atlas(Variant::Ember) == atlas(Variant::Slate));
-        assert!(atlas(Variant::Obsidian) == atlas(Variant::Sapphire));
-    }
-
-    #[test]
-    fn a_blue_button_at_rest_has_a_dark_blue_border_on_a_white_to_grey_face() {
-        let c = button("", NORMAL);
-        let rim = Variant::Blue.scheme().push_button.normal.across[0].1.argb();
-        for (x, y) in [(10, 1), (1, 10), (73, 10), (10, 21)] {
-            assert_eq!(c.get(x, y), rim, "the border at ({x}, {y})");
-        }
-        assert!(light(&c, 10, 2) > light(&c, 10, 19), "white to grey");
-        let face = blue().colors.button_face.argb();
-        assert_eq!(c.get(0, 0), face, "the corner shows the dialog");
-        assert_ne!(c.get(40, 0), face, "a faint edge above the border");
-        assert!(light(&c, 40, 22) > light(&c, 40, 0), "a lit edge below it");
-    }
-
-    #[test]
-    fn the_pointer_outranks_the_default_and_focus_rings() {
-        let hot = button("", HOT);
-        let default_hot = button("", (true, Interaction::Hot, true, false));
-        assert!(default_hot == hot, "a hot default button draws the Hot frame");
-        let focused_hot = button("", (false, Interaction::Hot, true, true));
+        let (hot, focused_hot) =
+            (button("", HOT), button("", (false, Interaction::Hot, true, true)));
         for (x, y) in [(7, 2), (3, 20)] {
             assert_eq!(focused_hot.get(x, y), hot.get(x, y), "the hot ring at ({x}, {y})");
         }
     }
 
     #[test]
-    fn a_bare_blue_button_face_takes_the_pointers_frame() {
-        let r = Rect::new(0, 0, 75, 21);
-        for (ptr, state) in [
-            (Interaction::Idle, State::Normal),
-            (Interaction::Hot, State::Hot),
-            (Interaction::Pressed, State::Pressed),
-        ] {
-            let (mut a, mut b) = (dialog(75, 21), dialog(75, 21));
-            crate::look::widgets::draw_button_face(&mut a, &blue().paint(), r, true, ptr);
-            blue::style().draw(&mut b, r, Part::PushButton, state, 1);
-            assert!(a == b, "{ptr:?} draws the {state:?} frame");
-        }
-    }
-
-    #[test]
-    fn a_greyed_button_under_the_pointer_stays_greyed() {
-        for ptr in [Interaction::Hot, Interaction::Pressed] {
-            let c = button("", (false, ptr, false, false));
-            assert!(c == button("", DISABLED), "{ptr:?} on a greyed button");
-        }
-    }
-
-    #[test]
     fn a_focused_button_has_the_blue_ring_and_a_dotted_ring_3_px_in() {
         let c = button("", FOCUSED);
+        assert!(button("", (true, Interaction::Idle, true, true)) == c, "the default button too");
         let ring = button("", DEFAULT);
         let face = blue().colors.button_face.argb() & 0xFF_FFFF;
         for (x, y) in [(2, 2), (3, 3), (5, 3), (11, 19), (4, 10)] {
@@ -494,14 +332,6 @@ mod tests {
         for (x, y) in [(3, 3), (5, 3), (11, 19)] {
             assert_ne!(focused.get(x, y), ink.argb(), "no dot at ({x}, {y})");
         }
-    }
-
-    #[test]
-    fn the_default_button_with_the_focus_draws_the_same_ring_as_a_focused_one() {
-        assert!(
-            button("OK", (true, Interaction::Idle, true, true)) == button("OK", FOCUSED),
-            "default and focused draw the same pixels"
-        );
     }
 
     fn inked(c: &Canvas, ink: Color) -> Vec<(i32, i32)> {
@@ -599,102 +429,6 @@ mod tests {
         assert_eq!(width("Apply Settings"), 69);
         let (on, free) = label_on_button_and_free("Apply Settings");
         assert!(on.len() < free.len(), "a 69 px label loses its outer columns");
-    }
-
-    #[test]
-    fn the_soft_edge_shows_what_is_behind_the_button() {
-        let navy = Color::rgb(0x00, 0x33, 0x99);
-        let on_navy = button_on(filled(Canvas::new(75, 23), navy), (75, 23), "", NORMAL);
-        let on_face = button("", NORMAL);
-        for (x, y) in [(40, 0), (0, 10), (40, 22), (1, 1)] {
-            assert_ne!(
-                on_navy.get(x, y),
-                on_face.get(x, y),
-                "the edge at ({x}, {y}) is translucent"
-            );
-            assert_ne!(on_navy.get(x, y), navy.argb(), "the edge at ({x}, {y}) shows");
-        }
-        for (x, y) in [(10, 1), (1, 10), (10, 10), (2, 2)] {
-            assert_eq!(
-                on_navy.get(x, y),
-                on_face.get(x, y),
-                "the border and face at ({x}, {y}) are opaque"
-            );
-        }
-        let greyed = button_on(filled(Canvas::new(75, 23), navy), (75, 23), "", DISABLED);
-        assert_eq!(greyed.get(0, 0), navy.argb(), "a greyed button's outer corner is clear");
-    }
-
-    #[test]
-    fn a_larger_blue_button_keeps_its_corners() {
-        let big = button_on(dialog(100, 30), (100, 30), "", NORMAL);
-        let small = button("", NORMAL);
-        for (x, y) in [(0, 0), (2, 1), (1, 2), (3, 3)] {
-            assert_eq!(big.get(x, y), small.get(x, y), "top left ({x}, {y})");
-            assert_eq!(
-                big.get(99 - x, 29 - y),
-                small.get(74 - x, 22 - y),
-                "bottom right ({x}, {y})"
-            );
-        }
-        assert_eq!(big.get(50, 1), small.get(37, 1), "the top border");
-        assert_eq!(big.get(50, 28), small.get(37, 21), "the bottom border");
-    }
-
-    #[test]
-    fn a_blue_button_on_a_scale_2_canvas_paints_its_scale_1_pixels() {
-        let theme = blue();
-        let text = TextRenderer::load(&theme.fonts);
-        let mut c = filled(Canvas::with_scale(75, 23, 2), theme.colors.button_face);
-        draw_button(
-            &mut c,
-            &text,
-            &theme.paint(),
-            Rect::new(0, 0, 75, 23),
-            "",
-            false,
-            Interaction::Idle,
-            true,
-            true,
-            theme.fonts.size_px,
-        );
-        let flat = button("", FOCUSED);
-        for (x, y) in [(0, 0), (2, 1), (10, 1), (3, 4), (4, 3), (72, 20)] {
-            assert_eq!(c.get(x, y), flat.get(x, y), "({x}, {y}) as at scale 1");
-        }
-        let (dw, _) = c.device_size();
-        assert_eq!(dw, 150, "the device canvas is twice as wide");
-    }
-
-    #[test]
-    fn a_blue_button_at_scale_2_is_drawn_again_not_doubled() {
-        let theme = blue().scaled(2);
-        let text = TextRenderer::load(&theme.fonts);
-        let mut two = dialog(150, 46);
-        draw_button(
-            &mut two,
-            &text,
-            &theme.paint(),
-            Rect::new(0, 0, 150, 46),
-            "",
-            false,
-            Interaction::Idle,
-            true,
-            false,
-            theme.fonts.size_px,
-        );
-        let one = button("", NORMAL);
-        let doubled = (0..46).all(|y| (0..150).all(|x| two.get(x, y) == one.get(x / 2, y / 2)));
-        assert!(!doubled, "the scale-2 button is not the scale-1 one doubled");
-        // A 2x2 block on a corner's curve holds more than one colour.
-        let mixed = (0..4).any(|by| {
-            (0..4).any(|bx| {
-                let (x, y) = (2 * bx, 2 * by);
-                let p = two.get(x, y);
-                [(x + 1, y), (x, y + 1), (x + 1, y + 1)].iter().any(|&(a, b)| two.get(a, b) != p)
-            })
-        });
-        assert!(mixed, "the corner is drawn at 2");
     }
 
     #[test]

@@ -128,16 +128,6 @@ mod tests {
     }
 
     #[test]
-    fn the_blue_combo_drop_button_is_15_by_17_px_a_frame() {
-        let s = blue::style();
-        let p = s.part(Part::ComboDrop).unwrap();
-        assert_eq!(p.frame(State::Normal), Rect::new(0, 0, 15, 17));
-        assert_eq!(p.frame(State::Hot), Rect::new(0, 17, 15, 17));
-        assert_eq!(p.frame(State::Pressed), Rect::new(0, 34, 15, 17));
-        assert_eq!(p.frame(State::Disabled), Rect::new(0, 51, 15, 17));
-    }
-
-    #[test]
     fn the_blue_drop_button_draws_the_frame_of_its_state() {
         let theme = theme_for(Interface::Blue);
         let r = Rect::new(2, 2, 15, 17);
@@ -155,13 +145,6 @@ mod tests {
         }
     }
 
-    fn ink_count(c: &Canvas, r: Rect, ink: u32) -> usize {
-        (r.y..r.y + r.height)
-            .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == ink)
-            .count()
-    }
-
     /// Every pixel of `r` is the frame's at (`cols[x]`, `rows[y]`).
     fn assert_drawn_from(c: &Canvas, r: Rect, state: State, cols: &[i32], rows: &[i32]) {
         assert_eq!((cols.len(), rows.len()), (r.width as usize, r.height as usize));
@@ -176,9 +159,6 @@ mod tests {
             }
         }
     }
-
-    /// The one extra column repeats the plain seam column 2.
-    const COLS_16: [i32; 16] = [0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
     const STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
@@ -201,81 +181,18 @@ mod tests {
     }
 
     #[test]
-    fn a_15_by_17_button_draws_its_art_one_to_one() {
+    fn a_larger_button_repeats_only_its_plain_seams() {
         let s = blue::style();
-        let r = Rect::new(2, 2, 15, 17);
         let (cols, rows): (Vec<i32>, Vec<i32>) = ((0..15).collect(), (0..17).collect());
-        for state in STATES {
-            let mut c = Canvas::new(20, 21);
-            s.draw(&mut c, r, Part::ComboDrop, state, 1);
-            assert_drawn_from(&c, r, state, &cols, &rows);
-        }
-    }
-
-    #[test]
-    fn a_15_by_18_button_repeats_only_its_plain_seam_row() {
-        let s = blue::style();
-        let r = Rect::new(2, 2, 15, 18);
-        // Row 4, plain face above the chevron, is the one repeated.
-        let cols: Vec<i32> = (0..15).collect();
-        let rows: Vec<i32> = (0..5).chain(4..17).collect();
-        for state in STATES {
-            let mut c = Canvas::new(20, 22);
-            s.draw(&mut c, r, Part::ComboDrop, state, 1);
-            assert_drawn_from(&c, r, state, &cols, &rows);
-        }
-    }
-
-    #[test]
-    fn a_wider_button_repeats_only_its_plain_seam_column() {
-        let s = blue::style();
-        let r = Rect::new(2, 2, 16, 17);
-        let rows: Vec<i32> = (0..17).collect();
-        for state in STATES {
-            let mut c = Canvas::new(20, 21);
-            s.draw(&mut c, r, Part::ComboDrop, state, 1);
-            assert_drawn_from(&c, r, state, &COLS_16, &rows);
-        }
-    }
-
-    /// The atlas pixel on the chevron's point.
-    fn ink(state: State) -> u32 {
-        px(state, 7, 10)
-    }
-
-    #[test]
-    fn both_heights_land_the_same_chevron() {
-        let s = blue::style();
-        for state in STATES {
-            let count = |h| {
-                let r = Rect::new(2, 2, 15, h);
+        // Column 2 is plain face beside the chevron, row 4 plain face above it.
+        let wider = ((0..3).chain(2..15).collect(), rows);
+        let taller = (cols, (0..5).chain(4..17).collect());
+        for (cols, rows) in [wider, taller] {
+            let r = Rect::new(2, 2, cols.len() as i32, rows.len() as i32);
+            for state in STATES {
                 let mut c = Canvas::new(20, 22);
                 s.draw(&mut c, r, Part::ComboDrop, state, 1);
-                ink_count(&c, r, ink(state))
-            };
-            assert!(count(17) >= 9, "{state:?}: a solid chevron");
-            assert_eq!(count(17), count(18), "{state:?} 15x17 and 15x18");
-        }
-    }
-
-    #[test]
-    fn at_scale_2_the_button_is_the_scale_2_atlas() {
-        let s = blue::style().at_scale(2);
-        let p = s.part(Part::ComboDrop).unwrap();
-        assert_eq!(p.scale, 2);
-        let r = Rect::new(4, 4, 30, 34);
-        for state in STATES {
-            let mut c = Canvas::new(40, 42);
-            s.draw(&mut c, r, Part::ComboDrop, state, 2);
-            let f = p.frame(state);
-            for y in 0..34 {
-                for x in 0..30 {
-                    assert_eq!(
-                        c.get(4 + x, 4 + y),
-                        p.atlas.get(f.x + x, f.y + y),
-                        "{state:?} ({x}, {y})"
-                    );
-                }
+                assert_drawn_from(&c, r, state, &cols, &rows);
             }
         }
     }

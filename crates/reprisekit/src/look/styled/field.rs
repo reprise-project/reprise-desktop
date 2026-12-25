@@ -172,58 +172,27 @@ mod tests {
         assert!(a == b && ia == ib, "a Classic look draws Classic's sunken field");
     }
 
-    fn blue_frame(under: Color, fill: Color) -> (Canvas, Rect) {
+    #[test]
+    fn a_blue_field_frame_is_a_1px_line_with_square_corners_round_a_band_of_the_fill() {
         let theme = theme_for(Interface::Blue);
+        let under = Color::rgb(1, 2, 3);
         let r = Rect::new(2, 2, 40, 20);
-        let mut c = Canvas::new(44, 24);
-        c.fill_rect(c.bounds(), under);
-        draw_field_frame(&mut c, &theme.paint(), r, fill);
-        (c, r)
-    }
-
-    #[test]
-    fn a_blue_field_frame_is_a_1px_line_with_square_corners() {
-        let theme = theme_for(Interface::Blue);
-        let cs = &theme.colors;
-        let (c, r) = blue_frame(cs.button_face, cs.window);
-        let (x0, y0, x1, y1) = (r.x, r.y, r.right() - 1, r.bottom() - 1);
-        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-            assert_eq!(c.get(x, y), line(), "corner ({x}, {y}) is the line");
+        for fill in [theme.colors.window, theme.colors.button_face] {
+            let mut c = Canvas::new(44, 24);
+            c.fill_rect(c.bounds(), under);
+            draw_field_frame(&mut c, &theme.paint(), r, fill);
+            for (dx, want) in [(-1, under.argb()), (0, line()), (1, fill.argb()), (2, under.argb())]
+            {
+                let ring = r.inset(dx);
+                let (x1, y1) = (ring.right() - 1, ring.bottom() - 1);
+                for (x, y) in [(ring.x, ring.y), (x1, ring.y), (ring.x, y1), (x1, y1)]
+                    .into_iter()
+                    .chain([(20, ring.y), (20, y1), (ring.x, 12), (x1, 12)])
+                {
+                    assert_eq!(c.get(x, y), want, "({x}, {y}), {dx} px in");
+                }
+            }
         }
-        for (x, y) in [(20, y0), (20, y1), (x0, 12), (x1, 12)] {
-            assert_eq!(c.get(x, y), line(), "edge ({x}, {y}) is the line");
-        }
-        assert_eq!(
-            c.get(x0 - 1, y0 - 1),
-            cs.button_face.argb(),
-            "nothing is drawn outside the rect"
-        );
-    }
-
-    #[test]
-    fn a_blue_field_frame_fills_the_band_inside_its_line() {
-        let theme = theme_for(Interface::Blue);
-        let cs = &theme.colors;
-        let (c, r) = blue_frame(cs.button_face, cs.window);
-        let (x0, y0, x1, y1) = (r.x, r.y, r.right() - 1, r.bottom() - 1);
-        for (x, y) in [(x0 + 1, y0 + 1), (x1 - 1, y1 - 1), (20, y0 + 1), (x0 + 1, 12)] {
-            assert_eq!(c.get(x, y), cs.window.argb(), "band ({x}, {y}) is window");
-        }
-        assert_eq!(
-            c.get(x0 + 2, y0 + 2),
-            cs.button_face.argb(),
-            "inside the 2 px inset stays the caller's"
-        );
-    }
-
-    #[test]
-    fn a_disabled_blue_field_keeps_its_line_and_fills_the_band_with_button_face() {
-        let theme = theme_for(Interface::Blue);
-        let cs = &theme.colors;
-        let (c, r) = blue_frame(cs.window, cs.button_face);
-        assert_eq!(c.get(r.x, r.y), line(), "the corner stays the line");
-        assert_eq!(c.get(20, r.y), line(), "the top edge stays the line");
-        assert_eq!(c.get(r.x + 1, r.y + 1), cs.button_face.argb(), "the band is button_face");
     }
 
     #[test]
