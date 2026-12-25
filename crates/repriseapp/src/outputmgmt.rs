@@ -34,7 +34,6 @@ pub(crate) struct Outputs {
 
 pub(crate) fn bind(globals: &GlobalList, qh: &QueueHandle<Host>) -> Option<Outputs> {
     let manager = globals.bind::<ZwlrOutputManagerV1, _, _>(qh, 1..=4, ManagerData).ok()?;
-    let model = heads::Model::new(manager.version());
     let trials =
         globals.bind::<RepriseOutputTrialManagerV1, _, _>(qh, 1..=1, TrialManagerData).ok();
     Some(Outputs {
@@ -42,7 +41,7 @@ pub(crate) fn bind(globals: &GlobalList, qh: &QueueHandle<Host>) -> Option<Outpu
         heads: HashMap::new(),
         modes: HashMap::new(),
         configs: HashMap::new(),
-        model,
+        model: heads::Model::default(),
         trials,
         trial: None,
     })
@@ -109,11 +108,7 @@ impl Outputs {
                 });
             }
         }
-        if c.test {
-            conf.test();
-        } else {
-            conf.apply();
-        }
+        conf.apply();
         self.configs.insert(c.id, conf);
         true
     }
