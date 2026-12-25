@@ -101,36 +101,20 @@ pub struct Look {
 }
 
 impl Look {
-    fn new(f: &Face, ink: Color) -> Look {
+    fn new(f: &Face) -> Look {
         let (down, across) = (stops(f.down), stops(f.across));
         let (md, ma) = (mean(&down), mean(&across));
         let base = std::array::from_fn(|i| (md[i] + ma[i]) / 2.0);
-        let ink = shape::premul(ink, 255);
+        let ink = shape::premul(f.mark.unwrap_or(EMBOSS), 255);
         let emboss = (luma(ink.1) < luma(base)).then(|| shape::premul(EMBOSS, 255));
         Look { rim: shape::premul(f.rim, 255), down, across, base, ink, emboss }
     }
 }
 
-/// `i` indexes [`STATES`]. Minimize, maximize and restore share the minimize button's face and one
-/// ink, whichever of their marks stands out most from it. A disabled maximize sinks its ink halfway
-/// into the face.
+/// `i` indexes [`STATES`]. A disabled maximize sinks its ink halfway into the face.
 fn look(s: &Scheme, g: Glyph, i: usize) -> Look {
-    let min = faces(s, Glyph::Minimize)[i];
-    if g == Glyph::Close {
-        let f = faces(s, Glyph::Close)[i];
-        let ink = f.mark.or(min.mark).unwrap_or(EMBOSS);
-        return Look::new(f, ink);
-    }
-    let mut l = Look::new(min, EMBOSS);
-    let ink = [Glyph::Minimize, Glyph::Maximize, Glyph::Restore]
-        .into_iter()
-        .filter_map(|g| faces(s, g)[i].mark)
-        .max_by(|a, b| {
-            let off = |c: Color| (luma(shape::premul(c, 255).1) - luma(l.base)).abs();
-            off(*a).total_cmp(&off(*b))
-        })
-        .unwrap_or(EMBOSS);
-    l = Look::new(min, ink);
+    let b = if g == Glyph::Close { &s.close_button } else { &s.min_button };
+    let mut l = Look::new([&b.normal, &b.hot, &b.pressed, &b.disabled, &b.inactive][i]);
     if g == Glyph::Maximize && STATES[i] == State::Disabled {
         let face = (255.0, l.base);
         l.ink = shape::mix(l.ink, face, GREYED);
@@ -166,27 +150,6 @@ pub fn frame(l: &Look, g: Glyph, d: i32, side: i32) -> Canvas {
         c = shape::over(shape::scale(l.ink, glyph_cover(g, x, y, grown, (0, 0))), c);
         shape::shares(&[(l.rim, outer - inner), (c, inner)])
     })
-}
-
-fn faces(s: &Scheme, g: Glyph) -> [&Face; 5] {
-    match g {
-        Glyph::Minimize => {
-            let b = &s.min_button;
-            [&b.normal, &b.hot, &b.pressed, &b.disabled, &b.inactive]
-        }
-        Glyph::Maximize => {
-            let b = &s.max_button;
-            [&b.normal, &b.hot, &b.pressed, &b.disabled, &b.inactive]
-        }
-        Glyph::Restore => {
-            let b = &s.restore_button;
-            [&b.normal, &b.hot, &b.pressed, &b.disabled, &b.inactive]
-        }
-        Glyph::Close => {
-            let b = &s.close_button;
-            [&b.normal, &b.hot, &b.pressed, &b.disabled, &b.inactive]
-        }
-    }
 }
 
 pub fn caption_button(s: &Scheme, g: Glyph, d: i32) -> PartImage {

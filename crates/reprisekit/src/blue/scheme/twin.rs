@@ -21,7 +21,14 @@ use crate::oklab::{color_of, curve, lab_of, smoothstep};
 pub(super) fn twin(v: Variant) -> &'static Scheme {
     static TWINS: [OnceLock<Scheme>; Variant::ALL.len()] =
         [const { OnceLock::new() }; Variant::ALL.len()];
-    TWINS[v as usize].get_or_init(|| darken(scheme(v), tuning(v)))
+    TWINS[v as usize].get_or_init(|| {
+        let mut s = darken(scheme(v), tuning(v));
+        if v == Variant::Silver {
+            // The held glyph lights up.
+            s.min_button.pressed.mark = Some(Color::rgb(0xFF, 0xFF, 0xFF));
+        }
+        s
+    })
 }
 
 /// Where a scheme's twin leaves the shared rules.
@@ -656,8 +663,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         frame_right: s.frame_right.night(d),
         frame_bottom: s.frame_bottom.night(d),
         min_button: s.min_button.night(d),
-        max_button: s.max_button.night(d),
-        restore_button: s.restore_button.night(d),
         close_button: s.close_button.night(d),
         help_button: s.help_button.night(d),
         taskbar: RestFaces { normal: d.face(&s.taskbar.normal, false) },

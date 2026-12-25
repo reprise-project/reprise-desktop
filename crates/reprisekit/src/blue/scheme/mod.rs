@@ -412,8 +412,6 @@ pub struct Scheme {
     pub frame_right: FrameFaces,
     pub frame_bottom: FrameFaces,
     pub min_button: CaptionButtonFaces,
-    pub max_button: CaptionButtonFaces,
-    pub restore_button: CaptionButtonFaces,
     pub close_button: CaptionButtonFaces,
     pub taskbar: RestFaces,
     pub start_button: LitFaces,
