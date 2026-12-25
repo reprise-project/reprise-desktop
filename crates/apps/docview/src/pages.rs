@@ -134,8 +134,7 @@ fn scale_for(
     bar: i32,
 ) -> f64 {
     let px = POINT * d;
-    let tall: f64 = sizes.iter().map(|p| f64::from(p.1)).sum();
-    let max = max_ratio(sizes, tall, d);
+    let max = max_ratio(sizes, d);
     let device = area.scaled_by(d);
     let (w, h) = (device.width, device.height);
     let spine = match spread {
@@ -253,9 +252,7 @@ impl Viewer {
     }
 
     fn max_zoom(&self) -> Option<f64> {
-        let sizes = &self.doc.as_ref()?.shown;
-        let tall: f64 = sizes.iter().map(|p| f64::from(p.1)).sum();
-        Some(max_ratio(sizes, tall, self.d()))
+        Some(max_ratio(&self.doc.as_ref()?.shown, self.d()))
     }
 
     /// Whether a zoom step in and a step out would change the zoom. A fitted zoom reads its
