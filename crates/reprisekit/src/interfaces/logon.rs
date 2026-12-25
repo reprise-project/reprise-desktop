@@ -1,5 +1,5 @@
 use crate::interface::Interface;
-use crate::logon::{COLUMN, Logon, LogonLayout, Part, Touched, media};
+use crate::logon::{COLUMN, Logon, LogonLayout, Part, Show, Touched, media};
 use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_media_button};
 use crate::pointer::lit_of;
@@ -51,8 +51,8 @@ pub fn draw_logon(
 ) {
     match m.interface {
         Interface::Classic => classic::logon::draw(c, m, l, theme, text, s),
-        Interface::Blue => blue::logon::draw(c, m, l, theme, text, s),
-        Interface::Glass => glass::logon::draw(c, m, l, theme, text, s),
+        Interface::Blue => blue::logon::draw_shown(c, m, l, theme, text, s, Show::All),
+        Interface::Glass => glass::logon::draw_shown(c, m, l, theme, text, s, Show::All),
     }
     draw_media(c, m, l, theme, text, s);
     draw_contrast_buttons(c, m, l, theme, text, s);

@@ -146,8 +146,10 @@ fn the_focused_badge_wears_a_soft_ring_in_every_scheme() {
     for v in Variant::ALL {
         let sc = v.scheme();
         for s in [1, 2] {
-            let rest = badge_box(sc.welcome_band, None, s);
-            let focused = badge_box(sc.welcome_band, Some(LIT_INK), s);
+            let badge =
+                |ring| ringed_box(solid(sc.welcome_band), solid(ring), (BADGE, BADGE), BADGE_R, s);
+            let rest = badge(sc.welcome_band);
+            let focused = badge(LIT_INK);
             assert_ne!(fnv(&rest), fnv(&focused), "{v:?} @{s}: the focus shows");
             assert!(alpha(focused.get(0, 0)) < 16, "{v:?} @{s}: clear corner");
             if s == 2 {
