@@ -1,14 +1,12 @@
 use reprisexdg::mutex::lock;
 use std::sync::{Arc, Mutex};
 
-use crate::raster::Canvas;
 use crate::theme::Color;
 
 use super::{PartImage, State};
 
 #[derive(Clone, Copy, Debug)]
 pub struct TaskGlow {
-    pub colour: fn(&Canvas) -> Option<Color>,
     pub label_edges: Option<GlowingPair>,
 }
 

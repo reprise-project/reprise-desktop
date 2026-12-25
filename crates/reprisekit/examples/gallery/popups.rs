@@ -117,7 +117,6 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         c.blit_over(x * s, y * s, &draw_chip(theme, &text, 2, false));
     }
 
-    let look = notifysheet::notify_look(theme).expect("Glass draws sheets");
     let icon_in = |colour: Color| {
         let mut icon = Canvas::new(slot as u32, slot as u32);
         icon.blit_mask(0, 0, slot as usize, slot as usize, &mask, colour, true, clip);
@@ -133,7 +132,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     let halo = |lay: &SheetLayout, icon: &Canvas, with_pic: bool| {
         let icons =
             SheetIcons { app: Some(icon), picture: with_pic.then_some(&picture), actions: &[] };
-        let tint = (look.colour)(icon);
+        let tint = reprisekit::icon::dominant_colour(icon);
         notifysheet::SheetGlass::default().draw(theme, &text, lay, icons, tint, None, None, None)
     };
     let singles = [

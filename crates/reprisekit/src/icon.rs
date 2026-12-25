@@ -188,6 +188,31 @@ const MARK_HUES: f64 = 30.0;
 /// A fainter edge's premultiplied channels round to an arbitrary hue.
 const MARK_MIN_ALPHA: u32 = SYMBOLIC_MIN_ALPHA;
 
+/// The saturation-weighted mean of `icon`'s saturated, mostly opaque pixels. None for a grey icon,
+/// which lights a spot without a hue.
+pub fn dominant_colour(icon: &Canvas) -> Option<Color> {
+    let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
+    for &px in &icon.pixels {
+        let a = px >> 24;
+        if a < 200 {
+            continue;
+        }
+        let rgb = [16, 8, 0].map(|sh| (((px >> sh) & 0xFF) * 255) as f32 / a as f32);
+        let hi = rgb[0].max(rgb[1]).max(rgb[2]);
+        let lo = rgb[0].min(rgb[1]).min(rgb[2]);
+        if hi <= 0.0 || (hi - lo) / hi < 0.25 {
+            continue;
+        }
+        let sat = (hi - lo) / hi;
+        for (s, v) in sum.iter_mut().zip(rgb) {
+            *s += v * sat;
+        }
+        weight += sat;
+    }
+    let ch = |i: usize| (sum[i] / weight).round().min(255.0) as u8;
+    (weight > 0.0).then(|| Color::rgb(ch(0), ch(1), ch(2)))
+}
+
 /// [`inked`] for the greys of an icon at least half grey, apart from a mark of one hue (a red
 /// slash, say) that keeps its colour; None for a colourful icon.
 pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
@@ -895,5 +920,48 @@ mod tests {
         assert!(!closer_to_target(16, Some(48))); // |16-32| == |48-32|: keep first
         assert!(closer_to_target(24, Some(48)));
         assert!(!closer_to_target(64, Some(16)));
+    }
+
+    /// 16x16; `alpha` is the left half's.
+    fn two_halves(left: Color, alpha: u8, right: Color) -> Canvas {
+        let mut c = Canvas::new(16, 16);
+        let pre = |v: u8| (u32::from(v) * u32::from(alpha) + 127) / 255;
+        let l = u32::from(alpha) << 24 | pre(left.r) << 16 | pre(left.g) << 8 | pre(left.b);
+        for y in 0..16 {
+            for x in 0..8 {
+                c.put_raw(x, y, l);
+            }
+        }
+        c.fill_rect(Rect::new(8, 0, 8, 16), right);
+        c
+    }
+
+    #[test]
+    fn an_icons_colour_is_the_mean_of_its_saturated_opaque_pixels() {
+        let grey = Color::rgb(0x80, 0x80, 0x80);
+        let red = Color::rgb(0xFF, 0, 0);
+        assert_eq!(dominant_colour(&two_halves(grey, 255, grey)), None);
+        assert_eq!(
+            dominant_colour(&two_halves(Color::rgb(0xC0, 0xA0, 0xA0), 255, grey)),
+            None,
+            "a pink under 0.25 saturation counts as grey"
+        );
+        assert_eq!(dominant_colour(&two_halves(red, 255, grey)), Some(red), "half red, half grey");
+        assert_eq!(
+            dominant_colour(&two_halves(red, 199, grey)),
+            None,
+            "a red under alpha 200 does not count"
+        );
+        assert_eq!(
+            dominant_colour(&two_halves(red, 220, grey)),
+            Some(red),
+            "a mostly opaque red counts at its own colour"
+        );
+        // Saturation 1 against about 0.5: the mean leans two to one toward the red.
+        let pale = Color::rgb(0xFF, 0x80, 0x80);
+        assert_eq!(
+            dominant_colour(&two_halves(red, 255, pale)),
+            Some(Color::rgb(0xFF, 0x2B, 0x2B))
+        );
     }
 }

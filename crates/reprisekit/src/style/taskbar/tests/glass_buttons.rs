@@ -482,7 +482,6 @@ fn a_hot_glass_button_glows_in_its_icons_colour() {
     use crate::theme::Color;
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
-    let glow = s.task_glow.expect("Glass buttons glow in colour");
     let yellow = solid_icon(Color::rgb(0xF0, 0xC8, 0x40), 32);
     let blue = solid_icon(Color::rgb(0x30, 0x70, 0xD0), 32);
     let hot = |icon: &Canvas, with_glow: bool| {
@@ -490,7 +489,7 @@ fn a_hot_glass_button_glows_in_its_icons_colour() {
         st.tasks[1].active = true;
         for t in &mut st.tasks {
             t.icon = Some(icon.clone().into());
-            t.glow = if with_glow { (glow.colour)(icon) } else { None };
+            t.glow = with_glow.then(|| crate::icon::dominant_colour(icon)).flatten();
         }
         st.task_hot_x = Some(100);
         let (a, l) = {

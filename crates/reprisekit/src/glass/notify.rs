@@ -1,5 +1,4 @@
 use super::Settings;
-use super::paint::dominant_colour;
 use super::tint::{self, Surface};
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets, Rect};
@@ -128,7 +127,6 @@ pub fn look(s: &Settings) -> NotifyLook {
         pill,
         close,
         chip,
-        colour: dominant_colour,
     }
 }
 
@@ -881,12 +879,6 @@ mod tests {
         assert_eq!(corner_radius(&LOZENGE_CORNER), 26.0);
     }
 
-    fn solid(c: Color) -> Canvas {
-        let mut k = Canvas::new(48, 48);
-        k.fill_rect(Rect::new(0, 0, 48, 48), c);
-        k
-    }
-
     const HALO_WELL: Rect = Rect::new(9, -25, 50, 50);
 
     fn halo_spec(tint: Option<Color>) -> SheetSpec {
@@ -916,16 +908,6 @@ mod tests {
     fn centre_rgb(tint: Option<Color>) -> (u8, u8, u8) {
         let (x, y) = halo_origin();
         over_grey(halo_sheet(tint).get(x + 180, y + 60))
-    }
-
-    #[test]
-    fn the_halo_tint_is_the_icon_colour_and_grey_icons_get_none() {
-        let look = look(Mode::Light);
-        assert_eq!(
-            (look.colour)(&solid(Color::rgb(0xD0, 0x30, 0x30))),
-            Some(Color::rgb(0xD0, 0x30, 0x30))
-        );
-        assert_eq!((look.colour)(&solid(Color::rgb(0x80, 0x80, 0x80))), None);
     }
 
     #[test]
