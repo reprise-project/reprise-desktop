@@ -31,7 +31,9 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, dialog_key, sheet_dialog_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
-use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
+use repriseapp::{
+    App, BTN_LEFT, Caption, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId,
+};
 use reprisebus::airplane::Mode;
 use reprisebus::instance::Handoff;
 use reprisefs::program::{Asked, Confirm, Question, RunButton};
@@ -1143,8 +1145,11 @@ impl repriseapp::Extended for BtApp {
         true
     }
 
-    fn device_prompt(&self, win: WinId) -> bool {
-        matches!(win, PAIR | OFFER)
+    fn caption(&self, win: WinId) -> Caption {
+        match win {
+            PAIR | OFFER => Caption::Device,
+            _ => Caption::Window,
+        }
     }
 
     fn emergency(&mut self) {
@@ -2139,11 +2144,11 @@ mod tests {
         let (o, _wait) = offer("/t/0");
         a.offer_in(o);
         let prompts: Vec<_> = (a.children(&ctx).into_iter())
-            .filter(|c| a.device_prompt(c.id))
+            .filter(|c| a.caption(c.id) == Caption::Device)
             .map(|c| c.title)
             .collect();
         assert_eq!(prompts, ["Bluetooth Pairing Request", "Bluetooth File Transfer"]);
-        assert!(!a.device_prompt(repriseapp::MAIN), "the devices window stacks as usual");
+        assert_eq!(a.caption(MAIN), Caption::Window, "the devices window stacks as usual");
     }
 
     #[test]

@@ -121,13 +121,6 @@ pub trait Extended {
     fn starts_by_reprise(&self) -> bool {
         false
     }
-    /// Whether window `win` is a prompt another device asked for (a pairing request, a file
-    /// offer). Its xdg-toplevel-tag is then `device-prompt` in place of its caption's: the
-    /// compositor gives it a fixed dialog's caption, and focuses it as it maps when this program
-    /// is one it trusts with the tag.
-    fn device_prompt(&self, _win: WinId) -> bool {
-        false
-    }
     /// Whether child `win` has a password field to type in: false once the password is on its way.
     /// While true the compositor takes it for a prompt ([`reprisebus::passwordbox`]).
     fn takes_password(&self, _win: WinId) -> bool {
@@ -137,12 +130,6 @@ pub trait Extended {
     /// compositor hears it from reprise-polkit and reprise-portal alone.
     fn asked_by(&self, _win: WinId) -> Option<Asker> {
         None
-    }
-    /// Whether window `win` is a floating tool window, such as a toolbar for a canvas. Its
-    /// xdg-toplevel-tag is then `tool-window`: the compositor opens it beside its owner rather
-    /// than over the middle of what the owner shows.
-    fn tool_window(&self, _win: WinId) -> bool {
-        false
     }
     /// The icon theme name window `win` shows in its caption and on its task button in place of
     /// the program's, sent through xdg-toplevel-icon when the window is made. The main window's
@@ -403,6 +390,12 @@ pub enum Caption {
     Prompt,
     Help,
     Fixed,
+    /// A prompt another device asked for (a pairing request, a file offer), under a fixed dialog's
+    /// caption. The compositor focuses it as it maps when it trusts this program with the tag.
+    Device,
+    /// A floating tool window, such as a toolbar for a canvas: the compositor opens it beside its
+    /// owner rather than over the middle of what the owner shows.
+    Tool,
     /// No frame at all: the window draws its own edges and names what moves and resizes it
     /// through [`Extended::grip`].
     None,

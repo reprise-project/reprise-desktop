@@ -552,9 +552,10 @@ impl Extended for Paint {
 
     /// A prompt's gives the job's box input beside a file dialog that stays up under it.
     fn caption(&self, win: WinId) -> Caption {
-        match self.is_working(win) {
-            true => Caption::Prompt,
-            false => Caption::Window,
+        match win {
+            FONTS => Caption::Tool,
+            w if self.is_working(w) => Caption::Prompt,
+            _ => Caption::Window,
         }
     }
 
@@ -592,10 +593,6 @@ impl Extended for Paint {
 
     fn layer_key(&self, win: WinId, ctx: &Ctx) -> Option<u64> {
         (win == MAIN).then(|| self.layer_picture_key(ctx))
-    }
-
-    fn tool_window(&self, win: WinId) -> bool {
-        win == FONTS
     }
 
     fn emergency(&mut self) {
