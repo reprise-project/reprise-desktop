@@ -965,15 +965,8 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
     Ok(stamp(&f.metadata()?))
 }
 
-/// NUL-terminated fields: [`MAGIC`], the top entry's label and id or `-` twice, the Redo list's the
-/// same way, the nonce, the clear, push and action counts, the number of the entry that is stuck or
-/// `-`, the entry count, each entry's number and item,
-/// then the Redo list's count and each one's number, label and item. A trashed item's record is
-/// left out: it is always the one beside its `files/` entry.
-///
-/// Writes only the newest entries that fit in `max` bytes, and `stack` keeps just those. One too
-/// big to fit alone goes with a warning, and every older one with it, so Undo never reaches past
-/// it. The Redo list takes the room the history leaves, the same way.
+/// The history as NUL-terminated fields. `stack` keeps just the newest entries, which fit in `max`
+/// bytes: Undo never reaches past one left out.
 fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     // The fields ahead of the entries take at most two `HEAD`s.
     let cap = max.saturating_sub(2 * HEAD);

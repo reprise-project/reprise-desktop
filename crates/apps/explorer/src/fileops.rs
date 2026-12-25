@@ -3430,9 +3430,8 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// The box after an undo, or a Redo when `redoing`, that `e` stopped: the question whether
-    /// to erase what a Recycle Bin refused, about the entry `left` of so many items that went
-    /// back on the stack, else the error, with what [`reprisefs::undo::Undo::gives_up`] adds.
+    /// The question whether to erase what a Recycle Bin refused, about the entry `left` of so many
+    /// items that went back, else the error, with what [`reprisefs::undo::Undo::gives_up`] says.
     pub(crate) fn undo_failed(
         &mut self,
         e: &std::io::Error,

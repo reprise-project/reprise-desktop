@@ -235,9 +235,8 @@ pub(super) fn renaming(
     Ok(Edit { renaming: Some((from.to_path_buf(), to.to_path_buf(), before)), ..Edit::default() })
 }
 
-/// An Undo of the Delete that left `kept`, on the zip `zip` at `at`, listed as `held`: refused when another file took the zip's place, when its copy no longer holds exactly
-/// what the Delete took out, or when anything in the zip took the place of a root, at it, below
-/// it, or as a file or link on the way to it.
+/// Refused when another file took the zip's place, the copy changed, or an entry took the place
+/// of a root: at it, below it, or as a file on the way to it.
 pub(super) fn putting_back(
     (kept, at, zip): (&Kept, &Path, crate::undo::ZipFile),
     held: &HashMap<&Path, Kind>,
