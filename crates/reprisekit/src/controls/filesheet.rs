@@ -35,8 +35,8 @@ pub use customize::{
 };
 pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{
-    executable, fill_rights, general_page, hidden, hidden_state, read_only, rows, set_choice,
-    set_folder_note, set_inside, set_moves, set_picture, set_read_only, set_rows, shared_state,
+    executable, fill_rights, general_page, hidden, hidden_state, read_only, set_choice,
+    set_folder_note, set_inside, set_moves, set_page, set_picture, set_read_only, shared_state,
     shown_name, typed_name,
 };
 pub use inert::{compat_page, sharing_page};
@@ -226,41 +226,6 @@ impl Subject {
             Subject::File | Subject::Set { has_dir: true } => FILE_VALUE_X,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Row {
-    Header,
-    Count {
-        text: String,
-    },
-    Separator,
-    Pair {
-        ids: (&'static str, &'static str),
-        label: String,
-        value: String,
-        /// The value may run onto a second line, inside its row's pitch: a long date.
-        wraps: bool,
-    },
-    Rights(RightsFacts),
-    OpensWith {
-        name: String,
-    },
-    /// A box that starts indeterminate has three states. A folder's Read-only does, since the bit
-    /// means nothing for the folder itself.
-    Attributes {
-        read_only: CheckState,
-        hidden: CheckState,
-        fixed: Fixed,
-        executable: Option<Executable>,
-        subject: Subject,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Executable {
-    pub on: bool,
-    pub enabled: bool,
 }
 
 fn button(id: &'static str, rect: Rect, text: &str, enabled: bool) -> Item {

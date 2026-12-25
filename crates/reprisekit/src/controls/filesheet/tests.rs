@@ -46,12 +46,9 @@ fn the_summary_labels_fit_in_a_wider_face() {
 
 #[test]
 fn the_hidden_note_sits_under_the_last_attribute_box() {
-    for (rows, last) in [
-        (rows(&facts(false)), EXECUTABLE),
-        (rows(&facts(true)), EXECUTABLE),
-        (set_rows(&set_facts(true)), HIDDEN),
-    ] {
-        let (page, h) = general_page(&rows, "a", None, None);
+    for ((page, h), last) in
+        [(page(false), EXECUTABLE), (page(true), EXECUTABLE), (page_of_set(true), HIDDEN)]
+    {
         let note = page.rect(HIDDEN_NOTE).expect("the note");
         let above = page.rect(last).expect("the last box");
         assert_eq!((note.x, note.y), (LABEL_X, above.y + CHECK_PITCH));
@@ -70,7 +67,7 @@ fn a_long_date_wraps_inside_its_row() {
     let date = "Wednesday, September 30, 2026, 12:00:00 PM";
     let mut f = facts(false);
     f.modified = date.into();
-    let (page, _) = general_page(&rows(&f), "a", None, None);
+    let (page, _) = general_page(&f, "a", None, None);
     page.drawn_with(&Theme::default().paint());
     let r = page.rect("v_mod").unwrap();
     assert!(text.measure(date, false, px()) > r.width);
@@ -91,7 +88,7 @@ fn a_long_program_name_wraps_beside_change() {
         }
         let mut f = facts(false);
         f.opens_with = Some(name.into());
-        let (page, _) = general_page(&rows(&f), "a", None, None);
+        let (page, _) = general_page(&f, "a", None, None);
         page.drawn_with(&Theme::default().paint());
         let r = page.rect("v_opens").unwrap();
         assert!(text.measure(name, false, px()) > r.width, "{family}");
@@ -124,19 +121,19 @@ fn facts(is_dir: bool) -> Facts {
 }
 
 fn page(is_dir: bool) -> (Form, i32) {
-    general_page(&rows(&facts(is_dir)), "New Folder", None, None)
+    general_page(&facts(is_dir), "New Folder", None, None)
 }
 
 #[test]
 fn a_folder_without_a_created_date_draws_one_separator_before_its_attributes() {
     let undated = Facts { created: None, ..facts(true) };
-    let undated = rows(&undated);
-    let has = undated.iter().position(|r| matches!(r, Row::Pair { ids: ("l_has", _), .. }));
-    let has = has.expect("a Contains row");
-    assert_eq!(undated[has + 1], Row::Separator);
-    assert!(matches!(undated[has + 2], Row::Attributes { .. }));
-    let dated = rows(&facts(true));
-    assert!(matches!(&dated[has + 2], Row::Pair { ids: ("l_made", _), .. }));
+    let next = |facts: &Facts, n: usize| {
+        let (page, _) = general_page(facts, "New Folder", None, None);
+        let has = page.items.iter().position(|it| it.id == "v_has").expect("a Contains row");
+        page.items[has + n].id
+    };
+    assert_eq!([next(&undated, 1), next(&undated, 2)], ["sep1", "l_attr"]);
+    assert_eq!([next(&facts(true), 1), next(&facts(true), 2)], ["sep1", "l_made"]);
 }
 
 #[test]
@@ -314,7 +311,7 @@ fn the_choices_stand_beside_their_labels_and_fit() {
 
 fn rights_page(is_dir: bool, rights: RightsFacts) -> (Form, i32) {
     let facts = Facts { rights: Some(rights), ..facts(is_dir) };
-    general_page(&rows(&facts), "New Folder", None, None)
+    general_page(&facts, "New Folder", None, None)
 }
 
 #[test]
@@ -387,7 +384,7 @@ fn label_of<'a>(page: &'a Form, id: &str) -> &'a str {
 
 #[test]
 fn a_reader_calls_the_name_field_name() {
-    let (page, _) = general_page(&rows(&facts(false)), "notes.txt", None, None);
+    let (page, _) = general_page(&facts(false), "notes.txt", None, None);
     let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
     let mut t = crate::access::Tree::window("", (400, 400));
     page.access(&mut t, crate::access::ROOT, &text, 11);
@@ -401,7 +398,7 @@ fn a_reader_calls_the_name_field_name() {
 #[test]
 fn an_ampersand_in_a_name_type_or_location_shows_and_is_no_access_key() {
     let f = Facts { location: "/srv/R&D".into(), ..facts(false) };
-    let (general, _) = general_page(&rows(&f), "R&D notes.txt", None, None);
+    let (general, _) = general_page(&f, "R&D notes.txt", None, None);
     let bin = bin_page(&bin_facts(), "R&D notes.txt", None);
     let link = ShortcutFacts {
         name: "R&D".into(),
@@ -452,22 +449,21 @@ fn set_facts(has_dir: bool) -> SetFacts {
     }
 }
 
-fn set_page(has_dir: bool) -> (Form, i32) {
-    general_page(&set_rows(&set_facts(has_dir)), "", None, None)
+fn page_of_set(has_dir: bool) -> (Form, i32) {
+    set_page(&set_facts(has_dir), None)
 }
 
 #[test]
 fn folder_column_pages_are_set_in_the_second_dialog_font() {
-    let page_font = |rows: Vec<Row>| general_page(&rows, "x", None, None).0.font;
-    assert_eq!(page_font(rows(&facts(true))), DialogFont::ShellDlg);
-    assert_eq!(page_font(rows(&facts(false))), DialogFont::Ui);
-    assert_eq!(set_page(false).0.font, DialogFont::ShellDlg);
-    assert_eq!(set_page(true).0.font, DialogFont::Ui);
+    assert_eq!(page(true).0.font, DialogFont::ShellDlg);
+    assert_eq!(page(false).0.font, DialogFont::Ui);
+    assert_eq!(page_of_set(false).0.font, DialogFont::ShellDlg);
+    assert_eq!(page_of_set(true).0.font, DialogFont::Ui);
 }
 
 #[test]
 fn a_sets_boxes_have_three_states_only_where_its_items_differ() {
-    let (mut page, _) = set_page(true);
+    let (mut page, _) = page_of_set(true);
     assert_eq!(read_only(&page), CheckState::Off);
     assert_eq!(hidden_state(&page), CheckState::Mixed);
     page.focus_id(READ_ONLY);
@@ -559,7 +555,7 @@ fn a_page_opens_on_its_name_field_with_the_name_selected() {
         };
         assert_eq!(edit.selected_text(), "New Folder");
     }
-    let (set, _) = set_page(false);
+    let (set, _) = page_of_set(false);
     assert_eq!(focused(&set), Some(READ_ONLY), "a set has no name field");
 }
 
@@ -655,10 +651,10 @@ fn a_shortcuts_page_has_its_description_in_opens_withs_place() {
         description: Some("Documents".into()),
         ..facts(false)
     };
-    let (page, _) = general_page(&rows(&link), "Folder Link", None, None);
+    let (page, _) = general_page(&link, "Folder Link", None, None);
     assert!(page.item("l_desc").is_some() && page.item(CHANGE).is_none());
     let opens = Facts { description: Some("unused".into()), ..facts(false) };
-    let (page, _) = general_page(&rows(&opens), "a", None, None);
+    let (page, _) = general_page(&opens, "a", None, None);
     assert!(page.item("l_desc").is_none(), "a program shows instead");
 }
 
@@ -829,7 +825,7 @@ fn a_folders_read_only_box_has_three_states() {
 
 fn exec_page(is_dir: bool, executable: bool, can_set_executable: bool) -> Form {
     let f = Facts { executable, can_set_executable, ..facts(is_dir) };
-    general_page(&rows(&f), "hi.sh", None, None).0
+    general_page(&f, "hi.sh", None, None).0
 }
 
 #[test]
@@ -845,7 +841,7 @@ fn the_executable_box_shows_the_bit_and_greys_where_it_cannot_change() {
     assert!(executable(&theirs) == Some(true) && !enabled_of(&theirs, EXECUTABLE));
     let folder = exec_page(true, true, true);
     assert!(executable(&folder) == Some(false) && !enabled_of(&folder, EXECUTABLE));
-    assert!(set_page(false).0.item(EXECUTABLE).is_none(), "a set has none");
+    assert!(page_of_set(false).0.item(EXECUTABLE).is_none(), "a set has none");
     let rect = |p: &Form| p.item(EXECUTABLE).unwrap().rect;
     assert_eq!(rect(&file), Rect::new(94, 366, 13, 13), "under Read-only");
     assert_eq!(rect(&folder), Rect::new(94, 324, 13, 13), "under Hidden");
@@ -857,10 +853,8 @@ fn read_only_and_hidden_grey_where_this_user_cannot_change_them() {
         let fixed = Fixed { read_only, hidden };
         let one = Facts { fixed, ..facts(false) };
         let set = SetFacts { fixed, ..set_facts(true) };
-        [rows(&one), set_rows(&set)].map(|rows| {
-            let page = general_page(&rows, "a.txt", None, None).0;
-            (enabled_of(&page, READ_ONLY), enabled_of(&page, HIDDEN))
-        })
+        [general_page(&one, "a.txt", None, None), set_page(&set, None)]
+            .map(|(page, _)| (enabled_of(&page, READ_ONLY), enabled_of(&page, HIDDEN)))
     };
     assert_eq!(grey(false, false), [(true, true); 2]);
     assert_eq!(grey(true, false), [(false, true); 2]);
@@ -1074,8 +1068,8 @@ fn the_pages_are_drawn_as_pinned() {
         vec![
             own("file", page(false)),
             own("folder", page(true)),
-            own("set of files", set_page(false)),
-            own("set with a folder", set_page(true)),
+            own("set of files", page_of_set(false)),
+            own("set with a folder", page_of_set(true)),
             own("summary", (summary, SUMMARY_SHEET_H)),
             own("shortcut", (shortcut_page(&shortcut_facts(), None), SHORTCUT_SHEET_H)),
             own("symlink", (symlink, SHORTCUT_SHEET_H)),

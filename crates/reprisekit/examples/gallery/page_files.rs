@@ -113,8 +113,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 }),
             };
             let icon = Some(filesheet::set_picture(1));
-            let (page, height) =
-                filesheet::general_page(&filesheet::set_rows(&facts), "", icon, None);
+            let (page, height) = filesheet::set_page(&facts, icon);
             let sheet = PropSheet::new(&["General"], vec![page], (filesheet::SHEET_W, height));
             c.blit_canvas(x, 10253, &property_sheet(theme, text, &sheet));
         }
@@ -131,7 +130,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 contains: Some("1 Files, 0 Folders".into()),
                 ..Default::default()
             };
-            filesheet::general_page(&filesheet::rows(&facts), "Reports", None, None)
+            filesheet::general_page(&facts, "Reports", None, None)
         };
         for (x, tab) in [(10, filesheet::Tab::Sharing), (400, filesheet::Tab::Compatibility)] {
             let (page, height) = rows(true);
@@ -711,7 +710,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 accessed: "Today, October 04, 2026, 11:39:12 AM".into(),
                 ..Default::default()
             };
-            filesheet::general_page(&filesheet::rows(&facts), "Docs", None, None)
+            filesheet::general_page(&facts, "Docs", None, None)
         };
         let link = filesheet::ShortcutFacts {
             name: "Docs".into(),

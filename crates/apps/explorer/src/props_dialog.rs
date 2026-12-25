@@ -12,8 +12,7 @@ use reprisekit::classic::widgets::CheckState;
 use reprisekit::controls::filesheet;
 pub use reprisekit::controls::filesheet::{
     ADV_CANCEL, ADV_OK, ADVANCED, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, BIN_SHEET_H, CHANGE, Facts,
-    ICON_PX, READ_ONLY, RESTORE, Row, SHEET_W, attr_tree_picked, bin_page, calculating,
-    general_page,
+    ICON_PX, READ_ONLY, RESTORE, SHEET_W, attr_tree_picked, bin_page, calculating, general_page,
 };
 use reprisekit::controls::form::{Control, Form};
 use reprisekit::controls::propsheet::PropSheet;
@@ -145,10 +144,6 @@ pub struct Asked {
 }
 
 const CHOICES: [&str; 2] = [filesheet::ALLOW_GROUP, filesheet::ALLOW_OTHERS];
-
-pub fn rows(info: &FileInfo, is_12h: bool) -> Vec<Row> {
-    filesheet::rows(&facts(info, is_12h))
-}
 
 pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
     let total = |v: String| {
