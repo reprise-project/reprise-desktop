@@ -929,7 +929,7 @@ impl State {
         };
         match cmd {
             Dc::Refresh => self.rescan_desktop(),
-            Dc::Undo(entry) => self.undo_icons(entry),
+            Dc::Undo(entry) => self.undo_icons(entry, false),
             Dc::NextBackground => self.next_slide(),
             Dc::NewFolder => self.new_folder(self.desktop_menu_at),
             Dc::NewShortcut => self.new_shortcut(self.desktop_menu_at),

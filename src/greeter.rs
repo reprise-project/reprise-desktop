@@ -52,7 +52,7 @@ fn run(link: GreeterLink, greeting: Greeting, socket: bool) -> Result<bool, Box<
     }
     state.keyboard_setup();
     crate::backend::init(&mut state)?;
-    crate::idle::setup(&mut state);
+    crate::idle::notify_activity(&mut state);
     hold_power_keys();
     crate::power::setup_greeter(&mut state);
     crate::greeterview::setup(&mut state, greeting);

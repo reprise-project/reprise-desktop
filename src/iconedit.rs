@@ -161,14 +161,7 @@ impl State {
         if self.desktop_locked() {
             return;
         }
-        let set = self.selection_around(index);
-        let Some(view) = self.desktop.as_ref() else {
-            return;
-        };
-        let paths = aimed_in(&view.entries, &set, index, true)
-            .into_iter()
-            .map(|i| view.entries[i].path.clone())
-            .collect();
+        let paths = self.aimed_paths(index);
         if let Some(offers) = file_offers(&FileClip { paths, cut }) {
             self.clip_offer_each(offers, Mark::Host);
         }
@@ -641,7 +634,7 @@ impl State {
     /// Ctrl+Z on the desktop.
     pub fn undo_icons_head(&mut self) {
         if let Some((entry, _)) = self.desktop.as_ref().and_then(|v| v.undos.head()) {
-            self.undo_icons(entry);
+            self.undo_icons(entry, false);
         }
     }
 
@@ -652,16 +645,7 @@ impl State {
     /// item its Recycle Bin refuses asks to be deleted for good. Anything else runs in Explorer,
     /// with its progress and Cancel. While one of the desktop's own renames has not landed, the
     /// Undo waits for it ([`DesktopView::queued_undo`]).
-    pub fn undo_icons(&mut self, entry: EntryId) {
-        self.undo_desktop(entry, false);
-    }
-
-    /// The erase question's Yes: erases what the bin refused.
-    pub fn undo_icons_erasing(&mut self, entry: EntryId) {
-        self.undo_desktop(entry, true);
-    }
-
-    fn undo_desktop(&mut self, entry: EntryId, erase: bool) {
+    pub fn undo_icons(&mut self, entry: EntryId, erase: bool) {
         if self.desktop_locked() || !self.config.desktop_icons {
             return;
         }
@@ -773,7 +757,7 @@ impl State {
     /// changed otherwise.
     pub(crate) fn run_queued_undo(&mut self) {
         if let Some((entry, erase)) = self.desktop.as_mut().and_then(|v| v.queued_undo.take()) {
-            self.undo_desktop(entry, erase);
+            self.undo_icons(entry, erase);
         }
     }
 
