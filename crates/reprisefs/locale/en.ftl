@@ -305,13 +305,6 @@ undo-move-part =
     Undo put the moved items back in { $folder }, except these, which stay in { $kept }:
 
     { $items }
-# The same, when $why stopped it part way.
-undo-move-stopped =
-    Undo put part of the moved items back in { $folder }, then stopped: { $why }
-
-    These stay in { $kept }:
-
-    { $items }
 # $items is one line per item: its path, a colon and undo-rights-changed or another reason.
 undo-rights-part =
     Undo put the permissions back, except for these:

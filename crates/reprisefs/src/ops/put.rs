@@ -1510,7 +1510,7 @@ fn replace_into(
             preflight_merge(src, Some(dest), top, moving, crossing, stop)?;
             let run = &mut Merging {
                 beside: over.beside.clone(),
-                skipped: Some(over.skipped.clone()),
+                skipped: over.skipped.clone(),
                 put: Some((bins.cloned(), over.gone.clone())),
                 ..Merging::default()
             };
@@ -2041,9 +2041,8 @@ struct Merging {
     put_back: BTreeMap<PathBuf, Seen>,
     /// Files inside answered Keep both, by path under the top ([`Replacing::beside`]).
     beside: BTreeSet<PathBuf>,
-    /// Files inside answered No, by path under the top ([`Replacing::skipped`]); None for a merge
-    /// no prompt asked about.
-    skipped: Option<BTreeSet<PathBuf>>,
+    /// Files inside answered No, by path under the top ([`Replacing::skipped`]).
+    skipped: BTreeSet<PathBuf>,
     elsewhere: Elsewhere,
     /// For a put, the bins and the files inside that are gone for good once replaced
     /// ([`Replacing::gone`]).
@@ -2097,7 +2096,7 @@ pub(crate) fn merge_restoring(
     let mut run = Merging {
         bin: Some(bins.clone()),
         gone: over.gone.clone(),
-        skipped: Some(over.skipped.clone()),
+        skipped: over.skipped.clone(),
         ..Merging::default()
     };
     let files = &over.files;
@@ -2192,10 +2191,9 @@ impl Merging {
     /// not: nothing to tell of one answered No.
     fn unreplaced(&self, under: &Path, answered: bool) -> LeftOut {
         let mut left = LeftOut::default();
-        let asked = self.skipped.as_ref();
         let why = match answered {
             true => Some(Why::Kept),
-            false => (asked.is_some_and(|no| !no.contains(under))).then_some(Why::Taken),
+            false => (!self.skipped.contains(under)).then_some(Why::Taken),
         };
         if let Some(why) = why {
             left.add(PathBuf::new(), why);
@@ -2285,14 +2283,9 @@ fn stopped_part(
     Ok(left)
 }
 
-/// Put the entries of folder `from` back into folder `into`, the folder a move to another drive
-/// left holding what it did not move: the Undo of that move. They merge as a Replace merge moves,
-/// a folder into the folder of its name, but no file goes over another: one whose name `into`
-/// holds stays in `from`, which then stays too. Returns what stayed ([`Unmerged`]), also when an
-/// error stopped the merge after part of it went back. Refused before anything moves where a merge
-/// would put a file onto a folder or the reverse, or an entry could not be removed from `from`
-/// after its copy ([`preflight_merge`]).
-pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Result<Unmerged> {
+/// The Undo of a move to another drive that left part behind: what `from` holds goes back into
+/// `into`, over no file. An error after part went back is told as what stayed, at the empty path.
+pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
     let ids = (id_of(&std::fs::symlink_metadata(from)?), id_of(&std::fs::symlink_metadata(into)?));
     let crossing = super::mounts::crosses_mounts(from, into)?;
     if crossing {
@@ -2300,97 +2293,21 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     }
     let top = (&BTreeMap::new(), Path::new(""));
     preflight_merge(from, Some(into), top, true, crossing, stop).map_err(PutError::into_io)?;
-    let before = Unmerged::of(from, into, &LeftOut::default()).entries;
-    let run = &mut Merging::default();
+    // As a put, so that `over` tells whether anything went back.
+    let run = &mut Merging { put: Some((None, BTreeSet::new())), ..Merging::default() };
     let merged = merge_into((from, into), ids, true, top, stop, run);
     #[cfg(test)]
     crate::testfs::dead::at("merged back", from);
-    let e = match merged {
-        Ok(left) => {
-            let unmerged = Unmerged::of(from, into, &left);
-            match run.go_on(stop) {
-                Err(e) if !unmerged.is_empty() => e,
-                _ => return Ok(unmerged),
-            }
+    match merged.map_err(PutError::into_io) {
+        Ok(left) if left.is_empty() => Ok(left),
+        // A cancel, also one after part went back, keeps the Undo to run again.
+        Ok(left) => run.go_on(stop).map(|()| left),
+        Err(e) if !run.over.did() => Err(e),
+        Err(e) => {
+            let mut left = LeftOut::default();
+            left.add(PathBuf::new(), Why::Failed(reprisekit::ioerr::why(&e)));
+            Ok(left)
         }
-        Err(e) => e.into_io(),
-    };
-    // A cancel, also one after part went back, keeps the Undo to run again; another error after
-    // part went back reports that part.
-    let after = Unmerged::of(from, into, &LeftOut::default());
-    if e.kind() == io::ErrorKind::Interrupted || after.entries >= before {
-        return Err(e);
-    }
-    Ok(Unmerged { stopped: Some(reprisekit::ioerr::why(&e)), ..after })
-}
-
-/// What a [`merge_back`] left in the folder it merged from: the first [`LeftOut::NAMED`] files,
-/// links and emptied folders by their paths under it (empty for the folder itself, when it holds
-/// nothing), each with the [`Why`] the merge gave it, else None for a name the other folder holds,
-/// else [`Why::Skipped`], which names it alone; and how many more. Empty when the folder went.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Unmerged {
-    pub named: Vec<(PathBuf, Option<Why>)>,
-    pub more: usize,
-    /// The error that stopped the merge part way.
-    pub stopped: Option<String>,
-    /// How many entries the folder holds, at any depth.
-    entries: usize,
-}
-
-impl Unmerged {
-    /// What is in `from`, each entry under one `left` names given that reason. `left` names only
-    /// its first entries, so one past them is told by whether `into` holds its name.
-    pub(super) fn of(from: &Path, into: &Path, left: &LeftOut) -> Unmerged {
-        let mut out = Unmerged::default();
-        if std::fs::symlink_metadata(from).is_err() {
-            return out;
-        }
-        let why = |path: &Path| {
-            let named = (left.named.iter())
-                .find(|l| !l.path.as_os_str().is_empty() && path.starts_with(&l.path));
-            match named {
-                Some(l) => Some(l.why.clone()),
-                None if std::fs::symlink_metadata(into.join(path)).is_ok() => None,
-                None => Some(Why::Skipped),
-            }
-        };
-        let mut add = |path: PathBuf| match out.named.len() < LeftOut::NAMED {
-            true => out.named.push((path.clone(), why(&path))),
-            false => out.more += 1,
-        };
-        let mut count = 0;
-        let mut dirs = vec![PathBuf::new()];
-        while let Some(rel) = dirs.pop() {
-            let Ok(entries) = std::fs::read_dir(from.join(&rel)) else {
-                add(rel);
-                continue;
-            };
-            let mut empty = true;
-            for entry in entries.flatten() {
-                crate::progress::step();
-                #[cfg(test)]
-                crate::testfs::slow::crawl(&entry.path());
-                empty = false;
-                count += 1;
-                let under = rel.join(entry.file_name());
-                let deeper = under.components().count() < MAX_DEPTH;
-                match entry.file_type().is_ok_and(|k| k.is_dir()) && deeper {
-                    true => dirs.push(under),
-                    false => add(under),
-                }
-            }
-            if empty {
-                add(rel);
-            }
-        }
-        out.named.sort_by(|a, b| a.0.cmp(&b.0));
-        out.entries = count;
-        out
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.named.is_empty() && self.more == 0 && self.stopped.is_none()
     }
 }
 

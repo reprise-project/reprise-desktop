@@ -1557,35 +1557,13 @@ impl Reversed {
     }
 }
 
-/// The text naming what the Undo of a move from `into` to `from` left in `from` ([`Unmerged`]).
-fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Message {
-    let name = Path::new(from.file_name().unwrap_or_default());
-    let lines: Vec<String> = (stayed.named.iter())
-        .map(|(p, why)| {
-            let path = match p.as_os_str().is_empty() {
-                true => name.to_path_buf(),
-                false => name.join(p),
-            };
-            let path = path.to_string_lossy();
-            on_a_line(&match why {
-                Some(why) => why.line(&path),
-                None => tr!("left-out-taken", path = path.as_ref()),
-            })
-        })
-        .collect();
+/// The text naming what the Undo of a move from `into` to `from` left in `from`.
+fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::LeftOut) -> Message {
     let shown = |p: &Path| on_a_line(&shown_path(p));
     let (folder, kept) = (shown(into), shown(from.parent().unwrap_or(Path::new("/"))));
-    Message::list(&lines, stayed.more).within(|items| match &stayed.stopped {
-        None => {
-            tr!("undo-move-part", folder = folder.as_str(), kept = kept.as_str(), items = items)
-        }
-        Some(why) => tr!(
-            "undo-move-stopped",
-            folder = folder.as_str(),
-            why = on_a_line(why),
-            kept = kept.as_str(),
-            items = items
-        ),
+    let name = from.file_name().unwrap_or_default().to_string_lossy();
+    stayed.listed(&name, |_, _, items| {
+        tr!("undo-move-part", folder = folder.as_str(), kept = kept.as_str(), items = items)
     })
 }
 
@@ -3098,8 +3076,7 @@ mod tests {
 
     #[test]
     fn the_box_of_a_part_undo_writes_a_names_control_characters_out() {
-        let mut stayed = crate::ops::Unmerged::default();
-        stayed.named.push(("x\ny".into(), None));
+        let stayed = crate::ops::LeftOut::taken(["x\ny".into()]);
         let text = unmerged_text(Path::new("/a/b\nc"), Path::new("/m/d\ne"), &stayed);
         assert!(text.contains(" in /a/b\\u{a}c, except"), "{text}");
         assert!(
