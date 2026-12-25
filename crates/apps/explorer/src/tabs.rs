@@ -2,7 +2,7 @@
 //! history, view, selection and scroll in a [`TabState`] until it opens again and re-lists.
 //! Session restore brings back each tab's folder and view and which tab showed ([`Restored`]).
 
-use crate::commands::{mode_from_name, mode_name};
+use crate::commands::mode_from_name;
 use crate::place::Place;
 use crate::{BTN_LEFT, Explorer, reopen_arg};
 use repriseapp::{Ctx, Reply};
@@ -74,7 +74,7 @@ impl Restored {
         let mut kept: Vec<(usize, String)> = (self.list.iter().enumerate())
             .filter_map(|(i, (place, mode))| {
                 let place = named(place)?.replace('%', "%25").replace(';', "%3B");
-                Some((i, format!("{}:{place}", mode_name(*mode))))
+                Some((i, format!("{}:{place}", mode.name())))
             })
             .collect();
         loop {

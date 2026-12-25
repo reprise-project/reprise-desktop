@@ -522,12 +522,12 @@ impl Explorer {
                 if self.folder_mode.is_none() {
                     match self.place.sort_key() {
                         Some(_) => {
-                            self.settings.view = Some(mode_name(m).to_string());
+                            self.settings.view = Some(m.name().to_string());
                             self.keep_folder_sort();
                         }
                         None if matches!(self.place, Place::Archive(..)) => {}
                         None => {
-                            self.settings.mode = mode_name(m).to_string();
+                            self.settings.mode = m.name().to_string();
                             self.settings_dirty = true;
                         }
                     }
@@ -698,71 +698,19 @@ impl Explorer {
     }
 }
 
-/// The View menu's modes, largest first.
-const SIZES: [Mode; 6] =
-    [Mode::LargeThumbnails, Mode::Thumbnails, Mode::Tiles, Mode::Icons, Mode::List, Mode::Details];
-
-fn size_index(m: Mode) -> usize {
-    SIZES.iter().position(|&s| s == m).unwrap_or(0)
-}
-
-/// The Views button: the next of the View menu's modes, Details back to the first.
-pub fn next_mode(m: Mode) -> Mode {
-    SIZES[(size_index(m) + 1) % SIZES.len()]
-}
-
 /// Positive `by` goes toward Details; stops at either end.
 pub fn step_mode(m: Mode, by: i32) -> Mode {
-    SIZES[(size_index(m) as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize]
+    Mode::ALL[(m as i32 + by).clamp(0, Mode::ALL.len() as i32 - 1) as usize]
 }
 
-pub fn mode_name(m: Mode) -> &'static str {
-    match m {
-        Mode::LargeThumbnails => "large-thumbnails",
-        Mode::Thumbnails => "thumbnails",
-        Mode::Tiles => "tiles",
-        Mode::Icons => "icons",
-        Mode::List => "list",
-        Mode::Details => "details",
-    }
-}
-
+/// The view a settings file names.
 pub fn mode_from_name(s: &str) -> Mode {
-    match s {
-        "large-thumbnails" => Mode::LargeThumbnails,
-        "thumbnails" => Mode::Thumbnails,
-        "icons" => Mode::Icons,
-        "list" => Mode::List,
-        "details" => Mode::Details,
-        _ => Mode::Tiles,
-    }
+    Mode::from_name(s).unwrap_or(Mode::Tiles)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_views_button_cycles_the_modes() {
-        let mut m = Mode::LargeThumbnails;
-        let mut seen = vec![m];
-        for _ in 0..5 {
-            m = next_mode(m);
-            seen.push(m);
-        }
-        assert_eq!(
-            seen,
-            [
-                Mode::LargeThumbnails,
-                Mode::Thumbnails,
-                Mode::Tiles,
-                Mode::Icons,
-                Mode::List,
-                Mode::Details
-            ]
-        );
-        assert_eq!(next_mode(Mode::Details), Mode::LargeThumbnails);
-    }
 
     #[test]
     fn step_mode_walks_the_view_menu_and_stops_at_its_ends() {
@@ -775,18 +723,9 @@ mod tests {
     }
 
     #[test]
-    fn mode_names_round_trip() {
-        for m in [
-            Mode::LargeThumbnails,
-            Mode::Thumbnails,
-            Mode::Tiles,
-            Mode::Icons,
-            Mode::List,
-            Mode::Details,
-        ] {
-            assert_eq!(mode_from_name(mode_name(m)), m);
-        }
+    fn a_view_no_mode_has_is_tiles() {
         assert_eq!(mode_from_name("nonsense"), Mode::Tiles);
+        assert_eq!(mode_from_name("large-thumbnails"), Mode::LargeThumbnails);
     }
 
     #[test]

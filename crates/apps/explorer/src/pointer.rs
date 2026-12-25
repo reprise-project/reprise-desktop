@@ -1,7 +1,7 @@
 //! Where a pointer event goes: the chrome from the top layer down (popup, menu bar, toolbar,
 //! address bar, Explorer bar, task pane, view).
 
-use crate::commands::{Command, LayoutPart, Menu, next_mode, step_mode};
+use crate::commands::{Command, LayoutPart, Menu, step_mode};
 use crate::menus;
 use crate::rename::RenameBox;
 use crate::window::Popup;
@@ -541,7 +541,7 @@ impl Explorer {
             toolbar::FORWARD => Command::Forward,
             toolbar::UP => Command::Up,
             toolbar::FOLDERS => Command::ToggleLayout(LayoutPart::Folders),
-            toolbar::VIEWS => Command::Mode(next_mode(self.sv.mode)),
+            toolbar::VIEWS => Command::Mode(self.sv.mode.next()),
             _ => Command::Nothing,
         }
     }

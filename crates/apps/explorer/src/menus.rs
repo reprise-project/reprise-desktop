@@ -768,21 +768,10 @@ pub fn open_with_items(open_with: &[(String, Option<Canvas>)]) -> Menu {
 pub fn views_menu(mode: Mode, glyph: Glyphs) -> Menu {
     let mut m = modes_menu(mode);
     m.wear_icons(&mut |cmd| match cmd {
-        Command::Mode(want) => Some(glyph(mode_glyph(*want))),
+        Command::Mode(want) => Some(glyph(want.glyph())),
         _ => None,
     });
     m
-}
-
-fn mode_glyph(mode: Mode) -> CmdGlyph {
-    match mode {
-        Mode::LargeThumbnails => CmdGlyph::LargeThumbnails,
-        Mode::Thumbnails => CmdGlyph::Thumbnails,
-        Mode::Tiles => CmdGlyph::Tiles,
-        Mode::Icons => CmdGlyph::Icons,
-        Mode::List => CmdGlyph::List,
-        Mode::Details => CmdGlyph::Details,
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
