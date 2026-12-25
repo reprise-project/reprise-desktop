@@ -85,15 +85,7 @@ pub fn whole(tiles: &[Tile]) -> bool {
             }
         }
     }
-    let mut seen = vec![false; r.len()];
-    let mut stack: Vec<usize> = (!r.is_empty()).then_some(0).into_iter().collect();
-    while let Some(i) = stack.pop() {
-        if std::mem::replace(&mut seen[i], true) {
-            continue;
-        }
-        stack.extend((0..r.len()).filter(|&j| !seen[j] && touches(r[i], r[j])));
-    }
-    seen.iter().all(|s| *s)
+    r.is_empty() || joined(&r, 0).iter().all(|j| *j)
 }
 
 fn bounds(tiles: &[Tile]) -> Option<Rect> {
