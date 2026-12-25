@@ -16,6 +16,7 @@ use smithay::{
     utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
+use crate::capture::{Drew, Ended};
 use crate::compositor::State;
 use crate::offscreen::{Target, physical_size};
 use crate::render::{OutputElement, Parts};
@@ -57,6 +58,16 @@ struct CopyFrame {
 }
 
 const DAMAGE_KEPT: usize = 8;
+
+/// An animation asks frames only of the output it runs on, so each new frame there asks its copies.
+pub fn rendered(state: &mut State, output: &Output, ended: Ended) {
+    if ended != Ended::Shown(Drew::Scene) {
+        return;
+    }
+    let copies: Vec<Output> =
+        (state.copies.iter()).filter(|(_, s)| s == output).map(|(c, _)| c.clone()).collect();
+    crate::backend::schedule_on(state, &copies, crate::backend::Ask::Content);
+}
 
 impl State {
     /// After the outputs are placed. Remote screens never copy.
@@ -256,6 +267,20 @@ mod tests {
         assert_eq!(h.state.primary_name(), Some("DP-2"));
         crate::lockview::lock(&mut h.state);
         assert_eq!(h.state.lock.console.as_ref().expect("locked").screens(), ["DP-1"]);
+    }
+
+    #[test]
+    fn a_new_frame_of_the_scene_asks_the_copies_for_one() {
+        let (mut h, a, b) = copied((1280, 1024));
+        let mut asked = |o: &Output, ended: Ended| {
+            crate::backend::take_asks();
+            rendered(&mut h.state, o, ended);
+            crate::backend::take_asked_outputs()
+        };
+        assert_eq!(asked(&a, Ended::Shown(Drew::Scene)), ["DP-2"]);
+        assert!(asked(&a, Ended::Shown(Drew::Pointer)).is_empty(), "the pointer asks them itself");
+        assert!(asked(&a, Ended::Empty(Drew::Scene)).is_empty());
+        assert!(asked(&b, Ended::Shown(Drew::Scene)).is_empty());
     }
 
     #[test]
