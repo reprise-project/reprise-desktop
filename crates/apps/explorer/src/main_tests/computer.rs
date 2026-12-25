@@ -1856,21 +1856,9 @@ fn a_relabel_refusal_reads_in_words() {
         came_off: Vec::new(),
         stuck: None,
     };
-    let text = |fs: &str, message: &str| {
-        crate::volumes::relabel_failed_text("STICK", fs, &failed(message))
-    };
-    assert_eq!(
-        text("vfat", "Label for VFAT filesystem must be at most 11 characters long."),
-        "The name is too long for this drive (at most 11 characters)."
-    );
-    assert_eq!(
-        text("ext4", "Error setting label: label too long"),
-        "The name is too long for this drive (at most 16 characters).",
-        "a type's own limit where UDisks2 names none"
-    );
-    assert_eq!(text("udf", "label too long"), "The name is too long for this drive.");
-    assert_eq!(text("vfat", ""), "Cannot rename STICK.");
-    assert_eq!(text("vfat", "Invalid label"), "Cannot rename STICK.");
+    let text = |message: &str| crate::volumes::relabel_failed_text("STICK", &failed(message));
+    assert_eq!(text(""), "Cannot rename STICK.");
+    assert_eq!(text("Invalid label"), "Cannot rename STICK.");
 }
 
 #[test]
