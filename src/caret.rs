@@ -165,8 +165,6 @@ impl State {
                     self.ime.vk.im_deactivated();
                 }
                 keyboard.withhold(self, serial);
-                // The restore's enter reaches `focus_changed`; focus moves meanwhile do not.
-                self.keyboard_turn.forget_window();
             } else {
                 // The enter reaches `focus_changed`, as any enter does.
                 keyboard.restore(self, serial);

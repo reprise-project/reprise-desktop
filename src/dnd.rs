@@ -585,8 +585,6 @@ impl Dnd {
 
 struct Drag {
     source: DragSource,
-    /// The window the press that began the drag was in, and that press.
-    pressed_in: Option<(WindowId, Serial)>,
     /// The button that holds the drag; a touch drag's is the left.
     button: u32,
     touch: Option<(TouchSlot, Point<f64, Logical>)>,
@@ -700,9 +698,9 @@ impl DndGrabHandler for State {
         let target = (self.dnd.drag.as_ref())
             .filter(|d| validated && !lock(&d.source.learnt).reprise)
             .filter(|d| lock(&d.source.learnt).accepted.is_some())
-            .and_then(|d| Some((d.focus.as_ref()?.client()?, d.pressed_in)));
-        if let Some((c, from)) = target {
-            self.note_drop_handover(&c, from);
+            .and_then(|d| d.focus.as_ref()?.client());
+        if let Some(c) = target {
+            self.note_drop_handover(&c);
         }
         // A drop over Reprise's own target (the source says `reprise`) is
         // read from an idle (`dnddrop`, `dndsource`).
@@ -730,7 +728,7 @@ impl State {
     /// is asked for from an idle.
     pub(crate) fn x11_drag_started(&mut self, source: DragSource) -> DragSource {
         let finger = self.dnd.x11_finger;
-        self.begin_drag(source.clone(), None, BTN_LEFT, finger, None);
+        self.begin_drag(source.clone(), None, BTN_LEFT, finger);
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
         self.handle.insert_idle(|state| state.set_drag_action());
@@ -782,10 +780,8 @@ impl State {
             let serial = popup.serial();
             self.dnd.hold_popup_grab(popup, serial);
         }
-        let on = start.focus.as_ref().and_then(|(f, _)| f.surface());
-        let pressed_in = self.drag_window(on, serial);
         let grab = DnDGrab::new_pointer(&self.dh, start, source.clone(), self.seat.clone());
-        self.begin_drag(source, icon, button, None, pressed_in);
+        self.begin_drag(source, icon, button, None);
         // The old focus leaves; the motion below enters what is under the
         // pointer.
         pointer.set_grab(self, grab, serial, Focus::Clear);
@@ -795,13 +791,6 @@ impl State {
         crate::tooltip::hide(self);
         self.set_cursor("default");
         self.set_drag_action();
-    }
-
-    /// The window whose own surface (or subsurface) `on` the press under `serial` began a drag
-    /// in, and that serial; none for a popup's.
-    fn drag_window(&self, on: Option<&WlSurface>, serial: Serial) -> Option<(WindowId, Serial)> {
-        let w = self.window_for_surface(&crate::constraint::root_of(on?))?;
-        Some((w, serial))
     }
 
     fn start_touch_drag(
@@ -817,10 +806,8 @@ impl State {
         };
         let at = self.client_finger_at(start.slot);
         let finger = (start.slot, at.unwrap_or(start.location));
-        let pressed_in =
-            self.drag_window(start.focus.as_ref().and_then(|(f, _)| f.surface()), serial);
         let grab = DnDGrab::new_touch(&self.dh, start, source.clone(), self.seat.clone());
-        self.begin_drag(source, icon, BTN_LEFT, Some(finger), pressed_in);
+        self.begin_drag(source, icon, BTN_LEFT, Some(finger));
         touch.set_grab(self, grab, serial);
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
@@ -833,7 +820,6 @@ impl State {
         icon: Option<WlSurface>,
         button: u32,
         touch: Option<(TouchSlot, Point<f64, Logical>)>,
-        pressed_in: Option<(WindowId, Serial)>,
     ) {
         let mods = self.seat.get_keyboard().map_or(0, |k| keys::mask(&k.modifier_state()));
         let icon = icon.map(|surface| {
@@ -848,7 +834,6 @@ impl State {
         let at = touch.map_or_else(|| self.pointer_location(), |(_, at)| at);
         self.dnd.drag = Some(Drag {
             source,
-            pressed_in,
             button,
             touch,
             at,
@@ -1577,8 +1562,6 @@ impl State {
             && let Some(focus) = keyboard.current_focus()
         {
             self.flush_motion();
-            // The enter below counts afresh against other programs' menus, as after a withhold.
-            self.keyboard_turn.forget_window();
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
         }

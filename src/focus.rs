@@ -87,15 +87,13 @@ impl State {
         });
     }
 
-    /// `client` took a drop of a drag begun in window `from.0` by a press on `from.1`: its next
-    /// window may take the keyboard ([`mapfocus::Handover`]), and it may open a drop menu and mint
-    /// a token ([`crate::activation::LastPress`]).
+    /// `client` took a drop: its next window may take the keyboard ([`mapfocus::Handover`]), and
+    /// it may open a drop menu and mint a token ([`crate::activation::LastPress`]).
     pub(crate) fn note_drop_handover(
         &mut self,
         client: &smithay::reexports::wayland_server::Client,
-        from: Option<(WindowId, smithay::utils::Serial)>,
     ) {
-        self.last_press.took_drop(client.id(), from);
+        self.last_press.took_drop(client.id());
         self.drop_handover = Some(mapfocus::Handover {
             client: client_key(client),
             heir: self.focused,
@@ -785,9 +783,7 @@ impl State {
             || holder.and_then(|h| h.pid).is_some_and(|f| mapfocus::serves(&lineage, f));
         if listed {
             log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
-            let was = self.prompt_window(w);
             self.keyring_grant.arm_window(w);
-            self.note_prompt_became(w, was);
         }
         // Minimised, the prompt would leave the connect waiting with nothing on screen.
         if keyring && let Some(win) = self.win_mut(w) {
@@ -1048,11 +1044,9 @@ impl State {
             })
             .flatten();
         let now = std::time::Instant::now();
-        let was = self.prompt_window(w);
         match self.keyring_grant.map(pid, w, caller, now) {
             mapfocus::KeyringMap::None => false,
             mapfocus::KeyringMap::Prompt { serial, focus } => {
-                self.note_prompt_became(w, was);
                 log::info!("window {w:?} is the keyring's armed prompt {serial}, focus {focus}");
                 false
             }
