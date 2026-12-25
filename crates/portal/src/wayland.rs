@@ -52,7 +52,6 @@ const DRM_FORMAT_XRGB8888: u32 = 0x3432_5258;
 #[derive(Clone, Debug, Default)]
 pub struct OutputInfo {
     pub name: String,
-    pub description: String,
     /// As `wl_output` says, "Unknown" when the display did not.
     pub make: String,
     pub model: String,
@@ -487,7 +486,7 @@ impl Wayland {
             (),
         );
         params.destroy();
-        Ok(DmaBuffer { bo, buffer, width: w, height: h, fourcc, modifier, planes })
+        Ok(DmaBuffer { _bo: bo, buffer, width: w, height: h, planes })
     }
 
     pub fn cursor_info(&self) -> CursorInfo {
@@ -516,18 +515,28 @@ impl Wayland {
     pub fn capture(
         &mut self,
         session: &CaptureSession,
-        buf: &dyn CaptureBuffer,
+        buf: &ShmBuffer,
         wait: Duration,
     ) -> Result<(), CaptureError> {
-        self.capture_on(&session.session, Which::Main, buf, wait)
+        let _asked = self.ask(session, &buf.buffer, &whole(buf));
+        let deadline = Instant::now() + wait;
+        loop {
+            if let Some(r) = self.take_answer(Which::Main) {
+                return r;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(CaptureError::Timeout);
+            }
+            pump(&mut self.queue, &mut self.state, left)?;
+        }
     }
 
     /// `None` without a cursor session.
     pub fn ask_cursor(&mut self, session: &CaptureSession, buf: &ShmBuffer) -> Option<Asked> {
         let (_, capture) = session.cursor.as_ref()?;
         let capture = capture.clone();
-        let whole = whole(buf);
-        Some(self.ask_on(&capture, Which::Cursor, buf, &whole))
+        Some(self.ask_on(&capture, Which::Cursor, &buf.buffer, &whole(buf)))
     }
 
     pub fn cursor_answer(&mut self) -> Option<Result<(), CaptureError>> {
@@ -543,7 +552,7 @@ impl Wayland {
     pub fn ask(
         &mut self,
         session: &CaptureSession,
-        buf: &dyn CaptureBuffer,
+        buf: &wl_buffer::WlBuffer,
         stale: &[Rect],
     ) -> Asked {
         self.ask_on(&session.session, Which::Main, buf, stale)
@@ -571,11 +580,11 @@ impl Wayland {
         &mut self,
         session: &ExtImageCopyCaptureSessionV1,
         which: Which,
-        buf: &dyn CaptureBuffer,
+        buf: &wl_buffer::WlBuffer,
         stale: &[Rect],
     ) -> Asked {
         let frame = session.create_frame(&self.qh, which);
-        frame.attach_buffer(buf.wl_buffer());
+        frame.attach_buffer(buf);
         for r in stale.iter().filter(|r| r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0) {
             frame.damage_buffer(r.x, r.y, r.width, r.height);
         }
@@ -594,27 +603,6 @@ impl Wayland {
         s.stopped.then_some(Err(CaptureError::Failed(FailureReason::Stopped)))
     }
 
-    fn capture_on(
-        &mut self,
-        session: &ExtImageCopyCaptureSessionV1,
-        which: Which,
-        buf: &dyn CaptureBuffer,
-        wait: Duration,
-    ) -> Result<(), CaptureError> {
-        let _asked = self.ask_on(session, which, buf, &whole(buf));
-        let deadline = Instant::now() + wait;
-        loop {
-            if let Some(r) = self.take_answer(which) {
-                return r;
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(CaptureError::Timeout);
-            }
-            pump(&mut self.queue, &mut self.state, left)?;
-        }
-    }
-
     pub fn stopped(&self) -> bool {
         self.state.main.stopped
     }
@@ -628,8 +616,8 @@ impl Wayland {
     }
 }
 
-fn whole(buf: &dyn CaptureBuffer) -> [Rect; 1] {
-    let (w, h) = buf.size();
+fn whole(buf: &ShmBuffer) -> [Rect; 1] {
+    let (w, h) = (buf.width, buf.height);
     [Rect {
         x: 0,
         y: 0,
@@ -776,32 +764,8 @@ impl Drop for CaptureSession {
     }
 }
 
-pub trait CaptureBuffer {
-    fn wl_buffer(&self) -> &wl_buffer::WlBuffer;
-    fn size(&self) -> (u32, u32);
-}
-
-impl CaptureBuffer for ShmBuffer {
-    fn wl_buffer(&self) -> &wl_buffer::WlBuffer {
-        &self.buffer
-    }
-    fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
-    }
-}
-
-impl CaptureBuffer for DmaBuffer {
-    fn wl_buffer(&self) -> &wl_buffer::WlBuffer {
-        &self.buffer
-    }
-    fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
-    }
-}
-
 pub struct Gbm {
     device: gbm::Device<OwnedFd>,
-    pub path: std::path::PathBuf,
 }
 
 impl Gbm {
@@ -833,7 +797,7 @@ impl Gbm {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let device = gbm::Device::new(OwnedFd::from(file))
             .map_err(|e| format!("gbm_create_device on {}: {e}", path.display()))?;
-        Ok(Gbm { device, path })
+        Ok(Gbm { device })
     }
 
     /// A driver that does not answer the query (virgl) is asked through a test allocation.
@@ -987,35 +951,17 @@ pub struct Plane {
 }
 
 pub struct DmaBuffer {
-    bo: gbm::BufferObject<()>,
+    /// Keeps the buffer's memory.
+    _bo: gbm::BufferObject<()>,
     pub buffer: wl_buffer::WlBuffer,
     pub width: u32,
     pub height: u32,
-    pub fourcc: u32,
-    pub modifier: u64,
     pub planes: Vec<Plane>,
 }
 
 impl Drop for DmaBuffer {
     fn drop(&mut self) {
         self.buffer.destroy();
-    }
-}
-
-impl DmaBuffer {
-    pub fn read(&self) -> Result<Vec<u8>, String> {
-        let (w, h) = (self.width, self.height);
-        self.bo
-            .map(0, 0, w, h, |m| {
-                let stride = m.stride() as usize;
-                let src = m.buffer();
-                let mut out = Vec::with_capacity((w * h * 4) as usize);
-                for row in 0..h as usize {
-                    out.extend_from_slice(&src[row * stride..row * stride + (w * 4) as usize]);
-                }
-                out
-            })
-            .map_err(|e| format!("gbm_bo_map: {e}"))
     }
 }
 
@@ -1137,9 +1083,6 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
         };
         match event {
             wl_output::Event::Name { name } => info.name = name,
-            wl_output::Event::Description { description } if info.description.is_empty() => {
-                info.description = description
-            }
             wl_output::Event::Geometry { make, model, .. } => {
                 (info.make, info.model) = (make, model)
             }
@@ -1236,7 +1179,6 @@ impl Dispatch<ZxdgOutputV1, ()> for State {
                 info.height = height;
             }
             zxdg_output_v1::Event::Name { name } if info.name.is_empty() => info.name = name,
-            zxdg_output_v1::Event::Description { description } => info.description = description,
             _ => {}
         }
     }
