@@ -457,14 +457,13 @@ impl Shell {
         pids: Vec<u32>,
         title: String,
     ) -> zbus::fdo::Result<reprisebus::tray::WindowIconWire> {
-        use crate::streamwindow::{lineage, read_proc};
         let ev = |reply| {
             let own = i32::try_from(std::process::id()).unwrap_or(0);
-            let session: Vec<i32> = lineage(own, &[], read_proc).iter().map(|s| s.host).collect();
+            let (session, _) = crate::mapfocus::lineage(own);
             let lineages = pids
                 .iter()
                 .filter_map(|&p| i32::try_from(p).ok())
-                .map(|p| lineage(p, &session, read_proc))
+                .map(|p| crate::streamwindow::below(crate::mapfocus::lineage(p).0, &session))
                 .collect();
             TrayEvent::WindowIcon { lineages, title, reply }
         };
