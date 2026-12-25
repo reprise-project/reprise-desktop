@@ -37,6 +37,7 @@ use menu::{menu_open_for, open_layout};
 use place::{Change, merge_item};
 
 use crate::compositor::State;
+use crate::spawn::SessionEnv;
 use builtin::Builtin;
 use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
@@ -742,11 +743,7 @@ pub fn setup(state: &mut State) {
     let icon_theme = state.icons.theme();
     let pads = state.devices.pads.shared();
     let sizes = drawn_sizes(state);
-    let names = dbus::Names {
-        defers: state.env.defers_user_units,
-        keeps_tray: state.env.is_text_login(),
-        view: (state.env.logind_session.as_deref()).and_then(reprisebus::view::name),
-    };
+    let names = names(&state.env);
     let started = dbus::start(tx, thread_fd, appearance, icon_theme, pads, sizes, names);
     let Some((commands, thread)) = started else {
         log::warn!("tray: could not start the D-Bus thread; tray disabled");
@@ -754,6 +751,14 @@ pub fn setup(state: &mut State) {
     };
     install(state, eventfd, rx, commands, Some(thread));
     send_apps(state);
+}
+
+fn names(env: &SessionEnv) -> dbus::Names {
+    dbus::Names {
+        defers: env.defers_user_units,
+        keeps_tray: env.is_text_login(),
+        view: reprisebus::view::name(&own_session(env)),
+    }
 }
 
 pub(crate) fn send_apps(state: &mut State) {
@@ -904,12 +909,17 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     }
 }
 
-/// Whether logind session `asked` is the one this compositor runs in: its cgroup's, else the
-/// `XDG_SESSION_ID` it started with. Another Reprise desktop of the user may own the Tray name.
+/// The logind session this compositor runs in, empty outside one: its cgroup's, else the
+/// `XDG_SESSION_ID` it started with.
+fn own_session(env: &SessionEnv) -> String {
+    let xdg = env.session_id.as_deref().unwrap_or_default();
+    reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), xdg)
+}
+
+/// Whether `asked` is [`own_session`]: another Reprise desktop of the user may own the Tray name.
 /// A refusal is logged with `what` was asked for.
 fn ours(state: &State, asked: &str, what: &str) -> bool {
-    let xdg = state.env.session_id.as_deref().unwrap_or_default();
-    let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), xdg);
+    let own = own_session(&state.env);
     let ours = !own.is_empty() && own == asked;
     if !ours {
         log::info!("{what} asked for in session {asked:?}, not this one ({own:?}); refused");
