@@ -799,16 +799,12 @@ fn install(
         }
     };
     let saved = state.persisted.clone().unwrap_or_default();
-    let (order, normalised) = Order::saved(&saved);
-    if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| normalised) {
-        crate::state::save_tray_order(read, &order);
-    }
     state.tray = Some(Tray {
         items: Vec::new(),
         hidden: Vec::new(),
         off: Vec::new(),
         choices: customize::trusted_icons(saved.tray_icons),
-        order,
+        order: Order::new(saved.tray_row),
         flyout: None,
         events,
         commands,
@@ -834,7 +830,7 @@ pub(crate) fn take_saved(state: &mut State, p: &crate::state::Persisted) {
         return;
     };
     tray.choices = customize::trusted_icons(p.tray_icons.clone());
-    let (mut order, mut noted) = Order::saved(p);
+    let (mut order, mut noted) = (Order::new(p.tray_row.clone()), false);
     let keys: Vec<(String, bool)> = tray.all().map(|i| (i.key.clone(), i.ours)).collect();
     for (key, ours) in &keys {
         noted |= order.note(key, *ours, |k| keys.iter().any(|(r, _)| r == k));

@@ -1,8 +1,7 @@
 //! Where an item sits: on the bar, behind the ^ cell, or nowhere (a system icon turned off).
 //!
-//! The state file keeps [`Order`] as `tray_row`, the keys left to right, and `tray_order`, the same
-//! keys as first seen, which picks the one the cap drops. So an item's cell does not depend on
-//! which program registered first at login.
+//! The state file keeps [`Order`] as `tray_row`, so an item's cell does not depend on which program
+//! registered first at login.
 
 use super::{Notification, Remembered, TrayItem};
 use crate::compositor::State;
@@ -10,7 +9,7 @@ use reprisekit::controls::traycustomize::Behaviour;
 use reprisekit::trayart::SystemIcon;
 use std::collections::BTreeMap;
 
-/// How many keys [`Order`] keeps; past it the oldest key no registered item has goes.
+/// How many keys [`Order`] keeps; past it the leftmost key no registered item has goes.
 const ORDER_KEYS: usize = 64;
 
 /// The item ids of Reprise's own tray programs. An item with one of them, served by that
@@ -26,87 +25,57 @@ pub const REPRISE_ITEMS: [&str; 8] = [
     "reprise-drives",
 ];
 
+/// The tray item keys left to right.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Order {
-    row: Vec<String>,
-    seen: Vec<String>,
-}
+pub struct Order(Vec<String>);
 
 impl Order {
-    #[cfg(test)]
-    pub fn new(keys: Vec<String>) -> Self {
-        Order { seen: keys.clone(), row: keys }
-    }
-
-    /// The order a state file keeps, and whether it has one from before `tray_row`: its row is
-    /// then the first-seen order with Reprise's items moved to the right end, each group in order.
-    pub fn saved(p: &crate::state::Persisted) -> (Self, bool) {
-        let Some(row) = p.tray_row.clone() else {
-            let (ours, theirs): (Vec<String>, Vec<String>) =
-                (p.tray_order.iter().cloned()).partition(|k| is_reprise(k));
-            let row = theirs.into_iter().chain(ours).collect();
-            let order = Order::with_seen(row, p.tray_order.clone());
-            return (order, !p.tray_order.is_empty());
-        };
-        (Order::with_seen(row, p.tray_order.clone()), false)
-    }
-
-    /// `row`, with `seen` cut down to the keys `row` holds and the rest of `row` seen last.
-    fn with_seen(row: Vec<String>, mut seen: Vec<String>) -> Self {
-        seen.retain(|k| row.contains(k));
-        let unseen: Vec<String> = (row.iter()).filter(|k| !seen.contains(k)).cloned().collect();
-        seen.extend(unseen);
-        Order { row, seen }
+    pub fn new(row: Vec<String>) -> Self {
+        Order(row)
     }
 
     pub fn keys(&self) -> &[String] {
-        &self.row
-    }
-
-    pub fn seen(&self) -> &[String] {
-        &self.seen
+        &self.0
     }
 
     pub fn rank(&self, key: &str) -> usize {
-        self.row.iter().position(|k| k == key).unwrap_or(self.row.len())
+        self.0.iter().position(|k| k == key).unwrap_or(self.0.len())
     }
 
     /// Adds `key` if new: last when `ours`, else in front of the Reprise items that end the row.
     /// True if the order changed.
     pub fn note(&mut self, key: &str, ours: bool, registered: impl Fn(&str) -> bool) -> bool {
-        if self.row.iter().any(|k| k == key) {
+        if self.0.iter().any(|k| k == key) {
             return false;
         }
         let at = if ours {
-            self.row.len()
+            self.0.len()
         } else {
-            let theirs = self.row.iter().rposition(|k| !is_reprise(k));
+            let theirs = self.0.iter().rposition(|k| !is_reprise(k));
             theirs.map_or(0, |i| i + 1)
         };
-        self.row.insert(at, key.to_string());
-        self.seen.push(key.to_string());
-        if self.row.len() > ORDER_KEYS
-            && let Some(at) = self.seen.iter().position(|k| k != key && !registered(k))
+        self.0.insert(at, key.to_string());
+        if self.0.len() > ORDER_KEYS
+            && let Some(at) = self.0.iter().position(|k| k != key && !registered(k))
         {
-            let gone = self.seen.remove(at);
-            self.row.retain(|k| *k != gone);
+            self.0.remove(at);
         }
         true
     }
 
     /// Moves `key` in front of `before`, else just after `after`. True if the order changed.
     pub fn move_key(&mut self, key: &str, before: Option<&str>, after: Option<&str>) -> bool {
-        let was = self.row.clone();
-        self.row.retain(|k| k != key);
+        let was = self.0.clone();
+        self.0.retain(|k| k != key);
         let find =
             |row: &[String], k: Option<&str>| k.and_then(|k| row.iter().position(|x| x == k));
-        let at = match (find(&self.row, before), find(&self.row, after)) {
+        let at = match (find(&self.0, before), find(&self.0, after)) {
             (Some(i), _) => i,
             (None, Some(i)) => i + 1,
-            (None, None) => self.row.len(),
+            (None, None) => self.0.len(),
         };
-        self.row.insert(at, key.to_string());
-        self.row != was
+        self.0.insert(at, key.to_string());
+        self.0 != was
     }
 
     pub(super) fn sort(&self, list: &mut [TrayItem]) {

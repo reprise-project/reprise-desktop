@@ -189,8 +189,7 @@ fn a_drag_past_the_last_icon_moves_it_there_and_keeps_the_order() {
     assert!(r.clicks().is_empty(), "a drag never activates");
     crate::state::flush();
     let saved = crate::state::load_from(&own);
-    assert_eq!(saved.tray_row, Some(vec!["b".into(), "c".into(), "a".into()]));
-    assert_eq!(saved.tray_order, ["a", "b", "c"], "first seen, as they came");
+    assert_eq!(saved.tray_row, ["b", "c", "a"]);
 }
 
 #[test]
@@ -410,7 +409,7 @@ fn an_icon_dragged_from_the_flyout_to_a_gap_shows_there_and_keeps_both() {
     assert!(r.clicks().is_empty(), "a drag never activates");
     crate::state::flush();
     let saved = crate::state::load_from(&own);
-    assert_eq!(saved.tray_row, Some(vec!["a".into(), "p".into(), "b".into()]));
+    assert_eq!(saved.tray_row, ["a", "p", "b"]);
     let kept = saved.tray_icons.get("p").map(|c| c.behaviour);
     assert_eq!(kept, Some(Behaviour::Show));
 }
