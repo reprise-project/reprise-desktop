@@ -638,8 +638,6 @@ mod tests {
         assert!(theme_for(Interface::Blue).look.lights_pointer());
         assert!(!theme_for(Interface::Classic).look.lights_pointer());
         assert!(theme_for(Interface::Glass).look.lights_pointer());
-        let bare = crate::look::styled::fixture::one_part_look(crate::style::Part::Caption);
-        assert!(!bare.lights_pointer(), "a style with no lit control art");
     }
 
     #[test]

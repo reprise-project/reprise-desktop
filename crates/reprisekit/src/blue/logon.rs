@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use crate::art::{logo, userpic};
 use crate::blue::Tone;
-use crate::blue::powerpanel::{self, Glaze, Hue, Mark, RIM, TileState, glaze, title_text};
+use crate::blue::powerpanel::{self, Glaze, Hue, Mark, RIM, glaze, state_of, title_text};
 use crate::blue::scheme::{LIT_INK, Scheme};
 use crate::cues::Cues;
 use crate::logon::{
@@ -21,6 +21,7 @@ use crate::shape::{
     self, CLEAR, Px, Stops, centre, ellipse, over, premul, radial, rounded, rounded4, shares,
     stroke, unpack,
 };
+use crate::style::State;
 use crate::text::{Align, Cut, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, TextEdit, edit_first_visible};
 use crate::theme::{Color, TextUnits, Theme};
@@ -437,7 +438,7 @@ pub fn framed(picture: &Canvas, frame: Color, d: i32) -> Canvas {
 }
 
 /// The arrow that submits, `GO` design px across at `d`.
-pub fn go(state: TileState, d: i32) -> Canvas {
+pub fn go(state: State, d: i32) -> Canvas {
     let Glaze { down, gloss, face_k, mark_k } = glaze(Hue::Green, state);
     let k = f64::from(d);
     let r = f64::from(GO) * k / 2.0;
@@ -493,18 +494,6 @@ fn badge_box(fill: Color, ring: Option<Color>, d: i32) -> Canvas {
         let inner = rounded(x - k, y - k, n - 2.0 * k, n - 2.0 * k, (BADGE_R - 1.0) * k);
         shares(&[(solid(ring), outer - inner), (solid(fill), inner)])
     })
-}
-
-fn state_of(m: &Logon, part: Part, live: bool) -> TileState {
-    if !live {
-        return TileState::Disabled;
-    }
-    match m.lit {
-        Some((p, Interaction::Pressed)) if p == part => TileState::Pressed,
-        Some((p, Interaction::Hot)) if p == part => TileState::Hot,
-        _ if m.focus == part => TileState::Focus,
-        _ => TileState::Normal,
-    }
 }
 
 fn banded(m: &Logon, i: usize) -> bool {
@@ -714,9 +703,9 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
         Part::EaseOfAccess => (Hue::Amber, Mark::Contrast, tr!("logon-ease-of-access")),
         _ => (Hue::Green, Mark::Arrows, switch_label()),
     };
-    let state = state_of(m, part, !m.busy || part == Part::Power);
+    let state = state_of(!m.busy || part == Part::Power, m.lit, part, m.focus == part);
     draw_tile_button(c, (hue, mark, state), &words, None, r, pen);
-    if state == TileState::Focus {
+    if state == State::Focused {
         draw_tile_focus(c, &words, r, pen);
     }
 }
@@ -734,7 +723,7 @@ fn draw_tile_focus(c: &mut Canvas, words: &str, r: Rect, pen: &Pen) {
 /// With `keys` the words carry an access key's marker, underlined while it holds true.
 fn draw_tile_button(
     c: &mut Canvas,
-    (hue, mark, state): (Hue, Mark, TileState),
+    (hue, mark, state): (Hue, Mark, State),
     words: &str,
     keys: Option<bool>,
     r: Rect,
@@ -921,11 +910,11 @@ fn draw_password_row(
     draw_field(c, m, theme, sc, Part::Password, field, pen);
     if let Some(go_at) = l.rect(Part::Submit) {
         let at = pen.at(go_at);
-        let state = state_of(m, Part::Submit, !m.busy);
+        let state = state_of(!m.busy, m.lit, Part::Submit, m.focus == Part::Submit);
         if c.reaches(Rect::new(at.x, at.y, GO * s, GO * s)) {
             c.blit_over(at.x, at.y, &go(state, s));
         }
-        if state == TileState::Focus {
+        if state == State::Focused {
             let pad = FOCUS_PAD * s;
             let ring = Rect::new(at.x - pad, at.y - pad, GO * s + 2 * pad, GO * s + 2 * pad);
             paint::draw_focus_ring(c, ring, s, pen.ink);

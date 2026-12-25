@@ -50,7 +50,8 @@ fn welcome_panels_take_the_panels_layout() {
 
 #[test]
 fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
-    use reprisekit::blue::powerpanel::{TileState, icon};
+    use reprisekit::blue::powerpanel::icon;
+    use reprisekit::style::State;
     let theme = theme_for(Interface::Glass);
     let text = TextRenderer::load(&theme.fonts);
     for (d, icons) in [(log_off(), 3), (turn_off(), 3)] {
@@ -74,7 +75,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
         let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
         for (i, r) in row.iter().enumerate() {
             let choice = d.buttons[i].choice.expect("a big button");
-            let tile = icon(choice, TileState::Normal, reprisekit::powerpanel::ICON, 1);
+            let tile = icon(choice, State::Normal, reprisekit::powerpanel::ICON, 1);
             let at = (r.x + (r.width - ICON_PX) / 2, r.y + WELCOME_ICON_Y);
             let mid = c.get(at.0 + 16, at.1 + 3);
             if d.buttons[i].enabled {

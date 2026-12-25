@@ -13,7 +13,7 @@ use crate::shape::{
     self, CLEAR, Px, Stops, centre, ellipse, over, polygon, premul, radial, rounded, rounded4,
     shares, stroke,
 };
-use crate::style::TextSpec;
+use crate::style::{State, TextSpec};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
@@ -199,18 +199,6 @@ pub enum Mark {
     Contrast,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TileState {
-    Normal,
-    Focus,
-    Hot,
-    Pressed,
-    Disabled,
-}
-
-pub const TILE_STATES: [TileState; 5] =
-    [TileState::Normal, TileState::Focus, TileState::Hot, TileState::Pressed, TileState::Disabled];
-
 pub fn look_of(c: Choice) -> (Hue, Mark) {
     match c {
         Choice::SwitchUser => (Hue::Green, Mark::Arrows),
@@ -248,18 +236,18 @@ pub(super) struct Glaze {
     pub mark_k: f64,
 }
 
-pub(super) fn glaze(hue: Hue, state: TileState) -> Glaze {
+pub(super) fn glaze(hue: Hue, state: State) -> Glaze {
     let lift = match state {
-        TileState::Focus => LIFT_FOCUS,
-        TileState::Hot => LIFT_HOT,
-        TileState::Pressed => LIFT_PRESSED,
-        TileState::Normal | TileState::Disabled => 0.0,
+        State::Focused => LIFT_FOCUS,
+        State::Hot => LIFT_HOT,
+        State::Pressed => LIFT_PRESSED,
+        _ => 0.0,
     };
     let face =
         if lift >= 0.0 { mix(hue.base(), WHITE, lift) } else { mix(hue.base(), BLACK, -lift) };
-    let gloss_a = if state == TileState::Pressed { GLOSS.2 / 2 } else { GLOSS.2 };
+    let gloss_a = if state == State::Pressed { GLOSS.2 / 2 } else { GLOSS.2 };
     let (face_k, mark_k) = match state {
-        TileState::Disabled => (GREYED_FACE, GREYED_MARK),
+        State::Disabled => (GREYED_FACE, GREYED_MARK),
         _ => (1.0, 1.0),
     };
     Glaze {
@@ -276,7 +264,7 @@ pub(super) fn glaze(hue: Hue, state: TileState) -> Glaze {
 
 /// `size` is in design px, `d` device px per design px. Marks scale with the tile; strokes stay
 /// whole px.
-pub fn tile(hue: Hue, mark: Mark, state: TileState, size: i32, d: i32) -> Canvas {
+pub fn tile(hue: Hue, mark: Mark, state: State, size: i32, d: i32) -> Canvas {
     let Glaze { down, gloss, face_k, mark_k } = glaze(hue, state);
     let k = f64::from(d);
     let n = f64::from(size);
@@ -308,7 +296,7 @@ pub fn tile(hue: Hue, mark: Mark, state: TileState, size: i32, d: i32) -> Canvas
     })
 }
 
-pub fn icon(c: Choice, state: TileState, size: i32, d: i32) -> Canvas {
+pub fn icon(c: Choice, state: State, size: i32, d: i32) -> Canvas {
     let (hue, mark) = look_of(c);
     tile(hue, mark, state, size, d)
 }
@@ -446,15 +434,14 @@ pub(super) fn title_renderer() -> Rc<TextRenderer> {
     TITLE.with(Rc::clone)
 }
 
-pub fn tile_state(p: &Panel, i: usize, lit: Lit<Part>) -> TileState {
-    if !p.live(Part::Big(i)) {
-        return TileState::Disabled;
-    }
-    match lit_of(lit, Part::Big(i)) {
-        Interaction::Pressed => TileState::Pressed,
-        Interaction::Hot => TileState::Hot,
-        Interaction::Idle if p.focus == Part::Big(i) => TileState::Focus,
-        Interaction::Idle => TileState::Normal,
+/// A part's look: `live` when it can be pressed, else greyed.
+pub(super) fn state_of<P: PartialEq>(live: bool, lit: Lit<P>, part: P, focused: bool) -> State {
+    match lit_of(lit, part) {
+        _ if !live => State::Disabled,
+        Interaction::Pressed => State::Pressed,
+        Interaction::Hot => State::Hot,
+        Interaction::Idle if focused => State::Focused,
+        Interaction::Idle => State::Normal,
     }
 }
 
@@ -506,7 +493,9 @@ pub fn draw(
         };
         let (at, label) = lay.cell_parts(*cell);
         let (hue, mark) = look_of(choice);
-        c.blit_over(at.x * s, at.y * s, &tile(hue, mark, tile_state(p, i, lit), ICON, s));
+        let part = Part::Big(i);
+        let state = state_of(p.live(part), lit, part, p.focus == part);
+        c.blit_over(at.x * s, at.y * s, &tile(hue, mark, state, ICON, s));
         let ink = if on { WHITE } else { greyed_label(&back, label.scaled(s)) };
         let label_text = if cues.keys && on {
             choice.label()
@@ -516,6 +505,10 @@ pub fn draw(
         text.draw_marked(c, label.scaled(s), &label_text, true, ink, Align::Center, px, s);
     }
 }
+
+#[cfg(test)]
+pub(super) const TILE_STATES: [State; 5] =
+    [State::Normal, State::Focused, State::Hot, State::Pressed, State::Disabled];
 
 #[cfg(test)]
 mod tests {
@@ -613,7 +606,7 @@ mod tests {
     #[test]
     fn every_mark_inks_white_inside_its_tile() {
         for (hue, mark) in MARKS {
-            let c = tile(hue, mark, TileState::Normal, ICON, 1);
+            let c = tile(hue, mark, State::Normal, ICON, 1);
             let white = c.pixels.iter().filter(|&&p| p == 0xFFFF_FFFF).count();
             assert!(white >= 12, "{mark:?} draws a white mark ({white} px)");
         }

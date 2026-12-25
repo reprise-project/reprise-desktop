@@ -6,7 +6,6 @@ use super::{
     MENU_W, POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, keyed_label, label,
     lit_cell, plain, power_button, ui_px, wordmark,
 };
-use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
 use crate::security::{Part, Security, SecurityLayout};
@@ -59,12 +58,7 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
 }
 
 fn face(m: &Security, part: Part) -> Face {
-    match m.lit {
-        Some((p, Interaction::Pressed)) if p == part => Face::Pressed,
-        Some((p, Interaction::Hot)) if p == part => Face::Hot,
-        _ if m.focus == part => Face::Focused,
-        _ => Face::Rest,
-    }
+    super::face_of(m.lit, part, m.focus)
 }
 
 pub fn in_contrast(theme: &Theme) -> bool {

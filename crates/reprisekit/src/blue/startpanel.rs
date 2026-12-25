@@ -1,6 +1,6 @@
 //! Reprise Blue's Start menu, painted over the rects of `crate::startpanel::bluelayout`.
 
-use crate::blue::powerpanel::{self, TileState};
+use crate::blue::powerpanel;
 use crate::blue::scheme::{Scheme, StartMenu};
 use crate::powerpanel::Choice;
 use crate::raster::{Canvas, Rect};
@@ -394,11 +394,6 @@ fn button_light(r: Rect, d: i32, state: State) -> Canvas {
 
 /// `size` is in design px.
 fn tile_image(choice: Choice, size: i32, d: i32, state: State) -> Canvas {
-    let state = match state {
-        State::Hot => TileState::Hot,
-        State::Pressed => TileState::Pressed,
-        _ => TileState::Normal,
-    };
     powerpanel::icon(choice, state, size, d)
 }
 

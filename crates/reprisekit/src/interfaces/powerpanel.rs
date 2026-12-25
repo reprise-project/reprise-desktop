@@ -144,11 +144,12 @@ mod tests {
         assert_eq!(ring_round(label, 90, 11, 1), Rect::new(10, 21, 60, 14));
     }
     use crate::blue::Variant;
-    use crate::blue::powerpanel::{TileState, icon};
+    use crate::blue::powerpanel::icon;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::pointer::Interaction;
     use crate::powerpanel::{Choice, First, ICON, Leave, layout};
+    use crate::style::State;
     use crate::theme::{TextUnits, Theme};
 
     use crate::pins::fnv;
@@ -462,7 +463,7 @@ mod tests {
         let lay = layout(&p, TextUnits::ONE);
         let c = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
         let (at, _) = lay.cell_parts(lay.cells[1]);
-        let focused = icon(Choice::TurnOff, TileState::Focus, ICON, 1);
+        let focused = icon(Choice::TurnOff, State::Focused, ICON, 1);
         assert_eq!(c.get(at.x + 16, at.y + 2), focused.get(16, 2), "Turn Off has the focus");
         let (dead, _) = lay.cell_parts(lay.cells[0]);
         let band = c.get(dead.x - 4, dead.y + 16);
