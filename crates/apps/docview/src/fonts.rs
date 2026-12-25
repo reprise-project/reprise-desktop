@@ -62,7 +62,7 @@ pub struct Face {
 pub fn system() -> &'static [Face] {
     static FACES: OnceLock<Vec<Face>> = OnceLock::new();
     FACES.get_or_init(|| {
-        let faces: Vec<Face> = (SLOTS.iter().enumerate())
+        (SLOTS.iter().enumerate())
             .filter_map(|(slot, s)| {
                 let q = reprisekit::text::FaceQuery {
                     family: s.family,
@@ -74,9 +74,7 @@ pub fn system() -> &'static [Face] {
                 let (path, index) = reprisekit::text::system_face(&q)?;
                 Some(Face { slot, index, path })
             })
-            .collect();
-        log::debug!("fallback faces: {faces:?}");
-        faces
+            .collect()
     })
 }
 

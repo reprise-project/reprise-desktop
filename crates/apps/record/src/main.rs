@@ -200,15 +200,8 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let ((device, order), refresh) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
     #[cfg(feature = "fallback-test")]
     let (order, forced) = forced::order(order);
-    let (first, modifiers) = first_encoder(&order, codec)?;
+    let (_, modifiers) = first_encoder(&order, codec)?;
     let making = making(&settings, refresh, sound);
-    log::info!(
-        "recording {}, {} first, {:?} at {} Hz",
-        args.output,
-        first.label(codec),
-        making.coding.rate,
-        making.coding.rate_hint
-    );
     let fd = cast.pipewire()?;
     let (stream, mut frames, _sizes) =
         stream::spawn(fd, screen.node, modifiers, making.stream_rate, APP, || {})?;
@@ -362,11 +355,6 @@ fn encoders(
     choice: EncoderChoice,
 ) -> (PathBuf, Vec<(Backend, Vec<u64>)>) {
     if !hardware_takes(area) {
-        log::info!(
-            "the area is under {} pixels a side, so {} codes it",
-            probe::TEST_SIDE,
-            Backend::Software.label(codec)
-        );
         let node = PathBuf::from(probe::RENDER_NODE);
         let modifiers = probe::cpu_modifiers(&node);
         return (node, vec![(Backend::Software, modifiers)]);

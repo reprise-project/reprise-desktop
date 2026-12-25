@@ -455,14 +455,6 @@ fn follow_config(
         while woken.recv().await.is_some() {
             let new = repriseconf::current().remote_desktop;
             let old = config.send_replace(new);
-            if (old.quality, old.frame_rate) != (new.quality, new.frame_rate) {
-                log::info!(
-                    "quality {:?} (QP {}), up to {} frames a second",
-                    new.quality,
-                    new.quality.qp(),
-                    new.frame_rate
-                );
-            }
             if old.encoder != new.encoder
                 && let Some(picture) = probed.borrow().clone()
             {
