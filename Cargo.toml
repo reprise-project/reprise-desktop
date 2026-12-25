@@ -174,7 +174,6 @@ smithay = { workspace = true, features = [
 smithay-drm-extras.workspace = true
 # Smithay's libinput, with libinput 1.26's pad dials.
 input = { version = "0.10", default-features = false, features = ["libinput_1_26"] }
-tracing = { version = "0.1", default-features = false, features = ["std"] }
 xcursor = "0.3"
 # gbm_bo_map with write-only transfer flags (`gbm` maps read-write).
 gbm-sys = "0.4"
@@ -228,6 +227,7 @@ wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 # reprisescene's tests turn renderer_test on in `cargo test --workspace`: `-p reprise` shares its units.
 smithay = { workspace = true, features = ["renderer_test"] }
 zbus = { workspace = true, features = ["p2p"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 wayland-client.workspace = true
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }

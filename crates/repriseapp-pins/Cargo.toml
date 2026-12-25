@@ -38,6 +38,7 @@ sha2 = { version = "0.11", features = ["oid", "zeroize"] }
 socket2 = { version = "0.6", features = ["all"] }
 toml_datetime = { version = "1", features = ["serde"] }
 toml_edit.workspace = true
+# `log`: the events of Smithay and zbus reach each program's logger.
 tracing = { version = "0.1", features = ["log"] }
 wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["client", "server"] }

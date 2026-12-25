@@ -91,7 +91,6 @@ mod keymonitor;
 mod launcherentry;
 mod livepreview;
 mod location;
-mod logbridge;
 mod loginlink;
 mod logonview;
 mod media;
@@ -357,11 +356,11 @@ fn main() {
     let locale = spawn::take_user_locale();
     reprisefs::malloc::pin_mmap_threshold();
     spawn::block_signals();
-    // zbus logs every served call at info and Smithay its GL devices; RUST_LOG
-    // turns them back on.
-    reprisebus::journal::builder("info,zbus=warn,smithay=warn", journal::init()).init();
+    // zbus logs every served call at info and Smithay its GL devices; both pass their spans to
+    // `log` under `tracing::span`. RUST_LOG turns them back on.
+    let filter = "info,zbus=warn,smithay=warn,tracing::span=warn";
+    reprisebus::journal::builder(filter, journal::init()).init();
     reprisebus::journal::log_panics();
-    logbridge::install();
     reprisekit::icontheme::set_svg_decoder(reprise_decode_protocol::svgclient::icon_decoder());
     if !locale.is_empty() {
         log::info!("locale from locale.conf: {locale:?}");
