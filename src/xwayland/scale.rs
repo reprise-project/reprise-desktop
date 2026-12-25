@@ -158,9 +158,7 @@ impl State {
                 // A layout pass before the program answers must not fit the window to it.
                 w.x11_kept = Some((rect.size.w, rect.size.h));
                 (w.x11_unkept).get_or_insert((w.unshaded_frame(), (w.client_w, w.client_h)));
-                if let Err(e) = x.configure(rect) {
-                    log::debug!("x11 configure at a new scale: {e}");
-                }
+                super::tell("configure at a new scale", x.configure(rect));
             }
             self.wait_for_kept();
             let menus: Vec<_> = (self.windows.iter_mut())
@@ -178,9 +176,7 @@ impl State {
         // GTK takes a size sent before the new XSETTINGS at its old scale, and one equal to its X
         // size as no change: the layout size goes out after them, as a change of X size.
         for (x, rect) in fitted {
-            if let Err(e) = x.configure(rect) {
-                log::debug!("x11 configure at a new scale: {e}");
-            }
+            super::tell("configure at a new scale", x.configure(rect));
         }
     }
 

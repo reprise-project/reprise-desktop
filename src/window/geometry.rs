@@ -100,10 +100,8 @@ impl State {
         };
         let (cx, cy) = win.client_origin();
         let rect = Rectangle::new((cx, cy).into(), (cw, ch).into());
-        if rect != x.last_configure()
-            && let Err(e) = x.configure(rect)
-        {
-            log::debug!("x11 configure: {e}");
+        if rect != x.last_configure() {
+            crate::xwayland::tell("configure", x.configure(rect));
         }
     }
 

@@ -206,11 +206,7 @@ impl State {
     pub fn ask_close(&mut self, w: WindowId, end_program: bool) {
         match self.win(w).map(|x| &x.kind) {
             Some(Kind::Xdg(t)) => t.send_close(),
-            Some(Kind::X11(x)) => {
-                if let Err(e) = x.close() {
-                    log::debug!("x11 close: {e}");
-                }
-            }
+            Some(Kind::X11(x)) => crate::xwayland::tell("close", x.close()),
             None => return,
         }
         self.ping_on_close(w, end_program);
