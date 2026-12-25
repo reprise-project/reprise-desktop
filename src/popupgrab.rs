@@ -425,6 +425,20 @@ mod tests {
     const KEY_A: u32 = 30;
 
     #[test]
+    fn a_window_a_program_switches_to_from_its_own_menu_gets_the_keyboard() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let other = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let menu = h.map_popup(&mut c, t, 100, 80);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
+        assert!(h.state.task_window(other.id.raw(), reprisebus::tray::WindowAct::Activate, None));
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&c.side.shells[other.shell].surface));
+    }
+
+    #[test]
     fn a_menu_its_client_hides_on_escape_gives_the_keyboard_back_to_its_window() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
