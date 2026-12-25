@@ -143,18 +143,6 @@ mod tests {
         p
     }
 
-    /// A folder whose files take `user.` attributes; None, said, where the temp folder's take none.
-    fn noting() -> Option<tempfile::TempDir> {
-        let t = tempfile::tempdir().unwrap();
-        match meta::set(t.path(), "user.reprise.test", Some("1")) {
-            Ok(()) => Some(t),
-            Err(e) => {
-                eprintln!("SKIPPED: {} takes no user xattrs ({e})", t.path().display());
-                None
-            }
-        }
-    }
-
     /// Gives `p` an ACL: the account 12345 `named`, the group r, everyone else r, and `mask`.
     fn set_acl(p: &Path, named: u8, mask: u8) -> io::Result<()> {
         let mut acl = 2u32.to_le_bytes().to_vec();
@@ -188,7 +176,7 @@ mod tests {
 
     #[test]
     fn clearing_gives_each_file_back_what_setting_took() {
-        let Some(t) = noting() else { return };
+        let t = tempfile::tempdir().unwrap();
         std::fs::create_dir(t.path().join("sub")).unwrap();
         let modes = [0o666, 0o664, 0o646, 0o644, 0o600, 0o777];
         let files: Vec<_> =
@@ -213,7 +201,7 @@ mod tests {
 
     #[test]
     fn the_people_of_an_acl_may_write_again() {
-        let Some(t) = noting() else { return };
+        let t = tempfile::tempdir().unwrap();
         let f = file(t.path(), "keys.txt", 0o644);
         if let Err(e) = set_acl(&f, 6, 6) {
             eprintln!("SKIPPED: no ACLs ({e})");
@@ -236,7 +224,7 @@ mod tests {
 
     #[test]
     fn the_owner_alone_writes_again_once_the_mode_is_another() {
-        let Some(t) = noting() else { return };
+        let t = tempfile::tempdir().unwrap();
         let all = |p: &Path| std::fs::metadata(p).unwrap().mode() & 0o7777;
         let shared = t.path().join("shared");
         std::fs::create_dir(&shared).unwrap();
@@ -260,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_note_of_another_file_an_older_one_or_one_made_by_hand_gives_nothing_back() {
-        let Some(t) = noting() else { return };
+        let t = tempfile::tempdir().unwrap();
         let shared = file(t.path(), "shared.txt", 0o666);
         set_read_only(&shared, true).unwrap();
         let note = meta::get(&shared, TAKEN).unwrap().expect("noted");

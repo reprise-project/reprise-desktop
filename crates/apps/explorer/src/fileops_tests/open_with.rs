@@ -354,10 +354,6 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
         ex.finish_puts(&mut ctx);
     }
     let shortcut = |name: &str| format!("Shortcut to {name}.desktop");
-    if reprisefs::apps::read_trusted(&real.join(shortcut("tool"))).is_none() {
-        eprintln!("SKIPPED: {} takes no user xattrs", real.display());
-        return;
-    }
     let runs = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(real.join("tool"), runs).expect("chmod");
 
@@ -391,10 +387,7 @@ fn a_shortcut_to_an_allowed_launcher_launches_it() {
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     let tool = real.join("Tool.desktop");
     let text = |exec: &str| format!("[Desktop Entry]\nType=Application\nName=T\nExec={exec}\n");
-    if reprisefs::apps::write_launcher(&tool, &text("/bin/sh --go")).is_err() {
-        eprintln!("SKIPPED: {} takes no user xattrs", real.display());
-        return;
-    }
+    reprisefs::apps::write_launcher(&tool, &text("/bin/sh --go")).unwrap();
     let exec = format!("xdg-open {}", tool.display());
     reprisefs::apps::write_launcher(&real.join("To.desktop"), &text(&exec)).expect("write");
     let mut ctx = test_ctx();
@@ -419,10 +412,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
         format!("[Desktop Entry]\nType=Application\nName=T\nPath={}\nExec={exec}\n", real.display())
     };
     let folder = text(&format!("xdg-open {}", real.join("x").display()));
-    if reprisefs::apps::write_launcher(&real.join("Folder.desktop"), &folder).is_err() {
-        eprintln!("SKIPPED: {} takes no user xattrs", real.display());
-        return;
-    }
+    reprisefs::apps::write_launcher(&real.join("Folder.desktop"), &folder).unwrap();
     let away = text("xdg-open file://x/usr");
     reprisefs::apps::write_launcher(&real.join("Away.desktop"), &away).expect("write");
     let mut ctx = test_ctx();

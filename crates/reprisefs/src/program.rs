@@ -1470,9 +1470,7 @@ mod tests {
         ] {
             let path = t.path().join(name);
             std::fs::write(&path, bytes).unwrap();
-            if crate::apps::set_trusted(&path).is_err() {
-                eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-            }
+            crate::apps::set_trusted(&path).unwrap();
             assert!(asks_first(&path, Confirm::Ask), "{name} asks");
             assert!(!asks_first(&path, Confirm::Skip), "{name} runs on Run");
             assert!(asks_first(&path, Confirm::Ask), "{name} asks again");

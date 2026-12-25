@@ -303,10 +303,6 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     open(&mut ex, &mut ctx);
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
     assert!(ex.dialog().is_none(), "Allow Launching closes the box");
-    if reprisefs::apps::read_trusted(&path).is_none() {
-        eprintln!("SKIPPED: {} takes no user xattrs", dir.path().display());
-        return;
-    }
     assert_eq!(reply.spawn.len(), 1, "Allow Launching launches it");
     let ran = std::path::Path::new(&reply.spawn[0][0]);
     assert!(
@@ -357,10 +353,6 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     ex.sv.selection.set_only(Some(launcher));
     ex.run(command, &mut ctx);
     ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
-    if reprisefs::apps::read_trusted(&path).is_none() {
-        eprintln!("SKIPPED: {} takes no user xattrs", dir.path().display());
-        return;
-    }
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(at(&ex));
     assert_eq!(row(&mut ex, &mut ctx), None, "an allowed launcher has no row");

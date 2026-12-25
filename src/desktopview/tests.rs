@@ -1843,11 +1843,6 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
     h.state.apply_dialog(allow);
     let left = h.state.dialogs.views.last().map(|v| v.dialog.text.clone());
-    if reprisefs::apps::read_trusted(&path).is_none() {
-        eprintln!("SKIPPED: {} takes no user xattrs: {left:?}", dir.display());
-        assert_eq!(mode(), 0o644, "no marker, no execute bit");
-        return;
-    }
     assert!(left.is_none(), "{left:?}");
     assert_eq!(mode(), 0o744, "the owner's execute bit");
     let recorded = crate::spawn::recorded();
@@ -4565,25 +4560,21 @@ fn a_rename_typed_across_an_extensions_flip_keeps_the_files_extension() {
 }
 
 /// The Quick Launch button of the trusted launcher `name.desktop` holding `exec` (and `more`
-/// keys), written into `quick` as a launcher copy is; None where `quick` takes no user xattrs.
+/// keys), written into `quick` as a launcher copy is.
 fn quick_launcher(
     quick: &Path,
     name: &str,
     exec: &str,
     more: &str,
-) -> Option<crate::config::QuickLaunchEntry> {
+) -> crate::config::QuickLaunchEntry {
     std::fs::create_dir_all(quick).unwrap();
     let path = quick.join(format!("{name}.desktop"));
     let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n{more}");
     std::fs::write(&path, text).unwrap();
     crate::harness::trust_launcher(&path);
-    if reprisefs::apps::read_trusted(&path).is_none() {
-        eprintln!("SKIPPED: {} takes no user xattrs", quick.display());
-        return None;
-    }
     let items = crate::quicklaunch::scan(quick, "foot").items;
     let file = format!("{name}.desktop");
-    Some(items.into_iter().find(|i| i.file == file).unwrap().entry)
+    items.into_iter().find(|i| i.file == file).unwrap().entry
 }
 
 fn last_box(h: &crate::harness::Harness) -> String {
@@ -4605,11 +4596,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     let notes = dir.join("Notes.desktop");
     std::fs::write(&notes, "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n").unwrap();
     let quick = dir.join("quick");
-    let Some(open_notes) =
-        quick_launcher(&quick, "Open", &format!("xdg-open {}", notes.display()), "")
-    else {
-        return;
-    };
+    let open_notes = quick_launcher(&quick, "Open", &format!("xdg-open {}", notes.display()), "");
     let crate::config::Action::LaunchFile(app) = &open_notes.action else {
         panic!("a launcher copy plans at each launch: {:?}", open_notes.action);
     };
@@ -4643,7 +4630,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     std::os::unix::fs::symlink(&tool, &link).unwrap();
     let mut open = |n: usize, target: &Path| {
         let exec = format!("xdg-open {}", target.display());
-        let shortcut = quick_launcher(&quick, &format!("Doc{n}"), &exec, "").unwrap();
+        let shortcut = quick_launcher(&quick, &format!("Doc{n}"), &exec, "");
         crate::spawn::record();
         h.state.run_action(&shortcut.action, 0);
         let boxes = h.state.dialogs.views.len();
@@ -4762,9 +4749,7 @@ fn a_trusted_launcher_breaking_a_rule_says_why_in_the_error_box() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let quick = crate::harness::scratch().join("rule-quick");
-    let Some(tool) = quick_launcher(&quick, "Tool", "./tool --go", "") else {
-        return;
-    };
+    let tool = quick_launcher(&quick, "Tool", "./tool --go", "");
     h.state.run_action(&tool.action, 0);
     let text = last_box(&h);
     assert!(
@@ -4783,9 +4768,7 @@ fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     h.output("TEST-1", 1024, 768);
     let quick = crate::harness::scratch().join("lost-quick");
     let more = "Actions=new;\n\n[Desktop Action new]\nName=New\nExec=true --new\n";
-    if quick_launcher(&quick, "Edited", "true", more).is_none() {
-        return;
-    }
+    quick_launcher(&quick, "Edited", "true", more);
     let edited = quick.join("Edited.desktop");
     let mut f = std::fs::OpenOptions::new().append(true).open(&edited).unwrap();
     f.write_all(b"# changed\n").unwrap();

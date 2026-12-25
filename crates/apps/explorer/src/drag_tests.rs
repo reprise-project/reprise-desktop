@@ -1059,10 +1059,6 @@ fn a_move_only_source_writes_no_link() {
 #[test]
 fn a_dropped_web_link_is_a_trusted_link() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    if let Err(e) = reprisefs::apps::write_launcher(&dir.path().join("probe"), "x") {
-        eprintln!("SKIPPED: {} takes no user xattrs ({e})", dir.path().display());
-        return;
-    }
     let links =
         [Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) }];
     let file = dir.path().join("Example Page.desktop");

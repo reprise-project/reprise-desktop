@@ -1500,10 +1500,7 @@ pub(crate) mod tests {
         let (dir, mut ex) = explorer(&mut ctx);
         let path = dir.path().join("a.png");
         let key = reprisefs::meta::TITLE;
-        if reprisefs::meta::set(&path, key, Some("Lake\nat dawn")).is_err() {
-            eprintln!("no user attributes on the temp dir: skipping");
-            return;
-        }
+        reprisefs::meta::set(&path, key, Some("Lake\nat dawn")).unwrap();
         let shown = |ex: &Explorer| {
             let it = &ex.items[index_of(ex, "a.png")];
             ex.shown_media(it).and_then(|m| m.title)

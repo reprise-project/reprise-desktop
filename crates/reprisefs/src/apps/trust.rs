@@ -393,13 +393,11 @@ fn set_marker(target: &std::fs::File, v: &[u8]) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn marked(dir: &Path) -> Option<PathBuf> {
+    fn marked(dir: &Path) -> PathBuf {
         let path = dir.join("app.desktop");
         std::fs::write(&path, "[Desktop Entry]\nExec=true\n").unwrap();
-        set_trusted(&path)
-            .inspect_err(|e| eprintln!("SKIPPED: {} takes no user xattrs ({e})", dir.display()))
-            .ok()?;
-        Some(path)
+        set_trusted(&path).unwrap();
+        path
     }
 
     fn raw(path: &Path) -> Vec<u8> {
@@ -424,7 +422,7 @@ mod tests {
     #[test]
     fn the_literal_true_marker_is_not_trusted() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         put_raw(&path, b"true");
         assert!(!is_trusted(&path));
     }
@@ -432,7 +430,7 @@ mod tests {
     #[test]
     fn a_marked_file_renamed_on_its_drive_stays_trusted() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         let moved = t.path().join("moved.desktop");
         std::fs::rename(&path, &moved).unwrap();
         assert!(is_trusted(&moved));
@@ -442,7 +440,7 @@ mod tests {
     fn editing_a_trusted_file_in_place_drops_its_trust() {
         use std::os::unix::fs::MetadataExt;
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         let ino = std::fs::metadata(&path).unwrap().ino();
         std::fs::write(&path, "[Desktop Entry]\nExec=false\n").unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino, "the same inode");
@@ -452,7 +450,7 @@ mod tests {
     #[test]
     fn a_marker_copied_raw_onto_another_file_is_not_trusted() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         let other = t.path().join("other.desktop");
         std::fs::write(&other, "x").unwrap();
         put_raw(&other, &raw(&path));
@@ -473,7 +471,7 @@ mod tests {
     #[test]
     fn a_marked_file_verifies_through_its_path_and_its_fd() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         let file = std::fs::File::open(&path).unwrap();
         let id = ident_fd(&open(&path).unwrap()).unwrap();
         assert_eq!(id, ident_fd(&file).unwrap());
@@ -483,7 +481,7 @@ mod tests {
     #[test]
     fn read_trusted_returns_the_marked_text_and_nothing_once_it_changes() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         assert_eq!(read_trusted(&path).as_deref(), Some("[Desktop Entry]\nExec=true\n"));
         assert_eq!(read_trusted_with(&[8; KEY_LEN], &path), None, "another key");
         std::fs::write(&path, "[Desktop Entry]\nExec=ruin\n").unwrap();
@@ -494,7 +492,7 @@ mod tests {
     fn a_marker_made_from_the_written_bytes_does_not_cover_a_write_in_between() {
         use std::os::unix::fs::FileExt;
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.write_all_at(b"[Desktop Entry]\nExec=ruin\n", 0).unwrap();
         mark_written(&file, b"[Desktop Entry]\nExec=true\n").unwrap();
@@ -506,7 +504,7 @@ mod tests {
     #[test]
     fn another_key_does_not_verify_the_marker() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         assert!(is_trusted_with(&key().unwrap(), &path));
         assert!(!is_trusted_with(&[8; KEY_LEN], &path));
     }
@@ -514,7 +512,7 @@ mod tests {
     #[test]
     fn a_file_past_the_hash_cap_is_never_trusted_even_with_a_right_marker() {
         let t = tempfile::tempdir().unwrap();
-        let Some(path) = marked(t.path()) else { return };
+        let path = marked(t.path());
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_len(TRUST_HASH_MAX + 1).unwrap();
         let mut hash = Sha256::new();

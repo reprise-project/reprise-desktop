@@ -555,11 +555,7 @@ mod tests {
         assert!(!ask().allows(), "and nothing to allow in a box after that");
         link("../drive_c", &c);
 
-        if let Err(e) = apps::allow_shown(&icon, &shown.digest) {
-            assert_eq!(e.raw_os_error(), Some(libc::EOPNOTSUPP));
-            eprintln!("SKIPPED: {} takes no user xattrs", home.display());
-            return;
-        }
+        apps::allow_shown(&icon, &shown.digest).unwrap();
         let launcher = || {
             let meta = std::fs::metadata(&icon).unwrap();
             apps::shortcut_at(&icon, &meta).expect("allowed")
