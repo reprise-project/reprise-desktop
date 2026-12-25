@@ -3,6 +3,7 @@
 
 use alacritty_terminal::term::TermMode;
 use repriseapp::KeyInput;
+use reprisekit::textedit::keysym::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
@@ -125,26 +126,9 @@ pub fn pasteable(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-const SPACE: u32 = 0x20;
 const COMMA: u32 = 0x2c;
 /// Shift+comma on a US layout.
 const LESS: u32 = 0x3c;
-const BACKSPACE: u32 = 0xff08;
-const TAB: u32 = 0xff09;
-const RETURN: u32 = 0xff0d;
-const ESCAPE: u32 = 0xff1b;
-const ISO_LEFT_TAB: u32 = 0xfe20;
-const INSERT: u32 = 0xff63;
-const KP_INSERT: u32 = 0xff9e;
-const PAGE_UP: u32 = 0xff55;
-const PAGE_DOWN: u32 = 0xff56;
-const KP_ADD: u32 = 0xffab;
-const KP_SUBTRACT: u32 = 0xffad;
-const KP_0: u32 = 0xffb0;
-const KP_ENTER: u32 = 0xff8d;
-const F1: u32 = 0xffbe;
-const F10: u32 = 0xffc7;
-const MENU: u32 = 0xff67;
 
 fn lower(sym: u32) -> u32 {
     if (0x41..=0x5a).contains(&sym) { sym + 0x20 } else { sym }
@@ -167,12 +151,12 @@ fn ctrl_byte(sym: u32) -> Option<u8> {
 /// `param` is xterm's modifier parameter, 1 for none.
 fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
     let cursor = match sym {
-        0xff51 | 0xff96 => Some(b'D'),
-        0xff52 | 0xff97 => Some(b'A'),
-        0xff53 | 0xff98 => Some(b'C'),
-        0xff54 | 0xff99 => Some(b'B'),
-        0xff50 | 0xff95 => Some(b'H'),
-        0xff57 | 0xff9c => Some(b'F'),
+        LEFT | KP_LEFT => Some(b'D'),
+        UP | KP_UP => Some(b'A'),
+        RIGHT | KP_RIGHT => Some(b'C'),
+        DOWN | KP_DOWN => Some(b'B'),
+        HOME | KP_HOME => Some(b'H'),
+        END | KP_END => Some(b'F'),
         0xff9d => Some(b'E'),
         _ => None,
     };
@@ -196,9 +180,9 @@ fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
     const TILDE_F: [u8; 16] = [15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34];
     let tilde = match sym {
         INSERT | KP_INSERT => Some(2),
-        0xffff | 0xff9f => Some(3),
-        0xff55 | 0xff9a => Some(5),
-        0xff56 | 0xff9b => Some(6),
+        DELETE | KP_DELETE => Some(3),
+        PAGE_UP | KP_PAGE_UP => Some(5),
+        PAGE_DOWN | KP_PAGE_DOWN => Some(6),
         s if (F1 + 4..F1 + 20).contains(&s) => Some(TILDE_F[(s - F1 - 4) as usize]),
         _ => None,
     };
@@ -215,9 +199,9 @@ fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
     let keypad = match sym {
         KP_ENTER => b'M',
         0xffaa => b'j',
-        0xffab => b'k',
+        KP_ADD => b'k',
         0xffac => b'l',
-        0xffad => b'm',
+        KP_SUBTRACT => b'm',
         0xffae => b'n',
         0xffaf => b'o',
         s @ 0xffb0..=0xffb9 => b'p' + (s - 0xffb0) as u8,
@@ -232,15 +216,7 @@ mod tests {
     use super::*;
     use repriseapp::Mods;
 
-    const UP: u32 = 0xff52;
-    const F1: u32 = 0xffbe;
-    const F5: u32 = 0xffc2;
     const KP_1: u32 = 0xffb1;
-    const KP_ENTER: u32 = 0xff8d;
-    const SPACE: u32 = 0x20;
-    const COMMA: u32 = 0x2c;
-    const LESS: u32 = 0x3c;
-    const BACKSPACE: u32 = 0xff08;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
         KeyInput { sym, utf8: utf8.map(str::to_owned), mods: Mods { ctrl, shift, alt }, edit: None }
