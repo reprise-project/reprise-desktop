@@ -2630,6 +2630,17 @@ fn pinned_folders_tile_after_the_built_in_places() {
     h.outcome(&mut dlg, E::PinEntry { name: "a.txt".into(), pin: true });
     written(&h);
     assert!(read().has(&t.join("a.txt")));
+
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    h.outcome(&mut dlg, E::PinEntry { name: "sub".into(), pin: true });
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    testbus::until("a box about the pin", || {
+        h.take_thumbs(&mut dlg, &mut icons);
+        h.asking().is_some()
+    });
+    let text = &h.asking().unwrap().fields.text;
+    assert!(text.starts_with("Cannot save the pinned folders: "), "{text}");
     let _ = std::fs::remove_dir_all(&t);
 }
 

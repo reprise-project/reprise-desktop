@@ -757,14 +757,13 @@ pub fn is_pinned(pins: &[Pin], dir: impl Into<Target>) -> bool {
     pins.iter().any(|p| p.target.leads_to(&target))
 }
 
-fn edit_logged(file: &Path, f: impl FnOnce(&mut Bookmarks) -> bool) {
-    if let Err(e) = edit_at(file, f) {
-        log::warn!("bookmarks: cannot write {}: {e}", file.display());
-    }
+pub fn set_pinned(file: &Path, dir: &Path, pin: bool) -> io::Result<()> {
+    edit_at(file, |b| if pin { b.pin(dir) } else { b.unpin(dir) }).map(drop)
 }
 
-pub fn set_pinned(file: &Path, dir: &Path, pin: bool) {
-    edit_logged(file, |b| if pin { b.pin(dir) } else { b.unpin(dir) });
+/// What the person whose edit failed with `e` is told.
+pub fn not_saved(e: &io::Error) -> String {
+    reprisekit::tr!("pins-not-saved", error = reprisekit::ioerr::why(e))
 }
 
 #[cfg(test)]

@@ -868,7 +868,7 @@ mod tests {
         }));
         let wait = std::time::Duration::from_secs(30);
         rx.recv_timeout(wait).expect("the first read");
-        reprisefs::pins::set_pinned(&file, dir.path(), true);
+        reprisefs::pins::set_pinned(&file, dir.path(), true).unwrap();
         while ex.pinned().is_empty() {
             rx.recv_timeout(wait).expect("the pin's read");
         }

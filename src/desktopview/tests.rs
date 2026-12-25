@@ -1586,6 +1586,12 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         assert_eq!(bookmarks(), "", "{dir} unpinned");
         wait_for(&mut h.state, i, "Pin to Places");
     }
+    std::fs::remove_file(&marks).unwrap();
+    std::fs::create_dir(&marks).unwrap();
+    let home = desktop::IconId::System(desktop::Kind::Place(desktop::Place::Home));
+    h.state.desktop_command(Pin(true), Some(home));
+    let text = h.state.dialogs.views.last().expect("a box").dialog.text.clone();
+    assert!(text.starts_with("Cannot save the pinned folders: "), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
