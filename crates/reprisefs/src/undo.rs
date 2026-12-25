@@ -16,7 +16,6 @@ use std::ops::Bound::{Included, Unbounded};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::ops::{on_a_line, unfit::renumbers};
 use crate::trash::{self, Trashed};
@@ -58,15 +57,9 @@ pub enum Undoable {
         old: Trashed,
         at: PathBuf,
     },
-    /// One entry `rel` under the folder a Restore merged `from` the bin into, the steps of one
-    /// merge sharing `from`. Undoing it moves the entry back into the bin folder, then the file it
-    /// replaced to its place, or nothing ([`trash::unmerge`]); what stays is named
-    /// ([`Reversed::kept`]) and the next step still runs.
-    Merged {
-        from: Arc<MergedFrom>,
-        rel: PathBuf,
-        step: MergeStep,
-    },
+    /// The bin folder a Restore merged, with its mode. The whole Undo waits while another item has
+    /// its name there, so that nothing goes into that one.
+    FromBin(Trashed, u32),
     /// A copy or a shortcut that landed at the path, as it landed ([`landed`]). Undoing it trashes
     /// it, a copied folder with everything in it, and refuses one changed since or one whose
     /// landing could not be read (`None`).
@@ -116,49 +109,6 @@ pub enum Undoable {
     Named(Label, Vec<Undoable>),
 }
 
-/// The bin folder a Restore merged into the folder holding its name, as the bin listed it (its
-/// deletion date the Restore's time when the record had none, then `undated`), with its mode and
-/// the mode of each folder in it the merge went into, by path under it: a folder made again takes
-/// these.
-#[derive(Debug, PartialEq, Eq)]
-pub struct MergedFrom {
-    pub bin: Trashed,
-    pub undated: bool,
-    pub mode: u32,
-    pub modes: Vec<(PathBuf, u32)>,
-}
-
-impl MergedFrom {
-    /// The mode of the folder `rel` under the bin folder ("" the folder itself), 0700 when the
-    /// merge did not record it.
-    pub(crate) fn mode_of(&self, rel: &Path) -> u32 {
-        if rel.as_os_str().is_empty() {
-            return self.mode;
-        }
-        (self.modes.iter().find(|(p, _)| p == rel)).map_or(0o700, |&(_, m)| m)
-    }
-}
-
-/// What a Restore's merge did at one path ([`Undoable::Merged`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MergeStep {
-    /// An entry it moved in, as it landed (`None` when it could not be read), with the file it
-    /// went over, now in the bin.
-    Came { landed: Option<Landed>, replaced: Option<Trashed> },
-    /// A file it sent to the bin that nothing took the place of.
-    Binned(Trashed),
-}
-
-impl MergeStep {
-    /// The file the step sent to the bin.
-    pub fn held(&self) -> Option<&Trashed> {
-        match self {
-            MergeStep::Came { replaced, .. } => replaced.as_ref(),
-            MergeStep::Binned(t) => Some(t),
-        }
-    }
-}
-
 reprisexdg::names! {
     /// What an entry reverses, which its Undo and Redo rows name: hosts word each with a message of
     /// their own, picked by [`Label::name`].
@@ -181,7 +131,7 @@ reprisexdg::names! {
 impl Label {
     /// Whether an entry carries it, as its steps do not tell it ([`Undoable::Named`]).
     fn is_named(self) -> bool {
-        matches!(self, Label::Shortcut | Label::Sort)
+        matches!(self, Label::Shortcut | Label::Sort | Label::Restore)
     }
 }
 
@@ -229,13 +179,9 @@ impl Undoable {
                 ZipUndo::Renamed { .. } => Label::Rename,
             },
             Undoable::New(..) => Label::New,
-            Undoable::Merged { .. } => Label::Restore,
+            Undoable::FromBin(..) => Label::Restore,
             Undoable::Turned { .. } => Label::Rotate,
             Undoable::Allowed { .. } => Label::Rights,
-            // Restores, with any file they sent to the bin ([`crate::removal`]).
-            Undoable::Batch(items) if items.iter().any(|i| matches!(i, Undoable::Restored(..))) => {
-                Label::Restore
-            }
             Undoable::Batch(items) => return items.last()?.label(),
         })
     }
@@ -246,15 +192,13 @@ impl Undoable {
         match self {
             Undoable::Move { from, .. } | Undoable::Rename { from, .. } => vec![from],
             Undoable::Trash(t) | Undoable::Binned { old: t, .. } => vec![&t.original],
-            Undoable::Merged { step, .. } => {
-                (step.held().iter()).map(|t| t.original.as_path()).collect()
-            }
             Undoable::Copied(..)
             | Undoable::Extracted(..)
             | Undoable::Restored(..)
             | Undoable::New(..)
             | Undoable::Folder(..)
             | Undoable::Emptied(..)
+            | Undoable::FromBin(..)
             | Undoable::Turned { .. }
             | Undoable::Allowed { .. }
             | Undoable::InZip { .. } => Vec::new(),
@@ -279,8 +223,8 @@ impl Undoable {
                 zip, wrote: crate::zipwrite::ZipUndo::Added { added, .. }, ..
             } => added.roots.iter().map(|root| zip.join(root)).collect(),
             Undoable::Rename { .. }
-            | Undoable::Merged { .. }
             | Undoable::Emptied(..)
+            | Undoable::FromBin(..)
             | Undoable::Turned { .. }
             | Undoable::Allowed { .. }
             | Undoable::InZip { .. } => Vec::new(),
@@ -317,10 +261,11 @@ impl Undoable {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
                 near(from) || erased.holds(to)
             }
-            Undoable::Folder(p, _) | Undoable::Emptied(p, _) => erased.holds(p),
+            Undoable::Folder(p, _)
+            | Undoable::Emptied(p, _)
+            | Undoable::FromBin(Trashed { files: p, .. }, _) => erased.holds(p),
             Undoable::Trash(t) => near(&t.original),
             Undoable::Binned { old, at } => near(&old.original) || near(at),
-            Undoable::Merged { from, rel, .. } => near(&from.bin.original.join(rel)),
             Undoable::Copied(p, _)
             | Undoable::Extracted(p, _)
             | Undoable::Restored(p, _)
@@ -362,19 +307,11 @@ impl Undoable {
             | Undoable::Restored(p, _)
             | Undoable::Folder(p, _)
             | Undoable::Emptied(p, _)
+            | Undoable::FromBin(Trashed { files: p, .. }, _)
             | Undoable::New(p, _) => vec![p],
             Undoable::InZip { zip: p, .. }
             | Undoable::Turned { path: p, .. }
             | Undoable::Allowed { path: p, .. } => vec![p],
-            Undoable::Merged { from, rel, .. } => {
-                let at = from.bin.original.join(rel);
-                if let Some(dir) = at.parent()
-                    && !out.iter().any(|d| d == dir)
-                {
-                    out.push(dir.to_path_buf());
-                }
-                return;
-            }
             Undoable::Batch(items) | Undoable::Named(_, items) => {
                 items.iter().for_each(|i| i.dirs(out));
                 return;
@@ -441,7 +378,7 @@ impl Undoable {
         match self {
             Undoable::Binned { old, .. } => match still_binned(old) {
                 Err(e) if settled(&e) && e.kind() == io::ErrorKind::NotFound => {
-                    let gone = io::Error::new(e.kind(), tr!("undo-restore-why-held-gone"));
+                    let gone = io::Error::new(e.kind(), tr!("undo-restore-held-gone"));
                     Err(lost_if(gone, true))
                 }
                 there => there.map(drop),
@@ -454,12 +391,8 @@ impl Undoable {
     /// The bin items reversing it puts back.
     fn binned<'a>(&'a self, out: &mut HashSet<&'a Path>) {
         match self {
-            Undoable::Trash(t) | Undoable::Binned { old: t, .. } => {
+            Undoable::Trash(t) | Undoable::Binned { old: t, .. } | Undoable::FromBin(t, _) => {
                 out.insert(&t.files);
-            }
-            Undoable::Merged { from, step, .. } => {
-                out.insert(&from.bin.files);
-                out.extend(step.held().map(|t| t.files.as_path()));
             }
             Undoable::Batch(items) | Undoable::Named(_, items) => {
                 items.iter().for_each(|i| i.binned(out))
@@ -503,7 +436,7 @@ impl Undoable {
         };
         match self {
             Undoable::Move { from, to, listed, id, left, link } => {
-                same_item(to, *id)?;
+                let meta = same_item(to, *id)?;
                 let never = std::sync::atomic::AtomicBool::new(false);
                 let meter = crate::progress::current();
                 let stop = meter.as_deref().map_or(&never, |m| &m.cancel);
@@ -524,9 +457,14 @@ impl Undoable {
                 }
                 let unlisted = crate::hidden::is_listed(to) && to.parent() != from.parent();
                 let said = (link.is_some()).then(|| std::fs::read_link(to)).transpose()?;
-                let stayed = match link {
-                    Some(says) => crate::trash::move_link_until(to, from, says, stop),
-                    None => crate::trash::move_whole_until(to, from, stop),
+                let entry = bins.and_then(|b| b.entry_above(from).or(b.entry_above(to)));
+                let stayed = match (link, entry) {
+                    (Some(says), _) => crate::trash::move_link_until(to, from, says, stop),
+                    (None, Some(files)) => {
+                        let at = (to.as_path(), (meta.dev(), meta.ino()));
+                        trash::move_by_entry(at, (from, files), stop)
+                    }
+                    (None, None) => crate::trash::move_whole_until(to, from, stop),
                 }
                 .map_err(named)?;
                 if !stayed.is_empty() {
@@ -535,7 +473,10 @@ impl Undoable {
                     out.unmerged.push(stayed.text(&name.to_string_lossy(), true));
                     return Ok(());
                 }
-                if let Err(e) = crate::hidden::carry(to, from) {
+                // A Restore changed no list, and one that it merged goes back whole.
+                if entry.is_none()
+                    && let Err(e) = crate::hidden::carry(to, from)
+                {
                     log::warn!(
                         "reprisefs: moved {} back, but not its .hidden line: {e}",
                         to.display()
@@ -602,40 +543,7 @@ impl Undoable {
                 (out.inverses).push(Undoable::Copied(at.clone(), landed(at)));
                 Ok(())
             }
-            Undoable::Merged { from, rel, step } => {
-                let shown = Path::new(from.bin.original.file_name().unwrap_or_default()).join(rel);
-                let shown = shown.to_string_lossy();
-                let path = shown.as_ref();
-                match trash::unmerge(from, rel, step, since)? {
-                    // Nothing goes back to redo: the Restore asked about each file.
-                    trash::Unmerged::Back => out.lost = true,
-                    trash::Unmerged::Stays { why: trash::Stays::HeldGone, .. }
-                        if matches!(step, MergeStep::Binned(_)) =>
-                    {
-                        out.kept.push(tr!("undo-restore-binned-gone", path = path));
-                    }
-                    trash::Unmerged::Stays { why, held } => {
-                        let why = why.to_string();
-                        let why = why.as_str();
-                        out.kept.push(match step {
-                            MergeStep::Binned(_) => {
-                                tr!("undo-restore-binned-stays", path = path, why = why)
-                            }
-                            MergeStep::Came { .. } => {
-                                let held = if held { "yes" } else { "no" };
-                                tr!("undo-restore-stays", path = path, held = held, why = why)
-                            }
-                        });
-                    }
-                    trash::Unmerged::HeldStays(why) => {
-                        out.lost = true;
-                        let why = why.to_string();
-                        let why = why.as_str();
-                        out.kept.push(tr!("undo-restore-held-kept", path = path, why = why));
-                    }
-                }
-                Ok(())
-            }
+            Undoable::FromBin(t, mode) => trash::list_again(t, *mode),
             Undoable::Copied(path, landed) | Undoable::Restored(path, landed) => {
                 let Some(l) = landed else {
                     return Err(Changed::error(path, since, true));
@@ -677,6 +585,9 @@ impl Undoable {
             }
             Undoable::Emptied(path, mode) => {
                 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+                if let Some(files) = bins.and_then(|bins| bins.entry_above(path)) {
+                    return trash::folder_again(path, files, mode & 0o7777);
+                }
                 match std::fs::DirBuilder::new().mode(0o700).create(path) {
                     Ok(()) => {
                         let mode = std::fs::Permissions::from_mode(mode & 0o7777);
@@ -718,7 +629,7 @@ impl Undoable {
     pub fn path(&self) -> &Path {
         match self {
             Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
-            Undoable::Trash(t) => &t.original,
+            Undoable::Trash(t) | Undoable::FromBin(t, _) => &t.original,
             Undoable::Binned { at, .. } => at,
             Undoable::Copied(p, _)
             | Undoable::Extracted(p, _)
@@ -729,7 +640,6 @@ impl Undoable {
             | Undoable::InZip { zip: p, .. }
             | Undoable::Turned { path: p, .. }
             | Undoable::Allowed { path: p, .. } => p,
-            Undoable::Merged { rel, .. } => rel,
             Undoable::Batch(_) | Undoable::Named(..) => Path::new(""),
         }
     }
@@ -761,7 +671,7 @@ impl Undoable {
                     tr!("left-out-failed", path = shown.as_ref(), why = why.trim_end_matches('.'))
                 }
             },
-            again: (!binned && !settled(&e)).then(|| self.clone()),
+            again: (!binned && !settled(&e)).then(|| self.clone()).into_iter().collect(),
         });
         out.redoing = since == Since::Restored;
         Ok(())
@@ -776,9 +686,8 @@ impl Undoable {
         ) || NoBin::of(e).is_some()
             || CopyKept::of(e).is_some()
             || self.holds_copy()
-            // The steps of a Restore's merge go on by themselves ([`Reversed::kept`]): what fails
-            // one fails all.
-            || matches!(self, Undoable::Merged { .. })
+            // Without it the steps after it could go into another item's folder.
+            || matches!(self, Undoable::FromBin(..))
     }
 
     /// Add to `out` the copies its Deletes in zips keep ([`crate::zipwrite::Kept`]).
@@ -868,9 +777,6 @@ impl Undoable {
             }
             Undoable::Copied(p, l) | Undoable::Restored(p, l) => t.landed_in(p, l.as_mut(), r),
             Undoable::Extracted(p, l) => t.landed_in(p, Some(l), r),
-            Undoable::Merged { from, rel, step: MergeStep::Came { landed, .. } } => {
-                t.landed_in(&from.bin.original.join(rel), landed.as_mut(), r)
-            }
             _ => {}
         }
         if let Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } = self
@@ -918,6 +824,9 @@ pub struct Undo {
     below: Vec<EntryId>,
 }
 
+/// What takes back the step before, whose name the next is to fill; None when that was passed over.
+type Before = std::sync::OnceLock<Option<Undoable>>;
+
 /// One step of an [`Undo`], to reverse after those before it.
 #[derive(Clone, Debug)]
 pub struct Step {
@@ -925,10 +834,9 @@ pub struct Step {
     several: bool,
     erase: bool,
     since: Since,
-    /// The later step that puts a file at the name this one takes one from, with its `kept_out`.
-    next: Option<(Undoable, Arc<AtomicBool>)>,
-    /// The step that has it as `next` was passed over, and its file still has the name.
-    kept_out: Arc<AtomicBool>,
+    /// The later step that puts a file at the name this one takes one from, with its `before`.
+    next: Option<(Undoable, Arc<Before>)>,
+    before: Arc<Before>,
     /// It renames a file on from the hidden name an earlier step gives it, as names that swap go
     /// through one ([`crate::batchrename::steps`]).
     carried: bool,
@@ -946,7 +854,7 @@ impl Step {
             erase: false,
             since: Since::Copied,
             next: None,
-            kept_out: Arc::default(),
+            before: Arc::default(),
             carried: false,
             amid: false,
         }
@@ -962,7 +870,7 @@ impl Step {
             Undoable::Rename { to, .. } if self.carried => {
                 std::fs::symlink_metadata(to).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
             }
-            _ => self.kept_out.load(Ordering::Relaxed),
+            _ => matches!(self.before.get(), Some(None)),
         };
         let from = out.inverses.len();
         let done = match given_up {
@@ -983,9 +891,13 @@ impl Step {
                         let own = self.several && !self.step.stops(&e);
                         let shown = own.then(|| self.shown_again(out)).flatten();
                         let step = shown.as_ref().unwrap_or(&self.step);
+                        let taken = e.kind() == io::ErrorKind::AlreadyExists;
                         step.pass_over(e, self.several, self.since, out)?;
-                        if let Some((_, kept_out)) = &self.next {
-                            kept_out.store(true, Ordering::Relaxed);
+                        if let Some((_, before)) = &self.next {
+                            let _ = before.set(None);
+                        }
+                        if !taken {
+                            self.name_again(bins, out);
                         }
                         Ok(())
                     }
@@ -993,15 +905,37 @@ impl Step {
                 }
             }
         };
-        if let Some(at) = self.next.as_ref().and_then(|(next, _)| next.fills()) {
+        if let Some((next, before)) = &self.next
+            && let Some(at) = next.fills()
+        {
             for u in &mut out.inverses[from..] {
                 if let Undoable::Trash(t) = u {
                     let (old, at) = (t.clone(), at.clone());
                     *u = Undoable::Binned { old, at };
                 }
             }
+            if let Some(u) = out.inverses.get(from) {
+                let _ = before.set(Some(u.clone()));
+            }
         }
         done
+    }
+
+    /// Gives the name of a replaced file that cannot go back to the one that had replaced it again.
+    fn name_again(&self, bins: Option<&trash::Bins>, out: &mut Reversed) {
+        let mut back = Reversed::default();
+        if matches!(self.step, Undoable::Binned { .. })
+            && let Some(Some(taken)) = self.before.get()
+            && taken.reverse(bins, false, self.since, &mut back).is_ok()
+        {
+            // The earlier step's own Redo is no longer true.
+            out.lost = true;
+            if let Some(again) = out.passed.last_mut().map(|p| &mut p.again)
+                && !again.is_empty()
+            {
+                again.splice(0..0, back.inverses);
+            }
+        }
     }
 }
 
@@ -1057,7 +991,8 @@ impl Undo {
             inverses: reversed.inverses,
             // A folder made again brings nothing back by itself ([`Undo::failed`]).
             lost: reversed.lost
-                || self.steps.iter().take(done).any(|s| matches!(s, Undoable::Emptied(..))),
+                || (self.steps.iter().take(done))
+                    .any(|s| matches!(s, Undoable::Emptied(..) | Undoable::FromBin(..))),
         }
     }
 
@@ -1125,7 +1060,11 @@ impl Undo {
         let mut seen = HashSet::new();
         (self.steps.iter().zip(self.carried()).take(done))
             .filter(|(step, carried)| {
-                carried.is_none() && !matches!(step, Undoable::Folder(..) | Undoable::Emptied(..))
+                carried.is_none()
+                    && !matches!(
+                        step,
+                        Undoable::Folder(..) | Undoable::Emptied(..) | Undoable::FromBin(..)
+                    )
             })
             .map(|(step, _)| step.path())
             .filter(|path| !stay.contains(path) && seen.insert(*path))
@@ -1136,11 +1075,11 @@ impl Undo {
     pub fn run(&self, erase: bool) -> Vec<Step> {
         let amid = self.amid();
         let carried = self.carried();
-        let mut fills: HashMap<&PathBuf, (Undoable, Arc<AtomicBool>)> = HashMap::new();
+        let mut fills: HashMap<&PathBuf, (Undoable, Arc<Before>)> = HashMap::new();
         let mut run: Vec<Step> = Vec::new();
         // From the last on, so that `fills` holds the later steps only.
         for (i, step) in self.steps.iter().enumerate().rev() {
-            let kept_out = Arc::default();
+            let before = Arc::default();
             run.push(Step {
                 step: step.clone(),
                 several: self.several(),
@@ -1149,9 +1088,9 @@ impl Undo {
                 next: step.takes().and_then(|p| fills.get(p)).cloned(),
                 carried: carried[i].is_some(),
                 amid: amid[i],
-                kept_out: Arc::clone(&kept_out),
+                before: Arc::clone(&before),
             });
-            fills.extend(step.fills().map(|p| (p, (step.clone(), kept_out))));
+            fills.extend(step.fills().map(|p| (p, (step.clone(), before))));
         }
         run.reverse();
         run
@@ -1234,6 +1173,7 @@ impl Undo {
     ) -> Option<Undoable> {
         let dropped = error.is_some_and(settled) && !self.waits(done, error);
         let carried = self.carried();
+        let more = !passed.is_empty() || done + usize::from(dropped) < self.steps.len();
         let mut steps = self.steps.into_iter();
         // What may still go back has its folders wait with it, and the file whose name it holds.
         let (mut made, mut rest) = (Vec::new(), Vec::new());
@@ -1261,6 +1201,11 @@ impl Undo {
                 Undoable::Rename { to, .. } if carried.is_some() && renames(to) => made.push(step),
                 Undoable::Folder(p, _) if holds(p) => made.push(step),
                 Undoable::Emptied(p, _) if holds(p) => rest.push(step),
+                // Its record has the date that this try gave it.
+                Undoable::FromBin(t, mode) if more => {
+                    let now = trash::trashed(&t.files).unwrap_or_else(|_| t.clone());
+                    rest.push(Undoable::FromBin(now, *mode));
+                }
                 _ => {}
             }
         }
@@ -1494,8 +1439,6 @@ pub struct Reversed {
     pub inverses: Vec<Undoable>,
     pub lost: bool,
     pub unmerged: Vec<Message>,
-    /// A line per entry an Undo of a Restore's merge left where it found it.
-    pub kept: Vec<String>,
     /// The steps that could not go back, passed over for the others.
     pub passed: Vec<Passed>,
     /// They were a Redo's.
@@ -1507,8 +1450,8 @@ pub struct Reversed {
 pub struct Passed {
     /// What stays where, and why.
     line: String,
-    /// The step, when another try may still take it back.
-    again: Option<Undoable>,
+    /// The step when another try may still take it back, after the one that frees its name.
+    again: Vec<Undoable>,
 }
 
 impl Reversed {
@@ -1519,7 +1462,6 @@ impl Reversed {
         self.inverses.extend(later.inverses);
         self.lost |= later.lost;
         self.unmerged.extend(later.unmerged);
-        self.kept.extend(later.kept);
         self.passed.extend(later.passed);
         self.redoing |= later.redoing;
     }
@@ -1535,8 +1477,7 @@ impl Reversed {
 
     /// The steps passed over that another try may still take back.
     fn again(&mut self) -> Vec<Undoable> {
-        let passed = self.passed.iter_mut();
-        passed.filter_map(|p| p.again.take()).collect()
+        self.passed.iter_mut().flat_map(|p| std::mem::take(&mut p.again)).collect()
     }
 
     /// The warning box, title and text, naming what the steps left where they found it, if any.
@@ -1546,13 +1487,10 @@ impl Reversed {
             let shown: Vec<_> = shown.iter().map(|line| on_a_line(line)).collect();
             (!lines.is_empty()).then(|| Message::list(&shown, rest.len()).within(within))
         };
-        let kept: Vec<&str> = self.kept.iter().map(String::as_str).collect();
-        let kept = list(&kept, &|items| tr!("undo-restore-part", items = items));
         let passed: Vec<&str> = self.passed.iter().map(|p| p.line.as_str()).collect();
         let what = if self.redoing { "redo" } else { "undo" };
         let passed = list(&passed, &|items| tr!("undo-part", what = what, items = items));
-        let text =
-            (self.unmerged.iter().cloned().chain(kept).chain(passed)).reduce(Message::then)?;
+        let text = (self.unmerged.iter().cloned().chain(passed)).reduce(Message::then)?;
         Some((tr!("undo-move-part-title"), text))
     }
 }
@@ -2466,27 +2404,30 @@ mod tests {
 
     #[test]
     fn an_undo_makes_room_in_the_bin_but_spares_what_the_history_needs() {
-        let t = tempfile::tempdir().unwrap();
-        let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
-        bins.policy.global.max_percent = 1;
-        let cap = bins.policy.global.cap(crate::bincap::drive_size(&bins.home));
-        let item = |n: &str| {
-            let p = t.path().join(n);
-            fs::File::create(&p).unwrap().set_len(cap * 2 / 5).unwrap();
-            p
-        };
-        let u = SharedUndo::at(t.path().join("history"));
-        let there = |n: &str| t.path().join("Trash/files").join(n).exists();
-        bins.trash(&item("a")).unwrap();
-        let (b, _) = bins.trash(&item("b")).unwrap();
-        u.push(Undoable::Trash(b.clone()));
-        for (n, why) in [("c", "a made room"), ("d", "Undo still needs b")] {
-            let copy = item(n);
-            u.push(Undoable::Copied(copy.clone(), landed(&copy)));
-            reverse_shared(&u, false, &bins);
-            assert!(!there("a") && there("b") && there(n), "{why}");
+        for entry in [Undoable::Trash, |b| Undoable::FromBin(b, 0o700)] {
+            let t = tempfile::tempdir().unwrap();
+            let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+            bins.policy.global.max_percent = 1;
+            let cap = bins.policy.global.cap(crate::bincap::drive_size(&bins.home));
+            let item = |n: &str| {
+                let p = t.path().join(n);
+                fs::File::create(&p).unwrap().set_len(cap * 2 / 5).unwrap();
+                p
+            };
+            let u = SharedUndo::at(t.path().join("history"));
+            let there = |n: &str| t.path().join("Trash/files").join(n).exists();
+            bins.trash(&item("a")).unwrap();
+            let (b, _) = bins.trash(&item("b")).unwrap();
+            u.push(entry(b.clone()));
+            for (n, why) in [("c", "a made room"), ("d", "Undo still needs b")] {
+                let copy = item(n);
+                u.push(Undoable::Copied(copy.clone(), landed(&copy)));
+                reverse_shared(&u, false, &bins);
+                assert!(!there("a") && there("b") && there(n), "{why}");
+            }
+            let left = u.top(|_, e| format!("{e:?}"));
+            assert_eq!(left, Some(format!("{:?}", entry(b))));
         }
-        assert!(u.top(|_, e| matches!(e, Undoable::Trash(t) if *t == b)) == Some(true));
     }
 
     /// Four files that fill the bin's limit, replaced by copies that pass it.

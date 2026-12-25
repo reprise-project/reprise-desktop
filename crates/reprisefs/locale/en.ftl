@@ -318,34 +318,11 @@ undo-rights-part =
 undo-rights-changed = It has changed since
 # In the place of undo-rights-changed, for an item moved, renamed or deleted since.
 undo-rights-gone = It is no longer there
-# An Undo of a Restore that merged a folder into the folder holding its name. $items is one line
-# per item, from undo-restore-stays, undo-restore-binned-stays, undo-restore-binned-gone or
-# undo-restore-held-kept.
-undo-restore-part =
-    Undo put the restored items back in the Recycle Bin, except these:
-
-    { $items }
-# $path is the item's path from the folder's name down; $why says what kept it (an
-# undo-restore-why-* message), and $held is yes when it went over a file, which then stays in the
-# Recycle Bin too.
-undo-restore-stays = { $held ->
-    [yes] { $path } stays where it is, so the file it replaced stays in the Recycle Bin: { $why }
-   *[no] { $path } stays where it is: { $why }
-}
-# A file the Restore sent to the Recycle Bin that nothing took the place of.
-undo-restore-binned-stays = The file the Restore replaced at { $path } stays in the Recycle Bin: { $why }
-undo-restore-binned-gone = The file the Restore replaced at { $path } is no longer in the Recycle Bin
-undo-restore-held-kept = { $path } went back to the Recycle Bin, and the file it replaced stays there too: { $why }
-undo-restore-why-gone = it was moved or deleted since
-undo-restore-why-folder-gone = its folder was moved or deleted since
-undo-restore-why-held-gone = the file it replaced is no longer in the Recycle Bin
-undo-restore-why-taken = an item of that name is there now
-undo-restore-why-bin-taken = an item of that name is in its folder in the Recycle Bin
-undo-restore-why-other-drive = the Recycle Bin is on another drive
-undo-restore-why-bin-gone = the Recycle Bin is gone or no longer yours
-undo-restore-why-failed = it could not be moved
+# Why an Undo leaves a file that replaced another where it is.
+undo-restore-held-gone = the file it replaced is no longer in the Recycle Bin
 # Why an Undo of a Restore's merge waits, after "Cannot undo: "; it can be tried again.
 undo-restore-drive-away = the drive the restored folder is on is not connected
+undo-restore-bin-taken = another item has the restored folder's name in the Recycle Bin now
 # An Undo, or a Redo when $what is redo, that could not take back everything. $items is one line per
 # item, from left-out-failed or undo-binned-stays.
 undo-part = { $what ->
@@ -361,7 +338,6 @@ undo-gives-up = { $what ->
 }
 # A deleted or replaced file whose name another one holds.
 undo-binned-stays = { $path } stays in the Recycle Bin: an item of that name is there now
-undo-not-a-folder = '{ $name }' is no longer a folder
 # Why an Undo failed, each ending a sentence after "Cannot undo: ".
 undo-folder-not-empty = the folder is not empty
 undo-item-gone = '{ $name }' was moved or deleted since
