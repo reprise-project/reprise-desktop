@@ -1,4 +1,4 @@
-use super::item::{Pixmaps, ToolTip, decode_names, icon_ref, item_key, item_texts};
+use super::item::{DECODE_LIMITS, Pixmaps, ToolTip, decode_names, icon_ref, item_key, item_texts};
 use super::menu::{LABEL_CHARS, MENU_ROWS, parse_layout};
 use super::notifications::{
     CAPABILITIES, action_icons, app_id_with, as_sent_by, desktop_entry, notification_icons,
@@ -230,7 +230,7 @@ fn a_picture_does_not_replace_the_app_icon() {
     };
     let (app, image) = zbus::block_on(notification_icons(
         &hicolor(),
-        &decoders(2, 8, 4, CEILING),
+        &decoders(2, 4, CEILING),
         "",
         &hints,
         blue_svg("both"),
@@ -249,7 +249,7 @@ fn an_image_path_naming_a_theme_icon_is_the_app_icon_when_there_is_none() {
     let shown = |app_icon: String| {
         zbus::block_on(notification_icons(
             &icons,
-            &decoders(2, 8, 4, CEILING),
+            &decoders(2, 4, CEILING),
             "",
             &hints,
             app_icon,
@@ -274,7 +274,7 @@ fn image_path_is_the_picture_and_an_unresolved_app_icon_stays_empty() {
     };
     let (app, image) = zbus::block_on(notification_icons(
         &hicolor(),
-        &decoders(2, 8, 4, CEILING),
+        &decoders(2, 4, CEILING),
         "",
         &hints,
         String::new(),
@@ -299,7 +299,7 @@ fn a_jpeg_image_path_is_the_picture() {
     };
     let (_, image) = zbus::block_on(notification_icons(
         &hicolor(),
-        &decoders(2, 8, 4, CEILING),
+        &decoders(2, 4, CEILING),
         "",
         &hints,
         String::new(),
@@ -330,7 +330,7 @@ fn a_small_png_image_path_stays_an_icon() {
         notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
     let (_, image) = zbus::block_on(notification_icons(
         &hicolor(),
-        &decoders(2, 8, 4, CEILING),
+        &decoders(2, 4, CEILING),
         "",
         &hints,
         String::new(),
@@ -423,7 +423,7 @@ fn the_desktop_entry_icon_stands_in_for_a_missing_app_icon() {
     let hints = notify::Hints::default();
     let (app, image) = zbus::block_on(notification_icons(
         &hicolor(),
-        &decoders(2, 8, 4, CEILING),
+        &decoders(2, 4, CEILING),
         "",
         &hints,
         String::new(),
@@ -2040,22 +2040,14 @@ fn an_unknown_or_snapped_items_host_path_is_dropped() {
     }
 }
 
-fn decoders(threads: usize, queue: usize, per_app: usize, within: Duration) -> decoders::Decoders {
-    decoders::Decoders::new(decoders::Limits {
-        threads,
-        queue,
-        per_app,
-        wait: within,
-        within,
-        spare: 0,
-        idle: CEILING,
-    })
+fn decoders(threads: usize, per_app: usize, within: Duration) -> decoders::Decoders {
+    decoders::Decoders::new(decoders::Limits { threads, per_app, wait: within, within })
 }
 
 #[test]
-fn a_flood_of_icon_decodes_runs_at_most_two_at_once() {
+fn a_flood_of_icon_decodes_runs_at_most_six_at_once() {
     use std::sync::atomic::Ordering::SeqCst;
-    let decoders = decoders(2, 64, 4, Duration::from_secs(30));
+    let decoders = decoders::Decoders::new(decoders::Limits { within: CEILING, ..DECODE_LIMITS });
     let (live, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let runs = (0..32).map(|i| {
         let (live, most) = (live.clone(), most.clone());
@@ -2071,14 +2063,14 @@ fn a_flood_of_icon_decodes_runs_at_most_two_at_once() {
     });
     let done = zbus::block_on(futures_util::future::join_all(runs));
     assert!(done.iter().all(Option::is_some), "every queued decode finishes");
-    assert!(most.load(SeqCst) <= 2, "{} decodes ran at once", most.load(SeqCst));
+    assert!(most.load(SeqCst) <= 6, "{} decodes ran at once", most.load(SeqCst));
 }
 
 #[test]
-fn hung_icon_reads_hand_their_threads_to_spares_and_past_the_spares_decodes_give_up() {
+fn hung_icon_reads_keep_their_places_and_the_decodes_past_them_give_up() {
     use std::sync::atomic::Ordering::SeqCst;
-    let mut decoders = decoders(2, 4, 64, Duration::from_millis(500));
-    decoders.limits.spare = 2;
+    let mut decoders = decoders(2, 64, CEILING);
+    decoders.limits.within = DECODE_LIMITS.within;
     let started = Arc::new(AtomicUsize::new(0));
     let (release, gate) = async_channel::bounded::<()>(1);
     let hang = |apps: std::ops::Range<usize>, decoders: &decoders::Decoders| {
@@ -2092,85 +2084,24 @@ fn hung_icon_reads_hand_their_threads_to_spares_and_past_the_spares_decodes_give
         });
         zbus::block_on(futures_util::future::join_all(runs))
     };
-    // Only the timeouts the test waits out are short.
-    decoders.limits.wait = CEILING;
+    let asked = Instant::now();
     let hung = hang(0..2, &decoders);
+    let took = asked.elapsed().as_secs_f64();
     assert!(hung.iter().all(Option::is_none), "the hung reads time out");
-    assert_eq!(started.load(SeqCst), 2, "each thread started a read");
-    assert_eq!(
-        zbus::block_on(decoders.run("other", || 7)),
-        Some(7),
-        "a spare decodes while both threads hang"
-    );
-    let hung = hang(2..4, &decoders);
-    assert!(hung.iter().all(Option::is_none), "the spares' reads time out");
-    assert_eq!(started.load(SeqCst), 4, "each spare started a read");
+    assert!((2.0..4.0).contains(&took), "after {took} s");
     decoders.limits.wait = Duration::from_millis(500);
-    let later = hang(4..14, &decoders);
-    assert!(
-        later.iter().all(Option::is_none),
-        "past the spares no decode finishes while reads hang"
-    );
-    assert_eq!(started.load(SeqCst), 4, "no thread past the spares started");
+    let later = hang(2..12, &decoders);
+    assert!(later.iter().all(Option::is_none), "no decode finishes while both places hang");
     decoders.limits.wait = CEILING;
     drop(release);
     assert_eq!(zbus::block_on(decoders.run("app", || 7)), Some(7));
-    assert_eq!(started.load(SeqCst), 4, "decodes given up on never run");
-}
-
-#[test]
-fn a_decoder_thread_ends_without_a_decode_and_the_next_one_starts_another() {
-    let mut decoders = decoders(2, 4, 64, CEILING);
-    decoders.limits.idle = Duration::ZERO;
-    assert_eq!(decoders.threads(), 0, "none before the first decode");
-    let mut seen = std::collections::HashSet::new();
-    for _ in 0..50 {
-        let ran = zbus::block_on(decoders.run("a", || std::thread::current().id()));
-        seen.insert(ran.expect("the decode ran"));
-        zbus::block_on(until("the thread to end", || decoders.threads() == 0));
-    }
-    assert_eq!(seen.len(), 50);
-}
-
-#[test]
-fn a_spare_that_ends_leaves_room_for_the_next_decodes_thread() {
-    let mut decoders = decoders(1, 4, 64, Duration::from_millis(300));
-    (decoders.limits.spare, decoders.limits.idle) = (1, Duration::ZERO);
-    let (_release, gate) = async_channel::bounded::<()>(1);
-    let hung = decoders.run("a", move || {
-        let _ = gate.recv_blocking();
-    });
-    assert_eq!(zbus::block_on(hung), None, "the read times out");
-    zbus::block_on(until("the spare to end", || decoders.threads() == 0));
-    assert_eq!(decoders.spares(), 1, "it still stands in for the hung one");
-    decoders.limits.wait = CEILING;
-    assert_eq!(zbus::block_on(decoders.run("b", || 7)), Some(7));
-}
-
-#[test]
-fn a_hung_read_that_returns_gives_its_spare_back() {
-    let mut decoders = decoders(1, 4, 64, Duration::from_millis(300));
-    decoders.limits.spare = 1;
-    let hang = |decoders: &decoders::Decoders| {
-        let (release, gate) = async_channel::bounded::<()>(1);
-        let hung = decoders.run("a", move || {
-            let _ = gate.recv_blocking();
-        });
-        assert_eq!(zbus::block_on(hung), None, "the read times out");
-        assert_eq!(decoders.spares(), 1, "a spare stands in");
-        release
-    };
-    drop(hang(&decoders));
-    zbus::block_on(until("the spare given back", || decoders.spares() == 0));
-    let _held = hang(&decoders);
-    decoders.limits.wait = CEILING;
-    assert_eq!(zbus::block_on(decoders.run("b", || 7)), Some(7));
+    assert_eq!(started.load(SeqCst), 2, "decodes given up on never run");
 }
 
 #[test]
 fn one_apps_flood_of_decodes_waits_behind_its_own_share_and_another_apps_runs() {
     use std::sync::atomic::Ordering::SeqCst;
-    let decoders = decoders(2, 64, 4, CEILING);
+    let decoders = decoders::Decoders::new(decoders::Limits { within: CEILING, ..DECODE_LIMITS });
     let ran = Arc::new(AtomicUsize::new(0));
     let flood = (0..40).map(|_| {
         let ran = ran.clone();
@@ -2191,17 +2122,10 @@ fn one_apps_flood_of_decodes_waits_behind_its_own_share_and_another_apps_runs() 
 }
 
 #[test]
-fn a_decode_gets_its_whole_time_once_a_thread_takes_it() {
+fn a_decode_gets_its_whole_time_once_a_place_is_free() {
     let within = Duration::from_millis(300);
-    let decoders = decoders::Decoders::new(decoders::Limits {
-        threads: 1,
-        queue: 8,
-        per_app: 4,
-        wait: CEILING,
-        within,
-        spare: 0,
-        idle: CEILING,
-    });
+    let decoders =
+        decoders::Decoders::new(decoders::Limits { threads: 1, per_app: 4, wait: CEILING, within });
     let (release, gate) = async_channel::bounded::<()>(1);
     let held = decoders.run("a", move || {
         let _ = gate.recv_blocking();
@@ -2216,13 +2140,13 @@ fn a_decode_gets_its_whole_time_once_a_thread_takes_it() {
         drop(release);
     };
     let (_, (second, took), ()) = zbus::block_on(async { futures_util::join!(held, second, free) });
-    assert!(took > within, "it waited {took:?} for the thread");
+    assert!(took > within, "it waited {took:?} for the place");
     assert_eq!(second, Some(7), "and still ran");
 }
 
 #[test]
-fn a_panicking_decode_leaves_its_thread_to_the_next() {
-    let decoders = decoders(1, 8, 4, Duration::from_secs(5));
+fn a_panicking_decode_leaves_its_place_to_the_next() {
+    let decoders = decoders(1, 4, Duration::from_secs(5));
     let panicked = zbus::block_on(decoders.run("a", || -> u32 { panic!("a bad icon") }));
     assert_eq!(panicked, None);
     assert_eq!(zbus::block_on(decoders.run("a", || 7)), Some(7));
@@ -2237,7 +2161,7 @@ fn a_burst_of_notification_pictures_waits_for_the_decoders_and_each_arrives() {
     image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
         .save(&file)
         .unwrap();
-    let decoders = decoders(1, 64, 4, CEILING);
+    let decoders = decoders(1, 4, CEILING);
     let (release, gate) = async_channel::bounded::<()>(1);
     let held = decoders.run("tray", move || {
         let _ = gate.recv_blocking();
@@ -2279,7 +2203,7 @@ fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free
     image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
         .save(&file)
         .unwrap();
-    let decoders = decoders(1, 8, 4, Duration::from_millis(50));
+    let decoders = decoders(1, 4, Duration::from_millis(50));
     let (release, gate) = async_channel::bounded::<()>(1);
     let held = decoders.run("tray", move || {
         let _ = gate.recv_blocking();
@@ -2312,7 +2236,7 @@ fn an_svg_app_icon_and_a_png_picture_by_path_decode_at_every_size() {
         notify::Hints { image_path: Some(file.display().to_string()), ..Default::default() };
     let (app, image) = zbus::block_on(notification_icons(
         &hicolor(),
-        &decoders(2, 8, 4, CEILING),
+        &decoders(2, 4, CEILING),
         ":1.1",
         &hints,
         blue_svg("paths"),
