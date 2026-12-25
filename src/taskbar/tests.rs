@@ -17,6 +17,7 @@ fn keyed(buttons: &[Vec<u32>], pins: &[Option<usize>], dialogs: &[Option<u64>]) 
         .map(|i| Slot {
             windows: buttons.get(i).cloned().unwrap_or_default(),
             pin: pins.get(i).copied().flatten(),
+            pin_id: pins.get(i).copied().flatten().map(|k| k as u64),
             run: None,
             dialog: dialogs.get(i).copied().flatten(),
         })
@@ -768,7 +769,7 @@ fn win(ws: &[u8]) -> Slot<u8> {
 }
 
 fn pin_slot(k: usize, ws: &[u8]) -> Slot<u8> {
-    Slot { pin: Some(k), ..win(ws) }
+    Slot { pin: Some(k), pin_id: Some(k as u64), ..win(ws) }
 }
 
 /// Side by side from x 0.
@@ -882,38 +883,6 @@ fn a_button_that_changes_rows_snaps() {
 }
 
 #[test]
-fn a_reorder_names_a_pin_by_its_new_place() {
-    let order = [2, 0, 1];
-    assert_eq!(pin_renamed(TaskKey::<u8>::Pin(0), &order), Some(TaskKey::Pin(1)));
-    assert_eq!(pin_renamed(TaskKey::<u8>::Pin(2), &order), Some(TaskKey::Pin(0)));
-    assert_eq!(pin_renamed(TaskKey::<u8>::Pin(5), &order), None);
-    assert_eq!(pin_renamed(TaskKey::Window(7u8), &order), Some(TaskKey::Window(7)));
-    assert_eq!(pin_renamed(TaskKey::<u8>::Dialog(3), &order), Some(TaskKey::Dialog(3)));
-}
-
-#[test]
-fn a_reorder_keeps_the_lit_floated_and_sliding_pins() {
-    let order = [1, 0];
-    let mut hot = Some(TaskKey::<u8>::Pin(0));
-    let mut float = Some((TaskKey::<u8>::Pin(0), 40));
-    let mut slides = vec![(TaskKey::<u8>::Pin(1), 62), (TaskKey::Window(7u8), 9)];
-    pins_renamed(&mut hot, &mut float, &mut slides, &order);
-    assert_eq!(hot, Some(TaskKey::Pin(1)), "the lit pin is now pin 1");
-    assert_eq!(float, Some((TaskKey::Pin(1), 40)), "the float is now pin 1");
-    assert_eq!(
-        slides,
-        [(TaskKey::Pin(0), 62), (TaskKey::Window(7), 9)],
-        "the neighbour slides as pin 0, a window keeps its key"
-    );
-
-    let mut hot = Some(TaskKey::<u8>::Pin(2));
-    let mut float = Some((TaskKey::<u8>::Pin(2), 0));
-    let mut slides = vec![(TaskKey::<u8>::Pin(2), 0)];
-    pins_renamed(&mut hot, &mut float, &mut slides, &order);
-    assert_eq!((hot, float, slides.len()), (None, None, 0), "a pin gone from the order drops out");
-}
-
-#[test]
 fn a_dragged_button_floats_where_it_was_grabbed_inside_the_row() {
     let tasks = [Rect::new(100, 0, 60, 40), Rect::new(162, 0, 60, 40), Rect::new(224, 0, 30, 40)];
     assert_eq!(float_x(&tasks, 0..1, 0, 150, 20), Some(130));
@@ -987,6 +956,9 @@ fn a_held_task_button_is_found_again_after_the_row_changes() {
     let pins = vec![None, Some(3)];
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &second), Some(0));
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &pinned), Some(1));
+    let mut added = keyed(&buttons, &pins, &[]);
+    added[1].pin = Some(4);
+    assert_eq!(find_task(&added, &pinned), Some(1), "a pin was added before it");
     let buttons = vec![vec![20], vec![30, 31]];
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &pinned), Some(1), "same slot");
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &TaskKey::Window(31)), Some(1));

@@ -1299,12 +1299,6 @@ fn redraw(state: &mut State) {
 }
 
 impl TaskPreviewView {
-    /// `order` holds the pins' old indices in new order.
-    pub fn pins_reordered(&mut self, order: &[usize]) {
-        self.pressed =
-            (self.pressed).and_then(|(b, k)| Some((b, crate::taskbar::pin_renamed(k, order)?)));
-    }
-
     /// Whether a panel taken down is still fading out, or the panel still glides.
     #[cfg(test)]
     pub fn fading(&self) -> bool {
