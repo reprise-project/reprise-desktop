@@ -30,9 +30,9 @@ Glass High Contrast #1 TabItem b502308905a57352 5021d34a424d36be
 Glass High Contrast #1 BalloonClose 01f562712c892e41 4cf46c0fe76c354e
 Glass High Contrast #1 Taskbar a7a36faa1011490e 52d27ede9dfa4e80
 Glass High Contrast #1 TaskButton 4b657d26055b946e d841951498b46c48
-Glass High Contrast #1 TaskStack e867c3c414a10d24 e8d78d42cefa42bd
+Glass High Contrast #1 TaskStack 23790cf5c7703d87 b4376c9581620bbc
 Glass High Contrast #1 TaskLabel ff2587678507e9e9 d68f8ced8e2c43c8
-Glass High Contrast #1 TaskLabelEdge 099a85433ccc404e f8da3fdd287a0d3d
+Glass High Contrast #1 TaskLabelEdge 81b35b9a917b2cd4 498e1b80ded29105
 Glass High Contrast #1 PagerTile b606df98f9f996a8 db2b0cbbe4132579
 Glass High Contrast #1 CommandBar 514f5d05753a718c c080d0371efec50c
 Glass High Contrast #1 NavBack c422c1044ca99c3d af4af940d79a9fe6
@@ -75,9 +75,9 @@ Glass High Contrast #2 TabItem 0fedc35edee111ab 4659f987d68e7f46
 Glass High Contrast #2 BalloonClose 933fbea3e0bc0785 06e20a3de23d1ed2
 Glass High Contrast #2 Taskbar 9d7ee6e527647366 0794507db854abe0
 Glass High Contrast #2 TaskButton 7c72b32f9f477fce 5efef561d01b1093
-Glass High Contrast #2 TaskStack 728cd8b88868eee0 089a6a5a2b318571
+Glass High Contrast #2 TaskStack 2e6e41b62e5338d3 fe06cd9c0cb00fd4
 Glass High Contrast #2 TaskLabel b6c1764e25d93469 a8896d244d91cdc8
-Glass High Contrast #2 TaskLabelEdge 7e32de5b6bfadc8e f1c28c3aea77d6e4
+Glass High Contrast #2 TaskLabelEdge fdec627677b15674 3032bf61ddb94930
 Glass High Contrast #2 PagerTile 8c0170c11bb69eb0 7dbfa608e03586ce
 Glass High Contrast #2 CommandBar 4f69b101e6cdf7a0 4e6eb17fb6ad35dc
 Glass High Contrast #2 NavBack 6b9002f5d9882a71 8222b8874df2b45e
@@ -120,9 +120,9 @@ Glass High Contrast Black TabItem 47d41f0ea770fd05 63b26723f1bf3fa6
 Glass High Contrast Black BalloonClose b0dec763f6516c05 03e93e3337f8cb76
 Glass High Contrast Black Taskbar a7a36faa1011490e 52d27ede9dfa4e80
 Glass High Contrast Black TaskButton 79993b89cef00dce c5fb655d7fbe8ef5
-Glass High Contrast Black TaskStack 09bc60d095d77118 afb8f3f455ef5429
+Glass High Contrast Black TaskStack c9e213ad6ed5ce73 c76e0141a6397a14
 Glass High Contrast Black TaskLabel 980ea03130e67069 d7b8d0d0fe39bdc8
-Glass High Contrast Black TaskLabelEdge 9f83975d35804c4e d854ddc802c78416
+Glass High Contrast Black TaskLabelEdge 6e2eed70c5b2efec 99e8e9327c40541a
 Glass High Contrast Black PagerTile 9a6b736fb6cc33f0 0d2dacd022a8acdc
 Glass High Contrast Black CommandBar 514f5d05753a718c c080d0371efec50c
 Glass High Contrast Black NavBack fe1c07f961e37f01 56825bae91f5b236
@@ -165,9 +165,9 @@ Glass High Contrast White TabItem 6b7b349d3845b045 8f415113a8d85c26
 Glass High Contrast White BalloonClose cd93f3b681f4200d 8413d5dcb16eaf66
 Glass High Contrast White Taskbar 5fbadd9cde52367e 0277fdb0cbc34840
 Glass High Contrast White TaskButton 605c282f3acd4f20 bfbfbef3d9e6ed65
-Glass High Contrast White TaskStack a6acfdfe3d9a1708 f51e4ad07c2e78f9
+Glass High Contrast White TaskStack 6cfa3e666c930f13 3efc3b3aae6e71b4
 Glass High Contrast White TaskLabel 2b549df91e4fb179 b60b81e6f3dff158
-Glass High Contrast White TaskLabelEdge cdb51ec724022e1e 5fa1522d2af6d7a7
+Glass High Contrast White TaskLabelEdge b90b36789e2cd7b4 2e8c8dd04ecbeb27
 Glass High Contrast White PagerTile 4b07c522cc0647f0 e0171db61a4a6554
 Glass High Contrast White CommandBar 3615d08c7d77a9bd 3817e8879cc053fc
 Glass High Contrast White NavBack 0abecd2662acdb99 54494dc1fb134376

@@ -431,27 +431,17 @@ fn frames(
     states: &[State],
     (w, h): (i32, i32),
     n: i32,
-    layout: Layout,
     mut pixel: impl FnMut(usize, i32, i32) -> u32,
 ) -> PartImage {
-    let count = states.len() as i32;
-    let (aw, ah) = match layout {
-        Layout::Vertical => (w, h * count),
-        Layout::Horizontal => (w * count, h),
-    };
-    let mut c = Canvas::new(aw as u32, ah as u32);
+    let mut c = Canvas::new(w as u32, h as u32 * states.len() as u32);
     for i in 0..states.len() {
-        let (x0, y0) = match layout {
-            Layout::Vertical => (0, i as i32 * h),
-            Layout::Horizontal => (i as i32 * w, 0),
-        };
         for y in 0..h {
             for x in 0..w {
-                c.put_raw(x0 + x, y0 + y, pixel(i, x, y));
+                c.put_raw(x, i as i32 * h + y, pixel(i, x, y));
             }
         }
     }
-    PartImage::new(c, states, layout).at_scale(n)
+    PartImage::new(c, states, Layout::Vertical).at_scale(n)
 }
 
 const BUTTON_STATES: [State; 5] =
@@ -465,7 +455,7 @@ pub fn buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     let bar = Bar::new(s);
     let drawn = BUTTON_STATES.map(|st| draw(&bar, &ICONS, look_of(st), w, h, false, n));
     let spot = spot_at_middle(w as f32, h as f32);
-    frames(&BUTTON_STATES, (w * n, h * n), n, Layout::Vertical, |i, x, y| {
+    frames(&BUTTON_STATES, (w * n, h * n), n, |i, x, y| {
         let (px, g) = drawn[i].at(x, y);
         if LIT_STATES.contains(&BUTTON_STATES[i]) { spot(px, g, mid(x, n), mid(y, n)) } else { px }
     })
@@ -477,7 +467,7 @@ pub fn pager_tiles(s: &Settings, size: (i32, i32), n: i32) -> PartImage {
     let all = buttons_with_attention(s, size, n);
     let (w, h) = size;
     let states = [State::Hot, State::Checked, State::CheckedHot, State::Attention];
-    frames(&states, (w * n, h * n), n, Layout::Vertical, |i, x, y| {
+    frames(&states, (w * n, h * n), n, |i, x, y| {
         let f = all.frame(states[i]);
         all.atlas.get(f.x + x, f.y + y)
     })
@@ -489,20 +479,18 @@ fn spot_frames(
     states: &[State],
     drawn: &[Drawn],
     n: i32,
-    layout: Layout,
     size: fn(PartImage) -> PartImage,
 ) -> SpotFrames {
     let wh = (drawn[0].w, drawn[0].h);
-    let base = frames(states, wh, n, layout, |i, x, y| drawn[i].at(x, y).0);
-    let gain =
-        frames(states, wh, n, layout, |i, x, y| 0xFF00_0000 | u32::from(drawn[i].at(x, y).1));
+    let base = frames(states, wh, n, |i, x, y| drawn[i].at(x, y).0);
+    let gain = frames(states, wh, n, |i, x, y| 0xFF00_0000 | u32::from(drawn[i].at(x, y).1));
     SpotFrames { base: size(base), gain: size(gain) }
 }
 
 pub fn spot_buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> SpotFrames {
     let bar = Bar::new(s);
     let drawn = LIT_STATES.map(|st| draw(&bar, &ICONS, look_of(st), w, h, false, n));
-    spot_frames(&LIT_STATES, &drawn, n, Layout::Vertical, |p| p.sizing(BUTTON_SIZING))
+    spot_frames(&LIT_STATES, &drawn, n, |p| p.sizing(BUTTON_SIZING))
 }
 
 /// A button's last four columns at [`STACK_NEAR`], then the same at [`STACK_FAR`].
@@ -530,9 +518,7 @@ pub fn stacks(s: &Settings, size: (i32, i32), lit: bool, n: i32) -> PartImage {
     let pairs: Vec<Drawn> = states.iter().map(|&st| stack_pair(&bar, st, size, n)).collect();
     let twice: Vec<State> = states.iter().flat_map(|&st| [st, st]).collect();
     let w = 4 * n;
-    frames(&twice, (w, size.1 * n), n, Layout::Horizontal, |i, x, y| {
-        pairs[i / 2].at((i % 2) as i32 * w + x, y).0
-    })
+    frames(&twice, (w, size.1 * n), n, |i, x, y| pairs[i / 2].at((i % 2) as i32 * w + x, y).0)
 }
 
 pub fn spot_stacks(s: &Settings, size: (i32, i32), n: i32) -> SpotFrames {
@@ -556,7 +542,7 @@ pub fn spot_stacks(s: &Settings, size: (i32, i32), n: i32) -> SpotFrames {
         })
         .collect();
     let twice: Vec<State> = LIT_STATES.iter().flat_map(|&st| [st, st]).collect();
-    spot_frames(&twice, &halves, n, Layout::Horizontal, |p| p)
+    spot_frames(&twice, &halves, n, |p| p)
 }
 
 fn label_part(p: PartImage) -> PartImage {
@@ -568,15 +554,13 @@ fn label_part(p: PartImage) -> PartImage {
 pub fn label(s: &Settings, h: i32, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let drawn = BUTTON_STATES.map(|st| draw(&bar, &LABELS, look_of(st), LABEL_WIDTH, h, true, n));
-    label_part(frames(&BUTTON_STATES, (LABEL_WIDTH * n, h * n), n, Layout::Vertical, |i, x, y| {
-        drawn[i].at(x, y).0
-    }))
+    label_part(frames(&BUTTON_STATES, (LABEL_WIDTH * n, h * n), n, |i, x, y| drawn[i].at(x, y).0))
 }
 
 pub fn spot_label(s: &Settings, h: i32, n: i32) -> SpotFrames {
     let bar = Bar::new(s);
     let drawn = LIT_STATES.map(|st| draw(&bar, &LABELS, look_of(st), LABEL_WIDTH, h, true, n));
-    spot_frames(&LIT_STATES, &drawn, n, Layout::Vertical, label_part)
+    spot_frames(&LIT_STATES, &drawn, n, label_part)
 }
 
 #[derive(Clone, Copy)]
@@ -613,7 +597,7 @@ pub fn label_edges(s: &Settings, h: i32, n: i32) -> PartImage {
     list.extend(lit_pairs.map(|p| (State::Pressed, p)));
     let states: Vec<State> = list.iter().map(|&(st, _)| st).collect();
     let spot = spot_at_middle(w as f32, h as f32);
-    let image = frames(&states, (3 * n, h * n), n, Layout::Horizontal, |i, x, y| {
+    let image = frames(&states, (3 * n, h * n), n, |i, x, y| {
         let (st, pair) = list[i];
         let lit = look_of(st) as usize;
         let rest = Lit::Rest as usize;
@@ -697,7 +681,7 @@ pub fn glowing_label_edge(edges: &PartImage, state: State, n: usize, c: Color) -
     let k = edges.scale;
     let (w, h) = (at.width, at.height);
     let tall = f64::from(h / k);
-    let image = frames(&[state], (w, h), k, Layout::Horizontal, |_, x, y| {
+    let image = frames(&[state], (w, h), k, |_, x, y| {
         let px = edges.atlas.get(at.x + x, at.y + y);
         let Some(columns) = columns else {
             return px;
@@ -751,47 +735,26 @@ fn asking(bar: &Bar, d: &Design, w: i32, h: i32, open: bool, n: i32) -> Drawn {
     f
 }
 
-/// `extra` frames, each the size of `p`'s, go after its own as `state`.
-fn with_frames(mut p: PartImage, state: State, extra: &[Drawn]) -> PartImage {
-    let f = p.frame(p.states[0]);
-    let (w, h) = (p.atlas.width as i32, p.atlas.height as i32);
-    let k = extra.len() as i32;
-    let (aw, ah) = match p.layout {
-        Layout::Vertical => (w, h + k * f.height),
-        Layout::Horizontal => (w + k * f.width, h),
-    };
-    let mut c = Canvas::new(aw as u32, ah as u32);
-    for y in 0..h {
-        for x in 0..w {
-            c.put_raw(x, y, p.atlas.get(x, y));
-        }
+/// `extra` frames, each the size of `p`'s, go after its own as [`State::Attention`].
+fn with_attention(mut p: PartImage, extra: &[Drawn]) -> PartImage {
+    for e in extra {
+        p.atlas.pixels.extend(&e.px);
+        p.atlas.height += e.h as u32;
+        p.states.push(State::Attention);
     }
-    for (i, e) in (0..).zip(extra) {
-        let (x0, y0) = match p.layout {
-            Layout::Vertical => (0, h + i * f.height),
-            Layout::Horizontal => (w + i * f.width, 0),
-        };
-        for y in 0..e.h {
-            for x in 0..e.w {
-                c.put_raw(x0 + x, y0 + y, e.at(x, y).0);
-            }
-        }
-    }
-    p.atlas = c;
-    p.states.extend(extra.iter().map(|_| state));
     p
 }
 
 /// [`buttons`] and an amber [`State::Attention`] frame.
 pub fn buttons_with_attention(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     let extra = asking(&Bar::new(s), &ICONS, w, h, false, n);
-    with_frames(buttons(s, (w, h), n), State::Attention, &[extra])
+    with_attention(buttons(s, (w, h), n), &[extra])
 }
 
 /// [`label`] and an amber [`State::Attention`] frame.
 pub fn label_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
     let extra = asking(&Bar::new(s), &LABELS, LABEL_WIDTH, h, true, n);
-    with_frames(label(s, h, n), State::Attention, &[extra])
+    with_attention(label(s, h, n), &[extra])
 }
 
 /// [`label_edges`] and the amber [`State::Attention`] pairs.
@@ -817,7 +780,7 @@ pub fn label_edges_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
         Drawn { w: 3 * n, h: closed.h, px, gain }
     };
     let pairs = [pair(false), pair(true)];
-    with_frames(label_edges(s, h, n), State::Attention, &pairs)
+    with_attention(label_edges(s, h, n), &pairs)
 }
 
 /// [`SPOT`] over the 40 px bar's frames without the spot.
@@ -940,22 +903,22 @@ mod tests {
         }
         assert_eq!(
             size(&stacks(&s, BUTTON, true, 1)),
-            (40, 40, vec![n, n, h, h, c, c, ch, ch, p, p]),
+            (4, 400, vec![n, n, h, h, c, c, ch, ch, p, p]),
             "a pair of edges at rest, lit, active, active and lit, held"
         );
         assert_eq!(
             size(&stacks(&s, SMALL, false, 1)),
-            (16, 30, vec![n, n, c, c]),
+            (4, 120, vec![n, n, c, c]),
             "the small bar's pairs at rest and active"
         );
         let lit = spot_stacks(&s, BUTTON, 1);
-        assert_eq!(size(&lit.base), (24, 40, vec![h, h, ch, ch, p, p]));
+        assert_eq!(size(&lit.base), (4, 240, vec![h, h, ch, ch, p, p]));
         assert_eq!(size(&lit.gain), size(&lit.base));
         let l = label(&s, 40, 1);
         assert_eq!(size(&l), (154, 200, vec![n, h, c, ch, p]), "the label");
         assert_eq!((l.sizing, l.clip_ends), (LABEL_SIZING, true));
         let e = label_edges(&s, 40, 1);
-        assert_eq!((e.atlas.width, e.atlas.height), (54, 40), "18 pairs");
+        assert_eq!((e.atlas.width, e.atlas.height), (3, 18 * 40), "18 pairs");
         assert_eq!(e.sizing, Insets::new(0, 3, 0, 3));
         assert_eq!(buttons(&s, BUTTON, 1).sizing, BUTTON_SIZING);
     }
@@ -1288,9 +1251,7 @@ mod tests {
                 let one = glowing_label_edge(&edges, st, n, red);
                 assert_eq!(one.states, [st], "{st:?} pair {n}: one frame");
                 let f = edges.frame_nth(st, n);
-                let plain = frames(&[st], (3, 40), 1, Layout::Horizontal, |_, x, y| {
-                    edges.atlas.get(f.x + x, f.y + y)
-                });
+                let plain = frames(&[st], (3, 40), 1, |_, x, y| edges.atlas.get(f.x + x, f.y + y));
                 let plain = lean(&plain, st);
                 assert!(lean(&one, st) > plain, "{st:?} pair {n}: red leans red");
                 let one = glowing_label_edge(&edges, st, n, blue);

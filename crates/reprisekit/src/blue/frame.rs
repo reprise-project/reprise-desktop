@@ -130,16 +130,14 @@ fn side_column(f: &Face, col: i32, n: i32, inward: bool) -> Px {
 
 /// A dialog's 3 px border leaves out column `drop`.
 fn side(faces: [&Face; 2], n: i32, inward: bool, drop: usize, d: i32) -> PartImage {
-    let mut a = Canvas::new((2 * n * d) as u32, (SIDE_ROWS * d) as u32);
-    for (i, f) in faces.into_iter().enumerate() {
-        let frame = shape::draw(n, SIDE_ROWS, d, |x, _| {
+    let frames = faces.map(|f| {
+        shape::draw(n, SIDE_ROWS, d, |x, _| {
             let c = (x as i32) / d;
             side_column(f, if inward { c } else { n - 1 - c }, n, inward)
-        });
-        a.blit_over(i as i32 * n * d, 0, &frame);
-    }
+        })
+    });
     let (left, right) = dropping(drop, n);
-    PartImage::new(a, &[State::Normal, State::Inactive], Layout::Horizontal)
+    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], Layout::Vertical)
         .sizing(Insets::new(left, 0, right, 0))
         .fill(Fill::StretchCentred)
         .at_scale(d)

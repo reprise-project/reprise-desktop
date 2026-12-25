@@ -1,16 +1,16 @@
 buttons 09f12f9e4e893ad0
 small buttons b61853955f355a09
-stacks c52a27b50cc26feb
-small stacks dc1bbf6d0addc53e
+stacks 198abbc0241ea4f4
+small stacks 3b68e6dc1f939f40
 pager tiles 113156de789ac384
 small pager tiles bdccbf06ae77d8b2
 label e6918eecda78a03a
-label edges 84c5d4c6b190a382
+label edges 5a779f76a7d9df85
 lit buttons 34ab40e8b95dc310
 lit buttons' gain e7aa11fc20f00938
 lit small buttons 05d75bdce7f9f88f
 lit small buttons' gain 4f399dad096143fa
 lit label 3c2ba25f8f1f4820
 lit label's gain c9c452741558c03e
-lit stacks 3191860bf4aaac97
-lit stacks' gain ae7a5bff2f2e27e4
+lit stacks 3dcdae70e0ae359f
+lit stacks' gain a1da7b7c7d05e1b0
