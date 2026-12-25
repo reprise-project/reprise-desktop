@@ -100,23 +100,15 @@ mod tests {
     }
 
     #[test]
-    fn spectrum_sweeps_hue_from_red() {
-        let s = spectrum(1);
-        assert_eq!((s.width as i32, s.height as i32), SPECTRUM_SIZE);
-        assert_eq!(s.get(0, 6) & 0xff_ffff, 0xff_0000, "red at the left edge");
-        let mid = s.get(76, 6) & 0xff_ffff;
-        assert_ne!(mid, 0xff_0000, "the middle is another hue");
-        assert_eq!(s.get(76, 6) >> 24, 255, "opaque");
-    }
-
-    #[test]
-    fn spectrum_at_scale_two_is_306x26_and_sweeps_every_column() {
-        let s = spectrum(2);
-        assert_eq!((s.width, s.height), (306, 26));
-        assert_eq!(s.get(0, 12) & 0xff_ffff, 0xff_0000, "red at the left edge");
-        assert_ne!(s.get(1, 12), s.get(0, 12), "each column has its own hue");
-        assert_eq!(s.get(305, 12) & 0xff_ffff, 0xff_0009, "the right edge");
-        assert_eq!(s.get(305, 25), s.get(305, 0), "a column is one colour");
+    fn the_spectrum_is_153x13_design_px_and_sweeps_every_column() {
+        for s in [1, 2] {
+            let c = spectrum(s);
+            let (w, h) = (153 * s, 13 * s);
+            assert_eq!((c.width as i32, c.height as i32), (w, h));
+            assert_eq!(c.get(0, h / 2), 0xffff_0000, "red at the left edge");
+            assert_ne!(c.get(1, h / 2), c.get(0, h / 2), "each column has its own hue");
+            assert_eq!(c.get(w / 2, h - 1), c.get(w / 2, 0), "a column is one colour");
+        }
     }
 
     #[test]

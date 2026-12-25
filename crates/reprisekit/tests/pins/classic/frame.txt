@@ -1,0 +1,6 @@
+window 628a636e6a031932 61acb9bb3c6cc6d2
+window, inactive 8aa46ad2398ce558 0104d2b638b8ef89
+window, close held 5e1850a7502028b2 8869775c541aa982
+window, maximized 99b358cba7aef1bf c5853aac1dbafbf8
+dialog dd172f3fc6511592 713521cbb72ae97a
+dialog with help 4a6942b1d796d2be c5608594d848bc32

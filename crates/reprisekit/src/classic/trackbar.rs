@@ -118,18 +118,21 @@ pub(crate) fn draw_thumb(c: &mut Canvas, cs: &ColorScheme, t: Rect, enabled: boo
 mod tests {
     use super::*;
     use crate::look::classic_paint;
-    use crate::theme::Theme;
+    use crate::theme::ColorScheme;
     use crate::trackbar::{TrackBar, layout};
+
+    fn drawn(enabled: bool) -> (Canvas, ColorScheme) {
+        let cs = ColorScheme::default();
+        let l = layout(&TrackBar::new(13, 18), 69, 315, 71);
+        let mut c = Canvas::new(200, 400);
+        c.fill_rect(c.bounds(), cs.button_face);
+        draw(&mut c, &classic_paint(&cs, 1), &l, enabled);
+        (c, cs)
+    }
 
     #[test]
     fn draws_the_channel_and_thumb_pixels() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let tb = TrackBar::new(13, 18);
-        let l = layout(&tb, 69, 315, 71);
-        let mut c = Canvas::new(200, 400);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &classic_paint(cs, 1), &l, true);
+        let (c, cs) = drawn(true);
         assert_eq!(c.get(80, 322), cs.button_shadow.argb());
         assert_eq!(c.get(80, 323), cs.button_dk_shadow.argb());
         assert_eq!(c.get(80, 324), cs.button_face.argb());
@@ -159,15 +162,8 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_trackbar_greys_its_thumb_and_ticks() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let mut tb = TrackBar::new(13, 18);
-        tb.enabled = false;
-        let l = layout(&tb, 69, 315, 71);
-        let mut c = Canvas::new(200, 400);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &classic_paint(cs, 1), &l, false);
+    fn a_disabled_trackbar_speckles_its_thumb_and_keeps_its_channel_and_ticks() {
+        let (c, cs) = drawn(false);
         assert_eq!(c.get(80, 322), cs.button_shadow.argb());
         assert_eq!(c.get(80, 323), cs.button_dk_shadow.argb());
         assert_eq!(c.get(74, 340), cs.button_text.argb());
@@ -175,17 +171,5 @@ mod tests {
         assert_eq!(c.get(125, 320), cs.button_dk_shadow.argb());
         assert_eq!(c.get(121, 320), cs.button_hilight.argb());
         assert_eq!(c.get(120, 320), cs.button_face.argb());
-    }
-
-    #[test]
-    fn an_enabled_trackbar_is_unchanged() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let l = layout(&TrackBar::new(13, 18), 69, 315, 71);
-        let mut c = Canvas::new(200, 400);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &classic_paint(cs, 1), &l, true);
-        assert_eq!(c.get(125, 320), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(74, 340), cs.button_text.argb());
     }
 }

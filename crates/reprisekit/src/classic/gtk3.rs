@@ -784,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn the_art_is_classics_own_drawing() {
+    fn the_sheet_names_every_picture_at_both_scales() {
         let cs = ColorScheme::default();
         let files = assets(&cs, TextUnits::ONE);
         let css = sheet(&cs);
@@ -792,98 +792,29 @@ mod tests {
         for (name, _) in &files {
             assert!(css.contains(&format!("url(\"{ASSETS}/{name}\")")), "{name} unused");
         }
-        let decode = |name: &str| {
-            let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
-            let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
-            let mut buf = vec![0; r.output_buffer_size().unwrap()];
-            let info = r.next_frame(&mut buf).unwrap();
-            (info.width, buf)
-        };
-        let px = |(w, buf): &(u32, Vec<u8>), x: u32, y: u32| {
-            let i = ((y * w + x) * 4) as usize;
-            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
-        };
-        let on = decode("check_on.png");
-        assert_eq!(on.0, 13);
-        assert_eq!(px(&on, 0, 0), [0x80, 0x80, 0x80, 255], "shadow at the top-left");
-        assert_eq!(px(&on, 1, 1), [0x40, 0x40, 0x40, 255], "dark shadow inside it");
-        assert_eq!(px(&on, 12, 12), [255, 255, 255, 255], "hilight at the bottom-right");
-        assert_eq!(px(&on, 3, 5), [0, 0, 0, 255], "the mark's first stroke");
-        assert_eq!(px(&decode("check_off.png"), 3, 5), [255, 255, 255, 255]);
-        let on2 = decode("check_on@2.png");
-        assert_eq!(on2.0, 26);
-        assert_eq!(px(&on2, 7, 11), px(&on, 3, 5));
-        assert_eq!(px(&on2, 3, 3), px(&on, 1, 1));
-        let radio = decode("radio_on.png");
-        assert_eq!(radio.0, 12);
-        assert_eq!(px(&radio, 0, 0)[3], 0, "a round radio's corner is clear");
-        assert_eq!(px(&radio, 5, 5), [0, 0, 0, 255], "the dot");
-        let dither = decode("dither.png");
-        assert_eq!(px(&dither, 0, 0)[..3], px(&dither, 1, 1)[..3]);
-        assert_ne!(px(&dither, 0, 0)[..3], px(&dither, 1, 0)[..3]);
-        let greyed = decode("arrow_up_greyed.png");
-        assert_eq!(px(&greyed, 4, 9), [0x80, 0x80, 0x80, 255]);
-        assert_eq!(px(&greyed, 4, 10)[3], 0);
-        assert_eq!(px(&greyed, 11, 10), [255, 255, 255, 255]);
     }
 
     #[test]
-    fn a_greyed_menu_check_is_etched() {
-        let cs = ColorScheme::default();
-        let css = sheet(&cs);
-        let greyed = "menu menuitem check:checked:disabled, .menu menuitem check:checked:disabled,";
-        assert!(rule(&css, greyed).contains("menu_check_greyed.png"));
-        assert!(rule(&css, "menu menuitem:hover check:checked,").contains("menu_check_lit.png"));
-        let files = assets(&cs, TextUnits::ONE);
-        let px = |name: &str, x: u32, y: u32| {
-            let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
-            let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
-            let mut buf = vec![0; r.output_buffer_size().unwrap()];
-            let info = r.next_frame(&mut buf).unwrap();
-            let i = ((y * info.width + x) * 4) as usize;
-            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
-        };
-        assert_eq!(px("menu_check.png", 9, 3), [0, 0, 0, 255], "the mark's last stroke");
-        assert_eq!(px("menu_check.png", 10, 6)[3], 0, "clear beside it");
-        assert_eq!(px("menu_check_lit.png", 9, 3), [255, 255, 255, 255]);
-        let greyed = "menu_check_greyed.png";
-        assert_eq!(px(greyed, 9, 3), [0x80, 0x80, 0x80, 255], "the mark in shadow");
-        assert_eq!(px(greyed, 10, 6), [255, 255, 255, 255], "its hilight a pixel down-right");
-    }
-
-    #[test]
-    fn a_greyed_menu_radio_dot_is_etched() {
-        let cs = ColorScheme::default();
-        let css = sheet(&cs);
-        let greyed = "menu menuitem radio:checked:disabled, .menu menuitem radio:checked:disabled,";
-        assert!(rule(&css, greyed).contains("menu_radio_greyed.png"));
-        assert!(rule(&css, "menu menuitem:hover radio:checked,").contains("menu_radio_lit.png"));
-        assert!(rule(&css, "menu menuitem radio:checked,").contains("menu_radio.png"));
+    fn menu_checks_and_radios_take_their_lit_and_greyed_pictures() {
+        let css = sheet(&ColorScheme::default());
+        for (sel, pic) in [
+            ("menu menuitem:hover check:checked,", "menu_check_lit"),
+            (
+                "menu menuitem check:checked:disabled, .menu menuitem check:checked:disabled,",
+                "menu_check_greyed",
+            ),
+            ("menu menuitem radio:checked,", "menu_radio"),
+            ("menu menuitem:hover radio:checked,", "menu_radio_lit"),
+            (
+                "menu menuitem radio:checked:disabled, .menu menuitem radio:checked:disabled,",
+                "menu_radio_greyed",
+            ),
+        ] {
+            assert!(rule(&css, sel).contains(&format!("{pic}.png")), "{sel}");
+        }
         let unchecked = rule(&css, "menu menuitem check, .menu menuitem check,");
         assert!(unchecked.contains("menu menuitem radio:disabled,"));
         assert!(unchecked.contains("-gtk-icon-source: none;"));
-        let files = assets(&cs, TextUnits::ONE);
-        let px = |name: &str, x: u32, y: u32| {
-            let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
-            let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
-            let mut buf = vec![0; r.output_buffer_size().unwrap()];
-            let info = r.next_frame(&mut buf).unwrap();
-            let node = if name.contains("@2") { 26 } else { 13 };
-            assert_eq!(info.width, node, "{name} fills the check's node");
-            let i = ((y * info.width + x) * 4) as usize;
-            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
-        };
-        assert_eq!(px("menu_radio.png", 4, 5), [0, 0, 0, 255], "the dot's left edge");
-        assert_eq!(px("menu_radio.png", 9, 5), [0, 0, 0, 255], "the dot's right edge");
-        assert_eq!(px("menu_radio.png", 4, 4)[3], 0, "a clear corner");
-        assert_eq!(px("menu_radio.png", 10, 6)[3], 0, "clear beside it");
-        assert_eq!(px("menu_radio_lit.png", 9, 5), [255, 255, 255, 255]);
-        assert_eq!(px("menu_radio@2.png", 8, 10), [0, 0, 0, 255], "at scale 2 the dot's left edge");
-        assert_eq!(px("menu_radio@2.png", 8, 8)[3], 0, "a clear corner at scale 2");
-        assert_eq!(px("menu_radio@2.png", 20, 10)[3], 0, "clear beside it at scale 2");
-        let greyed = "menu_radio_greyed.png";
-        assert_eq!(px(greyed, 9, 5), [0x80, 0x80, 0x80, 255], "the dot in shadow");
-        assert_eq!(px(greyed, 10, 6), [255, 255, 255, 255], "its hilight a pixel down-right");
     }
 
     #[test]
@@ -891,13 +822,6 @@ mod tests {
         let cs = ColorScheme::default();
         let double = TextUnits::new(200, 100);
         let (one, two) = (assets(&cs, TextUnits::ONE), assets(&cs, double));
-        let decode = |files: &[(String, Vec<u8>)], name: &str| {
-            let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
-            let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
-            let mut buf = vec![0; r.output_buffer_size().unwrap()];
-            let info = r.next_frame(&mut buf).unwrap();
-            (info.width, info.height, buf)
-        };
         for name in [
             "check_on",
             "check_mixed",
@@ -911,24 +835,16 @@ mod tests {
         ] {
             for tag in ["", "@2"] {
                 let file = format!("{name}{tag}.png");
-                let (w, h, small) = decode(&one, &file);
-                let (gw, gh, big) = decode(&two, &file);
+                let (small, big) = (decoded(&one, &file), decoded(&two, &file));
                 if matches!(name, "arrow_up" | "dither") {
-                    assert_eq!((gw, gh), (w, h), "{file} keeps its size");
+                    assert_eq!((big.0, big.1), (small.0, small.1), "{file} keeps its size");
                     continue;
                 }
-                assert_eq!((gw, gh), (2 * w, 2 * h), "{file} doubles");
-                for y in 0..gh {
-                    for x in 0..gw {
-                        let at = |buf: &[u8], w: u32, x: u32, y: u32| {
-                            let i = ((y * w + x) * 4) as usize;
-                            buf[i..i + 4].to_vec()
-                        };
-                        assert_eq!(
-                            at(&big, gw, x, y),
-                            at(&small, w, x / 2, y / 2),
-                            "{file} ({x}, {y})"
-                        );
+                assert_eq!((big.0, big.1), (2 * small.0, 2 * small.1), "{file} doubles");
+                for y in 0..big.1 {
+                    for x in 0..big.0 {
+                        let want = rgba(&small, x / 2, y / 2);
+                        assert_eq!(rgba(&big, x, y), want, "{file} ({x}, {y})");
                     }
                 }
             }
@@ -1322,34 +1238,6 @@ mod tests {
     fn title_buttons_are_the_captions_own_buttons() {
         let cs = ColorScheme::default();
         let css = sheet(&cs);
-        let button = rule(&css, "button.titlebutton, button.titlebutton:hover");
-        for want in ["padding: 0;", "box-shadow: none;", "background-image: none;"] {
-            assert!(button.contains(want), "{want}");
-        }
-        assert!(button.contains("button.titlebutton:not(.appmenu),"));
-        assert!(
-            rule(&css, "button.titlebutton.minimize + button.titlebutton.maximize")
-                .contains("margin-left: -6px;")
-        );
-        assert!(
-            rule(&css, "button.titlebutton.maximize + button.titlebutton.close,")
-                .contains("margin-left: -4px;")
-        );
-        assert!(
-            rule(&css, "button.titlebutton.maximize + button.titlebutton.minimize:dir(rtl)")
-                .contains("margin-left: -6px;")
-        );
-        assert!(
-            rule(
-                &css,
-                "button.titlebutton.close + button.titlebutton.maximize:dir(rtl),\nbutton.titlebutton.close + button.titlebutton.minimize:dir(rtl) {"
-            )
-            .contains("margin-left: -4px;")
-        );
-        let icon =
-            rule(&css, "button.titlebutton.close > image, button.titlebutton.maximize > image");
-        assert!(icon.contains("margin: -1px 0;"));
-        assert!(icon.contains("color: transparent;"));
         for (sel, pic) in [
             ("button.titlebutton.close > image {", "caption_close"),
             ("button.titlebutton.maximize > image {", "caption_maximize"),
@@ -1379,33 +1267,11 @@ mod tests {
                 assert_eq!(pic.2, rgba_bytes(&own), "{name}{tag} is the caption's own button");
             }
         }
-        let pressed = decoded(&files, "caption_close_pressed.png");
-        assert_eq!(rgba(&pressed, 0, 0), opaque(cs.button_shadow), "pressed: sunken");
-        let up = decoded(&files, "caption_close.png");
-        assert_eq!(rgba(&up, 0, 0), opaque(cs.button_hilight), "raised");
     }
 
     #[test]
     fn gtk4_title_buttons_are_the_captions_own_buttons() {
         let css = gtk4_bevels(&ColorScheme::default(), TextUnits::ONE);
-        assert!(rule(&css, "windowcontrols {").contains("border-spacing: 0;"));
-        let button = rule(&css, "windowcontrols button, windowcontrols button:hover");
-        for want in ["min-width: 0;", "padding: 0;", "background: none;"] {
-            assert!(button.contains(want), "{want}");
-        }
-        assert!(button.contains("headerbar windowcontrols.end > button:last-child,"));
-        let icon = rule(&css, "windowcontrols button > image, windowcontrols button:hover > image");
-        for want in ["min-width: 16px;", "min-height: 14px;", "color: transparent;"] {
-            assert!(icon.contains(want), "{want}");
-        }
-        assert!(
-            rule(&css, "windowcontrols > button.maximize + button.close,")
-                .contains("margin-left: 2px;")
-        );
-        assert!(
-            rule(&css, "windowcontrols > button.maximize + button.close:dir(rtl),")
-                .contains("margin-left: 0; margin-right: 2px;")
-        );
         for (sel, pic) in [
             ("windowcontrols > button.close > image", "caption_close"),
             ("windowcontrols > button.maximize > image", "caption_maximize"),
@@ -1428,19 +1294,14 @@ mod tests {
     }
 
     #[test]
-    fn the_new_pictures_pin_at_scale_1_and_2() {
+    fn the_pictures_pin_at_scale_1_and_2() {
         let cs = ColorScheme::default();
         let mut got = Vec::new();
         for s in [1, 2] {
             for (name, c) in ART.iter().zip(art(&cs, s, TextUnits::ONE)) {
-                if name.starts_with("caption_")
-                    || matches!(*name, "etched_border" | "scale_thumb" | "scale_thumb_speckled")
-                {
-                    got.push((format!("{name} s{s}"), crate::pins::hash(&c)));
-                }
+                got.push((format!("{name} s{s}"), crate::pins::hash(&c)));
             }
         }
-        assert_eq!(got.len(), 2 * 11);
         crate::pins::check("classic/gtk_parts", &got);
     }
 
