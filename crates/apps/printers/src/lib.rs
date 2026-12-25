@@ -13,7 +13,6 @@ mod cups;
 mod drop;
 mod folder;
 use repriseapp::print::{http, ipp};
-mod lpwatch;
 mod notifier;
 mod pkexec;
 mod pkhelper;

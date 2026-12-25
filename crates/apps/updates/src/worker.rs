@@ -655,21 +655,11 @@ fn watch_flatpak(jobs: Jobs) {
     if !flatpak::present() {
         return;
     }
-    let mut watch = match flatpak::Watch::new(reprisefs::flatpak::installations()) {
-        Ok(w) => w,
-        Err(e) => {
-            log::warn!("could not watch the Flatpak installations: {e}");
-            return;
-        }
+    let Some(watch) = flatpak::Watch::new(&reprisefs::flatpak::installations()) else {
+        return;
     };
-    loop {
-        match watch.next(SETTLE) {
-            Ok(at) => jobs.send(Job::Changed(Group::Flatpak, at)),
-            Err(e) => {
-                log::warn!("the Flatpak watch stopped: {e}");
-                return;
-            }
-        }
+    while let Some(at) = watch.next(SETTLE) {
+        jobs.send(Job::Changed(Group::Flatpak, at));
     }
 }
 

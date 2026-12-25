@@ -9,13 +9,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use repriseapp::print::cups as print;
+use reprisefs::namewatch::watch;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 
 use crate::avahi;
 use crate::cups::{self, Change, Client, Device, Job, JobOp, NewPrinter, Options, Ppd, Snapshot};
 use crate::http::Server;
-use crate::lpwatch;
 use crate::notifier::{self, Lease};
 
 /// While a window is up or a job can move with no notifier, or with another program's heard.
@@ -233,16 +233,14 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         },
     );
     let socket = lp.clone();
-    lpwatch::watch(lpwatch::LPOPTIONS.as_ref(), &cups::lpoptions_folders(), move || {
-        let _ = lp.send(Cmd::Changed);
-    });
+    // Neither file's change comes as a cupsd event: lpoptions names the default printer, and the
+    // socket is made when cupsd or its socket unit starts.
+    watch("lpoptions".as_ref(), &cups::lpoptions_folders(), move || lp.send(Cmd::Changed).is_ok());
     let socket_watched = Server::socket_path().is_some_and(|path| {
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return false;
         };
-        lpwatch::watch(name, &[folder.to_path_buf()], move || {
-            let _ = socket.send(Cmd::Socket);
-        })
+        watch(name, &[folder.to_path_buf()], move || socket.send(Cmd::Socket).is_ok())
     });
     let mut st = State {
         client: Client::new(),
