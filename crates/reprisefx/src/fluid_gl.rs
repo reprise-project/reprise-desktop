@@ -30,19 +30,14 @@ impl Prog {
     }
 }
 
-/// A uniform's name as GL lists it, without an array's `[0]`.
-fn uniform_name(listed: &str) -> &str {
-    listed.strip_suffix("[0]").unwrap_or(listed)
-}
-
 /// A uniform's value; samplers are `Int` texture units.
 #[derive(Clone, Copy)]
-pub(crate) enum Value<'a> {
+pub(crate) enum Value {
     Float(f32),
     Vec2([f32; 2]),
     Vec4([f32; 4]),
     Int(i32),
-    Mat4s(&'a [[f32; 16]]),
+    Mat4([f32; 16]),
 }
 
 /// Links `frag` with the pass vertex shader, which gives `v_coords` in the target's 0..1.
@@ -100,8 +95,7 @@ fn uniforms(gl: &ffi::Gles2, id: u32) -> Vec<(String, i32)> {
                     buf.as_mut_ptr().cast(),
                 )
             };
-            let listed = String::from_utf8_lossy(&buf[..len.max(0) as usize]).into_owned();
-            let name = uniform_name(&listed).to_string();
+            let name = String::from_utf8_lossy(&buf[..len.max(0) as usize]).into_owned();
             let c = CString::new(name.as_str()).expect("no nul");
             // SAFETY: as above.
             (name, unsafe { gl.GetUniformLocation(id, c.as_ptr()) })
@@ -174,7 +168,7 @@ pub(crate) enum Blend {
     Pull,
 }
 
-/// Draws `rects` of `to` through `prog`, reading `from` as `tex` on unit 0 and `extra` on units
+/// Draws `rect` of `to` through `prog`, reading `from` as `tex` on unit 0 and `extra` on units
 /// 1, 2, ...
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw(
@@ -184,17 +178,14 @@ pub(crate) fn draw(
     from: Tex,
     extra: &[Tex],
     to: Tex,
-    uniforms: &[(&str, Value<'_>)],
-    rects: &[Rectangle<i32, Physical>],
+    uniforms: &[(&str, Value)],
+    rect: Rectangle<i32, Physical>,
     blend: Blend,
 ) {
     let (w, h) = (to.w as f32, to.h as f32);
-    let mut v = Vec::with_capacity(rects.len() * 12);
-    for r in rects {
-        let (x0, y0) = (r.loc.x as f32 / w, r.loc.y as f32 / h);
-        let (x1, y1) = ((r.loc.x + r.size.w) as f32 / w, (r.loc.y + r.size.h) as f32 / h);
-        v.extend_from_slice(&[x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]);
-    }
+    let (x0, y0) = (rect.loc.x as f32 / w, rect.loc.y as f32 / h);
+    let (x1, y1) = ((rect.loc.x + rect.size.w) as f32 / w, (rect.loc.y + rect.size.h) as f32 / h);
+    let v = [x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1];
     target(gl, fbo, to);
     // SAFETY: the context is current and every name live in it; the attribute array points into
     // `v` for the draw only. The renderer sets its own program, attributes and target per draw.
@@ -238,7 +229,7 @@ pub(crate) fn draw(
 
 /// # Safety
 /// The context is current and `prog` in use.
-unsafe fn set(gl: &ffi::Gles2, prog: &Prog, name: &str, value: &Value<'_>) {
+unsafe fn set(gl: &ffi::Gles2, prog: &Prog, name: &str, value: &Value) {
     let at = prog.at(name);
     // SAFETY: as the caller promises; GL ignores location -1.
     unsafe {
@@ -247,9 +238,7 @@ unsafe fn set(gl: &ffi::Gles2, prog: &Prog, name: &str, value: &Value<'_>) {
             Value::Vec2(v) => gl.Uniform2f(at, v[0], v[1]),
             Value::Vec4(v) => gl.Uniform4f(at, v[0], v[1], v[2], v[3]),
             Value::Int(i) => gl.Uniform1i(at, *i),
-            Value::Mat4s(m) => {
-                gl.UniformMatrix4fv(at, m.len() as i32, ffi::FALSE, m.as_ptr().cast())
-            }
+            Value::Mat4(m) => gl.UniformMatrix4fv(at, 1, ffi::FALSE, m.as_ptr()),
         }
     }
 }
@@ -287,21 +276,4 @@ pub(crate) fn done(gl: &ffi::Gles2, fbo: u32) {
     release(gl, fbo);
     // SAFETY: the context is current.
     unsafe { gl.UseProgram(0) };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_array_uniform_is_found_by_its_plain_name() {
-        assert_eq!(uniform_name("forces[0]"), "forces");
-        assert_eq!(uniform_name("size"), "size");
-        let prog = Prog {
-            id: 0,
-            position: 0,
-            uniforms: vec![("size".to_string(), 3), ("force".to_string(), 5)].into(),
-        };
-        assert_eq!((prog.at("force"), prog.at("size"), prog.at("tile")), (5, 3, -1));
-    }
 }
