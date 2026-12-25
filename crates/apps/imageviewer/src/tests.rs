@@ -3396,10 +3396,6 @@ mod saving {
         let path = dir.path().join("photo.jpg");
         std::fs::write(&path, jpeg(None)).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
-        // Root writes through any mode, so there is nothing to check.
-        if std::fs::OpenOptions::new().write(true).open(&path).is_ok() {
-            return;
-        }
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -3494,10 +3490,6 @@ mod saving {
         let target = dir.path().join("b.png");
         std::fs::write(&target, b"old").unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
-        // Root writes through any mode, so there is nothing to check.
-        if std::fs::OpenOptions::new().write(true).open(&target).is_ok() {
-            return;
-        }
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
         v.saveas_dialog();

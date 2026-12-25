@@ -3592,10 +3592,6 @@ fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
     let pic = dir.path().join("dunes.bmp");
     file::save(&Bitmap::new(3, 3, WHITE), &pic, &Still::Bmp).unwrap();
     std::fs::set_permissions(&pic, std::fs::Permissions::from_mode(0o400)).unwrap();
-    // Root writes through any mode, so there is nothing to check.
-    if std::fs::OpenOptions::new().write(true).open(&pic).is_ok() {
-        return;
-    }
     let bytes = std::fs::read(&pic).unwrap();
     let mut p = Paint::new(Some(pic.clone()));
     p.doc.dirty = true;
@@ -3619,10 +3615,6 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
     let pic = dir.path().join("dunes.png");
     file::save(&Bitmap::new(3, 3, WHITE), &pic, &PNG).unwrap();
     std::fs::set_permissions(&pic, std::fs::Permissions::from_mode(0o400)).unwrap();
-    // Root writes through any mode, so there is nothing to check.
-    if std::fs::OpenOptions::new().write(true).open(&pic).is_ok() {
-        return;
-    }
     let bytes = std::fs::read(&pic).unwrap();
     let mut p = Paint::new(None);
     p.saveas_dialog();
@@ -3634,22 +3626,19 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
 }
 
-/// `dunes.bmp`; None under root, which writes through any mode.
-fn read_only_picture() -> Option<(tempfile::TempDir, PathBuf)> {
+/// `dunes.bmp`, read-only.
+fn read_only_picture() -> (tempfile::TempDir, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.bmp");
     file::save(&Bitmap::new(3, 3, WHITE), &pic, &Still::Bmp).unwrap();
     std::fs::set_permissions(&pic, std::fs::Permissions::from_mode(0o400)).unwrap();
-    let writable = std::fs::OpenOptions::new().write(true).open(&pic).is_ok();
-    (!writable).then_some((dir, pic))
+    (dir, pic)
 }
 
 #[test]
 fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
-    let Some((dir, pic)) = read_only_picture() else {
-        return;
-    };
+    let (dir, pic) = read_only_picture();
     let bytes = std::fs::read(&pic).unwrap();
     let mut p = Paint::new(Some(pic.clone()));
     p.zip_entry = Some((dir.path().join("Photos.zip"), "dunes.bmp".into(), false));
@@ -3711,9 +3700,7 @@ fn finish_zip_save(p: &mut Paint) -> Reply {
 
 #[test]
 fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_quits() {
-    let Some((dir, pic)) = read_only_picture() else {
-        return;
-    };
+    let (dir, pic) = read_only_picture();
     let zip = zip_of(dir.path(), "dunes.bmp");
     let mut p = Paint::new(Some(pic));
     p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
@@ -3868,9 +3855,7 @@ fn closing_a_changed_gif_out_of_a_zip_asks_the_plain_question_as_yes_opens_save_
 
 #[test]
 fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
-    let Some((dir, pic)) = read_only_picture() else {
-        return;
-    };
+    let (dir, pic) = read_only_picture();
     let zip = zip_of(dir.path(), "dunes.bmp");
     let mut p = Paint::new(Some(pic));
     p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
@@ -3896,9 +3881,7 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
 
 #[test]
 fn yes_on_the_update_box_says_why_a_zip_cannot_be_written() {
-    let Some((dir, pic)) = read_only_picture() else {
-        return;
-    };
+    let (dir, pic) = read_only_picture();
     let zip = dir.path().join("Photos.zip");
     std::fs::write(&zip, "not a zip").unwrap();
     let mut p = Paint::new(Some(pic));

@@ -121,11 +121,6 @@ fn the_caches_keep_the_files_nothing_makes_again() {
 
 #[test]
 fn a_program_folder_that_cannot_be_listed_stays_whole() {
-    // SAFETY: getuid cannot fail.
-    if unsafe { libc::getuid() } == 0 {
-        eprintln!("skipped: root lists every folder");
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let cache = t.path().join("cache");
     let shut = cache.join("JetBrains");
@@ -762,10 +757,6 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
     let left = p.count(Part::Thumbnails).size;
     let names: Vec<_> = fs::read_dir(&large).unwrap().flatten().map(|e| e.file_name()).collect();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    // SAFETY: geteuid cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        return;
-    }
     let kind = match got {
         Err(Uncleaned::Failed(e)) => e.kind(),
         told => panic!("{told:?}"),
@@ -797,10 +788,6 @@ fn a_read_only_folder_of_thousands_of_files_is_one_count_and_one_error() {
     let mut failed = Failures::default();
     let got = erase_all_at(dir.as_fd(), c"tool", &tree, &mut failed);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    // SAFETY: geteuid cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        return;
-    }
     got.unwrap();
     assert_eq!(failed.count, 3000);
     let first = failed.first.unwrap();

@@ -202,10 +202,6 @@ mod tests {
     #[test]
     fn a_name_that_cannot_be_looked_up_for_another_reason_stays() {
         use std::os::unix::fs::PermissionsExt;
-        // SAFETY: geteuid has no preconditions.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let dir = std::fs::File::open(t.path()).unwrap();
         let mode = |mode| dir.set_permissions(std::fs::Permissions::from_mode(mode)).unwrap();

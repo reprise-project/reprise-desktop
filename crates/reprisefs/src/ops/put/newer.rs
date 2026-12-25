@@ -545,9 +545,6 @@ mod tests {
             copy_newer(&c.from, (&into, disk), name, &mut |_, _| ())
         };
         chmod(disk, 0o555);
-        if crate::ops::can_write(disk) {
-            return;
-        }
         let (copied, done) = run();
         chmod(disk, 0o755);
         assert_eq!((copied, ioerr::why(&done.unwrap_err())), (0, why(disk)));
@@ -630,9 +627,6 @@ mod tests {
         assert_eq!(c.run(), (1, vec![]));
         put(&c.from.join("a.txt"), "two", 2);
         chmod(&c.from.join("a.txt"), 0);
-        if File::open(c.from.join("a.txt")).is_ok() {
-            return;
-        }
         assert_eq!(c.run(), (0, vec![failed("a.txt", "Access is denied")]));
         assert_eq!(text(c.to.join("a.txt")), "one");
         assert_eq!(fs::read_dir(&c.to).unwrap().count(), 1);

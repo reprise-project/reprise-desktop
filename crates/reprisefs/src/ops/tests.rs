@@ -10,6 +10,7 @@ use crate::replace::{Replacing, Seen};
 use crate::testfs::mkfifo;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::sync::atomic::AtomicBool;
 
 /// [`super::put_in_until`] over what is gone for good once replaced.
@@ -831,10 +832,6 @@ fn a_merge_with_an_unreadable_folder_changes_nothing() {
     fs::write(src.join("a.txt"), "a").unwrap();
     fs::write(src.join("locked/b.txt"), "b").unwrap();
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
-    if fs::read_dir(src.join("locked")).is_ok() {
-        // Running as root: nothing is unreadable.
-        return;
-    }
     let sc = |_: &str| None;
     let seen = Seen::of(&dest.join("R"));
     let err = put_in_with(&src, "R", false, &dest, DropOp::Copy, &[], &sc, yes(seen).as_ref());
@@ -1058,17 +1055,12 @@ fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before
     let (src, dest) = (a.join("x.txt"), b.join("x.txt"));
     let m = fs::metadata(&dest).unwrap();
     fs::set_permissions(&a, fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&a);
     let from = fs::metadata(&src).unwrap();
     crate::trash::CROSS_MOUNTS.set(true);
     let replaced =
         replace_file(&src, &dest, &from, None, true, (m.dev(), m.ino()), &AtomicBool::new(false));
     crate::trash::CROSS_MOUNTS.set(false);
     fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        eprintln!("this user writes a mode 555 folder: nothing to refuse");
-        return;
-    }
     let Err(PutError::Io(e)) = replaced else {
         panic!("refused before the copy: {:?}", replaced.map(|(_, left)| left));
     };
@@ -1854,16 +1846,11 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
     fs::create_dir_all(dest.join("R")).unwrap();
     fs::write(src.join("R/locked/a.txt"), "a").unwrap();
     fs::set_permissions(src.join("R/locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&src.join("R/locked"));
     let go = AtomicBool::new(false);
     let top = (&BTreeMap::new(), Path::new(""));
     let merge = preflight_merge(&src.join("R"), Some(&dest.join("R")), top, true, true, &go);
     let file = refuse_stuck_original(&src.join("R/locked/a.txt"));
     fs::set_permissions(src.join("R/locked"), fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        // Running as root: nothing is read-only.
-        return;
-    }
     assert_eq!(
         merge.unwrap_err().to_string(),
         "locked: What is in a read-only folder could not be removed after the copy. Copy it instead."
@@ -1907,17 +1894,12 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
     fs::set_permissions(src.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
     let closed = refuse_read_only_folders(&src, &AtomicBool::new(false));
     fs::set_permissions(src.join("sub/locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&src.join("sub/locked"));
     let refused = refuse_read_only_folders(&src, &AtomicBool::new(false));
     let crossing = fs::metadata(shm.path()).unwrap().dev() != fs::metadata(t.path()).unwrap().dev();
     let put =
         crossing.then(|| put_in(&src, "proj", false, shm.path(), DropOp::Move, &[], &|_| None));
     for d in ["sub/locked", "closed"] {
         fs::set_permissions(src.join(d), fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    if writable {
-        // Running as root: nothing is read-only.
-        return;
     }
     assert!(closed.is_ok(), "a folder it cannot read is the copy's to ask about");
     let Err(PutError::Io(e)) = refused else {
@@ -1944,16 +1926,11 @@ fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy
     fs::create_dir_all(t.path().join("dest")).unwrap();
     fs::write(src.join("locked/a.txt"), "a").unwrap();
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&src.join("locked"));
     let to = t.path().join("dest/proj");
     crate::trash::CROSS_MOUNTS.set(true);
     let moved = crate::trash::move_whole_until(&src, &to, &AtomicBool::new(false));
     crate::trash::CROSS_MOUNTS.set(false);
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        eprintln!("this user writes a mode 555 folder: nothing to refuse");
-        return;
-    }
     let e = moved.expect_err("refused");
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
     assert!(!to.exists(), "nothing is copied");
@@ -1970,7 +1947,6 @@ fn a_replace_merge_by_move_whose_rename_crosses_mounts_refuses_a_read_only_folde
     fs::write(src.join("a.txt"), "a").unwrap();
     fs::write(src.join("locked/b.txt"), "b").unwrap();
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&src.join("locked"));
     crate::trash::CROSS_MOUNTS.set(true);
     let put = put_in_with(
         &src,
@@ -1984,10 +1960,6 @@ fn a_replace_merge_by_move_whose_rename_crosses_mounts_refuses_a_read_only_folde
     );
     crate::trash::CROSS_MOUNTS.set(false);
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        eprintln!("this user writes a mode 555 folder: nothing to refuse");
-        return;
-    }
     assert!(
         matches!(&put, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied),
         "{put:?}"
@@ -2036,15 +2008,10 @@ fn a_file_moved_across_mounts_out_of_a_read_only_folder_is_refused_before_the_co
     fs::create_dir_all(&dest).unwrap();
     fs::write(locked.join("a.txt"), "a").unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&locked);
     crate::trash::CROSS_MOUNTS.set(true);
     let put = put_in(&locked.join("a.txt"), "a.txt", false, &dest, DropOp::Move, &[], &|_| None);
     crate::trash::CROSS_MOUNTS.set(false);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        eprintln!("this user writes a mode 555 folder: nothing to refuse");
-        return;
-    }
     assert!(
         matches!(&put, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied),
         "{put:?}"
@@ -2375,13 +2342,6 @@ fn a_failed_copy_removes_what_it_made() {
 
     let r = copy_dir_all(&src, &dest);
     fs::set_permissions(src.join("shut"), fs::Permissions::from_mode(0o755)).unwrap();
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        // root reads anything; only the FIFO part is checkable here.
-        r.unwrap();
-        assert!(!dest.join("open/pipe").exists());
-        return;
-    }
     assert!(r.is_err());
     assert!(!dest.exists(), "partial copy left behind");
 }
@@ -2394,11 +2354,6 @@ fn can_write_follows_the_folders_write_and_search_bits() {
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o555)).unwrap();
     let shut = can_write(t.path());
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o755)).unwrap();
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        // root writes anywhere.
-        return;
-    }
     assert!(!shut, "a 0555 folder is not writable");
 }
 
@@ -2428,7 +2383,6 @@ fn a_landed_print_does_not_change_with_listing_order() {
         set_mtime(dir, mtime);
     }
     if listed(&root) == before[0] || listed(&sub) == before[1] {
-        use std::io::Write;
         // Not `testfs::skipped`, which fails under REPRISE_TEST_MOUNTS: ext4 lists in hash order.
         let _ = writeln!(std::io::stderr(), "skipped: a rename keeps the listing order here");
         return;
@@ -2737,13 +2691,8 @@ fn a_merge_back_stopped_part_way_reports_what_went_back() {
     }
     fs::write(from.join("locked/x.txt"), "x").unwrap();
     fs::set_permissions(into.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&into.join("locked"));
     let got = merge_back(&from, &into, &AtomicBool::new(false));
     fs::set_permissions(into.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        // Running as root: nothing is read-only.
-        return;
-    }
     let went = (0..20).any(|n| into.join(format!("f{n}.txt")).exists());
     match got {
         Ok(stayed) => {
@@ -2952,11 +2901,6 @@ fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered()
 #[test]
 fn a_failed_copy_of_a_read_only_folder_leaves_nothing_behind() {
     use std::os::unix::fs::PermissionsExt;
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        // root reads the unreadable file.
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Module");
     let locked = src.join("a-locked");
@@ -3003,11 +2947,6 @@ fn copy_failure(src: &Path, dir: &Path, replace: Option<&Replacing>) -> (String,
 #[test]
 fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     use std::os::unix::fs::PermissionsExt;
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        // root reads the unreadable file.
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     fs::create_dir_all(src.join("sub")).unwrap();
@@ -3049,11 +2988,6 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
 #[test]
 fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() {
     use std::os::unix::fs::PermissionsExt;
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        // root reads the unreadable folder.
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     fs::create_dir_all(src.join("a/sub")).unwrap();
@@ -3763,11 +3697,6 @@ fn write_document_refuses_a_read_only_file() {
     let doc = dir.join("doc.txt");
     std::fs::write(&doc, "old").expect("write");
     std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o444)).expect("chmod");
-    // Root writes through any mode, so there is nothing to check.
-    if std::fs::OpenOptions::new().write(true).open(&doc).is_ok() {
-        std::fs::remove_dir_all(&dir).ok();
-        return;
-    }
 
     let err = write_document(&doc, b"new").expect_err("save must fail");
 
@@ -3803,7 +3732,6 @@ fn write_document_fills_a_file_with_no_name_so_a_kill_leaves_none() {
         n
     };
     write_document_with(&doc, |mut f| {
-        use std::io::Write;
         assert_eq!(names(), ["doc.txt"], "no temp file while it fills");
         f.write_all(b"new")
     })
@@ -3822,23 +3750,19 @@ fn write_document_writes_in_place_in_a_folder_it_cannot_write() {
     std::fs::write(&doc, "old").expect("write");
     let before = std::fs::metadata(&doc).expect("stat").ino();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
-    // Root writes into any folder, so there is nothing to check.
-    if std::fs::File::create(dir.join("probe")).is_err() {
-        write_document(&doc, b"new").expect("save");
-        assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
-        assert_eq!(std::fs::metadata(&doc).expect("stat").ino(), before);
-        let failed = write_in_place(&doc, |mut f| {
-            use std::io::Write;
-            f.write_all(b"half")?;
-            Err(std::io::Error::other("disk full"))
-        });
-        assert!(failed.is_err());
-        assert_eq!(
-            std::fs::read_to_string(&doc).expect("read"),
-            "new",
-            "the old bytes held in memory are put back"
-        );
-    }
+    write_document(&doc, b"new").expect("save");
+    assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
+    assert_eq!(std::fs::metadata(&doc).expect("stat").ino(), before);
+    let failed = write_in_place(&doc, |mut f| {
+        f.write_all(b"half")?;
+        Err(std::io::Error::other("disk full"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(
+        std::fs::read_to_string(&doc).expect("read"),
+        "new",
+        "the old bytes held in memory are put back"
+    );
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
 }
 
@@ -3854,7 +3778,6 @@ fn write_document_writes_another_users_file_in_place_so_it_keeps_its_owner() {
 
     write_document(&doc, b"new").expect("save");
     let failed = write_document_with(&doc, |mut f| {
-        use std::io::Write;
         f.write_all(b"half")?;
         Err(std::io::Error::other("disk full"))
     });
@@ -4275,7 +4198,6 @@ fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
 /// in the folder it checked, by a rename and in place, the in-place backup beside it there.
 #[test]
 fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
-    use std::io::Write;
     use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let me = fs::metadata(tmp.path()).expect("stat").uid();
@@ -4390,7 +4312,6 @@ fn a_hard_linked_file_keeps_its_bytes_and_inode_when_the_write_fails_midway() {
     std::fs::hard_link(&a, &b).expect("link");
 
     let failed = write_in_place(&a, |mut f| {
-        use std::io::Write;
         f.write_all(b"half")?;
         Err(std::io::Error::other("disk full"))
     });
@@ -4624,13 +4545,8 @@ fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
     let made =
         build_dir(&src, Top::Follow, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = can_write(&src.join("locked"));
     let out = erase_made(&src, &made);
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
-    if writable {
-        // Running as root: nothing is read-only.
-        return;
-    }
     let out = out.unwrap();
     assert!(!src.join("z.txt").exists(), "the walk goes on past it");
     assert_eq!(walkdir(&src), ["locked/in.txt", "locked"]);
@@ -4758,7 +4674,6 @@ fn erasing_what_was_made_keeps_a_file_resaved_over_since_the_copy() {
 
 #[test]
 fn erasing_what_was_made_keeps_a_file_appended_to_since_the_copy() {
-    use std::io::Write;
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
     let mut log = fs::OpenOptions::new().append(true).open(src.join("a.txt")).unwrap();
@@ -5029,9 +4944,6 @@ fn a_part_folder_owned_by_a_third_account_where_any_account_may_rename_fails_the
 #[test]
 fn a_copy_lands_in_a_folder_its_owner_can_write_but_not_list() {
     use std::os::unix::fs::PermissionsExt;
-    if !crate::testfs::modes_bind() {
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Pack");
     fs::create_dir(&src).unwrap();
@@ -5239,10 +5151,6 @@ fn a_merge_puts_nothing_through_a_destination_folder_swapped_for_a_link() {
 #[test]
 fn a_merge_names_a_failed_entry_of_a_folder_it_copies_whole_by_its_own_path() {
     use std::os::unix::fs::PermissionsExt;
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
     fs::create_dir_all(src.join("new")).unwrap();

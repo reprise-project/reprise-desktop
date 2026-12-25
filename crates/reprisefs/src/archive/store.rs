@@ -351,9 +351,6 @@ mod tests {
 
     #[test]
     fn a_program_cannot_save_over_or_beside_a_copy_in_memory() {
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let dir = opened(&t.path().join("archives"), &there(t.path()));
         let copy = dir.join("a.txt");
@@ -418,9 +415,6 @@ mod tests {
 
     #[test]
     fn a_copy_takes_no_save_while_a_sweep_waits_to_erase_it() {
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let _bin = crate::trash::TempBin::at(t.path());
         let base = t.path().join("archives");

@@ -2297,9 +2297,6 @@ pub(crate) mod tests {
     #[test]
     fn the_walk_after_a_lost_write_count_passes_over_a_folder_it_may_not_list_or_look_into() {
         use std::os::unix::fs::PermissionsExt;
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         for mode in [0o300, 0o600] {
             let t = tempfile::tempdir().unwrap();
             let shut = t.path().join("shut");
@@ -2325,9 +2322,6 @@ pub(crate) mod tests {
     fn an_entry_landing_in_a_folder_the_walk_passed_over_still_counts_toward_the_listing() {
         use crate::ops::at::{c_path, cwd, open_dir};
         use std::os::unix::fs::PermissionsExt;
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let shut = t.path().join("shut");
         std::fs::create_dir(&shut).unwrap();
@@ -3097,9 +3091,6 @@ pub(crate) mod tests {
     #[test]
     fn a_made_folder_that_cannot_be_read_back_leaves_no_undo_entry() {
         use std::os::unix::fs::PermissionsExt;
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         std::fs::create_dir_all(d.join("src")).unwrap();

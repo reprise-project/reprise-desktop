@@ -185,9 +185,6 @@ mod tests {
         std::fs::write(d.path().join("homes/a"), vec![1u8; 4096]).unwrap();
         let mode = |m| std::fs::set_permissions(&locked, PermissionsExt::from_mode(m)).unwrap();
         mode(0o000);
-        if std::fs::read_dir(&locked).is_ok() {
-            return; // root reads every folder
-        }
         let s = counted(d.path());
         mode(0o700);
         let mut t = s.tree();

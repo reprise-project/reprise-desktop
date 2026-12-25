@@ -3085,15 +3085,10 @@ mod tests {
             link: None,
         };
         fs::set_permissions(&to, fs::Permissions::from_mode(0o555)).unwrap();
-        // Running as root: nothing is read-only.
-        let root = crate::ops::can_write(&to);
         trash::CROSS_MOUNTS.set(true);
         let undone =
             [part, whole].map(|u| u.reverse(None, false, Since::Copied, &mut Reversed::default()));
         trash::CROSS_MOUNTS.set(false);
-        if root {
-            return;
-        }
         fs::set_permissions(&to, fs::Permissions::from_mode(0o755)).unwrap();
         for failed in undone {
             let e = failed.unwrap_err();
@@ -3230,10 +3225,7 @@ mod tests {
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         let landing = landed(&dir);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } != 0 {
-            assert_eq!(landing, None, "a folder in it could not be read");
-        }
+        assert_eq!(landing, None, "a folder in it could not be read");
         fs::rename(&dir, t.path().join("Moved")).unwrap();
         fs::write(&dir, "saved by another program").unwrap();
         let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());

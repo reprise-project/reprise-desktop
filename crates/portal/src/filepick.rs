@@ -759,10 +759,6 @@ mod tests {
         let _unlock = Unlock(t.clone());
         std::fs::create_dir_all(t.join("locked")).unwrap();
         std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
-        // Root looks into any folder, so there is nothing to check.
-        if t.join("locked/a.txt").try_exists().is_ok() {
-            return;
-        }
         let mut h = host(&t);
         assert_eq!(
             decide(Kind::Open, false, &mut h, &dlg(), &["locked/a.txt".into()], &[]),

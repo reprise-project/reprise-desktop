@@ -146,18 +146,6 @@ pub(crate) mod testfs {
         drives
     }
 
-    /// Whether a folder's mode keeps this process out: not for root or with `CAP_DAC_READ_SEARCH`.
-    pub fn modes_bind() -> bool {
-        use std::os::unix::fs::PermissionsExt;
-        let t = tempfile::tempdir().unwrap();
-        let shut = t.path().join("shut");
-        std::fs::create_dir(&shut).unwrap();
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
-        let binds = std::fs::read_dir(&shut).is_err();
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
-        binds
-    }
-
     /// What `printf %s` started behind `scope`, a `systemd-run` prefix, prints for `arg`; None where
     /// no user manager runs a scope. A [`reprisebus::test_session`] hides the manager, so the
     /// child gets the user's own runtime folder.

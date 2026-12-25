@@ -2580,9 +2580,6 @@ mod tests {
 
     #[test]
     fn a_phone_folder_that_fails_to_list_before_a_copy_leaves_the_check_to_the_rename() {
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let unlisted = |mode| fs::set_permissions(t.path(), fs::Permissions::from_mode(mode));
         unlisted(0o300).unwrap();
@@ -4677,10 +4674,6 @@ mod tests {
     /// the history, and the next Undo puts it back.
     #[test]
     fn an_undo_of_a_restore_merge_that_fails_for_now_can_be_tried_again() {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let (_, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
@@ -4744,10 +4737,6 @@ mod tests {
     #[test]
     fn an_undo_of_a_restore_merge_whose_replaced_file_cannot_go_back_for_now_takes_the_entry_out_again()
      {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let old = [("a.txt", "a"), ("r.txt", "old r"), ("s.txt", "old s")];
@@ -4920,10 +4909,6 @@ mod tests {
     /// from the bin, which moves its ctime; the Retry once the folder opens puts it over that file.
     #[test]
     fn a_retry_after_a_restore_merge_took_a_file_back_replaces_it() {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         for on_drive in [false, true] {
             let (t, bins, drive) = drives();
             let dir = match on_drive {
@@ -4967,10 +4952,6 @@ mod tests {
     /// The bin folder kept a skipped file, and was made read-only after the Restore.
     #[test]
     fn undoing_a_restore_merge_moves_back_into_a_bin_folder_made_read_only_since() {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let old = [("a.txt", "a"), ("s.txt", "old s")];
@@ -5010,10 +4991,6 @@ mod tests {
     /// from the bin since: it is made again read-only, with each subfolder made inside it.
     #[test]
     fn undoing_a_restore_merge_makes_folders_again_inside_a_read_only_one() {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let dir = t.path().join("D");
@@ -5305,10 +5282,6 @@ mod tests {
 
     #[test]
     fn a_count_names_each_bin_that_cannot_be_opened_once() {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let mounts = ["ONE", "TWO"].map(|n| t.path().join(n));
         let bins = Bins::new(t.path().join("Trash"), mounts.to_vec());
@@ -5344,10 +5317,6 @@ mod tests {
     /// What it reports as gone is gone, and what it does not is there, however it ends.
     #[test]
     fn an_empty_that_fails_or_is_cancelled_tells_what_went() {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let (t, root) = root();
         for name in ["a", "b", "c"] {
             let dir = t.path().join(name);
@@ -5766,15 +5735,10 @@ mod tests {
         let item = trash_in(&t.path().join("Trash"), &src).unwrap();
         let locked = item.files.join("locked");
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
-        let writable = crate::ops::can_write(&locked);
         CROSS_MOUNTS.set(true);
         let restored = restore(&item);
         CROSS_MOUNTS.set(false);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        if writable {
-            eprintln!("this user writes a mode 555 folder: nothing stays in the bin");
-            return;
-        }
         let left = restored.expect("a restore that copies is not refused");
         assert!(!left.is_empty(), "what will not go is named");
         assert_eq!(fs::read_to_string(src.join("locked/a.txt")).unwrap(), "a");

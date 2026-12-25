@@ -1207,31 +1207,29 @@ fn a_folder_that_does_not_play_whole_says_why() {
         }
     };
     shut(0o000);
-    if std::fs::read_dir(dir.path().join("Shut")).is_err() {
-        for folder in ["Shut", "Holds"] {
-            assert_eq!(
-                said(&mut ex, folder, Command::PlaySelection),
-                (0, Some("Cannot read 'Shut': Access is denied".into())),
-                "{folder}"
-            );
-        }
-        let song = dir.path().join("Holds/0.mp3");
-        std::fs::File::create(&song).expect("write");
-        for (run, count, says) in [
-            (
-                Command::PlaySelection,
-                1,
-                "The songs in 'Shut' do not play, as the folder cannot be read: Access is denied",
-            ),
-            (
-                Command::AddToPlaylist,
-                2,
-                "The songs in 'Shut' are not added to the playlist, as the folder cannot be \
-                 read: Access is denied",
-            ),
-        ] {
-            assert_eq!(said(&mut ex, "Holds", run), (count, Some(says.into())));
-        }
+    for folder in ["Shut", "Holds"] {
+        assert_eq!(
+            said(&mut ex, folder, Command::PlaySelection),
+            (0, Some("Cannot read 'Shut': Access is denied".into())),
+            "{folder}"
+        );
+    }
+    let song = dir.path().join("Holds/0.mp3");
+    std::fs::File::create(&song).expect("write");
+    for (run, count, says) in [
+        (
+            Command::PlaySelection,
+            1,
+            "The songs in 'Shut' do not play, as the folder cannot be read: Access is denied",
+        ),
+        (
+            Command::AddToPlaylist,
+            2,
+            "The songs in 'Shut' are not added to the playlist, as the folder cannot be \
+             read: Access is denied",
+        ),
+    ] {
+        assert_eq!(said(&mut ex, "Holds", run), (count, Some(says.into())));
     }
     shut(0o755);
     assert_eq!(

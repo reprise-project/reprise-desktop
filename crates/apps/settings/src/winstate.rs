@@ -297,14 +297,10 @@ mod tests {
         let path = dir.join("settings.toml");
         std::fs::write(&path, "page = \"display\"\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        // Root reads any file, so there is nothing to check.
-        let unreadable = std::fs::read(&path).is_err();
         let written = save_slideshow(&path, "/tmp/pictures");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        if unreadable {
-            assert!(written.is_err(), "the write says it did not happen");
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), "page = \"display\"\n");
-        }
+        assert!(written.is_err(), "the write says it did not happen");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "page = \"display\"\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

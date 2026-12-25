@@ -191,10 +191,6 @@ fn the_walk_stops_once_the_uid_is_given_out() {
 #[test]
 fn a_folder_that_cannot_be_read_is_told_with_its_name_escaped() {
     use std::os::unix::fs::PermissionsExt;
-    // SAFETY: geteuid cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        return;
-    }
     let (d, uid, _) = scratch();
     let shut = d.path().join("a/sub/\u{202e}gpj.\nsh");
     std::fs::create_dir(&shut).unwrap();

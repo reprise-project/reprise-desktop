@@ -3563,10 +3563,6 @@ fn a_damaged_recovery_file_opens_as_a_lossy_copy_it_owns() {
 #[test]
 fn a_recovery_file_unread_for_another_reason_stays_where_it_is() {
     use std::os::unix::fs::PermissionsExt;
-    // SAFETY: geteuid takes no arguments and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        return;
-    }
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = recovering(tmp.path());
     let dir = np.rescue_dir.clone().expect("dir");
@@ -4421,22 +4417,19 @@ fn a_bad_page_value_drops_only_that_value_and_keeps_the_other_settings() {
     assert!(page.fits(), "margins with no room between them read as the defaults");
 }
 
-/// `notes.txt` holding "old", read-only; None under root, which writes through any mode.
-fn read_only_notes() -> Option<(tempfile::TempDir, PathBuf)> {
+/// `notes.txt` holding "old", read-only.
+fn read_only_notes() -> (tempfile::TempDir, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notes.txt");
     std::fs::write(&path, "old").expect("write");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).expect("chmod");
-    let writable = std::fs::OpenOptions::new().write(true).open(&path).is_ok();
-    (!writable).then_some((tmp, path))
+    (tmp, path)
 }
 
 #[test]
 fn saving_a_read_only_file_says_so_and_ok_opens_save_as_on_its_name() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path.clone()));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
@@ -4454,9 +4447,7 @@ fn saving_a_read_only_file_says_so_and_ok_opens_save_as_on_its_name() {
 
 #[test]
 fn close_yes_on_a_read_only_file_waits_on_save_as_and_quits_once_saved() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
@@ -4475,9 +4466,7 @@ fn close_yes_on_a_read_only_file_waits_on_save_as_and_quits_once_saved() {
 
 #[test]
 fn escape_on_the_read_only_box_drops_the_pending_quit() {
-    let Some((_tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (_tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
@@ -4490,9 +4479,7 @@ fn escape_on_the_read_only_box_drops_the_pending_quit() {
 
 #[test]
 fn save_as_onto_a_read_only_file_says_so_before_asking_to_replace_it() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("new");
     np.saveas_dialog();
@@ -4508,9 +4495,7 @@ fn save_as_onto_a_read_only_file_says_so_before_asking_to_replace_it() {
 
 #[test]
 fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path.clone()));
     np.zip_entry = Some((tmp.path().join("Docs.zip"), "2026/notes.txt".into(), false));
     np.edit = MultiEdit::new("new");
@@ -4584,9 +4569,7 @@ fn a_zip_read_after_save_changes_went_up_asks_to_update_it_after_yes() {
 
 #[test]
 fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_save_as() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path.clone()));
     np.locked_zip = Some(tmp.path().join("Locked.zip"));
     np.edit = MultiEdit::new("new");
@@ -4616,9 +4599,7 @@ fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_sa
 
 #[test]
 fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let zip = tmp.path().join("Docs.zip");
     std::fs::write(&zip, "not a zip").expect("write");
     let mut np = Notepad::new(Some(path.clone()));
@@ -4643,9 +4624,7 @@ fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
 
 #[test]
 fn cancel_on_saving_a_copy_out_of_a_zip_drops_the_quit_and_writes_nothing() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path.clone()));
     np.zip_entry = Some((tmp.path().join("Docs.zip"), "notes.txt".into(), false));
     np.edit = MultiEdit::new("new");
@@ -4692,9 +4671,7 @@ fn held(zip: &std::path::Path) -> Vec<u8> {
 
 #[test]
 fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then_quits() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let zip = zip_of(tmp.path());
     let mut np = Notepad::new(Some(path.clone()));
     np.zip_entry = Some((zip.clone(), "notes.txt".into(), false));
@@ -4726,9 +4703,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then
 
 #[test]
 fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
-    let Some((tmp, path)) = read_only_notes() else {
-        return;
-    };
+    let (tmp, path) = read_only_notes();
     let zip = zip_of(tmp.path());
     let mut np = Notepad::new(Some(path.clone()));
     np.zip_entry = Some((zip.clone(), "notes.txt".into(), false));

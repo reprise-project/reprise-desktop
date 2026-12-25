@@ -569,10 +569,6 @@ mod tests {
         let old = "[Desktop Entry]\nX-Reprise-Picture=a.png\n";
         std::fs::write(d.join(DIRECTORY_FILE), old).unwrap();
         std::fs::set_permissions(&d, PermissionsExt::from_mode(0o555)).unwrap();
-        // Root writes through the mode bits.
-        if std::fs::write(d.join("probe"), "").is_ok() {
-            return;
-        }
         let look =
             FolderLook { icon: Some(Some("folder-music")), picture: Some(Some(&d.join("b.png"))) };
         let refused = set_folder_look(&d, look);
