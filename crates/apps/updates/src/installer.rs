@@ -18,7 +18,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::form::{self, Event as FormEvent, Form};
 use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
 use reprisekit::raster::Canvas;
-use reprisekit::theme::{FontConfig, TextUnits};
+use reprisekit::theme::FontConfig;
 use reprisekit::tr;
 use zbus::Connection;
 
@@ -1657,9 +1657,6 @@ struct Installer {
     uninstall: Vec<String>,
     icon: Option<String>,
     icon_loaded: bool,
-    units: TextUnits,
-    /// The client size last asked for, at the text size of the last event.
-    asked: (i32, i32),
 }
 
 /// The rows a sheet shows while it reads: as many as every target ends with, so it keeps its size.
@@ -1688,7 +1685,6 @@ impl Installer {
             save_first: false,
             runs_on: matches!(target, Target::Wine(..)),
         };
-        let asked = installsheet::client(&sheet);
         Installer {
             sheet,
             target: Some(target),
@@ -1711,8 +1707,6 @@ impl Installer {
             uninstall: Vec::new(),
             icon: None,
             icon_loaded: false,
-            units: TextUnits::ONE,
-            asked,
         }
     }
 
@@ -2118,8 +2112,8 @@ impl App for Installer {
         "reprise.install".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.asked
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(installsheet::client(&self.sheet))
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
@@ -2137,12 +2131,9 @@ impl App for Installer {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.units = ctx.forms().text;
-        let mut reply = self.dispatch(ev, ctx);
+        let reply = self.dispatch(ev, ctx);
         self.look_again();
         self.make_room(ctx);
-        let size = self.units.size(installsheet::client(&self.sheet));
-        reply.ask_size(&mut self.asked, size);
         reply
     }
 
@@ -2215,21 +2206,6 @@ mod tests {
         )
         .with_size((300, 300))
         .with_text_size(text_size)
-    }
-
-    #[test]
-    fn the_sheet_grows_with_a_live_text_size_change() {
-        let mut app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
-        let mut ctx = test_ctx(100);
-        app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        let client = installsheet::client(&app.sheet);
-        assert_eq!(app.initial_size(&ctx), client);
-
-        ctx.text_size = 200;
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        let grown = ctx.forms().text.size(client);
-        assert_ne!(grown, client);
-        assert_eq!(reply.size, Some(grown));
     }
 
     #[test]
@@ -3310,7 +3286,7 @@ mod tests {
                     ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
                     let mut app = Installer::new(Target::Uninstall("/a/tool.desktop".into()));
                     app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-                    let before = app.asked;
+                    let before = app.initial_size(&ctx);
                     app.worker_msg(Msg::Found(Box::new(Found {
                         note: found.note.clone(),
                         ready: true,
@@ -3321,9 +3297,9 @@ mod tests {
                     let form = app.form.as_ref().unwrap();
                     let at = format!("{look:?}, {pct}%, {n} packages");
                     assert!(installsheet::shows_whole(&app.sheet, form, "more"), "{at}");
-                    assert!(app.asked.1 > before.1, "{at}");
+                    assert!(app.initial_size(&ctx).1 > before.1, "{at}");
                     let cancel = form.rect(form::CANCEL).unwrap();
-                    assert!(cancel.bottom() <= app.asked.1, "{at}");
+                    assert!(cancel.bottom() <= app.initial_size(&ctx).1, "{at}");
                 }
             }
         }

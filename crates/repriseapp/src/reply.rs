@@ -348,18 +348,6 @@ impl Reply {
     pub fn answer_drop(action: Option<DragAction>) -> Reply {
         Reply { answer_drop: Some(action), ..Default::default() }
     }
-    /// Asks for the main window at `size` and draws it again, unless `asked`, the size asked for
-    /// last, is the same. True when it asked.
-    pub fn ask_size(&mut self, asked: &mut (i32, i32), size: (i32, i32)) -> bool {
-        if *asked == size {
-            return false;
-        }
-        *asked = size;
-        self.size = Some(size);
-        self.redraw = true;
-        true
-    }
-
     /// Adds what [`keys::form_clipboard`](crate::keys::form_clipboard) read for the same event:
     /// `clip`'s copies go first, and either one asking to paste asks.
     pub fn with_clipboard(self, clip: Reply) -> Reply {
