@@ -104,17 +104,12 @@ fn wait_active(
 }
 
 pub fn disallocate(vt: u16) {
-    if let Err(e) = tty0().and_then(|tty| vt_ioctl(&tty, VT_DISALLOCATE, vt)) {
-        log::log!(disallocate_level(&e), "VT {vt}: disallocate: {e}");
-    }
-}
-
-/// A logout's VT is often still held by the session's compositor when its worker exits; that
-/// VT stays allocated and the next login picks it again, so `EBUSY` is no warning.
-fn disallocate_level(e: &io::Error) -> log::Level {
-    match e.raw_os_error() {
-        Some(libc::EBUSY) => log::Level::Debug,
-        _ => log::Level::Warn,
+    // A logout's VT is often still held by the session's compositor when its worker exits. It
+    // stays allocated and the next login picks it again, so `EBUSY` is no warning.
+    if let Err(e) = tty0().and_then(|tty| vt_ioctl(&tty, VT_DISALLOCATE, vt))
+        && e.raw_os_error() != Some(libc::EBUSY)
+    {
+        log::warn!("VT {vt}: disallocate: {e}");
     }
 }
 

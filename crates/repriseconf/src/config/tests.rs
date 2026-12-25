@@ -543,49 +543,6 @@ fn desktop_icons_defaults_on_and_is_configurable() {
     assert!(!Config::parse("desktop_icons = false\n").unwrap().desktop_icons);
 }
 
-/// The warnings `f` logs on this thread.
-fn warnings_of(f: impl FnOnce()) -> Vec<String> {
-    use std::sync::{Mutex, Once};
-    use std::thread::{ThreadId, current};
-    static LINES: Mutex<Vec<(ThreadId, String)>> = Mutex::new(Vec::new());
-    struct Capture;
-    impl log::Log for Capture {
-        fn enabled(&self, m: &log::Metadata) -> bool {
-            m.level() <= log::Level::Warn
-        }
-        fn log(&self, r: &log::Record) {
-            if self.enabled(r.metadata()) {
-                let line = (current().id(), r.args().to_string());
-                LINES.lock().unwrap().push(line);
-            }
-        }
-        fn flush(&self) {}
-    }
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        log::set_logger(&Capture).expect("no other repriseconf test sets a logger");
-        log::set_max_level(log::LevelFilter::Warn);
-    });
-    f();
-    let me = current().id();
-    let mut lines = LINES.lock().unwrap();
-    let mine = lines.iter().filter(|(t, _)| *t == me);
-    let mine = mine.map(|(_, l)| l.clone()).collect();
-    lines.retain(|(t, _)| *t != me);
-    mine
-}
-
-#[test]
-fn a_retired_system_icon_is_named_once_per_process() {
-    let older = "system_icons = [\"my-computer\", \"my-network-places\"]\n";
-    let _ = warnings_of(|| drop(Config::parse(older)));
-    let again = warnings_of(|| {
-        Config::parse(older).unwrap();
-        Config::parse(older).unwrap();
-    });
-    assert_eq!(again, Vec::<String>::new(), "a later read logs nothing");
-}
-
 #[test]
 fn the_mouse_and_the_touchpad_keep_their_own_values() {
     let c = Config::parse(
@@ -603,12 +560,18 @@ fn the_mouse_and_the_touchpad_keep_their_own_values() {
 #[test]
 fn retired_keys_still_load_and_are_named() {
     let c = Config::parse(
-        "renderer = \"vulkan\"\n\n[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"dell.icc\"\nhdr = \"yes\"\n\n[[outputs]]\nname = \"eDP-1\"\nhdr = true\n",
+        "renderer = \"vulkan\"\nsystem_icons = [\"my-network-places\"]\n\n[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"dell.icc\"\nhdr = \"yes\"\n\n[[outputs]]\nname = \"eDP-1\"\nhdr = true\n",
     )
     .expect("retired keys parse whatever their value");
     assert_eq!(
         c.retired,
-        ["renderer", "outputs.DP-1.color_profile", "outputs.DP-1.hdr", "outputs.eDP-1.hdr"]
+        [
+            "renderer",
+            "system_icons: my-network-places",
+            "outputs.DP-1.color_profile",
+            "outputs.DP-1.hdr",
+            "outputs.eDP-1.hdr"
+        ]
     );
     assert!(Config::parse("terminal = \"foot\"\n").unwrap().retired.is_empty());
     let c = Config::parse("desktop_extensions = \"hide\"\n[wallpaper]\nlock_screen = false\n");
