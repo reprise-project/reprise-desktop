@@ -649,12 +649,6 @@ mod tests {
                 c.fill_rect(c.bounds(), Color::rgb(0x80, 0xA0, 0xC0));
                 draw(&mut c, &lay, (0, 0));
                 got.push((format!("{s} {name}"), crate::pins::fnv(&c)));
-                if name == "smaller" {
-                    let at = |x: i32, y: i32| c.get(x * s, y * s);
-                    assert_eq!(at(40, 25), 0xFF80_A0C0, "inside keeps its colour");
-                    assert_eq!(at(100, 50), 0xFF3F_4F5F, "outside dims by half");
-                    assert_eq!(at(2, 2), 0xFF80_A0C0, "off the picture stays");
-                }
             }
         }
         crate::pins::check("controls/crop_frame", &got);

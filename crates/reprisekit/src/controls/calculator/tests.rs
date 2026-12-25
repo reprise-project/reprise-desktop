@@ -1,6 +1,5 @@
 use super::*;
 use crate::controls::form::{Control, Form};
-use crate::interface::Interface;
 use crate::interfaces;
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
@@ -454,19 +453,6 @@ fn the_pad_fits_its_text_under_every_interface() {
 
 use crate::pins::fnv;
 
-fn looks() -> Vec<(String, Theme)> {
-    let mut out = vec![
-        ("Classic".to_string(), Theme::default()),
-        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-    ];
-    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        out.push((format!("Glass {mode:?}"), t));
-    }
-    out
-}
-
 fn drawn(theme: &Theme, calc: &Calc, history: bool, s: i32) -> Canvas {
     let theme = theme.scaled(s);
     let text = TextRenderer::load(&theme.fonts);
@@ -487,7 +473,7 @@ fn calculator_pins_at_scale_1_and_2() {
     let scientific = after(Mode::Scientific, "2*(3+4\n");
     let error = after(Mode::Standard, "1/0=");
     let mut got = Vec::new();
-    for (name, theme) in looks() {
+    for (name, theme) in crate::interfaces::four_looks() {
         for (state, calc, history) in [
             ("standard", &standard, false),
             ("scientific with history", &scientific, true),
@@ -604,12 +590,7 @@ fn groups_are_tight_and_operators_spaced() {
     assert_eq!(exp("((1+2)"), "((1 + 2)");
     assert_eq!(exp("((1+2))"), "((1 + 2))");
     assert_eq!(exp("2*(3+4)"), "2 × (3 + 4)");
+    assert_eq!(exp("(4s"), "(sin(4°)");
     assert_eq!(exp("(1+2)4+"), "(1 + 2) × 4 +");
     assert_eq!(after(Mode::Scientific, "((1+2))=").history[0].text(), "((1 + 2)) = 3");
-}
-
-#[test]
-fn a_function_after_an_open_group_has_no_gap() {
-    let calc = after(Mode::Scientific, "(4s");
-    assert!(!calc.expression().contains("( "), "{}", calc.expression());
 }

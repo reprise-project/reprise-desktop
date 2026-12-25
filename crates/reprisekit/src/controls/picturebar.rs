@@ -473,21 +473,16 @@ mod tests {
         let mut got = Vec::new();
         for mode in Mode::ALL {
             for s in [1, 2] {
+                let mut rest = None;
                 for (name, bar) in states() {
-                    let c = render(&bar, mode, s);
-                    got.push((format!("{name} {mode:?} {s}"), crate::pins::fnv(&c)));
+                    let hash = crate::pins::fnv(&render(&bar, mode, s));
+                    assert_ne!(rest, Some(hash), "{name} {mode:?} {s} draws as at rest");
+                    rest = rest.or(Some(hash));
+                    got.push((format!("{name} {mode:?} {s}"), hash));
                 }
             }
         }
         crate::pins::check("picturebar", &got);
-    }
-
-    #[test]
-    fn each_state_draws_apart_from_rest() {
-        let rest = render(&all_live(), Mode::Light, 1);
-        for (name, bar) in states().into_iter().skip(1) {
-            assert_ne!(render(&bar, Mode::Light, 1).pixels, rest.pixels, "{name}");
-        }
     }
 
     #[test]

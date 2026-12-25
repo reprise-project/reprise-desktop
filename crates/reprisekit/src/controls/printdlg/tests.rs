@@ -1,8 +1,9 @@
 use super::*;
-use crate::controls::fingerprints::tests::{hash_form, looks};
+use crate::controls::fingerprints::tests::hash_form;
 use crate::controls::form::Key;
 use crate::controls::printprefs::Setting;
 use crate::interfaces;
+use crate::interfaces::four_looks;
 
 fn sided() -> Options {
     Options {
@@ -67,7 +68,7 @@ fn the_dialog_fits_its_text_under_every_interface() {
 fn the_dialog_pins_its_pixels_in_every_state_and_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in four_looks() {
         for (state, f) in states() {
             for s in [1, 2] {
                 got.push((format!("{look} {state} {s}"), hash_form(&base, &f, CLIENT, s)));

@@ -308,7 +308,6 @@ pub fn set_status(form: &mut Form, why: &str) {
 mod tests {
     use super::*;
     use crate::controls::listbox;
-    use crate::interface::Interface;
     use crate::interfaces;
     use crate::raster::Canvas;
     use crate::text::TextRenderer;
@@ -500,7 +499,7 @@ mod tests {
         set_preview(&mut f, &rows, true);
         let item = f.item(PREVIEW).expect("the list");
         let Control::ListBox { list, icons } = &item.control else { unreachable!() };
-        for (look, theme) in looks() {
+        for (look, theme) in crate::interfaces::four_looks() {
             let text = TextRenderer::load(&theme.fonts);
             let lay = listbox::layout(list, item.rect, &theme.controls());
             let cut = listbox::cut_rows(&text, list, &lay, icons, 1, theme.fonts.size_px);
@@ -595,17 +594,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    fn looks() -> Vec<(String, Theme)> {
-        let mut out = vec![("Classic".to_string(), Theme::default())];
-        out.push(("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])));
-        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            out.push((format!("Glass {mode:?}"), t));
-        }
-        out
-    }
-
     fn drawn(theme: &Theme, f: &Form, s: i32) -> Canvas {
         let theme = theme.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
@@ -639,7 +627,7 @@ mod tests {
         };
         set_preview(&mut long, &[clash(43), clash(45)], false);
         let mut got = Vec::new();
-        for (name, theme) in looks() {
+        for (name, theme) in crate::interfaces::four_looks() {
             let states = [
                 ("replace with a clash", &replace),
                 ("front", &front),

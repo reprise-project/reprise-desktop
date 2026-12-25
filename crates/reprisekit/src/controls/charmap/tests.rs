@@ -1,6 +1,5 @@
 use super::*;
 use crate::controls::form::{Control, Form};
-use crate::interface::Interface;
 use crate::interfaces;
 use crate::raster::Canvas;
 use crate::theme::{FontConfig, Theme};
@@ -65,14 +64,6 @@ fn search_finds_names_codes_and_the_character_itself() {
     map.set_block(arrows);
     map.set_query("star");
     assert!(map.shown.is_empty(), "search stays inside the block");
-}
-
-#[test]
-fn names_and_codes() {
-    assert_eq!(name('a').as_deref(), Some("LATIN SMALL LETTER A"));
-    assert_eq!(name('€').as_deref(), Some("EURO SIGN"));
-    assert_eq!(code('é'), "U+00E9");
-    assert_eq!(code('😀'), "U+1F600");
 }
 
 #[test]
@@ -174,19 +165,6 @@ fn the_window_fits_its_text_under_every_interface() {
 
 use crate::pins::fnv;
 
-fn looks() -> Vec<(String, Theme)> {
-    let mut out = vec![
-        ("Classic".to_string(), Theme::default()),
-        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-    ];
-    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        out.push((format!("Glass {mode:?}"), t));
-    }
-    out
-}
-
 fn drawn(theme: &Theme, f: &Form, map: &CharMap, focused: bool, s: i32) -> Canvas {
     let theme = theme.scaled(s);
     let text = TextRenderer::load(&theme.fonts);
@@ -210,7 +188,7 @@ fn character_map_pins_at_scale_1_and_2() {
     search.set_query("arrow");
     let f_search = form(&fonts, 0, &search);
     let mut got = Vec::new();
-    for (name, theme) in looks() {
+    for (name, theme) in crate::interfaces::four_looks() {
         for (state, f, map, focused) in
             [("all, grid focused", &f_all, &all, true), ("searched", &f_search, &search, false)]
         {

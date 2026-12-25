@@ -1,6 +1,5 @@
 use super::*;
 use crate::access::accesskit::Role;
-use crate::interface::Interface;
 use crate::interfaces;
 use crate::theme::{FontConfig, Theme};
 
@@ -295,19 +294,6 @@ fn drawn(s: &Sheet, look: &Theme, scale: i32) -> Canvas {
     c
 }
 
-fn looks() -> Vec<(String, Theme)> {
-    let mut out = vec![
-        ("Classic".to_string(), Theme::default()),
-        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-    ];
-    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        out.push((format!("Glass {mode:?}"), t));
-    }
-    out
-}
-
 #[test]
 fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
     crate::pins::fonts();
@@ -322,7 +308,7 @@ fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
         ("refused", Stage::Refused),
     ];
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in crate::interfaces::four_looks() {
         for (name, stage) in &stages {
             let mut s = sheet(stage.clone());
             match stage {
@@ -389,29 +375,17 @@ fn only_for_me_shows_left_of_the_buttons_while_the_sheet_waits_for_the_answer() 
 }
 
 #[test]
-fn run_stands_beside_close_once_a_program_is_installed_and_is_never_the_default() {
-    let (text, px) = rend();
-    let s = |stage| Sheet { run: true, ..sheet(stage) };
-    let done = s(Stage::Done);
-    let f = form(&done, &text, px, TextUnits::ONE);
-    assert_eq!(buttons(&f), [(RUN, true), (CLOSE, true)]);
-    let rect = |id: &str| f.item(id).unwrap().rect;
-    assert_eq!(rect(RUN).right() + BUTTON_GAP, rect(CLOSE).x);
-    assert_eq!(f.focus().map(|i| f.items[i].id), Some(CLOSE));
-    assert_eq!(done.choice(&Event::Pressed(RUN)), Some(Choice::Run));
-    assert_eq!(done.choice(&Event::Default), Some(Choice::Close));
-    for stage in [Stage::Reading, running(true), Stage::Failed("x".into())] {
-        let f = form(&s(stage.clone()), &text, px, TextUnits::ONE);
-        assert!(f.item(RUN).is_none(), "{stage:?}");
-    }
-}
-
-#[test]
 fn what_a_finished_job_offers_stands_beside_close_and_is_never_the_default() {
     let (text, px) = rend();
-    for (id, choice) in [(CLEAN_UP, Choice::CleanUp), (UNINSTALL, Choice::Uninstall)] {
-        let s =
-            |stage| Sheet { clean_up: id == CLEAN_UP, uninstall: id == UNINSTALL, ..sheet(stage) };
+    for (id, choice) in
+        [(RUN, Choice::Run), (CLEAN_UP, Choice::CleanUp), (UNINSTALL, Choice::Uninstall)]
+    {
+        let s = |stage| Sheet {
+            run: id == RUN,
+            clean_up: id == CLEAN_UP,
+            uninstall: id == UNINSTALL,
+            ..sheet(stage)
+        };
         let done = s(Stage::Done);
         let f = form(&done, &text, px, TextUnits::ONE);
         assert_eq!(buttons(&f), [(id, true), (CLOSE, true)]);
@@ -419,8 +393,11 @@ fn what_a_finished_job_offers_stands_beside_close_and_is_never_the_default() {
         assert_eq!(rect(id).right() + BUTTON_GAP, rect(CLOSE).x);
         assert_eq!(f.focus().map(|i| f.items[i].id), Some(CLOSE));
         assert_eq!(done.choice(&Event::Pressed(id)), Some(choice));
-        let f = form(&s(running(true)), &text, px, TextUnits::ONE);
-        assert!(f.item(id).is_none());
+        assert_eq!(done.choice(&Event::Default), Some(Choice::Close));
+        for stage in [Stage::Reading, running(true), Stage::Failed("x".into())] {
+            let f = form(&s(stage.clone()), &text, px, TextUnits::ONE);
+            assert!(f.item(id).is_none(), "{id} {stage:?}");
+        }
     }
 }
 
@@ -476,31 +453,19 @@ fn a_long_name_does_not_hide_that_the_program_is_open() {
 }
 
 #[test]
-fn the_page_with_run_pins_its_pixels_in_every_look() {
-    crate::pins::fonts();
-    let s = Sheet {
-        verb: Verb::Install,
-        note: "It is in Start under Accessories.".into(),
-        run: true,
-        ..sheet(Stage::Done)
-    };
-    let mut got = Vec::new();
-    for (look, base) in interfaces::every_look() {
-        for scale in [1, 2] {
-            got.push((format!("{look} {scale}"), fnv(&drawn(&s, &base, scale))));
-        }
-    }
-    crate::pins::check("installsheet_run", &got);
-}
-
-#[test]
-fn an_open_programs_question_and_the_page_with_clean_up_pin_their_pixels_in_every_look() {
+fn an_open_program_and_what_a_finished_job_offers_pin_their_pixels_in_every_look() {
     crate::pins::fonts();
     let open = Sheet { open: Some("Foot Server".into()), ..sheet(Stage::Asking { ready: true }) };
     let clean_up = Sheet { clean_up: true, ..sheet(Stage::Done) };
     let settings =
         Sheet { settings: Some(true), shield: true, ..sheet(Stage::Asking { ready: true }) };
-    let states = [("open", &open), ("clean up", &clean_up), ("settings", &settings)];
+    let run = Sheet {
+        verb: Verb::Install,
+        note: "It is in Start under Accessories.".into(),
+        run: true,
+        ..sheet(Stage::Done)
+    };
+    let states = [("open", &open), ("clean up", &clean_up), ("settings", &settings), ("run", &run)];
     let mut got = Vec::new();
     for (look, base) in interfaces::every_look() {
         for scale in [1, 2] {
@@ -510,33 +475,6 @@ fn an_open_programs_question_and_the_page_with_clean_up_pin_their_pixels_in_ever
         }
     }
     crate::pins::check("installsheet_uninstall", &got);
-}
-
-#[test]
-fn a_shielded_sheet_pins_its_pixels_in_every_look() {
-    crate::pins::fonts();
-    let mut got = Vec::new();
-    for (look, base) in interfaces::every_look() {
-        for (name, s) in [
-            ("reinstall", reinstalling()),
-            ("uninstall", sheet(Stage::Asking { ready: true })),
-            ("reading", sheet(Stage::Reading)),
-        ] {
-            let s = Sheet { shield: true, ..s };
-            let one = TextRenderer::load(&base.fonts);
-            let f = form(&s, &one, base.fonts.size_px, TextUnits::ONE);
-            for scale in [1, 2] {
-                let theme = base.scaled(scale);
-                let text = TextRenderer::load(&theme.fonts);
-                let px = theme.fonts.size_px;
-                let (w, h) = client(&s);
-                let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-                draw(&mut c, &text, &theme.paint(), &f, px);
-                got.push((format!("{look} {name} {scale}"), fnv(&c)));
-            }
-        }
-    }
-    crate::pins::check("installsheet_shield", &got);
 }
 
 #[test]

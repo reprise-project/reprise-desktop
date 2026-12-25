@@ -247,7 +247,6 @@ pub fn wipe(form: &mut Form) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interface::Interface;
     use crate::interfaces;
     use crate::text::TextRenderer;
     use crate::theme::Theme;
@@ -351,19 +350,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    fn looks() -> Vec<(String, Theme)> {
-        let mut out = vec![
-            ("Classic".to_string(), Theme::default()),
-            ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-        ];
-        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            out.push((format!("Glass {mode:?}"), t));
-        }
-        out
-    }
-
     fn drawn(theme: &Theme, f: &Form, (w, h): (i32, i32), s: i32) -> Canvas {
         let theme = theme.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
@@ -399,7 +385,7 @@ mod tests {
             ("sftp no keyring", sftp(), login_client(false)),
         ];
         let mut got = Vec::new();
-        for (name, theme) in looks() {
+        for (name, theme) in crate::interfaces::four_looks() {
             for (state, f, size) in &states {
                 for s in [1, 2] {
                     got.push((format!("{name} {state} {s}"), fnv(&drawn(&theme, f, *size, s))));

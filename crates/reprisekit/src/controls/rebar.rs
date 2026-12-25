@@ -103,19 +103,10 @@ mod tests {
     }
 
     #[test]
-    fn blues_first_band_wears_no_line() {
-        let rb = bands(BLUE_HEIGHTS);
-        let m = interfaces::blue_theme(Variant::Blue).look.controls_at_100().rebar;
-        let rects = layout(&rb, Rect::new(0, 0, 792, BLUE_HEIGHT), &m);
-        let ys: Vec<i32> = rects.iter().map(|r| r.y).collect();
-        assert_eq!(ys, BLUE_CONTENT);
-        assert_eq!(height(&rb, &m), BLUE_HEIGHT);
-    }
-
-    #[test]
     fn a_band_top_lowers_every_bands_content() {
         let rb = bands(BLUE_HEIGHTS);
         for (v, content, h) in [
+            (Variant::Blue, BLUE_CONTENT, BLUE_HEIGHT),
             (Variant::Slate, [2, 28, 70], 92),
             (Variant::Sapphire, [2, 28, 70], 92),
             (Variant::Obsidian, [2, 28, 70], 92),

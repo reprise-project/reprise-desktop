@@ -1,6 +1,5 @@
 use super::*;
 use crate::controls::form::Key;
-use crate::interface::Interface;
 use crate::interfaces;
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
@@ -169,19 +168,6 @@ fn the_page_fits_its_text_under_every_interface() {
 
 use crate::pins::fnv;
 
-pub(crate) fn looks() -> Vec<(String, Theme)> {
-    let mut out = vec![
-        ("Classic".to_string(), Theme::default()),
-        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
-    ];
-    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        out.push((format!("Glass {mode:?}"), t));
-    }
-    out
-}
-
 pub(crate) fn hash_form(theme: &Theme, form: &Form, (w, h): (i32, i32), s: i32) -> u64 {
     let theme = theme.scaled(s);
     let text = TextRenderer::load(&theme.fonts);
@@ -196,7 +182,7 @@ pub(crate) fn hash_form(theme: &Theme, form: &Form, (w, h): (i32, i32), s: i32) 
 fn the_page_pins_its_pixels_in_every_state_and_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in crate::interfaces::four_looks() {
         for (state, f) in states() {
             let (mut form, bottom) = form_of(&f);
             if state == "two added" {

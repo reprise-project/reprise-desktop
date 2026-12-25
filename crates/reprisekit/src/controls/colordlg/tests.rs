@@ -40,14 +40,6 @@ fn off(a: Color, b: Color) -> u8 {
 }
 
 #[test]
-fn every_basic_colour_round_trips_within_three_levels() {
-    for c in BASIC {
-        let back = rgb_of(hsl_of(c));
-        assert!(off(c, back) <= 3, "{c:?} reads as {:?}, back as {back:?}", hsl_of(c));
-    }
-}
-
-#[test]
 fn any_colour_comes_back_within_four_levels() {
     for r in (0..=255).step_by(5) {
         for g in (0..=255).step_by(5) {
@@ -57,6 +49,10 @@ fn any_colour_comes_back_within_four_levels() {
                 assert!(off(c, back) <= 4, "{c:?} came back as {back:?}");
             }
         }
+    }
+    for c in BASIC {
+        let back = rgb_of(hsl_of(c));
+        assert!(off(c, back) <= 3, "the basic {c:?} came back as {back:?}");
     }
 }
 

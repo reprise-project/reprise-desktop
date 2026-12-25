@@ -174,7 +174,6 @@ pub fn typed_name(form: &Form) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interface::Interface;
     use crate::interfaces;
     use crate::raster::Canvas;
     use crate::text::TextRenderer;
@@ -293,17 +292,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    fn looks() -> Vec<(String, Theme)> {
-        let mut out = vec![("Classic".to_string(), Theme::default())];
-        out.push(("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])));
-        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            out.push((format!("Glass {mode:?}"), t));
-        }
-        out
-    }
-
     fn drawn(theme: &Theme, f: &Form, client: (i32, i32), s: i32) -> Canvas {
         let theme = theme.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
@@ -326,7 +314,7 @@ mod tests {
             ("add", &add, crate::controls::namebox::CLIENT),
         ];
         let mut got = Vec::new();
-        for (name, theme) in looks() {
+        for (name, theme) in crate::interfaces::four_looks() {
             for (state, f, client) in states {
                 for s in [1, 2] {
                     let c = drawn(&theme, f, client, s);

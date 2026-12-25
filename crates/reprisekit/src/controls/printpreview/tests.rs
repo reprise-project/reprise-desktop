@@ -1,7 +1,7 @@
 use super::*;
-use crate::controls::fingerprints::tests::looks;
 use crate::controls::form::Control;
 use crate::interfaces;
+use crate::interfaces::four_looks;
 use crate::theme::Theme;
 
 const A4: (i32, i32) = (21000, 29700);
@@ -49,7 +49,7 @@ fn hash(theme: &Theme, zoom: Zoom, s: i32) -> u64 {
 fn the_preview_pins_its_pixels_whole_and_at_printed_size_in_every_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (look, base) in looks() {
+    for (look, base) in four_looks() {
         for (state, zoom) in [("whole page", Zoom::Page), ("printed size", Zoom::Actual)] {
             for s in [1, 2] {
                 got.push((format!("{look} {state} {s}"), hash(&base, zoom, s)));
@@ -185,7 +185,7 @@ fn page_keys_turn_within_the_document_and_grey_the_buttons_at_its_ends() {
 }
 
 #[test]
-fn home_and_end_go_to_the_top_left_of_the_first_and_last_page() {
+fn home_and_end_go_to_the_first_and_last_page_and_end_again_to_its_bottom() {
     let (mut pv, lay) = shown(Zoom::Actual, &Theme::default(), 1);
     let at = |pv: &Preview| (pv.page, pv.view.left, pv.view.top);
     pv.key(keysym::DOWN, false, &lay);
@@ -193,22 +193,16 @@ fn home_and_end_go_to_the_top_left_of_the_first_and_last_page() {
     assert!(pv.view.top > 0 && pv.view.left > 0, "a page at its printed size pans");
     pv.key(keysym::END, false, &lay);
     assert_eq!(at(&pv), (2, 0, 0), "End goes to the last page");
+    pv.key(keysym::RIGHT, false, &lay);
+    pv.key(keysym::END, false, &lay);
+    assert_eq!((pv.page, pv.view.left), (2, 0));
+    assert!(pv.view.top > 0);
     pv.key(keysym::HOME, false, &lay);
     assert_eq!(at(&pv), (0, 0, 0), "Home to the first");
     pv.key(keysym::DOWN, false, &lay);
     pv.key(keysym::RIGHT, false, &lay);
     pv.key(keysym::HOME, false, &lay);
     assert_eq!(at(&pv), (0, 0, 0), "Home on the first page goes to its top left");
-}
-
-#[test]
-fn end_on_the_last_page_goes_to_its_bottom() {
-    let (mut pv, lay) = shown(Zoom::Actual, &Theme::default(), 1);
-    pv.laid(2);
-    pv.key(keysym::RIGHT, false, &lay);
-    pv.key(keysym::END, false, &lay);
-    assert_eq!((pv.page, pv.view.left), (1, 0));
-    assert!(pv.view.top > 0, "the page's bottom shows");
 }
 
 #[test]

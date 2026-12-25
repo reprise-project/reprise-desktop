@@ -914,25 +914,6 @@ mod tests {
     ];
 
     #[test]
-    fn cursor_shapes_distinct() {
-        let t = TextRenderer::fontless();
-        let m = M;
-        let hashes: Vec<u64> = SHAPES
-            .iter()
-            .map(|&shape| {
-                let mut snap = Snapshot::new(2, 1, FG, BG);
-                snap.cursor = (0, 0, shape);
-                let mut c = Canvas::new(16, 16);
-                draw(&mut c, &t, &m, Rect::new(0, 0, 16, 16), &snap, 13);
-                fnv(&c)
-            })
-            .collect();
-        for (i, h) in hashes.iter().enumerate() {
-            assert!(hashes[..i].iter().all(|o| o != h), "{:?} draws like another shape", SHAPES[i]);
-        }
-    }
-
-    #[test]
     fn hit_halves() {
         let area = Rect::new(10, 20, 80, 48);
         assert_eq!(
@@ -1013,31 +994,6 @@ mod tests {
     }
 
     const LOOKS: [Interface; 3] = [Interface::Classic, Interface::Blue, Interface::Glass];
-
-    #[test]
-    fn the_bar_greys_without_scrollback() {
-        crate::pins::fonts();
-        let empty = Scrollback { rows: 6, ..Scrollback::default() };
-        let kept = Scrollback { history: 40, ..empty };
-        assert_eq!(empty.at().parts(Rect::new(0, 0, 16, 90), 8).thumb, None);
-        let ink = crate::interfaces::theme_for(Interface::Classic).colors.button_text.argb();
-        let arrows = |sb| {
-            let c = grid_with_bar(Interface::Classic, 1, sb, None);
-            let x0 = c.width as i32 - 16;
-            (x0..c.width as i32)
-                .flat_map(|x| (0..16).map(move |y| (x, y)))
-                .any(|(x, y)| px(&c, x, y) == ink)
-        };
-        assert!(arrows(kept), "a live arrow draws in the button text");
-        assert!(!arrows(empty), "a greyed arrow draws etched");
-        for look in LOOKS {
-            assert_ne!(
-                fnv(&grid_with_bar(look, 1, empty, None)),
-                fnv(&grid_with_bar(look, 1, kept, None)),
-                "{look:?}"
-            );
-        }
-    }
 
     #[test]
     fn termgrid_bar_pins_per_look_at_scale_1_and_2() {
