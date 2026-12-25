@@ -110,13 +110,9 @@ pub enum Command {
     ToggleColumn(Field),
     ChooseDetails,
     ShowInGroups,
-    ToggleFolders,
-    ToggleStatusBar,
     ToggleLayout(LayoutPart),
     ToggleHidden,
     FolderOptions,
-    /// 0 Standard Buttons, 1 Address Bar, 2 Links.
-    ToggleToolbar(usize),
     ToggleNode,
     /// Acts on the tree's selected node, not the view's selection.
     OpenNode,
@@ -143,7 +139,6 @@ pub enum Command {
     AddressDrop,
     SearchFocus,
     ContextMenu,
-    CloseBar,
     About,
     SystemInformation,
     Settings,
@@ -166,6 +161,10 @@ pub enum LayoutPart {
     DetailsPane,
     PreviewPane,
     NavPane,
+    Folders,
+    StatusBar,
+    Toolbars,
+    AddressBar,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -558,27 +557,6 @@ impl Explorer {
                 self.sv.top = 0;
                 Reply::redraw()
             }
-            Command::ToggleFolders => {
-                self.settings.folders = !self.settings.folders;
-                self.settings_dirty = true;
-                self.sync_bar();
-                self.refresh_chrome(ctx);
-                self.tree_into_view(ctx);
-                Reply::redraw()
-            }
-            Command::CloseBar => {
-                self.settings.folders = false;
-                self.settings_dirty = true;
-                self.sync_bar();
-                self.refresh_chrome(ctx);
-                Reply::redraw()
-            }
-            Command::ToggleStatusBar => {
-                self.settings.status_bar = !self.settings.status_bar;
-                self.settings_dirty = true;
-                self.refresh_chrome(ctx);
-                Reply::redraw()
-            }
             Command::ToggleLayout(part) => {
                 let s = &mut self.settings;
                 let on = match part {
@@ -586,29 +564,22 @@ impl Explorer {
                     LayoutPart::DetailsPane => &mut s.details_pane,
                     LayoutPart::PreviewPane => &mut s.preview_pane,
                     LayoutPart::NavPane => &mut s.nav_pane,
+                    LayoutPart::Folders => &mut s.folders,
+                    LayoutPart::StatusBar => &mut s.status_bar,
+                    LayoutPart::Toolbars => &mut s.toolbars,
+                    LayoutPart::AddressBar => &mut s.address_bar,
                 };
                 *on = !*on;
                 self.settings_dirty = true;
                 self.sync_bar();
                 self.refresh_chrome(ctx);
-                if part == LayoutPart::NavPane {
+                if matches!(part, LayoutPart::NavPane | LayoutPart::Folders) {
                     self.tree_into_view(ctx);
                 }
                 Reply::redraw()
             }
             Command::ToggleHidden => self.toggle_hidden(ctx),
             Command::FolderOptions => self.open_folder_opts(ctx),
-            Command::ToggleToolbar(i) => {
-                match i {
-                    0 => self.settings.toolbars = !self.settings.toolbars,
-                    1 => self.settings.address_bar = !self.settings.address_bar,
-                    // Links is drawn greyed: nothing is behind it.
-                    _ => return Reply::none(),
-                }
-                self.settings_dirty = true;
-                self.refresh_chrome(ctx);
-                Reply::redraw()
-            }
             Command::ToggleNode => {
                 let Some(path) = self.tree.selected.clone() else {
                     return Reply::none();

@@ -314,7 +314,7 @@ fn command_for_maps_the_menu_rows() {
     assert_eq!(command_for(0, &[7], &s), Command::ConnectToServer);
     assert_eq!(command_for(0, &[9], &s), Command::NewWindow);
     assert_eq!(command_for(0, &[10], &s), Command::Close);
-    assert_eq!(command_for(2, &[1], &s), Command::ToggleStatusBar);
+    assert_eq!(command_for(2, &[1], &s), Command::ToggleLayout(LayoutPart::StatusBar));
     assert_eq!(command_for(2, &[7], &s), Command::Mode(Mode::Icons));
     assert_eq!(command_for(2, &[12], &s), Command::ToggleHidden);
     assert_eq!(command_for(2, &[16], &s), Command::Refresh);
@@ -342,9 +342,9 @@ fn the_bars_submenu_rows_dispatch() {
         Command::NewFrom("/home/u/Templates/Report.odt".into()),
         "a template's row under Text Document"
     );
-    assert_eq!(command_for(2, &[0, 0], &s), Command::ToggleToolbar(0));
-    assert_eq!(command_for(2, &[0, 1], &s), Command::ToggleToolbar(1));
-    assert_eq!(command_for(2, &[2, 2], &s), Command::ToggleFolders);
+    assert_eq!(command_for(2, &[0, 0], &s), Command::ToggleLayout(LayoutPart::Toolbars));
+    assert_eq!(command_for(2, &[0, 1], &s), Command::ToggleLayout(LayoutPart::AddressBar));
+    assert_eq!(command_for(2, &[2, 2], &s), Command::ToggleLayout(LayoutPart::Folders));
     for i in 0..4 {
         assert_eq!(command_for(2, &[11, i], &s), Command::Sort(i));
     }

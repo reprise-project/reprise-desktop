@@ -295,7 +295,7 @@ fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let _ = ex.run(Command::ToggleStatusBar, &mut ctx);
+    let _ = ex.run(Command::ToggleLayout(crate::commands::LayoutPart::StatusBar), &mut ctx);
     let start = Instant::now();
     let closed = ex.close(&mut ctx);
     quick(start, "Closing with a settings change");

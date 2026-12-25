@@ -1015,7 +1015,7 @@ fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
         (ex.tree.visible().iter()).position(|r| r.path == path).expect("a visible row")
     };
 
-    ex.run(Command::ToggleFolders, &mut ctx);
+    ex.run(Command::ToggleLayout(LayoutPart::Folders), &mut ctx);
 
     let frame = ex.layout(&ctx).tree.expect("the Folders pane");
     let px = ctx.theme.fonts.size_px;
