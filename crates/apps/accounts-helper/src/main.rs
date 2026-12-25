@@ -5,7 +5,8 @@
 //! absolute path, and an optional login as a POSIX user name. Refuses, before it changes
 //! anything: any other id or spelling, a uid passwd still gives an account, a gid group still
 //! gives a group, a login passwd still gives, and a user database it cannot read. It removes the
-//! crontabs named after the login, whoever owns them, and the fingerprints stored under it.
+//! crontabs named after the login, whoever owns them, the fingerprints stored under it and its
+//! lingering, and stops the uid's user manager.
 //! It then makes root the owner of the kept home and sets it to mode 0700, when each folder
 //! above it is root's alone and the home is the uid's (one already root's with mode 0700 is left
 //! as it is; any other is refused), and goes through the uid's entries (and the gid's, for a
@@ -40,10 +41,11 @@
 //! it from stdin, and with `expire` has it ask for a new password at the first log on. Refuses a
 //! login or name passwd cannot hold, a login in use, a home whose path holds anything already, a
 //! hash that is not one, and to give out a number when the last one is not known. Removes the
-//! fingerprints an earlier account left under the login first, and refuses when it cannot. Exit codes: 0 the
-//! account stands as asked, 1 none was made, 2 refused arguments, 7 none was made for its home's
-//! path, 4 to 6 it was made and [`Reached`](reprise_accounts_helper::add::Reached) says how far it
-//! got, 8 it was made without a home of its own and must be deleted.
+//! fingerprints and the lingering an earlier account left under the login first, and refuses when
+//! it cannot. Exit codes: 0 the account stands as asked, 1 none was made, 2 refused arguments, 7
+//! none was made for its home's path, 4 to 6 it was made and
+//! [`Reached`](reprise_accounts_helper::add::Reached) says how far it got, 8 it was made without a
+//! home of its own and must be deleted.
 //!
 //! `pkexec reprise-accounts-helper --expire LOGIN` has a person's account ask for a new password at
 //! its next log on. Exit codes as for `--remote-log-on`.
@@ -62,9 +64,9 @@ use reprise_accounts_helper::add::{self, Add};
 use reprise_accounts_helper::numbers::{self, Numbers};
 use reprise_accounts_helper::remote::System;
 use reprise_accounts_helper::{
-    Db, FOLDER_LIMIT, HOME_LIMIT, HOME_WHOLE, Order, PRINTS, SHARED, Taken, Task, Walk, free,
-    give_home, lock_home, name_free, receiver, remote, remove_crontabs, remove_prints, run,
-    still_free, switch,
+    Db, FOLDER_LIMIT, HOME_LIMIT, HOME_WHOLE, LINGER, Order, PRINTS, SHARED, Taken, Task, Walk,
+    free, give_home, lock_home, name_free, receiver, remote, remove_crontabs, remove_linger,
+    remove_prints, run, still_free, switch,
 };
 
 const ETC: &str = "/etc";
@@ -129,6 +131,7 @@ fn make(account: &Add, numbers: Result<Numbers, String>) -> ExitCode {
             account: &remote::account,
             there: &add::there,
             prints: Path::new(PRINTS),
+            linger: Path::new(LINGER),
             number: &|| {
                 (numbers.as_ref().map_err(String::clone))?
                     .next(ETC.as_ref(), 0, |id| Ok(free(Db::Passwd, id)? && free(Db::Group, id)?))
@@ -189,6 +192,9 @@ fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCo
             Ok(true) => {
                 left.extend(remove_crontabs(Path::new("/var/spool/cron"), login));
                 left.extend(remove_prints(Path::new(PRINTS), login).err());
+                left.extend(remove_linger(Path::new(LINGER), login).err());
+                let manager = format!("user@{uid}.service");
+                left.extend(run("/usr/bin/systemctl", &["stop", &manager], None).err());
             }
             Ok(false) => {
                 eprintln!("login {login} is in use");

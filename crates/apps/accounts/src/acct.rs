@@ -144,8 +144,7 @@ pub enum Op {
         /// Ask for a new password at the first login.
         expire: bool,
     },
-    /// Turns lingering off first; a delete that fails turns it back on. Kept files change owner, as
-    /// the next account made may be given the same uid.
+    /// Kept files change owner, as the next account made may be given the same uid.
     Delete {
         uid: u32,
         files: Files,
@@ -730,14 +729,6 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                 }
             };
             let kept = kept_for(files, &home, *uid, &login)?;
-            let stopped =
-                reprisebus::sessions::stop_lingering(*uid, &login).map_err(|told| match told {
-                    None => Failure::Dismissed,
-                    Some(told) => Failure::Text(tr!(
-                        "account-linger-failed",
-                        why = reprisebus::told_text!(told)
-                    )),
-                })?;
             let answer = ask::<_, ()>(
                 conn,
                 PATH,
@@ -747,8 +738,6 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                 if remove_files { DELETE_TIMEOUT } else { APPLY_TIMEOUT },
             )
             .await;
-            let definite = (answer.as_ref().err())
-                .is_some_and(|e| answered(reprisebus::error::name(e).as_deref()));
             let hand = || {
                 let to = match files {
                     Files::Give(to) => Some(to.clone()),
@@ -766,67 +755,13 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
             let Err(why) = answer.map_err(|e| describe("DeleteUser", e)) else {
                 return hand();
             };
-            let names = repriselogin::users::by_uid(*uid).map(|e| e.map(|e| e.name));
-            let left = left_behind(&login, names);
             // A timeout or a lost connection after userdel ran still leaves its files to hand over.
-            if left == Left::Gone {
+            let there = repriselogin::users::by_uid(*uid);
+            if there.is_ok_and(|e| e.is_none_or(|e| e.name != login)) {
                 hand()?;
             }
-            if !stopped {
-                return Err(why);
-            }
-            Err(relinger(why, definite, left, || reprisebus::sessions::resume_lingering(*uid)))
+            Err(why)
         }
-    }
-}
-
-/// Read from the name the uid now has in passwd: a uid gone or renamed is no account left behind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Left {
-    Kept,
-    Gone,
-    Unknown,
-}
-
-fn left_behind(login: &str, now: std::io::Result<Option<String>>) -> Left {
-    match now {
-        Ok(Some(name)) if name == login => Left::Kept,
-        Ok(_) => Left::Gone,
-        Err(_) => Left::Unknown,
-    }
-}
-
-/// AccountsService's own error leaves the account as it was; a timeout says nothing of how far
-/// the call got.
-fn answered(name: Option<&str>) -> bool {
-    matches!(
-        name,
-        Some(
-            "org.freedesktop.Accounts.Error.PermissionDenied"
-                | "org.freedesktop.Accounts.Error.Failed"
-        )
-    )
-}
-
-/// An account a `definite` answer left as it was gets lingering back through `resume`; any other
-/// still there is told lingering is off.
-fn relinger(
-    why: Failure,
-    definite: bool,
-    left: Left,
-    resume: impl FnOnce() -> Result<(), Option<reprisebus::polkit::Told>>,
-) -> Failure {
-    let not_restored = |case: &str, why: String| {
-        Failure::Text(tr!("account-linger-not-restored", case = case, why = why))
-    };
-    match left {
-        Left::Gone => why,
-        Left::Kept if definite => match resume() {
-            Ok(()) => why,
-            Err(None) => not_restored("dismissed", String::new()),
-            Err(Some(told)) => not_restored("failed", reprisebus::told_text!(told)),
-        },
-        Left::Kept | Left::Unknown => not_restored("unsure", why.text().unwrap_or_default()),
     }
 }
 
@@ -919,7 +854,7 @@ fn helper_command(args: &[OsString]) -> Command {
 /// One pkexec prompt runs the accounts helper, which hands the deleted account `uid`'s files in
 /// [`SHARED`] to root (removing its crontabs, at jobs, links, FIFOs and sockets), those of its
 /// primary group `gid` to group root, and its kept `home`, if any, to root:root with mode 0700.
-/// It removes the crontabs named `login` and the fingerprints stored under it too.
+/// It removes the crontabs named `login`, the fingerprints stored under it and its lingering too.
 fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) -> Command {
     let order = helper::Order {
         uid,
@@ -2093,55 +2028,6 @@ mod tests {
             assert!(text.starts_with("denied"), "{text}");
             assert_eq!(text.contains("may already have been changed"), unsure, "{text}");
         }
-    }
-
-    #[test]
-    fn only_an_account_a_refused_delete_left_as_it_was_lingers_again() {
-        use reprisebus::polkit::Told;
-        let calls = std::cell::Cell::new(0);
-        let resume = |r: Result<(), Option<Told>>| {
-            let calls = &calls;
-            move || {
-                calls.set(calls.get() + 1);
-                r
-            }
-        };
-        let refused = || Failure::Text("refused".into());
-        let jo = |now: &str| left_behind("jo", Ok(Some(now.into())));
-        assert_eq!(jo("jo"), Left::Kept);
-        assert_eq!(jo("al"), Left::Gone, "a uid given to another name");
-        assert_eq!(left_behind("jo", Ok(None)), Left::Gone);
-
-        assert_eq!(relinger(refused(), true, jo("jo"), resume(Ok(()))), refused());
-        assert_eq!(
-            relinger(Failure::Dismissed, true, jo("jo"), resume(Ok(()))),
-            Failure::Dismissed
-        );
-        assert_eq!(calls.get(), 2, "a refusal and a dismissal restore it");
-
-        let gone = relinger(refused(), true, jo("al"), resume(Ok(())));
-        assert_eq!(gone, refused(), "a deleted account is not told it stays");
-        let Failure::Text(late) = relinger(refused(), false, jo("jo"), resume(Ok(()))) else {
-            panic!("a timeout is told");
-        };
-        assert!(late.contains("may not have been deleted"), "{late}");
-        assert_eq!(calls.get(), 2, "a timeout or a gone account is not restored");
-
-        let restore = |r| {
-            let failed = relinger(refused(), true, jo("jo"), resume(r));
-            failed.text().unwrap_or_default()
-        };
-        assert!(restore(Err(None)).contains("password prompt was cancelled"));
-        let failed = restore(Err(Some(Told::Text("no".into()))));
-        assert!(failed.contains("no longer starts its programs") && failed.ends_with("no"));
-    }
-
-    #[test]
-    fn only_the_service_s_own_refusal_is_a_definite_answer() {
-        assert!(answered(Some("org.freedesktop.Accounts.Error.PermissionDenied")));
-        assert!(answered(Some("org.freedesktop.Accounts.Error.Failed")));
-        assert!(!answered(Some("org.freedesktop.DBus.Error.NoReply")));
-        assert!(!answered(None), "a timeout or a lost connection");
     }
 
     #[test]

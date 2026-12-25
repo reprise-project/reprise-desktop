@@ -165,13 +165,13 @@ mod tests {
                 GIVE_ACTION,
                 &["--give-files", "1001", "1001", "/home/sam", "sam", "mia"],
                 "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia \
-                 Long (mia), and remove its scheduled jobs and fingerprints?",
+                 Long (mia), remove its scheduled jobs and fingerprints, and end its background programs?",
             ),
             (
                 HAND_OVER_ACTION,
                 &["--hand-over", "1001", "1001", "/srv/mia", "mia"],
                 "Make root the owner of the files the deleted account mia (user ID 1001) left on \
-                 this computer, and remove its scheduled jobs and fingerprints?",
+                 this computer, remove its scheduled jobs and fingerprints, and end its background programs?",
             ),
         ] {
             assert_eq!(shown_for(action, &[&[PATH], args].concat(), 0), text, "{args:?}");
