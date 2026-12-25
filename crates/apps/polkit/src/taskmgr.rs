@@ -96,8 +96,6 @@ struct Seen {
 enum Found {
     /// Running with the asked start: the helper signals it.
     Running(Seen),
-    /// No process at its pid can have the asked start any more, so the helper signals none.
-    Gone,
     /// A kernel thread, which the helper refuses, or a thread other than its process's first,
     /// which it cannot open; named by its `stat`.
     Refused(String),
@@ -106,27 +104,14 @@ enum Found {
 /// `PF_KTHREAD` in `/proc/<pid>/stat`'s flags.
 const KERNEL_THREAD: u64 = 0x0020_0000;
 
-/// `pid` checked against `start`; `clock` is read before this call, `sees_all` says that `proc`
-/// hides no process from the agent ([`hides_nothing`]). None when its entry cannot be read, as
-/// for a process `hidepid` hides, or a process could still start there at `start`. Both files are
-/// read through one open directory, so a reused pid cannot mix two processes.
-fn seen(proc: &Path, pid: u32, start: u64, clock: Clock, sees_all: bool) -> Option<Found> {
-    // A process that takes the pid after `now` was read starts at `now` or later.
-    let past = start < clock.now;
-    // A fork has its start time before its entry shows, so a missing entry counts only once its
-    // start is a second past.
-    let long_past = start.saturating_add(clock.hz) < clock.now;
-    let dir = match File::open(proc.join(pid.to_string())) {
-        Ok(dir) => dir,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && sees_all && long_past => {
-            return Some(Found::Gone);
-        }
-        Err(_) => return None,
-    };
+/// None when `pid` has no entry the agent can read (`hidepid`) or did not start at `start`. One
+/// open directory for both files, so a reused pid cannot mix two processes.
+fn seen(proc: &Path, pid: u32, start: u64) -> Option<Found> {
+    let dir = File::open(proc.join(pid.to_string())).ok()?;
     let stat = text(read_at(&dir, c"stat")?);
     let (name, flags, started) = parse_stat(&stat)?;
     if started != start {
-        return (past || start < started).then_some(Found::Gone);
+        return None;
     }
     let status = text(read_at(&dir, c"status")?);
     let name = printable(name);
@@ -134,44 +119,6 @@ fn seen(proc: &Path, pid: u32, start: u64, clock: Clock, sees_all: bool) -> Opti
         return Some(Found::Refused(name));
     }
     Some(Found::Running(Seen { name, euid: effective_uid(&status)? }))
-}
-
-/// CLOCK_BOOTTIME as `now` in the clock ticks `/proc/<pid>/stat` counts start times in, `hz` of
-/// them a second.
-#[derive(Clone, Copy, Debug)]
-struct Clock {
-    now: u64,
-    hz: u64,
-}
-
-/// The [`Clock`] now; `now` 0 when unread, so no start counts as past.
-fn boot_clock() -> Clock {
-    let unread = Clock { now: 0, hz: 0 };
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: `ts` is a timespec the call writes.
-    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } != 0 {
-        return unread;
-    }
-    // SAFETY: sysconf has no preconditions.
-    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    match (u64::try_from(ts.tv_sec), u64::try_from(ts.tv_nsec), u64::try_from(hz)) {
-        (Ok(secs), Ok(nanos), Ok(hz)) => Clock { now: secs * hz + nanos * hz / 1_000_000_000, hz },
-        _ => unread,
-    }
-}
-
-/// Whether the last mount at `at` in `mountinfo` (`/proc/self/mountinfo`'s text) is a proc file
-/// system without `hidepid`, so every process has an entry the agent can look up.
-fn hides_nothing(mountinfo: &str, at: &str) -> bool {
-    let Some(line) = mountinfo.lines().rfind(|l| l.split(' ').nth(4) == Some(at)) else {
-        return false;
-    };
-    let Some((_, fs)) = line.split_once(" - ") else {
-        return false;
-    };
-    let fs: Vec<&str> = fs.split(' ').collect();
-    fs.first() == Some(&"proc")
-        && fs.get(2).is_some_and(|opts| !opts.split(',').any(|o| o.starts_with("hidepid=")))
 }
 
 /// The command line of process `pid` under `proc` while it runs with euid 0.
@@ -247,12 +194,7 @@ pub fn message(
     subject: Option<u32>,
 ) -> Option<String> {
     match action_id {
-        END_ACTION => {
-            let clock = boot_clock();
-            let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-            let sees_all = hides_nothing(&mountinfo, "/proc");
-            Some(end_message(Path::new("/proc"), message, caller, clock, sees_all))
-        }
+        END_ACTION => Some(end_message(Path::new("/proc"), message, caller)),
         INSPECT_ACTION => {
             let program = program_name(subject?)?;
             Some(crate::tr!("polkit-inspect", program = program))
@@ -261,14 +203,8 @@ pub fn message(
     }
 }
 
-/// The End Process box's text for pkexec `caller`'s request; `clock` and `sees_all` as in [`seen`].
-fn end_message(
-    proc: &Path,
-    message: &str,
-    caller: Option<u32>,
-    clock: Clock,
-    sees_all: bool,
-) -> String {
+/// The End Process box's text for pkexec `caller`'s request.
+fn end_message(proc: &Path, message: &str, caller: Option<u32>) -> String {
     let end =
         caller.and_then(|pid| root_cmdline(proc, pid)).and_then(|cmdline| parse_end(&cmdline));
     let Some(end) = end else {
@@ -276,7 +212,7 @@ fn end_message(
         return format!("{}\n{note}", person::printable(message, MESSAGE_MAX));
     };
     let found: Vec<Option<Found>> =
-        (end.targets.iter()).map(|&(pid, start)| seen(proc, pid, start, clock, sees_all)).collect();
+        (end.targets.iter()).map(|&(pid, start)| seen(proc, pid, start)).collect();
     named(&end, &found)
 }
 
@@ -312,7 +248,6 @@ fn named(end: &End, found: &[Option<Found>]) -> String {
                 pid = pid,
                 user = user(seen.euid),
             ),
-            Some(Found::Gone) => crate::tr!("polkit-end-process-gone", pid = pid),
             Some(Found::Refused(name)) => {
                 crate::tr!("polkit-end-process-refused", name = name.clone(), pid = pid)
             }
@@ -488,8 +423,6 @@ mod tests {
     const USER_STATUS: &str = "Uid:\t1000\t1000\t1000\t1000\n";
     /// The pid of the fixture's caller, pkexec.
     const CALLER: u32 = 900;
-    /// The clock when the fixture's requests are read, a second and more past every start it lists.
-    const CLOCK: Clock = Clock { now: 10_000, hz: 100 };
 
     /// The second target, 813, a process of a uid with no name.
     const STAT_813: &str = "813 (worker) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 5000 19";
@@ -537,24 +470,15 @@ mod tests {
     #[test]
     fn a_process_is_named_by_its_own_entry_only_while_its_start_matches() {
         let root = fixture("seen", ROOT_STATUS, b"");
-        const NOW: u64 = CLOCK.now;
-        let seen = |pid, start, now, sees_all| {
-            let clock = Clock { now, ..CLOCK };
-            seen(&root, pid, start, clock, sees_all)
-        };
+        let seen = |pid, start| seen(&root, pid, start);
         let running = Found::Running(Seen { name: "ssh?d".into(), euid: 0 });
-        assert_eq!(seen(812, 4567, NOW, true), Some(running));
-        assert_eq!(seen(812, 4566, NOW, true), Some(Found::Gone), "started later");
-        assert_eq!(seen(812, 4568, NOW, true), Some(Found::Gone), "a past start");
-        assert_eq!(seen(812, 4568, 4568, true), None, "a start still to come");
-        assert_eq!(seen(814, 4567, NOW, true), Some(Found::Gone), "no such pid");
-        assert_eq!(seen(814, 4567, 4567, true), None, "no pid, a start to come");
-        assert_eq!(seen(814, 4567, 4667, true), None, "no pid, a start within a second");
-        assert_eq!(seen(814, 4567, 4668, true), Some(Found::Gone));
-        assert_eq!(seen(814, 4567, NOW, false), None, "no pid where some are hidden");
-        assert_eq!(seen(2, 3, NOW, true), Some(Found::Refused("kthreadd".into())));
+        assert_eq!(seen(812, 4567), Some(running));
+        assert_eq!(seen(812, 4566), None, "started later");
+        assert_eq!(seen(812, 4568), None, "started earlier");
+        assert_eq!(seen(814, 4567), None, "no such pid");
+        assert_eq!(seen(2, 3), Some(Found::Refused("kthreadd".into())));
         assert_eq!(
-            seen(815, 4600, NOW, true),
+            seen(815, 4600),
             Some(Found::Refused("ssh-worker".into())),
             "a thread other than its process's first"
         );
@@ -574,8 +498,7 @@ mod tests {
         // SAFETY: geteuid has no preconditions.
         let euid = unsafe { libc::geteuid() };
         let running = Found::Running(Seen { name, euid });
-        assert_eq!(seen(proc, pid, start, boot_clock(), true), Some(running));
-        assert!(start <= boot_clock().now);
+        assert_eq!(seen(proc, pid, start), Some(running));
 
         let (tid_tx, tid_rx) = std::sync::mpsc::channel();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
@@ -586,7 +509,7 @@ mod tests {
         });
         let tid = tid_rx.recv().unwrap();
         let (name, start) = read(tid);
-        let refused = seen(proc, tid, start, boot_clock(), true);
+        let refused = seen(proc, tid, start);
         stop_tx.send(()).unwrap();
         thread.join().unwrap();
         assert_eq!(refused, Some(Found::Refused(name)));
@@ -594,7 +517,7 @@ mod tests {
 
     fn end_box(tag: &str, status: &str, cmdline: &[u8], message: &str) -> String {
         let root = fixture(tag, status, cmdline);
-        let shown = end_message(&root, message, Some(CALLER), CLOCK, true);
+        let shown = end_message(&root, message, Some(CALLER));
         std::fs::remove_dir_all(root).unwrap();
         shown
     }
@@ -626,17 +549,13 @@ mod tests {
     }
 
     #[test]
-    fn the_end_box_says_which_processes_ended_or_cannot_be_ended() {
-        let line = end(&["TERM", "812", "4566"]);
-        let gone = end_box("earlier", ROOT_STATUS, &line, "Generic.");
-        assert_eq!(gone, "End this process?\nPID 812 (no longer running)");
-        let line = end(&["KILL", "812", "4567", "814", "5000", "2", "3", "815", "4600"]);
+    fn the_end_box_says_which_processes_cannot_be_ended() {
+        let line = end(&["KILL", "812", "4567", "2", "3", "815", "4600"]);
         let mixed = end_box("mixed", ROOT_STATUS, &line, "Generic.");
         assert_eq!(
             mixed,
-            "Kill these 4 processes?\n\
+            "Kill these 3 processes?\n\
              ssh?d (PID 812, running as root)\n\
-             PID 814 (no longer running)\n\
              kthreadd (PID 2, cannot be ended)\n\
              ssh-worker (PID 815, cannot be ended)"
         );
@@ -658,43 +577,9 @@ mod tests {
                 "{UNCHECKED}\nKill these 3 processes?\n\
                  ssh?d (PID 812, running as root)\n\
                  PID 813 (could not be checked)\n\
-                 PID 814 (no longer running)"
-            )
-        );
-        let line = end(&["TERM", "812", "4567", "814", "5000"]);
-        let root = fixture("hidepid", ROOT_STATUS, &line);
-        let hidden = end_message(&root, "Generic.", Some(CALLER), CLOCK, false);
-        std::fs::remove_dir_all(root).unwrap();
-        assert_eq!(
-            hidden,
-            format!(
-                "{UNCHECKED}\nEnd these 2 processes?\n\
-                 ssh?d (PID 812, running as root)\n\
                  PID 814 (could not be checked)"
-            ),
-            "no entry where /proc may hide processes"
-        );
-    }
-
-    #[test]
-    fn only_a_proc_mount_without_hidepid_hides_nothing() {
-        let line = |at: &str, fs: &str, opts: &str| {
-            format!(
-                "22 28 0:21 / {at} rw,nosuid,nodev,noexec,relatime shared:12 - {fs} proc {opts}"
             )
-        };
-        let plain = line("/proc", "proc", "rw");
-        let hidden = line("/proc", "proc", "rw,hidepid=invisible,gid=10");
-        let other = line("/sys", "sysfs", "rw");
-        assert!(hides_nothing(&[other.clone(), plain.clone()].join("\n"), "/proc"));
-        assert!(!hides_nothing(&hidden, "/proc"));
-        assert!(
-            !hides_nothing(&[plain.clone(), hidden.clone()].join("\n"), "/proc"),
-            "the last mount at /proc is the one seen"
         );
-        assert!(hides_nothing(&[hidden, plain].join("\n"), "/proc"));
-        assert!(!hides_nothing(&other, "/proc"), "no /proc mount");
-        assert!(!hides_nothing(&line("/proc", "tmpfs", "rw"), "/proc"));
     }
 
     #[test]
@@ -731,7 +616,7 @@ mod tests {
         assert_eq!(user, format!("Generic.\n{UNCHECKED}"), "caller without euid 0");
         let root = fixture("hidden", ROOT_STATUS, &line);
         for (why, caller) in [("hidden caller", Some(CALLER + 1)), ("no caller", None)] {
-            let shown = end_message(&root, "Generic.", caller, CLOCK, true);
+            let shown = end_message(&root, "Generic.", caller);
             assert_eq!(shown, format!("Generic.\n{UNCHECKED}"), "{why}");
         }
         std::fs::remove_dir_all(root).unwrap();
