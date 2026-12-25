@@ -508,11 +508,10 @@ fn the_location_check_and_the_permission_list() {
     tick(&mut s, &mut got, Page::Privacy, PRIVACY_LOCATION, false);
     assert!(!got.location);
     let mut lv = new_permission_list();
-    fit_permission_columns(
-        &mut lv,
-        &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
-        permissions(Area::MIN),
-    );
+    reprisekit::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    fit_list(&mut lv, 0, permissions(Area::MIN), &theme, &text);
     let widths: Vec<i32> = lv.columns.iter().map(|c| c.width).collect();
     assert_eq!(widths, [106, 156, 52]);
     fill_permissions(
@@ -583,7 +582,7 @@ fn a_startup_list_that_scrolls_draws_only_the_vertical_bar() {
             let r = theme.text.rect(list(Area::MIN));
             let mut lv = new_list();
             fill_list(&mut lv, &entries, &Default::default(), &[true; 30]);
-            fit_list_columns(&mut lv, &cm, r);
+            fit_list(&mut lv, 1, r, &theme, &text);
             let lay = listview::layout(&lv, r, &cm);
             let at = format!("{i:?} {pct}%");
             assert!(lay.hscroll.is_none(), "{at}: no horizontal bar");

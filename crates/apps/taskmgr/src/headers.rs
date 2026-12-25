@@ -3,7 +3,6 @@
 
 use repriseapp::headermenu::{self, HeaderAct};
 use repriseapp::{Ctx, Reply};
-use reprisekit::controls::listview::Column;
 use reprisekit::raster::Rect;
 
 use crate::apptree::Col as TreeCol;
@@ -28,30 +27,9 @@ impl TaskMgr {
         })
     }
 
-    fn list_columns(&mut self, page: Page) -> Option<&mut Vec<Column>> {
-        match page {
-            Page::Applications => Some(&mut self.apps.view.columns),
-            Page::Processes => Some(&mut self.procs.view.columns),
-            Page::Services => Some(&mut self.svc.list.view.columns),
-            Page::Networking => Some(&mut self.net.list.view.columns),
-            Page::Performance | Page::Users => None,
-        }
-    }
-
     /// A column still shown keeps its width.
     pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<usize>, ctx: &mut Ctx) {
-        let Some(before) = self.shown_cols(page) else {
-            return;
-        };
-        let mut widths: Vec<(usize, i32)> = match self.list_columns(page) {
-            Some(list) => before.into_iter().zip(list.iter().map(|c| c.width)).collect(),
-            None => Vec::new(),
-        };
-        // Processes and Services read the widths the user set back as they show their columns.
         self.note_widths();
-        if matches!(page, Page::Processes | Page::Services) {
-            widths.clear();
-        }
         match page {
             Page::Applications => {
                 self.app_cols.set(cols.iter().map(|&i| TreeCol::SPECS[i].col));
@@ -74,14 +52,6 @@ impl TaskMgr {
                 self.refit = true;
             }
             Page::Performance | Page::Users => return,
-        }
-        let now = self.shown_cols(page).unwrap_or_default();
-        if let Some(list) = self.list_columns(page) {
-            for (c, col) in now.iter().zip(list.iter_mut()) {
-                if let Some(&(_, w)) = widths.iter().find(|(k, _)| k == c) {
-                    col.width = w;
-                }
-            }
         }
         if page == Page::Applications {
             let keep = self.selected_line().map(|l| l.key.clone());

@@ -199,7 +199,7 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
         let i = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
         t.svc.list.view.columns[i].width
     };
-    t.svc.list.view.columns[2].width = 111;
+    t.svc.list.view.resize_column(2, 111);
     t.move_list_column(Page::Services, 4, 1, &mut ctx);
     assert_eq!(
         t.svc.cols.order,
@@ -209,6 +209,10 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
     assert_eq!(width(&t, SvcCol::Group), spec(SvcCol::Group).width, "Group keeps its own width");
     t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
     assert_eq!(width(&t, SvcCol::Status), 111, "a toggle keeps it too");
+    t.apps.view.resize_column(2, 25);
+    t.move_list_column(Page::Applications, 2, 1, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(t.apps.view.columns[1].width, 25, "on Applications too, narrower than its title");
 }
 
 #[test]
@@ -222,7 +226,7 @@ fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width(
     };
     assert_eq!(t.svc.cols.order.last(), Some(&SvcCol::Group));
     let last = t.svc.cols.order.len() - 1;
-    t.svc.list.view.columns[last].width = 111;
+    t.svc.list.view.resize_column(last, 111);
     t.move_list_column(Page::Services, 2, 3, &mut ctx);
     pages::follow_form(&mut t, &ctx);
     assert_eq!(width(&t, SvcCol::Group), 111, "a move keeps Group's dragged width");
@@ -249,7 +253,7 @@ fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
     let mut t = loaded(&mut ctx);
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
-    t.procs.view.columns[1].width = 140;
+    t.procs.view.resize_column(1, 140);
     t.header_act(HeaderAct::Fit(1), &mut ctx);
     pages::follow_form(&mut t, &ctx);
     let fitted = t.procs.view.columns[1].width;
@@ -278,8 +282,8 @@ fn services_widths_and_show_system_services_are_kept_across_a_restart() {
         t.svc.list.view.columns[i].width
     };
     // Name and Status as a divider drag leaves them.
-    t.svc.list.view.columns[0].width = 210;
-    t.svc.list.view.columns[2].width = 130;
+    t.svc.list.view.resize_column(0, 210);
+    t.svc.list.view.resize_column(2, 130);
     t.let_go_lists(false);
     pages::follow_form(&mut t, &ctx);
     let mut again = services_mgr(&mut ctx);

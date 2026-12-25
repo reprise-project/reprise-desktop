@@ -107,8 +107,12 @@ pub const GROUP_RULE_Y: i32 = GROUP_TITLE_H - 1;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Column {
     pub title: String,
-    /// 100% px: the layout grows it by the text size.
+    /// 100% px, as the two below: the layout grows it by the text size.
     pub width: i32,
+    /// What [`ListView::fit`] gives it at the least.
+    pub least: i32,
+    /// The width a person gave it, which a fit keeps.
+    pub own: Option<i32>,
     pub right: bool,
     /// A live reading the header shows after the title (the machine's total), read as the
     /// header's description; a reader names the column and its cells by the title alone.
@@ -119,7 +123,15 @@ pub struct Column {
 
 impl Column {
     pub fn new(title: &str, width: i32) -> Column {
-        Column { title: title.into(), width, right: false, figure: None, percent: false }
+        Column {
+            title: title.into(),
+            width,
+            least: width,
+            own: None,
+            right: false,
+            figure: None,
+            percent: false,
+        }
     }
 
     /// What the header shows: the title, with its figure after it.
@@ -425,12 +437,9 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection, G = Vec<
     pub sorts: bool,
     /// The column title held for a move.
     pub moving: Option<ColumnMove>,
-    /// The sorted column and the px [`ListView::fit_titles`] widened it by for its arrow, given
-    /// back when the sort moves on.
-    pub arrow_room: Option<(usize, i32)>,
-    /// The column whose right divider [`ListView::pointer`] drags: its index, the press's x and
-    /// its 100% width at the press.
-    pub resizing: Option<(usize, i32, i32)>,
+    /// The column whose right divider [`ListView::pointer`] drags: its index, the press's x, and
+    /// its width and [`Column::own`] at the press.
+    pub resizing: Option<(usize, i32, i32, Option<i32>)>,
     /// The cut cell the pointer rests on ([`ListView::rest_at`]): [`draw`] offers its whole text
     /// as a tip.
     pub tip: Option<CellTip>,
@@ -514,7 +523,6 @@ impl<R: Rows + Default> Default for ListView<R> {
             reorder: false,
             sorts: false,
             moving: None,
-            arrow_room: None,
             resizing: None,
             tip: None,
             cell_tips: true,
@@ -1397,12 +1405,12 @@ impl<R: Rows> ListView<R> {
         self.selection != before
     }
 
-    /// Set column `i` to `width` 100% px, held to [`MIN_COL_W`].
+    /// A person gives column `i` another `width` in 100% px, held to [`MIN_COL_W`].
     pub fn resize_column(&mut self, i: usize, width: i32) {
-        if let Some(col) = self.columns.get_mut(i) {
-            col.width = width.max(MIN_COL_W);
+        let width = width.max(MIN_COL_W);
+        if let Some(col) = self.columns.get_mut(i).filter(|c| c.width != width) {
+            (col.width, col.own) = (width, Some(width));
         }
-        self.arrow_room = self.arrow_room.filter(|&(j, _)| j != i);
     }
 
     /// Move column `from` to index `to`, the sort following its column ([`moved_index`]).
@@ -1414,44 +1422,20 @@ impl<R: Rows> ListView<R> {
         let col = self.columns.remove(from);
         self.columns.insert(to, col);
         self.sort = self.sort.map(|(i, asc)| (moved_index(i, from, to), asc));
-        self.arrow_room = (self.arrow_room).map(|(i, r)| (moved_index(i, from, to), r));
     }
 
-    /// Give column `i` what the other columns, grown by `u`, leave of `width` px: the longest
-    /// 100% width that still fits, so the columns fill `width` without overflowing it.
-    pub fn fill_column(&mut self, i: usize, width: i32, u: TextUnits) {
-        let others: i32 = (self.columns.iter().enumerate())
-            .filter(|&(k, _)| k != i)
-            .map(|(_, c)| u.len(c.width))
-            .sum();
-        self.resize_column(i, u.within(width - others));
-    }
-
-    /// Widens each column to the width its title takes in `text` at `px` in `p`'s header items,
-    /// the sorted one's with its arrow, so a wider face keeps whole titles; a column the sort
-    /// left gives its arrow room back ([`ListView::arrow_room`]). Columns grown by `u`; a host
-    /// calls it before [`Self::fill_column`].
-    pub fn fit_titles(&mut self, text: &TextRenderer, p: &Paint, px: u32, u: TextUnits) {
+    /// Works out the width of each column but those a person gave one: its least or, in `text` at
+    /// `px`, its title's. Column `fills` takes its least or what the others leave of `room` px.
+    pub fn fit(&mut self, fills: usize, room: i32, text: &TextRenderer, p: &Paint, px: u32) {
         let sorted = self.sort.map(|(i, _)| i);
-        let mut room = 0;
-        match self.arrow_room.take() {
-            Some((j, r)) if sorted == Some(j) => room = r,
-            Some((j, r)) => {
-                if let Some(col) = self.columns.get_mut(j) {
-                    col.width -= r;
-                }
-            }
-            None => {}
+        let mut left = room;
+        for (i, col) in self.columns.iter_mut().enumerate().filter(|&(i, _)| i != fills) {
+            let title = header_width(col, sorted == Some(i), text, p, px, p.text);
+            col.width = col.own.unwrap_or(col.least.max(title));
+            left -= p.text.len(col.width);
         }
-        for (i, col) in self.columns.iter_mut().enumerate() {
-            col.width = col.width.max(title_width(&col.header_text(), text, p, px, u));
-            if sorted == Some(i) {
-                let with = col.width.max(sorted_title_width(col, text, p, px, u));
-                room += with - col.width;
-                col.width = with;
-            }
-        }
-        self.arrow_room = sorted.filter(|_| room > 0).map(|i| (i, room));
+        let col = &mut self.columns[fills];
+        col.width = col.own.unwrap_or(col.least.max(p.text.within(left)));
     }
 
     /// Size Column to Fit on column `i` ([`fit_width`]). True when its width changed.
@@ -1468,25 +1452,25 @@ impl<R: Rows> ListView<R> {
             return false;
         };
         let width = fit_width(&self.rows, i, col, sorted, text, p, px, u);
-        let col = &mut self.columns[i];
-        std::mem::replace(&mut col.width, width) != width
+        let changed = col.width != width;
+        self.resize_column(i, width);
+        changed
     }
 
-    /// Widens column `i` of a list without check boxes to its widest cell in `text` at `px`, up
-    /// to `max` 100% px, so its rows show whole where the list has the room. Columns grown by
-    /// `u`; a host calls it before [`Self::fill_column`] fills another column.
+    /// Raises column `i`'s least width to its widest cell in `text` at `px`, up to `max` 100% px:
+    /// for a list without check boxes, before [`Self::fit`].
     pub fn fit_cells(&mut self, i: usize, text: &TextRenderer, px: u32, u: TextUnits, max: i32) {
         let need = cells_width(&self.rows, i, text, px, u);
         if let Some(col) = self.columns.get_mut(i) {
-            col.width = col.width.max(need.min(max));
+            col.least = col.least.max(need.min(max));
         }
     }
 
-    /// [`Self::fill_column`] to what a list laid out in `rect` keeps beside its vertical bar,
-    /// so a list that scrolls grows no horizontal bar.
-    pub fn fill_beside_bar(&mut self, i: usize, rect: Rect, cm: &ControlMetrics) {
+    /// The px a list laid out in `rect` keeps beside its vertical bar: columns fitted to them
+    /// grow no horizontal bar when it scrolls.
+    pub fn beside_bar(&self, rect: Rect, cm: &ControlMetrics) -> i32 {
         let inner = if self.frame { rect.inset(2) } else { rect };
-        self.fill_column(i, inner.width - cm.scroll, cm.text);
+        inner.width - cm.scroll
     }
 
     /// Move the focus by `step` rows (Home/End with a big step) and let `mods` decide the selection; shows the focus ring.
@@ -1534,6 +1518,21 @@ pub fn sorted_title_width(
     u.design(text.measure(&col.header_text(), false, px) + probe.width - room.width)
 }
 
+/// The 100% width that shows `col`'s title whole, with its arrow while `sorted`.
+pub fn header_width(
+    col: &Column,
+    sorted: bool,
+    text: &TextRenderer,
+    p: &Paint,
+    px: u32,
+    u: TextUnits,
+) -> i32 {
+    match sorted {
+        true => sorted_title_width(col, text, p, px, u),
+        false => title_width(&col.header_text(), text, p, px, u),
+    }
+}
+
 /// The 100% width that shows `cell` whole in any column but the first, in `text` at `px`,
 /// columns grown by `u`.
 pub fn cell_width(cell: &str, text: &TextRenderer, px: u32, u: TextUnits) -> i32 {
@@ -1567,11 +1566,7 @@ pub fn fit_width<R: Rows>(
     px: u32,
     u: TextUnits,
 ) -> i32 {
-    let title = if sorted {
-        sorted_title_width(col, text, p, px, u)
-    } else {
-        title_width(&col.header_text(), text, p, px, u)
-    };
+    let title = header_width(col, sorted, text, p, px, u);
     cells_width(rows, i, text, px, u).max(title).max(MIN_COL_W)
 }
 

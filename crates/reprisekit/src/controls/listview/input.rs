@@ -46,7 +46,9 @@ impl<R: Rows> ListView<R> {
                 self.resizing = None;
                 match hit {
                     Hit::Check(i) | Hit::Row(i) => self.select(Some(i), lay),
-                    Hit::Divider(i) => self.resizing = self.columns.get(i).map(|c| (i, x, c.width)),
+                    Hit::Divider(i) => {
+                        self.resizing = self.columns.get(i).map(|c| (i, x, c.width, c.own));
+                    }
                     Hit::VBar(b) => {
                         let by = self.thumb.press(Axis::Vertical, b);
                         self.scroll(by.by(1, lay.rows as i64), lay);
@@ -64,7 +66,7 @@ impl<R: Rows> ListView<R> {
                 Some(moved(self.motion_check(hit)))
             }
             Input::Motion(x, y) => {
-                if let Some((i, from, width)) = self.resizing {
+                if let Some((i, from, width, _)) = self.resizing {
                     let before = self.columns.get(i).map(|c| c.width);
                     let u = lay.text;
                     self.resize_column(i, u.within(u.len(width) + x - from));
@@ -110,10 +112,12 @@ impl<R: Rows> ListView<R> {
 
     /// Gives the column back the width it had at the press. True when a divider was held.
     pub fn cancel_resize(&mut self) -> bool {
-        let Some((i, _, width)) = self.resizing.take() else {
+        let Some((i, _, width, own)) = self.resizing.take() else {
             return false;
         };
-        self.resize_column(i, width);
+        if let Some(col) = self.columns.get_mut(i) {
+            (col.width, col.own) = (width, own);
+        }
         true
     }
 

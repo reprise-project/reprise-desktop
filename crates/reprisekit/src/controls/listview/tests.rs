@@ -376,19 +376,22 @@ fn columns_widen_to_their_titles_and_cells() {
     let mut lv = view(2);
     lv.columns[1] = Column::new("Size on the disk", 30);
     lv.rows[1].cells[0] = "a rather long file name.txt".into();
-    lv.fit_titles(&text, &theme.paint(), 11, TextUnits::ONE);
+    let fit = |lv: &mut ListView| lv.fit(0, 0, &text, &theme.paint(), 11);
+    fit(&mut lv);
     assert_eq!(lv.columns[0].width, 120, "Name fits");
     let title = lv.columns[1].width;
     assert!(title > 30, "the title widened its column to {title}");
     lv.fit_cells(0, &text, 11, TextUnits::ONE, 400);
+    fit(&mut lv);
     let name = lv.columns[0].width;
     assert!(name > 120, "the long name widened Name to {name}");
     let ((), short) = crate::pins::shortened_text(|| {
         render(&lv, Rect::new(0, 0, 600, 120));
     });
     assert!(short.is_empty(), "nothing ellipsized: {short:?}");
-    lv.columns[0].width = 120;
+    lv.columns[0].least = 120;
     lv.fit_cells(0, &text, 11, TextUnits::ONE, 130);
+    fit(&mut lv);
     assert_eq!(lv.columns[0].width, 130, "held to the cap");
 }
 
@@ -399,13 +402,13 @@ fn a_column_the_sort_leaves_gives_back_its_arrow_room() {
     let theme = Theme::default().with_text_size(150);
     let p = theme.paint();
     let mut lv = view(2);
-    lv.columns = vec![Column::new("Memory", 10), Column::new("Processor", 10)];
+    lv.columns = ["Memory", "Processor", "Name"].map(|t| Column::new(t, 10)).to_vec();
     let fit = |lv: &mut ListView, sort: usize| {
         lv.sort = Some((sort, true));
-        lv.fit_titles(&text, &p, 16, TextUnits::ONE);
+        lv.fit(2, 0, &text, &p, 16);
         [lv.columns[0].width, lv.columns[1].width]
     };
-    let plain = [0, 1].map(|i| title_width(&lv.columns[i].title, &text, &p, 16, TextUnits::ONE));
+    let plain = [0, 1].map(|i| title_width(&lv.columns[i].title, &text, &p, 16, p.text));
     let first = fit(&mut lv, 0);
     assert!(first[0] > plain[0], "the sorted Memory holds its arrow");
     assert_eq!(first[1], plain[1], "Processor fits its title");
@@ -413,39 +416,53 @@ fn a_column_the_sort_leaves_gives_back_its_arrow_room() {
     assert_eq!(moved[0], plain[0], "Memory gives the arrow room back");
     assert!(moved[1] > plain[1], "the sorted Processor holds its arrow");
     assert_eq!(fit(&mut lv, 1), moved, "a second fit keeps the widths");
+    lv.resize_column(1, MIN_COL_W);
+    for sort in [1, 0, 1] {
+        assert_eq!(fit(&mut lv, sort)[1], MIN_COL_W, "a person made Processor narrow");
+    }
 }
 
 #[test]
 fn a_filled_column_takes_what_the_grown_columns_leave() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
     let mut lv = view(3);
-    lv.fill_column(1, 300, TextUnits::ONE);
+    lv.columns[1].least = 30;
+    lv.fit(1, 300, &text, &Theme::default().paint(), 11);
     assert_eq!(lv.columns[1].width, 180);
-    let cm = Theme::default().with_text_size(200).controls();
-    lv.fill_column(1, 301, cm.text);
-    assert_eq!(lv.columns[1].width, 30, "half of 301 - 240, rounded down");
+    let theme = Theme::default().with_text_size(200);
+    let (p, cm) = (theme.paint(), theme.controls());
+    lv.fit(1, 341, &text, &p, 22);
+    assert_eq!(lv.columns[1].width, 50, "half of 341 - 240, rounded down");
     assert_eq!(lv.columns[0].width, 120, "the other columns keep theirs");
-    let lay = layout(&lv, Rect::new(0, 0, 305, 200), &cm);
-    assert_eq!((lay.body.width, lay.total_w), (301, 300));
+    let lay = layout(&lv, Rect::new(0, 0, 345, 200), &cm);
+    assert_eq!((lay.body.width, lay.total_w), (341, 340));
     assert!(lay.hscroll.is_none());
-    lv.fill_column(1, 100, cm.text);
-    assert_eq!(lv.columns[1].width, MIN_COL_W);
+    lv.columns[1].least = 45;
+    lv.fit(1, 100, &text, &p, 22);
+    assert_eq!(lv.columns[1].width, 45, "never below its least");
+    lv.resize_column(1, 90);
+    lv.fit(1, 341, &text, &p, 22);
+    assert_eq!(lv.columns[1].width, 90, "a person's width stays, and the list scrolls");
 }
 
 #[test]
 fn a_column_filled_beside_the_bar_leaves_a_scrolled_list_one_bar() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
     let r = Rect::new(0, 0, 304, 100);
     for (pct, scroll) in [(100, 16), (100, 17), (150, 16), (200, 17)] {
-        let cm = ControlMetrics { scroll, ..Theme::default().with_text_size(pct).controls() };
+        let theme = Theme::default().with_text_size(pct);
+        let cm = ControlMetrics { scroll, ..theme.controls() };
         let mut lv = view(40);
-        lv.fill_beside_bar(1, r, &cm);
+        lv.columns[1].least = 0;
+        lv.fit(1, lv.beside_bar(r, &cm), &text, &theme.paint(), theme.fonts.size_px);
         let lay = layout(&lv, r, &cm);
         assert!(lay.scrollbar.is_some(), "{pct}% {scroll}");
         assert!(lay.hscroll.is_none(), "no horizontal bar at {pct}% {scroll}");
         assert!(lay.body.width - lay.total_w <= 2, "filled to the bar at {pct}% {scroll}");
     }
-    let mut lv = view(1);
-    lv.fill_beside_bar(1, r, &ControlMetrics::CLASSIC);
-    assert_eq!(lv.columns[1].width, 300 - 16 - 120);
+    assert_eq!(view(1).beside_bar(r, &ControlMetrics::CLASSIC), 300 - 16);
 }
 
 #[test]

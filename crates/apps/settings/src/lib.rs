@@ -452,8 +452,6 @@ struct SettingsApp {
     desktops: Vec<String>,
     /// The list's own `checks` are the pending state.
     list: ListView<IconRows>,
-    /// What the Startup columns were last filled to: list width, bar width and text units.
-    list_fit: Option<(i32, i32, TextUnits)>,
     list_focus: bool,
 
     shortcuts: ListView<IconRows>,
@@ -986,7 +984,6 @@ impl SettingsApp {
                 std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
             ),
             list: pages::new_list(),
-            list_fit: None,
             list_focus: false,
             shortcuts: pages::new_shortcut_list(),
             shortcuts_focus: false,

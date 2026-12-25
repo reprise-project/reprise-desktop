@@ -78,7 +78,7 @@ pub fn turned<C: PartialEq>((old, asc): (C, bool), col: C, ascending: bool) -> (
 pub struct Shown<C> {
     pub order: Vec<C>,
     pub sort: (C, bool),
-    /// Those the user set, in 100% px.
+    /// Those the user set, in 100% px, a hidden column's too.
     pub widths: HashMap<C, i32>,
 }
 
@@ -102,12 +102,27 @@ impl<C: Cols> Shown<C> {
     pub fn show<R: Rows>(&self, v: &mut ListView<R>) {
         let column = |&c: &C| {
             let s = spec(c);
-            let width = self.widths.get(&c).copied().unwrap_or(s.width);
+            let own = self.widths.get(&c).copied();
             let (right, percent) = (s.kind != Kind::Text, s.kind == Kind::Percent);
-            listview::Column { right, percent, ..listview::Column::new(&(s.title)(), width) }
+            let col = listview::Column::new(&(s.title)(), s.width);
+            listview::Column { width: own.unwrap_or(s.width), own, right, percent, ..col }
         };
         v.columns = self.order.iter().map(column).collect();
         v.sort = (self.order.iter().position(|&c| c == self.sort.0)).map(|i| (i, self.sort.1));
+    }
+
+    /// Keeps the widths the user gave the columns, but not the one at `filler`, which fills the
+    /// rest. True when one is new.
+    pub fn note<R: Rows>(&mut self, filler: usize, v: &mut ListView<R>) -> bool {
+        v.columns[filler].own = None;
+        let own = self.order.iter().zip(&v.columns).filter_map(|(&c, col)| Some((c, col.own?)));
+        own.fold(false, |new, (c, w)| new | (self.widths.insert(c, w) != Some(w)))
+    }
+
+    pub fn set_least<R: Rows>(&self, col: C, width: i32, v: &mut ListView<R>) {
+        if let Some(i) = self.order.iter().position(|&c| c == col) {
+            v.columns[i].least = width;
+        }
     }
 
     /// After a click on the title at `i`.

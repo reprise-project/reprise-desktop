@@ -30,12 +30,17 @@ pub fn new_list() -> ListView<IconRows> {
     }
 }
 
-pub fn fit_list_columns(
+/// Column `fills` takes what the others leave beside the bar, however little.
+pub fn fit_list(
     lv: &mut ListView<IconRows>,
-    cm: &reprisekit::controls::metrics::ControlMetrics,
-    rect: Rect,
+    fills: usize,
+    r: Rect,
+    forms: &Theme,
+    text: &TextRenderer,
 ) {
-    lv.fill_beside_bar(1, rect, cm);
+    lv.columns[fills].least = listview::MIN_COL_W;
+    let room = lv.beside_bar(r, &forms.controls());
+    lv.fit(fills, room, text, &forms.paint(), forms.fonts.size_px);
 }
 
 /// An entry whose id is in `gone` says that its program is not found.
@@ -64,15 +69,6 @@ pub fn fill_list(
 
 pub fn new_shortcut_list() -> ListView<IconRows> {
     ListView { columns: columns(&SHORTCUT_COLUMNS), inactive: true, ..ListView::default() }
-}
-
-/// The list that scrolls grows no horizontal bar.
-pub fn fit_shortcut_columns(
-    lv: &mut ListView<IconRows>,
-    cm: &reprisekit::controls::metrics::ControlMetrics,
-    rect: Rect,
-) {
-    lv.fill_beside_bar(1, rect, cm);
 }
 
 /// In [`crate::model::row`]'s order. A row on a chord in `held`, which the desktop takes first,
@@ -118,14 +114,6 @@ pub fn fill_shortcuts(
 
 pub fn new_permission_list() -> ListView<IconRows> {
     ListView { columns: columns(&PERMISSION_COLUMNS), inactive: true, ..ListView::default() }
-}
-
-pub fn fit_permission_columns(
-    lv: &mut ListView<IconRows>,
-    cm: &reprisekit::controls::metrics::ControlMetrics,
-    rect: Rect,
-) {
-    lv.fill_beside_bar(0, rect, cm);
 }
 
 pub fn fill_permissions(lv: &mut ListView<IconRows>, answers: &[(String, String, bool)]) {
