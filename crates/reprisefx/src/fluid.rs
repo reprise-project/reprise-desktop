@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use reprisekit::fluid::{DYE_DIV, Force, Look, PRESSURE_ITERS, Profile, SIM_DIV};
+use reprisekit::fluid::{DYE_DIV, DYE_HALF_LIFE, Force, Look, PRESSURE_ITERS, Profile, SIM_DIV};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::Texture;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
@@ -234,7 +234,7 @@ impl FluidPool {
         };
         let iters = self.pressure_iters;
         let [v, d] = &mut self.unfaded;
-        let decay = [fade(v, dt, look.velocity_half_life), fade(d, dt, look.dye_half_life)];
+        let decay = [fade(v, dt, look.velocity_half_life), fade(d, dt, DYE_HALF_LIFE)];
         self.scale = scale as f32;
         self.steps = self.steps.wrapping_add(1);
         let seed = (self.steps % 4096) as f32;
