@@ -31,7 +31,6 @@ async-lock = "3"
 log.workspace = true
 libc.workspace = true
 memmap2.workspace = true
-png.workspace = true
 image.workspace = true
 jpeg-decoder = { version = "0.3", default-features = false }
 reprisebus = { path = "../reprisebus" }
@@ -49,4 +48,5 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 gbm = { version = "0.18", default-features = false, features = ["drm-support"] }
 
 [dev-dependencies]
+png.workspace = true
 tempfile.workspace = true

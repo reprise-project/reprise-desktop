@@ -47,7 +47,6 @@ mod stops;
 mod trusted;
 mod usb;
 mod wallpaper;
-mod wallpaperpreview;
 mod wayland;
 
 use cast::Cast;
