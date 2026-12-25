@@ -38,10 +38,10 @@ reprisebus = { path = "../reprisebus" }
 # For the print objects that Document Viewer's renderer sends.
 serde = { workspace = true, features = ["derive"] }
 repriseaudio = { path = "../repriseaudio" }
+tempfile.workspace = true
 
 [dev-dependencies]
 env_logger.workspace = true
 png.workspace = true
-tempfile.workspace = true
 # The readers' side of the accessibility bus in access/bus_tests.rs.
 zbus.workspace = true
