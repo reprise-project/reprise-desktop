@@ -321,8 +321,8 @@ impl Undoable {
         out
     }
 
-    /// Whether reversing it acts on one of `erased`, on an item inside it or on a folder holding it.
-    /// A path inside a moved or renamed folder is not one: that moves back with or without it.
+    /// Whether reversing it acts on one of `erased`, on an item in it or on a folder around it. Not
+    /// for a path inside a moved or renamed folder, which moves back with or without it.
     fn touches(&self, erased: &Erased) -> bool {
         let near = |p: &Path| erased.holds(p) || erased.lies_in(p);
         match self {
@@ -2015,7 +2015,6 @@ impl Erased {
         self.0.range::<Path, _>((Included(p), Unbounded)).take_while(move |e| e.starts_with(p))
     }
 
-    /// Whether one is at `p` or in it.
     fn lies_in(&self, p: &Path) -> bool {
         self.from(p).next().is_some()
     }

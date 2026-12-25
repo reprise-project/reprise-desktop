@@ -514,9 +514,8 @@ impl Bins {
         self.hold_then(root, item, path, id, then)
     }
 
-    /// Sends the file that a restored item replaces to a trash: the one of the `drive` that item
-    /// comes from, by its root, else as [`Bins::trash_held`] does. One that is deleted for good
-    /// (`gone`) goes also into a drive's trash that removes files immediately, until [`erase_held`].
+    /// Sends the file a restored item replaces to the trash at `drive`, or as [`Bins::trash_held`]
+    /// does. One to delete for good (`gone`) waits there for [`erase_held`], whatever its rule.
     pub(crate) fn make_way(
         &self,
         drive: Option<&Path>,
