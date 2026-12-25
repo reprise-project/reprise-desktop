@@ -110,7 +110,6 @@ struct PrintersApp {
     /// before the first fetch.
     icons_at: (i32, i32, &'static str),
     refit: bool,
-    refit_queues: HashSet<WinId>,
     /// The folder's least width under the shell layout, at the last draw.
     shell_min_w: Option<i32>,
     hidden: bool,
@@ -270,8 +269,6 @@ impl PrintersApp {
             }
             keep
         });
-        let queues = &self.queues;
-        self.refit_queues.retain(|id| queues.get(*id).is_some());
         self.props.retain(|p| match snap.printer(&p.printer) {
             Some(pr) => {
                 p.refresh(pr, false);
@@ -469,8 +466,7 @@ impl PrintersApp {
             q.shield(prompts, snap);
             q
         });
-        if let Opened::New(id) = opened {
-            self.refit_queues.insert(id);
+        if let Opened::New(_) = opened {
             self.send(Cmd::Refresh);
         }
         opened
@@ -687,22 +683,7 @@ impl PrintersApp {
                 let raise = self.open_queue(&p).raise();
                 Reply { raise, ..Reply::redraw_all() }
             }
-            O::SetDefault(p) => {
-                self.send(Cmd::SetDefault(p));
-                Reply::redraw()
-            }
-            O::Pause(p) => {
-                self.send(Cmd::Pause(p));
-                Reply::redraw()
-            }
-            O::Resume(p) => {
-                self.send(Cmd::Resume(p));
-                Reply::redraw()
-            }
-            O::CancelAll(p) => {
-                self.send(Cmd::CancelAll(p));
-                Reply::redraw()
-            }
+            O::Do(cmd) => self.ordered(cmd),
             O::Sharing(p) => self.props_opened(&p, props::SHARING, MAIN),
             O::Properties(p) => self.props_opened(&p, props::GENERAL, MAIN),
             O::Scanner(name) => {
@@ -735,6 +716,11 @@ impl PrintersApp {
                 Reply::redraw_all()
             }
         }
+    }
+
+    fn ordered(&self, cmd: Cmd) -> Reply {
+        self.send(cmd);
+        Reply::redraw()
     }
 
     /// A sheet opened from a queue window stays that window's while it is open, wherever it is
@@ -823,7 +809,7 @@ impl PrintersApp {
         let out = match ev {
             Event::CloseRequest => queue::Outcome::Close,
             Event::Resized => {
-                self.refit_queues.insert(win);
+                q.refit = true;
                 return Reply::redraw();
             }
             Event::Key(k) => q.key(&k, s, ctx),
@@ -842,10 +828,10 @@ impl PrintersApp {
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => q.wheel_across(cols, ctx),
             _ => return Reply::none(),
         };
-        self.queue_outcome(win, out, ctx)
+        self.queue_outcome(win, out)
     }
 
-    fn queue_outcome(&mut self, win: WinId, out: queue::Outcome, ctx: &mut Ctx) -> Reply {
+    fn queue_outcome(&mut self, win: WinId, out: queue::Outcome) -> Reply {
         let Some(printer) = self.queues.get(win).map(|q| q.printer.clone()) else {
             return Reply::none();
         };
@@ -855,18 +841,14 @@ impl PrintersApp {
             O::Redraw => Reply::redraw(),
             O::Close => {
                 self.queues.close(win);
-                self.refit_queues.remove(&win);
                 self.sync_watching();
                 Reply::redraw_all()
             }
-            O::Job(id, op) => {
-                self.send(Cmd::Job { id, op });
-                Reply::redraw()
-            }
-            O::SetDefault => self.folder_outcome(folder::Outcome::SetDefault(printer), ctx),
-            O::Pause => self.folder_outcome(folder::Outcome::Pause(printer), ctx),
-            O::Resume => self.folder_outcome(folder::Outcome::Resume(printer), ctx),
-            O::CancelAll => self.folder_outcome(folder::Outcome::CancelAll(printer), ctx),
+            O::Job(id, op) => self.ordered(Cmd::Job { id, op }),
+            O::SetDefault => self.ordered(Cmd::SetDefault(printer)),
+            O::Pause => self.ordered(Cmd::Pause(printer)),
+            O::Resume => self.ordered(Cmd::Resume(printer)),
+            O::CancelAll => self.ordered(Cmd::CancelAll(printer)),
             O::Sharing => self.props_opened(&printer, props::SHARING, win),
             O::Properties => self.props_opened(&printer, props::GENERAL, win),
         }
@@ -1180,7 +1162,7 @@ impl App for PrintersApp {
         let paint = Paint { s: 1, ..forms.paint() };
         match win {
             _ if let Some(q) = self.queues.get_mut(win) => {
-                if self.refit_queues.remove(&win) {
+                if std::mem::take(&mut q.refit) {
                     q.fit_columns(ctx);
                 }
                 q.draw(c, ctx);
@@ -2119,7 +2101,7 @@ mod tests {
         let mut ctx = test_ctx(queue::CLIENT);
         let laser_queue = app.open_queue("Laser").id();
         let inkjet_queue = app.open_queue("Inkjet").id();
-        app.queue_outcome(laser_queue, queue::Outcome::Properties, &mut ctx);
+        app.queue_outcome(laser_queue, queue::Outcome::Properties);
         let laser = app.props.of("Laser").expect("Laser's sheet opened");
         app.folder_outcome(folder::Outcome::Properties("Inkjet".into()), &mut ctx);
         let inkjet = app.props.of("Inkjet").expect("Inkjet's sheet opened");
@@ -2128,7 +2110,7 @@ mod tests {
         assert_eq!(app.parent(laser_queue), Some(MAIN), "a queue window is the folder's");
 
         app.folder_outcome(folder::Outcome::Properties("Laser".into()), &mut ctx);
-        app.queue_outcome(inkjet_queue, queue::Outcome::Sharing, &mut ctx);
+        app.queue_outcome(inkjet_queue, queue::Outcome::Sharing);
         assert_eq!(
             app.parent(laser),
             Some(laser_queue),
@@ -2186,7 +2168,7 @@ mod tests {
     #[test]
     fn a_deleted_printer_s_windows_close_and_the_other_printer_s_stay() {
         let mut app = two_printers();
-        let laser = app.open_queue("Laser").id();
+        app.open_queue("Laser");
         app.open_props("Laser", props::GENERAL);
         let inkjet = app.open_queue("Inkjet").id();
         let mut s = app.snapshot.clone();
@@ -2195,7 +2177,5 @@ mod tests {
         assert_eq!(app.queues.of("Laser"), None);
         assert_eq!(app.props.of("Laser"), None);
         assert_eq!(app.queues.of("Inkjet"), Some(inkjet));
-        assert!(!app.refit_queues.contains(&laser), "the queue's fit goes with it");
-        assert!(app.refit_queues.contains(&inkjet));
     }
 }
