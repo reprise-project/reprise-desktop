@@ -714,9 +714,7 @@ impl Window {
                         .and_then(|()| x.set_fullscreen(false))
                         .and_then(|()| x.set_hidden(false)),
                 };
-                if let Err(e) = told {
-                    log::debug!("x11 state {change:?}: {e}");
-                }
+                crate::xwayland::tell(&format!("state {change:?}"), told);
             }
         }
     }

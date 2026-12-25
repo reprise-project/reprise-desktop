@@ -121,9 +121,7 @@ impl State {
 }
 
 fn write(x: &X11Surface, assignment: SpaceAssignment) {
-    if let Err(e) = x.set_space_assignment(Some(assignment)) {
-        log::debug!("x11 desktop: {e}");
-    }
+    super::tell("desktop", x.set_space_assignment(Some(assignment)));
 }
 
 #[cfg(test)]

@@ -547,6 +547,13 @@ pub fn own_place(x: &X11Surface) -> bool {
     frameless_at_own_place(&x.motif_hints(), x.size_hints().as_ref())
 }
 
+/// For a request to an X11 window, which fails once the window or the X server is gone.
+pub(crate) fn tell<E: std::fmt::Display>(what: &str, done: Result<(), E>) {
+    if let Err(e) = done {
+        log::debug!("x11 {what}: {e}");
+    }
+}
+
 /// The size X11 window `x`'s program gives as the user's now (WM_NORMAL_HINTS' USSize, as
 /// `-geometry` sets), in X pixels.
 fn user_size(x: &X11Surface) -> Option<(i32, i32)> {
@@ -695,9 +702,8 @@ impl State {
 
     /// `x` sets or clears `_NET_WM_STATE_DEMANDS_ATTENTION`.
     fn x11_demands_attention(&mut self, x: &X11Surface, demands: bool) {
-        if let Err(e) = x.set_demands_attention(demands) {
-            log::debug!("set demands-attention of {:?}: {e}", x.window_id());
-        }
+        let what = format!("demands attention of {:?}", x.window_id());
+        tell(&what, x.set_demands_attention(demands));
         if let Some(w) = self.window_for_x11(x) {
             self.x11_urgency(w, urgent(x));
         }
@@ -839,9 +845,7 @@ impl State {
     /// stacking order, or take the focus back. X keeps menus and tooltips
     /// above the managed windows itself.
     pub fn activate_x11(&mut self, x: &X11Surface, on: bool) {
-        if let Err(e) = x.set_activated(on) {
-            log::debug!("x11 activate: {e}");
-        }
+        tell("activate", x.set_activated(on));
         if !on {
             self.xwayland.send(helper::Req::Unfocus(x.window_id()));
             return;
@@ -849,9 +853,8 @@ impl State {
         self.renew_refused_selections();
         if !x.is_override_redirect()
             && let Some(wm) = self.xwayland.wm.as_mut()
-            && let Err(e) = wm.raise_window(x)
         {
-            log::debug!("x11 raise: {e}");
+            tell("raise", wm.raise_window(x));
         }
         if let Some(focus) = self.x11_focus(x) {
             self.xwayland.send(helper::Req::Focus(focus));
@@ -902,9 +905,7 @@ impl State {
         };
         let written =
             x.set_maximized(win.maximized).and_then(|()| x.set_fullscreen(win.fullscreen));
-        if let Err(e) = written {
-            log::debug!("x11 state: {e}");
-        }
+        tell("state", written);
         self.write_x11_desktop(w);
     }
 
@@ -1009,11 +1010,7 @@ impl State {
                 self.set_maximized(w, on);
                 self.write_x11_state(w);
             }
-            None => {
-                if let Err(e) = x.set_maximized(on) {
-                    log::debug!("x11 maximized: {e}");
-                }
-            }
+            None => tell("maximized", x.set_maximized(on)),
         }
     }
 
@@ -1042,11 +1039,7 @@ impl State {
                 }
                 self.write_x11_state(w);
             }
-            None => {
-                if let Err(e) = x.set_fullscreen(on) {
-                    log::debug!("x11 fullscreen: {e}");
-                }
-            }
+            None => tell("fullscreen", x.set_fullscreen(on)),
         }
     }
 
@@ -1309,17 +1302,14 @@ impl XwmHandler for State {
                 geo.size.w,
                 geo.size.h
             );
-            if let Err(e) = window.configure(Rectangle::new(geo.loc, (w, h).into())) {
-                log::debug!("x11 configure: {e}");
-            }
+            tell("configure", window.configure(Rectangle::new(geo.loc, (w, h).into())));
         }
         if let Some((cw, ch)) = self
             .x11_planned_size(&window)
             .map(|s| cap_x11_size(s, (area.size.w, area.size.h), scale))
             && (cw, ch) != (w, h)
-            && let Err(e) = window.configure(Rectangle::new(geo.loc, (cw, ch).into()))
         {
-            log::debug!("x11 configure: {e}");
+            tell("configure", window.configure(Rectangle::new(geo.loc, (cw, ch).into())));
         }
         if let Err(e) = window.set_mapped(true) {
             log::warn!("x11 map: {e}");
@@ -1383,9 +1373,7 @@ impl XwmHandler for State {
                     (x.unwrap_or(last.loc.x), y.unwrap_or(last.loc.y)).into(),
                     (cw, ch).into(),
                 );
-                if let Err(e) = window.configure(rect) {
-                    log::debug!("x11 configure: {e}");
-                }
+                tell("configure", window.configure(rect));
             }
         }
     }

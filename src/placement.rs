@@ -491,9 +491,7 @@ impl State {
             Kind::X11(x) => {
                 if let Some((cw, ch)) = size {
                     let rect = Rectangle::new(x.last_configure().loc, (cw, ch).into());
-                    if let Err(e) = x.configure(rect) {
-                        log::debug!("x11 configure: {e}");
-                    }
+                    crate::xwayland::tell("configure", x.configure(rect));
                 }
             }
         }

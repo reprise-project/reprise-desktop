@@ -346,10 +346,8 @@ impl State {
         };
         win.tab_hidden = true;
         let tree = win.tree;
-        if let Some(x) = win.x11()
-            && let Err(e) = x.set_hidden(true)
-        {
-            log::debug!("x11 hidden: {e}");
+        if let Some(x) = win.x11() {
+            crate::xwayland::tell("hidden", x.set_hidden(true));
         }
         // Marked before the deactivation, which sends both in one configure.
         let suspended = self.mark_suspended(m);
@@ -371,10 +369,8 @@ impl State {
         win.tab_hidden = false;
         let show = win.mapped && !win.minimized && here;
         let tree = win.tree;
-        if let Some(x) = win.x11()
-            && let Err(e) = x.set_hidden(!show)
-        {
-            log::debug!("x11 hidden: {e}");
+        if let Some(x) = win.x11() {
+            crate::xwayland::tell("hidden", x.set_hidden(!show));
         }
         self.scene.set_enabled(tree, show);
         self.show_children(m, show);
@@ -460,11 +456,7 @@ impl State {
                         s.states.unset(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Maximized);
                     }
                 }),
-                Kind::X11(x) => {
-                    if let Err(e) = x.set_maximized(maximized) {
-                        log::debug!("x11 maximized: {e}");
-                    }
-                }
+                Kind::X11(x) => crate::xwayland::tell("maximized", x.set_maximized(maximized)),
             }
         }
         let chrome = win.chrome();
