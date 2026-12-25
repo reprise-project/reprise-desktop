@@ -15,7 +15,7 @@ use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::editmenu;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menu::MenuCtx;
-use reprisekit::controls::msgbox;
+
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, View};
 use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::stickynote::{self, Colour, Strip};
@@ -456,15 +456,7 @@ impl Notes {
         let Some(n) = self.note_mut(win) else {
             return;
         };
-        let fields = msgbox::Fields {
-            text,
-            icon,
-            buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-            default,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        };
-        let b = MsgBox::new(tr!("name"), fields).sounding(repriseapp::sound::Event::Warning);
+        let b = MsgBox::warn(tr!("name"), text, icon).yes_no(default);
         n.asks.ask(b, ask);
     }
 

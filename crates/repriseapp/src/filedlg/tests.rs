@@ -2169,7 +2169,7 @@ fn box_key(h: &mut Host, ev: Event) -> Outcome {
 }
 
 fn ok_box(text: &str) -> MsgBox {
-    MsgBox::new("Title", box_fields(text.into(), &["OK"]))
+    MsgBox::ask("Title", text, None)
 }
 
 #[test]

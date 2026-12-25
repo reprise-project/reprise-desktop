@@ -9,7 +9,7 @@ use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::form::{CANCEL, CHECK, Control, Item, OK, Part};
-use reprisekit::controls::msgbox;
+
 use reprisekit::textedit::{TextEdit, keysym};
 use std::time::Instant;
 
@@ -299,18 +299,7 @@ fn leave_fonts(f: &mut Form, px: u32) {
 
 impl Paint {
     pub(crate) fn error(&mut self, text: String) {
-        let b = MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text,
-                icon: self.warn_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("ok")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning);
+        let b = MsgBox::warn(tr!("name"), text, self.warn_icon.clone());
         self.prompt.ask(b, Prompt::Error);
     }
 
@@ -320,18 +309,7 @@ impl Paint {
     }
 
     pub(crate) fn question(&self, text: String, buttons: Vec<String>, default: usize) -> MsgBox {
-        MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text,
-                icon: self.warn_icon.clone(),
-                buttons,
-                default,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        MsgBox::warn(tr!("name"), text, self.warn_icon.clone()).buttons(buttons, default)
     }
 
     pub(crate) fn prompt_event(&mut self, win: WinId, ev: Event) -> Reply {

@@ -8,7 +8,7 @@ use repriseapp::detailslist::List;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Reply};
 use reprisekit::controls::listview::{self, Column};
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::tr;
 
 use crate::users::{self, Allowed, Job, May, Msg, Post, Route, Row, Verb};
@@ -171,19 +171,10 @@ impl TaskMgr {
                 session = job.id.as_str()
             ),
         };
-        let b = MsgBox::new(
-            tr!("warning-title"),
-            Fields {
-                text,
-                icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                shield: [asks_admin, false, false],
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning);
+        let b =
+            MsgBox::warn(tr!("warning-title"), text, Some(ctx.box_icon(repriseapp::WARNING_ICON)))
+                .yes_no(1)
+                .shielded(asks_admin);
         self.asks.ask(b, Ask::LogOff(job));
         Reply::redraw()
     }

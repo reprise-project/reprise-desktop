@@ -53,7 +53,7 @@ use reprisekit::controls::filedlg::{self, DlgMode, Fields, FileDlg};
 use reprisekit::controls::form::{self, CANCEL};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview;
-use reprisekit::controls::msgbox;
+
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::taskpane;
 use reprisekit::look::Paint;
@@ -478,7 +478,7 @@ impl NetApp {
     }
 
     fn tell_over(&mut self, over: Over, title: &str, text: &str) {
-        self.raise_over(over, ok_box(title, text, self.warn_icon.clone()));
+        self.raise_over(over, MsgBox::ask(title, text, self.warn_icon.clone()));
     }
 
     fn raise_over(&mut self, over: Over, b: MsgBox) {
@@ -548,17 +548,12 @@ impl NetApp {
             .find(|v| v.conn_path == conn_path)
             .map(|v| v.name.clone())
             .unwrap_or_default();
-        let b = MsgBox::new(
+        let b = MsgBox::ask(
             tr!("network-delete-title"),
-            msgbox::Fields {
-                text: tr!("network-delete-text", name = name.as_str()),
-                icon: self.question_icon.clone(),
-                buttons: vec![kit_tr!("yes"), kit_tr!("no")],
-                default: 0,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        );
+            tr!("network-delete-text", name = name.as_str()),
+            self.question_icon.clone(),
+        )
+        .yes_no(0);
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
         Reply::redraw_all()
     }
@@ -587,17 +582,7 @@ impl NetApp {
             shared = shared,
             secret = secret
         );
-        let b = MsgBox::new(
-            tr!("chooser-forget-title"),
-            msgbox::Fields {
-                text,
-                icon: self.warn_icon.clone(),
-                buttons: vec![kit_tr!("yes"), kit_tr!("no")],
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        );
+        let b = MsgBox::ask(tr!("chooser-forget-title"), text, self.warn_icon.clone()).yes_no(1);
         self.notices.ask_over(CHOOSER, b, Notice::Forget { device, ssid });
         Reply::redraw_all()
     }
@@ -1088,7 +1073,7 @@ impl NetApp {
             folder::Outcome::NotFound(typed) => {
                 let text = repriseapp::navrow::panel::not_found(&typed);
                 let nav = &mut self.folder.shell.nav;
-                let b = ok_box(&tr!("network-title"), &text, nav.error_icon());
+                let b = MsgBox::ask(tr!("network-title"), text, nav.error_icon());
                 nav.retype(&typed);
                 self.raise_over(Over::Main, b.sounding(repriseapp::sound::Event::Error));
                 Reply::redraw_all()
@@ -1425,17 +1410,12 @@ impl NetApp {
             savedkeys::Outcome::None => Reply::none(),
             savedkeys::Outcome::Redraw => Reply::redraw(),
             savedkeys::Outcome::Remove(k) => {
-                let b = MsgBox::new(
+                let b = MsgBox::ask(
                     tr!("savedkeys-remove-title"),
-                    msgbox::Fields {
-                        text: savedkeys::ask(&k),
-                        icon: self.warn_icon.clone(),
-                        buttons: vec![kit_tr!("yes"), kit_tr!("no")],
-                        default: 1,
-                        max_w: repriseapp::dialog_max_w(),
-                        ..Default::default()
-                    },
+                    savedkeys::ask(&k),
+                    self.warn_icon.clone(),
                 )
+                .yes_no(1)
                 .consent();
                 self.notices.ask_over(KEYS, b, Notice::RemoveKeys(k.uuid));
                 Reply::redraw_all()
@@ -2286,20 +2266,6 @@ fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> String
     (carrying().find(|a| a.path == held))
         .or(carrying().next())
         .map_or_else(|| "/".into(), |a| a.path.clone())
-}
-
-fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
-    MsgBox::new(
-        title,
-        msgbox::Fields {
-            text: text.into(),
-            icon,
-            buttons: vec![kit_tr!("ok")],
-            default: 0,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        },
-    )
 }
 
 fn home_dir() -> PathBuf {

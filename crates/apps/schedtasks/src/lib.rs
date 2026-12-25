@@ -33,7 +33,7 @@ use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{Column, Rows};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::controls::propsheet;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
@@ -501,18 +501,12 @@ impl SchedTasks {
     }
 
     fn ask_delete(&mut self, t: &Task) -> Reply {
-        let b = MsgBox::new(
+        let b = MsgBox::warn(
             tr!("delete-title"),
-            Fields {
-                text: tr!("delete-text", name = t.name(), unit = t.timer.as_str()),
-                icon: self.warn_icon.clone(),
-                buttons: vec![tr!("delete-yes"), reprisekit::kit_tr!("cancel")],
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
+            tr!("delete-text", name = t.name(), unit = t.timer.as_str()),
+            self.warn_icon.clone(),
         )
-        .sounding(repriseapp::sound::Event::Warning);
+        .buttons(vec![tr!("delete-yes"), reprisekit::kit_tr!("cancel")], 1);
         self.asking.ask(b, DeleteAsk(t.timer.clone()));
         Reply::redraw_all()
     }

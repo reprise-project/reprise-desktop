@@ -12,7 +12,7 @@ use reprisefs::exif::Fate;
 use reprisefs::names;
 use reprisefs::stillfile::{Coded, Still};
 use reprisekit::controls::copyprogress::SHOW_AFTER;
-use reprisekit::controls::msgbox;
+
 use reprisexdg::worker::{Answer, Worker};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -253,16 +253,8 @@ impl Paint {
         self.bar.close();
         self.ribbon.close();
         self.let_go();
-        let b = MsgBox::new(
-            tr!("name"),
-            msgbox::Fields {
-                text,
-                icon: self.info_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("cancel")],
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        );
+        let b = MsgBox::ask(tr!("name"), text, self.info_icon.clone())
+            .buttons(vec![reprisekit::kit_tr!("cancel")], 0);
         self.prompt.ask_first_over(MAIN, b, Prompt::Working);
     }
 

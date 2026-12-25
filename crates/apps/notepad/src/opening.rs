@@ -4,7 +4,7 @@
 use crate::document::{Encoding, Format, MAX_OPEN_BYTES, read_text_as};
 use crate::paged::{PAGE_BYTES, Page, Paged};
 use crate::pending::Discard;
-use crate::{Ask, Notepad, Reply, WinId, ok_box};
+use crate::{Ask, Notepad, Reply, WinId};
 use repriseapp::stamp::Stamp;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
@@ -113,8 +113,9 @@ impl Notepad {
                     || path.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 );
-                let mut b = ok_box(tr!("opening", name = name), self.info_icon.clone());
-                b.fields.buttons = vec![reprisekit::kit_tr!("cancel")];
+                let b = self
+                    .info_box(tr!("opening", name = name))
+                    .buttons(vec![reprisekit::kit_tr!("cancel")], 0);
                 self.ask(b, Ask::Opening);
                 self.opening = Some(Opening { path, over: self.event_win, discarding, ended });
             }

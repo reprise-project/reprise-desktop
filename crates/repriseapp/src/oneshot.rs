@@ -240,6 +240,43 @@ impl MsgBox {
         }
     }
 
+    /// OK alone, without a sound.
+    pub fn ask(title: impl Into<String>, text: impl Into<Message>, icon: Option<Canvas>) -> MsgBox {
+        let Message { text, lists, .. } = text.into();
+        let buttons = vec![reprisekit::kit_tr!("ok")];
+        MsgBox::new(title, Fields { text, lists, icon, buttons, ..Default::default() })
+    }
+
+    /// [`MsgBox::ask`] with the sound of a warning.
+    pub fn warn(
+        title: impl Into<String>,
+        text: impl Into<Message>,
+        icon: Option<Canvas>,
+    ) -> MsgBox {
+        MsgBox::ask(title, text, icon).sounding(SoundEvent::Warning)
+    }
+
+    /// Enter presses the button at `default`.
+    pub fn buttons(mut self, buttons: Vec<String>, default: usize) -> MsgBox {
+        (self.fields.buttons, self.fields.default) = (buttons, default);
+        self
+    }
+
+    pub fn yes_no(self, default: usize) -> MsgBox {
+        self.buttons(vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")], default)
+    }
+
+    pub fn yes_no_cancel(self) -> MsgBox {
+        let [yes, no] = [reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
+        self.buttons(vec![yes, no, reprisekit::kit_tr!("cancel")], 0)
+    }
+
+    /// The first button wears the administrator shield.
+    pub fn shielded(mut self, on: bool) -> MsgBox {
+        self.fields.shield = [on, false, false];
+        self
+    }
+
     /// At most four buttons.
     pub fn on_template(title: impl Into<String>, template: Template, fields: Fields) -> MsgBox {
         MsgBox {
@@ -378,23 +415,14 @@ impl NoticeBox {
         &mut self,
         over: Option<WinId>,
         title: &str,
-        Message { text, lists, .. }: Message,
+        text: Message,
         icon: Option<Canvas>,
         sound: Option<SoundEvent>,
     ) {
-        if (self.0.iter()).any(|(b, _)| b.title == title && b.fields.text == text) {
+        if (self.0.iter()).any(|(b, _)| b.title == title && b.fields.text == text.text) {
             return;
         }
-        let fields = Fields {
-            text,
-            lists,
-            icon,
-            buttons: vec![reprisekit::kit_tr!("ok")],
-            default: 0,
-            max_w: crate::dialog_max_w(),
-            ..Default::default()
-        };
-        let b = MsgBox::new(title, fields).sounding(sound);
+        let b = MsgBox::ask(title, text, icon).sounding(sound);
         match over {
             Some(parent) => self.0.ask_over(parent, b, over),
             None => self.0.ask(b, None),
@@ -488,16 +516,7 @@ mod tests {
     use reprisekit::theme::{FontConfig, TextUnits};
 
     fn two_buttons() -> MsgBox {
-        MsgBox::new(
-            "T",
-            Fields {
-                text: "Replace?".into(),
-                icon: None,
-                buttons: vec!["Yes".into(), "No".into()],
-                default: 1,
-                ..Default::default()
-            },
-        )
+        MsgBox::ask("T", "Replace?", None).buttons(vec!["Yes".into(), "No".into()], 1)
     }
 
     #[test]
@@ -519,15 +538,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut found = Vec::new();
         for (lines, says) in [(1, "Replace?"), (3, "One.\nTwo.\nThree.")] {
-            let b = MsgBox::new(
-                "T",
-                Fields {
-                    text: says.into(),
-                    icon: Some(Canvas::new(32, 32)),
-                    buttons: vec!["Yes".into(), "No".into(), "Cancel".into()],
-                    ..two_buttons().fields
-                },
-            );
+            let b = MsgBox::ask("T", says, Some(Canvas::new(32, 32))).yes_no_cancel();
             let mut tree = Tree::window("T", (300, 160));
             b.access(&mut tree, &text, &Theme::default());
             found.extend(tree.unnamed().into_iter().map(|n| format!("{lines} lines: {n}")));
@@ -568,16 +579,7 @@ mod tests {
         const LONG: &str = "The file name, directory name, or volume label syntax is incorrect.";
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
-        let mut b = MsgBox::new(
-            "Notepad",
-            Fields {
-                text: LONG.into(),
-                icon: None,
-                buttons: vec!["OK".into()],
-                default: 0,
-                ..Default::default()
-            },
-        );
+        let mut b = MsgBox::ask("Notepad", LONG, None);
         let draw = |b: &MsgBox, w: u32| {
             let mut c = Canvas::new(w, 120);
             b.draw(&mut c, &theme, &text);

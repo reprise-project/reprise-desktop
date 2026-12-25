@@ -11,7 +11,7 @@ use repriseapp::{Ctx, Event, Reply};
 use reprisebus::services::{Failed, Manager, Reread, Verb};
 use reprisekit::controls::listview::{self, Column};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
@@ -372,19 +372,13 @@ impl TaskMgr {
             return Reply::redraw();
         }
         let asks_admin = self.asks_admin(Reach::Service(job.manager));
-        let b = MsgBox::new(
+        let b = MsgBox::warn(
             tr!("warning-title"),
-            Fields {
-                text: tr!("stop-text", name = services::shown_name(&job.name)),
-                icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                shield: [asks_admin, false, false],
-                ..Default::default()
-            },
+            tr!("stop-text", name = services::shown_name(&job.name)),
+            Some(ctx.box_icon(repriseapp::WARNING_ICON)),
         )
-        .sounding(repriseapp::sound::Event::Warning);
+        .yes_no(1)
+        .shielded(asks_admin);
         self.asks.ask(b, Ask::StopService(job));
         Reply::redraw()
     }

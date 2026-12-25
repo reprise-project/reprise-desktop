@@ -57,21 +57,15 @@ pub(crate) fn goto_form(value: &str) -> Form {
     ])
 }
 
-pub(crate) fn ok_box(text: String, icon: Option<Canvas>) -> MsgBox {
-    MsgBox::new(
-        tr!("name"),
-        msgbox::Fields {
-            text,
-            icon,
-            buttons: vec![reprisekit::kit_tr!("ok")],
-            default: 0,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        },
-    )
-}
-
 impl Notepad {
+    pub(crate) fn info_box(&self, text: String) -> MsgBox {
+        MsgBox::ask(tr!("name"), text, self.info_icon.clone())
+    }
+
+    pub(crate) fn warn_box(&self, text: String) -> MsgBox {
+        MsgBox::warn(tr!("name"), text, self.warn_icon.clone())
+    }
+
     pub(crate) fn go_to_line(&mut self, value: &str) -> bool {
         let digits = value.trim();
         if !digits.bytes().all(|b| b.is_ascii_digit()) || digits.trim_start_matches('0').is_empty()
@@ -150,8 +144,7 @@ impl Notepad {
     pub(crate) fn fail(&mut self, text: &str) {
         let shown = |(b, ask): (&MsgBox, &Ask)| matches!(ask, Ask::Error) && b.fields.text == text;
         if !self.asks.iter().any(shown) {
-            let b = ok_box(text.into(), self.warn_icon.clone())
-                .sounding(repriseapp::sound::Event::Warning);
+            let b = self.warn_box(text.into());
             self.ask(b, Ask::Error);
         }
     }

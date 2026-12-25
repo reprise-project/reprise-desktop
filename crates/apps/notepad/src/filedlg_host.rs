@@ -250,8 +250,7 @@ impl Notepad {
         match found {
             Found::Recovery => {
                 let text = tr!("saveas-recovery-file", path = path.display().to_string());
-                let b = ok_box(text, self.warn_icon.clone())
-                    .sounding(repriseapp::sound::Event::Warning);
+                let b = self.warn_box(text);
                 self.asks.ask_over(SAVEAS, b, Ask::Error);
             }
             Found::ReadOnly(why) => {
@@ -293,17 +292,7 @@ impl Notepad {
 
     /// No is the default; it, Escape and the close box go back to Save As with the file untouched.
     pub(crate) fn overwrite_box(&self, path: &Path) -> MsgBox {
-        MsgBox::new(
-            reprisekit::kit_tr!("save-as"),
-            msgbox::Fields {
-                text: reprisekit::kit_tr!("already-exists", path = path.display().to_string()),
-                icon: self.warn_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 1,
-                max_w: repriseapp::dialog_max_w(),
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning)
+        let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
+        MsgBox::warn(reprisekit::kit_tr!("save-as"), text, self.warn_icon.clone()).yes_no(1)
     }
 }

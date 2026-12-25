@@ -42,7 +42,7 @@ use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::ScrollHit;
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::msgbox::{Fields, Message};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::scrollbar::RowBar;
 use reprisekit::controls::termgrid::{
     self, CursorShape, Metrics, Scrollback, Snapshot, Transcript,
@@ -853,16 +853,8 @@ impl Terminal {
             return;
         }
         let pastes = matches!(what, Asking::Paste { .. });
-        let fields = Fields {
-            text: text.text,
-            lists: text.lists,
-            icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-            buttons: vec![yes.into(), reprisekit::kit_tr!("cancel")],
-            default: 0,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        };
-        let b = MsgBox::new(tr!("title"), fields).sounding(repriseapp::sound::Event::Warning);
+        let b = MsgBox::warn(tr!("title"), text, Some(ctx.box_icon(repriseapp::WARNING_ICON)))
+            .buttons(vec![yes.into(), reprisekit::kit_tr!("cancel")], 0);
         // Enter often follows a paste at once, and must not answer for it unread.
         let b = if pastes { b.armed() } else { b };
         self.w.asks.ask(b, what);
@@ -870,15 +862,8 @@ impl Terminal {
 
     /// The error box `text`, over the window at hand.
     fn tell(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
-        let fields = Fields {
-            text,
-            icon: Some(ctx.box_icon(repriseapp::ERROR_ICON)),
-            buttons: vec![reprisekit::kit_tr!("ok")],
-            default: 0,
-            max_w: repriseapp::dialog_max_w(),
-            ..Default::default()
-        };
-        let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
+        let shown = MsgBox::ask(title, text, Some(ctx.box_icon(repriseapp::ERROR_ICON)))
+            .sounding(repriseapp::sound::Event::Error);
         let sheet = self.options.as_ref().filter(|_| self.options_on == self.cur);
         match sheet.map(Options::front) {
             Some(front) => (self.w.asks).ask_over(front, shown, Asking::Told),

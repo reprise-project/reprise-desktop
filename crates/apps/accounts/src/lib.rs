@@ -34,7 +34,7 @@ use reprisekit::controls::addfinger::{self, AddFinger};
 use reprisekit::controls::filedlg::{self, DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::fingerprints;
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::msgbox::Fields;
+
 use reprisekit::controls::remotepassword;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::{form, propsheet};
@@ -350,17 +350,12 @@ impl AccountsApp {
             }
             fingerprints::Action::Delete(f) => self.delete_fingers(Some(f)),
             fingerprints::Action::DeleteAll => {
-                let b = MsgBox::new(
+                let b = MsgBox::ask(
                     tr!("accounts-delete-fingerprints-title"),
-                    Fields {
-                        text: tr!("accounts-delete-fingerprints-text"),
-                        icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
-                        buttons: vec![tr!("accounts-delete-all"), kit_tr!("cancel")],
-                        default: 1,
-                        max_w: repriseapp::dialog_max_w(),
-                        ..Default::default()
-                    },
-                );
+                    tr!("accounts-delete-fingerprints-text"),
+                    Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+                )
+                .buttons(vec![tr!("accounts-delete-all"), kit_tr!("cancel")], 1);
                 self.asking.ask_over(PROPS, b, Ask::ClearFingers);
             }
         }
@@ -851,18 +846,13 @@ impl AccountsApp {
         };
         if u.online {
             let on = if u.logged_on { "yes" } else { "no" };
-            let b = MsgBox::new(
+            let b = MsgBox::ask(
                 tr!("accounts-delete-title"),
-                Fields {
-                    text: tr!("accounts-log-off-first", name = u.named(), on = on),
-                    icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
-                    buttons: vec![tr!("accounts-log-off"), kit_tr!("cancel")],
-                    default: 1,
-                    max_w: repriseapp::dialog_max_w(),
-                    shield: [!self.admin, false, false],
-                    ..Default::default()
-                },
-            );
+                tr!("accounts-log-off-first", name = u.named(), on = on),
+                Some(ctx.box_icon(repriseapp::WARNING_ICON)),
+            )
+            .buttons(vec![tr!("accounts-log-off"), kit_tr!("cancel")], 1)
+            .shielded(!self.admin);
             return self.asking.ask(b, Ask::LogOff(uid));
         }
         let (others, home) = (self.accounts.others, PathBuf::from(&u.home));
@@ -888,39 +878,20 @@ impl AccountsApp {
             text.push('\n');
             text.push_str(&more);
         }
-        let b = MsgBox::new(
-            tr!("accounts-delete-title"),
-            Fields {
-                text,
-                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
-                buttons: vec![
-                    tr!("accounts-delete-files"),
-                    tr!("accounts-keep-files"),
-                    kit_tr!("cancel"),
-                ],
-                default: 2,
-                max_w: repriseapp::dialog_max_w(),
-                shield: [!self.admin, !self.admin, false],
-                ..Default::default()
-            },
-        );
+        let buttons =
+            vec![tr!("accounts-delete-files"), tr!("accounts-keep-files"), kit_tr!("cancel")];
+        let icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
+        let mut b = MsgBox::ask(tr!("accounts-delete-title"), text, icon).buttons(buttons, 2);
+        b.fields.shield = [!self.admin, !self.admin, false];
         self.asking.ask(b, Ask::Remove(uid));
         true
     }
 
     fn ask_hand_over(&mut self, text: String, left: Box<acct::Gone>) {
-        let b = MsgBox::new(
-            title(),
-            Fields {
-                text: text.clone(),
-                icon: self.error_icon.clone(),
-                buttons: vec![tr!("accounts-try-again"), kit_tr!("close")],
-                max_w: repriseapp::dialog_max_w(),
-                shield: [!self.admin, false, false],
-                ..Default::default()
-            },
-        )
-        .sounding(repriseapp::sound::Event::Error);
+        let b = MsgBox::ask(title(), text.clone(), self.error_icon.clone())
+            .buttons(vec![tr!("accounts-try-again"), kit_tr!("close")], 0)
+            .shielded(!self.admin)
+            .sounding(repriseapp::sound::Event::Error);
         self.asking.ask(b, Ask::HandOver { text, left });
     }
 
