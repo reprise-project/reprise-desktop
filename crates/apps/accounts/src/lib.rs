@@ -17,7 +17,6 @@ mod users;
 pub mod welcome;
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -43,8 +42,7 @@ use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::{form, propsheet};
 use reprisekit::interface::Interface;
 use reprisekit::look::widgets::page;
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
+use reprisekit::raster::Canvas;
 use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
 
@@ -113,9 +111,6 @@ struct AccountsApp {
     browse_host: Host,
     asking: Asks<Ask>,
     error: NoticeBox,
-    /// Fetched in an event at each new icon scale: error boxes are raised without a `Ctx`.
-    error_icon: Option<Canvas>,
-    icons_scale: i32,
     job: Option<(Receiver<Answer>, After)>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
     mode_read: Option<(Receiver<zbus::Result<acct::PasswordMode>>, Option<propsheet::Event>)>,
@@ -125,10 +120,8 @@ struct AccountsApp {
     waker: Option<repriseapp::Waker>,
     /// The file dialog's icons were fetched at the current text size.
     primed: bool,
-    text: Option<Rc<TextRenderer>>,
-    /// The forms theme at the last event: `children` and `initial_size` have no `Ctx`.
+    /// The forms theme at the last event, which a worker's answer lays the pictures out with.
     forms: Theme,
-    asked: (i32, i32),
     remote: remote::Remote,
     sources: remote::Sources,
     rd_password: Option<RdPasswordDialog>,
@@ -164,17 +157,13 @@ impl AccountsApp {
             browse_host: Host::default(),
             asking: Asks::default(),
             error: NoticeBox::default(),
-            error_icon: None,
-            icons_scale: 0,
             job: None,
             mode_read: None,
             told: None,
             reread: false,
             waker: None,
             primed: false,
-            text: None,
             forms: Theme::default(),
-            asked: users::CLIENT,
             remote: remote::Remote::default(),
             sources: remote::Sources::default(),
             rd_password: None,
@@ -470,14 +459,6 @@ impl AccountsApp {
         }
     }
 
-    fn fonts(&mut self) {
-        self.text = Some(repriseapp::start_text());
-    }
-
-    fn text(&self) -> Rc<TextRenderer> {
-        self.text.clone().expect("fonts are loaded in start")
-    }
-
     /// No `ops` is a plain read. A second job at a time is dropped with its saved pictures.
     fn run(&mut self, ops: Vec<Op>, after: After) -> bool {
         if self.job.is_some() {
@@ -517,7 +498,8 @@ impl AccountsApp {
     }
 
     fn fail(&mut self, text: String) {
-        self.error.show(&title(), text, self.error_icon.clone());
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        self.error.show(&title(), text, icon);
     }
 
     /// The box covers and leaves with `win` while that is open, else it covers the main window.
@@ -528,7 +510,10 @@ impl AccountsApp {
             _ => false,
         };
         match open {
-            true => (self.error).show_over(win, &title(), text, self.error_icon.clone()),
+            true => {
+                let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+                self.error.show_over(win, &title(), text, icon);
+            }
             false => self.fail(text),
         }
     }
@@ -849,7 +834,8 @@ impl AccountsApp {
     }
 
     fn ask_hand_over(&mut self, text: String, left: Box<acct::Gone>) {
-        let b = MsgBox::ask(title(), text.clone(), self.error_icon.clone())
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        let b = MsgBox::ask(title(), text.clone(), icon)
             .buttons(vec![tr!("accounts-try-again"), kit_tr!("close")], 0)
             .shielded(!self.admin)
             .sounding(repriseapp::sound::Event::Error);
@@ -1066,9 +1052,8 @@ impl AccountsApp {
         }
     }
 
-    fn question_event(&mut self, win: WinId, ev: Event) -> Reply {
-        let text = self.text();
-        let (ask, button) = match self.asking.event(win, &ev, &text, &self.forms) {
+    fn question_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
+        let (ask, button) = match self.asking.event(win, &ev, &ctx.text, &self.forms) {
             asks::Answer::None => return Reply::none(),
             asks::Answer::Redraw => return Reply::redraw(),
             asks::Answer::Closed(ask, button) => (ask, button),
@@ -1141,11 +1126,6 @@ impl AccountsApp {
         }
     }
 
-    fn error_event(&mut self, win: WinId, ev: Event) -> Reply {
-        let text = self.text();
-        self.error.event(win, &ev, &text, &self.forms)
-    }
-
     fn open_browse(&mut self, u: TextUnits) -> Reply {
         let fields = FileFields {
             title: tr!("accounts-browse-title"),
@@ -1203,49 +1183,30 @@ impl App for AccountsApp {
         "reprise.accounts".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        let forms = repriseapp::start_forms();
-        let client = match page::inks(&forms.paint()) {
-            Some(_) => users::PANE_CLIENT,
-            None => users::CLIENT,
-        };
-        let (w, h) = forms.text.size(client);
-        let theme = repriseapp::start_theme();
-        let row = match page::inks(&forms.paint()).is_some() && navhost::glass(&theme) {
-            true => reprisekit::controls::navrow::height(&theme.controls()),
-            false => 0,
-        };
-        (w, h + row)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        let pane = page::inks(&ctx.theme.paint()).is_some();
+        let client = if pane { users::PANE_CLIENT } else { users::CLIENT };
+        let (w, h) = ctx.form_units().size(client);
+        (w, h + if pane { navhost::row_height(&ctx.theme) } else { 0 })
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let mut out = Vec::new();
+        let (u, mut out) = (ctx.form_units(), Vec::new());
         if let Some(p) = &self.props {
-            out.push(Child::sheet(PROPS, p.window_title(), self.forms.text.size(p.sheet.size)));
+            out.push(Child::sheet(PROPS, p.window_title(), u.size(p.sheet.size)));
         }
         if self.add.is_some() {
-            out.push(Child::sheet(
-                ADD,
-                tr!("accounts-add-title"),
-                self.forms.text.size(adduser::CLIENT),
-            ));
+            out.push(Child::sheet(ADD, tr!("accounts-add-title"), u.size(adduser::CLIENT)));
         }
         if self.keep_files.is_some() {
-            out.push(Child::modal(
-                KEEP_FILES,
-                tr!("keep-files-title"),
-                self.forms.text.size(keepfiles::CLIENT),
-            ));
+            let size = u.size(keepfiles::CLIENT);
+            out.push(Child::modal(KEEP_FILES, tr!("keep-files-title"), size));
         }
         if let Some(d) = &self.rd_password {
-            out.push(Child::modal(RD_PASSWORD, d.title(), self.forms.text.size(d.client())));
+            out.push(Child::modal(RD_PASSWORD, d.title(), u.size(d.client())));
         }
         if let Some(d) = &self.add_finger {
-            out.push(Child::modal(
-                ADD_FINGER,
-                addfinger::title(),
-                self.forms.text.size(d.client()),
-            ));
+            out.push(Child::modal(ADD_FINGER, addfinger::title(), u.size(d.client())));
         }
         if self.browse.is_some() {
             out.push(Child::resizable(
@@ -1260,7 +1221,6 @@ impl App for AccountsApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.fonts();
         let (tx, rx) = channel();
         acct::follow(tx, waker.clone());
         self.told = Some(rx);
@@ -1271,10 +1231,6 @@ impl App for AccountsApp {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.text = Some(ctx.text.clone());
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-        }
         let was = std::mem::replace(&mut self.forms, ctx.forms());
         if self.forms.text != was.text
             || reprisekit::interfaces::interface_of(&was) != self.interface()
@@ -1287,58 +1243,25 @@ impl App for AccountsApp {
         let handing = (self.asking.iter()).any(|(_, a)| matches!(a, Ask::HandOver { .. }));
         let told = self.error.is_shown() || handing;
         reply.quit |= self.ending() && !self.working() && !told;
-        let (w, h) = self.forms.text.size(self.users.client());
-        let size = (w, h + self.users.row_height());
-        if reply.ask_size(&mut self.asked, size) {
-            reply.redraw_all = true;
-        }
         reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.text = Some(ctx.text.clone());
-        let cs = &ctx.theme.colors;
         let forms = ctx.forms();
-        let px = forms.fonts.size_px;
-        let paint = forms.paint();
         match win {
             PROPS => {
-                c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(p) = &self.props {
-                    propsheet::draw(c, &ctx.text, &paint, &p.sheet, true, px);
+                    oneshot::draw_sheet(c, &p.sheet, ctx);
                 }
             }
             ADD => {
-                c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &mut self.add {
                     formscroll::follow(&mut d.fit, &mut d.form, ctx);
-                    form::draw(c, &ctx.text, &paint, &d.form, true, px);
-                    d.fit.draw(c, &paint, &d.form);
+                    oneshot::draw_form(c, &d.form, ctx);
+                    d.fit.draw(c, &forms.paint(), &d.form);
                 }
             }
-            KEEP_FILES => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.keep_files {
-                    form::draw(c, &ctx.text, &paint, &d.form, true, px);
-                }
-            }
-            RD_PASSWORD => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.rd_password {
-                    form::draw(c, &ctx.text, &paint, &d.form, true, px);
-                }
-            }
-            ADD_FINGER => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.add_finger {
-                    form::draw(c, &ctx.text, &paint, &d.form, true, px);
-                }
-            }
-            BROWSE => {
-                if let Some(d) = &self.browse {
-                    d.draw(c, &ctx.text, &paint, Rect::new(0, 0, d.client().0, d.client().1), px);
-                }
-            }
+            KEEP_FILES | RD_PASSWORD | ADD_FINGER => repriseapp::draw_form_of(self, win, c, ctx),
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
             _ => {
@@ -1426,26 +1349,8 @@ impl repriseapp::Extended for AccountsApp {
                     }
                 }
             }
-            KEEP_FILES => {
-                if let Some(d) = &self.keep_files {
-                    oneshot::access_form(&d.form, tree, &ctx.text, px);
-                }
-            }
-            RD_PASSWORD => {
-                if let Some(d) = &self.rd_password {
-                    oneshot::access_form(&d.form, tree, &ctx.text, px);
-                }
-            }
-            ADD_FINGER => {
-                if let Some(d) = &self.add_finger {
-                    oneshot::access_form(&d.form, tree, &ctx.text, px);
-                }
-            }
-            BROWSE => {
-                if let Some(d) = &self.browse {
-                    let r = Rect::new(0, 0, d.client().0, d.client().1);
-                    d.access(tree, r, &ctx.text, px);
-                }
+            KEEP_FILES | RD_PASSWORD | ADD_FINGER => {
+                repriseapp::access_form_of(self, win, tree, ctx)
             }
             w if self.asking.owns(w) => self.asking.access(tree, &ctx.text, &forms),
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
@@ -1506,8 +1411,8 @@ impl AccountsApp {
             RD_PASSWORD => self.rd_password_event(ev, ctx),
             ADD_FINGER => self.add_finger_event(ev, ctx),
             BROWSE => self.browse_event(ev, ctx),
-            w if self.asking.owns(w) => self.question_event(w, ev),
-            w if self.error.owns(w) => self.error_event(w, ev),
+            w if self.asking.owns(w) => self.question_event(w, ev, ctx),
+            w if self.error.owns(w) => self.error.event(w, &ev, &ctx.text, &self.forms),
             _ => self.main_event(ev, ctx),
         }
     }
@@ -1539,6 +1444,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::raster::Rect;
+    use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
 
     #[test]
@@ -1596,7 +1503,7 @@ mod tests {
             assert_eq!(app.users.client(), client, "{i:?} lays the list out");
             let (w, h) = ctx.forms().text.size(client);
             assert_eq!(
-                app.asked,
+                app.initial_size(&ctx),
                 (w, h + app.users.row_height()),
                 "{i:?} asks the size of its layout"
             );

@@ -19,6 +19,13 @@ pub(crate) fn glass(theme: &reprisekit::theme::Theme) -> bool {
     reprisekit::look::client_glass(theme, true).is_some()
 }
 
+pub(crate) fn row_height(theme: &reprisekit::theme::Theme) -> i32 {
+    match glass(theme) {
+        true => navrow::height(&theme.controls()),
+        false => 0,
+    }
+}
+
 fn spawn(argv: Option<Vec<OsString>>) -> Reply {
     match argv {
         Some(argv) => Reply { spawn: vec![argv], ..Reply::redraw() },
@@ -32,11 +39,7 @@ fn row_go(text: &str) -> Reply {
 
 impl AccountsApp {
     pub(crate) fn sync_row(&mut self, ctx: &mut Ctx) {
-        let h = match glass(&ctx.theme) {
-            true => navrow::height(&ctx.theme.controls()),
-            false => 0,
-        };
-        self.users.set_row(h);
+        self.users.set_row(row_height(&ctx.theme));
         self.follow_row_icon(ctx);
         if self.users.row_height() > 0 && self.users.nav.row.crumbs.crumbs.is_empty() {
             panel::set_place(&mut self.users.nav, ME);
