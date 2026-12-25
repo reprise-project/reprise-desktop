@@ -536,12 +536,10 @@ async fn read_greeter(
             Ok(request) => request,
             Err(e) => break e,
         };
-        if std::mem::take(&mut hello) && s.input.send(input(GreeterRequest::Hello)).await.is_err() {
-            return;
+        if std::mem::take(&mut hello) {
+            let _ = s.input.send(input(GreeterRequest::Hello)).await;
         }
-        if s.input.send(input(request)).await.is_err() {
-            return;
-        }
+        let _ = s.input.send(input(request)).await;
     };
     if why != FrameError::Closed {
         log::warn!("greeter socket: dropping the greeter: {}", error_kind(&why));
@@ -639,13 +637,9 @@ async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u
             None => None,
         };
         for waiting in [hello.take(), waiting_outputs].into_iter().flatten() {
-            if s.input.send(input(waiting, seat_active.clone())).await.is_err() {
-                return;
-            }
+            let _ = s.input.send(input(waiting, seat_active.clone())).await;
         }
-        if s.input.send(input(request, seat_active)).await.is_err() {
-            return;
-        }
+        let _ = s.input.send(input(request, seat_active)).await;
     };
     let waiting_outputs = match outputs.take() {
         Some(o) => listed(o, s.modes).await,

@@ -11,11 +11,11 @@ use inotify::{EventMask, Inotify, WatchMask};
 pub const FILES: &[&str] = &["group", "passwd", "shadow"];
 
 /// Calls `written` from a thread after a batch of events holds a write or replacement of one of
-/// `files` in `dir`, or the queue overflowed, until it returns false.
+/// `files` in `dir`, or the queue overflowed.
 pub fn follow(
     dir: &Path,
     files: &'static [&'static str],
-    written: impl Fn() -> bool + Send + 'static,
+    written: impl Fn() + Send + 'static,
 ) -> io::Result<()> {
     let inotify = Inotify::init()?;
     // The directory, not the files: shadow-utils and systemd-sysusers replace them by rename.
@@ -31,7 +31,7 @@ pub fn follow(
     Ok(())
 }
 
-fn watch(mut inotify: Inotify, files: &[&str], written: impl Fn() -> bool) -> io::Result<()> {
+fn watch(mut inotify: Inotify, files: &[&str], written: impl Fn()) -> io::Result<()> {
     let mut buf = [0u8; 4096];
     loop {
         let events = match inotify.read_events_blocking(&mut buf) {
@@ -45,8 +45,8 @@ fn watch(mut inotify: Inotify, files: &[&str], written: impl Fn() -> bool) -> io
             changed |= e.mask.contains(EventMask::Q_OVERFLOW)
                 || e.name.is_some_and(|n| files.iter().any(|f| n == OsStr::new(f)));
         }
-        if changed && !written() {
-            return Ok(());
+        if changed {
+            written();
         }
         if removed {
             return Err(io::Error::other("the watch was removed"));
@@ -65,7 +65,10 @@ mod tests {
     fn watched() -> (tempfile::TempDir, mpsc::Receiver<()>) {
         let dir = tempfile::tempdir().unwrap();
         let (tx, rx) = mpsc::channel();
-        follow(dir.path(), &["group"], move || tx.send(()).is_ok()).unwrap();
+        let written = move || {
+            let _ = tx.send(());
+        };
+        follow(dir.path(), &["group"], written).unwrap();
         (dir, rx)
     }
 

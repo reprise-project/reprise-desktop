@@ -128,10 +128,7 @@ async fn answer(
     let (tx, rx) = oneshot::channel();
     replies.0.borrow_mut().insert(link, tx);
     let account = Input::Account { link, uid, user, request };
-    if input.send(account).await.is_err() {
-        replies.0.borrow_mut().remove(&link);
-        return Ok(());
-    }
+    let _ = input.send(account).await;
     let answered = rx.await.map_err(|_| "the daemon dropped the request".to_string())?;
     reply(stream, &answered).await
 }
