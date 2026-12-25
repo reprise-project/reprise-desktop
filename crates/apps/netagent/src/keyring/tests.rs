@@ -68,7 +68,7 @@ fn an_agent_owned_key_without_a_value_keeps_its_item() {
 #[test]
 fn a_key_gone_from_the_profile_loses_its_item() {
     let s = profile(vec![]);
-    let eap = Slot::new(EAP, "password");
+    let eap = Slot::new(DOT1X, "password");
     assert_eq!(
         diff(&s, &stored(&[psk(), eap.clone()])),
         [Change::Delete(psk()), Change::Delete(eap)]
@@ -76,12 +76,12 @@ fn a_key_gone_from_the_profile_loses_its_item() {
 }
 
 fn eap(keys: Vec<(&str, Value)>) -> Settings {
-    profile(vec![(EAP, keys)])
+    profile(vec![(DOT1X, keys)])
 }
 
 #[test]
 fn an_agent_owned_cert_password_keeps_its_item_and_is_written() {
-    let ca = Slot::new(EAP, "ca-cert-password");
+    let ca = Slot::new(DOT1X, "ca-cert-password");
     let s = eap(vec![("ca-cert-password-flags", Value::U32(AGENT_OWNED))]);
     assert_eq!(diff(&s, &stored(std::slice::from_ref(&ca))), []);
     let s = eap(vec![
@@ -94,7 +94,7 @@ fn an_agent_owned_cert_password_keeps_its_item_and_is_written() {
 #[test]
 fn an_item_for_a_key_the_agent_doesnt_know_stays() {
     let wimax = Slot::new("wimax", "password");
-    let unknown = Slot::new(EAP, "phase3-password");
+    let unknown = Slot::new(DOT1X, "phase3-password");
     let s = eap(vec![("password-flags", Value::U32(AGENT_OWNED))]);
     assert_eq!(diff(&s, &stored(&[wimax.clone(), unknown.clone()])), []);
     assert_eq!(diff(&profile(vec![]), &stored(&[wimax, unknown])), []);
@@ -113,7 +113,7 @@ fn a_vpn_secret_takes_its_flags_from_the_plugins_data() {
         Value::Map(m)
     };
     let s = profile(vec![(
-        VPN,
+        vpn::SETTING,
         vec![
             ("service-type", Value::Str("org.freedesktop.NetworkManager.openvpn".into())),
             (
@@ -127,8 +127,8 @@ fn a_vpn_secret_takes_its_flags_from_the_plugins_data() {
             ("secrets", map(&[("password", "pw"), ("cert-pass", "cp")])),
         ],
     )]);
-    let password = Slot::new(VPN, "password");
-    let cert = Slot::new(VPN, "cert-pass");
+    let password = Slot::new(vpn::SETTING, "password");
+    let cert = Slot::new(vpn::SETTING, "cert-pass");
     assert_eq!(
         diff(&s, &stored(std::slice::from_ref(&cert))),
         [Change::Delete(cert), Change::Write(password, "pw")]
@@ -138,7 +138,7 @@ fn a_vpn_secret_takes_its_flags_from_the_plugins_data() {
 #[test]
 fn an_unchanged_vpn_password_keeps_its_item() {
     let s = profile(vec![(
-        VPN,
+        vpn::SETTING,
         vec![(
             "data",
             Value::Map(HashMap::from([(
@@ -147,18 +147,19 @@ fn an_unchanged_vpn_password_keeps_its_item() {
             )])),
         )],
     )]);
-    assert_eq!(diff(&s, &stored(&[Slot::new(VPN, "password")])), []);
+    assert_eq!(diff(&s, &stored(&[Slot::new(vpn::SETTING, "password")])), []);
 }
 
 #[test]
 fn a_wireguard_peers_key_is_kept_under_its_public_key() {
+    let public = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
     let peer = Group::from([
-        ("public-key".to_owned(), Value::Str("PUB=".into())),
+        ("public-key".to_owned(), Value::Str(public.into())),
         ("preshared-key".to_owned(), secret("PSK=")),
         ("preshared-key-flags".to_owned(), Value::U32(AGENT_OWNED)),
     ]);
-    let s = profile(vec![(WIREGUARD, vec![("peers", Value::Peers(vec![peer]))])]);
-    let slot = Slot::new(WIREGUARD, "peers.PUB=.preshared-key");
+    let s = profile(vec![(wireguard::SETTING, vec![("peers", Value::Peers(vec![peer]))])]);
+    let slot = Slot::new(wireguard::SETTING, &format!("peers.{public}.preshared-key"));
     assert_eq!(diff(&s, &stored(&[])), [Change::Write(slot, "PSK=")]);
 }
 
@@ -177,11 +178,11 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
         ),
     ]);
     let pin = |sim: Option<&str>| Slot { sim: sim.map(str::to_owned), ..Slot::new(GSM, "pin") };
-    let stale = [Slot::new(GSM, "password"), Slot::new(CDMA, "password"), pin(Some("other"))];
+    let stale = [Slot::new(GSM, "password"), Slot::new(need::CDMA, "password"), pin(Some("other"))];
     assert_eq!(
         diff(&s, &stored(&stale)),
         [
-            Change::Delete(Slot::new(CDMA, "password")),
+            Change::Delete(Slot::new(need::CDMA, "password")),
             Change::Delete(Slot::new(GSM, "password")),
             Change::Delete(pin(Some("other"))),
             Change::Write(pin(Some("8944")), "1234"),
@@ -270,7 +271,7 @@ fn a_macsec_item_is_bound_to_every_setting_but_its_key() {
 #[test]
 fn labels_name_the_profile_setting_and_key() {
     assert_eq!(label("Home", "", &psk()), "Network secret for Home/802-11-wireless-security/psk");
-    let vpn = Slot::new(VPN, "password");
+    let vpn = Slot::new(vpn::SETTING, "password");
     assert_eq!(
         label("Work", "org.freedesktop.NetworkManager.openvpn", &vpn),
         "VPN password secret for Work/org.freedesktop.NetworkManager.openvpn/vpn"
@@ -368,16 +369,16 @@ async fn lookup(
 fn a_lookup_of_several_slots_reads_each_in_order_from_one_search() {
     let wg = |key: &str, value: &str| {
         let mut i = item(key, value);
-        i.attributes.insert("setting-name".into(), WIREGUARD.into());
+        i.attributes.insert("setting-name".into(), wireguard::SETTING.into());
         i
     };
     let peer = "peers.xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=.preshared-key";
     let stored = [wg("private-key", "private"), wg(peer, "preshared")];
     let (_bus, fake, conn) = keyring(State::with(&stored, false));
     let slots = [
-        Slot::new(WIREGUARD, peer),
-        Slot::new(WIREGUARD, "peers.other.preshared-key"),
-        Slot::new(WIREGUARD, "private-key"),
+        Slot::new(wireguard::SETTING, peer),
+        Slot::new(wireguard::SETTING, "peers.other.preshared-key"),
+        Slot::new(wireguard::SETTING, "private-key"),
     ];
     let found = zbus::block_on(super::lookup(&conn, (UUID_1, &[]), &slots, None, far()));
     let found: Vec<Option<&str>> =
@@ -461,7 +462,7 @@ fn a_save_without_a_service_fails_only_when_it_has_a_secret_to_keep() {
 #[test]
 fn forget_deletes_every_item_of_the_uuid() {
     let mut eap = item("password", "pw");
-    eap.attributes.insert("setting-name".into(), EAP.into());
+    eap.attributes.insert("setting-name".into(), DOT1X.into());
     let (_bus, fake, conn) = keyring(State::with(&[item("psk", "k"), eap], false));
     zbus::block_on(forget(&conn, UUID_1)).unwrap();
     let state = fake.state.lock();

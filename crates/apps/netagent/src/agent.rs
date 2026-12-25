@@ -1,25 +1,15 @@
-//! The agent's side of NetworkManager: the session's name on the session bus, registration with
-//! NetworkManager's agent manager (again for every new owner of its name), `SecretAgent` at
-//! [`PATH`], and the session's state for the request model. docs/programs.md and docs/security.md
-//! say what it asks for, keeps and refuses.
+//! The agent's side of NetworkManager. docs/programs.md and docs/security.md say what it asks for,
+//! keeps and refuses.
 //!
-//! `GetSecrets` stays pending until the box is done or [`DEADLINE`] passes; zbus runs each call on
-//! its own task, so `CancelGetSecrets` gets through meanwhile. The store and the flags written
-//! after an answer run on a task of their own, never on the connection's executor: NetworkManager
-//! may call the agent (SaveSecrets, a flags-0 GetSecrets) while it handles the update.
+//! zbus runs each call on its own task and starts them in the order the calls arrive. A handler
+//! checks the caller and takes its [`Watch`] before its first await, so a `CancelGetSecrets` finds
+//! the `GetSecrets` it follows. Saves and deletes take their uuid's turn ([`keyring::Turns`])
+//! before their first await too, and a lookup waits for the turns before it.
 //!
-//! Order: zbus starts tasks in the order the calls arrive, and a handler checks the caller and
-//! takes its [`Watch`] before its first await, so a `CancelGetSecrets` finds the `GetSecrets` it
-//! follows. Watches, posts to the model and routing notes happen under the lock of [`Owner`], which
-//! a new owner of NetworkManager's name takes to end every watch and post [`Msg::CancelAll`], so no
-//! request of an old owner comes after it. Saves and deletes take their uuid's turn
-//! ([`keyring::Turns`]) before their first await too, and a lookup waits for the turns before it.
-//!
-//! Routing: a request for a connection this session's network program `Expect`ed boxes here.
-//! Otherwise every other session's agent is asked `Expects`, within [`ASK_OTHERS`]; when one does,
-//! NetworkManager is handed on to it. `Expect` and `Expects` are answered on the session bus
-//! connection's own thread from [`Expected`], never through the model, so two agents asking each
-//! other never wait on each other.
+//! The store and the flags written after an answer run on a task of their own, never on the
+//! connection's executor: NetworkManager may call the agent while it handles the update.
+//! `Expect` and `Expects` are answered from [`Expected`], never through the model, so two agents
+//! asking each other never wait on each other.
 
 use reprisebus::PROPERTIES;
 use reprisebus::mutex::lock;
@@ -206,8 +196,6 @@ impl Serialize for SecretGroup<'_> {
 pub struct Held {
     /// NetworkManager's unique name.
     name: Option<String>,
-    /// The requests asking other agents before they reach the model, by key.
-    routing: HashMap<Key, Id>,
     next: u64,
     /// Each live watch's request key (none for a store after a box); dropping the sender ends it.
     watches: HashMap<u64, (Option<Key>, async_channel::Sender<()>)>,
@@ -237,7 +225,8 @@ impl Drop for Watch {
     }
 }
 
-/// NetworkManager's unique name, kept by [`keep_registered`]. Only it may call the agent.
+/// NetworkManager's unique name; only it may call the agent. Watches and posts to the model happen
+/// under this lock, so no request of an old owner comes after [`Owner::changed`].
 #[derive(Clone, Default)]
 pub struct Owner(Arc<Mutex<Held>>);
 
@@ -277,22 +266,12 @@ impl Owner {
         msg: Msg,
     ) -> Result<(), Error> {
         let mut held = self.live(hdr, watch)?;
-        match &msg {
-            Msg::Get { ask, .. } => {
-                held.routing.remove(&ask.key);
-            }
-            Msg::Cancel(key) => {
-                held.routing.remove(key);
-                held.watches.retain(|_, (k, _)| k.as_ref() != Some(key));
-            }
-            _ => {}
+        if let Msg::Get { ask: Ask { key, .. }, .. } | Msg::Cancel(key) = &msg {
+            // A request ends the older ones for its key, NetworkManager's cancel every one.
+            let from = watch.map_or(u64::MAX, |w| w.id);
+            held.watches.retain(|id, (k, _)| *id >= from || k.as_ref() != Some(key));
         }
         poster.post(msg);
-        Ok(())
-    }
-
-    fn route(&self, hdr: &Header<'_>, key: &Key, id: Id, watch: &Watch) -> Result<(), Error> {
-        self.live(hdr, Some(watch))?.routing.insert(key.clone(), id);
         Ok(())
     }
 
@@ -306,19 +285,9 @@ impl Owner {
         Some(Watch { id, ended, owner: self.clone() })
     }
 
-    /// None when NetworkManager withdrew it, sent a newer one for its key, or restarted.
-    fn routed(&self, key: &Key, id: Id) -> Option<MutexGuard<'_, Held>> {
-        let mut held = lock(&self.0);
-        (held.routing.get(key) == Some(&id)).then(|| {
-            held.routing.remove(key);
-            held
-        })
-    }
-
     fn changed(&self, owner: Option<String>, poster: &repriseapp::Poster<Msg>) {
         let mut held = lock(&self.0);
         held.name = owner;
-        held.routing.clear();
         held.watches.clear();
         poster.post(Msg::CancelAll);
     }
@@ -1172,30 +1141,14 @@ impl Agent {
             remember: remember::Row::default(),
         };
         let path = ask.key.path.clone();
-        let row = if ask.expected {
-            ask.remember = probe().await;
-            let row = ask.remember;
-            let msg = Msg::Get { ask, done };
-            self.owner.post(hdr, &self.poster, Some(&watch), msg)?;
-            row
-        } else {
-            self.owner.route(hdr, &ask.key, id, &watch)?;
-            let elsewhere = self.expected_elsewhere(&ask.uuid).await;
-            if !elsewhere {
-                ask.remember = probe().await;
-            }
-            let row = ask.remember;
-            let Some(_held) = self.owner.routed(&ask.key, id) else {
-                return Err(withdrawn());
-            };
-            if elsewhere {
-                // NetworkManager replaced any older request for the key with this one.
-                self.poster.post(Msg::Cancel(ask.key));
-                return Err(Refusal::ExpectedElsewhere.into());
-            }
-            self.poster.post(Msg::Get { ask, done });
-            row
-        };
+        if !ask.expected && self.expected_elsewhere(&ask.uuid).await {
+            // NetworkManager replaced any older request for the key with this one.
+            self.owner.post(hdr, &self.poster, Some(&watch), Msg::Cancel(ask.key))?;
+            return Err(Refusal::ExpectedElsewhere.into());
+        }
+        ask.remember = probe().await;
+        let row = ask.remember;
+        self.owner.post(hdr, &self.poster, Some(&watch), Msg::Get { ask, done })?;
         let (typed, remember) = self.typed(id, wait, end, (&network, icon)).await?;
         if typed.len() != missing.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
@@ -1716,12 +1669,14 @@ async fn flags_of(
     slots: &[Slot],
 ) -> Option<Vec<u32>> {
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
-    let profile: remember::Profile = get.await.ok()?.body().deserialize().ok()?;
+    let Decoded(profile) = get.await.ok()?.body().deserialize().ok()?;
+    let profile = profile.ok()?;
     Some(match asked {
         need::Asked::Vpn(_) => {
-            (slots.iter()).map(|s| remember::vpn_flags(&profile, &s.key)).collect()
+            let data = profile.map(setting, "data")?;
+            slots.iter().map(|s| vpn::flags(data, &s.key)).collect()
         }
-        _ => remember::flags(&profile, setting, asked),
+        _ => asked.flags(&profile, setting),
     })
 }
 
@@ -2385,67 +2340,27 @@ fn drop_queued<S: futures_util::Stream + Unpin>(stream: &mut S) -> bool {
 /// False when another agent outside a sandbox holds the name. While a sandboxed program holds it,
 /// the agent waits in its queue and serves NetworkManager meanwhile: callers ask the owner outside
 /// a sandbox.
-fn take_name(bus: &zbus::Connection, name: &str) -> bool {
-    let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
-    let request = || reprisebus::wait(bus.request_name_with_flags(name, flags));
-    let host = || reprisebus::wait(reprisebus::netagent::host_owner(bus, name));
-    match taking(name, request, host, TAKE_PAUSE) {
-        Taken::Owned => true,
-        Taken::Exit => false,
-        Taken::Queue => {
-            log::warn!("a sandboxed program holds {name}; serving the agent without it");
-            let queued = zbus::fdo::RequestNameFlags::empty();
-            if let Err(e) = reprisebus::wait(bus.request_name_with_flags(name, queued)) {
-                log::warn!("cannot wait for {name}: {e}");
-            }
-            true
+fn take_name(bus: &zbus::Connection, name: &str, judge: &HostOnly) -> bool {
+    use zbus::fdo::{RequestNameFlags, RequestNameReply};
+    let request = |flags| reprisebus::wait(bus.request_name_with_flags(name, flags));
+    match request(RequestNameFlags::DO_NOT_QUEUE) {
+        Ok(RequestNameReply::PrimaryOwner) => return true,
+        Ok(RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => {}
+        refused => {
+            log::info!("cannot take {name} ({refused:?}); no secret agent");
+            return false;
         }
     }
-}
-
-#[derive(Debug, PartialEq)]
-enum Taken {
-    Owned,
-    /// Wait in the name's queue behind a sandboxed holder.
-    Queue,
-    Exit,
-}
-
-/// How many times [`taking`] asks for the name, [`TAKE_PAUSE`] apart.
-const TAKE_TRIES: u32 = 5;
-const TAKE_PAUSE: Duration = Duration::from_millis(50);
-
-/// `host` finds the holder's queue. When it fails it asks again, since a sandboxed holder may let
-/// go between the two calls; only a confirmed holder outside a sandbox means Exit.
-fn taking(
-    name: &str,
-    mut request: impl FnMut() -> zbus::Result<zbus::fdo::RequestNameReply>,
-    mut host: impl FnMut() -> zbus::Result<Option<String>>,
-    pause: Duration,
-) -> Taken {
-    for _ in 0..TAKE_TRIES {
-        match request() {
-            Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => return Taken::Owned,
-            Ok(zbus::fdo::RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => match host() {
-                Ok(None) => return Taken::Queue,
-                Ok(Some(_)) => {
-                    log::info!("another reprise-netagent owns {name}; exiting");
-                    return Taken::Exit;
-                }
-                Err(e) => log::info!("cannot tell who holds {name} ({e}); asking again"),
-            },
-            Ok(reply) => {
-                log::info!("asking for {name} answered {reply:?}; no secret agent");
-                return Taken::Exit;
-            }
-            Err(e) => {
-                log::info!("cannot take {name} ({e}); no secret agent");
-                return Taken::Exit;
-            }
-        }
-        std::thread::sleep(pause);
+    let host = reprisebus::netagent::host_owner_judged(bus, name, judge);
+    if let Ok(Some(_)) = reprisebus::wait(host) {
+        log::info!("another reprise-netagent owns {name}; exiting");
+        return false;
     }
-    Taken::Queue
+    log::warn!("a sandboxed program holds {name}; serving the agent without it");
+    if let Err(e) = request(RequestNameFlags::empty()) {
+        log::warn!("cannot wait for {name}: {e}");
+    }
+    true
 }
 
 static SYSTEM: OnceLock<zbus::Connection> = OnceLock::new();
@@ -2498,7 +2413,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         log::warn!("cannot serve the expectations: {e}");
         return None;
     }
-    if !take_name(&bus, &name) {
+    if !take_name(&bus, &name, &HostOnly::default()) {
         return None;
     }
     let _ = SESSION.set(bus.clone());

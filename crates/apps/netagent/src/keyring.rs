@@ -22,7 +22,8 @@ use reprisekit::tr;
 use zeroize::Zeroizing;
 
 use crate::dict::{Group, Settings, Value};
-use crate::need::{self, ADSL, CDMA, GSM, MACSEC, PPPOE, WIRELESS_SECURITY};
+use crate::need::{self, ADSL, DOT1X, GSM, MACSEC, PPPOE, WIRELESS_SECURITY};
+use crate::{vpn, wireguard};
 
 pub const SCHEMA: &str = rules::KEYRING_SCHEMA;
 const XDG_SCHEMA: &str = rules::KEYRING_XDG_SCHEMA;
@@ -47,34 +48,16 @@ const KEPT_TYPES: [&str; 10] = [
     "bluetooth",
 ];
 
-/// The Wi-Fi security secrets kept, and the flags key of each. No WEP key is: no box asks for
-/// one, so a kept key that NetworkManager refuses could never be replaced.
-const WIFI_KEYS: [(&str, &str); 2] =
-    [("psk", "psk-flags"), ("leap-password", "leap-password-flags")];
-/// The 802.1X secrets; each has its `<key>-flags`.
-const EAP_KEYS: [&str; 8] = [
-    "password",
-    "private-key-password",
-    "phase2-private-key-password",
-    "pin",
-    "ca-cert-password",
-    "client-cert-password",
-    "phase2-ca-cert-password",
-    "phase2-client-cert-password",
-];
-const EAP: &str = "802-1x";
-const WIREGUARD: &str = "wireguard";
-const VPN: &str = "vpn";
+/// No WEP key is kept: no box asks for one, so a kept key that NetworkManager refuses could never
+/// be replaced.
+fn kept_keys(setting: &str) -> impl Iterator<Item = &'static str> {
+    need::secret_keys(setting).iter().copied().filter(|key| !key.starts_with("wep-key"))
+}
 
 pub type Attribute = (&'static str, String);
 
 const SSID: &str = "ssid";
 const KEY_MGMT: &str = "key-mgmt";
-const EAP_SETTINGS: &str = "802-1x";
-const VPN_SETTINGS: &str = "vpn";
-const MACSEC_SETTINGS: &str = "macsec";
-const PPPOE_SETTINGS: &str = "pppoe";
-const ADSL_SETTINGS: &str = "adsl";
 
 /// What the secret is for, as attributes beside its slot's: the SSID and key management, and
 /// digests of the other methods' settings but their secrets and flags. Empty for a profile only
@@ -91,35 +74,25 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     if s.0.contains_key(WIRELESS_SECURITY) {
         out.push((KEY_MGMT, s.text(WIRELESS_SECURITY, "key-mgmt").to_owned()));
     }
-    if let Some(g) = s.0.get(EAP) {
-        let secret = |k: &str| {
-            let key = k.strip_suffix("-flags").unwrap_or(k);
-            need::secret_keys(EAP).contains(&key)
-        };
-        out.push((EAP_SETTINGS, group_digest(g, secret)));
+    for name in [DOT1X, MACSEC] {
+        out.extend(s.0.get(name).map(|g| (name, group_digest(g, name))));
     }
-    if let Some(g) = s.0.get(MACSEC) {
-        let secret = |k: &str| matches!(k, "mka-cak" | "mka-cak-flags");
-        out.push((MACSEC_SETTINGS, group_digest(g, secret)));
+    for name in [PPPOE, ADSL] {
+        out.extend(s.0.get(name).map(|g| (name, dial_digest(s, g, name))));
     }
-    if let Some(g) = s.0.get(PPPOE) {
-        out.push((PPPOE_SETTINGS, dial_digest(s, g, PPPOE)));
-    }
-    if let Some(g) = s.0.get(ADSL) {
-        out.push((ADSL_SETTINGS, dial_digest(s, g, ADSL)));
-    }
-    if s.0.contains_key(VPN) {
+    if s.0.contains_key(vpn::SETTING) {
         let mut parts: Vec<&[u8]> = Vec::new();
         for key in ["service-type", "user-name"] {
-            parts.extend([s.text(VPN, key).as_bytes(), b"\0"]);
+            parts.extend([s.text(vpn::SETTING, key).as_bytes(), b"\0"]);
         }
-        let mut data: Vec<(&String, &Zeroizing<String>)> = (s.map(VPN, "data").into_iter())
-            .flatten()
-            .filter(|(k, _)| !k.ends_with("-flags"))
-            .collect();
+        let mut data: Vec<(&String, &Zeroizing<String>)> =
+            (s.map(vpn::SETTING, "data").into_iter())
+                .flatten()
+                .filter(|(k, _)| !k.ends_with("-flags"))
+                .collect();
         data.sort_by_key(|(k, _)| *k);
         parts.extend(data.iter().flat_map(|(k, v)| [k.as_bytes(), b"\0", v.as_bytes(), b"\0"]));
-        out.push((VPN_SETTINGS, digest(parts)));
+        out.push((vpn::SETTING, digest(parts)));
     }
     out
 }
@@ -127,12 +100,8 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
 /// With the interface, the card and `match` rules that pick the devices it may use, and the `ppp`
 /// settings, which say how the password may go out.
 fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
-    let secret = |k: &str| {
-        let key = k.strip_suffix("-flags").unwrap_or(k);
-        need::secret_keys(setting).contains(&key)
-    };
-    let group = group_digest(g, secret);
-    let of = |name: &str| (s.0.get(name)).map(|g| group_digest(g, |_| false));
+    let group = group_digest(g, setting);
+    let of = |name: &str| (s.0.get(name)).map(|g| group_digest(g, name));
     // Only when set, so a profile that pins neither keeps the items it has.
     let set = |name: &str| (s.0.get(name)).filter(|g| !g.is_empty()).and(of(name));
     let (ppp, card, rules) = (of("ppp"), set("802-3-ethernet"), set("match"));
@@ -150,9 +119,12 @@ fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
     digest(parts)
 }
 
-/// Each value is tagged with its type and length, so no two groups share a serialisation.
-fn group_digest(g: &Group, skip: impl Fn(&str) -> bool) -> String {
-    let mut keys: Vec<&String> = g.keys().filter(|k| !skip(k)).collect();
+/// Of `setting` without its secrets and their flags. Each value is tagged with its type and length,
+/// so no two groups share a serialisation.
+fn group_digest(g: &Group, setting: &str) -> String {
+    let secret =
+        |k: &str| need::secret_keys(setting).contains(&k.strip_suffix("-flags").unwrap_or(k));
+    let mut keys: Vec<&String> = g.keys().filter(|k| !secret(k)).collect();
     keys.sort();
     let mut parts: Vec<Vec<u8>> = Vec::new();
     let field = |tag: u8, bytes: &[u8]| {
@@ -220,7 +192,8 @@ impl Slot {
 struct Held<'a> {
     slot: Slot,
     flags: u32,
-    value: Option<&'a str>,
+    /// Empty when the profile holds none.
+    value: &'a str,
 }
 
 #[derive(PartialEq, Eq)]
@@ -242,102 +215,39 @@ pub fn kept_type(kind: &str) -> bool {
     KEPT_TYPES.contains(&kind)
 }
 
-fn nonempty(v: Option<&str>) -> Option<&str> {
-    v.filter(|v| !v.is_empty())
-}
-
-fn secret_in<'a>(g: &'a Group, key: &str) -> Option<&'a str> {
-    match g.get(key) {
-        Some(Value::Secret(s)) => nonempty(Some(s.as_str())),
-        _ => None,
-    }
-}
-
-fn uint_in(g: &Group, key: &str) -> u32 {
-    match g.get(key) {
-        Some(Value::U32(n)) => *n,
-        _ => 0,
-    }
-}
-
-fn map_in<'a>(g: &'a Group, key: &str) -> Option<&'a HashMap<String, Zeroizing<String>>> {
-    match g.get(key) {
-        Some(Value::Map(m)) => Some(m),
-        _ => None,
-    }
-}
-
 /// Sorted by group name.
 fn held(s: &Settings) -> Vec<Held<'_>> {
-    let mut groups: Vec<(&String, &Group)> = s.0.iter().collect();
-    groups.sort_by_key(|(name, _)| *name);
+    let mut settings: Vec<&String> = s.0.keys().collect();
+    settings.sort();
     let mut out = Vec::new();
-    for (name, g) in groups {
-        match name.as_str() {
-            WIRELESS_SECURITY => {
-                for (key, flags) in WIFI_KEYS {
-                    out.push(Held {
-                        slot: Slot::new(name, key),
-                        flags: uint_in(g, flags),
-                        value: secret_in(g, key),
-                    });
+    let mut hold = |slot: Slot, flags, value| {
+        let flags = if slot.keepable() { flags } else { 0 };
+        out.push(Held { slot, flags, value });
+    };
+    for setting in settings {
+        match setting.as_str() {
+            wireguard::SETTING => {
+                for (field, flags) in wireguard::fields(s) {
+                    hold(Slot::new(setting, &field.key()), flags, wireguard::value(s, &field));
                 }
             }
-            EAP | PPPOE | ADSL | GSM | CDMA | MACSEC => {
-                let keys = match name.as_str() {
-                    EAP => &EAP_KEYS[..],
-                    dial => need::secret_keys(dial),
-                };
-                for &key in keys {
-                    let slot = Slot::of(s, name, key);
-                    let flags = uint_in(g, &format!("{key}-flags"));
-                    out.push(Held {
-                        flags: if slot.keepable() { flags } else { 0 },
-                        slot,
-                        value: secret_in(g, key),
-                    });
-                }
-            }
-            WIREGUARD => {
-                out.push(Held {
-                    slot: Slot::new(name, "private-key"),
-                    flags: uint_in(g, "private-key-flags"),
-                    value: secret_in(g, "private-key"),
-                });
-                let peers = match g.get("peers") {
-                    Some(Value::Peers(p)) => p.as_slice(),
-                    _ => &[],
-                };
-                for peer in peers {
-                    let Some(Value::Str(public)) = peer.get("public-key") else {
-                        continue;
-                    };
-                    out.push(Held {
-                        slot: Slot::new(name, &format!("peers.{public}.preshared-key")),
-                        flags: uint_in(peer, "preshared-key-flags"),
-                        value: secret_in(peer, "preshared-key"),
-                    });
-                }
-            }
-            VPN => {
-                let data = map_in(g, "data");
-                let secrets = map_in(g, "secrets");
-                let flagged = data
-                    .into_iter()
-                    .flat_map(|d| d.keys())
-                    .filter_map(|k| k.strip_suffix("-flags"));
+            vpn::SETTING => {
+                let none = HashMap::new();
+                let data = s.map(setting, "data").unwrap_or(&none);
+                let secrets = s.map(setting, "secrets");
+                let flagged = data.keys().filter_map(|k| k.strip_suffix("-flags"));
                 let valued = secrets.into_iter().flat_map(|s| s.keys()).map(String::as_str);
-                let keys: BTreeSet<&str> = flagged.chain(valued).collect();
-                for key in keys {
-                    let flags = data
-                        .and_then(|d| d.get(&format!("{key}-flags")))
-                        .and_then(|f| f.trim().parse().ok())
-                        .unwrap_or(0);
-                    let value = secrets.and_then(|s| s.get(key)).map(|v| v.as_str());
-                    out.push(Held { slot: Slot::new(name, key), flags, value: nonempty(value) });
+                for key in flagged.chain(valued).collect::<BTreeSet<_>>() {
+                    let value = secrets.and_then(|s| s.get(key)).map_or("", |v| v.as_str());
+                    hold(Slot::new(setting, key), vpn::flags(data, key), value);
                 }
             }
-            _ => {}
+            _ => {
+                for key in kept_keys(setting) {
+                    let flags = s.uint(setting, &format!("{key}-flags"));
+                    hold(Slot::of(s, setting, key), flags, s.text(setting, key));
+                }
+            }
         }
     }
     out
@@ -347,15 +257,9 @@ fn held(s: &Settings) -> Vec<Held<'_>> {
 fn modeled(slot: &Slot) -> bool {
     let key = slot.key.as_str();
     match slot.setting.as_str() {
-        WIRELESS_SECURITY => WIFI_KEYS.iter().any(|(k, _)| *k == key),
-        EAP => EAP_KEYS.contains(&key),
-        WIREGUARD => {
-            key == "private-key"
-                || key.strip_prefix("peers.").is_some_and(|k| k.ends_with(".preshared-key"))
-        }
-        VPN => true,
-        PPPOE | ADSL | GSM | CDMA | MACSEC => need::secret_keys(&slot.setting).contains(&key),
-        _ => false,
+        wireguard::SETTING => key == wireguard::PRIVATE || wireguard::peer_of(key).is_some(),
+        vpn::SETTING => true,
+        setting => kept_keys(setting).any(|k| k == key),
     }
 }
 
@@ -369,10 +273,8 @@ pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
         .map(|slot| Change::Delete(slot.clone()))
         .collect();
     for h in held {
-        if h.flags == AGENT_OWNED
-            && let Some(value) = h.value
-        {
-            out.push(Change::Write(h.slot, value));
+        if h.flags == AGENT_OWNED && !h.value.is_empty() {
+            out.push(Change::Write(h.slot, h.value));
         }
     }
     out
@@ -382,7 +284,9 @@ pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
 pub fn label(id: &str, service: &str, slot: &Slot) -> String {
     let key = slot.key.as_str();
     match slot.setting.as_str() {
-        VPN => tr!("netagent-vpn-item", key = key, id = id, service = service, setting = VPN),
+        setting @ vpn::SETTING => {
+            tr!("netagent-vpn-item", key = key, id = id, service = service, setting = setting)
+        }
         setting => tr!("netagent-item", id = id, setting = setting, key = key),
     }
 }
@@ -620,7 +524,7 @@ async fn apply(
     let query = HashMap::from([(UUID, uuid)]);
     let items = sec.search(&query, None).await.map_err(|e| e.to_string())?;
     let stored: BTreeSet<Slot> = items.iter().filter_map(slot_of).collect();
-    let (id, service) = (s.text("connection", "id"), s.text(VPN, "service-type"));
+    let (id, service) = (s.text("connection", "id"), s.text(vpn::SETTING, "service-type"));
     let typed_for = |slot: &Slot, value: &str| {
         typed.is_none_or(|typed| typed.contains(&typed_digest(uuid, slot, value)))
     };
