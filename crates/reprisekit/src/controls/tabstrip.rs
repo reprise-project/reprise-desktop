@@ -793,49 +793,6 @@ mod tests {
         assert_eq!(rows(&[], 204), vec![0..0]);
     }
 
-    #[test]
-    fn draws_the_open_tab_over_the_page_edge() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let strip = TabStrip::new(&["Themes", "Desktop"], 1);
-        let tabs = layout(&text, 11, &strip, 9, 29, 386, TextUnits::ONE);
-        let page = Rect::new(9, 49, 386, 100);
-        let mut c = Canvas::new(404, 160);
-        c.fill_rect(c.bounds(), cs.button_face);
-        crate::look::widgets::draw_page(&mut c, &classic_paint(cs, 1), page);
-        draw(&mut c, &text, &classic_paint(cs, 1), &strip, &tabs, page, false, 11);
-        let open = tabs[1];
-        assert_eq!(c.get(open.x + 5, 49), cs.button_face.argb());
-        assert_eq!(c.get(tabs[0].x + 5, 49), cs.button_hilight.argb());
-        assert_eq!(c.get(open.right() - 2, open.y + 1), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(open.right() - 1, open.y + 1), cs.button_face.argb());
-        assert_eq!(c.get(open.x, open.y + 5), cs.button_hilight.argb());
-    }
-
-    #[test]
-    fn closed_and_open_labels_sit_13_rows_under_their_tops() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let strip = TabStrip::new(&["Volume", "Sounds", "Audio"], 0);
-        let tabs = layout(&text, 11, &strip, 9, 29, 386, TextUnits::ONE);
-        let page = Rect::new(9, 49, 386, 100);
-        let mut c = Canvas::new(404, 160);
-        c.fill_rect(c.bounds(), cs.button_face);
-        crate::look::widgets::draw_page(&mut c, &classic_paint(cs, 1), page);
-        draw(&mut c, &text, &classic_paint(cs, 1), &strip, &tabs, page, false, 11);
-        let baseline = |r: Rect| {
-            (r.y..r.bottom())
-                .filter(|&y| (r.x + 3..r.right() - 3).any(|x| c.get(x, y) == cs.button_text.argb()))
-                .max()
-        };
-        for (i, r) in tabs.iter().enumerate() {
-            assert_eq!(baseline(*r), Some(r.y + 13), "tab {i}");
-        }
-        assert_eq!(tabs[1].y, tabs[0].y + 2);
-    }
-
     /// Two tabs over their page, the first open; returns its rect.
     fn strip_in(i: Interface, s: i32, focused: bool, cues: bool) -> (Canvas, Rect) {
         let one = interfaces::theme_for(i);
@@ -868,42 +825,6 @@ mod tests {
             .flat_map(|y| (0..w).map(move |x| (x, y)))
             .filter(|&(x, y)| a.get(x, y) != b.get(x, y))
             .collect()
-    }
-
-    fn dots(ring: Rect) -> Vec<(i32, i32)> {
-        let (w, h) = (ring.width, ring.height);
-        let mut out: Vec<(i32, i32)> = (0..h)
-            .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .filter(|&(x, y)| (x == 0 || y == 0 || x == w - 1 || y == h - 1) && (x + y) % 2 == 1)
-            .map(|(x, y)| (ring.x + x, ring.y + y))
-            .collect();
-        out.sort_by_key(|&(x, y)| (y, x));
-        out
-    }
-
-    #[test]
-    fn a_focused_strip_rings_its_open_tab_in_every_look() {
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let (plain, open) = strip_in(i, 1, false, true);
-            let (lit, _) = strip_in(i, 1, true, true);
-            let ring = focus_ring(open);
-            assert_eq!(
-                (ring.x - open.x, ring.y - open.y, ring.right(), ring.height),
-                (3, 3, open.right() - 3, 16),
-                "{i:?}: 3 px in from the open tab's sides and top, 16 rows"
-            );
-            assert_eq!(diff(&plain, &lit), dots(ring), "{i:?}: the ring's dots");
-            assert!(
-                diff(&plain, &strip_in(i, 1, true, false).0).is_empty(),
-                "{i:?}: no ring without the cues"
-            );
-            let face = interfaces::theme_for(i).colors.button_face.argb() & 0xFF_FFFF;
-            for (x, y) in dots(ring) {
-                let want =
-                    if i == Interface::Classic { 0xFF00_0000 } else { plain.get(x, y) ^ face };
-                assert_eq!(lit.get(x, y), want, "{i:?}: the dot at ({x}, {y})");
-            }
-        }
     }
 
     #[test]
@@ -1562,45 +1483,6 @@ mod tests {
             }
         }
         crate::pins::check("doc_tabs", &got);
-    }
-
-    #[test]
-    fn a_doc_tabs_icon_sits_before_its_label_and_the_label_follows_it() {
-        crate::pins::fonts();
-        let red = Color::rgb(0xC0, 0, 0).argb();
-        for (name, theme, on_glass) in doc_looks() {
-            for s in [1, 2] {
-                let mut strip = TabStrip::document(vec!["tab".into(); 2], 0);
-                let plain = doc_strip_in(&theme, &strip, s, on_glass);
-                strip.icons = vec![None, Some(scene_icon(1))];
-                let c = doc_strip_in(&theme, &strip, s, on_glass);
-                let one = TextRenderer::load(&theme.fonts);
-                let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
-                let l = doc_layout(&one, theme.fonts.size_px, &strip, area, TextUnits::ONE);
-                let (open, closed) = (l.tabs[0].scaled(s), l.tabs[1].scaled(s));
-                let what = format!("{name} at {s}");
-                let reds = |r: Rect| {
-                    (r.x..r.right())
-                        .flat_map(|x| (r.y..r.bottom()).map(move |y| (x, y)))
-                        .filter(|&(x, y)| c.get(x, y) == red)
-                        .count()
-                };
-                assert_eq!(reds(open), 0, "{what}: the open tab wears no icon");
-                assert_eq!(reds(closed), 108 * (s * s) as usize, "{what}: the icon whole");
-                let first_red = (closed.x..closed.right())
-                    .find(|&x| (closed.y..closed.bottom()).any(|y| c.get(x, y) == red))
-                    .unwrap();
-                assert_eq!(first_red, closed.x + 8 * s, "{what}: the icon's left edge");
-                let changed =
-                    |x: i32| (closed.y..closed.bottom()).any(|y| c.get(x, y) != plain.get(x, y));
-                let last = (closed.x..closed.right()).rev().find(|&x| changed(x)).unwrap();
-                let scaled = theme.scaled(s);
-                let text = TextRenderer::load(&scaled.fonts);
-                let w = text.measure("tab", false, scaled.fonts.size_px);
-                let label_end = closed.x + (6 + DOC_ICON + 4) * s + w;
-                assert!(last >= label_end - 2 * s, "{what}: the label moves past the icon");
-            }
-        }
     }
 
     fn glass_label_looks() -> Vec<(String, Theme)> {

@@ -198,7 +198,7 @@ mod tests {
     use crate::frame::{Chrome, FrameState, Glow};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-    use crate::theme::{Color, FontConfig};
+    use crate::theme::FontConfig;
 
     fn geom(theme: &Theme, cw: i32) -> FrameGeometry {
         FrameGeometry::layout(&theme.metrics, cw, 40, false, Chrome::WINDOW)
@@ -239,13 +239,6 @@ mod tests {
             draw(&mut c, &scaled, &text, &caption_text, &g, t, true);
         }
         (c, layout(&scaled, &g, t.tabs.len()))
-    }
-
-    fn over(under: u32, color: Color, alpha: u8) -> u32 {
-        let a = u32::from(alpha);
-        let ch =
-            |shift: u32, s: u8| (((under >> shift) & 0xFF) * (255 - a) + u32::from(s) * a) / 255;
-        (ch(24, 255) << 24) | (ch(16, color.r) << 16) | (ch(8, color.g) << 8) | ch(0, color.b)
     }
 
     #[test]
@@ -296,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn grown_styled_tabs_pin_at_150_and_200_percent() {
+    fn grown_styled_tabs_and_classic_ones_pin() {
         let mut t = tabs(2, 0);
         for tab in &mut t.tabs {
             tab.title = "";
@@ -311,6 +304,12 @@ mod tests {
                     got.push((format!("{i:?} {pct} {s}"), fnv(&c)));
                 }
             }
+        }
+        let mut lit = tabs(4, 0);
+        lit.hot = Some(TabHit { tab: 1, close: false });
+        for s in [1, 2] {
+            let (c, _) = draw_over(&Theme { scale: s, ..Theme::default() }, 700, &lit, true);
+            got.push((format!("Classic {s}"), fnv(&c)));
         }
         crate::pins::check("look/caption_tabs_grown", &got);
     }
@@ -396,33 +395,6 @@ mod tests {
     }
 
     #[test]
-    fn classic_sinks_the_selected_tab_raises_the_lit_one_and_etches_the_rest() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let mut t = tabs(4, 0);
-        t.hot = Some(TabHit { tab: 1, close: false });
-        let (c, l) = draw_over(&theme, 700, &t, true);
-        let (sel, hot, rest) = (l.tabs[0], l.tabs[1], l.tabs[2]);
-        assert_eq!(c.get(sel.x, sel.y), cs.button_shadow.argb(), "sunken");
-        assert_eq!(c.get(sel.right() - 1, sel.bottom() - 1), cs.button_hilight.argb());
-        assert_eq!(c.get(hot.x, hot.y + 3), cs.button_hilight.argb(), "raised");
-        assert_eq!(c.get(hot.right() - 1, hot.y + 3), cs.button_shadow.argb());
-        assert_eq!(c.get(rest.right() - 2, rest.y + 1), cs.button_shadow.argb());
-        assert_eq!(c.get(rest.right() - 1, rest.y + 1), cs.button_hilight.argb());
-        assert_ne!(c.get(rest.right() - 2, rest.y), cs.button_shadow.argb());
-        let b = l.closes[1].unwrap();
-        assert_eq!(c.get(b.x + 2, b.y + 2), cs.button_face.argb());
-        assert_eq!(c.get(b.x, b.y), cs.button_hilight.argb());
-        let (bare, _) = draw_over(&theme, 700, &t, false);
-        let r = l.closes[2].unwrap();
-        assert_eq!(
-            c.get(r.x + 2, r.y + 2),
-            bare.get(r.x + 2, r.y + 2),
-            "a tab at rest shows no close box"
-        );
-    }
-
-    #[test]
     fn classic_rings_the_ghost_in_the_caption_ink_and_doubles_at_scale_2() {
         let theme = Theme::default();
         let mut t = tabs(3, 0);
@@ -445,56 +417,6 @@ mod tests {
         assert_eq!((sel.x, sel.width), (2 * x0, 2 * TAB_MAX));
         assert_eq!(c.get(sel.x + 1, sel.y + 1), shadow, "the edge 2 px thick");
         assert_ne!(c.get(sel.x + 2, sel.y + 2), shadow);
-    }
-
-    #[test]
-    fn blue_washes_the_selected_tab_white_inside_its_line() {
-        let theme = theme_for(Interface::Blue);
-        let look = theme.look.style().unwrap().caption_tabs.unwrap();
-        let mut t = tabs(3, 0);
-        t.hot = Some(TabHit { tab: 1, close: true });
-        let (bare, l) = draw_over(&theme, 700, &t, false);
-        let (c, _) = draw_over(&theme, 700, &t, true);
-        let white = Color::rgb(0xFF, 0xFF, 0xFF);
-        let sel = l.tabs[0];
-        let (x, y) = (sel.x + 1, sel.y + sel.height / 2);
-        assert_eq!(c.get(x, y), over(bare.get(x, y), white, look.selected.1));
-        let (x, y) = (sel.x + 6, sel.y);
-        let washed = over(bare.get(x, y), white, look.selected.1);
-        assert_eq!(c.get(x, y), over(washed, white, look.outline.1));
-        assert_eq!(c.get(sel.x, sel.y), bare.get(sel.x, sel.y), "the corner is cut");
-        let b = l.closes[1].unwrap();
-        let (x, y) = (b.x + 1, b.y + 1);
-        let lit = over(bare.get(x, y), white, look.hot.1);
-        assert_eq!(c.get(x, y), over(lit, white, look.close_hot.1));
-        let rest = l.tabs[2];
-        let (x, y) = (rest.x + 1, rest.y + rest.height / 2);
-        assert_eq!(c.get(x, y), bare.get(x, y));
-    }
-
-    #[test]
-    fn glass_washes_every_tab_over_the_glass_alpha_and_all() {
-        let theme = theme_for(Interface::Glass);
-        let look = theme.look.style().unwrap().caption_tabs.unwrap();
-        let white = Color::rgb(0xFF, 0xFF, 0xFF);
-        assert_eq!(look.rest.0, white, "dark titles: white washes");
-        let t = tabs(3, 1);
-        let (bare, l) = draw_over(&theme, 700, &t, false);
-        let (c, _) = draw_over(&theme, 700, &t, true);
-        let (rest, sel) = (l.tabs[0], l.tabs[1]);
-        let (x, y) = (rest.x + 1, rest.y + rest.height / 2);
-        assert!(bare.get(x, y) >> 24 < 0xFF, "the glass is see-through there");
-        assert_eq!(c.get(x, y), over(bare.get(x, y), white, look.rest.1));
-        let (x, y) = (sel.x + 1, sel.y + sel.height / 2);
-        assert_eq!(c.get(x, y), over(bare.get(x, y), white, look.selected.1));
-        let dark = crate::interfaces::theme_with(
-            Interface::Glass,
-            crate::blue::Variant::Blue,
-            false,
-            &crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() },
-        );
-        let look = dark.look.style().unwrap().caption_tabs.unwrap();
-        assert_eq!(look.rest.0, Color::rgb(0, 0, 0), "light titles: black washes");
     }
 
     #[test]

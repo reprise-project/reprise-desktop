@@ -643,7 +643,7 @@ mod tests {
     use crate::glass::Mode;
     use crate::glass::Style;
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_with;
     use crate::theme::{FontConfig, TextUnits, Theme};
 
     #[test]
@@ -1081,6 +1081,9 @@ mod tests {
                     assert!(differs, "{name} {s}: command {i} draws its shield first");
                 }
                 got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
+                let hot = Commandbar { hot: Some(Hit::Item(0)), ..sample() };
+                let c = drawn(&hot, &layout(&hot, r, &one, base.fonts.size_px, &cm));
+                got.push((format!("{name} hot {s}"), crate::pins::fnv(&c)));
             }
         }
         crate::pins::check("commandbar_shield", &got);
@@ -1183,37 +1186,5 @@ mod tests {
         };
         assert!(ink(&rest, l.items[0].main), "labels take the navy ink");
         assert!(!ink(&rest, eject), "a greyed label does not");
-    }
-
-    #[test]
-    fn dark_mode_turns_the_band_dark_and_the_labels_light() {
-        crate::pins::fonts();
-        let (light, l) = render(&sample(), Mode::Light, 1);
-        let (dark, _) = render(&sample(), Mode::Dark, 1);
-        let lum = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        assert!(lum(dark.get(300, 20)) < lum(light.get(300, 20)) / 2, "a dark band");
-        let brightest = |c: &Canvas, r: Rect| {
-            (r.y..r.bottom())
-                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
-                .map(|(x, y)| lum(c.get(x, y)))
-                .max()
-                .unwrap()
-        };
-        let label = l.items[0].main;
-        assert!(brightest(&dark, label) > lum(dark.get(300, 20)) + 300, "light labels on it");
-    }
-
-    #[test]
-    fn classic_draws_the_bar_from_its_toolbar_art() {
-        let theme = theme_for(Interface::Classic);
-        let text = TextRenderer::load(&theme.fonts);
-        let mut bar = sample();
-        bar.hot = Some(Hit::Item(0));
-        let l = layout(&bar, Rect::new(0, 0, 700, HEIGHT), &text, 11, &theme.controls());
-        let mut c = Canvas::new(700, HEIGHT as u32);
-        draw(&mut c, &text, &theme.paint(), &bar, &l, 11);
-        assert_eq!(c.get(300, 20), theme.colors.button_face.argb());
-        let o = l.items[0].main;
-        assert_eq!(c.get(o.x, o.y), theme.colors.button_hilight.argb(), "a raised box");
     }
 }

@@ -1,13 +1,26 @@
 Classic 42f647e6380a755e 2840544c3e4ab958
+Classic hot 01e5c2672f875cab 232f8dace4777a75
 Blue Blue 8844a92c90757595 99cf7e9f58e4944f
+Blue Blue hot 42de6458c6a64039 f0d418ecc38ec1e3
 Blue Olive 8844a92c90757595 99cf7e9f58e4944f
+Blue Olive hot 42de6458c6a64039 f0d418ecc38ec1e3
 Blue Silver 8844a92c90757595 99cf7e9f58e4944f
+Blue Silver hot 42de6458c6a64039 f0d418ecc38ec1e3
 Blue Slate 885f0c302d81fa3d 10befc2bc90ebad7
+Blue Slate hot 8971a94ea1ff6fe9 c674c07e6374b345
 Blue Sapphire d0c10f49f59c89e5 516d318beadf86f7
+Blue Sapphire hot d9f0c1d0b33d9c0e 94e9a2ef2b6031c5
 Blue Obsidian d0c10f49f59c89e5 516d318beadf86f7
+Blue Obsidian hot d9f0c1d0b33d9c0e 94e9a2ef2b6031c5
 Blue Ember 5712f0e17cbab6bd cba8f1a1ccce2593
+Blue Ember hot 518dbbf602d8433c 54e7323c0f5e56ee
 Blue Cobalt d0c10f49f59c89e5 516d318beadf86f7
+Blue Cobalt hot d9f0c1d0b33d9c0e 94e9a2ef2b6031c5
 Blue Carbon d0c10f49f59c89e5 516d318beadf86f7
+Blue Carbon hot d9f0c1d0b33d9c0e 94e9a2ef2b6031c5
 Blue Steel 8844a92c90757595 99cf7e9f58e4944f
+Blue Steel hot 42de6458c6a64039 f0d418ecc38ec1e3
 Glass Light 7c8279bdac8174af fa040652460205c0
+Glass Light hot 8c2543a9e656cef0 2d4bc584628a96a3
 Glass Dark b31a256b03d121e2 0e74f7c2eb3a16d1
+Glass Dark hot b95b95cb57d91670 b59673191a972d64
