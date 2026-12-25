@@ -19,7 +19,7 @@ use super::{CORNER, Frame, Settings, Style, art};
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Fill, Insets, Rect};
 use crate::shape::{self, Px, centre, mix, over, pack, smooth};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 use crate::theme::Color;
 
 /// Less than the opaque looks fade, so the glass round it still reads as the same window.
@@ -290,7 +290,7 @@ fn frames(
             }
         }
     }
-    PartImage::new(c, &SURFACES.map(|(_, st)| st), Layout::Vertical).at_scale(d)
+    PartImage::new(c, &SURFACES.map(|(_, st)| st), d)
 }
 
 /// The stronger end's sheen at (`x`, `y`), plus row 2's extra.

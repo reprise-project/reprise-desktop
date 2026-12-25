@@ -3,7 +3,7 @@
 
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{self, Px, Stops, centre, premul, rounded};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 pub const BAR_LINE: Color = Color::rgb(0x8D, 0x8E, 0x8E);
@@ -32,13 +32,13 @@ pub fn parts(d: i32) -> [(Part, PartImage); 3] {
     a.fill_rect(a.bounds(), WHITE);
     a.fill_rect(Rect::new(0, 0, BAR_W, 1), BAR_LINE);
     a.fill_rect(Rect::new(1, 2, 1, BAR_H - 3), BAR_FACE);
-    let bar = PartImage::new(a, &[State::Normal], Layout::Vertical).sizing(Insets::new(1, 2, 1, 1));
+    let bar = PartImage::new(a, &[State::Normal], 1).sizing(Insets::new(1, 2, 1, 1));
 
     // The right column keeps the divider; the top two rows and the bottom one stay clear over the
     // bar's.
     let mut a = Canvas::new(2, BAR_H as u32);
     a.fill_rect(Rect::new(1, 2, 1, BAR_H - 3), PANE_LINE);
-    let pane = PartImage::new(a, &[State::Normal], Layout::Vertical)
+    let pane = PartImage::new(a, &[State::Normal], 1)
         .sizing(Insets::new(0, 2, 1, 1))
         .content(Insets::new(0, CONTENT_TOP, 0, CONTENT_BOTTOM));
 
@@ -68,7 +68,7 @@ fn size_grip(lit: Color, shaded: Color, d: i32) -> PartImage {
             })
             .fold(shape::CLEAR, |a: Px, b| shape::over(b, a))
     });
-    let mut grip = PartImage::new(frame, &[State::Normal], Layout::Vertical).at_scale(d);
+    let mut grip = PartImage::new(frame, &[State::Normal], d);
     grip.true_size = true;
     grip
 }

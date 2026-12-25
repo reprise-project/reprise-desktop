@@ -4,7 +4,7 @@
 use crate::blue::scheme::{Face, Metrics, Scheme, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 
 /// How far in and down each right corner's curve reaches on a 20 px cap, design px.
 const END_NARROW: (f64, f64) = (5.5, 15.0);
@@ -35,9 +35,7 @@ pub fn start_button_sized(s: &Scheme, d: i32, w: i32, h: i32) -> PartImage {
     for (i, f) in faces.into_iter().enumerate() {
         a.blit_over(0, i as i32 * h * d, &frame(f, &m, (w, h), end, d));
     }
-    PartImage::new(a, &STATES, Layout::Vertical)
-        .sizing(Insets::new(m.start_left, 0, m.start_right, 0))
-        .at_scale(d)
+    PartImage::new(a, &STATES, d).sizing(Insets::new(m.start_left, 0, m.start_right, 0))
 }
 
 /// `(rx, ry)` is the end's curve. The caps shade across as they do at `m`'s own width; the middle

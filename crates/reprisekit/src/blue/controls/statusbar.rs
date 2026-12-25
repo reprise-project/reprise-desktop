@@ -8,7 +8,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, premul};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// The bar's frame: its left end, one middle column, its right end.
@@ -35,14 +35,11 @@ const CONTENT_BOTTOM: i32 = 3;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let bar = PartImage::new(bar(&s.status_bar, d), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(LEFT, TOP, RIGHT, BOTTOM))
-        .at_scale(d);
-    let pane =
-        PartImage::new(pane(&s.status_pane, &s.status_bar, d), &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(0, TOP, DIVIDER, BOTTOM))
-            .content(Insets::new(0, CONTENT_TOP, 0, CONTENT_BOTTOM))
-            .at_scale(d);
+    let bar = PartImage::new(bar(&s.status_bar, d), &[State::Normal], d)
+        .sizing(Insets::new(LEFT, TOP, RIGHT, BOTTOM));
+    let pane = PartImage::new(pane(&s.status_pane, &s.status_bar, d), &[State::Normal], d)
+        .sizing(Insets::new(0, TOP, DIVIDER, BOTTOM))
+        .content(Insets::new(0, CONTENT_TOP, 0, CONTENT_BOTTOM));
     vec![(Part::StatusBar, bar), (Part::StatusPane, pane)]
 }
 

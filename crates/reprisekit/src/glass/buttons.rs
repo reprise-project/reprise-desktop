@@ -8,7 +8,7 @@ use super::{SWATCHES, Settings};
 use crate::art::glyph::Glyph;
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops, centre, over, pack, rounded, smooth};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
 /// Each cell's first and last design column; a divider stands left of every cell but the first.
@@ -670,7 +670,7 @@ fn frames_of_shape(
         draw(&mut c, i as i32 * h, shape, p, lit.map(|i| (i, how)), maximized);
     }
     let states: Vec<State> = list.iter().map(|&(st, _)| st).collect();
-    PartImage::new(c, &states, Layout::Vertical).at_scale(n)
+    PartImage::new(c, &states, n)
 }
 
 const GROUP_FRAMES: [(State, Option<usize>); 11] = [
@@ -790,7 +790,7 @@ fn contrast_frames(
         }
     }
     let states: Vec<State> = list.iter().map(|&(st, _)| st).collect();
-    PartImage::new(c, &states, Layout::Vertical).at_scale(n)
+    PartImage::new(c, &states, n)
 }
 
 /// What [`in_contrast`] redraws.

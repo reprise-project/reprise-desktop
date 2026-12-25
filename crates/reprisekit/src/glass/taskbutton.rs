@@ -20,9 +20,7 @@ use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, centre, over, pack, smooth};
 use crate::style::taskbar::{EDGE_LEFT, EDGE_RIGHT};
-use crate::style::{
-    Layout, PartImage, SpotFit, SpotFrames, SpotLayer, State, TaskSpot, glow_chroma,
-};
+use crate::style::{PartImage, SpotFit, SpotFrames, SpotLayer, State, TaskSpot, glow_chroma};
 use crate::theme::Color;
 
 /// The light that follows the pointer along a lit button's foot.
@@ -441,7 +439,7 @@ fn frames(
             }
         }
     }
-    PartImage::new(c, states, Layout::Vertical).at_scale(n)
+    PartImage::new(c, states, n)
 }
 
 const BUTTON_STATES: [State; 5] =

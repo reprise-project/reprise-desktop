@@ -16,7 +16,7 @@ use super::tint::{self, Recolour, Surface};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, centre, over, pack, smooth};
 use crate::style::taskbar::GLASS_BAR_EDGE_ROWS as EDGE_ROWS;
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 use crate::theme::Color;
 
 /// The dark top line and the light line under it, premultiplied, in Sky at the default intensity.
@@ -164,9 +164,7 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
             }
         }
     }
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(LEFT, EDGE_ROWS, 0, 0))
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal], d).sizing(Insets::new(LEFT, EDGE_ROWS, 0, 0))
 }
 
 /// The notification area's shade, clear on the bar's lines.
@@ -181,9 +179,7 @@ pub fn tray_area(s: &Settings, h: i32, d: i32) -> PartImage {
             c.put_raw(x, y, px);
         }
     }
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(TRAY_RAMP, EDGE_ROWS, 0, 0))
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal], d).sizing(Insets::new(TRAY_RAMP, EDGE_ROWS, 0, 0))
 }
 
 /// The veil under labelled buttons, clear on the bar's lines.
@@ -200,9 +196,7 @@ pub fn label_row(s: &Settings, h: i32, d: i32) -> PartImage {
             c.put_raw(x, y, px);
         }
     }
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(VEIL_END, EDGE_ROWS, VEIL_END, 0))
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal], d).sizing(Insets::new(VEIL_END, EDGE_ROWS, VEIL_END, 0))
 }
 
 /// A held slot's band at row `y`, clear over about a tenth of the bar at the top and bottom.
@@ -219,7 +213,7 @@ pub fn slot_band(s: &Settings, h: i32, d: i32) -> PartImage {
             c.put_raw(x, y, px);
         }
     }
-    PartImage::new(c, &[State::Pressed], Layout::Vertical).at_scale(d)
+    PartImage::new(c, &[State::Pressed], d)
 }
 
 /// Strongest at mid-height, fading 2 px from the bar's top and foot. Held, it lies over the band.
@@ -237,7 +231,7 @@ pub fn slot_edge(s: &Settings, h: i32, d: i32) -> PartImage {
             c.put_raw(x, h * d + y, pack(over(px, band(&bar, y_at, h))));
         }
     }
-    PartImage::new(c, &[State::Hot, State::Pressed], Layout::Vertical).at_scale(d)
+    PartImage::new(c, &[State::Hot, State::Pressed], d)
 }
 
 /// The light along a lit or held slot's foot, `w` px wide; turned over on a top bar.
@@ -260,7 +254,7 @@ pub fn slot_light(w: i32, d: i32) -> PartImage {
             }
         }
     }
-    PartImage::new(c, &states, Layout::Vertical).at_scale(d)
+    PartImage::new(c, &states, d)
 }
 
 /// The current pager cell's light, over a clear row at its foot: a glow peaking on the foot reads
@@ -276,7 +270,7 @@ pub fn pager_light(d: i32) -> PartImage {
             c.put_raw(x, y, px);
         }
     }
-    PartImage::new(c, &[State::Hot], Layout::Vertical).at_scale(d)
+    PartImage::new(c, &[State::Hot], d)
 }
 
 /// The plain glass's shades on the Show desktop strip's top row, bottom row, left column and right
@@ -399,9 +393,7 @@ pub fn show_desktop(s: &Settings, h: i32, d: i32) -> PartImage {
     let mut c = Canvas::new((STRIP_WIDTH * d) as u32, (2 * h * d) as u32);
     strip_frame(&bar, &mut c, 0, h, false, d);
     strip_frame(&bar, &mut c, h * d, h, true, d);
-    PartImage::new(c, &[State::Normal, State::Hot], Layout::Vertical)
-        .sizing(Insets::new(0, 3, 0, 2))
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal, State::Hot], d).sizing(Insets::new(0, 3, 0, 2))
 }
 
 #[cfg(test)]

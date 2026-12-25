@@ -692,7 +692,7 @@ fn a_labelled_spot_follows_across_the_label() {
 
 #[test]
 fn a_grey_icon_lights_a_neutral_spot() {
-    use crate::style::{Layout, SpotFrames};
+    use crate::style::SpotFrames;
     use crate::theme::Color;
     let s = crate::glass::build(&Default::default());
     let fit = s.task_spot().unwrap().fit;
@@ -703,8 +703,8 @@ fn a_grey_icon_lights_a_neutral_spot() {
     let mut gain = Canvas::new(60, 40);
     gain.fill_rect(gain.bounds(), Color::rgb(0, 0, 32));
     let frames = SpotFrames {
-        base: PartImage::new(Canvas::new(60, 40), &[State::Hot], Layout::Vertical),
-        gain: PartImage::new(gain, &[State::Hot], Layout::Vertical),
+        base: PartImage::new(Canvas::new(60, 40), &[State::Hot], 1),
+        gain: PartImage::new(gain, &[State::Hot], 1),
     };
     let r = Rect::new(0, 0, 60, 40);
     let lit = |glow: Option<Color>| {

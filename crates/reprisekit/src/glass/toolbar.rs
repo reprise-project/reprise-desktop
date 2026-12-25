@@ -3,7 +3,7 @@
 
 use crate::raster::{Canvas, Fill, Insets, Rect};
 use crate::shape::{Px, Stops, centre, draw, ringed};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const STATES: [State; 6] =
@@ -79,13 +79,11 @@ const GRIP: [[u32; 3]; 4] = [
 ];
 
 pub fn parts(scale: i32) -> [(Part, PartImage); 6] {
-    let button = PartImage::new(frames(Kind::Button, scale), &STATES, Layout::Vertical)
-        .sizing(Insets::new(END, TOP, END, BOTTOM))
-        .at_scale(scale);
-    let drop = PartImage::new(frames(Kind::Drop, scale), &STATES, Layout::Vertical)
+    let button = PartImage::new(frames(Kind::Button, scale), &STATES, scale)
+        .sizing(Insets::new(END, TOP, END, BOTTOM));
+    let drop = PartImage::new(frames(Kind::Drop, scale), &STATES, scale)
         .sizing(Insets::new(DROP_INTO_MAIN + 1, TOP, END, BOTTOM))
-        .outset(Insets::new(DROP_INTO_MAIN, 0, 0, 0))
-        .at_scale(scale);
+        .outset(Insets::new(DROP_INTO_MAIN, 0, 0, 0));
     [
         (Part::ToolbarButton, button),
         (Part::ToolbarDrop, drop),
@@ -183,13 +181,13 @@ fn rebar() -> PartImage {
     let mut a = Canvas::new(1, 2);
     a.fill_rect(Rect::new(0, 0, 1, 1), REBAR);
     a.fill_rect(Rect::new(0, 1, 1, 1), REBAR_LINE);
-    PartImage::new(a, &[State::Normal], Layout::Vertical)
+    PartImage::new(a, &[State::Normal], 1)
         .sizing(Insets::new(0, 0, 0, 1))
         .outset(Insets::new(0, 0, 0, 1))
 }
 
 fn band_line() -> PartImage {
-    PartImage::new(Canvas::new(1, 2), &[State::Normal], Layout::Vertical)
+    PartImage::new(Canvas::new(1, 2), &[State::Normal], 1)
 }
 
 fn separator() -> PartImage {
@@ -197,7 +195,7 @@ fn separator() -> PartImage {
     let mut a = Canvas::new(SEP_W as u32, h as u32);
     a.fill_rect(Rect::new(SEP_X, SEP_INSET, 1, 1), SEP_DARK);
     a.fill_rect(Rect::new(SEP_X + 1, SEP_INSET, 1, 1), SEP_LIGHT);
-    PartImage::new(a, &[State::Normal], Layout::Vertical).sizing(Insets::new(
+    PartImage::new(a, &[State::Normal], 1).sizing(Insets::new(
         SEP_X + 2,
         SEP_INSET,
         SEP_W - SEP_X - 2,
@@ -218,9 +216,12 @@ pub fn glass_separator(d: i32) -> PartImage {
             a.put_raw(x * d + dx, SEP_INSET * d + dy, px);
         }
     }
-    PartImage::new(a, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(SEP_X + 2, SEP_INSET, SEP_W - SEP_X - 2, SEP_INSET))
-        .at_scale(d)
+    PartImage::new(a, &[State::Normal], d).sizing(Insets::new(
+        SEP_X + 2,
+        SEP_INSET,
+        SEP_W - SEP_X - 2,
+        SEP_INSET,
+    ))
 }
 
 fn gripper() -> PartImage {
@@ -230,7 +231,7 @@ fn gripper() -> PartImage {
             a.put_raw(x as i32, y as i32, px);
         }
     }
-    PartImage::new(a, &[State::Normal], Layout::Vertical).fill(Fill::Tile)
+    PartImage::new(a, &[State::Normal], 1).fill(Fill::Tile)
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ use crate::startpanel::{
     Mode, PROGRAM_ICON, SMALL_ICON, Shape, Spot, StartPanel, TreeRow, all_programs, back,
     no_results, see_more,
 };
-use crate::style::{Layout as Stack, Part, PartImage, State, Style};
+use crate::style::{Part, PartImage, State, Style};
 use crate::text::TextRenderer;
 use crate::theme::{Color, FontConfig};
 use std::sync::Arc;
@@ -107,9 +107,12 @@ pub fn right_ink(s: &Settings) -> Color {
 
 fn panel(s: &Settings, d: i32) -> PartImage {
     let (w, h) = (2 * PANEL_EDGE + 1, 2 + SHEEN_ROWS + 1 + 2);
-    PartImage::new(super::panel::draw(&PANEL, s, w, h, d), &[State::Normal], Stack::Vertical)
-        .sizing(Insets::new(PANEL_EDGE, h - 3, PANEL_EDGE, 2))
-        .at_scale(d)
+    PartImage::new(super::panel::draw(&PANEL, s, w, h, d), &[State::Normal], d).sizing(Insets::new(
+        PANEL_EDGE,
+        h - 3,
+        PANEL_EDGE,
+        2,
+    ))
 }
 
 /// What [`parts`] paints.

@@ -8,7 +8,7 @@ use crate::blue::scheme::{Face, stops};
 use crate::metrics::{ButtonPads, ToolbarMetrics};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{Stops, draw, premul, ringed};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const W: i32 = 9;
@@ -79,9 +79,7 @@ pub(super) fn button(lit: [&Face; 4], d: i32) -> PartImage {
             }
         }
     }
-    PartImage::new(a, &STATES, Layout::Vertical)
-        .sizing(Insets::new(EDGE, EDGE, EDGE, EDGE))
-        .at_scale(d)
+    PartImage::new(a, &STATES, d).sizing(Insets::new(EDGE, EDGE, EDGE, EDGE))
 }
 
 /// Shading is read at the pixel's middle, held to the face's own rows and columns so the rim colour
@@ -108,9 +106,12 @@ fn frame(face: &Face, d: i32) -> Canvas {
 fn separator(line: Color, d: i32) -> PartImage {
     let mut a = Canvas::new((SEP_W * d) as u32, (SEP_H * d) as u32);
     a.fill_rect(Rect::new(SEP_X * d, SEP_TOP * d, d, d), line);
-    PartImage::new(a, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(SEP_X + 1, SEP_TOP, SEP_W - SEP_X - 1, SEP_H - SEP_TOP - 1))
-        .at_scale(d)
+    PartImage::new(a, &[State::Normal], d).sizing(Insets::new(
+        SEP_X + 1,
+        SEP_TOP,
+        SEP_W - SEP_X - 1,
+        SEP_H - SEP_TOP - 1,
+    ))
 }
 
 #[cfg(test)]

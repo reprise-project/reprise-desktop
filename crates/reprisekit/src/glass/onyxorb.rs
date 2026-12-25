@@ -3,7 +3,7 @@
 
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, premul, radial, scale, shares, smooth};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 use crate::taskbar::OrbRise;
 use crate::theme::{Color, ColorScheme};
 
@@ -160,7 +160,7 @@ fn frames(scheme: Option<&ColorScheme>, top: i32, h: i32, d: i32) -> PartImage {
         atlas.blit_over(0, i as i32 * h * d, &f);
     }
     let states = LOOKS.map(|(st, _)| st);
-    PartImage::new(atlas, &states, Layout::Vertical).at_scale(d)
+    PartImage::new(atlas, &states, d)
 }
 
 /// The rows inside the bar.

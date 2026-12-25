@@ -4,7 +4,7 @@
 use super::Settings;
 use super::panel::{self, Corners, Ends, Fade, LightBox, Panel, Shadow};
 use crate::raster::{Canvas, Insets, Rect};
-use crate::style::{GlowMask, Layout, Part, PartImage, State, Style};
+use crate::style::{GlowMask, Part, PartImage, State, Style};
 use crate::switcher::{Grid, ICON_PX, SwitcherLayout, ThumbCell, badge};
 use crate::text::TextRenderer;
 use crate::theme::Color;
@@ -111,9 +111,8 @@ pub fn icon_frame_part(s: &Settings, d: i32) -> PartImage {
 
 /// A cell tall; the rows between the borders stretch, so the fill keeps its fade.
 fn cell_box(b: &LightBox, d: i32) -> PartImage {
-    PartImage::new(panel::light_box(b, 9, GRID.cell.1, d), &[State::Normal], Layout::Vertical)
+    PartImage::new(panel::light_box(b, 9, GRID.cell.1, d), &[State::Normal], d)
         .sizing(Insets::new(4, 4, 4, 4))
-        .at_scale(d)
 }
 
 pub fn select_part(d: i32) -> PartImage {
@@ -134,10 +133,7 @@ pub fn shadow_part(d: i32) -> PartImage {
             ring.put_raw(x, y, 0);
         }
     }
-    PartImage::new(ring, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(8, 8, 8, 8))
-        .outset(m)
-        .at_scale(d)
+    PartImage::new(ring, &[State::Normal], d).sizing(Insets::new(8, 8, 8, 8)).outset(m)
 }
 
 /// Rows of the title band the glow leaves alone: the outline and light line.

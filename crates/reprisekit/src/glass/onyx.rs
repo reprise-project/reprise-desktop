@@ -7,7 +7,7 @@
 use super::{BAR_HEIGHT, ICON_BUTTON, SMALL_ICON_BUTTON, SMALL_TASKBAR_HEIGHT, Settings};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Px, Stops, centre, over, pack, premul, ringed};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::taskbar::LabelledButton;
 use crate::theme::Color;
 
@@ -101,15 +101,12 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
             c.put_raw(x, y, pack(px));
         }
     }
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(0, 2, 0, 1))
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal], d).sizing(Insets::new(0, 2, 0, 1))
 }
 
 /// Clear: Onyx has no shade under the notification area.
 pub fn tray_area(h: i32, d: i32) -> PartImage {
-    PartImage::new(Canvas::new(d as u32, (h * d) as u32), &[State::Normal], Layout::Vertical)
-        .at_scale(d)
+    PartImage::new(Canvas::new(d as u32, (h * d) as u32), &[State::Normal], d)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -196,7 +193,7 @@ pub fn buttons((w, h): (i32, i32), d: i32) -> PartImage {
             c.put_raw(k % (w * d), top + k / (w * d), pack(p));
         }
     }
-    PartImage::new(c, &BUTTON_STATES, Layout::Vertical).sizing(BUTTON_SIZING).at_scale(d)
+    PartImage::new(c, &BUTTON_STATES, d).sizing(BUTTON_SIZING)
 }
 
 pub(super) fn restyle(

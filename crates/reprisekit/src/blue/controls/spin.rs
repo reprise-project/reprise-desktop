@@ -12,7 +12,7 @@ use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 const W: i32 = 15;
 const H: i32 = 8;
@@ -61,9 +61,7 @@ fn button(faces: [&Face; 4], dir: Dir, seam: i32, d: i32) -> PartImage {
     for (i, face) in faces.iter().enumerate() {
         atlas.blit_over(0, i as i32 * H * d, &frame(face, dir, d));
     }
-    PartImage::new(atlas, &STATES, Layout::Vertical)
-        .sizing(Insets::new(3, seam, 11, H - seam - 1))
-        .at_scale(d)
+    PartImage::new(atlas, &STATES, d).sizing(Insets::new(3, seam, 11, H - seam - 1))
 }
 
 fn at_pixel(g: &[(f64, Px)], i: f64, n: i32) -> Px {

@@ -17,7 +17,7 @@ pub use looks::{
     GroupLabel, MenuLook, NotifyInks, NotifyLook, PANE_AT, PageInks, PaneLook, PaneText, PanelSpec,
     SQUIRCLE_ROUND, SelectionBox, SheetShape, SheetSpec, TrackMarks, Well,
 };
-pub use part::{CHECK_STATES, Check, Layout, Part, PartImage, State};
+pub use part::{CHECK_STATES, Check, Part, PartImage, State};
 pub use spot::{
     GlowingPair, SpotFit, SpotFrames, SpotLayer, SpotLight, TaskGlow, TaskSpot, glow_chroma,
 };

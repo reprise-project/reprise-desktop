@@ -7,7 +7,7 @@ use super::tint::balance;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, over, polygon, premul};
 use crate::shape::{rounded, shares, stroke};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
 pub(super) const ORB: i32 = 25;
@@ -303,8 +303,7 @@ pub(super) fn orbs(inks: impl Fn(State) -> Orb, forward: bool, d: i32) -> PartIm
 
 fn orb_part(d: i32, orb: impl Fn(State, i32) -> Canvas) -> PartImage {
     let d = d.max(1);
-    PartImage::new(stack(BUTTON_STATES.map(|s| orb(s, d))), &BUTTON_STATES, Layout::Vertical)
-        .at_scale(d)
+    PartImage::new(stack(BUTTON_STATES.map(|s| orb(s, d))), &BUTTON_STATES, d)
 }
 
 fn stops<const N: usize>(s: &[(f64, u32); N]) -> [(f64, Px); N] {
@@ -371,9 +370,7 @@ fn pill(line: Px, face: [Px; 2], d: i32) -> PartImage {
         let fill = Stops(&[(0.0, face[0]), (1.0, face[1])]).at(t);
         shares(&[(line, outer - inner), (fill, inner)])
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(15, 0, 15, 0))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(15, 0, 15, 0))
 }
 
 fn recent_part(tint: Tint, d: i32) -> PartImage {
@@ -432,7 +429,7 @@ pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
             over(body, over(edge, base))
         })
     });
-    PartImage::new(stack(frames), &BUTTON_STATES, Layout::Vertical).at_scale(d)
+    PartImage::new(stack(frames), &BUTTON_STATES, d)
 }
 
 /// The glass shows through the face until the field holds the keyboard.
@@ -452,9 +449,7 @@ pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
             }
         })
     });
-    PartImage::new(stack(frames), &FIELD_STATES, Layout::Vertical)
-        .sizing(Insets::new(2, 2, 2, 2))
-        .at_scale(d)
+    PartImage::new(stack(frames), &FIELD_STATES, d).sizing(Insets::new(2, 2, 2, 2))
 }
 
 pub(super) fn contrast_field(cs: &ColorScheme, d: i32) -> PartImage {
@@ -491,9 +486,7 @@ pub(super) fn flat_field(
             }
         })
     });
-    PartImage::new(stack(frames), states, Layout::Vertical)
-        .sizing(Insets::new(2, 2, 2, 2))
-        .at_scale(d)
+    PartImage::new(stack(frames), states, d).sizing(Insets::new(2, 2, 2, 2))
 }
 
 pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
@@ -509,7 +502,7 @@ pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
         let lens = crate::shape::scale(premul(WHITE, inks.lens), inn);
         over(crate::shape::scale(ink, ring), lens)
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d)
 }
 
 pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
@@ -525,7 +518,7 @@ pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
             plate.map(|[line, top, bottom]| (solid(line), 1.0, [solid(top), solid(bottom)]));
         clear_frame(plate, &cross, d)
     });
-    PartImage::new(stack(frames), &CLEAR_STATES, Layout::Vertical).at_scale(d)
+    PartImage::new(stack(frames), &CLEAR_STATES, d)
 }
 
 pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
@@ -545,7 +538,7 @@ pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
         let plate = plate.map(|(line, width, face)| (opaque(line), width, [opaque(face); 2]));
         clear_frame(plate, &cross, d)
     });
-    PartImage::new(stack(frames), &CLEAR_STATES, Layout::Vertical).at_scale(d)
+    PartImage::new(stack(frames), &CLEAR_STATES, d)
 }
 
 /// The plate is its line, the line's design px and the face's top and bottom.

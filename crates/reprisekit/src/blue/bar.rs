@@ -4,7 +4,7 @@
 use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 
 /// Atlas width in design px: one stretched column would do, a few leave the stretch room.
 const BAND_WIDTH: i32 = 4;
@@ -26,7 +26,7 @@ pub fn taskbar(s: &Scheme, d: i32) -> PartImage {
     let down = stops(s.taskbar.down);
     let down = Stops(&down);
     let c = draw(BAND_WIDTH, h, d, |_, y| band(&down, h, y as i32, d));
-    PartImage::new(c, &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(c, &[State::Normal], d)
 }
 
 /// One column of the tray's left edge: a line of its own colour, or a highlight following the band.
@@ -76,9 +76,7 @@ pub fn tray_area(s: &Scheme, d: i32) -> PartImage {
             _ => fill,
         }
     });
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(edge, 0, 0, 0))
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal], d).sizing(Insets::new(edge, 0, 0, 0))
 }
 
 #[cfg(test)]

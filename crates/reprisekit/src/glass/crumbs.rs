@@ -3,7 +3,7 @@
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw, premul};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// In atlas order.
@@ -120,13 +120,8 @@ fn stack(frames: impl IntoIterator<Item = Canvas>) -> Canvas {
 
 pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
     let d = d.max(1);
-    PartImage::new(
-        stack(FIELD_STATES.map(|s| field_frame(inks, s, d))),
-        &FIELD_STATES,
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(2, 2, 2, 2))
-    .at_scale(d)
+    PartImage::new(stack(FIELD_STATES.map(|s| field_frame(inks, s, d))), &FIELD_STATES, d)
+        .sizing(Insets::new(2, 2, 2, 2))
 }
 
 fn field_frame(inks: &FieldInks, state: State, d: i32) -> Canvas {
@@ -148,13 +143,8 @@ fn field_frame(inks: &FieldInks, state: State, d: i32) -> Canvas {
 
 fn box_part(d: i32) -> PartImage {
     let d = d.max(1);
-    PartImage::new(
-        stack([HOT, PRESSED, PARTNER].map(|inks| box_frame(&inks, d))),
-        &BOX_STATES,
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(2, BOX_TOP, 2, BOX_BOTTOM))
-    .at_scale(d)
+    PartImage::new(stack([HOT, PRESSED, PARTNER].map(|inks| box_frame(&inks, d))), &BOX_STATES, d)
+        .sizing(Insets::new(2, BOX_TOP, 2, BOX_BOTTOM))
 }
 
 /// An edge down each side only: the field's own lines close it at the top and bottom.

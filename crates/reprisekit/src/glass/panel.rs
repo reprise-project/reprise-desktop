@@ -6,7 +6,7 @@ use super::tint::{self, Recolour, Surface};
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, centre, pack, phi, premul, ringed, rounded, smooth};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 use crate::theme::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -356,14 +356,13 @@ pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
 /// across. A rect narrower than both ends together shares them ([`PartImage::split_ends`]).
 pub fn part(p: &Panel, s: &Settings, w: i32, h: i32, fixed: Insets, d: i32) -> PartImage {
     let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin);
-    PartImage::new(draw(p, s, w, h, d), &[State::Normal], Layout::Vertical)
+    PartImage::new(draw(p, s, w, h, d), &[State::Normal], d)
         .sizing(Insets::new(
             m.left + fixed.left,
             m.top + fixed.top,
             m.right + fixed.right,
             m.bottom + fixed.bottom,
         ))
-        .at_scale(d)
         .split_ends()
 }
 

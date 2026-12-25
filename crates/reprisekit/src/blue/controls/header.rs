@@ -6,7 +6,7 @@ use crate::blue::scheme::{Face, Grad};
 use crate::blue::{Tone, Variant};
 use crate::raster::{Canvas, Fill, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const ITEM_W: i32 = 18;
@@ -57,22 +57,19 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     for (i, f) in frames.iter().enumerate() {
         a.blit_over(0, i as i32 * ITEM_H * d, f);
     }
-    let mut item = PartImage::new(a, &states, Layout::Vertical)
-        .sizing(Insets::new(END, TOP, END, BOTTOM))
-        .content(title(v))
-        .at_scale(d);
+    let mut item =
+        PartImage::new(a, &states, d).sizing(Insets::new(END, TOP, END, BOTTOM)).content(title(v));
     item.fill = Fill::Tile;
 
     let down = rows(s.header_filler.down);
     let f = shape::draw(1, ITEM_H, d, |_, y| down[(y as i32 / d) as usize]);
-    let filler = PartImage::new(f, &[State::Normal], Layout::Vertical).at_scale(d);
+    let filler = PartImage::new(f, &[State::Normal], d);
 
     let ink = s.system.gray_text;
     let mut a = Canvas::new((ARROW_W * d) as u32, (2 * ITEM_H * d) as u32);
     a.blit_over(0, 0, &arrow(ink, false, d));
     a.blit_over(0, ITEM_H * d, &arrow(ink, true, d));
-    let mut arrow =
-        PartImage::new(a, &[State::Normal, State::Checked], Layout::Vertical).at_scale(d);
+    let mut arrow = PartImage::new(a, &[State::Normal, State::Checked], d);
     arrow.true_size = true;
 
     vec![(Part::HeaderItem, item), (Part::HeaderFiller, filler), (Part::HeaderSortArrow, arrow)]

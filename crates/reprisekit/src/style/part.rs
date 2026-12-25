@@ -264,20 +264,13 @@ pub enum Check {
 /// The states in each [`Check`]'s run of a check atlas, in order.
 pub const CHECK_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
-    Vertical,
-    Horizontal,
-}
-
-/// An atlas of equal frames, one per state in `states` order, drawn as a nine-grid. A check box's
-/// or radio button's frames also carry the [`Check`] each shows.
+/// Equal frames stacked downwards, one per state in `states` order, drawn as a nine-grid. A check
+/// box's or radio button's frames also carry the [`Check`] each shows.
 #[derive(Clone, Debug)]
 pub struct PartImage {
     pub atlas: Canvas,
     pub states: Vec<State>,
     pub checks: Vec<Check>,
-    pub layout: Layout,
     pub sizing: Insets,
     pub sizing_at_height: Option<(i32, Insets)>,
     /// Two frame rows (design px) that a target taller than the frame repeats, in place of
@@ -295,21 +288,18 @@ pub struct PartImage {
 }
 
 impl PartImage {
-    pub fn new(atlas: Canvas, states: &[State], layout: Layout) -> PartImage {
-        let along = match layout {
-            Layout::Vertical => atlas.height,
-            Layout::Horizontal => atlas.width,
-        };
+    /// `scale` is the atlas's pixels per design pixel.
+    pub fn new(atlas: Canvas, states: &[State], scale: i32) -> PartImage {
         debug_assert!(
-            states.is_empty() || (along as usize).is_multiple_of(states.len()),
-            "atlas size {along} along {layout:?} does not divide evenly by {} states",
+            states.is_empty() || (atlas.height as usize).is_multiple_of(states.len()),
+            "atlas height {} does not divide evenly by {} states",
+            atlas.height,
             states.len()
         );
         PartImage {
             atlas,
             states: states.to_vec(),
             checks: Vec::new(),
-            layout,
             sizing: Insets::ZERO,
             sizing_at_height: None,
             two_bands: None,
@@ -320,16 +310,16 @@ impl PartImage {
             clip_ends: false,
             split_ends: false,
             outset: Insets::ZERO,
-            scale: 1,
+            scale,
         }
     }
 
     /// One run of [`CHECK_STATES`] per entry of `checks`, `checks` major.
-    pub fn new_check(atlas: Canvas, checks: &[Check], layout: Layout) -> PartImage {
+    pub fn new_check(atlas: Canvas, checks: &[Check], scale: i32) -> PartImage {
         let states: Vec<State> = checks.iter().flat_map(|_| CHECK_STATES).collect();
         let checks: Vec<Check> = checks.iter().flat_map(|&c| [c; CHECK_STATES.len()]).collect();
         debug_assert_eq!(checks.len(), states.len(), "one check per frame");
-        PartImage { checks, ..PartImage::new(atlas, &states, layout) }
+        PartImage { checks, ..PartImage::new(atlas, &states, scale) }
     }
 
     pub fn check_frame(&self, check: Check, state: State) -> Rect {
@@ -342,13 +332,13 @@ impl PartImage {
         let i = at(check, state)
             .or_else(|| at(check, State::Normal))
             .or_else(|| at(Check::Unchecked, State::Normal))
-            .unwrap_or(0) as i32;
-        let n = self.states.len().max(1) as i32;
-        let (w, h) = (self.atlas.width as i32, self.atlas.height as i32);
-        match self.layout {
-            Layout::Vertical => Rect::new(0, i * (h / n), w, h / n),
-            Layout::Horizontal => Rect::new(i * (w / n), 0, w / n, h),
-        }
+            .unwrap_or(0);
+        self.nth(i)
+    }
+
+    fn nth(&self, i: usize) -> Rect {
+        let h = self.atlas.height as i32 / self.states.len().max(1) as i32;
+        Rect::new(0, i as i32 * h, self.atlas.width as i32, h)
     }
 
     pub fn sizing(mut self, m: Insets) -> Self {
@@ -392,11 +382,6 @@ impl PartImage {
         self
     }
 
-    pub fn at_scale(mut self, n: i32) -> Self {
-        self.scale = n.max(1);
-        self
-    }
-
     pub(super) fn per_atlas(&self, s: i32) -> i32 {
         debug_assert!(
             s % self.scale == 0,
@@ -432,13 +417,7 @@ impl PartImage {
         let mut own = self.states.iter().enumerate().filter(|&(_, &s)| s == state).map(|(i, _)| i);
         let first = own.next();
         let i = if n == 0 { first } else { own.nth(n - 1).or(first) };
-        let i = i.unwrap_or(0) as i32;
-        let n = self.states.len().max(1) as i32;
-        let (w, h) = (self.atlas.width as i32, self.atlas.height as i32);
-        match self.layout {
-            Layout::Vertical => Rect::new(0, i * (h / n), w, h / n),
-            Layout::Horizontal => Rect::new(i * (w / n), 0, w / n, h),
-        }
+        self.nth(i.unwrap_or(0))
     }
 
     #[cfg(test)]

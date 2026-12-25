@@ -7,7 +7,7 @@ use super::glyph::{Mark, Piece};
 use super::panel::{self, Fade, LightBox};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{centre, draw, over, premul, scale, smooth};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const fn ink(v: u32, a: u8) -> (Color, u8) {
@@ -198,7 +198,7 @@ fn stack(boxes: Vec<(Canvas, State)>, d: i32) -> PartImage {
         a.blit_over(0, i as i32 * BOX_H * d, b);
     }
     let states: Vec<State> = boxes.iter().map(|b| b.1).collect();
-    PartImage::new(a, &states, Layout::Vertical).at_scale(d).sizing(BOX_GRID)
+    PartImage::new(a, &states, d).sizing(BOX_GRID)
 }
 
 /// The triangle's middle sits on pixel (7, 8).
@@ -231,12 +231,7 @@ fn expanders(d: i32) -> PartImage {
     for (i, &(m, ink, hot)) in frames.iter().enumerate() {
         a.blit_over(0, i as i32 * EXPANDER * d, &expander(m, ink, hot, d));
     }
-    PartImage::new(
-        a,
-        &[State::Normal, State::Hot, State::Checked, State::CheckedHot],
-        Layout::Vertical,
-    )
-    .at_scale(d)
+    PartImage::new(a, &[State::Normal, State::Hot, State::Checked, State::CheckedHot], d)
 }
 
 fn places(d: i32) -> PartImage {

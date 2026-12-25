@@ -7,7 +7,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::{Face, Grad, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, polygon, premul, ringed, shares};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 /// Two columns of end either side of one column that stretches.
 const TRACK_W: i32 = 5;
@@ -37,9 +37,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
     let track = |profile: Grad, upright: bool, sizing: Insets| {
         let frames = TRACK_STATES.map(|_| channel(profile, upright, d));
-        PartImage::new(Canvas::stacked(&frames), &TRACK_STATES, Layout::Vertical)
-            .sizing(sizing)
-            .at_scale(d)
+        PartImage::new(Canvas::stacked(&frames), &TRACK_STATES, d).sizing(sizing)
     };
     let flat = track(s.trackbar_track.down, false, Insets::new(TRACK_END, 0, TRACK_END, 0));
     let upright = track(s.trackbar_track_v.across, true, Insets::new(0, TRACK_END, 0, TRACK_END));
@@ -48,19 +46,17 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let mut thumb = PartImage::new(
         Canvas::stacked(&[&t.normal, &t.hot, &t.pressed, &t.disabled].map(|f| pointer(f, d))),
         &THUMB_STATES,
-        Layout::Vertical,
-    )
-    .at_scale(d);
+        d,
+    );
     thumb.true_size = true;
 
     let b = &s.trackbar_thumb_v;
     let thumb_v = PartImage::new(
         Canvas::stacked(&[&b.normal, &b.hot, &b.pressed, &b.normal].map(|f| box_thumb(f, d))),
         &THUMB_STATES,
-        Layout::Vertical,
+        d,
     )
-    .sizing(BOX_SIZING)
-    .at_scale(d);
+    .sizing(BOX_SIZING);
 
     vec![
         (Part::TrackbarTrack, flat),

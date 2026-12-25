@@ -6,7 +6,7 @@
 use crate::blue::Tone;
 use crate::blue::scheme::Face;
 use crate::raster::{Canvas, Insets, Rect};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 pub(super) fn parts(v: Tone) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
@@ -27,8 +27,7 @@ fn border(normal: &Face, greyed: &Face) -> PartImage {
     a.ring_t(Rect::new(1, 6, 3, 3), greyed.inner, greyed.inner, 1);
     PartImage {
         border_only: true,
-        ..PartImage::new(a, &[State::Normal, State::Disabled], Layout::Vertical)
-            .sizing(Insets::new(2, 2, 2, 2))
+        ..PartImage::new(a, &[State::Normal, State::Disabled], 1).sizing(Insets::new(2, 2, 2, 2))
     }
 }
 

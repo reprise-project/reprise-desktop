@@ -10,7 +10,7 @@ use super::panel::{self, Fade, LightBox};
 use super::shadow;
 use super::tint::Surface;
 use crate::raster::{Canvas, Insets, Rect};
-use crate::style::{FlyoutLook, Layout, Part, PartImage, State};
+use crate::style::{FlyoutLook, Part, PartImage, State};
 use crate::theme::Color;
 
 pub const SHADOW: Insets = shadow::ACTIVE_DESIGN.margins;
@@ -46,14 +46,12 @@ pub fn shadow_part(d: i32) -> PartImage {
         }
     }
     let corners = &shadow::ACTIVE.pieces;
-    let mut img = PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(
-            corners[shadow::TOP_LEFT].w,
-            corners[shadow::TOP_LEFT].h,
-            corners[shadow::BOTTOM_RIGHT].w,
-            corners[shadow::BOTTOM_RIGHT].h,
-        ))
-        .at_scale(d);
+    let mut img = PartImage::new(c, &[State::Normal], d).sizing(Insets::new(
+        corners[shadow::TOP_LEFT].w,
+        corners[shadow::TOP_LEFT].h,
+        corners[shadow::BOTTOM_RIGHT].w,
+        corners[shadow::BOTTOM_RIGHT].h,
+    ));
     img.border_only = true;
     img
 }
@@ -110,12 +108,10 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     let day_box = |boxes: &[(&LightBox, State)]| {
         let frames: Vec<Canvas> = boxes.iter().map(|(b, _)| panel::light_box(b, w, h, d)).collect();
         let states: Vec<State> = boxes.iter().map(|&(_, st)| st).collect();
-        PartImage::new(Canvas::stacked(&frames), &states, Layout::Vertical)
-            .sizing(Insets::new(3, 3, 3, 3))
-            .at_scale(d)
+        PartImage::new(Canvas::stacked(&frames), &states, d).sizing(Insets::new(3, 3, 3, 3))
     };
     let arrow = |next| {
-        let mut img = PartImage::new(arrows(next), &[State::Normal, State::Hot], Layout::Vertical);
+        let mut img = PartImage::new(arrows(next), &[State::Normal, State::Hot], 1);
         img.true_size = true;
         img
     };

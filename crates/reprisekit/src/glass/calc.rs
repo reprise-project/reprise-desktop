@@ -4,7 +4,7 @@
 use super::sheet::{Inks, Shade};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, draw, mix, premul, ringed};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const fn rgb(v: u32) -> Color {
@@ -89,22 +89,22 @@ pub const PARTS: [Part; 5] =
     [Part::CalcFace, Part::CalcDisplay, Part::CalcDigit, Part::CalcOperator, Part::CalcMemory];
 
 pub fn parts(d: i32) -> [(Part, PartImage); 5] {
-    let face = PartImage::new(face(d), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(0, FACE_RAMP, 0, 0))
-        .at_scale(d);
-    let display = PartImage::new(display(d), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(DISPLAY_SIDE, 3, DISPLAY_SIDE, 3))
-        .at_scale(d);
+    let face = PartImage::new(face(d), &[State::Normal], d).sizing(Insets::new(0, FACE_RAMP, 0, 0));
+    let display = PartImage::new(display(d), &[State::Normal], d).sizing(Insets::new(
+        DISPLAY_SIDE,
+        3,
+        DISPLAY_SIDE,
+        3,
+    ));
     let key = |rest: &Inks| {
         let frames = [rest, &super::sheet::HOT, &super::sheet::PRESSED, &super::sheet::DISABLED];
         let mut atlas = Canvas::new((KEY_W * d) as u32, (KEY_H * d * 4) as u32);
         for (i, inks) in frames.into_iter().enumerate() {
             atlas.blit_over(0, i as i32 * KEY_H * d, &key(inks, d));
         }
-        PartImage::new(atlas, &KEY_STATES, Layout::Vertical)
+        PartImage::new(atlas, &KEY_STATES, d)
             .sizing(Insets::new(KEY_SIDE, 3, KEY_SIDE, 3))
             .content(Insets::new(2, 1, 2, 0))
-            .at_scale(d)
     };
     [
         (Part::CalcFace, face),

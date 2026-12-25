@@ -4,7 +4,7 @@
 
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, premul, rounded4, shares};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// A tab's corner columns, rows over its stretching body, and the radius of its top corners.
@@ -79,10 +79,9 @@ pub(super) fn tab(d: i32, inks: impl Fn(State) -> Inks) -> PartImage {
         let fill = Stops(&[(0.0, ink.top), (1.0, ink.bottom)]).at(t);
         shares(&[(ink.rim, outer - inner), (ink.inner, inner - body), (fill, body)])
     });
-    PartImage::new(atlas, &STATES, Layout::Vertical)
+    PartImage::new(atlas, &STATES, d)
         .sizing(Insets::new(LEFT, TOP, RIGHT, 0))
         .content(Insets::new(1, 2, 0, 0))
-        .at_scale(d)
 }
 
 #[cfg(test)]
