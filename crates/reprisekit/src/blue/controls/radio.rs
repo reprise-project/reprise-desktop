@@ -7,7 +7,7 @@ use super::checkbox::{Well, solid};
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, RadioFaces};
 use crate::shape::{Px, Stops, centre, draw, ellipse, mix, over, scale, shares};
-use crate::style::{CHECK_STATES, Check, Layout, Part, PartImage, State};
+use crate::style::{CHECK_STATES, Check, Part, PartImage, State};
 use crate::theme::Color;
 
 const SIZE: i32 = 13;
@@ -51,7 +51,7 @@ pub(super) fn sided(v: Tone, side: i32, d: i32) -> PartImage {
         let i = y as i32 / (side * d);
         frames[i as usize].paint(x, y - f64::from(i * side * d), d)
     });
-    let mut img = PartImage::new_check(a, &CHECKS, Layout::Vertical).at_scale(d);
+    let mut img = PartImage::new_check(a, &CHECKS, d);
     img.true_size = true;
     img
 }

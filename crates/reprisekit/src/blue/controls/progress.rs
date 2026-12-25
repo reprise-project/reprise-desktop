@@ -6,7 +6,7 @@ use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};
 use crate::raster::{Canvas, Fill, Insets};
 use crate::shape::{CLEAR, Stops, centre, draw, mix, ringed, smooth};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 const SIDE: i32 = 4;
 const END: i32 = 3;
@@ -42,16 +42,15 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let states = [State::Normal, State::Disabled];
 
     let troughs = Canvas::stacked(&states.map(|_| trough(&s.progress_bar, d)));
-    let bar = PartImage::new(troughs, &states, Layout::Vertical)
+    let bar = PartImage::new(troughs, &states, d)
         .sizing(Insets::new(SIDE, END, SIDE, END))
         .fill(Fill::Tile)
-        .content(Insets::new(FILL_LEFT, FILL_TOP, FILL_RIGHT, FILL_BOTTOM))
-        .at_scale(d);
+        .content(Insets::new(FILL_LEFT, FILL_TOP, FILL_RIGHT, FILL_BOTTOM));
 
     let blocks = Canvas::stacked(&states.map(|_| block(&s.progress_chunk, gap(v), d)));
     // Default zero sizing and `Fill::Stretch`: the drawer asks for one block
     // at a time and the frame stretches to that call's height.
-    let chunk = PartImage::new(blocks, &states, Layout::Vertical).at_scale(d);
+    let chunk = PartImage::new(blocks, &states, d);
 
     vec![(Part::ProgressBar, bar), (Part::ProgressChunk, chunk)]
 }

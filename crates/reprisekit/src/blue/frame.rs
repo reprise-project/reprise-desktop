@@ -4,7 +4,7 @@
 use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::{Canvas, Fill, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 use crate::theme::Color;
 
 /// The caption atlas's stretchable middle, design px; flat along x, so any width works.
@@ -94,9 +94,12 @@ fn band(s: &Scheme, faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> P
         };
         a.blit_over(0, i as i32 * h * d, &frame);
     }
-    PartImage::new(a, &[State::Normal, State::Inactive], Layout::Vertical)
-        .sizing(Insets::new(m.caption_left, 0, m.caption_right, 0))
-        .at_scale(d)
+    PartImage::new(a, &[State::Normal, State::Inactive], d).sizing(Insets::new(
+        m.caption_left,
+        0,
+        m.caption_right,
+        0,
+    ))
 }
 
 /// Sizing margins along an axis `n` px long that leave out pixel `drop` at `n - 1` px: the
@@ -137,10 +140,9 @@ fn side(faces: [&Face; 2], n: i32, inward: bool, drop: usize, d: i32) -> PartIma
         })
     });
     let (left, right) = dropping(drop, n);
-    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], Layout::Vertical)
+    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], d)
         .sizing(Insets::new(left, 0, right, 0))
         .fill(Fill::StretchCentred)
-        .at_scale(d)
 }
 
 pub fn frame_left(s: &Scheme, d: i32) -> PartImage {
@@ -188,10 +190,9 @@ pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
         a.blit_over(0, i as i32 * n * d, &frame);
     }
     let (top, bottom) = dropping(m.dialog_drop.bottom, n);
-    PartImage::new(a, &[State::Normal, State::Inactive], Layout::Vertical)
+    PartImage::new(a, &[State::Normal, State::Inactive], d)
         .sizing(Insets::new(corner, top, corner, bottom))
         .fill(Fill::StretchCentred)
-        .at_scale(d)
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 use crate::blue::scheme::Scheme;
 use crate::raster::Insets;
 use crate::shape::{self, Px, Stops, mix, premul};
-use crate::style::{DropShadow, Layout, MenuLook, Part, PartImage, State};
+use crate::style::{DropShadow, MenuLook, Part, PartImage, State};
 use crate::theme::Color;
 
 /// The frame's line and the strip inside it down the left edge (its sheen line included), design px.
@@ -75,14 +75,14 @@ fn frame(s: &Scheme, d: i32) -> PartImage {
         let strip = band.at(STRIP_BAND.0 + (STRIP_BAND.1 - STRIP_BAND.0) * across);
         if u < line + 1.0 { mix(strip, face, SHEEN) } else { strip }
     });
-    PartImage::new(c, &[State::Normal], Layout::Vertical).at_scale(d).sizing(INSET)
+    PartImage::new(c, &[State::Normal], d).sizing(INSET)
 }
 
 fn lit(s: &Scheme, d: i32) -> PartImage {
     let hot = opaque(s.system.menu_hilight);
     let greyed = mix(hot, opaque(s.system.menu), GREYED_LIT);
     let c = shape::draw(1, 2, d, |_, y| if y < f64::from(d) { hot } else { greyed });
-    PartImage::new(c, &[State::Hot, State::Disabled], Layout::Vertical).at_scale(d)
+    PartImage::new(c, &[State::Hot, State::Disabled], d)
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use super::{Mode, commandbar, dark, doctab};
 use crate::raster::Insets;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, premul, rounded, rounded4, shares};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 pub const PARTS: [Part; 7] = [
@@ -181,9 +181,7 @@ pub(super) fn inks(mode: Mode) -> Vec<(Part, State, Color)> {
 fn bar(d: i32) -> PartImage {
     let atlas =
         draw(1, BAR_H, d, |_, y| between(BAR_STOPS, centre(y as i32, d) / f64::from(BAR_H - 1)));
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(0, BAR_H - 1, 0, 0))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(0, BAR_H - 1, 0, 0))
 }
 
 fn panel(d: i32) -> PartImage {
@@ -194,9 +192,7 @@ fn panel(d: i32) -> PartImage {
         r if r == PANEL_H - 2 => c(PANEL_FOOT),
         _ => Stops(&stops).at(centre(y as i32, d)),
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(0, PANEL_H - 3, 0, 2))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(0, PANEL_H - 3, 0, 2))
 }
 
 fn tab_inks(state: State) -> doctab::Inks {
@@ -250,9 +246,7 @@ fn group(d: i32) -> PartImage {
         ]);
         crate::shape::over(line, wash)
     });
-    PartImage::new(atlas, &states, Layout::Vertical)
-        .sizing(Insets::new(GROUP_W - 3, 16, 3, 16))
-        .at_scale(d)
+    PartImage::new(atlas, &states, d).sizing(Insets::new(GROUP_W - 3, 16, 3, 16))
 }
 
 fn box_inks(state: State) -> Option<&'static BoxInks> {
@@ -294,9 +288,7 @@ fn boxes(d: i32) -> PartImage {
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
         shares(&[(between(ink.outline, t), outer - inner), (inner_ink, inner - body), (face, body)])
     });
-    PartImage::new(atlas, &BOX_STATES, Layout::Vertical)
-        .sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
-        .at_scale(d)
+    PartImage::new(atlas, &BOX_STATES, d).sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
 }
 
 fn app(d: i32) -> PartImage {
@@ -319,9 +311,7 @@ fn app(d: i32) -> PartImage {
         };
         shares(&[(c(APP_OUTLINE), outer - body), (fill, body)])
     });
-    PartImage::new(atlas, &APP_STATES, Layout::Vertical)
-        .sizing(Insets::new(APP_END, APP_TOP, APP_END, APP_BOTTOM))
-        .at_scale(d)
+    PartImage::new(atlas, &APP_STATES, d).sizing(Insets::new(APP_END, APP_TOP, APP_END, APP_BOTTOM))
 }
 
 fn tip(d: i32) -> PartImage {
@@ -341,9 +331,7 @@ fn tip(d: i32) -> PartImage {
             false => px,
         }
     });
-    PartImage::new(atlas, &states, Layout::Vertical)
-        .sizing(Insets::new(TIP_END, 6, TIP_END, 6))
-        .at_scale(d)
+    PartImage::new(atlas, &states, d).sizing(Insets::new(TIP_END, 6, TIP_END, 6))
 }
 
 #[cfg(test)]

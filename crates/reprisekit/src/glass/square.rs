@@ -5,7 +5,7 @@ use super::shadow;
 use crate::art::glyph::Glyph;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
-use crate::style::{Layout, Part, PartImage, State, Style};
+use crate::style::{Part, PartImage, State, Style};
 use crate::theme::{CaptionGroup, Color, ColorScheme, GroupPlace};
 
 /// Restored, the cells take the frame's outline row over the rows a button fills.
@@ -318,7 +318,7 @@ fn strip(
         }
     }
     let states: Vec<State> = frames.iter().map(|&(s, _)| s).collect();
-    PartImage::new(a, &states, Layout::Vertical).at_scale(n)
+    PartImage::new(a, &states, n)
 }
 
 /// `side` is the height of the caption's restored row.
@@ -347,7 +347,7 @@ fn lone(ink: &Ink, g: Glyph, grow: i32, n: i32) -> PartImage {
         // The ? box shares close's left rule.
         outline(&mut a, r, (true, g != Glyph::Help), ink, n);
     }
-    PartImage::new(a, &STATES, Layout::Vertical).at_scale(n)
+    PartImage::new(a, &STATES, n)
 }
 
 /// [`shadow::piece`] around a square frame. Each corner is the shades of its two sides multiplied,

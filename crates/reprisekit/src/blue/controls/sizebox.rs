@@ -6,7 +6,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::Face;
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, draw, over, premul, rounded, scale};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const S: i32 = 11;
@@ -15,8 +15,7 @@ const DOT: f64 = 2.0;
 const LIFT: f64 = 1.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
-    let mut img = PartImage::new(grip(&v.scheme().size_box, d), &[State::Normal], Layout::Vertical)
-        .at_scale(d);
+    let mut img = PartImage::new(grip(&v.scheme().size_box, d), &[State::Normal], d);
     img.true_size = true;
     vec![(Part::SizeBox, img)]
 }

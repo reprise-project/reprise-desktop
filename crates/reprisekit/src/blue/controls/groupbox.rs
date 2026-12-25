@@ -5,7 +5,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::Face;
 use crate::raster::Insets;
 use crate::shape::{CLEAR, Px, draw, premul, ringed};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 const CORNER: i32 = 3;
 
@@ -20,9 +20,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let a = draw(FRAME_SIZE, FRAME_SIZE * states.len() as i32, d, |x, y| {
         ring[((y as i32 % side) * side + x as i32) as usize]
     });
-    let mut img = PartImage::new(a, &states, Layout::Vertical)
-        .sizing(Insets::new(CORNER, CORNER, CORNER, CORNER))
-        .at_scale(d);
+    let mut img = PartImage::new(a, &states, d).sizing(Insets::new(CORNER, CORNER, CORNER, CORNER));
     img.border_only = true;
     vec![(Part::GroupBox, img)]
 }

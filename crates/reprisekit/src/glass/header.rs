@@ -3,7 +3,7 @@
 
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{self, Px, Stops, centre, polygon, premul};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 pub const LIST_LINE: Color = Color::rgb(0x7F, 0x84, 0x8E);
@@ -62,15 +62,14 @@ pub fn parts(d: i32) -> [(Part, PartImage); 5] {
 fn item(d: i32) -> PartImage {
     let states = [State::Normal, State::Hot, State::Pressed, State::Checked];
     let frames = states.map(|s| shape::draw(ITEM_W, H, d, |x, y| item_px(s, x, y, d)));
-    PartImage::new(Canvas::stacked(&frames), &states, Layout::Vertical)
+    PartImage::new(Canvas::stacked(&frames), &states, d)
         .sizing(Insets::new(2, 0, 3, 0))
         .content(TITLE)
-        .at_scale(d)
 }
 
 fn filler(d: i32) -> PartImage {
     let frame = shape::draw(1, H, d, |_, y| rest_face(y as i32 / d, centre(y as i32, d)));
-    PartImage::new(frame, &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(frame, &[State::Normal], d)
 }
 
 fn rgb(c: Color) -> Px {
@@ -137,8 +136,7 @@ fn sink(col: i32, row: i32) -> f64 {
 
 fn sort_arrow(d: i32) -> PartImage {
     let frames = [true, false].map(|up| shape::draw(ARROW_W, H, d, |x, y| arrow_px(up, x, y, d)));
-    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Checked], Layout::Vertical)
-        .at_scale(d)
+    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Checked], d)
 }
 
 /// (`x`, `y`) is a device px's top left. The sides run at 45 degrees through pixel corners, so each
@@ -181,7 +179,7 @@ fn list_border() -> PartImage {
     a.ring_t(Rect::new(0, 0, 5, 5), LIST_LINE, LIST_LINE, 1);
     PartImage {
         border_only: true,
-        ..PartImage::new(a, &[State::Normal], Layout::Vertical).sizing(Insets::new(2, 2, 2, 2))
+        ..PartImage::new(a, &[State::Normal], 1).sizing(Insets::new(2, 2, 2, 2))
     }
 }
 

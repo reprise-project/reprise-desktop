@@ -7,7 +7,7 @@ use super::panel::{self, Fade, LightBox};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw, ellipse, mix, premul, radial, ringed, scale};
 use crate::startpanel::search::INK_HEADER;
-use crate::style::{DropShadow, Layout, MenuLook, Part, PartImage, State};
+use crate::style::{DropShadow, MenuLook, Part, PartImage, State};
 use crate::theme::Color;
 
 const LOOK: MenuLook = MenuLook {
@@ -131,7 +131,7 @@ fn boxes(boxes: &[(&LightBox, State)], w: i32, h: i32, d: i32) -> PartImage {
         a.blit_over(0, i as i32 * h * d, &panel::light_box(b, w, h, d));
     }
     let states: Vec<State> = boxes.iter().map(|b| b.1).collect();
-    PartImage::new(a, &states, Layout::Vertical).at_scale(d)
+    PartImage::new(a, &states, d)
 }
 
 pub fn parts(d: i32) -> [(Part, PartImage); 6] {
@@ -144,7 +144,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
         row,
         d,
     );
-    let one = |c: Canvas, states: &[State]| PartImage::new(c, states, Layout::Vertical).at_scale(d);
+    let one = |c: Canvas, states: &[State]| PartImage::new(c, states, d);
     let [bar, titles] = bar_parts(&BAR, [&TITLE_HOT, &TITLE_OPEN], d);
     [
         (Part::MenuItem, lit),
@@ -157,7 +157,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
 }
 
 pub(super) fn bar_parts(inks: &BarInks, titles: [&Title; 2], d: i32) -> [(Part, PartImage); 2] {
-    let one = |c: Canvas, states: &[State]| PartImage::new(c, states, Layout::Vertical).at_scale(d);
+    let one = |c: Canvas, states: &[State]| PartImage::new(c, states, d);
     let mut frames = Canvas::new((TITLE_W * d) as u32, (2 * TITLE_H * d) as u32);
     frames.blit_over(0, 0, &title(titles[0], d));
     frames.blit_over(0, TITLE_H * d, &title(titles[1], d));

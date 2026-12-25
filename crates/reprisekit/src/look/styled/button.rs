@@ -161,7 +161,7 @@ mod tests {
     use crate::look::widgets::draw_button;
     use crate::pointer::Interaction;
     use crate::raster::{Canvas, Rect};
-    use crate::style::{Layout, Part, PartImage, State};
+    use crate::style::{Part, PartImage, State};
     use crate::text::TextRenderer;
     use crate::theme::{Color, ColorScheme, FontConfig, Theme};
 
@@ -348,12 +348,8 @@ mod tests {
         let cs = ColorScheme::default();
         let text = TextRenderer::load(&FontConfig::default().scaled(2));
         let ink_at = |content: crate::raster::Insets| {
-            let img = PartImage::new(
-                solid_frames(&[Color::rgb(10, 0, 0)]),
-                &[State::Normal],
-                Layout::Vertical,
-            )
-            .content(content);
+            let img = PartImage::new(solid_frames(&[Color::rgb(10, 0, 0)]), &[State::Normal], 1)
+                .content(content);
             let look = crate::look::styled::fixture::one_part_look_with(Part::PushButton, img);
             let p = Paint {
                 cs: &cs,

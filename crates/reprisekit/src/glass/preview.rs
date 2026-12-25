@@ -1,7 +1,7 @@
 use super::Settings;
 use super::panel::{self, Corners, Fade, LightBox, Panel, Shadow};
 use crate::raster::{Canvas, Insets, Rect};
-use crate::style::{Layout, Part, PartImage, State, Style};
+use crate::style::{Part, PartImage, State, Style};
 use crate::taskpreview::{Cell, Grid, TaskPreviewLayout, WELL_EDGE, fit};
 use crate::text::TextRenderer;
 use crate::theme::Color;
@@ -65,9 +65,8 @@ fn nine_grid(p: &Panel, s: &Settings, d: i32) -> PartImage {
 }
 
 pub fn thumb_part(d: i32) -> PartImage {
-    PartImage::new(panel::light_box(&THUMB_HOT, 9, 9, d), &[State::Hot], Layout::Vertical)
+    PartImage::new(panel::light_box(&THUMB_HOT, 9, 9, d), &[State::Hot], d)
         .sizing(Insets::new(4, 4, 4, 4))
-        .at_scale(d)
 }
 
 const ICON_AT: (i32, i32) = (8, 8);

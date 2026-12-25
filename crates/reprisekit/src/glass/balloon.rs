@@ -1,7 +1,7 @@
 use super::Mode;
 use super::dark::remap_color;
 use super::panel::{self, Fade, LightBox};
-use crate::style::{BalloonLook, BalloonShadow, Layout, Part, PartImage, State};
+use crate::style::{BalloonLook, BalloonShadow, Part, PartImage, State};
 use crate::theme::Color;
 
 const CROSS: [u16; 8] = [
@@ -71,7 +71,7 @@ const CLOSE_HOT: LightBox = LightBox {
 pub fn parts(d: i32) -> [(Part, PartImage); 1] {
     let (_, _, w, h) = LOOK.close;
     let a = panel::light_box(&CLOSE_HOT, w, h, d);
-    let close = PartImage::new(a, &[State::Hot], Layout::Vertical).at_scale(d);
+    let close = PartImage::new(a, &[State::Hot], d);
     [(Part::BalloonClose, close)]
 }
 

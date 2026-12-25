@@ -6,7 +6,7 @@
 use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 use crate::theme::Color;
 
 pub const SIDE: i32 = 21;
@@ -163,7 +163,7 @@ pub fn caption_button_sized(s: &Scheme, g: Glyph, d: i32, side: i32) -> PartImag
     for i in 0..STATES.len() {
         a.blit_over(0, i as i32 * px, &frame(&look(s, g, i), g, d, side));
     }
-    let mut img = PartImage::new(a, &STATES, Layout::Vertical).at_scale(d);
+    let mut img = PartImage::new(a, &STATES, d);
     img.true_size = true;
     img
 }

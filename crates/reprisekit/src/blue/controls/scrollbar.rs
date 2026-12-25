@@ -7,7 +7,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::{Face, LitGreyedFaces, ScrollTrackFaces, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 /// The bar's thickness and an arrow button's length, design px.
 const THICK: i32 = 17;
@@ -226,7 +226,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 }
 
 fn atlas(frames: &[Canvas], states: &[State], d: i32) -> PartImage {
-    PartImage::new(Canvas::stacked(frames), states, Layout::Vertical).at_scale(d)
+    PartImage::new(Canvas::stacked(frames), states, d)
 }
 
 #[cfg(test)]

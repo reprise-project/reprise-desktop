@@ -5,7 +5,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
 use crate::raster::Insets;
 use crate::shape::{self, CLEAR, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 const TAB_LEFT: i32 = 5;
 const TAB_RIGHT: i32 = 6;
@@ -77,10 +77,9 @@ fn tab_item(faces: &[(State, &Face)], r: f64, d: i32) -> PartImage {
         );
         shape::shares(&[(rim, outer - inner), (body, inner)])
     });
-    PartImage::new(atlas, &states, Layout::Vertical)
+    PartImage::new(atlas, &states, d)
         .sizing(Insets::new(TAB_LEFT, TAB_TOP, TAB_RIGHT, 0))
         .content(Insets::new(1, 2, 0, 0))
-        .at_scale(d)
 }
 
 fn tab_pane(f: &Face, d: i32) -> PartImage {
@@ -108,9 +107,12 @@ fn tab_pane(f: &Face, d: i32) -> PartImage {
         let page = shape::shares(&[(border, a - b), (inner, b - c), (Stops(&body).at(t), c)]);
         shape::over(page, soft)
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(PANE_LEFT, PANE_TOP, PANE_RIGHT, PANE_BOTTOM))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(
+        PANE_LEFT,
+        PANE_TOP,
+        PANE_RIGHT,
+        PANE_BOTTOM,
+    ))
 }
 
 #[cfg(test)]

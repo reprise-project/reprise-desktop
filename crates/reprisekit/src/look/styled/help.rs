@@ -67,7 +67,7 @@ mod tests {
     use crate::look::styled::fixture::one_part_style;
     use crate::pointer::Interaction;
     use crate::raster::{Canvas, Rect};
-    use crate::style::{Layout, Part, PartImage, State};
+    use crate::style::{Part, PartImage, State};
     use crate::theme::Color;
 
     const NO_CLOSE: Option<(Rect, bool, f32)> = None;
@@ -79,7 +79,7 @@ mod tests {
         let img = PartImage::new(
             crate::look::styled::fixture::solid_frames(&[Color::rgb(0, 0, 0)]),
             &[State::Normal],
-            Layout::Vertical,
+            1,
         );
         let style = one_part_style(Part::PushButton, img);
         let mut c = Canvas::new(21, 21);

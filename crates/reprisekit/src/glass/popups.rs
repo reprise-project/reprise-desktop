@@ -5,7 +5,7 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{
     Px, Stops, centre, draw, over, premul as pre, ringed, rounded, scale, smooth, stroke,
 };
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 pub const TOOLTIP_INK: Color = Color::rgb(0x54, 0x55, 0x55);
@@ -36,15 +36,14 @@ const TIP_SHADOW_FADE: f64 = 1.5;
 const TIP_SHADOW_FROM: (i32, i32) = (5, 4);
 
 pub fn parts(d: i32) -> [(Part, PartImage); 4] {
-    let tip = PartImage::new(tooltip(d), &[State::Normal], Layout::Vertical)
+    let tip = PartImage::new(tooltip(d), &[State::Normal], d)
         .sizing(Insets::new(10, 9, 14, 11))
         .outset(Insets::new(0, 0, TIP_SHADOW, TIP_SHADOW))
-        .content(Insets::new(5, TIP_TEXT_TOP, 5, 5))
-        .at_scale(d);
+        .content(Insets::new(5, TIP_TEXT_TOP, 5, 5));
     let places = {
         let mut a = Canvas::new(1, 1);
         a.fill_rect(a.bounds(), PLACES_FILL);
-        PartImage::new(a, &[State::Normal], Layout::Vertical)
+        PartImage::new(a, &[State::Normal], 1)
     };
     [
         (Part::Tooltip, tip),
@@ -154,7 +153,7 @@ pub fn preview_close(d: i32) -> PartImage {
         let ink = if centre(y as i32, d) < CLOSE_X_SPLIT { CLOSE_X_TOP } else { CLOSE_X_FOOT };
         over(scale(c(ink), x_cover(x, y, 0.0)), over(line, face))
     });
-    PartImage::new(canvas, &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(canvas, &[State::Normal], d)
 }
 
 /// Clear inside, so the box's own fill shows.
@@ -162,8 +161,7 @@ fn calendar_frame() -> PartImage {
     let mut a = Canvas::new(3, 3);
     a.fill_rect(a.bounds(), CALENDAR_LINE);
     a.put_raw(1, 1, 0);
-    let mut img =
-        PartImage::new(a, &[State::Normal], Layout::Vertical).sizing(Insets::new(1, 1, 1, 1));
+    let mut img = PartImage::new(a, &[State::Normal], 1).sizing(Insets::new(1, 1, 1, 1));
     img.border_only = true;
     img
 }
@@ -183,7 +181,7 @@ fn band() -> PartImage {
             }
         }
     }
-    PartImage::new(a, &[State::Normal, State::Disabled], Layout::Vertical).sizing(Insets::new(
+    PartImage::new(a, &[State::Normal, State::Disabled], 1).sizing(Insets::new(
         BAND_RULE_INSET,
         0,
         BAND_RULE_INSET,

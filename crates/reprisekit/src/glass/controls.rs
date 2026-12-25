@@ -2,7 +2,7 @@
 
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, over, premul, scale, shares, stroke};
-use crate::style::{Check, Layout, Part, PartImage};
+use crate::style::{Check, Part, PartImage};
 use crate::theme::Color;
 
 const BOX: i32 = 13;
@@ -300,20 +300,15 @@ pub fn sided(side: i32, disc: i32, d: i32) -> [(Part, PartImage); 2] {
     let check = PartImage::new_check(
         Canvas::stacked(&boxes),
         &[Check::Unchecked, Check::Checked, Check::Mixed],
-        Layout::Vertical,
-    )
-    .at_scale(d);
+        d,
+    );
     let states = [&RADIO_NORMAL, &RADIO_HOT, &RADIO_PRESSED, &RADIO_DISABLED];
     let discs: Vec<Canvas> = [false, true]
         .into_iter()
         .flat_map(|on| states.map(|ink| radio(ink, on, disc, d)))
         .collect();
-    let mut radio = PartImage::new_check(
-        Canvas::stacked(&discs),
-        &[Check::Unchecked, Check::Checked],
-        Layout::Vertical,
-    )
-    .at_scale(d);
+    let mut radio =
+        PartImage::new_check(Canvas::stacked(&discs), &[Check::Unchecked, Check::Checked], d);
     // The disc keeps its own size, centred in whatever rect a form gives it.
     radio.true_size = true;
     [(Part::CheckBox, check), (Part::Radio, radio)]

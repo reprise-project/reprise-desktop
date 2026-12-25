@@ -8,7 +8,7 @@ use super::navrow::{self, ClearInks, FieldInks, Orb, Painter, RecentInks};
 use super::{Mode, Settings, commandbar, crumbs, dark, docstrip, picturebar, streak};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, over, pack, premul, rounded, shares};
-use crate::style::{Layout, PaneLook, Part, PartImage, State};
+use crate::style::{PaneLook, Part, PartImage, State};
 use crate::theme::Color;
 
 const ORB_REST: Orb = Orb {
@@ -203,9 +203,7 @@ fn orb_inks(state: State) -> Orb {
 fn pill(d: i32) -> PartImage {
     let d = d.max(1);
     let atlas = draw(navrow::PILL_W, navrow::PILL_H, d, |_, _| CLEAR);
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(15, 0, 15, 0))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(15, 0, 15, 0))
 }
 
 fn solid(c: Color) -> Px {
@@ -247,9 +245,7 @@ fn band(mode: Mode, d: i32) -> PartImage {
             false => face,
         }
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(1, top, 1, bottom))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(1, top, 1, bottom))
 }
 
 fn box_inks(state: State, mode: Mode) -> Option<BoxInks> {
@@ -324,14 +320,12 @@ fn boxes(mode: Mode, d: i32) -> PartImage {
             (face, body),
         ])
     });
-    PartImage::new(atlas, &BOX_STATES, Layout::Vertical)
-        .sizing(Insets::new(
-            commandbar::BOX_END,
-            commandbar::BOX_TOP,
-            commandbar::BOX_END,
-            commandbar::BOX_BOTTOM,
-        ))
-        .at_scale(d)
+    PartImage::new(atlas, &BOX_STATES, d).sizing(Insets::new(
+        commandbar::BOX_END,
+        commandbar::BOX_TOP,
+        commandbar::BOX_END,
+        commandbar::BOX_BOTTOM,
+    ))
 }
 
 fn panes(mode: Mode) -> PaneLook {

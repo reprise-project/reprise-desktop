@@ -3,7 +3,7 @@ use crate::blue::{Tone, Variant};
 use crate::metrics::TaskMetrics;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const BACK_H: i32 = 456;
@@ -256,8 +256,7 @@ pub(crate) fn grown_marks(v: Tone, d: i32, g: f64) -> Vec<(Part, PartImage)> {
     let (rest, hot) = (&s.task_collapse, &s.task_collapse_hot);
     let collapse = Canvas::stacked(&[rest, hot, hot].map(|f| grown_mark(f, light, &UP, h, g, d)));
     let expand = grown_mark(rest, light, &DOWN, h, g, d);
-    let image =
-        |a: Canvas, states: &[State]| PartImage::new(a, states, Layout::Vertical).at_scale(d);
+    let image = |a: Canvas, states: &[State]| PartImage::new(a, states, d);
     vec![
         (Part::TaskCollapseMark, image(collapse, &[State::Normal, State::Hot, State::Pressed])),
         (Part::TaskExpandMark, image(expand, &[State::Normal])),
@@ -289,8 +288,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let expand = |backed| button(&band, rest, light, &DOWN, backed, d);
     let fold_states = [State::Normal, State::Hot, State::Pressed];
 
-    let image =
-        |a: Canvas, states: &[State]| PartImage::new(a, states, Layout::Vertical).at_scale(d);
+    let image = |a: Canvas, states: &[State]| PartImage::new(a, states, d);
     vec![
         (Part::TaskPane, image(back, &[State::Normal])),
         (

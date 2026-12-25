@@ -13,7 +13,7 @@ use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const W: i32 = 75;
@@ -62,8 +62,7 @@ const STATES: [State; 6] =
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let pixels = STATES.iter().flat_map(|&s| frame(v, s, d).pixels).collect();
     let a = Canvas::from_pixels((W * d) as u32, (H * d) as u32 * STATES.len() as u32, pixels);
-    let img =
-        PartImage::new(a, &STATES, Layout::Vertical).sizing(SIZING).content(CONTENT).at_scale(d);
+    let img = PartImage::new(a, &STATES, d).sizing(SIZING).content(CONTENT);
     vec![(Part::PushButton, img)]
 }
 

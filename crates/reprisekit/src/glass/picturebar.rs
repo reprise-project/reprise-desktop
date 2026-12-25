@@ -5,7 +5,7 @@ use super::navrow::{self, Orb};
 use crate::raster::Insets;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, mix, over, polygon, premul};
 use crate::shape::{rounded, shares, stroke};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 pub const STRIP_H: i32 = 62;
@@ -150,7 +150,7 @@ fn strip(d: i32) -> PartImage {
             _ => between(STRIP_LOWER, (row - STRIP_STEP) / (f64::from(STRIP_H) - 1.0 - STRIP_STEP)),
         }
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d)
 }
 
 /// The outline's and the inside's coverage of the device pixel at (`x`, `y`).
@@ -178,9 +178,7 @@ fn pill(d: i32) -> PartImage {
         };
         shares(&[(line, ring), (fill, inside)])
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(PILL_END, 0, PILL_END, 0))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(PILL_END, 0, PILL_END, 0))
 }
 
 fn step_inks(state: State) -> &'static StepInks {
@@ -212,9 +210,7 @@ fn step(d: i32) -> PartImage {
         let edge = between(ink.line, row / f64::from(STEP_H - 1));
         shares(&[(edge, line), (face, inside)])
     });
-    PartImage::new(atlas, &STEP_STATES, Layout::Vertical)
-        .sizing(Insets::new(STEP_END, 0, STEP_END, 0))
-        .at_scale(d)
+    PartImage::new(atlas, &STEP_STATES, d).sizing(Insets::new(STEP_END, 0, STEP_END, 0))
 }
 
 pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
@@ -253,7 +249,7 @@ pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
         let ink = crate::shape::scale(premul(mark_ink, mark_alpha), polygon(x, y, &mark));
         over(ink, over(dark, ball))
     });
-    let mut img = PartImage::new(atlas, &ORB_STATES, Layout::Vertical).at_scale(d);
+    let mut img = PartImage::new(atlas, &ORB_STATES, d);
     img.true_size = true;
     img
 }
@@ -400,13 +396,13 @@ fn glyphs(d: i32) -> PartImage {
         over(crate::shape::scale(c(ink), m.cover(x, y, k, 0.0)), glow)
     });
     let states: Vec<State> = frames.iter().map(|&(_, s)| s).collect();
-    let mut img = PartImage::new(atlas, &states, Layout::Vertical).at_scale(d);
+    let mut img = PartImage::new(atlas, &states, d);
     img.true_size = true;
     img
 }
 
 fn ground(d: i32) -> PartImage {
-    PartImage::new(draw(1, 1, d, |_, _| c(GROUND)), &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(draw(1, 1, d, |_, _| c(GROUND)), &[State::Normal], d)
 }
 
 #[cfg(test)]

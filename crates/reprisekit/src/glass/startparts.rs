@@ -14,7 +14,7 @@ use super::tint::{Recolour, Surface};
 use super::{Mode, Settings};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, Px, centre, mix, over, pack, ringed, rounded, smooth};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// Alpha in levels, then 0xRRGGBB, not premultiplied.
@@ -93,7 +93,7 @@ pub(super) fn canvas(w: i32, pixels: &[Px]) -> Canvas {
 }
 
 pub(super) fn one(c: Canvas, ins: Insets, d: i32) -> PartImage {
-    PartImage::new(c, &[State::Normal], Layout::Vertical).sizing(ins).at_scale(d)
+    PartImage::new(c, &[State::Normal], d).sizing(ins)
 }
 
 const PANE: (i32, i32) = (14, 55);
@@ -484,10 +484,7 @@ fn shutdown(frames: &[Vec<u32>], states: &[State], d: i32) -> (PartImage, PartIm
             }
         }
     }
-    (
-        PartImage::new(main, states, Layout::Vertical).sizing(SHUT_GRID).at_scale(d),
-        PartImage::new(arrow, states, Layout::Vertical).at_scale(d),
-    )
+    (PartImage::new(main, states, d).sizing(SHUT_GRID), PartImage::new(arrow, states, d))
 }
 
 const HOT_RIGHT: (i32, i32) = (138, 33);

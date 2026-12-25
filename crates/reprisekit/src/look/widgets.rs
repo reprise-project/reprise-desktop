@@ -1669,14 +1669,8 @@ mod tests {
     #[test]
     fn a_style_with_only_the_tracks_keeps_the_classic_corner() {
         use crate::look::styled::fixture::{one_part_style, solid_frames};
-        use crate::style::{Layout, PartImage};
-        let img = || {
-            PartImage::new(
-                solid_frames(&[Color::rgb(10, 0, 0)]),
-                &[State::Normal],
-                Layout::Vertical,
-            )
-        };
+        use crate::style::PartImage;
+        let img = || PartImage::new(solid_frames(&[Color::rgb(10, 0, 0)]), &[State::Normal], 1);
         let style = one_part_style(Part::ScrollTrackV, img()).with_part(Part::ScrollTrackH, img());
         let look = crate::look::Look::Styled(std::sync::Arc::new(style));
         let cs = crate::theme::ColorScheme::default();

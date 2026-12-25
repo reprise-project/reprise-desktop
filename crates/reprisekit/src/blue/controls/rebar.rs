@@ -6,7 +6,7 @@ use crate::blue::{Tone, Variant};
 use crate::metrics::RebarMetrics;
 use crate::raster::{Canvas, Fill, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// The background's design size, stretched to whatever the rebar is.
@@ -75,10 +75,9 @@ fn background(face: &Face, d: i32) -> PartImage {
         let t = |p: f64, n: i32| (p + 0.5) / f64::from(n);
         shape::mix(across.at(t(u, W)), inner, lean(t(v, H)))
     });
-    PartImage::new(canvas, &[State::Normal], Layout::Vertical)
+    PartImage::new(canvas, &[State::Normal], d)
         .sizing(Insets::new(0, 0, 0, BOTTOM))
         .fill(Fill::StretchCentred)
-        .at_scale(d)
 }
 
 fn band_line(face: &Face, d: i32) -> PartImage {
@@ -88,7 +87,7 @@ fn band_line(face: &Face, d: i32) -> PartImage {
         let row = y as i32 / d;
         down.at((f64::from(row) + 0.5) / f64::from(LINE_H))
     });
-    PartImage::new(canvas, &[State::Normal], Layout::Vertical).at_scale(d)
+    PartImage::new(canvas, &[State::Normal], d)
 }
 
 #[cfg(test)]

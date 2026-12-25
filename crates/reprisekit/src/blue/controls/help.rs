@@ -5,7 +5,7 @@ use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 const S: i32 = 21;
 
@@ -50,7 +50,7 @@ pub(in crate::blue) fn parts_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part,
         a.blit_over(0, i as i32 * px, &help_box(face, scale, side));
     }
     let states: Vec<State> = frames.iter().map(|(s, _)| *s).collect();
-    let mut img = PartImage::new(a, &states, Layout::Vertical).at_scale(scale);
+    let mut img = PartImage::new(a, &states, scale);
     img.true_size = true;
     vec![(Part::HelpButton, img)]
 }

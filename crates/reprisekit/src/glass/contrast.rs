@@ -165,10 +165,7 @@ fn frame_px(img: &PartImage, i: usize) -> (usize, usize, usize, usize) {
     let n = img.states.len().max(1);
     let k = img.atlas.scale() as usize;
     let (w, h) = (img.atlas.width as usize * k, img.atlas.height as usize * k);
-    match img.layout {
-        crate::style::Layout::Vertical => (0, i * (h / n), w, h / n),
-        crate::style::Layout::Horizontal => (i * (w / n), 0, w / n, h),
-    }
+    (0, i * (h / n), w, h / n)
 }
 
 pub(super) fn recolor(mut img: PartImage, inks: impl Fn(State) -> Inks) -> PartImage {

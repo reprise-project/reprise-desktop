@@ -7,7 +7,7 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{
     CLEAR, Glyph, Px, Stops, centre, draw, glyph, over, premul, rounded, rounded4, scale, shares,
 };
-use crate::style::{DropList, DropShadow, Layout, Part, PartImage, State};
+use crate::style::{DropList, DropShadow, Part, PartImage, State};
 use crate::theme::Color;
 
 const DROP_LIST: DropList = DropList {
@@ -287,13 +287,8 @@ fn field_in(lines: &[Line; 4], d: i32) -> PartImage {
     let d = d.max(1);
     PartImage {
         border_only: true,
-        ..PartImage::new(
-            stack(lines.iter().map(|l| field_frame(l, d))),
-            &FIELD_STATES,
-            Layout::Vertical,
-        )
-        .sizing(Insets::new(2, 2, 2, 2))
-        .at_scale(d)
+        ..PartImage::new(stack(lines.iter().map(|l| field_frame(l, d))), &FIELD_STATES, d)
+            .sizing(Insets::new(2, 2, 2, 2))
     }
 }
 
@@ -314,11 +309,10 @@ fn list_part(d: i32) -> PartImage {
             button(LIST_SIZE, [LIST_RADIUS; 4], d, Some(f), chevron)
         })),
         &STATES,
-        Layout::Vertical,
+        d,
     )
     .sizing(Insets::new(4, 13, 18, 2))
     .two_bands(7, 13)
-    .at_scale(d)
 }
 
 /// From a column right of the drop rect's left edge to the field's own right edge, over the field's
@@ -337,12 +331,11 @@ fn drop_part(d: i32) -> PartImage {
             button(DROP_SIZE, DROP_RADII, d, face, chevron)
         })),
         &STATES,
-        Layout::Vertical,
+        d,
     )
     .sizing(Insets::new(2, 14, 2, 2))
     .two_bands(DROP_CHEVRON_ROW - 2, DROP_CHEVRON_ROW + 4)
     .outset(Insets::new(-1, 2, 2, 2))
-    .at_scale(d)
 }
 
 fn spin_part(glyph: Glyph, d: i32) -> PartImage {
@@ -355,9 +348,7 @@ fn spin_part(glyph: Glyph, d: i32) -> PartImage {
         let chevron = Chevron { glyph, ink, ..SPIN_CHEVRON };
         button(SPIN_SIZE, [0.0; 4], d, Some(f), chevron)
     });
-    PartImage::new(stack(frames), &STATES, Layout::Vertical)
-        .sizing(Insets::new(2, 6, 2, 2))
-        .at_scale(d)
+    PartImage::new(stack(frames), &STATES, d).sizing(Insets::new(2, 6, 2, 2))
 }
 
 fn chevron_ink(state: State) -> [Color; 2] {

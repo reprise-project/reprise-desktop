@@ -430,12 +430,9 @@ fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
         "Classic's 16 px bar starts a row lower"
     );
     use crate::look::styled::fixture::{one_part_style, solid_frames};
-    use crate::style::{Layout as Stack, Part, PartImage, State};
-    let caption = PartImage::new(
-        solid_frames(&[crate::theme::Color::rgb(0, 0, 0)]),
-        &[State::Normal],
-        Stack::Vertical,
-    );
+    use crate::style::{Part, PartImage, State};
+    let caption =
+        PartImage::new(solid_frames(&[crate::theme::Color::rgb(0, 0, 0)]), &[State::Normal], 1);
     let style = one_part_style(Part::Caption, caption).with_controls(thick);
     let look = crate::look::Look::Styled(std::sync::Arc::new(style));
     let theme = Theme::default();

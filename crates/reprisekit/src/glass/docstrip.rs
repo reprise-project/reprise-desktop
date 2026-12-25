@@ -6,7 +6,7 @@
 use super::{Mode, commandbar, dark, doctab};
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, premul};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// At 100% text: the tabs' row with the open tab's 2 px over it, [`LIP`] rows, the closed tabs'
@@ -158,9 +158,7 @@ fn strip(p: &Palette, d: i32) -> PartImage {
         r if r > STRIP_H - LIP => solid(PAGE),
         _ => Stops(&stops).at(centre(y as i32, d)),
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(0, 0, 0, LIP))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(0, 0, 0, LIP))
 }
 
 #[cfg(test)]

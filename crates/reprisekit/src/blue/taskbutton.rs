@@ -5,7 +5,7 @@ use crate::blue::scheme::{Face, TASK_ATTENTION, stops};
 use crate::blue::{Tone, Variant};
 use crate::raster::Insets;
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, PartImage, State};
+use crate::style::{PartImage, State};
 
 const RADIUS: f64 = 2.0;
 
@@ -94,9 +94,7 @@ pub fn task_button(v: Tone, d: i32) -> PartImage {
         let (x, y) = (x as i32, y as i32);
         frames[(y / dh) as usize][((y % dh) * dw + x) as usize]
     });
-    PartImage::new(atlas, &STATES, Layout::Vertical)
-        .sizing(Insets::new(m.task_left, 0, m.task_right, 0))
-        .at_scale(d)
+    PartImage::new(atlas, &STATES, d).sizing(Insets::new(m.task_left, 0, m.task_right, 0))
 }
 
 /// Width of the edge a task button for two or more windows shows of the one behind it, design px.
@@ -114,7 +112,7 @@ pub fn stacks(v: Tone, d: i32) -> PartImage {
         let (x, y) = (x as i32, y as i32);
         frames[(y / dh) as usize][(y % dh * dw + dw - sw + x) as usize]
     });
-    PartImage::new(atlas, &[State::Normal, State::Checked], Layout::Vertical).at_scale(d)
+    PartImage::new(atlas, &[State::Normal, State::Checked], d)
 }
 
 #[cfg(test)]
@@ -135,7 +133,7 @@ mod tests {
                 c.put_raw(x, y, img.atlas.get(x, y));
             }
         }
-        PartImage::new(c, states, Layout::Vertical)
+        PartImage::new(c, states, 1)
     }
 
     #[test]

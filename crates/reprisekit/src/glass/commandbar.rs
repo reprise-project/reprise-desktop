@@ -3,7 +3,7 @@
 
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, ellipse, premul, rounded, shares, stroke};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 /// The band's height at 100% text, and the rows at its top and bottom that keep theirs. The flat
@@ -111,9 +111,7 @@ fn band(d: i32) -> PartImage {
             face
         }
     });
-    PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(1, BAR_TOP, 1, BAR_BOTTOM))
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(1, BAR_TOP, 1, BAR_BOTTOM))
 }
 
 fn inks(state: State) -> Option<&'static BoxInks> {
@@ -155,9 +153,7 @@ fn boxes(d: i32) -> PartImage {
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
         shares(&[(between(ink.outline, t), outer - inner), (inner_ink, inner - body), (face, body)])
     });
-    PartImage::new(atlas, &BOX_STATES, Layout::Vertical)
-        .sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
-        .at_scale(d)
+    PartImage::new(atlas, &BOX_STATES, d).sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
 }
 
 /// Design px: an arc from the left of its circle over the top to below its right, then the stem.
@@ -198,7 +194,7 @@ pub(super) fn help(d: i32) -> PartImage {
             (face, inside),
         ])
     });
-    let mut img = PartImage::new(atlas, &[State::Normal], Layout::Vertical).at_scale(d);
+    let mut img = PartImage::new(atlas, &[State::Normal], d);
     img.true_size = true;
     img
 }

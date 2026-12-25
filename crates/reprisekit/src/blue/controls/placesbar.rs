@@ -3,7 +3,7 @@ use crate::blue::scheme::{Face, Grad};
 use crate::metrics::PlacesMetrics;
 use crate::raster::{Canvas, Fill, Insets};
 use crate::shape::{centre, draw, mix, premul, smooth};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 // Design px.
@@ -34,14 +34,9 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     vec![
         (
             Part::PlacesBar,
-            PartImage::new(
-                panel(&v.scheme().places_bar, scale),
-                &[State::Normal],
-                Layout::Vertical,
-            )
-            .sizing(Insets::new(INSET, INSET, INSET, INSET))
-            .fill(Fill::Tile)
-            .at_scale(scale),
+            PartImage::new(panel(&v.scheme().places_bar, scale), &[State::Normal], scale)
+                .sizing(Insets::new(INSET, INSET, INSET, INSET))
+                .fill(Fill::Tile),
         ),
         (
             Part::PlacesTile,

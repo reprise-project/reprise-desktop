@@ -82,7 +82,7 @@ fn style() -> Style {
     )
     .with_part(
         Part::Caption,
-        PartImage::new(atlas, &[State::Normal, State::Hot], Layout::Vertical)
+        PartImage::new(atlas, &[State::Normal, State::Hot], 1)
             .sizing(Insets::new(1, 1, 1, 0))
             .content(Insets::new(2, 0, 2, 0)),
     )
@@ -93,7 +93,7 @@ fn style() -> Style {
 #[should_panic(expected = "does not divide evenly")]
 fn a_mismatched_frame_count_panics_in_debug() {
     let atlas = Canvas::new(3, 5);
-    PartImage::new(atlas, &[State::Normal, State::Hot], Layout::Vertical);
+    PartImage::new(atlas, &[State::Normal, State::Hot], 1);
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn a_painted_part_paints_once_on_first_ask_and_clones_share_it() {
     static PAINTS: AtomicUsize = AtomicUsize::new(0);
     let s = style().with_painted(Part::Taskbar, || {
         PAINTS.fetch_add(1, Ordering::Relaxed);
-        PartImage::new(Canvas::new(2, 2), &[State::Normal], Layout::Vertical)
+        PartImage::new(Canvas::new(2, 2), &[State::Normal], 1)
     });
     let copy = s.clone();
     assert!(s.has_parts(&[Part::Taskbar]));
@@ -125,7 +125,7 @@ fn a_painted_part_paints_once_on_first_ask_and_clones_share_it() {
 fn a_painted_group_paints_once_when_its_first_part_is_asked_for() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static PAINTS: AtomicUsize = AtomicUsize::new(0);
-    let img = |w| PartImage::new(Canvas::new(w, 2), &[State::Normal], Layout::Vertical);
+    let img = |w| PartImage::new(Canvas::new(w, 2), &[State::Normal], 1);
     let s = style().with_painted_group(&[Part::Taskbar, Part::TrayArea], move || {
         PAINTS.fetch_add(1, Ordering::Relaxed);
         vec![(Part::Taskbar, img(2)), (Part::TrayArea, img(3))]
@@ -156,11 +156,7 @@ fn a_picked_text_color_is_picked_once_on_first_ask() {
 #[test]
 fn a_repeated_state_keeps_one_frame_per_button() {
     let atlas = Canvas::new(2, 8);
-    let p = PartImage::new(
-        atlas,
-        &[State::Normal, State::Hot, State::Hot, State::Hot],
-        Layout::Vertical,
-    );
+    let p = PartImage::new(atlas, &[State::Normal, State::Hot, State::Hot, State::Hot], 1);
     assert_eq!(p.frame_nth(State::Hot, 0), Rect::new(0, 2, 2, 2), "first");
     assert_eq!(p.frame_nth(State::Hot, 2), Rect::new(0, 6, 2, 2), "third");
     assert_eq!(
@@ -193,7 +189,7 @@ fn check_part(checks: &[Check]) -> PartImage {
     for i in 0..n {
         atlas.fill_rect(Rect::new(0, 2 * i as i32, 2, 2), Color::rgb(i as u8, 0, 0));
     }
-    PartImage::new_check(atlas, checks, Layout::Vertical)
+    PartImage::new_check(atlas, checks, 1)
 }
 
 fn nth(i: i32) -> Rect {
@@ -258,9 +254,7 @@ fn clipped_ends_keep_their_pixels_in_a_narrow_rect() {
     }
     let s = style().with_part(
         Part::Taskbar,
-        PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(2, 0, 2, 0))
-            .clip_ends(),
+        PartImage::new(atlas, &[State::Normal], 1).sizing(Insets::new(2, 0, 2, 0)).clip_ends(),
     );
     let row = |w: i32| {
         let mut c = Canvas::new(w as u32, 1);
@@ -281,9 +275,7 @@ fn split_ends_share_a_narrow_rect() {
     }
     let s = style().with_part(
         Part::Taskbar,
-        PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(2, 0, 2, 0))
-            .split_ends(),
+        PartImage::new(atlas, &[State::Normal], 1).sizing(Insets::new(2, 0, 2, 0)).split_ends(),
     );
     let row = |w: i32| {
         let mut c = Canvas::new(w as u32, 1);
@@ -325,11 +317,8 @@ fn a_part_painted_at_2_lands_pixel_for_pixel_on_a_scale_2_canvas() {
         *px = 0xFF00_0000 | (i as u32 * 0x0005_0309);
     }
     atlas.clear_rect(Rect::new(0, 0, 1, 1));
-    let s = with_taskbar(
-        PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(1, 1, 1, 1))
-            .at_scale(2),
-    );
+    let s =
+        with_taskbar(PartImage::new(atlas, &[State::Normal], 2).sizing(Insets::new(1, 1, 1, 1)));
     let r = Rect::new(1, 1, 7, 5);
     for clip in [None, Some(Rect::new(2, 2, 4, 3))] {
         let mut program = Canvas::with_scale(10, 8, 2);
@@ -380,7 +369,7 @@ fn warm_paints_on_another_thread_the_parts_drawn_at_scale_1_and_no_others() {
         let art = |slot: usize| {
             move || {
                 PAINTS[slot].fetch_add(1, Ordering::SeqCst);
-                PartImage::new(Canvas::new(2, 2), &[State::Normal], Layout::Vertical)
+                PartImage::new(Canvas::new(2, 2), &[State::Normal], 1)
             }
         };
         let k = 2 * (n as usize - 1);
@@ -407,7 +396,7 @@ fn warm_parts_paints_the_named_parts_unpainted_at_each_scale_and_no_others() {
         let art = |slot: usize| {
             move || {
                 PAINTS[slot].fetch_add(1, Ordering::SeqCst);
-                PartImage::new(Canvas::new(2, 2), &[State::Normal], Layout::Vertical)
+                PartImage::new(Canvas::new(2, 2), &[State::Normal], 1)
             }
         };
         let k = 2 * (n as usize - 1);
@@ -444,18 +433,16 @@ fn a_scale_no_longer_kept_builds_its_style_again() {
 
 #[test]
 fn each_grid_at_scale_2_doubles_its_scale_1_grid() {
-    let bare = || PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical);
+    let bare = || PartImage::new(ramp_atlas(1), &[State::Normal], 1);
     let grid = || bare().sizing(Insets::new(2, 1, 1, 2));
     let states = [State::Normal, State::Hot, State::Hot];
-    let second = PartImage::new(ramp_atlas(3), &states, Layout::Vertical);
+    let second = PartImage::new(ramp_atlas(3), &states, 1);
     let mut row = Canvas::new(5, 1);
     for x in 0..5 {
         row.fill_rect(Rect::new(x, 0, 1, 1), Color::rgb(10 * (x as u8 + 1), 0, 0));
     }
     let ends = || {
-        PartImage::new(row.clone(), &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(2, 0, 2, 0))
-            .clip_ends()
+        PartImage::new(row.clone(), &[State::Normal], 1).sizing(Insets::new(2, 0, 2, 0)).clip_ends()
     };
     let r = Rect::new(1, 2, 13, 9);
     for (what, img, r, state, nth) in [
@@ -494,12 +481,8 @@ fn a_check_at_scale_2_doubles_the_checked_hot_frame() {
     };
     let s = style().with_part(
         Part::CheckBox,
-        PartImage::new_check(
-            atlas,
-            &[Check::Unchecked, Check::Checked, Check::Mixed],
-            Layout::Vertical,
-        )
-        .sizing(Insets::new(2, 1, 1, 2)),
+        PartImage::new_check(atlas, &[Check::Unchecked, Check::Checked, Check::Mixed], 1)
+            .sizing(Insets::new(2, 1, 1, 2)),
     );
     let r = Rect::new(1, 1, 9, 7);
     assert_doubles("Checked Hot", 11, 9, |c, k| {

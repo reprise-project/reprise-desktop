@@ -339,7 +339,7 @@ pub(crate) mod fixture {
         let img = PartImage::new(
             solid_frames(&[Color::rgb(10, 0, 0)]),
             &[crate::style::State::Normal],
-            crate::style::Layout::Vertical,
+            1,
         );
         one_part_look_with(part, img)
     }

@@ -4,7 +4,7 @@ use crate::blue::scheme::{Face, LitGreyedFaces, stops};
 use crate::blue::{Tone, Variant};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, Px, Stops};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 const STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
@@ -47,11 +47,10 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     let c = cut(v);
     let atlas = atlas(&v.scheme().combo_drop, c, scale);
     let o = c.out;
-    let img = PartImage::new(atlas, &STATES, Layout::Vertical)
+    let img = PartImage::new(atlas, &STATES, scale)
         .sizing(Insets::new(2 + o, c.seam, 12 + o, c.h - c.seam - 1))
         .two_bands(c.bands.0, c.bands.1)
-        .outset(Insets::new(o, o, o, o))
-        .at_scale(scale);
+        .outset(Insets::new(o, o, o, o));
     vec![(Part::ComboDrop, img)]
 }
 

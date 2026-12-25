@@ -4,7 +4,7 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{
     CLEAR, Px, Stops, centre, draw, mix, over, polygon, premul, ringed, rounded, scale, shares,
 };
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 
 use crate::theme::Color;
 
@@ -116,10 +116,9 @@ pub fn parts() -> [(Part, Paint); 8] {
 }
 
 fn bar_part(d: i32) -> PartImage {
-    PartImage::new(progress_bar(d), &[State::Normal], Layout::Vertical)
+    PartImage::new(progress_bar(d), &[State::Normal], d)
         .sizing(Insets::new(10, 7, 10, 6))
         .content(Insets::new(1, 1, 1, 1))
-        .at_scale(d)
 }
 
 fn progress_fill_part(d: i32) -> PartImage {
@@ -132,10 +131,7 @@ fn share_fill_part(d: i32) -> PartImage {
 }
 
 fn fill_part(ink: &Fill, d: i32) -> PartImage {
-    PartImage::new(fill(ink, d), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(26, 6, 26, 5))
-        .clip_ends()
-        .at_scale(d)
+    PartImage::new(fill(ink, d), &[State::Normal], d).sizing(Insets::new(26, 6, 26, 5)).clip_ends()
 }
 
 /// A white band, clear at both ends and brightest mid-way; stretched with the fill's rows.
@@ -145,15 +141,11 @@ fn glint_part(d: i32) -> PartImage {
         let v = 1.0 - (2.0 * across - 1.0).abs();
         scale(opaque(GLINT), GLINT_PEAK * v * v * (3.0 - 2.0 * v))
     });
-    PartImage::new(band, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(0, 6, 0, 5))
-        .at_scale(d)
+    PartImage::new(band, &[State::Normal], d).sizing(Insets::new(0, 6, 0, 5))
 }
 
 fn track_part(d: i32) -> PartImage {
-    PartImage::new(channel(3, 4, d), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(1, 0, 1, 0))
-        .at_scale(d)
+    PartImage::new(channel(3, 4, d), &[State::Normal], d).sizing(Insets::new(1, 0, 1, 0))
 }
 
 fn thumb_part(d: i32) -> PartImage {
@@ -162,31 +154,24 @@ fn thumb_part(d: i32) -> PartImage {
         ..PartImage::new(
             Canvas::stacked(&THUMB_STATES.map(|s| thumb(&inks(s), d))),
             &THUMB_STATES,
-            Layout::Vertical,
+            d,
         )
-        .at_scale(d)
     }
 }
 
 fn track_v_part(d: i32) -> PartImage {
-    PartImage::new(channel(4, 3, d), &[State::Normal], Layout::Vertical)
+    PartImage::new(channel(4, 3, d), &[State::Normal], d)
         .sizing(Insets::new(0, 1, 0, 1))
         .outset(Insets::new(-1, 0, 1, 0))
-        .at_scale(d)
 }
 
 /// Fills its rect, the body over the rect's width and the shadow a column past it;
 /// rows 3 and 6 share any extra height so the gloss's split stays central.
 fn thumb_v_part(d: i32) -> PartImage {
-    PartImage::new(
-        Canvas::stacked(&THUMB_STATES.map(|s| thumb_v(&inks(s), d))),
-        &THUMB_STATES,
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(4, 3, 4, 4))
-    .two_bands(3, 6)
-    .outset(Insets::new(1, 0, 1, 0))
-    .at_scale(d)
+    PartImage::new(Canvas::stacked(&THUMB_STATES.map(|s| thumb_v(&inks(s), d))), &THUMB_STATES, d)
+        .sizing(Insets::new(4, 3, 4, 4))
+        .two_bands(3, 6)
+        .outset(Insets::new(1, 0, 1, 0))
 }
 
 fn grey(v: f64) -> Px {

@@ -6,7 +6,7 @@
 use crate::blue::Tone;
 use crate::blue::scheme::{CheckBoxFaces, Face, Grad};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, over, polygon, premul, scale};
-use crate::style::{CHECK_STATES, Check, Layout, Part, PartImage, State};
+use crate::style::{CHECK_STATES, Check, Part, PartImage, State};
 use crate::theme::Color;
 
 const BOX: i32 = 13;
@@ -59,7 +59,7 @@ pub(super) fn sided(v: Tone, side: i32, d: i32) -> PartImage {
         let i = y as i32 / (side * d);
         frames[i as usize].paint(x, y - f64::from(i * side * d), d)
     });
-    PartImage::new_check(a, &CHECKS, Layout::Vertical).at_scale(d)
+    PartImage::new_check(a, &CHECKS, d)
 }
 
 struct Frame {

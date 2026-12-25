@@ -5,7 +5,7 @@ use crate::glass::Settings;
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, pack, premul, scale, shares, smooth};
 use crate::style::startbloom::Bloom;
-use crate::style::{Layout, Part, PartImage, State, Style};
+use crate::style::{Part, PartImage, State, Style};
 use crate::theme::{Color, ColorScheme};
 
 pub const WIDTH: i32 = 54;
@@ -175,7 +175,7 @@ fn frames(h: i32, d: i32, px: impl Fn(State, Lift, f64, f64) -> Px) -> PartImage
         atlas.blit_over(0, i as i32 * h * d, &f);
     }
     let states = LIFTS.map(|(st, _)| st);
-    PartImage::new(atlas, &states, Layout::Vertical).at_scale(d)
+    PartImage::new(atlas, &states, d)
 }
 
 /// `st` with its orb drawn flat in a High Contrast scheme.

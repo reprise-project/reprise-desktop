@@ -7,7 +7,7 @@
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw, mix, over, polygon, premul, ringed, scale, shares};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const ARROW_STATES: [State; 5] =
@@ -345,18 +345,15 @@ pub fn parts(d: i32) -> [(Part, PartImage); 10] {
     let arrows = |way| -> Vec<Canvas> { ARROW_STATES.iter().map(|&s| arrow(way, s, d)).collect() };
     let (up, down) = (arrows(Way::Up), arrows(Way::Down));
     let arrow_part = |cells: &[Canvas], lying| {
-        PartImage::new(frames(cells, lying), &ARROW_STATES, Layout::Vertical)
-            .sizing(Insets::new(3, 3, 13, 13))
-            .at_scale(d)
+        PartImage::new(frames(cells, lying), &ARROW_STATES, d).sizing(Insets::new(3, 3, 13, 13))
     };
     let thumb_faces = [&GREY, &HOT, &HELD_THUMB, &GREY_NEAR];
     let grip_looks = [(&GREY, RIDGE), (&HOT, RIDGE_LIT), (&HOT, RIDGE_LIT), (&GREY, RIDGE)];
     let thumbs: Vec<Canvas> = thumb_faces.iter().map(|f| thumb(f, d)).collect();
     let grips: Vec<Canvas> = grip_looks.iter().map(|&(f, r)| grip(f, r, d)).collect();
     let tracks = [track(&GROOVE, d), track(&GROOVE_HELD, d), track(&GROOVE, d)];
-    let lit_part = |cells: &[Canvas], states: &[State], lying| {
-        PartImage::new(frames(cells, lying), states, Layout::Vertical).at_scale(d)
-    };
+    let lit_part =
+        |cells: &[Canvas], states: &[State], lying| PartImage::new(frames(cells, lying), states, d);
     let thumb_part = |lying| lit_part(&thumbs, &LIT_STATES, lying);
     let grip_part = |lying| lit_part(&grips, &LIT_STATES, lying);
     let track_part = |lying| lit_part(&tracks, &TRACK_STATES, lying);

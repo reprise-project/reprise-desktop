@@ -5,7 +5,7 @@ use crate::blue::scheme::{Face, stops};
 use crate::metrics::BarMetrics;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops, centre, premul};
-use crate::style::{Layout, Part, PartImage, State};
+use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
 const STRIP_W: i32 = 200;
@@ -20,10 +20,9 @@ const X_ACROSS: f64 = 2.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let head = PartImage::new(strip(&s.explorer_bar_header, d), &[State::Normal], Layout::Vertical)
+    let head = PartImage::new(strip(&s.explorer_bar_header, d), &[State::Normal], d)
         .sizing(Insets::new(0, 0, 1, 1))
-        .outset(Insets::new(0, 0, 0, 1))
-        .at_scale(d);
+        .outset(Insets::new(0, 0, 0, 1));
     vec![
         (Part::ExplorerBarHeader, head),
         (Part::ExplorerBarClose, close_sized(v, d, CLOSE_W, CLOSE_H)),
@@ -35,8 +34,7 @@ pub(in crate::blue) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage
     let s = v.scheme();
     let (hot, pressed) = (&s.explorer_bar_close_hot, &s.explorer_bar_close_pressed);
     let atlas = close([None, Some(hot), Some(pressed)], hot.mark.unwrap_or(hot.rim), (w, h), d);
-    PartImage::new(atlas, &[State::Normal, State::Hot, State::Pressed], Layout::Vertical)
-        .at_scale(d)
+    PartImage::new(atlas, &[State::Normal, State::Hot, State::Pressed], d)
 }
 
 fn along(v: i32, d: i32, len: i32) -> f64 {

@@ -2,7 +2,7 @@
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, over, premul, ringed, scale, stroke};
-use crate::style::{GroupLabel, Layout, Part, PartImage, State};
+use crate::style::{GroupLabel, Part, PartImage, State};
 use crate::theme::Color;
 
 const BUTTON_W: i32 = 13;
@@ -149,30 +149,25 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     let button = PartImage::new(
         stack(BUTTON_W, BUTTON_H, d, BUTTON_STATES.map(|(_, i)| button(i, d))),
         &BUTTON_STATES.map(|(s, _)| s),
-        Layout::Vertical,
+        d,
     )
     .sizing(BUTTON_SIZING)
-    .content(BUTTON_CONTENT)
-    .at_scale(d);
+    .content(BUTTON_CONTENT);
     let mut group = PartImage::new(
         stack(GROUP, GROUP, d, [group_box(d), group_box(d)]),
         &[State::Normal, State::Disabled],
-        Layout::Vertical,
+        d,
     )
-    .sizing(GROUP_SIZING)
-    .at_scale(d);
+    .sizing(GROUP_SIZING);
     group.border_only = true;
     let tab = PartImage::new(
         stack(TAB_W, TAB_H, d, [tab(Some(&TAB_CLOSED), d), tab(Some(&HOT), d), tab(None, d)]),
         &TAB_STATES,
-        Layout::Vertical,
+        d,
     )
     .sizing(Insets::new(3, 1, 3, 0))
-    .content(TAB_CONTENT)
-    .at_scale(d);
-    let pane = PartImage::new(page(d), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(1, 1, 3, 2))
-        .at_scale(d);
+    .content(TAB_CONTENT);
+    let pane = PartImage::new(page(d), &[State::Normal], d).sizing(Insets::new(1, 1, 3, 2));
     [
         (Part::PushButton, button),
         (Part::GroupBox, group),
