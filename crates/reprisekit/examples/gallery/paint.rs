@@ -137,7 +137,7 @@ pub fn render(scale: i32) -> Canvas {
         current: 1,
         hot: Some(3),
         pressed: None,
-        focus: Some(4),
+        focus: Some(toolbox::Hit::Tool(4)),
         options: sizes(scale),
         option_cols: 1,
         option: Some(1),

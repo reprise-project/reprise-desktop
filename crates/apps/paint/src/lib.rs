@@ -108,6 +108,8 @@ enum Then {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeysIn {
     Tools,
+    /// The current tool's, below the tools.
+    Options,
     Colors,
 }
 

@@ -41,7 +41,8 @@ pub struct ToolBox {
     pub current: usize,
     pub hot: Option<usize>,
     pub pressed: Option<usize>,
-    pub focus: Option<usize>,
+    /// An option takes it only while picked.
+    pub focus: Option<Hit>,
     pub options: Vec<Choice>,
     pub option_cols: usize,
     pub option: Option<usize>,
@@ -131,7 +132,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, tb: &ToolBox, lay: &Layout) {
         look::draw_button(c, p, sr, None, state);
         let off = look::content_shift(p, state);
         draw_glyph(c, sr, tool.glyph.as_ref(), cs.button_text, off);
-        if tb.focus == Some(i) {
+        if tb.focus == Some(Hit::Tool(i)) {
             draw_focus_ring(c, p, sr.inset(FOCUS_INSET * s), cs.button_text);
         }
     }
@@ -147,10 +148,13 @@ pub fn draw(c: &mut Canvas, p: &Paint, tb: &ToolBox, lay: &Layout) {
             cs.button_text
         };
         draw_glyph(c, sr, choice.glyph.as_ref(), ink, 0);
+        if tb.focus == Some(Hit::Option(i)) {
+            draw_focus_ring(c, p, sr, ink);
+        }
     }
 }
 
-/// Returns the node the keyboard is on: the focused tool's, else the toolbar's.
+/// Returns the node the keyboard is on: the focused tool's or option's, else the toolbar's.
 pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let bar = tree.push(
         parent,
@@ -161,7 +165,7 @@ pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> No
     for (i, (tool, &r)) in tb.tools.iter().zip(&lay.tools).enumerate() {
         let n = access::toggle(Role::Button, r, &tool.name, Toggled::from(tb.current == i), true);
         let id = tree.push(bar, ("tool", i), n);
-        if tb.focus == Some(i) {
+        if tb.focus == Some(Hit::Tool(i)) {
             focus = id;
         }
     }
@@ -174,7 +178,10 @@ pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> No
             Toggled::from(tb.option == Some(i)),
             true,
         );
-        tree.push(group, ("option", i), n);
+        let id = tree.push(group, ("option", i), n);
+        if tb.focus == Some(Hit::Option(i)) {
+            focus = id;
+        }
     }
     focus
 }
@@ -269,8 +276,9 @@ mod tests {
                         ToolBox { current: 5, options: vec![], option: None, ..rest.clone() },
                     ),
                     ("unit 2", sample_at(s, 2)),
-                    ("focus", ToolBox { focus: Some(3), ..rest.clone() }),
-                    ("current focus", ToolBox { focus: Some(0), ..rest.clone() }),
+                    ("focus", ToolBox { focus: Some(Hit::Tool(3)), ..rest.clone() }),
+                    ("current focus", ToolBox { focus: Some(Hit::Tool(0)), ..rest.clone() }),
+                    ("option focus", ToolBox { focus: Some(Hit::Option(1)), ..rest.clone() }),
                 ];
                 for (state, tb) in states {
                     got.push((format!("{name} @{s} {state}"), fnv(&drawn(&theme, &tb).0)));
@@ -298,7 +306,8 @@ mod tests {
                 let rest = sample(s);
                 let (plain, lay) = drawn(&theme, &rest);
                 for i in [0, 3] {
-                    let (c, _) = drawn(&theme, &ToolBox { focus: Some(i), ..rest.clone() });
+                    let focus = Some(Hit::Tool(i));
+                    let (c, _) = drawn(&theme, &ToolBox { focus, ..rest.clone() });
                     for (k, r) in lay.tools.iter().enumerate() {
                         let r = r.scaled(s);
                         let same = cell(&c, r) == cell(&plain, r);
@@ -459,8 +468,12 @@ mod tests {
     }
 
     #[test]
-    fn access_returns_the_focused_tool_else_the_toolbar() {
-        for (focus, want) in [(None, None), (Some(4), Some("Tool 4"))] {
+    fn access_returns_the_focused_tool_or_option_else_the_toolbar() {
+        for (focus, want) in [
+            (None, None),
+            (Some(Hit::Tool(4)), Some("Tool 4")),
+            (Some(Hit::Option(1)), Some("Size 1")),
+        ] {
             let tb = ToolBox { focus, ..sample(1) };
             let lay = layout(&tb, Rect::new(0, 0, width(1), height(&tb)));
             let mut tree = Tree::new(access::node(Role::Window, lay.bounds));

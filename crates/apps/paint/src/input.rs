@@ -160,7 +160,7 @@ impl Paint {
         if boxed {
             return Reply::none();
         }
-        if !ribbon && let Some(r) = self.box_key(&k) {
+        if !ribbon && let Some(r) = self.box_key(&k, ctx) {
             return r;
         }
         match k.sym {
@@ -180,19 +180,19 @@ impl Paint {
         }
     }
 
-    /// Tab moves between the tool box and the colour box. Space or Enter picks the tool or the
-    /// primary colour, Shift+Space or Ctrl+Enter the secondary. Enter on the current tool, or in
-    /// the colour box while a polygon or curve waits for points, is left to finish the shape.
-    fn box_key(&mut self, k: &KeyInput) -> Option<Reply> {
+    /// Enter on the current tool or an option, or in the colour box while a polygon or curve waits
+    /// for points, is left to finish the shape.
+    fn box_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let m = k.mods;
         if matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) {
             if m.ctrl || m.alt {
                 return None;
             }
-            self.keys_in = match self.keys_in {
-                KeysIn::Tools => KeysIn::Colors,
-                KeysIn::Colors => KeysIn::Tools,
-            };
+            let back = m.shift || k.sym == keysym::ISO_LEFT_TAB;
+            let bare = matches!(options_of(self.tool), Options::None);
+            let order = [KeysIn::Tools, KeysIn::Options, KeysIn::Colors];
+            let stops = |at| !(bare && at == KeysIn::Options);
+            self.keys_in = form::next_focus(&order, self.keys_in, back, stops);
             return Some(Reply::redraw());
         }
         let enter = matches!(k.sym, keysym::RETURN | keysym::KP_ENTER);
@@ -201,6 +201,11 @@ impl Paint {
             (KeysIn::Tools, Some(step)) => {
                 self.tool_focus = toolbox::step(doc::TOOLS.len(), self.tool_focus, step);
             }
+            (KeysIn::Options, Some(step)) => {
+                let (choices, picked, cols) = self.choices(None, ctx);
+                self.pick_option(step.from(picked?, choices.len(), cols), ctx);
+            }
+            (KeysIn::Options, None) => return None,
             (KeysIn::Colors, Some(step)) => {
                 let n = self.wells.len();
                 self.well_focus = palette::step(n, view::PALETTE_ROWS, self.well_focus, step);
