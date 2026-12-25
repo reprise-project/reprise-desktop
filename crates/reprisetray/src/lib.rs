@@ -355,11 +355,18 @@ impl TrayHandle {
         self.balloon(summary, body, Balloon { tag, art: Some(art), ..Balloon::default() });
     }
 
-    /// [`TrayHandle::notify_resident`] for news that cannot wait: critical, so it shows over a
-    /// full-screen window and under Do Not Disturb, and stays until closed or withdrawn.
-    pub fn notify_urgent(&self, summary: &str, body: &str, tag: u32, art: String) {
-        let (tag, art) = (Some(tag), Some(art));
-        let rest = Balloon { tag, art, resident: true, urgent: true, ..Balloon::default() };
+    /// [`TrayHandle::notify_resident`] for news that cannot wait: critical, so over a full-screen
+    /// window and under Do Not Disturb, until withdrawn. `icon` replaces [`Config::notify_icon`].
+    pub fn notify_urgent(
+        &self,
+        summary: &str,
+        body: &str,
+        tag: u32,
+        art: String,
+        icon: Option<&str>,
+    ) {
+        let (tag, art, icon) = (Some(tag), Some(art), icon.map(Into::into));
+        let rest = Balloon { tag, art, icon, resident: true, urgent: true, ..Balloon::default() };
         self.balloon(summary, body, rest);
     }
 
@@ -1143,6 +1150,7 @@ mod tests {
         assert_eq!(look(None, None), ("printer".into(), Some("printer+error".into())));
         assert_eq!(look(None, Some("printer")), ("printer".into(), Some("printer".into())));
         assert_eq!(look(Some("audio-headphones"), None), ("audio-headphones".into(), None));
+        assert_eq!(look(Some("scanner"), Some("fax")), ("scanner".into(), Some("fax".into())));
     }
 
     #[test]

@@ -548,7 +548,8 @@ impl DrivesApp {
     /// A balloon that stays up until the user or [`DrivesApp::withdraw`] takes it down.
     fn notify_urgent(&self, (summary, body): (String, String), tag: u32) {
         if let Some(t) = &self.tray {
-            t.notify_urgent(&summary, &body, tag, reprisekit::trayart::TrayArt::Eject.id());
+            let art = reprisekit::trayart::TrayArt::Eject.id();
+            t.notify_urgent(&summary, &body, tag, art, None);
         }
     }
 

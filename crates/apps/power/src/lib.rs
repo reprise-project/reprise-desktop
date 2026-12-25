@@ -263,7 +263,8 @@ impl PowerApp {
             let art = TrayArt::Power(icon_for(&self.power, &self.settings)).id();
             if n.alarm {
                 t.withdraw(tray::ALARM_BALLOON);
-                t.notify_urgent(&n.title, &n.body, tray::ALARM_BALLOON, art);
+                let icon = Some("battery-caution");
+                t.notify_urgent(&n.title, &n.body, tray::ALARM_BALLOON, art, icon);
             } else {
                 t.notify_art(&n.title, &n.body, None, art);
             }

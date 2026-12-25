@@ -110,7 +110,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         bus_name: BUS_NAME,
         id: "reprise-power",
         title: tr!("tray-title"),
-        notify_icon: "battery-caution",
+        notify_icon: "battery",
         // A second instance raises the sheet on its first tab; Activate would open the Power Meter tab instead.
         raise: Raise::MenuRow(Rows::id(&TrayMsg::OpenProperties)),
     };
