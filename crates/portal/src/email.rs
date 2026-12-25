@@ -170,31 +170,10 @@ pub(crate) fn activation_token(o: &HashMap<String, Variant<'_>>) -> Option<Strin
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Client {
-    /// `-compose` with a field list.
-    Thunderbird,
-    /// A `mailto:` URI with `attach=` paths.
-    Evolution,
-    /// Through `xdg-email`, which knows the others.
-    Other,
-}
-
-fn client_of(entry: &AppEntry) -> Client {
+fn is_thunderbird(entry: &AppEntry) -> bool {
     let (program, _) = reprisefs::apps::exec_program_and_rest(&entry.exec_line);
-    let program = Path::new(&program)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let id = entry.id.as_str().to_lowercase();
-    let named = |n: &str| program.contains(n) || id.contains(n);
-    if named("thunderbird") {
-        Client::Thunderbird
-    } else if named("evolution") {
-        Client::Evolution
-    } else {
-        Client::Other
-    }
+    let program = Path::new(&program).file_name().unwrap_or_default().to_string_lossy();
+    [&program, entry.id.as_str()].iter().any(|n| n.to_lowercase().contains("thunderbird"))
 }
 
 #[derive(Debug)]
@@ -256,14 +235,8 @@ fn compose(mail: &Mail, token: Option<&str>) -> Result<String, Failure> {
             return Ok(entry.name.clone());
         }
     }
-    let started = match start(&argv, &entry.id.app_id(), token) {
-        // Without xdg-utils the program gets the mailto: URI itself.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && argv[0] == "xdg-email" => {
-            start(&as_uri, &entry.id.app_id(), token)
-        }
-        r => r,
-    };
-    started.map_err(|error| Failure::Start { name: entry.name.clone(), error })?;
+    start(&argv, &entry.id.app_id(), token)
+        .map_err(|error| Failure::Start { name: entry.name.clone(), error })?;
     Ok(entry.name.clone())
 }
 
@@ -281,10 +254,9 @@ fn compose_argv(
     let open =
         |args| reprisefs::apps::open_args_argv(entry, terminal, args).map_err(Failure::Refused);
     let as_uri = open(vec![mailto(mail).into()])?;
-    let argv = match client_of(entry) {
-        Client::Thunderbird => open(vec!["-compose".into(), compose_fields(mail).into()])?,
-        Client::Evolution => as_uri.clone(),
-        Client::Other => xdg_email_argv(mail),
+    let argv = match is_thunderbird(entry) {
+        true => open(vec!["-compose".into(), compose_fields(mail).into()])?,
+        false => as_uri.clone(),
     };
     Ok((argv, as_uri))
 }
@@ -366,29 +338,6 @@ fn mailto(m: &Mail) -> String {
         uri.push_str(&query.join("&"));
     }
     uri
-}
-
-/// Every address goes behind `--to`, `--cc` or `--bcc`, which `xdg-email` encodes itself.
-fn xdg_email_argv(m: &Mail) -> Vec<OsString> {
-    let mut argv: Vec<OsString> = vec!["xdg-email".into(), "--utf8".into()];
-    let mut pair = |flag: &str, v: OsString| {
-        argv.push(flag.into());
-        argv.push(v);
-    };
-    for (flag, list) in [("--to", &m.to), ("--cc", &m.cc), ("--bcc", &m.bcc)] {
-        for a in list {
-            pair(flag, a.into());
-        }
-    }
-    for (flag, v) in [("--subject", &m.subject), ("--body", &m.body)] {
-        if !v.is_empty() {
-            pair(flag, v.into());
-        }
-    }
-    for p in &m.attachments {
-        pair("--attach", p.into());
-    }
-    argv
 }
 
 #[cfg(test)]
@@ -490,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn evolution_gets_a_mailto_with_attach_paths() {
+    fn any_other_program_gets_a_mailto_with_attach_paths() {
         assert_eq!(
             mailto(&report()),
             "mailto:ann%40example.org,bo%40example.org?cc=cy%40example.org&\
@@ -501,46 +450,16 @@ mod tests {
     }
 
     #[test]
-    fn xdg_email_gets_every_address_behind_a_flag() {
-        let argv = xdg_email_argv(&Mail { to: vec!["-x@y.org".into()], ..report() });
-        assert_eq!(
-            argv,
-            [
-                "xdg-email",
-                "--utf8",
-                "--to",
-                "-x@y.org",
-                "--cc",
-                "cy@example.org",
-                "--subject",
-                "Q3, \"final\"",
-                "--body",
-                "Hi,\nit's attached.",
-                "--attach",
-                "/run/user/1000/doc/3f2a/q3, final.pdf",
-            ]
-            .map(OsString::from)
-        );
-    }
-
-    #[test]
-    fn the_mail_program_is_known_by_its_program_or_entry() {
+    fn thunderbird_is_known_by_its_program_or_entry() {
         let entry = |id: &str, exec: &str| {
             let text = format!("[Desktop Entry]\nType=Application\nName=Mail\nExec={exec}\n");
             reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap()
         };
         let flatpak =
             "/usr/bin/flatpak run --command=thunderbird org.mozilla.Thunderbird @@u %u @@";
-        assert_eq!(client_of(&entry("thunderbird.desktop", "thunderbird %u")), Client::Thunderbird);
-        assert_eq!(
-            client_of(&entry("org.mozilla.Thunderbird.desktop", flatpak)),
-            Client::Thunderbird
-        );
-        assert_eq!(
-            client_of(&entry("org.gnome.Evolution.desktop", "evolution %U")),
-            Client::Evolution
-        );
-        assert_eq!(client_of(&entry("org.gnome.Geary.desktop", "geary %U")), Client::Other);
+        assert!(is_thunderbird(&entry("mail.desktop", "/opt/Thunderbird/thunderbird %u")));
+        assert!(is_thunderbird(&entry("org.mozilla.Thunderbird.desktop", flatpak)));
+        assert!(!is_thunderbird(&entry("org.gnome.Evolution.desktop", "evolution %U")));
     }
 
     #[test]
@@ -550,7 +469,7 @@ mod tests {
         let entry =
             reprisefs::apps::parse_desktop(text, &"neomutt.desktop".parse().unwrap()).unwrap();
         let (argv, as_uri) = compose_argv(&entry, &report(), "foot").unwrap();
-        assert_eq!(argv[0], "xdg-email");
+        assert_eq!(argv, as_uri);
         let uri: Vec<&str> = as_uri.iter().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(uri[..3], ["foot", "-e", "neomutt"]);
         assert!(uri[3].starts_with("mailto:"), "{uri:?}");
