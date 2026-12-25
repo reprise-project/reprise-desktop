@@ -2,6 +2,7 @@
 //! geometry, what Apply writes, and the writes on a temporary folder.
 
 use super::*;
+use crate::props_dialog::facts;
 use reprisebus::mutex::lock;
 use reprisekit::controls::filesheet::{ATTR_ONLY, ATTR_TREE, HIDDEN, NAME, attr_labels};
 
@@ -74,28 +75,23 @@ fn info(is_dir: bool) -> FileInfo {
     }
 }
 
-fn labels(rows: &[Row]) -> Vec<String> {
-    rows.iter()
-        .map(|r| match r {
-            Row::Header | Row::Count { .. } => "<header>".to_string(),
-            Row::Separator => "---".to_string(),
-            Row::Pair { label, .. } => (*label).to_string(),
-            Row::OpensWith { .. } => "Opens with:".to_string(),
-            Row::Rights(_) => "Owner:".to_string(),
-            Row::Attributes { .. } => "Attributes:".to_string(),
-        })
-        .collect()
+/// The page's captions from the top down, `---` for a separator.
+fn labels(info: &FileInfo) -> Vec<String> {
+    let (page, _) = general_page(&facts(info, true), "", None, None);
+    let caption = |it: &Item| match &it.control {
+        Control::Label { text, .. } if it.id.starts_with("l_") => Some(text.clone()),
+        _ => it.id.starts_with("sep").then(|| "---".into()),
+    };
+    page.items.iter().filter_map(caption).collect()
 }
 
 /// A file: icon and name, Type of file, Opens with, Location / Size / Size
 /// on disk, the three times, Attributes, with separators between groups.
 #[test]
 fn a_files_rows_run_from_header_to_attributes() {
-    let rows = rows(&info(false), true);
     assert_eq!(
-        labels(&rows),
+        labels(&info(false)),
         [
-            "<header>",
             "---",
             "Type of file:",
             "Opens with:",
@@ -111,27 +107,24 @@ fn a_files_rows_run_from_header_to_attributes() {
             "Attributes:",
         ]
     );
-    assert!(matches!(rows.last(), Some(Row::Attributes { subject: filesheet::Subject::File, .. })));
 }
 
 #[test]
 fn a_file_without_times_leaves_modified_and_accessed_blank() {
     let mut i = info(false);
     (i.modified, i.accessed) = (None, None);
-    let f = crate::props_dialog::facts(&i, true);
+    let f = facts(&i, true);
     assert_eq!((f.modified.as_str(), f.accessed.as_str()), ("", ""));
-    assert!(!crate::props_dialog::facts(&info(false), true).modified.is_empty());
+    assert!(!facts(&info(false), true).modified.is_empty());
 }
 
 /// A folder: no Opens with, no separator between Type and Location, Contains
 /// after the sizes, Created alone, the two attribute boxes stacked.
 #[test]
 fn a_folders_rows_drop_the_program_and_the_two_other_times() {
-    let rows = rows(&info(true), true);
     assert_eq!(
-        labels(&rows),
+        labels(&info(true)),
         [
-            "<header>",
             "---",
             "Type:",
             "Location:",
@@ -144,22 +137,14 @@ fn a_folders_rows_drop_the_program_and_the_two_other_times() {
             "Attributes:",
         ]
     );
-    assert!(matches!(
-        rows.last(),
-        Some(Row::Attributes { subject: filesheet::Subject::Folder, .. })
-    ));
-    let contains = rows.iter().find_map(|r| match r {
-        Row::Pair { label, value, .. } if *label == "Contains:" => Some(value.clone()),
-        _ => None,
-    });
-    assert_eq!(contains.as_deref(), Some("0 Files, 1 Folder"));
+    assert_eq!(facts(&info(true), true).contains.as_deref(), Some("0 Files, 1 Folder"));
 }
 
 #[test]
 fn a_folder_that_may_not_be_opened_has_no_size_and_says_access_is_denied() {
     let mut i = info(true);
     i.add_totals(reprisefs::props::FolderTotals { denied: true, ..Default::default() });
-    let f = crate::props_dialog::facts(&i, true);
+    let f = facts(&i, true);
     assert_eq!((f.size.as_str(), f.on_disk.as_str()), ("Not known", "Not known"));
     assert_eq!(f.contains.as_deref(), Some("Access is denied"));
 }
@@ -167,17 +152,8 @@ fn a_folder_that_may_not_be_opened_has_no_size_and_says_access_is_denied() {
 /// Size on disk is the blocks the file takes, formatted like Size: a 4,096 byte file reads "4.00 KB (4,096 bytes)".
 #[test]
 fn size_on_disk_reads_like_size() {
-    let rows = rows(&info(false), true);
-    let disk = rows.iter().find_map(|r| match r {
-        Row::Pair { label, value, .. } if *label == "Size on disk:" => Some(value.clone()),
-        _ => None,
-    });
-    assert_eq!(disk.as_deref(), Some("4.00 KB (4,096 bytes)"));
-    let size = rows.iter().find_map(|r| match r {
-        Row::Pair { label, value, .. } if *label == "Size:" => Some(value.clone()),
-        _ => None,
-    });
-    assert_eq!(size.as_deref(), Some("140 bytes"));
+    let f = facts(&info(false), true);
+    assert_eq!((f.size.as_str(), f.on_disk.as_str()), ("140 bytes", "4.00 KB (4,096 bytes)"));
 }
 
 #[test]
@@ -185,15 +161,9 @@ fn a_folder_counted_part_way_reads_at_least() {
     let mut f = info(true);
     f.contains = Some((49_999, 1));
     f.partial = true;
-    let rows = rows(&f, true);
-    let value = |want: &str| {
-        rows.iter().find_map(|r| match r {
-            Row::Pair { label, value, .. } if *label == want => Some(value.clone()),
-            _ => None,
-        })
-    };
-    assert_eq!(value("Contains:").as_deref(), Some("At least 49,999 Files, 1 Folder"));
-    assert_eq!(value("Size:").as_deref(), Some("At least 140 bytes"));
+    let f = facts(&f, true);
+    assert_eq!(f.contains.as_deref(), Some("At least 49,999 Files, 1 Folder"));
+    assert_eq!(f.size, "At least 140 bytes");
 }
 
 /// A file system with no birth time drops the Created row rather than showing the modification time twice.
@@ -201,13 +171,12 @@ fn a_folder_counted_part_way_reads_at_least() {
 fn no_birth_time_drops_the_created_row() {
     let mut f = info(false);
     f.created = None;
-    assert!(!labels(&rows(&f, true)).contains(&"Created:".to_string()));
+    assert!(!labels(&f).contains(&"Created:".to_string()));
 }
 
 fn props(info: FileInfo) -> Props {
-    let rows = rows(&info, true);
     let name = info.name.clone();
-    let (page, height) = general_page(&rows, &name, None, None);
+    let (page, height) = general_page(&facts(&info, true), &name, None, None);
     let sheet = PropSheet::new(&["General"], vec![page], (SHEET_W, height));
     Props {
         caption: name.clone(),

@@ -446,8 +446,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             fixed: Default::default(),
             rights: None,
         };
-        let (page, height) =
-            filesheet::general_page(&filesheet::rows(&facts), "readme.txt", None, None);
+        let (page, height) = filesheet::general_page(&facts, "readme.txt", None, None);
         let general = PropSheet::new(&["General"], vec![page], (filesheet::SHEET_W, height));
         c.blit_canvas(10, 4120, &property_sheet(theme, text, &general));
 

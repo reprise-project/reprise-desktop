@@ -7,7 +7,7 @@ use crate::dialogs::{Dialog, SheetId};
 use crate::props_dialog::{
     ADVANCED, AttrConfirm, BIN_SHEET_H, CHANGE, ICON_PX, PROPS, Props, READ_ONLY, RESTORE, SHEET_W,
     attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page,
-    rights_facts, rows, set_facts,
+    rights_facts, set_facts,
 };
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
@@ -624,7 +624,6 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Props {
         let info = glanced.info.clone();
-        let rows = rows(&info, reprisefs::locale::is_12h());
         let u = ctx.forms().text;
         let icon = props_icon(&glanced.icon, u.icon(ICON_PX), waits, ctx);
         let mut icon = match info.is_shortcut {
@@ -639,7 +638,8 @@ impl Explorer {
             .and_then(|n| waits.first(&mut ctx.icons, &[n], app_px));
         // The Hidden box stands for the leading dot, so the field leaves it out.
         let shown = filesheet::shown_name(&info.file_name(), &info.hidden_ext, info.hidden);
-        let (page, height) = general_page(&rows, &shown, icon.clone(), app);
+        let facts = crate::props_dialog::facts(&info, reprisefs::locale::is_12h());
+        let (page, height) = general_page(&facts, &shown, icon.clone(), app);
         let over = crate::props_dialog::over(&info);
         let mut sheet =
             self.tabbed_sheet(page, height, over, waits, ctx, |tab| match (tab, &info.launcher) {
@@ -765,7 +765,7 @@ impl Explorer {
         let info = items.first()?.clone();
         let icon = Some(filesheet::set_picture(ctx.icons.scale()));
         let facts = set_facts(&set);
-        let (page, height) = general_page(&filesheet::set_rows(&facts), "", icon, None);
+        let (page, height) = filesheet::set_page(&facts, icon);
         let over = filesheet::Over::Set {
             document: set.has_document,
             shortcut: set.has_shortcut,

@@ -1,5 +1,6 @@
 //! The Advanced Attributes and Confirm Attribute Changes boxes.
 
+use super::general::moved;
 use super::{ICON_PX, Subject, button, check, shared_state};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
 use crate::controls::form::{CHECK, Control, Form, Item, RADIO_ROW};
@@ -21,11 +22,7 @@ pub fn robots_states(read: Option<[Option<bool>; 2]>) -> Option<[CheckState; 2]>
 }
 
 pub fn robots_moves(opened: [CheckState; 2], chosen: [CheckState; 2]) -> [Option<bool>; 2] {
-    [0, 1].map(|k| match chosen[k] {
-        CheckState::Mixed => None,
-        now if now == opened[k] => None,
-        now => Some(now.is_on()),
-    })
+    [0, 1].map(|k| moved(chosen[k], opened[k]))
 }
 
 pub fn advanced_size(subject: Subject) -> (i32, i32) {
