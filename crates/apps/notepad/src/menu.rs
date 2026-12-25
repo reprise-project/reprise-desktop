@@ -236,10 +236,9 @@ impl Notepad {
 
     pub(crate) fn sync_toggles(&mut self) {
         self.metrics.wrap = self.settings.word_wrap;
-        self.status_bar = self.settings.status_bar;
         let rows = [
             (title::FORMAT, row::WORD_WRAP, self.metrics.wrap),
-            (title::VIEW, row::STATUS_BAR, self.status_bar),
+            (title::VIEW, row::STATUS_BAR, self.settings.status_bar),
         ];
         for (t, r, on) in rows {
             self.bar.menus[t][r].set_checked(on);

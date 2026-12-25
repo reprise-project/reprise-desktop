@@ -104,7 +104,7 @@ impl Notepad {
 
     /// The edit gives up its height for the bars.
     pub(crate) fn edit_height(&self, h: i32, menu_h: i32, bar_h: i32) -> i32 {
-        let bar = if self.status_bar { bar_h } else { 0 };
+        let bar = if self.settings.status_bar { bar_h } else { 0 };
         h - menu_h - bar
     }
 
@@ -208,7 +208,7 @@ impl Notepad {
     /// The scrollbars' corner while it holds the window's size grip: no status bar holds one
     /// and the window is not maximized.
     pub(crate) fn corner_grip(&self, el: &multiedit::Layout, ctx: &Ctx) -> Option<Rect> {
-        el.corner().filter(|_| !ctx.maximized && !self.status_bar)
+        el.corner().filter(|_| !ctx.maximized && !self.settings.status_bar)
     }
 
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
@@ -292,7 +292,7 @@ impl Notepad {
     }
 
     pub(crate) fn status(&self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {
-        if !self.status_bar {
+        if !self.settings.status_bar {
             return None;
         }
         let panel =

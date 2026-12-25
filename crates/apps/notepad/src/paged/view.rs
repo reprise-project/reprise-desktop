@@ -187,8 +187,8 @@ impl Notepad {
 
     fn walk_doing(&self, counted: bool) -> String {
         match counted {
-            true => tr!("paged-reading", name = self.paged_name()),
-            false => tr!("paged-counting", name = self.paged_name()),
+            true => tr!("paged-reading", name = self.doc_name()),
+            false => tr!("paged-counting", name = self.doc_name()),
         }
     }
 
@@ -234,16 +234,9 @@ impl Notepad {
         }
     }
 
-    fn paged_name(&self) -> String {
-        (self.path.as_deref())
-            .and_then(Path::file_name)
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr!("untitled"))
-    }
-
     fn paged_failed(&mut self, e: &io::Error) {
         log::warn!("read a page: {e}");
-        let text = tr!("paged-read-failed", name = self.paged_name(), error = e.to_string());
+        let text = tr!("paged-read-failed", name = self.doc_name(), error = e.to_string());
         self.fail(&text);
     }
 
@@ -256,7 +249,7 @@ impl Notepad {
             Change::Grown => "grown",
             Change::Other => "other",
         };
-        let text = tr!("paged-changed", name = self.paged_name(), how = how);
+        let text = tr!("paged-changed", name = self.doc_name(), how = how);
         self.fail(&text);
     }
 
@@ -271,7 +264,7 @@ impl Notepad {
             self.edit.select(s, e);
             return Some(true);
         }
-        let doing = tr!("paged-searching", name = self.paged_name(), query = query);
+        let doing = tr!("paged-searching", name = self.doc_name(), query = query);
         let task = Task::Find { query: query.to_string(), opts: opts.clone(), shown };
         self.walk(task, Then::Find(query.to_string(), opts.clone()), doing);
         Some(false)
@@ -322,8 +315,7 @@ impl Notepad {
     /// when `path` is that very file.
     pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
         self.paged.as_ref()?;
-        let doing =
-            tr!("paged-copying", name = self.paged_name(), path = path.display().to_string());
+        let doing = tr!("paged-copying", name = self.doc_name(), path = path.display().to_string());
         self.walk(Task::Copy(path.clone()), Then::Copy(path), doing);
         Some(Reply::redraw_all())
     }
@@ -360,7 +352,7 @@ impl Notepad {
                 log::warn!("reopen {}: {e}", path.display());
                 let text = tr!(
                     "paged-follow-failed",
-                    name = self.paged_name(),
+                    name = self.doc_name(),
                     path = path.display().to_string(),
                     error = e.to_string()
                 );
@@ -419,7 +411,7 @@ impl Notepad {
     }
 
     pub(crate) fn walk_woke_at(&mut self, now: Instant) -> bool {
-        let name = self.paged_name();
+        let name = self.doc_name();
         let Some(w) = self.walking.as_mut() else {
             return false;
         };
@@ -515,7 +507,7 @@ impl Notepad {
                 let text = match e.kind() {
                     io::ErrorKind::UnexpectedEof => tr!(
                         "paged-copy-shrank",
-                        name = self.paged_name(),
+                        name = self.doc_name(),
                         path = path.display().to_string()
                     ),
                     _ => tr!("save-failed", path = path.display().to_string()),

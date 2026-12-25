@@ -106,9 +106,9 @@ fn the_bar_reads_the_caret_as_line_and_column() {
 #[test]
 fn showing_the_bar_shortens_the_edit() {
     let mut np = Notepad::new(None);
-    assert!(!np.status_bar, "starts with the bar hidden");
+    assert!(!np.settings.status_bar, "starts with the bar hidden");
     let tall = np.edit_height(400, menubar::BAR_H, 23);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     let short = np.edit_height(400, menubar::BAR_H, 23);
     assert_eq!(tall - short, 23);
 }
@@ -143,7 +143,7 @@ fn a_shorter_text_area_keeps_the_caret_row_in_view() {
     let mut np = at_the_end(&mut ctx);
     np.event(MAIN, key_with(0x76, false, true, Some("v")), &mut ctx);
     np.event(MAIN, key_with(0x73, false, false, Some("s")), &mut ctx);
-    assert!(np.status_bar, "View > Status Bar shows the bar");
+    assert!(np.settings.status_bar);
     assert!(caret_row_shown(&np, &ctx), "after the status bar shows");
 
     let mut np = at_the_end(&mut ctx);
@@ -421,7 +421,7 @@ fn a_wider_text_area_shows_the_start_of_lines_that_now_fit() {
 fn the_status_bars_grip_resizes_the_window() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     let (w, h) = ctx.size;
     let press = |x, y| PointerInput::Press {
         x,
@@ -940,7 +940,7 @@ fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     let r = f.items[cancel].rect;
     let (x, y) = (r.x + 5, r.y + 5);
     let mut step = |p| {
-        let reply = np.find_event(Event::Pointer(p), &mut ctx);
+        let reply = np.finder_event(FIND, Event::Pointer(p), &mut ctx);
         assert!(reply.redraw);
         let f = np.finder_form(FIND).expect("Find stays open");
         f.lit(cancel, Light::Body)
@@ -1178,7 +1178,7 @@ fn replace_once_ignores_case_when_match_case_is_off() {
 fn replace_all_rewrites_the_document() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("a a\na");
-    let n = np.replace_every("a", "bb", &multiedit::FindOpts { match_case: true, down: true });
+    let n = np.edit.replace_all("a", "bb", &multiedit::FindOpts { match_case: true, down: true });
     assert_eq!(n, 3);
     assert_eq!(np.edit.text(), "bb bb\nbb");
     assert!(np.asks.is_empty());
@@ -1265,7 +1265,7 @@ fn the_bars_and_the_file_dialog_grow_with_the_text_size() {
     ctx.text_size = 200;
     ctx.theme = Theme::default().with_text_size(200);
     np.follow(&ctx);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     let r = np.edit_rect(&ctx);
     assert_eq!((r.y, r.bottom()), (40, 328 - 44));
     let (bar, sr) = np.status(&ctx).expect("the status bar is on");
@@ -1572,7 +1572,7 @@ fn sample_dlg(title: &str, accept_label: &str, mode: DlgMode) -> FileDlg {
 fn a_large_caret_position_shows_whole_and_every_field_fits_at_100_percent() {
     use reprisekit::interface::Interface;
     let mut np = Notepad::new(None);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     let mut ctx = test_ctx();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         ctx.theme = reprisekit::interfaces::theme_for(look);
@@ -1596,7 +1596,7 @@ fn the_status_bar_shows_the_files_line_ends_and_encoding() {
         let path = tmp.path().join(name);
         std::fs::write(&path, bytes).expect("write");
         let mut np = Notepad::new(Some(path));
-        np.status_bar = true;
+        np.settings.status_bar = true;
         let (bar, _) = np.status(&test_ctx()).expect("the status bar");
         let texts: Vec<String> = bar.panels.iter().map(|p| p.text.clone()).collect();
         (texts[2].clone(), texts[3].clone(), texts[4].clone())
@@ -2668,7 +2668,7 @@ fn the_query_field_keeps_its_caret_between_keystrokes() {
         let out = np.finder_form_mut(FIND).expect("find is open").key(insert(ch));
         np.finder_outcome(out, &ctx);
     }
-    assert_eq!(Notepad::field(np.finder_form(FIND).unwrap(), finddlg::QUERY), "helo");
+    assert_eq!(np.finder_form(FIND).unwrap().edit_text(finddlg::QUERY), "helo");
 
     let out = np.finder_form_mut(FIND).unwrap().key(left);
     np.finder_outcome(out, &ctx);
@@ -2676,7 +2676,7 @@ fn the_query_field_keeps_its_caret_between_keystrokes() {
     let out = np.finder_form_mut(FIND).unwrap().key(insert('l'));
     np.finder_outcome(out, &ctx);
     assert_eq!(
-        Notepad::field(np.finder_form(FIND).unwrap(), finddlg::QUERY),
+        np.finder_form(FIND).unwrap().edit_text(finddlg::QUERY),
         "hello",
         "the \"l\" lands where the caret sits"
     );
@@ -2698,7 +2698,7 @@ fn ctrl_plus_minus_and_zero_zoom_the_text_and_the_status_bar_shows_it() {
     np.event(MAIN, ctrl(keysym::KP_ADD), &mut ctx);
     assert_eq!(np.zoom, 120);
     assert_eq!(np.metrics.font_px, (EDIT_PX * 120 + 50) / 100);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     let (bar, _) = np.status(&ctx).expect("the status bar");
     assert_eq!(bar.panels.last().map(|p| p.text.as_str()), Some("120%"));
     np.event(MAIN, ctrl(u32::from(b'-')), &mut ctx);
@@ -2802,7 +2802,7 @@ fn word_wrap_starts_on_and_it_and_the_status_bar_are_kept_for_the_next_start() {
     written(&np);
     let mut next = Notepad::new(None);
     next.take_settings(settings::load(&path));
-    assert!(!wraps(&next) && next.status_bar);
+    assert!(!wraps(&next) && next.settings.status_bar);
 }
 
 #[test]
@@ -2853,14 +2853,14 @@ fn ctrl_f_and_ctrl_h_bring_their_open_window_forward_with_its_text() {
     np.event(FIND, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x66), &mut ctx);
     assert_eq!(r.raise, Some(FIND), "Ctrl+F raises the open Find");
-    assert_eq!(Notepad::field(np.finder_form(FIND).unwrap(), finddlg::QUERY), "typed");
+    assert_eq!(np.finder_form(FIND).unwrap().edit_text(finddlg::QUERY), "typed");
 
     assert_eq!(np.event(MAIN, ctrl(0x68), &mut ctx).raise, None);
     assert!(np.finder_form(FIND).is_none(), "Replace opens in Find's place");
     np.event(REPLACE_WIN, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x68), &mut ctx);
     assert_eq!(r.raise, Some(REPLACE_WIN), "Ctrl+H raises the open Replace");
-    assert_eq!(Notepad::field(np.finder_form(REPLACE_WIN).unwrap(), finddlg::QUERY), "typed");
+    assert_eq!(np.finder_form(REPLACE_WIN).unwrap().edit_text(finddlg::QUERY), "typed");
 }
 
 #[test]
@@ -2881,7 +2881,7 @@ fn find_and_replace_reopen_with_the_last_query_selected_so_typing_replaces_it() 
     let typing = |s: &str| key(0, false, Some(EditKey::Insert(s.into())));
     let query = |np: &Notepad, win: WinId| {
         let open = np.finder_form(win);
-        Notepad::field(open.expect("the dialog is open"), finddlg::QUERY)
+        open.expect("the dialog is open").edit_text(finddlg::QUERY).to_owned()
     };
 
     for (ctrl_sym, win) in [(0x66, FIND), (0x68, REPLACE_WIN)] {
@@ -2930,8 +2930,8 @@ fn replace_reopens_with_the_last_replace_with() {
 
     np.event(MAIN, key_with(0x68, true, false, None), &mut ctx);
     let f = np.finder_form(REPLACE_WIN).expect("Ctrl+H opens Replace");
-    assert_eq!(Notepad::field(f, finddlg::QUERY), "omega");
-    assert_eq!(Notepad::field(f, finddlg::WITH), "W");
+    assert_eq!(f.edit_text(finddlg::QUERY), "omega");
+    assert_eq!(f.edit_text(finddlg::WITH), "W");
 }
 
 #[test]
@@ -5008,7 +5008,7 @@ fn find_next_from_the_find_window_scrolls_the_match_to_the_main_windows_bottom_r
 fn misread(path: &Path) -> Notepad {
     std::fs::write(path, b"\xb3").expect("write");
     let mut np = Notepad::new(None);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     np.open_file(path.into(), Some(Encoding::Cp1252), opening::Missing::New);
     assert_eq!(np.edit.text(), "\u{b3}");
     np
@@ -5133,7 +5133,7 @@ fn the_encoding_opens_nothing_without_a_file_and_is_a_button_with_one() {
     let np = misread(&tmp.path().join("a.txt"));
     assert!(button(&np, &ctx));
     let mut np = Notepad::new(None);
-    np.status_bar = true;
+    np.settings.status_bar = true;
     press_encoding(&mut np, &mut ctx);
     assert!(np.context.is_none());
     assert!(!button(&np, &ctx));

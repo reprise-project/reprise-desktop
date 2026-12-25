@@ -679,14 +679,13 @@ impl Notepad {
     /// Save changes; for a copy out of a zip it names, its Yes also updates the zip, so the save
     /// asks nothing more. A zip read only after the box went up gets its own question.
     fn savechanges_box(&self) -> MsgBox {
-        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let doc = (self.path.as_deref()).and_then(name).unwrap_or_else(|| tr!("untitled"));
-        let text = match self.zip_entry.as_ref().and_then(|(zip, _, _)| name(zip)) {
+        let doc = self.doc_name();
+        let text = match self.zip_entry.as_ref().and_then(|(zip, _, _)| zip.file_name()) {
             Some(zip) => reprisekit::kit_tr!(
                 "save-changes-archive",
                 kind = "text",
                 name = doc,
-                archive = zip
+                archive = zip.to_string_lossy().into_owned()
             ),
             None => reprisekit::kit_tr!("save-changes", kind = "text", name = doc),
         };
