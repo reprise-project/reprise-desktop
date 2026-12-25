@@ -162,6 +162,7 @@ fn turn(
     let undo = Undoable::Turned {
         path: path.to_path_buf(),
         cw,
+        dev: replaced.left.id.file.0,
         left: fingerprint(&turned),
         dates: Dates { was: replaced.read.mtime, left: replaced.left.mtime },
     };
