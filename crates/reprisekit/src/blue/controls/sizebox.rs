@@ -15,9 +15,8 @@ const DOT: f64 = 2.0;
 const LIFT: f64 = 1.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
-    let mut img =
-        PartImage::new(grip(&v.scheme().size_box.normal, d), &[State::Normal], Layout::Vertical)
-            .at_scale(d);
+    let mut img = PartImage::new(grip(&v.scheme().size_box, d), &[State::Normal], Layout::Vertical)
+        .at_scale(d);
     img.true_size = true;
     vec![(Part::SizeBox, img)]
 }
@@ -86,7 +85,7 @@ mod tests {
     #[test]
     fn the_grip_is_a_staircase_of_raised_dots() {
         for v in Tone::ALL {
-            let f = &v.scheme().size_box.normal;
+            let f = &v.scheme().size_box;
             let (grey, white) = (f.inner.argb(), light(f).argb());
             for d in [1, 2] {
                 let c = atlas(v, d).atlas;

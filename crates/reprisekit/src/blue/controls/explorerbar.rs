@@ -20,11 +20,10 @@ const X_ACROSS: f64 = 2.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let head =
-        PartImage::new(strip(&s.explorer_bar_header.normal, d), &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(0, 0, 1, 1))
-            .outset(Insets::new(0, 0, 0, 1))
-            .at_scale(d);
+    let head = PartImage::new(strip(&s.explorer_bar_header, d), &[State::Normal], Layout::Vertical)
+        .sizing(Insets::new(0, 0, 1, 1))
+        .outset(Insets::new(0, 0, 0, 1))
+        .at_scale(d);
     vec![
         (Part::ExplorerBarHeader, head),
         (Part::ExplorerBarClose, close_sized(v, d, CLOSE_W, CLOSE_H)),
@@ -208,7 +207,7 @@ mod tests {
     #[test]
     fn the_strip_shades_across_over_its_line() {
         for v in Tone::ALL {
-            let face = &v.scheme().explorer_bar_header.normal;
+            let face = &v.scheme().explorer_bar_header;
             for d in [1, 2] {
                 let a = part(v, d, Part::ExplorerBarHeader).atlas;
                 for x in 0..200 * d {

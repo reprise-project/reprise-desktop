@@ -557,7 +557,6 @@ macro_rules! darken {
 
 darken! {
     LitFaces { normal, hot, pressed }
-    RestFaces { normal }
     PushButtonFaces { normal, hot, pressed, default; greyed disabled }
     CheckBoxFaces {
         normal, hot, pressed, normal_checked, hot_checked, pressed_checked, normal_mixed,
@@ -588,8 +587,8 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
     let p = |r| Part(t, r);
     let ink = |c| ink(c, t);
     let n = |c| d.color(c, false);
-    let [_, a, b] = lab_of(s.task_pane.normal.inner);
-    let h = if a.hypot(b) < HUE_FULL { t.0 } else { hue(s.task_pane.normal.inner) };
+    let [_, a, b] = lab_of(s.task_pane.inner);
+    let h = if a.hypot(b) < HUE_FULL { t.0 } else { hue(s.task_pane.inner) };
     let title = Dusk {
         chrome: match k.chrome {
             Chrome::Kept => Chrome::Night(1.0),
@@ -663,10 +662,10 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         min_button: s.min_button.night(d),
         close_button: s.close_button.night(d),
         help_button: s.help_button.night(d),
-        taskbar: RestFaces { normal: d.face(&s.taskbar.normal, false) },
+        taskbar: d.face(&s.taskbar, false),
         start_button: d.lit(&s.start_button),
         task_button: s.task_button.night(d),
-        tray_area: RestFaces { normal: d.face(&s.tray_area.normal, false) },
+        tray_area: d.face(&s.tray_area, false),
         tray_arrow: d.arrow(&s.tray_arrow),
         push_button: s.push_button.darken(p(RAISED)),
         check_box: s.check_box.darken(p(WELL)),
@@ -687,7 +686,7 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
             hot: tab(&s.tab_item.hot, p(PANE)),
             checked: tab(&s.tab_item.checked, p(PANE)),
         },
-        tab_pane: s.tab_pane.darken(p(PANE)),
+        tab_pane: face(&s.tab_pane, p(PANE)),
         progress_bar: face(&s.progress_bar, p(WELL)),
         progress_chunk: face(&s.progress_chunk, p(RAISED)),
         trackbar_track: face(&s.trackbar_track, p(TRACK)),
@@ -696,24 +695,24 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         trackbar_thumb_v: s.trackbar_thumb_v.darken(p(RAISED)),
         spin_up: arrow(&s.spin_up, t),
         spin_down: arrow(&s.spin_down, t),
-        size_box: s.size_box.darken(p(PANE)),
+        size_box: face(&s.size_box, p(PANE)),
         toolbar_button: s.toolbar_button.darken(p(RAISED)),
-        toolbar_separator: s.toolbar_separator.darken(p(PANE)),
-        rebar: s.rebar.darken(p(PANE)),
-        rebar_band: s.rebar_band.darken(p(PANE)),
+        toolbar_separator: face(&s.toolbar_separator, p(PANE)),
+        rebar: face(&s.rebar, p(PANE)),
+        rebar_band: face(&s.rebar_band, p(PANE)),
         header_item: s.header_item.darken(p(RAISED)),
-        header_filler: s.header_filler.darken(p(PANE)),
-        status_bar: s.status_bar.darken(p(PANE)),
-        status_pane: s.status_pane.darken(p(PANE)),
-        explorer_bar_header: s.explorer_bar_header.darken(p(PANE)),
+        header_filler: face(&s.header_filler, p(PANE)),
+        status_bar: face(&s.status_bar, p(PANE)),
+        status_pane: face(&s.status_pane, p(PANE)),
+        explorer_bar_header: face(&s.explorer_bar_header, p(PANE)),
         explorer_bar_close_hot: face(&s.explorer_bar_close_hot, p(RAISED)),
         explorer_bar_close_pressed: face(&s.explorer_bar_close_pressed, p(RAISED)),
-        task_pane: RestFaces { normal: deep_face(&s.task_pane.normal, h) },
-        task_group_header: RestFaces { normal: deep_face(&s.task_group_header.normal, h) },
-        task_group_body: RestFaces { normal: deep_face(&s.task_group_body.normal, h) },
+        task_pane: deep_face(&s.task_pane, h),
+        task_group_header: deep_face(&s.task_group_header, h),
+        task_group_body: deep_face(&s.task_group_body, h),
         task_collapse: disc(&s.task_collapse, h, TASK_INK),
         task_collapse_hot: disc(&s.task_collapse_hot, h, TASK_INK_HOT),
-        places_bar: s.places_bar.darken(p(SUNK)),
+        places_bar: face(&s.places_bar, p(SUNK)),
         start_menu: StartMenu {
             band: d.grad(m.band, false),
             edge: n(m.edge),
@@ -819,7 +818,7 @@ mod tests {
                 Chrome::Night(_) => {
                     for (what, a, b) in [
                         ("caption", &light.caption.normal, &dark.caption.normal),
-                        ("taskbar", &light.taskbar.normal, &dark.taskbar.normal),
+                        ("taskbar", &light.taskbar, &dark.taskbar),
                         ("task button", &light.task_button.normal, &dark.task_button.normal),
                     ] {
                         for (x, y) in pairs(a, b) {
@@ -831,8 +830,7 @@ mod tests {
                     }
                 }
             }
-            for (what, f) in [("caption", &dark.caption.normal), ("taskbar", &dark.taskbar.normal)]
-            {
+            for (what, f) in [("caption", &dark.caption.normal), ("taskbar", &dark.taskbar)] {
                 assert!(mid(f) < 0.47, "{v:?}: the {what} is a night chrome, got {}", mid(f));
             }
             let i = &dark.inks;
@@ -855,9 +853,9 @@ mod tests {
         for (what, a, b) in [
             ("caption", &light.caption.normal, &dark.caption.normal),
             ("frame", &light.frame_left.normal, &dark.frame_left.normal),
-            ("taskbar", &light.taskbar.normal, &dark.taskbar.normal),
+            ("taskbar", &light.taskbar, &dark.taskbar),
             ("task button", &light.task_button.normal, &dark.task_button.normal),
-            ("tray", &light.tray_area.normal, &dark.tray_area.normal),
+            ("tray", &light.tray_area, &dark.tray_area),
             ("Start", &light.start_button.normal, &dark.start_button.normal),
             ("close", &light.close_button.normal, &dark.close_button.normal),
         ] {
@@ -990,7 +988,7 @@ mod tests {
                 ("radio", d.radio.normal.rim),
                 ("edit", d.edit_border.normal.rim),
                 ("group box", d.group_box.rim),
-                ("tab page", d.tab_pane.normal.rim),
+                ("tab page", d.tab_pane.rim),
             ] {
                 assert!(
                     l(rim) > face + 0.12,
@@ -1033,10 +1031,10 @@ mod tests {
     #[test]
     fn task_panes_go_deep_in_the_panes_hue_under_light_titles_and_links() {
         let (light, d) = (&NAVY, navy());
-        let pane = d.task_pane.normal.down;
-        let header = &d.task_group_header.normal;
-        let body = &d.task_group_body.normal;
-        let hue = angle(light.task_pane.normal.inner);
+        let pane = d.task_pane.down;
+        let header = &d.task_group_header;
+        let body = &d.task_group_body;
+        let hue = angle(light.task_pane.inner);
         let (top, bottom) = (pane[0].1, pane[pane.len() - 1].1);
         assert!(l(top) > l(bottom), "the pane shades down");
         for c in [top, bottom, header.across[0].1, body.across[0].1] {
@@ -1079,7 +1077,7 @@ mod tests {
     fn the_places_bar_sinks_like_a_list_and_the_start_menu_goes_night() {
         let (light, d) = (&NAVY, navy());
         let face = l(d.system.button_face);
-        let p = &d.places_bar.normal;
+        let p = &d.places_bar;
         for c in [p.rim, p.inner, p.down[2].1] {
             assert!(l(c) < face, "{c:?} sits under the dialog");
         }

@@ -1564,7 +1564,7 @@ mod tests {
     #[track_caller]
     fn assert_blue_grip(c: &Canvas, r: Rect) {
         let face = crate::blue::Variant::Blue.scheme().system.button_face.argb();
-        let grey = crate::blue::Variant::Blue.scheme().size_box.normal.inner.argb();
+        let grey = crate::blue::Variant::Blue.scheme().size_box.inner.argb();
         let dot: [[u32; 3]; 3] =
             [[grey, grey, face], [grey, grey, 0xFFFF_FFFF], [face, 0xFFFF_FFFF, 0xFFFF_FFFF]];
         let (x0, y0) = (r.right() - 12, r.bottom() - 12);

@@ -84,7 +84,7 @@ enum Kind {
 
 impl Band {
     fn new(s: &Scheme, h: i32) -> Band {
-        let f = &s.task_group_header.normal;
+        let f = &s.task_group_header;
         let hf = f64::from(h);
         let radius = f64::from(s.metrics.radii.task_group_header);
         if f.down.len() <= 1 {
@@ -270,12 +270,12 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let band = Band::new(s, h);
     let light = disc_light(v);
 
-    let pane = Stops(&stops(s.task_pane.normal.down, f64::from(BACK_H)));
+    let pane = Stops(&stops(s.task_pane.down, f64::from(BACK_H)));
     let back = shape::draw(1, BACK_H, d, |_, y| pane.at(mid(y, d)));
 
     let header = shape::draw(BAND_W, h, d, |x, y| band.paint(x, y, 0, d));
 
-    let b = &s.task_group_body.normal;
+    let b = &s.task_group_body;
     let (fill, edge) = (Stops(&stops(b.across, 1.0)).at(0.5), solid(b.rim));
     let body = shape::draw(3, 2, d, |x, y| {
         let (mx, my) = (mid(x, d), mid(y, d));

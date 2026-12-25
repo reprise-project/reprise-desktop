@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn a_blue_header_past_its_last_column_has_its_own_face() {
         for v in Variant::ALL {
-            let down = v.scheme().header_filler.normal.down;
+            let down = v.scheme().header_filler.down;
             let theme = blue_theme(v);
             let mut c = Canvas::new(50, H as u32);
             draw_strip(&mut c, &theme.paint(), Rect::new(0, 0, 50, H));

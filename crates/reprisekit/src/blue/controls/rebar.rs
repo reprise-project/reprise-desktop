@@ -44,10 +44,7 @@ pub(super) fn inks(v: Tone) -> Vec<(Part, State, Color)> {
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    vec![
-        (Part::Rebar, background(&s.rebar.normal, d)),
-        (Part::RebarBand, band_line(&s.rebar_band.normal, d)),
-    ]
+    vec![(Part::Rebar, background(&s.rebar, d)), (Part::RebarBand, band_line(&s.rebar_band, d))]
 }
 
 fn light(p: Px) -> f64 {
@@ -215,7 +212,7 @@ mod tests {
     #[test]
     fn each_variant_has_its_band_line_and_label() {
         for v in Tone::ALL {
-            let face = &v.scheme().rebar_band.normal;
+            let face = &v.scheme().rebar_band;
             for d in [1, 2] {
                 let a = part(v, Part::RebarBand, d).atlas;
                 let shadow = face.down[0].1.argb();

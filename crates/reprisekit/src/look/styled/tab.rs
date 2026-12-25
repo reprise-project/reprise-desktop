@@ -84,11 +84,11 @@ mod tests {
     const FACE: Color = Color::rgb(0xEC, 0xE9, 0xD8);
 
     fn border() -> u32 {
-        Variant::Blue.scheme().tab_pane.normal.rim.argb()
+        Variant::Blue.scheme().tab_pane.rim.argb()
     }
 
     fn pane() -> u32 {
-        Variant::Blue.scheme().tab_pane.normal.down[0].1.argb()
+        Variant::Blue.scheme().tab_pane.down[0].1.argb()
     }
 
     fn blue(w: i32, h: i32, draw: impl Fn(&mut Canvas, &Theme)) -> Canvas {

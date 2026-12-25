@@ -96,7 +96,7 @@ mod tests {
             let p = theme.paint();
             let mut c = Canvas::new(10, 456);
             draw_back(&mut c, &p, Rect::new(0, 0, 10, 456));
-            let down = v.scheme().task_pane.normal.down;
+            let down = v.scheme().task_pane.down;
             assert_eq!(c.get(4, 0), px(down[0].1), "{v:?} top row");
             assert_eq!(c.get(4, 455), px(down[down.len() - 1].1), "{v:?} bottom row");
         }
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn a_blue_body_is_flat_inside_its_edge() {
         for v in Variant::ALL {
-            let b = v.scheme().task_group_body.normal;
+            let b = v.scheme().task_group_body;
             let (fill, edge) = (px(b.across[b.across.len() / 2].1), px(b.rim));
             let theme = blue_theme(v);
             let p = theme.paint();

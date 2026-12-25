@@ -251,13 +251,11 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    taskbar: RestFaces {
-        normal: Face {
-            down: stops![0.0167: 0x2A4DAB, 0.05: 0x99C6F1, 0.0833: 0x83C2ED, 0.15: 0x83C1ED,
-                0.45: 0x5895DF, 0.5167: 0x5895DF, 0.55: 0x397DD0, 0.75: 0x3261BB, 0.95: 0x2C55B1,
-                0.9833: 0x254394],
-            ..Face::BLANK
-        },
+    taskbar: Face {
+        down: stops![0.0167: 0x2A4DAB, 0.05: 0x99C6F1, 0.0833: 0x83C2ED, 0.15: 0x83C1ED,
+            0.45: 0x5895DF, 0.5167: 0x5895DF, 0.55: 0x397DD0, 0.75: 0x3261BB, 0.95: 0x2C55B1,
+            0.9833: 0x254394],
+        ..Face::BLANK
     },
     start_button: LitFaces {
         normal: Face {
@@ -330,14 +328,11 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    tray_area: RestFaces {
-        normal: Face {
-            down: stops![0.0167: 0x3E647E, 0.05: 0xFBFDFF, 0.4167: 0xCADBF3, 0.5167: 0xC4D5F1,
-                0.55: 0xADC7EB, 0.5833: 0xA1BFE5, 0.8167: 0x759ED3, 0.95: 0x5086C9,
-                0.9833: 0x7498C5],
-            across: stops![0.125: 0xC3D6F1, 0.375: 0xB8CEEE, 0.875: 0xB8CEEE],
-            ..Face::BLANK
-        },
+    tray_area: Face {
+        down: stops![0.0167: 0x3E647E, 0.05: 0xFBFDFF, 0.4167: 0xCADBF3, 0.5167: 0xC4D5F1,
+            0.55: 0xADC7EB, 0.5833: 0xA1BFE5, 0.8167: 0x759ED3, 0.95: 0x5086C9, 0.9833: 0x7498C5],
+        across: stops![0.125: 0xC3D6F1, 0.375: 0xB8CEEE, 0.875: 0xB8CEEE],
+        ..Face::BLANK
     },
     push_button: PushButtonFaces {
         normal: Face {
@@ -771,14 +766,12 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    tab_pane: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0x87, 0x9B, 0xB3),
-            inner: Color::rgb(0xFB, 0xFC, 0xFF),
-            down: stops![0.0: 0xFBFCFF, 1.0: 0xF3F5FB],
-            across: stops![ramps::TAB_PANE_NORMAL_ACROSS; 0xC6C5C9, 0xE4E2E7],
-            ..Face::BLANK
-        },
+    tab_pane: Face {
+        rim: Color::rgb(0x87, 0x9B, 0xB3),
+        inner: Color::rgb(0xFB, 0xFC, 0xFF),
+        down: stops![0.0: 0xFBFCFF, 1.0: 0xF3F5FB],
+        across: stops![ramps::TAB_PANE_NORMAL_ACROSS; 0xC6C5C9, 0xE4E2E7],
+        ..Face::BLANK
     },
     progress_bar: Face {
         down: stops![ramps::PROGRESS_BAR_NORMAL_DOWN; 0x686868, 0xBEBEBE, 0xEFEFEF, 0xFFFFFF,
@@ -982,14 +975,12 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    size_box: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0xD6, 0xD5, 0xD9),
-            inner: Color::rgb(0xD6, 0xD5, 0xD9),
-            down: stops![ramps::SIZE_BOX_NORMAL_DOWN; 0xD6D5D9, 0xD6D5D9, 0xFFFFFF, 0xD6D5D9,
-                0xD6D5D9, 0xFFFFFF, 0xD6D5D9, 0xD6D5D9, 0xFFFFFF],
-            ..Face::BLANK
-        },
+    size_box: Face {
+        rim: Color::rgb(0xD6, 0xD5, 0xD9),
+        inner: Color::rgb(0xD6, 0xD5, 0xD9),
+        down: stops![ramps::SIZE_BOX_NORMAL_DOWN; 0xD6D5D9, 0xD6D5D9, 0xFFFFFF, 0xD6D5D9, 0xD6D5D9,
+            0xFFFFFF, 0xD6D5D9, 0xD6D5D9, 0xFFFFFF],
+        ..Face::BLANK
     },
     toolbar_button: ToolbarFaces {
         hot: Face {
@@ -1024,23 +1015,17 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    toolbar_separator: RestFaces {
-        normal: Face { rim: Color::rgb(0xD6, 0xD5, 0xD9), ..Face::BLANK },
+    toolbar_separator: Face { rim: Color::rgb(0xD6, 0xD5, 0xD9), ..Face::BLANK },
+    rebar: Face {
+        rim: Color::rgb(0xD6, 0xD5, 0xD9),
+        inner: Color::rgb(0xE4, 0xE2, 0xE7),
+        down: stops![0.0385: 0xEEEDF0, 0.8846: 0xEEEDF0, 0.9615: 0xD6D5D9],
+        across: stops![0.0016: 0xF8F8F9, 0.9984: 0xE4E2E7],
+        ..Face::BLANK
     },
-    rebar: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0xD6, 0xD5, 0xD9),
-            inner: Color::rgb(0xE4, 0xE2, 0xE7),
-            down: stops![0.0385: 0xEEEDF0, 0.8846: 0xEEEDF0, 0.9615: 0xD6D5D9],
-            across: stops![0.0016: 0xF8F8F9, 0.9984: 0xE4E2E7],
-            ..Face::BLANK
-        },
-    },
-    rebar_band: RestFaces {
-        normal: Face {
-            down: stops![ramps::REBAR_BAND_NORMAL_DOWN; 0xD6D5D9, 0xFFFFFF],
-            ..Face::BLANK
-        },
+    rebar_band: Face {
+        down: stops![ramps::REBAR_BAND_NORMAL_DOWN; 0xD6D5D9, 0xFFFFFF],
+        ..Face::BLANK
     },
     header_item: LitFaces {
         normal: Face {
@@ -1060,43 +1045,33 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    header_filler: RestFaces {
-        normal: Face {
-            down: stops![0.025: 0xFFFFFF, 0.925: 0xFFFFFF, 0.975: 0xDEDEDF],
-            ..Face::BLANK
-        },
+    header_filler: Face {
+        down: stops![0.025: 0xFFFFFF, 0.925: 0xFFFFFF, 0.975: 0xDEDEDF],
+        ..Face::BLANK
     },
-    status_bar: RestFaces {
-        normal: Face {
-            down: stops![0.0217: 0xDCDFE4, 0.1087: 0xF0F3F8, 0.9783: 0xF0F3F8],
-            across: stops![0.0074: 0xF0F3F8],
-            ..Face::BLANK
-        },
+    status_bar: Face {
+        down: stops![0.0217: 0xDCDFE4, 0.1087: 0xF0F3F8, 0.9783: 0xF0F3F8],
+        across: stops![0.0074: 0xF0F3F8],
+        ..Face::BLANK
     },
-    status_pane: RestFaces { normal: Face { across: stops![0.5: 0xD6D5D9], ..Face::BLANK } },
-    task_pane: RestFaces {
-        normal: Face {
-            inner: Color::rgb(0x5A, 0x88, 0xD2),
-            down: stops![ramps::TASK_PANE_NORMAL_DOWN; 0x62A0E8, 0x5372BE],
-            ..Face::BLANK
-        },
+    status_pane: Face { across: stops![0.5: 0xD6D5D9], ..Face::BLANK },
+    task_pane: Face {
+        inner: Color::rgb(0x5A, 0x88, 0xD2),
+        down: stops![ramps::TASK_PANE_NORMAL_DOWN; 0x62A0E8, 0x5372BE],
+        ..Face::BLANK
     },
-    task_group_header: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0x2A, 0x4D, 0xAB),
-            down: stops![0.0217: 0x2A4DAB, 0.0652: 0x97C7F0, 0.1087: 0x80BFED, 0.1957: 0x74B5EA,
-                0.2826: 0x6BA7E8, 0.413: 0x63A1E9, 0.4565: 0x5B99E2, 0.5: 0x649ADD,
-                0.5435: 0x3980D2, 0.9783: 0x315FB7],
-            across: stops![0.0027: 0x2A4DAB, 0.0081: 0x3A80D2, 0.9919: 0x3A80D2, 0.9973: 0x2A4DAB],
-            ..Face::BLANK
-        },
+    task_group_header: Face {
+        rim: Color::rgb(0x2A, 0x4D, 0xAB),
+        down: stops![0.0217: 0x2A4DAB, 0.0652: 0x97C7F0, 0.1087: 0x80BFED, 0.1957: 0x74B5EA,
+            0.2826: 0x6BA7E8, 0.413: 0x63A1E9, 0.4565: 0x5B99E2, 0.5: 0x649ADD, 0.5435: 0x3980D2,
+            0.9783: 0x315FB7],
+        across: stops![0.0027: 0x2A4DAB, 0.0081: 0x3A80D2, 0.9919: 0x3A80D2, 0.9973: 0x2A4DAB],
+        ..Face::BLANK
     },
-    task_group_body: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0x2A, 0x4D, 0xAB),
-            across: stops![ramps::TASK_GROUP_BODY_NORMAL_ACROSS; 0x2A4DAB, 0xFFFFFF, 0x2A4DAB],
-            ..Face::BLANK
-        },
+    task_group_body: Face {
+        rim: Color::rgb(0x2A, 0x4D, 0xAB),
+        across: stops![ramps::TASK_GROUP_BODY_NORMAL_ACROSS; 0x2A4DAB, 0xFFFFFF, 0x2A4DAB],
+        ..Face::BLANK
     },
     task_collapse: Face {
         rim: Color::rgb(0x2A, 0x4D, 0xAB),
@@ -1110,12 +1085,10 @@ pub const SAPPHIRE: Scheme = Scheme {
         mark: Some(Color::rgb(0xFF, 0xFF, 0xFF)),
         ..Face::BLANK
     },
-    explorer_bar_header: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0xA7, 0xA6, 0xAA),
-            across: stops![ramps::EXPLORER_BAR_HEADER_NORMAL_ACROSS; 0xF8F8F9, 0xE4E2E7],
-            ..Face::BLANK
-        },
+    explorer_bar_header: Face {
+        rim: Color::rgb(0xA7, 0xA6, 0xAA),
+        across: stops![ramps::EXPLORER_BAR_HEADER_NORMAL_ACROSS; 0xF8F8F9, 0xE4E2E7],
+        ..Face::BLANK
     },
     explorer_bar_close_hot: Face {
         rim: Color::rgb(0xCD, 0xCC, 0xD0),
@@ -1132,14 +1105,12 @@ pub const SAPPHIRE: Scheme = Scheme {
         across: stops![0.025: 0x9C9B9F, 0.075: 0xDCDBDF, 0.925: 0xE3E2E6, 0.975: 0x9C9B9F],
         ..Face::BLANK
     },
-    places_bar: RestFaces {
-        normal: Face {
-            rim: Color::rgb(0xE3, 0xE2, 0xE6),
-            inner: Color::rgb(0xFF, 0xFF, 0xFF),
-            down: stops![ramps::PLACES_BAR_NORMAL_DOWN; 0xE3E2E6, 0xFFFFFF, 0xF8F7FB, 0xF8F7FB,
-                0xFFFFFF, 0xC6C5C9],
-            ..Face::BLANK
-        },
+    places_bar: Face {
+        rim: Color::rgb(0xE3, 0xE2, 0xE6),
+        inner: Color::rgb(0xFF, 0xFF, 0xFF),
+        down: stops![ramps::PLACES_BAR_NORMAL_DOWN; 0xE3E2E6, 0xFFFFFF, 0xF8F7FB, 0xF8F7FB,
+            0xFFFFFF, 0xC6C5C9],
+        ..Face::BLANK
     },
     tray_arrow: ArrowRecipe {
         radius: 9.5,

@@ -23,7 +23,7 @@ fn band(down: &Stops, h: i32, y: i32, d: i32) -> Px {
 /// One frame, stretched to the screen's width; a top bar draws it turned over.
 pub fn taskbar(s: &Scheme, d: i32) -> PartImage {
     let h = s.metrics.taskbar_height;
-    let down = stops(s.taskbar.normal.down);
+    let down = stops(s.taskbar.down);
     let down = Stops(&down);
     let c = draw(BAND_WIDTH, h, d, |_, y| band(&down, h, y as i32, d));
     PartImage::new(c, &[State::Normal], Layout::Vertical).at_scale(d)
@@ -59,7 +59,7 @@ fn edges(face: &Face, edge: i32) -> Vec<Edge> {
 pub fn tray_area(s: &Scheme, d: i32) -> PartImage {
     let h = s.metrics.taskbar_height;
     let edge = s.metrics.tray_edge;
-    let face = &s.tray_area.normal;
+    let face = &s.tray_area;
     let down = stops(face.down);
     let down = Stops(&down);
     let cols = edges(face, edge);

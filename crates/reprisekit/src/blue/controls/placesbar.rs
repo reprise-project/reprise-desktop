@@ -35,7 +35,7 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
         (
             Part::PlacesBar,
             PartImage::new(
-                panel(&v.scheme().places_bar.normal, scale),
+                panel(&v.scheme().places_bar, scale),
                 &[State::Normal],
                 Layout::Vertical,
             )

@@ -34,7 +34,7 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     vec![
         (Part::ToolbarButton, button.clone()),
         (Part::ToolbarDrop, button),
-        (Part::ToolbarSeparator, separator(s.toolbar_separator.normal.rim, scale)),
+        (Part::ToolbarSeparator, separator(s.toolbar_separator.rim, scale)),
     ]
 }
 
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn the_separator_is_a_one_pixel_line() {
         for v in Tone::ALL {
-            let ink = v.scheme().toolbar_separator.normal.rim.argb();
+            let ink = v.scheme().toolbar_separator.rim.argb();
             for d in [1, 2] {
                 let img = part(v, Part::ToolbarSeparator, d);
                 let inked: Vec<(i32, i32)> = (0..SEP_H * d)
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn the_separator_line_stays_one_column_wide_in_any_slot() {
         use crate::look::styled::fixture::one_part_style;
-        let ink = Variant::Blue.scheme().toolbar_separator.normal.rim.argb();
+        let ink = Variant::Blue.scheme().toolbar_separator.rim.argb();
         let style = one_part_style(
             Part::ToolbarSeparator,
             part(Variant::Blue.into(), Part::ToolbarSeparator, 1),

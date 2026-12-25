@@ -169,7 +169,7 @@ mod tests {
             assert_ne!(c.get(0, 0), MARK.argb(), "{v:?}: the background covers");
             assert_eq!(c.get(0, 0), c.get(0, 1), "{v:?}: no line on the first band");
             let s = v.scheme();
-            let line = s.rebar_band.normal.down;
+            let line = s.rebar_band.down;
             let (shadow, highlight) = (line[0].1.argb(), line[line.len() - 1].1.argb());
             for y in BLUE_LINES {
                 for x in [0, 400, 791] {
@@ -179,7 +179,7 @@ mod tests {
             }
             // The bottom row of navy's and olive's background is its darker edge.
             if !matches!(v, Variant::Silver | Variant::Steel) {
-                let edge = s.rebar.normal.rim.argb();
+                let edge = s.rebar.rim.argb();
                 assert_eq!(c.get(0, BLUE_HEIGHT - 1), edge, "{v:?} bottom edge");
             }
         }

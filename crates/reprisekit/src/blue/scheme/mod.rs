@@ -262,11 +262,6 @@ pub struct CaptionButtonFaces {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RestFaces {
-    pub normal: Face,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LitFaces {
     pub normal: Face,
     pub hot: Face,
@@ -407,11 +402,11 @@ pub struct Scheme {
     pub frame_bottom: FrameFaces,
     pub min_button: CaptionButtonFaces,
     pub close_button: CaptionButtonFaces,
-    pub taskbar: RestFaces,
+    pub taskbar: Face,
     pub start_button: LitFaces,
     pub task_button: TaskButtonFaces,
     /// `across` is the left edge, then the band.
-    pub tray_area: RestFaces,
+    pub tray_area: Face,
     pub push_button: PushButtonFaces,
     pub check_box: CheckBoxFaces,
     pub radio: RadioFaces,
@@ -429,7 +424,7 @@ pub struct Scheme {
     pub tab_item: TabItemFaces,
     /// `rim` is the page's border, `inner` the line inside it, `down` the body's fade, `across` the
     /// near and far colours of its soft shadow.
-    pub tab_pane: RestFaces,
+    pub tab_pane: Face,
     pub progress_bar: Face,
     pub progress_chunk: Face,
     pub trackbar_track: Face,
@@ -440,25 +435,25 @@ pub struct Scheme {
     pub spin_down: LitGreyedFaces,
     /// `mark` is the question mark.
     pub help_button: CaptionButtonFaces,
-    pub size_box: RestFaces,
+    pub size_box: Face,
     pub toolbar_button: ToolbarFaces,
-    pub toolbar_separator: RestFaces,
-    pub rebar: RestFaces,
-    pub rebar_band: RestFaces,
+    pub toolbar_separator: Face,
+    pub rebar: Face,
+    pub rebar_band: Face,
     pub header_item: LitFaces,
-    pub header_filler: RestFaces,
-    pub status_bar: RestFaces,
-    pub status_pane: RestFaces,
-    pub task_pane: RestFaces,
-    pub task_group_header: RestFaces,
-    pub task_group_body: RestFaces,
+    pub header_filler: Face,
+    pub status_bar: Face,
+    pub status_pane: Face,
+    pub task_pane: Face,
+    pub task_group_header: Face,
+    pub task_group_body: Face,
     /// `mark` is the chevron.
     pub task_collapse: Face,
     pub task_collapse_hot: Face,
-    pub explorer_bar_header: RestFaces,
+    pub explorer_bar_header: Face,
     pub explorer_bar_close_hot: Face,
     pub explorer_bar_close_pressed: Face,
-    pub places_bar: RestFaces,
+    pub places_bar: Face,
     pub tray_arrow: ArrowRecipe,
     pub start_menu: StartMenu,
     pub welcome_band: Color,
