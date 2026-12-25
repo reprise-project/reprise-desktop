@@ -1,14 +1,10 @@
-//! Holds off log off through the Inhibit portal, while a program says why ([`hold_logout`]) or only
-//! when a session end asks ([`on_query_end`]).
+//! Holds off log off through the Inhibit portal while a session end asks ([`on_query_end`]).
 
-use crate::mutex::lock;
 use crate::portal::{self, PORTAL, REQUEST};
 use futures_util::FutureExt;
 use futures_util::future::ready;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 use zbus::zvariant::OwnedVariant;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, Variant};
@@ -24,49 +20,6 @@ const RECHECK: Duration = Duration::from_secs(1);
 const ANSWER: Duration = Duration::from_secs(25);
 const RETRY_FIRST: Duration = Duration::from_secs(5);
 const RETRY_LAST: Duration = Duration::from_secs(60);
-
-/// `Again` takes the held reason again from a portal that restarted.
-enum Want {
-    Hold(Option<String>),
-    Again,
-}
-
-/// Holds off log off for `reason`, or lets go with None. One inhibitor per process. Never blocks;
-/// the hold is taken again each time the portal restarts.
-pub fn hold_logout(reason: Option<&str>) {
-    static WORKER: Mutex<Option<Sender<Want>>> = Mutex::new(None);
-    let mut worker = lock(&WORKER);
-    let mut want = Want::Hold(reason.map(String::from));
-    if let Some(tx) = worker.as_ref() {
-        match tx.send(want) {
-            Ok(()) => return,
-            Err(e) => want = e.0,
-        }
-    }
-    let (tx, rx) = mpsc::channel();
-    if !crate::thread::start("logout-inhibit", move || follow(rx, crate::session)) {
-        return;
-    }
-    let again = tx.clone();
-    crate::thread::start("logout-inhibit-restarts", move || tell_restarts(&again));
-    let _ = tx.send(want);
-    *worker = Some(tx);
-}
-
-/// Until the bus closes or [`follow`] is gone.
-fn tell_restarts(tx: &Sender<Want>) {
-    let restarts = crate::session().and_then(|c| crate::wait(portal_restarts(&c)));
-    match restarts {
-        Ok(r) => {
-            for () in crate::blocking_iter(r) {
-                if tx.send(Want::Again).is_err() {
-                    return;
-                }
-            }
-        }
-        Err(e) => log::info!("logout inhibitor: cannot follow portal restarts: {e}"),
-    }
-}
 
 /// Each new owner of the portal or its Reprise backend: an inhibitor or a monitor goes with the
 /// process that took it.
@@ -89,47 +42,6 @@ async fn portal_restarts(conn: &Connection) -> zbus::Result<BoxStream<'static, (
         all.push(owned.boxed());
     }
     Ok(all.boxed())
-}
-
-/// A new reason takes its inhibitor before the old one goes, so log off is never let through
-/// between them. A reason the portal would not hold is asked for again on its next restart.
-fn follow(rx: Receiver<Want>, bus: impl Fn() -> zbus::Result<Connection>) {
-    let mut wanted: Option<String> = None;
-    let mut held: Option<(String, OwnedObjectPath)> = None;
-    while let Ok(first) = rx.recv() {
-        let mut again = false;
-        for m in std::iter::once(first).chain(rx.try_iter()) {
-            match m {
-                Want::Hold(why) => wanted = why,
-                Want::Again => again = true,
-            }
-        }
-        if !again && held.as_ref().map(|(why, _)| why) == wanted.as_ref() {
-            continue;
-        }
-        let old = held.take();
-        let mut taken = false;
-        if let Some(why) = &wanted {
-            match bus().map_err(portal::Error::from).and_then(|c| inhibit(&c, why)) {
-                Ok(handle) => {
-                    held = Some((why.clone(), handle));
-                    taken = true;
-                }
-                Err(e) => log::info!("logout inhibitor {why:?}: {e}"),
-            }
-        }
-        // A restart took the old inhibitor with it; otherwise it holds until one replaces it.
-        let close_old = taken || wanted.is_none() || again;
-        match old {
-            Some(old) if !close_old => held = Some(old),
-            Some((_, handle)) => {
-                if let Err(e) = bus().and_then(|conn| close(&conn, &handle)) {
-                    log::info!("logout inhibitor {}: close: {e}", handle.as_str());
-                }
-            }
-            None => {}
-        }
-    }
 }
 
 /// Returns once the portal's Response says the backend holds the inhibitor: a Close sent before
@@ -376,10 +288,11 @@ impl Drop for Hold<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mutex::lock;
     use crate::portal::PORTAL_PATH;
     use crate::testbus::{Bus, CEILING, bus, bus_with_no_services, connect, told_no_owner, until};
     use std::collections::HashMap;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use zbus::zvariant::OwnedVariant;
 
     type Heard = Arc<Mutex<Vec<String>>>;
@@ -533,42 +446,16 @@ mod tests {
     }
 
     #[test]
-    fn a_new_reason_is_held_before_the_old_goes_and_none_lets_go() {
-        let heard = Heard::default();
-        let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &Handles::default());
-        let (tx, rx) = mpsc::channel();
-        let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
-        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
-        says(&heard, &["inhibit \"\" 1 Copying files"]);
-        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
-        tx.send(Want::Hold(Some("Deleting files".into()))).unwrap();
-        says(&heard, &["inhibit \"\" 1 Copying files", "inhibit \"\" 1 Deleting files", "close 0"]);
-        tx.send(Want::Hold(None)).unwrap();
-        drop(tx);
-        worker.join().unwrap();
-        says(
-            &heard,
-            &[
-                "inhibit \"\" 1 Copying files",
-                "inhibit \"\" 1 Deleting files",
-                "close 0",
-                "close 1",
-            ],
-        );
-        drop(portal);
-    }
-
-    #[test]
     fn a_close_right_after_the_ask_lets_go_whichever_answer_comes_first() {
         for answer in [Answer::BeforeReply, Answer::Later] {
             let (heard, handles) = (Heard::default(), Handles::default());
             let (_bus, portal, client) = frontend(answer, &heard, &handles);
-            let (tx, rx) = mpsc::channel();
-            let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
-            tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
+            let worker = std::thread::spawn(move || {
+                let mut hold = Hold { conn: &client, held: None };
+                hold.follow(Some("Copying files".into()));
+                hold.follow(None);
+            });
             until("the portal hears the ask", || !lock(&handles).is_empty());
-            tx.send(Want::Hold(None)).unwrap();
-            drop(tx);
             if let Answer::Later = answer {
                 // Long enough for a Close sent at once to reach the unserved Request.
                 std::thread::sleep(Duration::from_millis(300));
@@ -633,25 +520,6 @@ mod tests {
     }
 
     #[test]
-    fn a_held_reason_is_taken_again_from_a_restarted_portal() {
-        let heard = Heard::default();
-        let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &Handles::default());
-        let (tx, rx) = mpsc::channel();
-        let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
-        tx.send(Want::Again).unwrap();
-        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
-        let copying = "inhibit \"\" 1 Copying files";
-        says(&heard, &[copying]);
-        tx.send(Want::Again).unwrap();
-        says(&heard, &[copying, copying, "close 0"]);
-        tx.send(Want::Hold(None)).unwrap();
-        drop(tx);
-        worker.join().unwrap();
-        says(&heard, &[copying, copying, "close 0", "close 1"]);
-        drop(portal);
-    }
-
-    #[test]
     fn a_refused_query_end_hold_logs_no_word_of_the_unsaved_text() {
         crate::testbus::logged();
         let (heard, handles) = (Heard::default(), Handles::default());
@@ -662,26 +530,6 @@ mod tests {
         let said = |s: &str| logged.iter().any(|l| l.contains(s));
         assert!(said("query-end monitor: hold: "), "{logged:?}");
         assert!(!said("Dear diary"), "{logged:?}");
-    }
-
-    #[test]
-    fn a_reason_the_portal_refused_is_held_once_it_restarts() {
-        let (heard, handles) = (Heard::default(), Handles::default());
-        let (bus, down, client) = frontend(Answer::RefuseInhibit, &heard, &handles);
-        let (tx, rx) = mpsc::channel();
-        let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
-        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
-        let refused = "refused Copying files";
-        says(&heard, &[refused]);
-        zbus::block_on(down.release_name(PORTAL)).unwrap();
-        let _up = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &Gate::default());
-        tx.send(Want::Again).unwrap();
-        let held = "inhibit \"\" 1 Copying files";
-        says(&heard, &[refused, held]);
-        tx.send(Want::Hold(None)).unwrap();
-        drop(tx);
-        worker.join().unwrap();
-        says(&heard, &[refused, held, "close 0"]);
     }
 
     /// `state` to the monitor session at `handles[n]`.
