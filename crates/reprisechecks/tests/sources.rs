@@ -78,7 +78,7 @@ fn only_desktop_id_takes_the_desktop_suffix_apart() {
 
 #[test]
 fn no_source_cites_an_incompatible_licence() {
-    // A bare GPL-3.0 in parentheses leaves "or later" open; the compositor is GPL-3.0 only.
+    // A bare GPL-3.0 in parentheses leaves "or later" open; the named compositor is GPL-3.0 only.
     refuse(
         &[
             concat!("GPL-3.0", "-only"),

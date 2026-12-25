@@ -523,27 +523,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timing tool, run by hand"]
-    fn bench_glass_clock() {
-        let time = |f: &dyn Fn()| {
-            let start = std::time::Instant::now();
-            for _ in 0..20 {
-                f();
-            }
-            start.elapsed() / 20
-        };
-        let fresh = time(&|| {
-            forget();
-            painter(Mode::Light)((10, 9, 30), true, SIDE, 2);
-        });
-        painter(Mode::Light)((10, 9, 30), true, SIDE, 2);
-        let kept = time(&|| {
-            painter(Mode::Light)((10, 9, 31), true, SIDE, 2);
-        });
-        println!("glass clock at 2: fresh dial {fresh:?}, kept dial {kept:?}");
-    }
-
-    #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_clock() {
         let mut out = Canvas::new(3 * SIDE as u32 * 2, 2 * SIDE as u32);

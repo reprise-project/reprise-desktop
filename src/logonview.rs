@@ -541,9 +541,8 @@ pub fn seat_caps_lock(state: &State) -> bool {
 thread_local! {
     /// As a painter's bug would.
     pub static DRAW_PANICS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Of canvases shown in part, summed: the rects compared, the device px in them and the device
-    /// px the scene damaged.
-    pub static UPLOADS: std::cell::Cell<(u64, u64, u64)> = const { std::cell::Cell::new((0, 0, 0)) };
+    /// The rects compared so far for canvases shown in part.
+    pub static UPLOADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// What [`now`] gives on this thread while a test holds the clock.
     static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
@@ -825,24 +824,12 @@ fn show_within(state: &mut State, host: &Host, buffer: BufferId, c: Canvas, rect
     let within: Vec<_> = (rects.iter())
         .map(|r| Rectangle::new((r.x, r.y).into(), (r.width, r.height).into()))
         .collect();
-    let changed = (state.scene).buffer_set_canvas_in(buffer, &c.pixels, w, h, &within);
+    state.scene.buffer_set_canvas_in(buffer, &c.pixels, w, h, &within);
     #[cfg(test)]
-    note_upload(&within, &changed);
-    let _ = changed;
+    UPLOADS.set(UPLOADS.get() + within.len() as u64);
     if let Some((v, _)) = (host.view)(state) {
         v.shown = Some(c);
     }
-}
-
-/// To [`UPLOADS`]: the rects compared and the boxes damaged.
-#[cfg(test)]
-fn note_upload<C>(within: &[Rectangle<i32, C>], changed: &[Rectangle<i32, C>]) {
-    let area = |r: &[Rectangle<i32, C>]| -> u64 {
-        r.iter().map(|r| r.size.w as u64 * r.size.h as u64).sum()
-    };
-    let (rects, compared, damaged) = UPLOADS.get();
-    let n = within.len() as u64;
-    UPLOADS.set((rects + n, compared + area(within), damaged + area(changed)));
 }
 
 /// Also asks for the frame of the next step.

@@ -330,14 +330,6 @@ impl SheetOpening {
         );
         c
     }
-
-    #[cfg(test)]
-    pub(super) fn bytes(&self) -> usize {
-        self.layers.as_ref().map_or(0, |l| {
-            let parts = std::iter::once(&l.shut_parts).chain(l.open_parts.iter().map(|(_, c)| c));
-            parts.map(|c| c.pixels.len() * 4).sum()
-        })
-    }
 }
 
 impl Layers {

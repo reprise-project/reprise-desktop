@@ -74,13 +74,11 @@ mkdir -p "$work/preview-dir"
 export REPRISE_PREVIEW_DIR="$work/preview-dir"
 
 # Ignored tests that draw no PNG: session-bus tests claim live bus names, encoders fail on
-# an old BASE without a GPU, and the rest time or probe the machine (typing_cost for minutes).
+# an old BASE without a GPU.
 # Tests ignored with a reason starting "timing" are skipped through timing_tests below.
 skips=(
     --skip _on_a_session_bus --skip encode::
-    --skip notifysheet::tests::droplets::droplet_memory
     --skip a_jxl_encode_refused_any_one_allocation_fails_without_aborting
-    --skip devices::tests::this_machine
 )
 
 # timing_tests TREE: the name of each test in TREE marked #[ignore = "timing..."]. They

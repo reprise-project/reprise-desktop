@@ -10,6 +10,7 @@ on:
       - config.example.toml
       - data/**
       - packaging/**
+      - scripts/link-apps
       - .github/ci-image/**
       - .github/pacman.sh
       - .github/workflows/package.yml
