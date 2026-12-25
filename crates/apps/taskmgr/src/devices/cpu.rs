@@ -116,10 +116,12 @@ pub fn layout(root: &Path, cpus: &[PathBuf], cpuinfo: &str) -> Layout {
         .map(|(_, v)| v.split_whitespace().collect())
         .unwrap_or_default();
     let has = |f: &str| flags.contains(&f);
-    let freq = root.join("sys/devices/system/cpu/cpu0/cpufreq");
-    let base_khz = ["base_frequency", "amd_pstate_nominal_freq"]
-        .iter()
-        .find_map(|f| read_trim(&freq.join(f))?.parse().ok());
+    let cpu0 = root.join("sys/devices/system/cpu/cpu0");
+    let freq = cpu0.join("cpufreq");
+    let number = |p: PathBuf| read_trim(&p)?.parse::<u64>().ok();
+    // Intel's driver gives it in kHz, the firmware in MHz, or as 0 where it does not say.
+    let firmware = || number(cpu0.join("acpi_cppc/nominal_freq")).filter(|&mhz| mhz > 0);
+    let base_khz = number(freq.join("base_frequency")).or_else(|| firmware().map(|mhz| mhz * 1000));
     Layout {
         sockets: packages.len(),
         cores: cores.len(),

@@ -280,6 +280,26 @@ fn the_picked_device_stays_picked_across_samples_and_falls_back_to_the_cpu() {
 }
 
 #[test]
+fn the_graphs_of_a_card_asleep_and_an_adapter_down_fall_to_zero() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    let mut idle = with_devices(0.3);
+    let net = &mut idle.devices.nets[0];
+    (net.up, net.rate) = (false, None);
+    let gpu = &mut idle.devices.gpus[0];
+    (gpu.asleep, gpu.busy, gpu.vram) = (true, None, None);
+    t.take(idle, &mut ctx);
+    let latest = |k: Key| match &t.perf.hist[&k] {
+        Hist::Net { down, up } => [down.latest(), up.latest()],
+        Hist::Gpu { busy, vram } => [busy.latest(), vram.latest()],
+        _ => panic!("no other device"),
+    };
+    assert_eq!(latest(Key::Net("enp4s0".into())), [Some(0.0); 2]);
+    assert_eq!(latest(Key::Gpu("card1".into())), [Some(0.0); 2]);
+    assert_eq!(latest(Key::Gpu("card2".into())), [None; 2], "awake and telling nothing");
+}
+
+#[test]
 fn a_click_on_a_row_picks_its_device_and_the_arrows_move_down_the_list() {
     let mut ctx = ctx();
     let mut t = perf_mgr(&mut ctx);

@@ -218,7 +218,8 @@ impl Perf {
                 down: History::unbounded(HISTORY),
                 up: History::unbounded(HISTORY),
             });
-            if let (Hist::Net { down, up }, Some(r)) = (h, n.rate) {
+            let rate = n.rate.or((!n.up).then(Default::default));
+            if let (Hist::Net { down, up }, Some(r)) = (h, rate) {
                 down.push(r.down as f64);
                 up.push(r.up as f64);
             }
@@ -231,11 +232,12 @@ impl Perf {
                 vram: History::new(HISTORY),
             });
             if let Hist::Gpu { busy, vram } = h {
-                if let Some(b) = g.busy {
+                let asleep = g.asleep.then_some(0.0);
+                if let Some(b) = g.busy.or(asleep) {
                     busy.push(b);
                 }
-                if let Some((u, t)) = g.vram {
-                    vram.push(u as f64 / t as f64);
+                if let Some(v) = g.vram.map(|(u, t)| u as f64 / t as f64).or(asleep) {
+                    vram.push(v);
                 }
             }
             seen.push(key);
