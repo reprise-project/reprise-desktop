@@ -348,8 +348,9 @@ pub(crate) fn unit_props(conn: &zbus::Connection, name: &str, iface: &str) -> zb
 /// How long one walk waits in all for start jobs queued at login.
 const SETTLE: Duration = Duration::from_secs(3);
 
-/// `ExecStart`'s D-Bus signature `a(sasbttttuii)`: the binary's path comes first.
-type ExecCommand = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
+/// `ExecStart`'s D-Bus signature `a(sasbttttuii)`: path, argv, ignore failure, start
+/// and exit times, pid, code and status.
+pub type ExecCommand = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
 
 fn load(conn: &zbus::Connection, name: &str, deadline: Instant) -> zbus::Result<Option<Unit>> {
     let path: zbus::OwnedObjectPath = crate::wait(conn.call_method(

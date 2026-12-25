@@ -88,6 +88,27 @@ pub async fn props(conn: &Connection, dest: &str, path: &str, iface: &str) -> zb
     reply.body().deserialize()
 }
 
+/// The body of a `PropertiesChanged`.
+#[derive(Debug, Default)]
+pub struct Changed {
+    pub iface: String,
+    pub props: Props,
+    /// Changed as well, named without their values.
+    pub gone: Vec<String>,
+}
+
+impl Changed {
+    /// None for a body that does not parse or is over [`bounded::MAX_BODY`].
+    pub fn of(m: &Message) -> Option<Changed> {
+        let (iface, props, gone) = bounded::decode(m).ok()?;
+        Some(Changed { iface, props, gone })
+    }
+
+    pub fn names(&self, property: &str) -> bool {
+        self.props.contains_key(property) || self.gone.iter().any(|p| p == property)
+    }
+}
+
 /// A proxy that reads each property when it is asked for. zbus's cache decodes a whole `GetAll`
 /// first, of any size, and one getter that fails poisons every later read.
 pub async fn uncached(

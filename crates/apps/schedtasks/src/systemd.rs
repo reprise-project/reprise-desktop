@@ -8,7 +8,9 @@ use crate::units::{self, NewTask};
 use futures_util::StreamExt;
 use repriseapp::Poster;
 use reprisebus::mutex::lock;
-use reprisebus::{Props, Signal, prop, props};
+use reprisebus::services::Listed;
+use reprisebus::units::ExecCommand;
+use reprisebus::{Changed, Props, Signal, prop, props};
 use reprisekit::{ioerr, tr};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -268,11 +270,6 @@ async fn unit_dir(conn: &Connection) -> Option<units::Folders> {
     units::Folders::of(&Vec::<String>::try_from(search).ok()?)
 }
 
-/// A `ListUnitsByPatterns` row: name, description, load, active and sub state, followed unit,
-/// object path, job id, type and path.
-type Listed =
-    (String, String, String, String, String, String, OwnedObjectPath, u32, String, OwnedObjectPath);
-
 /// Loaded timers and those with a unit file, templates left out.
 async fn timer_names(conn: &Connection) -> zbus::Result<BTreeSet<String>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.timer"]);
@@ -373,7 +370,7 @@ async fn task(
         exit_status: prop(&exec, "ExecMainStatus").unwrap_or(0),
         run_unread: false,
         command: command(&exec),
-        once_per_boot: prop::<Vec<Exec>>(&exec, "ExecStartPre")
+        once_per_boot: prop::<Vec<ExecCommand>>(&exec, "ExecStartPre")
             .unwrap_or_default()
             .iter()
             .any(|e| e.1.get(1).is_some_and(|a| a == units::ONCE_PER_BOOT)),
@@ -395,12 +392,9 @@ fn timer_state(unit: &Props) -> String {
     }
 }
 
-/// One `ExecStart` entry: path, argv, ignore failure, start and exit times, pid, code, status.
-type Exec = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
-
 /// An argument holding a space is quoted.
 fn command(exec: &Props) -> String {
-    let lines = prop::<Vec<Exec>>(exec, "ExecStart").unwrap_or_default();
+    let lines = prop::<Vec<ExecCommand>>(exec, "ExecStart").unwrap_or_default();
     let quote = |a: &String| match a.contains(char::is_whitespace) || a.is_empty() {
         true => format!("\"{a}\""),
         false => a.clone(),
@@ -853,8 +847,7 @@ fn relevant(m: &Message, shown: &HashSet<String>) -> bool {
     let path = hdr.path().map(|p| p.as_str()).unwrap_or_default();
     match hdr.member().map(|m| m.as_str()) {
         Some("PropertiesChanged") => {
-            let iface = m.body().deserialize::<(String, Props, Vec<String>)>();
-            iface.is_ok_and(|(i, ..)| i == TIMER) || shown.contains(path)
+            Changed::of(m).is_some_and(|c| c.iface == TIMER) || shown.contains(path)
         }
         Some("Reloading") => m.body().deserialize::<bool>().is_ok_and(|active| !active),
         Some("UnitFilesChanged") => true,

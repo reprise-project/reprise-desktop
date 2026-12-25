@@ -104,8 +104,8 @@ fn rules() -> Vec<OwnedMatchRule> {
 
 /// `Connected` from a device's `PropertiesChanged`, when it changed.
 fn connected_change(m: &Message) -> Option<bool> {
-    let (iface, changed, _): (String, Props, Vec<String>) = m.body().deserialize().ok()?;
-    (iface == DEVICE).then(|| prop(&changed, "Connected")).flatten()
+    let changed = crate::Changed::of(m).filter(|c| c.iface == DEVICE)?;
+    prop(&changed.props, "Connected")
 }
 
 /// Leaves out a `PropertiesChanged` without `Connected`, such as a discovery's RSSI updates.

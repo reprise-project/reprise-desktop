@@ -544,9 +544,7 @@ impl Clients {
         let Some(path) = msg.header().path().map(|p| p.to_string()) else {
             return false;
         };
-        let Ok((_, props, _)) =
-            msg.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
-        else {
+        let Some(reprisebus::Changed { props, .. }) = reprisebus::Changed::of(msg) else {
             return false;
         };
         let props: Vec<(String, Prop)> =

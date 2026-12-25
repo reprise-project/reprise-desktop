@@ -25,7 +25,7 @@ struct Spec {
     /// A service's `ExecMainStartTimestamp` and a unit's `InactiveExitTimestamp`.
     main_start: u64,
     inactive_exit: u64,
-    exec: Vec<Exec>,
+    exec: Vec<ExecCommand>,
     result: &'static str,
     code: i32,
     status: i32,
@@ -263,7 +263,7 @@ struct Service(Spec);
 #[zbus::interface(name = "org.freedesktop.systemd1.Service")]
 impl Service {
     #[zbus(property)]
-    fn exec_start(&self) -> Vec<Exec> {
+    fn exec_start(&self) -> Vec<ExecCommand> {
         self.0.exec.clone()
     }
     #[zbus(property)]
@@ -284,7 +284,7 @@ impl Service {
     }
 }
 
-fn exec(argv: &[&str]) -> Exec {
+fn exec(argv: &[&str]) -> ExecCommand {
     let argv: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
     (argv[0].clone(), argv, false, 0, 0, 0, 0, 0, 0, 0)
 }

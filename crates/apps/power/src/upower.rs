@@ -3,7 +3,7 @@
 use futures_util::stream::StreamExt;
 use reprisebus::charge::{self, ChargeLimit};
 use reprisebus::follow::{self, Feed, Run, follow};
-use reprisebus::{Props, prop, props};
+use reprisebus::{Changed, Props, prop, props};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
 use zbus::Connection;
@@ -96,8 +96,6 @@ fn fold(on_battery: bool, props: &Props, limit: Option<&ChargeLimit>) -> Power {
     }
 }
 
-type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
-
 enum Wake {
     Device(Option<Changed>),
     /// The battery whose charge limit is shown.
@@ -129,17 +127,17 @@ impl Store {
 
     /// True when a property must be read afresh.
     fn daemon_changed(&mut self, body: Option<&Changed>) -> bool {
-        let Some((_, changed, invalidated)) = body else {
+        let Some(c) = body else {
             return true;
         };
-        let flag = |k: &str| changed.get(k).and_then(|v| bool::try_from(v.clone()).ok());
+        let flag = |k: &str| prop::<bool>(&c.props, k);
         if let Some(b) = flag("OnBattery") {
             self.on_battery = b;
         }
         if let Some(b) = flag("LidIsPresent") {
             self.lid = b;
         }
-        invalidated.iter().any(|k| k == "OnBattery" || k == "LidIsPresent")
+        c.gone.iter().any(|k| k == "OnBattery" || k == "LidIsPresent")
     }
 
     async fn read_daemon(&mut self, conn: &Connection) {
@@ -200,7 +198,6 @@ async fn run(feed: &mut Feed<Power>) -> Run {
             Err(e) => log::warn!("no match rule for {path}: {e}"),
         }
     }
-    let body = |m: &zbus::Message| m.body().deserialize::<Changed>().ok();
     let from = |m: &zbus::Message, path: Option<&str>| {
         path.is_some_and(|path| m.header().path().is_some_and(|p| p.as_str() == path))
     };
@@ -210,12 +207,12 @@ async fn run(feed: &mut Feed<Power>) -> Run {
         .filter_map(|s| async move {
             match s {
                 reprisebus::Signal::Message(m) if from(&m, Some(PATH)) => {
-                    Some(Wake::Daemon(body(&m)))
+                    Some(Wake::Daemon(Changed::of(&m)))
                 }
                 reprisebus::Signal::Message(m) if from(&m, battery.as_deref()) => {
-                    Some(Wake::Battery(body(&m)))
+                    Some(Wake::Battery(Changed::of(&m)))
                 }
-                reprisebus::Signal::Message(m) => Some(Wake::Device(body(&m))),
+                reprisebus::Signal::Message(m) => Some(Wake::Device(Changed::of(&m))),
                 reprisebus::Signal::OwnerChanged => Some(Wake::Owner),
             }
         })
@@ -233,17 +230,15 @@ async fn run(feed: &mut Feed<Power>) -> Run {
         match wake {
             // The signal carries what moved; only an invalidated key, or
             // a body that did not parse, is worth a round trip.
-            Wake::Device(Some((_, changed, invalidated))) if invalidated.is_empty() => {
-                store.device_changed(changed);
-            }
+            Wake::Device(Some(c)) if c.gone.is_empty() => store.device_changed(c.props),
             Wake::Device(_) => {
                 if let Ok(all) = props(&conn, NAME, &device, DEVICE_IFACE).await {
                     store.device = all;
                 }
             }
-            Wake::Battery(Some((_, changed, invalidated)))
-                if invalidated.is_empty()
-                    && !charge::touches_limit(changed.keys().map(String::as_str)) =>
+            Wake::Battery(Some(c))
+                if c.gone.is_empty()
+                    && !charge::touches_limit(c.props.keys().map(String::as_str)) =>
             {
                 continue;
             }
@@ -353,20 +348,14 @@ mod tests {
         store.device_changed(props(vec![("Percentage", Variant::from(41.0f64))]));
         let b = store.power().battery.expect("still a battery");
         assert_eq!((b.percent, b.state, b.time_to_full), (41, State::Charging, 600));
-        let daemon = |changed, invalidated: &[&str]| {
-            (
-                String::from(NAME),
-                props(changed),
-                invalidated.iter().map(|k| k.to_string()).collect(),
-            )
-        };
-        let lid = daemon(vec![("LidIsClosed", Variant::from(true))], &[]);
+        let daemon = |changed| Changed { props: props(changed), ..Changed::default() };
+        let lid = daemon(vec![("LidIsClosed", Variant::from(true))]);
         assert!(!store.daemon_changed(Some(&lid)), "nothing to read again");
         assert!(!store.on_battery, "no OnBattery in it");
-        let plugged = daemon(vec![("OnBattery", Variant::from(true))], &[]);
+        let plugged = daemon(vec![("OnBattery", Variant::from(true))]);
         assert!(!store.daemon_changed(Some(&plugged)));
         assert!(store.on_battery);
-        let present = daemon(vec![("LidIsPresent", Variant::from(true))], &[]);
+        let present = daemon(vec![("LidIsPresent", Variant::from(true))]);
         assert!(!store.daemon_changed(Some(&present)));
         assert!(store.power().lid);
     }
@@ -375,10 +364,9 @@ mod tests {
     fn a_daemon_signal_reads_on_battery_again_only_when_it_lacks_the_value() {
         let mut store = Store::default();
         assert!(store.daemon_changed(None), "unparsed body");
-        let invalidated = (String::from(NAME), HashMap::new(), vec!["OnBattery".into()]);
-        assert!(store.daemon_changed(Some(&invalidated)));
-        let other = (String::from(NAME), HashMap::new(), vec!["LidIsClosed".into()]);
-        assert!(!store.daemon_changed(Some(&other)), "another key invalidated");
+        let gone = |key: &str| Changed { gone: vec![key.into()], ..Changed::default() };
+        assert!(store.daemon_changed(Some(&gone("OnBattery"))));
+        assert!(!store.daemon_changed(Some(&gone("LidIsClosed"))), "another key invalidated");
     }
 
     #[test]

@@ -434,9 +434,9 @@ fn property_wake(m: &zbus::Message) -> Option<Wake> {
     let Some(path) = header.path() else {
         return Some(Wake::Bus);
     };
-    match m.body().deserialize::<(String, Props, Vec<String>)>() {
-        Ok((iface, changed, _invalidated)) => wake_for_change(path.as_str(), &iface, &changed),
-        Err(_) => Some(Wake::Bus),
+    match reprisebus::Changed::of(m) {
+        Some(c) => wake_for_change(path.as_str(), &c.iface, &c.props),
+        None => Some(Wake::Bus),
     }
 }
 
