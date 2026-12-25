@@ -23,13 +23,9 @@ pub struct Kept {
 
 impl Kept {
     pub fn parse(path: PathBuf, text: &str) -> Kept {
-        let sections = repriseconf::filedialog::sections(text);
-        Kept {
-            geometry: (sections.iter())
-                .filter_map(|(app, s)| Some((app.clone(), Geometry::parse(s)?)))
-                .collect(),
-            path,
-        }
+        let entries = repriseconf::filedialog::parse(text);
+        let geometry = |(app, e)| Some((app, Geometry::of(&e)?));
+        Kept { geometry: entries.into_iter().filter_map(geometry).collect(), path }
     }
 
     fn store(&mut self, app: String, g: Geometry) {
@@ -37,16 +33,12 @@ impl Kept {
             return;
         }
         self.geometry.insert(app.clone(), g);
-        self.write(app, g.text());
-    }
-
-    fn write(&self, app: String, lines: String) {
         let path = self.path.clone();
         crate::state::run_in_order(move || {
             if crate::state::held(&path) {
                 return;
             }
-            if let Err(e) = repriseconf::filedialog::save_to(&path, &app, &lines) {
+            if let Err(e) = repriseconf::filedialog::change(&path, &app, |e| g.put(e)) {
                 log::warn!("file dialog: could not store {app:?}'s in {}: {e}", path.display());
             }
         });

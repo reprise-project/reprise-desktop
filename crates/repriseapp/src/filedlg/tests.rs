@@ -338,7 +338,7 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     let made = std::process::Command::new("mkfifo").arg(&file).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
     let fifo = file.clone();
-    let out = h.home_files().send(move || repriseconf::filedialog::load_from(&fifo));
+    let out = h.home_files().send(move || repriseconf::filedialog::load(&fifo));
     assert_eq!(out.wait(Duration::ZERO), None);
     let (opened, ended) = std::sync::mpsc::channel::<()>();
     let fifo = file.clone();

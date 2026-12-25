@@ -733,7 +733,7 @@ impl State {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         self.wm.kept = crate::keptframes::KeptFrames::parse(path, &text);
         let path = self.wm.file_dialog.path.clone();
-        let text = repriseconf::filedialog::load_from(&path);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
         self.wm.file_dialog = crate::filedlggeom::Kept::parse(path, &text);
     }
 }
