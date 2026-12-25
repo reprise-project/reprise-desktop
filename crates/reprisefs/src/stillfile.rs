@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use image::ImageEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-pub use reprise_encode::Jxl;
-use reprise_encode::{BadReply, Channels, Reply, Request};
+pub use reprise_encode_protocol::Jxl;
+use reprise_encode_protocol::{BadReply, Channels, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
 
 reprisexdg::names! {
@@ -156,10 +156,8 @@ pub enum Failed {
     Memory(usize),
     /// Ran past this deadline.
     Late(Duration),
-    /// reprise-encode could not load its libraries: the binary was updated under the session.
-    Outdated,
-    /// The codec library did not load: the paths tried and the loader's errors.
-    Unavailable(String),
+    /// The dynamic loader found no libjxl, or a library that an update replaced under the session.
+    NoLibrary,
     /// By this signal.
     Killed(i32),
     Codec(String),
@@ -174,10 +172,9 @@ impl std::fmt::Display for Failed {
                 "reprise-encode ran past its {} s deadline and was killed",
                 limit.as_secs()
             ),
-            Failed::Outdated => f.write_str(
+            Failed::NoLibrary => f.write_str(
                 "reprise-encode exited with 127: the dynamic loader could not find a library",
             ),
-            Failed::Unavailable(why) => write!(f, "the JPEG XL codec did not load: {why}"),
             Failed::Killed(signal) => {
                 write!(f, "reprise-encode was killed by {}", signal_name(*signal))?;
                 f.write_str(match *signal {
@@ -323,10 +320,9 @@ fn in_child(
         }
         Ok(Reply::Memory) => Failed::Memory(request.budget as usize),
         Ok(Reply::Codec(why)) => Failed::Codec(why),
-        Ok(Reply::Unavailable(why)) => Failed::Unavailable(why),
         Err(BadReply::Tag(tag)) => Failed::Codec(format!("reprise-encode replied {tag}")),
         // The dynamic loader's exit status for a library it cannot find.
-        _ if ran.status.as_ref().is_ok_and(|s| s.code() == Some(127)) => Failed::Outdated,
+        _ if ran.status.as_ref().is_ok_and(|s| s.code() == Some(127)) => Failed::NoLibrary,
         _ => match ran.status {
             Ok(s) => match s.signal() {
                 Some(signal) => Failed::Killed(signal),
@@ -403,7 +399,7 @@ pub fn pasted_name(tm: &libc::tm, ext: &str) -> String {
     format!("Pasted image {}.{ext}", crate::locale::strftime(tm, c"%Y-%m-%d %H-%M-%S"))
 }
 
-/// The file and its extension. A PNG when `how` cannot be written (no JPEG XL codec). Blocking.
+/// The file and its extension. A PNG when `how` cannot be written (no libjxl). Blocking.
 pub fn pasted_file(
     bytes: &[u8],
     mime: Option<&str>,
@@ -472,14 +468,14 @@ mod tests {
     fn a_paste_takes_the_screenshot_format_and_png_where_it_cannot_be_written() {
         let jxl = Still::Jxl(Jxl { lossless: true, quality: 90, effort: 7 });
         let no_jxl = |how: &Still| match how {
-            Still::Jxl(_) => Err(Failed::Unavailable("no libjxl".into())),
+            Still::Jxl(_) => Err(Failed::NoLibrary),
             how => Ok(how.extension().as_bytes().to_vec()),
         };
         assert_eq!(encode_or_png(&Still::Jpg(80), no_jxl).unwrap().1, "jpg");
         assert_eq!(
             encode_or_png(&jxl, no_jxl).unwrap(),
             (b"png".to_vec(), "png"),
-            "the codec missing, a PNG"
+            "libjxl missing, a PNG"
         );
         let broken = |_: &Still| Err(Failed::Codec("disk".into()));
         assert!(encode_or_png(&Still::Png(PngLevel::Best), broken).is_err());
@@ -672,7 +668,7 @@ mod tests {
             child("cat >/dev/null; printf '\\011'"),
             Err(Failed::Codec("reprise-encode replied 9".into()))
         );
-        assert_eq!(child("exit 127"), Err(Failed::Outdated), "the loader's exit status");
+        assert_eq!(child("exit 127"), Err(Failed::NoLibrary), "the loader's exit status");
         let Err(Failed::Codec(why)) = in_child(
             std::process::Command::new("/nonexistent/reprise-encode"),
             REQUEST,
@@ -691,16 +687,6 @@ mod tests {
         assert_eq!(child("cat >/dev/null; printf '\\004jxl'"), coded(true));
         let failed = child("cat >/dev/null; printf '\\002no room'");
         assert_eq!(failed, Err(Failed::Codec("no room".into())));
-    }
-
-    #[test]
-    fn the_codecs_load_error_reaches_the_failure() {
-        let why = "/usr/lib/reprise/libreprise_encode_jxl.so: libjxl.so.0.13: cannot open shared object file: No such file or directory";
-        assert_eq!(
-            child(&format!("cat >/dev/null; printf '\\003{why}'")),
-            Err(Failed::Unavailable(why.into()))
-        );
-        assert!(Failed::Unavailable(why.into()).to_string().ends_with(why));
     }
 
     #[test]

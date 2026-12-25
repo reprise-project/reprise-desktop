@@ -1,9 +1,5 @@
-//! `libreprise_encode_jxl.so`: JPEG XL encoding through libjxl, behind one C entry
-//! ([`reprise_encode_jxl_v3`]) that reprise-encode looks up after loading it.
+//! JPEG XL encoding through libjxl's own API, as jpegxl-rs's encoder takes no ICC profile.
 
-mod allocbudget;
-
-use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::ptr::null;
 
@@ -15,90 +11,9 @@ use jpegxl_sys::encoder::encode::{
     self as enc, JxlEncoderFrameSettingId as FrameSetting, JxlEncoderStatus as Status,
 };
 
-use allocbudget::Budget;
+use reprise_encode_protocol::{Jxl, Reply};
 
-/// `[screenshot] jxl_lossless`, `jxl_quality` and `jxl_effort`.
-#[derive(Clone, Copy, Debug)]
-pub struct Settings {
-    pub lossless: bool,
-    pub quality: u8,
-    pub effort: u8,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Failed {
-    /// libjxl asked for more than the budget.
-    Memory,
-    Codec(String),
-}
-
-/// The return values of [`reprise_encode_jxl_v3`], which are reprise-encode's reply bytes.
-pub const FILE: u8 = 0;
-pub const MEMORY: u8 = 1;
-pub const CODEC: u8 = 2;
-pub const UNTAGGED: u8 = 4;
-
-/// Encodes `w` by `h` pixels at `px`, 8-bit RGB (`channels` 3) or RGB and straight alpha
-/// (`channels` 4), in the RGB ICC profile of `profile_len` bytes at `profile` (sRGB when 0), with
-/// at most `budget` bytes of libjxl memory on `threads` workers. Returns [`FILE`] after passing the
-/// file to `sink`, [`UNTAGGED`] after passing one without the profile, which libjxl refused,
-/// [`MEMORY`] past the budget, or [`CODEC`] after passing libjxl's error text to `sink`. `sink` is
-/// called at most once, with `ctx`.
-///
-/// # Safety
-/// `px` points to `w * h * channels` readable bytes and `profile` to `profile_len`; `sink` is safe
-/// to call with `ctx` and a live slice.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn reprise_encode_jxl_v3(
-    px: *const u8,
-    channels: u32,
-    w: u32,
-    h: u32,
-    lossless: bool,
-    quality: u8,
-    effort: u8,
-    profile: *const u8,
-    profile_len: usize,
-    budget: u64,
-    threads: u32,
-    sink: unsafe extern "C" fn(ctx: *mut c_void, bytes: *const u8, len: usize),
-    ctx: *mut c_void,
-) -> u8 {
-    let encoded = if channels == 3 || channels == 4 {
-        let Some(len) = (w as usize * h as usize).checked_mul(channels as usize) else {
-            return MEMORY;
-        };
-        // SAFETY: the caller's.
-        let px = unsafe { std::slice::from_raw_parts(px, len) };
-        let profile = match profile_len {
-            0 => &[][..],
-            // SAFETY: the caller's.
-            n => unsafe { std::slice::from_raw_parts(profile, n) },
-        };
-        let s = Settings { lossless, quality, effort };
-        let budget = usize::try_from(budget).unwrap_or(usize::MAX);
-        let pic = Picture { px, channels, w, h, profile };
-        std::panic::catch_unwind(|| match encode(pic, s, budget, threads as usize) {
-            // libjxl may fail on the profile as it is set or as the pixels are converted from it.
-            Err(Failed::Codec(_)) if profile_len > 0 => {
-                let plain = Picture { profile: &[], ..pic };
-                encode(plain, s, budget, threads as usize).map(|file| (UNTAGGED, file))
-            }
-            coded => coded.map(|file| (FILE, file)),
-        })
-        .unwrap_or_else(|_| Err(Failed::Codec("the JPEG XL encoder panicked".into())))
-    } else {
-        Err(Failed::Codec(format!("no pixels of {channels} channels")))
-    };
-    let (code, bytes) = match &encoded {
-        Ok((code, file)) => (*code, file.as_slice()),
-        Err(Failed::Memory) => return MEMORY,
-        Err(Failed::Codec(why)) => (CODEC, why.as_bytes()),
-    };
-    // SAFETY: the caller's; bytes is live for the call.
-    unsafe { sink(ctx, bytes.as_ptr(), bytes.len()) };
-    code
-}
+use crate::allocbudget::{self, Budget};
 
 /// libjxl's allocations counted against a [`Budget`].
 #[repr(transparent)]
@@ -125,12 +40,12 @@ pub struct Picture<'a> {
     pub profile: &'a [u8],
 }
 
-/// `pic` as a JPEG XL, with libjxl holding at most `budget` bytes.
-pub fn encode(pic: Picture, s: Settings, budget: usize, threads: usize) -> Result<Vec<u8>, Failed> {
+/// `pic` as a JPEG XL, with libjxl holding at most `budget` bytes, or the reply why not.
+pub fn encode(pic: Picture, s: Jxl, budget: usize, threads: usize) -> Result<Vec<u8>, Reply> {
     let capped = Capped(Budget::new(budget));
     encode_through(pic, s, threads, &capped, || capped.0.refused()).map_err(|e| {
         match capped.0.refused() {
-            true => Failed::Memory,
+            true => Reply::Memory,
             false => e,
         }
     })
@@ -147,26 +62,25 @@ impl Drop for Encoder {
 
 impl Encoder {
     /// Err naming the call `what` when its status is not success.
-    fn ok(&self, status: Status, what: &str) -> Result<(), Failed> {
+    fn ok(&self, status: Status, what: &str) -> Result<(), Reply> {
         if status == Status::Success {
             return Ok(());
         }
         // SAFETY: the encoder is live.
         let why = unsafe { enc::JxlEncoderGetError(self.0) };
-        Err(Failed::Codec(format!("libjxl refused {what}: {why:?}")))
+        Err(Reply::Codec(format!("libjxl refused {what}: {why:?}")))
     }
 }
 
 /// The encode with libjxl allocating through `memory`, which says whether it `refused` a request.
-/// libjxl's own API, as jpegxl-rs's encoder takes no ICC profile.
 fn encode_through(
     pic: Picture,
-    s: Settings,
+    s: Jxl,
     threads: usize,
     memory: &dyn MemoryManager,
     refused: impl Fn() -> bool,
-) -> Result<Vec<u8>, Failed> {
-    let none = || Failed::Codec("libjxl made no encoder".into());
+) -> Result<Vec<u8>, Reply> {
+    let none = || Reply::Codec("libjxl made no encoder".into());
     let runner = jpegxl_rs::ThreadsRunner::new(Some(memory), Some(threads)).ok_or_else(none)?;
     let format = JxlPixelFormat {
         num_channels: pic.channels,
@@ -239,11 +153,8 @@ fn encode_through(
 }
 
 #[cfg(test)]
-#[path = "../../apps/decode/src/pictures.rs"]
-mod pictures;
-
-#[cfg(test)]
 mod tests {
+    use std::ffi::c_void;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
@@ -261,10 +172,10 @@ mod tests {
         Picture { px, channels: 3, w, h, profile: &[] }
     }
 
-    const LOSSLESS: Settings = Settings { lossless: true, quality: 90, effort: 7 };
+    const LOSSLESS: Jxl = Jxl { lossless: true, quality: 90, effort: 7 };
 
-    fn lossy(quality: u8) -> Settings {
-        Settings { lossless: false, quality, effort: 1 }
+    fn lossy(quality: u8) -> Jxl {
+        Jxl { lossless: false, quality, effort: 1 }
     }
 
     #[test]
@@ -313,7 +224,7 @@ mod tests {
         assert!(encode(tagged, lossy(90), 256 << 20, 2).is_ok());
         let broken = Picture { profile: &icc[..200], ..tagged };
         let refused = encode(broken, LOSSLESS, 256 << 20, 2);
-        assert!(matches!(refused, Err(Failed::Codec(_))), "cut short");
+        assert!(matches!(refused, Err(Reply::Codec(_))), "cut short");
     }
 
     #[test]
@@ -328,66 +239,7 @@ mod tests {
     fn a_jxl_encode_past_its_memory_budget_fails_as_memory() {
         let rgb = test_rgb(256, 256);
         assert!(encode(three(&rgb, 256, 256), lossy(90), 256 << 20, 2).is_ok());
-        assert_eq!(encode(three(&rgb, 256, 256), lossy(90), 1 << 20, 2), Err(Failed::Memory));
-    }
-
-    #[test]
-    fn the_c_entry_passes_the_file_or_the_error_to_its_sink() {
-        unsafe extern "C" fn collect(ctx: *mut c_void, bytes: *const u8, len: usize) {
-            // SAFETY: ctx is the Vec below and the entry passes `len` live bytes.
-            unsafe {
-                (*ctx.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(bytes, len))
-            };
-        }
-        let rgb = test_rgb(64, 48);
-        let icc = crate::pictures::tabled_srgb_icc();
-        let call = |channels, profile: &[u8], budget| {
-            let mut out: Vec<u8> = Vec::new();
-            // SAFETY: rgb holds 64 * 48 * 3 bytes, all a call of 3 channels reads, a call of
-            // another count reads none, and `out` outlives the call.
-            let code = unsafe {
-                reprise_encode_jxl_v3(
-                    rgb.as_ptr(),
-                    channels,
-                    64,
-                    48,
-                    false,
-                    90,
-                    1,
-                    profile.as_ptr(),
-                    profile.len(),
-                    budget,
-                    2,
-                    collect,
-                    (&raw mut out).cast(),
-                )
-            };
-            (code, out)
-        };
-        let (code, file) = call(3, &[], 256 << 20);
-        assert_eq!(code, FILE);
-        assert!(file.starts_with(&[0xff, 0x0a]));
-        assert_eq!(call(3, &icc, 256 << 20).0, FILE);
-        assert_eq!(
-            call(3, &icc[..200], 256 << 20),
-            (UNTAGGED, file),
-            "coded again without the profile libjxl refused"
-        );
-        // The header and the white point alone: its table's other tags get names of no meaning.
-        let mut curveless = icc.clone();
-        for tag in curveless[132..216].as_chunks_mut::<12>().0 {
-            if tag[..4] != *b"wtpt" {
-                tag[0] = b'x';
-            }
-        }
-        assert_eq!(
-            call(3, &curveless, 256 << 20),
-            (UNTAGGED, call(3, &[], 256 << 20).1),
-            "coded again without the profile that has no curves"
-        );
-        assert_eq!(call(3, &[], 4096), (MEMORY, Vec::new()));
-        assert_eq!(call(3, &icc, 4096), (MEMORY, Vec::new()));
-        assert_eq!(call(5, &[], 256 << 20), (CODEC, b"no pixels of 5 channels".to_vec()));
+        assert_eq!(encode(three(&rgb, 256, 256), lossy(90), 1 << 20, 2), Err(Reply::Memory));
     }
 
     /// Refuses allocation number `nth` (from 0) and hands every other to malloc.
@@ -433,10 +285,10 @@ mod tests {
 
     /// The encodes the refusal sweeps run: lossy and lossless at each of `efforts`, on a picture
     /// two groups wide.
-    fn sweep_shots(efforts: &[u8]) -> impl Iterator<Item = Settings> {
-        efforts.iter().flat_map(|&effort| {
-            [false, true].map(|lossless| Settings { lossless, quality: 90, effort })
-        })
+    fn sweep_shots(efforts: &[u8]) -> impl Iterator<Item = Jxl> {
+        efforts
+            .iter()
+            .flat_map(|&effort| [false, true].map(|lossless| Jxl { lossless, quality: 90, effort }))
     }
 
     const SWEEP: (u32, u32) = (272, 40);
@@ -487,7 +339,7 @@ mod tests {
             for budget in (0..64 << 20).step_by(16 << 10) {
                 match encode(three(&rgb, w, h), s, budget, SWEEP_THREADS) {
                     Ok(_) => break,
-                    Err(Failed::Memory) => refused += 1,
+                    Err(Reply::Memory) => refused += 1,
                     Err(e) => panic!("{e:?} at a budget of {budget}: {s:?}"),
                 }
             }
