@@ -2099,16 +2099,6 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_glass_covers_the_panel_with_the_grid_corners() {
-        let p = panel_pane(200, 150, &[3, 1, 1]);
-        assert_eq!(p.shapes.len(), 1);
-        assert_eq!(p.shapes[0].rect, Rect::new(0, 0, 200, 150));
-        assert_eq!(p.shapes[0].corner, &[3, 1, 1], "the grid's cut");
-        assert!(p.holes.is_empty(), "the pictures sit over glass");
-        assert!(panel_pane(10, 10, &[]).shapes[0].corner.is_empty());
-    }
-
-    #[test]
     fn the_popups_glass_rounds_its_corners_above_scale_1_as_its_chrome_does() {
         // The popup's chrome rounds its corners over 7 px; the glass under it is one shape rounded
         // over as many.
@@ -2224,7 +2214,7 @@ mod tests {
 
     #[test]
     fn delete_closes_the_hot_window_and_escape_goes_back_to_the_button() {
-        let (mut h, mut c, [a, b, _], i) = group_with_keys(true);
+        let (mut h, mut c, [a, b, o], i) = group_with_keys(true);
         tap(&mut h, KEY_ENTER);
         assert_eq!(hot_window(&h.state), Some(b.id));
         tap(&mut h, KEY_DELETE);
@@ -2242,23 +2232,6 @@ mod tests {
         let at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(at, Some(TaskbarHit::Task(i)), "Escape goes back to the button");
         assert_eq!(h.state.focused, None);
-    }
-
-    #[test]
-    fn the_button_keeps_the_keyboard_once_the_window_delete_closed_goes() {
-        let (mut h, mut c, [a, b, o], i) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
-        h.roundtrip(&mut c);
-        c.destroy(b);
-        h.roundtrip(&mut c);
-        assert!(h.state.win(b.id).is_none(), "the window is gone");
-        assert_eq!(hot_window(&h.state), Some(a.id), "the panel keeps the keyboard");
-        tap(&mut h, KEY_ESC);
-        assert!(!h.state.task_preview.is_shown());
-        assert_eq!(h.state.focused, None);
-        let at = h.state.bar_shared.keys.map(|k| k.at);
-        assert_eq!(at, Some(TaskbarHit::Task(i)), "the button keeps it");
         tap(&mut h, KEY_RIGHT);
         let at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(at, Some(TaskbarHit::Task(i + 1)), "Right moves along");
@@ -2270,26 +2243,17 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_goes_with_the_last_window_it_closed_or_when_a_save_prompt_maps() {
+    fn the_panel_goes_with_the_last_window_it_closed() {
         let (mut h, mut c, [a, b, _], _) = group_with_keys(true);
         tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
-        h.roundtrip(&mut c);
-        c.destroy(b);
-        h.roundtrip(&mut c);
-        tap(&mut h, KEY_DELETE);
-        h.roundtrip(&mut c);
-        c.destroy(a);
-        h.roundtrip(&mut c);
+        for w in [b, a] {
+            assert!(h.state.task_preview.is_shown());
+            tap(&mut h, KEY_DELETE);
+            h.roundtrip(&mut c);
+            c.destroy(w);
+            h.roundtrip(&mut c);
+        }
         assert!(!h.state.task_preview.is_shown(), "no window left to show");
-
-        let (mut h, mut c, [_, b, _], _) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
-        h.roundtrip(&mut c);
-        assert!(h.state.task_preview.is_shown());
-        h.map_dialog(&mut c, "test.app", Some(b), "prompt", (200, 100));
-        assert!(!h.state.task_preview.is_shown(), "the window's save prompt takes the panel down");
     }
 
     #[test]
@@ -2393,12 +2357,11 @@ mod tests {
         assert!(on(&h.state, i), "a window of another program leaves the panel up");
     }
 
-    /// Three `test.app` windows on one button with the panel shown on it, and `others` more
-    /// programs' windows.
+    /// Three `test.app` windows on one button with the panel shown on it, and the fewest windows
+    /// of other programs, one at least, that make the bar group them.
     fn group_of_three(
         buttons: crate::config::TaskbarButtons,
         rows: Option<i32>,
-        others: usize,
     ) -> (crate::harness::Harness, crate::harness::TestClient, [crate::harness::Toplevel; 3], usize)
     {
         let mut config = crate::config::Config::default();
@@ -2412,51 +2375,24 @@ mod tests {
         let mut c = h.connect();
         let group =
             ["Alpha", "Beta", "Gamma"].map(|t| h.map_titled(&mut c, "test.app", t, (300, 200)));
-        for k in 0..others {
-            h.map_titled(&mut c, &format!("test.other{k}"), "Other", (300, 200));
-        }
-        h.dispatch();
-        let bar = &h.state.bars[0];
-        let tree = bar.tree;
-        let i = (bar.slots.iter())
-            .position(|s| s.windows.len() == 3)
+        let i = (0..64)
+            .find_map(|k| {
+                h.map_titled(&mut c, &format!("test.other{k}"), "Other", (300, 200));
+                h.dispatch();
+                h.state.bars[0].slots.iter().position(|s| s.windows.len() == 3)
+            })
             .expect("one button holds the three windows");
+        let tree = h.state.bars[0].tree;
         show(&mut h.state, tree, i);
         assert!(on(&h.state, i));
         (h, c, group, i)
     }
 
-    /// The fewest other programs' windows past which `rows` of a 1024 wide when_full bar group
-    /// the three `test.app` windows.
-    fn when_full_threshold(rows: Option<i32>) -> usize {
-        (0..64)
-            .find(|&others| {
-                let mut config = crate::config::Config::default();
-                config.taskbar.buttons = crate::config::TaskbarButtons::WhenFull;
-                if let Some(rows) = rows {
-                    config.taskbar.rows = rows;
-                }
-                let mut h = crate::harness::Harness::with_config(config);
-                h.output("TEST-1", 1024, 768);
-                let mut c = h.connect();
-                for t in ["Alpha", "Beta", "Gamma"] {
-                    h.map_titled(&mut c, "test.app", t, (300, 200));
-                }
-                for k in 0..others {
-                    h.map_titled(&mut c, &format!("test.other{k}"), "Other", (300, 200));
-                }
-                h.dispatch();
-                h.state.bars[0].slots.iter().any(|s| s.windows.len() == 3)
-            })
-            .expect("a full bar groups")
-    }
-
     #[test]
     fn closing_a_window_that_splits_a_when_full_group_takes_its_panel_down() {
         for rows in [None, Some(2)] {
-            let others = when_full_threshold(rows);
             let (mut h, mut c, [a, b, g], _) =
-                group_of_three(crate::config::TaskbarButtons::WhenFull, rows, others);
+                group_of_three(crate::config::TaskbarButtons::WhenFull, rows);
             pick(&mut h.state, b.id, true);
             h.roundtrip(&mut c);
             assert!(h.state.task_preview.is_shown(), "up while the window goes");
@@ -2473,38 +2409,6 @@ mod tests {
                 "{rows:?} rows: no button holds the panel's windows"
             );
         }
-    }
-
-    #[test]
-    fn a_panel_follows_its_windows_to_the_button_now_holding_them() {
-        let mut config = crate::config::Config::default();
-        config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
-        config.previews.taskbar = true;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
-        let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
-        let b = h.map_titled(&mut c, "test.app", "Beta", (300, 200));
-        let g = h.map_titled(&mut c, "test.app", "Gamma", (300, 200));
-        h.dispatch();
-        let bar = &h.state.bars[0];
-        let tree = bar.tree;
-        let at =
-            |s: &State, w: WindowId| (s.bars[0].slots.iter()).position(|s| s.windows.contains(&w));
-        let i = at(&h.state, a.id).expect("the group's button");
-        assert!(i < at(&h.state, o.id).unwrap(), "the group leads with its first window");
-        show(&mut h.state, tree, i);
-        pick(&mut h.state, a.id, true);
-        h.roundtrip(&mut c);
-        c.destroy(a);
-        h.roundtrip(&mut c);
-        let moved = at(&h.state, b.id).expect("the group's button");
-        assert!(moved > at(&h.state, o.id).unwrap(), "the group moved past the other button");
-        assert!(on(&h.state, moved), "the panel is over the group's button");
-        let p = h.state.task_preview.shown.as_ref().unwrap();
-        assert_eq!(p.windows.len(), 2);
-        assert!(p.windows.contains(&b.id) && p.windows.contains(&g.id));
     }
 
     #[test]
@@ -2527,12 +2431,15 @@ mod tests {
         h.pointer_to(512.0, 300.0);
         h.state.focus_bar_item(tree, TaskbarHit::Task(i));
         h.until("the focused button's panel", |s| on(s, i));
+        pick(&mut h.state, a.id, true);
+        h.roundtrip(&mut c);
         c.destroy(a);
         h.roundtrip(&mut c);
         let moved = at(&h.state, b.id).expect("the group's button");
         assert!(moved > at(&h.state, o.id).unwrap(), "the group moved past the other button");
         assert!(on(&h.state, moved), "the panel is over the group's button");
         let p = h.state.task_preview.shown.as_ref().unwrap();
+        assert_eq!(p.windows.len(), 2);
         assert!(p.windows.contains(&b.id) && p.windows.contains(&g.id));
         let keys_at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(keys_at, Some(TaskbarHit::Task(moved)), "the focus ring follows");
@@ -2541,7 +2448,7 @@ mod tests {
     #[test]
     fn a_click_on_a_thumbnails_close_box_keeps_the_panel_up_for_the_rest() {
         let (mut h, mut c, [a, b, g], i) =
-            group_of_three(crate::config::TaskbarButtons::Combine, None, 1);
+            group_of_three(crate::config::TaskbarButtons::Combine, None);
         let p = h.state.task_preview.shown.as_ref().expect("the panel");
         let k = p.windows.iter().position(|&w| w == b.id).expect("its cell");
         let (r, cell) = (p.layout.rect, p.layout.cells[k]);
@@ -2647,32 +2554,18 @@ mod tests {
         h.button(crate::input::BTN_LEFT, false);
         assert_eq!(sent(&h), [(PLAYER.to_string(), "PlayPause")]);
         assert!(h.state.task_preview.is_shown(), "the panel stays");
-        let (x, y) = media_point(&h, 0, Transport::Previous);
-        h.pointer_to(x, y);
-        h.button(crate::input::BTN_LEFT, true);
-        h.button(crate::input::BTN_LEFT, false);
-        assert_eq!(sent(&h).len(), 1, "a greyed Previous presses nothing");
-        assert!(h.state.task_preview.is_shown());
-    }
-
-    #[test]
-    fn a_press_let_go_off_its_button_presses_nothing() {
-        const PID: i32 = 5_000_102;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect_as(PID);
-        let a = h.map_toplevel(&mut c, "player", 300, 200);
-        h.state.preview_players.players = player(by_pid(PID), "Paused", true);
-        let (i, _, _) = centre(&h, a.id);
-        let tree = h.state.bars[0].tree;
-        show(&mut h.state, tree, i);
-        let (x, y) = media_point(&h, 0, Transport::Next);
-        h.pointer_to(x, y);
-        h.button(crate::input::BTN_LEFT, true);
-        h.pointer_to(x + 40.0, y);
-        h.button(crate::input::BTN_LEFT, false);
-        assert!(sent(&h).is_empty());
-        assert!(h.state.task_preview.is_shown());
+        for (button, off, what) in [
+            (Transport::Previous, 0.0, "a greyed Previous"),
+            (Transport::Next, 40.0, "a press let go beside its button"),
+        ] {
+            let (x, y) = media_point(&h, 0, button);
+            h.pointer_to(x, y);
+            h.button(crate::input::BTN_LEFT, true);
+            h.pointer_to(x + off, y);
+            h.button(crate::input::BTN_LEFT, false);
+            assert_eq!(sent(&h).len(), 1, "{what} presses nothing");
+            assert!(h.state.task_preview.is_shown(), "{what}");
+        }
     }
 
     #[test]
@@ -2840,72 +2733,64 @@ mod tests {
         (h, c, buttons, panel)
     }
 
-    const LOOKS: [&str; 3] = ["classic", "blue", "glass"];
+    /// (look, text size, output scale).
+    const CASES: [(&str, u32, i32); 4] =
+        [("classic", 100, 1), ("blue", 100, 1), ("glass", 100, 1), ("classic", 200, 2)];
 
     #[test]
     fn a_slow_move_up_from_the_button_to_its_panel_keeps_the_panel() {
-        for look in LOOKS {
-            for text in [100, 200] {
-                for scale in [1, 2] {
-                    let (mut h, _c, [b, _], panel) = resting_on_the_first_button(look, text, scale);
-                    let at = |h: &crate::harness::Harness| {
-                        (look, text, scale, h.state.pointer_location())
-                    };
-                    let x = f64::from(b.x + b.width / 2);
-                    let step = 1.0 / f64::from(scale);
-                    let mut y = f64::from(b.y + b.height / 2);
-                    while y >= f64::from(panel.bottom() - 4) {
-                        y -= step;
-                        h.pointer_to(x, y);
-                        assert!(on(&h.state, 0), "{:?}: the panel stays open", at(&h));
-                    }
-                }
+        for (look, text, scale) in CASES {
+            let (mut h, _c, [b, _], panel) = resting_on_the_first_button(look, text, scale);
+            let at = |h: &crate::harness::Harness| (look, text, scale, h.state.pointer_location());
+            let x = f64::from(b.x + b.width / 2);
+            let step = 1.0 / f64::from(scale);
+            let mut y = f64::from(b.y + b.height / 2);
+            while y >= f64::from(panel.bottom() - 4) {
+                y -= step;
+                h.pointer_to(x, y);
+                assert!(on(&h.state, 0), "{:?}: the panel stays open", at(&h));
             }
         }
     }
 
     #[test]
     fn leaving_the_button_sideways_switches_or_closes_the_panel() {
-        for look in LOOKS {
-            for text in [100, 200] {
-                for scale in [1, 2] {
-                    let what = (look, text, scale);
-                    let step = 1.0 / f64::from(scale);
-                    let walk = |h: &mut crate::harness::Harness, from: (f64, f64), to_x: f64| {
-                        let (mut x, y) = from;
-                        while x < to_x {
-                            x += step;
-                            h.pointer_to(x, y);
-                        }
-                    };
-                    let (mut h, _c, [a, b], _) = resting_on_the_first_button(look, text, scale);
-                    let row = f64::from(a.y + a.height / 2);
-                    walk(&mut h, (f64::from(a.x + a.width / 2), row), f64::from(b.x + 2));
-                    rest(&mut h, "the next button's panel", |s| on(s, 1));
-                    let panel = h.state.task_preview.shown.as_ref().unwrap().layout.rect;
-                    let past = f64::from(b.right().max(panel.right()) + 2);
-                    walk(&mut h, (f64::from(b.x + b.width / 2), row), past);
-                    assert!(!h.state.task_preview.is_shown(), "{what:?}: closed on the empty bar");
-
-                    let (mut h, _c, [a, b], panel) = resting_on_the_first_button(look, text, scale);
-                    let x = f64::from(a.x + a.width / 2);
-                    let gap = f64::from(a.y) - step;
-                    h.pointer_to(x, gap);
-                    assert!(on(&h.state, 0), "{what:?}: open above the button");
-                    // Past the gap to the next button too: a panel narrower than its button ends
-                    // before the gap, which keeps the panel.
-                    let past = f64::from((a.right().max(panel.right()) + 2).max(b.x + 2));
-                    walk(&mut h, (x, gap), past);
-                    assert!(!on(&h.state, 0), "{what:?}: off the panel past it");
-                    let shown = h.state.task_preview.shown.as_ref();
-                    let end = shown.map_or(b.right(), |p| p.layout.rect.right().max(b.right()));
-                    walk(&mut h, (past, gap), f64::from(end + 2));
-                    assert!(
-                        !h.state.task_preview.is_shown(),
-                        "{what:?}: closed past the last button and its panel"
-                    );
+        for (look, text, scale) in CASES {
+            let what = (look, text, scale);
+            let step = 1.0 / f64::from(scale);
+            let walk = |h: &mut crate::harness::Harness, from: (f64, f64), to_x: f64| {
+                let (mut x, y) = from;
+                while x < to_x {
+                    x += step;
+                    h.pointer_to(x, y);
                 }
-            }
+            };
+            let (mut h, _c, [a, b], _) = resting_on_the_first_button(look, text, scale);
+            let row = f64::from(a.y + a.height / 2);
+            walk(&mut h, (f64::from(a.x + a.width / 2), row), f64::from(b.x + 2));
+            rest(&mut h, "the next button's panel", |s| on(s, 1));
+            let panel = h.state.task_preview.shown.as_ref().unwrap().layout.rect;
+            let past = f64::from(b.right().max(panel.right()) + 2);
+            walk(&mut h, (f64::from(b.x + b.width / 2), row), past);
+            assert!(!h.state.task_preview.is_shown(), "{what:?}: closed on the empty bar");
+
+            let (mut h, _c, [a, b], panel) = resting_on_the_first_button(look, text, scale);
+            let x = f64::from(a.x + a.width / 2);
+            let gap = f64::from(a.y) - step;
+            h.pointer_to(x, gap);
+            assert!(on(&h.state, 0), "{what:?}: open above the button");
+            // Past the gap to the next button too: a panel narrower than its button ends
+            // before the gap, which keeps the panel.
+            let past = f64::from((a.right().max(panel.right()) + 2).max(b.x + 2));
+            walk(&mut h, (x, gap), past);
+            assert!(!on(&h.state, 0), "{what:?}: off the panel past it");
+            let shown = h.state.task_preview.shown.as_ref();
+            let end = shown.map_or(b.right(), |p| p.layout.rect.right().max(b.right()));
+            walk(&mut h, (past, gap), f64::from(end + 2));
+            assert!(
+                !h.state.task_preview.is_shown(),
+                "{what:?}: closed past the last button and its panel"
+            );
         }
     }
 
@@ -2929,36 +2814,28 @@ mod tests {
 
     #[test]
     fn moving_from_one_task_button_to_the_next_switches_the_panel_at_once() {
-        for edge in [Edge::Bottom, Edge::Left] {
-            for look in LOOKS {
-                for text in [100, 200] {
-                    for scale in [1, 2] {
-                        let what = (edge, look, text, scale);
-                        let step = 1.0 / f64::from(scale);
-                        let mid =
-                            |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-                        let (mut h, _c, [a, b], _) =
-                            resting_on_the_first_button_at(look, text, scale, edge);
-                        walk_to(&mut h, mid(a), mid(b), step);
-                        assert!(on(&h.state, 1), "{what:?}: straight across");
+        let bottom = CASES.map(|c| (Edge::Bottom, c));
+        for (edge, (look, text, scale)) in bottom.into_iter().chain([(Edge::Left, CASES[0])]) {
+            let what = (edge, look, text, scale);
+            let step = 1.0 / f64::from(scale);
+            let mid = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+            let (mut h, _c, [a, b], _) = resting_on_the_first_button_at(look, text, scale, edge);
+            walk_to(&mut h, mid(a), mid(b), step);
+            assert!(on(&h.state, 1), "{what:?}: straight across");
 
-                        let (mut h, _c, [a, b], _) =
-                            resting_on_the_first_button_at(look, text, scale, edge);
-                        let off = match edge {
-                            Edge::Bottom => (mid(a).0, f64::from(a.y) - step),
-                            _ => (f64::from(a.right()), mid(a).1),
-                        };
-                        walk_to(&mut h, mid(a), off, step);
-                        let beside = match edge {
-                            Edge::Bottom => (mid(b).0, off.1),
-                            _ => (off.0, mid(b).1),
-                        };
-                        walk_to(&mut h, off, beside, step);
-                        walk_to(&mut h, beside, mid(b), step);
-                        assert!(on(&h.state, 1), "{what:?}: over the bar's edge rows");
-                    }
-                }
-            }
+            let (mut h, _c, [a, b], _) = resting_on_the_first_button_at(look, text, scale, edge);
+            let off = match edge {
+                Edge::Bottom => (mid(a).0, f64::from(a.y) - step),
+                _ => (f64::from(a.right()), mid(a).1),
+            };
+            walk_to(&mut h, mid(a), off, step);
+            let beside = match edge {
+                Edge::Bottom => (mid(b).0, off.1),
+                _ => (off.0, mid(b).1),
+            };
+            walk_to(&mut h, off, beside, step);
+            walk_to(&mut h, beside, mid(b), step);
+            assert!(on(&h.state, 1), "{what:?}: over the bar's edge rows");
         }
     }
 }

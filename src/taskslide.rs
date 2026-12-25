@@ -728,18 +728,11 @@ mod tests {
     }
 
     #[test]
-    fn a_window_joining_a_combined_button_mid_fade_keeps_the_fade() {
-        let (mut h, mut c, _, from) = fading_group();
-        assert_eq!(fade_of_last(&mut h, from), [1.0, 1.0, 1.0, 0.0]);
-        h.map_toplevel(&mut c, "d.app", 300, 200);
-        assert_eq!(h.state.bars[0].slots[3].windows.len(), 2, "one button");
-        assert_eq!(fade_of_last(&mut h, from), [1.0, 1.0, 1.0, 0.0]);
-    }
-
-    #[test]
     fn a_group_whose_first_window_closes_mid_fade_keeps_the_fade() {
         let (mut h, mut c, first, from) = fading_group();
         h.map_toplevel(&mut c, "d.app", 300, 200);
+        assert_eq!(h.state.bars[0].slots[3].windows.len(), 2, "one button");
+        assert_eq!(fade_of_last(&mut h, from), [1.0, 1.0, 1.0, 0.0], "a window joins");
         c.destroy(first);
         h.roundtrip(&mut c);
         assert_eq!(h.state.bars[0].slots[3].windows.len(), 1);

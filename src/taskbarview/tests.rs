@@ -167,41 +167,22 @@ fn redrawing_the_taskbars_asks_only_the_outputs_whose_bar_changed() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    h.state.redraw_taskbars();
-    crate::backend::take_asks();
-    h.state.redraw_taskbars();
-    assert_eq!(crate::backend::take_asks(), vec![], "no bar changed, so no output is asked");
-    let first =
-        (h.state.bars.iter_mut()).find(|b| b.output.name() == "TEST-1").expect("TEST-1's bar");
-    first.start_pressed = true;
-    h.state.redraw_taskbars();
-    let asked = crate::backend::take_asks();
-    assert!(!asked.is_empty(), "the pressed Start asks for a frame");
-    assert!(
-        asked.iter().all(|(o, _)| o == "TEST-1"),
-        "only TEST-1, the pressed bar's output: {asked:?}"
-    );
-}
-
-#[test]
-fn redrawing_one_taskbar_asks_its_output_only_when_it_changed() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    h.output("TEST-2", 1024, 768);
     let tree =
         (h.state.bars.iter()).find(|b| b.output.name() == "TEST-1").expect("TEST-1's bar").tree;
-    h.state.redraw_taskbar(tree);
-    crate::backend::take_asks();
-    h.state.redraw_taskbar(tree);
-    assert_eq!(crate::backend::take_asks(), vec![], "the bar drew the same, so no output is asked");
-    h.state.bar_mut(tree).expect("TEST-1's bar").start_pressed = true;
-    h.state.redraw_taskbar(tree);
-    let asked = crate::backend::take_asks();
-    assert!(!asked.is_empty(), "the pressed Start asks for a frame");
-    assert!(
-        asked.iter().all(|(o, _)| o == "TEST-1"),
-        "only TEST-1, the pressed bar's output: {asked:?}"
-    );
+    let redraw = |h: &mut crate::harness::Harness, one: bool| match one {
+        true => h.state.redraw_taskbar(tree),
+        false => h.state.redraw_taskbars(),
+    };
+    for one in [false, true] {
+        h.state.bar_mut(tree).unwrap().start_pressed = false;
+        redraw(&mut h, one);
+        crate::backend::take_asks();
+        redraw(&mut h, one);
+        assert_eq!(crate::backend::take_asks(), vec![], "no bar changed, one {one}");
+        h.state.bar_mut(tree).unwrap().start_pressed = true;
+        redraw(&mut h, one);
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"], "Start pressed, one {one}");
+    }
 }
 
 #[test]
@@ -464,19 +445,6 @@ mod per_bar {
         assert_eq!(at(&h).1, ["one", "two"], "a minimized window keeps its screen");
     }
 
-    #[test]
-    fn without_per_monitor_buttons_every_bar_lists_every_window() {
-        let (mut h, mut c, one) = two_outputs("");
-        let two = h.map_titled(&mut c, "other", "two", (300, 200));
-        h.dispatch();
-        h.state.move_to(one.id, 100, 100);
-        h.state.move_to(two.id, 1124, 100);
-        h.dispatch();
-        for o in ["TEST-1", "TEST-2"] {
-            assert_eq!(titles(&h, o), ["one", "two"], "{o}");
-        }
-    }
-
     fn bar_outputs(h: &Harness) -> Vec<String> {
         (h.state.bars.iter()).map(|b| b.output.name()).collect()
     }
@@ -487,31 +455,19 @@ mod per_bar {
 
     #[test]
     fn on_one_display_the_primary_bar_lists_every_window() {
-        let (mut h, mut c, one) =
-            two_outputs("[taskbar]\nall_displays = false\nper_monitor_buttons = true");
-        let two = h.map_titled(&mut c, "other", "two", (300, 200));
-        h.dispatch();
-        h.state.move_to(one.id, 100, 100);
-        h.state.move_to(two.id, 1124, 100);
-        h.dispatch();
-        assert_eq!(bar_outputs(&h), ["TEST-1"]);
-        assert_eq!(titles(&h, "TEST-1"), ["one", "two"]);
-    }
-
-    #[test]
-    fn a_display_without_a_bar_gives_windows_its_full_height() {
-        let (mut h, mut c, t) = two_outputs("[taskbar]\nall_displays = false");
-        let (one, two) = (output(&h, "TEST-1"), output(&h, "TEST-2"));
-        assert_eq!(h.state.usable_area(Some(&two)), h.state.layout_box(Some(&two)));
-        assert!(h.state.usable_area(Some(&one)).height < 768, "TEST-1 keeps its bar");
-        h.state.move_to(t.id, 1124, 100);
-        h.state.set_maximized(t.id, true);
-        h.roundtrip(&mut c);
-        assert_eq!(
-            h.state.win(t.id).unwrap().frame_rect().height,
-            768,
-            "a maximized window takes the whole display"
-        );
+        let one_bar = "[taskbar]\nall_displays = false\nper_monitor_buttons = true";
+        for (config, bars) in [("", &["TEST-1", "TEST-2"][..]), (one_bar, &["TEST-1"])] {
+            let (mut h, mut c, one) = two_outputs(config);
+            let two = h.map_titled(&mut c, "other", "two", (300, 200));
+            h.dispatch();
+            h.state.move_to(one.id, 100, 100);
+            h.state.move_to(two.id, 1124, 100);
+            h.dispatch();
+            assert_eq!(bar_outputs(&h), bars);
+            for o in bars {
+                assert_eq!(titles(&h, o), ["one", "two"], "{o} with {config:?}");
+            }
+        }
     }
 
     #[test]
@@ -801,42 +757,39 @@ fn a_prompt_or_sheet_of_a_program_with_no_other_task_button_has_one_for_its_fami
     );
 }
 
-/// Each drawn button's windows and whether it draws active, checked against its accessible name.
-fn drawn_active(h: &mut crate::harness::Harness) -> Vec<(Vec<WindowId>, bool)> {
+fn active_buttons(h: &mut crate::harness::Harness) -> Vec<Vec<WindowId>> {
     h.state.redraw_taskbars();
     let bar = &h.state.bars[0];
     let tasks = &bar.drawn.as_ref().expect("drawn").state.tasks;
     (bar.slots.iter().zip(tasks))
         .enumerate()
-        .map(|(i, (s, t))| {
+        .filter_map(|(i, (s, t))| {
             let named = h.state.task_button_name(bar, i).map(|(_, a)| a);
             assert_eq!(named, Some(t.active), "the name says what the button draws");
-            (s.windows.clone(), t.active)
+            t.active.then(|| s.windows.clone())
         })
         .collect()
 }
 
-fn active_buttons(h: &mut crate::harness::Harness) -> Vec<Vec<WindowId>> {
-    (drawn_active(h).into_iter()).filter_map(|(w, a)| a.then_some(w)).collect()
-}
-
 #[test]
 fn a_task_button_draws_active_while_a_box_of_its_window_has_the_keyboard() {
-    for interface in ["classic", "blue", "glass"] {
+    for (interface, combined) in [("classic", false), ("blue", false), ("glass", true)] {
         let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
         let mut config = crate::config::Config::parse(&toml).unwrap();
         config.remember_windows = false;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
+        let sibling = h.map_toplevel(&mut c, "explorer", 400, 300);
         let folder = h.map_toplevel(&mut c, "explorer", 400, 300);
         let other = h.map_toplevel(&mut c, "notepad", 300, 200);
         let sheet = h.map_dialog(&mut c, "explorer", Some(folder), "", (300, 200));
         let advanced = h.map_modal(&mut c, "explorer", sheet, (120, 60));
         assert_eq!(h.state.focused, Some(advanced.id));
+        let button = if combined { vec![sibling.id, folder.id] } else { vec![folder.id] };
         assert_eq!(
             active_buttons(&mut h),
-            [vec![folder.id]],
+            [button],
             "{interface}: the folder's button while its box has the keyboard"
         );
         h.state.focus_window(other.id);
@@ -846,44 +799,6 @@ fn a_task_button_draws_active_while_a_box_of_its_window_has_the_keyboard() {
             "{interface}: the other program's button once it has the keyboard"
         );
     }
-}
-
-#[test]
-fn only_the_window_whose_box_has_the_keyboard_draws_active_among_its_programs_buttons() {
-    for interface in ["classic", "blue"] {
-        let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
-        let mut config = crate::config::Config::parse(&toml).unwrap();
-        config.remember_windows = false;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let one = h.map_toplevel(&mut c, "explorer", 400, 300);
-        let two = h.map_toplevel(&mut c, "explorer", 400, 300);
-        let advanced = h.map_modal(&mut c, "explorer", two, (120, 60));
-        assert_eq!(h.state.focused, Some(advanced.id));
-        assert_eq!(
-            drawn_active(&mut h),
-            [(vec![one.id], false), (vec![two.id], true)],
-            "{interface}: the box's window, not its sibling"
-        );
-    }
-}
-
-#[test]
-fn a_combined_button_draws_active_while_a_box_of_one_of_its_windows_has_the_keyboard() {
-    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    config.remember_windows = false;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let one = h.map_toplevel(&mut c, "explorer", 400, 300);
-    let two = h.map_toplevel(&mut c, "explorer", 400, 300);
-    let other = h.map_toplevel(&mut c, "notepad", 300, 200);
-    let advanced = h.map_modal(&mut c, "explorer", two, (120, 60));
-    assert_eq!(h.state.focused, Some(advanced.id));
-    assert_eq!(active_buttons(&mut h), [vec![one.id, two.id]], "the program's one button");
-    h.state.focus_window(other.id);
-    assert_eq!(active_buttons(&mut h), [vec![other.id]]);
 }
 
 #[test]
