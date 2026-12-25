@@ -75,7 +75,7 @@ pub enum Encoded {
         layout: avc444::AuxLayout,
         /// A refresh: the auxiliary view is an I picture.
         aux_refresh: bool,
-        /// Each view is on its own encoder, so a refresh codes the auxiliary view alone.
+        /// Each view is on its own encoder, so a refresh needs no keyframe of both.
         split: bool,
     },
     Nothing,
