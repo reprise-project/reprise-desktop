@@ -205,7 +205,6 @@ impl Others {
     fn whose(&self, kind: ConfirmKind, many: &str) -> Option<String> {
         let people = self.names()?;
         let (people, count) = (people.as_str(), self.files);
-        let least = if self.at_least { "yes" } else { "no" };
         Some(match (kind, count) {
             (ConfirmKind::File, _) => tr!("delete-others-file", people = people),
             (_, 0) if self.inner > 0 => {
@@ -214,10 +213,10 @@ impl Others {
             (ConfirmKind::Folder, 0) => tr!("delete-others-folder", people = people),
             (ConfirmKind::Multiple, 0) => tr!("delete-others-folders", people = people),
             (ConfirmKind::Folder, _) => {
-                tr!("delete-others-in-folder", people = people, count = count, least = least)
+                tr!("delete-others-in-folder", people = people, count = count)
             }
             (ConfirmKind::Multiple, _) => {
-                tr!("delete-others-among", people = people, count = count, least = least)
+                tr!("delete-others-among", people = people, count = count)
             }
         })
     }
@@ -288,7 +287,7 @@ mod tests {
         );
         assert_eq!(
             said(Folder, &["Ann"], 1, true),
-            "At least 1 file in this folder belongs to Ann. Not everything in this folder could be looked at, so it may hold files of other people. Sure?"
+            "1 file in this folder belongs to Ann. Not everything in this folder could be looked at, so it may hold files of other people. Sure?"
         );
         assert_eq!(
             said(Multiple, &["Ann", "Bob", "Cy"], 3, false),
