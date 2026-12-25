@@ -33,7 +33,10 @@ impl Watch {
 
     /// Watch `folder`, or the parent it will be made in; false when neither is there.
     fn add(&mut self, folder: &Path) -> bool {
-        let mut watches = self.inotify.watches();
+        self.add_folder(folder) || self.add_parent(folder)
+    }
+
+    fn add_folder(&mut self, folder: &Path) -> bool {
         let mask = WatchMask::ATTRIB
             | WatchMask::CREATE
             | WatchMask::CLOSE_WRITE
@@ -41,20 +44,34 @@ impl Watch {
             | WatchMask::MOVED_FROM
             | WatchMask::DELETE
             | WatchMask::ONLYDIR;
-        if let Ok(wd) = watches.add(folder, mask) {
-            self.watched.push((wd, Role::Folder, folder.to_path_buf()));
-            return true;
-        }
+        let Ok(wd) = self.inotify.watches().add(folder, mask) else {
+            return false;
+        };
+        self.watched.push((wd, Role::Folder, folder.to_path_buf()));
+        true
+    }
+
+    fn add_parent(&mut self, folder: &Path) -> bool {
         let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
             return false;
         };
-        match watches.add(parent, WatchMask::CREATE | WatchMask::MOVED_TO) {
-            Ok(wd) => {
-                let role = Role::Parent(name.to_os_string());
-                self.watched.push((wd, role, folder.to_path_buf()));
-                true
-            }
-            Err(_) => false,
+        let mask = WatchMask::CREATE | WatchMask::MOVED_TO;
+        let Ok(wd) = self.inotify.watches().add(parent, mask) else {
+            return false;
+        };
+        // A folder made before this watch raises no event in it.
+        if self.add_folder(folder) {
+            self.unwatch(wd);
+            return true;
+        }
+        self.watched.push((wd, Role::Parent(name.to_os_string()), folder.to_path_buf()));
+        true
+    }
+
+    /// Several folders may share a parent.
+    fn unwatch(&mut self, wd: WatchDescriptor) {
+        if !self.watched.iter().any(|(w, ..)| *w == wd) {
+            let _ = self.inotify.watches().remove(wd);
         }
     }
 
@@ -90,8 +107,8 @@ impl Watch {
         }
         for (wd, folder, live) in readd {
             self.watched.retain(|(w, _, f)| !(*w == wd && *f == folder));
-            if live && !self.watched.iter().any(|(w, ..)| *w == wd) {
-                let _ = self.inotify.watches().remove(wd);
+            if live {
+                self.unwatch(wd);
             }
             self.add(&folder);
         }
@@ -167,6 +184,17 @@ mod tests {
             std::fs::remove_dir_all(&user).unwrap();
             assert!(woke(), "removed with its folder");
         }
+    }
+
+    #[test]
+    fn a_folder_made_just_before_its_parent_is_watched_is_watched() {
+        let root = tempfile::tempdir().unwrap();
+        let user = root.path().join("user");
+        let mut w = Watch::new("lpoptions".as_ref(), &[]).unwrap();
+        assert!(!w.add_folder(&user));
+        std::fs::create_dir(&user).unwrap();
+        assert!(w.add_parent(&user));
+        assert!(matches!(w.watched[..], [(_, Role::Folder, _)]));
     }
 
     #[test]
