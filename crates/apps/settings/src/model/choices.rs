@@ -53,7 +53,7 @@ pub const CLICK_METHODS: &Choices = &[
 ];
 
 pub const GESTURE_FINGERS: &[(i64, Label)] =
-    &[(3, || tr!("choices-gesture-fingers-3")), (4, || tr!("choices-gesture-fingers-4"))];
+    &[(3, || tr!("fingers", n = 3)), (4, || tr!("fingers", n = 4))];
 
 /// A drop-down that edits part of `[keyboard] options`: each row an xkb option id ("" for none),
 /// and an id prefix whose other ids it shows as themselves and replaces when a row is picked.
@@ -174,20 +174,20 @@ pub const PAGER_MARKS: &Choices =
 
 /// Mirrors `TEXT_SIZE` in `repriseconf::config`.
 pub const TEXT_SIZES: &[(i64, Label)] = &[
-    (100, || tr!("choices-text-sizes-100")),
-    (125, || tr!("choices-text-sizes-125")),
-    (150, || tr!("choices-text-sizes-150")),
-    (175, || tr!("choices-text-sizes-175")),
-    (200, || tr!("choices-text-sizes-200")),
+    (100, || tr!("percent", n = 100)),
+    (125, || tr!("percent", n = 125)),
+    (150, || tr!("percent", n = 150)),
+    (175, || tr!("percent", n = 175)),
+    (200, || tr!("percent", n = 200)),
 ];
 
 pub const CURSOR_SIZES: &[(i64, Label)] = &[
     (0, || tr!("choices-cursor-sizes-0")),
-    (24, || tr!("choices-cursor-sizes-24")),
-    (32, || tr!("choices-cursor-sizes-32")),
-    (48, || tr!("choices-cursor-sizes-48")),
-    (64, || tr!("choices-cursor-sizes-64")),
-    (96, || tr!("choices-cursor-sizes-96")),
+    (24, || tr!("px", n = 24)),
+    (32, || tr!("px", n = 32)),
+    (48, || tr!("px", n = 48)),
+    (64, || tr!("px", n = 64)),
+    (96, || tr!("px", n = 96)),
 ];
 
 pub use repriseconf::config::{TOOLKIT_AUTO, TOOLKIT_REPRISE};
@@ -340,10 +340,10 @@ pub const RATE_MODES: &Choices = &[
 /// `[recording] frame_rate`'s rows; 0 is the screen's refresh rate.
 pub const RECORD_FRAME_RATES: &[(i64, Label)] = &[
     (0, || tr!("choices-record-frame-rates-0")),
-    (60, || tr!("choices-frame-rates-60")),
-    (30, || tr!("choices-frame-rates-30")),
-    (24, || tr!("choices-record-frame-rates-24")),
-    (15, || tr!("choices-record-frame-rates-15")),
+    (60, || tr!("frames-per-second", n = 60)),
+    (30, || tr!("frames-per-second", n = 30)),
+    (24, || tr!("frames-per-second", n = 24)),
+    (15, || tr!("frames-per-second", n = 15)),
 ];
 
 /// `[recording] audio_codec`. Mirrors `recording::AudioCodec::name`.
@@ -354,25 +354,25 @@ pub const AUDIO_CODECS: &Choices = &[
 ];
 
 pub const FRAME_RATES: &[(i64, Label)] = &[
-    (30, || tr!("choices-frame-rates-30")),
-    (60, || tr!("choices-frame-rates-60")),
-    (120, || tr!("choices-frame-rates-120")),
-    (144, || tr!("choices-frame-rates-144")),
+    (30, || tr!("frames-per-second", n = 30)),
+    (60, || tr!("frames-per-second", n = 60)),
+    (120, || tr!("frames-per-second", n = 120)),
+    (144, || tr!("frames-per-second", n = 144)),
 ];
 
 /// Seconds the Remote Desktop lock waits when the last viewer's screen went.
 pub const LOCK_GRACES: &[(i64, Label)] = &[
     (0, || tr!("choices-lock-graces-0")),
-    (5, || tr!("choices-lock-graces-5")),
-    (10, || tr!("choices-lock-graces-10")),
-    (30, || tr!("choices-lock-graces-30")),
+    (5, || tr!("seconds", n = 5)),
+    (10, || tr!("seconds", n = 10)),
+    (30, || tr!("seconds", n = 30)),
 ];
 
 pub const SLIDE_INTERVALS: &[(i64, Label)] = &[
     (1, || tr!("choices-slide-intervals-1")),
-    (5, || tr!("choices-slide-intervals-5")),
-    (10, || tr!("choices-slide-intervals-10")),
-    (30, || tr!("choices-slide-intervals-30")),
+    (5, || tr!("minutes", n = 5)),
+    (10, || tr!("minutes", n = 10)),
+    (30, || tr!("minutes", n = 30)),
     (60, || tr!("choices-slide-intervals-60")),
     (360, || tr!("choices-slide-intervals-360")),
     (1440, || tr!("choices-slide-intervals-1440")),

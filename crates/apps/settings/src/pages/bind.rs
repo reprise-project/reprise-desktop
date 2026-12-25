@@ -424,7 +424,7 @@ fn hhmm(s: &str) -> (u32, u32) {
 }
 
 fn percent(tenths: i64) -> String {
-    tr!("pages-bind-percent", n = (tenths * 10).to_string())
+    tr!("percent", n = (tenths * 10).to_string())
 }
 
 /// An id of its family that `pick` lacks shows as itself after its rows.

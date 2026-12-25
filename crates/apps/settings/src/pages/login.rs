@@ -82,7 +82,7 @@ const DROP_ROWS: usize = 8;
 /// In minutes; `None` never ends them.
 const END_AFTER: [(Option<u32>, Label); 5] = [
     (None, || tr!("pages-login-never")),
-    (Some(15), || tr!("pages-login-15-minutes")),
+    (Some(15), || tr!("minutes", n = 15)),
     (Some(60), || tr!("pages-login-1-hour")),
     (Some(240), || tr!("pages-login-4-hours")),
     (Some(1440), || tr!("pages-login-1-day")),
@@ -314,7 +314,7 @@ fn end_rows(c: &MachineConfig) -> Vec<(Option<u32>, String)> {
     if !rows.iter().any(|r| r.0 == min)
         && let Some(n) = min
     {
-        rows.push((min, tr!("pages-login-minutes-n", n = n.to_string())));
+        rows.push((min, tr!("minutes", n = n.to_string())));
     }
     rows
 }
