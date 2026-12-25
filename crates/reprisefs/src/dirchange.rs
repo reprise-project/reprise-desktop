@@ -2,42 +2,34 @@
 //! host can read again what it read from them.
 
 use std::collections::HashMap;
-use std::ffi::{CString, OsStr, OsString};
-use std::io::{self, ErrorKind};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::{OsStr, OsString};
+use std::io::{self, ErrorKind, PipeReader, PipeWriter};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const MASK: u32 = libc::IN_CREATE
-    | libc::IN_DELETE
-    | libc::IN_MOVED_FROM
-    | libc::IN_MOVED_TO
-    | libc::IN_CLOSE_WRITE
-    | libc::IN_DELETE_SELF
-    | libc::IN_MOVE_SELF;
+use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
+
+const MASK: WatchMask = WatchMask::CREATE
+    .union(WatchMask::DELETE)
+    .union(WatchMask::MOVE)
+    .union(WatchMask::CLOSE_WRITE)
+    .union(WatchMask::DELETE_SELF)
+    .union(WatchMask::MOVE_SELF);
 
 /// On a directory above a path not made yet: only an entry appearing there matters.
-const APPEAR: u32 = libc::IN_CREATE | libc::IN_MOVED_TO | libc::IN_ONLYDIR;
-
-const HEADER: usize = std::mem::size_of::<libc::inotify_event>();
+const APPEAR: WatchMask = WatchMask::CREATE.union(WatchMask::MOVED_TO).union(WatchMask::ONLYDIR);
 
 /// Held by whoever started a [`wait`]: dropping it ends the wait at once.
 pub struct Stop {
-    _writer: OwnedFd,
+    _writer: PipeWriter,
 }
 
 /// The read end of a [`Stop`]'s pipe, which hangs up when the `Stop` drops.
-pub struct Stopped(OwnedFd);
+pub struct Stopped(PipeReader);
 
 pub fn stop() -> io::Result<(Stop, Stopped)> {
-    let mut fds = [0; 2];
-    // SAFETY: `fds` has room for the two fds pipe2 writes.
-    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: both fds are fresh and owned only here.
-    let (reader, writer) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    let (reader, writer) = io::pipe()?;
     Ok((Stop { _writer: writer }, Stopped(reader)))
 }
 
@@ -57,18 +49,13 @@ struct Watched {
 }
 
 struct Watches {
-    fd: OwnedFd,
-    by_wd: HashMap<i32, Watched>,
+    inotify: Inotify,
+    by_wd: HashMap<WatchDescriptor, Watched>,
 }
 
 impl Watches {
-    fn add(&mut self, dir: &Path, mask: u32) -> Option<i32> {
-        let path = CString::new(dir.as_os_str().as_bytes()).ok()?;
-        // SAFETY: `path` is NUL-terminated and outlives the call.
-        let wd = unsafe {
-            libc::inotify_add_watch(self.fd.as_raw_fd(), path.as_ptr(), mask | libc::IN_MASK_ADD)
-        };
-        (wd >= 0).then_some(wd)
+    fn add(&mut self, dir: &Path, mask: WatchMask) -> Option<WatchDescriptor> {
+        self.inotify.watches().add(dir, mask | WatchMask::MASK_ADD).ok()
     }
 
     fn whole(&mut self, dir: &Path) -> bool {
@@ -103,27 +90,28 @@ impl Watches {
     }
 
     /// Whether the event on `wd` changes what the wait is for.
-    fn changes(&mut self, wd: i32, mask: u32, name: &OsStr) -> bool {
-        if mask & libc::IN_Q_OVERFLOW != 0 {
+    fn changes(&mut self, wd: &WatchDescriptor, mask: EventMask, name: Option<&OsStr>) -> bool {
+        if mask.contains(EventMask::Q_OVERFLOW) {
             return true;
         }
-        if mask & libc::IN_IGNORED != 0 {
-            let Some(gone) = self.by_wd.remove(&wd) else {
+        if mask.contains(EventMask::IGNORED) {
+            let Some(gone) = self.by_wd.remove(wd) else {
                 return false;
             };
             return gone.whole || self.await_all(gone.awaited);
         }
-        let Some(watched) = self.by_wd.get_mut(&wd) else {
+        let Some(watched) = self.by_wd.get_mut(wd) else {
             return false;
         };
         if watched.whole {
             return true;
         }
-        if mask & (libc::IN_CREATE | libc::IN_MOVED_TO) == 0 {
+        if !mask.intersects(EventMask::CREATE | EventMask::MOVED_TO) {
             return false;
         }
-        let (made, waiting): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut watched.awaited).into_iter().partition(|(next, _)| next == name);
+        let (made, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut watched.awaited)
+            .into_iter()
+            .partition(|(next, _)| Some(next.as_os_str()) == name);
         watched.awaited = waiting;
         self.await_all(made)
     }
@@ -179,16 +167,7 @@ fn watch(
     need_dirs: bool,
     mut ends: impl FnMut(usize) -> bool,
 ) -> io::Result<Option<usize>> {
-    // SAFETY: a plain system call; the fd it returns is owned below.
-    let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut watches = Watches {
-        // SAFETY: `raw` is a fresh fd nothing else owns.
-        fd: unsafe { OwnedFd::from_raw_fd(raw) },
-        by_wd: HashMap::new(),
-    };
+    let mut watches = Watches { inotify: Inotify::init()?, by_wd: HashMap::new() };
     let mut watched = 0;
     for dir in dirs {
         let armed = match watches.await_path(dir) {
@@ -206,7 +185,7 @@ fn watch(
     let mut buf = [0u8; 4096];
     let mut live: Vec<usize> = (0..stops.len()).collect();
     loop {
-        let fds = std::iter::once(watches.fd.as_raw_fd())
+        let fds = std::iter::once(watches.inotify.as_raw_fd())
             .chain(live.iter().map(|&i| stops[i].0.as_raw_fd()));
         let mut polls: Vec<libc::pollfd> =
             (fds.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })).collect();
@@ -233,25 +212,9 @@ fn watch(
                 }
             }
         }
-        // SAFETY: `buf` is writable for its length.
-        let n = unsafe { libc::read(watches.fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-        if n < 0 {
-            let e = io::Error::last_os_error();
-            if e.kind() != ErrorKind::Interrupted {
-                return Err(e);
-            }
-            continue;
-        }
-        let mut at = 0;
         let mut changed = false;
-        while at + HEADER <= n as usize {
-            // SAFETY: the kernel wrote a whole event header at `at`.
-            let ev: libc::inotify_event =
-                unsafe { std::ptr::read_unaligned(buf[at..].as_ptr().cast()) };
-            let tail = &buf[at + HEADER..at + HEADER + ev.len as usize];
-            let name = OsStr::from_bytes(tail.split(|&b| b == 0).next().unwrap_or_default());
-            changed |= watches.changes(ev.wd, ev.mask, name);
-            at += HEADER + ev.len as usize;
+        for e in watches.inotify.read_events(&mut buf)? {
+            changed |= watches.changes(&e.wd, e.mask, e.name);
         }
         if changed {
             timeout = settle;

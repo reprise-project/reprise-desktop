@@ -5,7 +5,7 @@ use crate::apps::AppId;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::num::NonZeroUsize;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -108,13 +108,13 @@ fn hold_with(
     limit: Duration,
     settle: impl FnOnce(u32) + Send + 'static,
 ) -> std::io::Result<()> {
-    let (pid_r, pid_w) = pipe()?;
-    let (go_r, go_w) = pipe()?;
+    let (mut pid_r, pid_w) = std::io::pipe()?;
+    let (go_r, mut go_w) = std::io::pipe()?;
     let go_w_fd = go_w.as_raw_fd();
     std::thread::spawn(move || {
         let mut pid = [0; 4];
         // EOF: the Command was dropped without a fork reaching the hook.
-        if std::fs::File::from(pid_r).read_exact(&mut pid).is_err() {
+        if pid_r.read_exact(&mut pid).is_err() {
             return;
         }
         let (done, settled) = std::sync::mpsc::channel();
@@ -126,7 +126,7 @@ fn hold_with(
             log::warn!("app scope: no answer in {limit:?}, running unscoped");
         }
         // A byte, not EOF: a sibling forked meanwhile may hold a copy of `go_w` until its exec.
-        let _ = std::fs::File::from(go_w).write_all(&[1]);
+        let _ = go_w.write_all(&[1]);
     });
     // SAFETY: runs between fork and exec; close, getpid, write, read and `close_inherited` are
     // async-signal-safe and nothing allocates. The fds stay open in the parent while the Command
@@ -240,16 +240,6 @@ fn exec_closes(fd: RawFd) -> bool {
 fn close_range(lo: RawFd, hi: RawFd) -> bool {
     // SAFETY: close_range takes two fd numbers and flags; closed numbers in the range are skipped.
     unsafe { libc::syscall(libc::SYS_close_range, lo as libc::c_uint, hi as libc::c_uint, 0) == 0 }
-}
-
-fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
-    let mut fds = [0; 2];
-    // SAFETY: `fds` is the two-fd out-param pipe2 fills.
-    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: pipe2 succeeded, so both fds are open and owned by nothing else.
-    Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
 }
 
 /// Returns once the scope's start job is done, as `systemd-run --scope` does. Blocks on the bus.
@@ -426,25 +416,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("open");
         let file = std::fs::File::create(&path).unwrap();
-        // SAFETY: inotify_init1 returns a new fd or -1.
-        let inotify = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-        assert!(inotify >= 0);
-        // SAFETY: inotify_init1 returned an fd nothing else owns.
-        let inotify = unsafe { OwnedFd::from_raw_fd(inotify) };
-        let cpath = std::ffi::CString::new(path.into_os_string().into_encoded_bytes()).unwrap();
-        // SAFETY: a watch on a NUL-ended path through an open inotify fd.
-        let watch = unsafe {
-            libc::inotify_add_watch(inotify.as_raw_fd(), cpath.as_ptr(), libc::IN_CLOSE_WRITE)
-        };
-        assert!(watch >= 0);
+        let inotify = inotify::Inotify::init().unwrap();
+        inotify.watches().add(&path, inotify::WatchMask::CLOSE_WRITE).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let mut c = std::process::Command::new("true");
         hold_with(&mut c, Duration::from_secs(5), move |_| {
             drop(file);
-            let mut poll =
-                libc::pollfd { fd: inotify.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            // SAFETY: polls the one pollfd given.
-            let _ = tx.send(unsafe { libc::poll(&mut poll, 1, 3000) } == 1);
+            let closed = reprisebus::ready(&inotify, libc::POLLIN, Some(Duration::from_secs(3)));
+            let _ = tx.send(closed.is_ok_and(|events| events != 0));
         })
         .unwrap();
         assert!(c.spawn().unwrap().wait().unwrap().success());
