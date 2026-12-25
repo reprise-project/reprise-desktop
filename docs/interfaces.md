@@ -10,7 +10,6 @@ Set `[appearance] interface` to `"classic"` (default), `"blue"` or `"glass"`, or
 - A dark Classic `color_scheme` in light mode also reads as dark to programs and the portal.
 - Programs' pages, lists, editors and backdrops take the dark window colour; Paint's picture keeps its own colours. On a dark list, menu, toolbar or dialog an icon whose outline would vanish gets a thin light halo, and a single-grey symbolic icon too dark to read is drawn in the text colour.
 - Running programs, the taskbar and open windows switch live. The portal tells GTK, Qt and browsers (`org.freedesktop.appearance` color-scheme), XSETTINGS tell GTK programs on X11 (the theme, icon theme and font), the generated GTK and Qt themes are rewritten, and `[toolkits] gtk_theme = "auto"` picks Adwaita-dark. Under `qt_platform_theme = "auto"`, a running Qt program keeps the light or dark it started in: Qt keeps the palette it built at start. Under `"reprise"` it follows the rewritten palette. Qt's portal theme has no High Contrast palette, so under a High Contrast scheme `"auto"` gives Qt programs started afterwards the `"reprise"` palette when qt6ct or qt5ct is installed.
-- `mode`, `dark_from` and `dark_to` used to live in `[glass]`. They still work there for Glass where `[appearance]` leaves them out, and the config notice names them until they move.
 
 ## Reprise Classic
 

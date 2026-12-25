@@ -37,11 +37,10 @@ fn lies_on_scheme(interface: &str, scheme: &str) -> bool {
 
 /// A file that does not parse gives the defaults whole, as the compositor's `Config::load` does.
 pub fn load(text: &str) -> Settings {
-    let Ok(mut doc) = text.parse::<DocumentMut>() else {
+    let Ok(doc) = text.parse::<DocumentMut>() else {
         log::warn!("config.toml does not parse; showing defaults");
         return Settings::default();
     };
-    settle_mode_keys(&mut doc);
     let mut s = defaults_in(&doc);
     repriseconf::fields::load(&doc, &fields(), &mut s);
     if lies_on_scheme(&s.interface, &s.color_scheme) && get(&doc, &WALLPAPER).is_none() {
@@ -91,30 +90,6 @@ pub fn load(text: &str) -> Settings {
     s
 }
 
-/// As the compositor reads `doc`: under Glass, `[glass]`'s `mode`, `dark_from` and `dark_to` stand
-/// in for the `[appearance]` keys it leaves out; under another interface they apply to nothing.
-fn settle_mode_keys(doc: &mut DocumentMut) {
-    let glass = get(doc, &INTERFACE).and_then(Item::as_str) == Some("glass");
-    let has = |doc: &DocumentMut, names: &[&'static str]| {
-        names.iter().any(|n| get(doc, &k("appearance", n)).is_some())
-    };
-    // The hours move as a pair: `[appearance]` setting either time keeps both of `[glass]`'s out.
-    for names in [&["mode"][..], &["dark_from", "dark_to"]] {
-        let take = !has(doc, names);
-        for &name in names {
-            let (new, old) = (k("appearance", name), k("glass", name));
-            let Some(v) = get(doc, &old).and_then(Item::as_value).cloned() else {
-                continue;
-            };
-            if glass && take && set(doc, &new, v).is_err() {
-                continue;
-            }
-            remove(doc, &old);
-        }
-    }
-    remove_table_if_empty(doc, "glass");
-}
-
 /// Writes the fields that differ between `want` and `base` into `text`. Every other key stays as
 /// the file has it now, even when it changed under the sheet. A key back at its default is removed,
 /// and so is a table left empty unless it carries a comment.
@@ -135,11 +110,6 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
         && (want.interface == base.interface || get(&doc, &WALLPAPER).is_some())
     {
         def.wallpaper.clear();
-    }
-    // Before the interface is written: the keys settle as the file read until now.
-    let mode = (&want.mode, &want.dark_from, &want.dark_to);
-    if mode != (&base.mode, &base.dark_from, &base.dark_to) || want.interface != base.interface {
-        settle_mode_keys(&mut doc);
     }
     // A field the file leaves out and whose default the new look moves is written against that
     // default alone: the sheet's value may equal the old look's default and still be the user's

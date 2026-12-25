@@ -207,12 +207,10 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_mode_has_no_schedule_and_the_old_glass_keys_still_schedule_glass() {
+    fn a_fixed_mode_has_no_schedule() {
         let mut dm = DarkMode::default();
         let (fixed, _) = read("[appearance]\nmode = \"dark\"\n");
         assert_eq!(scheduled(&fixed, &mut dm, DAY0, &Utc), None);
-        let (old, _) = read("[appearance]\ninterface = \"glass\"\n[glass]\nmode = \"hours\"\n");
-        assert_eq!(scheduled(&old, &mut dm, DAY0 + 3600, &Utc).map(|s| s.0), Some(true));
     }
 
     #[test]

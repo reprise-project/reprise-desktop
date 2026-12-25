@@ -115,42 +115,6 @@ fn mode_night_or_hours_sets_a_schedule_and_starts_light() {
 }
 
 #[test]
-fn glass_mode_keys_still_darken_glass_lose_to_appearance_and_are_named_as_moved() {
-    use super::super::AppearanceMode;
-    let glass = "[appearance]\ninterface = \"glass\"\n";
-    let old = Config::parse(&format!("{glass}[glass]\nmode = \"dark\"\ndark_from = \"21:00\"\n"))
-        .unwrap();
-    assert!(old.dark);
-    assert_eq!(old.mode.from, 21 * 60);
-    assert_eq!(old.moved, ["glass.mode", "glass.dark_from"]);
-    let classic = Config::parse("[glass]\nmode = \"dark\"\n").unwrap();
-    assert!(
-        !classic.dark && classic.moved.is_empty(),
-        "another interface leaves Glass's keys alone, as before"
-    );
-    let both = Config::parse(&format!(
-        "{glass}mode = \"hours\"\n[glass]\nmode = \"dark\"\ndark_to = \"05:00\"\n"
-    ))
-    .unwrap();
-    assert_eq!(
-        (both.mode.mode, both.dark, both.mode.to),
-        (AppearanceMode::Hours, false, 5 * 60),
-        "[appearance] mode wins; [glass] dark_to fills the key [appearance] leaves out"
-    );
-    assert_eq!(both.moved, ["glass.mode", "glass.dark_to"]);
-    let mixed = Config::parse(&format!(
-        "{glass}dark_from = \"22:00\"\n[glass]\ndark_from = \"20:00\"\ndark_to = \"22:00\"\n"
-    ))
-    .unwrap();
-    assert_eq!(
-        (mixed.mode.from, mixed.mode.to),
-        (22 * 60, 7 * 60),
-        "the hours come as a pair from one table"
-    );
-    assert!(Config::parse("[appearance]\nmode = \"dark\"\n").unwrap().moved.is_empty());
-}
-
-#[test]
 fn classic_in_dark_mode_wears_the_dark_scheme() {
     let scheme = |n| reprisekit::schemes::scheme(n).unwrap();
     let c = Config::parse("[appearance]\nmode = \"dark\"\ncolor_scheme = \"Brick\"\n").unwrap();
@@ -600,7 +564,7 @@ fn wallpaper_defaults_to_each_interfaces_own() {
         "another glass colour, another tint"
     );
     assert_eq!(
-        image("[appearance]\ninterface = \"glass\"\n[glass]\nmode = \"dark\"\n"),
+        image("[appearance]\ninterface = \"glass\"\nmode = \"dark\"\n"),
         Some(PathBuf::from("reprise:flow/night"))
     );
     assert_eq!(

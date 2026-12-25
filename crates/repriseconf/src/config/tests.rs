@@ -820,12 +820,6 @@ fn partner_keys_are_tried_together_and_dropped_together() {
     );
 
     let (c, keys) = dropped_keys(
-        "[appearance]\ninterface = \"glass\"\n[glass]\nintensity = 50\ndark_from = \"08:00\"\ndark_to = \"08:00\"\n",
-    );
-    assert_eq!(keys, ["glass.dark_from", "glass.dark_to"]);
-    assert_eq!(c.glass.intensity, 50, "equal dark hours keep the rest of [glass]");
-
-    let (c, keys) = dropped_keys(
         "[appearance]\ndark_from = \"07:00\"\ndark_to = \"19:00\"\n[glass]\nintensity = 150\n",
     );
     assert_eq!(keys, ["glass.intensity"]);
