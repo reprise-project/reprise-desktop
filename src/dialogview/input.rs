@@ -374,7 +374,7 @@ impl State {
         let px = self.top_dialog_px();
         let State { dialogs, text, .. } = self;
         let v = &mut dialogs.views[i];
-        if v.dialog.holding_button() {
+        if v.dialog.pointer.holding() {
             if v.dialog.drag_button(pressed_button(over)) {
                 self.redraw_dialog(i);
             }
@@ -424,7 +424,7 @@ impl State {
         let v = &mut self.dialogs.views[i];
         if v.dialog.caption_box.holding() {
             v.dialog.drag_caption(over);
-            let outcome = match v.dialog.release_caption() {
+            let outcome = match v.dialog.caption_box.release() {
                 Some(CaptionButton::Close) => v.dialog.dismiss(),
                 _ => Outcome::Redraw,
             };

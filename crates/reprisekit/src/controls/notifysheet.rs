@@ -13,9 +13,7 @@ mod tests;
 pub use draw::SheetIcons;
 pub use glass::SheetGlass;
 pub use layout::{open_layout, sheet_layout};
-pub use opening::{
-    SheetOpening, WarmJob, WarmLayers, build_warm, draw_sheet_opening, opening_shows_close,
-};
+pub use opening::{SheetOpening, WarmJob, WarmLayers, build_warm, opening_shows_close};
 pub use stack::{
     Point, RISE, chip_label, chip_layout, draw_chip, drip_bead, drip_bead_at, drip_bead_share,
     drip_corner, drip_ms, drip_pose, place_stack, pose,

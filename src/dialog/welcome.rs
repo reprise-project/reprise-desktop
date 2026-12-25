@@ -441,7 +441,7 @@ pub(super) fn draw_welcome(
     reprisekit::interfaces::draw_power_panel(
         &mut c,
         text,
-        reprisekit::interfaces::power_panel_variant(&theme.look),
+        reprisekit::blue::Tone::of(&theme.look),
         cancel.as_ref(),
         &w.panel,
         lay,

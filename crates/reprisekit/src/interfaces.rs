@@ -24,7 +24,7 @@ use std::sync::Arc;
 pub mod logon;
 mod powerpanel;
 pub mod security;
-pub use powerpanel::{draw_power_panel, draw_updates_box, power_panel_variant};
+pub use powerpanel::{draw_power_panel, draw_updates_box};
 
 /// Drops the art and fonts kept from drawing in `old`; a host calls it once the new look has drawn.
 pub fn forget(old: Interface) {

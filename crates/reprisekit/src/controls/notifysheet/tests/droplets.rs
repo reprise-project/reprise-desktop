@@ -1,5 +1,19 @@
 use super::*;
 
+fn part_open(
+    theme: &Theme,
+    t: &TextRenderer,
+    collapsed: &SheetLayout,
+    expanded: &SheetLayout,
+    k: f64,
+    icons: SheetIcons,
+    hot: Option<NotifyHit>,
+) -> Canvas {
+    let glass = &mut SheetGlass::default();
+    let mut opening = SheetOpening::default();
+    opening.draw(glass, theme, t, collapsed, expanded, k, icons, None, None, hot, None)
+}
+
 fn droplet(c: &SheetContent, expanded: bool) -> SheetLayout {
     sheet_layout(&theme_for(Interface::Glass), &text(), SheetShape::Droplet, c, expanded).unwrap()
 }
@@ -100,7 +114,7 @@ fn an_opening_droplet_draws_its_ends_at_0_and_1() {
     let (c, e) = (droplet(&long(), false), droplet(&long(), true));
     let icons = SheetIcons::default();
     let draw = |lay: &SheetLayout| at_rest(&theme, &t, lay, icons, None);
-    let open = |k: f64| draw_sheet_opening(&theme, &t, &c, &e, k, icons, None, None, None, None);
+    let open = |k: f64| part_open(&theme, &t, &c, &e, k, icons, None);
     assert_eq!(fnv(&open(0.0)), fnv(&draw(&c)), "t = 0 is the collapsed sheet");
     assert_eq!(fnv(&open(1.0)), fnv(&draw(&e)), "t = 1 is the expanded sheet");
     let half = open(0.5);
@@ -250,7 +264,7 @@ fn an_app_line_ageing_keeps_a_droplets_layers_and_draws_on_top() {
     let hot = Some(NotifyHit::Body);
     let icons = SheetIcons::default();
     let aged = opening.draw(&mut kept, &theme, &t, &c, &e, 0.5, icons, None, None, hot, None);
-    let fresh = draw_sheet_opening(&theme, &t, &c, &e, 0.5, icons, None, None, hot, None);
+    let fresh = part_open(&theme, &t, &c, &e, 0.5, icons, hot);
     assert_eq!(opening.builds(), 0);
     assert!(aged == fresh);
 }
@@ -384,18 +398,7 @@ fn droplet_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
         0 | 3 => at_rest(theme, t, &lay(false), icons, None),
         1 => at_rest(theme, t, &lay(true), icons, Some(NotifyHit::Body)),
         2 | 5 => at_rest(theme, t, &lay(true), icons, Some(NotifyHit::Close)),
-        _ => draw_sheet_opening(
-            theme,
-            t,
-            &lay(false),
-            &lay(true),
-            0.5,
-            icons,
-            None,
-            None,
-            Some(NotifyHit::Body),
-            None,
-        ),
+        _ => part_open(theme, t, &lay(false), &lay(true), 0.5, icons, Some(NotifyHit::Body)),
     }
 }
 

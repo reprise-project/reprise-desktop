@@ -73,7 +73,7 @@ fn typed(d: &mut Dialog, s: &str) {
 
 fn completion_rows(d: &mut Dialog) -> Vec<String> {
     let (pc, _) = d.form_mut().unwrap().form.completion_mut().unwrap();
-    pc.rows().to_vec()
+    pc.list.rows().to_vec()
 }
 
 #[test]
@@ -700,7 +700,7 @@ fn a_press_off_runs_field_while_its_folder_reads_keeps_the_late_list_shut() {
             ["Documents", "Downloads"].map(|n| Entry { name: n.into(), dir: true }).to_vec();
         let (pc, e) = d.form_mut().unwrap().form.completion_mut().unwrap();
         pc.set_listing(e, &want, entries);
-        assert!(!pc.is_open(), "a press on {on}: the listing that lands leaves the list shut");
+        assert!(!pc.list.is_open(), "a press on {on}: the listing that lands leaves the list shut");
         d.cancel_press();
         if button.is_some() {
             // The press gave Browse... the focus; Tab wraps back to the field.

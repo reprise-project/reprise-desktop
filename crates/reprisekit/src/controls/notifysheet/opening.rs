@@ -14,35 +14,6 @@ use super::glass::{GlassKey, SheetGlass};
 use super::layout::open_layout;
 use super::{SheetLayout, notify_look};
 
-/// [`SheetOpening::draw`] for one frame alone.
-#[expect(clippy::too_many_arguments)]
-pub fn draw_sheet_opening(
-    theme: &Theme,
-    text: &TextRenderer,
-    collapsed: &SheetLayout,
-    expanded: &SheetLayout,
-    t: f64,
-    icons: SheetIcons,
-    tint: Option<Color>,
-    pushed: Option<NotifyHit>,
-    hot: Option<NotifyHit>,
-    reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
-) -> Canvas {
-    SheetOpening::default().draw(
-        &mut SheetGlass::default(),
-        theme,
-        text,
-        collapsed,
-        expanded,
-        t,
-        icons,
-        tint,
-        pushed,
-        hot,
-        reply,
-    )
-}
-
 /// A Droplet's parts for opening, built when its content changes; each end's glass comes from
 /// its [`SheetGlass`]. A host keeps one per Droplet and warms it before the pointer arrives.
 #[derive(Default)]
