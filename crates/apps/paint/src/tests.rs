@@ -3023,7 +3023,7 @@ fn the_programs_shortcuts_act_with_a_text_box_open() {
         ("Ctrl+N", 0x6e, false, false, asks),
         ("Ctrl+O", 0x6f, false, false, asks),
         ("Ctrl+Shift+S", 0x53, true, false, |p| p.saveas.is_some()),
-        ("Ctrl+P", 0x70, false, false, |p| !p.printing.children().is_empty()),
+        ("Ctrl+P", 0x70, false, false, |p| !p.printing.idle()),
         ("Ctrl+R", 0x72, false, false, |p| matches!(p.dialog, Some((Kind::Flip, _)))),
         ("Ctrl+W", 0x77, false, false, |p| matches!(p.dialog, Some((Kind::Stretch, _)))),
         ("Ctrl+E", 0x65, false, false, |p| matches!(p.dialog, Some((Kind::Attributes, _)))),
@@ -4881,7 +4881,7 @@ fn every_control_in_every_window_has_a_name() {
     p.saveas_dialog();
     check(&mut p, "save as", SAVEAS, &ctx);
     p.open_print(&ctx);
-    let printing = p.printing.children();
+    let printing = p.printing.children(&ctx);
     assert!(!printing.is_empty(), "the Print dialog is open");
     for c in printing {
         check(&mut p, "printing", c.id, &ctx);

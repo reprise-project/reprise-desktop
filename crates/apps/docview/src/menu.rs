@@ -146,7 +146,7 @@ impl Viewer {
         let n = self.page_count();
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
-            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
+            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
             (title::FILE, row::EXIT) => return Reply::quit(),

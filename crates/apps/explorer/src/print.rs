@@ -231,7 +231,7 @@ mod tests {
         ex.sv.selection.select_all(2);
         ex.print_selected(&mut ctx);
         let print = repriseapp::print::PRINT;
-        assert!(ex.children().iter().any(|c| c.id == print), "the Print dialog is up");
+        assert!(ex.printing.children(&ctx).iter().any(|c| c.id == print), "the Print dialog is up");
         let enter = Event::Key(repriseapp::KeyInput {
             sym: reprisekit::textedit::keysym::RETURN,
             utf8: None,

@@ -16,9 +16,9 @@ pub(crate) fn printing() -> Printing {
 }
 
 impl Viewer {
-    pub(crate) fn open_page_setup(&mut self, ctx: &Ctx) {
+    pub(crate) fn open_page_setup(&mut self) {
         self.turn_sheet();
-        self.printing.page_setup(ctx);
+        self.printing.page_setup();
     }
 
     fn lying(&self) -> bool {
