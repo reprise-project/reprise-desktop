@@ -363,7 +363,7 @@ mod tests {
             undos.put_back(undo, running, done, None, reversed);
             assert!(both(want), "{want:?}");
         }
-        let (id, label) = undos.redo_head().unwrap();
+        let (id, label) = undos.heads().1.unwrap();
         assert_eq!(label, Label::Rotate);
         let (redo, running) = undos.take_redo(id).unwrap();
         let (done, error, reversed) = redo.reverse(None, false);
@@ -418,7 +418,7 @@ mod tests {
         bins: Option<&crate::trash::Bins>,
     ) -> Option<String> {
         let (undo, running) = match redo {
-            true => undos.take_redo(undos.redo_head().unwrap().0).unwrap(),
+            true => undos.take_redo(undos.heads().1.unwrap().0).unwrap(),
             false => undos.take().unwrap(),
         };
         let (done, error, reversed) = undo.reverse(bins, false);

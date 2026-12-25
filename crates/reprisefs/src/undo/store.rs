@@ -570,12 +570,8 @@ impl SharedUndo {
         self.heads().0
     }
 
-    /// As [`SharedUndo::head`], for [`SharedUndo::take_redo`]. The label is of the entry it redoes.
-    pub fn redo_head(&self) -> Option<(EntryId, Label)> {
-        self.heads().1
-    }
-
-    /// Both heads from one read.
+    /// Both heads from one read, the second for [`SharedUndo::take_redo`] with the label of the
+    /// entry it redoes.
     pub fn heads(&self) -> Heads {
         let Some(file) = &self.file else {
             let seen = lock(&self.seen);

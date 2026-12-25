@@ -727,7 +727,7 @@ impl Undoable {
     }
 
     /// The item it names; none for several steps.
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         match self {
             Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
             Undoable::Trash(t) => &t.original,
@@ -2478,7 +2478,7 @@ mod tests {
     /// Reverses the top entry as a removal job does, then makes room in the bins.
     fn reverse_shared(u: &SharedUndo, redo: bool, bins: &trash::Bins) {
         let (undo, running) = match redo {
-            true => u.take_redo(u.redo_head().unwrap().0).unwrap(),
+            true => u.take_redo(u.heads().1.unwrap().0).unwrap(),
             false => u.take().unwrap(),
         };
         let (done, error, reversed) = undo.reverse(Some(bins), false);
