@@ -830,33 +830,16 @@ impl State {
             let b = self.layout_box(Some(&out));
             let key = (out.name(), Pane::Desktop);
             let size = Size::from((b.width, b.height));
-            let (node, made, unpictured, shows) = {
-                let panes = self.water.panes.borrow();
-                let Some(p) = panes.get(&key) else {
-                    continue;
-                };
-                let unpictured = p.texture.is_none() && p.pending.is_none();
-                (p.node, p.node_size, unpictured, p.solid)
+            let Some((node, made)) = self.water_node(&key, size, self.layers.background) else {
+                continue;
             };
-            let node = match node {
-                Some(n) if made == size => n,
-                old => {
-                    if let Some(n) = old {
-                        self.scene.destroy(n);
-                    }
-                    let n = self.scene.custom_create(
-                        self.layers.background,
-                        Box::new(WaterNode::new(&self.water, key.clone(), size)),
-                    );
-                    self.scene.set_input(n, Input::Passthrough);
-                    self.scene.lower_to_bottom(n);
-                    if let Some(p) = self.water.panes.borrow_mut().get_mut(&key) {
-                        p.node = Some(n);
-                        p.node_size = size;
-                    }
-                    changed = true;
-                    n
-                }
+            if made {
+                self.scene.lower_to_bottom(node);
+                changed = true;
+            }
+            let (unpictured, shows) = {
+                let p = &self.water.panes.borrow()[&key];
+                (p.texture.is_none() && p.pending.is_none(), p.solid)
             };
             if self.scene.position(node) != Some((b.x, b.y).into()) {
                 self.scene.set_position(node, b.x, b.y);
@@ -893,6 +876,30 @@ impl State {
             self.water_obstacles();
             self.redraw_all();
         }
+    }
+
+    /// The node of pane `key` under `parent` at `size`, and whether it was made here. None without
+    /// that pane.
+    fn water_node(
+        &mut self,
+        key: &Key,
+        size: Size<i32, Logical>,
+        parent: TreeId,
+    ) -> Option<(CustomId, bool)> {
+        let (old, made) = self.water.panes.borrow().get(key).map(|p| (p.node, p.node_size))?;
+        if let Some(n) = old {
+            if made == size {
+                return Some((n, false));
+            }
+            self.scene.destroy(n);
+        }
+        let node = Box::new(WaterNode::new(&self.water, key.clone(), size));
+        let n = self.scene.custom_create(parent, node);
+        self.scene.set_input(n, Input::Passthrough);
+        if let Some(p) = self.water.panes.borrow_mut().get_mut(key) {
+            (p.node, p.node_size) = (Some(n), size);
+        }
+        Some((n, true))
     }
 
     /// Show each output's wallpaper buffer unless its desktop water draws, and the buffers faded
@@ -1056,30 +1063,13 @@ impl State {
         self.water.add_pane(&key.0, Pane::Lock);
         let b = self.layout_box(Some(out));
         let size = Size::from((b.width, b.height));
-        let (node, made, failed) = {
-            let panes = self.water.panes.borrow();
-            let Some(p) = panes.get(&key) else {
-                return;
-            };
-            (p.node, p.node_size, p.failed)
+        let Some((node, made)) = self.water_node(&key, size, tree) else {
+            return;
         };
-        match node {
-            Some(_) if made == size => {}
-            old => {
-                if let Some(n) = old {
-                    self.scene.destroy(n);
-                }
-                let n = self
-                    .scene
-                    .custom_create(tree, Box::new(WaterNode::new(&self.water, key.clone(), size)));
-                self.scene.set_input(n, Input::Passthrough);
-                self.scene.place_below(n, wall);
-                if let Some(p) = self.water.panes.borrow_mut().get_mut(&key) {
-                    p.node = Some(n);
-                    p.node_size = size;
-                }
-            }
+        if made {
+            self.scene.place_below(node, wall);
         }
+        let failed = self.water.panes.borrow()[&key].failed;
         show(&mut self.scene, wall, failed);
     }
 
