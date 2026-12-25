@@ -558,7 +558,7 @@ mod tests {
     }
 
     fn seen(app: &mut NetAgent) {
-        let facts = Facts { locked: false, active: true, in_front: true, view: None };
+        let facts = Facts::FRONT;
         app.handle(Msg::Facts(Some(facts)));
     }
 
@@ -707,7 +707,7 @@ mod tests {
     fn a_box_that_waited_behind_another_opens_behind_the_focused_window() {
         let (mut ctx, mut app) = (ctx(), NetAgent::default());
         let now = Instant::now();
-        let facts = Facts { locked: false, active: true, in_front: true, view: None };
+        let facts = Facts::FRONT;
         reprisebus::mutex::lock(&app.expected).facts = Some(facts);
         app.handle(Msg::Facts(Some(facts)));
         for uuid in ["u-1", "u-2"] {
@@ -742,7 +742,7 @@ mod tests {
             .map(|px| ("network-wireless".to_owned(), px, Some(Canvas::new(px as u32, px as u32))))
             .into();
         ctx.icons.put_icons(&theme, icons);
-        let facts = Facts { locked: false, active: true, in_front: true, view: None };
+        let facts = Facts::FRONT;
         app.handle(Msg::Facts(Some(facts)));
         get(&mut app, 1, "u-1", Instant::now());
         app.sync_box(&mut ctx);
@@ -759,7 +759,7 @@ mod tests {
     fn a_tls_box_has_a_key_password_row_and_a_pin_row_per_card() {
         use need::{CardObject, Secret};
         let (mut ctx, mut app) = (ctx(), NetAgent::default());
-        let facts = Facts { locked: false, active: true, in_front: true, view: None };
+        let facts = Facts::FRONT;
         app.handle(Msg::Facts(Some(facts)));
         let pin = |object, card: &str| {
             let pin = Secret::CardPin { object, phase2: false };

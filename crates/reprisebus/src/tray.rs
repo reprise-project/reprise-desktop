@@ -169,9 +169,8 @@ impl Compositor {
     }
 }
 
-/// The unique name of compositor `pid` on the bus: the owner of session `session`'s
-/// [`crate::view::name`], else of [`NAME`], whichever is that process's ([`crate::view::owner`]).
-/// A session outside logind has no view name.
+/// The unique name of compositor `pid`: the owner of `session`'s [`crate::view::name`], which a
+/// session outside logind has not, else of [`NAME`], whichever is that process's.
 async fn compositor_name(
     conn: &zbus::Connection,
     session: &str,

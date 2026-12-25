@@ -33,9 +33,8 @@ pub fn served_session(cgroup: &str, xdg: &str) -> String {
     }
 }
 
-/// Tells session `session`'s agent that the user is about to activate connection `uuid`. Returns
-/// whether it can open a box for it here: not while the session is locked or inactive, or before
-/// logind has answered. Waits at most a second.
+/// Tells `session`'s agent that the user is about to activate `uuid`, for at most a second. Returns
+/// whether it can open a box for it here: the session is known, unlocked and seen by someone.
 pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
     let agent = name(session).ok_or("no logind session")?;
     let conn = crate::session().map_err(|e| e.to_string())?;

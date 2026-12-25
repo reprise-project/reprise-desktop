@@ -190,11 +190,8 @@ async fn activate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::View;
     use reprisebus::testbus::{bus_with_no_services, connect, serve, until};
     use std::sync::{Arc, Mutex};
-
-    const FRONT: Facts = Facts { locked: false, active: true, in_front: true, view: None };
 
     fn offer(uuid: &str) -> Offer {
         Offer {
@@ -210,13 +207,13 @@ mod tests {
     fn only_an_autoconnect_in_a_session_seen_unlocked_in_front_gets_a_balloon() {
         let ask = rules::ALLOW_INTERACTION;
         let auto = Refusal::NotUserRequested;
-        assert!(wanted(auto, ask, Some(FRONT)));
-        assert!(!wanted(auto, 0, Some(FRONT)), "a read asks no one");
-        assert!(!wanted(Refusal::NoInteraction, rules::USER_REQUESTED, Some(FRONT)));
+        assert!(wanted(auto, ask, Some(Facts::FRONT)));
+        assert!(!wanted(auto, 0, Some(Facts::FRONT)), "a read asks no one");
+        assert!(!wanted(Refusal::NoInteraction, rules::USER_REQUESTED, Some(Facts::FRONT)));
         assert!(!wanted(auto, ask, None), "the state unknown");
-        let behind = Facts { in_front: false, ..FRONT };
+        let behind = Facts::BEHIND;
         assert!(!wanted(auto, ask, Some(behind)));
-        let locked = Facts { view: Some(View { viewed: true, locked: true }), ..FRONT };
+        let locked = Facts::LOCKED;
         assert!(!wanted(auto, ask, Some(locked)));
     }
 
@@ -331,7 +328,7 @@ mod tests {
             (server, nm, connect(&bus.1).await)
         });
         let expected = Shared::default();
-        reprisebus::mutex::lock(&expected).facts = Some(FRONT);
+        reprisebus::mutex::lock(&expected).facts = Some(Facts::FRONT);
         let (kick, kicked) = async_channel::bounded(1);
         let (offers, rx) = Offers::channel();
         let (conn, followed) = (agent.clone(), expected.clone());

@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use reprisebus::testbus::{bus_with_no_services, connect, serve};
+use reprisebus::testbus::{Compositor, bus_with_no_services, connect, serve};
 use zbus::DBusError;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
@@ -106,7 +106,7 @@ fn an_expect_from_a_sandboxed_caller_is_refused() {
     zbus::block_on(async {
         let judged = HostOnly::under(proc.path());
         let (agent, expected) = expectations_judged(&bus.1, "7", judged).await;
-        lock(&expected).facts = Some(SEEN);
+        lock(&expected).facts = Some(Facts::FRONT);
         let caller = connect(&bus.1).await;
         let to = agent.unique_name().unwrap().to_string();
         let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
@@ -313,16 +313,6 @@ fn already_registered_counts_as_registered() {
     );
 }
 
-#[derive(Clone, Copy)]
-struct Logind {
-    locked: bool,
-    active: bool,
-    seat: bool,
-    in_front: bool,
-}
-
-const FRONT: Logind = Logind { locked: false, active: true, seat: true, in_front: true };
-
 struct LoginManager;
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
@@ -335,23 +325,15 @@ impl LoginManager {
     }
 }
 
-struct LoginSession(Logind);
+struct LoginSession {
+    seat: bool,
+}
 
 #[zbus::interface(name = "org.freedesktop.login1.Session")]
 impl LoginSession {
     #[zbus(property)]
-    fn locked_hint(&self) -> bool {
-        self.0.locked
-    }
-
-    #[zbus(property)]
-    fn active(&self) -> bool {
-        self.0.active
-    }
-
-    #[zbus(property)]
     fn seat(&self) -> (String, OwnedObjectPath) {
-        if self.0.seat {
+        if self.seat {
             ("seat0".into(), OwnedObjectPath::try_from(SEAT_PATH).unwrap())
         } else {
             (String::new(), OwnedObjectPath::try_from("/").unwrap())
@@ -359,49 +341,47 @@ impl LoginSession {
     }
 }
 
-struct LoginSeat(Logind);
+struct LoginSeat {
+    in_front: bool,
+}
 
 #[zbus::interface(name = "org.freedesktop.login1.Seat")]
 impl LoginSeat {
     #[zbus(property)]
     fn active_session(&self) -> (String, OwnedObjectPath) {
-        let id = if self.0.in_front { "7" } else { "8" };
+        let id = if self.in_front { "7" } else { "8" };
         (id.into(), OwnedObjectPath::try_from(SESSION_PATH).unwrap())
     }
 }
 
-async fn logind(address: &str, state: Logind) -> zbus::Connection {
+/// Its session 7 is in front.
+async fn logind(address: &str, seat: bool) -> zbus::Connection {
     let logind = connect(address).await;
     serve(&logind, LOGIN_PATH, LoginManager).await;
-    serve(&logind, SESSION_PATH, LoginSession(state)).await;
-    serve(&logind, SEAT_PATH, LoginSeat(state)).await;
+    serve(&logind, SESSION_PATH, LoginSession { seat }).await;
+    serve(&logind, SEAT_PATH, LoginSeat { in_front: true }).await;
     logind.request_name(LOGIN).await.unwrap();
     logind
 }
 
-/// Like logind, it answers no read between the change and its signals.
-fn change(logind: &zbus::Connection, to: Logind) {
+/// Like logind, it answers no read between the change and its signal.
+fn switch(logind: &zbus::Connection, in_front: bool) {
     zbus::block_on(async {
         let server = logind.object_server();
-        let session = server.interface::<_, LoginSession>(SESSION_PATH).await.unwrap();
         let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
-        // Held until the signals are out: a property read waits on them.
-        let (mut s, mut t) = (session.get_mut().await, seat.get_mut().await);
-        (s.0, t.0) = (to, to);
-        let emitter = session.signal_emitter();
-        s.locked_hint_changed(emitter).await.unwrap();
-        s.active_changed(emitter).await.unwrap();
-        t.active_session_changed(seat.signal_emitter()).await.unwrap();
-        drop((s, t));
+        // Held until the signal is out: a property read waits on it.
+        let mut s = seat.get_mut().await;
+        s.in_front = in_front;
+        s.active_session_changed(seat.signal_emitter()).await.unwrap();
     });
 }
 
 /// The one bus serves as both, and this process as the compositor.
 fn following(address: &str) -> Receiver<Msg> {
-    following_compositor(address, Some(std::process::id()))
+    following_compositor(address, std::process::id())
 }
 
-fn following_compositor(address: &str, compositor: Option<u32>) -> Receiver<Msg> {
+fn following_compositor(address: &str, compositor: u32) -> Receiver<Msg> {
     let address = address.to_owned();
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     std::thread::spawn(move || {
@@ -415,152 +395,46 @@ fn following_compositor(address: &str, compositor: Option<u32>) -> Receiver<Msg>
     msgs
 }
 
-const VIEW_NAME: &str = "reprise.view.session7";
-
-struct FakeView(View);
-
-#[zbus::interface(name = "reprise.View")]
-impl FakeView {
-    #[zbus(property)]
-    fn viewed(&self) -> bool {
-        self.0.viewed
-    }
-
-    #[zbus(property)]
-    fn locked(&self) -> bool {
-        self.0.locked
-    }
+async fn compositor(address: &str) -> Compositor {
+    Compositor::on(address, "7", Facts::FRONT.view).await
 }
 
-async fn compositor(address: &str, view: View) -> zbus::Connection {
-    let conn = connect(address).await;
-    serve(&conn, reprisebus::view::PATH, FakeView(view)).await;
-    conn.request_name(VIEW_NAME).await.unwrap();
-    conn
+fn nothing_posted(msgs: &Receiver<Msg>, what: &str) {
+    assert!(msgs.recv_timeout(Duration::from_millis(300)).is_err(), "{what}");
 }
-
-fn change_view(compositor: &zbus::Connection, to: View) {
-    zbus::block_on(async {
-        let iface = (compositor.object_server())
-            .interface::<_, FakeView>(reprisebus::view::PATH)
-            .await
-            .unwrap();
-        iface.get_mut().await.0 = to;
-        let v = iface.get().await;
-        v.viewed_changed(iface.signal_emitter()).await.unwrap();
-        v.locked_changed(iface.signal_emitter()).await.unwrap();
-    });
-}
-
-/// None posts while the state is unknown are skipped.
-fn next_known(msgs: &Receiver<Msg>, what: &str) -> Facts {
-    loop {
-        if let Some(f) = facts_posted(msgs, what) {
-            return f;
-        }
-    }
-}
-
-/// A remote desktop session in the background: logind has it locked and inactive.
-const BACKGROUND: Logind = Logind { locked: true, active: false, seat: true, in_front: false };
 
 #[test]
-fn the_compositors_view_is_posted_beside_loginds_state_and_followed() {
+fn the_state_is_known_only_from_the_compositors_own_process_while_it_is_there() {
     let bus = bus_with_no_services();
-    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View { viewed: true, locked: false };
-    let shell = zbus::block_on(compositor(&bus.1, seen));
+    let _login = zbus::block_on(logind(&bus.1, true));
     let msgs = following(&bus.1);
-    let facts = next_known(&msgs, "the state at the start");
-    assert_eq!(facts.view, Some(seen));
-    assert_eq!(facts.allow(true), Ok(()), "its client sees it unlocked");
-
-    let unseen = View { viewed: false, locked: true };
-    change_view(&shell, unseen);
-    let facts = next_known(&msgs, "the client left");
-    assert_eq!(facts.view, Some(unseen));
-    assert_eq!(facts.allow(true), Err(Refusal::Locked));
-}
-
-#[test]
-fn without_a_compositor_view_logind_decides() {
-    let bus = bus_with_no_services();
-    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let msgs = following(&bus.1);
-    let facts = facts_posted(&msgs, "the state at the start").unwrap();
-    assert_eq!(facts.view, None);
-    assert_eq!(facts.allow(true), Err(Refusal::Locked));
-}
-
-#[test]
-fn a_compositor_that_appears_later_is_followed() {
-    let bus = bus_with_no_services();
-    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let msgs = following(&bus.1);
-    assert_eq!(facts_posted(&msgs, "logind alone").unwrap().view, None);
-    let seen = View { viewed: true, locked: false };
-    let _shell = zbus::block_on(compositor(&bus.1, seen));
-    assert_eq!(next_known(&msgs, "the compositor came").view, Some(seen));
-}
-
-#[test]
-fn a_view_that_cannot_be_read_or_whose_compositor_left_is_unknown() {
-    let bus = bus_with_no_services();
-    let login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View { viewed: true, locked: false };
-    let shell = zbus::block_on(compositor(&bus.1, seen));
-    let msgs = following(&bus.1);
-    assert_eq!(next_known(&msgs, "the start").view, Some(seen));
-
-    zbus::block_on(async {
-        let server = shell.object_server();
-        server.remove::<FakeView, _>(reprisebus::view::PATH).await.unwrap();
-    });
-    // The object is gone without a signal; logind's next change prompts the read.
-    change(&login, BACKGROUND);
-    assert_eq!(facts_posted(&msgs, "the failed read"), None, "no box while the view is unknown");
-
-    zbus::block_on(serve(&shell, reprisebus::view::PATH, FakeView(seen)));
-    assert_eq!(next_known(&msgs, "read again").view, Some(seen));
-    zbus::block_on(shell.release_name(VIEW_NAME)).unwrap();
-    assert_eq!(
-        facts_posted(&msgs, "the compositor left"),
-        None,
-        "a compositor seen once never hands back to logind"
-    );
-}
-
-#[test]
-fn a_view_from_a_process_other_than_the_compositor_is_never_trusted() {
-    let bus = bus_with_no_services();
-    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View { viewed: true, locked: false };
-    let _squatter = zbus::block_on(compositor(&bus.1, seen));
-    let msgs = following_compositor(&bus.1, Some(std::process::id() + 1));
-    assert_eq!(facts_posted(&msgs, "the start"), None);
-    let msgs = following_compositor(&bus.1, None);
-    assert_eq!(facts_posted(&msgs, "no compositor pid"), None, "an owner nobody can check");
+    nothing_posted(&msgs, "logind alone tells nothing");
+    let shell = zbus::block_on(compositor(&bus.1));
+    assert_eq!(facts_posted(&msgs, "the compositor came"), Some(Facts::FRONT));
+    let misled = following_compositor(&bus.1, std::process::id() + 1);
+    nothing_posted(&misled, "another process holds the name");
+    zbus::block_on(shell.0.close()).unwrap();
+    assert_eq!(facts_posted(&msgs, "the compositor left"), None);
 }
 
 #[test]
 fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
     let bus = bus_with_no_services();
-    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View { viewed: true, locked: false };
-    let _shell = zbus::block_on(compositor(&bus.1, seen));
+    let _login = zbus::block_on(logind(&bus.1, true));
+    let _shell = zbus::block_on(compositor(&bus.1));
     let session_bus = zbus::block_on(connect(&bus.1));
     let (followed, address) = (session_bus.clone(), bus.1.clone());
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     std::thread::spawn(move || {
         zbus::block_on(async {
             let system = connect(&address).await;
-            let pid = Some(std::process::id());
+            let pid = std::process::id();
             let (known, _) = async_channel::bounded(1);
             let expected = Shared::default();
             follow_session(&system, &followed, pid, "7", &poster, &expected, known).await;
         })
     });
-    assert_eq!(next_known(&msgs, "the start").view, Some(seen));
+    assert_eq!(facts_posted(&msgs, "the start"), Some(Facts::FRONT));
     zbus::block_on(session_bus.close()).unwrap();
     assert_eq!(
         facts_posted(&msgs, "the session bus ended"),
@@ -579,59 +453,57 @@ fn facts_posted(msgs: &Receiver<Msg>, what: &str) -> Option<Facts> {
 #[test]
 fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
     let bus = bus_with_no_services();
-    let login = zbus::block_on(logind(&bus.1, FRONT));
+    let login = zbus::block_on(logind(&bus.1, true));
+    let shell = zbus::block_on(compositor(&bus.1));
     let msgs = following(&bus.1);
-    let front = Facts { locked: false, active: true, in_front: true, view: None };
-    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
-
-    change(&login, Logind { locked: true, ..FRONT });
-    let locked = Facts { locked: true, ..front };
-    assert_eq!(facts_posted(&msgs, "the lock"), Some(locked));
-
-    let away = Logind { active: false, in_front: false, ..FRONT };
-    change(&login, away);
-    let away = Facts { locked: false, active: false, in_front: false, view: None };
-    assert_eq!(facts_posted(&msgs, "the switch to another session"), Some(away));
-    assert!(msgs.recv_timeout(Duration::from_millis(300)).is_err(), "one post per change of state");
+    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(Facts::FRONT));
+    for to in [Facts::LOCKED, Facts::UNSEEN, Facts::FRONT] {
+        zbus::block_on(shell.show(to.view));
+        assert_eq!(facts_posted(&msgs, "the view"), Some(to));
+    }
+    switch(&login, false);
+    assert_eq!(facts_posted(&msgs, "the switch to another session"), Some(Facts::BEHIND));
+    nothing_posted(&msgs, "one post per change of state");
 }
 
 #[test]
 fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
     let bus = bus_with_no_services();
-    let login = zbus::block_on(logind(&bus.1, FRONT));
+    let login = zbus::block_on(logind(&bus.1, true));
+    let _shell = zbus::block_on(compositor(&bus.1));
     let msgs = following(&bus.1);
-    let front = Facts { locked: false, active: true, in_front: true, view: None };
-    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
+    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(Facts::FRONT));
 
     let stop = Arc::new(AtomicBool::new(false));
     let (flooding, flooder) = (stop.clone(), login.clone());
     let flood = std::thread::spawn(move || {
         zbus::block_on(async {
             let nothing: (&str, HashMap<&str, Variant>, Vec<&str>) =
-                (SESSION_IFACE, HashMap::new(), Vec::new());
+                (SEAT_IFACE, HashMap::new(), Vec::new());
             while !flooding.load(Ordering::Relaxed) {
                 let signal = "PropertiesChanged";
-                (flooder.emit_signal(None::<()>, SESSION_PATH, PROPERTIES, signal, &nothing))
+                (flooder.emit_signal(None::<()>, SEAT_PATH, PROPERTIES, signal, &nothing))
                     .await
                     .unwrap();
             }
         })
     });
-    change(&login, Logind { locked: true, ..FRONT });
+    switch(&login, false);
     // A read here takes a few ms; one that must outlast the stream would not post within this.
     let posted = msgs.recv_timeout(Duration::from_secs(2));
     stop.store(true, Ordering::Relaxed);
     flood.join().unwrap();
     let Ok(Msg::Facts(posted)) = posted else {
-        panic!("the lock is posted within 2 s while the signals keep coming");
+        panic!("the switch is posted within 2 s while the signals keep coming");
     };
-    assert_eq!(posted, Some(Facts { locked: true, ..front }));
+    assert_eq!(posted, Some(Facts::BEHIND));
 }
 
 #[test]
 fn the_state_is_set_for_requests_before_it_counts_as_known() {
     let bus = bus_with_no_services();
-    let _login = zbus::block_on(logind(&bus.1, FRONT));
+    let _login = zbus::block_on(logind(&bus.1, true));
+    let _shell = zbus::block_on(compositor(&bus.1));
     let (address, expected) = (bus.1.clone(), Shared::default());
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     let (known, first_read) = async_channel::bounded::<()>(1);
@@ -639,7 +511,7 @@ fn the_state_is_set_for_requests_before_it_counts_as_known() {
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
-            let pid = Some(std::process::id());
+            let pid = std::process::id();
             follow_session(&conn, &conn, pid, "7", &poster, &followed, known).await;
         })
     });
@@ -652,32 +524,25 @@ fn the_state_is_set_for_requests_before_it_counts_as_known() {
 #[test]
 fn a_seatless_session_is_never_in_front() {
     let bus = bus_with_no_services();
-    let seatless = Logind { seat: false, in_front: false, ..FRONT };
-    let _login = zbus::block_on(logind(&bus.1, seatless));
+    let _login = zbus::block_on(logind(&bus.1, false));
+    let _shell = zbus::block_on(compositor(&bus.1));
     let msgs = following(&bus.1);
-    let facts = facts_posted(&msgs, "the state at the start").unwrap();
-    assert!(!facts.in_front);
+    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(Facts::BEHIND));
 }
 
 #[test]
 fn a_failed_read_posts_an_unknown_state_until_a_read_succeeds() {
     let bus = bus_with_no_services();
-    let login = zbus::block_on(logind(&bus.1, FRONT));
+    let login = zbus::block_on(logind(&bus.1, true));
+    let _shell = zbus::block_on(compositor(&bus.1));
     let msgs = following(&bus.1);
-    assert!(facts_posted(&msgs, "the state at the start").is_some());
+    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(Facts::FRONT));
 
-    let locked = Logind { locked: true, ..FRONT };
-    zbus::block_on(async {
-        let server = login.object_server();
-        server.remove::<LoginSession, _>(SESSION_PATH).await.unwrap();
-        let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
-        let s = seat.get().await;
-        s.active_session_changed(seat.signal_emitter()).await.unwrap();
-    });
+    zbus::block_on(login.object_server().remove::<LoginSession, _>(SESSION_PATH)).unwrap();
+    switch(&login, false);
     assert_eq!(facts_posted(&msgs, "the failed read"), None, "no box while the state is unknown");
-    zbus::block_on(serve(&login, SESSION_PATH, LoginSession(locked)));
-    let read = facts_posted(&msgs, "the read tried again").unwrap();
-    assert!(read.locked);
+    zbus::block_on(serve(&login, SESSION_PATH, LoginSession { seat: true }));
+    assert_eq!(facts_posted(&msgs, "the read tried again"), Some(Facts::BEHIND));
 }
 
 struct World {
@@ -691,8 +556,6 @@ struct World {
     keyring: Option<fakesecrets::Fake>,
     offers: async_channel::Receiver<balloon::Offer>,
 }
-
-const SEEN: Facts = Facts { locked: false, active: true, in_front: true, view: None };
 
 async fn expectations(address: &str, session: &str) -> (zbus::Connection, Shared) {
     expectations_judged(address, session, HostOnly::default()).await
@@ -752,7 +615,7 @@ fn world_judged(
         nm.request_name(NM).await.unwrap();
         lock(&owner.0).name = nm.unique_name().map(|n| n.to_string());
         let (agent, expected) = expectations(&bus.1, "7").await;
-        lock(&expected).facts = Some(SEEN);
+        lock(&expected).facts = Some(Facts::FRONT);
         let iface = Agent {
             poster,
             owner: owner.clone(),
@@ -1051,7 +914,7 @@ fn an_autoconnect_that_needs_a_box_offers_its_balloon_and_is_handed_on() {
     );
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), 0);
     assert_eq!(reply(&rx), error("NoSecrets"));
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), auto);
     assert_eq!(reply(&rx), error("NoSecrets"));
     assert!(w.offers.try_recv().is_err(), "no balloon for a read or under a lock");
@@ -1144,13 +1007,12 @@ fn an_expected_connection_boxes_here_tagged_and_others_hear_it_is_expected() {
 fn a_session_that_cannot_box_expects_nothing_and_says_so() {
     let w = world();
     let caller = zbus::block_on(connect(&w._bus.1));
-    for facts in [None, Some(Facts { active: false, ..SEEN }), Some(Facts { locked: true, ..SEEN })]
-    {
+    for facts in [None, Some(Facts::UNSEEN), Some(Facts::LOCKED)] {
         lock(&w.expected).facts = facts;
         assert!(!expectation::<bool>(&caller, "7", "Expect", "u-1"), "{facts:?}: Expect is false");
         assert!(!expectation::<bool>(&caller, "7", "Expects", "u-1"));
     }
-    lock(&w.expected).facts = Some(Facts { in_front: false, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::BEHIND);
     assert!(
         expectation::<bool>(&caller, "7", "Expect", "u-1"),
         "a session behind no seat boxes what it expects"
@@ -1431,7 +1293,7 @@ fn a_locked_keyring_is_left_locked_for_a_request_the_user_didnt_start() {
 #[test]
 fn a_locked_keyring_is_left_locked_while_the_session_may_not_box() {
     let w = world_with(Some(State::with(&[stored_psk("hunter22")], true)));
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request goes on to the model");
@@ -1963,7 +1825,7 @@ fn a_card_pin_the_card_took_stays_in_the_profile_when_the_keyring_cannot_keep_it
     assert!(ask.remember.checked);
     nm.set(ACTIVATED);
     reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     reprisebus::testbus::until("the prompt is dismissed", || called(&w, "Dismiss"));
     nm.no_update();
     assert_eq!(items(&w), 0);
@@ -2135,7 +1997,7 @@ fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     done.try_send(Answer::Secrets {
         values: vec![Zeroizing::new("hunter22".into())],
         remember: true,
@@ -2602,7 +2464,7 @@ fn a_screen_lock_dismisses_the_prompt_of_a_store() {
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
     nm.set(ACTIVATED);
     reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     reprisebus::testbus::until("the prompt is dismissed", || called(&w, "Dismiss"));
 }
 
@@ -2612,7 +2474,7 @@ fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
     let nm = saved(&w, owned(None), Fake::default());
     {
         let mut e = lock(&w.expected);
-        e.facts = Some(Facts { in_front: false, ..SEEN });
+        e.facts = Some(Facts::BEHIND);
         e.expect("u-1", Instant::now());
         e.read(&HashSet::from(["u-1".to_owned()]), Instant::now());
     }
@@ -2648,7 +2510,7 @@ fn a_key_answered_after_its_cancel_is_not_stored() {
 #[test]
 fn a_screen_lock_during_the_lookups_prompt_cancels_the_request() {
     let (w, rx) = prompt_up();
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     assert_eq!(reply(&rx), error("UserCanceled"));
     assert!(called(&w, "Dismiss"));
     assert!(w.msgs.try_recv().is_err(), "no box");
@@ -2668,12 +2530,12 @@ fn no_unlock_prompt_for_a_connection_another_session_expects() {
 #[test]
 fn a_session_going_inactive_during_the_lookups_prompt_leaves_the_request_to_the_model() {
     let (w, rx) = prompt_up();
-    lock(&w.expected).facts = Some(Facts { active: false, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::UNSEEN);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request goes on to the model");
     };
     assert!(called(&w, "Dismiss"));
-    done.try_send(Answer::NoSecrets(Refusal::Inactive)).unwrap();
+    done.try_send(Answer::NoSecrets(Refusal::Unseen)).unwrap();
     assert_eq!(reply(&rx), error("NoSecrets"));
 }
 
@@ -4100,7 +3962,7 @@ fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
         let rx = get_vpn(&w, ovpn("2"), flags);
         assert_eq!(reply(&rx), error("NoSecrets"), "flags {flags:#x}");
     }
-    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+    lock(&w.expected).facts = Some(Facts::LOCKED);
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     assert_eq!(reply(&rx), error("NoSecrets"), "locked");
     assert_eq!(plugin.seen("argv"), None);
@@ -4238,7 +4100,7 @@ fn a_withdrawn_request_or_a_lock_closes_the_plugins_window() {
             std::fs::read_to_string(&pid).is_ok_and(|p| p.ends_with('\n'))
         });
         let want = if lock_it {
-            lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
+            lock(&w.expected).facts = Some(Facts::LOCKED);
             error("UserCanceled")
         } else {
             let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
@@ -4303,7 +4165,7 @@ fn unlock_keyring_prompts_only_where_a_box_could_open() {
     lock(&w.expected).facts = None;
     assert!(!unlock(), "no box could open, so no prompt");
     assert!(state.lock().locked);
-    lock(&w.expected).facts = Some(SEEN);
+    lock(&w.expected).facts = Some(Facts::FRONT);
     assert!(unlock(), "the prompt unlocked it");
     assert!(!state.lock().locked);
 }
