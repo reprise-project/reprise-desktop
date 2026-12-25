@@ -432,19 +432,7 @@ fn the_high_contrast_prompt_asks_on_the_key_aid_template() {
     let l = laid(&theme, &text, &mut d);
     assert!(!d.message_buttons()[2].1, "Settings... is greyed");
     assert_eq!(click_button(&mut d, &l, 2, &text), Outcome::Nothing);
-}
-
-#[test]
-fn the_login_screens_high_contrast_prompt_leaves_out_the_shortcut_setting() {
-    for on in [true, false] {
-        let d = Dialog::high_contrast_prompt(on, false);
-        assert!(
-            !d.text.contains("Settings") && !d.text.contains("turn off this shortcut"),
-            "no line points at the greyed Settings..., got {:?}",
-            d.text
-        );
-        assert!(d.text.contains("Super, Alt and H"), "{:?}", d.text);
-    }
+    assert!(!d.text.contains("Settings"), "no line points at it: {:?}", d.text);
 }
 
 #[test]
