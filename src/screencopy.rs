@@ -131,9 +131,7 @@ where
         let Some(output) = Output::from_resource(&output) else {
             return failed(frame, data_init);
         };
-        let Some(mode) = output.current_mode() else {
-            return failed(frame, data_init);
-        };
+        let mode = reprisescene::mode(&output);
         let (region_loc, buffer_size) = match region {
             None => (Point::from((0, 0)), mode.size),
             Some(rect) => {

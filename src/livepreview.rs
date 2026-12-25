@@ -1194,7 +1194,7 @@ mod tests {
             panic!("a well thumb");
         };
         s.scene.buffer_set_dest_size(buffer, Some((100, 80).into()));
-        let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+        let b_at = reprisescene::output_rect(&b).loc;
         s.scene.set_position(tree, b_at.x + 10, b_at.y + 10);
         assert_eq!(s.thumb_outputs(0..1), Some(vec![b.clone()]));
         s.scene.set_position(tree, b_at.x - 50, b_at.y + 10);

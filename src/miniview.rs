@@ -268,7 +268,7 @@ pub fn output_gone(state: &mut State) {
         .filter(|m| {
             let at = centre(m.rect);
             !(state.scene.outputs().iter())
-                .any(|o| reprisescene::output_rect(o).is_some_and(|r| r.to_f64().contains(at)))
+                .any(|o| reprisescene::output_rect(o).to_f64().contains(at))
         })
         .map(|m| m.id)
         .collect();

@@ -82,9 +82,6 @@ impl State {
         let mut rects = Vec::new();
         for o in &outputs {
             let b = self.layout_box(Some(o));
-            if b.width <= 0 {
-                continue;
-            }
             let r = (self.scene).rect_create(self.layers.overlay, (b.width, b.height), color);
             self.scene.set_position(r, b.x, b.y);
             self.scene.set_input(r, Input::Passthrough);

@@ -265,7 +265,7 @@ fn in_lock_mode_the_console_cover_draws_over_its_layer_surfaces() {
     let (_portal, _lock) = begin(&mut h);
     let l = h.state.layers_shell.surfaces.last().expect("a layer surface");
     assert!(l.mapped && l.output.name() == "eDP-1", "it stays mapped on eDP-1");
-    let area = reprisescene::output_rect(&h.state.scene.outputs()[0]).unwrap();
+    let area = reprisescene::output_rect(&h.state.scene.outputs()[0]);
     let leaves = h.state.scene.leaves_in(area);
     assert!(
         leaves.first().is_some_and(|&n| under_lock_layer(&h, n)),

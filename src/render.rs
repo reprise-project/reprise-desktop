@@ -77,9 +77,7 @@ pub fn untinted_elements(
     origin: Point<i32, Physical>,
     with_cursor: bool,
 ) -> Vec<OutputElement> {
-    let Some(geo) = reprisescene::output_rect(output) else {
-        return Vec::new();
-    };
+    let geo = reprisescene::output_rect(output);
     let scale = Scale::from(output.current_scale().fractional_scale());
     let at = |p: Point<f64, Logical>| (p - geo.loc.to_f64()).to_physical(scale) - origin.to_f64();
     let mut out = Vec::new();
@@ -90,12 +88,9 @@ pub fn untinted_elements(
     }
 
     let shift = Point::default() - origin;
-    let view =
-        reprisescene::View::of(output).map(|v| reprisescene::View { scanout: scene.scanout, ..v });
-    if let Some(view) = view {
-        let elements = scene.scene.render_elements(renderer, &view);
-        out.extend(crate::dimfold::placed(renderer, elements, &view, shift));
-    }
+    let view = reprisescene::View { scanout: scene.scanout, ..reprisescene::View::of(output) };
+    let elements = scene.scene.render_elements(renderer, &view);
+    out.extend(crate::dimfold::placed(renderer, elements, &view, shift));
     out
 }
 

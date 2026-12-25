@@ -1128,7 +1128,7 @@ fn frames_come_from_the_primary_output_only() {
     scene.set_enabled(s, true);
     scene.send_frames(&scene.surface_pass(&w.left), Duration::from_millis(48), None);
     assert_eq!(w.events(), ["frame"]);
-    let view = View::of(&w.left).unwrap();
+    let view = View::of(&w.left);
     assert_eq!(view.area.size, (100, 100).into());
 }
 
@@ -1212,7 +1212,7 @@ fn at_a_fractional_scale_a_point_lands_on_the_surface_and_pixel_drawn_under_it()
     for scale in [1.5, 1.25, 1.75] {
         let scale = smithay::output::Scale::Fractional(scale);
         left.change_current_state(None, None, Some(scale), None);
-        let view = View::of(&left).unwrap();
+        let view = View::of(&left);
         let sub = geometry_of(&scene, &view, &child);
         let pixels = across(geometry_of(&scene, &view, &parent), sub.loc + Point::from((5, 4)))
             .chain(across(sub, sub.loc + Point::from((5, 4))));
@@ -1237,7 +1237,7 @@ fn a_surface_across_two_outputs_takes_points_by_each_output_s_own_pixels() {
     scene.rect_create(root, (200, 200), [0.0, 0.0, 0.0, 1.0]);
     let s = scene.surface_create(root, parent.clone());
     scene.set_position(s, 41, 3);
-    let (l, r) = (View::of(&left).unwrap(), View::of(&right).unwrap());
+    let (l, r) = (View::of(&left), View::of(&right));
     assert_eq!(r.area.loc.x, l.area.size.w, "side by side");
     let on_left = geometry_of(&scene, &l, &parent);
     let on_right = geometry_of(&scene, &r, &parent);
@@ -1263,7 +1263,7 @@ fn a_surface_takes_the_pixels_of_its_layout_box_past_what_it_draws_from_its_devi
     let root = scene.root();
     let s = scene.surface_create(root, surface.clone());
     scene.set_position(s, 5, 3);
-    let view = View::of(&left).unwrap();
+    let view = View::of(&left);
     let drawn = geometry_of(&scene, &view, &surface);
     let boxed = view.pixels(Rectangle::new((5, 3).into(), (41, 31).into()));
     assert_eq!((drawn.loc.x, drawn.size.w), (6, 51), "41 at 1.25 draws 51 wide");
@@ -1310,7 +1310,7 @@ fn the_pixels_nested_subsurfaces_round_past_their_box_take_the_point() {
     let root = scene.root();
     let s = scene.surface_create(root, root_surface);
     scene.set_position(s, 10, 10);
-    let view = View::of(&left).unwrap();
+    let view = View::of(&left);
     let drawn = geometry_of(&scene, &view, &last);
     assert_eq!((drawn.loc.x, drawn.size.w), (27, 15), "each level's 1.5 px rounds to 2");
     let pixel = |i: i32| pt((f64::from(i) + 0.5) / 1.5, (f64::from(i) + 0.5) / 1.5);
@@ -1350,7 +1350,7 @@ fn at_a_fractional_scale_a_subsurface_at_a_negative_device_origin_draws_its_buff
     let root = scene.root();
     scene.rect_create(root, (400, 400), [0.0, 0.0, 0.0, 1.0]);
     let s = scene.surface_create(root, parent.clone());
-    let (l, r) = (View::of(&left).unwrap(), View::of(&right).unwrap());
+    let (l, r) = (View::of(&left), View::of(&right));
     assert_eq!(r.area.loc.x, 67, "side by side");
     let check = |scene: &Scene<DummyRenderer>, view: &View, at: (i32, i32)| {
         let p = geometry_of(scene, view, &parent);
@@ -1387,7 +1387,7 @@ fn a_subsurface_rounding_onto_an_output_its_box_misses_is_neither_drawn_nor_hit_
     scene.add_output(&right);
     let root = scene.root();
     let backdrop = scene.rect_create(root, (4000, 4000), [0.0, 0.0, 0.0, 1.0]);
-    let r = View::of(&right).unwrap();
+    let r = View::of(&right);
     let s = scene.surface_create(root, parent.clone());
     scene.set_position(s, r.area.loc.x - 20, 3);
     assert_eq!(
@@ -1423,7 +1423,7 @@ fn a_clip_flush_with_a_surface_crops_the_pixel_it_draws_past_the_clip() {
     scene.set_position(t, 11, 3);
     scene.set_clip(t, Some(Rectangle::new((0, 0).into(), (41, 31).into())));
     scene.surface_create(t, surface.clone());
-    let view = View::of(&left).unwrap();
+    let view = View::of(&left);
     let clip = view.pixels(Rectangle::new((11, 3).into(), (41, 31).into()));
     assert_eq!((clip.loc.x, clip.size.w), (17, 61), "the clip covers device columns 17 to 77");
     assert_eq!(

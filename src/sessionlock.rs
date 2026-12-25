@@ -210,7 +210,7 @@ pub fn is_lock_surface(state: &State, surface: &WlSurface) -> bool {
 pub(crate) fn cover_outputs(state: &State) -> Vec<Output> {
     (state.scene.outputs().iter())
         .filter(|o| crate::console::side_of(o) == crate::console::Side::Console)
-        .filter(|o| state.layout_box(Some(o)).width > 0 && !crate::backend::stalled(state, o))
+        .filter(|o| !crate::backend::stalled(state, o))
         .cloned()
         .collect()
 }
@@ -384,7 +384,8 @@ fn fit_all(state: &mut State, send: bool) {
         let (w, h) = if b.width > 0 {
             (b.width, b.height)
         } else {
-            s.output.current_mode().map_or((1, 1), |m| (m.size.w, m.size.h))
+            let gone = reprisescene::mode(&s.output).size;
+            (gone.w, gone.h)
         };
         scene.set_position(s.node, b.x, b.y);
         scene.set_enabled(s.node, b.width > 0);

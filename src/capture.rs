@@ -490,12 +490,12 @@ pub fn pointer_moved(state: &mut State) {
         let Some(Shown::Output(output)) = shown(&s.source()) else {
             continue;
         };
-        let at =
-            reprisescene::output_rect(&output).filter(|r| r.to_f64().contains(pointer)).map(|r| {
-                let scale = output.current_scale().fractional_scale();
-                let p = (pointer - r.loc.to_f64()).to_physical(scale).to_i32_round();
-                (p.x, p.y).into()
-            });
+        let r = reprisescene::output_rect(&output).to_f64();
+        let at = r.contains(pointer).then(|| {
+            let scale = output.current_scale().fractional_scale();
+            let p = (pointer - r.loc).to_physical(scale).to_i32_round();
+            (p.x, p.y).into()
+        });
         s.set_cursor_pos(at);
     }
 }
@@ -1317,17 +1317,9 @@ fn cursor_side(output: &Output) -> i32 {
     CURSOR_BOX * output.current_scale().fractional_scale().ceil() as i32
 }
 
-/// An ext output capture is upright, as laid out, so a consumer needs no transform. wlr-screencopy
-/// keeps the panel's.
-fn upright_size(output: &Output) -> Option<Size<i32, Physical>> {
-    let mode = output.current_mode()?;
-    Some(output.current_transform().transform_size(mode.size))
-}
-
+/// Upright, as laid out, so a consumer needs no transform. wlr-screencopy keeps the panel's.
 fn fill_ext(state: &mut State, output: &Output, session: &SessionRef, frame: Frame) {
-    let Some(size) = upright_size(output) else {
-        return frame.fail(CaptureFailureReason::Stopped);
-    };
+    let size = reprisescene::shown_size(output);
     let buffer = frame.buffer();
     if !fits(&buffer, size) {
         return frame.fail(CaptureFailureReason::BufferConstraints);
@@ -1455,7 +1447,7 @@ impl State {
         if self.captures.waking.contains(&w) {
             return;
         }
-        let refresh = output.current_mode().map_or(0, |m| m.refresh);
+        let refresh = reprisescene::mode(&output).refresh;
         crate::timers::once(&self.handle, crate::framepace::interval(refresh), move |state| {
             state.captures.waking.retain(|x| *x != w);
             let on = Some(Shown::Window(w));
@@ -1961,7 +1953,10 @@ impl ImageCopyCaptureHandler for State {
 
     fn capture_constraints(&mut self, source: &ImageCaptureSource) -> Option<BufferConstraints> {
         let size = match shown(source)? {
-            Shown::Output(o) => upright_size(&o)?,
+            Shown::Output(o) => {
+                let size = reprisescene::shown_size(&o);
+                (size.w, size.h).into()
+            }
             Shown::Window(w) => window_size(self, w, framed(source))?,
         };
         Some(constraints(self, size))
@@ -3419,7 +3414,7 @@ mod tests {
         let t = h.map_toplevel(&mut c, "test.app", 200, 100);
         h.state.move_to(t.id, 100, 100);
         let on_1 = super::window_size(&h.state, t.id, false).expect("mapped");
-        let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+        let b_at = reprisescene::output_rect(&b).loc;
         h.state.move_to(t.id, b_at.x + 100, b_at.y + 100);
         let on_2 = super::window_size(&h.state, t.id, false).expect("mapped");
         assert_eq!(

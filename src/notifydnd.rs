@@ -79,9 +79,6 @@ fn rows_now(state: &State) -> (Vec<MenuItem>, Vec<Option<Row>>) {
 
 /// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
-    if state.layout_box(Some(output)).width <= 0 {
-        return;
-    }
     let (items, rows) = rows_now(state);
     let usable = state.usable_area(Some(output));
     let layout = MenuStyle::context_for(&state.config.theme, &items)

@@ -330,7 +330,6 @@ pub fn desk_outputs(state: &State) -> impl Iterator<Item = &Output> {
 pub fn desk_box(state: &State) -> Rect {
     desk_outputs(state)
         .map(|o| state.layout_box(Some(o)))
-        .filter(|b| !b.is_empty())
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default()
 }

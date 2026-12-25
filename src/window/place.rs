@@ -76,7 +76,7 @@ pub fn keep_inside(origin: (i32, i32), size: (i32, i32), area: Rect) -> (i32, i3
 /// The first of `outputs` (each a layout box and what else the caller pairs with it) that a
 /// kept frame's title bar `bar` lands on.
 pub fn landing<T>(bar: Rect, outputs: &[(Rect, T)]) -> Option<&(Rect, T)> {
-    outputs.iter().find(|(b, _)| b.width > 0 && bar.intersects(*b))
+    outputs.iter().find(|(b, _)| bar.intersects(*b))
 }
 
 pub fn below_top_bar(y: i32, p: &crate::barplace::BarPlacement) -> i32 {
@@ -191,9 +191,7 @@ impl State {
 
     /// Whether a client's fullscreen may fill `output`: laid out, and in lock mode a Remote one.
     pub(crate) fn fullscreen_target(&self, output: &smithay::output::Output) -> bool {
-        self.scene.outputs().contains(output)
-            && self.layout_box(Some(output)).width > 0
-            && crate::console::on_desk(self, output)
+        self.scene.outputs().contains(output) && crate::console::on_desk(self, output)
     }
 
     /// The output an xdg toplevel's pending fullscreen request names, when it still exists.
@@ -225,7 +223,7 @@ impl State {
         let frame = smithay::utils::Rectangle::new((r.x, r.y).into(), (r.width, r.height).into());
         let scale = |o: &smithay::output::Output| o.current_scale().fractional_scale();
         let sharper = (self.scene.outputs().iter())
-            .filter(|o| reprisescene::output_rect(o).is_some_and(|a| a.overlaps(frame)))
+            .filter(|o| reprisescene::output_rect(o).overlaps(frame))
             .filter(|o| middle.as_ref().is_none_or(|m| scale(o) > scale(m)))
             .max_by(|a, b| scale(a).total_cmp(&scale(b)));
         self.target_at(sharper.or(middle.as_ref()))

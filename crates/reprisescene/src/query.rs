@@ -4,9 +4,9 @@ use std::cell::Cell;
 
 use smithay::{
     backend::renderer::Renderer,
-    output::{Output, Scale},
+    output::{Mode, Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Physical, Point, Rectangle},
+    utils::{Logical, Physical, Point, Rectangle, Size},
     wayland::compositor::get_parent,
 };
 
@@ -33,19 +33,23 @@ pub struct Hit {
     pub at: Point<f64, Logical>,
 }
 
-/// In layout, or the box it copies ([`set_copied`]). `None` without a mode.
-pub fn output_rect(output: &Output) -> Option<Rectangle<i32, Logical>> {
-    let mode = output.current_mode()?;
-    if let Some(r) = copied(output) {
-        return Some(r);
-    }
-    let size = output
-        .current_transform()
-        .transform_size(mode.size)
-        .to_f64()
-        .to_logical(output.current_scale().fractional_scale())
-        .to_i32_round();
-    Some(Rectangle::new(output.current_location(), size))
+/// 0x0 for a parked head that was never driven.
+pub fn mode(output: &Output) -> Mode {
+    output.current_mode().unwrap_or(Mode { size: (0, 0).into(), refresh: 0 })
+}
+
+/// In physical pixels, turned as the output is laid out.
+pub fn shown_size(output: &Output) -> Size<i32, Physical> {
+    output.current_transform().transform_size(mode(output).size)
+}
+
+/// In layout, or the box it copies ([`set_copied`]).
+pub fn output_rect(output: &Output) -> Rectangle<i32, Logical> {
+    copied(output).unwrap_or_else(|| {
+        let scale = output.current_scale().fractional_scale();
+        let size = shown_size(output).to_f64().to_logical(scale).to_i32_round();
+        Rectangle::new(output.current_location(), size)
+    })
 }
 
 fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, Logical> {
@@ -267,7 +271,7 @@ impl<R: Renderer, D> Scene<R, D> {
     pub(crate) fn grid_at(&self, point: Point<f64, Logical>) -> View {
         let cell = point.to_i32_floor();
         (self.outputs.iter())
-            .filter_map(View::of)
+            .map(View::of)
             .find(|v| v.area.contains(cell))
             .unwrap_or(View::new(Rectangle::default(), 1.0))
     }
@@ -298,16 +302,14 @@ impl<R: Renderer, D> Scene<R, D> {
         };
         self.outputs
             .iter()
-            .filter(|o| output_rect(o).is_some_and(|r| r.overlaps(e)))
+            .filter(|o| output_rect(o).overlaps(e))
             .filter(|o| !self.hidden_on(node, o))
             .cloned()
             .collect()
     }
 
     pub(crate) fn hidden_on(&self, node: NodeId, output: &Output) -> bool {
-        let Some(area) = output_rect(output) else {
-            return false;
-        };
+        let area = output_rect(output);
         let mut at = Some(node);
         while let Some(n) = at.and_then(|id| self.node(id)) {
             if n.hidden_over(area) {
@@ -347,7 +349,7 @@ impl<R: Renderer, D> Scene<R, D> {
     ) -> Option<Output> {
         let mut best: Option<(i64, &Output)> = None;
         for o in &self.outputs {
-            let Some(i) = output_rect(o).and_then(|r| r.intersection(e)) else {
+            let Some(i) = output_rect(o).intersection(e) else {
                 continue;
             };
             if self.hidden_on(node, o) || covered.on(node, o) {
@@ -365,7 +367,7 @@ impl<R: Renderer, D> Scene<R, D> {
     /// Covered outputs count, so only moving or resizing `e` changes it.
     pub(crate) fn scale_in(&self, e: Rectangle<i32, Logical>) -> Option<Scale> {
         (self.outputs.iter())
-            .filter(|o| output_rect(o).is_some_and(|r| r.overlaps(e)))
+            .filter(|o| output_rect(o).overlaps(e))
             .map(Output::current_scale)
             .max_by(|a, b| a.fractional_scale().total_cmp(&b.fractional_scale()))
     }

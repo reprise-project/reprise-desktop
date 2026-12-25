@@ -342,9 +342,7 @@ impl State {
             .scene
             .outputs()
             .iter()
-            .filter_map(|o| {
-                reprisescene::output_rect(o).map(|r| (o.name(), o.current_transform(), r))
-            })
+            .map(|o| (o.name(), o.current_transform(), reprisescene::output_rect(o)))
             .collect();
         let names: Vec<&str> = outputs.iter().map(|(n, ..)| n.as_str()).collect();
         let configured = self.config.touchscreen.output.as_deref();

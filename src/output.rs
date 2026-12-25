@@ -169,7 +169,7 @@ pub fn inherit_box(to: &Output, from: &Output) {
 fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
     (outputs.iter().zip(1..))
         .map(|(o, number)| {
-            let r = reprisescene::output_rect(o).unwrap_or_default();
+            let r = reprisescene::output_rect(o);
             arrange::Tile {
                 number,
                 name: o.name(),
@@ -442,7 +442,7 @@ impl State {
         let name = output.name();
         let others: Vec<_> = (self.scene.outputs().iter())
             .filter(|o| *o != output && !crate::backend::is_virtual(o))
-            .filter_map(reprisescene::output_rect)
+            .map(reprisescene::output_rect)
             .collect();
         (self.output_places).back(&name, self.config.position_for_output_name(&name), &others)
     }
@@ -456,10 +456,8 @@ impl State {
 
     pub fn leave_layout(&mut self, output: &Output) {
         if self.scene.outputs().contains(output) {
-            let at = placement(output)
-                .0
-                .get()
-                .and_then(|p| reprisescene::output_rect(output).map(|r| Rectangle::new(p, r.size)));
+            let size = reprisescene::output_rect(output).size;
+            let at = placement(output).0.get().map(|p| Rectangle::new(p, size));
             self.output_places.left(&output.name(), at);
         }
         if crate::backend::disable(self, output) {
@@ -602,7 +600,7 @@ impl State {
     /// ([`arrange::resize`]).
     pub fn turn_panels(&mut self, t: Transform) {
         let shown: Vec<Output> = (self.scene.outputs().iter())
-            .filter(|o| !crate::backend::is_virtual(o) && reprisescene::output_rect(o).is_some())
+            .filter(|o| !crate::backend::is_virtual(o))
             .cloned()
             .collect();
         let turning: Vec<usize> = (0..shown.len())
@@ -644,8 +642,8 @@ impl State {
     /// The scale `[[outputs]]` gives `output` in the mode it runs.
     fn configured_scale(&self, output: &Output) -> f32 {
         (self.config.scale_for_output_name(&output.name())).unwrap_or_else(|| {
-            let mode = output.current_mode().map_or((0, 0), |m| (m.size.w, m.size.h));
-            start_scale(output, mode)
+            let size = reprisescene::mode(output).size;
+            start_scale(output, (size.w, size.h))
         })
     }
 
@@ -881,8 +879,8 @@ impl State {
         let asked: Vec<Slot> = physical
             .iter()
             .map(|o| {
-                let size = reprisescene::output_rect(o).map_or((0, 0), |r| (r.size.w, r.size.h));
-                (placement(o).0.get().map(|p| (p.x, p.y)), size)
+                let size = reprisescene::output_rect(o).size;
+                (placement(o).0.get().map(|p| (p.x, p.y)), (size.w, size.h))
             })
             .collect();
         for (o, at) in physical.iter().zip(place(&asked)) {
@@ -936,16 +934,14 @@ impl State {
 
     /// In layout coordinates; the whole layout for None.
     pub fn layout_box(&self, output: Option<&Output>) -> Rect {
-        let rect = match output {
+        let b = match output {
             Some(o) => reprisescene::output_rect(o),
-            None => self
-                .scene
-                .outputs()
-                .iter()
-                .filter_map(reprisescene::output_rect)
-                .reduce(|a, b| a.merge(b)),
+            None => (self.scene.outputs().iter())
+                .map(reprisescene::output_rect)
+                .reduce(|a, b| a.merge(b))
+                .unwrap_or_default(),
         };
-        rect.map_or_else(Rect::default, |b| Rect::new(b.loc.x, b.loc.y, b.size.w, b.size.h))
+        Rect::new(b.loc.x, b.loc.y, b.size.w, b.size.h)
     }
 
     /// The seat pointer's position held on the desktop's outputs (`console::on_desk`): itself on
@@ -985,14 +981,12 @@ impl State {
     /// One that copies none before its copies, falling back to the first output.
     pub fn output_at(&self, lx: f64, ly: f64) -> Option<Output> {
         let outputs = self.scene.outputs();
-        let under = |o: &&Output| {
-            reprisescene::output_rect(o).is_some_and(|r| r.to_f64().contains((lx, ly)))
-        };
+        let under = |o: &&Output| reprisescene::output_rect(o).to_f64().contains((lx, ly));
         (outputs.iter())
             .filter(|o| reprisescene::copied(o).is_none())
             .find(under)
             .or_else(|| outputs.iter().find(under))
-            .or_else(|| outputs.iter().find(|o| self.layout_box(Some(o)).width > 0))
+            .or(outputs.first())
             .cloned()
     }
 

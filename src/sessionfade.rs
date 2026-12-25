@@ -294,9 +294,7 @@ pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderEl
         commit.increment();
         *last = alpha;
     }
-    let Some(geo) = reprisescene::output_rect(output) else {
-        return (None, next);
-    };
+    let geo = reprisescene::output_rect(output);
     let size =
         geo.size.to_f64().to_physical_precise_ceil(output.current_scale().fractional_scale());
     let e = SolidColorRenderElement::new(

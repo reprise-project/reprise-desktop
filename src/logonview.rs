@@ -401,12 +401,10 @@ pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kin
     state.redraw_menu(0);
 }
 
-/// Those with a layout box, left to right, then top to bottom.
+/// Left to right, then top to bottom.
 pub fn shown_outputs(state: &State) -> Vec<Output> {
-    let mut shown: Vec<(Output, Rect)> = (state.scene.outputs().iter())
-        .map(|o| (o.clone(), state.layout_box(Some(o))))
-        .filter(|(_, b)| b.width > 0)
-        .collect();
+    let mut shown: Vec<(Output, Rect)> =
+        (state.scene.outputs().iter()).map(|o| (o.clone(), state.layout_box(Some(o)))).collect();
     shown.sort_by_key(|(_, b)| (b.x, b.y));
     shown.into_iter().map(|(o, _)| o).collect()
 }

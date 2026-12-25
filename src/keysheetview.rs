@@ -470,7 +470,7 @@ mod tests {
         h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
         h.dispatch();
         let outputs = h.state.scene.outputs().to_vec();
-        let [one, two] = [0, 1].map(|i| reprisescene::output_rect(&outputs[i]).unwrap());
+        let [one, two] = [0, 1].map(|i| reprisescene::output_rect(&outputs[i]));
         let centre = |r: smithay::utils::Rectangle<i32, _>| {
             let c = r.loc + r.size.downscale(2);
             (f64::from(c.x), f64::from(c.y))

@@ -1019,7 +1019,7 @@ impl State {
             .map(|w| w.frame_rect())
             .collect();
         (self.scene.outputs().iter())
-            .filter_map(reprisescene::output_rect)
+            .map(reprisescene::output_rect)
             .flat_map(|o| {
                 let (l, t) = (o.loc.x, o.loc.y);
                 let (r, b) = (l + o.size.w - 1, t + o.size.h - 1);

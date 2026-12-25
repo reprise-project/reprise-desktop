@@ -437,12 +437,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
         ];
         return shown.into_iter().flatten().collect();
     }
-    let mut v: Vec<Surface> = state
-        .bars
-        .iter()
-        .filter(|b| state.layout_box(Some(&b.output)).width > 0)
-        .map(|b| Surface::Taskbar(b.tree))
-        .collect();
+    let mut v: Vec<Surface> = state.bars.iter().map(|b| Surface::Taskbar(b.tree)).collect();
     v.extend(Popup::open(state).map(surface_of));
     let open = [
         (crate::keysheetview::is_shown(state), Surface::KeySheet),

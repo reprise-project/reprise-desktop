@@ -59,9 +59,6 @@ fn menu(
 
 /// Opens nothing while nothing is shared or repeats screenshots.
 pub fn open(state: &mut State, output: &Output, cell: Rect) {
-    if state.layout_box(Some(output)).width <= 0 {
-        return;
-    }
     let shares = crate::privacy::shares(state);
     let (shares, items) = if shares.is_empty() {
         let Some(line) = crate::privacy::stills_line(state) else {

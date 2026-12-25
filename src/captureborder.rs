@@ -143,20 +143,21 @@ pub fn last_recorded(state: &State) -> Option<Instant> {
 /// Deduplicated. A whole output's border goes inside its edge, a window's and an area's outside.
 fn edges<O, W: Copy>(
     targets: &[Captured<O, W>],
-    output_rect: impl Fn(&O) -> Option<Rectangle<i32, Logical>>,
+    output_rect: impl Fn(&O) -> Rectangle<i32, Logical>,
     window: impl Fn(W) -> Option<WindowView>,
 ) -> Vec<Edge> {
     let mut out: Vec<Edge> = Vec::new();
     for t in targets {
         let edge = match t {
-            Captured::Output(o) => output_rect(o).map(|rect| Edge { rect, outside: false }),
+            Captured::Output(o) => Some(Edge { rect: output_rect(o), outside: false }),
             Captured::Window(w) => window(*w)
                 .filter(|v| v.mapped && !v.minimized && v.on_current_desktop)
                 .map(|v| Edge { rect: v.frame, outside: true }),
-            Captured::Region(o, r) => output_rect(o).and_then(|geo| {
-                let rect = Rectangle::new(geo.loc + r.loc, r.size).intersection(geo)?;
-                Some(Edge { rect, outside: true })
-            }),
+            Captured::Region(o, r) => {
+                let geo = output_rect(o);
+                (Rectangle::new(geo.loc + r.loc, r.size).intersection(geo))
+                    .map(|rect| Edge { rect, outside: true })
+            }
         };
         if let Some(e) = edge
             && !out.contains(&e)
@@ -292,15 +293,9 @@ pub fn elements(state: &mut State, output: &Output) -> Vec<SolidColorRenderEleme
     if edges.is_empty() {
         return Vec::new();
     }
-    let Some(geo) = reprisescene::output_rect(output) else {
-        return Vec::new();
-    };
-    let bounds = state
-        .scene
-        .outputs()
-        .iter()
-        .filter_map(reprisescene::output_rect)
-        .fold(geo, |a, b| a.merge(b));
+    let geo = reprisescene::output_rect(output);
+    let bounds =
+        state.scene.outputs().iter().map(reprisescene::output_rect).fold(geo, |a, b| a.merge(b));
     let scale = output.current_scale().fractional_scale();
     let rects: Vec<Rectangle<i32, Physical>> = edges
         .iter()
@@ -382,11 +377,10 @@ mod tests {
         Rectangle::new((x, y).into(), (w, h).into())
     }
 
-    fn output(o: &u8) -> Option<Rectangle<i32, Logical>> {
+    fn output(o: &u8) -> Rectangle<i32, Logical> {
         match o {
-            0 => Some(rect(0, 0, 1920, 1080)),
-            1 => Some(rect(1920, 0, 1280, 1024)),
-            _ => None,
+            0 => rect(0, 0, 1920, 1080),
+            _ => rect(1920, 0, 1280, 1024),
         }
     }
 

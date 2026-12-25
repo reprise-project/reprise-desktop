@@ -207,7 +207,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 continue;
             };
             let extents = visible.then(|| tree_box(&s.surface, pos)).filter(|e| !e.is_empty());
-            let overlap = area.zip(extents).and_then(|(a, e)| a.intersection(e));
+            let overlap = extents.and_then(|e| area.intersection(e));
             if overlap.is_none() && !s.entered.iter().any(|w| w == output) {
                 continue;
             }

@@ -518,9 +518,6 @@ fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<
 
 /// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_menu(state: &mut State, output: &Output, cell: Rect) {
-    if state.layout_box(Some(output)).width <= 0 {
-        return;
-    }
     let (items, rows) = menu(state.night.cfg.enabled, state.night.paused_until);
     let usable = state.usable_area(Some(output));
     let layout = MenuStyle::context_for(&state.config.theme, &items)

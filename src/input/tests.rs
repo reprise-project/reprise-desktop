@@ -9,7 +9,7 @@ fn a_named_cursor_change_asks_only_the_outputs_showing_the_cursor() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let b = h.output("TEST-2", 1024, 768);
-    let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+    let b_at = reprisescene::output_rect(&b).loc;
     h.pointer_to(f64::from(b_at.x + 100), f64::from(b_at.y + 100));
     h.state.zoom(crate::magnifier::ZoomStep::In);
     crate::backend::take_asks();
@@ -722,7 +722,7 @@ fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
         h.dispatch();
         let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
         assert_ne!((f64::from(sx) * scale).fract(), 0.0, "x {sx} between device pixels");
-        let view = reprisescene::View::of(&o).expect("a mode");
+        let view = reprisescene::View::of(&o);
         let elements = h.state.scene.render_elements_for(&mut renderer, &o);
         let geometry = |s: &WlSurface| {
             let e = elements.iter().find(|e| e.id() == &Id::from(s));
@@ -792,7 +792,7 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
             h.dispatch();
             let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
             assert_eq!((sx, sy), (x, x));
-            let view = reprisescene::View::of(&o).expect("a mode");
+            let view = reprisescene::View::of(&o);
             let boxed = view.pixels(Rectangle::new((sx, sy).into(), (101, 103).into()));
             let centre = |k: i32| (f64::from(k) + 0.5) / scale;
             let (right, bottom) = (boxed.loc.x + boxed.size.w - 1, boxed.loc.y + boxed.size.h - 1);
@@ -833,7 +833,7 @@ fn at_a_fractional_scale_a_drag_from_a_window_s_last_column_is_sent_from_its_dev
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.drag", 61, 41);
         let main = h.state.win(t.id).expect("the window").wl_surface().clone();
-        let view = reprisescene::View::of(&o).expect("a mode");
+        let view = reprisescene::View::of(&o);
         let past = |sx: i32| {
             let boxed = view.pixels(Rectangle::new((sx, 0).into(), (61, 1).into()));
             let wide = boxed.size.w.max((61.0 * scale).round() as i32);
@@ -896,7 +896,7 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
     h.state.update_layout();
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "test.confine", 101, 103);
-    let view = reprisescene::View::of(&o).expect("a mode");
+    let view = reprisescene::View::of(&o);
     let drawn = (101.0 * scale).round() as i32;
     let (sx, sy, boxed) = (100..104)
         .find_map(|x| {

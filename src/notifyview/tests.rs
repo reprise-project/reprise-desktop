@@ -2311,7 +2311,7 @@ fn a_sheet_draws_and_asks_for_frames_only_on_its_output() {
     assert_eq!(frame_outputs(v), Some(vec![a.clone()]));
     let scene = &h.state.scene;
     let (tree, buffer) = (v.stack[0].tree, v.stack[0].buffer);
-    let beside = reprisescene::output_rect(&b).expect("TEST-2's place");
+    let beside = reprisescene::output_rect(&b);
     let (at, _) = scene.coords(buffer).expect("the sheet's place");
     let size = scene.buffer_size(buffer).expect("the sheet's canvas");
     assert!(Rectangle::new(at, size).overlaps(beside), "the shadow reaches past TEST-1's edge");

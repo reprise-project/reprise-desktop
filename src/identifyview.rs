@@ -64,7 +64,7 @@ pub fn show(state: &mut State, names: &[String]) {
         .filter_map(|out| {
             let k = names.iter().position(|n| *n == out.name())?;
             let b = state.layout_box(Some(out));
-            (!state.locked_on(out) && b.width > 0).then(|| (out.clone(), b, k as u32 + 1))
+            (!state.locked_on(out)).then(|| (out.clone(), b, k as u32 + 1))
         })
         .collect();
     for (out, b, numbers) in by_box(numbered) {

@@ -273,7 +273,7 @@ impl State {
     fn keys_output_point(&self, name: &str, x: f64, y: f64) -> Option<Point<f64, Logical>> {
         let output = (self.scene.outputs().iter())
             .find(|o| o.name() == name && crate::console::on_desk(self, o))?;
-        let r = reprisescene::output_rect(output)?;
+        let r = reprisescene::output_rect(output);
         let x = x.clamp(0.0, f64::from(r.size.w - 1).max(0.0));
         let y = y.clamp(0.0, f64::from(r.size.h - 1).max(0.0));
         Some(r.loc.to_f64() + Point::from((x, y)))

@@ -762,7 +762,7 @@ impl State {
         self.scene
             .outputs()
             .iter()
-            .find(|o| reprisescene::output_rect(o).is_some_and(|r| r.to_f64().contains((x, y))))
+            .find(|o| reprisescene::output_rect(o).to_f64().contains((x, y)))
             .cloned()
     }
 
@@ -1013,7 +1013,6 @@ impl State {
     pub(crate) fn carry_outputs(&self) -> Vec<Output> {
         (self.scene.outputs().iter())
             .filter(|o| reprisescene::copied(o).is_none() && crate::console::on_desk(self, o))
-            .filter(|o| self.layout_box(Some(o)).width > 0)
             .cloned()
             .collect()
     }

@@ -50,7 +50,7 @@ pub fn element(output: &Output, origin: Point<i32, Physical>) -> Option<TintElem
         let t = lock(tint);
         (t.id.clone(), t.commit, t.gains?)
     };
-    let size = output.current_transform().transform_size(output.current_mode()?.size);
+    let size = reprisescene::shown_size(output);
     Some(TintElement { id, commit, geo: Rectangle::new(Point::default() - origin, size), gains })
 }
 

@@ -1064,19 +1064,18 @@ impl State {
             .outputs()
             .iter()
             .filter(|o| crate::console::on_desk(self, o))
-            .filter_map(|o| {
-                let r = reprisescene::output_rect(o)?;
+            .map(|o| {
                 let scale = o.current_scale().fractional_scale() as f32;
-                Some((o.name(), r, scale))
+                (o.name(), reprisescene::output_rect(o), scale)
             })
             .filter(|(name, r, _)| {
                 // libei regions are unsigned, and ScreenCast streams share these
                 // mapping ids: an output at a negative coordinate gets no region.
-                if r.loc.x < 0 || r.loc.y < 0 {
+                let region = r.loc.x >= 0 && r.loc.y >= 0;
+                if !region {
                     log::warn!("eis: output {name} at ({}, {}) has no region", r.loc.x, r.loc.y);
-                    return false;
                 }
-                r.size.w > 0 && r.size.h > 0
+                region
             })
             .collect()
     }

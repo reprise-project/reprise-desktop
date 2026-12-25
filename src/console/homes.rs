@@ -351,10 +351,8 @@ fn pressed_carry(r: Rect, (from, to): (Rect, Rect)) -> (Rect, bool) {
 /// The console primary first, then left to right.
 fn console_outputs(state: &State) -> Vec<Output> {
     let primary = state.console_primary();
-    let mut outs: Vec<Output> = (state.scene.outputs().iter())
-        .filter(|o| !is_remote(o) && state.layout_box(Some(o)).width > 0)
-        .cloned()
-        .collect();
+    let mut outs: Vec<Output> =
+        (state.scene.outputs().iter()).filter(|o| !is_remote(o)).cloned().collect();
     outs.sort_by_key(|o| {
         let b = state.layout_box(Some(o));
         (primary.as_ref() != Some(o), b.x, b.y)

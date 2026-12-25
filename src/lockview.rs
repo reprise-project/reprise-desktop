@@ -980,7 +980,7 @@ impl State {
         let r = self.win(w)?.frame_rect();
         let centre = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
         (self.scene.outputs().iter())
-            .find(|o| reprisescene::output_rect(o).is_some_and(|b| b.to_f64().contains(centre)))
+            .find(|o| reprisescene::output_rect(o).to_f64().contains(centre))
     }
 
     /// The lock that `origin`'s request answers to.
@@ -1027,8 +1027,7 @@ pub(crate) fn host(side: Side) -> &'static Host {
 fn screen_output(state: &State, side: Side) -> Option<Output> {
     match side {
         Side::Console => state.console_primary(),
-        Side::Remote => (crate::virtualout::remote_outputs(state).into_iter())
-            .find(|o| state.layout_box(Some(o)).width > 0),
+        Side::Remote => state.remote_primary(),
     }
 }
 

@@ -346,11 +346,10 @@ fn idle_s(last_input: &mut Option<Instant>, holding: bool, now: Instant) -> f32 
 }
 
 fn refresh_hz(output: &Output) -> f32 {
-    output
-        .current_mode()
-        .map(|m| m.refresh as f32 / 1000.0)
-        .filter(|&hz| hz > 0.0)
-        .unwrap_or(REFERENCE_HZ)
+    match reprisescene::mode(output).refresh {
+        0 => REFERENCE_HZ,
+        mhz => mhz as f32 / 1000.0,
+    }
 }
 
 fn import(r: &mut GlesRenderer, c: &Canvas) -> Result<GlesTexture, GlesError> {
@@ -625,10 +624,7 @@ impl WaterCtx {
         if style == Water::Off {
             return Stepped::default();
         }
-        let size = output
-            .current_mode()
-            .map(|m| output.current_transform().transform_size(m.size))
-            .unwrap_or_default();
+        let size = reprisescene::shown_size(output);
         let name = output.name();
         let refresh = refresh_hz(output);
         let hz = self.rate.get().hz(refresh);
@@ -809,9 +805,8 @@ impl State {
             return;
         }
         let outputs: Vec<Output> = self.own_outputs();
-        let placed = outputs.iter().filter(|o| self.layout_box(Some(o)).width > 0);
         let mut changed = false;
-        for node in self.water.configure(style, placed.map(Output::name)) {
+        for node in self.water.configure(style, outputs.iter().map(Output::name)) {
             self.scene.destroy(node);
             changed = true;
         }

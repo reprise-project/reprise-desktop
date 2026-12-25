@@ -1002,7 +1002,7 @@ fn elements_sit_where_the_view_puts_them() {
     let off = View::new(rect(0, 0, 1000, 800), 1.0);
     assert!(s.render_elements(&mut TestRenderer, &off).is_empty(), "outside the view");
     let o = output("O", 1000, 0, 2000, 1600, 2.0);
-    assert_eq!(View::of(&o), Some(v));
+    assert_eq!(View::of(&o), v);
     assert_eq!(s.render_elements_for(&mut TestRenderer, &o).len(), 1);
 }
 
@@ -1956,7 +1956,7 @@ fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_
     let left = s.rect_create(t, (3, 20), RED);
     let right = s.rect_create(t, (9, 20), RED);
     s.set_position(right, 3, 0);
-    let view = View::of(&o).unwrap();
+    let view = View::of(&o);
     let elements = s.render_elements(&mut TestRenderer, &view);
     let leaves = s.leaves_in(view.area);
     assert_eq!(leaves.len(), elements.len(), "one element a leaf");

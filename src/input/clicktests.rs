@@ -38,8 +38,8 @@ fn on_first_of_two(interface: &str) -> (Harness, TestClient, WindowId) {
 fn first(h: &Harness) -> Rectangle<i32, Logical> {
     (h.state.scene.outputs().iter())
         .find(|o| o.name() == "TEST-1")
-        .and_then(reprisescene::output_rect)
-        .expect("TEST-1's place")
+        .map(reprisescene::output_rect)
+        .expect("TEST-1")
 }
 
 /// A point on TEST-1 whose hit `want` takes.

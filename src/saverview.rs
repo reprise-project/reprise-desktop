@@ -159,9 +159,6 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
     let mut outs = Vec::new();
     for (i, o) in outputs.into_iter().enumerate() {
         let b = state.layout_box(Some(&o));
-        if b.width <= 0 {
-            continue;
-        }
         let tree = state.scene.tree_create(state.layers.saver);
         state.scene.set_position(tree, b.x, b.y);
         let black = state.scene.rect_create(tree, (b.width, b.height), [0.0, 0.0, 0.0, 1.0]);
