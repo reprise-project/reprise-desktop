@@ -1394,13 +1394,7 @@ where
     B: serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(conn)
-        .destination(DEST)
-        .path(path.to_string())
-        .interface(iface)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await?;
+    let proxy: zbus::Proxy<'_> = zbus::Proxy::new(conn, DEST, path.to_string(), iface).await?;
     let call =
         proxy.call_with_flags(method, zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH, body);
     reprisebus::polkit::asking(limit, true, call).await

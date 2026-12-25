@@ -384,8 +384,7 @@ pub(crate) mod tests {
         });
         zbus::block_on(async move {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            let props =
-                PropertiesProxy::builder(&conn).destination(NAME).path(PATH).build().await.unwrap();
+            let props = PropertiesProxy::new(&conn, NAME, PATH).await.unwrap();
             let iface = InterfaceName::try_from(NAME).unwrap();
             let all = loop {
                 match props.get_all(iface.clone()).await {
@@ -594,8 +593,7 @@ pub(crate) mod tests {
         claim.recv().expect("the claim is told").unwrap();
         zbus::block_on(async {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            let props =
-                PropertiesProxy::builder(&conn).destination(NAME).path(PATH).build().await.unwrap();
+            let props = PropertiesProxy::new(&conn, NAME, PATH).await.unwrap();
             let iface = InterfaceName::try_from(NAME).unwrap();
             for name in ["Clients", "LastRefused"] {
                 let got = props.get(iface.clone(), name).await;

@@ -2,8 +2,7 @@
 
 use std::path::PathBuf;
 
-use zbus::proxy::CacheProperties;
-use zbus::{Connection, OwnedObjectPath, Proxy};
+use zbus::{Connection, OwnedObjectPath};
 
 pub const NAME: &str = "org.freedesktop.ColorManager";
 const PATH: &str = "/org/freedesktop/ColorManager";
@@ -16,13 +15,7 @@ async fn files(conn: &Connection) -> zbus::Result<Vec<PathBuf>> {
     let paths: Vec<OwnedObjectPath> = reply.body().deserialize()?;
     let mut out = Vec::new();
     for path in paths.into_iter().take(MAX_PROFILES) {
-        let p = zbus::proxy::Builder::<Proxy>::new(conn)
-            .destination(NAME)
-            .path(path.as_str())
-            .interface(PROFILE)
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await?;
+        let p = crate::uncached(conn, NAME, path.as_str(), PROFILE).await?;
         if let Ok(f) = p.get_property::<String>("Filename").await
             && !f.is_empty()
         {

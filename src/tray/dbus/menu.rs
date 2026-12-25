@@ -1,4 +1,3 @@
-use super::uncached_proxy;
 use crate::tray::{DEFAULT_PROP, MenuNode, TrayItem};
 use reprisebus::bounded::{self, Dict, Value};
 use reprisefs::names::shown_line;
@@ -150,7 +149,7 @@ pub(super) async fn get_layout(
     parent: i32,
 ) -> Option<Vec<MenuNode>> {
     let menu_path = item.menu_path.as_deref()?;
-    let proxy = uncached_proxy(conn, &item.service, menu_path, MENU_IFACE).await.ok()?;
+    let proxy = reprisebus::uncached(conn, &item.service, menu_path, MENU_IFACE).await.ok()?;
     // Lets the app refresh the menu; whether it did is moot, as we fetch the layout either way.
     let _ = proxy.call_method("AboutToShow", &(parent,)).await;
     let props = [
@@ -171,7 +170,7 @@ pub(super) async fn send_menu_event(conn: &Connection, item: &TrayItem, node: i3
     let Some(menu_path) = item.menu_path.as_deref() else {
         return;
     };
-    let Ok(proxy) = uncached_proxy(conn, &item.service, menu_path, MENU_IFACE).await else {
+    let Ok(proxy) = reprisebus::uncached(conn, &item.service, menu_path, MENU_IFACE).await else {
         return;
     };
     let now = std::time::SystemTime::now()

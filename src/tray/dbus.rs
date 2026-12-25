@@ -19,7 +19,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use zbus::message::Header;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
-use zbus::proxy::CacheProperties;
 use zbus::{Connection, Proxy};
 
 mod decoders;
@@ -571,23 +570,6 @@ async fn installed_caller(
         .ok_or_else(|| zbus::fdo::Error::AccessDenied(refused.into()))
 }
 
-/// Property caching off: the lazy cache backs every `Get` with one `GetAll`, so one failure poisons
-/// every later read, and SNI peers routinely omit properties.
-async fn uncached_proxy(
-    conn: &Connection,
-    bus: &str,
-    path: &str,
-    interface: &'static str,
-) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::<Proxy<'static>>::new(conn)
-        .destination(bus.to_string())
-        .path(path.to_string())
-        .interface(interface)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
-}
-
 type Icons = Arc<Mutex<IconCache>>;
 
 /// As [`TrayCommand::Apps`] last sent it: desktop entries are never read on this thread.
@@ -744,7 +726,7 @@ impl Loop {
         if self.item_stops.contains_key(&key) || self.muted.contains(&key) {
             return;
         }
-        let Ok(proxy) = uncached_proxy(&self.conn, bus, path, ITEM_IFACE).await else {
+        let Ok(proxy) = reprisebus::uncached(&self.conn, bus, path, ITEM_IFACE).await else {
             return;
         };
         let (stop_tx, stop_rx) = async_channel::bounded::<()>(1);

@@ -6,7 +6,7 @@ use crate::{Props, prop};
 use std::time::Duration;
 
 use zbus::Connection;
-use zbus::proxy::{CacheProperties, MethodFlags, Proxy};
+use zbus::proxy::{MethodFlags, Proxy};
 
 pub const NAME: &str = "org.freedesktop.PackageKit";
 pub const PATH: &str = "/org/freedesktop/PackageKit";
@@ -59,13 +59,7 @@ pub async fn status(conn: &Connection) -> Option<Status> {
 }
 
 async fn offline(conn: &Connection) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::new(conn)
-        .destination(NAME)
-        .path(PATH)
-        .interface(OFFLINE)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
+    Proxy::new(conn, NAME, PATH, OFFLINE).await
 }
 
 /// Install the prepared update at the next boot, then do `after`. polkit may ask for a password

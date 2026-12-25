@@ -4,8 +4,7 @@ use serde::de::{self, Deserialize, DeserializeOwned, Deserializer, IgnoredAny, M
 use serde::de::{SeqAccess, Visitor};
 use std::collections::HashMap;
 use zbus::message::Body;
-use zbus::proxy::CacheProperties;
-use zbus::{Connection, Message, Proxy, Signature, Type, Variant, as_variant};
+use zbus::{Message, Proxy, Signature, Type, Variant, as_variant};
 
 /// In bytes, far above any menu, property reply or signal of a program.
 pub const MAX_BODY: usize = 4 << 20;
@@ -53,22 +52,6 @@ pub fn within(body: Body, cap: usize) -> Result<Body, Refused> {
 /// Refuses a body over [`MAX_BODY`].
 pub fn decode<T: DeserializeOwned + Type>(msg: &Message) -> Result<T, Refused> {
     Ok(within(msg.body(), MAX_BODY)?.deserialize::<T>()?)
-}
-
-/// Reads no property on its own: zbus's cache decodes a `GetAll` into `OwnedVariant`s.
-pub async fn proxy(
-    conn: &Connection,
-    destination: &str,
-    path: &str,
-    interface: &str,
-) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::<Proxy<'static>>::new(conn)
-        .destination(destination.to_string())
-        .path(path.to_string())
-        .interface(interface.to_string())
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
 }
 
 /// The reply body of `Properties.Get`, for decoding in place.
@@ -400,7 +383,7 @@ mod tests {
                 std::future::pending().await
             };
             let read = async {
-                let p = proxy(&client, "org.example.P", "/p", "org.example.P").await?;
+                let p = crate::uncached(&client, "org.example.P", "/p", "org.example.P").await?;
                 property::<T>(&p, "X").await
             };
             futures_lite::future::or(read, serve).await
@@ -450,7 +433,7 @@ mod tests {
                 std::future::pending().await
             };
             let read = async {
-                let p = proxy(&client, "org.example.P", "/p", "org.example.P").await?;
+                let p = crate::uncached(&client, "org.example.P", "/p", "org.example.P").await?;
                 properties_of(&p, &["PlaybackStatus", "Metadata", "CanPlay"]).await
             };
             futures_lite::future::or(read, serve).await

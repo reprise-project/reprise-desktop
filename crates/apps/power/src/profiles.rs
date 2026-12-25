@@ -244,14 +244,7 @@ impl Hold {
 async fn take_hold() -> Option<(Proxy<'static>, u32)> {
     let conn = Connection::system().await.ok()?;
     let (name, path, _) = find(&conn).await?;
-    let daemon: Proxy<'static> = zbus::proxy::Builder::new(&conn)
-        .destination(name)
-        .path(path)
-        .interface(name)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-        .ok()?;
+    let daemon: Proxy<'static> = Proxy::new(&conn, name, path, name).await.ok()?;
     let cookie = daemon
         .call_method("HoldProfile", &(SAVER, "Low battery", "reprise.power"))
         .await

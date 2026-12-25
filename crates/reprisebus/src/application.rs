@@ -7,7 +7,7 @@ use crate::peer::AppIdentity;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
-use zbus::proxy::{CacheProperties, MethodFlags};
+use zbus::proxy::MethodFlags;
 use zbus::{Connection, Proxy, Variant};
 
 const IFACE: &str = "org.freedesktop.Application";
@@ -83,13 +83,7 @@ async fn activate_under(
             return Outcome::NotThere;
         }
     }
-    let proxy = zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(owner.as_str())
-        .path(object_path(name))
-        .interface(IFACE)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await;
+    let proxy = Proxy::new(conn, owner.as_str(), object_path(name), IFACE).await;
     let proxy = match proxy {
         Ok(p) => p,
         Err(e) => {

@@ -3,7 +3,7 @@
 use crate::{Props, prop};
 use futures_util::FutureExt;
 use futures_util::stream::StreamExt;
-use zbus::proxy::{CacheProperties, MethodFlags};
+use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedMatchRule, OwnedObjectPath, Proxy, Variant};
 
 pub const NAME: &str = "org.freedesktop.bolt";
@@ -112,13 +112,7 @@ async fn iommu_on(conn: &Connection, domains: &[OwnedObjectPath]) -> bool {
 }
 
 async fn manager(conn: &Connection) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NAME)
-        .path(PATH)
-        .interface(MANAGER)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
+    Proxy::new(conn, NAME, PATH, MANAGER).await
 }
 
 /// How many Thunderbolt or USB4 controllers (domains) boltd found, and the devices by label.
@@ -218,13 +212,7 @@ pub async fn apply(conn: &Connection, d: &Device, change: Change) -> zbus::Resul
             asking(call).await.map(|_| ())
         }
         Change::Always => {
-            let p = zbus::proxy::Builder::<Proxy>::new(conn)
-                .destination(NAME)
-                .path(d.path.as_str())
-                .interface(PROPERTIES)
-                .cache_properties(CacheProperties::No)
-                .build()
-                .await?;
+            let p = Proxy::new(conn, NAME, d.path.as_str(), PROPERTIES).await?;
             let body = (DEVICE, "Policy", Variant::from(AUTO));
             let call = p.call_with_flags::<_, _, ()>("Set", interactive, &body);
             asking(call).await?;
@@ -243,13 +231,7 @@ pub async fn apply(conn: &Connection, d: &Device, change: Change) -> zbus::Resul
 }
 
 async fn authorize(conn: &Connection, d: &Device) -> zbus::Result<()> {
-    let p = zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NAME)
-        .path(d.path.as_str())
-        .interface(DEVICE)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await?;
+    let p = Proxy::new(conn, NAME, d.path.as_str(), DEVICE).await?;
     let call =
         p.call_with_flags::<_, _, ()>("Authorize", MethodFlags::ALLOW_INTERACTIVE_AUTH, &("",));
     asking(call).await.map(|_| ())

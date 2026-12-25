@@ -1,7 +1,7 @@
 //! A Wi-Fi adapter's link rate from NetworkManager, whose `Device.Wireless.Bitrate` follows the
 //! driver's tx bitrate while the adapter is associated.
 
-use zbus::proxy::{CacheProperties, MethodFlags};
+use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy};
 
 use crate::airplane::{NM, NM_PATH};
@@ -31,13 +31,7 @@ where
     B: serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    let proxy = zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NM)
-        .path(path)
-        .interface(interface)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await?;
+    let proxy = Proxy::new(conn, NM, path, interface).await?;
     let call = proxy.call_with_flags(method, MethodFlags::NO_AUTO_START, body);
     // call_with_flags skips the connection's method timeout.
     crate::within(crate::METHOD_TIMEOUT, call).await?.ok_or(zbus::Error::InvalidReply)

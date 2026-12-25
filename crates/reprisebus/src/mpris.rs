@@ -219,9 +219,9 @@ impl Watch {
 }
 
 async fn read(conn: &Connection, name: &str) -> Option<(Dict, String, String)> {
-    let player = bounded::proxy(conn, name, PATH, PLAYER).await.ok()?;
+    let player = crate::uncached(conn, name, PATH, PLAYER).await.ok()?;
     let props = bounded::properties_of(&player, WANTED).await.ok()?;
-    let about = match bounded::proxy(conn, name, PATH, ROOT).await {
+    let about = match crate::uncached(conn, name, PATH, ROOT).await {
         Ok(root) => bounded::properties_of(&root, ABOUT).await.ok(),
         Err(_) => None,
     }

@@ -118,8 +118,8 @@ fn serve(
     let address = bus.1.clone();
     let (server, client) = zbus::block_on(async {
         let server = zbus::connection::Builder::address(address.as_str())
-            .name(LOGIND)
-            .serve_at(LOGIND_PATH, fake)
+            .name(LOGIN1_NAME)
+            .serve_at(LOGIN1_PATH, fake)
             .build()
             .await
             .expect("the fake logind");

@@ -5,7 +5,6 @@
 use crate::{Props, prop};
 use std::collections::HashMap;
 use zbus::OwnedVariant;
-use zbus::proxy::{Builder, CacheProperties};
 use zbus::{Connection, Proxy};
 
 pub const SETTINGS_NAME: &str = "org.freedesktop.impl.portal.desktop.reprise-settings";
@@ -101,14 +100,7 @@ pub fn watch(mut changed: impl FnMut(&str, String) + Send + 'static) {
 }
 
 fn follow(conn: &Connection, changed: &mut impl FnMut(&str, String)) -> zbus::Result<()> {
-    let proxy: Proxy = crate::wait(
-        Builder::new(conn)
-            .destination(SETTINGS_NAME)
-            .path(SETTINGS_PATH)
-            .interface(IFACE)
-            .cache_properties(CacheProperties::No)
-            .build(),
-    )?;
+    let proxy: Proxy = crate::wait(Proxy::new(conn, SETTINGS_NAME, SETTINGS_PATH, IFACE))?;
     // Subscribed before the read, so a change in between is not lost.
     let signals = crate::wait(proxy.receive_signal("SettingChanged"))?;
     let namespaces = (vec![NAMESPACE],);

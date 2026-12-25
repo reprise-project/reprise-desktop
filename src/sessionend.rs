@@ -28,6 +28,7 @@ use smithay::reexports::wayland_server::Client;
 use crate::compositor::State;
 use crate::fsjobs::OnLoop;
 use crate::lockview::Origin;
+use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH};
 use crate::restartinto::BootTarget;
 use crate::session::Returning;
 use crate::window::WindowId;
@@ -63,9 +64,6 @@ const PORTAL: &str = "org.freedesktop.impl.portal.desktop.reprise";
 const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SESSION_END: &str = "org.reprise.SessionEnd";
-const LOGIND: &str = "org.freedesktop.login1";
-const LOGIND_PATH: &str = "/org/freedesktop/login1";
-const LOGIND_MANAGER: &str = "org.freedesktop.login1.Manager";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holder {
@@ -1899,7 +1897,7 @@ async fn with_holders(conn: &zbus::Connection, verb: Verb, why: Refused) -> Refu
 /// A call that fails lets the end go ahead: the action itself reports.
 async fn can(conn: &zbus::Connection, verb: Verb) -> Result<Password, Refused> {
     let reply = conn
-        .call_method(Some(LOGIND), LOGIND_PATH, Some(LOGIND_MANAGER), verb.can(), &())
+        .call_method(Some(LOGIN1_NAME), LOGIN1_PATH, Some(LOGIN1_MANAGER), verb.can(), &())
         .await
         .and_then(|m| m.body().deserialize::<String>());
     match reply {
@@ -1948,13 +1946,8 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
         return Some(Failed::Refused(why));
     }
     let call = async {
-        let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(&conn)
-            .destination(LOGIND)
-            .path(LOGIND_PATH)
-            .interface(LOGIND_MANAGER)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
+        let proxy: zbus::Proxy<'_> =
+            zbus::Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await?;
         let auth = match interactive {
             true => zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
             false => zbus::proxy::MethodFlags::empty(),
@@ -2826,7 +2819,7 @@ async fn logind_holders(
 ) -> Option<Vec<Holder>> {
     type Inhibitor = (String, String, String, String, u32, u32);
     let reply = conn
-        .call_method(Some(LOGIND), LOGIND_PATH, Some(LOGIND_MANAGER), "ListInhibitors", &())
+        .call_method(Some(LOGIN1_NAME), LOGIN1_PATH, Some(LOGIN1_MANAGER), "ListInhibitors", &())
         .await
         .and_then(|m| m.body().deserialize::<Vec<Inhibitor>>());
     match reply {
