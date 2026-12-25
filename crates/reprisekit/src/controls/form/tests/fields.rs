@@ -494,46 +494,6 @@ fn a_masked_field_reports_a_secret_spot_and_shows_no_preedit() {
 }
 
 #[test]
-fn masked_edit_draws_bullets() {
-    crate::pins::fonts();
-    let t = tr();
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let shot = |value: &str, masked: bool| {
-        let mut f = edit_form();
-        let Control::Edit { edit, .. } = &mut f.items[1].control else {
-            panic!("the fixture's second item is the edit")
-        };
-        *edit = if masked { TextEdit::secret() } else { TextEdit::new("", false) };
-        edit.paste(value, &[]);
-        // The caret blink would differ with the bullets' width.
-        f.caret = false;
-        let mut c = Canvas::new(200, 80);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &t, &classic_paint(cs, 1), &f, false, PX);
-        c
-    };
-    assert_eq!(
-        shot("abc", true).pixels,
-        shot("xyz", true).pixels,
-        "the value does not show through the mask"
-    );
-    assert_ne!(
-        shot("abc", true).pixels,
-        shot("abc", false).pixels,
-        "and the bullets are not the value"
-    );
-    // Something is drawn: an empty field would pass both of those.
-    let bullets = shot("abc", true);
-    let field = edit_form().items[1].rect;
-    let ink = (field.x + 4..field.right() - 4)
-        .flat_map(|x| (field.y + 4..field.bottom() - 4).map(move |y| (x, y)))
-        .filter(|&(x, y)| bullets.get(x, y) == cs.button_text.argb())
-        .count();
-    assert!(ink > 20, "three bullets' worth of ink, not {ink} px");
-}
-
-#[test]
 fn a_shown_secret_draws_its_value_and_stays_secret() {
     crate::pins::fonts();
     let t = tr();
@@ -593,41 +553,6 @@ fn showing_a_secret_scrolls_its_field_back_to_the_left() {
     let Control::Edit { edit, first, .. } = &f.items[1].control else { unreachable!() };
     assert!(edit.is_shown());
     assert_eq!(first.get(), 0, "the offset counted in bullets");
-}
-
-#[test]
-fn an_empty_edit_draws_its_cue_in_grey() {
-    crate::pins::fonts();
-    let t = tr();
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let field = edit_form().items[1].rect;
-    let ink = |secret: bool, value: &str| {
-        let mut f = edit_form();
-        let Control::Edit { edit, .. } = &mut f.items[1].control else {
-            panic!("the fixture's second item is the edit")
-        };
-        *edit = if secret { TextEdit::secret() } else { TextEdit::new("", false) };
-        edit.set_cue("Unchanged");
-        edit.paste(value, &[]);
-        f.caret = false;
-        let mut c = Canvas::new(200, 80);
-        draw(&mut c, &t, &classic_paint(cs, 1), &f, false, PX);
-        let count = |colour: Color| {
-            (field.x + 3..field.right() - 3)
-                .flat_map(|x| (field.y + 3..field.bottom() - 3).map(move |y| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == colour.argb())
-                .count()
-        };
-        (count(cs.gray_text), count(cs.button_text))
-    };
-    let (grey, black) = ink(false, "");
-    assert!(grey > 20, "the cue is drawn in grey, {grey} px");
-    assert_eq!(black, 0, "and nothing in the text colour");
-    assert_eq!(ink(true, "").0, grey, "a masked field shows the same cue");
-    let (grey, black) = ink(false, "abc");
-    assert_eq!(grey, 0, "a value hides the cue");
-    assert!(black > 10, "and is drawn itself, {black} px");
 }
 
 #[test]

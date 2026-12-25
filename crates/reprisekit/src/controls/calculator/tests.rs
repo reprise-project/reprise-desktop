@@ -472,12 +472,14 @@ fn calculator_pins_at_scale_1_and_2() {
     standard.input(Input::MemStore);
     let scientific = after(Mode::Scientific, "2*(3+4\n");
     let error = after(Mode::Standard, "1/0=");
+    let long = after(Mode::Standard, &"8".repeat(MAX_DIGITS));
     let mut got = Vec::new();
     for (name, theme) in crate::interfaces::four_looks() {
         for (state, calc, history) in [
             ("standard", &standard, false),
             ("scientific with history", &scientific, true),
             ("error", &error, false),
+            ("long number", &long, false),
         ] {
             for s in [1, 2] {
                 got.push((format!("{name} {state} {s}"), fnv(&drawn(&theme, calc, history, s))));
@@ -485,26 +487,6 @@ fn calculator_pins_at_scale_1_and_2() {
         }
     }
     crate::pins::check("calculator", &got);
-}
-
-#[test]
-fn the_display_shows_the_number_and_an_m_with_memory() {
-    crate::pins::fonts();
-    let theme = Theme::default();
-    let calc = after(Mode::Standard, "42");
-    let mut stored = calc.clone();
-    stored.input(Input::MemStore);
-    let plain = drawn(&theme, &calc, false, 1);
-    let marked = drawn(&theme, &stored, false, 1);
-    assert_ne!(fnv(&plain), fnv(&marked), "the M shows");
-    let wide = after(Mode::Standard, &"8".repeat(MAX_DIGITS));
-    let f = form(&wide, false);
-    let r = f.item(DISPLAY).expect("display").rect;
-    let c = drawn(&theme, &wide, false, 1);
-    let window = theme.colors.window.argb();
-    let ink =
-        (r.x + 3..r.x + 12).any(|x| (r.y + 20..r.bottom() - 4).any(|y| c.get(x, y) != window));
-    assert!(!ink, "a long number shrinks to stay inside the display");
 }
 
 #[test]

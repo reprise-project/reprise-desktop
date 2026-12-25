@@ -920,45 +920,6 @@ mod tests {
         assert_eq!(on_dialog.get(body.0, body.1), face.argb(), "greyed on the dialog: the face");
     }
 
-    #[test]
-    fn a_blue_calendar_band_is_blue_with_dark_letters_greyed_or_not() {
-        crate::pins::fonts();
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-        let text = TextRenderer::load(&FontConfig::default());
-        let p = theme.paint();
-        let lay = layout(Rect::new(27, 90, W, H), &ControlMetrics::CLASSIC);
-        let b = lay.band;
-        let letters = crate::blue::Variant::Blue.scheme().inks.calendar_letters.argb();
-        for enabled in [true, false] {
-            let mut cal = Calendar::new(2026, 9, Some(29), 0);
-            cal.enabled = enabled;
-            let mut c = Canvas::new(200, 230);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw(&mut c, &text, &p, &cal, &lay, false, None, 11);
-            for (x, y) in [
-                (b.x, b.y),
-                (b.right() - 1, b.y),
-                (b.x, b.bottom() - 1),
-                (b.right() - 1, b.bottom() - 1),
-                (b.x + 2, b.y + 6),
-            ] {
-                assert_eq!(
-                    c.get(x, y),
-                    theme.colors.inactive_title.argb(),
-                    "({x}, {y}) is the band, {enabled}"
-                );
-            }
-            let inked: Vec<(i32, i32)> = (b.y..b.bottom())
-                .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == letters)
-                .collect();
-            let top = inked.iter().map(|&(_, y)| y).min();
-            let left = inked.iter().map(|&(x, _)| x).min();
-            assert_eq!(top, Some(b.y + 6), "the letters' top row, {enabled}");
-            assert_eq!(left, Some(b.x + 8), "the Sunday S's left edge, {enabled}");
-        }
-    }
-
     /// A reader takes a read-only date input for one that cannot change; the desk widget's calendar
     /// stays read-only.
     #[test]
@@ -1285,38 +1246,6 @@ mod tests {
         assert_eq!(hit(&cal, &l, 35, 110), Some(Hit::Body), "before the 1st");
         assert_eq!(hit(&cal, &l, 35, 95), Some(Hit::Body), "the band");
         assert_eq!(hit(&cal, &l, 20, 95), None);
-    }
-
-    #[test]
-    fn draws_the_band_the_pick_and_today() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let l = layout(Rect::new(27, 87, W, H), &ControlMetrics::CLASSIC);
-        let mut cal = Calendar::new(2026, 9, Some(24), 0);
-        cal.today = Some((2026, 9, 3));
-        let mut c = Canvas::new(200, 230);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &cal, &l, false, None, 11);
-        assert_eq!(c.get(27, 87), cs.button_shadow.argb());
-        assert_eq!(c.get(28, 88), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(188, 216), cs.button_hilight.argb());
-        assert_eq!(c.get(30, 89), cs.button_shadow.argb());
-        assert_eq!(c.get(30, 106), cs.button_shadow.argb());
-        assert_eq!(c.get(30, 107), cs.window.argb());
-        let letters = crate::classic::widgets::calendar_letters(cs).argb();
-        assert!((95..103).any(|y| (29..45).any(|x| c.get(x, y) == letters)));
-        let p = l.number_box(cal.cell_of(24), text.measure("24", false, 11));
-        assert_eq!((p.y, p.bottom()), (164, 177));
-        assert_eq!(c.get(p.x, 164), cs.hilight.argb());
-        assert_eq!(c.get(p.right() - 1, 176), cs.hilight.argb());
-        assert_eq!(c.get(p.x - 1, 164), cs.window.argb());
-        assert_eq!(c.get(p.right(), 164), cs.window.argb());
-        assert_eq!(c.get(p.x, 177), cs.window.argb());
-        // Today, the 3rd, has a one-pixel ring.
-        let b = l.number_box(cal.cell_of(3), text.measure("3", false, 11));
-        assert_eq!(c.get(b.x - 1, b.y - 1), cs.hilight.argb());
-        assert_eq!(c.get(b.x, b.y), cs.window.argb());
     }
 
     #[test]

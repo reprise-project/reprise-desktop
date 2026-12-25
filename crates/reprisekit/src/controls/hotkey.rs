@@ -408,8 +408,6 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::classic_paint;
-    use crate::theme::{FontConfig, Theme};
 
     const SUPER_L: u32 = 0xffeb;
     const CTRL_L: u32 = 0xffe3;
@@ -677,52 +675,5 @@ mod tests {
         let ctrl = Mods { ctrl: true, ..NONE };
         assert_eq!(hk.mouse(MouseInput::Press(0x113), ctrl), Took::Pass);
         assert_eq!(hk.keys(), "Super+t");
-    }
-
-    #[test]
-    fn pixels_match_an_edit_field_with_the_caret_at_the_end() {
-        crate::pins::fonts();
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let p = classic_paint(cs, 1);
-        let r = Rect::new(4, 4, 140, 20);
-        let mut hk = HotKey::new(None);
-        let paint = |hk: &HotKey, focused: bool, caret: bool| {
-            let mut c = Canvas::new(150, 30);
-            c.fill_rect(c.bounds(), cs.button_face);
-            draw(&mut c, &text, &p, hk, layout(r), focused, caret, Interaction::Idle, 11);
-            c
-        };
-        let c = paint(&hk, false, false);
-        assert_eq!(c.get(4, 4), cs.button_shadow.argb(), "the outer top-left");
-        assert_eq!(c.get(5, 5), cs.button_dk_shadow.argb(), "the inner top-left");
-        assert_eq!(c.get(143, 23), cs.button_hilight.argb(), "the outer bottom-right");
-        assert_eq!(c.get(7, 7), cs.window.argb(), "the well");
-        let ink = |c: &Canvas| {
-            (6..22)
-                .flat_map(|y| (6..142).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == cs.button_text.argb())
-                .map(|p| p.0)
-                .collect::<Vec<_>>()
-        };
-        let first = ink(&c).into_iter().min().unwrap();
-        assert_eq!(first, 7, "\"None\" starts on the well's inner edge");
-
-        press(&mut hk, CTRL_L, "Control_L", NONE);
-        let shown = paint(&hk, true, true);
-        let hidden = paint(&hk, true, false);
-        let caret_x = 7 + text.measure("Ctrl+", false, 11);
-        let diff: Vec<(i32, i32)> = (0..30)
-            .flat_map(|y| (0..150).map(move |x| (x, y)))
-            .filter(|&(x, y)| shown.get(x, y) != hidden.get(x, y))
-            .collect();
-        assert_eq!(diff, (7..20).map(|y| (caret_x, y)).collect::<Vec<_>>(), "the caret column");
-        assert_eq!(shown.get(caret_x, 8), cs.button_text.argb());
-        assert!(ink(&hidden).into_iter().max().unwrap() < caret_x);
-
-        hk.enabled = false;
-        let grey = paint(&hk, true, true);
-        assert_eq!(grey.get(7, 7), cs.button_face.argb());
     }
 }

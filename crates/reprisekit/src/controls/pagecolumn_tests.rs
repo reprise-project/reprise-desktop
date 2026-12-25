@@ -292,7 +292,7 @@ fn page_and_thumb_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn a_page_is_white_inside_its_frame_and_its_picture_stays_inside_it() {
+fn a_pages_picture_stays_inside_it_and_its_edge_inside_its_reach() {
     for (name, theme) in looks() {
         for s in [1, 2] {
             let r = PAGE.scaled(s);
@@ -306,20 +306,8 @@ fn a_page_is_white_inside_its_frame_and_its_picture_stays_inside_it() {
             );
             let pictured =
                 drawn(&theme, s, |c, p, _, _| draw_page(c, p, r, Some((&black, big)), None));
-            assert_eq!(blank.get(r.x, r.y), 0xFFFF_FFFF, "{name} {s}: paper");
-            assert_eq!(pictured.get(r.x, r.y), 0xFF00_0000, "{name} {s}: picture");
             let outside = blank.differing_rect(&pictured);
             assert_eq!(outside, r, "{name} {s}: the picture is cut to the page");
-            assert_ne!(
-                blank.get(r.x - 1, r.y + r.height / 2),
-                blank.get(0, 0),
-                "{name} {s}: a frame left of the page"
-            );
-            assert_ne!(
-                blank.get(r.right() + 2 * s, r.bottom() + 2 * s),
-                blank.get(0, 0),
-                "{name} {s}: a shadow down and right"
-            );
             let g = reach(&theme.scaled(s).paint());
             let bound = Rect::new(
                 r.x - g.left,

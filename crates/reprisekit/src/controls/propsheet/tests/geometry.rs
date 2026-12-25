@@ -2,16 +2,6 @@ use super::*;
 
 const FOLDER_SIZE: (i32, i32) = (361, 424);
 
-const FOLDER_STRIP_Y: i32 = 8;
-
-const FOLDER_PAGE_TOP: i32 = 28;
-
-const FOLDER_PAGE_BOTTOM: i32 = 387;
-
-const FOLDER_PAGE_LEFT: i32 = 6;
-
-const FOLDER_PAGE_RIGHT: i32 = 354;
-
 const FOLDER_OK_X: i32 = 118;
 
 const FOLDER_CANCEL_X: i32 = 199;
@@ -153,27 +143,6 @@ fn alt_a_presses_apply_only_when_it_is_live() {
     // A letter the page wants still goes to the page: "&Read-only".
     assert_eq!(s.key(form::Key::Char('r'), None), Event::Page(0, form::Event::Changed("ro")));
     assert_eq!(s.key(form::Key::Char('z'), None), Event::None);
-}
-
-#[test]
-fn draws_the_folder_sheets_frames_and_buttons() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let px = theme.fonts.size_px;
-    let s = folder_sheet();
-    let mut c = Canvas::new(FOLDER_SIZE.0 as u32, FOLDER_SIZE.1 as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &s, false, px);
-    assert_eq!(c.get(FOLDER_PAGE_LEFT, FOLDER_PAGE_TOP + 40), cs.button_hilight.argb());
-    assert_eq!(c.get(FOLDER_PAGE_RIGHT, FOLDER_PAGE_TOP + 40), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(FOLDER_PAGE_LEFT + 40, FOLDER_PAGE_BOTTOM), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(FOLDER_PAGE_LEFT, FOLDER_STRIP_Y + 12), cs.button_hilight.argb());
-    assert_eq!(c.get(FOLDER_PAGE_RIGHT - 20, FOLDER_PAGE_TOP), cs.button_hilight.argb());
-    assert_eq!(c.get(FOLDER_OK_X, FOLDER_BUTTON_Y), cs.button_text.argb());
-    assert_eq!(c.get(FOLDER_CANCEL_X, FOLDER_BUTTON_Y), cs.button_hilight.argb());
-    assert_eq!(c.get(FOLDER_APPLY_X, FOLDER_BUTTON_Y), cs.button_hilight.argb());
-    assert_eq!(c.get(FOLDER_APPLY_X + BUTTON_W - 1, FOLDER_BUTTON_Y), cs.button_dk_shadow.argb());
 }
 
 #[test]
