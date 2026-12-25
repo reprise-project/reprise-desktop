@@ -15,7 +15,6 @@ mod folder;
 use repriseapp::print::{http, ipp};
 mod lpwatch;
 mod notifier;
-mod pdfout;
 mod pkexec;
 mod pkhelper;
 mod ppd;
@@ -78,39 +77,6 @@ impl Ask {
     }
 }
 
-#[derive(Clone)]
-enum Balloon {
-    /// A click opens this printer's queue.
-    Queue(String),
-    /// A click opens the PDF a cups-pdf queue wrote, else the printer's queue; its buttons open
-    /// the PDF or its folder.
-    Pdf { printer: String, written: pdfout::Written },
-}
-
-fn pdf_body(name: &str, printer: &str, w: &pdfout::Written) -> String {
-    match &w.file {
-        Some(file) => tr!(
-            "balloon-printed-pdf",
-            name = name,
-            printer = printer,
-            path = file.path.display().to_string()
-        ),
-        None => tr!(
-            "balloon-printed-pdf-folder",
-            name = name,
-            printer = printer,
-            folder = w.folder.display().to_string()
-        ),
-    }
-}
-
-fn button_label(b: pdfout::Button) -> String {
-    match b {
-        pdfout::Button::Open => tr!("balloon-open"),
-        pdfout::Button::OpenFolder => tr!("balloon-show-in-folder"),
-    }
-}
-
 #[derive(Default)]
 struct PrintersApp {
     tray: Option<reprisetray::TrayHandle>,
@@ -150,8 +116,8 @@ struct PrintersApp {
     hidden: bool,
     tray_only: bool,
     watching: bool,
-    /// What each balloon sent opens, by its tag.
-    balloons: Vec<Balloon>,
+    /// The printer whose queue each balloon sent opens, by its tag.
+    balloons: Vec<String>,
     announced: HashSet<String>,
     select: Option<String>,
     /// Printers cupsd renamed whose new name a snapshot has yet to show: their windows stay.
@@ -221,39 +187,8 @@ impl PrintersApp {
             return;
         };
         let tag = self.balloons.len() as u32;
-        self.balloons.push(Balloon::Queue(printer.to_string()));
+        self.balloons.push(printer.to_string());
         t.notify_clickable(summary, body, tag);
-    }
-
-    fn pdf_balloon(&mut self, name: &str, printer: &str, written: pdfout::Written) {
-        let Some(t) = &self.tray else {
-            return;
-        };
-        let body = pdf_body(name, printer, &written);
-        let labels: Vec<String> = written.buttons().iter().map(|b| button_label(*b)).collect();
-        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let tag = self.balloons.len() as u32;
-        self.balloons.push(Balloon::Pdf { printer: printer.to_string(), written });
-        t.notify_buttons(&tr!("balloon-printed-title"), &body, tag, &labels);
-    }
-
-    fn pdf_button(&mut self, tag: u32, i: usize) {
-        let Some(Balloon::Pdf { written, .. }) = self.balloons.get(tag as usize) else {
-            return;
-        };
-        if let Some(&button) = written.buttons().get(i) {
-            self.open_written(written.clone(), button);
-        }
-    }
-
-    /// On a thread, as the folder may sit on a mount that stops answering.
-    fn open_written(&self, written: pdfout::Written, button: pdfout::Button) {
-        let handoff = (self.tray.as_ref()).and_then(|t| t.take_handoff()).unwrap_or_default();
-        // SAFETY: getuid has no preconditions and cannot fail.
-        let uid = unsafe { libc::getuid() };
-        std::thread::spawn(move || {
-            repriseapp::spawn_opening(&written.opening(button, uid), &handoff);
-        });
     }
 
     /// A notice about `printer` covers its Properties sheet, else its queue, else the folder.
@@ -352,13 +287,12 @@ impl PrintersApp {
         }
     }
 
-    fn job_ended(&mut self, j: cups::Job, written: Option<pdfout::Written>) {
+    fn job_ended(&mut self, j: cups::Job) {
         if j.owner != self.user {
             return;
         }
         let name = if j.name.is_empty() { tr!("queue-untitled") } else { j.name.clone() };
         match j.state {
-            JobState::Completed if let Some(w) = written => self.pdf_balloon(&name, &j.printer, w),
             JobState::Completed => self.balloon(
                 &tr!("balloon-printed-title"),
                 &tr!("balloon-printed", name = name, printer = j.printer.as_str()),
@@ -428,7 +362,7 @@ impl PrintersApp {
         while let Some(m) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match m {
                 Msg::Snapshot(s) => latest = Some(s),
-                Msg::JobEnded(j, written) => ended.push((j, written)),
+                Msg::JobEnded(j) => ended.push(j),
                 Msg::Failed { title, body, printer } => {
                     self.notify(printer.as_deref(), &title, body)
                 }
@@ -477,8 +411,8 @@ impl PrintersApp {
         if let Some(s) = latest {
             self.snapshot_in(s);
         }
-        for (j, written) in ended {
-            self.job_ended(j, written);
+        for j in ended {
+            self.job_ended(j);
         }
         let mut shown = None;
         let mut raised = false;
@@ -512,16 +446,11 @@ impl PrintersApp {
                         shown = Some(self.open_queue(&p).id());
                     }
                 }
-                tray::TrayMsg::Balloon(tag) => match self.balloons.get(tag as usize).cloned() {
-                    Some(Balloon::Pdf { written, .. }) if written.file.is_some() => {
-                        self.open_written(written, pdfout::Button::Open);
-                    }
-                    Some(Balloon::Queue(p) | Balloon::Pdf { printer: p, .. }) => {
+                tray::TrayMsg::Balloon(tag) => {
+                    if let Some(p) = self.balloons.get(tag as usize).cloned() {
                         shown = Some(self.open_queue(&p).id());
                     }
-                    None => {}
-                },
-                tray::TrayMsg::BalloonButton(tag, i) => self.pdf_button(tag, i),
+                }
             }
         }
         self.sync_watching();
@@ -1058,7 +987,7 @@ impl PrintersApp {
                     },
                     FileFields {
                         title: tr!("have-disk-title"),
-                        accept_label: tr!("balloon-open"),
+                        accept_label: tr!("have-disk-open"),
                         mode: DlgMode::Open,
                         multiple: false,
                         filters: vec![tr!("have-disk-filter-ppd"), tr!("have-disk-filter-all")],
@@ -1428,12 +1357,6 @@ mod tests {
     }
 
     #[test]
-    fn a_printed_pdfs_balloon_offers_open_and_show_in_folder() {
-        let labels = [pdfout::Button::Open, pdfout::Button::OpenFolder].map(button_label);
-        assert_eq!(labels, ["Open", "Show in Folder"]);
-    }
-
-    #[test]
     fn form_windows_open_at_the_text_size() {
         let mut app = PrintersApp::default();
         app.open_wizard();
@@ -1761,7 +1684,7 @@ mod tests {
     }
 
     #[test]
-    fn a_problem_balloon_goes_out_after_the_tray_shows_the_job() {
+    fn a_balloon_goes_out_after_the_tray_shows_the_job_and_opens_its_queue() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = PrintersApp { tray: Some(tray), user: "me".into(), ..two_printers() };
@@ -1781,47 +1704,16 @@ mod tests {
             matches!(&stream[..], [Seen::State(_), Seen::Balloon(t)] if *t == tr!("balloon-problem-title")),
             "the tray's new state, then the balloon: {stream:?}"
         );
-    }
-
-    #[test]
-    fn a_document_a_cups_pdf_queue_wrote_gets_a_balloon_naming_the_pdf_with_its_buttons() {
-        let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = PrintersApp { tray: Some(tray), user: "me".into(), ..two_printers() };
-        let job = cups::Job {
+        app.job_ended(cups::Job {
             printer: "PDF".into(),
-            name: "list.txt".into(),
             owner: "me".into(),
             state: JobState::Completed,
             ..Default::default()
-        };
-        let written = pdfout::Written {
-            folder: "/var/spool/cups-pdf/me".into(),
-            file: Some(pdfout::Pdf::at("/var/spool/cups-pdf/me/list.pdf")),
-        };
-        app.job_ended(job.clone(), Some(written.clone()));
-        assert_eq!(sent.stream().len(), 1, "one balloon");
-        assert!(matches!(
-            &app.balloons[..],
-            [Balloon::Pdf { printer, written: w }] if *w == written && printer == "PDF"
-        ));
-        assert_eq!(
-            pdf_body("list.txt", "PDF", &written),
-            "list.txt was printed on PDF as /var/spool/cups-pdf/me/list.pdf."
-        );
-        let folder = pdfout::Written { file: None, ..written };
-        assert_eq!(
-            pdf_body("list.txt", "PDF", &folder),
-            "list.txt was printed on PDF into /var/spool/cups-pdf/me."
-        );
-        assert_eq!(
-            tray::translate(reprisetray::Msg::BalloonButton(0, 1), &app.snapshot, &app.user),
-            Some(tray::TrayMsg::BalloonButton(0, 1))
-        );
-        app.job_ended(job, None);
+        });
         assert!(
-            matches!(&app.balloons[1], Balloon::Queue(p) if p == "PDF"),
-            "with no PDF to name, the balloon opens the queue"
+            matches!(&sent.stream()[..], [Seen::Balloon(t)] if *t == tr!("balloon-printed-title"))
         );
+        assert_eq!(app.balloons, ["Laser", "PDF"]);
     }
 
     #[test]

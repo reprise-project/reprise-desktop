@@ -254,10 +254,6 @@ balloon-problem = { $name } has a problem: { $status }.
 balloon-problem-message = { $name }: { $message }
 balloon-printed-title = Document printed
 balloon-printed = { $name } was printed on { $printer }.
-balloon-printed-pdf = { $name } was printed on { $printer } as { $path }.
-balloon-printed-pdf-folder = { $name } was printed on { $printer } into { $folder }.
-balloon-open = Open
-balloon-show-in-folder = Show in Folder
 balloon-not-printed-title = Document not printed
 balloon-not-printed = { $name } could not be printed on { $printer }.
 balloon-test-page-title = Print Test Page
@@ -272,6 +268,7 @@ delete-text =
     Are you sure you want to delete the printer { $printer }?
     Documents waiting on it are cancelled.
 have-disk-title = Have Disk
+have-disk-open = Open
 have-disk-filter-ppd = Printer Drivers (*.ppd)
 have-disk-filter-all = All Files (*.*)
 wizard-window-title = Add Printer Wizard

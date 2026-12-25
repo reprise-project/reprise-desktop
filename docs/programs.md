@@ -153,7 +153,7 @@ The tray icon comes with a battery of the computer (one in a mouse or headset do
 
 ## Printers
 
-View printers and queues, add USB or network printers with the Add Printer Wizard, and configure sharing, ports, paper size, duplex and colour under `Properties`. Deleting the default printer when one other printer is left makes that one the default. A tray icon tracks active print jobs; its program starts once a printer is set up, or during the session within about half a minute of the first one. A document printed on a cups-pdf queue (a PDF printer) ends with a balloon naming the PDF it wrote, with `Open` and `Show in Folder`: the folder is the one cups-pdf's `Out` setting names (`/etc/cups/cups-pdf.conf`, by default `/var/spool/cups-pdf/<user>`), and the PDF the oldest one there written while the document printed that no earlier balloon named. A click on the balloon opens the PDF. When none fits (a post-processing script moved it), or other users may write to the folder, the balloon names the folder and offers `Show in Folder` alone, and a click opens the queue.
+View printers and queues, add USB or network printers with the Add Printer Wizard, and configure sharing, ports, paper size, duplex and colour under `Properties`. Deleting the default printer when one other printer is left makes that one the default. A tray icon tracks active print jobs; its program starts once a printer is set up, or during the session within about half a minute of the first one.
 
 Scanners SANE finds (`scanimage`, with `sane-airscan` for network scanners) are listed after the printers under a Scanners group; `Properties` names a scanner's maker, model, type and SANE device. `Refresh` (`F5`) looks for them again.
 

@@ -17,7 +17,6 @@ use crate::cups::{self, Change, Client, Device, Job, JobOp, NewPrinter, Options,
 use crate::http::Server;
 use crate::lpwatch;
 use crate::notifier::{self, Lease};
-use crate::pdfout;
 
 /// While a window is up or a job can move with no notifier, or with another program's heard.
 const FAST: Duration = Duration::from_secs(2);
@@ -105,8 +104,8 @@ pub enum Cmd {
 #[derive(Debug)]
 pub enum Msg {
     Snapshot(Snapshot),
-    /// A job left the queue: how it ended, and where a cups-pdf queue left the user's PDF.
-    JobEnded(Job, Option<pdfout::Written>),
+    /// A job left the queue: how it ended.
+    JobEnded(Job),
     /// A request failed: the title and body of its message box, and the printer it was about.
     Failed {
         title: String,
@@ -208,7 +207,6 @@ struct State {
     drowned: Option<u32>,
     /// The system bus connection the avahi-daemon browsers live on; closing it ends them.
     network: Option<zbus::Connection>,
-    pdfs: pdfout::Finder,
     /// polkit takes the account for an administrator, so nothing wears the shield.
     admin: bool,
     /// cupsd refuses the account's admin requests, by its last answer.
@@ -261,7 +259,6 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         lease: None,
         drowned: None,
         network: None,
-        pdfs: pdfout::Finder::default(),
         admin: reprisebus::polkit::is_admin(),
         refused: false,
         ask: Some(Instant::now()),
@@ -539,30 +536,10 @@ impl State {
                 return;
             }
         };
-        let mut ended =
-            self.jobs.read(self.last.as_ref(), &snap, finished, |id| cups::job(client, id));
+        let ended = self.jobs.read(self.last.as_ref(), &snap, finished, |id| cups::job(client, id));
         self.missed = snap.running && self.jobs.untold(&snap);
-        ended.sort_by_key(|j| (j.completed, j.id));
         for j in ended {
-            let pdf_queue = snap
-                .printer(&j.printer)
-                .map(|p| p.device_uri.clone())
-                .filter(|uri| pdfout::config_file(uri).is_some());
-            match pdf_queue {
-                Some(device_uri)
-                    if j.state == cups::JobState::Completed && j.owner == client.user =>
-                {
-                    let lookup = pdfout::Lookup {
-                        device_uri,
-                        user: client.user.clone(),
-                        created: j.created,
-                        completed: j.completed,
-                    };
-                    let poster = self.poster.clone();
-                    self.pdfs.find(lookup, move |written| poster.post(Msg::JobEnded(j, written)));
-                }
-                _ => self.poster.post(Msg::JobEnded(j, None)),
-            }
+            self.poster.post(Msg::JobEnded(j));
         }
         let running = snap.running;
         if self.last.as_ref() != Some(&snap) {
@@ -1129,7 +1106,7 @@ mod tests {
                     Msg::Snapshot(s) => {
                         Some(format!("{} printers, {} jobs", s.printers.len(), s.jobs.len()))
                     }
-                    Msg::JobEnded(j, _) => Some(format!("{} {:?}", j.id, j.state)),
+                    Msg::JobEnded(j) => Some(format!("{} {:?}", j.id, j.state)),
                     _ => None,
                 })
                 .collect()
@@ -1567,7 +1544,6 @@ mod tests {
             lease: None,
             drowned: None,
             network: None,
-            pdfs: pdfout::Finder::default(),
             admin: false,
             refused: false,
             ask: Some(Instant::now()),

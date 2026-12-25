@@ -25,7 +25,6 @@ pub enum TrayMsg {
     Open,
     Queue(usize),
     Balloon(u32),
-    BalloonButton(u32, usize),
 }
 
 pub fn translate(msg: Msg, s: &Snapshot, user: &str) -> Option<TrayMsg> {
@@ -33,8 +32,7 @@ pub fn translate(msg: Msg, s: &Snapshot, user: &str) -> Option<TrayMsg> {
         Msg::Activate(..) => TrayMsg::Open,
         Msg::Clicked(_) => return menu(s, user).translate(msg),
         Msg::BalloonClicked(tag) => TrayMsg::Balloon(tag),
-        Msg::BalloonButton(tag, i) => TrayMsg::BalloonButton(tag, i),
-        Msg::SecondaryActivate | Msg::Scroll(_) => return None,
+        Msg::BalloonButton(..) | Msg::SecondaryActivate | Msg::Scroll(_) => return None,
     })
 }
 
