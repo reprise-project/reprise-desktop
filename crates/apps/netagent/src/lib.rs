@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use repriseapp::keys::{form_holds_back, form_input};
+use repriseapp::keys::{dialog_input, form_holds_back};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
@@ -295,14 +295,8 @@ impl NetAgent {
         let Some((_, b)) = self.shown.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => Step::Answer(Answer::UserCanceled),
-            ev => match form_input(b.form_mut(), &ev, ctx) {
-                Some(ev) => b.event(ev),
-                None => return Reply::none(),
-            },
-        };
-        let answer = match out {
+        let ev = dialog_input(b.form_mut(), &ev, ctx);
+        let answer = match b.event(ev) {
             Step::None => return Reply::none(),
             Step::Redraw => return Reply::redraw(),
             Step::Answer(a) => a,
@@ -582,6 +576,15 @@ mod tests {
         deliver(&mut app, &mut ctx, Event::Focus(true));
         typed(&mut app, &mut ctx, "b");
         assert_eq!(box_text(&app, "key"), "a", "and again after another window had it");
+    }
+
+    #[test]
+    fn the_close_box_answers_as_cancel_does() {
+        let (mut ctx, mut app) = focused_box();
+        let (done, answer) = async_channel::bounded(1);
+        app.waiting.insert(1, done);
+        deliver(&mut app, &mut ctx, Event::CloseRequest);
+        assert!(matches!(answer.try_recv(), Ok(Answer::UserCanceled)));
     }
 
     #[test]

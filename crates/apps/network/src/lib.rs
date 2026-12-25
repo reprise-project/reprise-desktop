@@ -39,7 +39,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{form_holds_back, form_input, has_password_field, sheet_input};
+use repriseapp::keys::{dialog_input, form_holds_back, has_password_field, sheet_dialog_input};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{
@@ -1062,13 +1062,7 @@ impl NetApp {
             if w.saving() && !passes_saving(&ev, |x, y| on_sheet_cancel(w.sheet(), x, y, ctx)) {
                 return Reply::none();
             }
-            let ev = match ev {
-                Event::CloseRequest => propsheet::Event::Cancel,
-                ev => match sheet_input(w.sheet_mut(), &ev, ctx) {
-                    Some(ev) => ev,
-                    None => return Reply::none(),
-                },
-            };
+            let ev = sheet_dialog_input(w.sheet_mut(), &ev, ctx);
             match w {
                 VpnWin::WireGuard(s) => s.event(ev),
                 VpnWin::OpenVpn(s) => s.event(ev),
@@ -1145,13 +1139,8 @@ impl NetApp {
         if p.saving() && !passes_saving(&ev, |x, y| on_form_cancel(&p.form, x, y, ctx)) {
             return Reply::none();
         }
-        let out = match ev {
-            Event::CloseRequest => wifiprops::Outcome::Cancel,
-            ev => match form_input(&mut p.form, &ev, ctx) {
-                Some(ev) => p.event(ev),
-                None => return Reply::none(),
-            },
-        };
+        let ev = dialog_input(&mut p.form, &ev, ctx);
+        let out = p.event(ev);
         match out {
             wifiprops::Outcome::None => Reply::none(),
             wifiprops::Outcome::Redraw => Reply::redraw(),
@@ -1184,13 +1173,7 @@ impl NetApp {
         {
             return Reply::none();
         }
-        let ev = match ev {
-            Event::CloseRequest => form::Event::Cancel,
-            ev => match form_input(b.form_mut(), &ev, ctx) {
-                Some(ev) => ev,
-                None => return Reply::none(),
-            },
-        };
+        let ev = dialog_input(b.form_mut(), &ev, ctx);
         match b {
             StatusBox::Details(d) => match d.event(ev) {
                 details::Outcome::None => Reply::none(),
@@ -1316,19 +1299,11 @@ impl NetApp {
     }
 
     fn hotspot_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.hotspot.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => hotspot::Outcome::Cancel,
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.hotspot.as_mut() else {
+            return Reply::none();
         };
-        match out {
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        match d.event(ev) {
             hotspot::Outcome::None => Reply::none(),
             hotspot::Outcome::Redraw => Reply::redraw(),
             hotspot::Outcome::Cancel => {
@@ -1348,14 +1323,8 @@ impl NetApp {
         let Some(d) = self.keys.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => savedkeys::Outcome::Close,
-            ev => match form_input(&mut d.form, &ev, ctx) {
-                Some(ev) => d.event(ev),
-                None => return Reply::none(),
-            },
-        };
-        match out {
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        match d.event(ev) {
             savedkeys::Outcome::None => Reply::none(),
             savedkeys::Outcome::Redraw => Reply::redraw(),
             savedkeys::Outcome::Remove(k) => {
@@ -1530,19 +1499,11 @@ impl NetApp {
     }
 
     fn key_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(k) = self.key.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => keydlg::Outcome::Cancel,
-                ev => match form_input(&mut k.form, &ev, ctx) {
-                    Some(ev) => k.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(k) = self.key.as_mut() else {
+            return Reply::none();
         };
-        match out {
+        let ev = dialog_input(&mut k.form, &ev, ctx);
+        match k.event(ev) {
             keydlg::Outcome::None => Reply::none(),
             keydlg::Outcome::Redraw => Reply::redraw(),
             keydlg::Outcome::Cancel => {
@@ -1582,14 +1543,8 @@ impl NetApp {
             return r;
         }
         let before = formscroll::focus(&d.form);
-        let out = match &ev {
-            Event::CloseRequest => keydlg::eap::Outcome::Cancel,
-            ev => match form_input(&mut d.form, ev, ctx) {
-                Some(e) => d.event(e),
-                None => keydlg::eap::Outcome::None,
-            },
-        };
-        let reply = match out {
+        let input = dialog_input(&mut d.form, &ev, ctx);
+        let reply = match d.event(input) {
             keydlg::eap::Outcome::None => Reply::none(),
             keydlg::eap::Outcome::Redraw => Reply::redraw(),
             out => return self.eap_outcome(out, ctx),
@@ -1629,18 +1584,11 @@ impl NetApp {
     }
 
     fn status_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(s) = self.status.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => status::Outcome::Close,
-                ev => match sheet_input(&mut s.sheet, &ev, ctx) {
-                    Some(ev) => s.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(s) = self.status.as_mut() else {
+            return Reply::none();
         };
+        let ev = sheet_dialog_input(&mut s.sheet, &ev, ctx);
+        let out = s.event(ev);
         self.status_outcome(out)
     }
 
