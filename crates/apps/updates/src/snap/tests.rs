@@ -218,8 +218,8 @@ fn a_change_that_stops_moving_is_given_up() {
     );
 }
 
-/// A snapd on its own socket that answers the refresh request after `answer`, starting change
-/// 118 only if that reply reached the client, and reports each request line it served.
+/// Starts change 118 for a POST once `answer` says so or is gone, and reports each request line
+/// whose reply reached the client.
 struct FakeSnapd {
     dir: PathBuf,
     socket: PathBuf,
@@ -227,7 +227,7 @@ struct FakeSnapd {
 }
 
 impl FakeSnapd {
-    fn start(name: &str, answer: Duration) -> Self {
+    fn start(name: &str, answer: std::sync::mpsc::Receiver<()>) -> Self {
         use std::io::{BufRead, BufReader};
         let dir = std::env::temp_dir().join(format!("reprise-snapd-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -255,7 +255,7 @@ impl FakeSnapd {
                 lines.read_exact(&mut vec![0; length]).unwrap();
                 let first = first.trim_end().to_string();
                 let body = if first.starts_with("POST") {
-                    std::thread::sleep(answer);
+                    let _ = answer.recv();
                     r#"{"type":"async","status-code":202,"status":"Accepted","result":null,"change":"118"}"#
                 } else {
                     include_str!("change-done.json")
@@ -276,21 +276,20 @@ impl Drop for FakeSnapd {
     }
 }
 
+fn at_once() -> std::sync::mpsc::Receiver<()> {
+    std::sync::mpsc::channel().1
+}
+
 fn core24() -> Vec<Update> {
     parse_refreshes(REFRESHES.as_bytes(), &installed()).unwrap()
 }
 
 #[test]
 fn a_refresh_answered_in_time_says_it_asks_snapd_from_the_stage_start_then_follows_the_change() {
-    let snapd = FakeSnapd::start("in-time", Duration::ZERO);
+    let snapd = FakeSnapd::start("in-time", at_once());
     let mut lines = Vec::new();
-    let done = install_on(
-        &snapd.socket,
-        Duration::from_secs(10),
-        &core24(),
-        &mut |fraction, line| lines.push((fraction, line)),
-        || {},
-    );
+    let done =
+        install_on(&snapd.socket, &core24(), &mut |fraction, line| lines.push((fraction, line)));
     assert_eq!(done, Ok(()));
     assert_eq!(
         lines.first(),
@@ -302,60 +301,32 @@ fn a_refresh_answered_in_time_says_it_asks_snapd_from_the_stage_start_then_follo
 }
 
 #[test]
-fn a_prompt_answered_after_the_timeout_still_refreshes_and_ends_once_the_change_is_done() {
-    let snapd = FakeSnapd::start("late", Duration::from_millis(600));
-    let (ended_tx, ended) = std::sync::mpsc::channel();
-    let done = install_on(
-        &snapd.socket,
-        Duration::from_millis(150),
-        &core24(),
-        &mut |_, _| {},
-        move || ended_tx.send(()).unwrap(),
-    );
-    assert_eq!(done, Err(Failure::Text(tr!("snap-prompt-unanswered"))));
-    assert_eq!(
-        ended.recv_timeout(Duration::from_secs(10)),
-        Ok(()),
-        "the late answer is followed to its end"
-    );
-    let served: Vec<String> = snapd.served.try_iter().collect();
-    assert_eq!(
-        served,
-        ["POST /v2/snaps HTTP/1.0", "GET /v2/changes/118 HTTP/1.0"],
-        "the request stays open for the late answer"
-    );
-}
-
-#[test]
-fn a_second_install_while_the_prompt_is_still_open_sends_no_second_request() {
-    let snapd = FakeSnapd::start("again", Duration::from_millis(600));
-    let late = Duration::from_millis(150);
-    let (ended_tx, ended) = std::sync::mpsc::channel();
-    let first = install_on(&snapd.socket, late, &core24(), &mut |_, _| {}, move || {
-        ended_tx.send(()).unwrap()
-    });
-    assert_eq!(first, Err(Failure::Text(tr!("snap-prompt-unanswered"))));
-    let mut lines = Vec::new();
-    let again =
-        install_on(&snapd.socket, late, &core24(), &mut |_, line| lines.extend(line), || {
-            panic!("only the first request is followed")
-        });
-    assert_eq!(again, Err(Failure::Text(tr!("snap-prompt-unanswered"))));
-    assert_eq!(lines, Vec::<String>::new(), "snapd is not asked again");
-    ended.recv_timeout(Duration::from_secs(10)).unwrap();
-    let served: Vec<String> = snapd.served.try_iter().collect();
-    assert_eq!(served, ["POST /v2/snaps HTTP/1.0", "GET /v2/changes/118 HTTP/1.0"]);
-
-    let after =
-        install_on(&snapd.socket, Duration::from_secs(10), &core24(), &mut |_, _| {}, || {});
-    assert_eq!(after, Ok(()), "a refresh asked once the first is over is sent");
+fn a_prompt_past_its_limit_is_withdrawn_and_only_a_started_change_counts_after_it() {
+    let short = Duration::from_millis(100);
+    let ends = |name: &str, last, withdrawn: Option<u32>| {
+        let (answer, held) = std::sync::mpsc::channel();
+        let snapd = FakeSnapd::start(name, held);
+        let withdraw = || {
+            if last > short {
+                answer.send(()).unwrap();
+            }
+            withdrawn
+        };
+        post(&snapd.socket, "/v2/snaps", b"{}", (short, last), withdraw)
+    };
+    let long = Duration::from_secs(10);
+    assert_eq!(ends("typed", long, Some(0)), Ok(Some("118".into())), "typed just before");
+    let timed_out = Err(Failure::Text(kit_tr!("polkit-timed-out")));
+    assert_eq!(ends("unanswered", short, Some(1)), timed_out);
+    let gave_up = Err(Failure::Text(kit_tr!("polkit-gave-up")));
+    assert_eq!(ends("asks-on", short, Some(0)), gave_up, "typed, and snapd asks its store");
+    assert_eq!(ends("no-agent", short, None), gave_up);
 }
 
 #[test]
 fn an_uninstall_asks_snapd_to_remove_the_one_snap_and_follows_the_change() {
-    let snapd = FakeSnapd::start("remove", Duration::ZERO);
-    let done =
-        remove_on(&snapd.socket, Duration::from_secs(10), "gnome-characters", &mut |_, _| {});
+    let snapd = FakeSnapd::start("remove", at_once());
+    let done = remove_on(&snapd.socket, "gnome-characters", &mut |_, _| {});
     assert_eq!(done, Ok(()));
     let served: Vec<String> = snapd.served.try_iter().collect();
     assert_eq!(
@@ -382,20 +353,6 @@ fn a_snap_with_a_service_runs_by_itself() {
     let body = br#"{"type":"sync","result":{"name":"cups",
         "apps":[{"name":"lpstat"},{"name":"cupsd","daemon":"simple","enabled":true}]}}"#;
     assert!(parse_info(body).unwrap().runs_by_itself);
-}
-
-#[test]
-fn a_removal_whose_prompt_goes_unanswered_says_a_late_answer_still_removes() {
-    let snapd = FakeSnapd::start("remove-late", Duration::from_millis(600));
-    let mut lines = Vec::new();
-    let done = remove_on(&snapd.socket, Duration::from_millis(150), "calc", &mut |_, line| {
-        lines.extend(line)
-    });
-    let Err(Failure::Text(why)) = done else {
-        panic!("{done:?}");
-    };
-    assert!(why.contains("still removes the snap"), "{why}");
-    assert_eq!(lines, [tr!("snap-remove-asking")]);
 }
 
 #[test]

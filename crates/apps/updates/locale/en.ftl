@@ -389,8 +389,6 @@ snap-failed = snapd reported an error and did not say what it was.
 snap-stalled = snapd stopped reporting progress.
 snap-asking = Waiting for permission to refresh the snaps
 snap-remove-asking = Waiting for permission to remove the snap
-snap-remove-unanswered = The password prompt went unanswered. If it is still open, answering it still removes the snap.
-snap-prompt-unanswered = The password prompt went unanswered. If it is still open, typing the password while Software Updates runs refreshes the snaps.
 
 ## Firmware
 fwupd-unfinished = fwupd stopped answering before the firmware install finished.

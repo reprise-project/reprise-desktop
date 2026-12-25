@@ -121,10 +121,7 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     let restart_poster = poster.clone();
     let first = if check_now { Duration::ZERO } else { FIRST_CHECK };
     let jobs = Jobs(jobs_tx);
-    let rerun = jobs.clone();
-    reprisebus::thread::start("reprise-updates-jobs", move || {
-        run_jobs(jobs_rx, rerun, poster, first)
-    });
+    reprisebus::thread::start("reprise-updates-jobs", move || run_jobs(jobs_rx, poster, first));
     let watcher = jobs.clone();
     reprisebus::thread::start("reprise-updates-watch", move || zbus::block_on(watch(watcher)));
     if let Some(paths) = crate::restart::Paths::system() {
@@ -166,18 +163,6 @@ fn seen(read: &Read, group: Group, at: Instant) -> bool {
     read.get(&group).is_some_and(|&r| r + HEARD_LATE > at)
 }
 
-/// Whether a change `group` heard at `at` needs a check: no check read the group since. A snap
-/// change also drops the kept refresh list.
-fn takes_change(read: &Read, group: Group, at: Instant, snaps: &mut Option<Vec<Update>>) -> bool {
-    if seen(read, group, at) {
-        return false;
-    }
-    if group == Group::Snap {
-        *snaps = None;
-    }
-    true
-}
-
 /// Time since boot, suspend included, so six hours asleep count toward the next check.
 fn boot_clock() -> Duration {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -192,8 +177,7 @@ fn wait_for_check(next: Duration, now: Duration) -> Option<Duration> {
     (now < next).then(|| (next - now).min(LOOK_EVERY))
 }
 
-/// `jobs` queues back onto `rx`: a snap refresh that outlives its install asks for a check.
-fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
+fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
     let conn = match zbus::block_on(Connection::system()) {
         Ok(c) => Some(c),
         Err(e) => {
@@ -233,7 +217,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                     zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps, &poster));
                 }
                 Job::Changed(group, at) => {
-                    if !takes_change(&read, group, at, &mut snaps) {
+                    if seen(&read, group, at) {
                         continue;
                     }
                     log::info!("{group:?} changed; checking");
@@ -254,7 +238,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                         }
                         Ok((_, plans)) => {
                             forget_snaps(&updates, &mut snaps);
-                            zbus::block_on(install(conn.as_ref(), updates, &plans, &poster, &jobs))
+                            zbus::block_on(install(conn.as_ref(), updates, &plans, &poster))
                         }
                         Err(why) => {
                             log::warn!("planning the Flatpak updates: {why}");
@@ -537,7 +521,6 @@ async fn install(
     updates: Vec<Update>,
     plans: &Plans,
     poster: &Poster,
-    jobs: &Jobs,
 ) -> Outcome {
     let stages = stages(updates);
     let n = stages.len().max(1) as f64;
@@ -581,9 +564,7 @@ async fn install(
                 }
             }
             (Stage::Snap(snaps), _) => {
-                let jobs = jobs.clone();
-                let ended = move || jobs.send(Job::Changed(Group::Snap, Instant::now()));
-                snap::install(&snaps, &mut report, ended).map(|()| Restart::None).into()
+                snap::install(&snaps, &mut report).map(|()| Restart::None).into()
             }
             (_, None) => Err(Failure::Text(tr!("install-no-bus"))).into(),
             (Stage::Packages(ids), Some(c)) => (packagekit::install(c, ids, &mut report).await)
@@ -849,26 +830,6 @@ mod tests {
         assert!(matches!(jobs[1], Job::Check(Asked::Now)));
         let jobs = fold(Job::Check(Asked::Due), std::iter::empty());
         assert!(matches!(jobs[..], [Job::Check(Asked::Due)]));
-    }
-
-    #[test]
-    fn an_installs_own_package_change_heard_before_the_check_after_it_is_skipped() {
-        let t0 = Instant::now();
-        let at = |s: u64| t0 + Duration::from_secs(s);
-        let mut read = Read::new();
-        let mut snaps = Some(Vec::new());
-        read.insert(Group::Packages, at(40));
-        assert!(
-            !takes_change(&read, Group::Packages, at(20), &mut snaps),
-            "heard during the install"
-        );
-        assert!(
-            takes_change(&read, Group::Packages, at(45), &mut snaps),
-            "heard after the check read the packages"
-        );
-        assert_eq!(snaps, Some(Vec::new()), "a package change keeps the snaps");
-        assert!(takes_change(&read, Group::Snap, at(20), &mut snaps));
-        assert_eq!(snaps, None, "a snap change drops them");
     }
 
     #[test]

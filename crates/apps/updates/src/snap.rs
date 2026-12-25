@@ -4,16 +4,15 @@
 //! Each request is one HTTP/1.0 exchange (the reply runs to the connection's end, never chunked)
 //! with a timeout on every read and write.
 
-use reprisebus::mutex::lock;
-use std::collections::{BTreeSet, HashMap};
+use reprisebus::polkit;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use reprisekit::tr;
+use reprisekit::{kit_tr, tr};
 use serde::Deserialize;
 
 use crate::model::{Failure, Kind, Origin, Update};
@@ -22,10 +21,6 @@ const SOCKET: &str = "/run/snapd.socket";
 /// The refresh list asks the store, which may be slow to answer.
 const FIND_TIMEOUT: Duration = Duration::from_secs(60);
 const TIMEOUT: Duration = Duration::from_secs(10);
-/// The refresh request waits on snapd's polkit prompt, so on the person typing the password.
-const ASK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-/// How much longer a prompt left open past [`ASK_TIMEOUT`] keeps its request.
-const LATE_ASK: Duration = Duration::from_secs(60 * 60);
 const POLL_EVERY: Duration = Duration::from_millis(500);
 /// A change whose state stays the same this long is given up on.
 const STALL: Duration = Duration::from_secs(10 * 60);
@@ -46,18 +41,8 @@ fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Vec<u8>, String> {
-    send(socket, method, path, body, timeout).map_err(unreachable)
-}
-
-fn send(
-    socket: &Path,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    timeout: Duration,
-) -> std::io::Result<Vec<u8>> {
-    let mut s = connect(socket, timeout)?;
-    exchange(&mut s, method, path, body)
+    (connect(socket, timeout).and_then(|mut s| exchange(&mut s, method, path, body)))
+        .map_err(unreachable)
 }
 
 fn connect(socket: &Path, timeout: Duration) -> std::io::Result<UnixStream> {
@@ -340,52 +325,53 @@ impl Change {
     }
 }
 
+/// The change snapd started, as [`parse_started`] has it. Past `limit` it withdraws the prompt and
+/// gives snapd `last` to answer, as a password may have been typed just before.
+fn post(
+    socket: &Path,
+    path: &str,
+    body: &[u8],
+    (limit, last): (Duration, Duration),
+    withdraw: impl Fn() -> Option<u32>,
+) -> Result<Option<String>, Failure> {
+    let failed = |e| Failure::Text(unreachable(e));
+    let mut s = connect(socket, limit).map_err(failed)?;
+    ask(&mut s, "POST", path, Some(body)).map_err(failed)?;
+    let mut raw = Vec::new();
+    match reply(&mut s, &mut raw) {
+        Ok(body) => return parse_started(&body),
+        Err(e) if !timed_out(&e) => return Err(failed(e)),
+        Err(_) => {}
+    }
+    let withdrawn = withdraw();
+    s.set_read_timeout(Some(last)).map_err(failed)?;
+    if let Some(started) = (reply(&mut s, &mut raw).ok()).and_then(|b| parse_started(&b).ok()) {
+        return Ok(started);
+    }
+    Err(Failure::Text(match withdrawn {
+        Some(1..) => kit_tr!("polkit-timed-out"),
+        // With no prompt up the password was typed, and snapd may still make the change.
+        Some(0) | None => kit_tr!("polkit-gave-up"),
+    }))
+}
+
+const PROMPT: (Duration, Duration) = (polkit::PROMPT_TIMEOUT, polkit::LAST_ANSWER);
+
 /// Reports progress and the name of the snap being updated.
-///
-/// snapd drops a request whose connection closes, so past [`ASK_TIMEOUT`] a thread keeps it, waits
-/// for the answer, follows the refresh and calls `ended`; this returns the unanswered note. Snaps
-/// still waiting this way are left out of a later call.
-pub fn install(
-    snaps: &[Update],
-    progress: crate::packagekit::Progress<'_>,
-    ended: impl FnOnce() + Send + 'static,
-) -> Result<(), Failure> {
-    install_on(Path::new(SOCKET), ASK_TIMEOUT, snaps, progress, ended)
+pub fn install(snaps: &[Update], progress: crate::packagekit::Progress<'_>) -> Result<(), Failure> {
+    install_on(Path::new(SOCKET), snaps, progress)
 }
 
 fn install_on(
     socket: &Path,
-    ask_timeout: Duration,
     snaps: &[Update],
     progress: crate::packagekit::Progress<'_>,
-    ended: impl FnOnce() + Send + 'static,
 ) -> Result<(), Failure> {
-    let snaps: Vec<&Update> = {
-        let waiting = lock(&WAITING);
-        let open = |u: &&Update| !waiting.contains(&(socket.to_path_buf(), u.id.clone()));
-        snaps.iter().filter(open).collect()
-    };
-    if snaps.is_empty() {
-        return Err(Failure::Text(tr!("snap-prompt-unanswered")));
-    }
     let names: Vec<&str> = snaps.iter().map(|u| u.id.as_str()).collect();
     let body = serde_json::json!({ "action": "refresh", "snaps": names }).to_string();
     progress(Some(0.0), Some(tr!("snap-asking")));
-    let mut s = connect(socket, ask_timeout)
-        .and_then(|mut s| ask(&mut s, "POST", "/v2/snaps", Some(body.as_bytes())).map(|()| s))
-        .map_err(|e| Failure::Text(unreachable(e)))?;
-    let mut raw = Vec::new();
-    let body = match reply(&mut s, &mut raw) {
-        Ok(body) => body,
-        Err(e) if timed_out(&e) => {
-            let open = names.iter().map(|id| (socket.to_path_buf(), id.to_string()));
-            wait_late(socket.to_path_buf(), Waiting::new(open.collect()), s, raw, ended);
-            return Err(Failure::Text(tr!("snap-prompt-unanswered")));
-        }
-        Err(e) => return Err(Failure::Text(unreachable(e))),
-    };
-    drop(s);
-    let Some(id) = parse_started(&body)? else {
+    let started = post(socket, "/v2/snaps", body.as_bytes(), PROMPT, polkit::withdraw)?;
+    let Some(id) = started else {
         return Ok(());
     };
     follow(socket, &id, &mut |change| {
@@ -490,83 +476,24 @@ pub fn programs() -> Result<Vec<Program>, Failure> {
     parse_programs(&body.map_err(Failure::Text)?)
 }
 
-/// snapd removes it even after this gave up, so this waits as long as a prompt may stand.
 pub fn remove(name: &str, progress: crate::packagekit::Progress<'_>) -> Result<(), Failure> {
-    remove_on(Path::new(SOCKET), LATE_ASK, name, progress)
+    remove_on(Path::new(SOCKET), name, progress)
 }
 
 fn remove_on(
     socket: &Path,
-    ask_timeout: Duration,
     name: &str,
     progress: crate::packagekit::Progress<'_>,
 ) -> Result<(), Failure> {
     let path = format!("/v2/snaps/{name}");
     progress(None, Some(tr!("snap-remove-asking")));
-    let ask = Some(br#"{"action":"remove"}"#.as_slice());
-    let body = send(socket, "POST", &path, ask, ask_timeout).map_err(|e| {
-        Failure::Text(match timed_out(&e) {
-            true => tr!("snap-remove-unanswered"),
-            false => unreachable(e),
-        })
-    })?;
-    let Some(id) = parse_started(&body)? else {
+    let started = post(socket, &path, br#"{"action":"remove"}"#, PROMPT, polkit::withdraw)?;
+    let Some(id) = started else {
         return Ok(());
     };
     follow(socket, &id, &mut |change| {
         progress(change.fraction(), Some(tr!("step-remove", name = name)));
     })
-}
-
-/// Snaps whose refresh request is still open past [`ASK_TIMEOUT`], by snapd socket. A second
-/// request for them opens a second prompt, and snapd refuses whichever is answered last.
-static WAITING: Mutex<BTreeSet<(PathBuf, String)>> = Mutex::new(BTreeSet::new());
-
-struct Waiting(Vec<(PathBuf, String)>);
-
-impl Waiting {
-    fn new(snaps: Vec<(PathBuf, String)>) -> Self {
-        lock(&WAITING).extend(snaps.iter().cloned());
-        Self(snaps)
-    }
-}
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        let mut waiting = lock(&WAITING);
-        for snap in &self.0 {
-            waiting.remove(snap);
-        }
-    }
-}
-
-/// Waits on `s` up to [`LATE_ASK`], follows the change the answer starts, then calls `ended`.
-fn wait_late(
-    socket: PathBuf,
-    held: Waiting,
-    mut s: UnixStream,
-    mut raw: Vec<u8>,
-    ended: impl FnOnce() + Send + 'static,
-) {
-    let late = move || {
-        let started = (s.set_read_timeout(Some(LATE_ASK)))
-            .and_then(|()| reply(&mut s, &mut raw))
-            .map_err(|e| Failure::Text(unreachable(e)))
-            .and_then(|body| parse_started(&body));
-        drop(s);
-        let done = match started {
-            Ok(Some(id)) => follow(&socket, &id, &mut |_| {}),
-            other => other.map(|_| ()),
-        };
-        match done {
-            Ok(()) => log::info!("the snap refresh answered late is over"),
-            Err(Failure::Dismissed) => log::info!("the late snap password prompt was dismissed"),
-            Err(Failure::Text(why)) => log::warn!("the snap refresh answered late: {why}"),
-        }
-        drop(held);
-        ended();
-    };
-    reprisebus::thread::start("reprise-updates-snap", late);
 }
 
 fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(), Failure> {
