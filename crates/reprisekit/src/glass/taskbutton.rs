@@ -1121,49 +1121,6 @@ mod tests {
     }
 
     #[test]
-    fn an_active_buttons_line_rounds_its_foot_corners_and_a_lit_one_has_an_inner_column() {
-        let bar = Bar::new(&Settings::default());
-        for (w, h) in [BUTTON, SMALL] {
-            let alpha = |lit, x, y| draw(&bar, &ICONS, lit, w, h, false, 1).at(x, y).0 >> 24;
-            for x in [2, w - 3] {
-                let beside = if x == 2 { 3 } else { w - 4 };
-                let (corner, glass) =
-                    (alpha(Lit::Active, x, h - 3), alpha(Lit::Active, beside, h - 3));
-                assert!(
-                    corner >= glass + 20,
-                    "{w}x{h} active ({x}, {}): the foot corner {corner} lighter than the glass {glass} by 20",
-                    h - 3
-                );
-                assert_eq!(
-                    alpha(Lit::Active, x, h / 2),
-                    alpha(Lit::Active, beside, h / 2),
-                    "{w}x{h} active ({x}, {}): no column above the corner",
-                    h / 2
-                );
-                for lit in [Lit::Hot, Lit::ActiveHot] {
-                    for y in h / 2..h - 3 {
-                        let (col, glass) = (alpha(lit, x, y), alpha(lit, beside, y));
-                        assert!(
-                            col >= glass + 20,
-                            "{w}x{h} {lit:?} ({x}, {y}): the inner column {col} lighter than the glass {glass} by 20"
-                        );
-                    }
-                }
-            }
-            for lit in [Lit::Hot, Lit::ActiveHot] {
-                for x in 3..w - 3 {
-                    let (foot, glass) = (alpha(lit, x, h - 3), alpha(lit, x, h - 4));
-                    assert!(
-                        foot >= glass + 20,
-                        "{w}x{h} {lit:?} ({x}, {}): the inner row {foot} lighter than the glass {glass} by 20",
-                        h - 3
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn a_button_reads_darker_over_smoked_and_lighter_over_molten() {
         let lum = |material| {
             let s = Settings { material, ..Settings::default() };

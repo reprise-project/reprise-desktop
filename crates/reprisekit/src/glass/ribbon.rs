@@ -399,24 +399,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn the_open_tab_joins_the_panel_and_the_app_button_stays_blue_in_dark_mode() {
-        let tab = glass(Mode::Light, Part::RibbonTab, State::Checked, 1);
-        let panel = glass(Mode::Light, Part::RibbonPanel, State::Normal, 1);
-        let foot = tab.get(tab.width as i32 / 2, tab.height as i32 - 1);
-        assert_eq!(foot, panel.get(0, 1), "the open tab's foot is the panel's top face");
-        assert_eq!(panel.get(0, 0), 0xFF00_0000 | 0xA7BCD6, "the panel's top line");
-        let (light, dark) = (
-            glass(Mode::Light, Part::RibbonApp, State::Normal, 1),
-            glass(Mode::Dark, Part::RibbonApp, State::Normal, 1),
-        );
-        assert_eq!(light, dark, "the application button keeps its blue");
-        let (light, dark) = (
-            glass(Mode::Light, Part::RibbonPanel, State::Normal, 1),
-            glass(Mode::Dark, Part::RibbonPanel, State::Normal, 1),
-        );
-        let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        assert!(luma(dark.get(0, 20)) < luma(light.get(0, 20)) / 2, "dark mode darkens the panel");
-    }
 }

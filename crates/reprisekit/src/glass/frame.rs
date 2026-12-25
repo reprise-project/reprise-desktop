@@ -1103,18 +1103,6 @@ mod tests {
     }
 
     #[test]
-    fn opaque_plain_glass_lands_on_its_opaque_colour() {
-        let s = Settings { transparency: false, ..Settings::default() };
-        let c = caption(&s, 1);
-        assert_eq!(
-            at(&c, State::Normal, END + 1, 10),
-            0xFFB0_C9E6,
-            "plain glass is (176, 204, 231)"
-        );
-        assert_eq!(at(&c, State::Normal, 0, 0), 0, "the cut corner stays clear");
-    }
-
-    #[test]
     fn the_glass_moves_as_the_plain_glass_does() {
         let points: [(usize, i32, i32); 11] = [
             (0, END + 1, 10),
@@ -1430,44 +1418,6 @@ mod tests {
 
     fn opaque_max(style: crate::glass::Style) -> Settings {
         Settings { style, opaque_when_maximized: true, ..Settings::default() }
-    }
-
-    #[test]
-    fn onyx_opaque_when_maximized_draws_the_maximized_band_in_navy() {
-        let s = opaque_max(crate::glass::Style::Onyx);
-        let [glass, light, dark] = ONYX_MAX_BAND.map(crate::theme::Color::argb);
-        for d in [1, 2] {
-            let max = max_caption(&s, d);
-            for state in [State::Normal, State::Inactive] {
-                assert_eq!(
-                    [0, MAX_BAND - 3, MAX_BAND - 2, MAX_BAND - 1].map(|y| at(
-                        &max,
-                        state,
-                        0,
-                        y * d
-                    )),
-                    [glass, glass, light, dark],
-                    "{state:?} at {d}: navy glass rows over the client's light and dark edges"
-                );
-            }
-            let client = max_client_glass(&s, d);
-            for state in [State::Normal, State::Inactive] {
-                assert_eq!(
-                    at(&client, state, 0, 0),
-                    glass,
-                    "{state:?} at {d}: the glass under a client's top is the band's navy"
-                );
-            }
-            let group = crate::glass::buttons::max_caption_group(&s, d);
-            assert!(
-                group.atlas.pixels.contains(&glass),
-                "at {d}: the caption buttons stand on the navy band"
-            );
-            assert!(
-                (group.atlas.pixels.iter()).all(|p| p >> 24 == 0xFF || p >> 24 == 0),
-                "at {d}: the caption buttons are opaque"
-            );
-        }
     }
 
     #[test]

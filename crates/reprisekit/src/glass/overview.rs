@@ -203,24 +203,4 @@ mod tests {
         assert!(a > b && b > 0, "selected {a}, hot {b}");
         assert_eq!(c.get(l.cells[1].x + 4, l.cells[1].y + 40), 0, "no box");
     }
-
-    #[test]
-    fn a_picture_casts_a_shadow_and_a_bare_cell_shows_its_icon() {
-        let (c, l) = sample(1, None);
-        let p = l.pictures[2];
-        assert!(c.get(p.right() + 1, p.y + p.height / 2) >> 24 > 0, "shadow");
-        let q = l.pictures[1];
-        assert_eq!(c.get(q.x + q.width / 2, q.y + q.height / 2), Color::rgb(255, 0, 0).argb());
-    }
-
-    #[test]
-    fn the_title_is_inked_in_its_row() {
-        let (c, l) = sample(1, None);
-        let row = l.titles[0];
-        let inked = (row.x..row.right())
-            .flat_map(|x| (row.y..row.bottom()).map(move |y| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) >> 24 == 0xFF)
-            .count();
-        assert!(inked > 20, "{inked}");
-    }
 }

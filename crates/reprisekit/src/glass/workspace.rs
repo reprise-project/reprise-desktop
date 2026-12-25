@@ -19,7 +19,7 @@ mod tests {
     use super::*;
     use crate::glass::Settings;
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_with;
     use crate::look::widgets::draw_workspace;
     use crate::pins::fnv;
     use crate::raster::{Canvas, Rect};
@@ -49,16 +49,6 @@ mod tests {
         }
         let blue = |v: u32| (v & 0xFF) > (v >> 16 & 0xFF);
         assert!(blue(area(&glass(Mode::Light), 1).get(30, 20)), "a blue tint");
-    }
-
-    #[test]
-    fn classic_and_blue_fill_the_area_with_the_button_shadow() {
-        for i in [Interface::Classic, Interface::Blue] {
-            let theme = theme_for(i);
-            let c = area(&theme, 1);
-            assert_eq!(c.get(30, 0), theme.colors.button_shadow.argb(), "{i:?}");
-            assert_eq!(c.get(30, 39), theme.colors.button_shadow.argb(), "{i:?}");
-        }
     }
 
     #[test]

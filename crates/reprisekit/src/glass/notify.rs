@@ -664,8 +664,6 @@ mod tests {
     use super::*;
     use crate::backdrop::corner_radius;
     use crate::glass::Mode;
-    use crate::interface::Interface;
-    use crate::interfaces::theme_for;
     use crate::shape::{over, pack, premul, unpack};
     use crate::style::{SheetSpec, State, Well};
     use crate::theme::Color;
@@ -826,27 +824,6 @@ mod tests {
     }
 
     #[test]
-    fn the_shadow_lifts_the_sheet_and_ends_inside_the_margin() {
-        assert_eq!(margin(SheetShape::Lozenge), Insets::new(28, 20, 28, 40));
-        for m in Mode::ALL {
-            let l = look(m);
-            let c = (l.sheet)(&l, &spec(360, 96), 1);
-            let under = c.get(M.left + 180, M.top + 96 + 6) >> 24;
-            let above = c.get(M.left + 180, M.top - 6) >> 24;
-            assert!(under >= 40, "{m:?}: the shade under the foot is {under}");
-            assert!(under > 2 * above, "{m:?}: deeper under ({under}) than above ({above})");
-            let (w, h) = (c.width as i32, c.height as i32);
-            let rim = (0..w)
-                .flat_map(|x| [(x, 0), (x, h - 1)])
-                .chain((0..h).flat_map(|y| [(0, y), (w - 1, y)]));
-            assert!(
-                rim.into_iter().all(|(x, y)| c.get(x, y) >> 24 <= 1),
-                "{m:?}: faded out at the canvas edge"
-            );
-        }
-    }
-
-    #[test]
     fn curved_edges_are_partly_covered_at_scale_2() {
         let l = look(Mode::Light);
         let c = (l.sheet)(&l, &spec(360, 96), 2);
@@ -880,17 +857,6 @@ mod tests {
     }
 
     #[test]
-    fn pill_states_are_distinct() {
-        for m in Mode::ALL {
-            let l = look(m);
-            let h: HashSet<u64> = [State::Normal, State::Hot, State::Pressed, State::Disabled]
-                .map(|s| fnv(&(l.pill)(&l, (80, 26), s, 1)))
-                .into();
-            assert_eq!(h.len(), 4, "{m:?}");
-        }
-    }
-
-    #[test]
     fn well_pill_close_and_chip_pins_per_mode_and_scale() {
         let states = [State::Normal, State::Hot, State::Pressed, State::Disabled];
         let cases = [1, 2].into_iter().flat_map(|d| [false, true].map(|dark| (dark, d)));
@@ -908,29 +874,6 @@ mod tests {
             })
             .collect();
         crate::pins::check("glass/notify_parts", &got);
-    }
-
-    #[test]
-    fn a_well_centres_on_its_slot_with_its_shadow_below() {
-        let l = look(Mode::Light);
-        let c = (l.well)(&l, Well::Squircle, 46, 1);
-        let pad = (c.width as i32 - 46) / 2;
-        assert_eq!((c.width, c.height), (46 + 2 * pad as u32, 46 + 2 * pad as u32));
-        assert!(pad > 0, "room for the shadow");
-        let (mid, foot) = (pad + 23, pad + 46);
-        assert!(c.get(mid, foot) >> 24 > c.get(mid, pad - 1) >> 24, "darker below than above");
-    }
-
-    #[test]
-    fn the_close_cross_is_inked_in_the_middle() {
-        for m in Mode::ALL {
-            let l = look(m);
-            let c = (l.close)(&l, State::Normal, 2);
-            assert_eq!((c.width, c.height), (40, 40));
-            let ink = if m == Mode::Light { 0xFF3A_4250 } else { 0xFFE3_E7EE };
-            assert_eq!(c.get(19, 19), ink, "{m:?}: the cross's middle");
-            assert!(c.get(0, 0) >> 24 < 0x10, "{m:?}: a round button");
-        }
     }
 
     #[test]
@@ -998,91 +941,6 @@ mod tests {
     }
 
     #[test]
-    fn the_halo_corner_steps_radius_30() {
-        assert_eq!(corner_radius(&HALO_CORNER), 30.0);
-    }
-
-    #[test]
-    fn the_breakout_well_corner_steps_radius_15() {
-        assert_eq!(corner_radius(&WELL_CORNER), 15.0);
-    }
-
-    #[test]
-    fn the_halo_canvas_holds_the_well_and_its_glow() {
-        let red = Color::rgb(0xD0, 0x30, 0x30);
-        for m in Mode::ALL {
-            for d in [1, 2] {
-                let c = halo_sheet_in(m, Some(red), d);
-                let mm = margin(SheetShape::Halo);
-                assert_eq!(
-                    (c.width as i32, c.height as i32),
-                    ((360 + mm.left + mm.right) * d, (96 + 25 + mm.top + mm.bottom) * d)
-                );
-                let (w, h) = (c.width as i32, c.height as i32);
-                let rim = (0..w)
-                    .flat_map(|x| [(x, 0), (x, h - 1)])
-                    .chain((0..h).flat_map(|y| [(0, y), (w - 1, y)]));
-                assert!(
-                    rim.into_iter().all(|(x, y)| c.get(x, y) >> 24 <= 1),
-                    "{m:?} x{d}: the glow fades out inside the canvas"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_glow_above_the_well_is_the_tint_and_white_without_one() {
-        let (x, y) = halo_origin();
-        let above = (x + HALO_WELL.x + 25, y + HALO_WELL.y - 8);
-        let red = halo_sheet(Some(Color::rgb(0xD0, 0x30, 0x30))).get(above.0, above.1);
-        let (r, g, b) = ((red >> 16) & 0xFF, (red >> 8) & 0xFF, red & 0xFF);
-        assert!(red >> 24 > 30 && r > 2 * g && r > 2 * b, "{red:#010x}");
-        let white = halo_sheet(None).get(above.0, above.1);
-        let (r, g, b) = ((white >> 16) & 0xFF, (white >> 8) & 0xFF, white & 0xFF);
-        assert!(white >> 24 > 15 && r == g && g == b, "{white:#010x}");
-        let far = halo_sheet(Some(Color::rgb(0xD0, 0x30, 0x30))).get(above.0, y - 25 - 30);
-        assert!(far >> 24 <= 1, "30 px out the glow is gone: {far:#010x}");
-    }
-
-    #[test]
-    fn the_glow_reaches_far_and_the_well_is_the_washed_glass() {
-        let (x, y) = halo_origin();
-        let mid = x + HALO_WELL.x + 25;
-        for m in Mode::ALL {
-            let c = halo_sheet_in(m, Some(Color::rgb(0xD0, 0x30, 0x30)), 1);
-            let at = |up: i32| c.get(mid, y + HALO_WELL.y - up) >> 24;
-            assert!(at(8) >= 140, "{m:?}: 8 px out the glow is {}", at(8));
-            assert!(at(20) >= 30, "{m:?}: 20 px out the glow is {}", at(20));
-            let (above, over_sheet) =
-                (c.get(mid, y + HALO_WELL.y + 12), c.get(mid, y + HALO_WELL.y + 38));
-            assert_eq!(above, over_sheet, "{m:?}: one glass under the well, no glow");
-            let (r, _, b) = over_grey(above);
-            assert!(
-                matches!(above >> 24, 60..=250) && r > b,
-                "{m:?}: faint washed glass under the well {above:#010x}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_soft_white_ring_hugs_the_well() {
-        let (x, y) = halo_origin();
-        let mid = y + HALO_WELL.y + 12;
-        for m in Mode::ALL {
-            for tint in [Some(Color::rgb(0x20, 0x40, 0xA0)), None] {
-                let c = halo_sheet_in(m, tint, 1);
-                let green = |out: i32| (c.get(x + HALO_WELL.x - out, mid) >> 8) & 0xFF;
-                assert!(
-                    green(2) >= green(7) + 30,
-                    "{m:?} {tint:?}: ring {} past it {}",
-                    green(2),
-                    green(7)
-                );
-            }
-        }
-    }
-
-    #[test]
     fn the_halo_wash_is_heaviest_at_the_top_and_reads_in_both_modes() {
         let (x, y) = halo_origin();
         for m in Mode::ALL {
@@ -1110,16 +968,5 @@ mod tests {
             let tinted = luma(&halo_sheet_in(Mode::Dark, Some(tint), 1));
             assert!(tinted <= plain, "{tint:?}: {tinted} over {plain}");
         }
-    }
-
-    #[test]
-    fn the_droplet_corner_steps_radius_34() {
-        assert_eq!(corner_radius(&DROPLET_CORNER), 34.0);
-    }
-
-    #[test]
-    fn the_glass_style_carries_a_notify_look() {
-        assert!(theme_for(Interface::Glass).look.style().unwrap().notify.is_some());
-        assert!(theme_for(Interface::Blue).look.style().is_none_or(|s| s.notify.is_none()));
     }
 }

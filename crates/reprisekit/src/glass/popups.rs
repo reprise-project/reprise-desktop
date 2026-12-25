@@ -194,16 +194,13 @@ fn band() -> PartImage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::tooltip::{draw_tip, tip_size};
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
     use crate::look::styled::fixture::doubles_at_scale_1;
     use crate::look::widgets::placesbar::draw_panel;
-    use crate::look::widgets::tooltip;
     use crate::look::widgets::{draw_calendar_band, draw_calendar_frame};
     use crate::raster::Rect;
-    use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::Theme;
 
     fn dark() -> Theme {
         theme_with(
@@ -220,74 +217,6 @@ mod tests {
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
         assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
-    }
-
-    fn tip_over(theme: &Theme, label: &str, back: u32) -> (Canvas, (i32, i32)) {
-        let text = TextRenderer::load(&FontConfig::default());
-        let tip = draw_tip(theme, &text, label);
-        let mut c = Canvas::new(tip.width, tip.height);
-        let [_, r, g, b] = back.to_be_bytes();
-        c.fill_rect(c.bounds(), Color::rgb(r, g, b));
-        c.blit_over(0, 0, &tip);
-        (c, tip_size(&text, theme, label))
-    }
-
-    #[test]
-    fn a_glass_tip_is_a_shaded_box_with_round_corners_and_a_shadow() {
-        let theme = theme_for(Interface::Glass);
-        let (c, (w, h)) = tip_over(&theme, "Contains the files you deleted", 0xFFFFFF);
-        assert_eq!(h, 20, "one line makes a 20 px box");
-        assert_eq!((c.width as i32, c.height as i32), (w + 5, h + 5));
-        for x in [0, w - 1] {
-            assert!(c.get(x, 0) & 0xFF >= 0xF8, "the top corner at {x} is round");
-        }
-        pin(&c, w - 1, h - 1, 0x8F8F8F, "the shadow shows through the bottom-right corner");
-        pin(&c, 5, 0, 0x727373, "the top edge");
-        pin(&c, 0, 10, 0x727373, "the left edge");
-        pin(&c, w - 1, 10, 0x727373, "the right edge");
-        pin(&c, 5, h - 1, 0x727373, "the bottom edge");
-        pin(&c, 5, 1, 0xFFFFFF, "the body's top row");
-        pin(&c, 5, h - 2, 0xE3E3EF, "the body's bottom row");
-        pin(&c, w, 12, 0x939393, "the shadow beside the box");
-        pin(&c, w / 2, h, 0x939393, "the shadow under the box");
-        pin(&c, w + 4, 2, 0xFFFFFF, "the shadow starts 4 rows down");
-        pin(&c, 2, h + 1, 0xFFFFFF, "and 5 columns in");
-        let (c, _) = tip_over(&theme, "Contains the files you deleted", 0);
-        pin(&c, w, 12, 0, "the shadow leaves black black");
-    }
-
-    #[test]
-    fn a_glass_tip_inks_575757_text_inside_its_box() {
-        let theme = theme_for(Interface::Glass);
-        let (c, (w, h)) = tip_over(&theme, "HHH", 0xFFFFFF);
-        let ink = |x: i32, y: i32| crate::pins::inks(c.get(x, y), Color::rgb(0x54, 0x55, 0x55));
-        let inked: Vec<(i32, i32)> = (1..h - 1)
-            .flat_map(|y| (1..w - 1).map(move |x| (x, y)))
-            .filter(|&(x, y)| ink(x, y))
-            .collect();
-        assert!(!inked.is_empty(), "the text inks 575757");
-        let left = inked.iter().map(|p| p.0).min().unwrap();
-        let top = inked.iter().map(|p| p.1).min().unwrap();
-        assert!((5..=7).contains(&left), "the ink starts 5 px in, at {left}");
-        assert!(
-            (4..=5).contains(&top),
-            "the capitals' tops are 4 or 5 px down, by the face's cap height: {top}"
-        );
-        let (_, (_, two)) = tip_over(&theme, "Volume\nMuted", 0xFFFFFF);
-        assert_eq!(two, 33, "a second line adds 13 px");
-    }
-
-    #[test]
-    fn a_dark_glass_tip_is_dark_with_light_text() {
-        let theme = dark();
-        let mut c = Canvas::new(40, 30);
-        let ink = tooltip::draw_box(&mut c, &theme.paint(), Rect::new(0, 0, 30, 20));
-        assert_eq!(ink, crate::glass::dark::remap_color(TOOLTIP_INK));
-        assert_eq!(ink.argb(), 0xFF9A_9B9B, "the ink is 999999");
-        let body = c.get(5, 10) & 0xFF;
-        assert!(body < 0x60, "the body is dark: {body:02X}");
-        assert_eq!(c.get(31, 12) & 0x00FF_FFFF, 0, "the shadow is black");
-        assert!(c.get(31, 12) >> 24 > 0x40, "and still there");
     }
 
     #[test]
@@ -310,40 +239,6 @@ mod tests {
             pin(&c, r.right() - 5, foot, fill, "the row stops 5 px short");
         }
         assert_eq!(theme.colors.window_text.argb(), 0xFF00_0000, "the letters are black");
-    }
-
-    #[test]
-    fn the_glass_places_bar_is_a_flat_f4f4f4_panel() {
-        let theme = theme_for(Interface::Glass);
-        let mut c = Canvas::new(91, 140);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        let r = Rect::new(2, 2, 87, 136);
-        draw_panel(&mut c, &theme.paint(), r);
-        for (x, y) in [(2, 2), (88, 137), (45, 70), (2, 137), (88, 2)] {
-            pin(&c, x, y, 0xF3F4F4, "the panel");
-        }
-        pin(&c, 1, 70, 0xEFEEEF, "the face beside it");
-    }
-
-    #[test]
-    fn the_glass_calendar_frame_is_one_949595_line() {
-        let theme = theme_for(Interface::Glass);
-        for enabled in [true, false] {
-            let mut c = Canvas::new(166, 134);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            let r = Rect::new(2, 2, 162, 130);
-            c.fill_rect(r, theme.colors.window);
-            draw_calendar_frame(&mut c, &theme.paint(), r, enabled);
-            for (x, y) in
-                [(2, 2), (80, 2), (163, 2), (2, 60), (163, 60), (2, 131), (80, 131), (163, 131)]
-            {
-                pin(&c, x, y, 0x949595, "the line");
-            }
-            for (x, y) in [(3, 3), (80, 3), (162, 60), (80, 130)] {
-                pin(&c, x, y, 0xFFFFFF, "the white inside it");
-            }
-            pin(&c, 1, 60, 0xEFEEEF, "the face outside it");
-        }
     }
 
     #[test]

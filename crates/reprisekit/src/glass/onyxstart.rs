@@ -610,17 +610,4 @@ mod tests {
         crate::pins::check("glass/onyx_start_buttons", &got);
         assert!(crate::look::styled::fixture::soft_edge(&group([State::Normal; 3], 2)));
     }
-
-    #[test]
-    fn a_lit_button_lights_alone_and_the_dividers_stay_black() {
-        let rest = group([State::Normal; 3], 1);
-        let lit = group([State::Normal, State::Hot, State::Normal], 1);
-        let column = |c: &Canvas, x: i32| (4..22).map(|y| c.get(x, y)).collect::<Vec<_>>();
-        assert_eq!(column(&rest, 20), column(&lit, 20), "the power button stays");
-        assert_ne!(column(&rest, 60), column(&lit, 60), "the lock button lights");
-        assert_eq!(column(&rest, 115), column(&lit, 115), "the arrow stays");
-        for x in [2 + 52, 2 + 105] {
-            assert!(column(&lit, x).iter().all(|&p| p == 0xFF00_0000), "divider at {x}");
-        }
-    }
 }

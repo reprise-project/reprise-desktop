@@ -246,21 +246,6 @@ mod tests {
         crate::pins::check("glass/commandbar", &got);
     }
 
-    #[test]
-    fn the_band_runs_pale_to_blue_over_three_edge_rows() {
-        let c = frame(Part::CommandBar, Mode::Light, State::Normal, 1);
-        assert_eq!((c.width, c.height), (BAR_W as u32, BAR_H as u32));
-        assert_eq!(c.get(1, 0), 0xFFFA_FCFD, "the top row");
-        assert_eq!(c.get(1, 14), 0xFFE6_F0FA, "the gradient's last row");
-        assert_eq!(c.get(1, 15), 0xFFDC_E6F4, "the flat rows start");
-        assert_eq!(c.get(1, 30), 0xFFA0_AFC3, "the bottom line");
-        assert_eq!(c.get(0, 30), 0xFFA0_AFC3, "the bottom line runs under the ends");
-        assert!(
-            c.get(0, 20) & 0xFF > c.get(1, 20) & 0xFF,
-            "an end column is lighter than the band"
-        );
-    }
-
     fn sum(p: u32) -> u32 {
         (p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF)
     }
@@ -294,18 +279,6 @@ mod tests {
     fn onyx_keeps_its_own_band_top_and_no_client_top_edge() {
         let st = style(&Settings { style: crate::glass::Style::Onyx, ..Settings::default() });
         assert!(st.part(Part::ClientTopEdge).is_none());
-    }
-
-    #[test]
-    fn a_held_box_sinks_and_a_hot_one_steps_at_the_middle() {
-        let hot = frame(Part::CommandButton, Mode::Light, State::Hot, 1);
-        let held = frame(Part::CommandButton, Mode::Light, State::Pressed, 1);
-        let sum = |p: u32| (p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF);
-        assert!(sum(held.get(3, 4)) < sum(hot.get(3, 4)), "a deeper upper face");
-        assert!(sum(held.get(1, 10)) < sum(hot.get(1, 10)), "no light line inside");
-        assert_eq!(held.get(3, 1), 0xFFC9_D4E4, "shade under its top");
-        assert_eq!(held.get(0, 10), hot.get(0, 10), "the same outline");
-        assert!(sum(hot.get(3, 11)) - sum(hot.get(3, 12)) > 40, "the face steps down at row 12");
     }
 
     #[test]

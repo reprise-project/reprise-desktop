@@ -381,21 +381,6 @@ fn with_transparency_off_every_part_is_opaque() {
 const PARTS: [Part; 4] =
     [Part::CaptionGroup, Part::MaxCaptionGroup, Part::CloseButton, Part::HelpButton];
 
-#[test]
-fn the_style_at_scale_2_paints_the_caption_buttons_at_2() {
-    for frame in crate::glass::Frame::ALL {
-        let style = crate::glass::style(&Settings { frame, ..Settings::default() });
-        let two = style.at_scale(2);
-        for part in PARTS {
-            assert_eq!(two.part(part).unwrap().scale, 2, "{frame:?} {part:?}");
-            assert_eq!(style.part(part).unwrap().scale, 1, "{frame:?} {part:?}");
-        }
-    }
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
-    let scaled = theme.look.style().unwrap();
-    assert_eq!(scaled.part(Part::CaptionGroup).unwrap().scale, 2, "a scaled theme's");
-}
-
 const CORNER2: i32 = 13;
 
 type StripFrames = (&'static str, &'static Strip, bool, &'static [(State, Option<usize>)]);

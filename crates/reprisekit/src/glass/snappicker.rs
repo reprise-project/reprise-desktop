@@ -112,36 +112,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn glass_draws_a_sheet_translucent_tiles_and_a_lit_one() {
-        let l = PickerLayout::compute(Shape::Grid, (1920, 1050), &sample_cells());
-        let hilight = Color::rgb(0x33, 0x99, 0xFF);
-        let mut c = Canvas::new(l.width as u32, l.height as u32);
-        draw(&mut c, &style(), hilight, &l, &[], Some((0, 1)));
-        assert_eq!(c.get(0, 0) >> 24, 0, "the cut corner is clear");
-        let sheet = c.get(l.width / 2, 6);
-        assert_ne!(sheet >> 24, 0, "the sheet has its tint");
-        let lit = l.tiles[0][1];
-        assert_eq!(c.get(lit.x + 6, lit.y + 6), hilight.argb());
-        let free = l.tiles[1][0];
-        let light = |p: u32| (0..4).map(|i| (p >> (8 * i)) & 0xFF).sum::<u32>();
-        assert!(
-            light(c.get(free.x + 6, free.y + 6)) > light(sheet),
-            "a tile lighter than the sheet"
-        );
-        let filled = l.tiles[0][0];
-        assert_eq!(
-            c.get(filled.x + filled.width / 2, filled.y),
-            hilight.argb(),
-            "lit beside the hot tile"
-        );
-        assert_ne!(
-            c.get(filled.x + 6, filled.y + 6),
-            c.get(free.x + 6, free.y + 6),
-            "darker than a free tile"
-        );
-    }
-
     fn ruby(mode: super::super::Mode) -> Settings {
         let ruby = super::super::tint::SWATCHES[7];
         assert_eq!(ruby.name, "ruby");

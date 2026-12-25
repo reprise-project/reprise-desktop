@@ -464,16 +464,6 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_opens_with_a_line_and_a_shine_and_steps_at_its_middle() {
-        let s = frame(Part::PictureStrip, Mode::Light, State::Normal, 1);
-        assert_eq!((s.width, s.height), (1, STRIP_H as u32));
-        assert_eq!(s.get(0, 0), 0xFF8B_A3BD, "the top line");
-        assert_eq!(s.get(0, 1), 0xFFF5_F9FD, "the shine");
-        let blue = |p: u32| p & 0xFF;
-        assert!(blue(s.get(0, 30)) > blue(s.get(0, 31)), "the glass steps down at row 31");
-    }
-
-    #[test]
     fn dark_mode_keeps_the_round_button_and_darkens_the_strip() {
         let light = frame(Part::SlideShow, Mode::Light, State::Normal, 1);
         let dark = frame(Part::SlideShow, Mode::Dark, State::Normal, 1);

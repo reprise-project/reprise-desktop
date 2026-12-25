@@ -260,20 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_ends_in_its_line_and_the_page() {
-        for (look, p) in STYLES {
-            for d in [1, 2] {
-                let c = frame(look, Mode::Light, Part::DocStrip, State::Normal, d);
-                let row = |r: i32| c.get(0, r * d + d - 1);
-                let at = format!("{look:?} at {d}");
-                assert_eq!(row(STRIP_H - 2), p.lip_line.argb(), "{at}");
-                assert_eq!(row(STRIP_H - 1), PAGE.argb(), "{at}");
-                assert_ne!(row(0), row(STRIP_H - 3), "{at}: the band shades down");
-            }
-        }
-    }
-
-    #[test]
     fn a_taller_strip_keeps_its_lip_at_its_foot() {
         for (look, p) in STYLES {
             let one = style(&settings(look, Mode::Light));

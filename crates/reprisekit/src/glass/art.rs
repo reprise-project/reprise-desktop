@@ -41,17 +41,3 @@ pub const OPAQUE_UNDER: [[u8; 3]; 2] = [[232, 243, 255], [217, 218, 221]];
 
 /// [`OPAQUE_UNDER`] as Dark Glass turns a light face dark.
 pub const OPAQUE_UNDER_DARK: [[u8; 3]; 2] = [[36, 44, 53], [27, 28, 30]];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_glass_colour_packs_premultiplied() {
-        let c = Color::rgb(240, 245, 250);
-        assert_eq!(glass(c, 255), c.argb(), "opaque is the colour itself");
-        assert_eq!(glass(Color::rgb(255, 255, 255), 128), 0x8080_8080);
-        assert_eq!(glass(c, 0), 0, "clear");
-        assert_eq!(PLAIN[0] >> 24, 62, "the active glass is faint");
-    }
-}

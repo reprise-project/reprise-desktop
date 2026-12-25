@@ -355,26 +355,10 @@ mod tests {
     }
 
     #[test]
-    fn the_hot_cell_lights_up_and_shows_a_red_close_button() {
-        let (l, lit) = over_grey(3, Some(1));
-        let (_, cold) = over_grey(3, None);
-        let a = l.canvas();
-        let c = l.cells[1];
-        let px = |cv: &Canvas, x: i32, y: i32| rgb(cv.get(c.x + x - a.x, c.y + y - a.y));
-        let (on, off) = (px(&lit, 100, 140), px(&cold, 100, 140));
-        assert!(
-            (0..3).all(|i| on[i] > off[i] + 15),
-            "the lit cell's glass is lighter: {on:?} against {off:?}"
-        );
-        let red = px(&lit, 195, 16);
-        assert!(red[0] > 150 && red[1] < 100 && red[2] < 90, "the close button is red: {red:?}");
-        assert_eq!(px(&cold, 195, 16), px(&cold, 208, 16), "a cold cell has no close button");
-        let other = l.cells[0];
-        assert_eq!(
-            lit.get(other.x + 100 - a.x, other.y + 140 - a.y),
-            cold.get(other.x + 100 - a.x, other.y + 140 - a.y),
-            "the other cells stay as they are"
-        );
+    fn a_strip_of_three_is_pinned_at_rest_and_with_a_lit_cell() {
+        let got = [("rest", None), ("lit", Some(1))]
+            .map(|(name, hot)| (name.to_string(), crate::pins::fnv(&over_grey(3, hot).1)));
+        crate::pins::check("glass/preview_strip", &got);
     }
 
     #[test]

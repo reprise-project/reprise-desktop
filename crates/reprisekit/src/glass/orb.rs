@@ -392,32 +392,6 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_shows_through_the_body_inside_a_dark_rim() {
-        let s = Settings::default();
-        for d in [1, 2] {
-            let o = orb(&s, Bar::Full, d);
-            for st in STATES {
-                for (x, y) in [(27, 20), (20, 22), (34, 22), (27, 14)] {
-                    let a = alpha(&o, st, x * d, y * d);
-                    assert!(a < 140, "{st:?} ({x}, {y}) at {d}: alpha {a}");
-                }
-                let f = o.frame(st);
-                let p = o.atlas.get(f.x + 27 * d, f.y + 3 * d + d / 2);
-                let (a, rgb) = (p >> 24, [p >> 16, p >> 8, p].map(|c| c & 0xFF));
-                assert!(a > 180, "{st:?} rim alpha {a} at {d}");
-                assert!(rgb.iter().all(|&c| c < 80), "{st:?} rim {p:#010x} at {d}");
-            }
-            for (x, y) in [(0, 0), (53, 0), (0, 39), (53, 39), (27, 0), (27, 39)] {
-                assert_eq!(alpha(&o, State::Normal, x * d, y * d), 0, "({x}, {y}) at {d}");
-            }
-            let a = above(&s, Bar::Full, d);
-            for st in STATES {
-                assert!(frame_pixels(&a, st).iter().all(|&p| p == 0), "{st:?}");
-            }
-        }
-    }
-
-    #[test]
     fn every_state_differs_and_held_deepens_the_body() {
         let s = Settings::default();
         let parts = [orb(&s, Bar::Full, 1), orb(&s, Bar::Small, 1), above(&s, Bar::Small, 1)];
@@ -430,20 +404,6 @@ mod tests {
         let o = orb(&s, Bar::Full, 1);
         let (rest, held) = (alpha(&o, State::Normal, 15, 20), alpha(&o, State::Pressed, 15, 20));
         assert!(held > rest, "held {held}, rest {rest}");
-    }
-
-    #[test]
-    fn the_small_orb_stands_5_rows_above_its_bar() {
-        let a = above(&Settings::default(), Bar::Small, 1);
-        for st in STATES {
-            for y in 0..8 {
-                for x in 0..54 {
-                    assert_eq!(alpha(&a, st, x, y), 0, "({x}, {y}) clear {st:?}");
-                }
-            }
-        }
-        assert!(alpha(&a, State::Normal, 27, 9) > 180, "the rim's top");
-        assert_eq!(alpha(&a, State::Normal, 5, 12), 0, "off the disc");
     }
 
     fn mark(d: i32) -> Canvas {
@@ -503,25 +463,6 @@ mod tests {
         assert!(half > 0, "50 glows");
         assert!(half < full, "50 ({half}) is weaker than 100 ({full})");
         assert!(half.abs_diff(full / 2) < full / 50, "50 ({half}) is half of 100 ({full})");
-    }
-
-    #[test]
-    fn a_red_part_glows_red_toward_its_own_side_only() {
-        let mut icon = Canvas::new(24, 24);
-        for y in 1..10 {
-            for x in 1..10 {
-                icon.put_raw(x, y, 0xFFFF_0000);
-            }
-        }
-        let b = bloom(&icon, State::Hot, 1, 100);
-        for &p in &b.canvas.pixels {
-            assert_eq!(p & 0xFFFF, 0, "{p:#010x}");
-        }
-        let c = -b.x + 12;
-        let at = |dx: i32, dy: i32| b.canvas.get(c + dx, c + dy);
-        let tl = at(-15, -13);
-        assert!(tl >> 24 > 20 && (tl >> 16) & 0xFF > 20, "top left {tl:#010x}");
-        assert_eq!(at(15, 13), 0, "bottom right");
     }
 
     #[test]

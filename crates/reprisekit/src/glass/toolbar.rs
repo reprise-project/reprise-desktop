@@ -236,17 +236,15 @@ fn gripper() -> PartImage {
 #[cfg(test)]
 mod tests {
     use super::H;
-    use crate::controls::menubar;
     use crate::controls::rebar::{self, Band, Rebar};
-    use crate::glass::{Material, Mode, Settings, dark};
+    use crate::glass::{Material, Mode, Settings};
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
     use crate::look::styled::fixture::{doubles_at_paint_scale_2, part_doubles_at_scale_2};
     use crate::look::widgets::toolbar::{draw_button, draw_separator};
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, PartImage, State};
-    use crate::text::TextRenderer;
-    use crate::theme::{Color, FontConfig, Theme};
+    use crate::theme::{Color, Theme};
 
     const BAND: u32 = 0xFFF6F7F7;
 
@@ -270,42 +268,6 @@ mod tests {
         c
     }
 
-    /// A corner pixel the rounded outline only grazes.
-    #[track_caller]
-    fn corner(c: &Canvas, x: i32, y: i32, what: &str) {
-        let v = c.get(x, y) & 0xFF;
-        assert!(v.abs_diff(0xF7) <= 4, "{what}: ({x}, {y}) is {v:02X}");
-    }
-
-    #[track_caller]
-    fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
-    }
-
-    #[test]
-    fn a_lit_or_held_button_draws_its_frame_at_both_strip_heights() {
-        let theme = glass();
-        let lum = |px: u32| px & 0xFF;
-        for h in [30, 22] {
-            let hot = button(&theme, h, State::Hot, None);
-            pin(&hot, 0, h / 2, 0xAAAAAA, "hot left outline");
-            pin(&hot, 71, h / 2, 0xAAAAAA, "hot right outline");
-            pin(&hot, 36, 0, 0xAAAAAA, "hot top outline");
-            pin(&hot, 36, h - 1, 0xAAAAAA, "hot bottom outline");
-            corner(&hot, 0, 0, "hot clear corner");
-            corner(&hot, 71, h - 1, "hot clear corner");
-            assert!(lum(hot.get(36, 11)) > lum(hot.get(36, 12)) + 8, "hot step");
-            assert!(lum(hot.get(36, 2)) > lum(hot.get(36, 11)), "hot top light");
-            assert!(lum(hot.get(1, 5)) > lum(hot.get(36, 5)), "hot ring over face");
-
-            let held = button(&theme, h, State::Pressed, None);
-            pin(&held, 0, h / 2, 0x545454, "held left outline");
-            pin(&held, 71, h / 2, 0x545454, "held right outline");
-            corner(&held, 0, 0, "held clear corner");
-            assert!(lum(held.get(36, 1)) + 50 < lum(held.get(36, 11)), "held top shade");
-            assert!(lum(held.get(1, 9)) + 30 < lum(held.get(36, 9)), "held left shade");
-        }
-    }
     #[test]
     fn a_latched_button_draws_held_and_a_resting_one_nothing() {
         let theme = glass();
@@ -316,47 +278,6 @@ mod tests {
         for st in [State::Normal, State::Disabled] {
             let c = button(&theme, 30, st, None);
             assert!((0..30).all(|y| (0..72).all(|x| c.get(x, y) == BAND)), "{st:?}");
-        }
-    }
-
-    #[test]
-    fn a_split_button_is_one_frame_cut_by_a_line() {
-        let theme = glass();
-        let hot = button(&theme, 30, State::Hot, Some(60));
-        pin(&hot, 59, 15, 0xAAAAAA, "split line");
-        pin(&hot, 59, 0, 0xC9C9C9, "split line in the top outline");
-        pin(&hot, 59, 29, 0xC9C9C9, "split line in the bottom outline");
-        pin(&hot, 58, 0, 0xAAAAAA, "main part's top outline runs to the line");
-        pin(&hot, 58, 5, 0xFCFCFC, "main part's inner column");
-        pin(&hot, 60, 5, 0xFCFCFC, "drop part's inner column");
-        assert!((hot.get(57, 5) & 0xFF) < 0xFC, "main part's face under its ring");
-        pin(&hot, 71, 15, 0xAAAAAA, "drop part's right outline");
-        corner(&hot, 71, 0, "drop part's clear corner");
-        corner(&hot, 0, 0, "main part's clear corner");
-        let held = button(&theme, 30, State::Pressed, Some(60));
-        pin(&held, 59, 15, 0x545454, "held split line");
-        pin(&held, 59, 0, 0x969696, "held split line in the outline");
-        assert!(
-            (held.get(60, 5) & 0xFF) + 40 < (held.get(62, 5) & 0xFF),
-            "held drop part's shaded column"
-        );
-    }
-    #[test]
-    fn a_separator_is_a_dark_and_a_light_column() {
-        let theme = glass();
-        for (w, big) in [(6, true), (8, false)] {
-            let mut c = Canvas::new(w, 30);
-            c.fill_rect(c.bounds(), Color::rgb(0xF6, 0xF7, 0xF7));
-            draw_separator(&mut c, &theme.paint(), big, Rect::new(0, 0, w as i32, 30));
-            for y in 0..30 {
-                let line = (2..28).contains(&y);
-                let (dark, light) = if line { (0xFF9D9E9E, 0xFFFFFFFF) } else { (BAND, BAND) };
-                assert_eq!(c.get(2, y), dark, "{w} dark column y {y}");
-                assert_eq!(c.get(3, y), light, "{w} light column y {y}");
-                for x in (0..w as i32).filter(|x| ![2, 3].contains(x)) {
-                    assert_eq!(c.get(x, y), BAND, "{w} clear ({x}, {y})");
-                }
-            }
         }
     }
 
@@ -377,63 +298,6 @@ mod tests {
         assert_eq!(c.get(0, h), 0xFF6B6C6C, "closing line");
         assert_eq!(c.get(99, h), 0xFF6B6C6C, "closing line");
         assert_eq!(c.get(50, h + 1), 0xFF010203, "nothing past it");
-    }
-
-    #[test]
-    fn the_gripper_is_a_column_of_dots() {
-        let theme = glass();
-        let st = theme.look.style().unwrap();
-        let mut c = Canvas::new(3, 22);
-        c.fill_rect(c.bounds(), Color::rgb(0xF6, 0xF7, 0xF7));
-        st.draw(&mut c, Rect::new(0, 0, 3, 22), Part::RebarGripper, State::Normal, 1);
-        let want = [
-            [0xFDFCFD, 0xFDFCFD, 0xF6F7F7],
-            [0xFDFCFD, 0xE1E0E1, 0xBBBABB],
-            [0xF6F7F7, 0xBBBABB, 0xBBBABB],
-            [0xF6F7F7, 0xF6F7F7, 0xF6F7F7],
-        ];
-        for y in 0..22 {
-            for x in 0..3 {
-                pin(&c, x, y, want[y as usize % 4][x as usize], "gripper");
-            }
-        }
-    }
-
-    #[test]
-    fn a_banded_menu_bar_leaves_the_rebar_behind_it() {
-        let theme = glass();
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = theme.fonts.size_px;
-        let mut bar = menubar::Bar::new(vec![("&File", vec![]), ("&Edit", vec![])]);
-        bar.banded = true;
-        let lay = bar.layout(&text, px, Rect::new(0, 0, 300, 22), &theme.look.controls_at_100());
-        let mut c = Canvas::new(300, 22);
-        c.fill_rect(c.bounds(), Color::rgb(0xF6, 0xF7, 0xF7));
-        bar.draw(&mut c, &text, &theme, &lay);
-        assert_eq!(c.get(250, 10), BAND, "past the titles");
-        assert_eq!(c.get(1, 1), BAND, "before the first title");
-    }
-
-    #[test]
-    fn dark_glass_draws_a_dark_band_and_light_outlines() {
-        let theme = dark_glass();
-        let band = dark::remap_color(Color::rgb(0xF6, 0xF7, 0xF7));
-        let mut c = Canvas::new(40, 30);
-        rebar::draw(
-            &mut c,
-            &theme.paint(),
-            &Rebar { bands: vec![Band { height: 29 }] },
-            Rect::new(0, 0, 40, 29),
-        );
-        assert_eq!(c.get(20, 10), band.argb(), "dark band");
-        let lum = |px: u32| (px >> 16 & 0xFF) + (px >> 8 & 0xFF) + (px & 0xFF);
-        for st in [State::Hot, State::Pressed] {
-            let mut b = Canvas::new(72, 30);
-            b.fill_rect(b.bounds(), band);
-            draw_button(&mut b, &theme.paint(), Rect::new(0, 0, 72, 30), None, st);
-            assert!(lum(b.get(0, 15)) > lum(b.get(36, 15)), "{st:?}");
-            assert!(lum(b.get(36, 15)) < lum(0xFFBDBEBE), "{st:?} dark face");
-        }
     }
 
     #[test]

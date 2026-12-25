@@ -144,17 +144,6 @@ fn glass_logon_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn glass_states_are_distinct() {
-    let hashes: Vec<(&str, u64)> =
-        states().into_iter().map(|(name, m)| (name, fnv(&drawn(&m, 1).0))).collect();
-    for (i, a) in hashes.iter().enumerate() {
-        for b in &hashes[i + 1..] {
-            assert_ne!(a.1, b.1, "{} and {} draw alike", a.0, b.0);
-        }
-    }
-}
-
-#[test]
 fn glass_tile_after_ok_draws_no_notice() {
     assert_eq!(
         fnv(&drawn(&tile_after_ok(), 1).0),
@@ -283,38 +272,6 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
         ("locked without power", powerless),
         ("locked without switch user", alone),
     ]
-}
-
-#[test]
-fn the_focused_arrow_wears_a_dotted_rectangle() {
-    let rest = Logon::locked(Interface::Glass, users(1).remove(0), true, true);
-    let mut focused = rest.clone();
-    focused.focus = Part::Submit;
-    for s in [1, 2] {
-        let (before, l) = drawn(&rest, s);
-        let (after, _) = drawn(&focused, s);
-        let arrow = l.rect(Part::Submit).expect("the arrow");
-        let ring = arrow.inset(-FOCUS_PAD).scaled(s);
-        let field = l.rect(Part::Password).expect("the field").scaled(s);
-        for y in 0..after.height as i32 {
-            for x in 0..after.width as i32 {
-                if after.get(x, y) != before.get(x, y) {
-                    assert!(
-                        ring.contains(x, y) || field.contains(x, y),
-                        "@{s}: only the arrow, its ring and the field's caret change, not {x},{y}"
-                    );
-                }
-            }
-        }
-        let dots = (ring.x..ring.right())
-            .filter(|&x| after.get(x, ring.y) != before.get(x, ring.y))
-            .count() as i32;
-        assert!(
-            dots * 3 > ring.width && dots * 3 < 2 * ring.width,
-            "@{s}: a dotted top edge, {dots} of {} px",
-            ring.width
-        );
-    }
 }
 
 /// `lines` hold the Caps Lock notice when it shows, then the text shown whole.

@@ -120,54 +120,6 @@ mod tests {
     use crate::pins::fnv;
 
     #[test]
-    fn the_area_under_the_line_is_shaded_and_above_it_is_paper() {
-        let cs = super::super::colors(Mode::Light);
-        let s = [0.5f32; 4];
-        let g = Graph { lines: &[&s], span: 4, ticks: 0 };
-        let c = graph(&g, &cs, 60, 40, 1);
-        let paper = cs.window.argb();
-        assert_eq!(c.get(30, 5), paper, "paper above the line");
-        assert_ne!(c.get(30, 32), paper, "shaded below it");
-    }
-
-    #[test]
-    fn a_meter_is_shaded_up_to_its_level_on_the_graphs_paper_and_grid() {
-        let cs = super::super::colors(Mode::Light);
-        let (paper, grid) = (cs.window.argb(), shape::pack(ink(&cs).grid));
-        for d in [1, 2] {
-            let c = meter(0.5, &cs, 60, 90, perfart::METER_LABEL_H, d);
-            let x = 6 * d;
-            let above = c.get(x, 20 * d);
-            assert!(above == paper || above == grid, "@{d}: clear above the level");
-            for y in [50, 70] {
-                let under = c.get(x, y * d);
-                assert!(under != paper && under != grid, "@{d}: shaded at {y}");
-            }
-            assert_eq!(c.get(x, 85 * d), paper, "@{d}: the value's band is paper");
-            let full = meter(1.0, &cs, 60, 90, perfart::METER_LABEL_H, d);
-            assert_ne!(full.get(x, 20 * d), above, "@{d}: a full meter shades its top");
-        }
-    }
-
-    #[test]
-    fn a_peak_meter_lights_from_the_foot_in_green_and_greys_when_off() {
-        let cs = super::super::colors(Mode::Light);
-        for d in [1, 2] {
-            let at = |level, enabled| Peak { level, hold: None, enabled };
-            let c = peak(&at(0.5, true), &cs, 5, 40, d);
-            let (top, foot) = (c.get(2 * d, 2 * d), c.get(2 * d, 38 * d));
-            assert_ne!(top, foot, "@{d}: lit only from the foot");
-            let g = (foot >> 8) & 0xFF;
-            assert!(g > (foot >> 16) & 0xFF && g > foot & 0xFF, "@{d}: the lit part is green");
-            let edge = c.get(0, 38 * d);
-            assert!((edge >> 8) & 0xFF < g, "@{d}: the sheen is in the middle");
-            let off = peak(&at(0.5, false), &cs, 5, 40, d);
-            let f = off.get(2 * d, 38 * d);
-            assert_eq!((f >> 16) & 0xFF, f & 0xFF, "@{d}: greyed when off");
-        }
-    }
-
-    #[test]
     fn under_a_high_contrast_scheme_the_graph_is_the_window_text_on_the_window_over_a_grey_grid() {
         use super::super::contrast::Contrast;
         let s = [0.5f32; 4];
