@@ -1,4 +1,7 @@
+use super::read::within;
 use reprisekit::interface::Interface;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 reprisexdg::names! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,21 +51,30 @@ reprisexdg::names! {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EffectsConfig {
     pub window_animation: bool,
+    #[serde(deserialize_with = "effect_ms")]
     pub window_open_ms: u32,
+    #[serde(deserialize_with = "effect_ms")]
     pub window_close_ms: u32,
+    #[serde(deserialize_with = "window_scale")]
     pub window_scale: f64,
     pub hover_fade: bool,
+    #[serde(deserialize_with = "effect_ms")]
     pub hover_in_ms: u32,
+    #[serde(deserialize_with = "effect_ms")]
     pub hover_out_ms: u32,
     pub taskbar_slide: bool,
+    #[serde(deserialize_with = "effect_ms")]
     pub taskbar_hide_ms: u32,
     pub task_button_slide: bool,
     pub menu_animation: MenuAnimation,
     pub session_fade: bool,
+    #[serde(deserialize_with = "effect_ms")]
     pub session_fade_in_ms: u32,
+    #[serde(deserialize_with = "effect_ms")]
     pub session_fade_out_ms: u32,
     /// The greeter sets it from `[login] animation`.
     pub logon_animation: bool,
@@ -75,6 +87,18 @@ pub struct EffectsConfig {
     /// Every motion off or instant. `Config::parse` folds it into the keys above, so it is kept
     /// only for the motion no key times ([`EffectsConfig::motion_ms`]) and the settings portal.
     pub reduce_motion: bool,
+}
+
+fn effect_ms<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    within::<0, { EFFECTS_MS_MAX as i64 }, _, _>(d)
+}
+
+fn window_scale<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let s = f64::deserialize(d)?;
+    if (0.8..=1.0).contains(&s) {
+        return Ok(s);
+    }
+    Err(D::Error::custom(format_args!("must be 0.8 to 1.0, got {s}")))
 }
 
 impl EffectsConfig {

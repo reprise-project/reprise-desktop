@@ -178,17 +178,6 @@ pub struct FileOverview {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileSwitcher {
-    pub style: Option<String>,
-    pub size: Option<String>,
-    pub preview: Option<bool>,
-    pub desktop: Option<bool>,
-    pub peek: Option<bool>,
-    pub flip: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FilePrivacy {
     pub recent_files: Option<bool>,
     pub location: Option<bool>,
@@ -238,33 +227,6 @@ pub struct FileWorkspaces {
     pub pager: Option<String>,
     pub wheel_on_desktop: Option<bool>,
     pub names: Option<Vec<String>>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct FileEffects {
-    pub window_animation: Option<bool>,
-    pub window_open_ms: Option<i64>,
-    pub window_close_ms: Option<i64>,
-    pub window_scale: Option<f64>,
-    pub hover_fade: Option<bool>,
-    pub hover_in_ms: Option<i64>,
-    pub hover_out_ms: Option<i64>,
-    pub taskbar_slide: Option<bool>,
-    pub taskbar_hide_ms: Option<i64>,
-    pub task_button_slide: Option<bool>,
-    pub menu_animation: Option<String>,
-    pub session_fade: Option<bool>,
-    pub session_fade_in_ms: Option<i64>,
-    pub session_fade_out_ms: Option<i64>,
-    pub logon_animation: Option<bool>,
-    pub peek_fade: Option<bool>,
-    pub tooltip_fade: Option<bool>,
-    pub preview_fade: Option<bool>,
-    pub switcher_fade: Option<bool>,
-    pub switcher_glide: Option<bool>,
-    pub minimize_animation: Option<bool>,
-    pub reduce_motion: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -399,31 +361,6 @@ pub struct FileGlass {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct FileTaskbar {
-    pub position: Option<String>,
-    pub buttons: Option<String>,
-    pub pinned: Option<bool>,
-    pub small_icons: Option<bool>,
-    pub show_desktop_button: Option<bool>,
-    pub peek: Option<bool>,
-    pub tray_overflow: Option<bool>,
-    pub badges: Option<bool>,
-    pub per_monitor_buttons: Option<bool>,
-    pub all_displays: Option<bool>,
-    pub network_meter: Option<bool>,
-    pub calendar_events: Option<bool>,
-    pub auto_hide: Option<bool>,
-    pub reveal_on_edge: Option<bool>,
-    pub reveal_on_keys: Option<bool>,
-    pub reveal_on_attention: Option<bool>,
-    pub attention_flash: Option<i64>,
-    pub side_width: Option<i64>,
-    pub rows: Option<i64>,
-    pub icons_off: Option<Vec<String>>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
 pub struct FileWallpaper {
     pub image: Option<String>,
     pub position: Option<String>,
@@ -510,7 +447,7 @@ pub struct FileConfig {
     pub previews: PreviewsConfig,
     pub osd: OsdConfig,
     pub lock: LockConfig,
-    pub switcher: Option<FileSwitcher>,
+    pub switcher: toml::Table,
     pub overview: Option<FileOverview>,
     pub gestures: GesturesConfig,
     pub clipboard: ClipboardConfig,
@@ -525,7 +462,7 @@ pub struct FileConfig {
     pub shortcut_overlay: ShortcutOverlay,
     pub night_light: Option<FileNightLight>,
     pub workspaces: Option<FileWorkspaces>,
-    pub effects: Option<FileEffects>,
+    pub effects: toml::Table,
     pub accessibility: AccessibilityConfig,
     pub windows: Option<FileWindows>,
     pub session: SessionConfig,
@@ -537,5 +474,5 @@ pub struct FileConfig {
     pub toolkits: ToolkitsConfig,
     pub appearance: Option<FileAppearance>,
     pub glass: Option<FileGlass>,
-    pub taskbar: Option<FileTaskbar>,
+    pub taskbar: toml::Table,
 }

@@ -1,7 +1,9 @@
 use super::read::within;
 use reprisekit::interface::Interface;
-use serde::Deserialize;
+use reprisekit::trayart::SystemIcon;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -175,7 +177,8 @@ pub const STARTMENU_PROGRAMS_MAX: u32 = 10;
 pub const ATTENTION_FLASH: u32 = 30;
 pub const ATTENTION_FLASH_MAX: u32 = 3600;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TaskbarConfig {
     pub position: reprisekit::taskbar::Edge,
     pub buttons: TaskbarButtons,
@@ -194,12 +197,34 @@ pub struct TaskbarConfig {
     pub reveal_on_keys: bool,
     pub reveal_on_attention: bool,
     /// Seconds a task button whose window wants attention flashes before it stays lit.
+    #[serde(deserialize_with = "within::<0, { ATTENTION_FLASH_MAX as i64 }, _, _>")]
     pub attention_flash: u32,
     /// 0 takes the look's own; clamped where used (`barplace::thickness`).
+    #[serde(deserialize_with = "within::<0, { i32::MAX as i64 }, _, _>")]
     pub side_width: i32,
     /// Rows of a top or bottom bar, at least 1; clamped where used (`barplace::thickness`).
+    #[serde(deserialize_with = "within::<1, { i32::MAX as i64 }, _, _>")]
     pub rows: i32,
-    pub icons_off: Vec<reprisekit::trayart::SystemIcon>,
+    #[serde(deserialize_with = "icons_off")]
+    pub icons_off: Vec<SystemIcon>,
+}
+
+/// Each once. An unknown name is skipped, so one from a later build leaves the rest of the file
+/// readable; the tray's write keeps it.
+fn icons_off<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SystemIcon>, D::Error> {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    let mut off = Vec::new();
+    for name in Vec::<String>::deserialize(d)? {
+        match SystemIcon::named(&name) {
+            Some(icon) if off.contains(&icon) => {}
+            Some(icon) => off.push(icon),
+            None if WARNED.swap(true, Relaxed) => {}
+            None => {
+                log::warn!("config: [taskbar] icons_off: {name:?} is unknown and is left out")
+            }
+        }
+    }
+    Ok(off)
 }
 
 impl TaskbarConfig {
