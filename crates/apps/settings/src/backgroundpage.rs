@@ -23,7 +23,7 @@ use reprisekit::wallpapers::{self, Builtin, Design, Variant};
 use crate::model::{
     EXTENSION_CHOICES, POSITIONS, SLIDE_INTERVALS, Settings, WALLPAPER_MODES, WATER_STYLES,
 };
-use crate::pages::{Area, GX, WATER, WATER_STYLE, X, button, choice, combo_of};
+use crate::pages::{Area, GX, WATER, WATER_STYLE, X, button, choice};
 use crate::wallpapers::expand;
 use reprisekit::tr;
 
@@ -231,7 +231,7 @@ pub fn page(a: Area) -> Form {
             &tr!("backgroundpage-change-picture-every"),
         )
         .belongs_to(INTERVAL),
-        combo_of(INTERVAL, X + 134, SLIDE_Y + dh, 120, SLIDE_INTERVALS),
+        choice(INTERVAL, X + 134, SLIDE_Y + dh, 120, SLIDE_INTERVALS),
         Item::check("slideshow_shuffle", X + 264, SLIDE_Y + 4 + dh, &tr!("backgroundpage-shuffle")),
         Item::check(WATER, X, SLIDE_Y + 32 + dh, &tr!("backgroundpage-desktop-water")),
         choice(WATER_STYLE, X + 112, SLIDE_Y + 28 + dh, 80, WATER_STYLES)

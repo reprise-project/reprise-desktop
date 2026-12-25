@@ -1,4 +1,4 @@
-use super::fields::{Field, GLASS_STYLE, INTERFACE, fields};
+use super::fields::{FIELDS, Field, GLASS_STYLE, INTERFACE};
 use super::shortcuts::default_shortcuts;
 use super::*;
 use repriseconf::config::Config;
@@ -13,7 +13,7 @@ fn every_default_the_sheet_shows_reads_back_as_the_compositors() {
     for (interface, style) in looks {
         let shown = Settings::for_look(interface.name(), style.name());
         let mut doc = toml_edit::DocumentMut::new();
-        for f in fields() {
+        for f in FIELDS {
             let v = f.value(&shown).expect("the sheet leaves no key out");
             // Empty text is the key left out.
             if v.as_str() != Some("") {
@@ -714,8 +714,8 @@ fn a_dark_schedule_loads_as_its_mode_and_picking_light_or_dark_ends_it() {
 #[test]
 fn save_round_trips_every_field() {
     let mut s = Settings::for_look("glass", "onyx");
-    for f in fields() {
-        match &f {
+    for f in FIELDS {
+        match f {
             Field::Text(k, _) if [INTERFACE, GLASS_STYLE].contains(k) => {}
             Field::Text(_, at) => at.get_mut(&mut s).push('x'),
             Field::List(_, at) => *at.get_mut(&mut s) = "one, two".into(),

@@ -1,8 +1,8 @@
 //! Night Light, Fonts and Icons and Effects, the Appearance pages built here.
 
 use super::{
-    Area, FONT_BROWSE, GTK_FIXED_ROWS, GX, KELVIN_STEPS, SHELL_DLG_BROWSE, X, choice, combo,
-    ends_track, field, group, radio, spin, time, updown,
+    Area, FONT_BROWSE, GTK_FIXED_ROWS, GX, KELVIN, SHELL_DLG_BROWSE, X, choice, combo, ends_track,
+    field, group, radio, spin, theme_combo, time, updown,
 };
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -208,11 +208,9 @@ pub fn fonts_and_icons(
     ));
     items.push(Item::label_at("caption_units", GX + 312, 322 + dy, 20, &tr!("units-px")));
 
-    let mut gtk: Vec<String> = GTK_FIXED_ROWS.iter().map(|(_, row)| row()).collect();
-    gtk.extend(gtk_themes.iter().cloned());
     items.push(group(a, "toolkits_group", 354 + dy, 88, &tr!("pages-appearance-programs")));
     items.push(Item::label_at("gtk_label", GX, 376 + dy, 84, &tr!("pages-appearance-gtk-theme")));
-    items.push(combo("gtk_theme", GX + 88, 372 + dy, cw, &gtk, 8));
+    items.push(theme_combo("gtk_theme", (GX + 88, 372 + dy, cw), GTK_FIXED_ROWS, gtk_themes));
     items.push(Item::label_at("qt_label", GX, 402 + dy, 84, &tr!("pages-appearance-qt-style")));
     let mut qt = choice("qt_platform_theme", GX + 88, 398 + dy, cw, QT_PLATFORM_THEMES);
     if let Control::Combo(c) = &mut qt.control
@@ -266,7 +264,7 @@ pub fn night_light(a: Area) -> Form {
         27,
         (&tr!("pages-appearance-warmer"), &tr!("pages-appearance-cooler")),
         GX,
-        TrackBar::new(0, KELVIN_STEPS),
+        TrackBar::new(0, KELVIN.count),
     ));
     items.push(group(a, "nl_schedule_group", 156, 104, &tr!("pages-appearance-schedule")));
     items.push(radio(

@@ -1,4 +1,4 @@
-use super::fields::{GLASS_STYLE, INTERFACE, fields};
+use super::fields::{FIELDS, GLASS_STYLE, INTERFACE};
 use super::shortcuts::{
     DENIED, GLOBALS, KEYBINDS, keybind_entries, merge_denied, merge_programs, place_moved,
     program_tables, read_programs, read_shortcuts, shortcut_tables,
@@ -42,7 +42,7 @@ pub fn load(text: &str) -> Settings {
         return Settings::default();
     };
     let mut s = defaults_in(&doc);
-    repriseconf::fields::load(&doc, &fields(), &mut s);
+    repriseconf::fields::load(&doc, FIELDS, &mut s);
     if lies_on_scheme(&s.interface, &s.color_scheme) && get(&doc, &WALLPAPER).is_none() {
         s.wallpaper.clear();
     }
@@ -116,10 +116,10 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
     // pick. A key the file sets depends on no default, so it goes when the pick is the new one.
     let old = Settings::for_look(&have.interface, &have.glass_style);
     let (shifted, kept): (Vec<_>, Vec<_>) =
-        (fields().into_iter()).partition(|f| !f.same(&old, &def) && get(&doc, f.key()).is_none());
-    repriseconf::fields::save(&mut doc, &kept, want, base, &have, &def)
+        FIELDS.iter().partition(|f| !f.same(&old, &def) && get(&doc, f.key()).is_none());
+    repriseconf::fields::save(&mut doc, kept, want, base, &have, &def)
         .map_err(|e| e.to_string())?;
-    repriseconf::fields::save(&mut doc, &shifted, want, &def, &def, &def)
+    repriseconf::fields::save(&mut doc, shifted, want, &def, &def, &def)
         .map_err(|e| e.to_string())?;
     // A look picked here stays when the High Contrast shortcut turns off.
     if want.color_scheme != base.color_scheme || want.interface != base.interface {
@@ -176,7 +176,7 @@ pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
         }
     }
     let mut out = fresh.clone();
-    for f in fields() {
+    for f in FIELDS {
         if !f.same(want, base) {
             f.copy(want, &mut out);
         }
@@ -194,7 +194,7 @@ pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
 }
 
 pub fn keys_apart(a: &Settings, b: &Settings) -> Vec<Key> {
-    (fields().iter()).filter(|f| !f.same(a, b)).map(|f| *f.key()).collect()
+    FIELDS.iter().filter(|f| !f.same(a, b)).map(|f| *f.key()).collect()
 }
 
 pub fn keys_in(text: &str) -> Vec<Key> {
@@ -202,7 +202,7 @@ pub fn keys_in(text: &str) -> Vec<Key> {
         return Vec::new();
     };
     let lists = [crate::startmenu::STARTMENU, crate::startmenu::CHANGES, KEYBINDS];
-    (fields().iter().map(|f| *f.key())).chain(lists).filter(|k| get(&doc, k).is_some()).collect()
+    (FIELDS.iter().map(|f| *f.key())).chain(lists).filter(|k| get(&doc, k).is_some()).collect()
 }
 
 /// Tables left empty go too.
@@ -220,11 +220,11 @@ pub fn without_keys(text: &str, keys: &[Key]) -> Result<String, String> {
 
 #[cfg(test)]
 pub fn keys() -> Vec<Key> {
-    fields().iter().map(|f| *f.key()).collect()
+    FIELDS.iter().map(|f| *f.key()).collect()
 }
 
 pub fn copy_keys(keys: &[Key], from: &Settings, to: &mut Settings) {
-    for f in fields().iter().filter(|f| keys.contains(f.key())) {
+    for f in FIELDS.iter().filter(|f| keys.contains(f.key())) {
         f.copy(from, to);
     }
 }
@@ -258,7 +258,7 @@ pub fn switch_style(s: &mut Settings, from: &str, text: &str) {
 fn follow_defaults(s: &mut Settings, old: &Settings, text: &str) {
     let doc = text.parse::<DocumentMut>().unwrap_or_else(|_| DocumentMut::new());
     let new = Settings::for_look(&s.interface, &s.glass_style);
-    for f in fields() {
+    for f in FIELDS {
         if get(&doc, f.key()).is_none() && f.same(s, old) {
             f.copy(&new, s);
         }

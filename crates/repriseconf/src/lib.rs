@@ -21,13 +21,15 @@ pub const fn key(table: &'static str, name: &'static str) -> Key {
 }
 
 pub struct Lens<S, T> {
+    /// The field's.
+    pub name: &'static str,
     get: fn(&S) -> &T,
     get_mut: fn(&mut S) -> &mut T,
 }
 
 impl<S, T> Lens<S, T> {
-    pub const fn new(get: fn(&S) -> &T, get_mut: fn(&mut S) -> &mut T) -> Self {
-        Lens { get, get_mut }
+    pub const fn new(name: &'static str, get: fn(&S) -> &T, get_mut: fn(&mut S) -> &mut T) -> Self {
+        Lens { name, get, get_mut }
     }
 
     pub fn get<'a>(&self, s: &'a S) -> &'a T {
@@ -42,7 +44,7 @@ impl<S, T> Lens<S, T> {
 #[macro_export]
 macro_rules! lens {
     ($field:ident) => {
-        $crate::Lens::new(|s| &s.$field, |s| &mut s.$field)
+        $crate::Lens::new(stringify!($field), |s| &s.$field, |s| &mut s.$field)
     };
 }
 

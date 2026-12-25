@@ -3,7 +3,7 @@ use repriseconf::{Key, key as k, lens};
 use reprisekit::glass;
 use reprisekit::interface::Interface;
 
-pub(super) type Field = repriseconf::fields::Field<Settings>;
+pub(crate) type Field = repriseconf::fields::Field<Settings>;
 
 pub(crate) const INTERFACE: Key = k("appearance", "interface");
 pub(crate) const GLASS_STYLE: Key = k("glass", "style");
@@ -49,9 +49,8 @@ macro_rules! settings {
             }
         }
 
-        pub(super) fn fields() -> Vec<Field> {
-            vec![$(Field::$kind(k($table, $key), lens!($name) $(, $range)?),)*]
-        }
+        pub(crate) static FIELDS: &[Field] =
+            &[$(Field::$kind(k($table, $key), lens!($name) $(, $range)?),)*];
     };
 }
 

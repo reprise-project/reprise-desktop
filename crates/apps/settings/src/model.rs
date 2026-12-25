@@ -11,8 +11,8 @@ mod io;
 mod shortcuts;
 
 pub use choices::*;
-pub(crate) use fields::INTERFACE;
 pub use fields::Settings;
+pub(crate) use fields::{FIELDS, INTERFACE};
 #[cfg(test)]
 pub use io::keys;
 pub use io::{

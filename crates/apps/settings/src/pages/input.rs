@@ -1,10 +1,10 @@
 //! Keyboard, Shortcuts, Mouse, Touchpad, Cursor, Text and Keys and Pointer and Alerts.
 
 use super::{
-    Area, BOUNCE_DELAY, CURSOR_PREVIEW, DELAY_STEPS, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS, KB_COMPOSE,
-    KB_DOWN, KB_LAYOUTS, KB_MODEL, KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL,
-    MK_SPEED, SC_ADD, SC_EDIT, SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED, SPEED_STEPS, X, button,
-    choice, combo, combo_of, cursor_default_row, edit, ends_track, group, shortcuts, spin, updown,
+    Area, BOUNCE_DELAY, CURSOR_FIXED_ROWS, CURSOR_PREVIEW, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS,
+    KB_COMPOSE, KB_DOWN, KB_LAYOUTS, KB_MODEL, KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP,
+    MK_ACCEL, MK_SPEED, POINTER_SPEED, SC_ADD, SC_EDIT, SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED,
+    SLOW_DELAY, X, button, choice, edit, ends_track, group, shortcuts, spin, theme_combo, updown,
 };
 use crate::model::{
     ATTENTION_FLASH_MAX, CAPS_LOCK, CLICK_METHODS, COMPOSE_KEY, CURSOR_SIZES, GESTURE_FINGERS,
@@ -179,7 +179,7 @@ fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
         21,
         (&tr!("pages-input-slow"), &tr!("pages-input-fast")),
         GX,
-        TrackBar::new(SPEED_STEPS / 2, SPEED_STEPS),
+        TrackBar::new(POINTER_SPEED.count / 2, POINTER_SPEED.count),
     ));
     items.push(Item::check(check_id, GX, y + 49, &tr!("pages-input-enhance-pointer-precision")));
     items
@@ -387,7 +387,7 @@ pub fn touchpad(a: Area) -> Form {
         group(a, "touchpad_group", 44, 144, &tr!("pages-input-touchpad")),
         Item::check("touchpad_enabled", GX, 66, &tr!("pages-input-use-the-touchpad")),
         Item::check("gestures_enabled", x2, 66, &tr!("pages-input-swipe-with")),
-        combo_of("gesture_fingers", x2 + 88, 62, 78, GESTURE_FINGERS)
+        choice("gesture_fingers", x2 + 88, 62, 78, GESTURE_FINGERS)
             .named(tr!("pages-input-swipe-fingers")),
         Item::check("disable_with_mouse", GX, 88, &tr!("pages-input-turn-it-off-while-a-mouse")),
     ];
@@ -460,14 +460,17 @@ pub fn touchpad(a: Area) -> Form {
 
 /// The host draws the pointers into `CURSOR_PREVIEW`.
 pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
-    let mut themes = vec![cursor_default_row()];
-    themes.extend(cursor_themes.iter().cloned());
     Form::new(vec![
         group(a, "cursor_group", 44, 84, &tr!("pages-input-pointer-theme")),
         Item::label_at("cursor_theme_label", GX, 66, 56, &tr!("pages-input-scheme")),
-        combo("cursor_theme", GX + 60, 62, a.combo(Area::MIN.gw() - 60), &themes, 8),
+        theme_combo(
+            "cursor_theme",
+            (GX + 60, 62, a.combo(Area::MIN.gw() - 60)),
+            CURSOR_FIXED_ROWS,
+            cursor_themes,
+        ),
         Item::label_at("cursor_size_label", GX, 96, 56, &tr!("pages-input-size")),
-        combo_of("cursor_size", GX + 60, 92, 110, CURSOR_SIZES),
+        choice("cursor_size", GX + 60, 92, 110, CURSOR_SIZES),
         group(
             a,
             "cursor_preview_group",
@@ -556,7 +559,7 @@ pub fn text_and_keys(a: Area) -> Form {
     let note = |id, y, text: &str| Item::label_at(id, GX, y, gw, text);
     let mut items = vec![
         Item::label_at("text_size_label", X, 48, 70, &tr!("pages-input-text-size")),
-        combo_of("text_size", X + 74, 44, 80, TEXT_SIZES),
+        choice("text_size", X + 74, 44, 80, TEXT_SIZES),
     ];
     items.push(group(a, "sticky_group", 72, 99, &tr!("pages-input-stickykeys")));
     items.push(note(
@@ -594,7 +597,7 @@ pub fn text_and_keys(a: Area) -> Form {
         ],
         Some(("slow_note", &tr!("pages-input-a-key-counts-only-once-it"))),
         ["slow_short", "slow_keys_delay", "slow_long", "slow_delay_value"],
-        TrackBar::new(0, DELAY_STEPS),
+        TrackBar::new(0, SLOW_DELAY.count),
     ));
     items.extend(delay_group(
         a,

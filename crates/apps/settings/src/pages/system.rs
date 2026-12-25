@@ -701,7 +701,7 @@ pub fn remote_desktop(
     items.extend([
         Item::label_at("frame_rate_label", X, 201 + dy, 160, &tr!("pages-system-frame-rate"))
             .belongs_to(REMOTE_FRAME_RATE),
-        combo_of(REMOTE_FRAME_RATE, X, 217 + dy, 160, FRAME_RATES),
+        choice(REMOTE_FRAME_RATE, X, 217 + dy, 160, FRAME_RATES),
         Item::label_at(
             "video_encoder_label",
             ENCODER_X,
@@ -710,7 +710,7 @@ pub fn remote_desktop(
             &tr!("pages-system-video-encoder"),
         )
         .belongs_to(REMOTE_ENCODER),
-        combo_of(REMOTE_ENCODER, ENCODER_X, 217 + dy, ENCODER_W - a.under_min(), REMOTE_ENCODERS),
+        choice(REMOTE_ENCODER, ENCODER_X, 217 + dy, ENCODER_W - a.under_min(), REMOTE_ENCODERS),
         Item::check(
             REMOTE_SOUND,
             X,
@@ -743,7 +743,7 @@ pub fn remote_desktop(
         )
         .belongs_to(REMOTE_LOCK_GRACE)
         .under_check(),
-        combo_of(REMOTE_LOCK_GRACE, grace_x, 340 + dy, LOCK_GRACE_W, LOCK_GRACES),
+        choice(REMOTE_LOCK_GRACE, grace_x, 340 + dy, LOCK_GRACE_W, LOCK_GRACES),
         Item::check(REMOTE_BORDER, X, 366 + dy, &tr!("pages-system-show-a-red-border-while-a")),
         Item::label_at(
             "remote_screen_label",
@@ -893,7 +893,7 @@ pub fn show_remote(
     page.set_text(SIGN_IN_NOTE, &sign_in);
     let offered: Vec<&str> =
         shown.map_or(Vec::new(), |s| s.encoders.iter().map(String::as_str).collect());
-    grey_choices(page, REMOTE_ENCODER, REMOTE_ENCODERS, &offered, &["auto"]);
+    grey_choices(page, REMOTE_ENCODER, &offered, &["auto"]);
     let own = shown.map(|s| super::Prints {
         fingerprint: s.fingerprint.clone(),
         thumbprint: s.thumbprint.clone(),
