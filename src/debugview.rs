@@ -296,7 +296,7 @@ fn build(state: &mut State, output: &Output, origin: (i32, i32), want: StatsPane
         output: output.clone(),
         tree,
         glass_tree,
-        backdrop: Backdrop::new(&state.glass),
+        backdrop: Backdrop::new(),
         buffer,
         shown: StatsPanel::default(),
         target: Target::plain(1),

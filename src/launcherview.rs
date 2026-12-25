@@ -117,7 +117,7 @@ impl State {
             output: out,
             tree,
             glass_tree,
-            backdrop: Backdrop::new(&self.glass),
+            backdrop: Backdrop::new(),
             buffer,
             picked_waits: false,
         });

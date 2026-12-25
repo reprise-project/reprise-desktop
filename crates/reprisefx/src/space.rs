@@ -9,7 +9,7 @@ use smithay::utils::{Physical, Point, Rectangle, Size, Transform};
 /// One frame's mapping from its own space to its framebuffer's. Smithay's `transform_rect_in`
 /// follows the projection for every transform, but `transform_point_in` and `invert` name the two
 /// flipped quarter turns the other way round, so everything here goes through rects.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Space {
     size: Size<i32, Physical>,
     /// `Frame::transformation`, the inverse of the output's.

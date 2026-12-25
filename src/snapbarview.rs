@@ -274,7 +274,7 @@ fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
         placed: None,
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
         thumb: None,
     });

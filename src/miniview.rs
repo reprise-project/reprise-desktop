@@ -127,7 +127,7 @@ fn open(state: &mut State, w: WindowId) {
         look,
         tree,
         glass_tree,
-        backdrop: Backdrop::new(&state.glass),
+        backdrop: Backdrop::new(),
         frame: None,
         controls: None,
         thumb: None,

@@ -73,7 +73,7 @@ fn open(state: &mut State, output: &Output, cell: Rect) {
         target,
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
         output: output.clone(),
     });

@@ -15,7 +15,6 @@ use smithay::backend::renderer::{Bind, Offscreen, Renderer, Texture};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 
 use crate::element::{GlassFx, StreakRow};
-use crate::space::Space;
 
 pub const SIGMA: [f32; 5] = [2.40, 3.83, 5.45, 7.40, 9.47];
 
@@ -117,7 +116,7 @@ pub(crate) struct Levels {
     across: Option<GlesTexture>,
     pub picture: Option<GlesTexture>,
     pub region: Rectangle<i32, Physical>,
-    pub drawn: Option<(u64, Plan, Space)>,
+    pub drawn: bool,
 }
 
 /// Clamped at its edges, so the blur reads the edge texel past them.

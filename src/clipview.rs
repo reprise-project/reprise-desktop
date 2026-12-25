@@ -122,7 +122,7 @@ impl State {
             output: out,
             tree,
             glass_tree,
-            glass: Backdrop::new(&self.glass),
+            glass: Backdrop::new(),
             buffer,
         });
         self.panels.wheel = Default::default();

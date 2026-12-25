@@ -559,7 +559,7 @@ impl State {
         let backdrop_tree = scene.tree_create(tree);
         let buffer = scene.buffer_create(tree);
         scene.set_input(buffer, Input::Passthrough);
-        Some(Shown { tree, buffer, backdrop_tree, glass: Backdrop::new(&self.glass), pane, rect })
+        Some(Shown { tree, buffer, backdrop_tree, glass: Backdrop::new(), pane, rect })
     }
 
     fn anim_cut_short(&self, i: usize) -> bool {

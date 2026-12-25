@@ -217,7 +217,7 @@ fn open(state: &mut State, bar: TreeId) {
         program,
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
         hot: PopupHit::Panel,
         at: (x, top),

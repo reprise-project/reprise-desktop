@@ -90,7 +90,7 @@ pub fn show(state: &mut State, names: &[String]) {
         crate::glass::leave_out(scene, tree);
         scene.set_position(tree, at.0, at.1);
         let glass_tree = scene.tree_create(tree);
-        let mut backdrop = Backdrop::new(&state.glass);
+        let mut backdrop = Backdrop::new();
         backdrop.set(scene, &state.glass, glass_tree, pane);
         let buffer = scene.buffer_create(tree);
         scene.set_position(buffer, -m.left, -m.top);

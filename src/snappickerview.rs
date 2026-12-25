@@ -270,7 +270,7 @@ fn show(state: &mut State, w: WindowId, keys: bool) {
         model,
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
     });
     redraw(state);

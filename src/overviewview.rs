@@ -640,7 +640,7 @@ impl State {
         self.scene.set_position(cells, area.x, area.y);
         let glass = glass.then(|| {
             let t = self.scene.tree_create(cells);
-            (t, Backdrop::new(&self.glass))
+            (t, Backdrop::new())
         });
         let chrome = self.scene.buffer_create(cells);
         Grid { output, cells, glass, chrome, drawn: None, thumbs: Vec::new() }

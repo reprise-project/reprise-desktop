@@ -1,6 +1,6 @@
 //! The glass render element and the handle a host keeps per piece of glass.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -170,9 +170,6 @@ pub struct GlassFrame<'a> {
     pub scale: f64,
     pub alpha: f32,
     pub quality: Quality,
-    /// Keep the last blur although what lies under changed, for `[glass] blur_rate`. A move, resize
-    /// or new blur draws anyway. Only for glass that copies the frame.
-    pub hold: bool,
     /// The output's blurred backdrop to draw from (`Picture::source`); None copies and blurs the frame.
     /// With one the shapes must be output-local.
     pub source: Option<&'a Source>,
@@ -189,9 +186,6 @@ pub struct Glass {
     screens: RefCell<Vec<Drawn>>,
     /// How far this glass caught up with each source's changes: the source's id and its commit.
     seen: RefCell<Vec<(u64, CommitCounter)>>,
-    stale: Rc<Cell<bool>>,
-    /// [`Glass::refresh`] asked for a new blur: the next element does not hold.
-    refresh: Cell<bool>,
 }
 
 #[derive(Debug)]
@@ -205,13 +199,7 @@ struct Drawn {
 
 impl Glass {
     pub fn new() -> Glass {
-        Glass {
-            id: Id::new(),
-            screens: RefCell::new(Vec::new()),
-            seen: RefCell::new(Vec::new()),
-            stale: Rc::new(Cell::new(false)),
-            refresh: Cell::new(false),
-        }
+        Glass { id: Id::new(), screens: RefCell::new(Vec::new()), seen: RefCell::new(Vec::new()) }
     }
 
     /// None when the glass is opaque or has no shapes.
@@ -247,7 +235,6 @@ impl Glass {
         let lift = f.surface.map_or(Lift::NONE, |s| tint::lift(f.settings, s));
         let streaks = streak::shown(f.settings);
         let drawn = key(f, area, plan, lift, &lenses, streaks);
-        let hold = f.hold && !self.refresh.replace(false);
         let caught_up = f.source.map(|s| self.catch_up(s, area, k, bend + keep));
         let mut screens = self.screens.borrow_mut();
         let at = match screens.iter().position(|d| d.screen == f.screen) {
@@ -274,7 +261,6 @@ impl Glass {
             fx: fx.clone(),
             id: self.id.clone(),
             damage: d.damage.snapshot(),
-            key: drawn,
             geometry,
             downscale: k,
             shapes: f.shapes.to_vec(),
@@ -287,8 +273,6 @@ impl Glass {
             output: f.output,
             scale: f.scale,
             alpha: f.alpha,
-            hold,
-            stale: self.stale.clone(),
             source: f.source.cloned(),
         })
     }
@@ -331,18 +315,13 @@ impl Glass {
         )
     }
 
-    /// Draw whole and blur again in the next frame, held or not: when `blur_rate`'s cap lets a held
-    /// glass catch up, or for a new picture. Schedule a frame on the glass's outputs after it.
+    /// Draw whole and blur again in the next frame, for a new picture. Schedule a frame on the
+    /// glass's outputs after it.
     pub fn refresh(&self) {
         for d in self.screens.borrow_mut().iter_mut() {
             d.damage.reset();
         }
         self.seen.borrow_mut().clear();
-        self.refresh.set(true);
-    }
-
-    pub fn is_stale(&self) -> bool {
-        self.stale.get()
     }
 }
 
@@ -418,7 +397,6 @@ pub struct GlassElement {
     fx: GlassFx,
     id: Id,
     damage: DamageSnapshot<i32, Physical>,
-    key: u64,
     /// The shapes' bounds, grown by the blur's reach and the lens's when the glass blurs the frame, in
     /// target pixels.
     geometry: Rectangle<i32, Physical>,
@@ -435,8 +413,6 @@ pub struct GlassElement {
     output: Size<i32, Physical>,
     scale: f64,
     alpha: f32,
-    hold: bool,
-    stale: Rc<Cell<bool>>,
     source: Option<Source>,
 }
 
@@ -499,15 +475,6 @@ impl RenderElement<GlesRenderer> for GlassElement {
         };
         let levels = cache.get_or_insert::<RefCell<Levels>, _>(Default::default);
         let mut levels = levels.borrow_mut();
-        let drawn = (self.key, self.plan, space);
-        if self.hold
-            && levels.picture.is_some()
-            && levels.region == region
-            && levels.drawn == Some(drawn)
-        {
-            self.stale.set(true);
-            return Ok(());
-        }
         let streaks = {
             let mut guard = frame.renderer();
             let renderer: &mut GlesRenderer = guard.as_mut();
@@ -532,10 +499,9 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 transform: space.toward_fb(),
             }),
         };
-        levels.drawn = None;
+        levels.drawn = false;
         levels.capture(frame, &c)?;
-        levels.drawn = Some(drawn);
-        self.stale.set(false);
+        levels.drawn = true;
         Ok(())
     }
 
@@ -555,7 +521,7 @@ impl RenderElement<GlesRenderer> for GlassElement {
         let (picture, c) = match (&self.source, &levels) {
             (Some(s), _) => (&s.picture, s.extent()),
             (None, Some(l)) => match (&l.picture, l.drawn) {
-                (Some(p), Some(_)) => (p, l.region),
+                (Some(p), true) => (p, l.region),
                 _ => return Ok(()),
             },
             (None, None) => return Ok(()),

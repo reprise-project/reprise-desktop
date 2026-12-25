@@ -344,7 +344,7 @@ impl State {
                     kind,
                     tree,
                     glass_tree,
-                    glass: Backdrop::new(&self.glass),
+                    glass: Backdrop::new(),
                     buffer,
                     output: out.clone(),
                     spot,

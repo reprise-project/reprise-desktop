@@ -418,7 +418,7 @@ fn red_over_a_caption(blur_frames: bool) -> u32 {
     scene.set_position(upper, 40, 16);
     let chrome = scene.tree_create(upper);
     leave_out(&mut scene, chrome);
-    let mut glass = Backdrop::new(&ctx);
+    let mut glass = Backdrop::new();
     glass.set(&mut scene, &ctx, chrome, Some(sheet_pane((120, 80), &[])));
     let output = test_output();
     let settings = Settings {
@@ -455,7 +455,7 @@ fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
     for _ in 0..100 {
         let chrome = scene.tree_create(root);
         leave_out(&mut scene, chrome);
-        let mut glass = Backdrop::new(&ctx);
+        let mut glass = Backdrop::new();
         glass.set(&mut scene, &ctx, chrome, Some(sheet_pane((40, 20), &[])));
         scene.destroy(chrome);
     }
@@ -661,7 +661,7 @@ fn glass_window(
     if let Some(under) = under {
         scene.rect_create(chrome, under, [0.0, 0.0, 0.0, 1.0]);
     }
-    let mut glass = Backdrop::new(ctx);
+    let mut glass = Backdrop::new();
     glass.set(scene, ctx, chrome, Some(sheet_pane(size, &[])));
     (window, glass)
 }
@@ -749,7 +749,7 @@ fn own_beside_a_bar(maximized: bool) -> usize {
     scene.set_position(window, 0, 170 - g.total.1);
     let chrome = scene.tree_create(window);
     leave_out(&mut scene, chrome);
-    let mut frame = Backdrop::new(&ctx);
+    let mut frame = Backdrop::new();
     frame.set(&mut scene, &ctx, chrome, Some(frame_pane(&g, CORNER, maximized)));
     let (_bar, _glass) = glass_window(&mut scene, &ctx, windows, (0, 170), (320, 30), None);
     let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
@@ -1470,7 +1470,7 @@ fn lay(l: &Layout) -> Laid {
         if caption {
             scene.rect_create(chrome, (size.0, 20), [0.0, 0.0, 0.3, 1.0]);
         }
-        let mut glass = Backdrop::new(&ctx);
+        let mut glass = Backdrop::new();
         glass.set(&mut scene, &ctx, chrome, Some(sheet_pane(size, &[])));
         (window, glass, chrome)
     };
@@ -1634,17 +1634,13 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
         let kept = live.ctx.beneath.borrow();
         kept.iter().find(|((_, g), _)| *g == glass).map(|(_, b)| b.backdrop.texture.tex_id())
     };
-    let listed =
-        |live: &Laid| live.ctx.glasses.borrow().iter().filter(|g| g.as_ptr() == glass).count();
     frame(&mut renderer, &live, l.material);
     let first = texture(&live).expect("the upper glass draws from a private backdrop");
-    assert_eq!(listed(&live), 1);
 
     let pane = Some(sheet_pane(l.upper_size, &[]));
     live.upper.1.set(&mut live.scene, &live.ctx, live.upper.2, None);
     live.scene.destroy(live.upper.0);
     frame(&mut renderer, &live, l.material);
-    assert_eq!(listed(&live), 0, "hidden glass is not listed");
     assert_eq!(texture(&live), Some(first), "kept while hidden");
 
     let s = &mut live.scene;
@@ -1655,7 +1651,6 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
     live.upper.1.set(s, &live.ctx, chrome, pane);
     let drawn = frame(&mut renderer, &live, l.material);
     assert_eq!(texture(&live), Some(first), "resumed, not made afresh");
-    assert_eq!(listed(&live), 1, "listed once shown again");
     let start = lay(&l);
     let fresh = frame(&mut renderer, &start, l.material);
     let differ = drawn.iter().zip(&fresh).filter(|(a, b)| a != b).count();
@@ -1672,7 +1667,7 @@ fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
     let bar = scene.tree_create(layers.taskbar);
     scene.set_position(bar, 20, 20);
     leave_out(&mut scene, bar);
-    let mut glass = Backdrop::new(&ctx);
+    let mut glass = Backdrop::new();
     glass.set(&mut scene, &ctx, bar, Some(sheet_pane((280, 120), &[])));
     let ghost = scene.rect_create(layers.overlay, (40, 40), [0.0, 0.0, 0.0, 1.0]);
     scene.set_position(ghost, 140, 60);
@@ -1700,7 +1695,7 @@ fn faded_edge(material: Material, opacity: f32, over_glass: bool) -> (u32, usize
     scene.set_opacity(sheet, opacity);
     let chrome = scene.tree_create(sheet);
     leave_out(&mut scene, chrome);
-    let mut glass = Backdrop::new(&ctx);
+    let mut glass = Backdrop::new();
     glass.set(&mut scene, &ctx, chrome, Some(sheet_pane((120, 100), &[])));
     let red = red_at(&mut renderer, &ctx, &scene, material, &[(157, 100)])[0];
     (red, ctx.made.borrow().len())
@@ -2220,7 +2215,7 @@ fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surf
         CORNER,
         smithay::wayland::shell::wlr_layer::Anchor::all(),
     );
-    let mut glass = Backdrop::new(&ctx);
+    let mut glass = Backdrop::new();
     glass.set(&mut scene, &ctx, glass_tree, pane);
     let [ring, hole] =
         red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[(64, 100), (160, 100)])[..]
@@ -2295,7 +2290,7 @@ fn holed_window(
     leave_out(scene, chrome);
     let mut pane = sheet_pane((180, 140), &[]);
     pane.holes.push(client);
-    let mut glass = Backdrop::new(ctx);
+    let mut glass = Backdrop::new();
     glass.set(scene, ctx, chrome, Some(pane));
     (window, glass)
 }
@@ -2512,7 +2507,7 @@ fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
     let window = scene.tree_create(windows);
     let chrome = scene.tree_create(window);
     leave_out(&mut scene, chrome);
-    let mut glass = Backdrop::new(&ctx);
+    let mut glass = Backdrop::new();
     let mut pane = sheet_pane((600, 400), &[]);
     pane.holes = vec![Rect::new(8, 30, 584, 362)];
     glass.set(&mut scene, &ctx, chrome, Some(pane));

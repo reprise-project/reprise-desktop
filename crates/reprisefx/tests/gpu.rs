@@ -160,7 +160,6 @@ impl Rig {
             scale: 1.0,
             alpha: 1.0,
             quality: Quality::Full,
-            hold: false,
             source: None,
             downscale: 1,
         }
@@ -801,7 +800,6 @@ fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
             scale: 1.0,
             alpha: 1.0,
             quality,
-            hold: false,
             source: Some(src),
             downscale: 1,
         };
@@ -965,40 +963,6 @@ fn a_held_picture_keeps_its_blur_until_a_refresh() {
         p.at(80, 60)
     );
     assert!(!picture.is_stale());
-}
-
-#[test]
-fn a_held_blur_waits_for_a_refresh() {
-    let mut r = rig(160, 120);
-    let grey = r.backdrop(|_, _| [128; 3]);
-    let s = plain(Material::Frosted);
-    let glass = Glass::new();
-    let shapes = [Shape::rect(rect(30, 30, 100, 60))];
-    let f = r.frame(&shapes, &[], &s);
-    let (first, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &grey);
-    let (_, drew) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &grey);
-    assert!(!drew, "nothing changed: nothing is drawn");
-
-    let white = r.backdrop(|_, _| [255; 3]);
-    let held = GlassFrame { hold: true, ..f };
-    let (p, _) = r.render(vec![glass.element(&r.fx, &held).unwrap()], &white);
-    assert_eq!(p.at(80, 60), first.at(80, 60), "a held glass keeps its blur");
-    assert_eq!(p.at(10, 10), [255; 3], "while the backdrop changes around it");
-    assert!(glass.is_stale(), "and says so");
-
-    glass.refresh();
-    let (p, _) = r.render(vec![glass.element(&r.fx, &held).unwrap()], &white);
-    assert!(
-        near(p.at(80, 60), lifted(&s, Surface::Active, [255; 3]), 2.0),
-        "a refresh catches up: {:?}",
-        p.at(80, 60)
-    );
-    assert!(!glass.is_stale());
-
-    let moved = [Shape::rect(rect(32, 30, 100, 60))];
-    let (p, _) = r
-        .render(vec![glass.element(&r.fx, &GlassFrame { shapes: &moved, ..held }).unwrap()], &grey);
-    assert_eq!(p.at(80, 60), first.at(80, 60), "a move blurs again, held or not");
 }
 
 #[test]
@@ -1188,7 +1152,6 @@ fn turned_glass(
                 scale: 1.0,
                 alpha: 1.0,
                 quality: Quality::Full,
-                hold: false,
                 source: None,
                 downscale: 1,
             },
