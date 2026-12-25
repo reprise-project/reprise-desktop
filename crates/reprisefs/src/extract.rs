@@ -569,7 +569,11 @@ fn run(
                 ArchiveEvent::Landed {
                     undo: match made {
                         true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
-                            ForUndo::Entry(Box::new(Undoable::Extracted(into.clone(), l)))
+                            ForUndo::Entry(Box::new(Undoable::Landed(
+                                into.clone(),
+                                Some(l),
+                                crate::undo::Label::Extract,
+                            )))
                         }),
                         false => ForUndo::Barrier,
                     },

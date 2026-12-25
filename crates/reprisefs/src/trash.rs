@@ -26,7 +26,8 @@ mod unmerge;
 pub use crate::bindir::Arrival;
 pub(crate) use unmerge::{folder_again, list_again, move_by_entry};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "crate::undo::format::Listed", try_from = "crate::undo::format::Listed")]
 pub struct Trashed {
     pub original: PathBuf,
     /// The name the bin shows it under: `original`'s, which a numbered `files/` entry stands for.
@@ -4042,7 +4043,7 @@ mod tests {
     }
 
     fn as_removal_records(back: RestoredOver) -> Undoable {
-        Undoable::Named(crate::undo::Label::Restore, back.merged)
+        Undoable::Batch(Some(crate::undo::Label::Restore), back.merged)
     }
 
     /// The merge's Undo as the history runs it: its failure and what it did besides.
@@ -4592,7 +4593,11 @@ mod tests {
         fs::write(&copy, "c").unwrap();
         let mut u = crate::undo::UndoStack::default();
         u.push(as_removal_records(back));
-        u.push(crate::undo::Undoable::Copied(copy.clone(), crate::undo::landed(&copy)));
+        u.push(crate::undo::Undoable::Landed(
+            copy.clone(),
+            crate::undo::landed(&copy),
+            crate::undo::Label::Copy,
+        ));
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert!(u.redo_head().is_some(), "the copy's Redo");
 

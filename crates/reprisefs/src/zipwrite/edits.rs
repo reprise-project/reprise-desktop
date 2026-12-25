@@ -84,9 +84,10 @@ pub fn delete_undo(entries: &[Entry], roots: &[PathBuf]) -> Result<(), NoUndo> {
 /// their [`fingerprint`] says, kept in the zip `copy`. `zip` is the device and inode the Delete
 /// left at the zip's path, and Undo's only target: a later write of that file known to the history
 /// moves it on to the file the write left ([`crate::undo::UndoStack::explain`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Kept {
     pub entries: Entries,
+    #[serde(with = "crate::undo::format::copy")]
     pub copy: PathBuf,
     pub zip: crate::undo::ZipFile,
 }

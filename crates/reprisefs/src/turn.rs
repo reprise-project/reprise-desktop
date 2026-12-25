@@ -535,18 +535,26 @@ mod tests {
             std::fs::write(p, jpeg()).unwrap();
         }
         [
-            (copy.clone(), Undoable::Copied(copy.clone(), landed(&copy))),
-            (folder.join("sub/c.jpg"), Undoable::Copied(folder.clone(), landed(&folder))),
-            (zip.join("sub/c.jpg"), Undoable::Extracted(zip.clone(), landed(&zip).unwrap())),
-            (back.clone(), Undoable::Batch(vec![Undoable::Restored(back.clone(), landed(&back))])),
+            (copy.clone(), Undoable::Landed(copy.clone(), landed(&copy), Label::Copy)),
+            (
+                folder.join("sub/c.jpg"),
+                Undoable::Landed(folder.clone(), landed(&folder), Label::Copy),
+            ),
+            (zip.join("sub/c.jpg"), Undoable::Landed(zip.clone(), landed(&zip), Label::Extract)),
+            (
+                back.clone(),
+                Undoable::Batch(
+                    None,
+                    vec![Undoable::Landed(back.clone(), landed(&back), Label::Restore)],
+                ),
+            ),
         ]
     }
 
     fn as_landed(u: &Undoable) -> bool {
         match u {
-            Undoable::Copied(p, l) | Undoable::Restored(p, l) => landed(p) == *l,
-            Undoable::Extracted(p, l) => landed(p) == Some(*l),
-            Undoable::Batch(items) => items.iter().all(as_landed),
+            Undoable::Landed(p, l, _) => landed(p) == *l,
+            Undoable::Batch(_, items) => items.iter().all(as_landed),
             _ => false,
         }
     }
@@ -572,7 +580,7 @@ mod tests {
         std::fs::create_dir(&a).unwrap();
         std::fs::write(a.join("c.jpg"), jpeg()).unwrap();
         let undos = SharedUndo::at(t.path().join("undo"));
-        undos.push(Undoable::Copied(a.clone(), landed(&a)));
+        undos.push(Undoable::Landed(a.clone(), landed(&a), Label::Copy));
         undos.push(rename(&a, &b));
         let turned = turn_all(&[b.join("c.jpg")], true);
         undos.push_turned(turned.undos, &turned.replaced);
@@ -589,9 +597,9 @@ mod tests {
         std::fs::create_dir(&a).unwrap();
         std::fs::write(a.join("notes.txt"), "notes").unwrap();
         let undos = SharedUndo::at(t.path().join("undo"));
-        undos.push(Undoable::Copied(a.clone(), landed(&a)));
+        undos.push(Undoable::Landed(a.clone(), landed(&a), Label::Copy));
         std::fs::write(&picture, jpeg()).unwrap();
-        undos.push(Undoable::Copied(picture.clone(), landed(&picture)));
+        undos.push(Undoable::Landed(picture.clone(), landed(&picture), Label::Copy));
         let turned = turn_all(std::slice::from_ref(&picture), true);
         undos.push_turned(turned.undos, &turned.replaced);
         let bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());

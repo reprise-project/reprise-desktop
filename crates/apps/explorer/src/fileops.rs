@@ -183,7 +183,7 @@ pub struct PendingPut {
 /// `batch` as the history takes it, under `label` where its steps do not tell what was done.
 fn named(label: Option<Label>, batch: Vec<Undoable>) -> Vec<Undoable> {
     match label {
-        Some(label) if !batch.is_empty() => vec![Undoable::Named(label, batch)],
+        Some(label) if !batch.is_empty() => vec![Undoable::Batch(Some(label), batch)],
         _ => batch,
     }
 }

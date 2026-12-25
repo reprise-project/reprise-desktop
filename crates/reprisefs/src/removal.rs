@@ -133,10 +133,7 @@ impl Removal {
                     Undoable::Trash(t) | Undoable::Binned { old: t, .. } => {
                         (&t.files, t.original.parent())
                     }
-                    Undoable::Copied(p, _)
-                    | Undoable::Extracted(p, _)
-                    | Undoable::Restored(p, _)
-                    | Undoable::New(p, _) => (p, None),
+                    Undoable::Landed(p, ..) | Undoable::New(p, _) => (p, None),
                     Undoable::Turned { .. }
                     | Undoable::Allowed { .. }
                     | Undoable::Folder(..)
@@ -145,7 +142,7 @@ impl Removal {
                         return Some(Totals { bytes: 0, items: 1 });
                     }
                     // The zip's rewrite counts itself.
-                    Undoable::InZip { .. } | Undoable::Batch(_) | Undoable::Named(..) => {
+                    Undoable::InZip { .. } | Undoable::Batch(..) => {
                         return Some(Totals::default());
                     }
                 };
@@ -258,10 +255,12 @@ impl Removal {
                 };
                 // Undo takes the restored item back to the bin first, freeing the name for the
                 // file it replaced.
+                use crate::undo::Label;
                 let merged = std::mem::take(&mut back.merged);
-                let restored =
-                    || Undoable::Restored(back.to.clone(), crate::undo::landed(&back.to));
-                let named = |steps| Undoable::Named(crate::undo::Label::Restore, steps);
+                let restored = || {
+                    Undoable::Landed(back.to.clone(), crate::undo::landed(&back.to), Label::Restore)
+                };
+                let named = |steps| Undoable::Batch(Some(Label::Restore), steps);
                 let undo = match back.replaced.clone() {
                     _ if back.unrecorded || back.overtaken => None,
                     Some(old) if back.left.is_empty() => {
@@ -755,16 +754,16 @@ mod tests {
         std::fs::create_dir_all(root.join("files")).unwrap();
         crate::testfs::slow::set(&copy, Duration::ZERO);
         let (wtx, woke) = channel();
-        let job = RemoveJob::start(
-            vec![Removal::Undo(Box::new(crate::undo::Step::alone(crate::undo::Undoable::Copied(
-                copy.clone(),
-                landed,
-            ))))],
-            Some(Bins::new(root, Vec::new())),
-            move || {
-                let _ = wtx.send(());
-            },
-        );
+        let job =
+            RemoveJob::start(
+                vec![Removal::Undo(Box::new(crate::undo::Step::alone(
+                    crate::undo::Undoable::Landed(copy.clone(), landed, crate::undo::Label::Copy),
+                )))],
+                Some(Bins::new(root, Vec::new())),
+                move || {
+                    let _ = wtx.send(());
+                },
+            );
         let got = run(job, woke);
         let stirs = crate::testfs::slow::clear(&copy);
         assert!(
@@ -796,19 +795,19 @@ mod tests {
         crate::testfs::slow::set(&copy, Duration::from_millis(1));
         let m = Arc::new(Meter::default());
         let (wtx, woke) = channel();
-        let job = RemoveJob::start_metered(
-            vec![Removal::Undo(Box::new(crate::undo::Step::alone(crate::undo::Undoable::Copied(
-                copy.clone(),
-                landed,
-            ))))],
-            (Some(Bins::new(root, Vec::new())), None),
-            m.clone(),
-            Duration::from_secs(30),
-            Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
-        );
+        let job =
+            RemoveJob::start_metered(
+                vec![Removal::Undo(Box::new(crate::undo::Step::alone(
+                    crate::undo::Undoable::Landed(copy.clone(), landed, crate::undo::Label::Copy),
+                )))],
+                (Some(Bins::new(root, Vec::new())), None),
+                m.clone(),
+                Duration::from_secs(30),
+                Clock::Real,
+                move || {
+                    let _ = wtx.send(());
+                },
+            );
         while m.phase() != Phase::Copying {
             std::thread::sleep(Duration::from_millis(1));
         }
