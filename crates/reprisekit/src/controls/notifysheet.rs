@@ -10,7 +10,7 @@ mod stack;
 #[cfg(test)]
 mod tests;
 
-pub use draw::{SheetIcons, draw_sheet};
+pub use draw::SheetIcons;
 pub use glass::SheetGlass;
 pub use layout::{open_layout, sheet_layout};
 pub use opening::{

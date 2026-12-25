@@ -64,6 +64,16 @@ fn swatch(c: Color, side: i32) -> Canvas {
     k
 }
 
+fn at_rest(
+    theme: &Theme,
+    t: &TextRenderer,
+    lay: &SheetLayout,
+    icons: SheetIcons,
+    hot: Option<NotifyHit>,
+) -> Canvas {
+    SheetGlass::default().draw(theme, t, lay, icons, None, None, hot, None)
+}
+
 fn pin_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let s = theme.scale;
     let acts = ["Reply", "Later"];
@@ -89,7 +99,7 @@ fn pin_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
         SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
     let typed = TextEdit::new("Sounds good", false);
     let reply = (case == 3).then_some((&typed, Caret::Shown, None));
-    draw_sheet(theme, t, &lay, icons, None, None, hot, reply)
+    SheetGlass::default().draw(theme, t, &lay, icons, None, None, hot, reply)
 }
 
 fn halo(c: &SheetContent) -> SheetLayout {

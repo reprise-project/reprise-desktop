@@ -1794,7 +1794,7 @@ fn a_drop_edge_scrolled_just_out_of_the_header_marks_the_header_end() {
     // Name's right edge sits 5 px left of the header; Type's title starts at 75.
     lv.press_header(2, lay.header.x + 100);
     lv.drag_header(&lay, lay.header.x + 10);
-    assert_eq!(lv.move_gap(&lay), Some(1), "after Name");
+    assert_eq!(lv.moving.unwrap().gap, Some(1), "after Name");
     let mut c = Canvas::new(MOVE_R.width as u32, MOVE_R.height as u32);
     draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
     let ink = theme.colors.window_text.argb();
@@ -1814,13 +1814,13 @@ fn a_held_title_in_a_header_squeezed_narrower_than_the_mark_drops_nowhere_and_dr
     let mut lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
     lv.press_header(1, lay.header.x + 80);
     lv.drag_header(&lay, lay.header.x + 145);
-    assert_eq!(lv.move_gap(&lay), Some(3));
+    assert_eq!(lv.moving.unwrap().gap, Some(3));
     let mut c = Canvas::new(MOVE_R.width as u32, MOVE_R.height as u32);
     for w in [1, 0] {
         lay.header.width = w;
         draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
         lv.drag_header(&lay, lay.header.x + 100);
-        assert_eq!(lv.move_gap(&lay), None, "{w} px wide");
+        assert_eq!(lv.moving.unwrap().gap, None, "{w} px wide");
     }
 }
 
@@ -1950,7 +1950,7 @@ fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
             let mut lv = movable();
             lv.press_header(1, lay.header.x + 80);
             lv.drag_header(&lay, lay.header.x + 145);
-            assert_eq!(lv.move_gap(&lay), Some(3), "{at}");
+            assert_eq!(lv.moving.unwrap().gap, Some(3), "{at}");
             let moving = render(&lv);
             let mid = head.y + head.height / 2;
             assert_ne!(row(&moving, mid), row(&plain, mid), "{at}: the ghost shows");
@@ -1972,7 +1972,7 @@ fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
             let mut home = movable();
             home.press_header(1, lay.header.x + 80);
             home.drag_header(&lay, lay.header.x + 100);
-            assert_eq!(home.move_gap(&lay), None, "{at}");
+            assert_eq!(home.moving.unwrap().gap, None, "{at}");
             let stays = render(&home);
             assert!(
                 !(head.x..head.right())
@@ -2174,11 +2174,11 @@ fn a_cut_cell_tips_its_whole_text_and_an_uncut_one_none() {
     let (cut, short) = (lv.row_rect(&lay, 0), lv.row_rect(&lay, 1));
     let name_x = lay.body.x + 30;
     let size_x = lay.body.x + lay.col_w(&lv.columns[0]) + 10;
-    let tip = |x, y| lv.cell_tip(&lay, x, y, &text, px);
-    assert_eq!(tip(name_x, cut.y + 2).as_deref(), Some(NAME));
-    assert_eq!(tip(size_x, cut.y + 2).as_deref(), Some(VERSION));
-    assert_eq!(tip(name_x, short.y + 2), None, "file1.txt fits");
-    assert_eq!(tip(size_x, short.y + 2), None, "1 KB fits");
+    let cell = |x, y| lv.cut_cell_at(&lay, x, y, &text, px);
+    assert_eq!(cell(name_x, cut.y + 2), Some((0, 0)));
+    assert_eq!(cell(size_x, cut.y + 2), Some((0, 1)));
+    assert_eq!(cell(name_x, short.y + 2), None, "file1.txt fits");
+    assert_eq!(cell(size_x, short.y + 2), None, "1 KB fits");
 
     assert!(lv.rest_at(&lay, size_x, cut.y + 2, &text, px));
     assert!(!lv.rest_at(&lay, size_x + 3, cut.y + 4, &text, px), "the same cell keeps its rest");

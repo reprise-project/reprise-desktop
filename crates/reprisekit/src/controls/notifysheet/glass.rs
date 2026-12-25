@@ -47,6 +47,8 @@ impl GlassKey {
 }
 
 impl SheetGlass {
+    /// `pushed` is held down and `hot` lit; while `hot` is set the rim lifts and the close button
+    /// shows. `tint` is for a look that colours the sheet.
     #[expect(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,

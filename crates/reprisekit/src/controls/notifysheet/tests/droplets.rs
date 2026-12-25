@@ -99,7 +99,7 @@ fn an_opening_droplet_draws_its_ends_at_0_and_1() {
     let (theme, t) = (glass(false, 1), text());
     let (c, e) = (droplet(&long(), false), droplet(&long(), true));
     let icons = SheetIcons::default();
-    let draw = |lay: &SheetLayout| draw_sheet(&theme, &t, lay, icons, None, None, None, None);
+    let draw = |lay: &SheetLayout| at_rest(&theme, &t, lay, icons, None);
     let open = |k: f64| draw_sheet_opening(&theme, &t, &c, &e, k, icons, None, None, None, None);
     assert_eq!(fnv(&open(0.0)), fnv(&draw(&c)), "t = 0 is the collapsed sheet");
     assert_eq!(fnv(&open(1.0)), fnv(&draw(&e)), "t = 1 is the expanded sheet");
@@ -381,9 +381,9 @@ fn droplet_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let icons =
         SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
     match case {
-        0 | 3 => draw_sheet(theme, t, &lay(false), icons, None, None, None, None),
-        1 => draw_sheet(theme, t, &lay(true), icons, None, None, Some(NotifyHit::Body), None),
-        2 | 5 => draw_sheet(theme, t, &lay(true), icons, None, None, Some(NotifyHit::Close), None),
+        0 | 3 => at_rest(theme, t, &lay(false), icons, None),
+        1 => at_rest(theme, t, &lay(true), icons, Some(NotifyHit::Body)),
+        2 | 5 => at_rest(theme, t, &lay(true), icons, Some(NotifyHit::Close)),
         _ => draw_sheet_opening(
             theme,
             t,

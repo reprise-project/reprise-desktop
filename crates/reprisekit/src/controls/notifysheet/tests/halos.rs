@@ -77,7 +77,7 @@ fn halo_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let picture = swatch(Color::rgb(0xE0, 0x6A, 0x2E), 28 * s);
     let icons =
         SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
-    draw_sheet(theme, t, &lay, icons, tint, None, hot, None)
+    SheetGlass::default().draw(theme, t, &lay, icons, tint, None, hot, None)
 }
 
 /// A round icon, clear outside the disc as a theme icon is.
@@ -118,7 +118,8 @@ fn a_halo_canvas_is_its_layout_with_the_icon_in_the_well() {
         let blue = Color::rgb(0x2E, 0x7D, 0xE0);
         let (app, pic) = (swatch(blue, 50 * s), swatch(Color::rgb(0xE0, 0x6A, 0x2E), 28 * s));
         let icons = SheetIcons { app: Some(&app), picture: Some(&pic), actions: &[] };
-        let drawn = draw_sheet(&theme, &t, &lay, icons, Some(blue), None, None, None);
+        let drawn =
+            SheetGlass::default().draw(&theme, &t, &lay, icons, Some(blue), None, None, None);
         assert_eq!((drawn.width as i32, drawn.height as i32), (lay.width, lay.height));
         let i = lay.icon;
         assert_eq!(drawn.get(i.x + 25 * s, i.y + 4 * s), 0xFF2E_7DE0, "x{s}");

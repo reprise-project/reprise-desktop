@@ -110,7 +110,7 @@ fn an_icon_pill_is_sized_by_its_icon_and_draws_it() {
         icon.fill_rect(icon.bounds(), red);
         let actions = [Some(icon)];
         let icons = SheetIcons { actions: &actions, ..SheetIcons::default() };
-        let drawn = draw_sheet(&theme, &t, &lay, icons, None, None, None, None);
+        let drawn = at_rest(&theme, &t, &lay, icons, None);
         let (x, y) = (play.x + (play.width - side) / 2, play.y + (play.height - side) / 2);
         assert_eq!(drawn.get(x, y), red.argb(), "the icon's top-left at {s}");
         let end = drawn.get(x + side - 1, y + side - 1);
@@ -144,7 +144,7 @@ fn picture_sheet(pic: &Canvas, app: Option<&Canvas>, with_pic: bool) -> (SheetLa
     };
     let lay = sheet_layout(&theme, &t, SheetShape::Lozenge, &c, false).unwrap();
     let icons = SheetIcons { app, picture: with_pic.then_some(pic), actions: &[] };
-    let drawn = draw_sheet(&theme, &t, &lay, icons, None, None, None, None);
+    let drawn = at_rest(&theme, &t, &lay, icons, None);
     (lay, drawn)
 }
 
@@ -280,22 +280,13 @@ fn the_sheet_canvas_is_the_layout_and_its_corners_are_clear() {
         let t = text();
         let lay =
             sheet_layout(&theme, &t, SheetShape::Lozenge, &content("a", "b", "c"), false).unwrap();
-        let c = draw_sheet(&theme, &t, &lay, SheetIcons::default(), None, None, None, None);
+        let c = at_rest(&theme, &t, &lay, SheetIcons::default(), None);
         assert_eq!((c.width as i32, c.height as i32), (lay.width, lay.height));
         assert_eq!(lay.sheet.width, 360 * s);
         let corner = c.get(lay.sheet.x, lay.sheet.y);
         assert_eq!(corner & 0xFF_FFFF, 0, "x{s}: only shadow outside the corner");
         let close = lay.parts.close;
-        let hot = draw_sheet(
-            &theme,
-            &t,
-            &lay,
-            SheetIcons::default(),
-            None,
-            None,
-            Some(NotifyHit::Body),
-            None,
-        );
+        let hot = at_rest(&theme, &t, &lay, SheetIcons::default(), Some(NotifyHit::Body));
         let mid = (close.x + close.width / 2, close.y + close.height / 2);
         assert_ne!(
             c.get(mid.0, mid.1),
