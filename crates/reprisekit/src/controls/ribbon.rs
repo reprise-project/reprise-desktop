@@ -134,6 +134,12 @@ pub struct Group {
     pub commands: Vec<Command>,
 }
 
+impl Group {
+    pub fn tip(self, tip: impl Into<String>) -> Group {
+        Group { tip: tip.into(), ..self }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tab {
     pub label: String,

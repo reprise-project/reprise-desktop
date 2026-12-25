@@ -143,8 +143,8 @@ impl Paint {
     }
 
     /// Menu row (`t`, `r`)'s command, greyed as the row is.
-    fn row_cmd(&self, t: usize, r: usize, label: String, kind: Kind, tip: String) -> Command {
-        Command::new(row_id(t, r), label, kind).enabled(self.live(t, r)).tip(tip)
+    fn row_cmd(&self, t: usize, r: usize, label: String) -> Command {
+        Command::new(row_id(t, r), label, Kind::Button).enabled(self.live(t, r))
     }
 
     /// Large with its picture, or small without one when the theme has none.
@@ -232,9 +232,9 @@ impl Paint {
         };
         let tool = |t, tip| self.tool_cmd(t, &glyphs, tip);
         let quick = vec![
-            self.row_cmd(title::FILE, row::SAVE, tr!("ribbon-save"), Kind::Button, tr!("tip-save")),
-            self.row_cmd(title::EDIT, row::UNDO, tr!("ribbon-undo"), Kind::Button, tr!("tip-undo")),
-            self.row_cmd(title::EDIT, row::REDO, tr!("ribbon-redo"), Kind::Button, tr!("tip-redo")),
+            self.row_cmd(title::FILE, row::SAVE, tr!("ribbon-save")).tip(tr!("tip-save")),
+            self.row_cmd(title::EDIT, row::UNDO, tr!("ribbon-undo")).tip(tr!("tip-undo")),
+            self.row_cmd(title::EDIT, row::REDO, tr!("ribbon-redo")).tip(tr!("tip-redo")),
         ]
         .into_iter()
         .zip(["save", "undo", "redo"])
@@ -255,21 +255,16 @@ impl Paint {
             .icon(dev(CmdGlyph::Paste))
             .main_enabled(self.live(title::EDIT, row::PASTE))
             .tip(tr!("tip-paste")),
-            self.row_cmd(
-                title::EDIT,
-                row::CUT,
-                plain(&tr!("menu-cut")),
-                Kind::Button,
-                tr!("tip-cut"),
-            )
-            .icon(dev(CmdGlyph::Cut)),
-            self.row_cmd(
-                title::EDIT,
-                row::COPY,
+            self.row_cmd(title::EDIT, row::CUT, plain(&tr!("menu-cut")))
+                .tip(tr!("tip-cut"))
+                .icon(dev(CmdGlyph::Cut)),
+            Command::new(
+                row_id(title::EDIT, row::COPY),
                 plain(&tr!("menu-copy")),
                 Kind::Split(copy_to),
-                tr!("tip-copy"),
             )
+            .enabled(self.live(title::EDIT, row::COPY))
+            .tip(tr!("tip-copy"))
             .icon(dev(CmdGlyph::Copy)),
         ];
         let select_rows = SELECT_ROWS
@@ -297,36 +292,12 @@ impl Paint {
                 .icon(Icon::Mask(glyphs[select_at].clone()))
                 .latched(self.tool.selects())
                 .tip(tr!("tip-select")),
-            self.row_cmd(
-                title::IMAGE,
-                row::CROP,
-                tr!("ribbon-crop"),
-                Kind::Button,
-                tr!("tip-crop"),
-            ),
-            self.row_cmd(
-                title::IMAGE,
-                row::STRETCH,
-                tr!("ribbon-resize"),
-                Kind::Button,
-                tr!("tip-resize"),
-            ),
-            self.row_cmd(
-                title::IMAGE,
-                row::FLIP,
-                tr!("ribbon-rotate"),
-                Kind::Button,
-                tr!("tip-rotate"),
-            ),
+            self.row_cmd(title::IMAGE, row::CROP, tr!("ribbon-crop")).tip(tr!("tip-crop")),
+            self.row_cmd(title::IMAGE, row::STRETCH, tr!("ribbon-resize")).tip(tr!("tip-resize")),
+            self.row_cmd(title::IMAGE, row::FLIP, tr!("ribbon-rotate")).tip(tr!("tip-rotate")),
             Command::new(EFFECTS, tr!("ribbon-effects"), Kind::Menu(effects))
                 .tip(tr!("tip-effects")),
-            self.row_cmd(
-                title::IMAGE,
-                row::CLEAR_IMAGE,
-                tr!("ribbon-clear"),
-                Kind::Button,
-                tr!("tip-clear"),
-            ),
+            self.row_cmd(title::IMAGE, row::CLEAR_IMAGE, tr!("ribbon-clear")).tip(tr!("tip-clear")),
         ]
         .into_iter()
         .zip([None, Some("crop"), Some("resize"), Some("rotate"), None, None])
@@ -388,21 +359,16 @@ impl Paint {
                 Kind::Swatches { colors: pal.swatches.clone(), cols: WELL_COLS },
             ),
             self.themed(
-                self.row_cmd(
-                    title::COLORS,
-                    row::EDIT_COLORS,
-                    tr!("ribbon-edit-colors"),
-                    Kind::Button,
-                    tr!("tip-edit-colors"),
-                )
-                .size(Size::Large),
+                self.row_cmd(title::COLORS, row::EDIT_COLORS, tr!("ribbon-edit-colors"))
+                    .tip(tr!("tip-edit-colors"))
+                    .size(Size::Large),
                 "colors",
             ),
         ];
-        let group = |label: String, tip: String, icon: Icon, commands: Vec<Command>| Group {
+        let group = |label: String, icon: Icon, commands: Vec<Command>| Group {
             label,
             icon,
-            tip,
+            tip: String::new(),
             commands,
         };
         let mask = |t: Tool| {
@@ -413,77 +379,48 @@ impl Paint {
             label: tr!("ribbon-home"),
             tip: tr!("tip-home"),
             groups: vec![
-                group(
-                    tr!("ribbon-clipboard"),
-                    tr!("tip-group-clipboard"),
-                    dev(CmdGlyph::Paste),
-                    clipboard,
-                ),
-                group(tr!("ribbon-image"), tr!("tip-group-image"), mask(Tool::Select), image),
-                group(tr!("ribbon-tools"), tr!("tip-group-tools"), mask(Tool::Pencil), tools),
-                group(tr!("ribbon-brushes"), tr!("tip-group-brushes"), mask(Tool::Brush), brushes),
-                group(tr!("ribbon-shapes"), tr!("tip-group-shapes"), mask(Tool::Rect), shapes),
-                group(tr!("ribbon-size"), tr!("tip-group-size"), mask(Tool::Line), size),
-                group(
-                    tr!("ribbon-colors"),
-                    tr!("tip-group-colors"),
-                    Icon::Swatch(pal.primary),
-                    colors,
-                ),
+                group(tr!("ribbon-clipboard"), dev(CmdGlyph::Paste), clipboard)
+                    .tip(tr!("tip-group-clipboard")),
+                group(tr!("ribbon-image"), mask(Tool::Select), image).tip(tr!("tip-group-image")),
+                group(tr!("ribbon-tools"), mask(Tool::Pencil), tools).tip(tr!("tip-group-tools")),
+                group(tr!("ribbon-brushes"), mask(Tool::Brush), brushes)
+                    .tip(tr!("tip-group-brushes")),
+                group(tr!("ribbon-shapes"), mask(Tool::Rect), shapes).tip(tr!("tip-group-shapes")),
+                group(tr!("ribbon-size"), mask(Tool::Line), size).tip(tr!("tip-group-size")),
+                group(tr!("ribbon-colors"), Icon::Swatch(pal.primary), colors)
+                    .tip(tr!("tip-group-colors")),
             ],
         };
         let zoom = vec![
-            self.row_cmd(
-                title::VIEW,
-                row::ZOOM_IN,
-                tr!("ribbon-zoom-in"),
-                Kind::Button,
-                tr!("tip-zoom-in"),
-            ),
-            self.row_cmd(
-                title::VIEW,
-                row::ZOOM_OUT,
-                tr!("ribbon-zoom-out"),
-                Kind::Button,
-                tr!("tip-zoom-out"),
-            ),
-            self.row_cmd(
-                title::VIEW,
-                row::ACTUAL_SIZE,
-                tr!("ribbon-actual-size"),
-                Kind::Button,
-                tr!("tip-actual-size"),
-            ),
-            self.row_cmd(title::VIEW, row::FIT, tr!("ribbon-fit"), Kind::Button, tr!("tip-fit")),
+            self.row_cmd(title::VIEW, row::ZOOM_IN, tr!("ribbon-zoom-in")).tip(tr!("tip-zoom-in")),
+            self.row_cmd(title::VIEW, row::ZOOM_OUT, tr!("ribbon-zoom-out"))
+                .tip(tr!("tip-zoom-out")),
+            self.row_cmd(title::VIEW, row::ACTUAL_SIZE, tr!("ribbon-actual-size"))
+                .tip(tr!("tip-actual-size")),
+            self.row_cmd(title::VIEW, row::FIT, tr!("ribbon-fit")).tip(tr!("tip-fit")),
         ]
         .into_iter()
         .zip(["zoom-in", "zoom-out", "actual", "fit"])
         .map(|(c, key)| self.themed(c.size(Size::Large), key))
         .collect();
-        let check = |t: usize, r: usize, label: String, tip: String| {
-            self.row_cmd(t, r, label, Kind::Check(self.ticked(t, r)), tip)
+        let check = |t: usize, r: usize, label: String| Command {
+            kind: Kind::Check(self.ticked(t, r)),
+            ..self.row_cmd(t, r, label)
         };
         let show = vec![
-            check(title::VIEW, row::STATUS_BAR, tr!("ribbon-status-bar"), tr!("tip-status-bar")),
-            check(title::VIEW, row::GRID, tr!("ribbon-gridlines"), tr!("tip-gridlines")),
-            check(
-                title::VIEW,
-                row::TEXT_TOOLBAR,
-                tr!("ribbon-text-toolbar"),
-                tr!("tip-text-toolbar"),
-            ),
+            check(title::VIEW, row::STATUS_BAR, tr!("ribbon-status-bar"))
+                .tip(tr!("tip-status-bar")),
+            check(title::VIEW, row::GRID, tr!("ribbon-gridlines")).tip(tr!("tip-gridlines")),
+            check(title::VIEW, row::TEXT_TOOLBAR, tr!("ribbon-text-toolbar"))
+                .tip(tr!("tip-text-toolbar")),
         ];
         let view_tab = Tab {
             label: tr!("ribbon-view"),
             tip: tr!("tip-view"),
             groups: vec![
-                group(tr!("ribbon-zoom"), tr!("tip-group-zoom"), mask(Tool::Magnifier), zoom),
-                group(
-                    tr!("ribbon-show-hide"),
-                    tr!("tip-group-show-hide"),
-                    mask(Tool::Select),
-                    show,
-                ),
+                group(tr!("ribbon-zoom"), mask(Tool::Magnifier), zoom).tip(tr!("tip-group-zoom")),
+                group(tr!("ribbon-show-hide"), mask(Tool::Select), show)
+                    .tip(tr!("tip-group-show-hide")),
             ],
         };
         let (app, _) = self.app_menu();
