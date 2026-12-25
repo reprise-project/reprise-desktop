@@ -101,7 +101,7 @@ struct Sound {
     /// The last volume the tray wheel or the popup wrote per node. The snapshot lags a write, so
     /// this stands in for its volume meanwhile, and a wheel burst or key repeat counts on from it.
     recent: pipewire::Recent<u32, f64>,
-    players: Option<reprisebus::mpris::Watch>,
+    players: Option<std::sync::mpsc::Receiver<reprisebus::mpris::Players>>,
     playing: mpris::Pick,
     /// Reread when the config file changes.
     boost: bool,
@@ -685,8 +685,8 @@ impl Sound {
                 Reply::redraw()
             }
             E::Media(t) => {
-                if let (Some(w), Some((bus, _))) = (&self.players, &self.playing) {
-                    w.send(bus, mpris::method(t));
+                if let Some((bus, _)) = &self.playing {
+                    reprisebus::mpris::send(bus, mpris::method(t));
                 }
                 Reply::redraw()
             }
@@ -746,7 +746,7 @@ impl Sound {
         }
         let mut player = None;
         if let Some(w) = &self.players {
-            while let Ok(p) = w.players.try_recv() {
+            while let Ok(p) = w.try_recv() {
                 player = Some(mpris::pick(&p));
             }
         }
