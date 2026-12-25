@@ -1049,8 +1049,7 @@ impl State {
             Action::Tab(backwards) => self.step_tab(*backwards),
             Action::Center => {
                 if let Some(w) = self.focused {
-                    let p = self.pointer_location();
-                    let out = self.output_at(p.x, p.y);
+                    let out = self.pointer_output();
                     self.centre_window(w, out.as_ref());
                 }
             }
@@ -1468,8 +1467,7 @@ impl State {
         self.end_interaction();
         // As in `cancel_interaction`.
         crate::access::sync(self);
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     /// Change the edges of the resize under way, re-anchoring the drag at

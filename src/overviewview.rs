@@ -27,7 +27,6 @@ use reprisekit::taskpreview::fit;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 use reprisescene::{BufferId, NodeId, RectId, TreeId};
-use smithay::backend::input::InputTime;
 use smithay::output::Output;
 use smithay::utils::Rectangle;
 
@@ -631,8 +630,7 @@ impl State {
         self.set_cursor("default");
         self.redraw_overview();
         crate::taskpreview::release(self);
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     /// The cells go at `area`'s top-left; `glass` is snap assist's.
@@ -757,8 +755,7 @@ impl State {
             self.scene.set_clip(cells, None);
         }
         self.redraw_all();
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     fn overview_slide_drop(&mut self) {
@@ -831,8 +828,7 @@ impl State {
         crate::access::touch(self);
         // The pictures go after the repoint, so a task button the pointer rests on keeps the
         // windows they show awake for its panel (`taskpreview::hover`).
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
         let rows = (v.row_pictures.into_iter()).flat_map(|r| r.desks).flat_map(|d| d.thumbs);
         let grids = v.grids.into_iter().flat_map(|g| g.thumbs);
         for id in grids.chain(rows).flatten() {
@@ -892,8 +888,7 @@ impl State {
             return;
         }
         self.bring_up_with(w, crate::focus::Keys::LastHolder);
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     fn apply_overview(&mut self, e: Event) {
@@ -1153,8 +1148,7 @@ impl State {
         }
         self.overview_cancel_press();
         self.overview_lay_out(true);
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     /// Box in the layout and draw scale.
@@ -2539,7 +2533,7 @@ mod tests {
         let (dx, dy) = middle(h.state.overview.view.as_ref().unwrap().rows[0].cells[3]);
         h.pointer_to(x, y + 30.0);
         h.pointer_to(dx, dy);
-        h.state.release_all_buttons(InputTime::now());
+        h.state.release_all_buttons(smithay::backend::input::InputTime::now());
         assert_eq!(h.state.desktop_of(one), Some(0));
         assert!(!h.state.overview_dragging());
         h.button(BTN_LEFT, false);

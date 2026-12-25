@@ -287,8 +287,7 @@ impl State {
         self.taskbar_hover(None, TaskbarHit::Nothing);
         // The keys stay with the switcher, so an open X11 menu closes here.
         crate::xwayland::menus::dismiss(self);
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     fn flip_reveal(&mut self) {

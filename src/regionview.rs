@@ -286,7 +286,7 @@ impl State {
             (Some(take), None) => self.shoot(take),
             (None, None) => {}
         }
-        self.repoint(self.pointer_location(), InputTime::now());
+        self.repoint_here();
     }
 
     /// The recorder takes a screen or an area of one, so a window's is the place it has now.

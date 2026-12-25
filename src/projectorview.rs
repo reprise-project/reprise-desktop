@@ -71,8 +71,7 @@ fn open(state: &mut State, mods: u32) {
     state.cancel_interaction();
     state.close_menu();
     crate::snappickerview::hide(state);
-    let p = state.pointer_location();
-    let Some(output) = state.output_at(p.x, p.y).or_else(|| state.console_primary()) else {
+    let Some(output) = state.pointer_output().or_else(|| state.console_primary()) else {
         return;
     };
     let (now, connected) = state.projection();

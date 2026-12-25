@@ -167,8 +167,7 @@ impl State {
 
     fn arrange_windows(&mut self, cmd: TaskbarCommand) {
         use TaskbarCommand as Tc;
-        let p = self.pointer_location();
-        let out = self.output_at(p.x, p.y);
+        let out = self.pointer_output();
         let usable = self.usable_area(out.as_ref());
         let mut wins: Vec<WindowId> = self
             .task_windows()
@@ -404,8 +403,7 @@ impl State {
                 s.restore_unfocused(w);
             }
         });
-        let p = self.pointer_location();
-        let here = self.output_at(p.x, p.y);
+        let here = self.pointer_output();
         let focus = shown.and_then(|s| s.focus);
         let next = (focus.filter(|&w| self.shown_here(w))).or_else(|| {
             (self.focus_order.iter().rev().copied())

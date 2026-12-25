@@ -931,8 +931,7 @@ fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
     }
     state.ime_sync_grab();
     crate::autohideview::poke(state);
-    let p = state.pointer_location();
-    state.repoint(p, InputTime::now());
+    state.repoint_here();
 }
 
 impl State {

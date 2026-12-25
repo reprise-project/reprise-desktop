@@ -66,8 +66,7 @@ pub fn open(state: &mut State) {
     for p in crate::popups::Popup::ALL {
         p.close(state);
     }
-    let p = state.pointer_location();
-    let Some(output) = (state.output_at(p.x, p.y)).or_else(|| state.console_primary()) else {
+    let Some(output) = state.pointer_output().or_else(|| state.console_primary()) else {
         return;
     };
     let mut model = Security::new(state.config.interface, greyed(state));

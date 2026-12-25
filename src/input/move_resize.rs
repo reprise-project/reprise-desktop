@@ -1,6 +1,5 @@
 use std::time::Instant;
 
-use smithay::backend::input::InputTime;
 use smithay::utils::{Logical, Point};
 
 use reprisekit::classic::frame::{CaptionButton, Edges, FrameGeometry};
@@ -346,8 +345,7 @@ impl State {
         if self.abort_interaction() {
             // First, as the hover may redraw the caption, inactive while the keys are withheld.
             crate::access::sync(self);
-            let pos = self.pointer_location();
-            self.repoint(pos, InputTime::now());
+            self.repoint_here();
         }
     }
 

@@ -977,6 +977,11 @@ impl State {
         )
     }
 
+    pub(crate) fn pointer_output(&self) -> Option<Output> {
+        let p = self.pointer_location();
+        self.output_at(p.x, p.y)
+    }
+
     /// One that copies none before its copies, falling back to the first output.
     pub fn output_at(&self, lx: f64, ly: f64) -> Option<Output> {
         let outputs = self.scene.outputs();

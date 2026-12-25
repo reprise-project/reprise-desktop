@@ -225,8 +225,8 @@ impl State {
 
     /// The screen under the pointer, else the desktop's first one.
     fn pointed_target(&self) -> Option<Target> {
-        let p = self.pointer_location();
-        let output = (self.output_at(p.x, p.y))
+        let output = self
+            .pointer_output()
             .filter(|o| crate::console::on_desk(self, o))
             .or_else(|| crate::console::desk_outputs(self).next().cloned())?;
         Some(Target { output, area: None })

@@ -390,11 +390,6 @@ impl State {
         (laid_out && self.scene.outputs().contains(&o)).then_some(o)
     }
 
-    fn pointer_output(&self) -> Option<Output> {
-        let p = self.pointer_location();
-        self.output_at(p.x, p.y)
-    }
-
     fn live_output_named(&self, name: &str) -> Option<Output> {
         (self.scene.outputs().iter())
             .find(|o| o.name() == name && self.layout_box(Some(o)).width > 0)
@@ -416,12 +411,11 @@ impl State {
         let named = want.and_then(|w| w.output.as_deref()).and_then(|name| {
             self.live_output_named(name).or_else(|| self.output_of_monitor(&name.into()))
         });
-        let p = self.pointer_location();
         let found = named.or_else(launched).or_else(|| self.input_output());
         if !crate::console::remote_side(self) {
             return found;
         }
-        let pointed = self.output_at(p.x, p.y);
+        let pointed = self.pointer_output();
         (found.into_iter().chain(pointed))
             .find(crate::virtualout::is_remote)
             .or_else(|| self.first_output())

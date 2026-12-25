@@ -274,8 +274,7 @@ pub fn output_gone(state: &mut State) {
         .map(|m| m.id)
         .collect();
     for id in lost {
-        let p = state.pointer_location();
-        let Some(out) = state.output_at(p.x, p.y).or_else(|| state.first_output()) else {
+        let Some(out) = state.pointer_output().or_else(|| state.first_output()) else {
             return;
         };
         let work = state.usable_area(Some(&out));

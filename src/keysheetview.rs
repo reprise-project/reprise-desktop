@@ -227,9 +227,7 @@ impl State {
 
     fn show_key_sheet(&mut self) {
         self.drop_key_sheet();
-        let pos = self.pointer_location();
-        let Some(out) =
-            self.output_at(pos.x, pos.y).or_else(|| self.scene.outputs().first().cloned())
+        let Some(out) = self.pointer_output().or_else(|| self.scene.outputs().first().cloned())
         else {
             return;
         };

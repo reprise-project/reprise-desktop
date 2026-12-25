@@ -208,7 +208,7 @@ impl State {
         self.scene.destroy(v.tree);
         self.set_cursor("default");
         self.redraw_all();
-        self.repoint(self.pointer_location(), InputTime::now());
+        self.repoint_here();
         Some(v)
     }
 

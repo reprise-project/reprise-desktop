@@ -510,8 +510,7 @@ fn ensure_keyboard(state: &mut State) {
     if focused.is_some_and(|f| is_lock_surface(state, &f)) {
         return;
     }
-    let p = state.pointer_location();
-    let here = state.output_at(p.x, p.y);
+    let here = state.pointer_output();
     let Some(c) = client(state) else {
         return;
     };
