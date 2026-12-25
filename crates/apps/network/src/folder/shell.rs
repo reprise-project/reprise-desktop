@@ -500,11 +500,6 @@ impl Folder {
         }
     }
 
-    /// The caret blinks while the nav row has the keyboard.
-    pub fn keyboard(&mut self, on: bool) {
-        self.shell.nav.keyboard(on);
-    }
-
     pub fn blinks(&self) -> bool {
         self.editing() || (self.shell.on && self.shell.nav.blinks())
     }

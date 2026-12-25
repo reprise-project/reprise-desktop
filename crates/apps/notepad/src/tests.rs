@@ -835,6 +835,7 @@ fn the_context_menu_runs_the_edit_commands() {
 fn the_open_menu_goes_to_the_host_and_the_window_draws_without_it() {
     use reprisekit::controls::hosted::Anchor;
     let mut ctx = test_ctx();
+    ctx.caret_on = false;
     let mut np = Notepad::new(None);
     let mut before = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     np.draw_main(&mut before, &ctx);
@@ -3877,7 +3878,7 @@ fn word_wrap_folds_long_lines_into_the_box_and_off_draws_as_before() {
 }
 
 #[test]
-fn only_the_window_with_the_keyboard_draws_and_blinks_its_caret() {
+fn only_the_window_with_the_keyboard_draws_its_caret() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
     let draw = |np: &mut Notepad, ctx: &Ctx| {
@@ -3885,16 +3886,10 @@ fn only_the_window_with_the_keyboard_draws_and_blinks_its_caret() {
         np.draw_main(&mut c, ctx);
         c
     };
-    assert!(
-        !np.event(MAIN, Event::Blink, &mut ctx).redraw,
-        "a blink without the keyboard redraws nothing"
-    );
-    let unfocused = draw(&mut np, &ctx);
-    np.event(MAIN, Event::Focus(true), &mut ctx);
     assert!(np.event(MAIN, Event::Blink, &mut ctx).redraw);
-    assert_ne!(draw(&mut np, &ctx).pixels, unfocused.pixels, "the caret shows with the keyboard");
-    np.event(MAIN, Event::Focus(false), &mut ctx);
-    assert_eq!(draw(&mut np, &ctx).pixels, unfocused.pixels);
+    let focused = draw(&mut np, &ctx);
+    ctx.theme.active = false;
+    assert_ne!(draw(&mut np, &ctx).pixels, focused.pixels, "the caret shows with the keyboard");
 }
 
 #[test]
@@ -3918,9 +3913,8 @@ fn the_selection_shows_while_notepad_or_its_find_window_has_the_keyboard() {
         np.draw_main(&mut c, ctx);
         c.pixels.contains(&hl)
     };
-    np.event(MAIN, Event::Focus(true), &mut ctx);
     assert!(lit(&mut np, &ctx), "with the keyboard");
-    np.event(MAIN, Event::Focus(false), &mut ctx);
+    ctx.theme.active = false;
     assert!(!lit(&mut np, &ctx), "the keyboard elsewhere");
     let r = np.event(FIND, Event::Focus(true), &mut ctx);
     assert!(r.redraw_all, "Find taking the keyboard redraws the edit");

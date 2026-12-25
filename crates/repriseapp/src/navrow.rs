@@ -80,8 +80,6 @@ impl PlaceIcon {
 pub struct Nav {
     pub row: NavRow,
     focus: Option<Focus>,
-    /// The window has the keyboard, for the caret.
-    keyboard: bool,
     /// The field a Ctrl+V or a middle press asked the clipboard for.
     paste_to: Option<Focus>,
     icon: PlaceIcon,
@@ -142,11 +140,6 @@ impl Nav {
 
     pub fn blur(&mut self) {
         self.set_focus(None);
-    }
-
-    /// The window took or lost the keyboard.
-    pub fn keyboard(&mut self, on: bool) {
-        self.keyboard = on;
     }
 
     pub fn blinks(&self) -> bool {
@@ -471,7 +464,7 @@ impl Nav {
     pub fn draw(&self, c: &mut Canvas, l: &Layout, ctx: &Ctx) {
         let p = ctx.theme.paint();
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        let caret = Caret::new(self.keyboard, ctx.caret_on);
+        let caret = Caret::new(ctx.theme.active, ctx.caret_on);
         let field = self.field();
         navrow::draw(c, &ctx.text, &p, &self.row, l, field, self.focus, caret, px, &cm);
     }

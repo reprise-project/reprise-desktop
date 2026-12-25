@@ -462,11 +462,6 @@ impl Folder {
         }
     }
 
-    /// The window took or lost the keyboard; the caret blinks while the nav row has it.
-    pub fn keyboard(&mut self, on: bool) {
-        self.shell.nav.keyboard(on);
-    }
-
     pub fn blinks(&self) -> bool {
         self.shell.on && self.shell.nav.blinks()
     }

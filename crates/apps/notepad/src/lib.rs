@@ -134,8 +134,6 @@ struct Notepad {
     /// Replace with as Replace last acted on it, for the next Replace.
     last_with: String,
     about: AboutBox,
-    /// The window holds the keyboard.
-    focused: bool,
     /// The Find or Replace window holds the keyboard, so the edit keeps showing a found match.
     find_focused: Option<WinId>,
     /// The dialog whose event is being handled, else `MAIN`: a box raised meanwhile covers it, and
@@ -282,7 +280,6 @@ impl Notepad {
             last_query: None,
             last_with: String::new(),
             about: AboutBox::default(),
-            focused: false,
             find_focused: None,
             event_win: MAIN,
             aimed: MAIN,
@@ -352,8 +349,8 @@ impl Notepad {
     }
 
     /// The edit's own window, or its Find or Replace window, holds the keyboard.
-    fn edit_focused(&self) -> bool {
-        self.focused || self.find_focused.is_some_and(|w| self.finder_form(w).is_some())
+    fn edit_focused(&self, ctx: &Ctx) -> bool {
+        ctx.theme.active || self.find_focused.is_some_and(|w| self.finder_form(w).is_some())
     }
 
     fn finder_form(&self, win: WinId) -> Option<&Form> {

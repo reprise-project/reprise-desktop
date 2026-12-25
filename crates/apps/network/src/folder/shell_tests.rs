@@ -547,7 +547,6 @@ fn states() -> Vec<(String, Canvas)> {
                     ctx.size.0 = min_w(&ctx);
                 }
                 let mut f = folder(&ctx);
-                f.keyboard(true);
                 set(&mut f, &s);
                 f.fit_columns(&ctx);
                 let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, scale);

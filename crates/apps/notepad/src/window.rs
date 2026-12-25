@@ -227,7 +227,10 @@ impl Notepad {
             self.view,
             &el,
             // Find's window keeps the selection shown without a caret.
-            reprisekit::textedit::Caret::new(self.edit_focused(), self.focused && ctx.caret_on),
+            reprisekit::textedit::Caret::new(
+                self.edit_focused(ctx),
+                ctx.theme.active && ctx.caret_on,
+            ),
             self.drop_point(ctx),
         );
         if let Some(corner) = self.corner_grip(&el, ctx) {
@@ -245,7 +248,7 @@ impl Notepad {
 
     pub(crate) fn main_shown(&self, ctx: &Ctx) -> MainShown {
         let el = self.edit_layout(ctx);
-        let caret = reprisekit::textedit::Caret::new(self.edit_focused(), ctx.caret_on);
+        let caret = reprisekit::textedit::Caret::new(self.edit_focused(ctx), ctx.caret_on);
         let text = self.mono.get();
         MainShown {
             edit: multiedit::shown(text, &self.metrics, &self.edit, self.view, &el, caret, 1),
