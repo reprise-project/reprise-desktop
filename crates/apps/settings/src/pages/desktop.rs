@@ -218,7 +218,7 @@ pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
     page.set_text(TASKBAR_HEIGHT_NOTE, &note);
 }
 
-const BAR_HEIGHTS: (i32, i32) = (8, 256);
+const BAR_HEIGHTS: (i32, i32) = (repriseconf::config::TASKBAR_HEIGHT_MIN, 256);
 /// A third of a 3840 px output: the desktop keeps a bar to a third of its own.
 const SIDE_WIDTH_MAX: i32 = 1280;
 
