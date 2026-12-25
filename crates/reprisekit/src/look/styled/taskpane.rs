@@ -5,14 +5,6 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::text::{Align, TextRenderer};
 
-pub fn draw_back(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
-    if st.part(Part::TaskPane).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::TaskPane, State::Normal, s);
-    true
-}
-
 #[expect(clippy::too_many_arguments)]
 pub fn draw_header(
     st: &Style,
@@ -51,14 +43,6 @@ pub fn draw_header(
     let lit = if state == State::Normal { State::Normal } else { State::Hot };
     let ink = st.text_color(Part::TaskGroupHeader, lit).unwrap_or(p.cs.button_text);
     text.draw(c, title_r, title, true, ink, Align::Left, px);
-    true
-}
-
-pub fn draw_body(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
-    if st.part(Part::TaskGroupBody).is_none() {
-        return false;
-    }
-    st.draw(c, r, Part::TaskGroupBody, State::Normal, s);
     true
 }
 

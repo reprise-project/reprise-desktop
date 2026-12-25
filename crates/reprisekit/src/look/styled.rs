@@ -1,5 +1,6 @@
 //! The styled twin of each widget in `look::widgets`: it returns `false` when the style has no part
-//! for the widget, and the caller falls back to Classic.
+//! for the widget, and the caller falls back to Classic. A widget of one part has no twin and draws
+//! it with [`Paint::part`].
 
 pub mod balloon;
 pub mod button;
@@ -7,14 +8,12 @@ pub mod captiontab;
 pub mod checkbox;
 pub mod combodrop;
 pub mod doctab;
-pub mod explorerbar;
 pub mod field;
 pub mod groupbox;
 pub mod header;
 pub mod help;
 pub mod item;
 pub mod menu;
-pub mod placesbar;
 pub mod progress;
 pub mod radio;
 pub mod rebar;

@@ -23,17 +23,6 @@ const CHECK_BOX: i32 = 13;
 const PAD: i32 = 3;
 const ICON_GAP: i32 = 4;
 
-/// `part` over device rect `r` in `state`, when the style has it; false otherwise.
-fn styled(c: &mut Canvas, p: &Paint, r: Rect, part: Part, state: State) -> bool {
-    match p.look.style() {
-        Some(st) if st.part(part).is_some() => {
-            st.draw(c, r, part, state, p.s);
-            true
-        }
-        _ => false,
-    }
-}
-
 fn ink(p: &Paint, part: Part, enabled: bool) -> Color {
     let state = if enabled { State::Normal } else { State::Disabled };
     let styled = p.look.style().and_then(|st| st.text_color(part, state));
@@ -41,7 +30,7 @@ fn ink(p: &Paint, part: Part, enabled: bool) -> Color {
 }
 
 fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
-    if state == State::Normal || styled(c, p, r, Part::RibbonButton, state) {
+    if state == State::Normal || p.part(c, r, Part::RibbonButton, state) {
         return;
     }
     tb::draw_button(c, p, r, None, state);
@@ -114,7 +103,7 @@ fn draw_icon(
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rb: &Ribbon, l: &Layout, px: u32) {
     let s = p.s;
     let rows = Rect::new(l.bounds.x, l.bounds.y, l.bounds.width, l.tab_row.bottom() - l.bounds.y);
-    if !styled(c, p, rows.scaled(s), Part::RibbonBar, State::Normal) {
+    if !p.part(c, rows.scaled(s), Part::RibbonBar, State::Normal) {
         c.fill_rect(rows.scaled(s), p.cs.button_face);
     }
     for (i, (cmd, r)) in rb.quick.iter().zip(&l.quick).enumerate() {
@@ -159,7 +148,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rb: &Ribbon, l: &Lay
 
 fn draw_panel(c: &mut Canvas, p: &Paint, panel: Rect) {
     let r = panel.scaled(p.s);
-    if styled(c, p, r, Part::RibbonPanel, State::Normal) {
+    if p.part(c, r, Part::RibbonPanel, State::Normal) {
         return;
     }
     c.fill_rect(r, p.cs.button_face);
@@ -171,7 +160,7 @@ fn draw_tab(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     if state == State::Normal {
         return;
     }
-    if styled(c, p, r, Part::RibbonTab, state) {
+    if p.part(c, r, Part::RibbonTab, state) {
         return;
     }
     match state {
@@ -190,7 +179,7 @@ fn draw_tab(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
 fn draw_app(c: &mut Canvas, text: &TextRenderer, p: &Paint, rb: &Ribbon, r: Rect, px: u32) {
     let state = state_of(rb, Target::App, false, None);
     let d = r.scaled(p.s);
-    if !styled(c, p, d, Part::RibbonApp, state) {
+    if !p.part(c, d, Part::RibbonApp, state) {
         let edge = match state {
             State::Pressed => crate::raster::EdgeStyle::ButtonPushed,
             _ => crate::raster::EdgeStyle::ButtonRaised,
@@ -230,7 +219,7 @@ fn draw_group(
         return;
     }
     let state = if lit { State::Hot } else { State::Normal };
-    if !styled(c, p, b, Part::RibbonGroup, state) {
+    if !p.part(c, b, Part::RibbonGroup, state) {
         c.etched_vline_t(b.right() - 2 * s, b.y + 2 * s, b.bottom() - 2 * s, p.cs, s);
     }
     let label_ink = p
@@ -396,7 +385,7 @@ fn draw_badges(
         let b = Rect::new(mid - w / 2, top, w, p.text.len(TIP_H)).scaled(s);
         let enabled = rb.target_command(t).is_none_or(|c| c.live(t.piece()));
         let state = if enabled { State::Normal } else { State::Disabled };
-        if !styled(c, p, b, Part::RibbonKeyTip, state) {
+        if !p.part(c, b, Part::RibbonKeyTip, state) {
             c.fill_rect(b, p.cs.info_text);
             c.fill_rect(b.inset(s), p.cs.info_bk);
         }

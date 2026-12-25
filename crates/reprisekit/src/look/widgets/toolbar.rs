@@ -42,9 +42,7 @@ pub fn draw_button(c: &mut Canvas, p: &Paint, r: Rect, split: Option<i32>, state
 
 /// `big` is for Explorer's 30 px strip.
 pub fn draw_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
-    if let Some(st) = p.look.style()
-        && styled::draw_separator(st, c, p, r)
-    {
+    if p.part(c, r, Part::ToolbarSeparator, State::Normal) {
         return;
     }
     classic::toolbar::draw_separator(c, p, big, r)
@@ -53,11 +51,8 @@ pub fn draw_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
 /// A separator in its slot `r` over the frame's glass: the style's [`Part::GlassSeparator`],
 /// else as [`draw_separator`] draws it.
 pub fn draw_glass_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
-    match p.look.style() {
-        Some(st) if st.part(Part::GlassSeparator).is_some() => {
-            st.draw(c, r, Part::GlassSeparator, State::Normal, p.s);
-        }
-        _ => draw_separator(c, p, big, r),
+    if !p.part(c, r, Part::GlassSeparator, State::Normal) {
+        draw_separator(c, p, big, r);
     }
 }
 

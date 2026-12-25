@@ -168,11 +168,10 @@ fn draw_framed(
     glass: Option<Color>,
     px: u32,
 ) {
-    use crate::look::styled::menu as look;
     let Paint { cs, s, .. } = *p;
     let m = *p.look.controls_at_100().menubar.titles(banded);
     if !banded && glass.is_none() {
-        look::draw_bar(st, c, lay.bar.scaled(s), s);
+        st.draw(c, lay.bar.scaled(s), Part::MenuBar, State::Normal, s);
     }
     let rest = if p.active { cs.menu_text } else { cs.gray_text };
     let lit = |state| st.text_color(Part::MenuBarItem, state).unwrap_or(rest);
@@ -180,10 +179,10 @@ fn draw_framed(
     for (i, (t, r)) in titles.iter().zip(&lay.frames).enumerate() {
         let r = r.scaled(s);
         let ink = if open == Some(i) {
-            look::draw_title(st, c, r, State::Pressed, s);
+            st.draw(c, r, Part::MenuBarItem, State::Pressed, s);
             lit(State::Pressed)
         } else if hot == Some(i) {
-            look::draw_title(st, c, r, State::Hot, s);
+            st.draw(c, r, Part::MenuBarItem, State::Hot, s);
             lit(State::Hot)
         } else {
             glass.unwrap_or(rest)
