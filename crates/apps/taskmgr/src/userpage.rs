@@ -12,7 +12,7 @@ use reprisekit::controls::listview::{self, Column};
 use reprisekit::tr;
 
 use crate::columns::turned;
-use crate::users::{self, Allowed, Job, May, Msg, Post, Route, Row, Verb};
+use crate::users::{self, Job, May, Msg, Post, Route, Row, Verb};
 use crate::{Ask, Page, Reach, TaskMgr};
 
 /// The Users columns by their names in the state file, in table order.
@@ -59,7 +59,7 @@ impl UsersPage {
         UsersPage {
             list,
             rows: Vec::new(),
-            may: May::ALL,
+            may: May::default(),
             own: None,
             uid,
             busy: HashSet::new(),
@@ -90,13 +90,12 @@ impl TaskMgr {
         self.users.list.selected().and_then(|i| self.users.rows.get(i))
     }
 
-    pub(crate) fn session_allowed(&self) -> Allowed {
-        match self.selected_session() {
-            Some(r) if !self.users.busy.contains(&r.session.id) => {
-                users::allowed(r, self.users.own.as_deref(), self.users.uid, self.users.may)
-            }
-            _ => Allowed::default(),
-        }
+    /// None where `verb` is not offered for the selected session, or a job is under way on it.
+    pub(crate) fn session_route(&self, verb: Verb) -> Option<Route> {
+        let u = &self.users;
+        let s = &self.selected_session()?.session;
+        let route = users::route(s, verb, u.own.as_deref(), u.uid, u.may);
+        route.filter(|_| !u.busy.contains(&s.id))
     }
 
     /// Withdraws a Log Off question on a session no longer listed.
@@ -137,28 +136,18 @@ impl TaskMgr {
     }
 
     pub(crate) fn session_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
-        let allowed = self.session_allowed();
-        let live = match verb {
-            Verb::LogOff => allowed.log_off,
-            Verb::Disconnect => allowed.disconnect,
-        };
-        let Some(r) = self.selected_session().filter(|_| live) else {
+        let (Some(route), Some(r)) = (self.session_route(verb), self.selected_session()) else {
             return Reply::none();
         };
         let s = &r.session;
+        let theirs = s.uid != self.users.uid;
         let asks_admin = self.asks_admin(Reach::Session { uid: s.uid });
-        let job = Job {
-            verb,
-            id: s.id.clone(),
-            user: named(r),
-            route: users::route(s, verb, self.users.own.as_deref(), self.users.uid),
-            mine: s.uid == self.users.uid,
-        };
+        let job = Job { verb, id: s.id.clone(), user: named(r), route };
         if verb == Verb::Disconnect {
             self.run_user_job(job, ctx);
             return Reply::redraw();
         }
-        let whose = if job.mine { "mine" } else { "theirs" };
+        let whose = if theirs { "theirs" } else { "mine" };
         let text = match job.route {
             Route::Compositor => tr!("log-off-own-text"),
             _ => tr!(
