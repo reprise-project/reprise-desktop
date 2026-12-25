@@ -31,8 +31,9 @@ pub const MAX_POINTS: f32 = 14_400.0;
 pub const MAX_GLYPHS: usize = 200_000;
 /// In bytes of UTF-8.
 pub const MAX_GLYPH_TEXT: usize = 32;
-/// The most bytes of objects the pages of one copy ask take.
-pub const MAX_COPY: u64 = 512 << 20;
+/// The most bytes of objects the pages of one copy ask take: the renderer's heap holds four times
+/// that, and writing them takes up to three.
+pub const MAX_COPY: u64 = 256 << 20;
 /// In bytes of UTF-8; a PDF's counts its first 127 at most.
 pub const MAX_PASSWORD: usize = 1024;
 /// The fewest bytes an object takes: `1 0 obj\n` and `\nendobj\n`.

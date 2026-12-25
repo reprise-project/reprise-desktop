@@ -178,23 +178,23 @@ impl Laid {
         &self.setup
     }
 
-    /// Empty for any document but a [`Doc::Pages`]. Stops when an ask of [`COPY_BATCH`] pages
-    /// copies nothing or `pdf` fails.
+    /// Empty for any document but a [`Doc::Pages`]. An ask that copies nothing is made again for
+    /// half its pages, which may fit the renderer's memory; one page that does not copy ends them.
     pub fn copy<W: Write>(&self, range: Range, pdf: &mut pdf::Writer<W>) -> Copies {
         let Doc::Pages { copy: Some(copy), .. } = &self.doc else {
             return Copies::new();
         };
         let pages = range.of(self.pages());
         let mut copies = Copies::new();
-        for from in pages.clone().step_by(COPY_BATCH as usize) {
-            if pdf.failed() {
-                break;
-            }
-            let batch = from..pages.end.min(from.saturating_add(COPY_BATCH));
+        let (mut from, mut most) = (pages.start, COPY_BATCH);
+        while from < pages.end && most > 0 && !pdf.failed() {
+            let batch = from..pages.end.min(from.saturating_add(most));
             let forms = pdf.copy(|first| copy(batch.clone(), first));
             if forms.is_empty() {
-                break;
+                most = (batch.end - from) / 2;
+                continue;
             }
+            from = batch.end;
             copies.extend(batch.zip(forms).filter_map(|(i, f)| Some((i, f?))));
         }
         copies
