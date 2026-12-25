@@ -736,6 +736,11 @@ backup-cannot-import = The settings could not be imported: { $why }.
 # The reason in backup-cannot-import; $why is an error or backup-not-text.
 backup-cannot-keep = no copy of { $path } can be kept ({ $why })
 backup-not-text = it is not UTF-8 text
+backup-not-a-settings-file = The file is not a Reprise settings file.
+backup-not-a-settings-file-why = The file is not a Reprise settings file: { $why }
+backup-newer = The file was exported by a newer Reprise (format { $version }); this one reads format { $ours }.
+backup-unknown-file = The file holds { $file }, which Reprise does not import.
+backup-config-does-not-parse = The file's config.toml does not parse: { $why }
 backup-import-stopped = The import stopped part way: { $why }. The files as they were before it are kept in { $kept }. Import that file to go back.
 
 backuphost-it-replaces = It replaces:
