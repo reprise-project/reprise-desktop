@@ -3,14 +3,14 @@
 
 use crate::lock::served_session;
 use crate::wayland;
-use futures_util::{Stream, StreamExt};
-use reprisebus::PROPERTIES;
+use futures_util::StreamExt;
+use reprisebus::{On, PROPERTIES};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
 const LOGIN1: &str = "org.freedesktop.login1";
-const DBUS: &str = "org.freedesktop.DBus";
+const SESSION: &str = "org.freedesktop.login1.Session";
 /// How long [`Seat::read`] waits for logind's first answer.
 const FIRST_READ: Duration = Duration::from_secs(2);
 /// How long a seat follower that lost logind waits before it starts again.
@@ -95,45 +95,26 @@ fn on_thread(follow: impl FnOnce(&Away) + Send + 'static) -> Seat {
 
 async fn follow(conn: &Connection, compositors: Option<&str>, away: &Away) -> zbus::Result<()> {
     let session = served_session(conn, compositors).await?;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(LOGIN1)
-        .path(session.as_str())
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .build()?;
-    let owner_rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(DBUS)
-        .path("/org/freedesktop/DBus")
-        .interface(DBUS)
-        .member("NameOwnerChanged")
-        .add_arg(LOGIN1)
-        .build()?;
-    // Subscribed here so a failed AddMatch ends the follow. A signal only prompts a read from
-    // logind, so its sender needs no check.
-    let changes = zbus::MessageStream::for_match_rule(rule, conn, None).await?;
-    let owners = zbus::MessageStream::for_match_rule(owner_rule, conn, None).await?;
-    let session = &session;
-    let reads = futures_util::stream::once(std::future::ready(()))
-        .chain(futures_util::stream::select(changes.map(drop), owners.map(drop)))
-        .then(move |()| active(conn, session));
-    fold(away, reads).await;
-    Ok(())
-}
-
-/// Sets `away` from each read of the session's `Active`, a failed read counting as away.
-async fn fold(away: &Away, reads: impl Stream<Item = zbus::Result<bool>>) {
-    let mut reads = std::pin::pin!(reads);
-    while let Some(active) = reads.next().await {
-        match active {
-            Ok(active) => set(away, !active),
-            Err(e) => {
-                log::warn!("cannot tell whether the session is on its seat: {e}");
-                set(away, true);
-            }
+    let on = On::changed(session.as_str(), SESSION);
+    let mut signals = reprisebus::required_signals(conn, LOGIN1, &[on]).await?;
+    loop {
+        tell(away, active(conn, &session).await);
+        if signals.next().await.is_none() {
+            return Ok(());
         }
     }
+}
+
+/// A failed read counts as away.
+fn tell(seat: &Away, active: zbus::Result<bool>) {
+    let away = active.map_or_else(
+        |e| {
+            log::warn!("cannot tell whether the session is on its seat: {e}");
+            true
+        },
+        |active| !active,
+    );
+    set(seat, away);
 }
 
 fn set(seat: &Away, away: bool) {
@@ -148,13 +129,7 @@ fn set(seat: &Away, away: bool) {
 
 async fn active(conn: &Connection, session: &OwnedObjectPath) -> zbus::Result<bool> {
     let active: OwnedVariant = conn
-        .call_method(
-            Some(LOGIN1),
-            session,
-            Some(PROPERTIES),
-            "Get",
-            &("org.freedesktop.login1.Session", "Active"),
-        )
+        .call_method(Some(LOGIN1), session, Some(PROPERTIES), "Get", &(SESSION, "Active"))
         .await?
         .body()
         .deserialize()?;
@@ -169,29 +144,20 @@ mod tests {
         Err(zbus::Error::Failure("logind went away".into()))
     }
 
-    /// `away` after folding `reads` into a session first read as on its seat.
-    fn folded(reads: Vec<zbus::Result<bool>>) -> bool {
-        let (away, seat) = Seat::reading(Some(false));
-        zbus::block_on(fold(&away, futures_util::stream::iter(reads)));
-        seat.away()
-    }
-
     #[test]
-    fn a_failed_seat_read_keeps_following() {
-        assert!(folded(vec![Ok(true), failed(), Ok(false)]), "on seat, then away");
-        assert!(!folded(vec![Ok(false), failed(), Ok(true)]), "away, then on seat");
-    }
-
-    #[test]
-    fn a_failed_seat_read_counts_as_away() {
-        assert!(folded(vec![Ok(true), failed()]));
+    fn a_failed_seat_read_counts_as_away_until_the_next() {
+        let (away, seat) = Seat::reading(None);
+        for (active, off_seat) in [(Ok(true), false), (failed(), true), (Ok(true), false)] {
+            tell(&away, active);
+            assert_eq!(seat.away(), off_seat);
+        }
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_failed_or_missing_first_read_counts_as_away_and_ends_the_wait() {
         let started = tokio::time::Instant::now();
         let (away, failed_first) = Seat::reading(None);
-        fold(&away, futures_util::stream::iter([failed()])).await;
+        tell(&away, failed());
         failed_first.read().await;
         assert!(failed_first.away(), "a failed first read");
         let (gone, never_read) = Seat::reading(None);
@@ -232,7 +198,7 @@ mod tests {
                 if runs == 1 {
                     return Err(zbus::Error::Failure("no system bus".into()));
                 }
-                zbus::block_on(fold(away, futures_util::stream::iter([Ok(true)])));
+                tell(away, Ok(true));
                 loop {
                     std::thread::park();
                 }
