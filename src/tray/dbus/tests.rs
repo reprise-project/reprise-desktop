@@ -1279,8 +1279,10 @@ fn admit_caps_the_total_across_senders() {
 }
 
 #[test]
-fn the_server_advertises_action_icons() {
-    assert!(CAPABILITIES.contains(&"action-icons"));
+fn the_server_advertises_the_hints_it_honours() {
+    for capability in ["action-icons", "sound"] {
+        assert!(CAPABILITIES.contains(&capability), "{capability}");
+    }
 }
 
 #[test]

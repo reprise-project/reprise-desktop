@@ -131,7 +131,7 @@ pub(super) struct Notifications {
     pub(super) apps: Apps,
 }
 
-pub(super) const CAPABILITIES: [&str; 7] = [
+pub(super) const CAPABILITIES: [&str; 8] = [
     "action-icons",
     "actions",
     "body",
@@ -139,6 +139,7 @@ pub(super) const CAPABILITIES: [&str; 7] = [
     "icon-static",
     "persistence",
     "inline-reply",
+    "sound",
 ];
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
