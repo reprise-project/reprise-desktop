@@ -19,8 +19,8 @@ use reprise_login::atomic;
 use reprise_login::backgrounds::{self, BACKGROUNDS};
 use reprise_login::config;
 use reprise_login::daemon::{
-    Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Inhibit, Input, Job, LogindSession, LookUpKey,
-    SeatUnread, Timer, WorkerId, World,
+    Daemon, Effect, FrontUnit, Inhibit, Input, Job, LogindSession, LookUpKey, SeatUnread, Timer,
+    WorkerId, World,
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
@@ -249,7 +249,7 @@ async fn run() -> Result<(), String> {
         front: front.clone(),
         front_units: logind.front_units(),
         accounts: serve_account(input.clone()),
-        links: Links::new(input.clone(), opener, HANDOVER_DEADLINE),
+        links: Links::new(input.clone(), opener),
         timers: Timers::default(),
         backgrounds: backgrounds::Saved::default(),
         inhibitor: logind::inhibitor(Rc::new(move |what, why| {
@@ -873,7 +873,6 @@ impl Runtime {
                 let _ = self.front_units.send(unit);
             }
             Effect::CloseIntakes { keep } => self.links.close_all_but(&keep),
-            Effect::ReopenIntake { uid } => self.links.reopen(uid),
             Effect::AccountReply { link, reply } => self.accounts.send(link, reply),
             Effect::StorePasswords(all) => {
                 let events = self.events.clone();

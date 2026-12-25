@@ -191,7 +191,8 @@ pub enum Input {
         uid: Option<u32>,
         failed: bool,
     },
-    /// The link to `uid`'s hand-over socket is up; a new link's first `Viewers` follows.
+    /// The link to `uid`'s hand-over server is up, asked for or opened by a hand-over it took; a
+    /// new link's first `Viewers` follows.
     IntakeOpen {
         uid: u32,
     },
@@ -300,11 +301,6 @@ pub enum Effect {
     Inhibit(Inhibit),
     /// Starts, restarts or stops the front's unit.
     Front(FrontUnit),
-    /// `OpenIntake` for a session that may have a client, counted as gone only once the link
-    /// stays shut for longer than a login waits: after a loss, or at a restart.
-    ReopenIntake {
-        uid: u32,
-    },
     /// Closes every hand-over link but those of `keep`.
     CloseIntakes {
         keep: BTreeSet<u32>,
@@ -666,7 +662,7 @@ impl Daemon {
             }
         }
         for e in self.sessions.iter().filter(|e| e.background) {
-            out.push(Effect::ReopenIntake { uid: e.uid });
+            out.push(Effect::OpenIntake { uid: e.uid });
         }
         self.update_inhibit(&mut out);
         out

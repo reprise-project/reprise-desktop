@@ -636,13 +636,33 @@ fn a_lost_front_kills_unstarted_checks_and_forgets_its_conns() {
 }
 
 #[test]
-fn a_lost_front_drops_the_hand_overs_in_flight() {
+fn a_lost_front_and_a_gone_conn_drop_the_hand_overs_in_flight() {
+    for given_up in [Input::FrontLost, Input::Front(FrontRequest::Gone { conn: 7 })] {
+        let row = format!("{given_up:?}");
+        let mut run = remote_run(enabled());
+        run.anna_in_background(7, 2);
+        run.on(Input::IntakeOpen { uid: ANNA });
+        assert_eq!(run.on(ready(7, "anna")), [Effect::Forward { conn: 7, uid: ANNA }]);
+        assert_eq!(run.on(given_up), [Effect::DropConn { conn: 7 }], "{row}");
+        assert_eq!(run.on(Input::Forwarded { conn: 7, ok: true }), [], "{row}: a late result");
+    }
+}
+
+#[test]
+fn a_login_whose_user_has_the_most_hand_overs_untaken_is_denied_and_leaves_its_place() {
     let mut run = remote_run(enabled());
-    run.anna_in_background(7, 2);
+    run.anna_in_background(1, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
-    assert_eq!(run.on(ready(7, "anna")), [Effect::Forward { conn: 7, uid: ANNA }]);
-    assert_eq!(run.on(Input::FrontLost), [Effect::DropConn { conn: 7 }]);
-    assert_eq!(run.on(Input::Forwarded { conn: 7, ok: true }), [], "a late result is forgotten");
+    for conn in 2..=5 {
+        run.verify(conn, conn as u32 + 1, "anna", ANNA);
+    }
+    for conn in 1..=4 {
+        assert_eq!(run.on(ready(conn, "anna")), [Effect::Forward { conn, uid: ANNA }]);
+    }
+    let mut want = denied(5, 0);
+    want.push(Effect::DropConn { conn: 5 });
+    assert_eq!(run.on(ready(5, "anna")), want);
+    assert_eq!(run.on(tls(5, "anna", "pw")), looked_up(5, "anna"), "conn 5 is free again");
 }
 
 #[test]

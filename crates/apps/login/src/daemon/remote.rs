@@ -35,6 +35,9 @@ pub const MAX_REMOTE_CHECKS: usize = 4;
 /// Logins held at once. The front holds at most 32 connections before their verdict and 32
 /// for their hand-over, so one past this misbehaves.
 pub const MAX_LOGINS: usize = 128;
+/// Hand-overs of one user that no server has taken yet; one more is denied, so an account whose
+/// server takes none leaves the other places free.
+const MAX_FORWARDS: usize = 4;
 const MAX_USER_NAME: usize = 32;
 /// A refusal that costs the front nothing, before any check, is logged once this often per
 /// reason; the rest are counted into the next line.
@@ -1024,8 +1027,10 @@ impl Daemon {
         let Some(l) = self.remote.logins.get_mut(&conn) else {
             return;
         };
-        if let Step::Checking { worker, .. } = l.step {
-            out.push(Effect::Kill(worker));
+        match l.step {
+            Step::Checking { worker, .. } => out.push(Effect::Kill(worker)),
+            Step::Forwarding { .. } => out.push(Effect::DropConn { conn }),
+            _ => {}
         }
         l.step = Step::Gone;
         l.secret = None;
@@ -1037,9 +1042,6 @@ impl Daemon {
         self.remote.listing.greeted = false;
         let conns: Vec<_> = self.remote.logins.keys().copied().collect();
         for conn in conns {
-            if let Step::Forwarding { .. } = self.remote.logins[&conn].step {
-                out.push(Effect::DropConn { conn });
-            }
             self.forget(conn, out);
         }
     }
@@ -1062,17 +1064,18 @@ impl Daemon {
                     return out.push(Effect::DropConn { conn });
                 }
                 let Step::Accepted { uid } = l.step else { unreachable!() };
-                if self.sessions.by_uid(uid).is_none() {
+                let (peer, backoff_s) = (l.peer, l.backoff_s);
+                let untaken = self.conns(Step::Forwarding { uid }).len();
+                if self.sessions.by_uid(uid).is_none() || untaken >= MAX_FORWARDS {
                     log::info!(
-                        "a remote login from {} lost its session before its hand-over",
-                        l.peer
+                        "a remote login from {peer} was denied before its hand-over: its session \
+                         ended or left {untaken} others untaken"
                     );
-                    let backoff_s = l.backoff_s;
-                    self.forget(conn, out);
+                    self.remote.logins.remove(&conn);
                     out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
                     return out.push(Effect::DropConn { conn });
                 }
-                l.step = Step::Forwarding { uid };
+                self.set_step(conn, Step::Forwarding { uid });
                 out.push(Effect::Forward { conn, uid });
             }
             _ => {
@@ -1101,7 +1104,6 @@ impl Daemon {
         if ok {
             return self.reached_remotely(now, world, uid, out);
         }
-        self.remote.linked.remove(&uid);
         log::warn!("the remote login from {peer} could not be handed to its session");
     }
 
@@ -1122,11 +1124,7 @@ impl Daemon {
     pub(super) fn intake_lost(&mut self, now: Instant, uid: u32, out: &mut Vec<Effect>) {
         let reported = self.remote.linked.remove(&uid);
         if self.remote.viewers.contains_key(&uid) && self.remote.reopening.insert(uid) {
-            out.push(Effect::ReopenIntake { uid });
-            if !self.conns(Step::Linking { uid }).is_empty() {
-                out.push(Effect::OpenIntake { uid });
-            }
-            return;
+            return out.push(Effect::OpenIntake { uid });
         }
         self.remote.reopening.remove(&uid);
         self.set_viewers(now, uid, 0, out);
@@ -1150,7 +1148,7 @@ impl Daemon {
     /// hand-over server runs and may have a client.
     pub fn link_served(&self, serving: impl Fn(u32) -> bool) -> Vec<Effect> {
         let served = self.sessions.iter().filter(|e| !e.background && serving(e.uid));
-        served.map(|e| Effect::ReopenIntake { uid: e.uid }).collect()
+        served.map(|e| Effect::OpenIntake { uid: e.uid }).collect()
     }
 
     /// A link's count of its session's clients; the first ends a reopen. A count of none starts
