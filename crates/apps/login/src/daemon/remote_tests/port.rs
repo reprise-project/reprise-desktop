@@ -4,12 +4,12 @@ use super::*;
 fn the_daemon_starts_the_front_on_its_port_or_frees_the_port_at_start() {
     let mut run = Run::machine(config(MachineRemote { port: 3390, ..enabled() }));
     run.recover(vec![]);
-    let effects = run.d.start(run.now, &run.world);
+    let effects = run.d.start(&run.world);
     assert_eq!(effects[0], Effect::Front(FrontUnit::Start { port: 3390 }), "{effects:?}");
     assert_eq!(effects[1..], greeter_spawn(1));
     let mut run = Run::machine(config(MachineRemote::default()));
     run.recover(vec![]);
-    let effects = run.d.start(run.now, &run.world);
+    let effects = run.d.start(&run.world);
     assert_eq!(
         effects[0],
         Effect::Front(FrontUnit::Stop),
