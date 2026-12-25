@@ -1282,10 +1282,6 @@ impl FileDlg {
         if self.multi() { mods } else { Mods::default() }
     }
 
-    pub fn can_go_up(&self) -> bool {
-        self.parent.is_some()
-    }
-
     /// Set the toolbar icons (Back, Up, New Folder, Views); `None` clears a
     /// slot, except Views, which falls back to `viewsicon::draw16`.
     pub fn set_toolbar_icons(

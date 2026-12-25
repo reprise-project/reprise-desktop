@@ -2,8 +2,8 @@
 //! cells one device pixel. It sits below right of the point, on the other side of each axis where
 //! it would leave the output.
 //!
-//! Motion moves the point, a primary press or Enter picks the pixel under it, a secondary press or
-//! Escape cancels, and the arrow keys nudge the point a pixel.
+//! Motion moves the point, the release of the primary button or Enter picks the pixel under it, that
+//! of another button or Escape cancels, and the arrow keys nudge the point a pixel.
 
 use crate::access::{self, Tree};
 use crate::raster::{Canvas, Rect};
@@ -79,21 +79,6 @@ impl ColorPick {
     pub fn motion(&mut self, p: (i32, i32)) -> Event {
         self.point = Some(p);
         Event::Redraw
-    }
-
-    /// No loupe until the pointer is back.
-    pub fn leave(&mut self) -> Event {
-        self.point = None;
-        Event::Redraw
-    }
-
-    pub fn press(&mut self, p: (i32, i32), primary: bool) -> Event {
-        if primary {
-            self.point = Some(p);
-            Event::Pick(p)
-        } else {
-            Event::Cancel
-        }
     }
 
     /// `size` is the overlay's, logical. An arrow with no point yet starts from the middle.
@@ -296,8 +281,6 @@ mod tests {
         assert_eq!(m.point(), Some((0, 49)));
         assert_eq!(m.key(keysym::KP_ENTER, (100, 50)), Event::Pick((0, 49)));
         assert_eq!(m.key(keysym::ESCAPE, (100, 50)), Event::Cancel);
-        assert_eq!(m.press((7, 8), true), Event::Pick((7, 8)));
-        assert_eq!(m.press((7, 8), false), Event::Cancel);
     }
 
     #[test]

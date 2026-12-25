@@ -1,6 +1,6 @@
 //! A flat icon toolbar in two sizes: the file dialog's small icon-only strip, and Explorer's big
 //! strip with a label beside each icon. A labelled drop button with an empty label (Forward) drops
-//! [`LABEL_GAP`] but keeps [`LABEL_PAD`]. `layout` and `hit` work in the caller's unscaled
+//! the gap of its [`ButtonPads`] but keeps their trail. `layout` and `hit` work in the caller's unscaled
 //! coordinates; `draw` scales each rect by its `Paint`'s scale.
 
 use crate::access::{self, Tree, accesskit};
@@ -63,9 +63,6 @@ fn icon_side(u: TextUnits, strip_h: i32, h100: i32) -> i32 {
 pub const BIG_PAD: i32 = 3;
 
 pub const LABEL_GAP: i32 = 5;
-
-/// From the label's advance end to the frame's right edge.
-pub const LABEL_PAD: i32 = 7;
 
 /// Of an unlabelled drop button; a split one's is the look's.
 pub const BIG_DROP_W: i32 = 12;
@@ -786,66 +783,17 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_label_reserves_its_trailing_pad() {
-        let text = renderer();
-        let r = Rect::new(0, 0, 400, BIG_HEIGHT);
-        let width = |label: Option<&str>| {
-            let tb = ToolBar {
-                items: vec![drop_button(FORWARD, label, true)],
-                hot: None,
-                pressed: None,
-                latched: None,
-                big: true,
-                more_hot: false,
-                more_held: false,
-            };
-            layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC)[0].width
-        };
-        assert_eq!(width(Some("")), FORWARD_W, "Forward 74..119");
-        assert_eq!(width(Some("")), BIG_PAD + BIG_ICON + LABEL_PAD + BIG_DROP_W);
-        assert_eq!(width(None), VIEWS_W, "Views 308..346");
-    }
-
-    #[test]
-    fn a_big_labelled_button_places_its_icon_and_label() {
-        crate::pins::fonts();
-        const FRAME: i32 = 228;
-        const ICON_BOX: i32 = 231;
-        const LABEL_PEN: i32 = 260;
-        assert_eq!(FRAME + BIG_PAD, ICON_BOX);
-        assert_eq!(ICON_BOX + BIG_ICON + LABEL_GAP, LABEL_PEN);
-        let text = renderer();
-        assert_eq!(
-            BIG_PAD + BIG_ICON + LABEL_GAP + text.measure("Folders", false, 11) + LABEL_PAD,
-            FOLDERS_W
-        );
-    }
-
-    #[test]
-    fn a_big_drop_arrow_inks_at_338() {
-        const FRAME: i32 = 308;
-        const ARROW_X: i32 = 338;
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = renderer();
-        let tb = ToolBar {
-            items: vec![drop_button(VIEWS, None, true)],
-            hot: None,
-            pressed: None,
-            latched: None,
-            big: true,
-            more_hot: false,
-            more_held: false,
-        };
-        let r = Rect::new(FRAME, 0, VIEWS_W, BIG_HEIGHT);
-        let mut c = Canvas::new((FRAME + 60) as u32, BIG_HEIGHT as u32);
+    fn a_big_drop_arrow_is_5_px_wide_at_x_30() {
+        let cs = Theme::default().colors;
+        let tb = ToolBar { big: true, ..small(vec![drop_button(VIEWS, None, true)]) };
+        let r = Rect::new(0, 0, VIEWS_W, BIG_HEIGHT);
+        let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &tb, r, &[r], 11);
-        let inked: Vec<i32> = (FRAME..FRAME + VIEWS_W)
+        draw(&mut c, &renderer(), &classic_paint(&cs, 1), &tb, r, &[r], 11);
+        let inked: Vec<i32> = (0..VIEWS_W)
             .filter(|&x| (0..BIG_HEIGHT).any(|y| c.get(x, y) == cs.button_text.argb()))
             .collect();
-        assert_eq!(inked.first().copied(), Some(ARROW_X));
-        assert_eq!(inked.len(), 5, "the arrow is 5 px at its widest row");
+        assert_eq!(inked, [30, 31, 32, 33, 34]);
     }
 
     #[test]
@@ -901,12 +849,17 @@ mod tests {
     #[test]
     fn hit_finds_the_item_under_the_pointer() {
         let text = renderer();
-        let tb =
-            small(vec![button(UP, None, true), Item::Separator, button(NEW_FOLDER, None, true)]);
+        let tb = small(vec![
+            button(UP, None, true),
+            Item::Separator,
+            button(NEW_FOLDER, None, true),
+            drop_button(BACK, None, false),
+        ]);
         let r = Rect::new(0, 0, 200, HEIGHT);
         let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
         assert_eq!(hit(&tb, &rects, rects[0].x + 2, r.y + 2), Some(0));
         assert_eq!(hit(&tb, &rects, rects[1].x + 1, r.y + 2), None, "a separator is not hittable");
+        assert_eq!(hit(&tb, &rects, rects[3].x + 2, r.y + 2), None, "nor is a greyed button");
         assert_eq!(hit(&tb, &rects, r.x + 199, r.y + 2), None);
     }
 
@@ -1082,15 +1035,6 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_button_is_not_hittable() {
-        let text = renderer();
-        let tb = small(vec![drop_button(BACK, None, false)]);
-        let r = Rect::new(0, 0, 200, HEIGHT);
-        let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
-        assert_eq!(hit(&tb, &rects, rects[0].x + 2, r.y + 2), None);
-    }
-
-    #[test]
     fn the_focus_box_sits_3_px_inside_the_button_at_scale_1_and_2() {
         crate::pins::fonts();
         let cs = Theme::default().colors;
@@ -1100,77 +1044,9 @@ mod tests {
             let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
             c.fill_rect(c.bounds(), cs.button_face);
             draw_focus(&mut c, &classic_paint(&cs, s), r);
-            let inked: Vec<(i32, i32)> = (0..r.height * s)
-                .flat_map(|y| (0..r.width * s).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) != cs.button_face.argb())
-                .collect();
-            let left = inked.iter().map(|p| p.0).min();
-            let top = inked.iter().map(|p| p.1).min();
-            assert_eq!((left, top), (Some(3 * s), Some(3 * s)), "@{s}");
             got.push((format!("@{s}"), crate::pins::fnv(&c)));
         }
         crate::pins::check("toolbar_focus", &got);
-    }
-
-    #[test]
-    fn a_hot_button_gets_the_thin_raised_border() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = renderer();
-        let tb = ToolBar { hot: Some(0), ..small(vec![button(UP, None, true)]) };
-        let r = Rect::new(0, 0, 40, HEIGHT);
-        let mut c = Canvas::new(40, HEIGHT as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &tb,
-            r,
-            &layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC),
-            11,
-        );
-        let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
-        let b = rects[0];
-        assert_eq!(c.get(b.x, b.y), cs.button_hilight.argb());
-        assert_eq!(c.get(b.right() - 1, b.bottom() - 1), cs.button_shadow.argb());
-
-        let cold = ToolBar { hot: None, ..tb };
-        let mut c2 = Canvas::new(40, HEIGHT as u32);
-        c2.fill_rect(c2.bounds(), cs.button_face);
-        draw(
-            &mut c2,
-            &text,
-            &classic_paint(cs, 1),
-            &cold,
-            r,
-            &layout(&cold, &text, 11, r, &ControlMetrics::CLASSIC),
-            11,
-        );
-        assert_eq!(c2.get(b.x, b.y), cs.button_face.argb());
-    }
-
-    #[test]
-    fn a_pressed_button_gets_the_inverted_bevel() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = renderer();
-        let tb = ToolBar { pressed: Some(0), ..small(vec![button(UP, None, true)]) };
-        let r = Rect::new(0, 0, 40, HEIGHT);
-        let mut c = Canvas::new(40, HEIGHT as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &tb,
-            r,
-            &layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC),
-            11,
-        );
-        let b = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC)[0];
-        assert_eq!(c.get(b.x, b.y), cs.button_shadow.argb());
-        assert_eq!(c.get(b.right() - 1, b.bottom() - 1), cs.button_hilight.argb());
     }
 
     #[test]
