@@ -107,8 +107,7 @@ fn rows(page: Page, shown: &[PickCol]) -> Vec<Row<PickCol>> {
 }
 
 pub fn pick(page: Page, shown: &[PickCol]) -> Pick {
-    let intro = tr!("intro", list = list_key(page));
-    ColumnPick::new(&intro, rows(page, shown))
+    ColumnPick::new(&tr!("intro"), rows(page, shown))
 }
 
 /// The first column greys.

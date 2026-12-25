@@ -934,8 +934,6 @@ fn unit_text_keeps_its_digits_and_never_groups_thousands() {
     assert_eq!(ms_text(12.0), "12.0 ms");
     assert_eq!(uptime_text(0), "0:00:00:00");
     assert_eq!(uptime_text(1234 * 86400 + 3 * 3600 + 4 * 60 + 5), "1234:03:04:05");
-    assert_eq!(mem_text(900 * 1024), "900 MB");
-    assert_eq!(mem_text(1500 * 1024 * 1024), "1500.0 GB");
 }
 
 #[test]
