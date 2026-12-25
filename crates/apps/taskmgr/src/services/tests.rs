@@ -158,18 +158,15 @@ fn a_command_s_output_is_capped_and_a_slow_one_killed() {
         Ok(b"99998\n99999\n100000\n".to_vec()),
         "past the cap the newest lines stay, from a line's start"
     );
-    assert_eq!(
-        capped(sh("echo bad >&2; exit 3"), 1024, second),
-        Err(LogError::Exited(3, "bad".into()))
-    );
-    assert_eq!(capped(sh("kill -9 $$"), 1024, second), Err(LogError::Killed(String::new())));
+    assert_eq!(capped(sh("echo bad >&2; exit 3"), 1024, second), Err("bad".into()));
+    assert_eq!(capped(sh("kill -9 $$"), 1024, second), Err(String::new()));
     assert_eq!(
         capped(sh("sleep 30"), 1024, Duration::from_millis(100)),
-        Err(LogError::TookTooLong)
+        Err(reprisekit::ioerr::why(&std::io::ErrorKind::TimedOut.into()))
     );
     assert_eq!(
         capped(Command::new("/nonexistent/journalctl"), 1024, second),
-        Err(LogError::NotStarted)
+        Err(reprisekit::ioerr::why(&std::io::ErrorKind::NotFound.into()))
     );
 }
 
@@ -232,7 +229,7 @@ fn the_log_is_asked_for_the_one_unit_of_its_manager() {
     assert_eq!(journal_args(Manager::System, "sshd.service")[0], "--unit=sshd.service");
     assert_eq!(
         journal(Manager::User, "*.service"),
-        Err(LogError::NotAService),
+        Err(String::new()),
         "a pattern is never passed"
     );
 }

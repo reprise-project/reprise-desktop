@@ -468,12 +468,9 @@ wireguard-too-many-keys = This connection asks for { $count } keys each time it 
 vpn-secret-unasked = This connection asks for its password or key, and Reprise can't ask for it in this session.
 
 ## Failures reported by the NetworkManager side
-nm-no-login = The network was not saved: the login service names no user for this session, and a network joined here belongs to the user who joins it.
-nm-no-login-profile = The connection was not saved: the login service names no user for this session, and a connection made here belongs to the user who makes it.
+nm-no-login = The connection was not saved: the login service names no user for this session, and a connection made here belongs to the user who makes it.
 nm-import-not-own = The connection was not imported: it could not be made yours alone, and a connection imported here belongs to the user who imports it.
-nm-import-unknown = The connection was imported, but Network Connections could not tell which connection the import added, so it was not made yours alone and every user of this computer may use it.
-nm-import-no-uuid = The connection was imported, but nmcli did not say which connection it added, so it was not made yours alone and every user of this computer may use it.
-nm-import-shared = { $name } was imported, but it could not be made yours alone, so every user of this computer may use it.
+nm-import-shared = The connection was imported, but every user of this computer may use it, as it could not be made yours alone.
 nm-import-failed = The file could not be imported.
 nm-nmcli-failed = nmcli could not be started: { $why }
 nm-not-active = That connection is not active.

@@ -3048,7 +3048,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         t.open_log(&ctx);
         let log = t.svc.log.as_mut().unwrap();
         // An entry's time follows the local time zone, which the pin environment leaves alone.
-        log.show(Err(services::LogError::Exited(1, "No journal files were found.".into())));
+        log.show(Err("No journal files were found.".into()));
         ctx.size = ctx.forms().text.size(servicelog::CLIENT);
         for d in [1, 2] {
             let (w, h) = ctx.size;
@@ -3843,7 +3843,7 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
         format!(r#"{{"__REALTIME_TIMESTAMP":"{us}","MESSAGE":"two\n"}}"#),
     ]
     .join("\n");
-    let post = |name: &str, read: Result<String, services::LogError>| services::Msg::Log {
+    let post = |name: &str, read: Result<String, String>| services::Msg::Log {
         manager: Manager::User,
         name: name.into(),
         read,
@@ -3862,11 +3862,11 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
         t.svc.log.as_ref().unwrap().text(),
         "The journal holds no lines for this service that you may read."
     );
-    t.svc.tx.send(post("pipewire.service", Err(services::LogError::TookTooLong))).unwrap();
+    t.svc.tx.send(post("pipewire.service", Err("No journal files were found.".into()))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
-        "The journal could not be read: journalctl took too long and was stopped."
+        "The journal could not be read.\n\nNo journal files were found."
     );
     t.event(LOG, Event::CloseRequest, &mut ctx);
     assert!(t.svc.log.is_none());

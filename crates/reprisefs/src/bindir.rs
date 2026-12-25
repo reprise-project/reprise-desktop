@@ -587,7 +587,6 @@ pub(crate) fn outside() -> io::Error {
 }
 
 fn open_drive_root(top: &Path, root: &Path, uid: u32) -> io::Result<OwnedFd> {
-    let refused = |why: String| io::Error::new(io::ErrorKind::PermissionDenied, why);
     let top_fd = open_dir(cwd(), &c_path(top)?, true)?;
     let name = c_name(root.file_name().unwrap_or_default())?;
     let own = if root.parent() == Some(top) {
@@ -595,13 +594,13 @@ fn open_drive_root(top: &Path, root: &Path, uid: u32) -> io::Result<OwnedFd> {
     } else {
         let shared = open_dir(top_fd.as_fd(), c".Trash", false).map_err(not_a_bin)?;
         if stat_fd(shared.as_fd())?.st_mode & libc::S_ISVTX == 0 {
-            return Err(refused(reprisekit::tr!("drive-bin-not-sticky")));
+            return Err(unsafe_bin("its shared folder is not sticky"));
         }
         open_dir(shared.as_fd(), &name, false)
     }
     .map_err(not_a_bin)?;
     if stat_fd(own.as_fd())?.st_uid != uid {
-        return Err(refused(reprisekit::tr!("drive-bin-not-yours")));
+        return Err(unsafe_bin("another user owns it"));
     }
     Ok(own)
 }
@@ -721,12 +720,14 @@ fn rename_over(dir: BorrowedFd, from: &CStr, to: &CStr) -> io::Result<()> {
     }
 }
 
+fn unsafe_bin(cause: &str) -> io::Error {
+    log::warn!("trash: a drive's Recycle Bin is not used: {cause}");
+    io::Error::new(io::ErrorKind::PermissionDenied, reprisekit::tr!("drive-bin-unsafe"))
+}
+
 fn not_a_bin(e: io::Error) -> io::Error {
     match e.raw_os_error() {
-        Some(libc::ELOOP | libc::ENOTDIR) => io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            reprisekit::tr!("drive-bin-not-a-folder"),
-        ),
+        Some(libc::ELOOP | libc::ENOTDIR) => unsafe_bin("it is a link or a file"),
         _ => e,
     }
 }

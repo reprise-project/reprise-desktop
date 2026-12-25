@@ -531,12 +531,8 @@ log-title = { $name } - Log
 log-refresh = &Refresh
 log-reading = Reading the journal...
 log-none = The journal holds no lines for this service that you may read.
-log-not-a-service = The journal could not be read: it is not a service's name.
-log-not-started = The journal could not be read: journalctl did not start.
-log-too-long = The journal could not be read: journalctl took too long and was stopped.
-log-exited = The journal could not be read: journalctl ended with code { $code }.
-log-killed = The journal could not be read: journalctl was stopped by a signal.
-log-unwatched = The journal could not be read: journalctl's end could not be waited for, so it was stopped.
+# journalctl's own words may follow in a paragraph of their own.
+log-unread = The journal could not be read.
 
 ## Users page
 tab-users = Users

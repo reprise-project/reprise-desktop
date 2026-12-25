@@ -325,7 +325,7 @@ pub(super) fn rekey_mgmt<'a>(current: &'a str, offered: &'a str) -> &'a str {
 pub(super) async fn new_owner(conn: &Connection) -> Result<String, Failure> {
     login_name(conn).await.ok_or_else(|| {
         log::warn!("logind has no name for this user; the profile is not saved");
-        reprisekit::tr!("nm-no-login-profile").into()
+        reprisekit::tr!("nm-no-login").into()
     })
 }
 
