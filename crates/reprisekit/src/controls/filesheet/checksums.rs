@@ -46,7 +46,7 @@ pub fn checksums_page() -> Form {
     Form::new(vec![
         Item::label_at("sums_l0", X, SHA_Y, BUTTON_X - X, &tr!("filesheet-checksums-sha256")),
         Item::lines_at(SUMS_SHA256, X, SHA_Y + VALUE_DY, W, &["", ""]),
-        copy(SUMS_COPY_SHA256, SHA_Y, &tr!("filesheet-checksums-copy")),
+        copy(SUMS_COPY_SHA256, SHA_Y, &tr!("edit-copy")),
         Item::label_at("sums_l1", X, MD5_Y, BUTTON_X - X, &tr!("filesheet-checksums-md5")),
         Item::lines_at(SUMS_MD5, X, MD5_Y + VALUE_DY, W, &[""]),
         copy(SUMS_COPY_MD5, MD5_Y, &tr!("filesheet-checksums-copy-md5")),

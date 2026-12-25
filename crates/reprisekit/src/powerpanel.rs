@@ -160,7 +160,7 @@ impl Panel {
             Leave::Disconnect => Big::new(Choice::Disconnect, true),
         };
         Panel {
-            title: tr!("powerpanel-title-log-off"),
+            title: tr!("endsession-title-log-off"),
             bigs: vec![first, Big::new(Choice::Lock, true), Big::new(Choice::LogOff, true)],
             focus: Part::Big(2),
             shift: false,
@@ -180,7 +180,7 @@ impl Panel {
             First::Disconnect => (Big::new(Choice::Disconnect, true), 0),
         };
         Panel {
-            title: tr!("powerpanel-title-turn-off"),
+            title: tr!("endsession-title-turn-off"),
             bigs: vec![first, Big::new(Choice::TurnOff, true), Big::new(Choice::Restart, true)],
             focus: Part::Big(focus),
             shift: false,

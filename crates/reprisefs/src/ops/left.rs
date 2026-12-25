@@ -248,7 +248,7 @@ impl Reason {
             Reason::Extract(why) => tr!("extract-failed-many", count = count, why = why.as_str()),
             Reason::Rotate(why) => tr!("not-turned-many", count = count, why = why.as_str()),
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
-            Reason::Allow(why) => tr!("rights-kept-many", count = count, why = why.as_str()),
+            Reason::Allow(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
             Reason::Unfinished => tr!("unfinished-copy-many", count = count),
             Reason::Undated => tr!("undated"),
             Reason::Differs => tr!("same-changed-many", count = count),

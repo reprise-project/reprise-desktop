@@ -86,7 +86,7 @@ pub fn always(target: Target) -> String {
     tr!("openwith-always", target = target.key())
 }
 pub fn browse() -> String {
-    tr!("openwith-browse")
+    tr!("userpicture-browse")
 }
 const FOLDER_ICON: &str = "folder";
 

@@ -53,8 +53,6 @@ chooser-intro =
 chooser-heading = Choose a wireless network
 # The network list, as a screen reader calls it
 chooser-list = Wireless networks
-chooser-connecting = Connecting
-chooser-connected = Connected
 chooser-automatic = Automatic
 chooser-manual = Manual
 chooser-security-open = Unsecured wireless network
@@ -64,10 +62,7 @@ chooser-security-wpa3 = Security-enabled wireless network (WPA3)
 chooser-security-enterprise = Security-enabled wireless network (802.1X)
 chooser-security-configure = This network requires configuration
 chooser-security-wep-saved = Security-enabled wireless network (WEP)
-chooser-connect = &Connect
-chooser-disconnect = &Disconnect
 chooser-forget = &Forget this network
-chooser-properties = &Properties
 chooser-forget-title = Forget Network
 # $name is the network, $profiles how many saved profiles it has, $shared "yes" when every user of the computer shares one, $secret what it signs in with: "key", "password" (802.1X) or "none" (an open network).
 chooser-forget-ask =
@@ -109,7 +104,6 @@ chooser-forget-ask =
                     }
             }
     }
-chooser-tasks = Network Tasks
 chooser-refresh = Refresh network list
 chooser-set-up = Set up a wireless network for a home or small office
 chooser-related = Related Tasks
@@ -158,7 +152,6 @@ folder-documents = Documents
 folder-computer = Computer
 folder-details = Details
 folder-nm-not-running = NetworkManager is not running
-folder-name = Network Connections
 folder-system-folder = System Folder
 folder-column-name = Name
 folder-column-type = Type
@@ -199,7 +192,6 @@ status-elapsed-days =
     }
 status-disabled = Disabled
 status-cable-unplugged = Network cable unplugged
-status-connected = Connected
 status-acquiring = Acquiring network address
 status-limited = Limited or no connectivity
 status-not-connected = Not connected
@@ -231,7 +223,6 @@ status-ip = IP Address:
 status-mask = Subnet Mask:
 status-gateway = Default Gateway:
 status-details = &Details...
-status-repair = &Repair
 
 ## The Status sheet's Details box
 details-title = Network Connection Details
@@ -269,13 +260,9 @@ ipprops-dns1 = &Preferred DNS server:
 ipprops-dns2 = &Alternate DNS server:
 
 ## Tray menu and tooltip
-tray-disable = Disa&ble
 tray-enable = Ena&ble
 tray-status = &Status
 tray-repair = Re&pair
-tray-stop-hotspot = Stop &Hotspot
-tray-create-hotspot = Create &Hotspot...
-tray-view-wireless = &View Available Wireless Networks
 tray-open-folder = &Open Network Connections
 tray-exit = E&xit
 tray-signal-excellent = Excellent
@@ -287,18 +274,13 @@ tray-speed-gbps = { NUMBER($value, minimumFractionDigits: 1, maximumFractionDigi
 tray-speed-mbps = { NUMBER($value, minimumFractionDigits: 1, maximumFractionDigits: 1) } Mbps
 tray-airplane-on = Airplane mode is on
 tray-sign-in = Sign in to the network
-tray-limited = Limited or no connectivity
-tray-nm-not-running = NetworkManager is not running
 tray-no-adapters = No network adapters
-tray-disabled = Disabled
 tray-cable-unplugged = A network cable is unplugged.
 tray-speed-line = Speed: { $speed }
 tray-status-connected = Status: Connected
 tray-wifi-name = { $name } ({ $ssid })
 tray-signal-line = Signal Strength: { $word }
-tray-not-connected = Not connected
 tray-sign-in-body = This network asks you to sign in before it lets you on the internet. Click here to open its sign-in page.
-tray-balloon-connected = Connected
 tray-balloon-connected-to =
     Connected to: { $ssid }
     Signal Strength: { $word }
@@ -321,7 +303,6 @@ key-security-psk = WPA-PSK
 key-security-sae = WPA3-SAE
 key-security-enterprise = Enterprise (802.1X)
 key-next = &Next >
-key-connect = &Connect
 key-remember = &Remember this key
 key-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 key-wep-rule = A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits.
@@ -352,7 +333,6 @@ eap-pkey-password = Private key pass&word:
 eap-show = &Show characters
 eap-remember = &Remember this password
 eap-retype = Keys came too early, so the password was cleared.
-eap-connect = &Connect
 eap-browse = Browse...
 # What a screen reader calls a Browse... button here or on the OpenVPN sheet, by the field it fills.
 browse-name = { $field ->
@@ -379,16 +359,12 @@ ovpn-need-static-key = Choose the static key file.
 ## VPN sheets
 vpn-tab-wireguard = WireGuard
 vpn-tab-peers = Peers
-vpn-tab-general = General
 vpn-tab-authentication = Authentication
 vpn-keep-key-cue = Leave empty to keep the saved key
 vpn-asked-cue = Asked when it connects
 vpn-keep-password-cue = Leave empty to keep the saved password
 vpn-connection-name = Connection &name:
 vpn-wg-title-new = New WireGuard Connection
-vpn-wg-title = { $name } Properties
-vpn-plugin-title = { $name } Properties
-vpn-ovpn-title = { $name } Properties
 
 ## WireGuard sheet
 wg-interface = &Interface:
@@ -404,10 +380,7 @@ wg-note =
     Search domains may go among the DNS servers.
 wg-peer-new = (new peer)
 wg-peer-line = Peer { $number }: { $what }
-# The peer list, as a screen reader calls it
-wg-peer-list = Peers
 wg-add = A&dd
-wg-remove = &Remove
 wg-peer-group = Peer
 wg-peer-public-key = P&ublic key:
 wg-peer-preshared = Pre&shared key:
@@ -420,7 +393,6 @@ wg-keepalive-hint = seconds; blank for none
 plugin-type = Type:
 plugin-settings = &Settings, one key = value a line:
 plugin-note = Passwords and keys are kept as they are.
-plugin-need-name = Type a name for the connection.
 
 ## OpenVPN sheet
 ovpn-gateway = &Gateway:
@@ -440,7 +412,6 @@ ovpn-direction = &Direction:
 ovpn-direction-none = None
 ovpn-local-ip = &Local IP:
 ovpn-remote-ip = &Remote IP:
-ovpn-browse = Browse...
 
 ## WireGuard file import and checks
 wg-parse-line = Line { $number }: { $what }
@@ -453,7 +424,6 @@ wg-parse-peer-setting = { $key } is not a peer setting.
 wg-parse-before-interface = a setting before [Interface].
 wg-parse-interface-setting = { $key } is not an interface setting.
 wg-parse-no-interface = The file has no [Interface] section.
-wg-check-name = Type a name for the connection.
 wg-check-iface = The interface name must be 1 to 15 characters, with no spaces, / or :.
 wg-check-port = The listen port must be a number from 1 to 65535, or empty.
 wg-check-keepalive = Peer { $number }'s keepalive must be a number of seconds from 0 to 65535, or empty.
@@ -605,5 +575,4 @@ wifiprops-name = Network name:
 wifiprops-security = Security:
 wifiprops-security-wep = WEP
 wifiprops-security-owe = Enhanced Open
-wifiprops-keep-key-cue = Leave empty to keep the saved key
 wifiprops-auto = Connect &automatically when this network is in range

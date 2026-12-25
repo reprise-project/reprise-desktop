@@ -504,7 +504,7 @@ impl AddWizard {
         let items = vec![
             Item::label_at("name_label", B.x, B.y + 4, 90, &tr!("wizard-name")),
             Item::edit(NAME, Rect::new(B.x + 92, B.y, B.width - 92, 21), &self.name, true),
-            Item::label_at("location_label", B.x, B.y + 34, 90, &tr!("wizard-location")),
+            Item::label_at("location_label", B.x, B.y + 34, 90, &tr!("props-location")),
             Item::edit(
                 LOCATION,
                 Rect::new(B.x + 92, B.y + 30, B.width - 92, 21),

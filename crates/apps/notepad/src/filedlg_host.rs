@@ -51,7 +51,7 @@ impl Notepad {
     pub(crate) fn open_dialog(&mut self) {
         let mut dlg = self.open_at_start(Fields {
             title: tr!("title-open"),
-            accept_label: tr!("open-button"),
+            accept_label: tr!("title-open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![tr!("filter-text"), tr!("filter-all")],

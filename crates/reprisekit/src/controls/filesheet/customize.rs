@@ -184,7 +184,7 @@ pub fn change_icon_form(
         button(
             CHANGE_ICON_BROWSE,
             Rect::new(203, 29, BUTTON_W, BUTTON_H),
-            &tr!("filesheet-customize-browse"),
+            &tr!("userpicture-browse"),
             !restore,
         ),
         Item::label_at(

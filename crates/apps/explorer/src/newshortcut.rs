@@ -96,8 +96,8 @@ impl Explorer {
                 let mut host = self.dialog_host();
                 host.icons.prime(&mut ctx.icons);
                 let fields = Fields {
-                    title: tr!("new-shortcut-answered-browse"),
-                    accept_label: tr!("new-shortcut-answered-open"),
+                    title: tr!("browse"),
+                    accept_label: tr!("open"),
                     filters: vec![tr!("new-shortcut-answered-all-files")],
                     mode: DlgMode::Open,
                     multiple: false,

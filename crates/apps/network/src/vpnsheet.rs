@@ -201,14 +201,14 @@ fn peers_page(peers: &[wg::Peer]) -> Form {
             LIST,
             Control::ListBox { list: ListBox::new(lines, selected), icons: vec![] },
         )
-        .named(tr!("wg-peer-list")),
+        .named(tr!("vpn-tab-peers")),
         Item::button_at("add", SIDE_X, LIST.y, SIDE_W, &tr!("wg-add"), true),
         Item::button_at(
             "remove",
             SIDE_X,
             LIST.y + BUTTON_H + 6,
             SIDE_W,
-            &tr!("wg-remove"),
+            &tr!("savedkeys-remove"),
             selected.is_some(),
         ),
         Item::group("peer_g", GROUP, &tr!("wg-peer-group")),
@@ -298,7 +298,7 @@ impl WgSheet {
         if self.conn_path.is_none() {
             tr!("vpn-wg-title-new")
         } else {
-            tr!("vpn-wg-title", name = self.sheet.pages[TAB_IFACE].edit_text("name"))
+            tr!("wifiprops-title", name = self.sheet.pages[TAB_IFACE].edit_text("name"))
         }
     }
 
@@ -569,7 +569,7 @@ impl PluginSheet {
             ),
         ]);
         let mut sheet = PropSheet::with_buttons(
-            &[&tr!("vpn-tab-general")],
+            &[&tr!("status-tab-general")],
             vec![page],
             PLUGIN_CLIENT,
             Buttons::OkCancel,
@@ -579,7 +579,7 @@ impl PluginSheet {
     }
 
     pub fn window_title(&self) -> String {
-        tr!("vpn-plugin-title", name = self.sheet.pages[0].edit_text("name"))
+        tr!("wifiprops-title", name = self.sheet.pages[0].edit_text("name"))
     }
 
     pub fn values(&self) -> (String, Vec<(String, String)>) {
@@ -595,7 +595,7 @@ impl PluginSheet {
         let save = || {
             let (name, data) = self.values();
             if name.is_empty() {
-                return Outcome::Problem(tr!("plugin-need-name"));
+                return Outcome::Problem(tr!("ovpn-need-name"));
             }
             Outcome::SavePlugin { name, data }
         };
@@ -613,7 +613,7 @@ impl PluginSheet {
 }
 
 pub fn ovpn_tabs() -> [String; 2] {
-    [tr!("vpn-tab-general"), tr!("vpn-tab-authentication")]
+    [tr!("status-tab-general"), tr!("vpn-tab-authentication")]
 }
 const TAB_GENERAL: usize = 0;
 const TAB_AUTH: usize = 1;
@@ -643,7 +643,7 @@ fn file_row(id: &'static str, browse: &'static str, y: i32, text: &str) -> [Item
             FIELD_RIGHT - BROWSE_W,
             y - (BUTTON_H - FIELD_H) / 2,
             BROWSE_W,
-            &tr!("ovpn-browse"),
+            &tr!("eap-browse"),
             true,
         )
         .named(tr!("browse-name", field = id)),
@@ -773,7 +773,7 @@ impl OvpnSheet {
     }
 
     pub fn window_title(&self) -> String {
-        tr!("vpn-ovpn-title", name = self.sheet.pages[TAB_GENERAL].edit_text("name"))
+        tr!("wifiprops-title", name = self.sheet.pages[TAB_GENERAL].edit_text("name"))
     }
 
     fn auth(&self) -> ovpn::Auth {

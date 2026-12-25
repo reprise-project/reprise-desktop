@@ -502,7 +502,7 @@ impl FileDlg {
                 if self.fields.mode != DlgMode::Folder {
                     rows.extend([
                         Row::Cmd(
-                            MenuItem::item(&tr!("filedlg-menu-select-all"))
+                            MenuItem::item(&tr!("edit-select-all"))
                                 .enabled(self.multi() && !self.shell.entries.is_empty())
                                 .shortcut(Some("Ctrl+A".into())),
                             Cmd::SelectAll,
@@ -522,10 +522,7 @@ impl FileDlg {
                     ),
                     Row::Separator,
                     Row::Cmd(
-                        worn(
-                            MenuItem::item(&tr!("filedlg-menu-delete")).enabled(n > 0),
-                            CmdGlyph::Delete,
-                        ),
+                        worn(MenuItem::item(&tr!("edit-delete")).enabled(n > 0), CmdGlyph::Delete),
                         Cmd::Delete,
                     ),
                     Row::Cmd(

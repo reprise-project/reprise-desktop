@@ -70,7 +70,7 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     let row = |label: String| move |id| Node::row(id, label).marked();
     if shape.has_device {
         let toggle = match shape.managed {
-            true => tr!("tray-disable"),
+            true => tr!("status-disable"),
             false => tr!("tray-enable"),
         };
         rows.add(TrayMsg::Toggle, row(toggle))
@@ -79,9 +79,12 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
             .separator();
     }
     if shape.has_wifi {
-        let hotspot =
-            if shape.hotspot_on { tr!("tray-stop-hotspot") } else { tr!("tray-create-hotspot") };
-        rows.add(TrayMsg::Wireless, row(tr!("tray-view-wireless")))
+        let hotspot = if shape.hotspot_on {
+            tr!("folder-stop-hotspot")
+        } else {
+            tr!("folder-create-hotspot")
+        };
+        rows.add(TrayMsg::Wireless, row(tr!("folder-view-wireless")))
             .add(TrayMsg::Hotspot, row(hotspot))
             .separator();
     }
@@ -210,14 +213,14 @@ pub fn tooltip(s: &nm::Snapshot) -> String {
     let why = if s.connectivity == nm::Connectivity::Portal {
         tr!("tray-sign-in")
     } else {
-        tr!("tray-limited")
+        tr!("status-limited")
     };
     format!("{link}\n{why}")
 }
 
 fn link_tip(s: &nm::Snapshot) -> String {
     if !s.nm_running {
-        return tr!("tray-nm-not-running");
+        return tr!("folder-nm-not-running");
     }
     let Some(d) = primary(s) else {
         return tr!("tray-no-adapters");
@@ -226,7 +229,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
         return format!("{}\n{line}", d.name());
     }
     if !d.managed {
-        return format!("{}\n{}", d.name(), tr!("tray-disabled"));
+        return format!("{}\n{}", d.name(), tr!("status-disabled"));
     }
     if d.kind == nm::Kind::Wired && !d.carrier {
         return format!("{}\n{}", d.name(), tr!("tray-cable-unplugged"));
@@ -251,7 +254,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
             lines.push(tr!("tray-signal-line", word = signal_word(strength)));
             lines.join("\n")
         }
-        _ => format!("{}\n{}", d.name(), tr!("tray-not-connected")),
+        _ => format!("{}\n{}", d.name(), tr!("status-not-connected")),
     }
 }
 
@@ -352,7 +355,7 @@ impl Edges {
             if !was_connected && d.state == nm::State::Connected {
                 let body = match d.kind {
                     nm::Kind::Wired => match speed_text(d.speed_mbit) {
-                        s if s.is_empty() => tr!("tray-balloon-connected"),
+                        s if s.is_empty() => tr!("folder-connected"),
                         s => tr!("tray-speed-line", speed = s),
                     },
                     nm::Kind::Wifi => {

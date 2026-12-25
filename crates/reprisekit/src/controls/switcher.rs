@@ -234,7 +234,7 @@ pub fn access<S: AsRef<str>>(
 ) -> NodeId {
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     let mut list = access::node(Role::ListBox, all);
-    list.set_label(tr!("switcher-windows"));
+    list.set_label(tr!("launcher-windows-heading"));
     let list = tree.push(parent, "entries", list);
     let mut focus = list;
     for (i, title) in titles.iter().enumerate() {

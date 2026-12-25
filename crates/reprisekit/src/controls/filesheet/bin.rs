@@ -60,13 +60,13 @@ pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     };
     let [first, second, attrs] = BIN_BLOCKS;
     let types = ("l_type", "v_type");
-    let y = row(types, &tr!("filesheet-bin-type"), &facts.type_name, BIN_VALUE_X, first, true);
+    let y = row(types, &tr!("filesheet-general-type"), &facts.type_name, BIN_VALUE_X, first, true);
     let origins = ("l_origin", "v_origin");
     let y = row(origins, &tr!("filesheet-bin-origin"), &facts.origin, BIN_VALUE_X, y, true);
-    row(("l_size", "v_size"), &tr!("filesheet-bin-size"), &facts.size, BIN_VALUE_X, y, false);
+    row(("l_size", "v_size"), &tr!("filesheet-general-size"), &facts.size, BIN_VALUE_X, y, false);
     let dates = [
         (("l_deleted", "v_deleted"), &tr!("filesheet-bin-deleted"), &facts.deleted),
-        (("l_made", "v_made"), &tr!("filesheet-bin-created"), &facts.created),
+        (("l_made", "v_made"), &tr!("filesheet-general-created"), &facts.created),
     ];
     let mut y = second;
     for (ids, label, value) in dates {
@@ -83,8 +83,8 @@ pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     ));
     let [left, right] = BIN_CHECK_X;
     for (id, x, y, label, checked) in [
-        (READ_ONLY, left, BIN_CHECK_Y[0], &tr!("filesheet-bin-read-only"), facts.read_only),
-        (HIDDEN, right, BIN_CHECK_Y[0], &tr!("filesheet-bin-hidden"), facts.hidden),
+        (READ_ONLY, left, BIN_CHECK_Y[0], &tr!("filesheet-general-read-only"), facts.read_only),
+        (HIDDEN, right, BIN_CHECK_Y[0], &tr!("filesheet-general-hidden"), facts.hidden),
         ("archive", left, BIN_CHECK_Y[1], &tr!("filesheet-bin-archive"), false),
         ("compress", left, BIN_CHECK_Y[2], &tr!("filesheet-bin-compressed"), false),
         ("encrypt", left, BIN_CHECK_Y[3], &tr!("filesheet-bin-encrypt-contents"), false),

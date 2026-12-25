@@ -106,7 +106,7 @@ impl WifiProps {
                 )
             };
             let cue = match profile.remembered {
-                true => tr!("wifiprops-keep-key-cue"),
+                true => tr!("vpn-keep-key-cue"),
                 false => String::new(),
             };
             // A shared profile's flags are every user's, so only its key may change here.

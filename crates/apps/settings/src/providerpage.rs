@@ -113,7 +113,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool 
     let items: Vec<String> = match rows {
         Some([]) => vec![tr!("providerpage-no-installed-program-offers-search-results")],
         Some(rows) => rows.iter().map(|r| r.name.clone()).collect(),
-        None => vec![tr!("providerpage-loading")],
+        None => vec![tr!("pages-lists-loading")],
     };
     let rows = rows.unwrap_or_default();
     let renamed = list.items != items;

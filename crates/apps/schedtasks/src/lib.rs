@@ -205,14 +205,14 @@ fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
     let rows = [
-        (RUN, tr!("run"), 85),
-        (STOP, tr!("stop"), 75),
-        (TOGGLE, tr!("disable"), 75),
-        (PROPERTIES, tr!("properties"), 85),
-        (VIEW_OUTPUT, tr!("view-output"), 90),
+        (RUN, tr!("menu-run"), 85),
+        (STOP, tr!("menu-stop"), 75),
+        (TOGGLE, tr!("menu-disable"), 75),
+        (PROPERTIES, tr!("menu-properties"), 85),
+        (VIEW_OUTPUT, tr!("menu-output"), 90),
         (NEW, tr!("new-task"), 85),
-        (EDIT, tr!("edit"), 75),
-        (DELETE, tr!("delete"), 75),
+        (EDIT, tr!("menu-edit"), 75),
+        (DELETE, tr!("menu-delete"), 75),
     ];
     for (id, label, w) in rows.into_iter().filter(|_| !bar) {
         items.push(Item::button(id, Rect::new(x, MARGIN, w, BUTTON_H), &label, false, false));
@@ -362,8 +362,8 @@ impl SchedTasks {
         self.form.set_enabled(TOGGLE, picked.as_ref().is_some_and(Task::can_toggle));
         self.form.set_enabled(PROPERTIES, picked.is_some());
         let label = match picked.as_ref().is_some_and(|t| !t.on()) {
-            true => tr!("enable"),
-            false => tr!("disable"),
+            true => tr!("menu-enable"),
+            false => tr!("menu-disable"),
         };
         // Every command keeps its place, so a double click never lands on the next one.
         let live = |act: Act| match act {
@@ -378,13 +378,13 @@ impl SchedTasks {
             .map(|(i, &act)| {
                 let label = match act {
                     Act::New => tr!("new-task"),
-                    Act::Run => tr!("run"),
-                    Act::Stop => tr!("stop"),
+                    Act::Run => tr!("menu-run"),
+                    Act::Stop => tr!("menu-stop"),
                     Act::Toggle => label.clone(),
-                    Act::Properties => tr!("properties"),
-                    Act::Output => tr!("view-output"),
-                    Act::Edit => tr!("edit"),
-                    Act::Delete => tr!("delete"),
+                    Act::Properties => tr!("menu-properties"),
+                    Act::Output => tr!("menu-output"),
+                    Act::Edit => tr!("menu-edit"),
+                    Act::Delete => tr!("menu-delete"),
                 };
                 (label, i as u32, live(act))
             })
@@ -512,7 +512,7 @@ impl SchedTasks {
             Fields {
                 text: tr!("delete-text", name = t.name(), unit = t.timer.as_str()),
                 icon: self.warn_icon.clone(),
-                buttons: vec![tr!("delete-yes"), tr!("delete-no")],
+                buttons: vec![tr!("delete-yes"), kit_tr!("cancel")],
                 default: 1,
                 max_w: repriseapp::dialog_max_w(),
                 ..Default::default()
@@ -971,7 +971,7 @@ impl SchedTasks {
             title: picks.title(),
             accept_label: match program {
                 true => tr!("browse-open"),
-                false => tr!("copy-choose"),
+                false => kit_tr!("ok"),
             },
             mode: match program {
                 true => DlgMode::Open,

@@ -13,15 +13,7 @@ column-last = Last Run
 column-status = Status
 
 ## The buttons
-run = &Run Now
-stop = &Stop
-enable = &Enable
-disable = &Disable
-properties = &Properties
-view-output = View &Output
 new-task = &New Task...
-edit = Ed&it...
-delete = De&lete
 
 ## A task's shortcut menu
 menu-run = &Run Now
@@ -113,7 +105,7 @@ refused-create = The task was not made: { $why }
 refused-edit = { $unit } was not changed: { $why }
 # The next five are the $why of a refusal above. edit-busy: another window has the same edit under way.
 edit-busy = Another window is changing it.
-# In refused-edit, with the edit box open again. Edit is menu-edit, Cancel new-cancel.
+# In refused-edit, with the edit box open again. Edit is menu-edit, Cancel reprisekit's cancel.
 edit-changed = Its files were changed since Edit opened them. To change the task as it is now, choose Cancel, then Edit again.
 not-ours = Scheduled Tasks did not make this task.
 no-unit-folder = The service manager lists no folder for your own tasks.
@@ -152,7 +144,6 @@ output-unread = The journal could not be read: { $why }
 # The $why of output-unread when the journal gave no answer.
 output-slow = no answer in { $seconds } s
 output-refresh = Re&fresh
-output-close = Close
 
 ## New Task
 new-title = New Task
@@ -182,11 +173,9 @@ run-missed = Run it later when it was &missed
 missed-at-log-on = Tasks that run at log on are not run later.
 missed-over = The time of this task has passed, so it does not run again.
 missed-not-ours = Only tasks made with New Task, and not changed elsewhere, can be run later.
-new-setting = Schedule:
 # The Day list's row after 31, for monthly tasks.
 new-last-day = Last day
 new-create = &Create
-new-cancel = Cancel
 kind-minutes = Every { $n } minutes
 kind-hourly = Hourly
 kind-daily = Daily
@@ -216,7 +205,6 @@ browse-open = Open
 browse-all = All Files (*.*)
 copy-from-title = Choose the Folder to Copy
 copy-into-title = Choose Where the Copy Goes
-copy-choose = OK
 
 ## What the ready folder copy prints, shown by View Output
 copy-no-folder = { $folder } is not there. If it is on another drive, plug the drive in and run the task again.
@@ -275,11 +263,9 @@ copy-failures = { $failed ->
 date-month = Month
 date-year = Year
 date-title = Date
-date-ok = OK
 
 ## Edit, in the New Task box
 edit-title = Edit Task
-edit-ok = OK
 # $name is the task's name.
 edit-unread = The files of the task '{ $name }' were changed outside Scheduled Tasks, so it cannot be edited here.
 
@@ -303,4 +289,3 @@ failed-view = View Output
 delete-title = Delete Task
 delete-text = Delete the task '{ $name }'? Its timer and service ({ $unit }) are stopped and their files removed.
 delete-yes = &Delete
-delete-no = Cancel

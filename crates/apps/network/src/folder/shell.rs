@@ -162,7 +162,7 @@ fn facts(row: Option<&Row>, s: &nm::Snapshot, shown: usize, icon: Option<&Canvas
         },
         None => Facts {
             icon,
-            title: tr!("folder-name"),
+            title: tr!("network-title"),
             subtitle: tr!("folder-items", count = shown),
             rows: Vec::new(),
         },

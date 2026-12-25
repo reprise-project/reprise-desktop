@@ -44,7 +44,7 @@ pub enum Outcome {
 
 pub const SIZE: (i32, i32) = (360, 270);
 pub fn tabs() -> [String; 3] {
-    [tr!("folderopts-tab-general"), tr!("folderopts-tab-view"), tr!("folderopts-tab-file-types")]
+    [tr!("filesheet-general"), tr!("folderopts-tab-view"), tr!("folderopts-tab-file-types")]
 }
 pub const DEFAULTS: &str = "defaults";
 pub const PROGRAMS: &str = "programs";
@@ -58,7 +58,7 @@ pub struct FolderSheet {
 }
 
 fn restore_defaults() -> Item {
-    Item::button_at(DEFAULTS, 250, 200, 95, &tr!("folderopts-restore-defaults"), true)
+    Item::button_at(DEFAULTS, 250, 200, 95, &tr!("restore-defaults"), true)
 }
 
 impl FolderSheet {

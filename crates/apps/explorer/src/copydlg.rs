@@ -89,8 +89,7 @@ impl Progress {
             return;
         };
         std::thread::spawn(move || {
-            if let Err(e) =
-                reprisebus::notify::notify(&tr!("copy-ended-explorer"), "folder", &summary, &body)
+            if let Err(e) = reprisebus::notify::notify(&tr!("explorer"), "folder", &summary, &body)
             {
                 log::warn!("explorer: the job's balloon: {e}");
             }

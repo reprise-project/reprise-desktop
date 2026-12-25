@@ -377,7 +377,7 @@ pub struct Problem {
 pub fn check(cfg: &Config) -> Option<Problem> {
     let bad = |field, text: &str| Some(Problem { field, text: text.to_string() });
     if cfg.name.trim().is_empty() {
-        return bad(Field::Name, &tr!("wg-check-name"));
+        return bad(Field::Name, &tr!("ovpn-need-name"));
     }
     let iface = cfg.iface.as_str();
     if iface.is_empty()

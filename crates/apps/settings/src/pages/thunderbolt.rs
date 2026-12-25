@@ -50,7 +50,7 @@ pub fn thunderbolt(a: Area) -> Form {
             Control::ListBox {
                 list: ListBox {
                     greyed: vec![true],
-                    ..ListBox::new(vec![tr!("pages-thunderbolt-loading")], None)
+                    ..ListBox::new(vec![tr!("pages-lists-loading")], None)
                 },
                 icons: Vec::new(),
             },

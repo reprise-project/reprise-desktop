@@ -188,10 +188,10 @@ fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String 
         None => row.active,
     };
     if state == nm::State::Connecting && dialled {
-        return tr!("chooser-connecting");
+        return tr!("folder-connecting");
     }
     if row.active {
-        return tr!("chooser-connected");
+        return tr!("folder-connected");
     }
     if row.known && row.manual {
         return tr!("chooser-manual");
@@ -263,7 +263,7 @@ impl Chooser {
             button: Form::new(vec![Item::new(
                 "connect",
                 Rect::new(BTN_X, BTN_Y, BTN_W, BUTTON_H),
-                Control::Button { label: tr!("chooser-connect"), enabled: false, default: true },
+                Control::Button { label: tr!("folder-connect"), enabled: false, default: true },
             )]),
             intro: Form::new(vec![Item::lines_at(
                 "intro",
@@ -659,9 +659,9 @@ impl Chooser {
         let row = self.selected();
         let live = self.hidden_picked() || row.is_some_and(NetRow::joinable);
         let word = if row.is_some_and(|r| r.active) {
-            tr!("chooser-disconnect")
+            tr!("folder-disconnect")
         } else {
-            tr!("chooser-connect")
+            tr!("folder-connect")
         };
         if let Some(Control::Button { label, enabled, .. }) =
             self.button.item_mut("connect").map(|i| &mut i.control)
@@ -759,13 +759,13 @@ pub enum RowAct {
 }
 
 fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
-    let word = if row.active { tr!("chooser-disconnect") } else { tr!("chooser-connect") };
+    let word = if row.active { tr!("folder-disconnect") } else { tr!("folder-connect") };
     vec![
         (ctxmenu::item(&word, live), live.then_some(RowAct::Button)),
         (MenuItem::Separator, None),
         (ctxmenu::item(&tr!("chooser-forget"), row.known), row.known.then_some(RowAct::Forget)),
         (
-            ctxmenu::item(&tr!("chooser-properties"), row.known),
+            ctxmenu::item(&tr!("folder-properties"), row.known),
             row.known.then_some(RowAct::Properties),
         ),
     ]
@@ -870,7 +870,7 @@ fn pane_sections() -> Vec<Section> {
     };
     vec![
         Section::links(
-            tr!("chooser-tasks"),
+            tr!("folder-tasks"),
             vec![link(&tr!("chooser-refresh"), true), link(&tr!("chooser-set-up"), false)],
         ),
         Section::links(

@@ -64,7 +64,7 @@ fn group_nodes(
         ids.insert(t, id);
         if let Some(d) = slot.drop {
             let dt = Target::Command { group: g, command: i, piece: Piece::Drop };
-            let name = tr!("ribbon-options", command = cmd.label.clone());
+            let name = tr!("commandbar-more-options", command = cmd.label.clone());
             let mut n = access::button(d, &name, cmd.enabled, false);
             n.set_has_popup(HasPopup::Menu);
             n.set_expanded(open(dt));

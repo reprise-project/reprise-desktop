@@ -54,7 +54,7 @@ impl PickCol {
         match self {
             PickCol::Proc(c) => (crate::columns::spec(c).label)(),
             PickCol::App(c) => match c {
-                TreeCol::Name => tr!("col-program-name"),
+                TreeCol::Name => tr!("details-col-name"),
                 TreeCol::Pid => tr!("pick-pid"),
                 TreeCol::Cpu => tr!("pick-cpu"),
                 TreeCol::Memory => tr!("pick-memory"),
@@ -62,10 +62,10 @@ impl PickCol {
                 TreeCol::Disk => tr!("pick-disk"),
                 TreeCol::Gpu => tr!("pick-gpu"),
                 TreeCol::GpuMemory => tr!("pick-gpu-memory"),
-                TreeCol::Connections => tr!("pick-connections"),
+                TreeCol::Connections => tr!("col-connections"),
                 TreeCol::TcpIn => tr!("pick-tcp-in"),
                 TreeCol::TcpOut => tr!("pick-tcp-out"),
-                TreeCol::CommandLine => tr!("pick-cmdline"),
+                TreeCol::CommandLine => tr!("col-cmdline"),
             },
             PickCol::Svc(c) => c.title(),
             PickCol::Net(c) => c.title(),

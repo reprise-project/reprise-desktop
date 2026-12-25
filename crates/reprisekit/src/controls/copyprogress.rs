@@ -196,7 +196,7 @@ pub fn ended_note(
         ),
         Kind::Move => (
             tr!("copyprogress-done-move", items = items),
-            tr!("copyprogress-done-move-body", what = named, to = to),
+            tr!("copyprogress-done-copy-body", what = named, to = to),
         ),
         Kind::Delete | Kind::Erase => (
             tr!("copyprogress-done-delete", items = items),
@@ -204,14 +204,14 @@ pub fn ended_note(
         ),
         Kind::Restore => (
             tr!("copyprogress-done-restore", items = items),
-            tr!("copyprogress-done-restore-body", what = named, from = from),
+            tr!("copyprogress-done-delete-body", what = named, from = from),
         ),
         Kind::Extract => {
             let archive = what(from, 0);
             let what = if first.is_empty() { archive.as_str() } else { named };
             (
                 tr!("copyprogress-done-extract", items = items),
-                tr!("copyprogress-done-extract-body", what = what, to = to),
+                tr!("copyprogress-done-copy-body", what = what, to = to),
             )
         }
         Kind::Compress => (
@@ -231,7 +231,7 @@ pub fn ended_note(
         ),
         Kind::Rights => (
             tr!("copyprogress-done-rights", items = items),
-            tr!("copyprogress-done-rights-body", what = named, from = from),
+            tr!("copyprogress-done-rotate-body", what = named, from = from),
         ),
         Kind::Password(lock) => {
             (tr!("copyprogress-done-password", doing = lock.word()), to.to_string())
@@ -398,7 +398,7 @@ impl CopyProgress {
     fn left(&self, sentence: bool) -> String {
         let s = &self.status;
         match s.phase {
-            Phase::Preparing | Phase::Waiting => return tr!("copyprogress-calculating"),
+            Phase::Preparing | Phase::Waiting => return tr!("filesheet-calculating"),
             Phase::Finishing => {
                 return tr!("copyprogress-finishing-to", to = self.to.as_str());
             }
@@ -412,7 +412,7 @@ impl CopyProgress {
                 let body = remaining_body(left / r);
                 if sentence { tr!("copyprogress-remaining", body = body.as_str()) } else { body }
             }
-            _ => tr!("copyprogress-calculating"),
+            _ => tr!("filesheet-calculating"),
         }
     }
 
@@ -669,7 +669,7 @@ impl CopyProgress {
         let big = u.rect(Rect::new(GLASS_MARGIN, BIG_Y, w, BIG_H));
         let pct = (self.fraction() * 100.0).floor() as u32;
         let heading = match (self.status.phase, self.status.paused) {
-            (Phase::Preparing, _) => tr!("copyprogress-calculating"),
+            (Phase::Preparing, _) => tr!("filesheet-calculating"),
             (Phase::Waiting, _) => tr!("copyprogress-waiting-heading"),
             (Phase::Finishing, _) => tr!("copyprogress-finishing"),
             (_, true) => tr!("copyprogress-paused-percent", percent = i64::from(pct)),

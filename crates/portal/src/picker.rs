@@ -66,7 +66,7 @@ impl Purpose {
     fn title(self) -> String {
         match self {
             Purpose::Share => tr!("picker-share-title"),
-            Purpose::Screenshot => tr!("picker-screenshot-title"),
+            Purpose::Screenshot => tr!("permit-screenshot-title"),
         }
     }
 

@@ -126,7 +126,7 @@ impl NewShortcut {
                     Item::button(
                         BROWSE,
                         Rect::new(BROWSE_X, FIELD_Y, BUTTON_W, BUTTON_H),
-                        &tr!("newshortcut-browse"),
+                        &tr!("welcome-browse"),
                         true,
                         false,
                     ),

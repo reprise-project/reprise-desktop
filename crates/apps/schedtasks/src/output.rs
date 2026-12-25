@@ -70,7 +70,7 @@ impl Output {
             Item::button(
                 CLOSE,
                 Rect::new(CLIENT.0 - MARGIN - BUTTON_W, by, BUTTON_W, BUTTON_H),
-                &tr!("output-close"),
+                &kit_tr!("close"),
                 true,
                 true,
             ),

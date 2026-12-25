@@ -588,7 +588,7 @@ impl Dialog {
     }
 
     fn remove_pin_box(name: String, text: String, pin: Pin) -> Dialog {
-        let buttons = vec![tr!("dlg-pin-remove"), kit_tr!("cancel")];
+        let buttons = vec![tr!("desk-widget-remove"), kit_tr!("cancel")];
         let t = TemplateBox::new(Template::MessageBox, text, buttons, 1);
         let answers = vec![Outcome::RemovePin(pin), Outcome::Close];
         message(name, Some("dialog-warning"), t, answers)
@@ -765,7 +765,7 @@ fn shortcut_prompt(
     argv: String,
     settings: bool,
 ) -> Dialog {
-    let buttons = vec![kit_tr!("yes"), kit_tr!("no"), tr!("dlg-key-aid-settings")];
+    let buttons = vec![kit_tr!("yes"), kit_tr!("no"), tr!("layout-menu-settings")];
     let t = TemplateBox {
         greyed: if settings { Vec::new() } else { vec![2] },
         text_h: Some(KEY_AID_TEXT_H),

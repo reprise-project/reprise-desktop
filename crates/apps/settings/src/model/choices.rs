@@ -146,10 +146,10 @@ pub const HOT_CORNERS: &Choices = &[
 
 /// Mirrors `SwitchStyle::name` in `repriseconf::config`.
 pub const SWITCH_ANIMATIONS: &Choices = &[
-    ("none", || tr!("choices-switch-animations-none")),
-    ("slide", || tr!("choices-switch-animations-slide")),
+    ("none", || tr!("choices-menu-animations-none")),
+    ("slide", || tr!("choices-menu-animations-slide")),
     ("slide-vertical", || tr!("choices-switch-animations-slide-vertical")),
-    ("fade", || tr!("choices-switch-animations-fade")),
+    ("fade", || tr!("choices-menu-animations-fade")),
     ("zoom", || tr!("choices-switch-animations-zoom")),
     ("wipe", || tr!("choices-switch-animations-wipe")),
 ];
@@ -340,8 +340,8 @@ pub const RATE_MODES: &Choices = &[
 /// `[recording] frame_rate`'s rows; 0 is the screen's refresh rate.
 pub const RECORD_FRAME_RATES: &[(i64, Label)] = &[
     (0, || tr!("choices-record-frame-rates-0")),
-    (60, || tr!("choices-record-frame-rates-60")),
-    (30, || tr!("choices-record-frame-rates-30")),
+    (60, || tr!("choices-frame-rates-60")),
+    (30, || tr!("choices-frame-rates-30")),
     (24, || tr!("choices-record-frame-rates-24")),
     (15, || tr!("choices-record-frame-rates-15")),
 ];

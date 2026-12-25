@@ -320,7 +320,7 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
     let cpu = s.cpu.map_or_else(String::new, pct);
     out.push(Device {
         key: Key::Cpu,
-        title: tr!("device-cpu"),
+        title: tr!("col-cpu"),
         detail: d.cpu_name.clone(),
         figure: match d.cpu_temp {
             Some(t) if !cpu.is_empty() => format!("{cpu}  {}", celsius(t)),
@@ -435,7 +435,7 @@ fn spec(p: Pane) -> &'static Spec {
     match p {
         Pane::Cpu => &Spec {
             rows: &[RowSpec {
-                meter: Some(("cpu_meter", || tr!("meter-cpu-meter"))),
+                meter: Some(("cpu_meter", || tr!("pick-cpu"))),
                 graphs: &[("cpu_history", || tr!("graph-cpu-history"))],
             }],
             figures: &[
@@ -457,7 +457,7 @@ fn spec(p: Pane) -> &'static Spec {
                     || tr!("group-totals"),
                     &[
                         ("procs", "procs_label", || tr!("figure-procs")),
-                        ("threads", "threads_label", || tr!("figure-threads")),
+                        ("threads", "threads_label", || tr!("details-tab-threads")),
                         ("programs", "programs_label", || tr!("figure-programs")),
                         ("uptime", "uptime_label", || tr!("figure-uptime")),
                     ],
@@ -488,7 +488,7 @@ fn spec(p: Pane) -> &'static Spec {
         },
         Pane::Memory => &Spec {
             rows: &[RowSpec {
-                meter: Some(("mem_meter", || tr!("meter-mem-meter"))),
+                meter: Some(("mem_meter", || tr!("device-memory"))),
                 graphs: &[("mem_history", || tr!("graph-mem-history"))],
             }],
             figures: &[
@@ -507,7 +507,7 @@ fn spec(p: Pane) -> &'static Spec {
                     "modules",
                     || tr!("group-modules"),
                     &[
-                        ("mem_speed", "mem_speed_label", || tr!("figure-mem-speed")),
+                        ("mem_speed", "mem_speed_label", || tr!("figure-cpu-speed")),
                         ("mem_slots", "mem_slots_label", || tr!("figure-mem-slots")),
                         ("mem_form", "mem_form_label", || tr!("figure-mem-form")),
                         ("mem_type", "mem_type_label", || tr!("figure-mem-type")),
@@ -515,11 +515,11 @@ fn spec(p: Pane) -> &'static Spec {
                 ),
                 (
                     "swap",
-                    || tr!("group-swap"),
+                    || tr!("col-swap"),
                     &[
-                        ("swap_used", "swap_used_label", || tr!("figure-swap-used")),
-                        ("swap_free", "swap_free_label", || tr!("figure-swap-free")),
-                        ("swap_total", "swap_total_label", || tr!("figure-swap-total")),
+                        ("swap_used", "swap_used_label", || tr!("figure-mem-used")),
+                        ("swap_free", "swap_free_label", || tr!("figure-mem-avail")),
+                        ("swap_total", "swap_total_label", || tr!("figure-mem-total")),
                     ],
                 ),
             ],
@@ -542,7 +542,7 @@ fn spec(p: Pane) -> &'static Spec {
             figures: &[
                 (
                     "activity",
-                    || tr!("group-activity"),
+                    || tr!("details-group-activity"),
                     &[
                         ("disk_active", "disk_active_label", || tr!("figure-disk-active")),
                         ("disk_response", "disk_response_label", || tr!("figure-disk-response")),
@@ -552,14 +552,14 @@ fn spec(p: Pane) -> &'static Spec {
                 ),
                 (
                     "disk_info",
-                    || tr!("group-disk-info"),
+                    || tr!("col-disk"),
                     &[
                         ("disk_size", "disk_size_label", || tr!("figure-disk-size")),
                         ("disk_formatted", "disk_formatted_label", || tr!("figure-disk-formatted")),
                         ("disk_system", "disk_system_label", || tr!("figure-disk-system")),
-                        ("disk_type", "disk_type_label", || tr!("figure-disk-type")),
+                        ("disk_type", "disk_type_label", || tr!("figure-mem-type")),
                         ("disk_link", "disk_link_label", || tr!("figure-disk-link")),
-                        ("disk_temp", "disk_temp_label", || tr!("figure-disk-temp")),
+                        ("disk_temp", "disk_temp_label", || tr!("figure-cpu-temp")),
                         ("disk_serial", "disk_serial_label", || tr!("figure-disk-serial")),
                         ("disk_wwn", "disk_wwn_label", || tr!("figure-disk-wwn")),
                     ],
@@ -579,14 +579,8 @@ fn spec(p: Pane) -> &'static Spec {
         },
         Pane::Net => &Spec {
             rows: &[
-                RowSpec {
-                    meter: None,
-                    graphs: &[("net_down_history", || tr!("graph-net-down-history"))],
-                },
-                RowSpec {
-                    meter: None,
-                    graphs: &[("net_up_history", || tr!("graph-net-up-history"))],
-                },
+                RowSpec { meter: None, graphs: &[("net_down_history", || tr!("figure-net-down"))] },
+                RowSpec { meter: None, graphs: &[("net_up_history", || tr!("figure-net-up"))] },
             ],
             figures: &[
                 (
@@ -602,7 +596,7 @@ fn spec(p: Pane) -> &'static Spec {
                     || tr!("group-net-adapter"),
                     &[
                         ("net_name", "net_name_label", || tr!("figure-net-name")),
-                        ("net_kind", "net_kind_label", || tr!("figure-net-kind")),
+                        ("net_kind", "net_kind_label", || tr!("figure-mem-type")),
                         ("net_status", "net_status_label", || tr!("figure-net-status")),
                         ("net_speed", "net_speed_label", || tr!("figure-net-speed")),
                         ("net_mac", "net_mac_label", || tr!("figure-net-mac")),
@@ -624,26 +618,26 @@ fn spec(p: Pane) -> &'static Spec {
         Pane::Gpu => &Spec {
             rows: &[
                 RowSpec {
-                    meter: Some(("gpu_meter", || tr!("meter-gpu-meter"))),
+                    meter: Some(("gpu_meter", || tr!("pick-gpu"))),
                     graphs: &[("gpu_history", || tr!("graph-gpu-history"))],
                 },
                 RowSpec {
-                    meter: Some(("vram_meter", || tr!("meter-vram-meter"))),
+                    meter: Some(("vram_meter", || tr!("device-memory"))),
                     graphs: &[("vram_history", || tr!("graph-vram-history"))],
                 },
             ],
             figures: &[
                 (
                     "gpu",
-                    || tr!("group-gpu"),
+                    || tr!("col-gpu"),
                     &[
                         ("gpu_busy", "gpu_busy_label", || tr!("figure-gpu-busy")),
                         ("gpu_core", "gpu_core_label", || tr!("figure-gpu-core")),
                         ("gpu_mem_clock", "gpu_mem_clock_label", || tr!("figure-gpu-mem-clock")),
-                        ("gpu_watts", "gpu_watts_label", || tr!("figure-gpu-watts")),
+                        ("gpu_watts", "gpu_watts_label", || tr!("figure-cpu-watts")),
                         ("gpu_video", "gpu_video_label", || tr!("figure-gpu-video")),
-                        ("gpu_temp", "gpu_temp_label", || tr!("figure-gpu-temp")),
-                        ("gpu_fan", "gpu_fan_label", || tr!("figure-gpu-fan")),
+                        ("gpu_temp", "gpu_temp_label", || tr!("figure-cpu-temp")),
+                        ("gpu_fan", "gpu_fan_label", || tr!("figure-cpu-fan")),
                     ],
                 ),
                 (
@@ -658,7 +652,7 @@ fn spec(p: Pane) -> &'static Spec {
                     "gpu_device",
                     || tr!("group-gpu-device"),
                     &[
-                        ("gpu_driver", "gpu_driver_label", || tr!("figure-gpu-driver")),
+                        ("gpu_driver", "gpu_driver_label", || tr!("figure-cpu-driver")),
                         ("gpu_bus", "gpu_bus_label", || tr!("figure-gpu-bus")),
                         ("gpu_link", "gpu_link_label", || tr!("figure-gpu-link")),
                     ],
@@ -1326,8 +1320,8 @@ pub fn shown(t: &TaskMgr) -> Shown {
             if let Some(Hist::Net { down, up }) = hist {
                 let (ds, us) =
                     (nice_scale(down.peak(), NET_FLOOR), nice_scale(up.peak(), NET_FLOOR));
-                values.push(("net_down_history", scaled_title(&tr!("graph-net-down-history"), ds)));
-                values.push(("net_up_history", scaled_title(&tr!("graph-net-up-history"), us)));
+                values.push(("net_down_history", scaled_title(&tr!("figure-net-down"), ds)));
+                values.push(("net_up_history", scaled_title(&tr!("figure-net-up"), us)));
                 art.push(Art { meter: None, graphs: vec![vec![down.scaled(ds)]] });
                 art.push(Art { meter: None, graphs: vec![vec![up.scaled(us)]] });
             }
@@ -1593,7 +1587,8 @@ pub fn access(
         && !t.perf.sensors.view.rows.is_empty()
     {
         let l = t.perf.sensors.layout(r, ctx);
-        sensors = Some(t.perf.sensors.view.access(&l, tree, ROOT, "sensors", &tr!("list-sensors")));
+        sensors =
+            Some(t.perf.sensors.view.access(&l, tree, ROOT, "sensors", &tr!("device-sensors")));
     }
     (focus, sensors)
 }

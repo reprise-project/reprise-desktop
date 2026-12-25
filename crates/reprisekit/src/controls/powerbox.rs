@@ -66,7 +66,7 @@ impl Fields {
 
     pub fn title(&self) -> String {
         match self.log_off {
-            true => tr!("powerpanel-title-log-off"),
+            true => tr!("endsession-title-log-off"),
             false => tr!("powerbox-title-turn-off"),
         }
     }

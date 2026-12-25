@@ -19,7 +19,7 @@ pub fn file_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     let (mut items, mut commands) = icon_menu(m);
     let after_open =
         items.iter().position(|i| matches!(i, MenuItem::Separator)).unwrap_or(items.len());
-    items.insert(after_open, entry(&tr!("dlg-menu-open-file-location")));
+    items.insert(after_open, entry(&tr!("start-open-location")));
     commands.insert(after_open, Some(DesktopCommand::OpenFileLocation));
     for (item, command) in items.iter_mut().zip(&commands) {
         if *command == Some(DesktopCommand::Rename) {

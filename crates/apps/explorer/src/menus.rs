@@ -406,12 +406,12 @@ fn picture_sort_columns() -> [String; 2] {
 
 fn bin_sort_columns() -> Vec<String> {
     vec![
-        tr!("menu-bin-sort-columns-name"),
+        tr!("menu-sort-columns-name"),
         tr!("menu-bin-sort-columns-original-location"),
         tr!("menu-bin-sort-columns-date-deleted"),
         tr!("menu-bin-sort-columns-size"),
         tr!("menu-bin-sort-columns-type"),
-        tr!("menu-bin-sort-columns-modified"),
+        tr!("menu-sort-columns-modified"),
     ]
 }
 
@@ -602,17 +602,15 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         file.sep();
     }
     match state.bin {
-        Some(_) if sel => file.row(row(tr!("menu-bar-restore"), true), Command::Restore),
+        Some(_) if sel => file.row(row(tr!("menu-restore"), true), Command::Restore),
         Some(n) => {
             file.row(row(tr!("menu-bar-empty-recycle-bin"), n > 0), Command::EmptyRecycleBin)
         }
-        None => {
-            file.sub(row(tr!("menu-bar-new"), !state.read_only || state.into_zip), new_menu(state))
-        }
+        None => file.sub(row(tr!("menu-new"), !state.read_only || state.into_zip), new_menu(state)),
     }
     file.sep();
     if state.archive {
-        file.row(row(tr!("menu-bar-extract-all"), true), Command::ExtractAll);
+        file.row(row(tr!("menu-extract-all"), true), Command::ExtractAll);
         file.sep();
     }
     if state.eject && head.is_none() {
@@ -627,8 +625,8 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         row(tr!("menu-bar-delete"), rows.delete),
         rows.run(Command::Delete { erase: rows.erase }),
     );
-    file.row(row(tr!("menu-bar-rename"), rows.rename), rows.run(Command::Rename));
-    file.row(row(tr!("menu-bar-properties"), rows.properties), rows.run(Command::Properties));
+    file.row(row(tr!("menu-rename"), rows.rename), rows.run(Command::Rename));
+    file.row(row(tr!("menu-properties"), rows.properties), rows.run(Command::Properties));
     file.sep();
     file.row(row(tr!("menu-bar-connect-to-server"), state.can_connect), Command::ConnectToServer);
     file.sep();
@@ -644,7 +642,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let pasteable = state.pasteable();
     edit.row(keyed(tr!("menu-bar-paste"), pasteable, Command::Paste), Command::Paste);
     edit.row(
-        row(tr!("menu-bar-paste-shortcut"), state.can_paste && !state.read_only),
+        row(tr!("menu-paste-shortcut"), state.can_paste && !state.read_only),
         Command::PasteShortcut,
     );
     edit.sep();
@@ -670,7 +668,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         view.row(bullet(label, state.mode == mode), Command::Mode(mode));
     }
     view.sep();
-    view.sub(row(tr!("menu-bar-arrange-icons-by"), true), arrange_menu(state));
+    view.sub(row(tr!("menu-arrange-icons-by"), true), arrange_menu(state));
     view.row(
         keyed(tr!("menu-bar-hidden-items"), true, Command::ToggleHidden).checked(state.hidden),
         Command::ToggleHidden,
@@ -718,7 +716,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     vec![
         (tr!("menu-bar-file"), file),
         (tr!("menu-bar-edit"), edit),
-        (tr!("menu-bar-view"), view),
+        (tr!("menu-view"), view),
         (tr!("menu-bar-favorites"), favorites),
         (tr!("menu-bar-tools"), tools),
         (tr!("menu-bar-help"), help),
@@ -773,8 +771,8 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
         worn(row(tr!("menu-bar-delete"), rows.delete), CmdGlyph::Delete),
         rows.run(Command::Delete { erase: rows.erase }),
     );
-    m.row(row(tr!("menu-bar-rename"), rows.rename), rows.run(Command::Rename));
-    m.row(row(tr!("menu-bar-properties"), rows.properties), rows.run(Command::Properties));
+    m.row(row(tr!("menu-rename"), rows.rename), rows.run(Command::Rename));
+    m.row(row(tr!("menu-properties"), rows.properties), rows.run(Command::Properties));
     m.sep();
     m.row(row(tr!("organize-close"), true), Command::Close);
     m
@@ -971,12 +969,12 @@ pub fn row_has_sheet(place: &Place) -> bool {
 pub fn shell_row_menu(place: &Place) -> Menu {
     let sheet = row_has_sheet(place);
     let mut m = Menu::default();
-    m.row(bold(tr!("menu-shell-row-open"), true), Command::Open);
+    m.row(bold(tr!("menu-open"), true), Command::Open);
     m.row(row(tr!("menu-shell-row-open-in-new-tab"), true), Command::OpenInNewTab);
     m.row(row(tr!("menu-shell-row-open-in-new-window"), true), Command::OpenInNewWindow);
     m.row(row(tr!("menu-shell-row-explore"), true), Command::Explore);
     m.sep();
-    m.row(row(tr!("menu-shell-row-properties"), sheet), Command::Properties);
+    m.row(row(tr!("menu-properties"), sheet), Command::Properties);
     m
 }
 
@@ -984,7 +982,7 @@ pub fn shell_row_menu(place: &Place) -> Menu {
 /// without one); `writes`: a zip that takes files.
 fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     let mut m = Menu::default();
-    m.row(bold(tr!("menu-item-open"), true), Command::Open);
+    m.row(bold(tr!("menu-open"), true), Command::Open);
     m.sep();
     m.row(row(tr!("menu-item-copy"), true), Command::Copy);
     m.sep();
@@ -993,25 +991,25 @@ fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
         None => tr!("menu-item-extract"),
     };
     m.row(row(extract, extracts.is_some()), Command::ExtractEntries);
-    m.row(row(tr!("menu-item-extract-all"), true), Command::ExtractAll);
+    m.row(row(tr!("menu-extract-all"), true), Command::ExtractAll);
     if writes {
         m.sep();
         m.row(row(tr!("menu-item-delete"), true), Command::Delete { erase: false });
-        m.row(row(tr!("menu-item-rename"), true), Command::Rename);
+        m.row(row(tr!("menu-rename"), true), Command::Rename);
     }
     m
 }
 
 fn bin_item_menu(sheet: bool) -> Menu {
     let mut m = Menu::default();
-    m.row(row(tr!("menu-bin-item-restore"), true), Command::Restore);
+    m.row(row(tr!("menu-restore"), true), Command::Restore);
     m.sep();
     m.row(row(tr!("menu-bin-item-cut"), true), Command::Cut);
     m.row(row(tr!("menu-bin-item-copy-as-path"), false), Command::Nothing);
     m.sep();
     m.row(row(tr!("menu-bin-item-delete"), true), Command::Delete { erase: true });
     m.sep();
-    m.row(bold(tr!("menu-bin-item-properties"), sheet), Command::Properties);
+    m.row(bold(tr!("menu-properties"), sheet), Command::Properties);
     m
 }
 
@@ -1036,12 +1034,12 @@ pub fn background_menu(state: &MenuState) -> Menu {
     let pasteable = state.pasteable();
     let mut m = Menu::default();
     if state.archive {
-        m.row(row(tr!("menu-background-extract-all"), true), Command::ExtractAll);
+        m.row(row(tr!("menu-extract-all"), true), Command::ExtractAll);
         m.sep();
     }
-    m.sub(row(tr!("menu-background-view"), true), modes_menu(state.mode));
+    m.sub(row(tr!("menu-view"), true), modes_menu(state.mode));
     m.sep();
-    m.sub(row(tr!("menu-background-arrange-icons-by"), true), arrange_menu(state));
+    m.sub(row(tr!("menu-arrange-icons-by"), true), arrange_menu(state));
     m.row(row(tr!("menu-background-refresh"), true), Command::Refresh);
     if writable {
         m.row(row(terminal(), true), Command::OpenTerminalHere);
@@ -1053,24 +1051,18 @@ pub fn background_menu(state: &MenuState) -> Menu {
     m.row(row(tr!("menu-background-customize-this-folder"), state.customize), Command::Customize);
     m.sep();
     m.row(row(tr!("menu-background-paste"), pasteable), Command::Paste);
-    m.row(
-        row(tr!("menu-background-paste-shortcut"), state.can_paste && writable),
-        Command::PasteShortcut,
-    );
+    m.row(row(tr!("menu-paste-shortcut"), state.can_paste && writable), Command::PasteShortcut);
     m.row(undo_row(state), Command::Undo);
     if state.can_redo.is_some() {
         m.row(redo_row(state), Command::Redo);
     }
     m.sep();
-    m.sub(row(tr!("menu-background-new"), writable || state.into_zip), new_menu(state));
+    m.sub(row(tr!("menu-new"), writable || state.into_zip), new_menu(state));
     m.sep();
     // The background's Properties is the place's own sheet; the places with
     // no folder behind them have none, but for the Recycle Bin's.
     m.row(
-        row(
-            tr!("menu-background-properties"),
-            !state.sheetless && (writable || state.bin.is_some()),
-        ),
+        row(tr!("menu-properties"), !state.sheetless && (writable || state.bin.is_some())),
         Command::Properties,
     );
     m
@@ -1102,7 +1094,7 @@ pub fn tree_menu(
 ) -> Menu {
     let mut m = Menu::default();
     m.row(bold(expand_label(expanded), has_children), Command::ToggleNode);
-    m.row(row(tr!("menu-tree-open"), true), Command::OpenNode);
+    m.row(row(tr!("menu-open"), true), Command::OpenNode);
     pin_row(&mut m, pinned, Command::NodePin);
     if drive.disk_usage {
         let label = reprisefs::itemmenu::disk_usage_label();
@@ -1121,9 +1113,9 @@ pub fn tree_menu(
     m.row(row(tr!("menu-tree-copy"), false), Command::NodeCopy);
     m.sep();
     m.row(row(tr!("menu-tree-delete"), false), Command::NodeDelete { erase: false });
-    m.row(row(tr!("menu-tree-rename"), false), Command::Nothing);
+    m.row(row(tr!("menu-rename"), false), Command::Nothing);
     m.sep();
-    m.row(row(tr!("menu-tree-properties"), sheet), Command::NodeProperties);
+    m.row(row(tr!("menu-properties"), sheet), Command::NodeProperties);
     m
 }
 

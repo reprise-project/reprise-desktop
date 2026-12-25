@@ -352,7 +352,7 @@ fn details_lines(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool)> {
 }
 
 fn folder_lines() -> Vec<(String, bool)> {
-    vec![(tr!("folder-name"), true), (tr!("folder-system-folder"), false)]
+    vec![(tr!("network-title"), true), (tr!("folder-system-folder"), false)]
 }
 
 /// Nothing here reads the bus: the host owns the snapshot and acts on the [`Outcome`]s.

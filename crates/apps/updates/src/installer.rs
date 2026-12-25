@@ -354,7 +354,7 @@ fn named_to(most: usize, names: &[String]) -> (usize, String) {
     let n = names.len();
     let mut list = guard::listed(&names[..n.min(most)]);
     if n > most {
-        list = tr!("installer-more", list = list, count = n - most);
+        list = tr!("guard-more", list = list, count = n - most);
     }
     (n, list)
 }
@@ -1196,7 +1196,7 @@ fn run(
                 Err(Unready::Failed(why)) => Err(Failure::Text(why)),
             }
         }
-        (_, None) => Err(Failure::Text(tr!("installer-no-bus"))),
+        (_, None) => Err(Failure::Text(tr!("install-no-bus"))),
         (Plan::Remove(id), Some(c)) => {
             pk(zbus::block_on(packagekit::remove(c, id, false, &mut report, &mut watch)))
         }
@@ -1214,8 +1214,8 @@ fn run(
 
 fn cancelled_text(verb: Verb) -> String {
     match verb {
-        Verb::Install => tr!("installer-cancelled-install"),
-        Verb::Uninstall => tr!("installer-cancelled-uninstall"),
+        Verb::Install => tr!("cancelled-install"),
+        Verb::Uninstall => tr!("cancelled-uninstall"),
     }
 }
 
@@ -1570,7 +1570,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
 /// None keeps the note it asked with; `gone` is [`Found::gone`].
 fn last_note(plan: &Plan, gone: &str) -> Option<String> {
     match plan {
-        Plan::AppImage(_) => Some(tr!("installer-done-appimage")),
+        Plan::AppImage(_) => Some(tr!("installer-note-kept-files")),
         Plan::Wine { .. } => Some(String::new()),
         Plan::Remove(_) => Some(gone.into()),
         _ => None,

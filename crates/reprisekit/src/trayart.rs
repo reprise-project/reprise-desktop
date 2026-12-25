@@ -330,11 +330,11 @@ impl SystemIcon {
     pub fn label(self) -> String {
         match self {
             SystemIcon::Clock => tr!("systemicon-clock"),
-            SystemIcon::Volume => tr!("systemicon-volume"),
+            SystemIcon::Volume => tr!("volumepopup-volume"),
             SystemIcon::Network => tr!("systemicon-network"),
             SystemIcon::Power => tr!("systemicon-power"),
             SystemIcon::Layout => tr!("systemicon-layout"),
-            SystemIcon::Notifications => tr!("systemicon-notifications"),
+            SystemIcon::Notifications => tr!("notifyhistory-list"),
         }
     }
 

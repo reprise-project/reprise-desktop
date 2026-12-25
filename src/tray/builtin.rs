@@ -172,7 +172,7 @@ pub fn label(state: &State, b: Builtin) -> Option<String> {
 /// `until`: the end time of a timed Do Not Disturb.
 fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
     let count = match unseen {
-        0 => tr!("bar-bell-none"),
+        0 => tr!("notify-center-name"),
         n => tr!("bar-bell-unseen", count = n),
     };
     let why = if quiet.manual {

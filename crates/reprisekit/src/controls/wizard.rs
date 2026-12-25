@@ -174,7 +174,7 @@ fn arrange(form: &mut Form) {
         true => ORB_AT,
         false => Rect::new(BACK_X, BUTTON_Y, BUTTON_W, BUTTON_H),
     };
-    back.name = orb.then(|| tr!("wizard-back-orb"));
+    back.name = orb.then(|| tr!("toolbar-back"));
     let to = match orb {
         true => 0,
         false => form.index_of(NEXT).map_or(i, |next| next - usize::from(i < next)),

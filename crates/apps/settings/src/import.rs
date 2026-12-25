@@ -118,7 +118,7 @@ fn percent(p: f64) -> u32 {
 }
 
 fn on(b: bool) -> String {
-    if b { tr!("import-on") } else { tr!("import-off") }
+    if b { tr!("displaypage-on") } else { tr!("displaypage-off") }
 }
 
 fn label(choices: &Choices, v: &str) -> String {
@@ -179,7 +179,7 @@ impl Setting {
             TwoFingerTapRight(_) => tr!("import-two-finger-tap-right-clicks"),
             DisableWhileTyping(_) => tr!("import-touchpad-off-while-typing"),
             ClickMethod(_) => tr!("import-touchpad-click-method"),
-            TouchpadEnabled(_) => tr!("import-touchpad"),
+            TouchpadEnabled(_) => tr!("pages-input-touchpad"),
             DisableWithMouse(_) => tr!("import-touchpad-off-with-a-mouse"),
             TextSize(_) => tr!("import-text-size"),
             NightLight(_) => tr!("import-night-light"),
@@ -190,7 +190,7 @@ impl Setting {
             DoubleClick(_) => tr!("import-double-click-time"),
             Desktops(_) => tr!("import-virtual-desktops"),
             HotCorner(_) => tr!("import-hot-corner"),
-            Favourite(_) => tr!("import-quick-launch"),
+            Favourite(_) => tr!("quickpage-quick-launch"),
             Pinned(_) => tr!("import-quick-launch-as-task-buttons"),
             Shortcut(_) => tr!("import-shortcut"),
             Other { what, .. } => what.clone(),
@@ -273,7 +273,7 @@ impl Setting {
             KbOptions(_) => s.kb_options.clone(),
             LayoutPerWindow(_) => on(s.layout_per_window),
             RepeatRate(_) => tr!("import-per-second", n = s.repeat_rate.to_string()),
-            RepeatDelay(_) => tr!("import-ms", n = s.repeat_delay.to_string()),
+            RepeatDelay(_) => tr!("pages-bind-ms", n = s.repeat_delay.to_string()),
             Speed(Device::Mouse, _) => speed_text(s.mouse_speed),
             Speed(Device::Touchpad, _) => speed_text(s.touchpad_speed),
             Accel(Device::Mouse, _) => on(s.mouse_accel),
@@ -289,9 +289,9 @@ impl Setting {
             ClickMethod(_) => label(CLICK_METHODS, &s.click_method),
             TouchpadEnabled(_) => on(s.touchpad_enabled),
             DisableWithMouse(_) => on(s.disable_with_mouse),
-            TextSize(_) => tr!("import-percent", n = s.text_size.to_string()),
+            TextSize(_) => tr!("pages-bind-percent", n = s.text_size.to_string()),
             NightLight(_) => on(s.nl_enabled),
-            NightTemperature(_) => tr!("import-kelvin", n = s.nl_temperature.to_string()),
+            NightTemperature(_) => tr!("pages-bind-kelvin", n = s.nl_temperature.to_string()),
             NightSchedule(_) if s.nl_schedule == "sun" => tr!("import-sunset-to-sunrise"),
             NightSchedule(_) => {
                 tr!("import-night-range", from = s.nl_from.to_string(), to = s.nl_to.to_string())
@@ -300,7 +300,7 @@ impl Setting {
             CursorTheme(_) => s.cursor_theme.clone(),
             CursorSize(_) if s.cursor_size == 0 => tr!("import-the-sessions"),
             CursorSize(_) => tr!("import-px", n = s.cursor_size.to_string()),
-            DoubleClick(_) => tr!("import-ms", n = s.double_click_ms.to_string()),
+            DoubleClick(_) => tr!("pages-bind-ms", n = s.double_click_ms.to_string()),
             Desktops(_) => s.desktops.to_string(),
             HotCorner(_) => label(HOT_CORNERS, &s.hot_corner),
             Pinned(_) => on(s.taskbar_pinned),

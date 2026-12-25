@@ -264,7 +264,7 @@ impl Lists {
                 vec![
                     Column::new(&tr!("details-col-name"), 124),
                     Column { right: true, ..Column::new(&tr!("details-col-tid"), 60) },
-                    Column { right: true, ..Column::new(&tr!("details-col-cpu"), 55) },
+                    Column { right: true, ..Column::new(&tr!("col-cpu"), 55) },
                     Column::new(&tr!("details-col-state"), 66),
                 ],
                 1,

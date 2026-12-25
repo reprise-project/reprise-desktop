@@ -573,7 +573,7 @@ impl Explorer {
         };
         let page = filesheet::drive_page(&facts, &name, icon);
         let sheet = PropSheet::new(
-            &[&tr!("props-drive-general")],
+            &[&tr!("props-build-bin-props-general")],
             vec![page],
             (SHEET_W, filesheet::DRIVE_SHEET_H),
         );
@@ -634,7 +634,7 @@ impl Explorer {
         };
         let page = filesheet::drive_page(&facts, &row.name, icon);
         let sheet = PropSheet::new(
-            &[&tr!("props-drive-general")],
+            &[&tr!("props-build-bin-props-general")],
             vec![page],
             (SHEET_W, filesheet::DRIVE_SHEET_H),
         );

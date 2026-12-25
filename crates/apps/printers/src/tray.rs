@@ -14,7 +14,7 @@ pub const TITLE: &str = "Printers";
 
 /// The name the menu and tooltip show for the printers folder.
 pub fn title() -> String {
-    tr!("tray-title")
+    tr!("folder-printers")
 }
 const ICON: &str = "printer";
 const ERROR_ICON: &str = "printer-error";

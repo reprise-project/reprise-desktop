@@ -76,7 +76,6 @@ replaced =
     }
 go-to-not-a-line = Type a line number of 1 or more.
 font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrouping: "false") }.
-open-button = Open
 save-button = Save
 encoding-label = &Encoding:
 # Open's first Encoding row: the file's BOM, else whether it is valid UTF-8, else the system's

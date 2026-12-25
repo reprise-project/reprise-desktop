@@ -3240,7 +3240,7 @@ impl Explorer {
         };
         let title = match sheet {
             Some(_) => tr!("fileops-choose-program-for-properties"),
-            None => tr!("fileops-choose-program-for-open-with"),
+            None => tr!("dialogs-title-open-with"),
         };
         let action = Action { sheet, ..Action::reads(title) };
         self.act(ctx, action, work, move |ex, (path, kept, seen), ctx| {
@@ -3365,7 +3365,7 @@ impl Explorer {
                 log::warn!("explorer: cannot make {shown} the default: {why}");
                 Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                     let text = tr!("fileops-default-not-kept", program = name, why = why);
-                    ex.warning_before(next, &tr!("fileops-choose-program-for-open-with"), text, ctx)
+                    ex.warning_before(next, &tr!("dialogs-title-open-with"), text, ctx)
                 })
             });
             // The program's window would cover the box about a choice that was not kept.

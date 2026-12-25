@@ -428,7 +428,7 @@ impl SettingsApp {
                     };
                     let over = self.dialog_up().unwrap_or(repriseapp::MAIN);
                     let icon = self.info_icon.clone();
-                    (self.error).inform_over(over, &tr!("apply-reprise-settings"), text, icon);
+                    (self.error).inform_over(over, &tr!("lib-reprise-settings"), text, icon);
                 }
             }
             Err(e) => {

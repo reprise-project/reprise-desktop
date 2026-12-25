@@ -256,7 +256,7 @@ impl State {
         let dir = self.desktop.as_ref().map(|v| v.dir.clone());
         let target = target.clone();
         // A clipboard file may sit on a mount that never answers.
-        self.spawn_fs_action(Action::reads(tr!("dlg-edit-paste")), move |_| {
+        self.spawn_fs_action(Action::reads(tr!("desk-paste")), move |_| {
             let paths: Vec<PathBuf> = clip.paths.iter().filter(|p| p.exists()).cloned().collect();
             let found = match &dir {
                 Some(dir) => crate::dragview::in_folder(paths.clone(), dir),
@@ -696,7 +696,7 @@ impl State {
                 state.undo_ended();
             }
         };
-        let action = Action::changes(tr!("dlg-edit-undo"), late).on_give_up(gave_up);
+        let action = Action::changes(tr!("dlg-job-undo"), late).on_give_up(gave_up);
         let reverse = move |gate: &crate::fsjobs::Gate| -> crate::fsjobs::OnLoop {
             if !erase {
                 let top = history.top(|id, u| (id == entry, u.only_in(&dir), restored_in(u, &dir)));

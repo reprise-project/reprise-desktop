@@ -141,29 +141,29 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
         ),
         Place::Archive(..) => (
             tr!("pane-tasks-folder-tasks"),
-            vec![row(&tr!("pane-tasks-extract-all-files"), EXTRACT, Command::ExtractAll, true)],
+            vec![row(&tr!("commandbar-extract-all"), EXTRACT, Command::ExtractAll, true)],
         ),
         Place::RecycleBin if count == 0 => (tr!("pane-tasks-recycle-bin-tasks"), Vec::new()),
         Place::RecycleBin => (
             tr!("pane-tasks-recycle-bin-tasks"),
             vec![
                 row(
-                    &tr!("pane-tasks-empty-the-recycle-bin"),
+                    &tr!("commandbar-empty-recycle-bin"),
                     EMPTY_BIN,
                     Command::EmptyRecycleBin,
                     true,
                 ),
                 match sel {
                     Sel::None => {
-                        row(&tr!("pane-tasks-restore-all-items"), RESTORE, Command::Restore, true)
+                        row(&tr!("commandbar-restore-all-items"), RESTORE, Command::Restore, true)
                     }
                     Sel::Many { .. } => row(
-                        &tr!("pane-tasks-restore-the-selected-items"),
+                        &tr!("commandbar-restore-the-selected-items"),
                         RESTORE,
                         Command::Restore,
                         true,
                     ),
-                    _ => row(&tr!("pane-tasks-restore-this-item"), RESTORE, Command::Restore, true),
+                    _ => row(&tr!("commandbar-restore-this-item"), RESTORE, Command::Restore, true),
                 },
             ],
         ),
@@ -199,14 +199,9 @@ pub fn picture_tasks(p: Pictures) -> PaneSection {
 }
 
 pub fn play_tasks(m: PlayTasks) -> PaneSection {
-    let mut rows = vec![row(&tr!("pane-music-tasks-play-all"), PLAY_ALL, Command::PlayAll, m.any)];
+    let mut rows = vec![row(&tr!("commandbar-play-all"), PLAY_ALL, Command::PlayAll, m.any)];
     if m.picked {
-        rows.push(row(
-            &tr!("pane-music-tasks-play-selection"),
-            PLAY_ALL,
-            Command::PlaySelection,
-            true,
-        ));
+        rows.push(row(&tr!("commandbar-play-selection"), PLAY_ALL, Command::PlaySelection, true));
     }
     PaneSection {
         title: match m.plays {

@@ -67,11 +67,7 @@ choices-hot-corners-top-left = Top left
 choices-hot-corners-top-right = Top right
 choices-hot-corners-bottom-left = Bottom left
 choices-hot-corners-bottom-right = Bottom right
-# switch-animations
-choices-switch-animations-none = None
-choices-switch-animations-slide = Slide
 choices-switch-animations-slide-vertical = Slide vertically
-choices-switch-animations-fade = Fade
 choices-switch-animations-zoom = Zoom
 choices-switch-animations-wipe = Wipe
 # lock-media
@@ -173,8 +169,6 @@ choices-rate-modes-average = Average bitrate
 choices-rate-modes-constant = Constant bitrate
 # record-frame-rates
 choices-record-frame-rates-0 = Screen rate
-choices-record-frame-rates-60 = 60 frames per second
-choices-record-frame-rates-30 = 30 frames per second
 choices-record-frame-rates-24 = 24 frames per second
 choices-record-frame-rates-15 = 15 frames per second
 # audio-codecs
@@ -755,7 +749,6 @@ pages-system-last-refused =
        *[other] the server gave no reason.
     }
 pages-system-not-answering = Not answering
-pages-system-off = Off
 pages-system-clipboard-history-keys = Keep a &clipboard history ({ $keys } opens it)
 pages-system-video = Video: { $encoder }
 pages-system-client-since = { $user }, since { $since }
@@ -770,7 +763,6 @@ pages-thunderbolt-this-computer-has-no-thunderbolt-or = This computer has no Thu
 pages-thunderbolt-no-thunderbolt-or-usb4-device-has = No Thunderbolt or USB4 device has been connected.
 pages-thunderbolt-a-device-you-authorize-can-reach = A device you authorize can reach this computer's memory.
 pages-thunderbolt-authorize-lets-it-in-from-now = Authorize lets it in from now on; Forget makes it ask again.
-pages-thunderbolt-loading = Loading...
 pages-thunderbolt-devices = Devices
 pages-thunderbolt-authorize = A&uthorize
 pages-thunderbolt-forget = &Forget
@@ -1014,7 +1006,6 @@ magnifierpage-keys-zoom-out = { $keys } zooms out
 magnifierpage-keys-zoom-reset = { $keys } goes back to 1x
 magnifierpage-zoom-note = { $sentence }. The Shortcuts page changes these keys.
 magnifierpage-zoom-note-short = { $sentence }.
-magnifierpage-percent = { $percent }%
 
 ## menupage.rs
 menupage-new-folder = New Folder
@@ -1141,7 +1132,6 @@ saverpage-none = (None)
 ## providerpage.rs
 providerpage-needs-find-files-by-their-contents = (needs Find files by their contents)
 providerpage-no-installed-program-offers-search-results = No installed program offers search results.
-providerpage-loading = Loading...
 
 ## tabletpage.rs
 tabletpage-config-key = Config key:
@@ -1201,7 +1191,6 @@ apply-the-changes-could-not-be-saved = The changes could not be saved.
 apply-home-does-not-answer = Your home folder does not answer. The changes were not saved; try again once it does.
 apply-the-autostart-entry-could-not-be = The autostart entry could not be written.
 apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list.
-apply-reprise-settings = Reprise Settings
 apply-run-as-question =
     Turn off Password Prompt?
     From the next log on, programs that need an administrator password (Software Updates, Network Connections, drives) cannot ask for one.
@@ -1216,7 +1205,6 @@ apply-restore-monitor-setting = { $setting } ({ $monitor })
 ## autostart.rs
 autostart-user = User
 autostart-system = System
-autostart-screen-reader = Screen Reader
 autostart-a-system-entry-has-no-user = a system entry has no user file to remove
 autostart-its-name-is-not-valid-utf = its name is not valid UTF-8
 autostart-no-file-name = no file name
@@ -1245,9 +1233,6 @@ backup-import-stopped = The import stopped part way: { $why }. The files as they
 ## backuphost.rs
 backuphost-it-replaces = It replaces:
 backuphost-it-removes = It removes:
-backuphost-reprise-settings = Reprise Settings
-backuphost-ok = OK
-backuphost-cancel = Cancel
 # Remove on the Startup page asks this, with backuphost-remove and Cancel under it.
 backuphost-remove-startup-question = Remove '{ $name }' from the programs that start when you log on?
 backuphost-remove = &Remove
@@ -1259,8 +1244,6 @@ backuphost-exported = Exported to { $path }.
 backuphost-imported = Imported { $path }.
 
 ## clipaccess.rs
-clipaccess-loading = Loading...
-clipaccess-not-installed = not installed
 
 ## displayflow.rs
 displayflow-this-monitor-did-not-accept-variable = This display did not accept variable refresh rate.
@@ -1280,7 +1263,6 @@ filepick-desktop-entries-desktop = Desktop Entries (*.desktop)
 filepick-all-files = All Files (*.*)
 filepick-browse = Browse
 filepick-browse-for-folder = Browse for Folder
-filepick-ok = OK
 filepick-export = Export
 filepick-import = Import
 filepick-save = Save
@@ -1321,8 +1303,6 @@ loginhost-cannot-open = Cannot open '{ $name }': { $why }.
 ## monitordlg.rs
 monitordlg-your-desktop-has-been-reconfigured-do = Your desktop has been reconfigured.  Do you want to keep
 monitordlg-these-settings = these settings?
-monitordlg-yes = &Yes
-monitordlg-no = &No
 monitordlg-reverting = Reverting in { $left } { $left ->
         [one] second
        *[other] seconds
@@ -1330,7 +1310,6 @@ monitordlg-reverting = Reverting in { $left } { $left ->
 
 ## outputwrite.rs
 outputwrite-config-toml-does-not-parse-the = config.toml does not parse; the display setting was not saved.
-outputwrite-config-toml-could-not-be-written = config.toml could not be written.
 outputwrite-mode-out-of-range = mode { $w }x{ $h }@{ $mhz }mHz is out of range
 outputwrite-scale-out-of-range = scale must be between 1 and 4, got { $s }
 outputwrite-position-out-of-range = position [{ $x }, { $y }] is out of range
@@ -1361,7 +1340,6 @@ proxyhost-the-proxy-settings-were-saved-and = The proxy settings were saved and 
 proxyhost-refused = the user manager did not take { $names }: { $why }
 
 ## readerhost.rs
-readerhost-the-autostart-entry-could-not-be = The autostart entry could not be written.
 readerhost-not-started =
     The screen reader could not be started.
 
@@ -1415,8 +1393,6 @@ ruledlg-desktop = &Desktop:
 ruledlg-always-on-top = Always on t&op
 ruledlg-on-every-desktop = On every des&ktop
 ruledlg-tab-group = Tab &group:
-ruledlg-ok = OK
-ruledlg-cancel = Cancel
 ruledlg-wildcards = * stands for any text, ? for one character.
 
 ## promptsdlg.rs
@@ -1431,8 +1407,6 @@ promptsdlg-unreadable = { $name } can't be read.
 
 ## saverdlg.rs
 saverdlg-speed = Spee&d:
-saverdlg-slow = Slow
-saverdlg-fast = Fast
 # What a screen reader calls the speed slider between Slow and Fast.
 saverdlg-speed-slider = Speed
 saverdlg-stars = &Stars:
@@ -1444,8 +1418,6 @@ saverdlg-browse = B&rowse...
 # OK in the Photos settings with a folder typed that is not there.
 saverdlg-folder-not-found = The folder { $folder } was not found. Pick a folder, or leave the box empty for Pictures.
 saverdlg-show-each-for = &Show each for:
-saverdlg-ok = OK
-saverdlg-cancel = Cancel
 saverdlg-title = { $kind } Settings
 
 ## shortcutdlg.rs
@@ -1456,7 +1428,6 @@ shortcutdlg-add-shortcut = Add Shortcut
 shortcutdlg-keys = &Keys:
 shortcutdlg-clear = C&lear
 shortcutdlg-action = &Action:
-shortcutdlg-command = &Command:
 shortcutdlg-change-shortcut = Change Shortcut
 shortcutdlg-remove-a-shortcut-you-added-instead = Remove a shortcut you added instead.
 shortcutdlg-already-used = { $shown } is already used for
@@ -1503,11 +1474,6 @@ model-shortcuts-program-text = { $name }: { $what }
 
 ## lib.rs
 lib-reprise-settings = Reprise Settings
-lib-add = Add
-lib-browse = Browse
-lib-browse-for-folder = Browse for Folder
-lib-export = Export
-lib-import = Import
 lib-add-layout = Add Layout
 lib-add-item = Add Item
 lib-rename = Rename
@@ -1538,8 +1504,6 @@ menuhost-button-not-written = The Quick Launch button could not be written.
 menuhost-folder-not-written = The Quick Launch folder could not be written.
 
 ## import.rs
-import-on = On
-import-off = Off
 import-system-default = System default
 import-wallpaper = Wallpaper
 import-dark-style = Dark style
@@ -1562,7 +1526,6 @@ import-two-finger-scrolling = Two-finger scrolling
 import-two-finger-tap-right-clicks = Two-finger tap right-clicks
 import-touchpad-off-while-typing = Touchpad off while typing
 import-touchpad-click-method = Touchpad click method
-import-touchpad = Touchpad
 import-touchpad-off-with-a-mouse = Touchpad off with a mouse
 import-text-size = Text size
 import-night-light = Night light
@@ -1573,7 +1536,6 @@ import-pointer-size = Pointer size
 import-double-click-time = Double-click time
 import-virtual-desktops = Virtual desktops
 import-hot-corner = Hot corner
-import-quick-launch = Quick Launch
 import-quick-launch-as-task-buttons = Quick Launch as task buttons
 import-none = None
 import-sunset-to-sunrise = Sunset to sunrise
@@ -1589,9 +1551,6 @@ import-ime-why = set up in the input method
 # Settings' Shortcuts page (page-shortcuts).
 import-shortcut-why = set it on the Shortcuts page
 import-per-second = { $n } a second
-import-ms = { $n } ms
-import-percent = { $n }%
-import-kelvin = { $n } K
 import-night-range = { $from } to { $to }
 import-px = { $n } px
 import-default-program-for = the default program for { $mime }
@@ -1623,4 +1582,3 @@ units-ms = ms
 units-seconds = seconds
 units-minutes = minutes
 units-kbit-s = kbit/s
-

@@ -207,7 +207,7 @@ pub fn follow(page: &mut Form, s: &Settings) {
     let percent = s.color_filter_intensity.clamp(0, 100);
     page.set_text(
         "cf_intensity_value",
-        &tr!("magnifierpage-percent", percent = percent.to_string()),
+        &tr!("displaypage-scale-percent", percent = percent.to_string()),
     );
     if let Some(item) = page.item_mut(PREVIEW) {
         item.control = Control::Picture {

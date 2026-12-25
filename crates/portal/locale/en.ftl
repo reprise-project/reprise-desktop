@@ -69,7 +69,6 @@ picker-share-screen-prompt = { $who } wants to see your screen.
 picker-share-window-prompt = { $who } wants to see one of your windows.
 picker-share-note = Choose one to share. It will see everything shown on it.
 picker-share = &Share
-picker-screenshot-title = Screenshot
 picker-screenshot-prompt = { $who } wants a picture of a screen or a window.
 picker-screenshot-note = Choose one. It will get a copy of what it shows.
 picker-take = &Take

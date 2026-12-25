@@ -81,7 +81,7 @@ impl ShortcutDialog {
                     8,
                 )),
             ),
-            ROWS.label("command_l", ROW_Y[2], &tr!("shortcutdlg-command")),
+            ROWS.label("command_l", ROW_Y[2], &tr!("additem-command")),
             ROWS.edit("command", ROW_Y[2], &sc.command, sc.action == "spawn"),
             Item::new(
                 "note",

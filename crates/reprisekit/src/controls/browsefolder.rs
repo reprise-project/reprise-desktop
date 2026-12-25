@@ -638,7 +638,7 @@ impl BrowseFolder {
             tree,
             root,
             "tree",
-            &tr!("browsefolder-tree"),
+            &tr!("filedlg-navigation"),
         );
         let new_folder = tree.push(
             root,

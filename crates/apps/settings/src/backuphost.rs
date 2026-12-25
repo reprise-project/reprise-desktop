@@ -48,7 +48,7 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
 impl SettingsApp {
     /// The box comes up once the questions before it are answered.
     pub(crate) fn ask(&mut self, said: Message, then: Then) {
-        self.question(said, tr!("backuphost-ok"), 0, then);
+        self.question(said, kit_tr!("ok"), 0, then);
     }
 
     /// Asks whether to remove the Startup entry `id`, called `name`: Remove and Cancel, which is
@@ -63,12 +63,12 @@ impl SettingsApp {
     fn question(&mut self, said: Message, yes: String, default: usize, then: Then) {
         let Message { text, lists, .. } = said;
         let msg = MsgBox::new(
-            tr!("backuphost-reprise-settings"),
+            tr!("lib-reprise-settings"),
             msgbox::Fields {
                 text,
                 lists,
                 icon: self.display.icon.clone(),
-                buttons: vec![yes, tr!("backuphost-cancel")],
+                buttons: vec![yes, kit_tr!("cancel")],
                 default,
                 max_w: repriseapp::dialog_max_w(),
                 ..Default::default()

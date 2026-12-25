@@ -139,7 +139,7 @@ impl Paint {
         self.doc.finish();
         let mut dlg = self.dialog_at(Fields {
             title: tr!("title-save-as"),
-            accept_label: tr!("save-button"),
+            accept_label: tr!("menu-save"),
             mode: DlgMode::Save,
             multiple: false,
             filters: saveas::filters(),
@@ -159,7 +159,7 @@ impl Paint {
         };
         let mut dlg = self.dialog_at(Fields {
             title: tr!("title-copy-to"),
-            accept_label: tr!("save-button"),
+            accept_label: tr!("menu-save"),
             mode: DlgMode::Save,
             multiple: false,
             filters: saveas::filters(),

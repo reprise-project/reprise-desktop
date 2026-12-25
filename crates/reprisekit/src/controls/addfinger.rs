@@ -208,9 +208,7 @@ impl AddFinger {
                 );
             }
         }
-        items.extend(
-            self.buttons(&[(START, &tr!("addfinger-start")), (CANCEL, &tr!("addfinger-cancel"))]),
-        );
+        items.extend(self.buttons(&[(START, &tr!("addfinger-start")), (CANCEL, &tr!("cancel"))]));
         items
     }
 
@@ -257,8 +255,8 @@ impl AddFinger {
             }
             Step::Failed(_, why) => self.progress(why, None, None),
         };
-        let cancel = tr!("addfinger-cancel");
-        let close = tr!("addfinger-close");
+        let cancel = tr!("cancel");
+        let close = tr!("close");
         let retry = tr!("addfinger-retry");
         let buttons: &[(&'static str, &str)] = match &self.step {
             Step::Pick => &[],

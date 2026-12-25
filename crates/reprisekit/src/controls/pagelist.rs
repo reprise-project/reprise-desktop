@@ -479,7 +479,7 @@ pub fn draw(
 fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, Cut<'static>)> {
     let inner = lay.inner;
     let w = inner.width - 2 * HEADING_X;
-    let lines = crate::text::wrap(text, &tr!("pagelist-no-match"), w * s, px);
+    let lines = crate::text::wrap(text, &tr!("shellview-no-match"), w * s, px);
     (lines.into_iter().enumerate())
         .map(|(n, line)| {
             let y = inner.y + n as i32 * lay.row_h;
@@ -654,7 +654,7 @@ pub fn access(
     }
     // A steady id: a reader speaks the note once, not again on each keystroke.
     if list.shows_none() {
-        let mut n = access::static_text(lay.inner, &tr!("pagelist-no-match"), true);
+        let mut n = access::static_text(lay.inner, &tr!("shellview-no-match"), true);
         n.set_live(accesskit::Live::Polite);
         tree.push(id, "no-match", n);
     }

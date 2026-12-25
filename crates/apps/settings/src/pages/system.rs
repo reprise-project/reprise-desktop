@@ -1007,7 +1007,7 @@ pub(super) fn remote_status(
     address: Option<&str>,
 ) -> String {
     let Some(s) = status.filter(|_| enabled) else {
-        return if enabled { tr!("pages-system-not-answering") } else { tr!("pages-system-off") };
+        return if enabled { tr!("pages-system-not-answering") } else { tr!("displaypage-off") };
     };
     if let Some(why) = s.listening.strip_prefix("error: ") {
         return tr!("pages-system-not-listening", why = why.to_string());

@@ -163,7 +163,7 @@ fn recent_row() -> MenuEntry {
 }
 
 fn computer_row() -> MenuEntry {
-    MenuEntry::spawn(&tr!("start-computer"), "computer", "reprise-explorer Computer")
+    MenuEntry::spawn(&tr!("desk-place-computer"), "computer", "reprise-explorer Computer")
         .tipped(&reprisefs::places::ShellPlace::Computer.tip())
 }
 
@@ -260,7 +260,7 @@ pub enum RecentFileRow {
 pub fn recent_file_menu(path: &std::path::Path) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     use RecentFileRow::*;
     let row = |r: RecentFileRow| Some(StartRow::RecentFile(r, path.into()));
-    let open = MenuItem::item(&tr!("start-open")).bold(true);
+    let open = MenuItem::item(&tr!("desk-menu-open")).bold(true);
     [
         (open, row(Open)),
         (MenuItem::item(&tr!("start-open-location")), row(OpenLocation)),
@@ -290,7 +290,7 @@ pub fn jump_file_menu(
     use JumpFileRow::*;
     let row = |r: JumpFileRow| Some(StartRow::JumpFile(r, app.into(), path.into(), list));
     let mut v = vec![
-        (MenuItem::item(&tr!("start-open")).bold(true), row(Open)),
+        (MenuItem::item(&tr!("desk-menu-open")).bold(true), row(Open)),
         (MenuItem::item(&tr!("start-open-location")), row(OpenLocation)),
         (MenuItem::Separator, None),
     ];
@@ -326,16 +326,16 @@ impl PlaceMenu {
 
 pub fn place_menu(entry: &MenuEntry, kind: &PlaceMenu) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     let open = StartRow::OpenPlace(entry.clone());
-    let mut v = vec![(MenuItem::item(&tr!("start-place-open")).bold(true), Some(open.clone()))];
+    let mut v = vec![(MenuItem::item(&tr!("desk-menu-open")).bold(true), Some(open.clone()))];
     let properties = match kind {
         PlaceMenu::Folder(dir) => {
-            v.push((MenuItem::item(&tr!("start-place-explore")), Some(open)));
+            v.push((MenuItem::item(&tr!("desk-menu-explore")), Some(open)));
             StartRow::FolderProperties(dir.clone())
         }
         PlaceMenu::Computer => StartRow::ComputerProperties,
     };
     v.push((MenuItem::Separator, None));
-    v.push((MenuItem::item(&tr!("start-place-properties")), Some(properties)));
+    v.push((MenuItem::item(&tr!("desk-menu-properties")), Some(properties)));
     v.into_iter().unzip()
 }
 
@@ -416,7 +416,7 @@ pub fn program_menu(
     uninstall: Uninstall,
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     let mut v = vec![
-        (MenuItem::item(&tr!("start-open")).bold(true), Some(StartRow::Open(app.into()))),
+        (MenuItem::item(&tr!("desk-menu-open")).bold(true), Some(StartRow::Open(app.into()))),
         (MenuItem::item(&tr!("start-open-location")), Some(StartRow::OpenFileLocation(app.into()))),
         (MenuItem::Separator, None),
         if pinned_taskbar {
@@ -457,7 +457,7 @@ pub fn program_menu(
         )),
         Uninstall::Absent => {}
     }
-    v.push((MenuItem::item(&tr!("start-properties")), Some(StartRow::Properties(app.into()))));
+    v.push((MenuItem::item(&tr!("desk-menu-properties")), Some(StartRow::Properties(app.into()))));
     v.into_iter().unzip()
 }
 
@@ -466,7 +466,7 @@ pub fn start_row_menu(
     row: usize,
     at: repriseconf::startmenu::RowPath,
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
-    let rename = MenuItem::item(&tr!("start-row-rename"));
+    let rename = MenuItem::item(&tr!("desk-menu-rename"));
     let delete = MenuItem::item(&tr!("start-row-delete"));
     (
         vec![rename, delete],

@@ -18,14 +18,8 @@ tab-applications = Applications
 tab-processes = Processes
 tab-performance = Performance
 tab-services = Services
-# What a screen reader calls the list on each page, and the devices down Performance's side.
-list-applications = Applications
-list-processes = Processes
-list-services = Services
-list-users = Users
-list-networking = Connections
+# What a screen reader calls the devices down Performance's side.
 list-devices = Devices
-list-sensors = Sensors
 column-status = Status
 task-untitled = Untitled window
 program-not-responding = { $name } (Not Responding)
@@ -43,10 +37,8 @@ role-network = network service
 role-storage = storage service
 role-audio = audio service
 role-video-capture = video capture service
-section-applications = Applications
 section-background = Background
 section-reprise = Reprise processes
-section-processes = Processes
 apps-summary = { $programs ->
         [one] { $programs } program
        *[other] { $programs } programs
@@ -81,7 +73,6 @@ end-task = &End Task
 switch-to = &Switch To
 new-task = &New Task...
 all-users = &Show processes from all users
-end-process = &End Process
 apps-end-process = End &Process
 # The Processes page's rows: the user's own, or every user's once Show processes from all users is ticked.
 status-processes =
@@ -110,7 +101,6 @@ details-title = { $ended ->
        *[no] { $name } ({ NUMBER($pid, useGrouping: "false") }) Details
     }
 details-tab-general = General
-details-tab-performance = Performance
 details-name = Name:
 details-pid = PID:
 details-parent-label = Parent:
@@ -155,11 +145,9 @@ details-sandbox = { $kind ->
         [namespace] Own process namespace
        *[none] None
     }
-details-group-cpu = CPU
 details-cpu-usage = Usage:
 details-user-time = User time:
 details-system-time = System time:
-details-group-memory = Memory
 details-resident = Resident:
 details-private = Private:
 details-proportional = Proportional:
@@ -180,7 +168,6 @@ details-tab-threads = Threads
 details-tab-files = Files and network
 details-col-name = Name
 details-col-tid = TID
-details-col-cpu = CPU
 details-col-state = State
 details-col-fd = FD
 details-col-kind = Kind
@@ -211,7 +198,6 @@ col-pid = PID
 col-user = User Name
 col-cpu = CPU
 col-memory = Mem Usage
-col-threads = Threads
 col-disk = Disk
 col-disk-read = Disk Read/s
 col-disk-write = Disk Write/s
@@ -219,14 +205,11 @@ col-disk-read-total = Disk Read Total
 col-disk-write-total = Disk Write Total
 col-gpu = GPU
 col-cmdline = Command Line
-col-program-name = Name
-col-program-memory = Memory
 col-swap = Swap
 col-gpu-memory = GPU Mem
 col-connections = Connections
 col-tcp-in = TCP In
 col-tcp-out = TCP Out
-column-total = { $percent }%
 # A CPU or GPU cell as a screen reader reads it; the cell draws the figure as two digits.
 cell-percent = { NUMBER($n, useGrouping: "false") }%
 value-unreadable = -
@@ -240,23 +223,17 @@ intro =
         [networking] Pick the columns the Networking page shows.
        *[processes] Pick the columns the Processes page shows.
     }
-pick-name = Image Name
 pick-pid = PID (Process Identifier)
-pick-user = User Name
 pick-cpu = CPU Usage
 pick-memory = Memory Usage
 pick-threads = Thread Count
 pick-disk = Disk Read and Write
 pick-disk-read = Disk Reads per Second
 pick-disk-write = Disk Writes per Second
-pick-disk-read-total = Disk Read Total
-pick-disk-write-total = Disk Write Total
 pick-gpu = GPU Usage
 pick-gpu-memory = GPU Memory
-pick-connections = Connections
 pick-tcp-in = TCP Received per Second
 pick-tcp-out = TCP Sent per Second
-pick-cmdline = Command Line
 
 ## End Process and End Program boxes
 end-process-text =
@@ -286,7 +263,6 @@ end-now-hung =
 end-now = &End Now
 
 ## Performance device list
-device-cpu = CPU
 device-memory = Memory
 device-disk = Disk { $index } ({ $name })
 device-net = { $kind } ({ $name })
@@ -306,7 +282,6 @@ tile-receive = Receive: { $rate }
 # A device row as a screen reader describes it: its model, then its reading.
 tile-description = { $detail }, { $figure }
 gpu-named = { $driver } GPU
-cpu-fallback = CPU
 
 ## Performance panes
 installed = { $size } installed
@@ -332,7 +307,6 @@ sensors-heading =
 ## Pane figures
 # Every process on the system, whoever runs it.
 figure-procs = All processes
-figure-threads = Threads
 figure-programs = Programs
 figure-uptime = Up time
 figure-cpu-speed = Speed
@@ -356,13 +330,9 @@ figure-mem-avail = Available
 figure-mem-committed = Committed
 figure-mem-cached = Cached
 figure-mem-total = Total
-figure-mem-speed = Speed
 figure-mem-slots = Slots used
 figure-mem-form = Form factor
 figure-mem-type = Type
-figure-swap-total = Total
-figure-swap-used = In use
-figure-swap-free = Available
 figure-disk-active = Active time
 figure-disk-response = Response time
 figure-disk-read = Read speed
@@ -370,9 +340,7 @@ figure-disk-write = Write speed
 figure-disk-size = Capacity
 figure-disk-formatted = Formatted
 figure-disk-system = System disk
-figure-disk-type = Type
 figure-disk-link = Link
-figure-disk-temp = Temperature
 figure-disk-serial = Serial number
 figure-disk-wwn = WWN
 figure-disk-read-total = Read
@@ -380,7 +348,6 @@ figure-disk-written = Written
 figure-net-down = Receive
 figure-net-up = Send
 figure-net-name = Interface
-figure-net-kind = Type
 figure-net-status = Status
 figure-net-speed = Link speed
 figure-net-mac = MAC address
@@ -391,13 +358,9 @@ figure-net-tx = Sent
 figure-gpu-busy = Usage
 figure-gpu-core = Core clock
 figure-gpu-mem-clock = Memory clock
-figure-gpu-watts = Power
 figure-gpu-video = Video engine
-figure-gpu-temp = Temperature
-figure-gpu-fan = Fan
 figure-vram-dedicated = Dedicated
 figure-vram-shared = Shared
-figure-gpu-driver = Driver
 figure-gpu-bus = Bus address
 figure-gpu-link = PCIe link
 
@@ -478,18 +441,12 @@ part-access-usage = { $used } of { $total } in use ({ $share })
 part-access-size = { $total }
 
 ## Pane meters and graphs
-meter-cpu-meter = CPU Usage
 graph-cpu-history = CPU Usage History
-meter-mem-meter = Memory
 graph-mem-history = Memory Usage History
 graph-disk-active-history = Active Time
 graph-disk-read-history = Read
 graph-disk-write-history = Write
-graph-net-down-history = Receive
-graph-net-up-history = Send
-meter-gpu-meter = GPU Usage
 graph-gpu-history = GPU Usage History
-meter-vram-meter = Memory
 graph-vram-history = Video Memory History
 
 ## Pane groups
@@ -498,21 +455,16 @@ group-processor = Processor
 group-cpu-power = Power and Policy
 group-cache = Cache
 group-physical = Physical Memory
-group-swap = Swap
 group-modules = Modules
-group-activity = Activity
 group-disk-totals = Since Startup
-group-disk-info = Disk
 group-partitions = Partitions
 group-throughput = Throughput
 group-net-totals = Since Connected
 group-net-adapter = Adapter
-group-gpu = GPU
 group-vram = Video Memory
 group-gpu-device = Device
 
 ## Services page
-col-svc-name = Name
 col-svc-description = Description
 col-svc-startup = Startup
 col-svc-group = Group
@@ -531,9 +483,6 @@ group-system = System
 system-services = Show s&ystem services
 svc-filter = F&ilter:
 svc-failed-only = Show only f&ailed
-start = &Start
-stop = S&top
-restart = &Restart
 
 ## Service menu
 menu-start = &Start
@@ -580,7 +529,6 @@ job-not-sent = It is not a service Task Manager can change.
 ## Service log
 log-title = { $name } - Log
 log-refresh = &Refresh
-log-close = Close
 log-reading = Reading the journal...
 log-none = The journal holds no lines for this service that you may read.
 log-not-a-service = The journal could not be read: it is not a service's name.
@@ -652,11 +600,8 @@ col-net-protocol = Protocol
 col-net-local = Local Address
 col-net-remote = Remote Address
 col-net-remote-host = Remote Host
-col-net-state = State
 col-net-sent-rate = Sent/s
 col-net-received-rate = Received/s
-col-net-sent = Sent
-col-net-received = Received
 col-net-rtt = Round Trip
 col-net-retransmits = Retransmits
 col-net-send-queue = Send Queue

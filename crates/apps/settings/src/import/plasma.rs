@@ -298,7 +298,7 @@ pub(super) fn settings(config: &Path, home: &str) -> Vec<Setting> {
         out.push(Setting::KbOptions(opts.to_string()));
     }
     if input.get(&["Keyboard"], "KeyRepeat") == Some("nothing") {
-        out.push(other(&tr!("import-key-repeat"), &tr!("import-off"), super::no_setting()));
+        out.push(other(&tr!("import-key-repeat"), &tr!("displaypage-off"), super::no_setting()));
     }
     if let Some(r) = num(input.get(&["Keyboard"], "RepeatRate")) {
         out.push(Setting::RepeatRate(r.round() as i64));
