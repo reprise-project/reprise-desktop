@@ -121,7 +121,7 @@ fn one_undo_takes_a_drop_back_and_restores_the_selection() {
 #[test]
 fn a_drop_of_nothing_printable_changes_nothing() {
     let mut t = e("ab");
-    assert!(!t.drop_text(p(0, 1), "\r\u{7}"));
+    assert!(!t.drop_text(p(0, 1), "\u{1b}\u{7}"));
     assert_eq!(t.lines, ["ab"]);
 }
 
@@ -864,7 +864,7 @@ fn undo_takes_a_paste_back_to_the_exact_text_and_caret() {
     let mut t = e("one two\nthree");
     t.place(p(0, 4), false);
     t.place(p(1, 2), true);
-    assert!(t.paste("big\r\nred\nfat "));
+    assert!(t.paste("big\r\nred\rfat "));
     assert_eq!(t.text(), "one big\nred\nfat ree");
     assert!(k(&mut t, MultiKey::Edit(EditKey::Undo)).edited());
     assert_eq!(t.text(), "one two\nthree");

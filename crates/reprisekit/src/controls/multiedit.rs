@@ -843,7 +843,8 @@ impl MultiEdit {
         if s.is_empty() {
             return;
         }
-        let normalised = s.replace("\r\n", "\n");
+        // A lone `\r` ends a line, as in a file from an old Mac.
+        let normalised = s.replace("\r\n", "\n").replace('\r', "\n");
         let at = self.caret;
         let end = self.put_at(at, &normalised);
         self.undo.record(Op::Insert { at, text: normalised });
@@ -1768,7 +1769,7 @@ fn text_clip(inner: Rect, s: i32) -> Rect {
 }
 
 fn printable(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect()
+    text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t')).collect()
 }
 
 /// Rows of whole lines longer than this many bytes draw and read only the steps in view.
