@@ -105,16 +105,24 @@ impl Viewer {
         self.wants = wants;
     }
 
-    /// The status bar's texts: the current page of the count, and the zoom.
+    /// The file being opened, also while a document shows.
+    pub(crate) fn opening_text(&self) -> Option<String> {
+        let first = self.path.as_ref().filter(|_| self.blank == Blank::Opening);
+        let name = self.opening.as_ref().or(first)?.file_name()?;
+        Some(tr!("opening", name = name.to_string_lossy().into_owned()))
+    }
+
+    /// The status bar's texts: what runs, else the current page of the count, and the zoom.
     pub(crate) fn status_texts(&mut self, ctx: &Ctx) -> [String; 2] {
         let n = self.page_count();
+        let runs = self.opening_text().or_else(|| self.text_job());
         let Some(ratio) = self.ratio(ctx) else {
-            return [String::new(), String::new()];
+            return [runs.unwrap_or_default(), String::new()];
         };
-        [
-            reprisekit::kit_tr!("printpreview-page", page = (self.current + 1).min(n), pages = n),
-            tr!("zoom", percent = (ratio * 100.0).round().to_string()),
-        ]
+        let page = || {
+            reprisekit::kit_tr!("printpreview-page", page = (self.current + 1).min(n), pages = n)
+        };
+        [runs.unwrap_or_else(page), tr!("zoom", percent = (ratio * 100.0).round().to_string())]
     }
 
     pub(crate) fn status(&mut self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {

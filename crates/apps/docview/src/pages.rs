@@ -514,7 +514,7 @@ impl Viewer {
     pub(crate) fn blank_text(&self) -> String {
         match &self.blank {
             Blank::Nothing => tr!("no-document"),
-            Blank::Opening => String::new(),
+            Blank::Opening => self.opening_text().unwrap_or_default(),
             Blank::Locked => tr!("protected"),
             Blank::Failed(e) => e.clone(),
         }
