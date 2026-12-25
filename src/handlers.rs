@@ -106,10 +106,7 @@ impl CompositorHandler for State {
             b.shm_textures.committed(&mut b.renderer, surface);
         }
         let view_kept = view == crate::samepixels::view(surface);
-        let mut top = surface.clone();
-        while let Some(parent) = get_parent(&top) {
-            top = parent;
-        }
+        let top = crate::constraint::root_of(surface);
         let window = self.window_for_surface(&top);
         let mark = window.and_then(|w| self.window_mark(w));
         // A synchronized subsurface's state applies with its parent's, whose own commit handles

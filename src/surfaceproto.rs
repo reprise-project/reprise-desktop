@@ -33,7 +33,7 @@ use smithay::{
         },
         compositor::{
             Barrier, Blocker, BlockerState, BufferAssignment, CompositorHandler, SurfaceAttributes,
-            add_blocker, add_pre_commit_hook, get_parent, with_states,
+            add_blocker, add_pre_commit_hook, with_states,
         },
         content_type::ContentTypeState,
         dmabuf::get_dmabuf,
@@ -50,6 +50,7 @@ use smithay::{
 };
 
 use crate::compositor::State;
+use crate::constraint::root_of;
 
 pub struct SurfaceProtos {
     #[allow(dead_code)]
@@ -124,7 +125,7 @@ pub fn on_new_surface(surface: &WlSurface) {
             wait(state, surface, barrier);
         }
         if let Some(at) = timed
-            && let Some(output) = state.scene.surface_primary_output(&root(surface))
+            && let Some(output) = state.scene.surface_primary_output(&root_of(surface))
         {
             ask_frame(state, &output, at);
         }
@@ -353,7 +354,7 @@ fn restart_tick(state: &mut State) {
 /// A live picture or a capture keeps a hidden window at the refresh rate.
 fn pictured(state: &State, surface: &WlSurface) -> bool {
     !state.desktop_locked()
-        && (state.window_for_surface(&root(surface))).is_some_and(|w| state.pictured(w))
+        && (state.window_for_surface(&root_of(surface))).is_some_and(|w| state.pictured(w))
 }
 
 /// For the frame that shows at `at` (monotonic). Not from the tick: out of phase with the flips, it
@@ -402,14 +403,6 @@ fn deadline(t: Timestamp) -> Option<Duration> {
     Some(Duration::new(secs, nanos))
 }
 
-fn root(surface: &WlSurface) -> WlSurface {
-    let mut root = surface.clone();
-    while let Some(parent) = get_parent(&root) {
-        root = parent;
-    }
-    root
-}
-
 /// What to free on a surface: its fifo barrier, and its commit timers due by a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Release {
@@ -433,7 +426,7 @@ fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Ou
     #[allow(clippy::mutable_key_type)]
     let mut clients: HashMap<ClientId, Client> = HashMap::new();
     for surface in surfaces {
-        let primary = state.scene.surface_primary_output(&root(&surface));
+        let primary = state.scene.surface_primary_output(&root_of(&surface));
         let r = pick(state, &surface, primary);
         let freed = with_states(&surface, |data| {
             let mut freed = false;
@@ -493,7 +486,7 @@ pub fn before_frame(state: &mut State, output: &Output, shows_at: Duration) {
     // A commit timed later asked at its own commit, but only the earliest ask stands.
     let next = (state.surface_protos.waiting.iter())
         .filter_map(|w| w.surface.upgrade().ok())
-        .filter(|s| state.scene.surface_primary_output(&root(s)).as_ref() == Some(output))
+        .filter(|s| state.scene.surface_primary_output(&root_of(s)).as_ref() == Some(output))
         .filter_map(|s| next_timer(&s))
         .min();
     if let Some(at) = next {

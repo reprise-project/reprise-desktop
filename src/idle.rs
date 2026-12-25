@@ -23,7 +23,7 @@ use smithay::{
         wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
     },
     wayland::{
-        compositor::{HookId, add_destruction_hook, get_parent, remove_destruction_hook},
+        compositor::{HookId, add_destruction_hook, remove_destruction_hook},
         idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState},
         idle_notify::{IdleNotifierHandler, IdleNotifierState},
     },
@@ -240,14 +240,6 @@ pub fn setup(state: &mut State) {
     notify_activity(state);
 }
 
-fn root_of(s: &WlSurface) -> WlSurface {
-    let mut root = s.clone();
-    while let Some(parent) = get_parent(&root) {
-        root = parent;
-    }
-    root
-}
-
 #[cfg(test)]
 thread_local! {
     static SHOWS_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -261,7 +253,7 @@ fn shows(state: &State, s: &WlSurface) -> bool {
     if !s.is_alive() {
         return false;
     }
-    let root = root_of(s);
+    let root = crate::constraint::root_of(s);
     match state.window_for_surface(&root) {
         Some(w) => {
             state.win(w).is_some_and(|w| w.mapped && !w.hidden()) && state.on_current_desktop(w)

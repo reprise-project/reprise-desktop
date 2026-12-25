@@ -12,11 +12,8 @@ use smithay::{
         Client, DisplayHandle, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
     },
     utils::Serial,
-    wayland::{
-        compositor::get_parent,
-        xdg_activation::{
-            XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
-        },
+    wayland::xdg_activation::{
+        XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
     },
 };
 
@@ -792,10 +789,7 @@ impl XdgActivationHandler for State {
         surface: WlSurface,
     ) {
         self.activation.remove_token(&token);
-        let mut root = surface;
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = crate::constraint::root_of(&surface);
         if let Some(w) = self.window_for_surface(&root) {
             self.present_token(w, root, data);
         }
