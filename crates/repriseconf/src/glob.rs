@@ -1,30 +1,8 @@
 //! Shell-style globs over whole names.
 
-/// `pattern` against the whole of `text`: `*` is any run of characters,
-/// `?` any one character, anything else itself, case included.
+/// [`reprisekit::glob::whole`].
 pub fn glob(pattern: &str, text: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    let (mut pi, mut ti) = (0, 0);
-    // The last `*` seen: the pattern index after it and the text index it
-    // has swallowed up to, so a mismatch retries with one character more.
-    let mut star: Option<(usize, usize)> = None;
-    while ti < t.len() {
-        if p.get(pi) == Some(&'*') {
-            star = Some((pi + 1, ti));
-            pi += 1;
-        } else if p.get(pi).is_some_and(|&c| c == '?' || c == t[ti]) {
-            pi += 1;
-            ti += 1;
-        } else if let Some((after, from)) = star {
-            pi = after;
-            ti = from + 1;
-            star = Some((after, from + 1));
-        } else {
-            return false;
-        }
-    }
-    p[pi..].iter().all(|&c| c == '*')
+    reprisekit::glob::whole(pattern, text)
 }
 
 #[cfg(test)]

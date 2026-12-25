@@ -15,8 +15,14 @@ pub fn name_matches(text: &str, name: &str) -> bool {
         let name = names::fold(name);
         return text.split_whitespace().all(|w| name.contains(&names::fold(w)));
     }
-    let lower = |s: &str| s.to_lowercase().chars().collect::<Vec<_>>();
-    match_at(&lower(text), &lower(name), false)
+    whole(&text.to_lowercase(), &name.to_lowercase())
+}
+
+/// `pattern` against the whole of `text`: `*` is any run of characters, `?` any one character,
+/// anything else itself, case included.
+pub fn whole(pattern: &str, text: &str) -> bool {
+    let chars = |s: &str| s.chars().collect::<Vec<_>>();
+    match_at(&chars(pattern), &chars(text), false)
 }
 
 pub fn is_name_glob(text: &str) -> bool {
