@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const CARBON: Scheme = Scheme {
-    name: "carbon",
     system: ColorScheme {
         active_title: Color::rgb(0xA4, 0x63, 0x13),
         gradient_active_title: Color::rgb(0xA4, 0x63, 0x13),

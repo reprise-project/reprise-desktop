@@ -33,7 +33,7 @@ use crate::theme::{Color, ColorScheme, Metrics, TextUnits};
 pub struct Style {
     pub name: &'static str,
     /// Tells apart styles that share a name but not their settings ([`crate::paint::Look`] compares
-    /// both); 0 when the name alone says which style it is.
+    /// both); 0 when there is only one of that name.
     pub key: u64,
     pub colors: ColorScheme,
     pub metrics: Metrics,

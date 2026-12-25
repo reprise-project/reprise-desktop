@@ -104,29 +104,9 @@ impl Variant {
         Variant::ALL.into_iter().find(|v| v.as_str() == s)
     }
 
-    pub fn of(look: &crate::paint::Look) -> Variant {
-        Tone::of(look).variant
-    }
-
     /// The variant an [`ENV`] value names; unset or unknown is navy.
     pub fn from_env_value(v: Option<&str>) -> Variant {
         v.and_then(Variant::parse).unwrap_or_default()
-    }
-
-    /// [`crate::look::Look`] compares styles by name, so it tells variants apart.
-    fn style_name(self) -> &'static str {
-        match self {
-            Variant::Blue => "Blue",
-            Variant::Olive => "Blue Olive Green",
-            Variant::Silver => "Blue Silver",
-            Variant::Slate => "Blue Slate",
-            Variant::Sapphire => "Blue Sapphire",
-            Variant::Obsidian => "Blue Obsidian",
-            Variant::Ember => "Blue Ember",
-            Variant::Cobalt => "Blue Cobalt",
-            Variant::Carbon => "Blue Carbon",
-            Variant::Steel => "Blue Steel",
-        }
     }
 }
 
@@ -160,27 +140,11 @@ impl Tone {
     /// Navy light when `look` is not Blue.
     pub fn of(look: &crate::paint::Look) -> Tone {
         look.style()
-            .and_then(|st| Tone::ALL.into_iter().find(|t| t.style_name() == st.name))
-            .unwrap_or_default()
+            .filter(|st| st.name == NAME)
+            .map_or_else(Tone::default, |st| Tone::ALL[st.key as usize])
     }
 
-    /// [`crate::look::Look`] compares styles by name, so it tells tones apart.
-    pub(crate) fn style_name(self) -> &'static str {
-        const DARK: [&str; Variant::ALL.len()] = [
-            "Blue Dark",
-            "Blue Olive Green Dark",
-            "Blue Silver Dark",
-            "Blue Slate Dark",
-            "Blue Sapphire Dark",
-            "Blue Obsidian Dark",
-            "Blue Ember Dark",
-            "Blue Cobalt Dark",
-            "Blue Carbon Dark",
-            "Blue Steel Dark",
-        ];
-        if self.dark { DARK[self.variant as usize] } else { self.variant.style_name() }
-    }
-
+    /// Into [`Tone::ALL`], and the [`Style::key`] of its style.
     fn index(self) -> usize {
         self.variant as usize + usize::from(self.dark) * Variant::ALL.len()
     }
@@ -248,13 +212,15 @@ fn sided_buttons(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
 /// through the highlight's own blue, where an unedged box would vanish.
 pub(crate) const DESKTOP_LABEL_EDGE: u8 = 112;
 
+const NAME: &str = "Blue";
+
 /// Parts painted from geometry are painted at `scale` and marked with it; other parts are
 /// design-size art the draw magnifies.
 fn build(v: Tone, scale: i32) -> Style {
     debug_assert!(scale >= 1, "a style for scale {scale}");
     let inks = v.scheme().inks;
     let style = Style::new(
-        v.style_name(),
+        NAME,
         v.scheme().system.clone(),
         metrics(v),
         caption_text(v),
@@ -262,6 +228,7 @@ fn build(v: Tone, scale: i32) -> Style {
         v.scheme().inks.bar_text,
         taskbar_shape(),
     )
+    .with_key(v.index() as u64)
     .with_controls(controls(v))
     .with_copy_flight(copyflight::paint)
     .with_pie(pie::palette(v))
@@ -686,10 +653,11 @@ mod tests {
     }
 
     #[test]
-    fn every_variant_has_every_navy_part_under_its_own_name() {
+    fn every_variant_has_every_navy_part_under_its_own_key() {
         let navy = style();
-        let names: std::collections::HashSet<_> = Variant::ALL.map(|v| style_for(v).name).into();
-        assert_eq!(names.len(), Variant::ALL.len(), "one distinct look each");
+        let looks: std::collections::HashSet<_> =
+            Tone::ALL.map(|v| (style_for(v).name, style_for(v).key)).into();
+        assert_eq!(looks.len(), Tone::ALL.len(), "one distinct look each");
         for v in Variant::ALL {
             let s = style_for(v);
             assert!(Arc::ptr_eq(&s, &style_for(v)), "{v:?} is built once");

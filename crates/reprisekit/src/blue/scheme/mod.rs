@@ -312,7 +312,6 @@ pub struct Radii {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scheme {
-    pub name: &'static str,
     pub system: ColorScheme,
     pub inks: Inks,
     pub metrics: Metrics,
@@ -455,13 +454,6 @@ mod tests {
             i.track_tick,
             i.workspace,
         ]
-    }
-
-    #[test]
-    fn each_variant_reaches_its_own_scheme() {
-        for v in Variant::ALL {
-            assert_eq!(v.scheme().name, v.as_str());
-        }
     }
 
     #[test]

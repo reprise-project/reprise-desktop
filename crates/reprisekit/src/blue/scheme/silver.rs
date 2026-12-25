@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const SILVER: Scheme = Scheme {
-    name: "silver",
     system: ColorScheme {
         active_title: Color::rgb(0xBE, 0xBE, 0xBF),
         gradient_active_title: Color::rgb(0xC6, 0xC7, 0xC6),

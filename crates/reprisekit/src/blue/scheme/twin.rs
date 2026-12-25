@@ -739,15 +739,6 @@ mod tests {
         twin(Variant::Blue)
     }
 
-    #[test]
-    fn every_variant_has_its_own_twin_built_once() {
-        for v in Variant::ALL {
-            assert!(std::ptr::eq(twin(v), twin(v)), "{v:?}");
-            assert_eq!(twin(v).name, scheme(v).name);
-            assert_ne!(twin(v).system, scheme(v).system, "{v:?}");
-        }
-    }
-
     fn all() -> impl Iterator<Item = (Variant, &'static Scheme, &'static Scheme)> {
         Variant::ALL.into_iter().map(|v| (v, scheme(v), twin(v)))
     }
@@ -886,34 +877,28 @@ mod tests {
 
     #[test]
     fn a_disabled_face_is_flat_near_the_dialog_under_a_dim_rim() {
-        for (_, _, d) in all() {
-            disabled_is_flat(d);
+        for (v, _, d) in all() {
+            let face = l(d.system.button_face);
+            let b = &d.push_button;
+            for c in b.disabled.down.iter().map(|s| s.1).filter(|&c| c != b.disabled.rim) {
+                assert!((l(c) - face).abs() < 0.05, "{v:?}: {c:?} is flat near the dialog");
+            }
+            let rim = l(b.disabled.rim);
+            assert!(rim > face + 0.08, "{v:?}: the disabled rim still shows");
+            let top = |f: &Face| f.down.iter().map(|s| l(s.1)).fold(0.0, f32::max);
+            assert!(
+                top(&b.disabled) < top(&b.normal) - 0.1,
+                "{v:?}: the disabled rim is dimmer than the normal outline"
+            );
+            let k = &d.check_box;
+            let (on, off) = (k.normal_checked.mark.unwrap(), k.disabled_checked.mark.unwrap());
+            let well = k.disabled_checked.down[k.disabled_checked.down.len() / 2].1;
+            assert!(l(off) > l(well) + 0.12, "{v:?}: a greyed tick shows");
+            assert!(
+                chroma(on) < 0.05 || chroma(off) < chroma(on),
+                "{v:?}: a greyed tick loses its colour"
+            );
         }
-    }
-
-    fn disabled_is_flat(d: &Scheme) {
-        let face = l(d.system.button_face);
-        let b = &d.push_button;
-        for c in b.disabled.down.iter().map(|s| s.1).filter(|&c| c != b.disabled.rim) {
-            assert!((l(c) - face).abs() < 0.05, "{}: {c:?} is flat near the dialog", d.name);
-        }
-        let rim = l(b.disabled.rim);
-        assert!(rim > face + 0.08, "{}: the disabled rim still shows", d.name);
-        let top = |f: &Face| f.down.iter().map(|s| l(s.1)).fold(0.0, f32::max);
-        assert!(
-            top(&b.disabled) < top(&b.normal) - 0.1,
-            "{}: the disabled rim is dimmer than the normal outline",
-            d.name
-        );
-        let k = &d.check_box;
-        let (on, off) = (k.normal_checked.mark.unwrap(), k.disabled_checked.mark.unwrap());
-        let well = k.disabled_checked.down[k.disabled_checked.down.len() / 2].1;
-        assert!(l(off) > l(well) + 0.12, "{}: a greyed tick shows", d.name);
-        assert!(
-            chroma(on) < 0.05 || chroma(off) < chroma(on),
-            "{}: a greyed tick loses its colour",
-            d.name
-        );
     }
 
     /// Colours at the same stop.

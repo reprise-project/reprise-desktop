@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const SLATE: Scheme = Scheme {
-    name: "slate",
     system: ColorScheme {
         active_title: Color::rgb(0x30, 0x79, 0xB3),
         gradient_active_title: Color::rgb(0x70, 0xB1, 0xEB),

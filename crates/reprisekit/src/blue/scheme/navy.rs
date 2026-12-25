@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const NAVY: Scheme = Scheme {
-    name: "blue",
     system: ColorScheme {
         active_title: Color::rgb(0x00, 0x47, 0xDF),
         gradient_active_title: Color::rgb(0x38, 0x88, 0xFF),
