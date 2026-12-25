@@ -1943,6 +1943,9 @@ fn copy_then_remove(
         );
         Why::Stuck(reprisekit::ioerr::why(&e))
     };
+    if crate::ops::go_on(stop).is_err() {
+        return Ok(LeftOut::whole(Why::Stopped));
+    }
     // The new name is on the disk before the original goes.
     if let Err(e) = crate::progress::flushing(|| dir.sync_all()) {
         return Ok(LeftOut::whole(stuck(e)));
@@ -2353,47 +2356,29 @@ fn landed(from: &Path, to: &Path) -> bool {
 /// What a rename put at a name, to tell it from another writer's save there since. sshfs keeps the
 /// inode of a name saved over, so a file's size and time count; gvfs gives an entry renamed on a
 /// phone a new inode, so there only kind and size do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Placed {
     id: Option<(u64, u64)>,
     kind: u32,
     size: Option<u64>,
     mtime: Option<(i64, i64)>,
-    folder_time: bool,
 }
 
 impl Placed {
     /// The entry at `path`, a link taken as a link; None when the name is free.
     pub(crate) fn of(path: &Path) -> Option<Placed> {
-        Placed::read(path, false)
-    }
-
-    /// Whether `path` lies in a phone's or camera's folder, as [`Placed::of_meta`] takes it for the
-    /// entries in and under it.
-    pub(crate) fn gadget_at(path: &Path) -> bool {
-        on_gadget(path, path).is_some()
-    }
-
-    /// [`Placed::of`] from `m`, the entry's `symlink_metadata`, that also keeps a folder's time.
-    pub(crate) fn of_meta(m: &std::fs::Metadata, gadget: bool) -> Placed {
-        Placed::from(m, gadget, true)
-    }
-
-    fn read(path: &Path, folder_time: bool) -> Option<Placed> {
         let m = std::fs::symlink_metadata(path).ok()?;
-        Some(Placed::from(&m, on_gadget(path, path).is_some(), folder_time))
+        Some(Placed::from(&m, on_gadget(path, path).is_some()))
     }
 
-    fn from(m: &std::fs::Metadata, gadget: bool, folder_time: bool) -> Placed {
+    fn from(m: &std::fs::Metadata, gadget: bool) -> Placed {
         use std::os::unix::fs::MetadataExt;
         let file = !m.is_dir();
-        let timed = if file { !gadget } else { folder_time };
         Placed {
             id: (!gadget).then(|| (m.dev(), m.ino())),
             kind: m.mode() & libc::S_IFMT,
             size: file.then(|| m.size()),
-            mtime: timed.then(|| (m.mtime(), m.mtime_nsec())),
-            folder_time,
+            mtime: (file && !gadget).then(|| (m.mtime(), m.mtime_nsec())),
         }
     }
 
@@ -2404,8 +2389,7 @@ impl Placed {
 
     /// Whether `path` still holds it.
     pub(crate) fn at(self, path: &Path) -> bool {
-        std::fs::symlink_metadata(path)
-            .is_ok_and(|m| Placed::from(&m, self.id.is_none(), self.folder_time) == self)
+        std::fs::symlink_metadata(path).is_ok_and(|m| Placed::from(&m, self.id.is_none()) == self)
     }
 }
 

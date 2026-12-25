@@ -2476,54 +2476,6 @@ mod tests {
         assert!(landed.is_empty(), "no shortcut lands: {landed:?}");
     }
 
-    #[test]
-    fn a_copy_that_gave_up_in_its_landing_rename_takes_it_back_once_it_returns() {
-        let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("big.bin"), "data").unwrap();
-        std::fs::create_dir_all(t.path().join("Photos/2026")).unwrap();
-        std::fs::write(t.path().join("Photos/2026/a.jpg"), "jpeg").unwrap();
-        for name in ["big.bin", "Photos"] {
-            let dest = t.path().join(format!("phone-{name}"));
-            std::fs::create_dir_all(&dest).unwrap();
-            let landing = dest.join(name);
-            crate::testfs::dead::stop(&landing);
-            let (wtx, woke) = channel();
-            let mut job = PutJob::start_until(
-                vec![item(t.path().join(name), DropOp::Copy)],
-                dest.clone(),
-                Arc::default(),
-                Duration::from_millis(300),
-                Clock::Real,
-                move || {
-                    let _ = wtx.send(());
-                },
-            );
-            let mut got = Vec::new();
-            while !job.is_finished() {
-                woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
-                got.extend(job.poll());
-            }
-            assert!(
-                matches!(
-                    got.as_slice(),
-                    [
-                        PutEvent::Failed { index: 0, error: ops::PutError::NotResponding, .. },
-                        PutEvent::Finished,
-                    ]
-                ),
-                "the copy of {name} fails as not responding: {got:?}"
-            );
-            crate::testfs::dead::resume(&landing);
-            let deadline = std::time::Instant::now() + Duration::from_secs(60);
-            while !job.settled() {
-                woke.recv_timeout(deadline - std::time::Instant::now())
-                    .expect("a wake as the thread returns");
-            }
-            let left: Vec<_> = std::fs::read_dir(&dest).unwrap().flatten().collect();
-            assert!(left.is_empty(), "neither {name} nor its part stays: {left:?}");
-        }
-    }
-
     /// Runs `items` into `dest` with the call `step` on `at` held past the job's deadline, checks
     /// that the job failed as not responding, then lets the call go and returns the job once its
     /// thread returned.
@@ -2648,6 +2600,39 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_gave_up_in_its_landing_rename_stays_and_keeps_its_original() {
+        let holds = |at: &Path| {
+            let inside = at.join("2026/a.jpg");
+            std::fs::read_to_string(if at.is_dir() { &inside } else { at }).unwrap()
+        };
+        for (op, far) in [(DropOp::Copy, false), (DropOp::Move, true)] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir_all(src.join("Photos/2026")).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(src.join("Photos/2026/a.jpg"), "Photos").unwrap();
+            std::fs::write(src.join("big.bin"), "big.bin").unwrap();
+            for name in ["big.bin", "Photos"] {
+                let at = dest.join(name);
+                crate::trash::CROSS_MOUNTS.set(far);
+                let mut job = gave_up_at(vec![item(src.join(name), op)], &dest, "rename", &at);
+                crate::trash::CROSS_MOUNTS.set(false);
+                let late = job.late();
+                let [PutEvent::Landed { index: 0, landed, copied, left, .. }] = &late[..] else {
+                    panic!("{op:?} {name}: {late:?}");
+                };
+                assert_eq!(landed, name);
+                assert!(copied.is_some(), "its Undo takes the copy away again");
+                let copied_only = matches!(&left.named[..], [ops::Left { path, why: ops::Why::Stopped }]
+                    if path.as_os_str().is_empty() && left.stayed == ops::Stayed::Whole);
+                assert_eq!((copied_only, left.is_empty()), (far, !far), "{op:?} {name}: {left:?}");
+                assert_eq!([holds(&src.join(name)), holds(&at)], [name; 2], "{op:?}");
+            }
+            assert_eq!(names(&dest), ["Photos", "big.bin"], "{op:?}: no part stays");
+        }
+    }
+
+    #[test]
     fn a_move_that_gave_up_in_its_rename_moves_back() {
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
@@ -2665,119 +2650,6 @@ mod tests {
             assert!(names(&dest).is_empty(), "{name} is not in the destination");
         }
         assert_eq!(names(&src), ["Photos", "x.txt"], "both are where they were");
-    }
-
-    #[test]
-    fn a_folder_copy_whose_landing_another_writer_added_to_deep_inside_after_the_give_up_stays() {
-        let t = tempfile::tempdir().unwrap();
-        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-        std::fs::create_dir_all(src.join("Photos/2024")).unwrap();
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("Photos/2024/a.jpg"), "jpeg").unwrap();
-        let at = dest.join("Photos");
-        let mut job = gave_up_at_then(
-            vec![item(src.join("Photos"), DropOp::Copy)],
-            &dest,
-            "rename",
-            &at,
-            || {
-                crate::testfs::dead::reached_soon("rename", &at);
-                std::fs::write(at.join("2024/theirs.jpg"), "theirs").unwrap();
-            },
-        );
-        let late = job.late();
-        assert!(
-            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
-            "{late:?}"
-        );
-        assert_eq!(names(&at.join("2024")), ["a.jpg", "theirs.jpg"], "their file stays");
-    }
-
-    #[test]
-    fn a_folder_copy_whose_landing_another_writer_added_to_after_the_give_up_stays() {
-        let t = tempfile::tempdir().unwrap();
-        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-        std::fs::create_dir_all(src.join("Photos")).unwrap();
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("Photos/a.jpg"), "jpeg").unwrap();
-        let at = dest.join("Photos");
-        let mut job = gave_up_at_then(
-            vec![item(src.join("Photos"), DropOp::Copy)],
-            &dest,
-            "rename",
-            &at,
-            || {
-                crate::testfs::dead::reached_soon("rename", &at);
-                std::fs::write(at.join("theirs.jpg"), "theirs").unwrap();
-            },
-        );
-        let late = job.late();
-        assert!(
-            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
-            "{late:?}"
-        );
-        assert_eq!(names(&at), ["a.jpg", "theirs.jpg"], "their file stays");
-    }
-
-    #[test]
-    fn a_folder_copy_whose_landing_another_writer_added_to_within_its_folder_time_stays() {
-        let t = tempfile::tempdir().unwrap();
-        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-        std::fs::create_dir_all(src.join("Photos/2024")).unwrap();
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("Photos/2024/a.jpg"), "jpeg").unwrap();
-        let at = dest.join("Photos");
-        let mut job = gave_up_at_then(
-            vec![item(src.join("Photos"), DropOp::Copy)],
-            &dest,
-            "rename",
-            &at,
-            || {
-                crate::testfs::dead::reached_soon("rename", &at);
-                // A drive with whole-second times shows the folder's time unchanged.
-                let folder = at.join("2024");
-                let time = std::fs::metadata(&folder).unwrap().modified().unwrap();
-                std::fs::write(folder.join("theirs.jpg"), "theirs").unwrap();
-                let times = std::fs::FileTimes::new().set_modified(time);
-                std::fs::File::open(&folder).unwrap().set_times(times).unwrap();
-            },
-        );
-        let late = job.late();
-        assert!(
-            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
-            "{late:?}"
-        );
-        assert_eq!(names(&at.join("2024")), ["a.jpg", "theirs.jpg"], "their file stays");
-    }
-
-    #[test]
-    fn a_folder_copy_whose_landed_file_another_writer_edited_in_place_after_the_give_up_stays() {
-        let t = tempfile::tempdir().unwrap();
-        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-        std::fs::create_dir_all(src.join("Photos")).unwrap();
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("Photos/a.jpg"), "jpeg").unwrap();
-        let at = dest.join("Photos");
-        let mut job = gave_up_at_then(
-            vec![item(src.join("Photos"), DropOp::Copy)],
-            &dest,
-            "rename",
-            &at,
-            || {
-                crate::testfs::dead::reached_soon("rename", &at);
-                std::fs::write(at.join("a.jpg"), "jpeg, edited").unwrap();
-            },
-        );
-        let late = job.late();
-        assert!(
-            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
-            "{late:?}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(at.join("a.jpg")).unwrap(),
-            "jpeg, edited",
-            "their edit stays"
-        );
     }
 
     #[test]
@@ -2833,21 +2705,15 @@ mod tests {
                 panic!("{op:?}: {late:?}");
             };
             assert_eq!(landed, "F", "{op:?}");
-            let named: Vec<_> =
-                left.named.iter().map(|l| (l.path.clone(), l.why.clone())).collect();
-            assert_eq!(
-                named,
-                [
-                    (PathBuf::from("b.txt"), ops::Why::Stopped),
-                    (PathBuf::from("c.txt"), ops::Why::Stopped)
-                ],
-                "{op:?}"
-            );
-            assert_eq!(names(&dest.join("F")), ["a.txt"], "{op:?}: what merged stays");
-            let stays: &[&str] = match op {
-                DropOp::Move => &["b.txt", "c.txt"],
-                _ => &["a.txt", "b.txt", "c.txt"],
+            // A copy that landed stays, a rename is taken back.
+            let (merged, rest, stays): (&[_], &[_], &[_]) = match op {
+                DropOp::Move => (&["a.txt"], &["b.txt", "c.txt"], &["b.txt", "c.txt"]),
+                _ => (&["a.txt", "b.txt"], &["c.txt"], &["a.txt", "b.txt", "c.txt"]),
             };
+            assert!(left.named.iter().all(|l| l.why == ops::Why::Stopped), "{op:?}: {left:?}");
+            let named: Vec<_> = left.named.iter().map(|l| l.path.as_os_str()).collect();
+            assert_eq!(named, rest, "{op:?}");
+            assert_eq!(names(&dest.join("F")), merged, "{op:?}: what merged stays");
             assert_eq!(names(&src.join("F")), stays, "{op:?}");
         }
     }
@@ -2876,31 +2742,6 @@ mod tests {
         assert_eq!(left.stayed, ops::Stayed::Whole);
         assert!(copied.is_some(), "its Undo removes the copy as a copy's does");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "newer and longer");
-    }
-
-    #[test]
-    fn a_copy_that_cannot_be_removed_after_the_give_up_lands_late() {
-        use std::os::unix::fs::PermissionsExt;
-        let t = tempfile::tempdir().unwrap();
-        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("x.txt"), "x").unwrap();
-        let mode = |m| std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(m)).unwrap();
-        let mut job = gave_up_at_then(
-            vec![item(src.join("x.txt"), DropOp::Copy)],
-            &dest,
-            "rename",
-            &dest.join("x.txt"),
-            || mode(0o555),
-        );
-        mode(0o755);
-        let late = job.late();
-        assert!(
-            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "x.txt"),
-            "{late:?}"
-        );
-        assert_eq!(std::fs::read_to_string(dest.join("x.txt")).unwrap(), "x");
     }
 
     #[test]

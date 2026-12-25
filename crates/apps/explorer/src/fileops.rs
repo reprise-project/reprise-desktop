@@ -1678,7 +1678,7 @@ impl Explorer {
                     self.departures.removed(src.clone());
                 }
                 let dest = u.dir.join(&landed);
-                let (title, text) = u.op.landed_late(&landed.to_string_lossy());
+                let (title, text) = u.op.landed_late(&landed.to_string_lossy(), &left);
                 let mut text = Message::from(text);
                 if !left.is_empty() {
                     text = text.then(u.op.left_out(name, &left).1);

@@ -1318,14 +1318,8 @@ pub(super) fn make_part(dir: &Path, make: impl Fn(&Part) -> io::Result<()>) -> i
     Err(last)
 }
 
-/// Make `to` under a hidden part name beside it ([`make_part`] with `make`), run `ready` on the
-/// part, then rename it to `to` unless that is taken by then (`AlreadyExists`, also checked before
-/// `make` by [`crate::trash::name_taken`], whose failure leaves it to the rename). A failure
-/// removes the part and nothing else, so what another job put at `to` meanwhile stays.
-///
-/// `stop` set before the rename removes the part; set while it was out, what landed goes only while
-/// `to` still holds it and every entry in it is as it landed ([`landed_print`]), else it stays and
-/// the job reports it landed after all.
+/// Builds a hidden part beside `to` and, once it is `ready`, renames it there over nothing. `stop`
+/// counts until that rename: a caller about to remove the source asks it again.
 pub(crate) fn land_part(
     to: &Path,
     make: impl Fn(&Part) -> io::Result<()>,
@@ -1339,115 +1333,17 @@ pub(crate) fn land_part(
         ));
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
-    let gadget = Placed::gadget_at(&part);
-    let mut placed = None;
     let landed = ready(&part).and_then(|()| go_on(stop)).and_then(|()| {
-        placed = landed_print(&part, gadget);
-        go_on(stop)?;
-        #[cfg(test)]
-        crate::testfs::dead::stall(to);
         if let Some(id) = part.id() {
             let (dir, name) = super::erase::parent_and_name(&part)?;
             super::copy::still_at(std::os::fd::AsFd::as_fd(&dir), &name, id)?;
         }
         crate::trash::rename_free(&part, to)
     });
-    if let Err(e) = landed {
+    if landed.is_err() {
         part.give_up();
-        return Err(e);
     }
-    let Err(stopped) = go_on(stop) else {
-        return Ok(());
-    };
-    let Some(placed) = placed else {
-        log::warn!(
-            "reprisefs: {} landed after its job stopped and stays: what landed could not be read",
-            to.display()
-        );
-        return Ok(());
-    };
-    match landed_print(to, gadget) {
-        Some(now) if now == placed => {}
-        Some(_) => {
-            log::warn!(
-                "reprisefs: {} landed after its job stopped, and that name holds another entry \
-                 since",
-                to.display()
-            );
-            return Ok(());
-        }
-        None => {
-            log::warn!(
-                "reprisefs: {} landed after its job stopped and stays: it could not be read again",
-                to.display()
-            );
-            return Ok(());
-        }
-    }
-    // Not seen, so erased: an entry another writer puts at or inside `to` from the check until the
-    // erase, and an in-place edit that keeps a file's size within one time step (any on a phone).
-    match super::erase(to) {
-        Ok(()) => Err(stopped),
-        Err(e) => {
-            log::warn!("reprisefs: {} landed after its job stopped and stays: {e}", to.display());
-            Ok(())
-        }
-    }
-}
-
-/// A fingerprint of the entry at `root` and everything under it (links not followed): each entry's
-/// path under `root` and [`Placed`], and each folder's entry count, which sees an add a folder time
-/// misses within one time step (a second on sshfs, two on FAT). Each part is hashed alone and the
-/// hashes summed, so listing order does not count and a listing is read as it streams: a folder's
-/// files are not held, only the paths of its subfolders until they are visited. `gadget` is
-/// [`Placed::gadget_at`] of `root`. None when a look fails or the tree runs past [`MAX_DEPTH`],
-/// which keeps the tree.
-pub(super) fn landed_print(root: &Path, gadget: bool) -> Option<u64> {
-    let meta = std::fs::symlink_metadata(root).ok()?;
-    crate::progress::step();
-    let mut print = print_part(&(0u8, std::ffi::OsStr::new(""), Placed::of_meta(&meta, gadget)));
-    // The folders still to list, by their paths under `root`.
-    let mut todo = match meta.is_dir() {
-        true => vec![PathBuf::new()],
-        false => Vec::new(),
-    };
-    while let Some(rel) = todo.pop() {
-        if rel.components().count() >= MAX_DEPTH {
-            return None;
-        }
-        let mut count = 0usize;
-        for entry in std::fs::read_dir(under_root(root, &rel)).ok()? {
-            let entry = entry.ok()?;
-            // A `DirEntry`'s metadata is an `lstat`.
-            let meta = entry.metadata().ok()?;
-            crate::progress::step();
-            let at = rel.join(entry.file_name());
-            // `Path`'s own hash skips its separators.
-            let part = (0u8, at.as_os_str(), Placed::of_meta(&meta, gadget));
-            print = print.wrapping_add(print_part(&part));
-            count += 1;
-            if meta.is_dir() {
-                todo.push(at);
-            }
-        }
-        print = print.wrapping_add(print_part(&(1u8, rel.as_os_str(), count)));
-    }
-    Some(print)
-}
-
-/// One part of [`landed_print`], hashed alone.
-fn print_part(part: &impl std::hash::Hash) -> u64 {
-    use std::hash::{BuildHasher, BuildHasherDefault};
-    BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(part)
-}
-
-/// `root` joined with `rel`, `root` itself for an empty `rel` (`join` would add a slash, which
-/// follows a link).
-fn under_root(root: &Path, rel: &Path) -> PathBuf {
-    match rel.as_os_str().is_empty() {
-        true => root.to_path_buf(),
-        false => root.join(rel),
-    }
+    landed
 }
 
 /// The cancelled copy's error.
