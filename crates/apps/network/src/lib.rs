@@ -582,7 +582,7 @@ impl NetApp {
             shared = shared,
             secret = secret
         );
-        let b = MsgBox::ask(tr!("chooser-forget-title"), text, self.warn_icon.clone()).yes_no(1);
+        let b = MsgBox::warn(tr!("chooser-forget-title"), text, self.warn_icon.clone()).yes_no(1);
         self.notices.ask_over(CHOOSER, b, Notice::Forget { device, ssid });
         Reply::redraw_all()
     }
@@ -1410,7 +1410,7 @@ impl NetApp {
             savedkeys::Outcome::None => Reply::none(),
             savedkeys::Outcome::Redraw => Reply::redraw(),
             savedkeys::Outcome::Remove(k) => {
-                let b = MsgBox::ask(
+                let b = MsgBox::warn(
                     tr!("savedkeys-remove-title"),
                     savedkeys::ask(&k),
                     self.warn_icon.clone(),
