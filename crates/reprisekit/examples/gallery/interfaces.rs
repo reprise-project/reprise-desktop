@@ -40,6 +40,10 @@ pub fn theme_with(
     sized(reprisekit::interfaces::theme_with(i, variant, dark, glass))
 }
 
+pub fn glass(settings: &glass::Settings) -> Theme {
+    theme_with(Interface::Glass, blue::Variant::default(), false, settings)
+}
+
 /// Classic, Blue and Glass, their access keys underlined.
 pub fn three_looks() -> [Theme; 3] {
     [Interface::Classic, Interface::Blue, Interface::Glass]

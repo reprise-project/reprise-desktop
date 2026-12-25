@@ -63,7 +63,6 @@ mod gallery_welcome;
 #[path = "gallery_widgets/mod.rs"]
 mod gallery_widgets;
 
-use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
 use reprisekit::theme::{Color, Theme};
@@ -566,13 +565,7 @@ fn write_scale(n: i32) {
     );
     for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
         let g = reprisekit::glass::Settings { mode, ..reprisekit::glass::Settings::default() };
-        let theme = cued(interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::default(),
-            false,
-            &g,
-        ))
-        .scaled(n.max(1));
+        let theme = cued(interfaces::glass(&g)).scaled(n.max(1));
         let name = if mode == reprisekit::glass::Mode::Dark { "dark" } else { "light" };
         write_preview(
             || render_glass_notify_sheets(&theme),

@@ -5,7 +5,6 @@ use crate::interfaces;
 use reprisekit::controls::breadcrumb::{Crumb, Part};
 use reprisekit::controls::commandbar::{self, Commandbar, Drop, Item};
 use reprisekit::controls::navrow::{self, Focus, NavRow};
-use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -56,7 +55,7 @@ fn looks(style: reprisekit::glass::Style) -> Vec<(String, Theme)> {
         .into_iter()
         .map(|mode| {
             let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let t = interfaces::glass(&g);
             (format!("{style:?} {mode:?}"), t)
         })
         .collect()

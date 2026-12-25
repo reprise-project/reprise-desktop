@@ -4,7 +4,6 @@ use crate::interfaces;
 use reprisekit::controls::addfinger::{AddFinger, Refusal, Scan, Scanned};
 use reprisekit::controls::fingerprints::{self, Facts, Finger, Reader};
 use reprisekit::controls::form::{self, Event, Form, Key};
-use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
 use reprisekit::theme::{Color, FontConfig, Theme};
@@ -21,7 +20,7 @@ fn looks() -> Vec<(String, Theme)> {
     ];
     for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
         let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let t = interfaces::glass(&g);
         out.push((format!("Glass {mode:?}"), t));
     }
     out

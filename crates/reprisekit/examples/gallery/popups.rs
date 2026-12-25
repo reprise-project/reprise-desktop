@@ -328,7 +328,7 @@ pub fn render_glass_sheet_clock(n: i32) -> Canvas {
     let mut c = Canvas::new((2 * CELL.0 * n) as u32, (CELL.1 * n) as u32);
     for (i, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings { mode, ..Default::default() };
-        let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let theme = interfaces::glass(&g);
         let x = i as i32 * CELL.0;
         c.fill_rect(Rect::new(x, 0, CELL.0, CELL.1).scaled(n), theme.colors.button_face);
         let p = reprisekit::look::Paint { s: n, ..theme.paint() };
@@ -1209,13 +1209,7 @@ pub fn render_glass_launcher_dark(n: i32) -> Canvas {
         mode: reprisekit::glass::Mode::Dark,
         ..reprisekit::glass::Settings::default()
     };
-    let theme = cued(interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &g,
-    ))
-    .scaled(n);
+    let theme = cued(interfaces::glass(&g)).scaled(n);
     let text = TextRenderer::load(&FontConfig::default());
     let m = reprisekit::look::panel::margin(&theme);
     let mut l = launcher_sample();

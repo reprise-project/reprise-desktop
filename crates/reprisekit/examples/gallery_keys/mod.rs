@@ -1,6 +1,6 @@
 //! The launcher finding open windows, and the keyboard shortcut sheet.
 
-use crate::interfaces::{theme_for, theme_with};
+use crate::interfaces::{glass, theme_for};
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
 use reprisekit::controls::launcher::{self, FoundRow, Key, Launcher, Row};
 use reprisekit::glass::{Mode, Settings};
@@ -116,7 +116,7 @@ pub fn key_sheet(scale: i32) -> Canvas {
         .into_iter()
         .map(|mode| {
             let g = Settings { mode, ..Default::default() };
-            let theme = theme_with(Interface::Glass, Default::default(), false, &g).scaled(scale);
+            let theme = glass(&g).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let m = panel::margin(&theme);
             (sheet(&theme, &text), m.left * scale, m.top * scale)

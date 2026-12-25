@@ -7,7 +7,6 @@ use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::glass::contrast::Contrast;
 use reprisekit::glass::{Settings, Style};
-use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::Canvas;
 use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
@@ -133,7 +132,7 @@ fn lit_parts(theme: &Theme, n: i32) -> Canvas {
 
 fn theme(style: Style, c: Contrast) -> Theme {
     let g = Settings { style, contrast: Some(c), ..Settings::default() };
-    cued(interfaces::theme_with(Interface::Glass, reprisekit::blue::Variant::default(), false, &g))
+    cued(interfaces::glass(&g))
 }
 
 fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {

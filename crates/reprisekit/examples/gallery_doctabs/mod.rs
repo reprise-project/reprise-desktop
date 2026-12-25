@@ -2,7 +2,6 @@
 
 use crate::interfaces;
 use reprisekit::controls::tabstrip::{self, AdderPart, ArrowPart, DocHit, Drag, TabStrip};
-use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -79,7 +78,7 @@ fn looks() -> Vec<(String, Theme, bool)> {
     }
     for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
         let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let t = interfaces::glass(&g);
         out.push((format!("Glass {mode:?}"), t.clone(), true));
         out.push((format!("Glass {mode:?} off glass"), t, false));
     }
@@ -89,7 +88,7 @@ fn looks() -> Vec<(String, Theme, bool)> {
             style: reprisekit::glass::Style::Onyx,
             ..Default::default()
         };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let t = interfaces::glass(&g);
         out.push((format!("Onyx {mode:?}"), t, false));
     }
     out

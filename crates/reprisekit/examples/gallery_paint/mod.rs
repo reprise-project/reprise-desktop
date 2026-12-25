@@ -130,7 +130,7 @@ pub fn render(scale: i32) -> Canvas {
         interfaces::classic(),
         theme_for(Interface::Blue),
         theme_for(Interface::Glass),
-        interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
+        interfaces::glass(&dark),
     ];
     let tb = ToolBox {
         tools: tools(scale),

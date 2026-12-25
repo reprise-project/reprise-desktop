@@ -2,7 +2,6 @@
 
 use crate::interfaces;
 use reprisekit::controls::mixer::{self, Check, Line, Mixer};
-use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, Theme};
@@ -34,7 +33,7 @@ pub fn render(scale: i32) -> Canvas {
         .into_iter()
         .map(|mode| {
             let g = reprisekit::glass::Settings { mode, ..Default::default() };
-            interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
+            interfaces::glass(&g)
         })
         .collect();
     let playback = [

@@ -211,13 +211,7 @@ fn start_panels(
     };
     let glass =
         reprisekit::glass::Settings { mode, style, ..reprisekit::glass::Settings::default() };
-    let glass_theme = cued(interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &glass,
-    ))
-    .scaled(n);
+    let glass_theme = cued(interfaces::glass(&glass)).scaled(n);
     let classic = cued(interfaces::theme_for(Interface::Classic));
     let text = interfaces::start_panel_text(&glass_theme);
     let tall = if onyx { 560 } else { 540 };
