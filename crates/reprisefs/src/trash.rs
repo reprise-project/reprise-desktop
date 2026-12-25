@@ -513,16 +513,23 @@ impl Bins {
         self.hold_then(root, item, path, id, then)
     }
 
-    /// [`Bins::trash_beneath`] also into a trash that removes files immediately, until [`erase_held`].
-    pub(crate) fn hold_beneath(
+    /// Sends the file that a restored item replaces to a trash: the one of the `drive` that item
+    /// comes from, by its root, else as [`Bins::trash_held`] does. One that is deleted for good
+    /// (`gone`) goes also into a drive's trash that removes files immediately, until [`erase_held`].
+    pub(crate) fn make_way(
         &self,
-        root: &Path,
+        drive: Option<&Path>,
         item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
         path: &Path,
         id: (u64, u64),
+        gone: bool,
     ) -> io::Result<Trashed> {
-        let (t, ()) = self.hold_then(root, item, path, id, |_| ())?;
-        Ok(t)
+        let held = match drive {
+            Some(root) if gone => self.hold_then(root, item, path, id, |_| ()).map(|(t, ())| t),
+            Some(root) => self.trash_beneath(root, item, path, id),
+            None => self.trash_held(item, path, id),
+        };
+        held.map_err(|e| crate::ops::refused_there(e, item, id))
     }
 
     fn hold_then<R>(
@@ -1522,12 +1529,7 @@ pub fn restore_over(
     if gone && drive.is_none() {
         return restore_replacing(t, (at.as_fd(), dir), seen, stop);
     }
-    let held = match drive {
-        Some(_) if gone => bins.hold_beneath(root, holder, &t.original, id),
-        Some(_) => bins.trash_beneath(root, holder, &t.original, id),
-        None => bins.trash_held(holder, &t.original, id),
-    };
-    let held = held.map_err(|e| crate::ops::refused_there(e, holder, id))?;
+    let held = bins.make_way(drive.map(|_| root), holder, &t.original, id, gone)?;
     #[cfg(test)]
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
@@ -1590,7 +1592,7 @@ fn restore_replacing(
     })
 }
 
-/// Erases `held` ([`Bins::hold_beneath`]) from its trash. One that will not go stays listed there.
+/// Erases `held` ([`Bins::make_way`]) from its trash. One that will not go stays listed there.
 pub(crate) fn erase_held(held: &Trashed) {
     let now = Arrival::of(&held.files, Some(held));
     if let Err(e) = erase_counted(&held.files, now.as_ref(), None) {

@@ -1703,7 +1703,10 @@ fn merge_held(
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     let taken = taken_at(&to, &shown_to);
                     if moving {
-                        let moved = || crate::trash::move_whole_until(&from, &to, stop);
+                        let moved = || match run.drive {
+                            Some(_) => beneath::move_in(src.fd, dest.fd, entry, &shown_to),
+                            None => crate::trash::move_whole_until(&from, &to, stop),
+                        };
                         left = shown_as(&from, &shown_from, moved).map_err(taken)?;
                         kept = !left.is_empty();
                         if run.bin.is_some() {
@@ -1732,6 +1735,9 @@ fn merge_held(
                     if run.bin.is_some() {
                         let mode = meta.permissions().mode() & 0o7777;
                         run.restored.modes.push((under.clone(), mode));
+                    }
+                    if run.drive.as_ref().is_some_and(|drive| drive.dev != id_of(&there).0) {
+                        return Err(super::mounts::mount_root_error(&shown_to).into());
                     }
                     let inner_src = open_entry(src.fd, entry, libc::O_DIRECTORY, id_of(&meta))?;
                     let inner_dest = open_entry(dest.fd, entry, DEST_FOLDER, id_of(&there))?;
@@ -1778,18 +1784,27 @@ fn merge_held(
                     };
                     // Deleted for good only once the one coming in has landed.
                     let erases = run.gone.contains(&under);
-                    if let Some(bins) = run.bin.as_ref().filter(|_| !erases) {
+                    let drive = run.drive.as_ref().map(|drive| drive.root.as_path());
+                    if let Some(bins) = run.bin.as_ref().filter(|_| !erases || drive.is_some()) {
                         // From the held folder, the bin keeping its own path as where it came
                         // from; the id check fails it once another file holds the name.
-                        let (at, id) = ((dest.fd, entry.as_c_str()), seen.id());
-                        let held = (bins.trash_held(at, &shown_to, id))
-                            .map_err(|e| refused_there(e, at, id))?;
+                        let at = (dest.fd, entry.as_c_str());
+                        let held = bins.make_way(drive, at, &shown_to, seen.id(), erases)?;
                         #[cfg(test)]
                         if let Some(then) = AFTER_BINNING.get() {
                             then(&shown_to, stop);
                         }
                         let restored = &mut run.restored;
-                        return match crate::trash::move_to_free_until(&from, &to, stop) {
+                        let moved = match drive {
+                            Some(_) => beneath::move_in(src.fd, dest.fd, entry, &shown_to),
+                            None => crate::trash::move_to_free_until(&from, &to, stop),
+                        };
+                        return match moved {
+                            Ok(moved) if erases => {
+                                crate::trash::erase_held(&held);
+                                restored.gone = true;
+                                Ok((moved, false))
+                            }
                             Ok(moved) => {
                                 let kept = !moved.is_empty();
                                 let landed = crate::undo::landed(&to);
@@ -1923,6 +1938,8 @@ struct Merging {
     declined: bool,
     /// Where a file the merge puts another over goes first; None overwrites it.
     bin: Option<crate::trash::Bins>,
+    /// With `bin`, the drive both folders are on when a drive's trash holds the one that merges.
+    drive: Option<Drive>,
     /// With `bin`, the files inside that are deleted for good instead ([`Replacing::gone`]).
     gone: BTreeSet<PathBuf>,
     /// With `bin`, what the merge did, for its Undo.
@@ -1940,6 +1957,13 @@ struct Merging {
     put: Option<(Option<Bins>, BTreeSet<PathBuf>)>,
     /// With `put`, what the merge did, for its Undo.
     over: Over,
+}
+
+/// The drive a merge does not leave: the root of its trash, which takes what is replaced, and its
+/// device.
+struct Drive {
+    root: PathBuf,
+    dev: u64,
 }
 
 /// What a Restore's merge did, for its Undo ([`crate::undo::Undoable::Merged`]): what it did at
@@ -1960,8 +1984,8 @@ pub(crate) struct Restored {
 /// Replace merge moves, except that each file `over.files` lists goes to `bins` before the one coming
 /// in takes its name. Refuses before anything moves (`Occupied` when a file inside meets a folder,
 /// or a folder a file); the inner result is the merge's, with what it did ([`Restored`]). From a
-/// drive's trash (`drive`, the trash's root and the drive's top) the merge stays on that drive,
-/// walked by descriptor ([`beneath`]).
+/// drive's trash (`drive`, the trash's root and the drive's top) the merge stays on that drive
+/// ([`beneath`]).
 pub(crate) fn merge_restoring(
     (src, dest): (&Path, &Path),
     over: &Replacing,
@@ -1993,7 +2017,7 @@ pub(crate) fn merge_restoring(
     let files = &over.files;
     run.restored.mode = bin.permissions().mode() & 0o7777;
     let merged = match drive {
-        Some(drive) => beneath::merge((src, dest), drive, (files, bins), stop, &mut run)?,
+        Some(drive) => beneath::merge((src, dest), drive, files, stop, &mut run)?,
         None => {
             let ids = (id_of(&bin), id_of(&to));
             merge_into((src, dest), ids, true, top, stop, &mut run)
