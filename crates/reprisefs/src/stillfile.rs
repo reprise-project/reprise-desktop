@@ -110,44 +110,11 @@ fn on_white(rgba: &[u8]) -> Vec<u8> {
 /// Bytes libjxl may hold for one encode. A lossy 1920x1080 shot at effort 9 needs about 550 MiB.
 pub fn jxl_budget() -> usize {
     let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
-    let room = own
-        .lines()
-        .find_map(|l| l.strip_prefix("0::"))
-        .and_then(|p| cgroup_room(std::path::Path::new("/sys/fs/cgroup"), p));
-    budget_of(mem_available(&meminfo), room)
+    budget_of(crate::sysinfo::mem_available_kb(&meminfo).map(|kb| kb as usize * 1024))
 }
 
-fn budget_of(available: Option<usize>, cgroup_room: Option<usize>) -> usize {
-    let half = available.map_or(512 << 20, |a| a / 2);
-    half.min(cgroup_room.unwrap_or(usize::MAX)).min(4 << 30)
-}
-
-/// In bytes.
-fn mem_available(meminfo: &str) -> Option<usize> {
-    let line = meminfo.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
-    let kb: usize = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
-    kb.checked_mul(1024)
-}
-
-/// Bytes left under the tightest limit of cgroup `path` and its ancestors. None without a limit.
-fn cgroup_room(root: &std::path::Path, path: &str) -> Option<usize> {
-    let read = |dir: &std::path::Path, file| -> Option<usize> {
-        std::fs::read_to_string(dir.join(file)).ok()?.trim().parse().ok()
-    };
-    let mut dir = root.join(path.trim_start_matches('/'));
-    let mut least: Option<usize> = None;
-    while dir.starts_with(root) {
-        if let (Some(max), Some(current)) = (read(&dir, "memory.max"), read(&dir, "memory.current"))
-        {
-            let room = max.saturating_sub(current);
-            least = Some(least.map_or(room, |l| l.min(room)));
-        }
-        if !dir.pop() {
-            break;
-        }
-    }
-    least
+fn budget_of(available: Option<usize>) -> usize {
+    available.map_or(512 << 20, |a| a / 2).min(4 << 30)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -626,13 +593,6 @@ mod tests {
         assert_eq!(decoded(&bmp).into_rgb8().into_raw(), rgb);
     }
 
-    #[test]
-    fn the_jxl_budget_reads_the_available_memory() {
-        let meminfo = "MemTotal:        4000000 kB\nMemAvailable:    2097152 kB\n";
-        assert_eq!(mem_available(meminfo), Some(2 << 30));
-        assert_eq!(mem_available("MemTotal: 4000000 kB\n"), None);
-    }
-
     const REQUEST: Request = Request {
         w: 2,
         h: 1,
@@ -736,28 +696,9 @@ mod tests {
     }
 
     #[test]
-    fn the_jxl_budget_is_half_the_available_memory_under_the_cgroup_room_and_4_gib() {
-        assert_eq!(budget_of(Some(2 << 30), None), 1 << 30);
-        assert_eq!(budget_of(None, None), 512 << 20);
-        assert_eq!(budget_of(Some(2 << 30), Some(300 << 20)), 300 << 20);
-        assert_eq!(budget_of(Some(64 << 30), None), 4 << 30);
-    }
-
-    #[test]
-    fn the_cgroup_room_is_the_least_left_under_any_limit_above() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("cgroup-room");
-        let leaf = root.join("user.slice/app.scope");
-        std::fs::create_dir_all(&leaf).unwrap();
-        let limit = |dir: &std::path::Path, max: &str, current: &str| {
-            std::fs::write(dir.join("memory.max"), max).unwrap();
-            std::fs::write(dir.join("memory.current"), current).unwrap();
-        };
-        assert_eq!(cgroup_room(&root, "/user.slice/app.scope"), None);
-        limit(&leaf, "max\n", "100\n");
-        limit(&root.join("user.slice"), "1000\n", "700\n");
-        assert_eq!(cgroup_room(&root, "/user.slice/app.scope"), Some(300));
-        limit(&leaf, "350\n", "100\n");
-        assert_eq!(cgroup_room(&root, "/user.slice/app.scope"), Some(250));
+    fn the_jxl_budget_is_half_the_available_memory_up_to_4_gib() {
+        assert_eq!(budget_of(Some(2 << 30)), 1 << 30);
+        assert_eq!(budget_of(None), 512 << 20);
+        assert_eq!(budget_of(Some(64 << 30)), 4 << 30);
     }
 }
