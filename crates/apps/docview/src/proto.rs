@@ -281,15 +281,13 @@ pub fn read_hello(r: &mut impl Read) -> io::Result<Result<Password, u8>> {
 
 pub fn write_opened(out: &mut impl Write, doc: &Opened) -> io::Result<()> {
     let mut b = vec![REPLY_OPENED];
-    let pages = &doc.pages[..doc.pages.len().min(MAX_PAGES as usize)];
-    b.extend((pages.len() as u32).to_le_bytes());
-    for (w, h) in pages {
+    b.extend((doc.pages.len() as u32).to_le_bytes());
+    for (w, h) in &doc.pages {
         b.extend(w.to_le_bytes());
         b.extend(h.to_le_bytes());
     }
-    let outline = &doc.outline[..doc.outline.len().min(MAX_OUTLINE as usize)];
-    b.extend((outline.len() as u32).to_le_bytes());
-    for e in outline {
+    b.extend((doc.outline.len() as u32).to_le_bytes());
+    for e in &doc.outline {
         b.push(e.depth.min(MAX_DEPTH));
         b.extend(e.page.unwrap_or(u32::MAX).to_le_bytes());
         let title = cut(&e.title, MAX_TITLE);
@@ -381,7 +379,6 @@ pub fn write_picture(
 }
 
 pub fn write_glyphs(out: &mut impl Write, glyphs: &[Glyph]) -> io::Result<()> {
-    let glyphs = &glyphs[..glyphs.len().min(MAX_GLYPHS)];
     let mut b = vec![REPLY_GLYPHS];
     b.extend((glyphs.len() as u32).to_le_bytes());
     for g in glyphs {
@@ -574,7 +571,7 @@ fn read_text(r: &mut impl Read) -> Result<String, Bad> {
     Ok(repriseconfine::helper::printable(&text))
 }
 
-fn cut(s: &str, max: usize) -> &str {
+pub(crate) fn cut(s: &str, max: usize) -> &str {
     let mut end = s.len().min(max);
     while !s.is_char_boundary(end) {
         end -= 1;
@@ -618,6 +615,10 @@ mod tests {
     fn an_opened_reply_reads_back_as_written() {
         let b = opened_bytes(&doc());
         assert_eq!(read_opened(&mut b.as_slice()).unwrap().unwrap(), doc());
+        let mut odd = doc();
+        odd.outline[0].title = "a\n\u{202e}b".into();
+        let b = opened_bytes(&odd);
+        assert_eq!(read_opened(&mut b.as_slice()).unwrap().unwrap().outline[0].title, "a  b");
     }
 
     #[test]

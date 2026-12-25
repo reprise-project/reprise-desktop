@@ -23,7 +23,7 @@ use hayro::hayro_interpret::{
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
 
-use crate::proto::{Glyph, MAX_GLYPH_TEXT, MAX_GLYPHS};
+use crate::proto::{Glyph, MAX_GLYPH_TEXT, MAX_GLYPHS, cut};
 
 /// Glyph space units, for a font that gives none: most fonts' descent and ascent.
 const BELOW: f64 = -200.0;
@@ -198,12 +198,7 @@ fn text_of(u: Option<BfString>) -> String {
         Some(BfString::String(s)) => s,
         None => String::new(),
     };
-    s.retain(|c| !c.is_control());
-    let mut end = s.len().min(MAX_GLYPH_TEXT);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s.truncate(end);
+    s.truncate(cut(&s, MAX_GLYPH_TEXT).len());
     s
 }
 
