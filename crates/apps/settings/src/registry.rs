@@ -19,8 +19,6 @@ pub struct Sources<'a> {
     pub models: &'a [reprisefs::xkb::Model],
     /// The layouts an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
     pub system_layout: &'a [(String, String)],
-    /// What [`pages::smooth_w`] measured, or [`pages::SMOOTH_W`] before the text is known.
-    pub smooth_w: i32,
 }
 
 /// `id` is the folder the config names it by.
@@ -40,7 +38,7 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
         Page::NightLight => pages::night_light(a),
         Page::FontsAndIcons => {
             let t = src.themes;
-            pages::fonts_and_icons(a, &t.icons, &t.gtk, t.qt_tools, src.smooth_w)
+            pages::fonts_and_icons(a, &t.icons, &t.gtk, t.qt_tools)
         }
         Page::Effects => pages::effects(a),
         Page::Taskbar => pages::taskbar(a),
@@ -154,7 +152,6 @@ mod tests {
                 layouts: &[],
                 models: &[],
                 system_layout: &crate::pages::system_layout(None, None),
-                smooth_w: pages::SMOOTH_W,
             },
         )
     }
@@ -280,7 +277,6 @@ mod tests {
             layouts: &[],
             models: &[],
             system_layout: &crate::pages::system_layout(None, None),
-            smooth_w: pages::SMOOTH_W,
         };
         let glass = Settings { interface: "glass".into(), ..Settings::default() };
         let mut display = crate::displaypage::Display::with_heads(vec![

@@ -47,7 +47,6 @@ fn with(s: &Settings) -> PropSheet {
             layouts: &reg(),
             models: &models(),
             system_layout: &system_layout(None, None),
-            smooth_w: SMOOTH_W,
         },
     );
     let panel = displaypage::Display::with_heads(vec![displaypage::test_head("eDP-1")]);
@@ -609,7 +608,6 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
         layouts: &[],
         models: &[],
         system_layout: &system_layout(None, None),
-        smooth_w: SMOOTH_W,
     };
     let notes = [
         (Page::Advanced, "note"),
@@ -670,7 +668,6 @@ fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
         layouts: &[],
         models: &[],
         system_layout: &system_layout(None, None),
-        smooth_w: SMOOTH_W,
     };
     let mut form = match p {
         Page::ScreenCapture => {
