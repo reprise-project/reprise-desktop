@@ -72,72 +72,26 @@ struct Ribbon {
     size: f64,
     w: f64,
     gap: f64,
-    stem_x: f64,
-    top_y: f64,
-    base_y: f64,
-    bowl_r: f64,
+    /// The stem's x and the bar's y; the foot and the leg end as far from the other sides.
+    edge: f64,
     bowl_x: f64,
-    fold_x: f64,
-    leg_end_x: f64,
 }
 
 const RIBBONS: [Ribbon; 4] = [
-    Ribbon {
-        size: 24.0,
-        w: 4.0,
-        gap: 1.0,
-        stem_x: 3.0,
-        top_y: 3.0,
-        base_y: 21.0,
-        bowl_r: 4.5,
-        bowl_x: 16.5,
-        fold_x: 9.0,
-        leg_end_x: 21.0,
-    },
-    Ribbon {
-        size: 32.0,
-        w: 5.0,
-        gap: 1.5,
-        stem_x: 4.5,
-        top_y: 4.5,
-        base_y: 27.5,
-        bowl_r: 6.0,
-        bowl_x: 21.5,
-        fold_x: 12.0,
-        leg_end_x: 27.5,
-    },
-    Ribbon {
-        size: 48.0,
-        w: 8.0,
-        gap: 1.5,
-        stem_x: 6.0,
-        top_y: 6.0,
-        base_y: 42.0,
-        bowl_r: 9.0,
-        bowl_x: 33.0,
-        fold_x: 18.0,
-        leg_end_x: 42.0,
-    },
-    Ribbon {
-        size: 64.0,
-        w: 10.0,
-        gap: 1.8,
-        stem_x: 9.0,
-        top_y: 9.0,
-        base_y: 55.0,
-        bowl_r: 12.0,
-        bowl_x: 41.0,
-        fold_x: 24.0,
-        leg_end_x: 55.0,
-    },
+    Ribbon { size: 24.0, w: 4.0, gap: 1.0, edge: 3.0, bowl_x: 16.5 },
+    Ribbon { size: 32.0, w: 5.0, gap: 1.5, edge: 4.5, bowl_x: 21.5 },
+    Ribbon { size: 48.0, w: 8.0, gap: 1.5, edge: 6.0, bowl_x: 33.0 },
+    Ribbon { size: 64.0, w: 10.0, gap: 1.8, edge: 9.0, bowl_x: 41.0 },
 ];
 
 impl Ribbon {
     fn inks(&self, p: (f64, f64)) -> bool {
         let h = self.w / 2.0;
-        let cy = self.top_y + self.bowl_r;
-        let low = cy + self.bowl_r;
-        let leg = segment_distance(p, (self.fold_x, low), (self.leg_end_x, self.base_y));
+        let (edge, end) = (self.edge, self.size - self.edge);
+        let (bowl_r, fold) = (0.1875 * self.size, 0.375 * self.size);
+        let cy = edge + bowl_r;
+        let low = cy + bowl_r;
+        let leg = segment_distance(p, (fold, low), (end, end));
         if leg <= h {
             return true;
         }
@@ -145,13 +99,13 @@ impl Ribbon {
             return false;
         }
         let bowl = if p.0 >= self.bowl_x {
-            ((p.0 - self.bowl_x).hypot(p.1 - cy) - self.bowl_r).abs()
+            ((p.0 - self.bowl_x).hypot(p.1 - cy) - bowl_r).abs()
         } else {
             f64::INFINITY
         };
-        let stem = segment_distance(p, (self.stem_x, self.base_y), (self.stem_x, self.top_y));
-        let bar = segment_distance(p, (self.stem_x, self.top_y), (self.bowl_x, self.top_y));
-        let foot = segment_distance(p, (self.bowl_x, low), (self.fold_x, low));
+        let stem = segment_distance(p, (edge, end), (edge, edge));
+        let bar = segment_distance(p, (edge, edge), (self.bowl_x, edge));
+        let foot = segment_distance(p, (self.bowl_x, low), (fold, low));
         bowl.min(stem).min(bar).min(foot) <= h
     }
 }
