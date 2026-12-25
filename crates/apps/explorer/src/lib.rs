@@ -112,7 +112,7 @@ use settings::Settings;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use window::Popup;
 
 /// Index of the Folders button in [`Explorer::toolbar`]'s items, for the latched state.
@@ -487,10 +487,8 @@ pub struct Explorer {
     /// `settings` changed since the last write. A resize or a divider drag delivers a burst of
     /// changes; the file is written at `settings_due`, on losing focus or on closing.
     settings_dirty: bool,
-    /// `settings` as this process last read or wrote the file; a write takes only the keys that
-    /// differ from it, so other folder windows keep theirs.
-    settings_saved: Settings,
-    settings_unsaved: settings::Unsaved,
+    /// As [`Settings::save`] last wrote it, or as the window read it.
+    settings_saved: Arc<Mutex<Settings>>,
     /// When the changes in `settings` are written ([`Explorer::save_settings_due`]).
     settings_due: Option<std::time::Instant>,
     /// The main window's client size at its last unmaximized resize when the user sized it, kept
@@ -1330,8 +1328,7 @@ impl Explorer {
             special_icons: Vec::new(),
             new_icons: Vec::new(),
             status: StatusBar { panels: Vec::new(), grip: true, slider: None },
-            settings_saved: settings.clone(),
-            settings_unsaved: Default::default(),
+            settings_saved: Arc::new(Mutex::new(settings.clone())),
             settings,
             settings_dirty: false,
             settings_due: None,
@@ -1887,21 +1884,13 @@ impl Explorer {
             if let Some(px) = self.window_px.take() {
                 self.settings.keep_window(px, self.forms.text);
             }
-            let written = self.settings.save(&self.settings_saved, &self.settings_unsaved);
-            let base = std::mem::replace(&mut self.settings_saved, self.settings.clone());
-            let unsaved = self.settings_unsaved.clone();
+            let written = self.settings.save(&self.settings_saved);
             let wait = match settings::writes_stuck() {
                 true => std::time::Duration::ZERO,
                 false => repriseapp::CLOSE_WAIT,
             };
             self.spawn_job(ctx, move || {
-                if written.wait(wait).is_none() {
-                    use std::sync::mpsc::TryRecvError::Disconnected;
-                    if matches!(written.try_take(), Err(Disconnected)) {
-                        log::warn!("explorer: the settings write did not run");
-                        settings::unwritten(base, &unsaved);
-                    }
-                }
+                let _ = written.wait(wait);
                 Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none())
             });
         }
