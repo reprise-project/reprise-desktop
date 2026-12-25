@@ -16,8 +16,6 @@ const MAX_DESC: u32 = 64 << 10;
 /// Three channels of 65535 two-byte entries and the table's header.
 const MAX_VCGT: u32 = 18 + 3 * 65535 * 2;
 const HEADER: usize = 128;
-/// How many files a profile folder listing reads.
-const MAX_LISTED: usize = 512;
 
 /// The color profile a decoded picture's pixels are in, for a copy to carry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -385,7 +383,7 @@ pub fn list(dirs: &[PathBuf], extra: &[PathBuf]) -> Vec<Listed> {
     }
     files.extend(extra.iter().cloned());
     let mut out: Vec<Listed> = Vec::new();
-    for path in files.into_iter().take(MAX_LISTED) {
+    for path in files {
         if out.iter().any(|l| l.path == path) {
             continue;
         }
@@ -409,9 +407,6 @@ fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
-        if out.len() >= MAX_LISTED {
-            return;
-        }
         if p.is_dir() {
             if depth < 2 {
                 walk(&p, depth + 1, out);
