@@ -17,7 +17,7 @@ use crate::vpn::{SETTING, Secrets as VpnSecrets};
 impl Agent {
     pub(super) async fn vpn(
         &self,
-        hdr: &Header<'_>,
+        (hdr, watch): (&Header<'_>, Watch),
         settings: dict::Settings,
         key: Key,
         flags: u32,
@@ -38,7 +38,6 @@ impl Agent {
         let window = answered::vpn_window(&settings);
         let start = Instant::now();
         let end = start + DEADLINE;
-        let watch = self.owner.watch(hdr, Some(key.clone())).ok_or_else(withdrawn)?;
         let slots: Vec<Slot> = kept.iter().map(|k| Slot::new(SETTING, k)).collect();
         // Unlike other settings, every answer is noted and every request that may interact
         // counts repeats: an autoconnect's re-ask would otherwise replay a refused password until
