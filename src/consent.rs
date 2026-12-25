@@ -94,23 +94,7 @@ impl State {
         view.map(|v| v.tree.into())
     }
 
-    /// The outputs showing the dialog with the keyboard.
-    fn keyboard_dialog_outputs(&self) -> Vec<smithay::output::Output> {
-        (self.keyboard_dialog_node()).map_or_else(Vec::new, |n| self.scene.outputs_of(n))
-    }
-
-    /// The outputs showing the prompt with the keyboard, the one a re-arm restarts; None when no
-    /// prompt has it.
-    pub(crate) fn keyboard_prompt_outputs(&mut self) -> Option<Vec<smithay::output::Output>> {
-        if self.consent_dialog_mut().is_some() {
-            return Some(self.keyboard_dialog_outputs());
-        }
-        let w = self.focused.filter(|&w| self.prompt_window(w))?;
-        Some(crate::wake::window_outputs(self, w))
-    }
-
-    /// Moves each consent form [`crate::wake::unseen`] where it is to an output that is on, where a
-    /// short off waits until it was in sight for its arm.
+    /// Moves each consent form [`crate::wake::unseen`] where it is to an output that is on.
     pub(crate) fn show_consent_forms(&mut self) {
         for i in 0..self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
@@ -120,8 +104,6 @@ impl State {
                 && let Some(o) = crate::wake::lit_output(self)
             {
                 self.move_dialog_to_output(i, o);
-                let outputs = self.scene.outputs_of(self.dialogs.views[i].tree);
-                crate::wake::prompt_changed(self, outputs, crate::wake::Change::Keyboard);
             }
         }
     }
@@ -387,7 +369,6 @@ impl State {
     /// `wl_keyboard.leave` and `enter` on its own surface, its xdg popups and every menu grab
     /// closed first; no other window hears a keyboard event.
     pub fn rearm_consent(&mut self) {
-        crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
         }
@@ -425,7 +406,6 @@ impl State {
             return;
         }
         self.dialogs.keyboard_holder = holder;
-        crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
             if crate::wake::unseen(self, self.keyboard_dialog_node())
@@ -434,8 +414,6 @@ impl State {
             {
                 self.move_dialog_to_output(i, o);
             }
-            let outputs = self.keyboard_dialog_outputs();
-            crate::wake::prompt_changed(self, outputs, crate::wake::Change::Keyboard);
         }
     }
 }
