@@ -72,17 +72,14 @@ pub fn open(state: &mut State) {
     let mut model = Security::new(state.config.interface, greyed(state));
     model.disconnect = crate::console::disconnect_offered(state);
     model.underlined = state.key_input.last_key_input;
-    let mut covers = Vec::new();
+    let (layer, mut covers) = (state.layers.menu, Vec::new());
     for o in crate::logonview::shown_outputs(state) {
-        let b = state.layout_box(Some(&o));
+        let cover = Cover::new(state, layer, &o);
         let scene = &mut state.scene;
-        let tree = scene.tree_create(state.layers.menu);
-        scene.set_data(tree, Some(SceneOwner::Security));
-        crate::glass::leave_out(scene, tree);
-        crate::output::keep_on(scene, tree, &o);
-        scene.set_position(tree, b.x, b.y);
-        let rect = scene.rect_create(tree, (b.width, b.height), [0.0; 4]);
-        covers.push(Cover { output: o, tree, rect, wall: None, screen: None });
+        scene.set_data(cover.tree, Some(SceneOwner::Security));
+        crate::glass::leave_out(scene, cover.tree);
+        crate::output::keep_on(scene, cover.tree, &o);
+        covers.push(cover);
     }
     state.security.shown = Some(Shown { model, output, layout: SecurityLayout::default(), covers });
     redraw(state);
@@ -119,25 +116,7 @@ pub(crate) fn redraw(state: &mut State) {
     let mut covers = std::mem::take(&mut s.covers);
     let page_on = s.output.clone();
     for c in &mut covers {
-        let b = state.layout_box(Some(&c.output));
-        state.scene.set_position(c.tree, b.x, b.y);
-        state.scene.rect_set_size(c.rect, (b.width, b.height));
-        state.scene.rect_set_color(c.rect, color);
-        match (glass, c.wall) {
-            (true, None) => {
-                let wall = state.scene.buffer_create(c.tree);
-                state.scene.buffer_set_opaque(wall);
-                if let Some(screen) = c.screen {
-                    state.scene.place_below(wall, screen);
-                }
-                c.wall = Some(wall);
-            }
-            (false, Some(wall)) => {
-                state.scene.destroy(wall);
-                c.wall = None;
-            }
-            _ => {}
-        }
+        crate::logonview::fit_cover(state, c, Some(color), glass);
         if let Some(wall) = c.wall {
             crate::lockview::fill_wall(state, &c.output, wall);
         }

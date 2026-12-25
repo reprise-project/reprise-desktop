@@ -155,6 +155,39 @@ pub struct Cover {
     pub screen: Option<BufferId>,
 }
 
+impl Cover {
+    /// Without a size until [`fit_cover`].
+    pub fn new(state: &mut State, layer: TreeId, output: &Output) -> Cover {
+        let tree = state.scene.tree_create(layer);
+        let rect = state.scene.rect_create(tree, (0, 0), [0.0; 4]);
+        Cover { output: output.clone(), tree, rect, wall: None, screen: None }
+    }
+}
+
+pub fn fit_cover(state: &mut State, c: &mut Cover, color: Option<[f32; 4]>, wall: bool) {
+    let b = state.layout_box(Some(&c.output));
+    let scene = &mut state.scene;
+    scene.set_position(c.tree, b.x, b.y);
+    scene.rect_set_size(c.rect, (b.width, b.height));
+    scene.rect_set_color(c.rect, color.unwrap_or([0.0; 4]));
+    scene.set_enabled(c.rect, color.is_some());
+    match (wall, c.wall) {
+        (true, None) => {
+            let wall = scene.buffer_create(c.tree);
+            scene.buffer_set_opaque(wall);
+            if let Some(screen) = c.screen {
+                scene.place_below(wall, screen);
+            }
+            c.wall = Some(wall);
+        }
+        (false, Some(wall)) => {
+            scene.destroy(wall);
+            c.wall = None;
+        }
+        _ => {}
+    }
+}
+
 /// Text stays in a buffer zeroed on drop.
 pub enum Typed {
     /// Never `EditKey::Insert`: text comes as `Text`.
@@ -465,37 +498,16 @@ pub fn refit(state: &mut State, host: &Host, fit: Fit<'_>) -> Refit {
         kept
     });
     for output in &fit.outputs {
-        let b = state.layout_box(Some(output));
         let at = match covers.iter().position(|c| c.output == *output) {
             Some(at) => at,
             None => {
-                let tree = state.scene.tree_create(fit.layer);
-                let rect = state.scene.rect_create(tree, (b.width, b.height), [0.0; 4]);
-                covers.push(Cover { output: output.clone(), tree, rect, wall: None, screen: None });
+                covers.push(Cover::new(state, fit.layer, output));
                 changed.added.push(output.clone());
                 covers.len() - 1
             }
         };
         let c = &mut covers[at];
-        state.scene.set_position(c.tree, b.x, b.y);
-        state.scene.rect_set_size(c.rect, (b.width, b.height));
-        (state.scene).rect_set_color(c.rect, fit.color.unwrap_or([0.0; 4]));
-        state.scene.set_enabled(c.rect, fit.color.is_some());
-        match (fit.wall, c.wall) {
-            (true, None) => {
-                let wall = state.scene.buffer_create(c.tree);
-                state.scene.buffer_set_opaque(wall);
-                if let Some(screen) = c.screen {
-                    state.scene.place_below(wall, screen);
-                }
-                c.wall = Some(wall);
-            }
-            (false, Some(wall)) => {
-                state.scene.destroy(wall);
-                c.wall = None;
-            }
-            _ => {}
-        }
+        fit_cover(state, c, fit.color, fit.wall);
         match (fit.screen_on == Some(output), c.screen) {
             (true, None) => c.screen = Some(state.scene.buffer_create(c.tree)),
             (false, Some(screen)) => {
