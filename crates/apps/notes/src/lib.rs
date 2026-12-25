@@ -23,13 +23,11 @@ use reprisekit::frame::Grip;
 use reprisekit::look::Paint;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
+use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::tr;
 use reprisexdg::worker::Worker;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use store::{Autosave, Saved};
@@ -61,8 +59,6 @@ struct Note {
     dragging: Option<(i32, i32)>,
     thumb: ThumbDrag,
     clicks: DoubleClick<()>,
-    /// The window has the keyboard.
-    focused: bool,
     save: Autosave,
     /// The questions over this note.
     asks: Asks<Ask>,
@@ -137,12 +133,8 @@ struct Notes {
     asked: std::collections::VecDeque<Colour>,
     /// Started by autostart: with no notes kept, end at once.
     restoring: bool,
-    /// Message boxes size their windows with it, as of the last event.
-    forms: Theme,
-    dialog_text: Rc<TextRenderer>,
-    warn_icon: Option<Canvas>,
-    /// The icon scale `warn_icon` was fetched at.
-    icons_scale: i32,
+    /// As of the last event.
+    units: TextUnits,
     /// Reads and writes the notes folder, in order, off the loop.
     home: Worker,
     /// The loop's waker for `home`'s jobs, once the loop runs.
@@ -196,10 +188,7 @@ impl Notes {
             requests: None,
             asked: Default::default(),
             restoring,
-            forms: Theme::default(),
-            dialog_text: Rc::new(TextRenderer::load(&Default::default())),
-            warn_icon: None,
-            icons_scale: 0,
+            units: TextUnits::ONE,
             dir,
             home,
             home_wake,
@@ -292,12 +281,11 @@ impl Notes {
             edit: MultiEdit::new(&s.text),
             view: View::default(),
             colour: s.colour,
-            size: s.size.unwrap_or(self.forms.text.size(NOTE_SIZE)),
+            size: s.size.unwrap_or(self.units.size(NOTE_SIZE)),
             strip: Strip::default(),
             dragging: None,
             thumb: ThumbDrag::default(),
             clicks: DoubleClick::default(),
-            focused: false,
             save: Autosave::default(),
             asks: Asks::new(win.named_in("confirm")).over(win),
             unsaved_for: String::new(),
@@ -402,9 +390,12 @@ impl Notes {
         n.unsaved_for = why.to_string();
         if !std::mem::replace(&mut self.failing, true) {
             let text = tr!("save-failed", error = why);
-            let icon = self.warn_icon.clone();
             if let Some(n) = self.note_mut(win) {
-                n.error.show(&tr!("name"), text, icon);
+                n.error.show(
+                    &tr!("name"),
+                    text,
+                    Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+                );
             }
         }
     }
@@ -452,10 +443,10 @@ impl Notes {
 
     /// Asks `text` over note `win`, with Yes and No, `default` the one Enter presses.
     fn ask(&mut self, win: WinId, ask: Ask, text: String, default: usize) {
-        let icon = self.warn_icon.clone();
         let Some(n) = self.note_mut(win) else {
             return;
         };
+        let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         let b = MsgBox::warn(tr!("name"), text, icon).yes_no(default);
         n.asks.ask(b, ask);
     }
@@ -542,8 +533,7 @@ impl Notes {
     }
 
     fn follow(&mut self, ctx: &Ctx) {
-        self.forms = ctx.forms();
-        self.dialog_text = ctx.text.clone();
+        self.units = ctx.form_units();
         self.metrics.follow_look(&ctx.theme.controls());
         let px = reprisekit::theme::text_px(TEXT_PX, ctx.text_size);
         self.metrics.font_px = px;
@@ -575,7 +565,7 @@ impl Notes {
     fn note_shown(&self, win: WinId, ctx: &Ctx) -> Option<NoteShown> {
         let n = self.note(win)?;
         let el = self.edit_layout(n, ctx);
-        let caret = reprisekit::textedit::Caret::new(n.focused, ctx.caret_on);
+        let caret = reprisekit::textedit::Caret::new(ctx.theme.active, ctx.caret_on);
         Some(NoteShown {
             edit: multiedit::shown(&ctx.text, &self.metrics, &n.edit, n.view, &el, caret, 1),
             colour: n.colour,
@@ -624,7 +614,7 @@ impl Notes {
             &n.edit,
             n.view,
             &el,
-            reprisekit::textedit::Caret::new(n.focused, ctx.caret_on),
+            reprisekit::textedit::Caret::new(ctx.theme.active, ctx.caret_on),
             None,
         );
         if let Some(menu) = self.menu.as_ref().filter(|_| self.menu_win == win) {
@@ -649,16 +639,16 @@ impl Notes {
     }
 
     /// An event for a box over a note: its error, or a question.
-    fn ask_event(&mut self, win: WinId, ev: Event) -> Reply {
-        let Notes { notes, dialog_text: text, forms, .. } = self;
-        let Some(n) = (notes.iter_mut()).find(|n| n.asks.owns(win) || n.error.owns(win)) else {
+    fn ask_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
+        let Some(n) = (self.notes.iter_mut()).find(|n| n.asks.owns(win) || n.error.owns(win))
+        else {
             return Reply::none();
         };
         if n.error.owns(win) {
-            return n.error.event(win, &ev, text, forms);
+            return n.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
         let note = n.win;
-        match n.asks.event(win, &ev, text, forms) {
+        match n.asks.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(Ask::Delete, Some(0)) => self.delete(note),
@@ -677,8 +667,8 @@ impl App for Notes {
         "reprise.notes".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.forms.text.size(NOTE_SIZE)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(NOTE_SIZE)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -726,9 +716,6 @@ impl App for Notes {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.follow(ctx);
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-        }
         let named = matches!(
             ev,
             Event::Key(_)
@@ -755,7 +742,7 @@ impl App for Notes {
                 }
             }
             (_, Event::Handoff(handoff)) => self.handed(handoff),
-            (w, ev) if self.asking(w).is_some() => self.ask_event(w, ev),
+            (w, ev) if self.asking(w).is_some() => self.ask_event(w, ev, ctx),
             (MAIN, Event::CloseRequest) => Reply::redraw(),
             (_, Event::CloseRequest) => {
                 self.save_all();
@@ -781,9 +768,9 @@ impl App for Notes {
         self.follow(ctx);
         if let Some(n) = self.asking(win) {
             if n.asks.owns(win) {
-                n.asks.draw(c, &self.forms, &self.dialog_text);
+                n.asks.draw(c, &ctx.forms(), &ctx.text);
             } else {
-                n.error.draw(c, &self.forms, &self.dialog_text);
+                n.error.draw(c, &ctx.forms(), &ctx.text);
             }
             return;
         }
@@ -812,7 +799,7 @@ impl Extended for Notes {
         if self.note(win).is_none() || self.menu_on(win) {
             return None;
         }
-        stickynote::grip(&stickynote::layout(Rect::new(0, 0, w, h), self.forms.text), x, y)
+        stickynote::grip(&stickynote::layout(Rect::new(0, 0, w, h), self.units), x, y)
     }
 
     fn place_tag(&self, win: WinId) -> Option<String> {
@@ -835,9 +822,9 @@ impl Extended for Notes {
         self.follow(ctx);
         if let Some(n) = self.asking(win) {
             if n.asks.owns(win) {
-                n.asks.access(tree, &self.dialog_text, &self.forms);
+                n.asks.access(tree, &ctx.text, &ctx.forms());
             } else {
-                n.error.access(tree, &self.dialog_text, &self.forms);
+                n.error.access(tree, &ctx.text, &ctx.forms());
             }
             return;
         }
@@ -857,8 +844,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     };
     let mut notes = Notes::new(reprisefs::notes::dir(), restoring);
     notes.requests = requests;
-    notes.forms = repriseapp::start_forms();
-    notes.dialog_text = repriseapp::start_text();
+    notes.units = repriseapp::start_forms().text;
     repriseapp::run(Box::new(notes)).unwrap_or_else(|e| e.exit());
 }
 
