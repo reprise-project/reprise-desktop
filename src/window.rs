@@ -45,7 +45,7 @@ use draw::ShadowKey;
 pub use draw::{FrameBatch, ShadowCache};
 pub use geometry::SizeLimits;
 use geometry::client_extent;
-pub(crate) use geometry::{client_limits, x11_geometry};
+pub(crate) use geometry::client_limits;
 pub use place::{
     CSD_HEADER, Carried, ResizeAnchor, anchored_position, area_client, below_top_bar, beside,
     cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
