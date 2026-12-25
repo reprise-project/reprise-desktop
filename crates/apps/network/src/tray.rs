@@ -24,8 +24,6 @@ pub enum TrayMsg {
     Repair,
     Wireless,
     Airplane,
-    /// Greyed, while a hardware switch holds every radio off.
-    AirplaneNote,
     Folder,
     Exit,
 }
@@ -84,7 +82,6 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     if let Some(mode) = shape.airplane {
         rows.airplane(
             TrayMsg::Airplane,
-            TrayMsg::AirplaneNote,
             mode,
             &reprisekit::kit_tr!("airplane-mode"),
             &reprisekit::kit_tr!("airplane-killed"),

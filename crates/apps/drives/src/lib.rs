@@ -815,7 +815,7 @@ impl DrivesApp {
                     });
                 }
                 Msg::Clicked(_) => {
-                    let target = tray::rows(&self.entries).translate(msg).flatten();
+                    let target = tray::rows(&self.entries).translate(msg);
                     if let Some(e) =
                         self.entries.iter().find(|e| Some(&e.target) == target.as_ref()).cloned()
                     {

@@ -67,7 +67,6 @@ impl PhoneApp {
                     }
                 });
             }
-            TrayMsg::Status(_) | TrayMsg::NoDevices => {}
         }
     }
 

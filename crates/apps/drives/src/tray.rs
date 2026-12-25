@@ -12,15 +12,15 @@ use crate::model::{Entry, Target};
 
 pub const BUS_NAME: &str = "reprise.drives";
 
-/// None is the greyed row of an empty list. A row is keyed by its target, so a click on an earlier
+/// A row is keyed by its target, so a click on an earlier
 /// menu that the host still shows means the same drive or nothing.
-pub fn rows(entries: &[Entry]) -> Rows<Option<Target>> {
+pub fn rows(entries: &[Entry]) -> Rows<Target> {
     let mut rows = Rows::default();
     if entries.is_empty() {
-        rows.add(None, |id| Node::inert(id, nothing_to_remove()));
+        rows.note(nothing_to_remove());
     }
     for e in entries {
-        rows.add(Some(e.target.clone()), |id| match e.removing {
+        rows.add(e.target.clone(), |id| match e.removing {
             true => Node::inert(id, e.label.clone()),
             false => Node::row(id, e.label.clone()),
         });
@@ -78,7 +78,7 @@ mod tests {
         ];
         let rows = rows(&entries);
         assert_eq!(rows.nodes()[1].label, "Safely remove B - Y");
-        let clicked = |id| rows.translate(Msg::Clicked(id)).flatten();
+        let clicked = |id| rows.translate(Msg::Clicked(id));
         assert_eq!(clicked(rows.nodes()[1].id), Some(Target::Disk("b".into())));
         assert_eq!(clicked(0), None);
     }
@@ -92,7 +92,7 @@ mod tests {
         };
         let shown = rows(&[entry("a"), entry("b")]).into_nodes();
         let now = rows(&[entry("b")]);
-        let clicked = |id| now.translate(Msg::Clicked(id)).flatten();
+        let clicked = |id| now.translate(Msg::Clicked(id));
         assert_eq!(clicked(shown[1].id), Some(Target::Disk("b".into())));
         assert_eq!(clicked(shown[0].id), None);
     }
@@ -103,7 +103,6 @@ mod tests {
         assert!(!none.active);
         assert_eq!(none.nodes.len(), 1);
         assert!(!none.nodes[0].enabled, "the menu's one row is greyed");
-        assert_eq!(rows(&[]).translate(Msg::Clicked(none.nodes[0].id)), Some(None));
         let one = [Entry { target: Target::Disk("a".into()), label: "x".into(), removing: false }];
         assert!(shown(&one).active);
         assert_eq!(shown(&one).tip, "Safely Remove Hardware");

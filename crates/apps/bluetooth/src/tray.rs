@@ -18,10 +18,7 @@ pub enum TrayMsg {
     /// Button `i` of the received-file balloon `tag`.
     Balloon(u32, usize),
     Airplane,
-    /// The greyed row under Airplane Mode while a hardware switch holds every radio off.
-    AirplaneNote,
-    /// The greyed row of a file on its way, by its transfer's path.
-    Receiving(String),
+    /// A file on its way, by its transfer's path.
     StopReceiving(String),
     Exit,
 }
@@ -49,7 +46,7 @@ fn receiving(t: &bz::Transfer) -> String {
 pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     for t in &s.receiving {
-        rows.add(TrayMsg::Receiving(t.path.clone()), |id| Node::inert(id, receiving(t)))
+        rows.note(receiving(t))
             .add(TrayMsg::StopReceiving(t.path.clone()), |id| {
                 Node::row(id, tr!("tray-stop-receiving")).marked()
             })
@@ -75,7 +72,6 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
     if let Some(mode) = s.airplane {
         rows.airplane(
             TrayMsg::Airplane,
-            TrayMsg::AirplaneNote,
             mode,
             &reprisekit::kit_tr!("airplane-mode"),
             &reprisekit::kit_tr!("airplane-killed"),

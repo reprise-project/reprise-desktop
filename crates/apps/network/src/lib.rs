@@ -914,7 +914,6 @@ impl NetApp {
                         self.send(nm::Cmd::Airplane(on));
                     }
                 }
-                tray::TrayMsg::AirplaneNote => {}
                 tray::TrayMsg::Hotspot => {
                     let radio = tray::wifi_device(&self.snapshot)
                         .map(|d| (d.path.clone(), d.hotspot.is_some()));

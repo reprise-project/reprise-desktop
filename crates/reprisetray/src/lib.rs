@@ -134,7 +134,8 @@ pub struct Rows<T> {
 #[derive(Hash)]
 enum RowKey<'a, T> {
     Row(&'a T),
-    Separator(usize),
+    /// By the number of such lines before it.
+    Valueless(usize),
 }
 
 impl<T> Default for Rows<T> {
@@ -160,28 +161,29 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
         self
     }
 
-    /// The Airplane Mode check row. Under a hardware kill it greys, with `killed` in `note`'s
-    /// greyed row under it. `label`'s `&` marks the access key.
-    pub fn airplane(
-        &mut self,
-        row: T,
-        note: T,
-        mode: Mode,
-        label: &str,
-        killed: &str,
-    ) -> &mut Self {
+    /// Under a hardware kill the check row greys, with the note `killed` under it. `label`'s `&`
+    /// marks the access key.
+    pub fn airplane(&mut self, row: T, mode: Mode, label: &str, killed: &str) -> &mut Self {
         let held = mode == Mode::Killed;
         self.add(row, |id| Node { enabled: !held, ..Node::toggle(id, label, mode.on()).marked() });
         if held {
-            self.add(note, |id| Node::inert(id, killed));
+            self.note(killed);
         }
         self
     }
 
+    /// A greyed line of text.
+    pub fn note(&mut self, text: impl Into<String>) -> &mut Self {
+        self.valueless(|id| Node::inert(id, text))
+    }
+
     pub fn separator(&mut self) -> &mut Self {
-        let n = self.nodes.iter().filter(|n| n.separator).count();
-        let id = self.free(key_id(&RowKey::<T>::Separator(n)));
-        self.nodes.push(Node::separator(id));
+        self.valueless(Node::separator)
+    }
+
+    fn valueless(&mut self, node: impl FnOnce(i32) -> Node) -> &mut Self {
+        let id = self.free(key_id(&RowKey::<T>::Valueless(self.nodes.len() - self.rows.len())));
+        self.nodes.push(node(id));
         self
     }
 
@@ -1066,14 +1068,15 @@ mod tests {
     }
 
     #[test]
-    fn every_node_has_its_own_id_and_separators_mean_nothing() {
-        let rows = menu(3);
+    fn every_node_has_its_own_id_and_notes_and_separators_mean_nothing() {
+        let mut rows = menu(3);
+        rows.note("Pixel: 80%").note("Tab");
         let mut ids: Vec<i32> = rows.nodes().iter().map(|n| n.id).collect();
         assert!(ids.iter().all(|&id| id > 0), "0 is the root");
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), rows.nodes().len());
-        for n in rows.nodes().iter().filter(|n| n.separator) {
+        for n in rows.nodes().iter().filter(|n| n.separator || !n.enabled) {
             assert_eq!(rows.translate(Msg::Clicked(n.id)), None);
         }
     }
