@@ -4,6 +4,7 @@ use crate::blue::Variant;
 use crate::interfaces::logon::draw_logon;
 use crate::interfaces::{blue_theme, theme_for};
 use crate::logon::{LogonKey, LogonUser, Moves, PowerAction, Screen, UserNote};
+use crate::shape;
 
 const OUTPUT: Rect = Rect::new(0, 0, 1024, 768);
 
@@ -114,8 +115,15 @@ fn glass_changes() -> Vec<Case> {
     typed(&mut busy);
     busy.sent();
     busy.take_motion();
+    let mut see_through = tiles();
+    for p in &mut see_through.users[0].picture.as_mut().unwrap().pixels {
+        *p = shape::pack(shape::scale(shape::unpack(*p), 0.5));
+    }
     vec![
         ("pick", tiles(), |m| {
+            m.click(Part::Tile(0));
+        }),
+        ("pick see-through", see_through, |m| {
             m.click(Part::Tile(0));
         }),
         ("pick other", tiles(), |m| {

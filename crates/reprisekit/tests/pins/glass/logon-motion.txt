@@ -1,6 +1,9 @@
 pick Blue 0ms 48d09aa3694e9a99 4c4d402f2f680730
 pick Blue 160ms 7b7e53c663811a0f bf383e0a9fa53ce7
 pick Blue 320ms 6b0f2c777182098c 0d07463fe2f1e74f
+pick see-through Blue 0ms eade553426a36488 4c5aa6d0289d64b2
+pick see-through Blue 160ms 11f57e1de4abccd8 4df32e6a7563921a
+pick see-through Blue 320ms b69dee2511bd9b98 f287444e20b63127
 pick other Blue 0ms 48d09aa3694e9a99 4c4d402f2f680730
 pick other Blue 160ms d2bf8399bf832d87 cb6c689c07426890
 pick other Blue 320ms 1b9069c6aa53b241 4ad98cb4e2d20cfb

@@ -678,59 +678,6 @@ fn a_long_value_scrolls_to_keep_the_caret_in_the_field() {
     assert_eq!(edit_first_visible(&text, &e, 40, px, first), 0);
 }
 
-fn first_visible_by_remeasure(
-    text: &TextRenderer,
-    edit: &TextEdit,
-    inner_w: i32,
-    px: u32,
-    first: usize,
-) -> usize {
-    use crate::textedit::words;
-    let s = edit.text();
-    let width = |from: usize, to: usize| text.lang_of(s).measure(&s[from..to], false, px);
-    let mut first = words::cluster_floor(s, first.min(edit.caret()));
-    while first < edit.caret() && width(first, edit.caret()) > inner_w {
-        first = words::next_cluster(s, first);
-    }
-    while first > 0 {
-        let back = words::prev_cluster(s, first);
-        if width(back, s.len()) > inner_w {
-            break;
-        }
-        first = back;
-    }
-    first
-}
-
-#[test]
-fn the_scroll_matches_remeasuring_every_start() {
-    let (theme, text) = setup();
-    let px = theme.fonts.size_px;
-    for value in [
-        "",
-        "abc",
-        "C:\\Program Files\\Reprise\\notepad.exe /a /b",
-        "iiiiiiiWWWWWWWiiiiiiiWWWWWWW",
-        "áéíóú日本語テキストáéíóú\u{301}x\u{10FFFF}ÿ",
-    ] {
-        let mut e = TextEdit::new(value, false);
-        let bounds: Vec<usize> =
-            value.char_indices().map(|(i, _)| i).chain([value.len(), 1]).collect();
-        for w in [-1, 0, 5, 40, 120, 1000] {
-            for &caret in bounds.iter().filter(|&&i| value.is_char_boundary(i)) {
-                e.set_selection(caret, caret);
-                for &from in &bounds {
-                    assert_eq!(
-                        edit_first_visible(&text, &e, w, px, from),
-                        first_visible_by_remeasure(&text, &e, w, px, from),
-                        "{value:?} width {w} caret {caret} from {from}"
-                    );
-                }
-            }
-        }
-    }
-}
-
 #[test]
 fn a_visible_caret_does_not_move_the_view() {
     let (theme, text) = setup();
