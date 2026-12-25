@@ -25,38 +25,27 @@ pub(crate) enum Action {
     Sidebar,
 }
 
-/// A button's picture: the first of these icon names the theme has, or Reprise's own glyph.
-#[derive(Clone, Copy, Debug)]
-enum Pic {
-    Theme(&'static [&'static str]),
-    Own(CmdGlyph),
-}
+/// The glyph is None for the sidebar's button, which shows the first of [`SIDEBAR_ICONS`] that the
+/// theme has.
+type Button = (&'static str, Action, Option<CmdGlyph>);
 
-type Button = (&'static str, Action, Pic);
+const SIDEBAR_ICONS: [&str; 3] = ["sidebar-show", "view-sidebar", "view-list"];
 
 /// `None` is a separator.
 const BUTTONS: [Option<Button>; 13] = [
-    Some(("sidebar", Action::Sidebar, Pic::Theme(&["sidebar-show", "view-sidebar", "view-list"]))),
+    Some(("sidebar", Action::Sidebar, None)),
     None,
-    Some(("previous", Action::Row(title::VIEW, row::PREVIOUS), Pic::Own(CmdGlyph::PageUp))),
-    Some(("next", Action::Row(title::VIEW, row::NEXT), Pic::Own(CmdGlyph::PageDown))),
+    Some(("previous", Action::Row(title::VIEW, row::PREVIOUS), Some(CmdGlyph::PageUp))),
+    Some(("next", Action::Row(title::VIEW, row::NEXT), Some(CmdGlyph::PageDown))),
     None,
-    Some(("zoomin", Action::Row(title::VIEW, row::ZOOM_IN), Pic::Own(CmdGlyph::ZoomIn))),
-    Some(("zoomout", Action::Row(title::VIEW, row::ZOOM_OUT), Pic::Own(CmdGlyph::ZoomOut))),
-    Some(("fitpage", Action::Row(title::VIEW, row::FIT_PAGE), Pic::Own(CmdGlyph::FitPage))),
-    Some(("fitwidth", Action::Row(title::VIEW, row::FIT_WIDTH), Pic::Own(CmdGlyph::FitWidth))),
-    Some(("actual", Action::Row(title::VIEW, row::ACTUAL), Pic::Own(CmdGlyph::ActualSize))),
+    Some(("zoomin", Action::Row(title::VIEW, row::ZOOM_IN), Some(CmdGlyph::ZoomIn))),
+    Some(("zoomout", Action::Row(title::VIEW, row::ZOOM_OUT), Some(CmdGlyph::ZoomOut))),
+    Some(("fitpage", Action::Row(title::VIEW, row::FIT_PAGE), Some(CmdGlyph::FitPage))),
+    Some(("fitwidth", Action::Row(title::VIEW, row::FIT_WIDTH), Some(CmdGlyph::FitWidth))),
+    Some(("actual", Action::Row(title::VIEW, row::ACTUAL), Some(CmdGlyph::ActualSize))),
     None,
-    Some((
-        "rotateleft",
-        Action::Row(title::VIEW, row::ROTATE_LEFT),
-        Pic::Own(CmdGlyph::RotateLeft),
-    )),
-    Some((
-        "rotateright",
-        Action::Row(title::VIEW, row::ROTATE_RIGHT),
-        Pic::Own(CmdGlyph::RotateRight),
-    )),
+    Some(("rotateleft", Action::Row(title::VIEW, row::ROTATE_LEFT), Some(CmdGlyph::RotateLeft))),
+    Some(("rotateright", Action::Row(title::VIEW, row::ROTATE_RIGHT), Some(CmdGlyph::RotateRight))),
 ];
 
 const FIELD_AFTER: usize = 3;
@@ -84,17 +73,14 @@ impl Viewer {
         self.tools.bar.items = BUTTONS
             .iter()
             .map(|b| match b {
-                Some((id, action, pic)) => Item::Button {
+                Some((id, action, glyph)) => Item::Button {
                     id,
-                    icon: match pic {
-                        Pic::Own(g) => Some(cmdglyph::canvas(*g, px, self.scale)),
-                        Pic::Theme(icons) => (ctx.icons.rank(icons).into_iter())
+                    icon: Some(match glyph {
+                        Some(g) => cmdglyph::canvas(*g, px, self.scale),
+                        None => (ctx.icons.rank(&SIDEBAR_ICONS).into_iter())
                             .find_map(|n| ctx.icons.get(n, px))
-                            .or_else(|| {
-                                let sidebar = *action == Action::Sidebar;
-                                sidebar.then(|| viewsicon::draw24_grown(px, self.scale))
-                            }),
-                    },
+                            .unwrap_or_else(|| viewsicon::draw24_grown(px, self.scale)),
+                    }),
                     label: None,
                     enabled: self.action_live(*action),
                 },
