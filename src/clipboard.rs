@@ -338,7 +338,7 @@ impl State {
     pub(crate) fn clip_owner_sandboxed(&self) -> bool {
         owner_sandboxed(self.focused_x11_app(), || {
             // Smithay takes a data device selection only from the client holding the keyboard.
-            let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+            let focus = self.keyboard().current_focus();
             focus.is_some_and(|f| crate::sandbox::resource_sandboxed(&f))
         })
     }

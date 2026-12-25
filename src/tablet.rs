@@ -208,14 +208,13 @@ impl State {
 
     /// Without a pointer focus, as the tool's client gets tablet events instead.
     fn cursor_to(&mut self, pos: Point<f64, Logical>, time: InputTime) {
-        if let Some(pointer) = self.seat.get_pointer() {
-            pointer.motion(
-                self,
-                None,
-                &PointerMotion { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
-            );
-            pointer.frame(self);
-        }
+        let pointer = self.pointer();
+        pointer.motion(
+            self,
+            None,
+            &PointerMotion { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
+        );
+        pointer.frame(self);
         crate::autohideview::poke(self);
         self.redraw_pointer();
     }

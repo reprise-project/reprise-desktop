@@ -634,7 +634,7 @@ impl State {
     /// For a key the held ones made a layout switch: with a `grp:` option the second of left Alt
     /// and left Shift is one.
     fn first_level_modifier(&mut self, code: u32) -> Option<(u32, u32)> {
-        let keyboard = self.seat.get_keyboard()?;
+        let keyboard = self.keyboard();
         keyboard.with_xkb_state(self, |ctx| {
             let x = ctx.xkb().lock().unwrap();
             // SAFETY: the state is only read; no reference to it outlives the lock.
@@ -671,9 +671,7 @@ impl State {
     pub fn sync_aids(&mut self) {
         let f = &self.key_input.aids.filter;
         let bits = f.latched() | f.locked();
-        let Some((mut mask, indexes)) = self.xkb_mask() else {
-            return;
-        };
+        let (mut mask, indexes) = self.xkb_mask();
         let want = xkb_mask(&indexes, bits);
         let latched = (mask.latched & !self.key_input.aids.applied) | want;
         self.key_input.aids.applied = want;
@@ -1416,10 +1414,10 @@ mod tests {
         let (mut h, mut c) = crate::harness::Harness::on_second_layout();
         h.state.config.accessibility.sticky_keys = true;
         h.state.aids_configured();
-        let (_, index) = h.state.xkb_mask().expect("the seat's mask");
+        let (_, index) = h.state.xkb_mask();
         h.key(42, true);
         h.key(42, false);
-        assert_eq!(h.state.xkb_mask().unwrap().0.latched, 1 << index[0], "Shift latched");
+        assert_eq!(h.state.xkb_mask().0.latched, 1 << index[0], "Shift latched");
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
@@ -1657,7 +1655,7 @@ mod tests {
         assert_eq!(h.state.key_input.aids.filter.latched(), MOD_CTRL);
         crate::lockview::lock(&mut h.state);
         assert_eq!(h.state.key_input.aids.filter.latched(), 0);
-        assert_eq!(h.state.xkb_mask().unwrap().0.latched, 0, "the seat's too");
+        assert_eq!(h.state.xkb_mask().0.latched, 0, "the seat's too");
         h.key(EV_A, true);
         h.key(EV_A, false);
         let l = h.state.lock.on(crate::console::Side::Console);

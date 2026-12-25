@@ -494,7 +494,7 @@ mod tests {
                 "{what}: the window hears the release once"
             );
             assert_eq!(h.state.buttons_down, 0, "{what}: no button counts as down");
-            let pointer = h.state.seat.get_pointer().expect("a pointer");
+            let pointer = h.state.pointer();
             assert!(!pointer.is_grabbed(), "{what}: no click grab is left");
             assert!(h.state.panels.takes_pointer(), "{what} is still open");
             h.state.close_region();

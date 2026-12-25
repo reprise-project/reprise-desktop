@@ -27,8 +27,7 @@ pub fn lines(state: &State) -> Vec<String> {
     let pos = state.pointer_location();
     let hit = state.scene_hit(pos);
     out.push(format!("pointer at {:.0},{:.0} over {}", pos.x, pos.y, describe_hit(state, &hit)));
-    let pointer = state.seat.get_pointer();
-    let focus = (pointer.as_ref()).and_then(|p| p.current_focus());
+    let focus = state.pointer().current_focus();
     out.push(format!("pointer focus: {}", describe_focus(state, focus.as_ref())));
     out.push(format!("pointer grab: {}", grab(state)));
     out.push(format!(
@@ -71,12 +70,12 @@ pub fn lines(state: &State) -> Vec<String> {
     if crate::popupgrab::open(state) {
         out.push("client popups: open".into());
     }
-    let keyboard = state.seat.get_keyboard();
-    let kfocus = (keyboard.as_ref()).and_then(|k| k.current_focus());
+    let keyboard = state.keyboard();
+    let kfocus = keyboard.current_focus();
     out.push(format!(
         "keyboard focus: {}{}",
         kfocus.as_ref().map_or("none".into(), |s| describe_surface(state, s)),
-        match keyboard.is_some_and(|k| k.is_grabbed()) {
+        match keyboard.is_grabbed() {
             true => ", grabbed",
             false => "",
         }
@@ -161,9 +160,7 @@ fn describe_surface(state: &State, surface: &WlSurface) -> String {
 }
 
 fn grab(state: &State) -> String {
-    let Some(pointer) = state.seat.get_pointer() else {
-        return "no pointer".into();
-    };
+    let pointer = state.pointer();
     let drag = state.drag_running();
     let kind = pointer.with_grab(|_, g| {
         if g.downcast_ref::<crate::popupgrab::PopupPointer>().is_some() {
@@ -189,11 +186,10 @@ fn grab(state: &State) -> String {
 }
 
 fn constraint(state: &State) -> String {
-    let (Some(surface), Some(pointer)) = (&state.pointers.constrained, state.seat.get_pointer())
-    else {
+    let Some(surface) = &state.pointers.constrained else {
         return "none".into();
     };
-    let kind = with_pointer_constraint(surface, &pointer, |c| {
+    let kind = with_pointer_constraint(surface, &state.pointer(), |c| {
         let c = c?;
         let kind = match &*c {
             PointerConstraint::Locked(_) => "locked",

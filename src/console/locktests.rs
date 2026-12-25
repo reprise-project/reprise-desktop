@@ -667,7 +667,7 @@ fn a_key_bounced_before_lock_mode_and_let_go_in_it_comes_up_after() {
     assert!(!super::remote_side(&h.state), "lock mode ends");
     h.run_for(150);
     tap(&mut h, &[X]);
-    let keyboard = h.state.seat.get_keyboard().unwrap();
+    let keyboard = h.state.keyboard();
     assert_eq!(keyboard.pressed_keys(), Default::default(), "x is up");
 }
 

@@ -139,16 +139,14 @@ impl State {
 
     /// The seat's keyboard focus, unless withheld.
     pub(crate) fn client_hearing_keys(&self) -> Option<WlSurface> {
-        let keyboard = self.seat.get_keyboard()?;
+        let keyboard = self.keyboard();
         keyboard.current_focus().filter(|_| !keyboard.is_withheld())
     }
 
     /// Withholds the seat's keyboard from its client surface while a letter would not reach it, and
     /// gives it back after.
     pub(crate) fn follow_client_keyboard(&mut self) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let modes = self.client_letter_modes();
         let withhold = withholds(&modes);
         let closes = withhold && (closes_client_popups(&modes) || self.consent_form_has_keyboard());
@@ -181,9 +179,7 @@ impl State {
     /// Whether a shell surface holds the keys the focused window would hear. The window's own menu
     /// and its keyboard move or size do not count.
     pub(crate) fn shell_holds_keys(&self) -> bool {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return false;
-        };
+        let keyboard = self.keyboard();
         let own = self.focused.is_some_and(|w| {
             self.menu_root() == Some(crate::menuview::MenuRoot::Window(w))
                 || (self.interaction.is_keyboard() && self.interaction.acts_on(w))
@@ -206,9 +202,7 @@ impl State {
     /// A layer surface that takes no keys (a bar whose menu just closed) gets none back: the active
     /// window does.
     fn refocus_window_over_keyless_layer(&mut self) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         if !(keyboard.current_focus()).is_some_and(|f| crate::layer::takes_no_keys(self, &f)) {
             return;
         }

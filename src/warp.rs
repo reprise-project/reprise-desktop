@@ -55,7 +55,7 @@ impl State {
         at: Point<f64, Logical>,
         serial: Serial,
     ) -> Result<(), &'static str> {
-        let pointer = self.seat.get_pointer().ok_or("not under the pointer")?;
+        let pointer = self.pointer();
         let busy = !self.shell_leaves_pointer()
             || !self.menus.is_empty()
             || pointer.with_grab(|_, g| !g.is::<ClickGrab<State>>()).unwrap_or(false);
@@ -214,7 +214,7 @@ mod tests {
         let (surface, (sx, sy)) = (w.wl_surface().clone(), w.surface_origin());
         let other = (h.state.win(behind.id).expect("the window").wl_surface()).clone();
         h.pointer_to(f64::from(sx + 150), f64::from(sy + 100));
-        let enter = (h.state.seat.get_pointer()).and_then(|p| p.last_enter()).expect("an enter");
+        let enter = h.state.pointer().last_enter().expect("an enter");
 
         assert_eq!(h.state.warp(&other, (10.0, 10.0).into(), enter), Err("not under the pointer"));
         h.button(crate::harness::LEFT, true);
@@ -247,7 +247,7 @@ mod tests {
         let (surface, (sx, sy)) = (w.wl_surface().clone(), w.surface_origin());
         assert_eq!(sx % 2, 1, "an odd x lands between device pixels");
         h.pointer_to(f64::from(sx + 150), f64::from(sy + 100));
-        let enter = (h.state.seat.get_pointer()).and_then(|p| p.last_enter()).expect("an enter");
+        let enter = h.state.pointer().last_enter().expect("an enter");
         assert_eq!(h.state.warp(&surface, (10.0, 20.0).into(), enter), Ok(()));
         let (to, origin) = h.state.pointers.focus.clone().expect("the client has the pointer");
         assert_eq!(to, surface);

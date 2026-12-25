@@ -914,7 +914,7 @@ impl State {
         let Some((code, 0)) = self.key_for_sym(sym, mods) else {
             return None;
         };
-        let keyboard = self.seat.get_keyboard()?;
+        let keyboard = self.keyboard();
         let gives = keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the state is only read here; no reference to it outlives the lock.
@@ -930,7 +930,7 @@ impl State {
             return;
         };
         let sym = xkb::utf32_to_keysym(u32::from(first)).raw();
-        let mods = (self.seat.get_keyboard()).map_or(0, |k| crate::keys::mask(&k.modifier_state()));
+        let mods = crate::keys::mask(&self.keyboard().modifier_state());
         let press = crate::keyboard::key_press(vec![sym], mods, true);
         let globals = self.global_binds();
         let route =
@@ -960,9 +960,7 @@ impl State {
     /// Tell sender `id`'s keyboard the seat's modifiers; a sender keeps its lock keys in step
     /// with them.
     fn eis_send_modifiers(&mut self, id: EisId) {
-        let Some(m) = self.seat.get_keyboard().map(|k| k.modifier_state().serialized) else {
-            return;
-        };
+        let m = self.keyboard().modifier_state().serialized;
         let Some(c) = self.inputproto.eis.get(id) else {
             return;
         };
@@ -1044,7 +1042,7 @@ impl State {
     fn keymap_fd(&mut self) -> Option<(BorrowedFd<'_>, u32)> {
         use smithay::input::keyboard::xkb;
         if self.inputproto.eis.keymap.is_none() {
-            let keyboard = self.seat.get_keyboard()?;
+            let keyboard = self.keyboard();
             let text = keyboard.with_xkb_state(self, |ctx| {
                 let xkb = ctx.xkb().lock().unwrap();
                 // SAFETY: the keymap is only read here; no reference to it outlives the lock.
@@ -1962,7 +1960,7 @@ mod tests {
         send_key(&mut h, &peer, &keyboard, SHIFT, true);
         h.state.keys_key(keys, CTRL, true);
         let mods = |h: &crate::harness::Harness| {
-            let m = h.state.seat.get_keyboard().unwrap().modifier_state();
+            let m = h.state.keyboard().modifier_state();
             (m.shift, m.ctrl)
         };
         assert_eq!(mods(&h), (true, true), "both held");
@@ -1982,9 +1980,7 @@ mod tests {
         let keys = h.state.keys_create(Some(String::new()));
         crate::lockview::engage(&mut h.state);
         h.key(SHIFT, true);
-        let shift = |h: &crate::harness::Harness| {
-            h.state.seat.get_keyboard().unwrap().modifier_state().shift
-        };
+        let shift = |h: &crate::harness::Harness| h.state.keyboard().modifier_state().shift;
         assert!(shift(&h), "the seat's Shift is down");
         crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(59));
         assert!(!h.state.idle.steps.screen_off);
@@ -2003,7 +1999,7 @@ mod tests {
         let (peer, keyboard) = sender_keyboard(&mut h);
         h.key(SHIFT, true);
         send_key(&mut h, &peer, &keyboard, SHIFT, false);
-        let shift = h.state.seat.get_keyboard().unwrap().modifier_state().shift;
+        let shift = h.state.keyboard().modifier_state().shift;
         assert!(shift, "the seat's Shift stays down");
         h.key(SHIFT, false);
     }
@@ -2015,9 +2011,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let (peer, keyboard) = sender_keyboard(&mut h);
         send_key(&mut h, &peer, &keyboard, SHIFT, true);
-        let shift = |h: &crate::harness::Harness| {
-            h.state.seat.get_keyboard().unwrap().modifier_state().shift
-        };
+        let shift = |h: &crate::harness::Harness| h.state.keyboard().modifier_state().shift;
         assert!(shift(&h), "held");
         h.state.eis_readvertise();
         assert!(!shift(&h), "let go with the old keyboard");

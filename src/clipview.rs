@@ -271,15 +271,11 @@ impl State {
     pub(crate) fn send_paste(&mut self) {
         // Before the keyring check and the mask: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         if self.client_hearing_keys().is_none() || self.keyring_refuses_text() {
             return;
         }
-        let Some((real, index)) = self.xkb_mask() else {
-            return;
-        };
+        let (real, index) = self.xkb_mask();
         let (shift, ctrl) = (mod_bit(index[0]), mod_bit(index[2]));
         let mut held = real;
         held.depressed = ctrl;

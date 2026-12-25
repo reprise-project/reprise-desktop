@@ -280,7 +280,7 @@ fn super_drag_moves_a_window_whatever_the_lock_keys_are() {
         if let Some(code) = lock {
             h.key(code, true);
             h.key(code, false);
-            let m = h.state.seat.get_keyboard().unwrap().modifier_state();
+            let m = h.state.keyboard().modifier_state();
             assert!(m.num_lock || m.caps_lock, "the lock is on");
         }
         assert_eq!(super_drag(&mut h, &mut c, t.id), (60, vec![]), "{lock:?}");

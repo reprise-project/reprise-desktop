@@ -39,7 +39,7 @@ fn keys_heard(c: &TestClient) -> Vec<(u32, bool)> {
 fn seat_focus(
     h: &Harness,
 ) -> Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> {
-    h.state.seat.get_keyboard().unwrap().current_focus()
+    h.state.keyboard().current_focus()
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter(
 
         open(&mut h, t.id);
         settle(&mut h, &mut c);
-        let keyboard = h.state.seat.get_keyboard().unwrap();
+        let keyboard = h.state.keyboard();
         assert!(keyboard.is_withheld(), "{name}: withheld");
         assert_eq!(seat_focus(&h), held, "{name}: the seat's focus stays");
         assert_eq!(h.state.focused, Some(t.id), "{name}");
@@ -476,7 +476,7 @@ fn a_keyboard_move_or_size_ending_over_a_caption_button_draws_the_caption_active
             let at = format!("{look}, size {size}, key {end:?}, else a click");
             assert!(h.state.interaction.is_keyboard(), "{at}: under way");
             assert_eq!(h.state.win(t.id).unwrap().hot, None, "{at}: no button lit");
-            (h.state.seat.get_pointer().unwrap()).set_location(close.into());
+            (h.state.pointer()).set_location(close.into());
 
             match end {
                 Some(key) => keys(&mut h, &[(key, true), (key, false)]),

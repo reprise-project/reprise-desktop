@@ -287,7 +287,7 @@ impl State {
     fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
         use reprisekit::controls::{form::Part, listbox};
         let at = self.dialog_click(time_msec);
-        let shift = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift);
+        let shift = self.keyboard().modifier_state().shift;
         self.restart_caret();
         let Some(v) = self.dialogs.views.last_mut() else {
             return Outcome::Nothing;

@@ -169,7 +169,7 @@ fn two_outputs() -> (crate::harness::Harness, crate::harness::TestClient) {
 }
 
 fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
-    let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+    let held = h.state.keyboard().current_focus();
     (h.state.windows.iter()).find(|w| held.as_ref() == Some(w.wl_surface())).map(|w| w.id)
 }
 

@@ -628,9 +628,7 @@ impl State {
         }
         self.desktop_wheel = Default::default();
         self.panels.wheel = Default::default();
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         pointer.axis(self, frame);
         pointer.frame(self);
     }

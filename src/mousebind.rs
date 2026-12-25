@@ -72,7 +72,7 @@ fn wheel_trigger(axis: usize, v: i32) -> Mouse {
 impl State {
     /// Caps and Num Lock left out.
     pub(crate) fn held_mods(&self) -> u32 {
-        (self.seat.get_keyboard()).map_or(0, |k| keys::mask(&k.modifier_state()))
+        keys::mask(&self.keyboard().modifier_state())
             & (keys::MOD_SHIFT | keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO)
     }
 
@@ -81,7 +81,7 @@ impl State {
         let mods = self.held_mods();
         let gesture = self.interaction != Interaction::Idle
             || self.drag_running()
-            || self.seat.get_pointer().is_some_and(|p| p.is_grabbed());
+            || self.pointer().is_grabbed();
         if mods == 0 || gesture || crate::console::physical(self) {
             return (mods, Vec::new());
         }

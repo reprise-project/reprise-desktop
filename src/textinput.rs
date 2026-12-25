@@ -281,9 +281,7 @@ impl VirtualKeyboardHandler for State {
     /// grab ([`VkKeymap::app_keys`]) comes back from that input method as the
     /// app's input either way.
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         match event {
             InputEvent::Keyboard { event } => {
                 let device = event.device();
@@ -373,7 +371,7 @@ impl VirtualKeyboardHandler for State {
                 group,
             }) => {
                 self.vk_keymap(&device);
-                let before = self.ime.vk.active.is_none().then(|| self.xkb_mask()).flatten();
+                let before = self.ime.vk.active.is_none().then(|| self.xkb_mask());
                 let mods_before = keyboard.modifier_state();
                 let from_im = (self.ime.im.as_ref())
                     .is_some_and(|im| im.client().is_some_and(|c| Some(c) == device.client()));
@@ -413,13 +411,9 @@ impl State {
         if self.ime.vk.active.as_ref().map(KeymapFile::id) == Some(keymap.id()) {
             return;
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         if self.ime.vk.own.is_none() {
-            let Some((mask, _)) = self.xkb_mask() else {
-                return;
-            };
+            let (mask, _) = self.xkb_mask();
             self.ime.vk.own = Some((keyboard.keymap_file(), mask));
         }
         if let Some((own, _)) = &self.ime.vk.own
@@ -444,9 +438,7 @@ impl State {
             owned.release(mask);
             return;
         }
-        let Some((mut mask, _)) = self.xkb_mask() else {
-            return;
-        };
+        let (mut mask, _) = self.xkb_mask();
         owned.release(&mut mask);
         self.set_xkb_mask(mask);
         self.sync_aids();
@@ -467,9 +459,7 @@ impl State {
     /// Let go of every key and modifier the virtual keyboards hold, before the lock or an input
     /// capture shuts their requests out and with them the releases.
     pub fn vk_release_held(&mut self) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         for (_, source) in std::mem::take(&mut self.ime.vk.sources) {
             keyboard.release_source(self, source);
         }
@@ -487,9 +477,7 @@ impl State {
         if self.ime.vk.active.take().is_none() {
             return;
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         if let Err(e) = keyboard.set_keymap_from_keymap_file(self, own) {
             log::warn!("virtual keyboard: could not restore the keymap: {e:?}");
             return;
@@ -1104,9 +1092,7 @@ impl State {
             self.end_client_compose();
             return false;
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return false;
-        };
+        let keyboard = self.keyboard();
         // Held down on another keyboard: the client has its press and waits for its release.
         if keyboard.pressed_keys().contains(&code) {
             return false;
@@ -1140,9 +1126,7 @@ impl State {
         if self.ime.compose.is_none() && self.ime.own_compose.is_none() {
             return;
         }
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let mods = keyboard.modifier_state();
         if !(mods.ctrl || mods.alt || mods.logo) || keyboard.pressed_keys().contains(&code) {
             return;
@@ -1191,20 +1175,16 @@ impl State {
         let handle = self.seat.input_method().clone();
         if !handle.keyboard_grabbed() {
             // The window heard modifiers only through the input method while it held the keyboard.
-            if self.ime.grab.take().is_some()
-                && let Some(kb) = self.seat.get_keyboard()
-            {
-                kb.advertise_modifier_state(self);
+            if self.ime.grab.take().is_some() {
+                self.keyboard().advertise_modifier_state(self);
             }
             self.ime.heard = HeardMods::default();
             // The app may still hold a key whose echo comes after the grab.
-            let held = (self.seat.get_keyboard()).map_or_else(HashSet::new, |kb| kb.pressed_keys());
+            let held = self.keyboard().pressed_keys();
             (self.ime.vk.app_keys).retain(|k, a| a.held && held.contains(k));
             return;
         }
-        let Some(kb) = self.seat.get_keyboard() else {
-            return;
-        };
+        let kb = self.keyboard();
         let fresh =
             kb.with_grab(|_, g| g.downcast_ref::<InputMethodKeyboardGrab>().cloned()).flatten();
         // Smithay tells a new grab the modifiers as it starts; a grab coming back from a menu's
@@ -1237,9 +1217,7 @@ impl State {
     /// Smithay installs an input method's grab whenever it asks, the lock
     /// notwithstanding: it comes off the keyboard and goes back on unlock.
     fn ime_park_grab(&mut self) {
-        let Some(kb) = self.seat.get_keyboard() else {
-            return;
-        };
+        let kb = self.keyboard();
         let held = kb
             .with_grab(|_, g| {
                 g.downcast_ref::<InputMethodKeyboardGrab>()
@@ -1261,9 +1239,7 @@ impl State {
     /// keyboard and the pointer still holds the popups, their keyboard grab
     /// goes back.
     fn ime_return_popup_grab(&mut self) {
-        let (Some(kb), Some(pointer)) = (self.seat.get_keyboard(), self.seat.get_pointer()) else {
-            return;
-        };
+        let (kb, pointer) = (self.keyboard(), self.pointer());
         let Some(popup) = crate::popupgrab::holding(&pointer) else {
             return;
         };
@@ -1295,9 +1271,7 @@ impl State {
         if !self.seat.input_method().keyboard_grabbed() {
             return;
         }
-        let Some(kb) = self.seat.get_keyboard() else {
-            return;
-        };
+        let kb = self.keyboard();
         if !self.ime.grab_object.as_ref().is_some_and(|g| g.is_alive()) {
             self.ime.grab_object = self.find_grab_object();
         }
@@ -1923,7 +1897,7 @@ mod harness_tests {
         if grab {
             m.grab_keyboard(0);
             h.roundtrip(&mut m);
-            assert!(ime_holds_keyboard(&h.state.seat.get_keyboard().unwrap()));
+            assert!(ime_holds_keyboard(&h.state.keyboard()));
         }
         m
     }
@@ -1931,13 +1905,13 @@ mod harness_tests {
     /// Toplevel `t`'s client opens a grabbing popup from a click, as a menu does.
     fn open_menu(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> Popup {
         let p = h.map_popup(c, t, 100, 80);
-        let pointer = h.state.seat.get_pointer().unwrap();
+        let pointer = h.state.pointer();
         assert!(crate::popupgrab::holding(&pointer).is_some(), "the menu grabs");
         p
     }
 
     fn popup_holds_keyboard(h: &Harness) -> bool {
-        let kb = h.state.seat.get_keyboard().unwrap();
+        let kb = h.state.keyboard();
         kb.with_grab(|_, g| g.downcast_ref::<PopupKeyboardGrab<State>>().is_some()).unwrap_or(false)
     }
 
@@ -2117,7 +2091,7 @@ mod harness_tests {
         let mut m = input_method(&mut h, false);
         m.grab_keyboard(0);
         h.roundtrip(&mut m);
-        assert!(!ime_holds_keyboard(&h.state.seat.get_keyboard().unwrap()));
+        assert!(!ime_holds_keyboard(&h.state.keyboard()));
         l.side.keys.clear();
         tap(&mut h, KEY_A);
         h.roundtrip(&mut m);
@@ -2245,7 +2219,7 @@ mod harness_tests {
         let releases =
             (m.side.ims[0].grab_keys.iter()).filter(|&&k| k == (KEY_LEFTSHIFT, false)).count();
         assert_eq!(releases, 2, "the grab hears both Shift releases");
-        let kb = h.state.seat.get_keyboard().unwrap();
+        let kb = h.state.keyboard();
         assert!(!kb.modifier_state().shift, "the seat has no Shift");
 
         m.side.vks[vk].destroy();
@@ -2285,10 +2259,10 @@ mod harness_tests {
     fn a_virtual_keyboard_that_goes_with_ctrl_locked_leaves_the_keyboard_unlocked() {
         const KEY_NUMLOCK: u32 = 69;
         let (mut h, _c, _) = focused_client();
-        let (_, index) = h.state.xkb_mask().expect("the seat's mask");
+        let (_, index) = h.state.xkb_mask();
         let (ctrl, num) = (1 << index[2], 1 << index[4]);
         tap(&mut h, KEY_NUMLOCK);
-        let locked = |h: &mut Harness| h.state.xkb_mask().unwrap().0.locked;
+        let locked = |h: &mut Harness| h.state.xkb_mask().0.locked;
         assert_eq!(locked(&mut h), num, "Num Lock is on");
         let mut v = h.connect();
         let vk = v.virtual_keyboard();
@@ -2297,9 +2271,9 @@ mod harness_tests {
         assert_eq!(locked(&mut h), num | ctrl, "the virtual keyboard locked Ctrl");
         v.side.vks[vk].destroy();
         h.roundtrip(&mut v);
-        let (mask, _) = h.state.xkb_mask().unwrap();
+        let (mask, _) = h.state.xkb_mask();
         assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, num), "only Num Lock stays");
-        let mods = h.state.seat.get_keyboard().unwrap().modifier_state();
+        let mods = h.state.keyboard().modifier_state();
         assert!(!mods.ctrl && mods.num_lock);
     }
 
@@ -2311,7 +2285,7 @@ mod harness_tests {
             .expect("the de layout")
             .get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         let (mut h, mut c, _) = focused_client();
-        let seat = h.state.keymap_text().expect("the seat's keymap");
+        let seat = h.state.keymap_text();
         let mut v = h.connect();
         let vk = v.virtual_keyboard_with(&german);
         h.roundtrip(&mut v);
@@ -2319,14 +2293,14 @@ mod harness_tests {
         v.vk_key(vk, KEY_B, false);
         h.roundtrip(&mut v);
         h.roundtrip(&mut c);
-        let typed = h.state.keymap_text().expect("the keymap in force");
+        let typed = h.state.keymap_text();
         assert_ne!(typed, seat, "the virtual keyboard's keymap is in force");
         assert_eq!(c.side.keymap_text(), typed, "the window got it");
         assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)]);
 
         tap(&mut h, KEY_A);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.keymap_text().as_deref(), Some(&*seat), "the seat's keymap is back");
+        assert_eq!(h.state.keymap_text(), seat, "the seat's keymap is back");
         assert_eq!(c.side.keymap_text(), seat, "the window got it back");
         assert_eq!(
             c.side.keys[2..],
@@ -2383,7 +2357,7 @@ mod harness_tests {
                 ] {
                     let group = m.side.ims[0].grab_group;
                     h.key(code, down);
-                    let mods = h.state.xkb_mask().unwrap().0.depressed;
+                    let mods = h.state.xkb_mask().0.depressed;
                     m.vk_key(vk, code, down);
                     m.side.vks[vk].modifiers(mods, 0, 0, group);
                     h.roundtrip(&mut m);
@@ -2391,7 +2365,7 @@ mod harness_tests {
                 let case = format!("options {options:?} to {to}");
                 assert_eq!(h.layout_heard(&mut c), (to, to, to), "{case}");
                 assert_eq!(m.side.ims[0].grab_group, to, "{case}: the grab hears it");
-                assert_eq!(h.state.xkb_mask().unwrap().0.depressed, 0, "{case}");
+                assert_eq!(h.state.xkb_mask().0.depressed, 0, "{case}");
             }
         }
     }
@@ -2423,7 +2397,7 @@ mod harness_tests {
     #[test]
     fn a_virtual_keyboards_held_ctrl_goes_and_the_layout_stays() {
         let (mut h, mut c) = Harness::on_second_layout();
-        let (_, index) = h.state.xkb_mask().expect("the seat's mask");
+        let (_, index) = h.state.xkb_mask();
         let ctrl = 1 << index[2];
         let mut v = h.connect();
         let vk = v.virtual_keyboard();
@@ -2431,7 +2405,7 @@ mod harness_tests {
         h.roundtrip(&mut v);
         v.side.vks[vk].destroy();
         h.roundtrip(&mut v);
-        assert_eq!(h.state.xkb_mask().unwrap().0.depressed, 0, "Ctrl is let go");
+        assert_eq!(h.state.xkb_mask().0.depressed, 0, "Ctrl is let go");
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
@@ -2439,7 +2413,7 @@ mod harness_tests {
     fn the_lock_lets_go_of_the_keys_and_modifiers_a_virtual_keyboard_holds() {
         const KEY_LEFTMETA: u32 = 125;
         let (mut h, _c, _) = focused_client();
-        let (_, index) = h.state.xkb_mask().expect("the seat's mask");
+        let (_, index) = h.state.xkb_mask();
         let (shift, logo) = (1 << index[0], 1 << index[6]);
         let mut v = h.connect();
         let keys = v.virtual_keyboard();
@@ -2449,12 +2423,12 @@ mod harness_tests {
         // A modifiers request sets the whole mask, so it keeps the held Super.
         v.vk_modifiers(mods, logo, shift, 0);
         h.roundtrip(&mut v);
-        let kb = h.state.seat.get_keyboard().expect("keyboard");
+        let kb = h.state.keyboard();
         assert!(kb.modifier_state().logo, "Super is down");
-        assert_eq!(h.state.xkb_mask().unwrap().0.latched, shift, "Shift is latched");
+        assert_eq!(h.state.xkb_mask().0.latched, shift, "Shift is latched");
         crate::lockview::lock(&mut h.state);
         assert!(kb.pressed_keys().is_empty(), "no key is held");
-        let (mask, _) = h.state.xkb_mask().unwrap();
+        let (mask, _) = h.state.xkb_mask();
         assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0), "no modifier is set");
     }
 }

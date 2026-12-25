@@ -73,7 +73,7 @@ fn mapped(h: &mut Harness, c: &mut TestClient, x: i32, y: i32) -> Toplevel {
 }
 
 fn keyboard_window(h: &Harness) -> Option<WindowId> {
-    let s = h.state.seat.get_keyboard()?.current_focus()?;
+    let s = h.state.keyboard().current_focus()?;
     h.state.window_for_surface(&s)
 }
 
@@ -112,10 +112,10 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     assert!(matches!(h.state.interaction, Interaction::Idle), "the move is cancelled");
     assert!(on_edp(&h, t.id), "the window is back on eDP-1");
     assert_eq!(keys_heard(&c), [(A, false)], "the remote's key is released");
-    let keyboard = h.state.seat.get_keyboard().unwrap();
+    let keyboard = h.state.keyboard();
     assert!(keyboard.pressed_keys().is_empty(), "the seat holds no key");
     assert!(h.state.key_input.held.is_empty(), "no key is held back");
-    let pointer = h.state.seat.get_pointer().unwrap();
+    let pointer = h.state.pointer();
     assert!(!pointer.is_grabbed(), "no grab is left");
     let at = frame(&h, t.id);
     h.from(InputSource::Remote, |s| {
@@ -353,7 +353,7 @@ fn an_unlock_after_the_client_left_a_menu_or_a_launcher_open_focuses_the_window_
         } else {
             h.map_popup(&mut c, b, 50, 50);
         }
-        let focus = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let focus = h.state.keyboard().current_focus();
         assert!(focus.is_some(), "it has the keyboard, launcher {launcher}");
         assert_eq!(keyboard_window(&h), None, "no window has the keyboard");
         client_leaves(&mut h, &mut portal, lock);

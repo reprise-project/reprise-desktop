@@ -111,10 +111,8 @@ impl State {
     /// and Super up. Under a submenu opened by hover with no lit row, a letter its parent menu or
     /// the Blue panel takes stays with them.
     pub fn start_key_searches(&self, sym: u32) -> bool {
-        let held = (self.seat.get_keyboard()).is_some_and(|k| {
-            let m = k.modifier_state();
-            m.alt || m.ctrl || m.logo
-        });
+        let m = self.keyboard().modifier_state();
+        let held = m.alt || m.ctrl || m.logo;
         let dragging = self.drag_running() || self.own_menu_drag();
         let depth = self.menus.len().checked_sub(1);
         if held || dragging || !self.start_on_top() {
@@ -163,10 +161,8 @@ impl State {
     /// For [`StartWord`]. A key with Alt, Ctrl or Super held, or one a menu outside Start's lists
     /// took (a row's menu), ends the word.
     pub fn start_key_kept(&mut self, sym: u32) {
-        let held = (self.seat.get_keyboard()).is_some_and(|k| {
-            let m = k.modifier_state();
-            m.alt || m.ctrl || m.logo
-        });
+        let m = self.keyboard().modifier_state();
+        let held = m.alt || m.ctrl || m.logo;
         let ch = keys::key_char(sym).map(String::from);
         let key = match held || !self.start_on_top() {
             true => Some(MenuKey::Escape),

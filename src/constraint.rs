@@ -50,9 +50,7 @@ impl State {
         relative: (Point<f64, Logical>, Point<f64, Logical>),
         time: InputTime,
     ) {
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         if !self.desktop_locked() {
             pointer.relative_motion(
                 self,
@@ -72,10 +70,10 @@ impl State {
 
     /// The window hearing the keys has the pointer locked or confined, as a game in play does.
     pub fn keys_go_to_a_constrained_pointer(&self) -> bool {
-        let (Some(surface), Some(pointer)) = (&self.pointers.constrained, self.seat.get_pointer())
-        else {
+        let Some(surface) = &self.pointers.constrained else {
             return false;
         };
+        let pointer = self.pointer();
         let held = with_pointer_constraint(surface, &pointer, |c| c.is_some_and(|c| c.is_active()));
         held && self.client_hearing_keys().is_some_and(|focus| root_of(&focus) == root_of(surface))
     }
@@ -146,7 +144,7 @@ impl State {
         {
             return None;
         }
-        let pointer = self.seat.get_pointer()?;
+        let pointer = self.pointer();
         let surface = pointer.current_focus()?.surface()?.clone();
         if !with_pointer_constraint(&surface, &pointer, |c| c.is_some()) {
             return None;
@@ -164,10 +162,8 @@ impl State {
     }
 
     pub fn refresh_constraint(&mut self) {
-        if let (Some(at), Some(pointer)) =
-            (self.pointers.released_at.take(), self.seat.get_pointer())
-        {
-            pointer.set_location(at);
+        if let Some(at) = self.pointers.released_at.take() {
+            self.pointer().set_location(at);
             self.note_led(None);
             self.pointers.looked_at = None;
             self.redraw_content();
@@ -177,8 +173,8 @@ impl State {
             if let Some(prev) = self.pointers.constrained.take() {
                 self.release_constraint(&prev);
             }
-            if let (Some((s, _)), Some(pointer)) = (&next, self.seat.get_pointer()) {
-                with_pointer_constraint(s, &pointer, |c| {
+            if let Some((s, _)) = &next {
+                with_pointer_constraint(s, &self.pointer(), |c| {
                     if let Some(c) = c {
                         c.activate();
                     }
@@ -195,9 +191,7 @@ impl State {
     }
 
     fn release_constraint(&mut self, surface: &WlSurface) {
-        let Some(pointer) = self.seat.get_pointer() else {
-            return;
-        };
+        let pointer = self.pointer();
         let hint = with_pointer_constraint(surface, &pointer, |c| {
             let c = c?;
             let hint = match &*c {

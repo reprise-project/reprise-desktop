@@ -752,7 +752,7 @@ impl Harness {
         m.grab_keyboard(0);
         self.roundtrip(&mut m);
         assert!(
-            crate::textinput::ime_holds_keyboard(&self.state.seat.get_keyboard().unwrap()),
+            crate::textinput::ime_holds_keyboard(&self.state.keyboard()),
             "the input method's grab holds the keyboard"
         );
         m

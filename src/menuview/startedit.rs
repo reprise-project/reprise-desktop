@@ -183,7 +183,7 @@ impl State {
         let Some(i) = self.start_rename_index_at(pos) else {
             return;
         };
-        let shift = (self.seat.get_keyboard()).is_some_and(|k| k.modifier_state().shift);
+        let shift = self.keyboard().modifier_state().shift;
         self.start_rename_edit(|e| {
             e.place(i, shift);
         });

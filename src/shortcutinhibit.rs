@@ -142,7 +142,7 @@ impl KeyboardShortcutsInhibitHandler for State {
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
         self.prune_told();
         self.key_input.inhibit.tracked.push(inhibitor);
-        let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        let focus = self.keyboard().current_focus();
         self.refresh_inhibitors(focus.as_ref());
     }
 

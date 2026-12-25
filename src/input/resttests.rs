@@ -39,7 +39,7 @@ impl Rest {
 
     /// The surface that hears the pointer and the one Reprise last sent it to.
     fn focus(&self) -> (Option<WlSurface>, Option<WlSurface>) {
-        let pointer = self.h.state.seat.get_pointer().expect("a pointer");
+        let pointer = self.h.state.pointer();
         let heard = pointer.current_focus().and_then(|f| f.surface().cloned());
         let sent = self.h.state.pointers.focus.as_ref().map(|f| f.0.clone());
         (heard, sent)
@@ -187,7 +187,7 @@ fn an_x11_window_that_opens_under_a_resting_pointer_takes_it() {
     let x = r.h.connect_x11();
     let w = r.h.map_x11(&x, "x", 700, 500);
     r.h.until("the pointer enters it", |s| {
-        let focus = s.seat.get_pointer().and_then(|p| p.current_focus());
+        let focus = s.pointer().current_focus();
         focus.is_some_and(|f| f == *s.win(w).expect("the window").wl_surface())
     });
 }

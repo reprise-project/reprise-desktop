@@ -453,9 +453,7 @@ impl State {
         let Some(field) = self.own_field().filter(|f| field_editor(route) == Some(f.editor)) else {
             return false;
         };
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return false;
-        };
+        let keyboard = self.keyboard();
         let mods = keyboard.modifier_state();
         if mods.ctrl || mods.alt || mods.logo {
             return false;
@@ -510,7 +508,7 @@ impl State {
     pub fn ime_takes_field_keys(&self) -> bool {
         self.ime.field.active()
             && self.seat.input_method().keyboard_grabbed()
-            && self.seat.get_keyboard().is_some_and(|kb| crate::textinput::ime_holds_keyboard(&kb))
+            && crate::textinput::ime_holds_keyboard(&self.keyboard())
     }
 
     pub fn ime_field_key(&mut self, key: u32, pressed: bool) -> bool {
@@ -528,9 +526,7 @@ impl State {
 
     /// Evdev key `key` typed into `editor`'s field as the keyboard stands now.
     pub fn field_key_code(&mut self, editor: Editor, key: u32) {
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         let code = Keycode::new(key + 8);
         let syms: Vec<u32> = keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();

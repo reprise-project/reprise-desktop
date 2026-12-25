@@ -466,7 +466,7 @@ pub(crate) fn under_lock_layer(h: &Harness, node: reprisescene::NodeId) -> bool 
 }
 
 fn keyboard_focus(h: &Harness) -> Option<WlSurface> {
-    h.state.seat.get_keyboard()?.current_focus()
+    h.state.keyboard().current_focus()
 }
 
 #[test]

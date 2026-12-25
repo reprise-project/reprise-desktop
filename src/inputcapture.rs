@@ -306,9 +306,8 @@ impl State {
         if !self.inputproto.captured() {
             return false;
         }
-        if let Some(pointer) = self.seat.get_pointer() {
-            pointer.set_location(pos);
-        }
+        let pointer = self.pointer();
+        pointer.set_location(pos);
         true
     }
 
@@ -319,11 +318,10 @@ impl State {
         // Before `active` is set: after it the releases would go to the receiver, and the clients
         // would keep the keys and buttons down.
         let time = InputTime::now();
-        if let Some(kb) = self.seat.get_keyboard() {
-            for k in kb.pressed_keys() {
-                let serial = SERIAL_COUNTER.next_serial();
-                kb.input_forward(self, k, KeyState::Released, serial, time, false);
-            }
+        let kb = self.keyboard();
+        for k in kb.pressed_keys() {
+            let serial = SERIAL_COUNTER.next_serial();
+            kb.input_forward(self, k, KeyState::Released, serial, time, false);
         }
         for b in std::mem::take(&mut self.inputproto.capture.local_buttons) {
             self.handle_button(b, ButtonState::Released, time);

@@ -864,7 +864,7 @@ pub fn click(state: &mut State, at: (f64, f64), button: u32) {
     if state.desktop_locked() {
         return;
     }
-    let focus = |s: &State| s.seat.get_pointer().and_then(|p| p.current_focus());
+    let focus = |s: &State| s.pointer().current_focus();
     let before = (focus(state), state.cursor.clone());
     let_go(state);
     let real = state.pointer_location();
@@ -933,7 +933,7 @@ fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option
     if keys_private(state) || focus_of(&keyboard(state)).is_none() {
         return None;
     }
-    let kb = state.seat.get_keyboard()?;
+    let kb = state.keyboard();
     let keysym = k.syms.first().copied().unwrap_or(0);
     let typed = kb.with_xkb_state(state, |ctx| {
         let x = ctx.xkb().lock().unwrap();
@@ -1310,7 +1310,7 @@ mod tests {
             f64::from(w.x + client.x + client.width / 2),
             f64::from(w.y + client.y + client.height / 2),
         );
-        let focus = h.state.seat.get_pointer().and_then(|p| p.current_focus());
+        let focus = h.state.pointer().current_focus();
         assert!(focus.is_some(), "the window has the pointer");
         let real = h.state.pointer_location();
         let text = CursorImageStatus::Named(CursorIcon::Text);
@@ -1338,7 +1338,7 @@ mod tests {
             click(&mut h.state, at, BTN_LEFT);
             assert_eq!(h.state.pointer_location(), real, "{what}: the pointer stays put");
             assert_eq!(
-                h.state.seat.get_pointer().and_then(|p| p.current_focus()),
+                h.state.pointer().current_focus(),
                 focus,
                 "{what}: the window keeps the pointer"
             );
@@ -1758,7 +1758,7 @@ mod tests {
         let (mut h, mut c, t) = calendar_over_notepad();
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Calendar));
         assert!(!window_hears_keys(&h), "the window's keyboard is withheld");
-        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let held = h.state.keyboard().current_focus();
         assert_eq!(
             held.as_ref(),
             h.state.win(t.id).map(|w| w.wl_surface()),

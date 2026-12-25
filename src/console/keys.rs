@@ -23,11 +23,12 @@ pub struct Keys {
 /// Lock mode begins: the private state takes over the keys the seat holds and its lock keys,
 /// then the seat lets go of them.
 pub fn begin(state: &mut State) {
-    let Some(keyboard) = state.seat.get_keyboard() else {
-        return;
-    };
+    let keyboard = state.keyboard();
     let pressed = keyboard.pressed_keys();
-    let (locked, group) = (state.xkb_mask()).map_or((0, 0), |(m, _)| (m.locked, m.layout_locked));
+    let (locked, group) = {
+        let (m, _) = state.xkb_mask();
+        (m.locked, m.layout_locked)
+    };
     take_over(state, locked, group, pressed.into_iter().collect());
     let_go(state);
 }
@@ -67,9 +68,7 @@ pub fn end(state: &mut State) {
 /// The seat lets go of every key, the typing aids' keys and modifiers, the Ctrl tap and the mouse
 /// keys, so a client it focuses later hears none held.
 fn let_go(state: &mut State) {
-    let Some(keyboard) = state.seat.get_keyboard() else {
-        return;
-    };
+    let keyboard = state.keyboard();
     let pressed = keyboard.pressed_keys();
     keyboard.release_source(state, KeyboardSource::MAIN);
     let now = InputTime::now();
@@ -105,7 +104,7 @@ fn private_state(state: &mut State) -> Option<xkb::State> {
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         )
     } else {
-        let text = state.keymap_text()?;
+        let text = state.keymap_text();
         xkb::Keymap::new_from_string(
             &ctx,
             text,

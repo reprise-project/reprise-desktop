@@ -214,7 +214,7 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.dh.get_client(s.id()).ok());
-        let enter = seat.get_keyboard().and_then(|k| k.last_enter());
+        let enter = self.keyboard().last_enter();
         let window = focused.and_then(|s| self.window_for_surface(s));
         (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), enter);
         self.text_inputs_entered();
@@ -484,28 +484,25 @@ impl State {
             grab.ungrab(PopupUngrabStrategy::All);
             return;
         }
-        let seat = self.seat.clone();
-        if let Some(keyboard) = seat.get_keyboard() {
-            let held_by_other = keyboard.is_grabbed()
-                && !(keyboard.has_grab(serial)
-                    || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)));
-            if held_by_other && !crate::textinput::ime_holds_keyboard(&keyboard) {
-                grab.ungrab(PopupUngrabStrategy::All);
-                return;
-            }
-            self.flush_motion();
-            keyboard.set_focus(self, grab.current_grab(), serial);
-            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
-            self.follow_frame_keys();
+        let keyboard = self.keyboard();
+        let held_by_other = keyboard.is_grabbed()
+            && !(keyboard.has_grab(serial)
+                || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)));
+        if held_by_other && !crate::textinput::ime_holds_keyboard(&keyboard) {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
         }
-        if let Some(pointer) = seat.get_pointer() {
-            let parent = grab.previous_serial().unwrap_or_else(|| grab.serial());
-            if !crate::popupgrab::pointer_joins(&pointer, serial, parent) {
-                grab.ungrab(PopupUngrabStrategy::All);
-                return;
-            }
-            pointer.set_grab(self, PopupPointer::new(&grab), serial, Focus::Keep);
+        self.flush_motion();
+        keyboard.set_focus(self, grab.current_grab(), serial);
+        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        self.follow_frame_keys();
+        let pointer = self.pointer();
+        let parent = grab.previous_serial().unwrap_or_else(|| grab.serial());
+        if !crate::popupgrab::pointer_joins(&pointer, serial, parent) {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
         }
+        pointer.set_grab(self, PopupPointer::new(&grab), serial, Focus::Keep);
     }
 }
 
@@ -530,7 +527,7 @@ impl State {
 
     fn held_by(&mut self, surface: &ToplevelSurface, serial: Serial) -> Option<WindowId> {
         let w = self.window_for_surface(surface.wl_surface())?;
-        let pointer = self.seat.get_pointer()?;
+        let pointer = self.pointer();
         let held = pointer.has_grab(serial)
             && pointer.grab_start_data().is_some_and(|d| {
                 d.focus

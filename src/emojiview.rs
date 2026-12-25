@@ -276,18 +276,12 @@ impl State {
     pub(crate) fn type_text(&mut self, text: &str) {
         // Before the keyring check and the keymap: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
+        let keyboard = self.keyboard();
         if self.client_hearing_keys().is_none() || self.keyring_refuses_text() {
             return;
         }
-        let Some((mask, _)) = self.xkb_mask() else {
-            return;
-        };
-        let Some(own) = self.keymap_text() else {
-            return;
-        };
+        let (mask, _) = self.xkb_mask();
+        let own = self.keymap_text();
         let (chars, codes) = keys_for(text);
         if let Err(e) = keyboard.set_keymap_from_string(self, keymap_source(&chars)) {
             log::warn!(
@@ -428,7 +422,7 @@ mod tests {
     #[test]
     fn typing_an_emoji_gives_the_client_back_its_keymap_and_layout() {
         let (mut h, mut c) = crate::harness::Harness::on_second_layout();
-        let seat = h.state.keymap_text().expect("the seat's keymap");
+        let seat = h.state.keymap_text();
         h.state.type_text("😀");
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(1, true), (1, false)]);

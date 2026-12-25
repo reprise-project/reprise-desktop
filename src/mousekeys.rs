@@ -358,10 +358,8 @@ impl State {
         self.key_input.mouse_keys.timer =
             Some(crate::timers::every(&self.handle, Duration::from_millis(TICK_MS), |state| {
                 let now = state.mousekeys_now();
-                let pace = state.seat.get_keyboard().map_or(Pace::Normal, |k| {
-                    let mods = k.modifier_state();
-                    Pace::of(mods.ctrl, mods.shift)
-                });
+                let mods = state.keyboard().modifier_state();
+                let pace = Pace::of(mods.ctrl, mods.shift);
                 let (dx, dy) = state.key_input.mouse_keys.model.tick(now, pace);
                 if (dx, dy) != (0, 0) {
                     let step = |s: &mut State| s.mousekeys_do(vec![Action::Move(dx, dy)]);
@@ -385,7 +383,7 @@ pub fn shown(mk: &MouseKeysHost) -> bool {
 }
 
 pub fn num_lock(state: &State) -> bool {
-    (state.seat.get_keyboard()).is_some_and(|k| k.modifier_state().num_lock)
+    state.keyboard().modifier_state().num_lock
 }
 
 /// The cell's tip; `num_lock` is the keyboard's.

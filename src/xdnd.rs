@@ -499,7 +499,7 @@ mod tests {
         h.finger_to(0, tx - 20.0, ty);
         h.finger_to(0, tx, ty);
         h.roundtrip(&mut c);
-        let pointer = h.state.seat.get_pointer().expect("the pointer");
+        let pointer = h.state.pointer();
         assert_eq!(h.state.pointer_location(), (tx, ty).into());
         h.button(LEFT, true);
         h.button(LEFT, false);

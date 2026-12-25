@@ -169,9 +169,7 @@ pub enum Typed {
 /// Runs inside the keyboard's filter: only xkb and the compose state are read, so nothing here
 /// reaches the keyboard's focus.
 pub fn decode(state: &mut State, host: &Host, h: &KeysymHandle<'_>) -> Vec<Typed> {
-    let Some(mods) = (state.seat.get_keyboard()).map(|k| k.modifier_state()) else {
-        return Vec::new();
-    };
+    let mods = state.keyboard().modifier_state();
     let Ok(guard) = h.xkb().lock() else {
         return Vec::new();
     };
@@ -517,7 +515,7 @@ pub fn refit(state: &mut State, host: &Host, fit: Fit<'_>) -> Refit {
 }
 
 pub fn seat_caps_lock(state: &State) -> bool {
-    (state.seat.get_keyboard()).is_some_and(|k| k.modifier_state().caps_lock)
+    state.keyboard().modifier_state().caps_lock
 }
 
 #[cfg(test)]

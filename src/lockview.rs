@@ -631,12 +631,10 @@ pub fn seal(state: &mut State, raise: impl FnOnce(&mut State)) {
     crate::saverview::locked(state);
     // A client's popup grab keeps the keyboard on its popup, refuses the focus changes below and would
     // leave a locker without keys. Ending it closes the popup.
-    if let Some(k) = state.seat.get_keyboard() {
-        k.unset_grab(state);
-    }
-    if let Some(p) = state.seat.get_pointer() {
-        p.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
-    }
+    let k = state.keyboard();
+    k.unset_grab(state);
+    let p = state.pointer();
+    p.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
     state.enter_keyboard(None);
     let p = state.pointer_location();
     state.pointer_motion(None, p, InputTime::now());
@@ -650,7 +648,7 @@ fn raise(state: &mut State, side: Side) {
         .then(|| state.layers_shell.focused.clone())
         .flatten()
         .or_else(|| {
-            let kb = state.seat.get_keyboard()?.current_focus()?;
+            let kb = state.keyboard().current_focus()?;
             crate::layer::is_mapped_layer(state, &kb).then_some(kb)
         });
     let prev_desktop = prev_focus.is_none() && prev_focused_layer.is_none();
@@ -898,7 +896,7 @@ fn remote_focus(state: &State) -> Option<RemoteFocus> {
             None => l.prev_desktop.then_some(RemoteFocus::Desktop),
         };
     }
-    match state.seat.get_keyboard()?.current_focus() {
+    match state.keyboard().current_focus() {
         // A layer surface, or a menu of one, is no window: `focused` is what it took the keyboard
         // from.
         Some(s) => {
@@ -2555,7 +2553,7 @@ mod tests {
         lock(&mut h.state);
         assert_eq!(h.state.interaction, Interaction::Idle, "the drag ends");
         assert_eq!(h.state.buttons_down, 0, "no button counts as down");
-        let focus = h.state.seat.get_pointer().and_then(|p| p.current_focus());
+        let focus = h.state.pointer().current_focus();
         assert!(focus.is_none_or(|f| f.surface().is_none()), "no client has the pointer");
         h.button(LEFT, false);
         h.state.settle_moves();
