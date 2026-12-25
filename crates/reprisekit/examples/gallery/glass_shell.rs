@@ -709,13 +709,13 @@ pub fn render_onyx_streaks(n: i32) -> Canvas {
     let n = n.max(1);
     let (w, h) = (1600, 60);
     let mut c = Canvas::new((w * n) as u32, (2 * h * n) as u32);
-    let glass = streak::picture(Style::Glass, (w * n, h * n), n as f32);
-    let over = streak::picture(Style::Onyx, (w * n, h * n), n as f32);
     let frame = [210u32, 231, 254];
-    for (row, layer, add) in [(0, &glass, false), (1, &over, true)] {
+    for (row, style, add) in [(0, Style::Glass, false), (1, Style::Onyx, true)] {
         let top = row * h * n;
-        for (i, &px) in layer.iter().enumerate() {
-            let (x, y) = (i as i32 % (w * n), top + i as i32 / (w * n));
+        for i in 0..w * n * h * n {
+            let (x, y) = (i % (w * n), i / (w * n));
+            let across = f64::from(x) + 0.5 - streak::slope(style) * (f64::from(y) + 0.5);
+            let px = streak::layer_at(style, across / f64::from(n), 1.0);
             let a = px >> 24;
             let out = frame.iter().enumerate().fold(0xFF00_0000u32, |acc, (k, &f)| {
                 let l = (px >> (16 - 8 * k)) & 0xFF;
@@ -726,7 +726,7 @@ pub fn render_onyx_streaks(n: i32) -> Canvas {
                 };
                 acc | v << (16 - 8 * k)
             });
-            c.pixels[(y * w * n + x) as usize] = out;
+            c.pixels[((top + y) * w * n + x) as usize] = out;
         }
     }
     c

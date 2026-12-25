@@ -1113,10 +1113,11 @@ fn every_output_pixel_shows_the_streak_along_its_own_diagonal() {
             let glass = Glass::new().element(&r.fx, &f).unwrap();
             r.frames = 0;
             let shot = r.render(vec![glass], &black).0;
-            let want = streak::picture(style, (w, h), scale as f32);
-            for (i, (got, want)) in shot.px.iter().zip(want).enumerate() {
-                let off = got[0].abs_diff(want as u8);
+            for (i, got) in shot.px.iter().enumerate() {
                 let at = (i as i32 % w, i as i32 / w);
+                let across = f64::from(at.0) + 0.5 - streak::slope(style) * (f64::from(at.1) + 0.5);
+                let want = streak::layer_at(style, across / scale, 1.0);
+                let off = got[0].abs_diff(want as u8);
                 // Half the output's resolution rounds a band's corners off.
                 assert!(off <= 2, "{style:?} at scale {scale}, {at:?}: {got:?}");
             }
