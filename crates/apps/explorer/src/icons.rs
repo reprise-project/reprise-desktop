@@ -1,5 +1,5 @@
 //! Which icon the window's own chrome, its dialogs and a folder's Properties sheet wear; a listing
-//! entry's comes from `reprisefs::icons::item_icon`.
+//! entry's comes from `reprisefs::icons::item_icon_with`.
 
 use repriseapp::iconjobs::IconWaits;
 use reprisekit::icontheme::IconCache;

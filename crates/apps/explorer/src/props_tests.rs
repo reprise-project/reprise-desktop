@@ -2466,7 +2466,7 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
     assert!(!enabled(&ex, RESTORE_PICTURE));
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(reprisefs::meta::folder_picture(&sub), None);
+    assert_eq!(reprisefs::meta::folder_look(&sub).1, None);
     assert!(!sub.join(".directory").exists(), "nothing left, no file");
 }
 
@@ -2520,7 +2520,7 @@ fn a_folder_whose_picture_never_answers_opens_its_sheet_at_once() {
     ex.picture_chosen(None, &mut ctx);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(reprisefs::meta::folder_picture(&sub), None);
+    assert_eq!(reprisefs::meta::folder_look(&sub).1, None);
 }
 
 #[test]

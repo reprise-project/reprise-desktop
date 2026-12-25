@@ -512,7 +512,7 @@ mod tests {
         let e = entry("myapp", &text, true);
         assert_eq!(apps::exec_argv(&e.exec_line), [bin.to_string_lossy()]);
         assert!(!autostart::is_override(&text), "not a shadow of anything");
-        assert!(e.runs_in("reprise"));
+        assert!(e.runs_on(&["reprise".into()]));
     }
 
     #[test]
