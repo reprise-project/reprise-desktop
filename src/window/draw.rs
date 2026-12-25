@@ -1,15 +1,16 @@
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
-use reprisekit::classic::frame::{FrameGeometry, FrameHit, FrameState, frame_canvas_size};
+use reprisekit::classic::frame::{FrameHit, FrameState, frame_canvas_size};
 use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry};
 use reprisekit::frame::FRAME_CANVAS_MAX;
 use reprisekit::glass::{Material, shadow, tint};
 use reprisekit::look::Sheet;
 use reprisekit::paint::Look;
+use reprisekit::style::frame::frame_opaque_at;
 use reprisescene::{BufferId, Input, NodeId, TreeId};
 use smithay::backend::renderer::{Color32F, element::solid::SolidColorBuffer};
-use smithay::utils::{Logical, Rectangle};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::compositor::{DeskScene, State};
 use crate::glass::{frame_pane, sheet_pane};
@@ -69,23 +70,6 @@ impl FrameBatch {
 
     pub(super) fn end(&mut self) -> Vec<WindowId> {
         self.0.take().unwrap_or_default()
-    }
-}
-
-/// The clear pixels of a styled caption's cut corner pass the pointer through.
-fn frame_takes(
-    look: &reprisekit::paint::Look,
-    geom: &FrameGeometry,
-    active: bool,
-    maximized: bool,
-    x: i32,
-    y: i32,
-) -> bool {
-    match look.style() {
-        Some(style) => {
-            reprisekit::style::frame::frame_opaque_at(style, geom, active, maximized, x, y)
-        }
-        None => true,
     }
 }
 
@@ -398,21 +382,14 @@ impl State {
             self.scene.set_position(sb, strips[i].x, strips[i].y);
             if i == 0 || i == 3 {
                 let look = self.config.theme.look.clone();
-                let geom = logical;
                 let at = strips[i];
-                self.scene.set_input(
-                    sb,
-                    Input::Test(Box::new(move |p| {
-                        frame_takes(
-                            &look,
-                            &geom,
-                            active,
-                            maximized,
-                            p.x.floor() as i32 + at.x,
-                            p.y.floor() as i32 + at.y,
-                        )
-                    })),
-                );
+                // The clear pixels of a styled caption's cut corner pass the pointer through.
+                let takes = move |p: Point<f64, Logical>| {
+                    let (x, y) = (p.x.floor() as i32 + at.x, p.y.floor() as i32 + at.y);
+                    look.style()
+                        .is_none_or(|s| frame_opaque_at(s, &logical, active, maximized, x, y))
+                };
+                self.scene.set_input(sb, Input::Test(Box::new(takes)));
             }
         }
     }
