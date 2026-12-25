@@ -12,7 +12,8 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::wayland::{Dispatch2, GlobalDispatch2};
 
-use crate::compositor::State;
+use crate::capture::Sharer;
+use crate::compositor::{ClientState, State};
 use crate::eis::EisId;
 use crate::globalshortcuts::ShortcutsId;
 use crate::inputcapture::{Added, Barrier, CaptureId};
@@ -228,6 +229,13 @@ impl GlobalDispatch2<RepriseInputV1, State> for InputGlobal {
     }
 }
 
+/// `sharer` as in [`ClientState::serves`]; a client's first word stands.
+fn captures_serve(client: &Client, sharer: Option<Sharer>) {
+    if let Some(d) = client.get_data::<ClientState>() {
+        let _ = d.serves.set(sharer);
+    }
+}
+
 impl Dispatch2<RepriseInputV1, State> for InputData {
     fn request(
         &self,
@@ -306,21 +314,9 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                 let r = data_init.init(id, X11ExportData(handle.clone()));
                 r.handle(handle.unwrap_or_default());
             }
-            Request::RemoteCapture => {
-                if let Some(d) = client.get_data::<crate::compositor::ClientState>() {
-                    d.remote_capture.store(true, Ordering::Relaxed);
-                }
-            }
-            Request::RecorderCapture => {
-                if let Some(d) = client.get_data::<crate::compositor::ClientState>() {
-                    d.recorder_capture.store(true, Ordering::Relaxed);
-                }
-            }
-            Request::AppCapture { app_id } => {
-                if let Some(d) = client.get_data::<crate::compositor::ClientState>() {
-                    let _ = d.capture_app.set(app_id);
-                }
-            }
+            Request::RemoteCapture => captures_serve(client, Some(Sharer::RemoteDesktop)),
+            Request::RecorderCapture => captures_serve(client, None),
+            Request::AppCapture { app_id } => captures_serve(client, Some(Sharer::App(app_id))),
             Request::LockScreen { id } => {
                 let r = data_init.init(id, LockScreenData::default());
                 if let Some(reason) = crate::console::refusal(state) {

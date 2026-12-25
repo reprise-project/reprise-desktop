@@ -1424,15 +1424,9 @@ pub struct ClientState {
     /// Whether it runs in a sandbox, for the global filters (`sandbox`).
     pub sandbox: crate::sandbox::ClientSandbox,
     peer: crate::clientlog::ClientPeer,
-    /// Set by the portal's `reprise_input_v1.remote_capture`: this client's captures serve
-    /// Reprise's remote desktop server.
-    pub remote_capture: std::sync::atomic::AtomicBool,
-    /// Set by the portal's `reprise_input_v1.recorder_capture`: this client's captures serve
-    /// Reprise's screen recorder.
-    pub recorder_capture: std::sync::atomic::AtomicBool,
-    /// Set by the portal's `reprise_input_v1.app_capture`: the app id of the app this client's
-    /// captures serve, empty for an app without one.
-    pub capture_app: std::sync::OnceLock<String>,
+    /// Whom this client's captures serve, set by the portal's `reprise_input_v1`: None inside for
+    /// Reprise's screen recorder. Unset for a client the portal did not name.
+    pub serves: std::sync::OnceLock<Option<crate::capture::Sharer>>,
     /// Set when its wlr-screencopy recording was stopped from the sharing menu: its frames fail.
     pub screencopy_stopped: std::sync::atomic::AtomicBool,
     /// Whether it is the installed reprise-portal, read at the first input to it
@@ -1474,9 +1468,7 @@ impl ClientState {
             compositor_state: CompositorClientState::default(),
             sandbox: crate::sandbox::ClientSandbox::of_stream(stream, context),
             peer: crate::clientlog::ClientPeer::of_stream(stream),
-            remote_capture: Default::default(),
-            recorder_capture: Default::default(),
-            capture_app: Default::default(),
+            serves: Default::default(),
             screencopy_stopped: Default::default(),
             portal: Default::default(),
             place: Default::default(),
