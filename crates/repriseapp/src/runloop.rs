@@ -25,10 +25,7 @@ use smithay_client_toolkit::reexports::protocols::wp::{
 };
 use smithay_client_toolkit::reexports::protocols::xdg::{
     dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1},
-    foreign::{
-        zv1::client::zxdg_importer_v1,
-        zv2::client::{zxdg_exporter_v2, zxdg_importer_v2},
-    },
+    foreign::zv2::client::{zxdg_exporter_v2, zxdg_importer_v2},
     system_bell::v1::client::xdg_system_bell_v1,
     toplevel_icon::v1::client::{xdg_toplevel_icon_manager_v1, xdg_toplevel_icon_v1},
     toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1,
@@ -235,8 +232,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         fractional: offered(&globals, &qh, NoEvents),
         text_input_manager: offered(&globals, &qh, NoEvents),
         text_input: None,
-        importer_v2: offered(&globals, &qh, NoEvents),
-        importer_v1: offered(&globals, &qh, NoEvents),
+        importer: offered(&globals, &qh, NoEvents),
         exporter_v2: offered(&globals, &qh, NoEvents),
         main_export: None,
         wm_dialog: offered(&globals, &qh, NoEvents),
@@ -542,7 +538,6 @@ macro_rules! no_events {
 no_events!(
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zxdg_importer_v2::ZxdgImporterV2,
-    zxdg_importer_v1::ZxdgImporterV1,
     zxdg_exporter_v2::ZxdgExporterV2,
     xdg_wm_dialog_v1::XdgWmDialogV1,
     xdg_dialog_v1::XdgDialogV1,

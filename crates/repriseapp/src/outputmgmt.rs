@@ -33,7 +33,7 @@ pub(crate) struct Outputs {
 }
 
 pub(crate) fn bind(globals: &GlobalList, qh: &QueueHandle<Host>) -> Option<Outputs> {
-    let manager = globals.bind::<ZwlrOutputManagerV1, _, _>(qh, 1..=4, ManagerData).ok()?;
+    let manager = globals.bind::<ZwlrOutputManagerV1, _, _>(qh, 4..=4, ManagerData).ok()?;
     let trials =
         globals.bind::<RepriseOutputTrialManagerV1, _, _>(qh, 1..=1, TrialManagerData).ok();
     Some(Outputs {
@@ -98,9 +98,7 @@ impl Outputs {
             if let Some((x, y)) = part.position {
                 ch.set_position(x, y);
             }
-            if let Some(on) = part.adaptive_sync
-                && ch.version() >= 4
-            {
+            if let Some(on) = part.adaptive_sync {
                 ch.set_adaptive_sync(if on {
                     AdaptiveSyncState::Enabled
                 } else {
@@ -273,7 +271,6 @@ impl Dispatch2<ZwlrOutputHeadV1, Host> for HeadData {
             E::Finished => {
                 if let Some(o) = host.outputs.as_mut()
                     && let Some(p) = o.heads.remove(&h)
-                    && p.version() >= 3
                 {
                     p.release();
                 }
@@ -310,7 +307,6 @@ impl Dispatch2<ZwlrOutputModeV1, Host> for ModeData {
             E::Finished => {
                 if let Some(o) = host.outputs.as_mut()
                     && let Some(p) = o.modes.remove(&m)
-                    && p.version() >= 3
                 {
                     p.release();
                 }

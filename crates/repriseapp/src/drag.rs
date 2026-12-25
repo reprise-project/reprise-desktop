@@ -90,14 +90,10 @@ impl DragIcon {
     fn show(&self) {
         let (gx, gy) = self.grab;
         self.surface.set_buffer_scale(self.scale);
-        if self.surface.version() >= 5 {
-            if self.buffer.attach_to(&self.surface).is_err() {
-                return;
-            }
-            self.surface.offset(-gx, -gy);
-        } else {
-            self.surface.attach(Some(self.buffer.wl_buffer()), -gx, -gy);
+        if self.buffer.attach_to(&self.surface).is_err() {
+            return;
         }
+        self.surface.offset(-gx, -gy);
         self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
         self.surface.commit();
     }
@@ -563,10 +559,6 @@ impl DataDeviceHandler for Host {
             return;
         };
         offer.accept_mime_type(offer.serial, None);
-        // A v1 or v2 offer has no actions and no finish; the host takes only drops it can settle.
-        if offer.inner().version() < 3 {
-            return;
-        }
         let Some(win) = self.slot_of(surface) else {
             return;
         };

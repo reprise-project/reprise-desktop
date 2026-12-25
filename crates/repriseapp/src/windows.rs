@@ -18,10 +18,7 @@ use smithay_client_toolkit::reexports::csd_frame::WindowState;
 use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1;
 use smithay_client_toolkit::reexports::protocols::xdg::{
     dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1},
-    foreign::{
-        zv1::client::zxdg_imported_v1,
-        zv2::client::{zxdg_exported_v2, zxdg_imported_v2},
-    },
+    foreign::zv2::client::{zxdg_exported_v2, zxdg_imported_v2},
     shell::client::xdg_toplevel,
     toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1,
     toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1,
@@ -222,19 +219,12 @@ impl Host {
             log::warn!("a {}-byte parent handle is not imported", handle.len());
             return None;
         }
-        let surface = window.wl_surface();
-        let imported = if let Some(v2) = &self.importer_v2 {
-            let i = v2.import_toplevel(handle.to_string(), &self.qh, ForeignParent);
-            i.set_parent_of(surface);
-            Imported::V2(i)
-        } else if let Some(v1) = &self.importer_v1 {
-            let i = v1.import(handle.to_string(), &self.qh, ForeignParent);
-            i.set_parent_of(surface);
-            Imported::V1(i)
-        } else {
+        let Some(importer) = &self.importer else {
             log::warn!("no xdg-foreign importer; the window stays ownerless");
             return None;
         };
+        let imported = importer.import_toplevel(handle.to_string(), &self.qh, ForeignParent);
+        imported.set_parent_of(window.wl_surface());
         let dialog = if self.app.modal() {
             self.wm_dialog.as_ref().map(|d| {
                 let x = d.get_xdg_dialog(window.xdg_toplevel(), &self.qh, NoEvents);
@@ -1117,13 +1107,8 @@ pub(crate) fn send_icon(
 /// when modal, the xdg-dialog object. Held only to stay alive; dropping
 /// it destroys both, which undoes the parent and the modality.
 pub(crate) struct Foreign {
-    imported: Imported,
+    imported: zxdg_imported_v2::ZxdgImportedV2,
     dialog: Option<xdg_dialog_v1::XdgDialogV1>,
-}
-
-enum Imported {
-    V2(zxdg_imported_v2::ZxdgImportedV2),
-    V1(zxdg_imported_v1::ZxdgImportedV1),
 }
 
 impl Drop for Foreign {
@@ -1131,10 +1116,7 @@ impl Drop for Foreign {
         if let Some(d) = self.dialog.take() {
             d.destroy();
         }
-        match &self.imported {
-            Imported::V2(i) => i.destroy(),
-            Imported::V1(i) => i.destroy(),
-        }
+        self.imported.destroy();
     }
 }
 
@@ -1150,21 +1132,6 @@ impl Dispatch2<zxdg_imported_v2::ZxdgImportedV2, Host> for ForeignParent {
         _: &QueueHandle<Host>,
     ) {
         if let zxdg_imported_v2::Event::Destroyed = event {
-            log::info!("the foreign parent is gone; the window stays, ownerless");
-        }
-    }
-}
-
-impl Dispatch2<zxdg_imported_v1::ZxdgImportedV1, Host> for ForeignParent {
-    fn event(
-        &self,
-        _: &mut Host,
-        _: &zxdg_imported_v1::ZxdgImportedV1,
-        event: zxdg_imported_v1::Event,
-        _: &Connection,
-        _: &QueueHandle<Host>,
-    ) {
-        if let zxdg_imported_v1::Event::Destroyed = event {
             log::info!("the foreign parent is gone; the window stays, ownerless");
         }
     }
