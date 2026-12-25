@@ -216,9 +216,11 @@ impl Notepad {
                 self.sync_toggles();
                 self.save_settings();
             }
-            (title::HELP, row::ABOUT) => {
-                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone())
-            }
+            (title::HELP, row::ABOUT) => (self.about).open(
+                tr!("title-about"),
+                &tr!("name"),
+                repriseapp::program_icon("accessories-text-editor"),
+            ),
             _ => {}
         }
         reply

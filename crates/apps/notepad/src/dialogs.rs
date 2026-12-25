@@ -60,11 +60,11 @@ pub(crate) fn goto_form(value: &str) -> Form {
 
 impl Notepad {
     pub(crate) fn info_box(&self, text: String) -> MsgBox {
-        MsgBox::ask(tr!("name"), text, self.info_icon.clone())
+        MsgBox::ask(tr!("name"), text, Some(repriseapp::box_icon(repriseapp::INFO_ICON)))
     }
 
     pub(crate) fn warn_box(&self, text: String) -> MsgBox {
-        MsgBox::warn(tr!("name"), text, self.warn_icon.clone())
+        MsgBox::warn(tr!("name"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)))
     }
 
     pub(crate) fn go_to_line(&mut self, value: &str) -> bool {
@@ -137,7 +137,7 @@ impl Notepad {
             MeantFor::Nobody => return Reply::none(),
             MeantFor::Box => {}
         }
-        match self.asks.event(win, &ev, &self.dialog_text, &self.forms) {
+        match self.asks.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(ask, button) => self.answered(ask, button),

@@ -44,7 +44,7 @@ impl Notepad {
 
     fn open_at_start(&mut self, fields: Fields) -> FileDlg {
         let start = self.start_dir();
-        (self.host).open_at(start.as_deref(), default_dir, fields, self.forms.text)
+        (self.host).open_at(start.as_deref(), default_dir, fields, repriseapp::start_forms().text)
     }
 
     /// The listing waits for the first event, which has the icon cache.
@@ -292,6 +292,11 @@ impl Notepad {
     /// No is the default; it, Escape and the close box go back to Save As with the file untouched.
     pub(crate) fn overwrite_box(&self, path: &Path) -> MsgBox {
         let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
-        MsgBox::warn(reprisekit::kit_tr!("save-as"), text, self.warn_icon.clone()).yes_no(1)
+        MsgBox::warn(
+            reprisekit::kit_tr!("save-as"),
+            text,
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+        )
+        .yes_no(1)
     }
 }
