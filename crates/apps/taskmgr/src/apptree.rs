@@ -394,8 +394,7 @@ pub struct Sections {
 }
 
 /// Each level is sorted by `sort`, equal rows by name, then pid, and a branch shows its rows while
-/// it is in `open`. `commands` fills in the command lines. `hinted` holds the processes that showed
-/// a hint, which keep it while they run ([`shown_names`]). A process with a window in the program
+/// it is in `open`. `commands` fills in the command lines. A process with a window in the program
 /// shows that window's title in place of its role or hint.
 pub fn lines(
     f: &Forest,
@@ -403,12 +402,8 @@ pub fn lines(
     open: &HashSet<NodeKey>,
     sort: (Col, bool),
     commands: bool,
-    hinted: &mut HashSet<NodeKey>,
 ) -> (Vec<Line>, Sections) {
-    let live: HashSet<NodeKey> = (procs.iter()).map(|p| NodeKey::Process(p.pid, p.start)).collect();
-    hinted.retain(|k| live.contains(k));
-    let mut w =
-        Walk { procs, programs: &f.programs, open, sort, commands, hinted, out: Vec::new() };
+    let mut w = Walk { procs, programs: &f.programs, open, sort, commands, out: Vec::new() };
     let mut progs: Vec<(usize, Line)> = (f.programs.iter().enumerate())
         .map(|(i, p)| {
             let key = NodeKey::Program(p.key.clone());
@@ -478,7 +473,6 @@ struct Walk<'a> {
     open: &'a HashSet<NodeKey>,
     sort: (Col, bool),
     commands: bool,
-    hinted: &'a mut HashSet<NodeKey>,
     out: Vec<Line>,
 }
 
@@ -486,9 +480,8 @@ impl Walk<'_> {
     fn push(&mut self, rows: &[Proc], depth: usize, program: Option<usize>, icon: &Option<String>) {
         let procs = self.procs;
         let windows = program.map_or(&[][..], |i| &self.programs[i].windows);
-        let names = shown_names(rows, procs, self.hinted);
-        let mut lines: Vec<(&Proc, Line)> = (rows.iter().zip(names))
-            .map(|(r, name)| {
+        let mut lines: Vec<(&Proc, Line)> = (rows.iter())
+            .map(|r| {
                 let p = &procs[r.at];
                 let key = NodeKey::Process(p.pid, p.start);
                 let open = (!r.kids.is_empty()).then(|| self.open.contains(&key));
@@ -501,7 +494,7 @@ impl Walk<'_> {
                     open,
                     key,
                     depth,
-                    name: titled(&p.name, window).unwrap_or(name),
+                    name: titled(&p.name, window).unwrap_or_else(|| shown_name(p)),
                     pid: Some(p.pid),
                     command: match self.commands {
                         true => crate::columns::command_line(p),
@@ -554,33 +547,12 @@ pub(crate) fn role_name(p: &ProcRow) -> String {
     }
 }
 
-/// A process's name with its role, or with its [`reprisefs::cmdline::hint`] where siblings without
-/// a role share its name and differ in their hints. A process that showed its hint joins `hinted`
-/// and keeps it, so a row neither renames nor moves when its twin ends.
-fn shown_names(rows: &[Proc], procs: &[ProcRow], hinted: &mut HashSet<NodeKey>) -> Vec<String> {
-    let procs = || rows.iter().map(|r| &procs[r.at]);
-    // By name, the first hint and whether another differs from it.
-    let mut twins: HashMap<&str, (&Option<String>, bool)> = HashMap::new();
-    for p in procs().filter(|p| p.role.is_none()) {
-        (twins.entry(&p.name))
-            .and_modify(|(first, differ)| *differ |= **first != p.hint)
-            .or_insert((&p.hint, false));
+/// With its role, or with its [`reprisefs::cmdline::hint`].
+fn shown_name(p: &ProcRow) -> String {
+    match (&p.role, &p.hint) {
+        (None, Some(hint)) => with_role(p, hint),
+        _ => role_name(p),
     }
-    procs()
-        .map(|p| match (&p.role, &p.hint) {
-            (Some(_), _) => role_name(p),
-            (None, Some(h)) => {
-                let key = NodeKey::Process(p.pid, p.start);
-                if twins[p.name.as_str()].1 || hinted.contains(&key) {
-                    hinted.insert(key);
-                    with_role(p, h)
-                } else {
-                    p.name.clone()
-                }
-            }
-            (None, None) => p.name.clone(),
-        })
-        .collect()
 }
 
 fn order(a: &Line, b: &Line, (col, ascending): (Col, bool)) -> Ordering {
