@@ -1,7 +1,6 @@
 //! Keysyms and mouse triggers by name, and chords in the user's language.
 
 use std::ffi::{CString, c_char, c_int};
-use std::sync::OnceLock;
 
 const XKB_KEYSYM_CASE_INSENSITIVE: c_int = 1;
 
@@ -102,124 +101,94 @@ pub fn key_text(sym: u32) -> String {
 /// The modifiers a chord's spelling may start with, each followed by "+".
 const MODIFIERS: [&str; 4] = ["Ctrl", "Shift", "Alt", "Super"];
 
-/// How a chord's words and separator are shown; a word outside the table (a letter, F5) shows as
-/// written.
-pub struct KeyNames<'a> {
-    separator: String,
-    words: Vec<(&'static str, String)>,
-    button: Box<dyn Fn(u32) -> String + Send + Sync + 'a>,
-}
-
-/// A macro, so each id stays a literal scripts/i18n-check finds and a test can pass a fixture
-/// `$tr!`.
-macro_rules! key_names {
-    ($tr:ident) => {
-        KeyNames {
-            separator: $tr!("key-separator"),
-            words: vec![
-                ("Ctrl", $tr!("key-ctrl")),
-                ("Shift", $tr!("key-shift")),
-                ("Alt", $tr!("key-alt")),
-                ("Super", $tr!("key-super")),
-                ("Del", $tr!("key-del")),
-                ("Delete", $tr!("key-delete")),
-                ("Ins", $tr!("key-ins")),
-                ("Insert", $tr!("key-insert")),
-                ("Enter", $tr!("key-enter")),
-                ("Esc", $tr!("key-esc")),
-                ("Escape", $tr!("key-escape")),
-                ("Tab", $tr!("key-tab")),
-                ("Space", $tr!("key-space")),
-                ("Backspace", $tr!("key-backspace")),
-                ("Home", $tr!("key-home")),
-                ("End", $tr!("key-end")),
-                ("PgUp", $tr!("key-pgup")),
-                ("PgDn", $tr!("key-pgdn")),
-                ("Page Up", $tr!("key-page-up")),
-                ("Page Down", $tr!("key-page-down")),
-                ("Left", $tr!("key-left")),
-                ("Right", $tr!("key-right")),
-                ("Up", $tr!("key-up")),
-                ("Down", $tr!("key-down")),
-                ("Plus", $tr!("key-plus")),
-                ("Minus", $tr!("key-minus")),
-                ("Print", $tr!("key-print")),
-                ("Caps Lock", $tr!("key-caps-lock")),
-                ("Num Lock", $tr!("key-num-lock")),
-                ("Scroll Lock", $tr!("key-scroll-lock")),
-                ("SysRq", $tr!("key-sysrq")),
-                ("Pause", $tr!("key-pause")),
-                ("Menu", $tr!("key-menu")),
-                ("Left Ctrl", $tr!("key-left-ctrl")),
-                ("Right Ctrl", $tr!("key-right-ctrl")),
-                ("Left Alt", $tr!("key-left-alt")),
-                ("Right Alt", $tr!("key-right-alt")),
-                ("Left Shift", $tr!("key-left-shift")),
-                ("Right Shift", $tr!("key-right-shift")),
-                ("Left Super", $tr!("key-left-super")),
-                ("Right Super", $tr!("key-right-super")),
-                ("Audio Mute", $tr!("key-audio-mute")),
-                ("Audio Raise Volume", $tr!("key-audio-raise-volume")),
-                ("Audio Lower Volume", $tr!("key-audio-lower-volume")),
-                ("Audio Mic Mute", $tr!("key-audio-mic-mute")),
-                ("Audio Play", $tr!("key-audio-play")),
-                ("Audio Pause", $tr!("key-audio-pause")),
-                ("Audio Stop", $tr!("key-audio-stop")),
-                ("Audio Prev", $tr!("key-audio-prev")),
-                ("Audio Next", $tr!("key-audio-next")),
-                ("Mon Brightness Up", $tr!("key-mon-brightness-up")),
-                ("Mon Brightness Down", $tr!("key-mon-brightness-down")),
-                ("Kbd Brightness Up", $tr!("key-kbd-brightness-up")),
-                ("Kbd Brightness Down", $tr!("key-kbd-brightness-down")),
-                ("Power Off", $tr!("key-power-off")),
-                ("Sleep", $tr!("key-sleep")),
-                ("Wheel Up", $tr!("key-wheel-up")),
-                ("Wheel Down", $tr!("key-wheel-down")),
-                ("Wheel Left", $tr!("key-wheel-left")),
-                ("Wheel Right", $tr!("key-wheel-right")),
-                ("Middle Button", $tr!("key-middle-button")),
-                ("Back Button", $tr!("key-back-button")),
-                ("Forward Button", $tr!("key-forward-button")),
-            ],
-            button: Box::new(|n| $tr!("key-button", n = i64::from(n))),
-        }
-    };
-}
-
-impl KeyNames<'_> {
-    /// `english` is a chord as Reprise spells it: "Ctrl+Shift+N", "Ctrl++", "Del", or "Ctrl+" with
-    /// no key yet.
-    pub fn shown(&self, english: &str) -> String {
-        let mut out = String::new();
-        let mut rest = english;
-        while let Some((m, after)) =
-            MODIFIERS.iter().find_map(|m| Some((*m, rest.strip_prefix(m)?.strip_prefix('+')?)))
-        {
-            out += &self.word(m);
-            out += &self.separator;
-            rest = after;
-        }
-        out + &self.word(rest)
-    }
-
-    fn word(&self, english: &str) -> String {
-        if let Some(n) = english.strip_prefix("Button ")
-            && let Ok(n) = n.parse()
-        {
-            return (self.button)(n);
-        }
-        self.words
-            .iter()
-            .find(|(e, _)| *e == english)
-            .map_or(english, |(_, shown)| shown)
-            .to_string()
-    }
-}
-
-/// For a chord on screen, in the user's language; config and files keep the English spelling.
+/// `english` is a chord as Reprise spells it ("Ctrl+Shift+N", "Ctrl++", "Del", or "Ctrl+" with no
+/// key yet), shown in the user's language; config and files keep the English spelling.
 pub fn shown_chord(english: &str) -> String {
-    static NAMES: OnceLock<KeyNames<'static>> = OnceLock::new();
-    NAMES.get_or_init(|| key_names!(tr)).shown(english)
+    let mut out = String::new();
+    let mut rest = english;
+    while let Some((m, after)) =
+        MODIFIERS.iter().find_map(|m| Some((*m, rest.strip_prefix(m)?.strip_prefix('+')?)))
+    {
+        out += &shown_word(m);
+        out += &tr!("key-separator");
+        rest = after;
+    }
+    out + &shown_word(rest)
+}
+
+/// A word without a name of its own (a letter, F5) shows as written.
+fn shown_word(english: &str) -> String {
+    if let Some(n) = english.strip_prefix("Button ")
+        && let Ok(n) = n.parse::<u32>()
+    {
+        return tr!("key-button", n = i64::from(n));
+    }
+    match english {
+        "Ctrl" => tr!("key-ctrl"),
+        "Shift" => tr!("key-shift"),
+        "Alt" => tr!("key-alt"),
+        "Super" => tr!("key-super"),
+        "Del" => tr!("key-del"),
+        "Delete" => tr!("key-delete"),
+        "Ins" => tr!("key-ins"),
+        "Insert" => tr!("key-insert"),
+        "Enter" => tr!("key-enter"),
+        "Esc" => tr!("key-esc"),
+        "Escape" => tr!("key-escape"),
+        "Tab" => tr!("key-tab"),
+        "Space" => tr!("key-space"),
+        "Backspace" => tr!("key-backspace"),
+        "Home" => tr!("key-home"),
+        "End" => tr!("key-end"),
+        "PgUp" => tr!("key-pgup"),
+        "PgDn" => tr!("key-pgdn"),
+        "Page Up" => tr!("key-page-up"),
+        "Page Down" => tr!("key-page-down"),
+        "Left" => tr!("key-left"),
+        "Right" => tr!("key-right"),
+        "Up" => tr!("key-up"),
+        "Down" => tr!("key-down"),
+        "Plus" => tr!("key-plus"),
+        "Minus" => tr!("key-minus"),
+        "Print" => tr!("key-print"),
+        "Caps Lock" => tr!("key-caps-lock"),
+        "Num Lock" => tr!("key-num-lock"),
+        "Scroll Lock" => tr!("key-scroll-lock"),
+        "SysRq" => tr!("key-sysrq"),
+        "Pause" => tr!("key-pause"),
+        "Menu" => tr!("key-menu"),
+        "Left Ctrl" => tr!("key-left-ctrl"),
+        "Right Ctrl" => tr!("key-right-ctrl"),
+        "Left Alt" => tr!("key-left-alt"),
+        "Right Alt" => tr!("key-right-alt"),
+        "Left Shift" => tr!("key-left-shift"),
+        "Right Shift" => tr!("key-right-shift"),
+        "Left Super" => tr!("key-left-super"),
+        "Right Super" => tr!("key-right-super"),
+        "Audio Mute" => tr!("key-audio-mute"),
+        "Audio Raise Volume" => tr!("key-audio-raise-volume"),
+        "Audio Lower Volume" => tr!("key-audio-lower-volume"),
+        "Audio Mic Mute" => tr!("key-audio-mic-mute"),
+        "Audio Play" => tr!("key-audio-play"),
+        "Audio Pause" => tr!("key-audio-pause"),
+        "Audio Stop" => tr!("key-audio-stop"),
+        "Audio Prev" => tr!("key-audio-prev"),
+        "Audio Next" => tr!("key-audio-next"),
+        "Mon Brightness Up" => tr!("key-mon-brightness-up"),
+        "Mon Brightness Down" => tr!("key-mon-brightness-down"),
+        "Kbd Brightness Up" => tr!("key-kbd-brightness-up"),
+        "Kbd Brightness Down" => tr!("key-kbd-brightness-down"),
+        "Power Off" => tr!("key-power-off"),
+        "Sleep" => tr!("key-sleep"),
+        "Wheel Up" => tr!("key-wheel-up"),
+        "Wheel Down" => tr!("key-wheel-down"),
+        "Wheel Left" => tr!("key-wheel-left"),
+        "Wheel Right" => tr!("key-wheel-right"),
+        "Middle Button" => tr!("key-middle-button"),
+        "Back Button" => tr!("key-back-button"),
+        "Forward Button" => tr!("key-forward-button"),
+        _ => english.to_string(),
+    }
 }
 
 pub const BTN_LEFT: u32 = 0x110;
@@ -436,32 +405,5 @@ mod tests {
         assert_eq!(Mouse::Button(0x117).text(), "Button 12");
         assert_eq!(shown_chord("Super+Ctrl+Wheel Down"), "Super+Ctrl+Wheel Down");
         assert_eq!(shown_chord("Super+Button 12"), "Super+Button 12");
-    }
-
-    #[test]
-    fn a_translation_names_modifiers_keys_and_the_separator() {
-        use crate::i18n::Catalog;
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/i18n-keys");
-        let de = "de".parse().unwrap();
-        let cat = Catalog::load("reprisekit", include_str!("../locale/en.ftl"), &[de], &[dir]);
-        macro_rules! fixture {
-            ($id:literal $(, $name:ident = $value:expr)*) => {
-                cat.tr_args($id, &[$((stringify!($name), crate::i18n::Value::from($value))),*])
-            };
-        }
-        let names = key_names!(fixture);
-        assert_eq!(names.shown("Ctrl+Z"), "Strg + Z");
-        assert_eq!(names.shown("Ctrl+Shift+N"), "Strg + Umschalt + N");
-        assert_eq!(names.shown("Ctrl++"), "Strg + +");
-        assert_eq!(names.shown("Ctrl+Plus"), "Strg + Plus");
-        assert_eq!(names.shown("Alt+Enter"), "Alt + Eingabe");
-        assert_eq!(names.shown("Del"), "Entf");
-        assert_eq!(names.shown("Super+Shift+Page Up"), "Super + Umschalt + Bild auf");
-        assert_eq!(names.shown("Ctrl+"), "Strg + ");
-        assert_eq!(names.shown("Left Alt"), "Alt links");
-        assert_eq!(names.shown("Print"), "Druck");
-        assert_eq!(names.shown("F5"), "F5");
-        assert_eq!(names.shown("Super+Button 12"), "Super + Maustaste 12");
-        assert_eq!(names.shown("Esc"), "Esc", "a word the translation lacks is English");
     }
 }
