@@ -215,17 +215,17 @@ pub(crate) fn read_mount_table() -> Vec<u8> {
     std::fs::read(file).unwrap_or_default()
 }
 
-/// The file system mounted on top at `point` in the mount table `table`: its last line there, as
-/// an automount's drive is mounted over its autofs line.
-fn fs_on_top_in(table: &[u8], point: &Path) -> Option<String> {
+/// The device and file system mounted on top at `point` in the mount table `table`: its last line
+/// there, as an automount's drive is mounted over its autofs line.
+fn on_top(table: &[u8], point: &Path) -> Option<(String, String)> {
     let table = places::mount_table(table);
-    table.into_iter().rev().find(|(m, _)| m == point).map(|(_, fs)| fs)
+    table.into_iter().rev().find(|(m, ..)| m == point).map(|(_, device, fs)| (device, fs))
 }
 
 /// Whether the mount table `table` holds no drive at `point`: no line there, or only an idle
 /// automount's autofs line.
 pub(crate) fn nothing_mounted_at(table: &[u8], point: &Path) -> bool {
-    fs_on_top_in(table, point).is_none_or(|fs| fs == "autofs")
+    on_top(table, point).is_none_or(|(_, fs)| fs == "autofs")
 }
 
 impl Bins {
@@ -241,21 +241,21 @@ impl Bins {
     }
 
     pub fn from_table(home: PathBuf, table: &[u8]) -> Bins {
-        let devices = places::mount_devices(table).into_iter().collect();
         let table = places::mount_table(table);
-        let mut bins = Bins::new(home, table.iter().map(|(m, _)| m.clone()).collect());
+        let mut bins = Bins::new(home, table.iter().map(|(m, ..)| m.clone()).collect());
         // A later line is mounted over an earlier one at the same point (an automount's autofs
         // line, then the drive it brought up), so the last line decides.
-        let on_top: HashMap<PathBuf, String> = table.into_iter().collect();
-        for (m, fs) in on_top {
+        let on_top: HashMap<PathBuf, (String, String)> =
+            table.into_iter().map(|(m, device, fs)| (m, (device, fs))).collect();
+        for (m, (device, fs)) in on_top {
             if fs == "autofs" {
                 bins.automounts.insert(m.clone());
             }
-            if places::unlisted_fs(&fs) {
-                bins.unlisted.insert(m);
+            if places::unlisted_mount(&device, &fs) {
+                bins.unlisted.insert(m.clone());
             }
+            bins.devices.insert(m, device);
         }
-        bins.devices = devices;
         bins
     }
 
@@ -309,7 +309,8 @@ impl Bins {
         // Resolving the path brought an automount up; what it mounted decides, as it will
         // for the delete job.
         if self.automounts.contains(top)
-            && fs_on_top_in(&read_mount_table(), top).is_some_and(|fs| places::unlisted_fs(&fs))
+            && on_top(&read_mount_table(), top)
+                .is_some_and(|(device, fs)| places::unlisted_mount(&device, &fs))
         {
             return None;
         }
@@ -2987,7 +2988,8 @@ mod tests {
     #[test]
     fn from_table_reads_the_mounts_and_leaves_kernel_and_network_ones_unlisted() {
         let table = b"proc /proc proc rw 0 0\n/dev/sdb1 /run/media/u/My\\040Stick vfat rw 0 0\n\
-            srv:/x /mnt/nfs nfs4 rw 0 0\n/dev/sda2 / ext4 rw 0 0\n";
+            srv:/x /mnt/nfs nfs4 rw 0 0\nhttps://dav.example.org/ /mnt/dav fuse rw 0 0\n\
+            /dev/sda2 / ext4 rw 0 0\n";
         let bins = Bins::from_table(PathBuf::from("/h/Trash"), table);
         assert_eq!(
             bins.mounts,
@@ -2995,12 +2997,13 @@ mod tests {
                 PathBuf::from("/proc"),
                 PathBuf::from("/run/media/u/My Stick"),
                 PathBuf::from("/mnt/nfs"),
+                PathBuf::from("/mnt/dav"),
                 PathBuf::from("/"),
             ]
         );
         let mut unlisted: Vec<_> = bins.unlisted.iter().cloned().collect();
         unlisted.sort();
-        assert_eq!(unlisted, [PathBuf::from("/mnt/nfs"), PathBuf::from("/proc")]);
+        assert_eq!(unlisted, ["/mnt/dav", "/mnt/nfs", "/proc"].map(PathBuf::from));
     }
 
     #[test]

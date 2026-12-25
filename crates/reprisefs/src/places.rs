@@ -390,7 +390,7 @@ impl MountedDrives {
             return &self.listed;
         }
         let remote = network_mounts(&mounts);
-        let mounted: HashSet<PathBuf> = mount_table(&mounts).into_iter().map(|(p, _)| p).collect();
+        let mounted: HashSet<PathBuf> = mount_table(&mounts).into_iter().map(|(p, ..)| p).collect();
         self.listed = self
             .roots
             .iter()
@@ -451,9 +451,11 @@ pub fn is_share_root(mounts: impl AsRef<[u8]>, path: &Path) -> bool {
     })
 }
 
-/// Each mount point in `mounts` with its file system type, in table order, unescaped.
-pub fn mount_table(mounts: &[u8]) -> Vec<(PathBuf, String)> {
-    mount_lines(mounts).map(|(_, mount, fs)| (mount_path(mount), fs)).collect()
+/// Each mount point in `mounts` with its device and file system type, in table order, unescaped.
+pub fn mount_table(mounts: &[u8]) -> Vec<(PathBuf, String, String)> {
+    mount_lines(mounts)
+        .map(|(device, mount, fs)| (mount_path(mount), mount_device(device), fs))
+        .collect()
 }
 
 /// A kernel file system type as people know the format: `vfat` is FAT; others keep their name.
@@ -484,10 +486,10 @@ pub fn mount_devices(mounts: &[u8]) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// Whether `fs` can wait on a server, or is a kernel file system that never
+/// Whether a mount of `device` as `fs` can wait on a server, or is a kernel file system that never
 /// holds the user's files (`proc`, `sysfs`, `autofs`...): a walk of every mount skips these.
-pub fn unlisted_fs(fs: &str) -> bool {
-    is_network_fs(fs)
+pub fn unlisted_mount(device: &str, fs: &str) -> bool {
+    is_network(device.as_bytes(), fs)
         || matches!(
             fs,
             "proc"
@@ -664,35 +666,31 @@ const GVFS_FS: &str = "fuse.gvfsd-fuse";
 /// Whether a mount of `device` as `fs` can wait on a server. davfs2 mounts as plain `fuse` with
 /// its URL as the device.
 fn is_network(device: &[u8], fs: &str) -> bool {
-    is_network_fs(fs)
-        || fs == "fuse" && (device.starts_with(b"http://") || device.starts_with(b"https://"))
-}
-
-fn is_network_fs(fs: &str) -> bool {
     matches!(
-        fs,
+        fs.strip_prefix("fuse.").unwrap_or(fs),
         "nfs"
             | "nfs4"
             | "cifs"
             | "smb3"
+            | "smbfs"
             | "afs"
             | "9p"
             | "ceph"
+            | "ceph-fuse"
             | "glusterfs"
             | "ncpfs"
             | "afp"
             | "lustre"
-            | "fuse.sshfs"
-            | "fuse.davfs"
-            | "fuse.davfs2"
-            | "fuse.gvfsd-fuse"
-            | "fuse.rclone"
-            | "fuse.s3fs"
-            | "fuse.curlftpfs"
-            | "fuse.smbnetfs"
-            | "smbfs"
             | "beegfs"
-    )
+            | "sshfs"
+            | "davfs"
+            | "davfs2"
+            | "gvfsd-fuse"
+            | "rclone"
+            | "s3fs"
+            | "curlftpfs"
+            | "smbnetfs"
+    ) || fs == "fuse" && (device.starts_with(b"http://") || device.starts_with(b"https://"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1424,7 +1422,7 @@ u@h:/ /home/u/My\\040Box fuse.sshfs rw 0 0
 /dev/sdb1 /home/u/My\\040Box/usb vfat rw 0 0
 /dev/sdc1 /home/u/Mybox vfat rw 0 0
 ";
-        let points: Vec<PathBuf> = mount_table(mounts).into_iter().map(|(m, _)| m).collect();
+        let points: Vec<PathBuf> = mount_table(mounts).into_iter().map(|(m, ..)| m).collect();
         let on = |p: &str| mount_point_of(&points, Path::new(p));
         assert_eq!(on("/home/u/My Box/a.png"), Path::new("/home/u/My Box"));
         assert_eq!(on("/home/u/My Box/usb/b/a.png"), Path::new("/home/u/My Box/usb"));
@@ -1442,10 +1440,12 @@ server:/export /media/nas nfs4 rw 0 0
 sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
 /dev/sdb1 /media/usb vfat rw 0 0
 https://dav.example.org/files /media/dav fuse rw 0 0
+srv:/gv0 /media/gluster fuse.glusterfs rw 0 0
+ceph-fuse /media/ceph fuse.ceph-fuse rw 0 0
 /dev/fuse /media/local fuse rw 0 0
 ";
         let remote = network_mounts(mounts);
-        assert_eq!(remote.len(), 4);
+        assert_eq!(remote.len(), 6, "{remote:?}");
         assert!(remote.contains(Path::new("/media/dav")), "davfs2 by its URL");
         assert!(remote.contains(Path::new("/media/nas")));
         assert!(remote.contains(Path::new("/run/media/u/My Share")));

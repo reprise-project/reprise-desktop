@@ -348,7 +348,7 @@ impl State {
         self.spawn_fs_job(move || {
             let table = std::fs::read("/proc/self/mounts").unwrap_or_default();
             let mounts: Vec<PathBuf> =
-                (reprisefs::places::mount_table(&table).into_iter()).map(|(m, _)| m).collect();
+                (reprisefs::places::mount_table(&table).into_iter()).map(|(m, ..)| m).collect();
             let probe = Probe {
                 found: &found,
                 statting: &statting,
