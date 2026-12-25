@@ -613,7 +613,7 @@ fn local_mount(
         device.map_or(d.mount == dir, |device| *device == d.device)
             && d.device.starts_with("/dev/")
             && !server_device(&d.device)
-            && !reprisefs::places::unlisted_fs(&d.fs)
+            && !reprisefs::places::unlisted_mount(&d.device, &d.fs)
     })
 }
 
