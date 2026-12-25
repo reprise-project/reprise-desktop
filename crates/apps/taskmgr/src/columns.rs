@@ -223,31 +223,11 @@ pub fn rate_text(bytes: u64) -> String {
     tr!("rate-kbs", kb = bytes / 1024)
 }
 
-/// For the four split disk columns.
-fn io_figure(col: Column, io: Io) -> u64 {
-    match col {
-        Column::DiskRead => io.read_rate,
-        Column::DiskWrite => io.write_rate,
-        Column::DiskReadTotal => io.read,
-        Column::DiskWriteTotal => io.write,
-        Column::Name
-        | Column::Pid
-        | Column::User
-        | Column::Cpu
-        | Column::Memory
-        | Column::Threads
-        | Column::Disk
-        | Column::Gpu
-        | Column::GpuMemory
-        | Column::Connections
-        | Column::TcpIn
-        | Column::TcpOut
-        | Column::CommandLine => unreachable!("{col:?} is not a split disk column"),
-    }
-}
-
 pub fn text(col: Column, p: &ProcRow) -> String {
-    let io = |text: fn(u64) -> String| p.io.map(|io| text(io_figure(col, io)));
+    let total: fn(u64) -> String = |bytes| kb_text(bytes / 1024);
+    let io = |figure: fn(Io) -> u64, text: fn(u64) -> String| {
+        p.io.map(|io| text(figure(io))).unwrap_or_default()
+    };
     match col {
         Column::Name => p.name.clone(),
         Column::Pid => p.pid.to_string(),
@@ -255,11 +235,11 @@ pub fn text(col: Column, p: &ProcRow) -> String {
         Column::Cpu => format!("{:02}", p.cpu.round() as u64),
         Column::Memory => kb_text(p.mem_kb),
         Column::Threads => p.threads.to_string(),
-        Column::Disk => p.disk.map(rate_text).unwrap_or_default(),
-        Column::DiskRead | Column::DiskWrite => io(rate_text).unwrap_or_default(),
-        Column::DiskReadTotal | Column::DiskWriteTotal => {
-            io(|b| kb_text(b / 1024)).unwrap_or_default()
-        }
+        Column::Disk => io(Io::rate, rate_text),
+        Column::DiskRead => io(|io| io.read_rate, rate_text),
+        Column::DiskWrite => io(|io| io.write_rate, rate_text),
+        Column::DiskReadTotal => io(|io| io.read, total),
+        Column::DiskWriteTotal => io(|io| io.write, total),
         Column::Gpu => {
             (p.gpu).map(|g| format!("{:02}", (g * 100.0).round() as u64)).unwrap_or_default()
         }
@@ -272,6 +252,7 @@ pub fn text(col: Column, p: &ProcRow) -> String {
 }
 
 fn order(col: Column, a: &ProcRow, b: &ProcRow) -> Ordering {
+    let io = |figure: fn(Io) -> u64| a.io.map(figure).cmp(&b.io.map(figure));
     match col {
         Column::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
         Column::Pid => a.pid.cmp(&b.pid),
@@ -279,11 +260,11 @@ fn order(col: Column, a: &ProcRow, b: &ProcRow) -> Ordering {
         Column::Cpu => a.cpu.total_cmp(&b.cpu),
         Column::Memory => a.mem_kb.cmp(&b.mem_kb),
         Column::Threads => a.threads.cmp(&b.threads),
-        Column::Disk => a.disk.cmp(&b.disk),
-        Column::DiskRead | Column::DiskWrite | Column::DiskReadTotal | Column::DiskWriteTotal => {
-            let figure = |p: &ProcRow| p.io.map(|io| io_figure(col, io));
-            figure(a).cmp(&figure(b))
-        }
+        Column::Disk => io(Io::rate),
+        Column::DiskRead => io(|io| io.read_rate),
+        Column::DiskWrite => io(|io| io.write_rate),
+        Column::DiskReadTotal => io(|io| io.read),
+        Column::DiskWriteTotal => io(|io| io.write),
         Column::Gpu => (a.gpu.unwrap_or(-1.0)).total_cmp(&b.gpu.unwrap_or(-1.0)),
         Column::GpuMemory => a.gpu_mem.cmp(&b.gpu_mem),
         Column::Connections | Column::TcpIn | Column::TcpOut => {
@@ -330,8 +311,8 @@ mod tests {
         assert_eq!(pids(&rows), [3, 2, 1]);
         sort(&mut rows, Column::Pid, false);
         assert_eq!(pids(&rows), [3, 2, 1]);
-        rows[0].disk = Some(4096);
-        rows[2].disk = Some(100);
+        rows[0].io = Some(Io { read_rate: 4096, ..Io::default() });
+        rows[2].io = Some(Io { write_rate: 100, ..Io::default() });
         sort(&mut rows, Column::Disk, false);
         assert_eq!(pids(&rows), [3, 1, 2], "an unreadable rate sorts below any rate");
     }
@@ -390,7 +371,7 @@ mod tests {
     fn the_disk_rate_is_blank_where_unreadable() {
         let mut p = row(7, "x", 0.0, 0);
         assert_eq!(text(Column::Disk, &p), "");
-        p.disk = Some(5 * 1024 * 1024 + 512);
+        p.io = Some(Io { read_rate: 4 << 20, write_rate: (1 << 20) + 512, ..Io::default() });
         assert_eq!(text(Column::Disk, &p), "5,120 KB/s");
     }
 

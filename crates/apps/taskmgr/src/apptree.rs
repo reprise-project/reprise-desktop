@@ -13,7 +13,7 @@ use reprisekit::tr;
 use crate::columns::Kind::{Figure, Id, Percent, Text};
 use crate::columns::{Cols, Spec, rate_text};
 use crate::is_program_window;
-use crate::sample::ProcRow;
+use crate::sample::{Io, ProcRow};
 use crate::scopes::Scope;
 use crate::sockets::ProcNet;
 
@@ -263,7 +263,7 @@ impl Sums {
             cpu: p.cpu,
             mem_kb: p.mem_kb,
             swap_kb: p.swap_kb,
-            disk: p.disk,
+            disk: p.io.map(Io::rate),
             gpu: p.gpu,
             gpu_mem: p.gpu_mem,
             net: p.net,

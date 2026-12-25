@@ -48,7 +48,6 @@ pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> Pro
         cmdline: format!("/usr/bin/{name} --flag"),
         role: None,
         hint: None,
-        disk: None,
         io: None,
         gpu: None,
         ppid: 1,
@@ -815,7 +814,7 @@ fn the_disk_column_turns_the_io_reading_on_and_off() {
     pick_columns(&mut t, &mut ctx, &["disk"]);
     assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]);
     let mut s = snapshot();
-    s.procs[2].disk = Some(2048);
+    s.procs[2].io = Some(sample::Io { write_rate: 2048, ..Default::default() });
     t.take(s, &mut ctx);
     assert_eq!(t.procs.view.rows[0].cells[5], "2 KB/s");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
