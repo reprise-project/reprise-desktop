@@ -33,8 +33,9 @@ use reprisekit::controls::menu::{
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::taskbar::Edge;
 use reprisekit::tr;
+use reprisetray::Msg;
 
-use model::{Act, Arrival, Entry, Target};
+use model::{Arrival, Entry, OnInsert, Target};
 
 /// How long a balloon asking what to do with a new drive or device stays up, longer than an
 /// ordinary balloon so a slower user still answers it there and not from the history.
@@ -265,13 +266,12 @@ impl DrivesApp {
 
     /// `[drives] on_insert` is read at each arrival, so a change applies to the next drive.
     fn arrived(&mut self, a: Arrival) {
-        let mode =
-            model::OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
-        let volume = a.volume().to_string();
-        match model::act(a, mode) {
-            Act::Ask(a) => self.ask(a),
-            Act::Go { arrival, open } => self.go(arrival, open),
-            Act::Nothing => log::info!("{volume} arrived; left alone"),
+        let mode = OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
+        match mode {
+            OnInsert::Ask => self.ask(a),
+            OnInsert::Mount => self.go(a, false),
+            OnInsert::Open => self.go(a, true),
+            OnInsert::Nothing => log::info!("{} arrived; left alone", a.volume()),
         }
     }
 
@@ -284,20 +284,17 @@ impl DrivesApp {
             return;
         };
         let name = model::arrival_name(snap, a.volume());
-        let b = model::ask_balloon(&name, matches!(a, Arrival::Unlock(_)));
+        let (body, buttons) = model::ask_balloon(matches!(a, Arrival::Unlock(_)));
         let tag = self.tag();
         self.asks.insert(tag, (a, v));
         if let Some(t) = &self.tray {
-            t.notify_ask(
-                &b.summary,
-                &b.body,
-                tag,
-                &b.buttons.each_ref().map(String::as_str),
-                ASK_STAYS,
-            );
+            let buttons = buttons.each_ref().map(String::as_str);
+            t.notify_ask(&tr!("new-drive", name = name), &body, tag, &buttons, ASK_STAYS);
         }
     }
 
+    /// Mounts it, a locked container after its passphrase box, then opens a window on it. Without
+    /// `open` a balloon says where it is.
     fn go(&mut self, a: Arrival, open: bool) {
         if open {
             self.open_after.insert(a.volume().to_string());
@@ -721,9 +718,8 @@ impl DrivesApp {
             !plugged.iter().any(|p| p.uri == d.uri)
         });
         self.entries_changed();
-        let mode =
-            model::OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
-        if mode == model::OnInsert::Nothing {
+        let mode = OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
+        if mode == OnInsert::Nothing {
             return;
         }
         for d in new {
@@ -829,9 +825,9 @@ impl DrivesApp {
                 }
             }
         }
-        while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            match tray::translate(raw, &self.entries) {
-                Some(tray::TrayMsg::Open(x, y)) => {
+        while let Some(msg) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            match msg {
+                Msg::Activate(x, y) => {
                     let entries = self.entries.clone();
                     let tree = menu_tree(&entries);
                     let handoff = self.tray.as_ref().and_then(|t| t.take_handoff());
@@ -844,23 +840,26 @@ impl DrivesApp {
                         by_key: handoff.is_some_and(|h| h.by_key),
                     });
                 }
-                Some(tray::TrayMsg::Remove(target)) => {
-                    if let Some(e) = self.entries.iter().find(|e| e.target == target).cloned() {
+                Msg::Clicked(_) => {
+                    let target = tray::rows(&self.entries).translate(msg).flatten();
+                    if let Some(e) =
+                        self.entries.iter().find(|e| Some(&e.target) == target.as_ref()).cloned()
+                    {
                         self.remove(&e);
                     }
                 }
-                Some(tray::TrayMsg::Balloon(tag)) => self.open_folder(tag),
-                Some(tray::TrayMsg::Button(tag, i)) if self.space_asks.contains_key(&tag) => {
+                Msg::BalloonClicked(tag) => self.open_folder(tag),
+                Msg::BalloonButton(tag, i) if self.space_asks.contains_key(&tag) => {
                     self.space_answered(tag, i)
                 }
-                Some(tray::TrayMsg::Button(tag, i)) if self.bolt_asks.contains_key(&tag) => {
+                Msg::BalloonButton(tag, i) if self.bolt_asks.contains_key(&tag) => {
                     self.bolt_answered(tag, i);
                 }
-                Some(tray::TrayMsg::Button(tag, _)) if self.force_asks.contains_key(&tag) => {
+                Msg::BalloonButton(tag, _) if self.force_asks.contains_key(&tag) => {
                     self.remove_anyway(tag)
                 }
-                Some(tray::TrayMsg::Button(tag, i)) => self.ask_answered(tag, i),
-                _ => {}
+                Msg::BalloonButton(tag, i) => self.ask_answered(tag, i),
+                Msg::SecondaryActivate | Msg::Scroll(_) => {}
             }
         }
         if let Some(u) = self.unlock.as_mut() {
@@ -965,7 +964,7 @@ impl DrivesApp {
 
 impl App for DrivesApp {
     fn title(&self) -> String {
-        tray::tip().into()
+        tr!("tip")
     }
 
     fn app_id(&self) -> String {
@@ -1057,7 +1056,7 @@ impl repriseapp::Extended for DrivesApp {
         self.flyout.as_ref().map(|f| repriseapp::Flyout {
             id: FLYOUT,
             at: f.at,
-            title: tray::tip().to_string(),
+            title: tr!("tip"),
             panel: None,
             by_key: f.by_key,
         })
