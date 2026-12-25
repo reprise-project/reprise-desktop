@@ -22,11 +22,12 @@ use smithay::{
     backend::renderer::gles::GlesRenderer,
     input::pointer::CursorImageStatus,
     output::Output,
-    reexports::calloop::{RegistrationToken, channel},
+    reexports::calloop::{RegistrationToken, channel::Sender},
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 use crate::glass::GlassCtx;
 use crate::raster::Canvas;
 use crate::wallpaper::{Missed, Wanted};
@@ -48,8 +49,7 @@ struct Run {
     grace_until: Option<Instant>,
     outs: Vec<Out>,
     timer: Option<RegistrationToken>,
-    photos: Option<RegistrationToken>,
-    photo_tx: Option<channel::Sender<Decoded>>,
+    photo_tx: Option<Sender<Decoded>>,
     album: Album,
     /// The saver asked for; a Preview's restart keeps its options and folder.
     saver: ScreensaverConfig,
@@ -202,16 +202,13 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
         grace_until: preview.then(|| Instant::now() + PREVIEW_GRACE),
         outs,
         timer: None,
-        photos: None,
-        photo_tx: None,
+        photo_tx: (kind == Kind::Photos)
+            .then(|| on_loop(&state.handle, "screen saver photos", photo_landed)),
         album: Album::default(),
         saver,
         last: Instant::now(),
         generation,
     });
-    if kind == Kind::Photos {
-        listen_for_photos(state);
-    }
     tick(state);
     state.widgets_cover_changed();
 }
@@ -254,9 +251,6 @@ pub fn stop(state: &mut State) {
         return;
     };
     if let Some(t) = run.timer {
-        state.handle.remove(t);
-    }
-    if let Some(t) = run.photos {
         state.handle.remove(t);
     }
     for o in run.outs {
@@ -424,86 +418,71 @@ fn to_physical(marks: &[Mark], scale: Scale<f64>, shift: Point<f64, Physical>) -
         .collect()
 }
 
-fn listen_for_photos(state: &mut State) {
-    let (tx, rx) = channel::channel::<Decoded>();
-    let inserted = state.handle.insert_source(rx, |event, _, state| {
-        let channel::Event::Msg(d) = event else {
-            return;
-        };
-        let Some(run) = state.saver.run.as_mut() else {
-            return;
-        };
-        if run.generation != d.generation {
-            return;
-        }
-        let Some(o) = run.outs.get_mut(d.out) else {
-            return;
-        };
-        let Some(picture) = d.round.picture else {
-            if let Some(t) = run.timer.take() {
-                state.handle.remove(t);
-            }
-            // Advances by the round's own time while still asked, which no hold counts.
-            tick(state);
-            let Some(run) = state.saver.run.as_mut() else {
-                return;
-            };
-            let Some(o) = run.outs.get_mut(d.out) else {
-                return;
-            };
-            o.saver.photo_missed();
-            if let Some(t) = run.timer.take() {
-                state.handle.remove(t);
-            }
-            tick(state);
-            let Some(o) = (state.saver.run.as_mut()).and_then(|r| r.outs.get_mut(d.out)) else {
-                return;
-            };
-            if !d.round.empty || o.current.is_some() {
-                log::info!("screen saver: no picture decoded this round");
-                return;
-            }
-            log::info!("screen saver: no pictures to show");
-            if d.round.heic_left_out {
-                o.saver.no_heic_decoder(&state.text);
-            } else {
-                let folder = d.round.folder.map(|f| f.display().to_string());
-                o.saver.no_photos(&state.text, folder.as_deref());
-            }
-            if let (Some(note), Some((x, y))) = (o.saver.note(), o.saver.note_at()) {
-                let buf = state.scene.buffer_create(o.tree);
-                crate::output::upload_scaled(&mut state.scene, buf, note, o.saver.scale());
-                state.scene.set_position(buf, x, y);
-                if let Some(old) = o.shown.replace(buf) {
-                    state.scene.destroy(old);
-                }
-            }
-            state.redraw_all();
-            return;
-        };
-        o.current = d.round.path;
-        o.saver.photo_shown_by_host();
-        let buf = state.scene.buffer_create(o.tree);
-        crate::output::upload_scaled(&mut state.scene, buf, &picture, o.saver.scale());
-        state.scene.set_opacity(buf, 0.0);
-        if let Some(old) = o.incoming.replace(buf) {
-            state.scene.destroy(old);
-        }
+fn photo_landed(state: &mut State, d: Decoded) {
+    let Some(run) = state.saver.run.as_mut() else {
+        return;
+    };
+    if run.generation != d.generation {
+        return;
+    }
+    let Some(o) = run.outs.get_mut(d.out) else {
+        return;
+    };
+    let Some(picture) = d.round.picture else {
         if let Some(t) = run.timer.take() {
             state.handle.remove(t);
         }
-        run.last = Instant::now();
+        // Advances by the round's own time while still asked, which no hold counts.
         tick(state);
-    });
-    match inserted {
-        Ok(t) => {
-            if let Some(run) = state.saver.run.as_mut() {
-                run.photos = Some(t);
-                run.photo_tx = Some(tx);
+        let Some(run) = state.saver.run.as_mut() else {
+            return;
+        };
+        let Some(o) = run.outs.get_mut(d.out) else {
+            return;
+        };
+        o.saver.photo_missed();
+        if let Some(t) = run.timer.take() {
+            state.handle.remove(t);
+        }
+        tick(state);
+        let Some(o) = (state.saver.run.as_mut()).and_then(|r| r.outs.get_mut(d.out)) else {
+            return;
+        };
+        if !d.round.empty || o.current.is_some() {
+            log::info!("screen saver: no picture decoded this round");
+            return;
+        }
+        log::info!("screen saver: no pictures to show");
+        if d.round.heic_left_out {
+            o.saver.no_heic_decoder(&state.text);
+        } else {
+            let folder = d.round.folder.map(|f| f.display().to_string());
+            o.saver.no_photos(&state.text, folder.as_deref());
+        }
+        if let (Some(note), Some((x, y))) = (o.saver.note(), o.saver.note_at()) {
+            let buf = state.scene.buffer_create(o.tree);
+            crate::output::upload_scaled(&mut state.scene, buf, note, o.saver.scale());
+            state.scene.set_position(buf, x, y);
+            if let Some(old) = o.shown.replace(buf) {
+                state.scene.destroy(old);
             }
         }
-        Err(e) => log::warn!("screen saver photos: {}", e.error),
+        state.redraw_all();
+        return;
+    };
+    o.current = d.round.path;
+    o.saver.photo_shown_by_host();
+    let buf = state.scene.buffer_create(o.tree);
+    crate::output::upload_scaled(&mut state.scene, buf, &picture, o.saver.scale());
+    state.scene.set_opacity(buf, 0.0);
+    if let Some(old) = o.incoming.replace(buf) {
+        state.scene.destroy(old);
     }
+    if let Some(t) = run.timer.take() {
+        state.handle.remove(t);
+    }
+    run.last = Instant::now();
+    tick(state);
 }
 
 fn request_photos(state: &mut State) {
@@ -719,7 +698,6 @@ mod tests {
                 grace_until: None,
                 outs: Vec::new(),
                 timer: None,
-                photos: None,
                 photo_tx: None,
                 album: Album::default(),
                 saver: ScreensaverConfig::default(),

@@ -10,16 +10,14 @@ use reprisekit::controls::osd::Level;
 use smithay::{
     backend::input::{Keycode, Switch, SwitchState},
     output::Output,
-    reexports::calloop::{
-        RegistrationToken,
-        channel::{self, Sender},
-    },
+    reexports::calloop::{RegistrationToken, channel::Sender},
 };
 use zbus::{Connection, Proxy};
 use zbus::{OwnedFd as ZOwnedFd, OwnedObjectPath};
 
 use crate::compositor::State;
 use crate::config::PowerAction;
+use crate::fsjobs::on_loop;
 use crate::lockview::Origin;
 use crate::media::Value;
 use crate::sessionlock::CoverWait;
@@ -932,15 +930,7 @@ pub fn setup(state: &mut State) {
     let record = std::env::var_os("XDG_RUNTIME_DIR").map(|d| Path::new(&d).join(DARKENED_RECORD));
     state.power.left_dark = record.as_deref().map(read_record).unwrap_or_default();
     state.power.record = record;
-    let (tx, rx) = channel::channel::<Report>();
-    if let Err(e) = state.handle.insert_source(rx, |event, _, state| {
-        if let channel::Event::Msg(r) = event {
-            report(state, r);
-        }
-    }) {
-        log::warn!("power: no report channel ({}); always plugged in", e.error);
-        return;
-    }
+    let tx = on_loop(&state.handle, "power", report);
     let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
     let seat = crate::loginlink::greeter_seat_path();
     let thread = std::thread::Builder::new()
@@ -954,15 +944,7 @@ pub fn setup(state: &mut State) {
 /// The login screen's part: the login manager's sleep inhibitor is watched, and logind's lid
 /// switch held while it says a remote client works elsewhere.
 pub fn setup_greeter(state: &mut State) {
-    let (tx, rx) = channel::channel::<Report>();
-    if let Err(e) = state.handle.insert_source(rx, |event, _, state| {
-        if let channel::Event::Msg(r) = event {
-            report(state, r);
-        }
-    }) {
-        log::warn!("power: no report channel ({}); logind keeps the lid", e.error);
-        return;
-    }
+    let tx = on_loop(&state.handle, "power", report);
     let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
     let thread = std::thread::Builder::new()
         .name("greeter-power".into())

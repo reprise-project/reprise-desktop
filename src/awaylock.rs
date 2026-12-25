@@ -4,13 +4,11 @@
 
 use std::time::Duration;
 
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    channel::{self, Sender},
-};
+use smithay::reexports::calloop::{RegistrationToken, channel::Sender};
 use zbus::Connection;
 
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 use crate::ondemand::OnDemand;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,15 +130,7 @@ async fn run(reports: Sender<Seen>, targets: async_channel::Receiver<String>) {
 }
 
 pub fn setup(state: &mut State) {
-    let (tx, rx) = channel::channel::<Seen>();
-    if let Err(e) = state.handle.insert_source(rx, |event, _, state| {
-        if let channel::Event::Msg(s) = event {
-            seen(state, s);
-        }
-    }) {
-        log::warn!("away lock: no report channel ({})", e.error);
-        return;
-    }
+    let tx = on_loop(&state.handle, "away lock", seen);
     state.awaylock.targets = OnDemand::new("awaylock-dbus", move |rx| run(tx.clone(), rx));
     config_changed(state);
 }

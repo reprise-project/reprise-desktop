@@ -9,13 +9,11 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
-use smithay::reexports::calloop::{
-    LoopHandle,
-    channel::{Event, channel},
-};
+use smithay::reexports::calloop::{LoopHandle, channel::Sender};
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 use crate::ondemand::OnDemand;
 
 const HOUR: u64 = 3600;
@@ -57,17 +55,10 @@ enum Wake {
 impl AutoZone {
     /// The thread reports a zone it set on `handle`'s loop.
     pub fn start(handle: &LoopHandle<'static, State>, on: bool) -> AutoZone {
-        let (tx, rx) = channel::<String>();
-        let inserted = handle.insert_source(rx, |event, _, state| {
-            if let Event::Msg(zone) = event {
-                log::info!("time zone: set to {zone} from the location");
-                crate::etcwatch::zone_changed(state);
-            }
+        let tx = on_loop(handle, "time zone", |state, zone: String| {
+            log::info!("time zone: set to {zone} from the location");
+            crate::etcwatch::zone_changed(state);
         });
-        if let Err(e) = inserted {
-            log::warn!("time zone: channel: {e}");
-            return AutoZone::default();
-        }
         let mut looks = OnDemand::new("auto-timezone", move |wakes| run(wakes, tx.clone()));
         looks.want(on);
         AutoZone { looks }
@@ -128,10 +119,7 @@ fn boot_secs() -> u64 {
     ts.tv_sec.max(0) as u64
 }
 
-async fn run(
-    wakes: async_channel::Receiver<Wake>,
-    tx: smithay::reexports::calloop::channel::Sender<String>,
-) {
+async fn run(wakes: async_channel::Receiver<Wake>, tx: Sender<String>) {
     let conn = match zbus::Connection::system().await {
         Ok(c) => c,
         Err(e) => {

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use futures_lite::future;
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use smithay::reexports::calloop::channel::{self, Event};
+use smithay::reexports::calloop::channel;
 
 use crate::compositor::{Host, State};
 use crate::raster::Rect;
@@ -95,16 +95,11 @@ pub fn sync(state: &mut State, on: bool) {
     let tx = match &state.magnifier.focus_reports.spi.tx {
         Some(tx) => tx.clone(),
         None => {
-            let (tx, rx) = channel::channel::<Heard>();
-            let inserted = state.handle.insert_source(rx, |event, _, state| {
-                if let Event::Msg(heard) = event {
-                    crate::focusproto::heard(state, heard);
-                }
-            });
-            if let Err(e) = inserted {
-                log::warn!("magnifier: AT-SPI focus channel: {e}");
-                return;
-            }
+            let tx = crate::fsjobs::on_loop(
+                &state.handle,
+                "magnifier: AT-SPI focus",
+                crate::focusproto::heard,
+            );
             state.magnifier.focus_reports.spi.tx = Some(tx.clone());
             tx
         }

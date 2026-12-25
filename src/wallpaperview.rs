@@ -23,15 +23,14 @@ use std::time::{Duration, Instant};
 use reprisekit::wallpapers::Builtin;
 use reprisescene::BufferId;
 use smithay::{
-    backend::renderer::gles::GlesTexture,
-    output::Output,
-    reexports::calloop::{RegistrationToken, channel},
+    backend::renderer::gles::GlesTexture, output::Output, reexports::calloop::RegistrationToken,
 };
 
 use crate::{
     compositor::State,
     config::WallpaperConfig,
     dmaupload::{Staged, Uploads},
+    fsjobs::on_loop,
     offscreen::physical_size,
     output::upload_scaled,
     raster::{Canvas, Rect},
@@ -832,17 +831,10 @@ impl State {
         let Some(serial) = self.wallpaper.as_ref().map(|w| w.serial) else {
             return;
         };
-        let (tx, rx) = channel::channel::<Option<Loaded>>();
         let at = path.clone();
-        let inserted = self.handle.insert_source(rx, move |event, _, state| {
-            if let channel::Event::Msg(loaded) = event {
-                state.wallpaper_loaded(serial, &at, position, cut, loaded);
-            }
+        let tx = on_loop(&self.handle, "wallpaper", move |state, loaded| {
+            state.wallpaper_loaded(serial, &at, position, cut, loaded)
         });
-        if let Err(e) = inserted {
-            log::warn!("wallpaper: {}", e.error);
-            return;
-        }
         let jobs = self.wallpaper_jobs.clone();
         let spawned = std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
             // A skipped decode sends nothing: the wallpaper that wanted it is gone.
@@ -974,11 +966,7 @@ impl State {
     /// On a thread, one size after the other. Each picture lands as it is done, unless the
     /// wallpaper changed or no output wants that size any more.
     fn draw_builtins(&mut self, path: PathBuf, b: Builtin, sizes: Vec<(u32, u32)>) {
-        let (tx, rx) = channel::channel::<(Canvas, Staged)>();
-        let inserted = self.handle.insert_source(rx, move |event, _, state| {
-            let channel::Event::Msg((picture, staged)) = event else {
-                return;
-            };
+        let tx = on_loop(&self.handle, "wallpaper", move |state, (picture, staged)| {
             let Some(w) = state.wallpaper.as_mut() else {
                 return;
             };
@@ -994,10 +982,6 @@ impl State {
                 state.warm_switcher_still_soon();
             }
         });
-        if let Err(e) = inserted {
-            log::warn!("wallpaper: {}", e.error);
-            return;
-        }
         let uploads = self.uploads();
         let serial = self.wallpaper.as_ref().map_or(0, |w| w.serial);
         let jobs = self.wallpaper_jobs.clone();
@@ -1207,16 +1191,9 @@ impl State {
         let folder = show.folder.clone();
         let order = show.order.clone();
         let picked_in = folder.clone();
-        let (tx, rx) = channel::channel::<Option<PathBuf>>();
-        let inserted = self.handle.insert_source(rx, move |event, _, state| {
-            if let channel::Event::Msg(pick) = event {
-                state.slide_picked(&picked_in, pick);
-            }
+        let tx = on_loop(&self.handle, "slideshow", move |state, pick| {
+            state.slide_picked(&picked_in, pick)
         });
-        if let Err(e) = inserted {
-            log::warn!("slideshow: {}", e.error);
-            return;
-        }
         let spawned = std::thread::Builder::new().name("slideshow".into()).spawn(move || {
             let list = reprisefs::pictures::in_folder(&folder);
             let current = current.as_deref();

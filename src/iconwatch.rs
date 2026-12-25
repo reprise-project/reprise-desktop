@@ -2,9 +2,10 @@
 //! directory it reads to change, or for the read of the roots under home that the theme was read
 //! without; the loop then reloads the theme.
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 use reprisefs::dirchange::{Stop, Woke};
 use reprisekit::icontheme::IconTheme;
-use smithay::reexports::calloop::channel::{self, Event, Sender};
+use smithay::reexports::calloop::channel::Sender;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -20,16 +21,8 @@ pub struct IconWatch {
 
 /// Runs once, after `State::new`.
 pub fn setup(state: &mut State) {
-    let (tx, rx) = channel::channel::<Weak<IconTheme>>();
-    let joined = state.handle.insert_source(rx, |ev, _, state| {
-        if let Event::Msg(watched) = ev {
-            changed(state, &watched);
-        }
-    });
-    match joined {
-        Ok(_) => state.icon_watch.tx = Some(tx),
-        Err(e) => log::warn!("icon theme watch: {}", e.error),
-    }
+    let tx = on_loop(&state.handle, "icon theme watch", |state, watched| changed(state, &watched));
+    state.icon_watch.tx = Some(tx);
     watch(state);
 }
 

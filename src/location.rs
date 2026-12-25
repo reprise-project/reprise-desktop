@@ -35,13 +35,11 @@ use std::time::Duration;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisekit::controls::locationprompt::{self, Answer};
 use reprisekit::tr;
-use smithay::reexports::calloop::{
-    LoopHandle,
-    channel::{Event, Sender, channel},
-};
+use smithay::reexports::calloop::{LoopHandle, channel::Sender};
 use zbus::OwnedVariant;
 
 use crate::compositor::State;
+use crate::fsjobs::on_loop;
 
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 const MANAGER_PATH: &str = "/org/freedesktop/GeoClue2/Manager";
@@ -91,30 +89,20 @@ impl Location {
     /// Start the agent thread, reporting on `handle`'s loop; `enabled` is
     /// `[privacy] location` at startup.
     pub fn start(handle: &LoopHandle<'static, State>, enabled: bool) -> Location {
-        let (tx, rx) = channel::<FromAgent>();
-        let (en_tx, en_rx) = async_channel::unbounded::<bool>();
-        let inserted = handle.insert_source(rx, |event, _, state| {
-            let Event::Msg(msg) = event else {
-                return;
-            };
-            match msg {
-                FromAgent::Ask(ask) => asked(state, ask),
-                FromAgent::Expired(id) => expired(state, &id),
-                FromAgent::Usage { in_use, apps } => {
-                    let l = &mut state.location;
-                    if (in_use, &apps) != (l.in_use, &l.apps) {
-                        log::info!("location in use: {in_use} ({apps:?})");
-                        l.in_use = in_use;
-                        l.apps = apps;
-                        state.redraw_taskbars();
-                    }
+        let tx = on_loop(handle, "location", |state, msg| match msg {
+            FromAgent::Ask(ask) => asked(state, ask),
+            FromAgent::Expired(id) => expired(state, &id),
+            FromAgent::Usage { in_use, apps } => {
+                let l = &mut state.location;
+                if (in_use, &apps) != (l.in_use, &l.apps) {
+                    log::info!("location in use: {in_use} ({apps:?})");
+                    l.in_use = in_use;
+                    l.apps = apps;
+                    state.redraw_taskbars();
                 }
             }
         });
-        if let Err(e) = inserted {
-            log::warn!("location: channel: {e}");
-            return Location::default();
-        }
+        let (en_tx, en_rx) = async_channel::unbounded::<bool>();
         let spawned = std::thread::Builder::new()
             .name("geoclue-agent".into())
             .spawn(move || zbus::block_on(agent(tx, en_rx, enabled)));

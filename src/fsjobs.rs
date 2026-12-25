@@ -1,8 +1,11 @@
 //! File work off the event loop: a job runs on a thread and returns a closure that runs on the
 //! loop.
 
-use smithay::reexports::calloop::channel::{self, Event, Sender};
-use smithay::reexports::calloop::timer::TimeoutAction;
+use smithay::reexports::calloop::{
+    LoopHandle,
+    channel::{self, Event, Sender},
+    timer::TimeoutAction,
+};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -104,6 +107,25 @@ pub fn setup(state: &mut State) {
         Ok(_) => state.fsjobs.tx = Some(tx),
         Err(e) => log::warn!("fsjobs: no channel ({}); file work runs on the loop", e.error),
     }
+}
+
+/// `got` hears each message on the loop. A loop that refuses the channel drops it, and the thread
+/// that sends ends at its first failed send.
+pub fn on_loop<T: 'static>(
+    handle: &LoopHandle<'static, State>,
+    what: &str,
+    mut got: impl FnMut(&mut State, T) + 'static,
+) -> Sender<T> {
+    let (tx, rx) = channel::channel();
+    let joined = handle.insert_source(rx, move |ev, _, state| {
+        if let Event::Msg(msg) = ev {
+            got(state, msg);
+        }
+    });
+    if let Err(e) = joined {
+        log::warn!("{what}: no channel: {}", e.error);
+    }
+    tx
 }
 
 /// With the turns as they were when the job was `queued`.

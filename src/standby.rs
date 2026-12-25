@@ -177,15 +177,7 @@ pub fn monitor_removed(state: &mut State, output: &Output) {
 
 /// Remote Desktop is on while its server owns its name on the session bus.
 pub fn setup(state: &mut State) {
-    let (tx, rx) = channel::channel::<bool>();
-    if let Err(e) = state.handle.insert_source(rx, |event, _, state| {
-        if let channel::Event::Msg(on) = event {
-            rdp_changed(state, on);
-        }
-    }) {
-        log::warn!("standby: no report channel ({})", e.error);
-        return;
-    }
+    let tx = crate::fsjobs::on_loop(&state.handle, "standby", rdp_changed);
     let spawned = std::thread::Builder::new()
         .name("standby-dbus".into())
         .spawn(move || zbus::block_on(follow(tx)));

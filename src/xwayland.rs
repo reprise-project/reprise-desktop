@@ -26,11 +26,7 @@ use reprisekit::frame::{Chrome, Edges};
 use reprisekit::tr;
 use smithay::{
     reexports::{
-        calloop::{
-            Interest, Mode, PostAction, RegistrationToken,
-            channel::{self, Event as ChannelEvent},
-            generic::Generic,
-        },
+        calloop::{Interest, Mode, PostAction, RegistrationToken, generic::Generic},
         wayland_server::{Client, DisplayHandle, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Rectangle},
@@ -504,37 +500,31 @@ fn start_guard(server: Option<&OwnedFd>) -> Option<Rc<guard::Guard>> {
 /// The helper thread and the loop source its answers come back on.
 fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
     let cookie = state.xwayland.cookie.as_ref()?.data();
-    let (tx, rx) = channel::channel();
-    let source = state.handle.insert_source(rx, |event, _, state| match event {
-        ChannelEvent::Msg(helper::Back::Icon(window, icon)) => {
+    let tx = crate::fsjobs::on_loop(&state.handle, "X11 helper", |state, back| match back {
+        helper::Back::Icon(window, icon) => {
             state.x11_icon_arrived(window, icon);
         }
-        ChannelEvent::Msg(helper::Back::Idle) => stop(state),
-        ChannelEvent::Msg(helper::Back::DragActions(actions)) => {
+        helper::Back::Idle => stop(state),
+        helper::Back::DragActions(actions) => {
             state.x11_drag_actions(actions);
         }
-        ChannelEvent::Msg(helper::Back::Grabbed(window)) => {
+        helper::Back::Grabbed(window) => {
             if state.window_for_x11_id(window).is_some() {
                 state.xwayland.grabbing.push(window);
             }
         }
-        ChannelEvent::Msg(helper::Back::Bell(window)) => state.x11_bell(window),
-        ChannelEvent::Msg(helper::Back::Maximize(window, change)) => {
+        helper::Back::Bell(window) => state.x11_bell(window),
+        helper::Back::Maximize(window, change) => {
             state.x11_maximize_axis(window, change);
         }
-        ChannelEvent::Msg(helper::Back::Started(window, id)) => state.x11_started(window, id),
-        ChannelEvent::Msg(helper::Back::UserDpi(dpi)) => state.x11_user_dpi(&dpi),
+        helper::Back::Started(window, id) => state.x11_started(window, id),
+        helper::Back::UserDpi(dpi) => state.x11_user_dpi(&dpi),
         #[cfg(test)]
-        ChannelEvent::Msg(helper::Back::Listening) => state.xwayland.listening = true,
-        ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
+        helper::Back::Listening => state.xwayland.listening = true,
+        helper::Back::Census(clears, asked) => {
             state.x11_census_answered(clears, asked);
         }
-        ChannelEvent::Closed => {}
     });
-    if let Err(e) = source {
-        log::warn!("X11 icons: {e}");
-        return None;
-    }
     match helper::Helper::spawn(display, cookie, tx) {
         Ok(h) => Some(h),
         Err(e) => {
