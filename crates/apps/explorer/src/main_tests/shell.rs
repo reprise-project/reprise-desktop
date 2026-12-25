@@ -1,5 +1,4 @@
 use super::*;
-use crate::commands::LayoutPart;
 use repriseapp::KeyInput;
 use reprisekit::classic::widgets::FIELD_PAD;
 use reprisekit::interface::Interface;
@@ -353,10 +352,10 @@ fn glass_layout_keys_do_not_follow_blue_folders_or_status_bar() {
     let before = shell(&ex, &ctx);
     let panes = |s: &Settings| (s.menu_bar, s.nav_pane, s.details_pane);
     for cmd in [
-        Command::ToggleFolders,
-        Command::ToggleStatusBar,
-        Command::ToggleToolbar(0),
-        Command::ToggleToolbar(1),
+        Command::ToggleLayout(LayoutPart::Folders),
+        Command::ToggleLayout(LayoutPart::StatusBar),
+        Command::ToggleLayout(LayoutPart::Toolbars),
+        Command::ToggleLayout(LayoutPart::AddressBar),
     ] {
         ex.run(cmd, &mut ctx);
     }

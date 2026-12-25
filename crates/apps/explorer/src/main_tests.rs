@@ -1,5 +1,5 @@
 use super::*;
-use crate::commands::Command;
+use crate::commands::{Command, LayoutPart};
 use reprisekit::controls::treeview::{self, Node};
 use reprisekit::theme::FontConfig;
 

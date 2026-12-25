@@ -1,7 +1,7 @@
 //! Where a pointer event goes: the chrome from the top layer down (popup, menu bar, toolbar,
 //! address bar, Explorer bar, task pane, view).
 
-use crate::commands::{Command, Menu, next_mode, step_mode};
+use crate::commands::{Command, LayoutPart, Menu, next_mode, step_mode};
 use crate::menus;
 use crate::rename::RenameBox;
 use crate::window::Popup;
@@ -356,7 +356,9 @@ impl Explorer {
 
         if let Some(bl) = &lay.bar {
             match explorerbar::hit(bl, x, y) {
-                explorerbar::Hit::Close => return self.run(Command::CloseBar, ctx),
+                explorerbar::Hit::Close => {
+                    return self.run(Command::ToggleLayout(LayoutPart::Folders), ctx);
+                }
                 explorerbar::Hit::Splitter => {
                     self.dragging = Some(x - bl.splitter.x);
                     return Reply::redraw();
@@ -537,7 +539,7 @@ impl Explorer {
             toolbar::BACK => Command::Back,
             toolbar::FORWARD => Command::Forward,
             toolbar::UP => Command::Up,
-            toolbar::FOLDERS => Command::ToggleFolders,
+            toolbar::FOLDERS => Command::ToggleLayout(LayoutPart::Folders),
             toolbar::VIEWS => Command::Mode(next_mode(self.sv.mode)),
             _ => Command::Nothing,
         }

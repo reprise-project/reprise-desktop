@@ -1,6 +1,5 @@
 use super::*;
 use crate::chrome::{BarAct, BarFacts, BarMenu, BarPlace, Picked, commands_for};
-use crate::commands::LayoutPart;
 use reprisekit::controls::commandbar::{Drop, Hit};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::raster::Rect;

@@ -76,10 +76,7 @@ fn settings_changes_defer_the_write() {
     for cmd in [
         Command::Mode(reprisekit::controls::shellview::Mode::Details),
         Command::Sort(1),
-        Command::ToggleFolders,
-        Command::CloseBar,
-        Command::ToggleStatusBar,
-        Command::ToggleToolbar(0),
+        Command::ToggleLayout(LayoutPart::Folders),
     ] {
         ex.flush_settings(&ctx);
         let _ = ex.run(cmd.clone(), &mut ctx);
@@ -99,7 +96,7 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
     ex.save_settings_due(now, &ctx);
     let due = ex.settings_due.expect("the change waits to be written");
     assert!(ex.settings_dirty, "not written at once");
-    let _ = ex.run(Command::ToggleStatusBar, &mut ctx);
+    let _ = ex.run(Command::ToggleLayout(LayoutPart::StatusBar), &mut ctx);
     ex.save_settings_due(now + crate::SETTINGS_SAVE_AFTER / 2, &ctx);
     assert_eq!(ex.settings_due, Some(due), "a change meanwhile joins that write");
     assert!(ex.settings_dirty);
@@ -418,7 +415,7 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
         let docs = dir.path().join("Documents");
         std::fs::create_dir(&docs).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(docs), &mut ctx);
-        ex.run(Command::ToggleLayout(crate::commands::LayoutPart::PreviewPane), &mut ctx);
+        ex.run(Command::ToggleLayout(LayoutPart::PreviewPane), &mut ctx);
         let sl = ex.shell_layout(&ctx).expect("Glass takes the shell layout");
         assert_eq!((sl.row.buttons.back.width, sl.row.buttons.recent.width), (50, 30));
         assert_eq!(sl.row.buttons.frame().width, 2 * (57 + 15));

@@ -448,11 +448,11 @@ fn toolbars_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     m.row(
         check(tr!("menu-toolbars-standard-buttons"), true, state.toolbars[0]),
-        Command::ToggleToolbar(0),
+        Command::ToggleLayout(LayoutPart::Toolbars),
     );
     m.row(
         check(tr!("menu-toolbars-address-bar"), true, state.toolbars[1]),
-        Command::ToggleToolbar(1),
+        Command::ToggleLayout(LayoutPart::AddressBar),
     );
     m.row(check(tr!("menu-toolbars-links"), false, state.toolbars[2]), Command::Nothing);
     m.sep();
@@ -506,7 +506,10 @@ fn explorer_bar_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     m.row(spelled(tr!("menu-explorer-bar-favorites"), false, "Ctrl+I"), Command::Nothing);
     m.row(row(tr!("menu-explorer-bar-history"), false), Command::Nothing);
-    m.row(check(tr!("menu-explorer-bar-folders"), true, state.folders), Command::ToggleFolders);
+    m.row(
+        check(tr!("menu-explorer-bar-folders"), true, state.folders),
+        Command::ToggleLayout(LayoutPart::Folders),
+    );
     m.sep();
     m.row(row(tr!("menu-explorer-bar-tip-of-the-day"), false), Command::Nothing);
     m
@@ -663,7 +666,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         view.sub(row(tr!("menu-bar-toolbars"), true), toolbars_menu(state));
         view.row(
             check(tr!("menu-bar-status-bar"), true, state.status_bar),
-            Command::ToggleStatusBar,
+            Command::ToggleLayout(LayoutPart::StatusBar),
         );
         view.sub(row(tr!("menu-bar-explorer-bar"), true), explorer_bar_menu(state));
     }

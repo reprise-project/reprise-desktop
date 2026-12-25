@@ -1198,7 +1198,7 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
         folded.iter().position(|&i| matches!(&ex.toolbar.items[i], toolbar::Item::Button { id: b, .. } | toolbar::Item::DropButton { id: b, .. } if *b == id))
     };
     let folders = at(toolbar::FOLDERS).expect("Folders folds");
-    assert_eq!(m.command(&[folders]), Command::ToggleFolders);
+    assert_eq!(m.command(&[folders]), Command::ToggleLayout(LayoutPart::Folders));
     let views = at(toolbar::VIEWS).expect("Views folds");
     let modes: Vec<Command> = (0..5).map(|k| m.command(&[views, k])).collect();
     assert!(
