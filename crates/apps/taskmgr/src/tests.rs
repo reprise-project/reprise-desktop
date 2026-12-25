@@ -3395,7 +3395,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
         t.icons.insert((n, px), Some(ic.clone()));
     }
     t.take(snapshot(), &mut ctx);
-    let rows = &t.apps.view.rows.rows;
+    let rows = &t.apps.view.rows;
     assert!(
         (rows.iter()).any(|(r, _)| r.icon.as_ref().is_some_and(|i| i.width == px as u32)),
         "the rows take the {px} px icons"

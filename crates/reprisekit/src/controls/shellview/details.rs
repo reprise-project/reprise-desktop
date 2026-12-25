@@ -11,7 +11,7 @@ use std::borrow::Cow;
 pub fn details_columns() -> Vec<listview::Column> {
     vec![
         listview::Column::new(&tr!("details-name"), 178),
-        listview::Column { title: tr!("details-size"), width: 94, right: true, figure: None },
+        listview::Column { right: true, ..listview::Column::new(&tr!("details-size"), 94) },
         listview::Column::new(&tr!("details-type"), 118),
         listview::Column::new(&tr!("details-date-modified"), 120),
     ]
@@ -110,12 +110,7 @@ pub fn details_fields() -> Vec<Field> {
 }
 
 pub fn computer_columns() -> Vec<listview::Column> {
-    let right = |title: &str| listview::Column {
-        title: title.into(),
-        width: 94,
-        right: true,
-        figure: None,
-    };
+    let right = |title: &str| listview::Column { right: true, ..listview::Column::new(title, 94) };
     vec![
         listview::Column::new(&tr!("details-name"), 178),
         listview::Column::new(&tr!("details-type"), 118),
@@ -133,7 +128,7 @@ pub fn bin_columns() -> Vec<listview::Column> {
         listview::Column::new(&tr!("details-name"), 178),
         listview::Column::new(&tr!("details-original-location"), 180),
         listview::Column::new(&tr!("details-date-deleted"), 120),
-        listview::Column { title: tr!("details-size"), width: 96, right: true, figure: None },
+        listview::Column { right: true, ..listview::Column::new(&tr!("details-size"), 96) },
         listview::Column::new(&tr!("details-type"), 120),
         listview::Column::new(&tr!("details-date-modified"), 120),
     ]
