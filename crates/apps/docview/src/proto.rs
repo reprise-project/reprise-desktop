@@ -1,7 +1,7 @@
 //! What the viewer and its renderer say over the renderer's stdin and stdout. The viewer writes
-//! [`PROTOCOL`], the password and the file, whose length is among the arguments, and reads an
-//! [`Opened`] reply or why the file did not open; then each ask gets one reply. A reply past the
-//! caps here is a [`Bad`] one: the viewer kills the renderer rather than trust what follows.
+//! the password and the file, whose length is among the arguments, and reads an [`Opened`] reply or
+//! why the file did not open; then each ask gets one reply. A reply past the caps here is a [`Bad`]
+//! one: the viewer kills the renderer rather than trust what follows.
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -9,9 +9,6 @@ use std::sync::Arc;
 use crate::turn::Turn;
 use repriseapp::print::pdf::{Copied, Form};
 use zeroize::Zeroizing;
-
-/// The first byte the viewer writes; a renderer of another build refuses it.
-pub const PROTOCOL: u8 = 7;
 
 pub const MAX_PAGES: u32 = 100_000;
 pub const MAX_OUTLINE: u32 = 20_000;
@@ -254,21 +251,16 @@ impl std::fmt::Display for Bad {
 pub fn hello(password: &Password) -> Zeroizing<Vec<u8>> {
     let password = cut(password.as_str(), MAX_PASSWORD);
     // Sized whole, so no growth leaves an unwiped copy.
-    let mut b = Zeroizing::new(Vec::with_capacity(3 + password.len()));
-    b.push(PROTOCOL);
+    let mut b = Zeroizing::new(Vec::with_capacity(2 + password.len()));
     b.extend((password.len() as u16).to_le_bytes());
     b.extend(password.as_bytes());
     b
 }
 
-/// The password, or the protocol byte of another build.
-pub fn read_hello(r: &mut impl Read) -> io::Result<Result<Password, u8>> {
-    let mut b = [0; 3];
-    r.read_exact(&mut b)?;
-    if b[0] != PROTOCOL {
-        return Ok(Err(b[0]));
-    }
-    let len = usize::from(u16::from_le_bytes([b[1], b[2]]));
+pub fn read_hello(r: &mut impl Read) -> io::Result<Password> {
+    let mut len = [0; 2];
+    r.read_exact(&mut len)?;
+    let len = usize::from(u16::from_le_bytes(len));
     if len > MAX_PASSWORD {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the password"));
     }
@@ -276,7 +268,7 @@ pub fn read_hello(r: &mut impl Read) -> io::Result<Result<Password, u8>> {
     r.read_exact(&mut bytes)?;
     let typed = std::str::from_utf8(&bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the password"))?;
-    Ok(Ok(Password::new(Zeroizing::new(typed.to_string()))))
+    Ok(Password::new(Zeroizing::new(typed.to_string())))
 }
 
 pub fn write_opened(out: &mut impl Write, doc: &Opened) -> io::Result<()> {
@@ -792,13 +784,12 @@ mod tests {
             let password = Password::new(Zeroizing::new(typed.to_string()));
             let b = hello(&password);
             assert_eq!(b.len(), b.capacity(), "written without growing");
-            let read = read_hello(&mut b.as_slice()).unwrap().unwrap();
+            let read = read_hello(&mut b.as_slice()).unwrap();
             assert_eq!(read.as_str(), typed);
             assert_eq!(format!("{read:?}"), "Password(Zeroizing { .. })");
         }
-        assert_eq!(read_hello(&mut [4u8; 3].as_slice()).unwrap(), Err(4));
         let mut long = hello(&Password::default()).to_vec();
-        long[1..3].copy_from_slice(&u16::MAX.to_le_bytes());
+        long[..2].copy_from_slice(&u16::MAX.to_le_bytes());
         long.resize(1 << 17, b'a');
         assert!(read_hello(&mut long.as_slice()).is_err());
     }

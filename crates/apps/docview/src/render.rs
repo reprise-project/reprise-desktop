@@ -117,13 +117,7 @@ pub fn serve(
     limits: Limits,
     fonts: Mapped,
 ) -> io::Result<()> {
-    let password = match proto::read_hello(input)? {
-        Ok(password) => password,
-        Err(other) => {
-            let why = format!("asked in protocol {other}, it speaks {}", proto::PROTOCOL);
-            return proto::write_not_opened(output, &NotOpened::Unreadable(why));
-        }
-    };
+    let password = proto::read_hello(input)?;
     let len = limits.file;
     let mut bytes = Vec::new();
     if bytes.try_reserve_exact(len as usize).is_err() {
