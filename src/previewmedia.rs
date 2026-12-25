@@ -5,8 +5,9 @@
 //! beats Stopped, then the one that played last.
 
 use std::cmp::Reverse;
+use std::sync::mpsc::Receiver;
 
-use reprisebus::mpris::{Player, Players, Status, Watch};
+use reprisebus::mpris::{Player, Players, Status};
 use reprisekit::controls::volumepopup::{NowPlaying, Transport};
 use smithay::reexports::calloop::LoopHandle;
 
@@ -16,7 +17,7 @@ use crate::window::WindowId;
 #[derive(Default)]
 pub struct PreviewPlayers {
     pub players: Players,
-    watch: Option<Watch>,
+    watch: Option<Receiver<Players>>,
     /// Bus name and method.
     #[cfg(test)]
     pub sent: Vec<(String, &'static str)>,
@@ -37,7 +38,7 @@ fn changed(state: &mut State) {
     let Some(w) = &state.preview_players.watch else {
         return;
     };
-    let Some(players) = w.players.try_iter().last() else {
+    let Some(players) = w.try_iter().last() else {
         return;
     };
     state.preview_players.players = players;
@@ -133,8 +134,8 @@ pub fn send(state: &mut State, bus: &str, t: Transport) {
     };
     #[cfg(test)]
     state.preview_players.sent.push((bus.to_string(), method));
-    if let Some(w) = &state.preview_players.watch {
-        w.send(bus, method);
+    if state.preview_players.watch.is_some() {
+        reprisebus::mpris::send(bus, method);
     }
 }
 

@@ -7,7 +7,6 @@ use crate::follow::{Feed, Run, follow};
 use futures_util::stream::{self, StreamExt};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
@@ -195,27 +194,18 @@ impl Players {
 /// The method of the player interface a transport button calls: `Previous`, `PlayPause`, `Next`.
 pub type Method = &'static str;
 
-pub struct Watch {
-    /// The set each time it changes; the default (no players) while the bus is gone.
-    pub players: Receiver<Players>,
-    conn: Arc<Mutex<Option<Connection>>>,
-}
-
-impl Watch {
-    /// Call `method` on the player `bus` from a thread of its own, so a player that never answers
-    /// holds up nothing.
-    pub fn send(&self, bus: &str, method: Method) {
-        let Some(conn) = self.conn.lock().ok().and_then(|c| c.clone()) else {
-            return;
-        };
-        let bus = bus.to_string();
-        crate::thread::start("mpris-call", move || {
-            let call = conn.call_method(Some(bus.as_str()), PATH, Some(PLAYER), method, &());
-            if let Err(e) = zbus::block_on(call) {
-                log::info!("{bus}: {method} failed: {e}");
-            }
+/// Calls `method` on the player `bus` from a thread of its own, so a player that never answers
+/// holds up nothing.
+pub fn send(bus: &str, method: Method) {
+    let bus = bus.to_string();
+    crate::thread::start("mpris-call", move || {
+        let called = crate::session().and_then(|conn| {
+            crate::wait(conn.call_method(Some(bus.as_str()), PATH, Some(PLAYER), method, &()))
         });
-    }
+        if let Err(e) = called {
+            log::info!("{bus}: {method} failed: {e}");
+        }
+    });
 }
 
 async fn read(conn: &Connection, name: &str) -> Option<(Dict, String, String)> {
@@ -268,7 +258,7 @@ fn timed(b: zbus::connection::Builder<'_>) -> zbus::connection::Builder<'_> {
     b.method_timeout(REPLY_TIMEOUT)
 }
 
-async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Run {
+async fn run(feed: &mut Feed<Players>) -> Run {
     let conn = timed(zbus::connection::Builder::session()).build();
     let conn = match conn.await {
         Ok(c) => c,
@@ -309,9 +299,6 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
     let mut wakes =
         stream::select_all(streams).filter_map(|m| async move { wake_of(&m.ok()?) }).boxed();
     let dbus = zbus::fdo::DBusProxy::new(&conn).await.expect("constant names");
-    if let Ok(mut c) = shared.lock() {
-        *c = Some(conn.clone());
-    }
     let mut owners: HashMap<String, Vec<String>> = HashMap::new();
     let mut players = Players::default();
     let names = dbus.list_names().await.unwrap_or_default();
@@ -362,20 +349,15 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
         }
         feed.send(players.clone());
     }
-    if let Ok(mut c) = shared.lock() {
-        *c = None;
-    }
     Run::Ended { delivered: true }
 }
 
-/// Follow the players on a thread called `thread`; every new set arrives on `players` and calls
+/// Follow the players on a thread called `thread`; every new set arrives on the receiver and calls
 /// `waker`. While the bus is gone an empty set arrives and the thread retries after a backoff.
-pub fn watch(thread: &str, waker: impl Fn() + Send + 'static) -> Watch {
+pub fn watch(thread: &str, waker: impl Fn() + Send + 'static) -> Receiver<Players> {
     let (tx, rx) = channel();
-    let conn = Arc::new(Mutex::new(None));
-    let shared = conn.clone();
-    follow(thread, tx, waker, move |feed| zbus::block_on(run(feed, &shared)));
-    Watch { players: rx, conn }
+    follow(thread, tx, waker, |feed| zbus::block_on(run(feed)));
+    rx
 }
 
 #[cfg(test)]

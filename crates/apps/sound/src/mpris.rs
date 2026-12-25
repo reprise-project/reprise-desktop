@@ -1,6 +1,8 @@
 //! The media player the volume popup's strip shows: the newest Playing one, else the one that
 //! played last and is Paused.
 
+use std::sync::mpsc::Receiver;
+
 use reprisebus::mpris::{Player, Players};
 use reprisekit::controls::volumepopup::{NowPlaying, Transport};
 
@@ -64,7 +66,7 @@ pub fn pick(players: &Players) -> Pick {
     Some((name.to_string(), now_playing(p)))
 }
 
-pub fn watch(waker: repriseapp::Waker) -> reprisebus::mpris::Watch {
+pub fn watch(waker: repriseapp::Waker) -> Receiver<Players> {
     reprisebus::mpris::watch("reprise-sound-mpris", move || waker.wake())
 }
 
