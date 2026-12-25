@@ -154,10 +154,7 @@ pub fn apply(change: &Change) -> Result<System, Option<Told>> {
         let conn = connect(None).await.map_err(text)?;
         apply_on(&conn, change, &mut made).await
     })
-    .map_err(|told| match told {
-        Some(Told::TimedOut) if made => Some(Told::GaveUp),
-        told => told,
-    })
+    .map_err(|told| told.map(|told| told.after(made)))
 }
 
 /// `made` is set once a part of `change` is made.
