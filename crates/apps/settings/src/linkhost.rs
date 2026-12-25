@@ -9,8 +9,6 @@ use reprisefs::apps::{
     AppEntry, DesktopId, find_file_in, parse_desktop, program_argv, read_desktop_file,
 };
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The first of `dirs` holding the file decides; None when that one is not shown (`NoDisplay`,
 /// `Hidden`, `OnlyShowIn`, `NotShowIn`) or does not parse.
@@ -33,66 +31,6 @@ pub(crate) fn launch(entry: &AppEntry, terminal: &str) -> Reply {
             Reply::redraw()
         }
     }
-}
-
-#[derive(Debug, PartialEq)]
-pub(crate) enum Start {
-    Started,
-    /// The program has no shown entry, or its start failed.
-    Failed,
-    /// The entry was not read, or the program not started, within [`reprisexdg::worker::WAIT`].
-    Unread,
-}
-
-/// From a process with no Settings window, so it hands on this process's own token.
-pub(crate) fn start(id: &str) -> Start {
-    let handoff = reprisebus::instance::Handoff::from_env();
-    let (job_id, dirs) = (id.to_string(), reprisefs::apps::default_dirs());
-    let read = move || find(&job_id, &dirs);
-    let terminal = repriseconf::current().terminal.clone();
-    start_in(id, read, terminal, handoff, reprisexdg::worker::WAIT)
-}
-
-/// On a worker, as the entry and its `Path=` folder may lie under a home that blocks. Past `wait`
-/// the worker is left on them and the program is not started.
-fn start_in(
-    id: &str,
-    read: impl FnOnce() -> Option<AppEntry> + Send + 'static,
-    terminal: String,
-    handoff: reprisebus::instance::Handoff,
-    wait: std::time::Duration,
-) -> Start {
-    let id = id.to_string();
-    let gave_up = Arc::new(AtomicBool::new(false));
-    let late = gave_up.clone();
-    let job = move || {
-        let Some(e) = read() else {
-            return Start::Failed;
-        };
-        let Ok(argv) = program_argv(&e, &terminal) else {
-            return Start::Failed;
-        };
-        // The forked child enters `Path=` and would outlive Settings if that blocked, so a stall
-        // there is taken on this thread.
-        if let Some(dir) = &e.path {
-            let _ = std::fs::metadata(dir);
-        }
-        if late.load(Ordering::Acquire) {
-            return Start::Unread;
-        }
-        match repriseapp::spawn_handed(&argv, e.path.as_deref(), Some(&e.id.app_id()), &handoff) {
-            Ok(()) => Start::Started,
-            Err(err) => {
-                log::warn!("start {id}: {err}");
-                Start::Failed
-            }
-        }
-    };
-    let worker = reprisexdg::worker::Worker::new("settings-entry");
-    worker.ask(wait, job).unwrap_or_else(|| {
-        gave_up.store(true, Ordering::Release);
-        Start::Unread
-    })
 }
 
 /// The shown entries: each link row's in [`links`] order, whether each of [`PROGRAM_BUTTONS`]'
@@ -223,56 +161,13 @@ mod tests {
         assert_eq!(find("reprise-updates.desktop", &[d]), None);
     }
 
-    #[test]
-    fn a_start_with_no_window_hands_on_its_token() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = dir("start", &[]);
-        let script = d.join("show-token");
-        std::fs::write(
-            &script,
-            "#!/bin/sh\nprintf %s \"${XDG_ACTIVATION_TOKEN-none}\" >part && mv part token\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let entry = format!("{SHOWN}{}\nPath={}\n", script.display(), d.display());
-        std::fs::write(d.join("reprise-test-token.desktop"), entry).unwrap();
-        let handoff = reprisebus::instance::Handoff { token: Some("t1".into()), by_key: false };
-        let dirs = vec![d.clone()];
-        let read = move || find("reprise-test-token.desktop", &dirs);
-        let wait = std::time::Duration::from_secs(60);
-        assert_eq!(start_in("t", read, String::new(), handoff, wait), Start::Started);
-        let token = d.join("token");
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !token.exists() {
-            assert!(std::time::Instant::now() < end, "the program started");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert_eq!(std::fs::read_to_string(token).unwrap(), "t1");
-    }
-
     /// It hands a file to `xdg-open`, which would run it unasked.
     #[test]
-    fn an_entry_that_opens_a_file_starts_nothing_from_a_link_or_a_start() {
+    fn an_entry_that_opens_a_file_starts_nothing_from_a_link() {
         let text = format!("{SHOWN}xdg-open /home/u/a.exe\n");
         let d = dir("document", &[("reprise-sound.desktop", text)]);
         let entry = find("reprise-sound.desktop", &[d]).unwrap();
         assert!(launch(&entry, "foot").spawn.is_empty());
-        let handoff = reprisebus::instance::Handoff::default();
-        let wait = std::time::Duration::from_secs(60);
-        assert_eq!(start_in("t", move || Some(entry), String::new(), handoff, wait), Start::Failed);
-    }
-
-    #[test]
-    fn a_start_whose_entry_is_unread_within_the_wait_starts_nothing() {
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let read = move || {
-            let _ = gate.recv();
-            None
-        };
-        let handoff = reprisebus::instance::Handoff::default();
-        let wait = std::time::Duration::from_millis(20);
-        assert_eq!(start_in("a.desktop", read, String::new(), handoff, wait), Start::Unread);
-        drop(go);
     }
 
     #[test]

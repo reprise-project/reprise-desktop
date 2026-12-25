@@ -57,11 +57,10 @@ fn a_key_before_the_read_drops_the_named_control() {
 }
 
 #[test]
-fn the_page_argument_names_a_page_or_a_program() {
+fn the_page_argument_names_a_page() {
     let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string())).map(|a| a.0);
-    assert_eq!(args(&["--page", "night-light"]), Some(Entry::Page(Page::NightLight)));
-    assert_eq!(args(&["--page=fonts-and-icons"]), Some(Entry::Page(Page::FontsAndIcons)));
-    assert_eq!(args(&["--page", "power"]), Some(Entry::Program("reprise-power.desktop")));
+    assert_eq!(args(&["--page", "night-light"]), Some(Page::NightLight));
+    assert_eq!(args(&["--page=fonts-and-icons"]), Some(Page::FontsAndIcons));
     assert_eq!(args(&["--page", "nowhere"]), None);
     assert_eq!(args(&[]), None);
 }
@@ -73,7 +72,7 @@ fn the_sheet_reopens_on_the_page_it_shows() {
     for page in Page::all() {
         a.sheet.tabs.open = page.index();
         let arg = a.reopen(MAIN).unwrap();
-        assert_eq!(page_arg(std::iter::once(arg)).map(|a| a.0), Some(Entry::Page(page)));
+        assert_eq!(page_arg(std::iter::once(arg)).map(|a| a.0), Some(page));
     }
     assert_eq!(a.reopen(WinId::named("add")), None, "only the sheet");
 }
@@ -112,7 +111,7 @@ fn export_and_import_take_a_file_and_run_without_a_window() {
 #[test]
 fn the_focus_argument_names_a_control_on_the_page() {
     let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string()));
-    let mouse_keys = Some((Entry::Page(Page::PointerAlerts), Some("mouse_keys".to_string())));
+    let mouse_keys = Some((Page::PointerAlerts, Some("mouse_keys".to_string())));
     assert_eq!(args(&["--page", "accessibility", "--focus", "mouse_keys"]), mouse_keys);
     assert_eq!(args(&["--focus=mouse_keys", "--page=accessibility"]), mouse_keys);
     assert_eq!(args(&["--focus", "mouse_keys"]), None, "no page, no focus");
@@ -124,33 +123,24 @@ fn focus_on_a_moved_control_opens_its_new_page() {
     let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string()));
     assert_eq!(
         args(&["--page", "text-and-keys", "--focus", "mouse_keys"]),
-        Some((Entry::Page(Page::PointerAlerts), Some("mouse_keys".into())))
+        Some((Page::PointerAlerts, Some("mouse_keys".into())))
     );
     assert_eq!(
         args(&["--page", "advanced", "--focus", "clipboard_history"]),
-        Some((Entry::Page(Page::Privacy), Some("clipboard_history".into())))
+        Some((Page::Privacy, Some("clipboard_history".into())))
     );
     assert_eq!(
         args(&["--page", "keyboard", "--focus", "sc_add"]),
-        Some((Entry::Page(Page::Shortcuts), Some("sc_add".into()))),
+        Some((Page::Shortcuts, Some("sc_add".into()))),
         "the shortcut list's controls left the Keyboard page"
     );
-    for (id, entry) in [
-        ("standby", Entry::Page(Page::Advanced)),
-        ("low_space_percent", Entry::Page(Page::Advanced)),
-        ("lock_after", Entry::Page(Page::ScreenSaverLock)),
-        ("screen_off_after", Entry::Program("reprise-power.desktop")),
-    ] {
-        let got = args(&["--page", "power", "--focus", id]).map(|a| a.0);
-        assert_eq!(got, Some(entry), "{id} left the Power page");
-    }
     let mut a = app("moved-focus");
     a.open_page(Page::Privacy, Some("clipboard_history"));
     let page = a.sheet.open();
     assert_eq!(page.focus().map(|i| page.items[i].id), Some("clipboard_history"));
     assert_eq!(
         args(&["--page", "sound", "--focus", "nowhere"]),
-        Some((Entry::Page(Page::Sound), Some("nowhere".into()))),
+        Some((Page::Sound, Some("nowhere".into()))),
         "an id no page holds leaves the page as named"
     );
 }
