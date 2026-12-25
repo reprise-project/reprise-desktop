@@ -399,8 +399,7 @@ impl Logind {
     pub async fn connect() -> zbus::Result<Logind> {
         let conn =
             zbus::connection::Builder::system().method_timeout(METHOD_TIMEOUT).build().await?;
-        let manager =
-            ManagerProxy::builder(&conn).cache_properties(CacheProperties::No).build().await?;
+        let manager = ManagerProxy::new(&conn).await?;
         Ok(Logind { conn, manager })
     }
 
@@ -472,7 +471,7 @@ impl Logind {
     }
 
     async fn systemd(&self) -> zbus::Result<SystemdProxy<'static>> {
-        SystemdProxy::builder(&self.conn).cache_properties(CacheProperties::No).build().await
+        SystemdProxy::new(&self.conn).await
     }
 
     async fn systemd_signals(
@@ -766,12 +765,7 @@ impl Units for Logind {
     async fn reload(&self) -> zbus::Result<()> {
         let conn =
             zbus::connection::Builder::system().method_timeout(RELOAD_TIMEOUT).build().await?;
-        SystemdProxy::builder(&conn)
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await?
-            .reload()
-            .await
+        SystemdProxy::new(&conn).await?.reload().await
     }
 
     async fn enable(&self, unit: &str) -> zbus::Result<bool> {
