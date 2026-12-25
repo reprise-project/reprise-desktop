@@ -515,12 +515,14 @@ fn a_cancelled_move_puts_the_window_back_in_its_group() {
     let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
     let mut s = Snapping::default();
     s.apply(a, "DP-1", halves(), true, true, WORK, 0, all);
+    let minimized = WindowId::next();
+    s.join_group(a, minimized, 1);
     s.join_group(a, b, 1);
     let g = s.group_of(b);
     s.begin_move(b);
     s.leave_group(b);
     s.cancel_move(b);
-    assert_eq!(s.group_of(b), g);
+    assert_eq!([s.group_of(b), s.group_of(minimized)], [g; 2]);
     assert_eq!(s.free_zones(a, 2, |_| true), Vec::<usize>::new());
     // Its group and the active layout went with it; both come back.
     let thirds = ZoneLayout::parse("1|1|1").unwrap();

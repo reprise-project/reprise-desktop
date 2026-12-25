@@ -58,7 +58,8 @@ pub struct Snapping {
     open: Vec<(Edges, i32)>,
     last: Option<Rect>,
     /// For Escape.
-    move_undo: Option<MoveUndo>,
+    /// The window and what it leaves.
+    move_undo: Option<(WindowId, LeftGroups)>,
 }
 
 /// What [`Snapping::take_out`] took, for [`Snapping::put_back`].
@@ -78,14 +79,6 @@ pub struct SuggestionPick {
 pub struct KeyLanding {
     pub zones: Vec<Rect>,
     pub swapped: Option<(WindowId, usize)>,
-}
-
-#[derive(Clone, Debug)]
-struct MoveUndo {
-    window: WindowId,
-    group: Group,
-    zone: usize,
-    active: Option<ActiveLayout>,
 }
 
 /// Sized along with the window a drag sizes.
