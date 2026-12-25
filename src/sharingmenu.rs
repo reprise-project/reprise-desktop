@@ -409,13 +409,9 @@ mod tests {
             let mut firefox = h.connect_app_capture((200, 480), "firefox");
             let s = sharing(&mut h, &mut firefox);
             h.dispatch();
-            let own = builtin::shown(&h.state);
             let bar = &h.state.bars[0];
             let cell = (0..bar.layout.tray.len())
-                .find(|&i| match cell_at(&h.state, bar.tree, i) {
-                    Some(Cell::Builtin(k)) => own[k] == Builtin::Sharing,
-                    _ => false,
-                })
+                .find(|&i| cell_at(&h.state, bar.tree, i) == Some(Cell::Builtin(Builtin::Sharing)))
                 .unwrap_or_else(|| panic!("{interface}: the Sharing cell"));
             let r = bar.layout.tray[cell];
             let shown = h.state.bar_drawn(&bar.output).shown;

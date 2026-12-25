@@ -10,7 +10,6 @@ use crate::output::upload_scaled;
 use crate::popupfade::PopupKey;
 use crate::raster::Rect;
 use reprisekit::icon::ICON_SIZE;
-use reprisekit::taskbar::Edge;
 use reprisekit::tr;
 use reprisekit::trayflyout::{self, FlyoutKey, FlyoutLayout};
 use reprisescene::{BufferId, TreeId};
@@ -224,11 +223,6 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     Some(tree)
 }
 
-/// Theme icons landed while the open flyout showed a stand-in: it draws again.
-pub(crate) fn icons_landed(state: &mut State) {
-    redraw(state);
-}
-
 pub(crate) fn redraw(state: &mut State) {
     let waits = state.icons.waits();
     paint(state);
@@ -344,7 +338,8 @@ fn activate(state: &mut State, cell: Option<usize>, button: u32) {
         ICON_SIZE,
         ICON_SIZE,
     );
-    let at = click_point(cell, state.bar_placement(&output).edge);
+    // On the cell's own edge facing the screen.
+    let at = BarPlacement { shown: cell, ..state.bar_placement(&output) }.click_point(cell);
     close(state);
     crate::notifycenter::close(state);
     crate::tray::click_item(state, output, id, icon, at, button);
@@ -358,18 +353,6 @@ pub fn cell_middle(state: &State, i: usize) -> Option<(f64, f64)> {
     let x = v.at.0 + r.x + r.width / 2;
     let y = v.at.1 + r.y + r.height / 2;
     Some((f64::from(x), f64::from(y)))
-}
-
-/// Where the item hears of a click on `cell`: on its edge facing the screen, level with its middle,
-/// as on the bar.
-fn click_point(cell: Rect, edge: Edge) -> (i32, i32) {
-    let (cx, cy) = (cell.x + cell.width / 2, cell.y + cell.height / 2);
-    match edge {
-        Edge::Bottom => (cx, cell.y),
-        Edge::Top => (cx, cell.bottom()),
-        Edge::Left => (cell.right(), cy),
-        Edge::Right => (cell.x, cy),
-    }
 }
 
 /// Whole notches go to the item; the rest waits for the next event over the same cell and axis.
@@ -390,15 +373,7 @@ pub fn scroll(state: &mut State, cell: usize, horizontal: bool, discrete: i32, c
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_flyout_click_reaches_the_item_on_the_cells_screen_side_edge() {
-        let cell = Rect::new(1700, 990, 24, 24);
-        assert_eq!(click_point(cell, Edge::Bottom), (1712, 990), "its top");
-        assert_eq!(click_point(cell, Edge::Top), (1712, 1014), "its foot");
-        assert_eq!(click_point(cell, Edge::Left), (1724, 1002), "its right side");
-        assert_eq!(click_point(cell, Edge::Right), (1700, 1002), "its left side");
-    }
+    use reprisekit::taskbar::Edge;
 
     #[test]
     fn the_flyout_sits_centred_on_the_screen_side_of_the_chevron() {

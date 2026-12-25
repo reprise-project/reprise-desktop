@@ -1,5 +1,5 @@
 use super::menu::menu_open_for;
-use super::{Cell, ClickKind, Orientation, TrayCommand, builtin, cell_at, row, send};
+use super::{Cell, ClickKind, TrayCommand, builtin, cell_at, row, send};
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit};
 use crate::raster::Rect;
@@ -45,10 +45,9 @@ pub fn recording_cell(state: &State, output: &Output) -> Option<Rect> {
 }
 
 fn builtin_cell(state: &State, output: &Output, cell: builtin::Builtin) -> Option<Rect> {
-    let k = builtin::shown(state).iter().position(|b| *b == cell)?;
     let bar = state.bars.iter().find(|b| b.output == *output)?;
     let i = (0..bar.layout.tray.len())
-        .find(|&i| cell_at(state, bar.tree, i) == Some(Cell::Builtin(k)))?;
+        .find(|&i| cell_at(state, bar.tree, i) == Some(Cell::Builtin(cell)))?;
     cell_rect(state, bar.tree, i).map(|(_, r)| r)
 }
 
@@ -86,12 +85,10 @@ pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
     };
     let row = row(state, bar);
     if let Some(Cell::Builtin(b)) = cell_at(state, bar, index) {
-        if let Some(&b) = builtin::shown(state).get(b) {
-            let open_here = builtin::menu_open(state, b);
-            state.close_menu();
-            if !open_here {
-                builtin::click(state, &output, b, cell, button);
-            }
+        let open_here = builtin::menu_open(state, b);
+        state.close_menu();
+        if !open_here {
+            builtin::click(state, &output, b, cell, button);
         }
         return;
     }
@@ -189,11 +186,8 @@ pub fn scroll(
     discrete: i32,
     continuous: f64,
 ) {
-    if let Some(Cell::Builtin(k)) = cell_at(state, bar, index) {
-        if let Some(&b) = builtin::shown(state).get(k) {
-            builtin::scroll(state, b, horizontal, discrete, continuous);
-        }
-        return;
+    if let Some(Cell::Builtin(b)) = cell_at(state, bar, index) {
+        return builtin::scroll(state, b, horizontal, discrete, continuous);
     }
     let row = row(state, bar);
     let Some(tray) = state.tray.as_mut() else {
@@ -220,10 +214,7 @@ pub fn wheel_left(state: &mut State) {
 }
 
 pub fn is_displays_cell(state: &State, bar: TreeId, index: usize) -> bool {
-    let Some(Cell::Builtin(k)) = cell_at(state, bar, index) else {
-        return false;
-    };
-    builtin::shown(state).get(k) == Some(&builtin::Builtin::Displays)
+    cell_at(state, bar, index) == Some(Cell::Builtin(builtin::Builtin::Displays))
 }
 
 impl State {
@@ -266,9 +257,7 @@ impl State {
 }
 
 pub fn scroll_item(state: &mut State, id: String, delta: i32, horizontal: bool) {
-    if delta == 0 {
-        return;
+    if delta != 0 {
+        send(state, TrayCommand::Scroll { id, delta, horizontal });
     }
-    let orientation = if horizontal { Orientation::Horizontal } else { Orientation::Vertical };
-    send(state, TrayCommand::Scroll { id, delta, orientation });
 }

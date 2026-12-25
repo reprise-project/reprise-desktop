@@ -64,9 +64,7 @@ impl State {
             }
             crate::tray::Cell::Item(k) => tray.and_then(|t| t.items.get(k)),
             crate::tray::Cell::Builtin(b) => {
-                return (crate::tray::builtin::shown(self).get(b))
-                    .and_then(|&b| crate::tray::builtin::label(self, b))
-                    .unwrap_or_default();
+                return crate::tray::builtin::label(self, b).unwrap_or_default();
             }
         };
         item.map(crate::tray::TrayItem::name).unwrap_or_default()

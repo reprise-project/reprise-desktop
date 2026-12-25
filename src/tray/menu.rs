@@ -126,9 +126,6 @@ impl Submenus {
 
     pub fn opened(&mut self, depth: usize, row: usize) {
         self.open_rows.truncate(depth);
-        // Never reached in practice (submenus open depth by depth); the
-        // filler cannot collide with a real row.
-        self.open_rows.resize(depth, usize::MAX);
         self.open_rows.push(row);
     }
 

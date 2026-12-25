@@ -634,9 +634,7 @@ pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<S
             None => tr!("bar-tip-network-speed"),
         }),
         TaskbarHit::Tray(i) => match crate::tray::cell_at(state, bar, i)? {
-            crate::tray::Cell::Builtin(b) => crate::tray::builtin::shown(state)
-                .get(b)
-                .and_then(|&b| crate::tray::builtin::label(state, b)),
+            crate::tray::Cell::Builtin(b) => crate::tray::builtin::label(state, b),
             _ => {
                 let item = tray_item(state, bar, i).filter(|it| !it.tooltip.is_empty())?;
                 let speed = (item.key == crate::netspeed::NETWORK_ITEM)

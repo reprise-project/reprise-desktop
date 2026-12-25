@@ -448,11 +448,12 @@ fn cells(
 fn revealed_cells_lead_then_the_leading_cells_the_items_and_the_other_cells() {
     use Cell::{Builtin, Hidden, Item};
     let own = [Own::Layout, Own::Displays, Own::Sharing];
+    let [layout, displays, sharing] = own.map(Builtin);
     assert_eq!(
         cells(2, 2, &own, (0, 0)),
-        [Hidden(0), Hidden(1), Builtin(0), Item(0), Item(1), Builtin(1), Builtin(2)].map(Some)
+        [Hidden(0), Hidden(1), layout, Item(0), Item(1), displays, sharing].map(Some)
     );
-    assert_eq!(cells(0, 0, &own[1..], (0, 0)), [Builtin(0), Builtin(1)].map(Some));
+    assert_eq!(cells(0, 0, &own[1..], (0, 0)), [displays, sharing].map(Some));
 }
 
 #[test]
@@ -468,13 +469,11 @@ fn a_short_bar_drops_its_ordinary_cells_from_the_last_and_keeps_the_live_ones() 
     ];
     let left =
         |left_out| -> Vec<Cell> { cells(0, 3, &own, left_out).into_iter().flatten().collect() };
-    assert_eq!(
-        left((2, 0)),
-        [Builtin(0), Item(2), Builtin(1), Builtin(2), Builtin(3), Builtin(4), Builtin(5)]
-    );
-    assert_eq!(left((3, 1)), [0, 1, 2, 3, 5].map(Builtin));
-    assert_eq!(left((3, 2)), [0, 1, 3, 5].map(Builtin));
-    assert_eq!(left((3, 4)), [3, 5].map(Builtin));
+    let [layout, displays, bell, recording, countdown, sharing] = own.map(Builtin);
+    assert_eq!(left((2, 0)), [layout, Item(2), displays, bell, recording, countdown, sharing]);
+    assert_eq!(left((3, 1)), [layout, displays, bell, recording, sharing]);
+    assert_eq!(left((3, 2)), [layout, displays, recording, sharing]);
+    assert_eq!(left((3, 4)), [recording, sharing]);
 }
 
 #[test]

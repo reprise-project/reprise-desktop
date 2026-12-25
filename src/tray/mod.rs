@@ -403,7 +403,7 @@ pub enum TrayCommand {
     Scroll {
         id: String,
         delta: i32,
-        orientation: Orientation,
+        horizontal: bool,
     },
     GetLayout {
         id: String,
@@ -455,21 +455,6 @@ impl ClickKind {
             ClickKind::Activate => "Activate",
             ClickKind::SecondaryActivate => "SecondaryActivate",
             ClickKind::ContextMenu => "ContextMenu",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Orientation {
-    Vertical,
-    Horizontal,
-}
-
-impl Orientation {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Orientation::Vertical => "vertical",
-            Orientation::Horizontal => "horizontal",
         }
     }
 }
@@ -565,16 +550,16 @@ pub struct Row {
     leading: usize,
     /// Indices into the shown items.
     items: Vec<usize>,
-    /// Indices into [`builtin::shown`], the `leading` ones first.
-    own: Vec<usize>,
+    /// The `leading` ones first.
+    own: Vec<Builtin>,
 }
 
-/// `Item` counts the shown items, folded ones too; `Builtin` counts [`builtin::shown`].
+/// `Item` counts the shown items, folded ones too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cell {
     Hidden(usize),
     Item(usize),
-    Builtin(usize),
+    Builtin(Builtin),
 }
 
 impl Row {
@@ -586,14 +571,13 @@ impl Row {
         own: &[Builtin],
         (folded, dropped): (usize, usize),
     ) -> Row {
-        let ordinary = (0..own.len()).filter(|&k| !own[k].live());
-        let gone: Vec<usize> = ordinary.rev().take(dropped).collect();
-        let kept: Vec<usize> = (0..own.len()).filter(|k| !gone.contains(k)).collect();
+        let gone: Vec<_> = own.iter().rev().filter(|b| !b.live()).take(dropped).collect();
+        let own: Vec<_> = own.iter().filter(|b| !gone.contains(b)).copied().collect();
         Row {
             revealed,
-            leading: kept.iter().filter(|&&k| own[k].leads()).count(),
+            leading: own.iter().filter(|b| b.leads()).count(),
             items: kept_items(calling, folded),
-            own: kept,
+            own,
         }
     }
 
@@ -602,11 +586,11 @@ impl Row {
             return Some(Cell::Hidden(index));
         };
         if i < self.leading {
-            return self.own.get(i).map(|&k| Cell::Builtin(k));
+            return self.own.get(i).copied().map(Cell::Builtin);
         }
         match self.items.get(i - self.leading) {
             Some(&k) => Some(Cell::Item(k)),
-            None => (self.own.get(i - self.items.len())).map(|&k| Cell::Builtin(k)),
+            None => self.own.get(i - self.items.len()).copied().map(Cell::Builtin),
         }
     }
 

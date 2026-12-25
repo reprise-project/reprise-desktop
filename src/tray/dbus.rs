@@ -839,7 +839,6 @@ impl Loop {
             }
             return;
         }
-        self.item_stops.remove(key);
         self.unpublish(key).await;
         self.emit(TrayEvent::Removed(key.to_string()));
     }
@@ -877,11 +876,11 @@ impl Loop {
                     });
                 }
             }
-            TrayCommand::Scroll { id, delta, orientation } => {
+            TrayCommand::Scroll { id, delta, horizontal } => {
                 if let Some(p) = peer(&id) {
                     let conn = self.conn.clone();
                     self.spawn(async move {
-                        let steps = (delta, orientation.as_str());
+                        let steps = (delta, if horizontal { "horizontal" } else { "vertical" });
                         let _ = call_item(&conn, &p, "Scroll", &steps).await;
                     });
                 }
