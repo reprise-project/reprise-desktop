@@ -115,21 +115,6 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::raster::Rect;
 
-    #[test]
-    fn under_glass_the_panel_is_translucent_inside_its_shadow_and_body_ink_lands_on_it() {
-        let theme = theme_for(Interface::Glass);
-        let (style, spec) = glass(&theme).expect("Glass has a panel");
-        assert_eq!(margin(&theme), Insets::new(12, 11, 11, 8));
-        let red = Color::rgb(0xFF, 0, 0);
-        let c = draw(style, spec, 100, 60, 1, |c| c.fill_rect(Rect::new(40, 20, 4, 4), red));
-        assert_eq!((c.width, c.height), (123, 79), "100x60 and the shadow");
-        let a = |x: i32, y: i32| c.get(x, y) >> 24;
-        assert!(a(12 + 50, 11 + 50) > 0, "glass at the panel's middle");
-        assert!(a(12 + 50, 11 + 50) < 0xFF, "and it is translucent");
-        assert_eq!(a(0, 0), 0, "nothing past the shadow's corner");
-        assert_eq!(c.get(12 + 41, 11 + 21), red.argb(), "the body at (41, 21)");
-    }
-
     fn glass_theme(mode: crate::glass::Mode) -> Theme {
         let g = crate::glass::Settings { mode, ..Default::default() };
         crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)

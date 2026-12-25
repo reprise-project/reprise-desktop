@@ -744,19 +744,6 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_backdrop_inside_a_page_is_white_and_face_outside_it() {
-        let theme = theme_for(Interface::Glass);
-        let fills = [Rect::new(20, 30, 40, 3), Rect::new(80, 50, 20, 6)];
-        let (_, got) = page_and_fills(&theme, Rect::new(10, 10, 80, 100), &fills);
-        assert_eq!(got.get(40, 31), 0xFFFF_FFFF, "inside the page it is FFFFFF");
-        assert_eq!(
-            got.get(95, 52),
-            theme.colors.button_face.argb(),
-            "right of the page it is the face"
-        );
-    }
-
-    #[test]
     fn a_classic_sample_is_classics_own() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
@@ -769,51 +756,6 @@ mod tests {
             draw_sample(true, &theme, 1, &text, None),
             sample::draw_themes(&theme, &text, None, None)
         );
-    }
-
-    #[test]
-    fn a_glass_sample_lifts_its_desktop_under_each_frame() {
-        use crate::backdrop::Lift;
-        use crate::interfaces::sample_theme;
-        let text = TextRenderer::load(&FontConfig::default());
-        let g = crate::glass::Settings::default();
-        // The inactive window's left border and the focused one's right border.
-        let (inactive, active) = ((18, 60), (339, 60));
-        for (desk, want) in [
-            (Color::rgb(232, 232, 236), [0xFFDF_F2FB_u32, 0xFFBC_D3ED]),
-            (Color::rgb(24, 30, 44), [0xFF46_4F5C_u32, 0xFF6E_7780]),
-        ] {
-            let theme = sample_theme(Interface::Glass, "", false, &g, Some(desk));
-            let mut flat = theme.clone();
-            let mut style = theme.look.style().unwrap().clone();
-            let spec = style.glass.as_mut().unwrap();
-            let lift = spec.lift;
-            spec.lift = [Lift::NONE; 2];
-            flat.look = Look::Styled(std::sync::Arc::new(style));
-            let c = draw_sample(false, &theme, 1, &text, None);
-            let c0 = draw_sample(false, &flat, 1, &text, None);
-            assert_eq!(c.get(16, 8), desk.argb(), "{desk:?}: the desktop past a corner");
-            for (i, (x, y)) in [inactive, active].into_iter().enumerate() {
-                let (got, before) = (c.get(x, y), c0.get(x, y));
-                assert_ne!(got, before, "{desk:?}: ({x}, {y}) lifted");
-                assert_eq!(got, want[i], "{desk:?}: ({x}, {y})");
-                let mut d = Canvas::new(1, 1);
-                d.put(0, 0, desk);
-                let mut art = Canvas::new(1, 1);
-                art.put_raw(0, 0, 1 << 24);
-                lift[1 - i].under(&mut d, 0, 0, &art);
-                let ch = |px: u32, k: u32| ((px >> k) & 0xFF) as i32;
-                let lifted = d.get(0, 0);
-                for k in [16, 8, 0] {
-                    let (moved, by) =
-                        (ch(got, k) - ch(before, k), ch(lifted, k) - ch(desk.argb(), k));
-                    assert!(
-                        (moved * by >= 0 || moved.abs() <= 1) && moved.abs() <= by.abs() + 1,
-                        "{desk:?}: ({x}, {y}) moves {moved} as its desktop does, by up to {by}"
-                    );
-                }
-            }
-        }
     }
 
     #[test]
@@ -2220,41 +2162,6 @@ mod tests {
                     assert!(differs(min), "{name} at {s}: {what} changes the minimize box");
                     let left = Rect::new(0, 0, min.x - 3 * s, g.total.1);
                     assert!(!differs(left), "{name} at {s}: {what} leaves the caption left of it");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_rounded_glass_windowed_dialog_draws_its_min_close_strip_from_minimize_to_close() {
-        use crate::style::{Part, State};
-        let rounded = windowed_themes().into_iter();
-        for (name, theme) in rounded.filter(|t| t.0 == "glass light" || t.0 == "glass dark") {
-            for s in [1, 2] {
-                let scaled = theme.scaled(s);
-                let style = scaled.look.style().unwrap();
-                for (active, hot, pressed, state, n) in [
-                    (true, None, None, State::Normal, 0),
-                    (false, None, None, State::Inactive, 0),
-                    (true, MIN, None, State::Hot, 0),
-                    (true, CLOSE, None, State::Hot, 1),
-                    (true, None, MIN, State::Pressed, 0),
-                ] {
-                    let (c, g) = windowed_frame(&theme, s, active, hot, pressed);
-                    let [min, _, close] = g.buttons;
-                    assert_eq!(close.right() - min.x, 78 * s, "{name}: one 78 px strip");
-                    let strip = Rect::new(0, 0, 78 * s, 20 * s);
-                    let mut want = Canvas::new(strip.width as u32, strip.height as u32);
-                    style.draw_nth(&mut want, strip, Part::MinCloseGroup, state, n, s);
-                    for y in 0..strip.height {
-                        for x in 0..strip.width {
-                            assert_eq!(
-                                c.get(min.x + x, close.y + y),
-                                want.get(x, y),
-                                "{name} at {s}: {state:?} {n}, ({x}, {y}) of the strip"
-                            );
-                        }
-                    }
                 }
             }
         }

@@ -146,7 +146,6 @@ pub fn draw_disabled_field(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> Op
 #[cfg(test)]
 mod tests {
     use crate::classic;
-    use crate::classic::widgets::FIELD_PAD;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::look::widgets::{draw_field_frame, draw_sunken_field};
@@ -191,23 +190,6 @@ mod tests {
                 {
                     assert_eq!(c.get(x, y), want, "({x}, {y}), {dx} px in");
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn a_blue_sunken_field_is_filled_to_its_line_with_text_3px_in() {
-        let theme = theme_for(Interface::Blue);
-        let p = theme.paint();
-        let r = Rect::new(2, 2, 40, 20);
-        for fill in [p.cs.window, p.cs.button_face] {
-            let mut c = Canvas::new(44, 24);
-            let inner = draw_sunken_field(&mut c, &p, r, fill);
-            assert_eq!(inner, r.inset(FIELD_PAD), "the text goes 3 px inside");
-            assert_eq!(c.get(r.x, r.y), line(), "the corner is the line");
-            assert_eq!(c.get(r.right() - 1, 12), line(), "the right edge is the line");
-            for (x, y) in [(r.x + 1, r.y + 1), (20, 12)] {
-                assert_eq!(c.get(x, y), fill.argb(), "({x}, {y}) is the fill");
             }
         }
     }

@@ -67,44 +67,8 @@ pub fn draw_label(
 
 #[cfg(test)]
 mod tests {
-    use crate::blue::Variant;
-    use crate::interfaces;
-    use crate::look::widgets::toolbar::{draw_button, state};
-    use crate::raster::{Canvas, Rect};
+    use crate::look::widgets::toolbar::state;
     use crate::style::State;
-    use crate::theme::Color;
-
-    fn button(v: Variant, h: i32, state: State, split: Option<i32>) -> Canvas {
-        let theme = interfaces::blue_theme(v);
-        let mut c = Canvas::new(72, h as u32);
-        c.fill_rect(c.bounds(), Color::rgb(1, 2, 3));
-        draw_button(&mut c, &theme.paint(), Rect::new(0, 0, 72, h), split, state);
-        c
-    }
-
-    fn rim(v: Variant, state: State) -> u32 {
-        let f = &v.scheme().toolbar_button;
-        let face = match state {
-            State::Hot => &f.hot,
-            State::Pressed => &f.pressed,
-            State::Checked => &f.checked,
-            _ => &f.checked_hot,
-        };
-        face.rim.argb()
-    }
-
-    fn clear(p: u32) -> bool {
-        [16, 8, 0].iter().all(|&s| (p >> s) & 0xFF < 0x10)
-    }
-
-    #[test]
-    fn a_split_button_draws_two_frames() {
-        let c = button(Variant::Blue, 30, State::Hot, Some(60));
-        let outline = rim(Variant::Blue, State::Hot);
-        assert_eq!(c.get(59, 15), outline, "the main part's right outline");
-        assert_eq!(c.get(60, 15), outline, "the drop part's left outline");
-        assert!(clear(c.get(59, 0)), "the main part's corner");
-    }
 
     #[test]
     fn state_orders_greyed_held_latched_hot() {

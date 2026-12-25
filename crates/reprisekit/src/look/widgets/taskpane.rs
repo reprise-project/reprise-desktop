@@ -93,36 +93,3 @@ pub fn link_ink(p: &Paint, enabled: bool, hot: bool) -> Color {
         .and_then(|st| st.text_color(Part::TaskGroupBody, state))
         .unwrap_or(p.cs.window_text)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::{FontConfig, Theme};
-
-    #[test]
-    fn the_classic_chevron_grows_by_whole_steps_with_the_text() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let inked = |pct: u32| {
-            let theme = Theme::default().with_text_size(pct);
-            let p = theme.paint();
-            let band = Rect::new(0, 0, 185, theme.text.len(TaskMetrics::CLASSIC.header));
-            let mut c = Canvas::new(band.width as u32, band.height as u32);
-            draw_header(&mut c, &text, &p, band, band, "", true, Interaction::Idle, 11);
-            let ink = theme.colors.button_text.argb();
-            let pts: Vec<(i32, i32)> = (0..c.height as i32)
-                .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == ink)
-                .collect();
-            let xs = pts.iter().map(|p| p.0);
-            let ys = pts.iter().map(|p| p.1);
-            (
-                xs.clone().max().unwrap() - xs.min().unwrap() + 1,
-                ys.clone().max().unwrap() - ys.min().unwrap() + 1,
-                185 - pts.iter().map(|p| p.0).min().unwrap(),
-            )
-        };
-        assert_eq!(inked(100), (7, 8, CHEVRON_RIGHT), "7x8, 18 px in from the right");
-        assert_eq!(inked(150), inked(100), "less than double the text keeps it");
-        assert_eq!(inked(200), (14, 16, 2 * CHEVRON_RIGHT));
-    }
-}

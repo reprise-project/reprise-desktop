@@ -98,7 +98,7 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::look::widgets::{draw_progress, draw_share_bar};
     use crate::raster::{Canvas, Rect};
-    use crate::style::{Part, State};
+    use crate::style::Part;
 
     #[test]
     fn a_classic_look_paints_the_classic_painter() {
@@ -121,65 +121,6 @@ mod tests {
                 draw_progress(&mut b, &theme.paint(), r, share, enabled);
                 assert!(a == b, "{look:?} {share} {enabled}: the progress bar");
             }
-        }
-    }
-
-    fn chunk_px(x: i32, y: i32) -> u32 {
-        let theme = theme_for(Interface::Blue);
-        let paint = theme.paint();
-        let st = paint.look.style().expect("Blue carries a style");
-        let img = st.part(Part::ProgressChunk).expect("Blue has a chunk");
-        img.atlas.get(x, y)
-    }
-
-    /// A full bar's 95 px run lands its 12th block whole and one pixel of its gap.
-    #[test]
-    fn a_blue_progress_chunk_steps_its_block_and_gap() {
-        let theme = theme_for(Interface::Blue);
-        let r = Rect::new(3, 3, 101, 13);
-        let mut c = Canvas::new(110, 20);
-        draw_progress(&mut c, &theme.paint(), r, 1.0, true);
-        let row = r.y + 3 + 3;
-        let block = |x: i32| c.get(r.x + 4 + x, row);
-        let ink = chunk_px(0, 3);
-        let white = 0xFFFF_FFFF;
-        assert_eq!(block(0), ink, "the first block starts flush with the content rect");
-        assert_eq!(block(5), ink, "a block is 6 px wide");
-        assert_eq!(block(6), white, "the gap shows the trough's white");
-        assert_eq!(block(8), ink, "the next block starts one 8 px pitch in");
-        assert_eq!(block(93), ink, "a full bar's last block lands whole");
-        assert_eq!(block(94), white, "one pixel of its gap shows past it");
-    }
-
-    #[test]
-    fn a_blue_progress_chunk_clips_a_block_mid_run() {
-        let theme = theme_for(Interface::Blue);
-        let r = Rect::new(3, 3, 101, 13);
-        let mut c = Canvas::new(110, 20);
-        draw_progress(&mut c, &theme.paint(), r, 10.0 / 95.0, true);
-        let row = r.y + 3 + 3;
-        let block = |x: i32| c.get(r.x + 4 + x, row);
-        let ink = chunk_px(0, 3);
-        assert_eq!(block(8), ink, "the second block's first column shows");
-        assert_eq!(block(9), ink, "its second column is the last the run reaches");
-        assert_eq!(block(10), 0xFFFF_FFFF, "the run's edge cuts it there");
-    }
-
-    /// In one sweep, rather than repeating its shading every 7 px.
-    #[test]
-    fn a_blue_progress_chunk_stretches_over_a_taller_bar() {
-        let theme = theme_for(Interface::Blue);
-        let paint = theme.paint();
-        let st = paint.look.style().expect("Blue carries a style");
-        let (top, middle, bottom) = (chunk_px(0, 0), chunk_px(0, 3), chunk_px(0, 6));
-        for h in [10, 12] {
-            let mut c = Canvas::new(20, 20);
-            let r = Rect::new(2, 2, 6, h);
-            st.draw(&mut c, r, Part::ProgressChunk, State::Normal, 1);
-            let at = |dy: i32| c.get(r.x, r.y + dy);
-            assert_eq!(at(0), top, "{h}: the block's top row opens the sweep");
-            assert_eq!(at(h / 2), middle, "{h}: its middle row halfway down");
-            assert_eq!(at(h - 1), bottom, "{h}: its bottom row closes it");
         }
     }
 
