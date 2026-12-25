@@ -518,7 +518,9 @@ mod tests {
         type_into(&mut d, "password", "hunter2");
         assert!(button_enabled(&d, "ok"));
         d.form.set_combo("user", 1);
-        match d.event(form::Event::Default) {
+        let submit = d.event(form::Event::Default);
+        assert!(!format!("{submit:?}").contains("hunter2"));
+        match submit {
             Outcome::Submit { user, password, .. } => {
                 assert_eq!(user, "alice");
                 assert_eq!(&*password, "hunter2");

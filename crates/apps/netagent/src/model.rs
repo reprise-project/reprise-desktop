@@ -646,11 +646,10 @@ mod tests {
         assert!(r.get(ask(2, "/b")).is_empty());
         assert!(r.get(ask(3, "/c")).is_empty());
         assert_eq!(ids(&r), (Some(1), vec![2, 3]));
-        let key = Zeroizing::new("hunter22".to_owned());
-        assert_eq!(
-            r.answered(Answer::Secrets { values: vec![key.clone()], remember: true }),
-            [(1, Answer::Secrets { values: vec![key], remember: true })]
-        );
+        let key = || Zeroizing::new("hunter22".to_owned());
+        let given = || Answer::Secrets { values: vec![key()], remember: true };
+        assert!(!format!("{:?}", given()).contains("hunter22"));
+        assert_eq!(r.answered(given()), [(1, given())]);
         assert_eq!(ids(&r), (Some(2), vec![3]));
         assert_eq!(r.answered(Answer::UserCanceled), [(2, Answer::UserCanceled)]);
         assert_eq!(ids(&r), (Some(3), vec![]));

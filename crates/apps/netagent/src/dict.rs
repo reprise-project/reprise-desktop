@@ -751,5 +751,11 @@ mod tests {
         let d = dict(&[("802-11-wireless-security", vec![("psk", V::from("hunter22"))])]);
         let s = read(&d).unwrap();
         assert!(!format!("{s:?}").contains("hunter22"));
+        let secret = Zeroizing::new("hunter22".to_owned());
+        let bytes = Value::Bytes(Zeroizing::new(vec![222, 173]));
+        let map = Value::Map(HashMap::from([("password".to_owned(), secret)]));
+        for (value, kept) in [(bytes, "222"), (map, "hunter22")] {
+            assert!(!format!("{value:?}").contains(kept));
+        }
     }
 }
