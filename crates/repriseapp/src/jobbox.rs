@@ -6,9 +6,7 @@ use crate::{Child, Ctx, Event, PointerInput, Reply, Waker, WinId};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::{Phase as JobPhase, Snapshot};
 use reprisekit::access::Tree;
-use reprisekit::controls::copyprogress::{
-    CopyProgress, Kind, Mark, Outcome, Phase, SHOW_AFTER, Status,
-};
+use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, Phase, SHOW_AFTER, Status};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
@@ -80,7 +78,7 @@ pub fn is_input(ev: &Event) -> bool {
 }
 
 /// `waiting` is the jobs queued behind this one.
-pub fn status(s: Snapshot, waiting: usize, started: Instant) -> Status {
+pub fn status(s: Snapshot, waiting: usize) -> Status {
     Status {
         phase: match s.phase {
             JobPhase::Preparing => Phase::Preparing,
@@ -96,11 +94,6 @@ pub fn status(s: Snapshot, waiting: usize, started: Instant) -> Status {
         total_items: s.total_items,
         current: s.current,
         waiting,
-        resumed: s.resumed.map(|r| Mark {
-            at_ms: r.at.saturating_duration_since(started).as_millis() as u64,
-            bytes: r.bytes,
-            items: r.items,
-        }),
     }
 }
 
@@ -203,7 +196,7 @@ impl JobBox {
         let outcome = match ev {
             Event::Tick | Event::Resized => {
                 let ms = r.started.elapsed().as_millis() as u64;
-                let redraw = cp.update(status(meter.snapshot(), 0, r.started), ms);
+                let redraw = cp.update(status(meter.snapshot(), 0), ms);
                 return Reply {
                     redraw: redraw || *ev == Event::Resized,
                     tick: cp.wants_ticks() || !meter.parked(),
