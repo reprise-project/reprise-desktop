@@ -577,13 +577,7 @@ fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
 }
 
 /// [`set_read_only`] down a whole tree ([`walk_tree`]); a symlink at `path` gets only
-/// [`set_read_only`]. Every write is tried; the error tells what [`Unchanged`] does.
-pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
-    let mut left = Unchanged::default();
-    read_only_tree(path, on, &mut left);
-    left.told()
-}
-
+/// [`set_read_only`].
 fn read_only_tree(path: &Path, on: bool, left: &mut Unchanged) {
     match open_top(path) {
         Ok(None) => left.note(Path::new(""), set_read_only(path, on)),
@@ -751,14 +745,8 @@ fn write_inside(
     });
 }
 
-/// Hides down a whole tree through `.hidden` lists, never a rename. Dotfiles are left alone and
-/// dotted folders not entered, so `.git` keeps what it had.
-pub fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
-    let mut left = Unchanged::default();
-    hidden_tree(path, hide, &mut left);
-    left.told()
-}
-
+/// Through the folders' `.hidden` lists, never a rename. Dotfiles are left alone and dotted folders
+/// not entered, so `.git` keeps what it had.
 fn hidden_tree(path: &Path, hide: bool, left: &mut Unchanged) {
     let top = match open_top(path) {
         Ok(Some(top)) => top,
@@ -785,8 +773,8 @@ pub struct AttrMoves {
     pub executable: Option<bool>,
     pub backup: Option<bool>,
     pub index: Option<bool>,
-    /// Who can open or change it. They have their own "everything inside", so [`write_attrs`]'s
-    /// `tree` leaves them alone; with it, [`write_attrs`] writes them to files alone.
+    /// Who can open or change it. They have their own "everything inside", so [`write_item`]'s
+    /// `tree` leaves them alone; with it, [`write_item`] writes them to files alone.
     pub allow: Option<Picked>,
 }
 
@@ -837,14 +825,7 @@ impl AttrMoves {
     }
 }
 
-/// Writes `moves` to `path`, and with `tree` to everything under it ([`walk_tree`]). Every write is
-/// tried; the error tells what [`Unchanged`] does.
-pub fn write_attrs(path: &Path, moves: &AttrMoves, tree: bool) -> std::io::Result<()> {
-    let mut left = Unchanged::default();
-    attrs_to(path, moves, tree, &mut left);
-    left.told()
-}
-
+/// Writes `moves` to `path`, and with `tree` to everything under it ([`walk_tree`]).
 fn attrs_to(path: &Path, moves: &AttrMoves, tree: bool, left: &mut Unchanged) {
     let own = Path::new("");
     match moves.read_only {
@@ -963,7 +944,7 @@ pub fn write_set(
 }
 
 /// Hidden's writes besides the item's own rename: a shown item leaves its folder's `.hidden`, and
-/// `tree` lists the names under a folder ([`set_hidden_tree`]).
+/// `tree` lists the names under a folder ([`hidden_tree`]).
 fn hidden_to(path: &Path, hide: bool, tree: bool, left: &mut Unchanged) {
     if !hide {
         left.note(Path::new(""), crate::hidden::unlist(path));
@@ -973,8 +954,8 @@ fn hidden_to(path: &Path, hide: bool, tree: bool, left: &mut Unchanged) {
     }
 }
 
-/// `tree` reaches under a real folder only, never through a symlink. The error tells what
-/// [`Unchanged`] does.
+/// `tree` reaches under a real folder only, never through a symlink. Every write is tried; the
+/// error tells what [`Unchanged`] does.
 pub fn write_item(
     path: &Path,
     moves: &AttrMoves,

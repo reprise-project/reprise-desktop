@@ -183,11 +183,8 @@ impl Query {
     }
 }
 
+use reprisekit::glob::is_name_glob;
 pub use reprisekit::glob::name_matches;
-
-fn is_glob(text: &str) -> bool {
-    reprisekit::glob::is_name_glob(text)
-}
 
 /// Escapes what a glob gives a meaning, except `*` and `?`.
 fn glob_of(text: &str) -> String {
@@ -255,7 +252,7 @@ enum Pattern {
 
 /// Regexes only when a case-blind search has a letter that may carry accents.
 fn pattern(q: &Query) -> Pattern {
-    if is_glob(&q.text) {
+    if is_name_glob(&q.text) {
         return Pattern::Glob(glob_of(&q.text));
     }
     let words = q.text.split_whitespace();

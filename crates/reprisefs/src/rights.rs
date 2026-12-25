@@ -241,7 +241,7 @@ fn group_entry(acl: &[u8]) -> Option<u8> {
 }
 
 /// The ACL of `path`, None without one: the mode says it all.
-fn own_list(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+pub(crate) fn own_list(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match crate::meta::get_bytes(path, "system.posix_acl_access") {
         Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => Ok(None),
         acl => acl,

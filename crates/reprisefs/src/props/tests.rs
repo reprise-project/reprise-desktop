@@ -1,5 +1,14 @@
 use super::*;
 
+fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
+    let moves = AttrMoves { read_only: Some(on), ..Default::default() };
+    write_item(path, &moves, None, true)
+}
+
+fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
+    write_item(path, &AttrMoves::default(), Some(hide), true)
+}
+
 #[test]
 fn a_stopped_walk_gives_up() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1380,7 +1389,7 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
     let hidden = set_hidden_tree(&tree, true);
     let locked = set_read_only_tree(&tree, true);
     let index = AttrMoves { index: Some(false), ..Default::default() };
-    let indexed = write_attrs(&tree, &index, true);
+    let indexed = write_item(&tree, &index, None, true);
     crate::ops::BREAKS_OFF.set(None);
     let was = (shut(&broken.join("a.txt")), shut(&broken.join("b.txt")));
     let went = shut(&sound.join("a.txt"));
@@ -1704,7 +1713,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     assert!(!mnt.join(".hidden").exists(), "no list written on the drive");
 
     let index = AttrMoves { index: Some(false), ..Default::default() };
-    write_attrs(&top, &index, true).unwrap();
+    write_item(&top, &index, None, true).unwrap();
     assert_eq!(crate::meta::robots(&sub.join("mine"), crate::meta::INDEX), Some(false));
     for p in [&mnt, &mnt.join("folder"), &mnt.join("theirs")] {
         assert_ne!(crate::meta::robots(p, crate::meta::INDEX), Some(false), "{}", p.display());

@@ -130,24 +130,9 @@ impl Thumbnails {
             .is_some()
     }
 
-    /// Keeps nothing for a picture of `dims` that fits the square itself. A failure is only logged.
-    pub fn put(&mut self, path: &Path, meta: &Metadata, edge: u32, thumb: Rgba, dims: (u32, u32)) {
-        if dims.0 <= edge && dims.1 <= edge {
-            return;
-        }
-        let Some(entry) = self.entry(path, edge) else {
-            return;
-        };
-        let text = [
-            ("Thumb::Image::Width", dims.0.to_string()),
-            ("Thumb::Image::Height", dims.1.to_string()),
-        ];
-        self.store(&entry, path, meta, thumb, &text, max_entry(edge));
-    }
-
-    /// For a thumbnail made by an external thumbnailer; `dims` is the picture size it reported.
-    /// Kept whatever its size, since the file is no picture that could stand in for it.
-    pub fn put_made(
+    /// `dims` is the picture's size; None when the thumbnailer that made it told none. A failure is
+    /// only logged.
+    pub fn put(
         &mut self,
         path: &Path,
         meta: &Metadata,
@@ -529,7 +514,7 @@ mod tests {
 
     fn put(cache: &mut Thumbnails, src: &Path, meta: &Metadata) {
         let px = pixels(10, 10, [7, 7, 7, 255]);
-        cache.put(src, meta, EDGE, rgba(10, 10, &px), DIMS);
+        cache.put(src, meta, EDGE, rgba(10, 10, &px), Some(DIMS));
     }
 
     #[test]
@@ -614,7 +599,7 @@ mod tests {
         let meta = std::fs::metadata(&src).unwrap();
         assert!(cache.get(&src, &meta, EDGE).is_none());
         let px = pixels(128, 96, [0x11, 0x22, 0x33, 0xff]);
-        cache.put(&src, &meta, EDGE, rgba(128, 96, &px), DIMS);
+        cache.put(&src, &meta, EDGE, rgba(128, 96, &px), Some(DIMS));
         let hit = cache.get(&src, &meta, EDGE).expect("a hit");
         assert_eq!(hit.dims, Some(DIMS));
 
@@ -700,7 +685,7 @@ mod tests {
         let (_dir, src, mut cache) = setup(1 << 20);
         let meta = std::fs::metadata(&src).unwrap();
         let px = pixels(90, 128, [9, 9, 9, 255]);
-        cache.put_made(&src, &meta, EDGE, rgba(90, 128, &px), None);
+        cache.put(&src, &meta, EDGE, rgba(90, 128, &px), None);
         let hit = cache.get(&src, &meta, EDGE).expect("a hit");
         assert_eq!(hit.dims, None);
         assert_eq!(image_dims(&hit.png), None);
@@ -708,7 +693,7 @@ mod tests {
         assert_eq!(k["Thumb::URI"], file_uri(&src));
         assert_eq!(k["Thumb::MTime"], meta.mtime().to_string());
         assert_eq!(k["Software"], PROGRAM);
-        cache.put_made(&src, &meta, EDGE, rgba(90, 128, &px), Some((1920, 1080)));
+        cache.put(&src, &meta, EDGE, rgba(90, 128, &px), Some((1920, 1080)));
         let hit = cache.get(&src, &meta, EDGE).expect("a hit");
         assert_eq!(hit.dims, Some((1920, 1080)));
         assert_eq!(image_dims(&hit.png), Some((1920, 1080)));
@@ -726,7 +711,7 @@ mod tests {
             let meta = std::fs::metadata(p).unwrap();
             for (_, edge) in SIZES {
                 let thumb = Rgba { width: 1, height: 1, pixels: &[1; 4] };
-                cache.put_made(p, &meta, edge, thumb, None);
+                cache.put(p, &meta, edge, thumb, None);
             }
             cache.put_failed(p, &meta);
             other.put_failed(p, &meta);
@@ -764,17 +749,14 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_and_small_pictures_are_left_out() {
-        let (_dir, src, mut cache) = setup(1 << 20);
-        let meta = std::fs::metadata(&src).unwrap();
+    fn a_file_of_the_cache_gets_no_thumbnail() {
+        let (_dir, _, mut cache) = setup(1 << 20);
         let px = pixels(2, 2, [1, 1, 1, 1]);
-        cache.put(&src, &meta, EDGE, rgba(2, 2, &px), (128, 64));
-        assert!(!cache.root.exists());
         let inner = cache.root.join("normal").join("x.png");
         std::fs::create_dir_all(inner.parent().unwrap()).unwrap();
         std::fs::write(&inner, b"x").unwrap();
         let inner_meta = std::fs::metadata(&inner).unwrap();
-        cache.put(&inner, &inner_meta, EDGE, rgba(2, 2, &px), DIMS);
+        cache.put(&inner, &inner_meta, EDGE, rgba(2, 2, &px), Some(DIMS));
         cache.put_failed(&inner, &inner_meta);
         let files: Vec<PathBuf> = cache.scan().into_iter().map(|(_, _, p)| p).collect();
         assert_eq!(files, [inner], "the picture itself, and no thumbnail of it");

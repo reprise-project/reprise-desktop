@@ -596,11 +596,13 @@ fn thumbnail(
     };
     if let Some(img) = decoded {
         let dims = (img.width, img.height);
-        if let Some(cache) = cache.filter(kept_in) {
+        // A picture that fits the square stands in for its own thumbnail.
+        let larger = dims.0 > edge || dims.1 > edge;
+        if let Some(cache) = cache.filter(|c| larger && kept_in(c)) {
             let (width, height) = img.canvas.device_size();
             let pixels = straight_rgba(&img.canvas);
             let thumb = Rgba { width, height, pixels: &pixels };
-            cache.put(path, &meta, edge, thumb, dims);
+            cache.put(path, &meta, edge, thumb, Some(dims));
         }
         return Some(Made { thumb: img.canvas, dims, sized: true });
     }
@@ -629,7 +631,7 @@ fn thumbnail(
                 let (width, height) = m.thumb.device_size();
                 let pixels = straight_rgba(&m.thumb);
                 let thumb = Rgba { width, height, pixels: &pixels };
-                cache.put_made(path, &meta, edge, thumb, m.sized.then_some(m.dims));
+                cache.put(path, &meta, edge, thumb, m.sized.then_some(m.dims));
             }
             None => cache.put_failed(path, &meta),
         }
@@ -956,6 +958,12 @@ mod tests {
         assert_eq!((again.dims, again.sized), ((640, 320), true));
         thumbnail(&mut Make::new(&decoders, false), 128, None, &src, &fs()).expect("decoded");
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        for _ in 0..2 {
+            let mut make = Make::new(&decoders, false);
+            thumbnail(&mut make, 1024, Some(&mut cache), &src, &fs()).expect("decoded");
+        }
+        let decoded = count.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(decoded, 4, "one that fits its square is not kept");
     }
 
     #[test]

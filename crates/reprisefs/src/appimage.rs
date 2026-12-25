@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(icon_file(&file), None);
         let mut cache = Thumbnails::at(Thumbnails::default_dir().unwrap(), "reprise", 1 << 20);
         let thumb = crate::thumbnails::Rgba { width: 1, height: 1, pixels: &[1, 2, 3, 255] };
-        cache.put_made(&file, &file.metadata().unwrap(), 128, thumb, None);
+        cache.put(&file, &file.metadata().unwrap(), 128, thumb, None);
         let icon = icon_file(&file).expect("the thumbnail");
         assert!(icon.is_file());
         let changed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);

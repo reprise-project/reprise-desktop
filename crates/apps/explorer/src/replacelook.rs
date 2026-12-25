@@ -302,7 +302,7 @@ fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job
     let wake = ctx.wake.clone();
     let read = move || {
         let read = |path: &Path, read: PartRead| read_in_turn(path, &stop, TURN_WITHIN, read);
-        let same = reprisefs::replace::same_contents(&a, &b, &stop, read);
+        let same = reprisefs::replace::Same::of(&a, &b, &stop, read).is_some();
         if tx.send(same).is_ok() {
             wake.wake();
         }
