@@ -241,23 +241,19 @@ fn an_unlocked_glass_bars_grips_stand_out_from_the_bar_beside_them() {
 fn an_unlocked_bar_marks_each_grip_with_the_taskbar_atlas_row_27_colour() {
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();
-    let layout = TaskbarLayout::compute(
-        &theme.metrics,
-        &s.taskbar,
-        800,
-        false,
-        TaskbarCounts::default(),
-        40,
-    );
-    let g = layout.grips[0];
+    let counts = TaskbarCounts { tasks: 1, quick: 2, pager: 2, ..TaskbarCounts::default() };
+    let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, false, counts, 40);
     let bar = s.part(Part::Taskbar).unwrap();
     let f = bar.frame(State::Normal);
     let want = bar.atlas.get(f.x, f.y + GRIP_ROW);
     let text = TextRenderer::load(&FontConfig::default());
     let start = TextRenderer::load(&s.start_text.font());
     let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &state_with_tasks(&[]));
-    assert_eq!(c.get(g.x, g.y + 1), want);
+    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &state_with_tasks(&["Notes"]));
+    assert!(layout.grips.len() > 1);
+    for g in &layout.grips {
+        assert_eq!(c.get(g.x, g.y + 1), want, "the grip at {}", g.x);
+    }
 }
 
 fn bar_with_strip(i: Interface, hot: bool) -> (Canvas, TaskbarLayout) {
@@ -351,16 +347,9 @@ fn blue_bar_at_1_and_2(flag: bool) -> (Canvas, Canvas, std::ops::Range<i32>) {
 }
 
 #[test]
-fn a_blue_bar_at_scale_2_doubles_the_scale_1_bar_outside_the_start_label() {
-    let (one, two, label) = blue_bar_at_1_and_2(true);
-    assert!(
-        doubles_outside(&one, &two, label),
-        "the bar, the Start pill and flag and the tray area at scale 2 are the scale-1 pixels doubled"
-    );
-}
-
-#[test]
 fn blue_s_start_mark_is_the_16_px_drawing_and_the_32_px_one_at_scale_2() {
+    let (one, two, label) = blue_bar_at_1_and_2(true);
+    assert!(doubles_outside(&one, &two, label), "the bar with a theme's logo doubles");
     let (one, two, label) = blue_bar_at_1_and_2(false);
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();

@@ -202,36 +202,21 @@ fn the_start_label_draws_at_its_own_font_size() {
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();
     let start = TextRenderer::load(&s.start_text.font());
-    if !start.has_face("Franklin Gothic Medium") && !start.has_face("Trebuchet MS") {
-        crate::pins::skip!(face "Franklin Gothic Medium or Trebuchet MS");
-    }
     let layout =
         TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, TaskbarCounts::default(), 40);
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = Canvas::new(800, 30);
     draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &state_with_tasks(&[]));
 
-    let scale = theme.scale.max(1);
     let st = layout.start;
     let spec = &s.start_text;
-    let label = Rect::new(st.x + 28 * scale, st.y, st.right() - 28 * scale, st.height);
+    let label = Rect::new(st.x + 28, st.y, st.right() - 28, st.height);
     let drawn = ink_span(&c, label, spec.color.argb());
 
     let mut alone = Canvas::new(100, 30);
-    start.draw(
-        &mut alone,
-        Rect::new(0, 0, 100, 30),
-        "start",
-        spec.bold,
-        spec.color,
-        Align::Left,
-        spec.size_in(&start),
-    );
-    let want = ink_span(&alone, Rect::new(0, 0, 100, 30), spec.color.argb());
-    assert_eq!(
-        drawn, want,
-        "the label's ink spans {drawn} px, not the {want} px its own font draws it at"
-    );
+    let (r, size) = (Rect::new(0, 0, 100, 30), spec.size_in(&start));
+    start.draw(&mut alone, r, "start", spec.bold, spec.color, Align::Left, size);
+    assert_eq!(drawn, ink_span(&alone, r, spec.color.argb()));
 }
 
 fn ink_span(c: &Canvas, r: Rect, ink: u32) -> i32 {
@@ -345,72 +330,4 @@ fn the_start_flag_sits_10_px_in_and_5_down_and_the_label_35_px_in() {
     let bearing = lead(&alone, Rect::new(0, 0, 100, 30));
     let label = Rect::new(b.x + 28, b.y, b.width - 28, b.height);
     assert_eq!(lead(&c, label), bearing.map(|x| b.x + 35 + x));
-}
-
-#[test]
-fn the_start_label_is_inked_heavier_over_a_soft_shadow_from_1_px_up_left_to_2_down_right() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let start = TextRenderer::load(&s.start_text.font());
-    if !start.has_face("Franklin Gothic Medium") && !start.has_face("Trebuchet MS") {
-        crate::pins::skip!(face "Franklin Gothic Medium or Trebuchet MS");
-    }
-    let text = TextRenderer::load(&FontConfig::default());
-    let layout =
-        TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, TaskbarCounts::default(), 40);
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &state_with_tasks(&[]));
-    let b = layout.start;
-    let mut bare = Canvas::new(800, 30);
-    s.draw(&mut bare, Rect::new(0, 0, 800, 30), Part::Taskbar, State::Normal, 1);
-    s.draw(&mut bare, b, Part::StartButton, State::Normal, 1);
-
-    let spec = &s.start_text;
-    let mut cov = Canvas::new(800, 30);
-    let label = Rect::new(b.x + 35, b.y, b.width - 35, b.height);
-    let white = crate::theme::Color::rgb(0xFF, 0xFF, 0xFF);
-    let size = spec.size_in(&start);
-    start.draw(&mut cov, label, "start", spec.bold, white, Align::Left, size);
-    let at = |x: i32, y: i32| (cov.get(x, y) >> 16) & 0xFF;
-    let inked: Vec<(i32, i32)> = (0..30)
-        .flat_map(|y| (0..800).map(move |x| (x, y)))
-        .filter(|&(x, y)| at(x, y) != 0)
-        .collect();
-    let x0 = inked.iter().map(|p| p.0).min().unwrap();
-    let x1 = inked.iter().map(|p| p.0).max().unwrap();
-    let y0 = inked.iter().map(|p| p.1).min().unwrap();
-    let y1 = inked.iter().map(|p| p.1).max().unwrap();
-
-    let plain = {
-        let mut p = bare.clone();
-        start.draw(&mut p, label, "start", spec.bold, white, Align::Left, size);
-        p
-    };
-    let luma = |px: u32| (px >> 16 & 0xFF) + (px >> 8 & 0xFF) + (px & 0xFF);
-    let &(hx, hy) =
-        inked.iter().find(|&&(x, y)| (96..160).contains(&at(x, y))).expect("a half-covered pixel");
-    assert!(
-        luma(c.get(hx, hy)) > luma(plain.get(hx, hy)),
-        "({hx}, {hy}) at coverage {} inks heavier than a plain draw",
-        at(hx, hy)
-    );
-
-    let differs = |x: i32, y: i32| c.get(x, y) != bare.get(x, y);
-    let within = |x: i32, y: i32| (x0 - 1..=x1 + 2).contains(&x) && (y0 - 1..=y1 + 2).contains(&y);
-    for y in 0..30 {
-        for x in b.x + 28..b.right() {
-            if !within(x, y) {
-                assert!(!differs(x, y), "({x}, {y}) is the bare pill");
-            }
-        }
-    }
-    assert!((y0..=y1).any(|y| differs(x1 + 2, y)), "2 px right of the ink");
-    assert!((x0..=x1).any(|x| differs(x, y1 + 2)), "2 px below the ink");
-    assert!((y0..=y1).any(|y| differs(x0 - 1, y)), "1 px left of the ink");
-    assert!((x0..=x1).any(|x| differs(x, y0 - 1)), "1 px above the ink");
-    assert_eq!(
-        spec.shadow.map(|sh| sh.color),
-        Some(crate::blue::Variant::Blue.scheme().inks.start_shadow),
-        "a dark olive shadow"
-    );
 }

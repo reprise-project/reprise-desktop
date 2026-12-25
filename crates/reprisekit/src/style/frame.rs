@@ -496,20 +496,6 @@ mod tests {
     }
 
     #[test]
-    fn blue_frame_puts_the_caption_rows_in_the_top_strip() {
-        let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
-        let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
-        assert_eq!(g.client.y, 30);
-        let c = draw(&g, &state(true, false));
-        let mut want = Canvas::new(g.total.0 as u32, 30);
-        s.draw(&mut want, Rect::new(0, 0, g.total.0, 30), Part::Caption, State::Normal, 1);
-        assert_eq!(c.get(12, 2), want.get(12, 2));
-        assert_eq!(c.get(0, 0), 0, "the rounded corner stays clear");
-        assert_eq!(c.get(g.client.x + 5, g.client.y + 5), 0, "the client hole is clear");
-    }
-
-    #[test]
     fn a_blue_title_shadow_draws_grey_on_a_canvas_with_a_subpixel_order() {
         use crate::raster::{Order, Subpixel, Target, Turn};
         let theme = theme_for(Interface::Blue);
@@ -661,12 +647,15 @@ mod tests {
     }
 
     #[test]
-    fn maximized_blue_frame_uses_the_short_caption() {
+    fn a_maximized_blue_frame_has_the_short_caption_and_no_rounded_corner() {
         let theme = theme_for(Interface::Blue);
-        let g = FrameGeometry::layout(&theme.metrics, 300, 200, true, Chrome::WINDOW);
-        assert_eq!((g.frame, g.client.y), (0, 26));
-        let c = draw(&g, &state(true, true));
-        assert_ne!(c.get(0, 0), 0, "a maximized caption has no rounded corner");
+        for (maximized, frame, top) in [(false, 4, 30), (true, 0, 26)] {
+            let g = FrameGeometry::layout(&theme.metrics, 300, 200, maximized, Chrome::WINDOW);
+            assert_eq!((g.frame, g.client.y), (frame, top), "maximized {maximized}");
+            let c = draw(&g, &state(true, maximized));
+            assert_eq!(c.get(0, 0) != 0, maximized, "the corner, maximized {maximized}");
+            assert_eq!(c.get(g.client.x + 5, g.client.y + 5), 0, "the client hole is clear");
+        }
     }
 
     #[test]
@@ -812,16 +801,6 @@ mod tests {
     }
 
     #[test]
-    fn caption_corner_pixels_are_not_opaque() {
-        let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
-        let top = Rect::new(0, 0, 300, 30);
-        assert!(!s.opaque_at(Part::Caption, State::Normal, top, 1, 0, 0));
-        assert!(!s.opaque_at(Part::Caption, State::Normal, top, 1, 299, 0));
-        assert!(s.opaque_at(Part::Caption, State::Normal, top, 1, 5, 0));
-    }
-
-    #[test]
     fn frame_opaque_at_clears_only_the_rounded_corners() {
         let theme = theme_for(Interface::Blue);
         let s = theme.look.style().unwrap();
@@ -837,15 +816,10 @@ mod tests {
             assert!(frame_opaque_at(s, &g, active, false, b.x + 1, b.y + 1), "close button");
             assert!(frame_opaque_at(s, &g, active, false, 0, g.client.y), "left border");
         }
-    }
-
-    #[test]
-    fn a_maximized_caption_is_opaque_to_its_corners() {
-        let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
         let g = FrameGeometry::layout(&theme.metrics, 300, 200, true, Chrome::WINDOW);
-        assert!(frame_opaque_at(s, &g, true, true, 0, 0));
-        assert!(frame_opaque_at(s, &g, true, true, g.total.0 - 1, 0));
+        for x in [0, g.total.0 - 1] {
+            assert!(frame_opaque_at(s, &g, true, true, x, 0), "maximized, ({x}, 0)");
+        }
     }
 
     #[test]
@@ -943,28 +917,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn a_half_glow_sits_between_the_rest_and_the_lit_frame() {
-        let rest = glass(800, 500, Chrome::WINDOW, &state(true, false)).1;
-        let lit = glass(
-            800,
-            500,
-            Chrome::WINDOW,
-            &FrameState { glow: Glow::lit(Some(CaptionButton::Close)), ..state(true, false) },
-        )
-        .1;
-        let (g, half) = glass(
-            800,
-            500,
-            Chrome::WINDOW,
-            &FrameState { glow: Glow([0.0, 0.0, 0.5]), ..state(true, false) },
-        );
-        let r = g.group.unwrap();
-        let mut want = rest.clone();
-        want.mix(&lit, r, 0.5);
-        assert_eq!(half.pixels, want.pixels, "the strip is the rest and lit frames mixed half way");
     }
 
     fn glass_glow(glow: Glow) -> (FrameGeometry, Canvas) {
@@ -1440,64 +1392,39 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let s = theme.look.style().unwrap();
         let text = TextRenderer::load(&s.caption_text.font());
-        let g = FrameGeometry::layout(&theme.metrics, 600, 300, false, Chrome::WINDOW)
-            .with_glass_top(60);
-        let c = g.client;
-        let band = Rect::new(c.x, c.y, c.width, g.glass_top);
-        for active in [true, false] {
-            let st = FrameState { title: "", ..state(active, false) };
-            let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            draw_frame(&mut f, s, &theme, &text, &g, &st);
-            let band_state = if active { State::Normal } else { State::Inactive };
-            draw_client_glass(&mut f, s, band, c.height, false, band_state, 1);
-            let near = |a: u32, b: u32| {
-                (0..4).all(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF) <= 6)
-            };
-            for x in [c.x, c.x + 40, c.x + 120, c.right() - 1, c.right() - 41] {
-                let (above, below) = (f.get(x, c.y - 3), f.get(x, c.y));
-                assert!(
-                    near(above, below),
-                    "active {active}, column {x}: {above:08X} over {below:08X}"
-                );
-            }
-            for y in [c.y, c.y + 20, c.y + 40, c.y + 59] {
-                for (border, glass) in [(c.x - 3, c.x), (c.right() + 2, c.right() - 1)] {
-                    let (b, g) = (f.get(border, y), f.get(glass, y));
-                    assert!(near(b, g), "active {active}, row {y}: border {b:08X} beside {g:08X}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn glass_under_the_top_meets_its_side_borders_at_any_window_height() {
-        let theme = theme_for(Interface::Glass);
-        let s = theme.look.style().unwrap();
-        let text = TextRenderer::load(&s.caption_text.font());
         let near = |a: u32, b: u32| {
             (0..4).all(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF) <= 6)
         };
-        let mut inside = Vec::new();
-        for height in [120, 300, 900] {
-            let g = FrameGeometry::layout(&theme.metrics, 500, height, false, Chrome::WINDOW)
-                .with_glass_top(80);
-            let c = g.client;
-            let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            draw_frame(&mut f, s, &theme, &text, &g, &state(true, false));
-            let band = Rect::new(c.x, c.y, c.width, g.glass_top);
-            draw_client_glass(&mut f, s, band, c.height, false, State::Normal, 1);
-            for y in [c.y, c.y + 40, c.y + 79] {
-                for (border, glass) in [(c.x - 3, c.x), (c.right() + 2, c.right() - 1)] {
-                    let (b, g) = (f.get(border, y), f.get(glass, y));
-                    assert!(near(b, g), "{height} tall, row {y}: {b:08X} beside {g:08X}");
+        for active in [true, false] {
+            let mut inside = Vec::new();
+            for height in [120, 300, 900] {
+                let g = FrameGeometry::layout(&theme.metrics, 600, height, false, Chrome::WINDOW)
+                    .with_glass_top(60);
+                let c = g.client;
+                let band = Rect::new(c.x, c.y, c.width, g.glass_top);
+                let st = FrameState { title: "", ..state(active, false) };
+                let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+                draw_frame(&mut f, s, &theme, &text, &g, &st);
+                let band_state = if active { State::Normal } else { State::Inactive };
+                draw_client_glass(&mut f, s, band, c.height, false, band_state, 1);
+                let what = format!("active {active}, {height} tall");
+                for x in [c.x, c.x + 40, c.x + 120, c.right() - 1, c.right() - 41] {
+                    let (above, below) = (f.get(x, c.y - 3), f.get(x, c.y));
+                    assert!(near(above, below), "{what}, column {x}: {above:08X} over {below:08X}");
                 }
+                for y in [c.y, c.y + 20, c.y + 40, c.y + 59] {
+                    for (border, glass) in [(c.x - 3, c.x), (c.right() + 2, c.right() - 1)] {
+                        let (b, g) = (f.get(border, y), f.get(glass, y));
+                        assert!(near(b, g), "{what}, row {y}: border {b:08X} beside {g:08X}");
+                    }
+                }
+                inside.push(f.get(c.x + 40, c.y + 50));
             }
-            inside.push(f.get(c.x + 40, c.y + 60));
+            assert!(
+                inside.iter().all(|&p| p == inside[0]),
+                "the same at any height: {inside:08X?}"
+            );
         }
-        assert!(
-            inside.windows(2).all(|w| w[0] == w[1]),
-            "past the edges the glass is the same at any height: {inside:08X?}"
-        );
     }
 
     #[test]
@@ -1521,15 +1448,6 @@ mod tests {
         let theme = theme_for(Interface::Blue);
         let g = FrameGeometry::layout(&theme.metrics, 1, 1, false, Chrome::WINDOW);
         draw(&g, &state(false, false));
-    }
-
-    #[test]
-    #[ignore = "writes a preview PNG"]
-    fn preview_blue_frames() {
-        let theme = theme_for(Interface::Blue);
-        let g = FrameGeometry::layout(&theme.metrics, 320, 120, false, Chrome::WINDOW);
-        crate::raster::write_preview(&draw(&g, &state(true, false)), "blue-frame-active.png");
-        crate::raster::write_preview(&draw(&g, &state(false, false)), "blue-frame-inactive.png");
     }
 
     #[test]

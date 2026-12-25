@@ -635,47 +635,18 @@ fn glass_at_1_and_2() -> (std::sync::Arc<Style>, std::sync::Arc<Style>) {
 }
 
 #[test]
-fn labelled_glass_buttons_over_grey_land_on_their_colours() {
-    let (c, l) = glass_labelled(&[1, 1, 1], &[false, true, false], None, None, None, 1);
-    let (lit, _) = glass_labelled(&[1, 1, 1], &[false; 3], Some(1), None, None, 1);
-    let bar = over_veil(theme_for(Interface::Glass).look.style().unwrap(), &l);
-    let at = |c: &Canvas, i: usize, x: i32, y: i32| over_grey(c.get(l.tasks[i].x + x, y));
-    let got = [
-        ("veil", over_grey(bar.get(1000, 20))),
-        ("veil's top lines", over_grey(bar.get(1000, 1))),
-        ("first button's dark line", at(&c, 0, 0, 20)),
-        ("first button's light line", at(&c, 0, 1, 20)),
-        ("sheen", at(&c, 0, 20, 5)),
-        ("plain glass", at(&c, 0, 150, 20)),
-        ("the line two buttons share", at(&c, 0, 159, 20)),
-        ("active frame", at(&c, 1, 150, 20)),
-        ("active foot", at(&c, 1, 80, 38)),
-        ("lit foot", at(&lit, 1, 80, 36)),
-        ("beside the lit one", at(&lit, 0, 158, 20)),
-        ("last button's light line", at(&c, 2, 158, 20)),
-        ("last button's dark line", at(&c, 2, 159, 20)),
-    ];
-    let want: [[i32; 3]; 13] = [
-        [75, 88, 103],
-        [166, 177, 188],
-        [34, 51, 70],
-        [130, 142, 154],
-        [190, 196, 203],
-        [99, 114, 129],
-        [80, 96, 112],
-        [156, 165, 175],
-        [219, 222, 226],
-        [224, 224, 225],
-        [228, 230, 233],
-        [132, 144, 156],
-        [35, 52, 71],
-    ];
-    for ((what, rgb), want) in got.into_iter().zip(want) {
-        assert!(
-            (0..3).all(|i| (rgb[i] - want[i]).abs() <= 5),
-            "{what} over grey is {want:?} within 5, got {rgb:?}"
-        );
+fn a_labelled_glass_row_pins_active_and_lit_at_scale_1_and_2() {
+    let (one, two) = glass_at_1_and_2();
+    let mut got = Vec::new();
+    for (sc, s) in [(1, &one), (2, &two)] {
+        for (name, active, hot) in [("active", true, None), ("lit", false, Some(1))] {
+            let active = [false, active, false];
+            let (c, l) = glass_labelled_in(s, &[1, 1, 1], &active, (hot, None, None), None, sc);
+            let row = Rect::new(l.tasks[0].x, 0, l.tasks[2].right() - l.tasks[0].x, l.height);
+            got.push((format!("{name} {sc}"), crate::pins::fnv_in(&c, row)));
+        }
     }
+    crate::pins::check("glass/task_labelled", &got);
 }
 
 #[test]
@@ -1047,92 +1018,51 @@ fn an_icon_only_glass_button_centres_its_icon() {
 }
 
 #[test]
-fn a_labelled_glass_buttons_icon_centres_in_its_32_px_box_10_px_in() {
-    let s = crate::glass::style(&Default::default());
-    let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), 32);
-    let ink = magenta.get(0, 0);
-    let theme = theme_for(Interface::Glass);
-    let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
-    let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(&theme.metrics, &s.taskbar, &[1, 1], crate::taskbar::TaskRow::AtLeast(62));
-    let mut st = state_with_tasks(&["", "Notes"]);
-    for t in &mut st.tasks {
-        t.icon = Some(magenta.clone().into());
-    }
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(1920, 40);
-    draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
-    for (i, r) in layout.tasks.iter().enumerate() {
-        assert!(r.width > 100, "button {i} is a labelled one");
-        let (x, y) = (r.x + 10, r.y + 4);
-        assert_eq!(c.get(x, y), ink, "button {i}: icon's top-left at ({x}, {y})");
-        assert_ne!(c.get(x - 1, y), ink, "button {i}: left of the icon");
-    }
-}
-
-#[test]
 fn a_narrow_labelled_glass_button_keeps_its_icon_inside_it() {
-    let s = crate::glass::style(&Default::default());
-    let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), 32);
-    let ink = magenta.get(0, 0);
     let theme = theme_for(Interface::Glass);
-    let counts = TaskbarCounts { tasks: 4, ..TaskbarCounts::default() };
-    let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(&theme.metrics, &s.taskbar, &[1, 1, 1, 1], crate::taskbar::TaskRow::Shared);
-    layout.tasks =
-        [(100, 36), (140, 12), (156, 48), (220, 2)].map(|(x, w)| Rect::new(x, 0, w, 40)).to_vec();
-    let mut st = state_with_tasks(&["", "", "", ""]);
-    for t in &mut st.tasks {
-        t.icon = Some(magenta.clone().into());
+    let set = Default::default();
+    let large = [(100, 36), (140, 12), (156, 48), (220, 2)];
+    let small = [(100, 20), (120, 12), (132, 48)];
+    for (s, h, px, tasks, whole) in [
+        (crate::glass::style(&set), 40, 32, &large[..], &[1024, 0, 1024, 0][..]),
+        (crate::glass::small_bar_style(&set), 30, 16, &small, &[256, 0, 256]),
+    ] {
+        let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), px);
+        let ink = magenta.get(0, 0);
+        let metrics = crate::theme::Metrics { taskbar_height: h, ..theme.metrics.clone() };
+        let counts = TaskbarCounts { tasks: tasks.len(), ..TaskbarCounts::default() };
+        let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
+        let stacks = vec![1; tasks.len()];
+        layout.lay_tasks(&metrics, &s.taskbar, &stacks, crate::taskbar::TaskRow::Shared);
+        layout.tasks = tasks.iter().map(|&(x, w)| Rect::new(x, 0, w, h)).collect();
+        let mut st = state_with_tasks(&vec![""; tasks.len()]);
+        for t in &mut st.tasks {
+            t.icon = Some(magenta.clone().into());
+        }
+        let text = TextRenderer::load(&FontConfig::default());
+        let start = TextRenderer::load(&s.start_text.font());
+        let mut c = Canvas::new(1920, h as u32);
+        draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
+        let inked = |r: &Rect| pixels(&c, *r).iter().filter(|&&p| p == ink).count();
+        let inked: Vec<usize> = layout.tasks.iter().map(inked).collect();
+        assert_eq!(inked, whole, "{h} px bar: whole icons, each inside its button");
+        let y = (h - px) / 2;
+        assert_eq!(c.get(102, y), ink, "{h} px bar: the narrow button's icon is centred");
+        assert_ne!(c.get(101, y), ink, "{h} px bar: left of the centred icon");
+        let lb = s.taskbar.labelled;
+        let x = tasks[2].0 + lb.icon_x + (lb.icon_box - px) / 2;
+        assert_eq!(c.get(x, y), ink, "{h} px bar: the wide one's sits in its box");
+        if let Some(&(x, w @ 2)) = tasks.last() {
+            let bar = over_veil(&s, &layout);
+            for x in [x - 1, x + w] {
+                assert_eq!(
+                    same_columns(&c, &bar, x..x + 1),
+                    Ok(()),
+                    "a 2 px button's pairs stay inside it"
+                );
+            }
+        }
     }
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(1920, 40);
-    draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
-    let inked = |r: &Rect| pixels(&c, *r).iter().filter(|&&p| p == ink).count();
-    let counts: Vec<usize> = layout.tasks.iter().map(inked).collect();
-    assert_eq!(counts, [1024, 0, 1024, 0], "whole icons, each inside its button");
-    assert_eq!(c.get(102, 4), ink, "the narrow button's icon is centred");
-    assert_ne!(c.get(101, 4), ink, "left of the centred icon");
-    assert_eq!(c.get(156 + 10, 4), ink, "the wide one's sits in its box");
-    let bar = over_veil(&s, &layout);
-    for x in [219, 222] {
-        assert_eq!(
-            same_columns(&c, &bar, x..x + 1),
-            Ok(()),
-            "a 2 px button's pairs stay inside it"
-        );
-    }
-}
-
-#[test]
-fn a_squeezed_small_bar_button_centres_its_icon() {
-    let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), 16);
-    let ink = magenta.get(0, 0);
-    let s = crate::glass::small_bar_style(&Default::default());
-    let theme = theme_for(Interface::Glass);
-    let metrics = crate::theme::Metrics { taskbar_height: 30, ..theme.metrics.clone() };
-    let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
-    let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(&metrics, &s.taskbar, &[1, 1, 1], crate::taskbar::TaskRow::Shared);
-    layout.tasks = [(100, 20), (120, 12), (132, 48)].map(|(x, w)| Rect::new(x, 0, w, 30)).to_vec();
-    let mut st = state_with_tasks(&["", "", ""]);
-    for t in &mut st.tasks {
-        t.icon = Some(magenta.clone().into());
-    }
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(1920, 30);
-    draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
-    let inked = |r: &Rect| pixels(&c, *r).iter().filter(|&&p| p == ink).count();
-    let counts: Vec<usize> = layout.tasks.iter().map(inked).collect();
-    assert_eq!(counts, [256, 0, 256], "whole icons, each inside its button");
-    assert_eq!(c.get(102, 7), ink, "the 20 px button's icon is centred");
-    assert_ne!(c.get(101, 7), ink, "left of the centred icon");
-    let lb = s.taskbar.labelled;
-    let x = 132 + lb.icon_x + (lb.icon_box - 16) / 2;
-    assert_eq!(c.get(x, 7), ink, "the wide one's sits in its box");
 }
 
 #[test]
@@ -1304,55 +1234,24 @@ fn the_spot_stays_inside_the_frame() {
 }
 
 #[test]
-fn a_spot_at_the_middle_lands_on_its_colours() {
-    let s = crate::glass::build(&Default::default());
+fn a_spot_at_the_middle_pins_at_scale_1_and_2() {
+    let (one, two) = glass_at_1_and_2();
     let glow = crate::theme::Color::rgb(191, 200, 150);
-    type Points = [((i32, i32), [i32; 3]); 6];
-    let want: [(bool, Points); 2] = [
-        (
-            false,
-            [
-                ((30, 36), [236, 233, 206]),
-                ((2, 37), [228, 226, 193]),
-                ((57, 11), [198, 202, 189]),
-                ((10, 34), [216, 214, 177]),
-                ((30, 2), [194, 199, 196]),
-                ((50, 38), [246, 243, 227]),
-            ],
-        ),
-        (
-            true,
-            [
-                ((30, 36), [245, 241, 225]),
-                ((2, 37), [240, 236, 205]),
-                ((57, 11), [226, 226, 205]),
-                ((10, 34), [232, 229, 194]),
-                ((30, 2), [229, 231, 228]),
-                ((50, 38), [254, 254, 254]),
-            ],
-        ),
-    ];
-    for (active, points) in want {
-        let lit = (Some(0), None, Some(30));
-        let active = [active, false, false];
-        let (c, l) = glass_row_in(&s, &[1, 1, 1], active, lit, Some(glow), 1);
-        let r = l.tasks[0];
-        for ((x, y), rgb) in points {
-            let got = over_grey(c.get(r.x + x, r.y + y));
-            assert!(
-                (0..3).all(|i| (got[i] - rgb[i]).abs() <= 1),
-                "active {}: ({x}, {y}) is {got:?}, want {rgb:?}",
-                active[0]
-            );
+    let mut got = Vec::new();
+    for (sc, s) in [(1, &one), (2, &two)] {
+        for active in [false, true] {
+            let row = |x| {
+                let lit = (Some(0), None, x);
+                glass_row_in(s, &[1, 1, 1], [active, false, false], lit, Some(glow), sc)
+            };
+            let (c, l) = row(None);
+            let r = l.tasks[0];
+            got.push((format!("active {active} {sc}"), crate::pins::fnv_in(&c, r)));
+            let middle = same_columns(&c, &row(Some(30)).0, r.x..r.right());
+            assert_eq!(middle, Ok(()), "no pointer x draws the spot at the middle");
         }
-        let middle = (Some(0), None, None);
-        let (centred, _) = glass_row_in(&s, &[1, 1, 1], active, middle, Some(glow), 1);
-        assert_eq!(
-            same_columns(&c, &centred, r.x..r.right()),
-            Ok(()),
-            "a lit button with no pointer x draws the spot at its middle"
-        );
     }
+    crate::pins::check("glass/task_spot_middle", &got);
 }
 
 #[test]
