@@ -989,7 +989,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             d.draw_main(&mut c, &ctx);
             let mut b = Canvas::new(size.0 as u32, size.1 as u32);
-            d.draw_cleanup(&mut b, &ctx);
+            d.draw(CLEANUP, &mut b, &ctx);
             (i, c, b)
         })
         .collect()
