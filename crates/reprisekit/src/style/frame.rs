@@ -454,7 +454,7 @@ pub fn frame_opaque_at(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{Chrome, FrameGeometry, FrameHit, FrameState, Glow};
+    use crate::frame::{Chrome, FrameGeometry, FrameHit, FrameState, Glow, button_side};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::style::{Part, State};
@@ -550,24 +550,23 @@ mod tests {
 
     #[test]
     fn a_grown_blue_caption_has_its_buttons_built_ahead_at_each_scale() {
-        use crate::frame::caption_button_sides;
         use crate::paint::Look;
         let styled = |pct| {
             let theme = theme_for(Interface::Blue).with_text_size(pct);
             let Look::Styled(style) = &theme.look else { panic!("Blue is styled") };
-            (style.clone(), caption_button_sides(&theme.metrics))
+            (style.clone(), button_side(&theme.metrics))
         };
-        let (style, sides) = styled(100);
+        let (style, side) = styled(100);
         for n in [1, 2] {
-            assert!(style.warm_button_sides(n, &sides).is_none(), "100% draws its own");
+            assert!(style.warm_button_side(n, side).is_none(), "100% draws its own");
         }
-        let (style, sides) = styled(150);
-        assert_eq!(sides, [28]);
+        let (style, side) = styled(150);
+        assert_eq!(side, 28);
         for n in [1, 2] {
-            let warm = (style.warm_button_sides(n, &sides)).expect("28 px buttons to build");
+            let warm = (style.warm_button_side(n, side)).expect("28 px buttons to build");
             std::thread::spawn(move || warm.paint()).join().unwrap();
             assert!(
-                style.warm_button_sides(n, &sides).is_none(),
+                style.warm_button_side(n, side).is_none(),
                 "scale {n}: a first frame finds them built"
             );
         }
@@ -602,19 +601,19 @@ mod tests {
 
     #[test]
     fn a_grown_glass_strip_is_built_ahead_once_and_never_at_100_percent() {
-        use crate::frame::{button_side, caption_button_sides};
         for (pct, side) in [(150, 27), (200, 34)] {
             let theme = theme_for(Interface::Glass).with_text_size(pct);
-            assert_eq!(caption_button_sides(&theme.metrics), [side]);
+            assert_eq!(button_side(&theme.metrics), side);
             let crate::paint::Look::Styled(style) = &theme.look else { panic!("Glass is styled") };
-            let warm = style.warm_button_sides(1, &[side]).expect("the grown strip to build");
+            let warm = style.warm_button_side(1, side).expect("the grown strip to build");
             warm.paint();
-            assert!(style.warm_button_sides(1, &[side]).is_none());
+            assert!(style.warm_button_side(1, side).is_none());
         }
         let theme = theme_for(Interface::Glass);
         let crate::paint::Look::Styled(style) = &theme.look else { panic!("Glass is styled") };
-        assert!(style.at_button_side(button_side(&theme.metrics)).is_none());
-        assert!(style.warm_button_sides(1, &caption_button_sides(&theme.metrics)).is_none());
+        let side = button_side(&theme.metrics);
+        assert!(style.at_button_side(side).is_none());
+        assert!(style.warm_button_side(1, side).is_none());
     }
 
     #[test]
