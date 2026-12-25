@@ -261,13 +261,13 @@ mod tests {
         assert_eq!(hw_address(r, "wg0"), None);
         let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
         let got = pick(&[
-            ("eno1".into(), ip("fe80::65f7:5b87:7617:f336")),
-            ("eno1".into(), ip("192.168.1.20")),
+            ("eno1".into(), ip("fe80::200:5eff:fe00:531e")),
+            ("eno1".into(), ip("192.0.2.20")),
             ("eno1".into(), ip("2001:db8::20")),
-            ("eno1".into(), ip("192.168.1.21")),
+            ("eno1".into(), ip("192.0.2.21")),
             ("wg0".into(), ip("fe80::1")),
         ]);
-        assert_eq!(got["eno1"].v4, Some("192.168.1.20".parse().unwrap()));
+        assert_eq!(got["eno1"].v4, Some("192.0.2.20".parse().unwrap()));
         assert_eq!(
             got["eno1"].v6,
             Some("2001:db8::20".parse().unwrap()),
