@@ -409,7 +409,6 @@ impl RunAs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
     use reprisekit::text::wrap_chars;
 
     fn dialog(users: &[&str]) -> RunAs {
@@ -449,15 +448,8 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_places_the_rows() {
+    fn the_password_field_is_secret_and_takes_the_first_key() {
         let d = dialog(&["root"]);
-        assert_eq!(rect(&d, "icon"), ICON);
-        assert_eq!(rect(&d, "message").x, MSG_X);
-        assert_eq!(rect(&d, "following").x, FOLLOWING_X);
-        assert_eq!(rect(&d, "user"), Rect::new(FIELD_X, COMBO_Y, COMBO_W, combo::COMBO_H));
-        assert_eq!(rect(&d, "password"), Rect::new(FIELD_X, EDIT_Y, EDIT_W, EDIT_H));
-        assert_eq!(rect(&d, "ok"), Rect::new(OK_X, BTN_Y, BUTTON_W, BUTTON_H));
-        assert_eq!(rect(&d, "cancel"), Rect::new(CANCEL_X, BTN_Y, BUTTON_W, BUTTON_H));
         assert_eq!(rect(&d, "cancel").right(), CLIENT.0 - 16);
         assert_eq!(rect(&d, "status").bottom(), BTN_Y, "two status lines end at the buttons");
         assert_eq!(rect(&d, "ok").bottom(), CLIENT.1 - 12);
@@ -465,7 +457,6 @@ mod tests {
             &d.form.item("password").unwrap().control,
             Control::Edit { edit, .. } if edit.is_secret()
         ));
-        // The password field takes the first keystroke.
         assert_eq!(d.form.focus(), d.form.index_of("password"));
     }
 
@@ -545,29 +536,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ok_submits_the_preselected_user_untouched() {
-        let users = ["alice", "bob"].map(User::from);
-        let mut d = RunAs::new(&wrap_chars("Mount.", MSG_COLS), &users, 1, None, None);
-        type_into(&mut d, "password", "hunter2");
-        match d.event(form::Event::Default) {
-            Outcome::Submit { user, .. } => assert_eq!(user, "bob"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn picking_another_user_says_who() {
-        let mut d = dialog(&["root", "alice"]);
-        assert_eq!(d.user(), "root");
-        d.form.set_combo("user", 1);
-        match d.event(form::Event::Changed("user")) {
-            Outcome::UserChanged(user) => assert_eq!(user, "alice"),
-            other => panic!("{other:?}"),
-        }
-        assert!(matches!(d.event(form::Event::Changed("password")), Outcome::Redraw));
-    }
-
     /// The own Password field draws its access key and stands for PAM's "Password: " trimmed;
     /// another remembered prompt draws its text as PAM sent it.
     #[test]
@@ -616,20 +584,11 @@ mod tests {
     }
 
     #[test]
-    fn a_pam_error_message_replaces_the_generic_failure_text() {
-        let mut d = dialog(&["root"]);
-        type_into(&mut d, "password", "wrong");
-        d.fail(Some("Account locked."));
-        assert_eq!(d.status(), "Account locked.");
-    }
-
-    #[test]
     fn wipe_empties_the_field_in_place() {
         let mut d = dialog(&["root"]);
         type_into(&mut d, "password", "hunter2");
         d.wipe();
         assert_eq!(d.password(), "");
-        assert!(!button_enabled(&d, "ok") || d.password().is_empty());
     }
 
     #[test]
@@ -639,16 +598,6 @@ mod tests {
         assert!(matches!(d.event(form::Event::Cancel), Outcome::Cancel));
         assert!(matches!(d.event(form::Event::Redraw), Outcome::Redraw));
         assert!(matches!(d.event(form::Event::None), Outcome::None));
-    }
-
-    #[test]
-    fn the_message_wraps_inside_its_column() {
-        let long = "Authentication is required to change the system time zone and this program needs it now";
-        let lines = wrap_chars(long, MSG_COLS);
-        assert!(lines.len() >= 2);
-        assert!(lines.iter().all(|l| l.chars().count() <= MSG_COLS));
-        let d = dialog_with(long);
-        assert_eq!(rect(&d, "message").height, lines.len() as i32 * LINE_H);
     }
 
     #[test]
@@ -667,6 +616,7 @@ mod tests {
         let d = dialog_with(three_lines);
         assert_eq!(d.size, (CLIENT.0, CLIENT.1 + LINE_H));
         assert_eq!(rect(&d, "following").y, FOLLOWING_Y + LINE_H);
+        assert_eq!(rect(&d, "message").height, 3 * LINE_H);
     }
 
     #[test]

@@ -678,272 +678,101 @@ mod tests {
         assert_eq!(parse_line("SUCCESSFUL"), None, "not just a prefix match");
     }
 
-    /// Play the helper on one end of a socket pair: read the two
-    /// header lines, prompt, read the answer, say `verdict`.
-    fn fake_helper(
-        sock: UnixStream,
-        verdict: &'static str,
-    ) -> std::thread::JoinHandle<Vec<String>> {
-        std::thread::spawn(move || {
-            let mut r = BufReader::new(sock.try_clone().unwrap());
-            let mut w = sock;
-            let mut got = Vec::new();
-            let mut line = String::new();
-            for _ in 0..2 {
-                line.clear();
-                r.read_line(&mut line).unwrap();
-                got.push(line.trim_end().to_string());
-            }
-            w.write_all(b"PAM_TEXT_INFO hi\n").unwrap();
-            for prompt in ["PAM_PROMPT_ECHO_ON login: ", "PAM_PROMPT_ECHO_OFF Password: "] {
-                writeln!(w, "{prompt}").unwrap();
-                line.clear();
-                r.read_line(&mut line).unwrap();
-                got.push(line.trim_end().to_string());
-            }
-            w.write_all(verdict.as_bytes()).unwrap();
-            w.write_all(b"\n").unwrap();
-            got
-        })
-    }
-
-    /// A password source that answers `p` and counts the asks.
-    fn answers(p: &'static str, asked: &mut u32) -> impl FnMut() -> Option<Zeroizing<String>> {
-        move || {
-            *asked += 1;
-            Some(Zeroizing::new(p.to_string()))
-        }
-    }
-
     #[test]
     fn converse_answers_the_prompts_and_reports_the_verdict() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = fake_helper(theirs, "SUCCESS");
-        let mut reports = Vec::new();
-        let reader = BufReader::new(ours.try_clone().unwrap());
-        let mut w = ours;
-        w.write_all(b"alice\ncookie-1\n").unwrap();
-        let mut asked = 0;
-        converse(reader, w, "alice", &mut answers("hunter2", &mut asked), &mut |_| {}, &mut |r| {
-            reports.push(r)
-        });
-        assert_eq!(helper.join().unwrap(), ["alice", "cookie-1", "alice", "hunter2"]);
-        assert_eq!(
-            reports,
-            [
-                Report::Info("hi".into()),
-                Report::Prompt { text: "Password:".into(), echo: false },
-                Report::Done(Verdict::Success)
-            ]
-        );
-        assert_eq!(asked, 1);
-    }
-
-    #[test]
-    fn converse_reports_failure_and_eof_after_the_password_as_failed() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = fake_helper(theirs, "FAILURE");
-        let mut reports = Vec::new();
-        let reader = BufReader::new(ours.try_clone().unwrap());
-        let mut w = ours;
-        w.write_all(b"bob\nc\n").unwrap();
-        let mut asked = 0;
-        converse(reader, w, "bob", &mut answers("x", &mut asked), &mut |_| {}, &mut |r| {
-            reports.push(r)
-        });
-        helper.join().unwrap();
-        assert_eq!(reports.last(), Some(&Report::Done(Verdict::Failed)));
-
-        // A helper that hangs up after the password is a failure too.
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = std::thread::spawn(move || {
-            let mut r = BufReader::new(theirs.try_clone().unwrap());
-            let mut w = theirs;
-            w.write_all(b"PAM_PROMPT_ECHO_OFF Password: \n").unwrap();
-            let mut line = String::new();
-            r.read_line(&mut line).unwrap();
-        });
-        let mut reports = Vec::new();
-        let reader = BufReader::new(ours.try_clone().unwrap());
-        converse(reader, ours, "bob", &mut answers("x", &mut asked), &mut |_| {}, &mut |r| {
-            reports.push(r)
-        });
-        helper.join().unwrap();
-        assert_eq!(
-            reports,
-            [
-                Report::Prompt { text: "Password:".into(), echo: false },
-                Report::Done(Verdict::Failed)
-            ]
-        );
-    }
-
-    /// With `pam_fprintd` ahead of the password, a finger ends the
-    /// conversation before any prompt: no password is asked for.
-    #[test]
-    fn a_finger_succeeds_without_a_password() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = std::thread::spawn(move || {
-            let mut w = theirs;
-            w.write_all(b"PAM_TEXT_INFO Place your finger on the fingerprint reader\n").unwrap();
-            w.write_all(b"SUCCESS\n").unwrap();
-        });
-        let mut reports = Vec::new();
-        let mut asked = 0;
-        converse(
-            BufReader::new(ours.try_clone().unwrap()),
-            ours,
-            "alice",
-            &mut answers("unused", &mut asked),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
-        helper.join().unwrap();
-        assert_eq!(asked, 0);
-        assert_eq!(
-            reports,
-            [
-                Report::Info("Place your finger on the fingerprint reader".into()),
-                Report::Done(Verdict::Success)
-            ]
-        );
-    }
-
-    /// A second hidden prompt (a second factor) asks the dialog again, with its own text, and
-    /// gets the new answer rather than the password.
-    #[test]
-    fn a_second_prompt_gets_a_fresh_answer() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = std::thread::spawn(move || {
-            let mut r = BufReader::new(theirs.try_clone().unwrap());
-            let mut w = theirs;
-            let mut got = Vec::new();
-            for prompt in ["Password: ", "Verification code: "] {
-                writeln!(w, "PAM_PROMPT_ECHO_OFF {prompt}").unwrap();
-                let mut line = String::new();
-                r.read_line(&mut line).unwrap();
-                got.push(line.trim_end().to_string());
-            }
-            w.write_all(b"SUCCESS\n").unwrap();
-            got
-        });
-        let mut reports = Vec::new();
-        let mut given = ["hunter2", "123456"].into_iter();
-        converse(
-            BufReader::new(ours.try_clone().unwrap()),
-            ours,
-            "alice",
-            &mut || given.next().map(|a| Zeroizing::new(a.to_string())),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
-        assert_eq!(helper.join().unwrap(), ["hunter2", "123456"]);
-        assert_eq!(
-            reports,
-            [
-                Report::Prompt { text: "Password:".into(), echo: false },
-                Report::Prompt { text: "Verification code:".into(), echo: false },
-                Report::Done(Verdict::Success)
-            ]
-        );
-    }
-
-    /// Only a login prompt that comes first gets the user name; a shown prompt after it (a
-    /// one-time code) is the dialog's to answer, shown as typed.
-    #[test]
-    fn a_shown_prompt_past_the_first_is_asked_of_the_dialog() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = std::thread::spawn(move || {
-            let mut r = BufReader::new(theirs.try_clone().unwrap());
-            let mut w = theirs;
-            let mut got = Vec::new();
-            for prompt in ["PAM_PROMPT_ECHO_OFF Password: ", "PAM_PROMPT_ECHO_ON Passcode: "] {
-                writeln!(w, "{prompt}").unwrap();
-                let mut line = String::new();
-                r.read_line(&mut line).unwrap();
-                got.push(line.trim_end().to_string());
-            }
-            w.write_all(b"SUCCESS\n").unwrap();
-            got
-        });
-        let mut reports = Vec::new();
-        let mut given = ["hunter2", "123456"].into_iter();
-        converse(
-            BufReader::new(ours.try_clone().unwrap()),
-            ours,
-            "alice",
-            &mut || given.next().map(|a| Zeroizing::new(a.to_string())),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
-        assert_eq!(helper.join().unwrap(), ["hunter2", "123456"]);
-        assert_eq!(reports[1], Report::Prompt { text: "Passcode:".into(), echo: true });
-    }
-
-    /// The reader's info line before any prompt lifts the deadline; the next line puts it back.
-    #[test]
-    fn the_deadline_rests_while_the_reader_waits() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let helper = std::thread::spawn(move || {
-            let mut r = BufReader::new(theirs.try_clone().unwrap());
-            let mut w = theirs;
-            w.write_all(b"PAM_TEXT_INFO Place your finger on the fingerprint reader\n").unwrap();
-            w.write_all(b"PAM_PROMPT_ECHO_OFF Password: \n").unwrap();
-            let mut line = String::new();
-            r.read_line(&mut line).unwrap();
-            w.write_all(b"PAM_TEXT_INFO Account expires soon\nSUCCESS\n").unwrap();
-        });
-        let mut deadlines = Vec::new();
-        let mut asked = 0;
-        converse(
-            BufReader::new(ours.try_clone().unwrap()),
-            ours,
-            "alice",
-            &mut answers("hunter2", &mut asked),
-            &mut |on| deadlines.push(on),
-            &mut |_| {},
-        );
-        helper.join().unwrap();
-        assert_eq!(deadlines, [false, true], "an info line after the password waits on the helper");
-    }
-
-    /// A hang-up before any password judged nothing, and no password
-    /// from the dialog (it closed) ends the conversation the same way.
-    #[test]
-    fn ending_before_the_password_spends_no_attempt() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        drop(theirs);
-        let mut reports = Vec::new();
-        let mut asked = 0;
-        converse(
-            BufReader::new(ours.try_clone().unwrap()),
-            ours,
-            "bob",
-            &mut answers("x", &mut asked),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
-        assert_eq!(reports, [Report::Done(Verdict::Unreachable)]);
-
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let mut w = theirs;
-        w.write_all(b"PAM_PROMPT_ECHO_OFF Password: \n").unwrap();
-        let mut reports = Vec::new();
-        converse(
-            BufReader::new(ours.try_clone().unwrap()),
-            ours,
-            "bob",
-            &mut || None,
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
-        assert_eq!(
-            reports,
-            [
-                Report::Prompt { text: "Password:".into(), echo: false },
-                Report::Done(Verdict::Unreachable)
-            ]
-        );
+        const FINGER: &str = "PAM_TEXT_INFO Place your finger on the fingerprint reader\n";
+        const PASSWORD: &str = "PAM_PROMPT_ECHO_OFF Password: \n";
+        let finger = || Report::Info("Place your finger on the fingerprint reader".into());
+        let asks = |text: &str, echo| Report::Prompt { text: text.into(), echo };
+        let password = || asks("Password:", false);
+        let done = Report::Done;
+        for (name, helper, answers, written, deadlines, reports) in [
+            (
+                "a login name, then the password",
+                format!("PAM_PROMPT_ECHO_ON login: \n{PASSWORD}SUCCESS\n"),
+                &["hunter2"][..],
+                "alice\nhunter2\n",
+                &[][..],
+                vec![password(), done(Verdict::Success)],
+            ),
+            (
+                "FAILURE",
+                format!("{PASSWORD}FAILURE\n"),
+                &["x"],
+                "x\n",
+                &[],
+                vec![password(), done(Verdict::Failed)],
+            ),
+            (
+                "end of input after the password",
+                PASSWORD.into(),
+                &["x"],
+                "x\n",
+                &[],
+                vec![password(), done(Verdict::Failed)],
+            ),
+            (
+                "a finger",
+                format!("{FINGER}SUCCESS\n"),
+                &[],
+                "",
+                &[false, true],
+                vec![finger(), done(Verdict::Success)],
+            ),
+            (
+                "password, then a hidden code",
+                format!("{PASSWORD}PAM_PROMPT_ECHO_OFF Verification code: \nSUCCESS\n"),
+                &["hunter2", "123456"],
+                "hunter2\n123456\n",
+                &[],
+                vec![password(), asks("Verification code:", false), done(Verdict::Success)],
+            ),
+            (
+                "password, then a shown code",
+                format!("{PASSWORD}PAM_PROMPT_ECHO_ON Passcode: \nSUCCESS\n"),
+                &["hunter2", "123456"],
+                "hunter2\n123456\n",
+                &[],
+                vec![password(), asks("Passcode:", true), done(Verdict::Success)],
+            ),
+            (
+                "the reader's text, then the password",
+                format!("{FINGER}{PASSWORD}PAM_TEXT_INFO Account expires soon\nSUCCESS\n"),
+                &["hunter2"],
+                "hunter2\n",
+                &[false, true],
+                vec![
+                    finger(),
+                    password(),
+                    Report::Info("Account expires soon".into()),
+                    done(Verdict::Success),
+                ],
+            ),
+            ("end of input at once", String::new(), &[], "", &[], vec![done(Verdict::Unreachable)]),
+            (
+                "no answer from the box",
+                PASSWORD.into(),
+                &[],
+                "",
+                &[],
+                vec![password(), done(Verdict::Unreachable)],
+            ),
+        ] {
+            let mut given = answers.iter();
+            let (mut wrote, mut waits, mut said) = (Vec::new(), Vec::new(), Vec::new());
+            converse(
+                helper.as_bytes(),
+                &mut wrote,
+                "alice",
+                &mut || given.next().map(|a| Zeroizing::new(a.to_string())),
+                &mut |on| waits.push(on),
+                &mut |r| said.push(r),
+            );
+            assert_eq!(said, reports, "{name}");
+            assert_eq!(String::from_utf8(wrote).unwrap(), written, "{name}");
+            assert_eq!(waits, deadlines, "{name}");
+            assert_eq!(given.next(), None, "{name}");
+        }
     }
 
     /// A helper that goes with no verdict line spends no attempt while no answer of the

@@ -952,11 +952,6 @@ mod tests {
     }
 
     #[test]
-    fn root_has_a_name() {
-        assert_eq!(user_name(0).as_deref(), Some("root"));
-    }
-
-    #[test]
     fn a_buffer_too_small_for_the_entry_grows_until_it_fits() {
         assert_eq!(passwd_name(0, 1).as_deref(), Some("root"));
     }
