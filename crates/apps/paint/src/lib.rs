@@ -242,7 +242,6 @@ struct Paint {
     copy_to: Option<Bitmap>,
     host: Host,
     dialog_text: Rc<TextRenderer>,
-    dialog_px: u32,
     forms: Theme,
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
@@ -354,7 +353,6 @@ impl Paint {
             copy_to: None,
             host: Host::default(),
             dialog_text: repriseapp::start_text(),
-            dialog_px: repriseapp::start_px(),
             forms: Theme::default(),
             app_icon: None,
             warn_icon: None,
@@ -389,8 +387,6 @@ impl Paint {
     fn follow(&mut self, ctx: &Ctx) {
         self.forms = ctx.forms();
         self.screen = ctx.output_size;
-        self.dialog_px = ctx.base_px();
-        self.forms.fonts.size_px = self.forms.text.px(self.dialog_px);
     }
 
     fn prime(&mut self, ctx: &mut Ctx) {
