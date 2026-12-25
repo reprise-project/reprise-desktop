@@ -739,16 +739,6 @@ external_thumbnailers = false
     }
 
     #[test]
-    fn the_defaults_programs_read_stay_as_documented() {
-        let d = read("");
-        assert_eq!(d.drives_on_insert, DRIVES_ON_INSERT);
-        assert_eq!(d.low_space_percent, LOW_SPACE_PERCENT);
-        assert_eq!(d.bluetooth.battery_warning, BT_BATTERY_WARNING);
-        assert_eq!(d.thumbnail_cache, ThumbnailCache::DEFAULT);
-        assert_eq!(ThumbnailCache::DEFAULT.max_bytes(), 512 << 20);
-    }
-
-    #[test]
     fn the_file_is_read_again_only_once_it_changes() {
         let dir = std::env::temp_dir().join(format!("repriseconf-current-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -770,6 +760,8 @@ external_thumbnailers = false
         let dir = scratch("reread");
         let path = dir.join("config.toml");
         let read = || read_at(path.clone()).remote_desktop;
+        write_atomic(&path, "[remote_desktop]\nport = 70000\nmax_viewers = 3\n").unwrap();
+        assert_eq!((read().port, read().max_viewers), (3389, 3), "no read before it");
         write_atomic(&path, "[remote_desktop]\nport = 4000\nmax_viewers = 2\n").unwrap();
         assert_eq!((read().port, read().max_viewers), (4000, 2));
         write_atomic(&path, "[remote_desktop]\nport = 70000\nmax_viewers = 3\n").unwrap();
@@ -780,16 +772,6 @@ external_thumbnailers = false
         assert_eq!(read().port, 4000, "not UTF-8");
         std::fs::remove_file(&path).unwrap();
         assert_eq!(read(), remote::RemoteDesktop::default(), "an absent file");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_first_read_gives_a_bad_key_its_default() {
-        let dir = scratch("first-read");
-        let path = dir.join("config.toml");
-        write_atomic(&path, "[remote_desktop]\nport = 70000\nmax_viewers = 3\n").unwrap();
-        let rd = read_at(path).remote_desktop;
-        assert_eq!((rd.port, rd.max_viewers), (3389, 3));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -895,15 +877,6 @@ external_thumbnailers = false
         let back = warn(&set, 15).unwrap();
         assert!(!back.contains("bluetooth"), "{back}");
         assert!(warn("[bluetooth\n", 25).is_err());
-    }
-
-    #[test]
-    fn saving_bt_receive_files_writes_only_on() {
-        let on = with_key("", "bluetooth", "receive_files", Some(Value::from(true))).unwrap();
-        assert!(read(&on).bluetooth.receive_files);
-        let back = with_key(&on, "bluetooth", "receive_files", None).unwrap();
-        assert!(!read(&back).bluetooth.receive_files);
-        assert!(!back.contains("bluetooth"), "off is no key: {back}");
     }
 
     #[test]

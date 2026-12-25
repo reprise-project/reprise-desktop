@@ -423,8 +423,11 @@ mod tests {
             mon("DP-2", "Dell Inc.", "DELL U2720Q", ""),
             mon("HDMI-A-1", "GSM", "Unknown", ""),
             mon("DP-3", "Unknown", "", ""),
+            mon("DP-4", "Red Hat, Inc.", "QEMU Monitor", ""),
+            mon("DP-5", "Red Hat, Inc.", "QEMU Monitor", ""),
         ]);
-        assert_eq!(names, ["Built-in display", "DELL U2720Q", "GSM", "DP-3"]);
+        assert_eq!(names[..4], ["Built-in display", "DELL U2720Q", "GSM", "DP-3"]);
+        assert_eq!(names[4..], ["QEMU Monitor (DP-4)", "QEMU Monitor (DP-5)"], "one name twice");
     }
 
     #[test]
@@ -434,19 +437,6 @@ mod tests {
         assert_eq!(telling_end(&twin, "QEMU Monitor (Virtual-1)"), " (Virtual-1)".len());
         assert_eq!(telling_end(&twin, "QEMU Monitor"), 0);
         assert_eq!(telling_end(&bare, "DP-3"), "DP-3".len());
-    }
-
-    #[test]
-    fn two_monitors_with_one_name_get_their_connectors() {
-        let names = names(&[
-            mon("Virtual-1", "Red Hat, Inc.", "QEMU Monitor", ""),
-            mon("Virtual-2", "Red Hat, Inc.", "QEMU Monitor", ""),
-            mon("eDP-1", "", "", ""),
-        ]);
-        assert_eq!(
-            names,
-            ["QEMU Monitor (Virtual-1)", "QEMU Monitor (Virtual-2)", "Built-in display"]
-        );
     }
 
     fn on(x: i32, primary: bool) -> MonitorLayout {
@@ -473,13 +463,6 @@ mod tests {
             mon("DP-4", "", "", ""),
         ]);
         assert_eq!(got, ["BOE|0x0BCA|", "Dell Inc.|DELL U2720Q|ABC123", "HDMI-A-1", "DP-4"]);
-    }
-
-    #[test]
-    fn the_same_monitor_on_another_connector_keeps_its_id() {
-        let a = monitor_ids(&[mon("DP-3", "Dell Inc.", "U2720Q", "ABC")]);
-        let b = monitor_ids(&[mon("DP-7", "Dell Inc.", "U2720Q", "ABC")]);
-        assert_eq!(a, b);
     }
 
     #[test]

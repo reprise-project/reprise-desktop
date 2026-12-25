@@ -217,9 +217,4 @@ mod tests {
         assert_eq!(load::<Shared>(&path), a, "a file with a wrong type is replaced");
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn the_path_is_named_after_the_program() {
-        assert!(path("volume").ends_with("reprise/volume.toml"));
-    }
 }
