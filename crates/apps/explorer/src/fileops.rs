@@ -3315,7 +3315,7 @@ impl Explorer {
             self.after_rotate = Some(redo);
             return Reply::none();
         }
-        if let Some(text) = self.undo_held.and_then(Hold::why) {
+        if let Some(text) = self.undo_held.map(Hold::why) {
             return self.message_box(&tr!("fileops-undo-last-error"), text, ctx);
         }
         let entry = match redo {
@@ -3332,7 +3332,7 @@ impl Explorer {
                         ex.sync_undo();
                         match (head, held.map(Hold::why)) {
                             (Some((entry, _)), None) => ex.start_reverse(entry, redo, ctx),
-                            (Some(_), Some(Some(text))) => {
+                            (Some(_), Some(text)) => {
                                 ex.message_box(&tr!("fileops-undo-last-error"), text, ctx)
                             }
                             _ => Reply::redraw(),
@@ -3395,7 +3395,7 @@ impl Explorer {
             };
             let held = match taken {
                 Some(_) => None,
-                None => undos.held().and_then(Hold::why),
+                None => undos.held().map(Hold::why),
             };
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
@@ -3447,9 +3447,8 @@ impl Explorer {
         self.raise(Dialog::Confirm(c))
     }
 
-    /// The Undo and Redo rows from the history's head, greyed while an undo or a Rotate runs, a
-    /// clear waits to land or an edit of this window's has yet to land. An open menu keeps the entry
-    /// its row names.
+    /// The Undo and Redo rows from the history's head, greyed while an undo or a Rotate runs or an
+    /// edit of this window's has yet to land. An open menu keeps the entry its row names.
     pub(crate) fn sync_undo(&mut self) {
         if self.bar.open.is_some() || self.popup.is_some() {
             return;

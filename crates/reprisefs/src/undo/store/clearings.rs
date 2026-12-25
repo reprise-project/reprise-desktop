@@ -273,7 +273,6 @@ fn an_undo_that_a_clearing_keeps_waiting_says_so() {
     let other = Other::deletes(t.path(), "one", ClearingStep::Moved);
     assert!(seen.history.take().is_none());
     assert_eq!(seen.history.held(), Some(Hold::Room));
-    assert!(Hold::Room.why().is_some());
     assert_eq!(seen.history.held_by_job(), None);
     other.goes_on();
     assert_eq!(seen.history.held(), None);

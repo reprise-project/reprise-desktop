@@ -794,32 +794,6 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
-/// While a clear the history lock kept out waits to land, the Undo rows grey and Ctrl+Z, with no
-/// undo running, shows no box.
-#[test]
-fn undo_greys_and_ctrl_z_says_nothing_while_a_clear_waits_to_land() {
-    use reprisefs::undo::{SharedUndo, Undoable};
-    let home = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
-    let history = home.path().join("reprise-undo");
-    ex.undos = SharedUndo::at(history.clone());
-    let other = SharedUndo::at(history);
-    other.push(Undoable::Copied(home.path().join("x"), None));
-    let lock = std::fs::File::create(home.path().join("reprise-undo.lock")).expect("lock file");
-    lock.lock().expect("lock");
-    other.clear();
-
-    ex.sync_undo();
-    assert_eq!(ex.undo, None, "greyed");
-    ex.run(Command::Undo, &mut ctx);
-    assert!(ex.dialog().is_none(), "no undo runs to say so");
-    drop(lock);
-    other.settle();
-    ex.sync_undo();
-    assert_eq!(ex.undo, None, "the clear landed");
-}
-
 /// Ctrl+Z right after a rename, before the window's edit of the history lands, undoes the rename
 /// once it does.
 #[test]
@@ -1044,7 +1018,6 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     ex.finish_puts(&mut ctx);
     held.join().expect("the lock's thread");
 
-    assert!(!ex.undos.retrying(), "the work ended with the retry");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move), "the batch's rest is back");
     ex.event(crate::DIALOG, key_event_escape(), &mut ctx);
     ex.run(Command::Undo, &mut ctx);

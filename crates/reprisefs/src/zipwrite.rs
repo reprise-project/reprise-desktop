@@ -3585,13 +3585,7 @@ mod tests {
         let (u, running) = undo.take().expect("Undo Copy");
         let (done, error, reversed) = u.reverse(None, false);
         assert!(error.is_none(), "Undo takes c.txt out: {error:?}");
-        let lock = std::fs::File::create(t.path().join("reprise-undo.lock")).expect("the lock");
-        let lock = Locked::try_new(lock, libc::LOCK_EX).expect("the lock is free");
-        let left = undo.put_back(u, running, done, None, reversed);
-        assert_eq!(left, None);
-        assert!(undo.retrying(), "the explain waits for the history");
-        drop(lock);
-        undo.settle();
+        assert_eq!(undo.put_back(u, running, done, None, reversed), None);
         undo_top(&undo).expect("Undo puts a.txt back");
         assert_eq!(held(&zip), ["a.txt", "b.txt"]);
     }

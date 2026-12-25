@@ -619,10 +619,8 @@ impl State {
         let Some(view) = self.desktop.as_ref() else {
             return;
         };
-        if view.undos.held_by_job() == Some(Hold::Rotate)
-            && let Some(why) = Hold::Rotate.why()
-        {
-            self.open_dialog(Dialog::error(&tr!("dlg-edit-error"), why));
+        if view.undos.held_by_job() == Some(Hold::Rotate) {
+            self.open_dialog(Dialog::error(&tr!("dlg-edit-error"), Hold::Rotate.why()));
             return;
         }
         if self.undo_job_running() {
