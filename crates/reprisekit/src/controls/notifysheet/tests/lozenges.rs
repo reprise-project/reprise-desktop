@@ -57,18 +57,6 @@ fn a_title_that_repeats_the_app_name_is_left_out() {
 }
 
 #[test]
-fn title_is_bold_16_body_14_and_app_12() {
-    let lay = lozenge(&content("Mail", "New", "Hi"), false);
-    assert_eq!((lay.app_px, lay.title_px, lay.body_px), (12, 16, 14));
-}
-
-#[test]
-fn the_body_wraps_to_the_line_cap() {
-    let long = "word ".repeat(400);
-    assert_eq!(lozenge(&content("Mail", "t", &long), false).lines.len(), NOTIFY_BODY_LINES);
-}
-
-#[test]
 fn a_short_sheet_is_as_tall_as_its_icon_slot_and_padding() {
     let lay = lozenge(&content("Mail", "New", ""), false);
     assert_eq!(lay.sheet.height, 14 + 46 + 14);

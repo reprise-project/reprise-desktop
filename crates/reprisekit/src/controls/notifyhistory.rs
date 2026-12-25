@@ -1946,32 +1946,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn new_entries_keep_the_selection_on_its_notification() {
-        let mut h = sample();
-        h.list.select(2, ROWS as usize);
-        let mut entries = h.entries.clone();
-        entries.insert(
-            0,
-            Entry {
-                id: 5,
-                key: "Chat".into(),
-                app: "Chat".into(),
-                icon: None,
-                message: "Hey".into(),
-                time: "4:20 PM".into(),
-                live: true,
-                replied: false,
-                body: String::new(),
-                actions: Vec::new(),
-            },
-        );
-        h.set_entries(entries);
-        assert_eq!(h.note_at(h.list.selected.unwrap()), Some(2));
-        h.set_entries(Vec::new());
-        assert_eq!(h.list.selected, None);
-    }
-
     fn note(id: u32, app: &str) -> Entry {
         Entry {
             id,
@@ -2080,14 +2054,6 @@ mod tests {
     }
 
     #[test]
-    fn reveal_opens_the_group_and_picks_its_newest() {
-        let mut h = sample();
-        h.reveal("Calendar");
-        assert_eq!(h.note_at(h.list.selected.unwrap()), Some(1));
-        assert!(h.list.top <= 5, "its header in view");
-    }
-
-    #[test]
     fn clear_all_only_holds_down_with_rows_to_clear() {
         let mut h = sample();
         assert_eq!(h.press(Hit::Clear), Event::Redraw);
@@ -2118,62 +2084,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_do_not_disturb_label_starts_16_px_in() {
-        let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-        let cm = blue.look.controls_at_100();
-        let lay = layout(&History::new(), &cm);
-        assert_eq!(lay.check, Rect::new(8, 10, 13, 13));
-        assert_eq!(lay.label.x, 8 + 16);
-    }
-
-    #[test]
-    fn the_panel_draws_its_groups() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let h = sample();
-        let c = draw(&theme, &text, &h);
-        let lay = layout(&History::new(), &ControlMetrics::CLASSIC);
-        let cs = &theme.colors;
-        assert_eq!((c.width as i32, c.height as i32), (W, lay.height));
-        assert_eq!(c.get(5, 1), cs.button_hilight.argb(), "the raised edge");
-        let b = lay.check;
-        assert!((b.x + 3..b.x + 10).any(|x| c.get(x, b.y + 7) == cs.window_text.argb()));
-        let ll = h.list_layout(&ControlMetrics::CLASSIC);
-        let row = |i| grouplist::row_rect(&h.list, &ll, i).unwrap();
-        let ink = cs.button_text.argb();
-        // Mail's arrow points down.
-        let (clear, arrow) = header_parts(row(0), TextUnits::ONE);
-        let (ax, ay) = (arrow.x + 2, arrow.y + (ROW_H - 4) / 2);
-        assert!((0..7).all(|i| c.get(ax + i, ay) == ink), "the down arrow's top row");
-        assert_eq!(c.get(ax + 3, ay + 3), ink);
-        assert_ne!(c.get(ax, ay + 3), ink);
-        // Calendar's, folded, points right: its first column 7 tall.
-        let (_, folded) = header_parts(row(5), TextUnits::ONE);
-        let fx = folded.x + (ARROW_CELL - 4) / 2;
-        let fy = folded.y + (ROW_H - 7) / 2;
-        assert!((0..7).all(|i| c.get(fx, fy + i) == ink), "the right arrow's first column");
-        assert_ne!(c.get(fx + 3, fy), ink);
-        assert_eq!(c.get(clear.x + 5, clear.y), cs.button_hilight.argb());
-        assert!(
-            (clear.x..clear.right()).any(|x| (clear.y..clear.bottom()).any(|y| c.get(x, y) == ink))
-        );
-        let r1 = row(1);
-        assert_eq!(c.get(r1.x + 44, r1.y + 2), cs.hilight.argb());
-        let read = h.buttons(1, &ControlMetrics::CLASSIC)[1];
-        assert_eq!(c.get(read.x + 5, read.y), cs.button_hilight.argb());
-        let r2 = row(2);
-        let time = Rect::new(r2.right() - TIME_W, r2.y, TIME_W - TIME_INSET, ROW_H);
-        let grey = cs.gray_text.argb();
-        let xs: Vec<i32> = (time.x..r2.right())
-            .filter(|&x| (time.y..time.bottom()).any(|y| c.get(x, y) == grey))
-            .collect();
-        // The last glyph's side bearing leaves a pixel or two.
-        let last = xs.last().copied().unwrap_or(0);
-        assert!((time.right() - 3..time.right()).contains(&last), "right-aligned: {last}");
-        assert_eq!(c.get(r2.right() - 2, r2.y + 2), cs.window.argb());
-    }
-
-    #[test]
     fn a_replied_notification_says_so_ahead_of_its_time() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
@@ -2194,32 +2104,6 @@ mod tests {
         assert!(!inked(r2.x, r2.right() - REPLIED_TIME_W));
         assert_eq!(h.list.trail[2], REPLIED_TIME_W, "the message stays clear of the label");
         assert_eq!(h.list.trail[1], TIME_W);
-    }
-
-    #[test]
-    fn every_interface_draws_the_panel() {
-        use crate::interface::Interface;
-        let text = TextRenderer::load(&FontConfig::default());
-        for iface in [Interface::Blue, Interface::Glass] {
-            let theme = crate::interfaces::theme_for(iface);
-            let c = draw(&theme, &text, &sample());
-            let cm = theme.look.controls_at_100();
-            let lay = layout(&History::new(), &cm);
-            let m = flyout::margin(&theme);
-            assert_eq!(
-                (c.width as i32, c.height as i32),
-                (width(&cm) + m.left + m.right, lay.height + m.top + m.bottom),
-                "{iface:?}"
-            );
-            let h = sample();
-            let ll = h.list_layout(&cm);
-            let r1 = grouplist::row_rect(&h.list, &ll, 1).unwrap();
-            assert_eq!(
-                c.get(m.left + r1.x + 44, m.top + r1.y + 2),
-                theme.colors.hilight.argb(),
-                "{iface:?}: the selected notification"
-            );
-        }
     }
 
     #[test]

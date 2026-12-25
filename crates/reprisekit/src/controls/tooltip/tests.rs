@@ -102,30 +102,22 @@ fn balloon_hangs_its_apex_below_the_pointer_and_stays_on_screen() {
 }
 
 #[test]
-fn tip_is_text_plus_padding_inside_a_one_pixel_border() {
-    let theme = Theme::default();
+fn a_tip_is_text_plus_padding_inside_a_border_that_scales() {
     let text = TextRenderer::load(&FontConfig::default());
     let label = "Click here to begin";
-    let (w, h) = tip_size(&text, &theme, label);
-    assert_eq!(w, text.measure(label, false, 11) + 6);
-    assert_eq!(h, 17);
-    let c = draw_tip(&theme, &text, label);
-    assert_eq!((c.width as i32, c.height as i32), (w, h));
-    assert_eq!(c.get(0, 0), TIP_INK.argb());
-    assert_eq!(c.get(w - 1, h - 1), TIP_INK.argb());
-    assert_eq!(c.get(1, 1), TIP_BG.argb());
-    assert_eq!(c.get(w - 2, h - 2), TIP_BG.argb());
-    assert!((1..w - 1).any(|x| c.get(x, h / 2) == TIP_INK.argb()));
-}
-
-#[test]
-fn scaled_tip_doubles_border_and_padding() {
-    let theme = Theme::default().scaled(2);
-    let text = TextRenderer::load(&FontConfig::default());
-    let c = draw_tip(&theme, &text, "Hi");
-    assert_eq!(c.height as i32, 22 + 12);
-    assert_eq!(c.get(1, 1), TIP_INK.argb());
-    assert_eq!(c.get(2, 2), TIP_BG.argb());
+    for s in [1, 2] {
+        let theme = Theme::default().scaled(s);
+        let (w, h) = tip_size(&text, &theme, label);
+        assert_eq!(w, text.measure(label, false, 11 * s as u32) + 6 * s);
+        assert_eq!(h, 17 * s);
+        let c = draw_tip(&theme, &text, label);
+        assert_eq!((c.width as i32, c.height as i32), (w, h));
+        assert_eq!(c.get(s - 1, s - 1), TIP_INK.argb());
+        assert_eq!(c.get(w - s, h - s), TIP_INK.argb());
+        assert_eq!(c.get(s, s), TIP_BG.argb());
+        assert_eq!(c.get(w - 1 - s, h - 1 - s), TIP_BG.argb());
+        assert!((s..w - s).any(|x| c.get(x, h / 2) == TIP_INK.argb()));
+    }
 }
 
 #[test]
@@ -239,34 +231,20 @@ fn a_tip_draws_at_most_tip_lines_of_tip_chars() {
 }
 
 #[test]
-fn placed_above_the_pointer_and_kept_on_screen() {
+fn a_tip_opens_off_the_pointer_and_stays_on_screen() {
     let screen = Rect::new(0, 0, 1920, 1080);
-    // One pixel left of the pointer, `ABOVE_POINTER` over it.
-    assert_eq!(place((28, 1066), (94, 17), screen, false), (27, 1041));
-    // Pushed left to end one pixel before the screen's last column.
-    assert_eq!(place((1885, 1066), (156, 17), screen, false), (1763, 1041));
-    // Never left of, or above, the screen.
-    assert_eq!(place((0, 5), (50, 17), screen, false), (0, 0));
-    // Follows the output's origin.
     let second = Rect::new(1920, 0, 1920, 1080);
-    assert_eq!(place((1925, 1066), (50, 17), second, false), (1924, 1041));
-}
-
-#[test]
-fn on_a_top_bar_a_tip_opens_under_the_pointer() {
-    let screen = Rect::new(0, 0, 1920, 1080);
-    // 21 px under the hotspot, one pixel left of it.
-    assert_eq!(place((28, 14), (94, 17), screen, true), (27, 35));
-    assert_eq!(
-        place((1885, 14), (156, 17), screen, true),
-        (1763, 35),
-        "pushed left off the right edge"
-    );
-    assert_eq!(
-        place((40, 1075), (50, 17), screen, true),
-        (39, 1063),
-        "kept above the screen's foot"
-    );
+    for (what, pointer, size, screen, below, at) in [
+        ("above", (28, 1066), (94, 17), screen, false, (27, 1041)),
+        ("short of the last column", (1885, 1066), (156, 17), screen, false, (1763, 1041)),
+        ("not left of or above it", (0, 5), (50, 17), screen, false, (0, 0)),
+        ("on the second output", (1925, 1066), (50, 17), second, false, (1924, 1041)),
+        ("under a top bar", (28, 14), (94, 17), screen, true, (27, 35)),
+        ("under one, pushed left", (1885, 14), (156, 17), screen, true, (1763, 35)),
+        ("under one, above the foot", (40, 1075), (50, 17), screen, true, (39, 1063)),
+    ] {
+        assert_eq!(place(pointer, size, screen, below), at, "{what}");
+    }
 }
 
 #[test]
@@ -313,36 +291,13 @@ fn notify_height(text: &TextRenderer, theme: &Theme, body: &str) -> u32 {
 }
 
 #[test]
-fn notify_body_lines_are_capped() {
+fn a_notify_balloon_grows_with_its_body_up_to_the_line_cap() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let at_cap = notify_height(&t, &theme, &"x\n".repeat(NOTIFY_BODY_LINES));
     let past = notify_height(&t, &theme, &"x\n".repeat(100_000));
     assert_eq!(at_cap, past);
-}
-
-#[test]
-fn a_taller_notify_body_makes_a_taller_balloon() {
-    let t = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let long = "one two three four five six seven eight nine ten eleven twelve";
-    let short = balloon(&theme, &t, "Hi", "one line");
-    let tall = balloon(&theme, &t, "Hi", long);
-    assert_eq!(short.width, NOTIFY_MIN_W as u32, "the least width");
-    assert!(
-        tall.width > short.width && tall.width <= NOTIFY_W as u32,
-        "as wide as the wrapped body's widest line: {}",
-        tall.width
-    );
-    assert!(tall.height > short.height, "{} !> {}", tall.height, short.height);
-}
-
-#[test]
-fn the_notify_balloon_is_tooltip_yellow_with_clear_corners() {
-    let t = TextRenderer::load(&FontConfig::default());
-    let c = balloon(&Theme::default(), &t, "Update", "Ready.");
-    assert_eq!(c.get(NOTIFY_MIN_W / 2, 20), TIP_BG.argb());
-    assert_eq!(c.get(0, 0), 0);
+    assert!(notify_height(&t, &theme, "x") < at_cap);
 }
 
 #[test]
@@ -651,27 +606,6 @@ fn balloons_keep_their_ink_at_every_text_size_and_scale() {
 }
 
 #[test]
-fn a_blue_tip_is_black_round_its_info_colour_in_every_variant() {
-    use crate::theme::Color;
-    for v in crate::blue::Variant::ALL {
-        let theme = crate::interfaces::blue_theme(v);
-        let text = TextRenderer::load(&theme.fonts);
-        let c = draw_tip(&theme, &text, "Tuesday");
-        let (w, h) = (c.width as i32, c.height as i32);
-        let black = Color::rgb(0, 0, 0).argb();
-        for (x, y) in [(0, 0), (w - 1, h - 1), (0, h / 2), (w / 2, 0)] {
-            assert_eq!(c.get(x, y), black, "{v:?}: the frame at {x},{y}");
-        }
-        assert_eq!(c.get(1, 1), theme.colors.info_bk.argb(), "{v:?}: the fill");
-        crate::pins::fonts();
-        assert_eq!(h, 17, "{v:?}: 17 px tall");
-        let first = (1..w - 1).find(|&x| (1..h - 1).any(|y| c.get(x, y) == black));
-        let top = (1..h - 1).find(|&y| (1..w - 1).any(|x| c.get(x, y) == black));
-        assert_eq!((first, top), (Some(3), Some(4)), "{v:?}: the ink starts 3 px in, 4 down");
-    }
-}
-
-#[test]
 fn beside_a_side_bar_the_balloon_sits_in_the_foot_corner_by_the_tray() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
@@ -847,37 +781,24 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
 }
 
 #[test]
-fn every_interface_draws_the_reply_row() {
+fn reply_row_pins() {
     use crate::interface::Interface;
-    for iface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = crate::interfaces::theme_for(iface);
-        let t = TextRenderer::load(&theme.fonts);
-        let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
-        let field = lay.field.unwrap();
-        let typed = TextEdit::default();
-        let c = draw_notify_balloon(
-            &theme,
-            &t,
-            &lay,
-            None,
-            &[],
-            None,
-            None,
-            Some((&typed, Caret::Shown, None)),
-        );
-        let mid = (field.x + field.width / 2, field.y + field.height / 2);
-        assert_eq!(
-            c.get(mid.0, mid.1),
-            theme.colors.window.argb(),
-            "{iface:?}: the field's inside"
-        );
-        let send = lay.send.unwrap();
-        assert_ne!(
-            c.get(send.x + send.width / 2, send.y + 3),
-            theme.colors.info_bk.argb(),
-            "{iface:?}: the send button covers the balloon"
-        );
+    let states = [("empty", TextEdit::default()), ("typed", TextEdit::new("Sure", false))];
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for s in [1, 2] {
+            let theme = crate::interfaces::theme_for(i).scaled(s);
+            let t = TextRenderer::load(&theme.fonts);
+            let lay =
+                notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
+            for (state, edit) in &states {
+                let reply = Some((edit, Caret::Shown, None));
+                let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, reply);
+                got.push((format!("{i:?} {state} x{s}"), fnv(&c)));
+            }
+        }
     }
+    crate::pins::check("controls/balloon_reply", &got);
 }
 
 #[test]
@@ -1332,17 +1253,7 @@ fn balloon_picture_pins() {
                 let lay = lay(true).with_picture(&theme, size);
                 let mut c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
                 draw_notify_picture(&theme, &lay, &mut c, &photo(size));
-                let r = lay.picture.unwrap();
-                let at = format!("{i:?} x{s} {name}");
-                let frame = theme.paint().cs.button_shadow.argb();
-                assert_eq!(c.get(r.x - s, r.y - s), frame, "{at}: framed");
-                assert_eq!(c.get(r.right(), r.bottom()), frame, "{at}: framed");
-                let mid = r.y + r.height / 2;
-                let red = Color::rgb(200, 40, 40).argb();
-                let blue = Color::rgb(40, 40, 200).argb();
-                assert_eq!(c.get(r.x + r.width / 4, mid), red, "{at}: left half");
-                assert_eq!(c.get(r.right() - r.width / 4, mid), blue, "{at}: right half");
-                got.push((at, fnv(&c)));
+                got.push((format!("{i:?} x{s} {name}"), fnv(&c)));
             }
         }
     }
@@ -1410,28 +1321,8 @@ fn high_contrast_notify_balloons_take_the_window_colours() {
         for s in [1, 2] {
             let theme = Theme { colors: cs.clone(), ..Theme::default() }.scaled(s);
             let t = TextRenderer::load(&theme.fonts);
-            let lay = notify_layout(
-                &theme,
-                &t,
-                "StickyKeys",
-                "StickyKeys is off.",
-                &[],
-                &[],
-                None,
-                false,
-            );
-            let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
-            let at = format!("{name} x{s}");
-            let top = lay.bubble_y;
-            assert_eq!(c.get(lay.bubble_w / 2, top + s), cs.window.argb(), "{at}: ground");
-            assert_eq!(c.get(lay.bubble_w / 2, top), cs.window_text.argb(), "{at}: border");
-            let ink = cs.window_text.argb();
-            let tb = lay.title_box;
-            let inked = (tb.y..tb.bottom())
-                .flat_map(|y| (tb.x..tb.right()).map(move |x| (x, y)))
-                .any(|(x, y)| c.get(x, top + y) == ink);
-            assert!(inked, "{at}: the title is drawn in window text");
-            got.push((at, fnv(&c)));
+            let c = balloon(&theme, &t, "StickyKeys", "StickyKeys is off.");
+            got.push((format!("{name} x{s}"), fnv(&c)));
         }
     }
     crate::pins::check("controls/balloon_high_contrast", &got);

@@ -42,17 +42,11 @@ fn a_stack_too_tall_stays_inside_the_usable_area() {
 }
 
 #[test]
-fn an_arriving_sheet_rises_14_px_and_fades_in() {
+fn an_arriving_sheet_rises_14_px_toward_its_rest_and_fades_in() {
     let rest = Rect::new(100, 500, 360, 120);
     assert_eq!(pose(0.0, rest, RISE, 1, 0.95), (Rect::new(109, 517, 342, 114), 0.0));
+    let from_a_top_bar = pose(0.0, rest, RISE, -1, 0.95);
+    assert_eq!(from_a_top_bar, (Rect::new(109, 489, 342, 114), 0.0));
     assert_eq!(pose(1.0, rest, RISE, 1, 0.95), (rest, 1.0));
     assert_eq!(pose(1.3, rest, RISE, 1, 0.95), (rest, 1.0), "k past 1 is clamped");
-}
-
-#[test]
-fn under_a_top_bar_the_sheet_rises_from_above() {
-    assert_eq!(
-        pose(0.0, Rect::new(100, 500, 360, 120), RISE, -1, 0.95),
-        (Rect::new(109, 489, 342, 114), 0.0)
-    );
 }

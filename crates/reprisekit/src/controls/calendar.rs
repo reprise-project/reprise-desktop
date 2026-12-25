@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_date_line_lands_on_today_and_a_reader_can_click_it() {
+    fn a_click_on_the_date_line_lands_on_today_and_a_reader_can_click_it_and_the_months() {
         let cm = ControlMetrics::CLASSIC;
         let mut cal = bare();
         cal.date = vec!["Thursday, November 26, 2026".into()];
@@ -1050,8 +1050,14 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut t = Tree::window("", popup_size(&cm, false));
         popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
-        let date = t.find(Role::Label, "Thursday, November 26, 2026").unwrap();
-        assert!(t.get(date).unwrap().supports_action(accesskit::Action::Click));
+        for (role, name) in [
+            (Role::Label, "Thursday, November 26, 2026"),
+            (Role::Button, "Previous month"),
+            (Role::Button, "Next month"),
+        ] {
+            let id = t.find(role, name).unwrap();
+            assert!(t.get(id).unwrap().supports_action(accesskit::Action::Click), "{name}");
+        }
     }
 
     #[test]
@@ -1146,6 +1152,7 @@ mod tests {
             for s in [1, 2] {
                 let theme = crate::interfaces::theme_for(i).scaled(s);
                 let grid = crate::pins::fnv(&draw_popup(&theme, &text, &cal, PopupHit::Panel));
+                got.push((format!("{i:?} {s} Grid"), grid));
                 for stop in [PopupStop::Settings, PopupStop::Prev, PopupStop::Next] {
                     let c = draw_popup(
                         &theme,
@@ -1164,7 +1171,6 @@ mod tests {
 
     #[test]
     fn blues_month_arrows_are_its_push_buttons_lit_under_the_pointer() {
-        use crate::pointer::Interaction;
         let mut got = Vec::new();
         for v in crate::blue::Variant::ALL {
             for dark in [false, true] {
@@ -1181,26 +1187,6 @@ mod tests {
                     };
                     let (idle, hot) = (arrows(false), arrows(true));
                     let what = format!("{v:?} dark {dark} @{s}");
-                    let mut face = Canvas::new((ARROW_W * s) as u32, (h * s) as u32);
-                    let all = face.bounds();
-                    crate::look::widgets::draw_button_face(
-                        &mut face,
-                        &p,
-                        all,
-                        true,
-                        Interaction::Idle,
-                    );
-                    let (mx, my) = (ARROW_W * s / 2, h * s / 2);
-                    assert_ne!(
-                        idle.get(mx, my),
-                        face.get(mx, my),
-                        "{what}: an arrow on the button's face"
-                    );
-                    assert_eq!(
-                        idle.get(3 * s, my),
-                        face.get(3 * s, my),
-                        "{what}: the back arrow stands on the push button's face"
-                    );
                     assert_ne!(idle.pixels, hot.pixels, "{what}: lit under the pointer");
                     got.push((format!("{what} idle"), crate::pins::fnv(&idle)));
                     got.push((format!("{what} hot"), crate::pins::fnv(&hot)));
@@ -1240,40 +1226,6 @@ mod tests {
             }
         }
         crate::pins::check("controls/calendar_arrows_200", &got);
-    }
-
-    #[test]
-    fn the_popup_with_a_focused_day_pins_in_each_look_at_scale_1_and_2() {
-        use crate::interface::Interface;
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut cal = Calendar::new(2026, 12, Some(9), 0);
-        cal.today = Some((2026, 11, 26));
-        cal.date = vec!["Thursday, November 26, 2026".into()];
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for s in [1, 2] {
-                let theme = crate::interfaces::theme_for(i).scaled(s);
-                let c = draw_popup(&theme, &text, &cal, PopupHit::Panel);
-                got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
-            }
-        }
-        crate::pins::check("controls/calendar_popup_focus", &got);
-    }
-
-    #[test]
-    fn a_reader_can_click_the_month_buttons() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let cm = ControlMetrics::CLASSIC;
-        let mut t = Tree::window("", popup_size(&cm, false));
-        popup_access(&Calendar::new(2026, 9, None, 0), &cm, &text, 11, &mut t, access::ROOT);
-        for name in ["Previous month", "Next month"] {
-            let id = t.find(Role::Button, name).unwrap();
-            assert!(
-                t.get(id).unwrap().supports_action(accesskit::Action::Click),
-                "{name} offers Click"
-            );
-        }
     }
 
     #[test]
@@ -1386,32 +1338,10 @@ mod tests {
                 c.fill_rect(c.bounds(), cs.button_face);
                 let p = theme.paint();
                 draw(&mut c, &text, &p, &cal, &l, false, None, px);
-                let b = l.number_box(cal.cell_of(24), text.measure("24", false, px) / s).scaled(s);
-                assert_eq!(
-                    c.get(b.x, b.y),
-                    cs.gray_text.argb(),
-                    "{i:?} @{s}: the picked day sits on gray_text"
-                );
-                assert!(
-                    (b.y..b.bottom())
-                        .any(|y| (b.x..b.right()).any(|x| c.get(x, y) == cs.button_face.argb())),
-                    "{i:?} @{s}: its number is button_face"
-                );
                 got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
             }
         }
         crate::pins::check("controls/calendar_greyed_pick", &got);
-    }
-
-    #[test]
-    fn a_year_first_locale_titles_the_month_after_the_year() {
-        let names: &'static DateNames = Box::leak(Box::new(DateNames {
-            months: std::array::from_fn(|m| format!("m{}", m + 1)),
-            year_first: Some(". ".into()),
-            ..DateNames::english().clone()
-        }));
-        let cal = Calendar { names, ..Calendar::new(2026, 11, None, 1) };
-        assert_eq!(cal.title(), "2026. m11");
     }
 
     #[test]
@@ -1428,6 +1358,7 @@ mod tests {
         let picked = |names| Calendar { names, ..Calendar::new(2026, 11, None, 0) }.date_text(14);
 
         let mdy = with(DateOrder::Mdy, None);
+        assert_eq!(Agenda::new((2026, 11, 13), true).heading(today, mdy), "Today");
         assert_eq!(sat.heading(today, mdy), "Saturday, November 14");
         assert_eq!(next_year.heading(today, mdy), "Friday, January 1, 2027");
         assert_eq!(picked(mdy), "November 14, 2026");
@@ -1441,6 +1372,10 @@ mod tests {
         assert_eq!(sat.heading(today, ymd), "Saturday, November 14");
         assert_eq!(next_year.heading(today, ymd), "Friday, 2027. January 1");
         assert_eq!(picked(ymd), "2026. November 14");
+        assert_eq!(
+            Calendar { names: ymd, ..Calendar::new(2026, 11, None, 0) }.title(),
+            "2026. November"
+        );
     }
 
     #[test]

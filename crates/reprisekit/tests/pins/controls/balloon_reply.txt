@@ -1,0 +1,6 @@
+Classic empty 96118c7da4a13eac e77101ec0341a130
+Classic typed 521ab29d50a4adb5 782451381ba979d1
+Blue empty 05387d069261403e 22c0f82bd2bdd390
+Blue typed ce73a8e58bd6001a a01bff77d271709c
+Glass empty 0388a68c2cc85b33 b16bf7e7e5c67af6
+Glass typed f35e89427a90e14f 67b6c72c7042b7c8

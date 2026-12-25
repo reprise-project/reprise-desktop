@@ -1,3 +1,12 @@
 Classic fc5c751508c28344 545032f452303664
 Blue a3b33c1def5f0335 3d2e5e4ca54d7d70
 Glass 31adb4bcb0e8dda4 bea564e28cb70b63
+Classic seven programs scrolled e0c329bcdfd6f714 4fc2ad0d1bf134c2
+Blue seven programs scrolled 26301cace20f41d7 67ee23f98097d9ad
+Glass seven programs scrolled 73fd8e8669ede266 a81396dd49ec511c
+Classic open Output list 02c2422d12103c71 c6bc24c626ddff80
+Blue open Output list c799e3ce68c82807 cbd08bf432031f08
+Glass open Output list 0e07ad7df00ff0a4 d246dfa7e724effb
+Classic no devices, greyed master d2484744d9ba4a26 c8ef2759ebcf0ea4
+Blue no devices, greyed master 93eab0bc4d9d753f 216e8bca95610299
+Glass no devices, greyed master 3c03b5d2a534571a f31c06e3bcc1d687

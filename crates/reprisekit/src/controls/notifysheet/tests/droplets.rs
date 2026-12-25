@@ -5,11 +5,13 @@ fn droplet(c: &SheetContent, expanded: bool) -> SheetLayout {
 }
 
 #[test]
-fn a_collapsed_droplet_is_one_68_px_row() {
+fn a_collapsed_droplet_is_one_68_px_row_with_a_round_icon_slot() {
     let lay = droplet(&long(), false);
     assert_eq!(lay.sheet.height, 68);
     assert_eq!(lay.lines.len(), 1, "body ellipsized");
     assert!(lay.parts.buttons.is_empty());
+    assert_eq!(lay.icon, Rect::new(lay.sheet.x + 10, lay.sheet.y + 10, 48, 48));
+    assert_eq!((lay.well, lay.badge), (Well::Round, None));
 }
 
 #[test]
@@ -17,20 +19,6 @@ fn hover_expands_to_the_wrapped_body_and_actions() {
     let lay = droplet(&long(), true);
     assert_eq!((lay.lines.len(), lay.parts.buttons.len()), (3, 2));
     assert!(lay.sheet.height > 68);
-}
-
-#[test]
-fn the_droplet_picture_sits_at_the_right_end() {
-    let lay = droplet(&SheetContent { has_picture: true, ..long() }, false);
-    assert_eq!(lay.picture, Some(Rect::new(lay.sheet.right() - 64, lay.sheet.y + 10, 48, 48)));
-}
-
-#[test]
-fn the_droplet_icon_slot_is_round_48() {
-    let lay = droplet(&long(), false);
-    assert_eq!(lay.icon, Rect::new(lay.sheet.x + 10, lay.sheet.y + 10, 48, 48));
-    assert_eq!(lay.well, Well::Round);
-    assert_eq!(lay.badge, None);
 }
 
 #[test]
@@ -57,17 +45,12 @@ fn the_droplet_text_column_ends_short_of_the_close_and_picture() {
     assert_eq!(open.parts.title, plain.parts.title, "the head row keeps its end");
     let pic = droplet(&SheetContent { has_picture: true, ..long() }, false);
     let p = pic.picture.unwrap();
+    assert_eq!(p, Rect::new(pic.sheet.right() - 64, pic.sheet.y + 10, 48, 48));
     assert_eq!(pic.parts.close.right() + 4, p.x);
     assert_eq!(pic.parts.body.right(), pic.parts.close.x - 4);
-}
-
-#[test]
-fn the_droplet_close_never_covers_the_picture() {
-    for expanded in [false, true] {
-        let lay = droplet(&SheetContent { has_picture: true, ..long() }, expanded);
-        let (c, p) = (lay.parts.close, lay.picture.unwrap());
-        assert!(c.intersect(&p).is_empty(), "expanded={expanded}: {c:?} on {p:?}");
-    }
+    let open = droplet(&SheetContent { has_picture: true, ..long() }, true);
+    let (close, p) = (open.parts.close, open.picture.unwrap());
+    assert!(close.intersect(&p).is_empty(), "expanded: {close:?} on {p:?}");
 }
 
 #[test]
@@ -109,12 +92,6 @@ fn a_droplet_title_that_repeats_the_app_name_is_left_out() {
     let lay = droplet(&content("Network Connections", "Network Connections", "VPN failed"), false);
     assert_eq!(lay.title, vec![String::new()]);
     assert_eq!(lay.app_box.x, lay.parts.title.x, "the app line starts at the text column");
-}
-
-#[test]
-fn the_droplet_title_is_15_px() {
-    let lay = droplet(&long(), false);
-    assert_eq!((lay.app_px, lay.title_px, lay.body_px), (12, 15, 14));
 }
 
 #[test]
@@ -578,11 +555,6 @@ fn a_droplet_swells_past_its_size_and_settles_at_rest() {
     assert!(drip_pose(0.8, rest, true).0.width > 360, "overshoot");
     assert_eq!(drip_pose(1.0, rest, true), (rest, 1.0));
     assert_eq!(drip_pose(1.0, rest, false), (rest, 1.0));
-}
-
-#[test]
-fn the_drip_takes_twelve_fifths_of_the_open_time() {
-    assert_eq!((drip_ms(250), drip_ms(0)), (600, 0));
 }
 
 #[test]

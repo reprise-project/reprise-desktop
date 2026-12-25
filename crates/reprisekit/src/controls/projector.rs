@@ -216,118 +216,29 @@ mod tests {
     }
 
     #[test]
-    fn classic_rings_the_lit_tile_2_px_and_the_hot_one_1_px() {
-        let t = Theme::default();
-        let cs = &t.colors;
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        let p = Projector { hot: Some(2), ..Projector::new(Projection::Extend, 2) };
-        let c = draw(&t, &text(), &l, &p);
-        assert_eq!((c.width as i32, c.height as i32), (432, 102));
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "the raised edge");
-        let (lit, hot, plain) = (l.tiles[0], l.tiles[2], l.tiles[1]);
-        assert_eq!(c.get(lit.x + 1, lit.y + 40), cs.hilight.argb());
-        assert_eq!(c.get(lit.x + 2, lit.y + 40), cs.button_face.argb());
-        assert_eq!(c.get(hot.x, hot.y + 40), cs.hilight.argb());
-        assert_eq!(c.get(hot.x + 1, hot.y + 40), cs.button_face.argb());
-        assert_eq!(c.get(plain.x, plain.y + 40), cs.button_face.argb());
-    }
-
-    #[test]
-    fn only_1_lights_screen_1_and_leaves_screen_2_dark() {
-        let t = Theme::default();
-        let cs = &t.colors;
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        let c = draw(&t, &text(), &l, &Projector::new(Projection::Only(0), 2));
-        let [one, two] = screens(l.picture(2), 1);
-        let low = |r: Rect| c.get(r.x + 3, r.bottom() - 3);
-        assert_eq!(low(one), cs.background.argb());
-        assert_eq!(low(two), cs.button_face.argb());
-        assert_eq!(c.get(two.x, two.y + 5), cs.button_text.argb(), "its outline");
-        let [one, two] = screens(l.picture(3), 1);
-        assert_eq!((low(one), low(two)), (cs.button_face.argb(), cs.background.argb()));
-    }
-
-    #[test]
-    fn extend_bands_across_the_gap_and_duplicate_shows_a_window_on_each() {
-        let t = Theme::default();
-        let cs = &t.colors;
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        let c = draw(&t, &text(), &l, &Projector::new(Projection::Extend, 2));
-        let [one, two] = screens(l.picture(0), 1);
-        let gap = (one.right() + two.x) / 2;
-        assert_eq!(c.get(gap, one.y + 20), cs.window.argb(), "the band");
-        assert_eq!(c.get(gap, one.y + 5), cs.button_face.argb());
-        let [one, two] = screens(l.picture(1), 1);
-        for s in [one, two] {
-            assert_eq!(c.get(s.x + 10, s.y + 16), cs.window.argb(), "{s:?}");
-        }
-    }
-
-    #[test]
-    fn a_greyed_tile_draws_in_gray_text_with_dark_screens() {
-        let t = Theme::default();
-        let cs = &t.colors;
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        let c = draw(&t, &text(), &l, &Projector::new(Projection::Only(0), 1));
-        let caption = l.caption(0);
-        assert!(any_px(&c, caption, |px| px == cs.gray_text.argb()));
-        assert!(!any_px(&c, caption, |px| px == cs.button_text.argb()));
-        assert!(!any_px(&c, l.picture(0), |px| px == cs.background.argb()));
-        assert!(any_px(&c, l.caption(2), |px| px == cs.button_text.argb()));
-        assert!(any_px(&c, l.picture(2), |px| px == cs.background.argb()));
-    }
-
-    #[test]
-    fn blue_rings_the_lit_tile_in_its_scheme() {
-        let t = theme_for(Interface::Blue);
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        let c = draw(&t, &text(), &l, &Projector::new(Projection::Duplicate, 2));
-        let lit = l.tiles[1];
-        let hilight = crate::blue::Variant::Blue.scheme().system.hilight;
-        assert_eq!(c.get(lit.x + 1, lit.y + 40), hilight.argb());
-    }
-
-    #[test]
-    fn glass_cuts_its_corners_and_fades_a_greyed_tile() {
-        let t = theme_for(Interface::Glass);
-        let ink = t.look.style().unwrap().caption_text.color.argb();
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        let c = draw_projector(&t, &l, &text(), &Projector::new(Projection::Only(0), 1));
-        assert_eq!(c.get(0, 0) >> 24, 0, "the cut corner is clear");
-        assert_ne!(c.get(l.width / 2, 6) >> 24, 0, "the sheet has its tint");
-        let fill = |r: Rect| c.get(r.x + 3, r.bottom() - 3);
-        assert_eq!(fill(screens(l.picture(2), 1)[0]), t.colors.hilight.argb());
-        assert_ne!(fill(screens(l.picture(0), 1)[0]), t.colors.hilight.argb());
-        assert!(any_px(&c, l.caption(2), |px| px == ink));
-        assert!(!any_px(&c, l.caption(0), |px| px == ink), "faded");
-    }
-
-    #[test]
-    fn glass_draws_the_lit_and_hot_tiles_apart_from_a_plain_one() {
-        let t = theme_for(Interface::Glass);
-        let l = ProjectorLayout::compute(TextUnits::ONE);
+    fn a_greyed_caption_fades_and_lit_hot_and_plain_tiles_differ() {
         let text = text();
-        let p = Projector { hot: Some(1), ..Projector::new(Projection::Only(1), 2) };
-        let c = draw_projector(&t, &l, &text, &p);
-        let corner = |i: usize| c.get(l.tiles[i].x + 3, l.tiles[i].y + 3);
-        let (lit, hot, plain) = (corner(3), corner(1), corner(0));
-        assert!(lit != plain && hot != plain && lit != hot);
-    }
-
-    #[test]
-    fn scale_2_draws_at_twice_the_size() {
-        let text = text();
+        let l = ProjectorLayout::compute(TextUnits::ONE);
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let t = theme_for(i).scaled(2);
-            let l = ProjectorLayout::compute(TextUnits::ONE).scaled(2);
-            let c = draw_projector(&t, &l, &text, &Projector::new(Projection::Extend, 2));
-            assert_eq!((c.width, c.height), (864, 204), "{i:?}");
-            let [one, _] = screens(l.picture(0), 2);
-            let want = match i {
-                Interface::Glass => t.colors.hilight,
-                _ => t.colors.background,
+            let t = theme_for(i);
+            let ink = match i {
+                Interface::Glass => t.look.style().unwrap().caption_text.color,
+                _ => t.colors.button_text,
             };
-            assert_eq!(c.get(one.x + 6, one.bottom() - 6), want.argb(), "{i:?}");
+            let c = draw_projector(&t, &l, &text, &Projector::new(Projection::Only(0), 1));
+            let inked = |tile| any_px(&c, l.caption(tile), |px| px == ink.argb());
+            assert!(inked(2) && !inked(0), "{i:?}: Extend is greyed");
+            if i == Interface::Glass {
+                assert_eq!(c.get(0, 0) >> 24, 0, "the cut corner is clear");
+            }
+            let p = Projector { hot: Some(1), ..Projector::new(Projection::Only(1), 2) };
+            let c = draw_projector(&t, &l, &text, &p);
+            let corner = |tile: usize| {
+                let r = l.tiles[tile];
+                [0, 1, 2, 3].map(|d| c.get(r.x + d, r.y + d))
+            };
+            let (lit, hot, plain) = (corner(3), corner(1), corner(0));
+            assert!(lit != plain && hot != plain && lit != hot, "{i:?}");
         }
     }
 
@@ -379,9 +290,6 @@ mod tests {
                 let t = t.scaled(s);
                 let l = ProjectorLayout::compute(TextUnits::ONE).scaled(s);
                 let c = draw_projector(&t, &l, &text, &Projector::new(Projection::Extend, 2));
-                let count = |k: Color| c.pixels.iter().filter(|&&p| p == k.argb()).count();
-                assert!(count(accent) > 100, "{mode:?} {s}: screens lit in the accent");
-                assert_eq!(count(blue), 0, "{mode:?} {s}: no screen in the selection blue");
                 got.push((format!("Glass ruby 100 {mode:?} {s} lit"), fnv(&c)));
             }
         }

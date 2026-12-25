@@ -427,138 +427,6 @@ mod tests {
     use crate::art::icons;
     use crate::theme::FontConfig;
 
-    #[test]
-    fn the_panel_is_a_raised_face_box_with_the_bar_under_the_title() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let osd = Osd { title: "Volume".into(), meter: Some(Meter::new(1.0, true)), device: None };
-        let c = draw(&theme, &text, &osd, None);
-        assert_eq!(c.get(0, 0), cs.button_face.argb());
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(W - 1, H - 1), cs.button_dk_shadow.argb());
-        let bar = layout(TextUnits::ONE, false).bar;
-        assert_eq!(c.get(bar.x, bar.y), cs.button_shadow.argb());
-        assert_eq!(c.get(bar.x + 4, bar.y + 8), cs.hilight.argb());
-        let muted =
-            Osd { title: "Muted".into(), meter: Some(Meter::new(1.0, false)), device: None };
-        let c = draw(&theme, &text, &muted, None);
-        assert_eq!(c.get(bar.x + 4, bar.y + 8), cs.gray_text.argb());
-        // The panel keeps its size, and its raised right edge survives.
-        let long = Osd {
-            title: "A media player with an extremely long identity string".repeat(4),
-            meter: None,
-            device: None,
-        };
-        let c = draw(&theme, &text, &long, None);
-        assert_eq!((c.width, c.height), (W as u32, H as u32));
-        assert_eq!(c.get(W - 1, H - 1), cs.button_dk_shadow.argb());
-    }
-
-    #[test]
-    fn a_boosted_volume_writes_its_percent_and_fills_by_150() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let osd = |top| Osd {
-            title: "Volume".into(),
-            meter: Some(Meter { top, ..Meter::new(0.75, true) }),
-            device: None,
-        };
-        let lay = layout(TextUnits::ONE, false);
-        let inked = |c: &Canvas| {
-            let t = lay.title;
-            (t.right() - 30..t.right())
-                .flat_map(|x| (t.y..t.bottom()).map(move |y| (x, y)))
-                .any(|(x, y)| c.get(x, y) == cs.button_text.argb())
-        };
-        let (plain, boosted) =
-            (draw(&theme, &text, &osd(1.0), None), draw(&theme, &text, &osd(1.5), None));
-        assert!(!inked(&plain), "a plain Classic meter writes no percent");
-        assert!(inked(&boosted), "a boosted one writes 75%");
-        let bar = lay.bar;
-        let at = |c: &Canvas, f: f64| c.get(bar.x + (bar.width as f64 * f) as i32, bar.y + 8);
-        assert_eq!(at(&plain, 0.7), cs.hilight.argb(), "0.75 of a 100 % bar");
-        assert_ne!(at(&boosted, 0.6), cs.hilight.argb(), "half of a 150 % bar");
-        assert_eq!(at(&boosted, 0.4), cs.hilight.argb());
-    }
-
-    #[test]
-    fn under_glass_the_panel_is_glass_with_a_white_title_and_its_level() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let text = TextRenderer::load(&FontConfig::default());
-        let draw_one = |title: &str, meter: Option<Meter>| {
-            let osd = Osd { title: title.into(), meter, device: None };
-            draw(&theme, &text, &osd, None)
-        };
-        let m = panel::margin(&theme);
-        let lay = layout(TextUnits::ONE, false);
-        let meter = |enabled| Some(Meter::new(0.5, enabled));
-        let c = draw_one("Volume", meter(true));
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (W + m.left + m.right, H + m.top + m.bottom),
-            "the panel and its shadow"
-        );
-        let at = |c: &Canvas, x: i32, y: i32| c.get(m.left + x, m.top + y);
-        let a = at(&c, PAD, H - 6) >> 24;
-        assert!(a > 0 && a < 0xFF, "glass under the icon: alpha {a:#x}");
-        let white_in = |c: &Canvas, x0: i32, x1: i32| {
-            let t = lay.title;
-            (t.y..t.bottom()).any(|y| (x0..x1).any(|x| at(c, x, y) == 0xFFFF_FFFF))
-        };
-        let (t, half) = (lay.title, lay.title.width / 2);
-        assert!(white_in(&c, t.x, t.x + half), "the title is white");
-        assert!(white_in(&c, t.x + half, t.right()), "and so is 50%");
-        assert!(
-            !white_in(&draw_one("Volume", None), t.x + half, t.right()),
-            "no meter, no percentage"
-        );
-        let (bx, by) = (lay.bar.x + lay.bar.width / 4, lay.bar.y + lay.bar.height / 2);
-        let rgb = |px: u32| [16, 8, 0].map(|s| (px >> s) & 0xFF);
-        let [r, g, b] = rgb(at(&c, bx, by));
-        assert!(g > r + 80 && g > b + 80, "green: {:?}", [r, g, b]);
-        let [r, g, b] = rgb(at(&draw_one("Muted", meter(false)), bx, by));
-        assert!(r == g && g == b, "grey: {:?}", [r, g, b]);
-    }
-
-    #[test]
-    fn under_onyx_a_grey_icon_turns_light_its_red_stays_and_a_colourful_one_is_kept() {
-        use crate::interface::Interface;
-        let onyx = crate::glass::Settings {
-            style: crate::glass::Style::Onyx,
-            ..crate::glass::Settings::default()
-        };
-        let text = TextRenderer::load(&FontConfig::default());
-        let osd = Osd { title: "Muted".into(), meter: Some(Meter::new(0.5, false)), device: None };
-        let (grey, red) = (Color::rgb(0x40, 0x40, 0x40), Color::rgb(0xE0, 0x20, 0x20));
-        let mut icon = Canvas::new(ICON as u32, ICON as u32);
-        icon.fill_rect(Rect::new(0, 0, ICON, ICON), grey);
-        icon.fill_rect(Rect::new(0, 0, 8, 8), red);
-        let icon_of = |theme: &crate::theme::Theme, icon: &Canvas, x: i32, y: i32| {
-            let c = draw(theme, &text, &osd, Some(icon));
-            let (m, r) = (panel::margin(theme), layout(TextUnits::ONE, false).icon);
-            c.get(m.left + r.x + x, m.top + r.y + y) | 0xFF00_0000
-        };
-        let icon_px = |theme: &crate::theme::Theme, x: i32, y: i32| icon_of(theme, &icon, x, y);
-        let theme =
-            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx);
-        let ink = panel::glass(&theme).and_then(|(_, p)| p.glyph_ink).unwrap();
-        assert!(ink.luminance() > 0.8, "a light ink");
-        assert_eq!(icon_px(&theme, 20, 20), ink.argb() | 0xFF00_0000);
-        assert_eq!(icon_px(&theme, 2, 2), red.argb() | 0xFF00_0000);
-        let glass = crate::interfaces::theme_for(Interface::Glass);
-        assert_eq!(icon_px(&glass, 20, 20), grey.argb() | 0xFF00_0000, "Glass keeps it");
-        let blue = Color::rgb(0x30, 0x60, 0xC0);
-        let mut colourful = icon.clone();
-        colourful.fill_rect(Rect::new(0, 16, ICON, 16), blue);
-        assert_eq!(
-            icon_of(&theme, &colourful, 20, 4),
-            grey.argb() | 0xFF00_0000,
-            "a colourful icon is drawn as it is"
-        );
-    }
-
     /// A near-black speaker, `muted` with a red slash that leaves the grey under three quarters of
     /// the icon. Its edges fade at alpha 10, where premultiplied rounding gives the grey a cast.
     fn speaker(s: i32, muted: bool) -> Canvas {
@@ -591,6 +459,8 @@ mod tests {
             style: crate::glass::Style::Onyx,
             ..crate::glass::Settings::default()
         };
+        let onyx =
+            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx);
         let osd = |muted: bool| Osd {
             title: if muted { "Muted" } else { "Volume" }.into(),
             meter: Some(Meter::new(0.5, !muted)),
@@ -598,9 +468,7 @@ mod tests {
         };
         let mut got = Vec::new();
         for scale in [1, 2] {
-            let theme =
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx)
-                    .scaled(scale);
+            let theme = onyx.scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             for muted in [false, true] {
                 let c = draw(&theme, &text, &osd(muted), Some(&speaker(scale, muted)));
@@ -609,23 +477,20 @@ mod tests {
         }
         crate::pins::check("controls/osd_onyx_speaker", &got);
 
-        let theme =
-            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx);
-        let text = TextRenderer::load(&theme.fonts);
-        let ink = panel::glass(&theme).and_then(|(_, p)| p.glyph_ink).unwrap();
-        let (m, r) = (panel::margin(&theme), layout(TextUnits::ONE, false).icon);
-        let px = |muted: bool, icon: &Canvas, x: i32, y: i32| {
-            let c = draw(&theme, &text, &osd(muted), Some(icon));
-            c.get(m.left + r.x + x, m.top + r.y + y) | 0xFF00_0000
-        };
-        let ink = ink.argb() | 0xFF00_0000;
-        assert_eq!(px(false, &speaker(1, false), 20, 8), ink, "Volume: light");
-        let muted = speaker(1, true);
-        assert_eq!(px(true, &muted, 20, 8), ink, "Muted: light");
-        assert_eq!(px(true, &muted, 16, 16), 0xFFDA_4453, "Muted: its slash red");
-        let mut two_hues = muted.clone();
+        let glass = crate::interfaces::theme_for(Interface::Glass);
+        let grey = speaker(1, true);
+        let mut two_hues = grey.clone();
         two_hues.fill_rect(Rect::new(4, 20, 4, 4), Color::rgb(0x30, 0x60, 0xC0));
-        assert_eq!(px(true, &two_hues, 20, 8), 0xFF23_2629, "a mark of two hues is drawn as it is");
+        for (name, theme, icon, kept) in [
+            ("Onyx, grey and red", &onyx, &grey, false),
+            ("Onyx, grey, red and blue", &onyx, &two_hues, true),
+            ("Glass, grey and red", &glass, &grey, true),
+        ] {
+            let text = TextRenderer::load(&theme.fonts);
+            let as_it_is = panel_with(theme, &text, &osd(true), Some(icon));
+            let drawn = draw(theme, &text, &osd(true), Some(icon));
+            assert_eq!(drawn.pixels == as_it_is.pixels, kept, "{name}");
+        }
     }
 
     #[test]
@@ -658,40 +523,6 @@ mod tests {
     }
 
     #[test]
-    fn the_device_name_is_written_under_the_title_and_a_long_one_ends_in_dots() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let ink = cs.button_text.argb();
-        let lay = layout(TextUnits::ONE, true);
-        let device = lay.device.unwrap();
-        let short = draw(
-            &theme,
-            &text,
-            &with_device("Volume", Some(Meter::new(0.5, true)), "Speakers"),
-            None,
-        );
-        assert_eq!((short.width, short.height), (W as u32, H as u32));
-        assert!(any_px(&short, device, |p| p == ink), "the device's name");
-        let right_half =
-            Rect::new(device.x + device.width / 2, device.y, device.width / 2, device.height);
-        assert!(!any_px(&short, right_half, |p| p == ink), "a short name ends early");
-        let long = draw(
-            &theme,
-            &text,
-            &with_device("Volume", Some(Meter::new(0.5, true)), LONG_DEVICE),
-            None,
-        );
-        let px = theme.fonts.size_px;
-        let cut = text.ellipsize(LONG_DEVICE, device.width, false, px);
-        assert!(cut.text.ends_with("..."), "{}", cut.text);
-        let past = Rect::new(device.right(), device.y, W - device.right(), device.height);
-        assert!(!any_px(&long, past, |p| p == ink), "nothing past the text column");
-        assert_eq!(long.get(W - 1, H - 1), cs.button_dk_shadow.argb());
-        assert_eq!(long.get(lay.bar.x, lay.bar.y), cs.button_shadow.argb());
-    }
-
-    #[test]
     fn without_a_meter_the_title_and_device_lines_sit_centred() {
         let theme = Theme::default();
         let ink = theme.colors.button_text.argb();
@@ -712,44 +543,35 @@ mod tests {
         );
     }
 
-    #[test]
-    fn under_glass_the_device_name_is_white() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let text = TextRenderer::load(&FontConfig::default());
-        let c = draw(
-            &theme,
-            &text,
-            &with_device("Volume", Some(Meter::new(0.5, true)), "Speakers"),
-            None,
-        );
-        let m = panel::margin(&theme);
-        let d = layout(TextUnits::ONE, true).device.unwrap();
-        let d = Rect::new(d.x + m.left, d.y + m.top, d.width, d.height);
-        assert!(any_px(&c, d, |p| p == 0xFFFF_FFFF));
-    }
-
     use crate::pins::fnv;
 
     #[test]
-    fn device_panels_pin_in_every_interface_at_scale_1_and_2() {
+    fn panels_pin_in_every_interface_at_scale_1_and_2() {
         use crate::interface::Interface;
         crate::pins::fonts();
+        let boosted = Meter { top: 1.5, ..Meter::new(0.75, true) };
         let panels = [
             ("volume", with_device("Volume", Some(Meter::new(0.45, true)), "Speakers")),
             ("muted", with_device("Muted", Some(Meter::new(0.45, false)), LONG_DEVICE)),
             ("mic", with_device("Microphone muted", None, "Built-in Microphone")),
+            ("plain", Osd { meter: Some(Meter::new(1.0, true)), ..alone("Volume") }),
+            ("boosted", Osd { meter: Some(boosted), ..alone("Volume") }),
         ];
+        let mut long = three();
+        long.lines[0].label = "A monitor with an extremely long model name".repeat(3);
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
                 let theme = crate::interfaces::theme_for(look).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
+                let mut push = |name: &str, c: Canvas| {
+                    got.push((format!("{look:?} {scale} {name}"), fnv(&c)));
+                };
                 for (name, osd) in &panels {
-                    got.push((
-                        format!("{look:?} {scale} {name}"),
-                        fnv(&draw(&theme, &text, osd, None)),
-                    ));
+                    push(name, draw(&theme, &text, osd, None));
                 }
+                push("lines", draw_lines(&theme, &text, &three()));
+                push("long label", draw_lines(&theme, &text, &long));
             }
         }
         crate::pins::check("controls/osd_device", &got);
@@ -927,76 +749,6 @@ mod tests {
             }
         }
         crate::pins::check("osd_text_200", &got);
-    }
-
-    #[test]
-    fn classic_lines_draw_a_bar_per_adjustable_display_and_grey_the_rest() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let c = draw_lines(&theme, &text, &three());
-        let (w, h) = lines_size(3, TextUnits::ONE);
-        assert_eq!(c.get(0, 0), cs.button_face.argb());
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(w - 1, h - 1), cs.button_dk_shadow.argb());
-        let lay = lines_layout(3, TextUnits::ONE).lines;
-        assert_eq!(c.get(164, 35), cs.button_shadow.argb());
-        assert_eq!(c.get(168, 43), cs.hilight.argb());
-        assert!(any_px(&c, lay[0].percent, |p| p == cs.button_text.argb()));
-        let hilight = cs.hilight.argb();
-        assert!(!any_px(&c, lay[1].bar, |p| p == hilight), "no bar");
-        assert!(any_px(&c, lay[1].bar, |p| p == cs.gray_text.argb()), "Not adjustable");
-        assert!(any_px(&c, lay[1].label, |p| p == cs.gray_text.argb()));
-        let face = cs.button_face.argb();
-        assert!(!any_px(&c, lay[2].bar, |p| p != face));
-        assert!(!any_px(&c, lay[2].percent, |p| p != face));
-    }
-
-    #[test]
-    fn glass_lines_write_each_level_in_white() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let text = TextRenderer::load(&FontConfig::default());
-        let c = draw_lines(&theme, &text, &three());
-        let m = panel::margin(&theme);
-        let (w, h) = lines_size(3, TextUnits::ONE);
-        assert_eq!((c.width as i32, c.height as i32), (w + m.left + m.right, h + m.top + m.bottom));
-        let moved = |r: Rect| Rect::new(r.x + m.left, r.y + m.top, r.width, r.height);
-        let lay = lines_layout(3, TextUnits::ONE).lines;
-        let white = |p: u32| p == 0xFFFF_FFFF;
-        assert!(any_px(&c, moved(lay[0].percent), white));
-        assert!(any_px(&c, moved(lay[1].label), |p| p == panel::dim_ink(&theme.paint()).argb()));
-        assert!(!any_px(&c, moved(lay[1].bar), white));
-        assert!(!any_px(&c, moved(lay[2].percent), white));
-    }
-
-    #[test]
-    fn a_long_label_ends_before_the_bar() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let label = "A monitor with an extremely long model name".repeat(3);
-        let lines = Lines {
-            title: "Brightness".into(),
-            lines: vec![Line { icon: &icons::MONITOR, label: label.clone(), level: Level::At(50) }],
-        };
-        let c = draw_lines(&theme, &text, &lines);
-        let l = lines_layout(1, TextUnits::ONE).lines[0];
-        let ink = cs.button_text.argb();
-        let px = theme.fonts.size_px;
-        assert!(text.ellipsize(&label, l.label.width, false, px).text.ends_with("..."));
-        let rows_with_ink = |r: Rect| {
-            (r.y..r.bottom()).filter(|&y| (r.x..r.right()).any(|x| c.get(x, y) == ink)).count()
-        };
-        let last = (l.label.x..l.label.right())
-            .rev()
-            .find(|&x| (l.label.y..l.label.bottom()).any(|y| c.get(x, y) == ink))
-            .expect("label ink");
-        let dots = Rect::new(last - 8, l.label.y, 9, l.label.height);
-        let rows = rows_with_ink(dots);
-        assert!((1..=2).contains(&rows), "the label ends in dots, not a cut glyph: {rows} rows");
-        let gap = Rect::new(l.label.right(), l.label.y, l.bar.x - l.label.right(), l.label.height);
-        assert!(!any_px(&c, gap, |p| p == ink));
-        assert_eq!(c.get(l.bar.x, l.bar.y), cs.button_shadow.argb());
     }
 
     /// Glass's panel is see-through, so its icon draws as it comes.

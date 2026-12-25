@@ -1,3 +1,9 @@
 classic 585ec2acc4194077 66281446949ef58b
 blue b6443e334c49ad37 76d32f50db49a5cb
 glass 0aaae7f939873f57 9f6d97c3ace75284
+classic text 200 dade1fc14cad67dc 8a9a8fabe0fd92ed
+blue text 200 8b7f7268ecf3a889 9f48aa024a85973c
+glass text 200 5cb6e633ece08e5b c3145a2afe894224
+classic night light off 989476d2d916065b 09585f91b0633c0b
+blue night light off afed0f1ad3677532 fbca2705b924dcd5
+glass night light off e366c1361c56d41f 4fb62b19e2757578

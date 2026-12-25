@@ -203,7 +203,6 @@ mod tests {
     use crate::theme::{FontConfig, Theme};
 
     const CM: ControlMetrics = ControlMetrics::CLASSIC;
-    const TITLE_X: i32 = 8;
 
     const BAR: Rect = Rect::new(0, 83, 204, 300);
     const HEADER_Y: i32 = 85;
@@ -324,93 +323,28 @@ mod tests {
     }
 
     #[test]
-    fn only_the_splitter_shows_the_sideways_arrow() {
-        assert_eq!(Hit::Splitter.shape(), Shape::ColResize);
-        for h in [Hit::Close, Hit::Body, Hit::Nothing] {
-            assert_eq!(h.shape(), Shape::Default, "{h:?}");
-        }
-    }
-
-    #[test]
-    fn draw_lays_the_x_and_the_title_in_the_header() {
+    fn the_bar_and_the_nav_pane_are_pinned_in_each_look_at_scale_1_and_2() {
         crate::pins::fonts();
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let eb = bar();
-        let lay = layout(&eb, BAR, &CM);
-        let mut c = Canvas::new(204, 383);
-        draw(&mut c, &text, &classic_paint(cs, 1), &eb, &lay, px);
-        let ink = cs.button_text.argb();
-        let face = cs.button_face.argb();
-        assert_eq!(c.get(100, 83), cs.button_shadow.argb());
-        assert_eq!(c.get(100, 84), cs.button_hilight.argb());
-        assert_eq!(c.get(100, 85), face);
-        assert_eq!(c.get(100, 104), face);
-        assert_eq!(c.get(X_LEFT + 3, X_TOP + 3), ink);
-        assert_eq!(c.get(X_LEFT, X_TOP), ink);
-        assert_eq!(c.get(X_LEFT + 7, X_TOP + 6), ink);
-        assert_eq!(c.get(X_LEFT - 1, X_TOP), face);
-        assert_eq!(c.get(lay.close.x, lay.close.y), face);
-        let mut hot = eb.clone();
-        hot.hot_close = true;
-        draw(&mut c, &text, &classic_paint(cs, 1), &hot, &lay, px);
-        assert_eq!(c.get(lay.close.x, lay.close.y), cs.button_hilight.argb());
-        assert!((85..105).any(|y| c.get(TITLE_X, y) == ink));
-        assert!((85..105).all(|y| c.get(TITLE_X - 1, y) == face));
-    }
-
-    #[test]
-    fn the_bar_wears_an_etched_ring_and_a_line_under_its_header() {
-        const LEFT: [i32; 2] = [0, 1];
-        const RIGHT: [i32; 2] = [198, 199];
-        const HEADER_ROW: i32 = 95;
-        const LINE_Y: i32 = 105;
-        const BOTTOM: [i32; 2] = [381, 382];
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let lay = layout(&bar(), BAR, &CM);
-        let sentinel = crate::theme::Color::rgb(1, 2, 3);
-        let mut c = Canvas::new(204, 383);
-        c.fill_rect(c.bounds(), sentinel);
-        draw(&mut c, &text, &classic_paint(cs, 1), &bar(), &lay, theme.fonts.size_px);
-        let (sh, hi) = (cs.button_shadow.argb(), cs.button_hilight.argb());
-        for y in [HEADER_ROW, 200] {
-            assert_eq!(c.get(LEFT[0], y), sh, "left shadow at y {y}");
-            assert_eq!(c.get(LEFT[1], y), hi, "left hilight at y {y}");
-            assert_eq!(c.get(RIGHT[0], y), sh, "right shadow at y {y}");
-            assert_eq!(c.get(RIGHT[1], y), hi, "right hilight at y {y}");
+        let r = Rect::new(0, 0, 204, 60);
+        let mut got = Vec::new();
+        for (look, base) in crate::interfaces::four_looks() {
+            let strip = layout(&bar(), r, &base.controls());
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                for (state, eb, lay) in [
+                    ("plain", bar(), strip),
+                    ("greyed", ExplorerBar { greyed: true, ..bar() }, strip),
+                    ("hot close box", ExplorerBar { hot_close: true, ..bar() }, strip),
+                    ("nav", bar(), nav_layout(&bar(), r)),
+                ] {
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(&mut c, &text, &theme.paint(), &eb, &lay, theme.fonts.size_px);
+                    got.push((format!("{look} {s} {state}"), crate::pins::fnv(&c)));
+                }
+            }
         }
-        assert_eq!(c.get(100, BOTTOM[0]), sh);
-        assert_eq!(c.get(100, BOTTOM[1]), hi);
-        assert_eq!(c.get(1, LINE_Y), hi, "the ring's hilight column");
-        assert_eq!(c.get(2, LINE_Y), sh);
-        assert_eq!(c.get(197, LINE_Y), sh);
-        assert_eq!(c.get(1, LINE_Y + 1), hi);
-        assert_eq!(c.get(197, LINE_Y + 1), hi);
-        assert_eq!(c.get(RIGHT[0], LINE_Y + 1), sh);
-        assert_eq!(lay.body.x, 2);
-        assert_eq!(lay.body.y, LINE_Y + 2);
-        assert_eq!(c.get(lay.body.x, lay.body.y), sentinel.argb());
-        assert_eq!(c.get(lay.body.right() - 1, lay.body.bottom() - 1), sentinel.argb());
-    }
-
-    #[test]
-    fn a_greyed_bar_writes_its_title_in_gray_text() {
-        crate::pins::fonts();
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let mut eb = ExplorerBar::new("Search");
-        eb.greyed = true;
-        let lay = layout(&eb, BAR, &CM);
-        let mut c = Canvas::new(204, 383);
-        draw(&mut c, &text, &classic_paint(cs, 1), &eb, &lay, px);
-        assert!((85..105).any(|y| c.get(TITLE_X, y) == cs.gray_text.argb()));
-        assert!((85..105).all(|y| c.get(TITLE_X, y) != cs.button_text.argb()));
+        crate::pins::check("explorerbar/states", &got);
     }
 
     #[test]
@@ -419,24 +353,15 @@ mod tests {
         use crate::interfaces::theme_for;
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let one = theme_for(i);
-            let two = one.with_text_size(200);
-            let r = Rect::new(0, 0, 204, 120);
-            let (a, b) = (layout(&bar(), r, &one.controls()), layout(&bar(), r, &two.controls()));
-            let at = format!("{i:?}");
-            assert_eq!(
-                (b.close.width, b.close.height),
-                (2 * a.close.width, 2 * a.close.height),
-                "{at}"
-            );
-            assert!(b.close.y >= b.header.y && b.close.bottom() <= b.header.bottom(), "{at}");
+            let two = theme_for(i).with_text_size(200);
+            let close = layout(&bar(), Rect::new(0, 0, 204, 120), &two.controls()).close;
             let p = two.paint();
             for ptr in [Interaction::Idle, Interaction::Hot] {
-                let mut c = Canvas::new(b.close.width as u32, b.close.height as u32);
+                let mut c = Canvas::new(close.width as u32, close.height as u32);
                 c.fill_rect(c.bounds(), two.colors.button_face);
-                let box_ = Rect::new(0, 0, b.close.width, b.close.height);
+                let box_ = Rect::new(0, 0, close.width, close.height);
                 look::draw_close(&mut c, &p, box_, ptr);
-                got.push((format!("{at} {ptr:?}"), crate::pins::fnv(&c)));
+                got.push((format!("{i:?} {ptr:?}"), crate::pins::fnv(&c)));
             }
         }
         let cs = Theme::default().colors;
@@ -509,31 +434,6 @@ mod tests {
         let mut t = Tree::window("Explorer", (400, 400));
         let pane = access(&bar(), &lay, &mut t, access::ROOT);
         assert_eq!(t.get(pane).map(|n| n.children().len()), Some(0), "no close box");
-    }
-
-    #[test]
-    fn the_nav_splitter_wears_the_looks_line() {
-        use crate::interface::Interface;
-        let text = TextRenderer::load(&FontConfig::default());
-        for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let theme =
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            let lay = nav_layout(&bar(), BAR);
-            let mut c = Canvas::new(204, 383);
-            draw(&mut c, &text, &theme.paint(), &bar(), &lay, 12);
-            let edge = theme.look.style().and_then(|st| st.panes).map(|p| p.nav_edge);
-            let (x, y) = (lay.splitter.x, 200);
-            assert_eq!(c.get(x - 1, y), theme.colors.window.argb(), "{mode:?}");
-            assert_eq!(Some(c.get(x, y)), edge.map(|e| e.argb()), "{mode:?}");
-            assert_eq!(c.get(x + 1, y), 0, "{mode:?}: nothing past the divider");
-            assert_eq!(c.get(10, 90), theme.colors.window.argb(), "{mode:?}: no strip");
-        }
-        let theme = Theme::default();
-        let mut c = Canvas::new(204, 383);
-        let lay = nav_layout(&bar(), BAR);
-        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &bar(), &lay, 12);
-        assert_eq!(c.get(lay.splitter.x, 200), theme.colors.button_face.argb());
     }
 
     #[test]

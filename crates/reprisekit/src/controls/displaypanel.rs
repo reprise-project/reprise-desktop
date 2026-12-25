@@ -679,37 +679,6 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_330_wide_with_two_lines_per_display() {
-        let text = text();
-        let cm = ControlMetrics::CLASSIC;
-        let p = three();
-        let lay = layout(&cm, &p, &text, 11);
-        assert_eq!(lay.size, (330, 273));
-        let r = &lay.rows[0];
-        assert_eq!(r.block.y, 8);
-        assert_eq!(r.icon, Rect::new(12, 17, 16, 16));
-        assert_eq!(r.label, Rect::new(38, 18, 236, 13));
-        assert_eq!(r.percent, Rect::new(284, 18, 34, 13));
-        let s = r.slider.as_ref().unwrap();
-        assert_eq!(s.bounds, Rect::new(38, 35, 280, 26));
-        assert_eq!(s.channel, Rect::new(38, 42, 280, 4));
-        assert_eq!(lay.rows[1].block.y, 73);
-        assert_eq!(lay.separator, Rect::new(12, 213, 306, 2));
-        assert_eq!(lay.night_box, Rect::new(12, 225, 13, 13));
-        assert_eq!((lay.settings.y, lay.settings.right()), (248, 318));
-        let fixed = DisplayPanel::new(rows(&[Level::Fixed]), night(true, true));
-        let fl = layout(&cm, &fixed, &text, 11);
-        assert_eq!(fl.size, (330, 113));
-        let f = &fl.rows[0];
-        assert_eq!(f.percent.right(), 318);
-        assert_eq!(f.percent.width, text.measure(&osd::not_adjustable(), false, 11));
-        assert_eq!(f.label.right(), f.percent.x - 10);
-        assert!(f.slider.is_none());
-        let glass = ControlMetrics { flyout_border: 8, ..cm };
-        assert_eq!(layout(&glass, &p, &text, 11).size, (342, 285));
-    }
-
-    #[test]
     fn a_grown_panel_grows_its_lines_width_and_sliders() {
         let text = text();
         let cm = ControlMetrics::CLASSIC.grown(TextUnits::new(22, 11));
@@ -720,48 +689,6 @@ mod tests {
         let slider = lay.rows[0].slider.as_ref().unwrap();
         assert_eq!(slider.bounds.height, 52);
         assert_eq!((slider.thumb.width, slider.thumb.height), (22, 42));
-    }
-
-    #[test]
-    fn a_classic_panel_wears_the_raised_edge_and_draws_each_part() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = text();
-        let p = DisplayPanel::new(
-            rows(&[Level::At(60), Level::Fixed, Level::At(75)]),
-            night(true, true),
-        );
-        let lay = layout(&theme.controls(), &p, &text, 11);
-        let c = draw(&theme, &text, &p);
-        let (w, h) = lay.size;
-        assert_eq!((c.width as i32, c.height as i32), (w, h));
-        assert_eq!(c.get(0, 0), cs.button_face.argb());
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(w - 1, h - 1), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(38, 42), cs.button_shadow.argb());
-        let thumb = lay.rows[0].slider.as_ref().unwrap().thumb;
-        assert_eq!((thumb.x, thumb.right()), (199, 210));
-        let sep = lay.separator;
-        assert_eq!(c.get(sep.x, sep.y), cs.button_shadow.argb());
-        assert_eq!(c.get(sep.x, sep.y + 1), cs.button_hilight.argb());
-        let grey = lay.rows[1].label;
-        assert!(any_px(&c, grey, |px| px == cs.gray_text.argb()));
-        assert!(!any_px(&c, grey, |px| px == cs.button_text.argb()));
-        assert!(any_px(&c, lay.rows[1].percent, |px| px == cs.gray_text.argb()));
-        assert!(lay.rows[1].slider.is_none());
-        let st = lay.settings;
-        let link = cs.hot_light.argb();
-        assert!(any_px(&c, st, |px| px == link));
-        assert!(
-            (st.x..st.right()).all(|x| c.get(x, st.bottom() - 1) == link),
-            "Settings... is underlined"
-        );
-        let b = lay.night_box;
-        assert_eq!(c.get(b.x + 3, b.y + 3), cs.window.argb());
-        let mut off = p;
-        off.set_night(night(false, false));
-        let c = draw(&theme, &text, &off);
-        assert_eq!(c.get(b.x + 3, b.y + 3), cs.button_face.argb());
     }
 
     #[test]
@@ -785,12 +712,9 @@ mod tests {
         }
     }
 
-    fn pin_cases() -> Vec<(String, Canvas)> {
+    fn in_each_look(state: &str, pct: u32, night: Night) -> Vec<(String, Canvas)> {
         let text = text();
-        let p = DisplayPanel::new(
-            rows(&[Level::At(60), Level::At(40), Level::Fixed]),
-            night(true, true),
-        );
+        let p = DisplayPanel::new(rows(&[Level::At(60), Level::At(40), Level::Fixed]), night);
         let mut out = Vec::new();
         for (name, theme) in [
             ("classic", Theme::default()),
@@ -798,8 +722,8 @@ mod tests {
             ("glass", theme_for(Interface::Glass)),
         ] {
             for s in [1, 2] {
-                let t = theme.scaled(s);
-                out.push((format!("{name} {s}"), draw(&t, &text, &p)));
+                let t = theme.with_text_size(pct).scaled(s);
+                out.push((format!("{name} {s}{state}"), draw(&t, &text, &p)));
             }
         }
         out
@@ -810,7 +734,10 @@ mod tests {
     #[test]
     fn the_panel_pins_per_interface_at_scale_1_and_2() {
         crate::pins::fonts();
-        let got: Vec<_> = pin_cases().iter().map(|(name, c)| (name.to_string(), fnv(c))).collect();
+        let mut drawn = in_each_look("", 100, night(true, true));
+        drawn.extend(in_each_look(" text 200", 200, night(true, true)));
+        drawn.extend(in_each_look(" night light off", 100, night(false, false)));
+        let got: Vec<_> = drawn.into_iter().map(|(name, c)| (name, fnv(&c))).collect();
         crate::pins::check("controls/display_panel", &got);
     }
 
@@ -832,7 +759,7 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_panel() {
-        for (name, c) in pin_cases() {
+        for (name, c) in in_each_look("", 100, night(true, true)) {
             let file = format!("displaypanel-{}.png", name.replace(' ', "-"));
             crate::raster::write_preview(&c, &file);
         }

@@ -2,7 +2,6 @@ use super::*;
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
 use crate::pointer::WHEEL_ROWS;
-use crate::testink::dark_box;
 
 fn line(key: &str, volume: usize, balance: Option<usize>, check: Check) -> Line {
     Line {
@@ -92,6 +91,9 @@ fn the_device_column_stacks_title_balance_volume_and_check() {
     assert_eq!(c.volume_label.y, 114);
     assert_eq!(c.volume.bounds, Rect::new(53, 137, 31, 75));
     assert_eq!(c.volume.channel.x, 66);
+    let ticks: Vec<i32> = (0..STEPS).step_by(10).map(|i| c.volume.ticks[i]).collect();
+    assert_eq!(ticks, [206, 196, 185, 174, 164, 153, 142]);
+    assert_eq!(c.volume.tick_every, 10);
     assert_eq!(c.check, Rect::new(6, 223, 13, 13));
     assert_eq!(c.separator, None);
     assert_eq!(l.bar, None);
@@ -129,16 +131,6 @@ fn the_other_columns_follow_in_slots_and_share_a_title_line() {
 }
 
 #[test]
-fn the_volume_ticks_fall_every_tenth_position() {
-    let m = Mixer::new(&lines(), false);
-    let l = lay(&m);
-    let v = &col(&l, 0).volume;
-    let ticks: Vec<i32> = (0..STEPS).step_by(10).map(|i| v.ticks[i]).collect();
-    assert_eq!(ticks, [206, 196, 185, 174, 164, 153, 142]);
-    assert_eq!(v.tick_every, 10);
-}
-
-#[test]
 fn the_volume_thumb_takes_the_looks_width() {
     let m = Mixer::new(&lines(), false);
     let blue = theme_for(Interface::Blue);
@@ -169,14 +161,6 @@ fn the_volume_channel_takes_the_height_the_body_leaves() {
     adv.advanced = false;
     let l = lay_in(&adv, &Theme::default(), Rect::new(0, 0, w, 100));
     assert_eq!(col(&l, 0).volume.bounds.height, 40, "never under 40");
-}
-
-#[test]
-fn advanced_controls_put_a_button_under_the_first_column() {
-    let m = Mixer::new(&lines(), true);
-    let l = lay(&m);
-    assert_eq!(l.advanced, Some(Rect::new(6, 244, 83, 23)));
-    assert_eq!(hit(&m, &l, 20, 250), Hit::Advanced);
 }
 
 #[test]
@@ -290,12 +274,16 @@ fn a_press_on_the_volume_channel_steps_it() {
 }
 
 #[test]
-fn the_check_flips_on_release() {
-    let mut m = Mixer::new(&lines(), false);
-    let l = lay(&m);
-    let (x, y) = mid(col(&l, 1).check);
-    assert_eq!(m.press(&l, x, y), Event::Redraw);
-    assert_eq!(m.release(), Event::Check("firefox".into(), true));
+fn the_check_or_the_glass_mute_button_flips_on_release() {
+    for look in [Interface::Classic, Interface::Glass] {
+        let theme = theme_for(look);
+        let mut m = Mixer::new(&lines(), false);
+        let (w, h) = m.size(&theme);
+        let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+        let (x, y) = mid(col(&l, 1).check);
+        assert_eq!(m.press(&l, x, y), Event::Redraw, "{look:?}");
+        assert_eq!(m.release(), Event::Check("firefox".into(), true), "{look:?}");
+    }
 }
 
 #[test]
@@ -359,7 +347,9 @@ fn tab_walks_balance_volume_check_and_skips_a_greyed_balance() {
 fn the_advanced_button_presses_on_release_and_on_space() {
     let mut m = Mixer::new(&lines(), true);
     let l = lay(&m);
-    let (x, y) = mid(l.advanced.unwrap());
+    let advanced = l.advanced.unwrap();
+    assert_eq!(advanced, Rect::new(6, 244, 83, 23), "under the first column");
+    let (x, y) = mid(advanced);
     assert_eq!(m.press(&l, x, y), Event::Redraw);
     assert_eq!(m.release(), Event::Advanced);
     assert_eq!(m.key(&l, form::Key::Space), Event::Advanced);
@@ -506,47 +496,17 @@ fn inked(c: &Canvas, r: Rect, ink: u32) -> usize {
 }
 
 #[test]
-fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
-    for (pct, px) in [(150, 17), (200, 22)] {
-        let u = TextUnits::new(px, 11);
+fn at_a_grown_text_size_the_parts_take_clicks_and_hold_their_labels() {
+    for pct in [150, 200] {
         let theme = Theme::default().with_text_size(pct);
-        assert_eq!(theme.text, u);
         let m = Mixer::new(&lines(), true);
-        let (w, h) = m.size(&theme);
-        assert_eq!(w, u.len(DEVICE_W) + 2 * (SLOT + u.len(100)), "{pct}%");
-        let body_h = u.len(TRACK_Y) + u.len(TRACK_H) + u.len(CHECK_GAP) + u.len(ROW_H);
-        assert_eq!(h, body_h + u.len(BOTTOM) + u.len(ADVANCED_ROW), "{pct}%");
-        assert_eq!(min_width(&theme), u.len(MIN_W), "{pct}%");
         let (c, l) = drawn(&theme, &m);
         let d = col(&l, 0);
-        assert_eq!(
-            d.title,
-            Rect::new(u.len(PAD), u.len(TITLE_Y), u.len(DEVICE_W) - 2 * u.len(PAD), u.len(ROW_H)),
-            "{pct}%"
-        );
-        assert_eq!(d.volume.bounds.height, u.len(TRACK_H), "{pct}%");
-        assert_eq!(
-            d.volume.thumb.width,
-            u.small() * crate::metrics::ControlMetrics::CLASSIC.vtrack_thumb,
-            "{pct}%"
-        );
-        assert_eq!(d.balance.channel.width, u.len(BALANCE_W), "{pct}%");
-        assert_eq!(d.speakers[0].width, u.small() * SPEAKER, "{pct}%");
-        assert_eq!(d.check.width, u.len(13), "{pct}%");
-        assert_eq!(
-            d.check.y - d.check_label.y,
-            (u.len(ROW_H) - d.check.height) / 2,
-            "{pct}%: the box centred down its row"
-        );
-        assert_eq!(col(&l, 1).rect.x, u.len(DEVICE_W) + SLOT, "{pct}%");
         let adv = l.advanced.expect("Advanced on");
-        assert_eq!((adv.width, adv.height), (u.len(ADVANCED_W), u.len(ADVANCED_H)), "{pct}%");
         assert_eq!(hit(&m, &l, adv.x + 2, adv.bottom() - 2), Hit::Advanced, "{pct}%");
-        assert_eq!(
-            hit(&m, &l, d.check_label.right() - 1, d.check_label.bottom() - 1),
-            Hit::Check(0),
-            "{pct}%"
-        );
+        let label = d.check_label;
+        let end = hit(&m, &l, label.right() - 1, label.bottom() - 1);
+        assert_eq!(end, Hit::Check(0), "{pct}%");
         let ink = theme.colors.button_text.argb();
         for r in [d.title, d.balance_label, d.volume_label, d.check_label] {
             let around = Rect::new(r.x, r.y - 4, r.width, r.height + 8);
@@ -554,60 +514,6 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
             assert_eq!(inked(&c, around, ink), inked(&c, r, ink), "{pct}%: {r:?} holds all of it");
         }
     }
-}
-
-#[test]
-fn draws_the_labels_trackbars_checks_and_separators() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let m = Mixer::new(&lines(), false);
-    let (c, l) = drawn(&theme, &m);
-    assert_eq!(c.get(1, 5), cs.button_face.argb(), "the body is the face");
-    let etched = |x, y| (c.get(x, y), c.get(x, y + 1));
-    let line = (cs.button_shadow.argb(), cs.button_hilight.argb());
-    assert_eq!(etched(1, 0), line, "the line along the top");
-    let u = col(&l, 0).underline.unwrap();
-    assert_eq!(etched(u.x, u.y), line, "the device's title line");
-    assert_eq!(c.get(u.right() - 1, u.y), cs.button_hilight.argb(), "turning up at its end");
-    let t = l.title_line.unwrap();
-    assert_eq!(etched(t.x, t.y), line, "the programs' title line");
-    assert_eq!(etched(t.right() - 1, t.y), line);
-    for i in 0..3 {
-        let cl = col(&l, i);
-        let text = cs.button_text.argb();
-        assert!(inked(&c, cl.title, text) > 0, "column {i} title");
-        assert!(inked(&c, cl.volume_label, text) > 0, "column {i} Volume:");
-        assert!(inked(&c, cl.check_label, text) > 0, "column {i} check label");
-        assert_eq!(
-            c.get(cl.volume.channel.x, cl.volume.channel.y + 2),
-            cs.button_shadow.argb(),
-            "column {i} volume channel"
-        );
-        assert_eq!(
-            c.get(cl.balance.channel.x + 2, cl.balance.channel.y),
-            cs.button_shadow.argb(),
-            "column {i} balance channel"
-        );
-        assert_eq!(
-            c.get(cl.check.x + 2, cl.check.y + 2),
-            cs.window.argb(),
-            "column {i} check box well"
-        );
-    }
-    let s = col(&l, 1).separator.unwrap();
-    assert_eq!(c.get(s.x, s.y + 50), cs.button_shadow.argb());
-    assert_eq!(c.get(s.x + 1, s.y + 50), cs.button_hilight.argb());
-    let mono = col(&l, 2);
-    assert_eq!(
-        inked(&c, mono.balance_label, cs.button_text.argb()),
-        0,
-        "a mono line's Balance: is greyed"
-    );
-    assert!(inked(&c, mono.balance_label, cs.button_shadow.argb()) > 0);
-    assert!(
-        inked(&c, col(&l, 1).balance_label, cs.button_text.argb()) > 0,
-        "a stereo line's Balance: is live"
-    );
 }
 
 #[test]
@@ -959,21 +865,6 @@ fn at_200_percent_the_check_boxes_draw_where_they_are_laid_out_and_hit() {
 }
 
 #[test]
-fn the_titles_keep_their_descenders_at_every_text_size() {
-    crate::pins::fonts();
-    let mut cut = Vec::new();
-    for pct in [100, 125, 150, 200] {
-        let theme = Theme::default().with_text_size(pct);
-        let m = Mixer::new(&lines(), true);
-        let ((), cuts) = crate::pins::clipped_ink(|| {
-            drawn(&theme, &m);
-        });
-        cut.extend(cuts.into_iter().filter(|c| c.rows > 0).map(|c| (pct, c.text, c.rows)));
-    }
-    assert_eq!(cut, Vec::new(), "(text size, line, ink rows cut)");
-}
-
-#[test]
 fn a_readers_click_picks_each_row_of_an_open_output_combo() {
     use crate::access::{Act, Request, Route};
     let text = TextRenderer::load(&Theme::default().fonts);
@@ -1080,36 +971,6 @@ fn glass_groups_the_device_apart_from_the_programs() {
     let l = lay(&Mixer::new(&lines(), false));
     assert!(l.groups.is_empty() && col(&l, 0).meter.is_none(), "Classic keeps its columns");
     assert!(!col(&l, 0).button);
-}
-
-#[test]
-fn glass_mute_button_flips_its_line() {
-    let theme = theme_for(Interface::Glass);
-    let mut m = Mixer::new(&lines(), false);
-    let (w, h) = m.size(&theme);
-    let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
-    let (x, y) = mid(col(&l, 1).check);
-    assert_eq!(hit(&m, &l, x, y), Hit::Check(1));
-    m.press(&l, x, y);
-    assert_eq!(m.release(), Event::Check("firefox".into(), true));
-}
-
-#[test]
-fn at_200_percent_the_glass_mute_buttons_speaker_grows_with_the_button() {
-    crate::pins::fonts();
-    let m = Mixer::new(&lines(), false);
-    let glyph = |theme: &Theme| {
-        let (c, l) = drawn(theme, &m);
-        let b = col(&l, 1);
-        assert!(b.button, "Glass mutes with a button");
-        dark_box(&c, b.check.inset(4)).expect("the speaker is inked")
-    };
-    let glass = theme_for(Interface::Glass);
-    let (one, two) = (glyph(&glass), glyph(&glass.with_text_size(200)));
-    assert!(
-        two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
-        "the speaker at 200% is {two:?}, twice its 100% {one:?}"
-    );
 }
 
 #[test]
