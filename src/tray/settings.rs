@@ -608,6 +608,10 @@ mod tests {
         c.theme.fonts.size_px = 12;
         let a = Appearance::of(&c);
         assert_eq!(a.font_name, "DejaVu Sans 9", "12 px is 9 pt");
+        assert_eq!(a.get(GNOME, "gtk-im-module"), Some(zbus::Variant::from("")), "GTK picks it");
+        let buttons = zbus::Variant::from(":minimize,maximize,close");
+        assert_eq!(a.get(GNOME_WM, "button-layout"), Some(buttons));
+        assert!(light.lookup(GNOME_WM, "button-layout").is_ok());
         c.theme.fonts.family = vec!["Tahoma".into(), "DejaVu Sans".into()];
         c.theme.fonts.size_px = 11;
         assert_eq!(
@@ -690,23 +694,6 @@ mod tests {
         fonts.family = vec!["Tahoma".into(), "Wine Only".into()];
         assert_eq!(font_name(&fonts, 1.0, opens), "Sans 8.25", "none left gives Sans");
         let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn gtk_is_told_to_pick_its_input_method_module_itself() {
-        let a = Appearance::of(&crate::config::Config::default());
-        assert_eq!(a.get(GNOME, "gtk-im-module"), Some(zbus::Variant::from("")));
-    }
-
-    #[test]
-    fn client_captions_get_minimize_maximize_and_close() {
-        let a = Appearance::of(&crate::config::Config::default());
-        assert_eq!(
-            a.get(GNOME_WM, "button-layout"),
-            Some(zbus::Variant::from(":minimize,maximize,close"))
-        );
-        let s = Settings { current: Arc::new(Mutex::new(a)) };
-        assert!(s.lookup(GNOME_WM, "button-layout").is_ok());
     }
 
     #[test]

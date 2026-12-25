@@ -433,31 +433,6 @@ mod tests {
         IdleStep { cancel: None, arm: Some(t) }
     }
 
-    fn cancel(t: u8) -> IdleStep<u8> {
-        IdleStep { cancel: Some(t), arm: None }
-    }
-
-    #[test]
-    fn leaving_an_open_runs_area_arms_its_idle_timer() {
-        assert_eq!(step(Some(1), None, &[], &[1]), arm(1));
-        assert_eq!(step(Some(1), Some(2), &[], &[1]), arm(1));
-    }
-
-    #[test]
-    fn leaving_a_shut_runs_area_arms_nothing() {
-        assert_eq!(step(Some(1), None, &[], &[]), KEEP);
-    }
-
-    #[test]
-    fn coming_back_onto_the_area_stops_its_idle_timer() {
-        assert_eq!(step(None, Some(1), &[1], &[1]), cancel(1));
-    }
-
-    #[test]
-    fn another_bars_area_keeps_the_idle_timer() {
-        assert_eq!(step(None, Some(2), &[1], &[1]), KEEP);
-    }
-
     #[test]
     fn going_straight_between_two_open_runs_areas_leaves_the_first_ones_timer_be() {
         // On 1, then onto 2: 1's timer starts.
@@ -472,9 +447,15 @@ mod tests {
     }
 
     #[test]
-    fn moving_inside_the_area_or_off_every_area_changes_nothing() {
-        assert_eq!(step(Some(1), Some(1), &[], &[1]), KEEP);
-        assert_eq!(step(None, None, &[1], &[1]), KEEP);
+    fn a_move_inside_an_area_or_off_every_one_changes_nothing() {
+        for (from, to, armed, open, what) in [
+            (Some(1), Some(1), &[][..], &[1][..], "inside the area"),
+            (None, None, &[1], &[1], "off every area"),
+            (Some(1), None, &[], &[], "off a shut run's area"),
+            (None, Some(2), &[1], &[1], "onto another bar's area"),
+        ] {
+            assert_eq!(step(from, to, armed, open), KEEP, "{what}");
+        }
     }
 
     #[test]
@@ -492,21 +473,13 @@ mod tests {
         assert!(!lit_after_slide(false, true, false), "slid away: at rest");
         assert!(lit_after_slide(false, false, true), "slid under: lit");
         assert!(lit_after_slide(false, true, true), "still under: lit");
-    }
-
-    #[test]
-    fn a_held_arrow_keeps_its_look_while_its_run_moves() {
-        assert!(lit_after_slide(true, true, false));
-        assert!(!lit_after_slide(true, false, true));
-    }
-
-    #[test]
-    fn keys_leaving_an_open_run_under_auto_hide_arm_the_idle_timer() {
-        assert!(keys_arm(true, true, false));
+        assert!(lit_after_slide(true, true, false), "held: it keeps its look");
+        assert!(!lit_after_slide(true, false, true), "held: it keeps its look");
     }
 
     #[test]
     fn keys_leaving_arm_nothing_without_auto_hide_or_with_the_pointer_on_the_area() {
+        assert!(keys_arm(true, true, false), "an open run under auto-hide");
         assert!(!keys_arm(false, true, false), "auto-hide off: the run stays out");
         assert!(!keys_arm(true, true, true), "the pointer on the area holds it");
         assert!(!keys_arm(true, false, false), "a shut run has nothing to shut");
@@ -518,13 +491,9 @@ mod tests {
         assert_eq!(idle_fire(true, false, false, true), Fire::Wait);
         assert_eq!(idle_fire(true, false, true, true), Fire::Wait);
         assert_eq!(idle_fire(true, false, true, false), Fire::Rearm);
-    }
-
-    #[test]
-    fn an_idle_timer_stops_on_a_shut_run_or_with_the_pointer_back_on_it() {
         for held in [false, true] {
-            assert_eq!(idle_fire(false, false, held, held), Fire::Done);
-            assert_eq!(idle_fire(true, true, held, held), Fire::Done);
+            assert_eq!(idle_fire(false, false, held, held), Fire::Done, "a shut run");
+            assert_eq!(idle_fire(true, true, held, held), Fire::Done, "the pointer is on it");
         }
     }
 

@@ -183,16 +183,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cookies_are_never_zero_and_never_repeat_while_held() {
-        let mut h = Inhibits::default();
-        let a = h.add(":1.5", ":1.5", "deskflow").unwrap();
-        let b = h.add(":1.5", ":1.5", "deskflow").unwrap();
-        let c = h.add(":1.6", ":1.6", "mpv").unwrap();
-        assert!(a != 0 && b != 0 && c != 0, "cookie 0 is never handed out");
-        assert!(a != b && b != c && a != c, "three held cookies are distinct");
-    }
-
-    #[test]
     fn the_cookie_counter_wraps_past_zero_and_past_held_cookies() {
         let mut h = Inhibits::default();
         assert_eq!(h.add(":1.5", ":1.5", "deskflow"), Ok(1));

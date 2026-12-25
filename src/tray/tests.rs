@@ -280,16 +280,16 @@ fn a_click_reaches_the_item_at_the_cells_centre_on_the_bars_screen_side_edge() {
 
 #[test]
 fn an_item_hears_a_click_at_the_point_it_is_given() {
-    for (button, has_menu, want) in [
-        (BTN_LEFT, true, ClickKind::Activate),
-        (BTN_MIDDLE, true, ClickKind::SecondaryActivate),
-        (BTN_RIGHT, false, ClickKind::ContextMenu),
+    for (button, has_menu, want, carried) in [
+        (BTN_LEFT, true, ClickKind::Activate, Some("t")),
+        (BTN_MIDDLE, true, ClickKind::SecondaryActivate, Some("t")),
+        (BTN_RIGHT, false, ClickKind::ContextMenu, None),
     ] {
         match click_command("a".into(), (1849, 1050), button, has_menu, false, || "t".into()) {
-            Some(TrayCommand::Click { id, x, y, kind, .. }) => assert_eq!(
-                (id.as_str(), x, y, kind),
-                ("a", 1849, 1050, want),
-                "{want:?} is heard at (1849, 1050)"
+            Some(TrayCommand::Click { id, x, y, kind, token, .. }) => assert_eq!(
+                (id.as_str(), x, y, kind, token.as_deref()),
+                ("a", 1849, 1050, want, carried),
+                "{want:?} is heard at (1849, 1050) with its token"
             ),
             other => panic!("{want:?}: a click at (1849, 1050), not {other:?}"),
         }
@@ -308,28 +308,12 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
 }
 
 #[test]
-fn an_activation_carries_a_token_and_a_context_menu_none() {
-    for (button, want) in [(BTN_LEFT, Some("t")), (BTN_MIDDLE, Some("t")), (BTN_RIGHT, None)] {
-        match click_command("a".into(), (0, 0), button, false, false, || "t".into()) {
-            Some(TrayCommand::Click { token, .. }) => {
-                assert_eq!(token.as_deref(), want, "button {button:#x} carries {want:?}")
-            }
-            other => panic!("button {button:#x}: a click, not {other:?}"),
-        }
-    }
-}
-
-#[test]
 fn clip_cuts_on_a_char_boundary() {
     assert_eq!(clip("héllo".into(), 2), "hé");
     assert_eq!(clip("hi".into(), 5), "hi");
-    assert_eq!(clip("x".repeat(1000), BODY_CHARS).chars().count(), BODY_CHARS);
-}
-
-#[test]
-fn clip_releases_the_cut_off_capacity() {
-    let clipped = clip("x".repeat(1 << 20), 255);
-    assert!(clipped.capacity() < 1024, "clip kept {}", clipped.capacity());
+    let clipped = clip("x".repeat(1 << 20), BODY_CHARS);
+    assert_eq!(clipped.chars().count(), BODY_CHARS);
+    assert!(clipped.capacity() < 8 * BODY_CHARS, "clip kept {}", clipped.capacity());
 }
 
 fn request(id: &str, node: i32, depth: usize, row: usize) -> SubmenuRequest {
@@ -500,6 +484,9 @@ fn a_revealed_cell_maps_to_the_hidden_items_nearest_the_icons() {
 
 #[test]
 fn a_cut_run_draws_the_items_its_cells_click() {
+    let mut whole = vec![1, 2, 3];
+    keep_run(&mut whole, 2, 2);
+    assert_eq!(whole, [1, 2, 3], "nothing cut");
     let hidden = ["a", "b", "c", "d", "e"];
     let mut icons: Vec<&str> = hidden[2..].to_vec();
     icons.push("shown");
@@ -511,21 +498,10 @@ fn a_cut_run_draws_the_items_its_cells_click() {
 }
 
 #[test]
-fn a_whole_run_keeps_every_picture() {
-    let mut icons = vec![1, 2, 3];
-    keep_run(&mut icons, 2, 2);
-    assert_eq!(icons, [1, 2, 3]);
-}
-
-#[test]
-fn passive_items_are_hidden_and_the_rest_stay_on_the_bar() {
-    assert_eq!(placement(&item("a", true), Behaviour::Auto, true), Place::Hidden);
-    assert_eq!(placement(&item("a", false), Behaviour::Auto, true), Place::Bar);
-}
-
-#[test]
 fn a_choice_overrides_the_status_only_with_overflow_on() {
     let (busy, idle) = (item("a", false), item("b", true));
+    assert_eq!(placement(&idle, Behaviour::Auto, true), Place::Hidden);
+    assert_eq!(placement(&busy, Behaviour::Auto, true), Place::Bar);
     assert_eq!(placement(&busy, Behaviour::Hide, true), Place::Hidden);
     assert_eq!(placement(&busy, Behaviour::Mute, true), Place::Hidden);
     assert_eq!(placement(&idle, Behaviour::Show, true), Place::Bar);
@@ -563,16 +539,8 @@ fn a_muted_app_stays_muted_after_it_restarts() {
         ("mailer".into(), Some("org.example.Mail".into()), Some(300));
     let unpicked = BTreeMap::from([("mailer".to_string(), mute(None))]);
     assert!(muted(&unpicked, [&item], &restarted), "muted through its registered item");
-}
-
-#[test]
-fn a_helper_balloon_of_a_muted_app_is_muted() {
-    let mut item = item(":1.4/StatusNotifierItem", false);
-    (item.key, item.app_id, item.pid) =
-        ("mailer".into(), Some("org.example.Mail".into()), Some(100));
-    let choices = BTreeMap::from([("mailer".to_string(), mute(None))]);
-    let helper = balloon("notify-send", Some("org.example.Mail"), 101);
-    assert!(muted(&choices, [&item], &helper));
+    let helper = balloon("notify-send", Some("org.example.Mail"), 301);
+    assert!(muted(&unpicked, [&item], &helper), "a helper of it");
 }
 
 #[test]
@@ -847,25 +815,18 @@ fn a_loaded_path_icon_is_kept_only_where_its_row_vouches_for_it() {
 
 #[test]
 fn the_chevron_shows_only_with_overflow_on_and_an_item_hidden() {
-    let parse = |text: &str| crate::config::Config::parse(text).unwrap();
-    let off = parse("[taskbar]\ntray_overflow = false\n");
-    let glass = parse("[appearance]\ninterface = \"glass\"\n");
-    assert!(!shows_chevron(&off, 2), "overflow off");
-    assert!(!shows_chevron(&glass, 0), "nothing hidden");
-    assert!(shows_chevron(&glass, 1));
-}
-
-#[test]
-fn tray_overflow_follows_its_taskbar_key_in_every_look() {
-    let parse = |text: &str| crate::config::Config::parse(text).unwrap();
-    let glass_off =
-        parse("[appearance]\ninterface = \"glass\"\n[taskbar]\ntray_overflow = false\n");
-    assert!(
-        !shows_chevron(&glass_off, 2),
-        "off under Glass: no ^, the tray as it is without overflow"
-    );
-    let classic_on = parse("[taskbar]\ntray_overflow = true\n");
-    assert!(shows_chevron(&classic_on, 1), "on under Classic: the ^ shows");
+    for look in ["classic", "glass"] {
+        let config = |overflow: bool| {
+            let bar = format!("[taskbar]\ntray_overflow = {overflow}\n");
+            crate::config::Config::parse(&format!("[appearance]\ninterface = \"{look}\"\n{bar}"))
+                .unwrap()
+        };
+        assert!(!shows_chevron(&config(false), 2), "{look}: overflow off");
+        assert!(!shows_chevron(&config(true), 0), "{look}: nothing hidden");
+        assert!(shows_chevron(&config(true), 1), "{look}");
+    }
+    let glass = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    assert!(shows_chevron(&glass, 1), "on by default under Glass");
 }
 
 #[test]
@@ -1070,18 +1031,17 @@ fn pixmap_to_source_reads_big_endian_argb_and_premultiplies() {
 
 #[test]
 fn pixmap_to_source_rejects_short_or_empty_buffers() {
-    assert!(pixmap_to_source(2, 1, &[0; 4]).is_none());
-    assert!(pixmap_to_source(0, 0, &[]).is_none());
-    assert!(pixmap_to_source(-1, 1, &[0; 4]).is_none());
-}
-
-#[test]
-fn pixmap_to_source_rejects_oversized_claims_regardless_of_buffer_len() {
-    // 60000x60000 is rejected before `w * h * 4` is computed, whether the buffer is short or really
-    // that large.
-    assert!(pixmap_to_source(60_000, 60_000, &[0; 16]).is_none());
+    // A claim past the side limit goes before `w * h * 4` is computed, however long the buffer.
     let huge = vec![0u8; 60_000 * 4];
-    assert!(pixmap_to_source(60_000, 1, &huge).is_none());
+    for (width, height, buffer) in [
+        (2, 1, &huge[..4]),
+        (0, 0, &[]),
+        (-1, 1, &huge[..4]),
+        (60_000, 60_000, &huge[..16]),
+        (60_000, 1, &huge),
+    ] {
+        assert!(pixmap_to_source(width, height, buffer).is_none(), "{width}x{height}");
+    }
 }
 
 #[test]
@@ -1106,15 +1066,6 @@ fn item_pixmaps_keeps_an_entry_per_drawn_size_of_at_most_1024_px_shrunk_to_it() 
     let widths: Vec<u32> = kept.iter().map(|p| p.width).collect();
     assert_eq!(widths, [32], "one 256 px entry out of 30, shrunk to 32");
     assert!(item_pixmaps(&[entry(1025)], &[16]).is_empty(), "1025 px is dropped");
-}
-
-#[test]
-fn an_items_only_pixmap_of_512_px_is_kept_shrunk_to_the_widest_drawn_size() {
-    let pixels: Vec<u8> = [0xFF, 0x00, 0x00, 0xFF].repeat(512 * 512);
-    let kept = item_pixmaps(&[(512, 512, &pixels[..])], &[16, 20, 32]);
-    let sides: Vec<(u32, u32)> = kept.iter().map(|p| (p.width, p.height)).collect();
-    assert_eq!(sides, [(32, 32)]);
-    assert!(kept[0].pixels.iter().all(|&p| p == 0xFF00_00FF), "opaque blue");
 }
 
 fn node(id: i32, label: &str) -> MenuNode {

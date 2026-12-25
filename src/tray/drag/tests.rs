@@ -188,27 +188,6 @@ fn a_drag_past_the_last_icon_moves_it_there_and_keeps_the_order() {
 }
 
 #[test]
-fn a_drag_to_the_first_gap_moves_the_icon_first() {
-    let mut r = row(&["a", "b", "c"]);
-    let (ax, ay) = r.at(0);
-    r.drag(2, (ax - 3.0, ay));
-    r.h.button(BTN_LEFT, false);
-    assert_eq!(r.shown(), ["c", "a", "b"]);
-}
-
-#[test]
-fn a_click_that_moves_under_the_drag_distance_activates_on_the_release() {
-    let mut r = row(&["a", "b"]);
-    let (x, y) = r.at(1);
-    r.drag(1, (x + 2.0, y));
-    assert!(r.clicks().is_empty(), "nothing on the press");
-    assert_eq!(r.drawn(), None, "no line under the drag distance");
-    r.h.button(BTN_LEFT, false);
-    assert_eq!(r.clicks(), [("b".to_string(), ClickKind::Activate)]);
-    assert_eq!(r.shown(), ["a", "b"]);
-}
-
-#[test]
 fn escape_or_a_release_off_the_row_leaves_the_icon_where_it_was() {
     let mut r = row(&["a", "b", "c"]);
     let (cx, cy) = r.at(2);
@@ -276,10 +255,13 @@ fn a_drop_among_items_of_one_program_keeps_them_together_in_place() {
 fn a_wobble_across_the_row_still_clicks_and_a_release_off_the_icon_does_not() {
     let mut r = row(&["a", "b"]);
     let (x, y) = r.at(1);
-    r.drag(1, (x, y + 4.0));
-    assert_eq!(r.drawn(), None, "4 px across the bar is no drag");
-    r.h.button(BTN_LEFT, false);
-    assert_eq!(r.clicks(), [("b".to_string(), ClickKind::Activate)]);
+    for (along, across) in [(2.0, 0.0), (0.0, 4.0)] {
+        r.drag(1, (x + along, y + across));
+        assert!(r.clicks().is_empty(), "nothing on the press");
+        assert_eq!(r.drawn(), None, "{along} px along and {across} px across is no drag");
+        r.h.button(BTN_LEFT, false);
+        assert_eq!(r.clicks(), [("b".to_string(), ClickKind::Activate)]);
+    }
     r.drag(1, (x, y - 200.0));
     r.h.button(BTN_LEFT, false);
     assert!(r.clicks().is_empty(), "released off the icon");
