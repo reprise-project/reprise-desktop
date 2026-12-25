@@ -310,7 +310,7 @@ impl Viewer {
         ctx: &Ctx,
     ) -> Option<Reply> {
         let ch = (self.chrome(ctx)).filter(|ch| y >= ch.rebar.y && y < ch.bottom);
-        let up = ch.is_some() && self.hide_tip();
+        let up = ch.is_some() && self.tools.hide_tip();
         if self.field.enabled
             && let Some((field, _)) = self.page_field(ctx)
         {
@@ -409,19 +409,6 @@ impl Viewer {
             return None;
         }
         self.field.key(edit).map(|_| Reply::redraw())
-    }
-
-    pub(crate) fn toolbar_leave(&mut self) -> bool {
-        self.tools.leave()
-    }
-
-    /// `true` when it was up.
-    pub(crate) fn hide_tip(&mut self) -> bool {
-        self.tools.hide_tip()
-    }
-
-    pub(crate) fn toolbar_tick(&mut self) -> Reply {
-        self.tools.tick()
     }
 }
 

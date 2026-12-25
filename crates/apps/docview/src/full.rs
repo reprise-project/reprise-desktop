@@ -44,7 +44,7 @@ impl Viewer {
         self.bar.close();
         self.focus = Focus::Pages;
         self.commands.blur();
-        self.hide_tip();
+        self.tools.hide_tip();
         self.wheel_rows = RowCarry::default();
         self.selecting = None;
         self.side_release();

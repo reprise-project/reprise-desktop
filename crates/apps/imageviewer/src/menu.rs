@@ -153,7 +153,6 @@ impl Viewer {
         if !matches!(self.bar.menus[title][row], MenuItem::Entry { enabled: true, .. }) {
             return Reply::none();
         }
-        let at = None;
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
             (title::FILE, row::SAVE_AS) if self.crop.is_some() => self.save_crop(),
@@ -173,12 +172,12 @@ impl Viewer {
             (title::VIEW, row::NEXT) => return self.go(Step::Next),
             (title::VIEW, row::FIRST) => return self.go(Step::First),
             (title::VIEW, row::LAST) => return self.go(Step::Last),
-            (title::VIEW, row::ZOOM_IN) => self.zoom_step(true, at, ctx),
-            (title::VIEW, row::ZOOM_OUT) => self.zoom_step(false, at, ctx),
+            (title::VIEW, row::ZOOM_IN) => self.zoom_step(true, None, ctx),
+            (title::VIEW, row::ZOOM_OUT) => self.zoom_step(false, None, ctx),
             (title::VIEW, row::FIT) => self.view.fit(),
             (title::VIEW, row::ACTUAL) => {
                 let lay = self.view_layout(ctx);
-                self.view.zoom_to(1.0, at, &lay);
+                self.view.zoom_to(1.0, None, &lay);
             }
             (title::VIEW, row::FULL_SCREEN) => return self.full_screen(!self.full),
             (title::VIEW, row::SLIDESHOW) => return self.slideshow(true),
