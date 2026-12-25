@@ -4,8 +4,8 @@
 //! Every route opens the file (`open_regular`, which refuses anything but a regular file) and reads
 //! up to its byte cap in one call, inside [`repriseapp::thumbs::named_read`]'s deadline; a
 //! compressed folder's entry does so on its archive ([`reprisefs::archive::read_head`]). Everything
-//! after works from those bytes or from a scratch copy: a font's sampler and a picture helper never
-//! get the path on the mount.
+//! after works from those bytes: a font's sampler and a picture helper never get the path on the
+//! mount.
 //!
 //! An open that misses the deadline marks the selection's folder slow for [`MARK_FOR`], and later
 //! files in it answer at once with no preview. A read that was only slow after the open, or a call
@@ -30,8 +30,6 @@ pub(crate) type Key = (PathBuf, u64, Option<i64>, Option<(i64, i64)>);
 /// A font file larger than this has no preview.
 const FONT_BYTES: u64 = 32 << 20;
 pub(crate) const MARK_FOR: Duration = Duration::from_secs(30);
-const EXT_MAX: usize = 8;
-const SCRATCH_PREFIX: &str = "reprise-preview-";
 
 /// What the reader is asked: a file, how to read it, and the device px and scale a picture fits.
 pub(crate) struct Request {
@@ -60,17 +58,17 @@ pub(crate) type FetchHeld =
 pub(crate) type Got = (Option<std::fs::Metadata>, Vec<u8>);
 pub(crate) type Call = Box<dyn FnOnce() -> io::Result<Got> + Send>;
 pub(crate) type Guard = Arc<dyn Fn(&Path, Call) -> io::Result<Got> + Send + Sync>;
-/// A font file's sample, or a picture a helper decodes, from a local copy, fitted inside device px
-/// at a scale.
-pub(crate) type FromCopy = Arc<dyn Fn(&Path, (u32, u32), i32) -> Option<Canvas> + Send + Sync>;
+/// A font file's sample, or a picture a helper decodes, from the file's bytes, fitted inside device
+/// px at a scale.
+pub(crate) type FromBytes = Arc<dyn Fn(&[u8], (u32, u32), i32) -> Option<Canvas> + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct Parts {
     pub fetch: Fetch,
     pub fetch_held: FetchHeld,
     pub guard: Guard,
-    pub sample: FromCopy,
-    pub helper_picture: FromCopy,
+    pub sample: FromBytes,
+    pub helper_picture: FromBytes,
     /// Whether a file with no preview of its own falls back to the thumbnail cache.
     pub cache: bool,
 }
@@ -94,12 +92,12 @@ impl Parts {
                     .map_err(io::Error::other)
             }),
             guard: Arc::new(repriseapp::thumbs::named_read),
-            sample: Arc::new(|copy, max, scale| {
-                preview::Jailed::installed().sample(copy, max, scale)
+            sample: Arc::new(|bytes, max, scale| {
+                preview::Jailed::installed().sample_of(bytes, max, scale)
             }),
-            helper_picture: Arc::new(|copy, max, scale| {
+            helper_picture: Arc::new(|bytes, max, scale| {
                 let j = preview::Jailed::installed();
-                repriseapp::thumbs::picture_in(j.runner.as_ref(), &j.exe, copy, max)
+                repriseapp::thumbs::picture_of(j.runner.as_ref(), &j.exe, bytes, max)
                     .map(|c| c.at_scale(scale))
             }),
             cache: true,
@@ -141,7 +139,6 @@ impl Reader {
         let (ask, asked) = channel::<Request>();
         let (tell, answers) = channel();
         reprisebus::thread::start("preview-pane", move || {
-            sweep_scratch();
             let mut marks = Marks::default();
             for req in asked {
                 let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -209,10 +206,8 @@ pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
     let whole = meta.as_ref().map_or(req.key.1, |m| m.len()) <= cap;
     let found = match req.route {
         Route::Text | Route::Other => text(&bytes, req.route).map(Loaded::Text),
-        Route::Picture if whole => picture(parts, path, &bytes, req).map(Loaded::Picture),
-        Route::Font if whole => (Scratch::of(path, &bytes).ok())
-            .and_then(|copy| (parts.sample)(&copy.0, req.max, req.scale))
-            .map(Loaded::Picture),
+        Route::Picture if whole => picture(parts, &bytes, req).map(Loaded::Picture),
+        Route::Font if whole => (parts.sample)(&bytes, req.max, req.scale).map(Loaded::Picture),
         Route::Picture | Route::Font => None,
     };
     found
@@ -230,72 +225,14 @@ fn text(bytes: &[u8], route: Route) -> Option<String> {
     shows.then(|| filepreview::text_of(bytes))
 }
 
-/// A picture decoded from its bytes, or by the helper from a copy for a format it decodes.
-fn picture(parts: &Parts, path: &Path, bytes: &[u8], req: &Request) -> Option<Canvas> {
+/// A picture decoded here, or by the helper for a format of its own.
+fn picture(parts: &Parts, bytes: &[u8], req: &Request) -> Option<Canvas> {
     if repriseapp::decode::helper_format(bytes).is_none() {
         let budget = repriseapp::decode::Budget::THUMBNAIL;
         let d = repriseapp::decode::Decoders::built_in().decode(bytes, req.max, budget);
         return d.ok().map(|d| d.canvas.at_scale(req.scale));
     }
-    let copy = Scratch::of(path, bytes).ok()?;
-    (parts.helper_picture)(&copy.0, req.max, req.scale)
-}
-
-fn scratch_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
-}
-
-/// Removes the scratch copies of Explorers no longer running, once a process.
-fn sweep_scratch() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| sweep_scratch_in(&scratch_dir()));
-}
-
-fn sweep_scratch_in(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(SCRATCH_PREFIX)) else {
-            continue;
-        };
-        let pid = rest.split('-').next().and_then(|p| p.parse::<u32>().ok());
-        if pid.is_some_and(|pid| !Path::new(&format!("/proc/{pid}")).exists()) {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
-}
-
-/// A copy of a file's bytes in the runtime directory, removed when dropped.
-pub(crate) struct Scratch(pub PathBuf);
-
-impl Scratch {
-    fn of(original: &Path, bytes: &[u8]) -> io::Result<Scratch> {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        use std::sync::atomic::AtomicU64;
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let ext = (original.extension().and_then(|e| e.to_str()))
-            .filter(|e| e.len() <= EXT_MAX && e.bytes().all(|b| b.is_ascii_alphanumeric()));
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut name = format!("{SCRATCH_PREFIX}{}-{n}", std::process::id());
-        if let Some(ext) = ext {
-            name = format!("{name}.{ext}");
-        }
-        let at = scratch_dir().join(name);
-        let mut f =
-            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&at)?;
-        let copy = Scratch(at);
-        f.write_all(bytes)?;
-        Ok(copy)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
+    (parts.helper_picture)(bytes, req.max, req.scale)
 }
 
 #[cfg(test)]

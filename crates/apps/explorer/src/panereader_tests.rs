@@ -207,39 +207,20 @@ fn a_route_that_panics_answers_no_preview_and_the_reader_goes_on() {
 }
 
 #[test]
-fn a_font_is_sampled_from_a_copy_the_reader_removes() {
+fn a_font_is_sampled_from_the_bytes_read() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("face.ttf");
     std::fs::write(&path, "not really a font").expect("write");
-    let seen = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let saw = seen.clone();
     let parts = Parts {
-        sample: Arc::new(move |copy, _, _| {
-            let bytes = std::fs::read(copy).ok();
-            *saw.lock().unwrap() = Some((copy.to_path_buf(), bytes));
+        sample: Arc::new(move |bytes, _, _| {
+            *saw.lock().unwrap() = bytes.to_vec();
             None
         }),
         cache: false,
         ..Parts::installed()
     };
     read(&parts, &mut Marks::default(), &request(&path, Route::Font));
-    let (copy, bytes) = seen.lock().unwrap().take().expect("the sampler ran");
-    assert_ne!(copy, path, "never the path on the mount");
-    assert_eq!(bytes.as_deref(), Some(&b"not really a font"[..]));
-    assert!(!copy.exists(), "the copy is gone");
-}
-
-#[test]
-fn the_sweep_removes_copies_of_explorers_no_longer_running_and_long_extensions_are_dropped() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let dead = dir.path().join(format!("{SCRATCH_PREFIX}{}-0.ttf", u32::MAX - 1));
-    let mine = dir.path().join(format!("{SCRATCH_PREFIX}{}-0.ttf", std::process::id()));
-    let other = dir.path().join("keep.txt");
-    for p in [&dead, &mine, &other] {
-        std::fs::write(p, "x").expect("write");
-    }
-    sweep_scratch_in(dir.path());
-    assert!(!dead.exists() && mine.exists() && other.exists());
-    let copy = Scratch::of(Path::new("/x/a.averyveryverylongext"), b"x").expect("a copy");
-    assert!(copy.0.extension().is_none(), "{:?}", copy.0);
+    assert_eq!(*seen.lock().unwrap(), b"not really a font");
 }
