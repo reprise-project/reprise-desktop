@@ -226,7 +226,7 @@ impl FileRows {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemRows {
     pub kind: ItemKind,
-    pub open_with: Vec<(String, Option<Canvas>)>,
+    pub open_with: Vec<OpenWithRow>,
     pub send_to: Vec<(String, bool, Option<Canvas>)>,
 }
 
@@ -543,10 +543,13 @@ fn modes_menu(mode: Mode) -> Menu {
     m
 }
 
-fn open_with_menu(open_with: &[(String, Option<Canvas>)]) -> Menu {
+/// A program Open With offers, with the name and icon of its row.
+pub type OpenWithRow = (reprisefs::apps::DesktopId, String, Option<Canvas>);
+
+fn open_with_menu(open_with: &[OpenWithRow]) -> Menu {
     let mut m = Menu::default();
-    for (i, (name, icon)) in open_with.iter().enumerate() {
-        m.row(MenuItem::entry(name.as_str()).icon(icon.clone()), Command::OpenWith(i));
+    for (app, name, icon) in open_with {
+        m.row(MenuItem::entry(name.as_str()).icon(icon.clone()), Command::OpenWith(app.clone()));
     }
     if !open_with.is_empty() {
         m.sep();
@@ -760,7 +763,7 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m
 }
 
-pub fn open_with_items(open_with: &[(String, Option<Canvas>)]) -> Menu {
+pub fn open_with_items(open_with: &[OpenWithRow]) -> Menu {
     open_with_menu(open_with)
 }
 
@@ -797,7 +800,7 @@ impl ItemKind {
 pub fn item_menu(
     state: &MenuState,
     kind: ItemKind,
-    open_with: &[(String, Option<Canvas>)],
+    open_with: &[OpenWithRow],
     send_to: &[(String, bool, Option<Canvas>)],
 ) -> Menu {
     if state.bin.is_some() {
@@ -831,7 +834,7 @@ fn item_head(m: &mut Menu, state: &MenuState, item: &ItemRows) {
 fn push_item_rows(
     m: &mut Menu,
     rows: Vec<(MenuItem, Option<Verb>)>,
-    open_with: &[(String, Option<Canvas>)],
+    open_with: &[OpenWithRow],
     send_to: &[(String, bool, Option<Canvas>)],
 ) {
     for (item, verb) in rows {

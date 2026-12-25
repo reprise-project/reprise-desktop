@@ -2835,7 +2835,7 @@ impl Explorer {
         i: usize,
         waits: &mut IconWaits,
         ctx: &mut Ctx,
-    ) -> Vec<(String, Option<Canvas>)> {
+    ) -> Vec<crate::menus::OpenWithRow> {
         self.app_index.ready();
         self.open_with_path = self.items.get(i).map(|it| it.path.clone());
         let mime = self.items.get(i).and_then(|it| {
@@ -2845,7 +2845,7 @@ impl Explorer {
                 .or_else(|| self.globs.mime_of_name(&name()?))
                 .or_else(|| reprisefs::apps::ending_type(&it.path))
         });
-        self.open_with_apps = match mime {
+        let apps = match mime {
             Some(m) => {
                 let d = self.defaults(ctx);
                 let default = d.default_app(&m, &self.app_index);
@@ -2853,12 +2853,12 @@ impl Explorer {
             }
             None => Vec::new(),
         };
-        let apps = self.open_with_apps.clone();
         let px = menu_icon_px(&ctx.theme);
         let names = reprisefs::apps::shown_names(&self.app_index, &apps);
-        (apps.iter().zip(names))
-            .filter_map(|(&a, name)| Some((self.app_index.get(a)?.clone(), name)))
-            .map(|(app, name)| (name, waits.first(&mut ctx.icons, &[app.listed_icon()], px)))
+        (apps.iter().map(|&i| &self.app_index[i]).zip(names))
+            .map(|(app, name)| {
+                (app.id.clone(), name, waits.first(&mut ctx.icons, &[app.listed_icon()], px))
+            })
             .collect()
     }
 
@@ -2894,8 +2894,8 @@ impl Explorer {
     pub(crate) fn row_icons(&self, cmd: &crate::commands::Command) -> Vec<String> {
         use crate::commands::Command;
         match cmd {
-            Command::OpenWith(i) => {
-                let app = self.open_with_apps.get(*i).and_then(|&a| self.app_index.get(a));
+            Command::OpenWith(id) => {
+                let app = self.app_index.iter().find(|a| a.id == *id);
                 app.map(|a| a.listed_icon().to_string()).into_iter().collect()
             }
             Command::SendTo(i) => (self.send_to.get(*i))
@@ -2904,14 +2904,21 @@ impl Explorer {
         }
     }
 
-    pub fn open_with(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+    pub fn open_with(&mut self, id: &apps::DesktopId, ctx: &mut Ctx) -> Reply {
         let Some(path) = self.open_with_path.clone() else {
             return Reply::none();
         };
-        let Some(app) = self.open_with_apps.get(i).and_then(|&a| self.app_index.get(a)) else {
-            return Reply::none();
+        self.app_index.ready();
+        let Some(app) = self.app_index.iter().find(|a| a.id == *id).cloned() else {
+            return self.program_gone(None, ctx);
         };
-        self.open_file_in(FileIn { app: app.clone(), file: path }, ctx)
+        self.open_file_in(FileIn { app, file: path }, ctx)
+    }
+
+    /// The box, over `sheet`, about a picked program that was uninstalled while its row was shown.
+    fn program_gone(&mut self, sheet: Option<SheetId>, ctx: &mut Ctx) -> Reply {
+        let title = tr!("dialogs-title-open-with");
+        self.warning_over(sheet, &title, tr!("fileops-program-gone"), ctx)
     }
 
     /// Opens the text of each shortcut selected in Notepad; none is launched.
@@ -3123,7 +3130,10 @@ impl Explorer {
         let keeps_default = kept.is_some();
         let found = kept.or_else(|| self.app_index.iter().find(|a| a.id == id));
         let Some(app) = found.cloned().or_else(|| self.browsed_entry(&id, &c, always)) else {
-            if c.sheet.is_some() || !Path::new(&id).is_absolute() {
+            if !Path::new(&id).is_absolute() {
+                return self.program_gone(c.sheet, ctx);
+            }
+            if c.sheet.is_some() {
                 return Reply::redraw_all();
             }
             if reprisefs::appimage::is_image(Path::new(&id)) {

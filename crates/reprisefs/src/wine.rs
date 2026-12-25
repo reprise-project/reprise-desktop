@@ -10,10 +10,6 @@ use std::path::{Path, PathBuf};
 /// No file has this id.
 pub(crate) const ID: &str = "reprise-wine.desktop";
 
-pub fn is_own_entry(app: &AppEntry) -> bool {
-    app.id == ID
-}
-
 /// The name in those packages, then the common one.
 pub const NAMES: [&str; 2] = ["wine-stable", "wine"];
 

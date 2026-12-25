@@ -535,8 +535,6 @@ pub struct Explorer {
     address_placed: String,
     /// Scanned once; Open, Open With and the chooser read it.
     pub app_index: AppIndex,
-    /// Indices into `app_index`, parallel to the Open With and Send To rows.
-    pub open_with_apps: Vec<usize>,
     pub open_with_path: Option<PathBuf>,
     /// The mime-apps lists and type tree as last read ([`Explorer::defaults`]), whether a read
     /// landed, and a read of them that has not answered.
@@ -844,8 +842,6 @@ pub struct AppIndex {
     waited: bool,
     /// The watch on the applications folders, and the last of its scans taken in.
     rescan: Option<(std::sync::Arc<AppsWatch>, u64)>,
-    /// Ids taken in from a scan that lacked a folder, which a later scan may override or mask.
-    provisional: std::collections::HashSet<reprisefs::apps::DesktopId>,
 }
 
 /// The window's inotify watch on the applications folders. Each folder is walked, watched and
@@ -1008,16 +1004,12 @@ impl AppsWatch {
         found.1.as_ref().clone()
     }
 
-    /// The programs of the last scan and whether it had every folder, when it is newer than scan
-    /// `seen`.
-    fn found_since(
-        &self,
-        seen: &mut u64,
-    ) -> Option<(std::sync::Arc<Vec<reprisefs::apps::AppEntry>>, bool)> {
+    /// The programs of the last scan, when it is newer than scan `seen`.
+    fn found_since(&self, seen: &mut u64) -> Option<Vec<reprisefs::apps::AppEntry>> {
         let found = reprisebus::mutex::lock(&self.found);
         (found.0 != *seen).then(|| {
             *seen = found.0;
-            (found.1.clone(), found.2)
+            found.1.as_ref().clone()
         })
     }
 }
@@ -1053,13 +1045,7 @@ impl AppIndex {
         scan: impl FnOnce() -> Vec<reprisefs::apps::AppEntry> + Send + 'static,
     ) -> AppIndex {
         let scan = Job::spawn(Some(wake), scan);
-        AppIndex {
-            apps: Vec::new(),
-            scan: Some(scan),
-            waited: false,
-            rescan: None,
-            provisional: Default::default(),
-        }
+        AppIndex { apps: Vec::new(), scan: Some(scan), waited: false, rescan: None }
     }
 
     /// The programs in [`reprisefs::apps::default_dirs`], with those installed since taken in by
@@ -1095,12 +1081,12 @@ impl AppIndex {
             && let Some(scan) = &self.scan
             && let Some(found) = scan.wait(repriseapp::listjob::WAIT)
         {
-            self.merge(found, true);
+            self.take(found);
         }
         if let Some((watch, seen)) = &mut self.rescan
-            && let Some((found, complete)) = watch.found_since(seen)
+            && let Some(found) = watch.found_since(seen)
         {
-            self.merge(found.as_ref().clone(), complete);
+            self.take(found);
         }
     }
 
@@ -1117,47 +1103,13 @@ impl AppIndex {
                 Vec::new()
             }
         };
-        self.merge(found, true);
+        self.take(found);
         true
     }
 
-    /// Listed programs keep their places (an open menu's rows index them) and stand over the scan's;
-    /// a [`AppIndex::provisional`] one, and a Wine's without an entry of its own, takes the scan's
-    /// entry, or is withdrawn once gone from it.
-    fn merge(&mut self, found: Vec<reprisefs::apps::AppEntry>, complete: bool) {
+    fn take(&mut self, found: Vec<reprisefs::apps::AppEntry>) {
         self.scan = None;
-        let at: std::collections::HashMap<_, _> =
-            (found.iter().enumerate()).map(|(i, a)| (a.id.clone(), i)).collect();
-        let mut held_ids = vec![false; found.len()];
-        for held in &mut self.apps {
-            let provisional =
-                self.provisional.contains(&held.id) || reprisefs::wine::is_own_entry(held);
-            match at.get(&held.id) {
-                Some(&i) => {
-                    held_ids[i] = true;
-                    if provisional {
-                        *held = found[i].clone();
-                    }
-                }
-                None if provisional => {
-                    held.id = held.id.withdrawn();
-                    held.shown = false;
-                    held.mime_types.clear();
-                    held.exec_line.clear();
-                    held.actions.clear();
-                }
-                None => {}
-            }
-        }
-        let added: Vec<_> = (found.into_iter().zip(held_ids))
-            .filter_map(|(a, held)| (!held).then_some(a))
-            .collect();
-        if complete {
-            self.provisional.clear();
-        } else {
-            self.provisional.extend(added.iter().map(|a| a.id.clone()));
-        }
-        self.apps.extend(added);
+        self.apps = found;
     }
 
     /// Whether the scan has not landed.
@@ -1168,7 +1120,7 @@ impl AppIndex {
 
 impl From<Vec<reprisefs::apps::AppEntry>> for AppIndex {
     fn from(apps: Vec<reprisefs::apps::AppEntry>) -> AppIndex {
-        AppIndex { apps, scan: None, waited: true, rescan: None, provisional: Default::default() }
+        AppIndex { apps, scan: None, waited: true, rescan: None }
     }
 }
 
@@ -1407,7 +1359,6 @@ impl Explorer {
             address_resets: 0,
             address_placed: String::new(),
             app_index,
-            open_with_apps: Vec::new(),
             open_with_path: None,
             defaults: Default::default(),
             defaults_landed: false,

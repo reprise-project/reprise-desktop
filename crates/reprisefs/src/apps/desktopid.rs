@@ -35,11 +35,6 @@ impl DesktopId {
         &self.0
     }
 
-    /// This id behind a `/`, which no file name has, so that no lookup by id finds it.
-    pub fn withdrawn(&self) -> DesktopId {
-        DesktopId(format!("/{}", self.0))
-    }
-
     pub fn stem(&self) -> &str {
         &self.0[..self.0.len() - SUFFIX.len()]
     }

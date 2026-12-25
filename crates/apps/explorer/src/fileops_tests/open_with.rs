@@ -16,7 +16,7 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
     ex.sv.selection.set = (0..ex.items.len()).collect();
     assert_eq!(ex.build_open_with(b, &mut Default::default(), &mut ctx).len(), 1);
 
-    let reply = ex.run(Command::OpenWith(0), &mut ctx);
+    let reply = ex.run(Command::OpenWith("editor.desktop".parse().unwrap()), &mut ctx);
     let argv = reply.spawn.first().expect("the program runs");
     assert_eq!(argv.last(), Some(&dir.path().join("b.txt").into_os_string()));
     assert_eq!(
@@ -322,7 +322,7 @@ fn open_with_a_program_whose_folder_is_gone_says_so() {
     }
     ex.sv.selection.set = [0].into_iter().collect();
     ex.build_open_with(0, &mut Default::default(), &mut ctx);
-    let reply = ex.run(Command::OpenWith(0), &mut ctx);
+    let reply = ex.run(Command::OpenWith("editor.desktop".parse().unwrap()), &mut ctx);
     assert!(reply.spawn.is_empty(), "Explorer starts it itself");
     assert_eq!(reply.handoffs, 1, "once its token is in");
     crate::tests::hand(&mut ex, None, &mut ctx);
@@ -1272,12 +1272,37 @@ fn a_program_installed_while_the_window_is_open_is_offered_by_open_with() {
     let apps = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(apps.path().join("wine")).expect("mkdir");
     let mut ctx = test_ctx();
-    let (_dir, mut ex) = watching_apps(vec![apps.path().to_path_buf()], &mut ctx);
+    let (dir, mut ex) = watching_apps(vec![apps.path().to_path_buf()], &mut ctx);
     offers(&mut ex, &mut ctx, 0);
     install_editor(apps.path(), "Editor");
     offers(&mut ex, &mut ctx, 1);
     install_editor(&apps.path().join("wine"), "Notes");
     offers(&mut ex, &mut ctx, 2);
+
+    let file = apps.path().join("Editor.desktop");
+    let updated = std::fs::read_to_string(&file).expect("read").replace("%f", "--new %f");
+    std::fs::write(&file, updated).expect("write");
+    let editor = || Command::OpenWith("Editor.desktop".parse().unwrap());
+    reprisebus::testbus::until("a start with its new command", || {
+        args(&ex.run(editor(), &mut ctx).spawn[0]).contains(&"--new".to_string())
+    });
+    ex.choose_program_for(&dir.path().join("a.txt"), None, &mut ctx);
+    let Some(Dialog::ChooseProgram(chooser)) = ex.take_up() else {
+        panic!("the chooser");
+    };
+
+    std::fs::remove_file(&file).expect("rm");
+    offers(&mut ex, &mut ctx, 1);
+    let gone = |ex: &Explorer, reply: Reply| {
+        assert!(reply.spawn.is_empty());
+        matches!(ex.dialog(), Some(Dialog::Message { text, .. })
+            if text.to_string().starts_with("This program is no longer installed."))
+    };
+    let picked = ex.run(editor(), &mut ctx);
+    assert!(gone(&ex, picked), "from a menu left open");
+    ex.take_up();
+    let picked = ex.choose_program_ok(*chooser, "Editor.desktop".into(), false, &mut ctx);
+    assert!(gone(&ex, picked), "from the chooser");
 }
 
 #[test]
@@ -1334,26 +1359,6 @@ fn a_wine_installed_while_the_window_is_open_is_offered_and_goes_once_removed() 
     offers(&mut ex, &mut ctx, 0);
 }
 
-/// Other programs a later scan lacks stay until the window closes, as its open menus index them.
-#[test]
-fn a_wine_without_an_entry_goes_from_an_open_window_once_removed() {
-    let app = |id: &str| {
-        let text = "[Desktop Entry]\nType=Application\nName=A\nExec=a %f\n\
-                    MimeType=application/x-msdownload;\n";
-        reprisefs::apps::parse_desktop(text, &id.parse().unwrap()).expect("an entry")
-    };
-    let mut index: crate::AppIndex = Vec::new().into();
-    index.merge(vec![app("a.desktop"), app("reprise-wine.desktop")], true);
-    let opens = |index: &crate::AppIndex| -> Vec<bool> {
-        index.iter().map(|a| !a.mime_types.is_empty()).collect()
-    };
-    assert_eq!(opens(&index), [true, true]);
-    index.merge(Vec::new(), true);
-    assert_eq!(opens(&index), [true, false]);
-    index.merge(vec![app("reprise-wine.desktop")], true);
-    assert_eq!(opens(&index), [true, false, true], "installed again");
-}
-
 #[test]
 fn a_folder_whose_scan_holds_leaves_the_other_folders_installs_offered() {
     let root = tempfile::tempdir().expect("a temp dir");
@@ -1387,7 +1392,7 @@ fn offers_names(ex: &mut Explorer, ctx: &mut Ctx, want: &[&str]) {
     loop {
         let names: Vec<String> = (ex.build_open_with(0, &mut Default::default(), ctx))
             .into_iter()
-            .map(|(name, _)| name)
+            .map(|(_, name, _)| name)
             .collect();
         if names == want {
             return;
