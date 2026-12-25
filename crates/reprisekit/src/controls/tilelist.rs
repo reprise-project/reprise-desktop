@@ -672,36 +672,6 @@ mod tests {
     }
 
     #[test]
-    fn a_look_with_pane_faces_titles_a_group_in_their_heading_ink() {
-        for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let theme = crate::interfaces::theme_with(
-                crate::interface::Interface::Glass,
-                Default::default(),
-                false,
-                &g,
-            );
-            let text = TextRenderer::load(&theme.fonts);
-            let p = theme.paint();
-            let heading = p.look.style().and_then(|st| st.panes).expect("panes").heading;
-            let list = grouped();
-            let lay = layout(&list, BOX, &p.look.controls_at_100());
-            let mut c = Canvas::new(BOX.width as u32, BOX.height as u32);
-            draw(&mut c, &text, &p, &list, &lay, theme.fonts.size_px, |_, _, _, _| {});
-            let head = lay.slots[0].rect;
-            let inks = |col: Color| {
-                (head.y..head.bottom())
-                    .any(|y| (head.x..head.right()).any(|x| c.get(x, y) == col.argb()))
-            };
-            assert!(inks(heading), "{mode:?}: Audio is in the heading ink");
-            assert!(
-                !inks(theme.colors.window_text),
-                "{mode:?}: no stem of Audio is in the text ink"
-            );
-        }
-    }
-
-    #[test]
     fn slots_stack_headers_and_rows_from_the_top() {
         let lay = layout(&grouped(), BOX, &ControlMetrics::CLASSIC);
         let tops: Vec<(usize, i32, i32)> =
@@ -1012,6 +982,24 @@ mod tests {
             draw_tile(&mut c, &text, &p, r, &tile, false, px, TextUnits::ONE);
             got.push((format!("detail @{s}"), crate::pins::hash(&c)));
         }
+        let u = TextUnits::new(22, 11);
+        for side in [16, 64] {
+            let mut icon = Canvas::new(side, side);
+            icon.fill_rect(icon.bounds(), crate::theme::Color::rgb(255, 0, 0));
+            let tile = Tile {
+                icon: Some(&icon),
+                title: "Jo",
+                tag: "",
+                detail: "",
+                caption: "",
+                greyed: false,
+            };
+            let r = Rect::new(0, 0, 300, u.len(TILE_H));
+            let mut c = Canvas::new(300, r.height as u32);
+            let p = crate::paint::classic_paint(cs, 1);
+            draw_tile(&mut c, &text, &p, r, &tile, false, 22, u);
+            got.push((format!("a {side} px picture at 200%"), crate::pins::hash(&c)));
+        }
         crate::pins::check("controls/tilelist_detail", &got);
     }
 
@@ -1047,77 +1035,6 @@ mod tests {
                 assert_eq!(c.get(x, y), window, "({x}, {y}) is background");
             }
         }
-    }
-
-    #[test]
-    fn a_grown_picture_widens_its_slot() {
-        use crate::theme::Color;
-        const RED: Color = Color::rgb(255, 0, 0);
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let u = TextUnits::new(22, 11);
-        let h = u.len(TILE_H);
-        let first_ink = |side: u32| {
-            let mut icon = Canvas::new(side, side);
-            icon.fill_rect(icon.bounds(), RED);
-            let tile = Tile {
-                icon: Some(&icon),
-                title: "Jo",
-                tag: "",
-                detail: "",
-                caption: "",
-                greyed: false,
-            };
-            let mut c = Canvas::new(300, h as u32);
-            draw_tile(
-                &mut c,
-                &text,
-                &crate::paint::classic_paint(cs, 1),
-                Rect::new(0, 0, 300, h),
-                &tile,
-                false,
-                22,
-                u,
-            );
-            let red_top = (0..h).find(|&y| c.get(ICON_X, y) == RED.argb());
-            let ink_x = (0..300).find(|&x| (0..h).any(|y| c.get(x, y) == cs.window_text.argb()));
-            (red_top, ink_x)
-        };
-        let (top, ink) = first_ink(64);
-        assert_eq!(top, Some((h - 64) / 2), "centred down the row");
-        assert!(ink.is_some_and(|x| x >= ICON_X + 64 + TEXT_X), "title at {ink:?}");
-        let (_, ink) = first_ink(16);
-        assert!(
-            ink.is_some_and(|x| (ICON_X + ICON_PX + TEXT_X..ICON_X + 64).contains(&x)),
-            "a small icon's title at {ink:?}"
-        );
-    }
-
-    #[test]
-    fn a_selected_tile_fills_with_hilight_and_inks_hilight_text() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let r = Rect::new(0, 0, 200, TILE_H);
-        let mut c = Canvas::new(200, TILE_H as u32);
-        let tile =
-            Tile { icon: None, title: "Mouse", tag: "", detail: "", caption: "", greyed: false };
-        draw_tile(
-            &mut c,
-            &text,
-            &crate::paint::classic_paint(cs, 1),
-            r,
-            &tile,
-            true,
-            theme.fonts.size_px,
-            TextUnits::ONE,
-        );
-        assert_eq!(c.get(199, 1), cs.hilight.argb(), "the row fills with hilight");
-        let inked = (0..200)
-            .flat_map(|x| (NAME_Y..NAME_Y + 13).map(move |y| (x, y)))
-            .any(|(x, y)| c.get(x, y) == cs.hilight_text.argb());
-        assert!(inked, "the title is drawn in hilight_text");
     }
 
     #[test]

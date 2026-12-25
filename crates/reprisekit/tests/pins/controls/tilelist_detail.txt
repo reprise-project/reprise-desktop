@@ -1,1 +1,3 @@
 detail 646d42e9e6d9c175 d29b64a5297893a5
+a 16 px picture at 200% 4d10adfa503b086d
+a 64 px picture at 200% 535e3f1eddd0626d
