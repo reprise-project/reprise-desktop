@@ -1,6 +1,7 @@
 use super::*;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisekit::interface::Interface;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::FontConfig;
 use std::path::Path;
@@ -37,7 +38,6 @@ fn a_blink_draws_the_notes_caret_alone() {
             colour: Colour::Yellow,
             size: None,
         });
-        n.event(win, Event::Focus(true), &mut ctx);
         let (whole, blink) = repriseapp::check_blink_for_tests(&mut n, win, &mut ctx);
         assert!(blink * 50 < whole, "{look:?}: {blink} of {whole} px");
     }
@@ -58,7 +58,6 @@ fn typing_draws_the_lines_it_changes() {
                 colour: Colour::Yellow,
                 size: None,
             });
-            n.event(win, Event::Focus(true), &mut ctx);
             let window = NOTE_SIZE.0 * NOTE_SIZE.1;
             let mut w = FrameCheck::new(&mut n, win, Target::plain(scale), &mut ctx);
             let undo = edit_key('z' as u32, EditKey::Undo);
@@ -192,10 +191,10 @@ fn alt_and_a_letter_types_nothing() {
 
 #[test]
 fn a_new_note_grows_with_the_text_size() {
-    let ctx = test_ctx();
+    let ctx = test_ctx().with_text_size(200);
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), false);
-    n.forms = Theme::default().with_form_text(200);
+    n.units = ctx.form_units();
     n.start(repriseapp::Waker::noop());
     assert_eq!(n.children(&ctx)[0].size, (400, 360));
     assert_eq!(n.initial_size(&ctx), (400, 360));
@@ -262,7 +261,7 @@ fn moving_the_caret_waits_on_no_write() {
         edit: Some(EditKey::Left { select: true, word: false }),
     });
     let reply = n.event(win, left, &mut ctx);
-    assert!(reply.redraw, "the caret moved");
+    assert!(reply.draws());
     assert!(!n.notes[0].save.pending(), "a move is no change to keep");
 }
 
@@ -524,7 +523,6 @@ fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canva
         colour: Colour::Yellow,
         size: None,
     });
-    n.event(win, Event::Focus(true), &mut ctx);
     n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
     let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);
     ctx.at_scale(scale, |ctx| n.draw(win, &mut c, ctx));
@@ -601,7 +599,6 @@ fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     let mut n = Notes::new(None, false);
     let win =
         n.add(Saved { id: "1".into(), text: PARAGRAPH.into(), colour: Colour::Yellow, size: None });
-    n.event(win, Event::Focus(true), &mut ctx);
     let rows = |n: &Notes, ctx: &Ctx| {
         let lay = n.edit_layout(n.note(win).unwrap(), ctx);
         assert_eq!(lay.hscroll, None, "a note never scrolls sideways");
@@ -635,7 +632,6 @@ fn a_wrapped_note_pins_in_every_interface_at_scale_1_and_2() {
                 colour: Colour::Green,
                 size: None,
             });
-            n.event(win, Event::Focus(true), &mut ctx);
             n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
             n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
             let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);

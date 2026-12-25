@@ -44,9 +44,6 @@ impl Notes {
                 if !on && self.menu_on(win) {
                     self.menu = None;
                 }
-                if let Some(n) = self.note_mut(win) {
-                    n.focused = on;
-                }
                 Reply::redraw()
             }
             Event::Resized => {
