@@ -5,7 +5,6 @@ After=graphical-session.target wireplumber.service
 OnFailure=reprise-rdp-failed.service
 
 [Service]
-Type=simple
 ExecStart=/usr/bin/reprise-rdp
 Restart=on-failure
 # A restart skips the failed state, so OnFailure= fires once: at the start limit, or on an exit

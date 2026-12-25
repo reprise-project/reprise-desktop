@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Welcome: the interface, light or dark, the text size, the account picture and the desktop background at a new user's first login"
 
 [lints]

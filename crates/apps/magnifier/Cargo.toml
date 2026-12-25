@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Magnifier: turns the magnifier on at 2x around the pointer, or off"
 
 [lints]

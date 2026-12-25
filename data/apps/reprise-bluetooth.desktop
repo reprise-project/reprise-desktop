@@ -9,4 +9,3 @@ Icon=bluetooth
 Categories=Settings;
 Keywords=pair;headset;wireless;
 StartupWMClass=reprise.bluetooth
-Terminal=false

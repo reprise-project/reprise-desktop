@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Reprise's widget toolkit: a CPU canvas, text, colour schemes, icon themes and the Classic controls. No compositor or display dependency."
 
 [lints]

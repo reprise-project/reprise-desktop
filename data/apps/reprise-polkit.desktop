@@ -7,4 +7,3 @@ Icon=polkit-gnome-authorization
 Categories=System;
 StartupWMClass=reprise.polkit
 NoDisplay=true
-Terminal=false

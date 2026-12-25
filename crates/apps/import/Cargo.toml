@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Import from Another Desktop: GNOME's and Plasma's settings, picked one by one, written into Reprise's"
 
 [lints]

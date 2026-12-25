@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Image Viewer: pictures one at a time, zoomed, turned, full screen or as a slideshow"
 
 [lints]

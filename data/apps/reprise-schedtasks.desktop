@@ -9,4 +9,3 @@ Icon=appointment-soon
 Categories=System;
 Keywords=timer;systemd;cron;schedule;
 StartupWMClass=reprise.schedtasks
-Terminal=false

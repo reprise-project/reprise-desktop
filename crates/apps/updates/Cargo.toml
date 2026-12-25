@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Software Updates: system updates through PackageKit, Flatpak updates, snap refreshes through snapd and firmware through fwupd, the tray icon that says when there are some, and the sheet that installs package files and uninstalls programs"
 
 [lints]

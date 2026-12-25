@@ -9,4 +9,3 @@ Icon=drive-harddisk
 Categories=System;Filesystem;
 Keywords=disk;space;storage;folder size;clean up;free space;
 StartupWMClass=reprise.diskusage
-Terminal=false

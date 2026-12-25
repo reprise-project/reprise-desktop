@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "A retained scene tree for the compositor: trees, rects, buffers and client surfaces, turned into Smithay render elements per output"
 
 [lints]

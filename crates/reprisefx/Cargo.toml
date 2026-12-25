@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "GLES effects for the compositor: the blurred, tinted backdrop under Glass chrome over Smithay's framebuffer effect, the 3D switcher's tilted cards, the screen's colour filter and the screen savers' strokes"
 
 [lints]
