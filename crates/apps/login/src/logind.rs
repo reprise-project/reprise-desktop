@@ -20,7 +20,7 @@ use zbus::Connection;
 use zbus::OwnedObjectPath;
 use zbus::proxy::CacheProperties;
 
-use crate::daemon::{FrontUnit, Inhibit, LogindSession, Unread};
+use crate::daemon::{FrontUnit, Inhibit, LogindSession};
 
 const LOGIN1: &str = "org.freedesktop.login1";
 const LOGIN1_PATH: &str = "/org/freedesktop/login1";
@@ -308,7 +308,8 @@ pub fn session_gone(e: &zbus::Error) -> bool {
 pub struct Listing {
     /// Those whose properties could be read, closing ones included.
     pub found: Vec<LogindSession>,
-    pub unread: Vec<Unread>,
+    /// The ids of the others.
+    pub unread: Vec<String>,
 }
 
 /// False when logind does not say.
@@ -359,26 +360,11 @@ impl Logind {
                 Err(e) if session_gone(&e) => log::debug!("logind session {id}: {e}"),
                 Err(e) => {
                     log::warn!("logind session {id}: {e}");
-                    listing.unread.push(Unread { id, uid, user, seat });
+                    listing.unread.push(id);
                 }
             }
         }
         Ok(listing)
-    }
-
-    pub async fn read(&self, u: &Unread) -> zbus::Result<LogindSession> {
-        let path = self.manager.get_session(&u.id).await?;
-        let (vt, class, service, closing) = self.describe(path).await?;
-        Ok(LogindSession {
-            id: u.id.clone(),
-            user: u.user.clone(),
-            uid: u.uid,
-            vt,
-            seat: u.seat.clone(),
-            class,
-            service,
-            closing,
-        })
     }
 
     /// The VT, class and service of the session at `path`, and whether it is closing.

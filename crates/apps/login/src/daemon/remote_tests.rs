@@ -42,11 +42,12 @@ pub(super) fn remote_run(remote: MachineRemote) -> Run {
     run
 }
 
-/// Anna's session `c1` on VT 7 recovered with `seat_active` on seat0.
+/// Anna's session `c1` on VT 7, and another login service's greeter `g1`, recovered with
+/// `seat_active` on seat0.
 fn anna_recovered(remote: MachineRemote, seat_active: &str, service: &str) -> Run {
     let mut run = Run::machine(config(remote));
-    let found = vec![logind("c1", "anna", ANNA, 7, "user", service)];
-    run.d.recover(found, Some(seat_active));
+    let g1 = logind("g1", "greeter", 970, 1, "greeter", "greeter");
+    run.d.recover(vec![logind("c1", "anna", ANNA, 7, "user", service), g1], Some(seat_active));
     assert_eq!(run.start(), []);
     run
 }

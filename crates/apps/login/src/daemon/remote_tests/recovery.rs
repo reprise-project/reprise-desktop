@@ -1,22 +1,5 @@
 use super::*;
 
-fn unread(id: &str, uid: u32, seat: &str) -> Unread {
-    Unread { id: id.into(), uid, user: String::new(), seat: seat.into() }
-}
-
-#[test]
-fn a_session_logind_could_not_describe_at_recovery_gets_no_session_beside_it_until_it_ends() {
-    let mut run = Run::machine(config(enabled()));
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    assert_eq!(run.d.recover(vec![], None), vec![]);
-    run.start();
-    let effects = run.verify(7, 2, "anna", ANNA);
-    assert_eq!(effects, [front(FrontEvent::Verified { conn: 7 }), to_worker(2, ToWorker::Cancel),]);
-    assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
-    run.removed("c1", Some("g1"));
-    run.anna_in_background(8, 3);
-}
-
 fn autologin_anna() -> MachineConfig {
     MachineConfig {
         login: repriselogin::machine::LoginConfig {
@@ -28,142 +11,22 @@ fn autologin_anna() -> MachineConfig {
 }
 
 #[test]
-fn a_session_logind_could_not_describe_at_recovery_counts_as_running_at_start() {
+fn a_session_logind_did_not_describe_gets_the_login_screen_and_comes_back_at_its_users_login() {
     let mut run = Run::machine(autologin_anna());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    assert_eq!(run.recover(vec![]), []);
-    assert_eq!(run.start(), [], "the seat shows a session, and autologin waits");
-
-    let mut run = Run::machine(autologin_anna());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    assert_eq!(run.d.recover(vec![], None), []);
+    run.world.undescribed = true;
+    assert_eq!(run.d.recover(vec![], Some("c1")), []);
     assert_eq!(run.start(), greeter_spawn(1), "no autologin beside it");
-}
 
-#[test]
-fn a_console_login_for_a_user_whose_session_logind_could_not_describe_starts_none() {
     let mut run = Run::machine(MachineConfig::default());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    run.d.recover(vec![], None);
-    assert_eq!(run.start(), greeter_spawn(1));
-    assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
-    let effects = run.worker(2, authed("anna", ANNA));
-    assert!(
-        matches!(
-            effects.as_slice(),
-            [
-                Effect::Kill(WorkerId(2)),
-                Effect::Reply(GreeterReply::Error { kind: ErrorKind::Failed, .. })
-            ]
-        ),
-        "{effects:?}"
-    );
-}
-
-#[test]
-fn a_session_read_after_recovery_never_replaces_its_users_session_in_the_table() {
-    let mut run = Run::machine(MachineConfig::default());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    let c9 = logind("c9", "anna", ANNA, 8, "user", "reprise-login");
-    run.d.recover(vec![c9], Some("c9"));
-    run.start();
-    let read = Input::SessionRead {
-        session: logind("c1", "anna", ANNA, 7, "user", "reprise-login"),
-        seat_active: Some("c9".into()),
-    };
-    run.on(read);
-    assert_eq!(run.d.sessions.by_uid(ANNA).map(|e| e.id.as_str()), Some("c9"));
-    assert!(run.d.sessions.by_id("c1").is_none());
-}
-
-#[test]
-fn an_unread_session_on_screen_that_ends_brings_the_login_screen() {
-    let mut run = Run::machine(MachineConfig::default());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    assert_eq!(run.recover(vec![]), []);
-    assert_eq!(run.start(), []);
-    assert_eq!(run.removed("c1", None), greeter_spawn(1));
-}
-
-#[test]
-fn an_unread_session_on_screen_read_as_closing_brings_the_login_screen() {
-    let mut run = Run::machine(MachineConfig::default());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    assert_eq!(run.recover(vec![]), []);
-    assert_eq!(run.start(), []);
-    let read = Input::SessionRead {
-        session: closing(logind("c1", "anna", ANNA, 7, "user", "reprise-login")),
-        seat_active: Some("c1".into()),
-    };
-    assert_eq!(run.on(read), greeter_spawn(1));
-    assert_eq!(run.removed("c1", None), [], "the login screen is already up");
-}
-
-#[test]
-fn a_session_left_out_of_the_table_on_screen_that_ends_brings_the_login_screen() {
-    let mut run = Run::machine(MachineConfig::default());
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    let c9 = logind("c9", "anna", ANNA, 8, "user", "reprise-login");
-    run.d.recover(vec![c9], Some("c1"));
-    assert_eq!(run.start(), []);
-    let read = Input::SessionRead {
-        session: logind("c1", "anna", ANNA, 7, "user", "reprise-login"),
-        seat_active: Some("c1".into()),
-    };
-    run.on(read);
-    assert!(run.d.sessions.by_id("c1").is_none());
-    assert!(run.d.acts_on_removal("c1"));
-    assert_eq!(run.removed("c1", None), greeter_spawn(1));
-}
-
-#[test]
-fn only_seat0_sessions_logind_could_not_describe_at_recovery_hold_back_remote_logins() {
-    let mut run = Run::machine(config(enabled()));
-    let kept = run.d.recover_unread(vec![unread("c1", ANNA, ""), unread("c3", BERT, "seat0")]);
-    assert_eq!(kept, [unread("c3", BERT, "seat0")]);
-    run.d.recover(vec![], None);
-    run.start();
-    run.anna_in_background(7, 2);
-}
-
-#[test]
-fn a_seat0_session_read_after_recovery_joins_the_table_and_is_linked() {
-    let mut run = Run::machine(config(enabled()));
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    run.d.recover(vec![], None);
-    run.start();
-    let read = |id: &str| Input::SessionRead {
-        session: logind(id, "anna", ANNA, 7, "user", "reprise-login-remote"),
-        seat_active: Some("g1".into()),
-    };
-    assert_eq!(
-        run.on(read("c1")),
-        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
-    );
-    assert_eq!(run.d.sessions.by_id("c1").map(|e| e.background), Some(true));
-    assert_eq!(run.on(read("c1")), [], "a second read changes nothing");
-    assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), [], "nothing waits on the link");
-    assert_eq!(
-        run.verify(7, 2, "anna", ANNA),
-        [
-            front(FrontEvent::Verified { conn: 7 }),
-            to_worker(2, ToWorker::Cancel),
-            front(FrontEvent::Accepted { conn: 7 }),
-        ]
-    );
-}
-
-#[test]
-fn a_session_read_after_recovery_that_is_no_seat0_user_session_stops_holding_back_logins() {
-    let mut run = Run::machine(config(enabled()));
-    run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
-    run.d.recover(vec![], None);
-    run.start();
-    let session = logind("c1", "anna", ANNA, 0, "manager", "systemd-user");
-    let read = Input::SessionRead { session, seat_active: Some("g1".into()) };
-    assert_eq!(run.on(read), []);
-    assert!(run.d.sessions.by_id("c1").is_none());
-    run.anna_in_background(7, 2);
+    let bert = logind("c3", "bert", BERT, 8, "user", Mode::Login.service());
+    run.d.recover(vec![bert], Some("c1"));
+    assert_eq!(run.start(), greeter_spawn(1), "with another's session in the table too");
+    let c1 = logind("c1", "anna", ANNA, 7, "user", Mode::Login.service());
+    run.world.login_sessions = vec![c1];
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", ANNA));
+    let resumed = run.greeter(GreeterRequest::StartSession);
+    assert!(resumed.contains(&Effect::UnlockSession("c1".into())), "{resumed:?}");
 }
 
 #[test]
@@ -290,7 +153,6 @@ fn with_remote_logins_on_a_restart_looks_up_the_group_for_a_session_that_had_a_c
 #[test]
 fn with_remote_logins_on_a_restart_links_no_console_session_without_a_client() {
     let mut run = Run::machine(config(enabled()));
-    run.d.recover_unread(vec![unread("c5", CARL, "seat0")]);
     let found = vec![
         logind("c1", "anna", ANNA, 7, "user", Mode::Login.service()),
         logind("c3", "bert", BERT, 8, "user", Mode::Login.service()),
@@ -298,27 +160,6 @@ fn with_remote_logins_on_a_restart_links_no_console_session_without_a_client() {
     let linking = |e: &Effect| matches!(e, Effect::LookUp { .. } | Effect::OpenIntake { .. });
     let effects = run.d.recover(found, Some("c1"));
     assert!(!effects.iter().any(linking), "{effects:?}");
-    let read = Input::SessionRead {
-        session: logind("c5", "carl", CARL, 9, "user", Mode::Login.service()),
-        seat_active: Some("c1".into()),
-    };
-    let effects = run.on(read);
-    assert!(!effects.iter().any(linking), "a session read late: {effects:?}");
-}
-
-#[test]
-fn a_session_with_a_client_read_after_a_restart_is_linked_with_remote_logins_off() {
-    let mut run = Run::machine(config(MachineRemote::default()));
-    run.d.viewed_before(Some(BTreeSet::from(["c3".to_string()])));
-    run.d.recover_unread(vec![unread("c3", BERT, "seat0")]);
-    run.d.recover(vec![], Some("g1"));
-    assert_eq!(run.d.viewed_ids(), BTreeSet::from(["c3".to_string()]));
-    let read = Input::SessionRead {
-        session: logind("c3", "bert", BERT, 8, "user", Mode::Login.service()),
-        seat_active: Some("g1".into()),
-    };
-    assert_eq!(run.on(read), [Effect::OpenIntake { uid: BERT }]);
-    assert_eq!(run.d.viewed_ids(), BTreeSet::from(["c3".to_string()]));
 }
 
 #[test]

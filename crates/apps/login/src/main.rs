@@ -20,7 +20,7 @@ use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
 use reprise_login::config;
 use reprise_login::daemon::{
     Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Inhibit, Input, Job, LogindSession, LookUpKey,
-    SeatUnread, Timer, Unread, WorkerId, World,
+    SeatUnread, Timer, WorkerId, World,
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
@@ -74,8 +74,6 @@ const BOOT_USERS_WAIT: Duration = Duration::from_secs(60);
 /// Listings at start while logind fails to describe a session, and the wait between them.
 const BOOT_TRIES: u32 = 3;
 const BOOT_RETRY: Duration = Duration::from_millis(200);
-/// The wait between reads of the sessions logind still could not describe after start.
-const UNREAD_RETRY: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -197,7 +195,7 @@ async fn run() -> Result<(), String> {
     let removed =
         (logind.session_removals().await).map_err(|e| format!("logind's SessionRemoved: {e}"))?;
     tokio::task::spawn_local(follow_removals(removed, logind.clone(), events.clone()));
-    let (found, unread) = boot_sessions(&logind).await?;
+    let found = boot_sessions(&logind).await?;
     let seat_active = seat_read(&logind).await.unwrap_or_default();
     // Registered before the first spawn, so no worker's exit goes unseen.
     follow_signals(events.clone()).map_err(|e| format!("signals: {e}"))?;
@@ -262,11 +260,11 @@ async fn run() -> Result<(), String> {
         })),
     };
     let world = read_world(&logind, &mut rt.users).await;
-    let unread = rt.daemon.recover_unread(unread);
     // No event may come in between: a removal handled before `start` could leave VT 1 empty.
     let mut effects = rt.daemon.recover(found, seat_active.as_deref());
+    let recovered = rt.daemon.session_uids().into_keys().map(Effect::FollowLeader);
+    effects.extend(recovered);
     effects.extend(rt.daemon.start(&world));
-    let recovered: Vec<String> = rt.daemon.session_uids().into_keys().collect();
     rt.world = WorldCache(Some(world));
 
     let (greeter_l, session_l) = (ipc::bind(&Paths::default(), greeter.gid))
@@ -287,10 +285,6 @@ async fn run() -> Result<(), String> {
         input,
     };
     ipc::serve(greeter_l, session_l, server).map_err(|e| format!("the sockets: {e}"))?;
-    for id in recovered {
-        tokio::task::spawn_local(follow_leader(id, logind.clone(), events.clone()));
-    }
-    tokio::task::spawn_local(read_unread(unread, logind.clone(), events.clone()));
     tokio::task::spawn_local(follow_locked_hints(logind.clone(), events.clone()));
     tokio::task::spawn_local(follow_seat(logind, events));
     rt.run_effects(effects);
@@ -367,37 +361,20 @@ fn serve_account(input: mpsc::Sender<Input>) -> Replies {
     })
 }
 
-/// The second list holds those logind still could not describe after `BOOT_TRIES`.
-async fn boot_sessions(logind: &Logind) -> Result<(Vec<LogindSession>, Vec<Unread>), String> {
+/// The sessions that logind described within `BOOT_TRIES`.
+async fn boot_sessions(logind: &Logind) -> Result<Vec<LogindSession>, String> {
     let mut tries = 1;
     loop {
         let listing = (logind.listing().await).map_err(|e| format!("logind's sessions: {e}"))?;
-        if listing.unread.is_empty() || tries == BOOT_TRIES {
-            let found = listing.found.into_iter().filter(|s| !s.closing).collect();
-            return Ok((found, listing.unread));
+        let unread = &listing.unread;
+        if unread.is_empty() || tries == BOOT_TRIES {
+            if !unread.is_empty() {
+                log::warn!("logind did not describe {}; going on without", unread.join(", "));
+            }
+            return Ok(listing.found.into_iter().filter(|s| !s.closing).collect());
         }
         tries += 1;
         tokio::time::sleep(BOOT_RETRY).await;
-    }
-}
-
-async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
-    while !unread.is_empty() {
-        tokio::time::sleep(UNREAD_RETRY).await;
-        let mut left = Vec::new();
-        for u in unread {
-            match logind.read(&u).await {
-                Ok(session) => {
-                    log::info!("logind described session {} at last", u.id);
-                    let seat_active = seat_read(&logind).await.unwrap_or_default();
-                    let read = Input::SessionRead { session, seat_active };
-                    let _ = events.send(Event::Input(read));
-                }
-                Err(e) if logind::session_gone(&e) => {}
-                Err(_) => left.push(u),
-            }
-        }
-        unread = left;
     }
 }
 
@@ -447,7 +424,7 @@ async fn seat_read(logind: &Logind) -> Result<Option<String>, SeatUnread> {
     })
 }
 
-/// Ends recovered session `id` once its leader exits: logind then keeps it closing, with no
+/// Ends session `id` once its leader exits: logind then keeps it closing, with no
 /// `SessionRemoved`, while any process of it runs.
 async fn follow_leader(id: String, logind: Logind, events: Events) {
     if leader_gone(&id, &logind).await {
@@ -669,10 +646,6 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
 
 impl Runtime {
     async fn input(&mut self, input: Input) {
-        let read = match &input {
-            Input::SessionRead { session, .. } => Some(session.id.clone()),
-            _ => None,
-        };
         let (logind, users) = (&self.logind, &mut self.users);
         let world = (self.world)
             .for_input(&input, &self.daemon, async || read_world(logind, users).await)
@@ -681,10 +654,6 @@ impl Runtime {
         self.run_effects(effects);
         self.sync_gate();
         self.save_session_lists();
-        if let Some(id) = read.filter(|id| self.daemon.session_uids().contains_key(id)) {
-            let (logind, events) = (self.logind.clone(), self.events.clone());
-            tokio::task::spawn_local(follow_leader(id, logind, events));
-        }
     }
 
     async fn exited(&mut self, exit: Exited) {
@@ -883,6 +852,10 @@ impl Runtime {
                     let _ = events.send(Event::Input(resolve(id, RESOLVE_WAIT, job).await));
                 });
             }
+            Effect::FollowLeader(id) => {
+                let (logind, events) = (self.logind.clone(), self.events.clone());
+                tokio::task::spawn_local(follow_leader(id, logind, events));
+            }
             Effect::OpenIntake { uid } => self.links.open(uid),
             Effect::Forward { conn, uid } => {
                 let held = self.front.borrow_mut().take(conn);
@@ -959,12 +932,12 @@ impl Timers {
 }
 
 async fn read_world(logind: &Logind, users: &mut UserList) -> World {
-    let (user_sessions, login_sessions) = match logind.listing().await {
-        Ok(listing) => (user_sessions(&listing), listing.found),
+    let (user_sessions, undescribed, login_sessions) = match logind.listing().await {
+        Ok(listing) => (user_sessions(&listing), !listing.unread.is_empty(), listing.found),
         Err(e) => {
             // Counted as one, so power stays refused while logind can't say.
             log::warn!("logind's sessions: {e}");
-            (1, Vec::new())
+            (1, true, Vec::new())
         }
     };
     let (active_vt, kernel_open) = vt::console().unwrap_or_else(|e| {
@@ -977,6 +950,7 @@ async fn read_world(logind: &Logind, users: &mut UserList) -> World {
         kernel_open,
         active_vt,
         user_sessions,
+        undescribed,
         login_sessions,
     }
 }
@@ -1112,7 +1086,7 @@ fn orphan_report(id: &str, uid: u32, listing: Option<&Listing>) -> OrphanReport 
     match listing.found.iter().find(|s| s.id == id) {
         Some(s) if !s.closing && s.uid == uid => OrphanReport::Orphaned { uid },
         Some(s) if !s.closing => OrphanReport::Nothing,
-        None if listing.unread.iter().any(|u| u.id == id) => OrphanReport::Nothing,
+        None if listing.unread.iter().any(|u| u == id) => OrphanReport::Nothing,
         _ => OrphanReport::Removed,
     }
 }
@@ -1667,12 +1641,7 @@ mod tests {
                 session("c5", "background", false),
                 session("c6", "manager", false),
             ],
-            unread: vec![Unread {
-                id: "c4".into(),
-                uid: 1001,
-                user: "bert".into(),
-                seat: "seat0".into(),
-            }],
+            unread: vec!["c4".into()],
         };
         assert_eq!(user_sessions(&listing), 3, "c1, c5 and the unread c4");
     }
@@ -1720,8 +1689,7 @@ mod tests {
             OrphanReport::Nothing,
             "logind lists c1 as another uid's"
         );
-        let unread =
-            vec![Unread { id: "c1".into(), uid: 1000, user: "anna".into(), seat: "seat0".into() }];
+        let unread = vec!["c1".into()];
         assert_eq!(
             orphan_report("c1", 1000, Some(&Listing { found: vec![], unread })),
             OrphanReport::Nothing,
@@ -1865,6 +1833,7 @@ mod tests {
             kernel_open: 0,
             active_vt,
             user_sessions: 0,
+            undescribed: false,
             login_sessions: Vec::new(),
         }
     }
