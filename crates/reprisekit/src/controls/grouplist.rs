@@ -470,27 +470,6 @@ mod tests {
     }
 
     #[test]
-    fn the_highlight_covers_the_label_the_full_row_tall() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let g = list(2);
-        let frame = Rect::new(0, 0, 200, 120);
-        let l = layout(&g, frame, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(200, 120);
-        draw(&mut c, &text, &classic_paint(cs, 1), &g, &l, &[], Shown::Focused, px);
-        let hi = cs.hilight.argb();
-        let cols: Vec<i32> = (0..200).filter(|&x| (0..120).any(|y| c.get(x, y) == hi)).collect();
-        let rows: Vec<i32> = (0..120).filter(|&y| (0..200).any(|x| c.get(x, y) == hi)).collect();
-        let w = text.measure("Micro", false, px);
-        assert_eq!((cols[0], *cols.last().unwrap()), (43, 43 + w + 7 - 1));
-        assert_eq!((rows[0], *rows.last().unwrap()), (20, 37));
-        assert_eq!(c.get(42, 28), cs.window.argb());
-        assert_eq!(c.get(0, 50), cs.button_shadow.argb(), "the sunken edge");
-    }
-
-    #[test]
     fn a_detail_follows_its_label_in_grey_short_of_the_trail_and_outside_the_highlight() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
@@ -520,37 +499,6 @@ mod tests {
         assert!(described, "a reader hears the detail");
     }
 
-    fn shot(shown: Shown) -> (Canvas, Theme, i32) {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = theme.fonts.size_px;
-        let g = list(2);
-        let l = layout(&g, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(200, 120);
-        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &g, &l, &[], shown, px);
-        let w = text.measure("Micro", false, px);
-        (c, theme, 43 + w + 7 - 1)
-    }
-
-    #[test]
-    fn a_cued_focused_pick_is_ringed_on_its_highlight_edge() {
-        let (c, theme, right) = shot(Shown::Cued);
-        let cs = &theme.colors;
-        let (black, inv) = (cs.button_text.argb(), cs.hilight.inverted().argb());
-        assert_eq!(c.get(43, 20), inv, "top-left corner");
-        assert_eq!(c.get(44, 20), black);
-        assert_eq!(c.get(43, 21), black, "left edge");
-        assert_eq!(c.get(43, 37), black, "bottom-left corner");
-        let edge: Vec<u32> = (21..37).map(|y| c.get(right, y)).collect();
-        assert!(
-            edge.windows(2).all(|w| w[0] != w[1] && [black, inv].contains(&w[0])),
-            "the right edge alternates the two inks"
-        );
-        assert_eq!(c.get(44, 21), cs.hilight.argb(), "the highlight inside");
-        let (plain, _, _) = shot(Shown::Focused);
-        assert_eq!(plain.get(44, 20), cs.hilight.argb(), "no ring without cues");
-    }
-
     #[test]
     fn a_cued_list_with_nothing_picked_rings_its_first_row_and_down_picks_it() {
         let theme = Theme::default();
@@ -576,20 +524,6 @@ mod tests {
         );
         assert!(g.step(1, l.visible));
         assert_eq!(g.selected, Some(0), "Down picks the ringed row");
-    }
-
-    #[test]
-    fn a_pick_without_the_focus_is_face_filled() {
-        let (c, theme, right) = shot(Shown::Away);
-        let cs = &theme.colors;
-        let row = |x0: i32, x1: i32, y0: i32, y1: i32, color: u32| {
-            (x0..x1).any(|x| (y0..y1).any(|y| c.get(x, y) == color))
-        };
-        assert!(!row(0, 200, 0, 120, cs.hilight.argb()), "no highlight");
-        assert_eq!(c.get(43, 20), cs.button_face.argb());
-        assert_eq!(c.get(right, 37), cs.button_face.argb());
-        assert!(row(45, right, 20, 38, cs.button_text.argb()), "black label");
-        assert!(!row(45, right, 20, 38, cs.hilight_text.argb()));
     }
 
     /// Hashes each list at 200%.

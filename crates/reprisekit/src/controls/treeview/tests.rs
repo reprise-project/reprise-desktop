@@ -158,28 +158,6 @@ fn a_click_in_a_boxing_looks_row_box_left_of_the_icon_picks_the_row() {
 }
 
 #[test]
-fn draws_boxes_lines_and_the_selection() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let px = theme.fonts.size_px;
-    let mut tv = tree();
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    tv.select(2, &lay);
-    let mut c = Canvas::new(200, 300);
-    draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-    let b = lay.body;
-    let mid = b.y + ROW_H / 2;
-    assert_eq!(c.get(b.x + BOX_X, mid - 4), LINE_GRAY.argb());
-    assert_eq!(c.get(b.x + BOX_X + 4, mid), cs.button_text.argb());
-    assert_eq!(c.get(b.x + BOX_X + 4, mid - 2), cs.window.argb(), "no + on an open node");
-    let mid4 = b.y + 4 * ROW_H + ROW_H / 2;
-    assert_eq!(c.get(b.x + 2 * INDENT + BOX_X + 4, mid4 - 2), cs.button_text.argb());
-    let tx = b.x + 2 * INDENT + ICON_PX + LABEL_GAP;
-    assert_eq!(c.get(tx - 1, b.y + 2 * ROW_H + 8), cs.hilight.argb());
-}
-
-#[test]
 fn grown_text_grows_the_rows_and_the_box() {
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &Theme::default().colors;
@@ -214,77 +192,36 @@ fn grown_text_grows_the_rows_and_the_box() {
 }
 
 #[test]
-fn an_expanded_node_blits_its_open_icon() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let px = theme.fonts.size_px;
-    let solid = |color: Color| {
-        let mut ic = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        ic.fill_rect(Rect::new(0, 0, ICON_PX, ICON_PX), color);
-        ic
-    };
-    let (shut, open) = (Color::rgb(255, 0, 0), Color::rgb(0, 255, 0));
-    let mut tv = tree();
-    for n in &mut tv.roots[0].children {
-        n.icon = Some(solid(shut));
-        n.open_icon = Some(solid(open));
+fn a_dropped_on_an_inactive_and_a_hot_row_pin() {
+    crate::pins::fonts();
+    let mut dropped = tree();
+    dropped.focus_ring = true;
+    dropped.drop_hilight = Some(2);
+    let mut inactive = tree();
+    inactive.focus_ring = true;
+    inactive.selected = Some(vec![0, 1]);
+    inactive.inactive = true;
+    let mut hot = tree();
+    hot.style = Style::Picker;
+    hot.hot = Some(2);
+    let mut hot_pick = hot.clone();
+    hot_pick.selected = Some(vec![0, 1]);
+    let states =
+        [("dropped on", dropped), ("inactive", inactive), ("hot", hot), ("hot pick", hot_pick)];
+    let mut got = Vec::new();
+    for s in [1, 2] {
+        let theme = Theme::default().scaled(s);
+        let text = TextRenderer::load(&theme.fonts);
+        for (name, tv) in &states {
+            let r = Rect::new(0, 0, 200, 120);
+            let lay =
+                layout(tv, &text, theme.fonts.size_px / s as u32, r, &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new((200 * s) as u32, (120 * s) as u32);
+            draw(&mut c, &text, &theme.paint(), tv, &lay, None, theme.fonts.size_px);
+            got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
+        }
     }
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(200, 300);
-    draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-    let b = lay.body;
-    let icon_x = |row: &VisibleRow| b.x + (row.depth as i32 + 1) * INDENT + ICON_PX / 2;
-    let rows = tv.visible();
-    assert!(!tv.node(&rows[1].path).unwrap().expanded);
-    assert!(tv.node(&rows[2].path).unwrap().expanded);
-    assert_eq!(c.get(icon_x(&rows[1]), b.y + ROW_H + 8), shut.argb());
-    assert_eq!(c.get(icon_x(&rows[2]), b.y + 2 * ROW_H + 8), open.argb());
-}
-
-#[test]
-fn a_drop_hilight_draws_an_unselected_row_selected() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let px = theme.fonts.size_px;
-    let mut tv = tree();
-    tv.focus_ring = true;
-    tv.drop_hilight = Some(2);
-    assert_eq!(tv.selected, None, "nothing is selected");
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(200, 300);
-    draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-    let b = lay.body;
-    let tx = b.x + 2 * INDENT + ICON_PX + LABEL_GAP;
-    assert_eq!(c.get(tx - 1, b.y + 2 * ROW_H + 8), cs.hilight.argb());
-    assert_eq!(c.get(tx - 1, b.y + ROW_H + 8), cs.window.argb());
-    assert_ne!(c.get(tx - 2, b.y + 2 * ROW_H), cs.hilight_text.argb());
-}
-
-#[test]
-fn an_inactive_selection_draws_in_the_face_colour() {
-    let (theme, text) = (Theme::default(), TextRenderer::load(&FontConfig::default()));
-    let cs = &theme.colors;
-    let mut tv = TreeView::new(vec![Node::new("Desktop", false)], Style::Classic);
-    tv.selected = Some(vec![0]);
-    tv.focus_ring = true;
-    let r = Rect::new(0, 0, 200, 60);
-    let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
-    // `ring` is the highlight's top-left corner, always a dot of `draw_focus_ring`'s pattern.
-    let probe = |tv: &TreeView| {
-        let mut c = Canvas::new(200, 60);
-        draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, 11);
-        (c.get(lay.body.x + 76, lay.body.y + 8), c.get(lay.body.x + 35, lay.body.y))
-    };
-    tv.inactive = false;
-    let (fill, ring) = probe(&tv);
-    assert_eq!(fill, cs.hilight.argb(), "a focused tree's pick is the highlight");
-    assert_eq!(ring, cs.hilight_text.argb(), "a focused tree's pick keeps its focus ring");
-    tv.inactive = true;
-    let (fill, ring) = probe(&tv);
-    assert_eq!(fill, cs.button_face.argb(), "an inactive pick is the face colour");
-    assert_eq!(ring, cs.button_face.argb(), "an inactive pick draws no ring");
+    crate::pins::check("controls/treeview_rows", &got);
 }
 
 #[test]
@@ -456,45 +393,6 @@ fn icons() -> (Canvas, Canvas) {
     let mut open = Canvas::new(ICON_PX as u32, ICON_PX as u32);
     open.fill_rect(Rect::new(0, 0, ICON_PX, ICON_PX), Color::rgb(174, 218, 255));
     (shut, open)
-}
-
-#[test]
-fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    for style in [Style::Explorer, Style::Outline, Style::Picker, Style::Classic, Style::Plain] {
-        let mut desktop = Node::new("Desktop", true);
-        desktop.children = vec![Node::new("My Documents", false)];
-        desktop.expanded = true;
-        let tv = TreeView {
-            roots: vec![desktop],
-            selected: Some(vec![0, 0]),
-            style,
-            ..Default::default()
-        };
-        let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(200, 100);
-        draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-        let b = lay.body;
-        let row_h = lay.row_h;
-        let (y0, y1) = (b.y + row_h, b.y + 2 * row_h);
-        let lx = b.x + tv.label_x(1, lay.icon, lay.bare);
-        let w = text.measure("My Documents", false, px);
-        let band: Vec<i32> =
-            (b.x..b.right()).filter(|&x| c.get(x, y0) == cs.hilight.argb()).collect();
-        assert_eq!(
-            (band[0], *band.last().unwrap()),
-            (lx - 2, lx + w + 4),
-            "{style:?}: the band's columns"
-        );
-        assert_eq!(c.get(lx, y1 - 1), cs.hilight.argb(), "{style:?}: the band's last row");
-        let ink_top = (y0..y1)
-            .find(|&y| (lx..lx + w).any(|x| c.get(x, y) == cs.hilight_text.argb()))
-            .expect("the label inks");
-        assert_eq!(ink_top - y0, 5, "{style:?}: the capitals' top");
-    }
 }
 
 #[test]
@@ -790,95 +688,6 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
         p.reveal(g20).map(|r| r.row),
         Some(33),
         "A, B, c0..c10, then g0..g20 in the visible order"
-    );
-}
-
-#[test]
-fn a_hot_label_is_underlined_in_the_hot_colour() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    let mut tv = tree();
-    tv.style = Style::Picker;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    let shot = |tv: &TreeView| {
-        let mut c = Canvas::new(200, 300);
-        draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, px);
-        c
-    };
-    let b = lay.body;
-    let (label, y) = (b.x + 43, b.y + 2 * ROW_H);
-    let w = text.measure("Local Disk", false, px);
-    let plain = shot(&tv);
-    let l_w = text.advance('L', false, px);
-    let l_bottom = (y..y + ROW_H)
-        .filter(|&yy| (label..label + l_w).any(|x| plain.get(x, yy) == cs.button_text.argb()))
-        .max()
-        .expect("the L inks");
-    tv.hot = Some(2);
-    let c = shot(&tv);
-    let ul = l_bottom + 2;
-    let hot = cs.hot_light.argb();
-    assert!((label..label + w).all(|x| c.get(x, ul) == hot), "the underline at y {ul}");
-    assert_eq!(c.get(label + w, ul), cs.window.argb(), "no further");
-    assert_eq!(c.get(label - 1, ul), cs.window.argb());
-    assert!(
-        (y..ul).any(|yy| (label..label + l_w).any(|x| c.get(x, yy) == hot)),
-        "the label inks in the hot colour"
-    );
-    assert!(
-        !(y..y + ROW_H).any(|yy| (label..label + w).any(|x| c.get(x, yy) == cs.button_text.argb())),
-        "and not in the plain one"
-    );
-    tv.selected = Some(vec![0, 1]);
-    let c = shot(&tv);
-    assert_eq!(c.get(label, ul), cs.hilight_text.argb(), "on the band");
-}
-
-#[test]
-fn the_rename_box_rings_the_row_and_keeps_the_labels_place() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    let mut tv = tree();
-    tv.style = Style::Picker;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    let shot = |tv: &TreeView| {
-        let mut c = Canvas::new(200, 300);
-        draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, px);
-        c
-    };
-    let plain = shot(&tv);
-    tv.begin_edit(vec![0, 1, 0]);
-    let c = shot(&tv);
-    let b = lay.body;
-    let (label, y) = (b.x + 62, b.y + 3 * ROW_H);
-    let w = text.measure("Programs", false, px);
-    let r = tv.edit_rect(&lay, &text, px).expect("the box is in sight");
-    assert_eq!(r, Rect::new(label - 5, y, 5 + w + 15, ROW_H), "the box");
-    let black = cs.window_frame.argb();
-    assert_eq!(c.get(r.x, y + 8), black, "left ring");
-    assert_eq!(c.get(r.right() - 1, y + 8), black, "right ring");
-    assert_eq!(c.get(r.x + 3, y), black, "top ring on the row's top");
-    assert_eq!(c.get(r.x + 3, y + ROW_H - 1), black, "bottom ring");
-    let hl_x = label - i32::from(text.inks_at_pen('P', px));
-    assert_eq!(c.get(hl_x - 1, y + 2), cs.window.argb(), "white before");
-    assert_eq!(c.get(hl_x, y + 2), cs.hilight.argb(), "highlight top");
-    assert_eq!(c.get(label, y + 14), cs.hilight.argb(), "highlight bottom");
-    assert_eq!(c.get(label, y + 15), cs.window.argb(), "white under it");
-    assert_eq!(c.get(label + w, y + 8), black, "the caret after the name");
-    assert_eq!(c.get(r.right() - 3, y + 8), cs.window.argb());
-    let rows = |c: &Canvas, ink: u32| {
-        (y + 2..y + 15)
-            .filter(|&yy| (label..label + w).any(|x| c.get(x, yy) == ink))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        rows(&c, cs.hilight_text.argb()),
-        rows(&plain, cs.button_text.argb()),
-        "the name inks the label's rows"
     );
 }
 

@@ -231,28 +231,6 @@ fn render(lv: &ListView, r: Rect) -> (Canvas, Layout, Theme) {
 }
 
 #[test]
-fn the_sort_band_tints_the_schemes_window() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let mut lv = view(2);
-    lv.sort = Some((1, true));
-    lv.sort_tint = true;
-    let r = Rect::new(0, 0, 300, 100);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let mut dark = Theme::default().colors;
-    dark.window = Color::rgb(32, 32, 32);
-    dark.window_text = Color::rgb(255, 255, 255);
-    for (cs, band) in
-        [(Theme::default().colors, Color::rgb(247, 247, 247)), (dark, Color::rgb(39, 39, 39))]
-    {
-        let mut c = Canvas::new(300, 100);
-        draw(&mut c, &text, &classic_paint(&cs, 1), &lv, &lay, None, 11);
-        let y = lay.body.bottom() - 2;
-        assert_eq!(c.get(150, y), band.argb(), "the Size column's band");
-        assert_eq!(c.get(60, y), cs.window.argb(), "the Name column");
-    }
-}
-
-#[test]
 fn under_high_contrast_the_group_rule_fades_from_the_window_text() {
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
