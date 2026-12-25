@@ -290,6 +290,25 @@ pub fn tabs_of_menu(
 mod tests {
     use super::*;
 
+    /// A resizable window, its menu from the caption.
+    const PLAIN: WindowMenuState = WindowMenuState {
+        maximized: false,
+        minimized: false,
+        snapped: false,
+        from_taskbar: false,
+        can_minimize: true,
+        resizable: true,
+        on_top: false,
+        open_here: OpenHereState::Absent,
+        mini: false,
+        mini_view: true,
+        desktops: 1,
+        screens: 1,
+        sticky: false,
+        tabs: None,
+        shade: None,
+    };
+
     fn row(items: &[MenuItem], i: usize) -> (&str, bool, bool) {
         match &items[i] {
             MenuItem::Entry { label, enabled, bold, .. } => (label, *enabled, *bold),
@@ -299,23 +318,7 @@ mod tests {
 
     #[test]
     fn normal_window_from_caption_defaults_to_close() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
+        let st = PLAIN;
         let (items, actions) = window_menu(st, Some("Alt+F4"));
         assert_eq!(items.len(), 10);
         assert_eq!(actions[5], None);
@@ -334,6 +337,8 @@ mod tests {
         assert_eq!(actions[7], Some(WindowMenuRow::MiniView));
         let (with_mini, _) = window_menu(WindowMenuState { mini: true, ..st }, None);
         assert!(matches!(&with_mini[7], MenuItem::Entry { checked: true, .. }));
+        let (on_top, _) = window_menu(WindowMenuState { on_top: true, ..st }, None);
+        assert!(matches!(&on_top[6], MenuItem::Entry { checked: true, enabled: true, .. }));
         assert!(matches!(&items[6], MenuItem::Entry { checked: false, mnemonic: Some(10), .. }));
         assert!(matches!(
             &items[9],
@@ -343,77 +348,48 @@ mod tests {
     }
 
     #[test]
-    fn maximized_window_from_taskbar_defaults_to_restore() {
-        let st = WindowMenuState {
-            maximized: true,
-            minimized: false,
-            snapped: false,
-            from_taskbar: true,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
-        let (items, _) = window_menu(st, None);
-        assert_eq!(row(&items, 0), ("Restore", true, true));
-        assert_eq!(row(&items, 1), ("Move", false, false));
-        assert_eq!(row(&items, 2), ("Size", false, false));
-        assert_eq!(row(&items, 3), ("Minimize", true, false));
-        assert_eq!(row(&items, 4), ("Maximize", false, false));
-        assert_eq!(row(&items, 9), ("Close", true, false));
-    }
-
-    #[test]
-    fn minimized_window_can_restore_or_maximize_but_not_minimize() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: true,
-            snapped: false,
-            from_taskbar: true,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
-        let (items, _) = window_menu(st, None);
-        assert_eq!(row(&items, 0), ("Restore", true, true));
-        assert_eq!(row(&items, 3), ("Minimize", false, false));
-        assert_eq!(row(&items, 4), ("Maximize", true, false));
+    fn a_window_that_fills_or_hides_or_has_one_size_greys_its_rows() {
+        let taskbar = WindowMenuState { from_taskbar: true, ..PLAIN };
+        for (st, want) in [
+            (
+                WindowMenuState { maximized: true, ..taskbar },
+                &[
+                    (0, ("Restore", true, true)),
+                    (1, ("Move", false, false)),
+                    (2, ("Size", false, false)),
+                    (3, ("Minimize", true, false)),
+                    (4, ("Maximize", false, false)),
+                    (9, ("Close", true, false)),
+                ][..],
+            ),
+            (
+                WindowMenuState { minimized: true, ..taskbar },
+                &[
+                    (0, ("Restore", true, true)),
+                    (3, ("Minimize", false, false)),
+                    (4, ("Maximize", true, false)),
+                ],
+            ),
+            (
+                WindowMenuState { resizable: false, ..PLAIN },
+                &[
+                    (1, ("Move", true, false)),
+                    (2, ("Size", false, false)),
+                    (4, ("Maximize", false, false)),
+                    (9, ("Close", true, true)),
+                ],
+            ),
+        ] {
+            let (items, _) = window_menu(st, None);
+            for &(i, w) in want {
+                assert_eq!(row(&items, i), w, "{st:?}");
+            }
+        }
     }
 
     #[test]
     fn a_dialog_menu_offers_move_and_close_only() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: false,
-            resizable: false,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
+        let st = WindowMenuState { can_minimize: false, resizable: false, ..PLAIN };
         let (items, _) = window_menu(st, Some("Alt+F4"));
         assert_eq!(row(&items, 0), ("Restore", false, false));
         assert_eq!(row(&items, 1), ("Move", true, false));
@@ -431,47 +407,8 @@ mod tests {
     }
 
     #[test]
-    fn an_on_top_window_checks_always_on_top() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: true,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
-        let (items, _) = window_menu(st, Some("Alt+F4"));
-        assert!(matches!(&items[6], MenuItem::Entry { checked: true, enabled: true, .. }));
-    }
-
-    #[test]
     fn always_open_here_follows_always_on_top_checked_greyed_or_absent() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Off,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
+        let st = WindowMenuState { open_here: OpenHereState::Off, ..PLAIN };
         let checked =
             |items: &[MenuItem]| matches!(&items[7], MenuItem::Entry { checked: true, .. });
         let (items, actions) = window_menu(st, None);
@@ -494,23 +431,7 @@ mod tests {
 
     #[test]
     fn several_desktops_add_the_desktop_rows_after_always_on_top() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 4,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
+        let st = WindowMenuState { desktops: 4, ..PLAIN };
         let (items, actions) = window_menu(st, Some("Alt+F4"));
         assert_eq!(items.len(), 12);
         assert_eq!(row(&items, 6), ("Always on Top", true, false));
@@ -534,23 +455,7 @@ mod tests {
 
     #[test]
     fn two_screens_add_move_to_screen_after_the_desktop_rows() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 4,
-            sticky: false,
-            screens: 2,
-            tabs: None,
-            shade: None,
-        };
+        let st = WindowMenuState { desktops: 4, screens: 2, ..PLAIN };
         let (items, actions) = window_menu(st, None);
         assert_eq!(row(&items, 9), ("Move to Desktop", true, false));
         assert_eq!(row(&items, 10), ("Move to Screen", true, false));
@@ -585,23 +490,7 @@ mod tests {
 
     #[test]
     fn a_window_that_takes_tabs_gets_the_tab_rows_before_close() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: Some(TabRows { targets: true, grouped: false }),
-            shade: None,
-        };
+        let st = WindowMenuState { tabs: Some(TabRows { targets: true, grouped: false }), ..PLAIN };
         let (items, actions) = window_menu(st, None);
         assert_eq!(items.len(), 12);
         assert_eq!(row(&items, 6), ("Always on Top", true, false));
@@ -642,45 +531,15 @@ mod tests {
             ]
         );
         assert!(matches!(&items[1], MenuItem::Entry { mnemonic: Some(8), .. }));
-        let (items, _) = move_to_menu(12, 0, &[], WindowMenuRow::MoveTo);
-        assert_eq!(row(&items, 10).0, "Desktop 12");
-        assert!(matches!(&items[10], MenuItem::Entry { mnemonic: None, .. }));
-    }
-
-    #[test]
-    fn move_to_desktop_names_the_named_desktops() {
         let names = ["Work".to_string(), String::new(), "Chat & Mail".into()];
         let (items, _) = move_to_menu(4, 1, &names, WindowMenuRow::MoveTo);
         let labels: Vec<&str> = (0..items.len()).map(|i| row(&items, i).0).collect();
         assert_eq!(labels, ["Work", "Chat & Mail", "Desktop 4"]);
         assert!(matches!(&items[0], MenuItem::Entry { mnemonic: None, .. }));
         assert!(matches!(&items[2], MenuItem::Entry { mnemonic: Some(8), .. }));
-    }
-
-    #[test]
-    fn a_fixed_size_window_cannot_maximize_either() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: false,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
-        let (items, _) = window_menu(st, Some("Alt+F4"));
-        assert_eq!(row(&items, 1), ("Move", true, false));
-        assert_eq!(row(&items, 2), ("Size", false, false));
-        assert_eq!(row(&items, 4), ("Maximize", false, false));
-        assert_eq!(row(&items, 9), ("Close", true, true));
+        let (items, _) = move_to_menu(12, 0, &[], WindowMenuRow::MoveTo);
+        assert_eq!(row(&items, 10).0, "Desktop 12");
+        assert!(matches!(&items[10], MenuItem::Entry { mnemonic: None, .. }));
     }
 
     /// Writes target/winmenu-preview.png for a visual check.
@@ -692,23 +551,7 @@ mod tests {
         use crate::theme::{FontConfig, Theme};
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Off,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: None,
-        };
+        let st = WindowMenuState { open_here: OpenHereState::Off, ..PLAIN };
         let (items, _) = window_menu(st, Some("Alt+F4"));
         let style = MenuStyle::context_for(&theme, &items).fit(
             &text,
@@ -724,23 +567,7 @@ mod tests {
 
     #[test]
     fn a_framed_window_rolls_up_after_maximize_and_a_rolled_one_rolls_down() {
-        let st = WindowMenuState {
-            maximized: false,
-            minimized: false,
-            snapped: false,
-            from_taskbar: false,
-            can_minimize: true,
-            resizable: true,
-            on_top: false,
-            open_here: OpenHereState::Absent,
-            mini: false,
-            mini_view: true,
-            desktops: 1,
-            screens: 1,
-            sticky: false,
-            tabs: None,
-            shade: Some(false),
-        };
+        let st = WindowMenuState { shade: Some(false), ..PLAIN };
         let (items, actions) = window_menu(st, None);
         assert_eq!(row(&items, 5), ("Roll Up", true, false));
         assert_eq!(actions[5], Some(WindowMenuRow::Shade));

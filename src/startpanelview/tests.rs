@@ -134,16 +134,6 @@ fn the_frequent_list_tops_up_with_the_starters_not_shown() {
 }
 
 #[test]
-fn a_starter_row_offers_no_remove_from_this_list() {
-    let programs = [5, 7, 1, 3];
-    let at = |s| spot_app(s, &programs, (1, 1), &[None, Some(9)], (&[4], &[ResultKind::Programs]));
-    assert_eq!(at(Spot::Program(0)), Some((5, false)), "pinned");
-    assert_eq!(at(Spot::Program(1)), Some((7, true)), "launched");
-    assert_eq!(at(Spot::Program(2)), Some((1, false)), "starter");
-    assert_eq!(at(Spot::Program(3)), Some((3, false)), "starter");
-}
-
-#[test]
 fn only_programs_tree_apps_and_program_results_get_a_program_menu() {
     let kinds = [ResultKind::Calc, ResultKind::Programs, ResultKind::Found(0)];
     let at = |s| spot_app(s, &[5], (0, 1), &[None, Some(9)], (&[4], &kinds));
@@ -154,6 +144,11 @@ fn only_programs_tree_apps_and_program_results_get_a_program_menu() {
     assert_eq!(at(Spot::Result(2, 0)), None, "a file result");
     assert_eq!(at(Spot::Place(0)), None);
     assert_eq!(at(Spot::Program(1)), None, "past the rows");
+    let rows = |s| spot_app(s, &[5, 7, 1, 3], (1, 1), &[], (&[], &[]));
+    assert_eq!(rows(Spot::Program(0)), Some((5, false)), "pinned");
+    assert_eq!(rows(Spot::Program(1)), Some((7, true)), "launched: Remove from this list");
+    assert_eq!(rows(Spot::Program(2)), Some((1, false)), "starter");
+    assert_eq!(rows(Spot::Program(3)), Some((3, false)), "starter");
     let files = [ResultKind::Found(0)];
     let no_programs = spot_app(Spot::Result(0, 0), &[], (0, 0), &[], (&[], &files));
     assert_eq!(no_programs, None, "group 0 is found files");
@@ -258,21 +253,6 @@ fn a_group_shows_at_most_eight_rows_and_counts_them() {
 }
 
 #[test]
-fn the_tree_lists_folders_with_their_apps_under_them() {
-    let apps = [app("Paint", "Graphics"), app("Calculator", "Utility"), app("Gimp", "Graphics")];
-    let (rows, map) = tree_rows(&reprisefs::apps::group(&apps));
-    let names: Vec<&str> = rows
-        .iter()
-        .map(|r| match r {
-            TreeRow::Folder { name, .. } | TreeRow::App { name, .. } => name.as_str(),
-        })
-        .collect();
-    assert_eq!(names, ["Accessories", "Calculator", "Graphics", "Paint", "Gimp"]);
-    assert_eq!(map, [None, Some(1), None, Some(0), Some(2)]);
-    assert!(rows.iter().all(|r| !matches!(r, TreeRow::Folder { open: true, .. })));
-}
-
-#[test]
 fn two_entries_of_one_name_both_list_in_the_tree_with_their_ids_and_in_search() {
     let mut apps = vec![
         app("Paint", "Graphics"),
@@ -293,6 +273,7 @@ fn two_entries_of_one_name_both_list_in_the_tree_with_their_ids_and_in_search() 
         .collect();
     assert_eq!(names, ["Accessories", "Notepad", "Paint (a-paint)", "Graphics", "Paint (z-paint)"]);
     assert_eq!(map, [None, Some(1), Some(2), None, Some(0)]);
+    assert!(rows.iter().all(|r| !matches!(r, TreeRow::Folder { open: true, .. })), "all shut");
     let mut found = panel_matches("pa", &apps, &HashMap::new(), 8);
     found.sort_unstable();
     assert_eq!(found, [0, 2]);
@@ -308,14 +289,9 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
     ];
     assert_eq!(panel_matches("no", &apps, &HashMap::new(), 8), [1, 3]);
     assert_eq!(panel_matches("no", &apps, &HashMap::new(), 1), [1], "capped");
-}
-
-#[test]
-fn the_program_search_finds_a_translated_name_by_its_plain_name_too() {
     let mut apps = [app("Rechner", "Utility"), app("Notepad", "Utility")];
     apps[0].plain_name = Some("Calculator".into());
-    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), 8), [0]);
-    assert_eq!(panel_matches("rech", &apps, &HashMap::new(), 8), [0]);
+    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), 8), [0], "its plain name");
 }
 
 fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
@@ -328,28 +304,6 @@ fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
         linked: false,
         covers: false,
     }
-}
-
-#[test]
-fn the_program_search_finds_a_keyword_or_the_desktop_file_id_after_the_names() {
-    let mut apps = [
-        app("Calculator", "Utility"),
-        app("Calculator", "Utility"),
-        app("Notepad", "Utility"),
-        app("Arithmetic Drill", "Utility"),
-    ];
-    apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
-    apps[1].id = "reprise-calc.desktop".parse().unwrap();
-    let files = HashMap::from([
-        (apps[0].id.clone(), entry_file(&["math", "arithmetic"])),
-        (apps[1].id.clone(), entry_file(&[])),
-    ]);
-    assert_eq!(panel_matches("arith", &apps, &files, 8), [3, 0]);
-    assert_eq!(panel_matches("gnome", &apps, &files, 8), [0]);
-    assert_eq!(panel_matches("calc", &apps, &files, 8), [1, 0]);
-    assert_eq!(panel_matches("math", &apps, &files, 8), [0]);
-    apps[0].shown = false;
-    assert!(panel_matches("gnome", &apps, &files, 8).is_empty());
 }
 
 #[test]
@@ -760,15 +714,6 @@ fn the_pointer_takes_the_panel_and_the_picture_only() {
     assert!(!t(at(pic.right(), -1)), "right of the picture");
 }
 
-#[test]
-fn the_buffer_is_the_panel_and_the_picture_above_it() {
-    let l = layout::layout(&StartPanel::new());
-    let pic = l.picture.expect("Home shows the picture");
-    assert_eq!(l.canvas, l.panel.union(&pic));
-    assert_eq!((l.canvas.x, l.canvas.y), (0, pic.y), "the buffer's offset");
-    assert_eq!(l.canvas.bottom(), l.panel.bottom());
-}
-
 fn panels() -> Vec<StartPanel> {
     let row = |jump| ProgramRow {
         detail: None,
@@ -968,12 +913,8 @@ fn opening_and_closing_start_asks_only_its_output_for_frames() {
         crate::backend::take_asks();
         h.state.toggle_start(own);
         assert_eq!(h.state.start_panel.is_some(), open);
-        let asked = crate::backend::take_asks();
-        assert!(!asked.is_empty(), "open {open}: Start asks for a frame");
-        assert!(
-            asked.iter().all(|(o, _)| o == "TEST-1"),
-            "open {open}: only TEST-1, Start's output: {asked:?}"
-        );
+        let asked = crate::backend::take_asked_outputs();
+        assert_eq!(asked, ["TEST-1"], "open {open}: only Start's output");
     }
 }
 

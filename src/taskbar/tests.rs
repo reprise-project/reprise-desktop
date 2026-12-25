@@ -178,16 +178,6 @@ fn taskbar_menu_lists_its_rows() {
     );
 }
 
-#[test]
-fn clock_format() {
-    // Locale-dependent: a colon between two runs of digits and no stray padding.
-    let s = clock_text();
-    assert_eq!(s, s.trim());
-    let (h, rest) = s.split_once(':').expect("HH:MM");
-    assert!(h.chars().all(|c| c.is_ascii_digit()) && !h.is_empty());
-    assert!(rest.as_bytes()[..2].iter().all(u8::is_ascii_digit));
-}
-
 fn lay_buttons(
     layout: &mut TaskbarLayout,
     m: &reprisekit::theme::Metrics,
@@ -297,6 +287,9 @@ fn an_icon_only_glass_column_groups_by_its_icon_buttons_gap() {
 fn the_clock_lines_are_the_time_the_weekday_and_the_date() {
     let [time, weekday, date] = bar_clock_lines();
     assert_eq!(time, clock_text());
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let (h, rest) = time.split_once(':').expect("HH:MM");
+    assert!(digits(h) && digits(&rest[..2]) && rest == rest.trim(), "{time:?}");
     assert!(
         !weekday.is_empty() && !weekday.chars().any(|c| c.is_ascii_digit()),
         "the weekday is a name, not {weekday:?}"
@@ -309,47 +302,23 @@ fn the_clock_lines_are_the_time_the_weekday_and_the_date() {
 
 #[test]
 fn plan_buttons_groups_only_when_the_bar_is_full() {
-    let apps = keys(&["a", "b", "a", "c"]);
-    let when_full = TaskbarButtons::WhenFull;
-    let wide = plan_buttons(&apps, 1000, GROUP_BELOW, TASK_GAP, when_full);
-    assert_eq!(wide, vec![vec![0], vec![1], vec![2], vec![3]]);
-    // "a" collapses at its first slot, the singles stay put.
-    let tight = plan_buttons(&apps, 120, GROUP_BELOW, TASK_GAP, when_full);
-    assert_eq!(tight, vec![vec![0, 2], vec![1], vec![3]]);
-}
-
-#[test]
-fn plan_buttons_handles_empty_and_all_grouped() {
-    let when_full = TaskbarButtons::WhenFull;
-    assert!(plan_buttons(&[], 100, GROUP_BELOW, TASK_GAP, when_full).is_empty());
-    let same: Vec<String> = vec!["x".into(); 5];
-    let tight = plan_buttons(&same, 100, GROUP_BELOW, TASK_GAP, when_full);
-    assert_eq!(tight, vec![vec![0, 1, 2, 3, 4]]);
-}
-
-#[test]
-fn combine_groups_every_app_with_two_or_more_windows_however_roomy() {
-    let apps = keys(&["a", "b", "a", "c", "b", "a"]);
-    let want = vec![vec![0, 2, 5], vec![1, 4], vec![3]];
-    for avail in [120, 1000, 10_000] {
-        assert_eq!(
-            plan_buttons(&apps, avail, GROUP_BELOW, TASK_GAP, TaskbarButtons::Combine),
-            want,
-            "one button per app in first-window order at {avail} px"
-        );
-    }
-    assert!(plan_buttons(&[], 1000, GROUP_BELOW, TASK_GAP, TaskbarButtons::Combine).is_empty());
-}
-
-#[test]
-fn never_gives_every_window_its_own_button_however_tight() {
-    let apps = keys(&["a", "b", "a", "a"]);
-    for avail in [0, 120, 1000] {
-        assert_eq!(
-            plan_buttons(&apps, avail, GROUP_BELOW, TASK_GAP, TaskbarButtons::Never),
-            vec![vec![0], vec![1], vec![2], vec![3]],
-            "one button per window at {avail} px"
-        );
+    use TaskbarButtons::{Combine, Never, WhenFull};
+    let each = || (0..4).map(|i| vec![i]).collect::<Vec<_>>();
+    for (mode, apps, widths, want) in [
+        (WhenFull, "abac", &[1000][..], each()),
+        // "a" collapses at its first slot, the singles stay put.
+        (WhenFull, "abac", &[120], vec![vec![0, 2], vec![1], vec![3]]),
+        (WhenFull, "xxxxx", &[100], vec![vec![0, 1, 2, 3, 4]]),
+        (WhenFull, "", &[100], vec![]),
+        (Combine, "abacba", &[120, 1000, 10_000], vec![vec![0, 2, 5], vec![1, 4], vec![3]]),
+        (Combine, "", &[1000], vec![]),
+        (Never, "abaa", &[0, 120, 1000], each()),
+    ] {
+        let ids: Vec<String> = apps.chars().map(String::from).collect();
+        for &avail in widths {
+            let plan = plan_buttons(&ids, avail, GROUP_BELOW, TASK_GAP, mode);
+            assert_eq!(plan, want, "{mode:?} {apps:?} at {avail} px");
+        }
     }
 }
 
@@ -495,38 +464,39 @@ fn order(slots: &[Slot]) -> Vec<String> {
 
 #[test]
 fn an_anchored_button_sits_after_that_many_pins() {
-    let places = [Place { anchor: 0, seq: 5 }, Place { anchor: 1, seq: 6 }];
-    let slots = merge_row(vec![vec![0], vec![1]], 2, &[None, None], &places, &[]);
-    assert_eq!(order(&slots), ["w0", "p0", "w1", "p1"]);
-}
-
-#[test]
-fn a_new_window_lands_after_a_moved_one() {
-    let places = [Place { anchor: 0, seq: 9 }, Place::end(3), Place::end(10)];
-    let slots = merge_row(vec![vec![0], vec![1], vec![2]], 1, &[None; 3], &places, &[]);
-    assert_eq!(order(&slots), ["w0", "p0", "w1", "w2"]);
-}
-
-#[test]
-fn an_anchor_past_the_pins_sits_at_the_end() {
-    let places = [Place { anchor: 5, seq: 1 }, Place::end(2)];
-    let slots = merge_row(vec![vec![0], vec![1]], 1, &[None, None], &places, &[]);
-    assert_eq!(order(&slots), ["p0", "w0", "w1"]);
-}
-
-#[test]
-fn a_group_sits_at_its_earliest_window() {
-    let places = [Place::end(4), Place::end(5), Place { anchor: 0, seq: 1 }];
-    let slots = merge_row(vec![vec![0, 2], vec![1]], 1, &[None; 3], &places, &[]);
-    assert_eq!(order(&slots), ["w0", "p0", "w1"]);
-}
-
-#[test]
-fn a_dialog_takes_its_own_place() {
-    let places = [Place::end(1), Place::end(3)];
-    let dialogs = [DialogTask { id: 7, place: Place::end(2) }];
-    let slots = merge_row(vec![vec![0], vec![1]], 0, &[None, None], &places, &dialogs);
-    assert_eq!(order(&slots), ["w0", "d7", "w1"]);
+    let at = |anchor, seq| Place { anchor, seq };
+    let dialog = DialogTask { id: 7, place: Place::end(2) };
+    for (plan, pins, places, dialogs, want, what) in [
+        (vec![vec![0], vec![1]], 2, vec![at(0, 5), at(1, 6)], vec![], "w0 p0 w1 p1", "anchors"),
+        (
+            vec![vec![0], vec![1], vec![2]],
+            1,
+            vec![at(0, 9), Place::end(3), Place::end(10)],
+            vec![],
+            "w0 p0 w1 w2",
+            "a new window after a moved one",
+        ),
+        (vec![vec![0], vec![1]], 1, vec![at(5, 1), Place::end(2)], vec![], "p0 w0 w1", "past pins"),
+        (
+            vec![vec![0, 2], vec![1]],
+            1,
+            vec![Place::end(4), Place::end(5), at(0, 1)],
+            vec![],
+            "w0 p0 w1",
+            "a group at its earliest window",
+        ),
+        (
+            vec![vec![0], vec![1]],
+            0,
+            vec![Place::end(1), Place::end(3)],
+            vec![dialog],
+            "w0 d7 w1",
+            "a dialog at its own place",
+        ),
+    ] {
+        let slots = merge_row(plan, pins, &[None; 3], &places, &dialogs);
+        assert_eq!(order(&slots).join(" "), want, "{what}");
+    }
 }
 
 #[test]
@@ -894,28 +864,27 @@ fn a_dragged_button_floats_where_it_was_grabbed_inside_the_row() {
     );
     assert_eq!(float_x(&tasks, 2..3, 2, 400, 5), Some(224), "a narrow one too");
     assert_eq!(float_x(&tasks, 3..4, 3, 150, 20), None);
-}
-
-#[test]
-fn a_pins_buttons_move_as_one_unit() {
-    let pins = [Some(0), Some(0), None, Some(1)];
-    assert_eq!(row_units(&row_of(&pins, &[])), [0..2, 2..3, 3..4]);
-}
-
-#[test]
-fn an_unpinned_button_dropped_before_the_pins_anchors_at_0() {
-    let pins = [Some(0), Some(1), None];
-    let (pin_order, anchors) = reorder_row(&row_of(&pins, &[]), 2, 0).unwrap();
-    assert_eq!(pin_order, [0, 1]);
-    assert_eq!(anchors, [(2..3, 0)]);
+    let tasks = [0, 60, 120, 180].map(|x| Rect::new(x, 0, 60, 40));
+    assert_eq!(float_x(&tasks, 1..4, 2, 900, 30), Some(120), "a run's tail stops at the end");
+    assert_eq!(float_x(&tasks, 1..4, 2, -50, 30), Some(60), "its head stops at the start");
 }
 
 #[test]
 fn a_pin_dragged_past_an_unpinned_button_reorders_both() {
-    let pins = [Some(0), None, Some(1)];
-    let (pin_order, anchors) = reorder_row(&row_of(&pins, &[]), 0, 3).unwrap();
-    assert_eq!(pin_order, [1, 0], "p1 first, then p0");
-    assert_eq!(anchors, [(1..2, 0)], "w now precedes both pins");
+    for (pins, from, slot, want, what) in [
+        (
+            &[Some(0), None, Some(1)][..],
+            0,
+            3,
+            Some((vec![1, 0], vec![(1..2, 0)])),
+            "p1 before p0, and w precedes both",
+        ),
+        (&[Some(0), Some(1), None], 2, 0, Some((vec![0, 1], vec![(2..3, 0)])), "before the pins"),
+        (&[Some(0), None], 1, 1, None, "in place"),
+        (&[Some(0), None], 1, 2, None, "in place, past itself"),
+    ] {
+        assert_eq!(reorder_row(&row_of(pins, &[]), from, slot), want, "{what}");
+    }
 }
 
 #[test]
@@ -927,13 +896,6 @@ fn a_pin_added_after_a_drag_joins_the_pins() {
     let places = [Place { anchor: 1, seq: 10 }, Place { anchor: anchors[1].1, seq: 11 }];
     let slots = merge_row(vec![vec![0], vec![1]], 3, &[None, None], &places, &[]);
     assert_eq!(order(&slots), ["p0", "w0", "p1", "p2", "w1"]);
-}
-
-#[test]
-fn a_drop_in_place_moves_nothing() {
-    let pins = [Some(0), None];
-    assert_eq!(reorder_row(&row_of(&pins, &[]), 1, 1), None);
-    assert_eq!(reorder_row(&row_of(&pins, &[]), 1, 2), None);
 }
 
 #[test]
@@ -970,6 +932,11 @@ fn a_held_task_button_is_found_again_after_the_row_changes() {
     let buttons = vec![vec![20], vec![30], vec![31]];
     let pins = vec![None, Some(3), Some(3)];
     assert_eq!(task_key(&keyed(&buttons, &pins, &[]), 2), Some(TaskKey::Window(31)));
+    let (buttons, dialogs) = ([vec![10], vec![20], vec![]], [None, None, Some(4)]);
+    let dialog = task_key(&keyed(&buttons, &[], &dialogs), 2).unwrap();
+    assert_eq!(dialog, TaskKey::Dialog(4));
+    assert_eq!(find_task(&keyed(&buttons[1..], &[], &dialogs[1..]), &dialog), Some(1));
+    assert_eq!(find_task(&keyed(&buttons, &[], &[]), &dialog), None, "closed");
 }
 
 /// The neighbour sliding into its place stays dark until the pointer moves.
@@ -1095,18 +1062,9 @@ fn a_dragged_unit_passes_a_neighbour_by_its_leading_end() {
 }
 
 #[test]
-fn a_floated_unit_stays_inside_the_row() {
-    let tasks = [0, 60, 120, 180].map(|x| Rect::new(x, 0, 60, 40));
-    assert_eq!(
-        float_x(&tasks, 1..4, 2, 900, 30),
-        Some(120),
-        "the run's tail stops at the row's end"
-    );
-    assert_eq!(float_x(&tasks, 1..4, 2, -50, 30), Some(60), "its head stops at the row's start");
-}
-
-#[test]
 fn a_dragged_group_run_moves_as_one_unit() {
+    let pins = [Some(0), Some(0), None, Some(1)];
+    assert_eq!(row_units(&row_of(&pins, &[])), [0..2, 2..3, 3..4], "a pin's buttons");
     let pins = [Some(0), None, None, None];
     let runs = [None, Some("notepad".into()), Some("notepad".into()), Some("explorer".into())];
     assert_eq!(row_units(&row_of(&pins, &runs)), [0..1, 1..3, 3..4]);
@@ -1264,20 +1222,6 @@ fn a_dialogs_button_draws_as_a_task_button() {
     let c = draw(false);
     assert_eq!(px(&c, 0, 10), cs.button_hilight.argb(), "raised");
     assert_eq!(px(&c, 4, 3), cs.button_dk_shadow.argb(), "the glyph at (4, 3)");
-}
-
-#[test]
-fn a_held_dialog_button_is_found_by_its_dialog() {
-    let buttons = vec![vec![10], vec![]];
-    let pins = vec![None, None];
-    let dialogs = vec![None, Some(4)];
-    let key = task_key(&keyed(&buttons, &pins, &dialogs), 1).unwrap();
-    assert_eq!(key, TaskKey::Dialog(4));
-    assert_eq!(task_key(&keyed(&buttons, &pins, &dialogs), 0), Some(TaskKey::Window(10)));
-    let buttons = vec![vec![10], vec![20], vec![]];
-    let dialogs = vec![None, None, Some(4)];
-    assert_eq!(find_task(&keyed(&buttons, &[], &dialogs), &key), Some(2));
-    assert_eq!(find_task(&keyed(&buttons, &[], &[None, None]), &key), None, "closed");
 }
 
 #[test]

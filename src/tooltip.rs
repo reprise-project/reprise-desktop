@@ -669,8 +669,14 @@ mod tests {
 
     #[test]
     fn the_arrows_tip_follows_its_run() {
-        assert_eq!(chevron_tip(true, false), "Show hidden icons");
-        assert_eq!(chevron_tip(true, true), "Hide inactive icons");
+        for (arrow, open, tip) in [
+            (true, false, "Show hidden icons"),
+            (true, true, "Hide inactive icons"),
+            (false, false, "Show hidden icons"),
+            (false, true, "Show hidden icons"),
+        ] {
+            assert_eq!(chevron_tip(arrow, open), tip, "arrow {arrow}, open {open}");
+        }
     }
 
     #[test]
@@ -988,11 +994,5 @@ mod tests {
         hide(&mut h.state);
         assert!(h.state.scene.extents(tree).is_none(), "gone at once");
         assert!(!running(&h), "nothing fades out");
-    }
-
-    #[test]
-    fn the_flyouts_tip_stays_put() {
-        assert_eq!(chevron_tip(false, false), "Show hidden icons");
-        assert_eq!(chevron_tip(false, true), "Show hidden icons");
     }
 }

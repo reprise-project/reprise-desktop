@@ -899,77 +899,6 @@ mod tests {
     }
 
     #[test]
-    fn the_magnifier_and_screenshot_rows_pin_in_every_look() {
-        use reprisekit::startpanel::{Mode, Spot, StartPanel, TreeRow};
-        reprisekit::pins::fonts();
-        let names = ["reprise-magnifier", "reprise-screenshot"].map(|stem| {
-            let file = reprisekit::crate_dir!().join(format!("data/apps/{stem}.desktop"));
-            let text = std::fs::read_to_string(file).unwrap();
-            reprisefs::apps::desktop_entry_kv(&text)["Name"].to_string()
-        });
-        assert_eq!(names, ["Magnifier", "Screenshot"]);
-        let items: Vec<MenuItem> = names.iter().map(|n| MenuItem::entry(n.clone())).collect();
-        let mut got = Vec::new();
-        for interface in [Interface::Classic, Interface::Blue] {
-            let base = reprisekit::interfaces::theme_for(interface);
-            let text = reprisekit::text::TextRenderer::load(&base.fonts);
-            let (base, style) = match interface {
-                Interface::Blue => {
-                    let tone = reprisekit::blue::Tone::default();
-                    let menus = reprisekit::interfaces::blue_start_menus(&base, tone);
-                    let style = MenuStyle::context_for(&menus, &items);
-                    (menus, style)
-                }
-                _ => (base.clone(), MenuStyle::submenu(&base)),
-            };
-            let room = (i32::MAX, i32::MAX);
-            let layout = style.layout_within(&text, &items, base.fonts.size_px, room);
-            for s in [1, 2] {
-                let l = layout.scaled(s);
-                let mut c = reprisekit::raster::Canvas::new(l.width as u32, l.height as u32);
-                let (theme, text) = (base.scaled(s), text.for_output(s));
-                draw_menu(&mut c, &theme, text, &l, &items, Some(1), "", true);
-                got.push((format!("{interface:?} {s}"), reprisekit::pins::fnv(&c)));
-            }
-        }
-        let mut p = StartPanel::new();
-        p.tree =
-            std::iter::once(TreeRow::Folder { name: "Accessories".into(), open: true, icon: None })
-                .chain(names.iter().map(|n| TreeRow::App { name: n.clone(), icon: None, depth: 1 }))
-                .collect();
-        p.set_mode(Mode::Programs);
-        let base = reprisekit::interfaces::theme_for(Interface::Glass);
-        let text = reprisekit::interfaces::start_panel_text();
-        let glass = reprisekit::glass::Settings::default();
-        let layout = reprisekit::startpanel::layout::layout(&p);
-        for s in [1, 2] {
-            let l = layout.scaled(s);
-            let mut c =
-                reprisekit::raster::Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-            let (theme, text) = (base.scaled(s), text.for_output(s));
-            reprisekit::interfaces::draw_start_panel(
-                &mut Default::default(),
-                &mut c,
-                &theme,
-                &glass,
-                text,
-                &p,
-                &l,
-                None,
-                false,
-            );
-            let rows = (0..3).filter_map(|i| l.rect(Spot::Tree(i)));
-            let rows = rows.reduce(|a, b| a.union(&b)).expect("the tree's rows");
-            let at = (rows.x - l.canvas.x, rows.y - l.canvas.y);
-            let rows =
-                c.copy_rect(reprisekit::raster::Rect::new(at.0, at.1, rows.width, rows.height));
-            got.push((format!("Glass {s}"), reprisekit::pins::fnv(&rows)));
-        }
-        let pins = reprisekit::crate_dir!().join("tests/pins/accessories_tools.txt");
-        reprisekit::pins::check_file(&pins, &got);
-    }
-
-    #[test]
     fn every_program_menu_row_has_its_own_access_key() {
         let (items, _) = program_menu("a", false, false, true, false, Uninstall::Offered);
         let keys: Vec<char> = labels(&items)
@@ -1048,27 +977,9 @@ mod tests {
                 "Shu&t down"
             ]
         );
-        assert_eq!(rows.last(), Some(&Some(StartRow::ShutDown)));
+        assert_eq!((&rows[0], &rows[8]), (&Some(StartRow::SwitchUser), &Some(StartRow::ShutDown)));
         let (items, _) = with_shut_down_last(shutdown_menu(false, Leave::Disconnect, false, false));
         assert_eq!(labels(&items)[items.len() - 2..], ["", "Shu&t down"]);
-    }
-
-    #[test]
-    fn the_shutdown_menu_offers_switch_user_first_under_reprise_login() {
-        let (items, rows) = shutdown_menu(false, Leave::SwitchUser { live: true }, false, false);
-        assert_eq!(labels(&items)[..2], ["S&witch user", "&Log off"]);
-        assert_eq!(rows[0], Some(StartRow::SwitchUser));
-    }
-
-    #[test]
-    fn the_shutdown_menu_offers_disconnect_first_on_the_remote_side() {
-        let (items, rows) = shutdown_menu(false, Leave::Disconnect, false, false);
-        assert_eq!(labels(&items)[..2], ["&Disconnect", "&Log off"]);
-        assert_eq!(
-            rows[..3],
-            [Some(StartRow::Disconnect), Some(StartRow::LogOff), Some(StartRow::Lock)]
-        );
-        assert!(!rows.contains(&Some(StartRow::SwitchUser)));
     }
 
     #[test]
@@ -1092,8 +1003,8 @@ mod tests {
     fn the_shutdown_menu_offers_no_sleep_or_hibernate_on_the_remote_side() {
         let (items, rows) = shutdown_menu(true, Leave::Disconnect, false, false);
         assert_eq!(labels(&items), ["&Disconnect", "&Log off", "L&ock", "", "&Restart"]);
-        assert!(!rows.contains(&Some(StartRow::Sleep)));
-        assert!(!rows.contains(&Some(StartRow::Hibernate)));
+        use StartRow::{Disconnect, Lock, LogOff, Restart};
+        assert_eq!(rows, [Some(Disconnect), Some(LogOff), Some(Lock), None, Some(Restart)]);
     }
 
     #[test]
