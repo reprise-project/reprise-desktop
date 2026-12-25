@@ -8,7 +8,6 @@
 
 use crate::shares;
 use reprisebus::PROPERTIES;
-use reprisebus::desklock::RETRY;
 use reprisebus::peer::Placement;
 use std::collections::{HashMap, HashSet};
 use std::os::fd::OwnedFd;
@@ -689,6 +688,9 @@ impl SessionEnd {
     }
 }
 
+/// Between asks of a system bus or a logind that does not answer.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Follows the desktop's lock for every monitor session: the compositor `pid`'s, with its logind
 /// session's `LockedHint` standing in while that can't be read.
 pub async fn watch_lock(conn: zbus::Connection, shared: Shared, pid: u32) {
@@ -696,7 +698,8 @@ pub async fn watch_lock(conn: zbus::Connection, shared: Shared, pid: u32) {
         let system = until_answered("no system bus", zbus::Connection::system).await;
         follow_hint(&conn, &system, &shared, pid).await
     };
-    futures_lite::future::zip(follow_desktop(&conn, &shared, pid), hint).await;
+    let session = reprisebus::netagent::session(Some(pid));
+    futures_lite::future::zip(follow_desktop(&conn, &shared, &session, pid), hint).await;
 }
 
 /// `ask` again every [`RETRY`] until it succeeds; the first failure is logged as `what`.
@@ -718,21 +721,17 @@ async fn until_answered<T, F: Future<Output = zbus::Result<T>>>(
     }
 }
 
-async fn follow_desktop(conn: &zbus::Connection, shared: &Shared, pid: u32) {
-    use reprisebus::desklock::Lock;
-    let report = |lock: Lock| async move {
-        let desktop = match lock {
-            Lock::Locked => Some(true),
-            Lock::Unlocked => Some(false),
-            Lock::Unknown(why) => {
+async fn follow_desktop(conn: &zbus::Connection, shared: &Shared, session: &str, pid: u32) {
+    let report = |view: Result<reprisebus::view::View, String>| async move {
+        let desktop = (view.map(|v| v.locked))
+            .inspect_err(|why| {
                 log::warn!("Inhibit monitor: the desktop's lock is unknown: {why}");
-                None
-            }
-        };
+            })
+            .ok();
         shared.set_lock(conn, |s| s.desktop = desktop).await;
     };
-    let ended = reprisebus::desklock::follow(conn, || Ok(pid), &report).await;
-    report(Lock::Unknown(ended)).await;
+    let ended = reprisebus::view::follow(conn, session, pid, &report).await;
+    report(Err(ended)).await;
 }
 
 /// The `LockedHint` a `PropertiesChanged` from a logind session carries: Some(value) when it
@@ -991,7 +990,8 @@ impl Monitor {
 mod tests {
     use super::*;
     use crate::lockmode::tests::{Bus, bus, connect};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use reprisebus::testbus::Compositor;
+    use reprisebus::view::View;
 
     #[test]
     fn reasons_are_clipped_by_chars() {
@@ -1404,38 +1404,13 @@ mod tests {
         });
     }
 
-    struct Desktop(Arc<AtomicBool>);
-
-    #[zbus::interface(name = "org.freedesktop.ScreenSaver")]
-    impl Desktop {
-        fn get_active(&self) -> bool {
-            self.0.load(Ordering::SeqCst)
-        }
-
-        #[zbus(signal)]
-        async fn active_changed(emitter: &SignalEmitter<'_>, active: bool) -> zbus::Result<()>;
+    fn view(locked: bool) -> View {
+        View { viewed: true, locked }
     }
 
-    /// The compositor's `org.freedesktop.ScreenSaver` on `bus`, served from this process.
-    struct Compositor(zbus::Connection, Arc<AtomicBool>);
-
-    impl Compositor {
-        async fn on(bus: &Bus, active: bool) -> Compositor {
-            let active = Arc::new(AtomicBool::new(active));
-            let conn = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(SCREENSAVER_PATH, Desktop(active.clone()))
-                .name(SCREENSAVER)
-                .build()
-                .await
-                .unwrap();
-            Compositor(conn, active)
-        }
-
-        async fn lock(&self, active: bool) {
-            self.1.store(active, Ordering::SeqCst);
-            let emitter = SignalEmitter::new(&self.0, SCREENSAVER_PATH).unwrap();
-            Desktop::active_changed(&emitter, active).await.unwrap();
-        }
+    /// The compositor of session 1 on `bus`, served from this process.
+    async fn compositor(bus: &Bus, locked: bool) -> Compositor {
+        Compositor::on(&bus.1, "1", view(locked)).await
     }
 
     const SESSION_PATH: &str = "/org/freedesktop/login1/session/_31";
@@ -1530,7 +1505,7 @@ mod tests {
             .unwrap();
         let (conn, system, followed) = (portal.clone(), connect(bus).await, shared.clone());
         zruntime::spawn(async move {
-            let desktop = follow_desktop(&conn, &followed, pid);
+            let desktop = follow_desktop(&conn, &followed, "1", pid);
             let hint = follow_hint(&conn, &system, &followed, pid);
             futures_lite::future::zip(desktop, hint).await;
         })
@@ -1604,12 +1579,12 @@ mod tests {
     fn the_remote_sides_lock_reads_active() {
         let bus = bus();
         zbus::block_on(async {
-            let compositor = Compositor::on(&bus, false).await;
+            let compositor = compositor(&bus, false).await;
             let (_portal, mut states) = portal(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            compositor.lock(true).await;
+            compositor.show(view(true)).await;
             assert!(hears(&mut states, (true, SESSION_RUNNING)).await);
-            compositor.lock(false).await;
+            compositor.show(view(false)).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
         });
     }
@@ -1619,7 +1594,7 @@ mod tests {
         let bus = bus();
         zbus::block_on(async {
             let logind = Logind::on(&bus, false).await;
-            let _stranger = Compositor::on(&bus, true).await;
+            let _stranger = compositor(&bus, true).await;
             let (_portal, mut states) = portal(&bus, 1).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             logind.hint(true).await;
@@ -1633,7 +1608,7 @@ mod tests {
     fn a_logind_that_answers_late_still_stands_in() {
         let bus = bus();
         zbus::block_on(async {
-            let _stranger = Compositor::on(&bus, false).await;
+            let _stranger = compositor(&bus, false).await;
             let (_portal, mut states) = portal(&bus, 1).await;
             async_io::Timer::after(std::time::Duration::from_millis(300)).await;
             let _logind = Logind::on(&bus, false).await;
@@ -1646,7 +1621,7 @@ mod tests {
         let bus = bus();
         zbus::block_on(async {
             let logind = Logind::on(&bus, true).await;
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, mut states) = portal(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             logind.hint(false).await;
@@ -1677,7 +1652,7 @@ mod tests {
     fn a_session_end_goes_from_query_end_to_ending_once_closing_and_back_to_running() {
         let bus = bus();
         zbus::block_on(async {
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let caller = connect(&bus).await;
@@ -1700,7 +1675,7 @@ mod tests {
     fn a_session_end_called_off_while_asking_goes_back_to_running() {
         let bus = bus();
         zbus::block_on(async {
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let caller = connect(&bus).await;
@@ -1716,7 +1691,7 @@ mod tests {
     fn a_closing_first_end_awaits_no_answer_and_a_takeover_asks_again() {
         let bus = bus();
         zbus::block_on(async {
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let (first, second) = (connect(&bus).await, connect(&bus).await);
@@ -1742,13 +1717,13 @@ mod tests {
     fn a_lock_while_the_session_ends_keeps_query_end() {
         let bus = bus();
         zbus::block_on(async {
-            let compositor = Compositor::on(&bus, false).await;
+            let compositor = compositor(&bus, false).await;
             let (portal, mut states) = portal(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let caller = connect(&bus).await;
             end_session(&portal, &caller, true).await;
             assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
-            compositor.lock(true).await;
+            compositor.show(view(true)).await;
             assert!(hears(&mut states, (true, SESSION_QUERY_END)).await);
             end_session(&portal, &caller, false).await;
             assert!(hears(&mut states, (true, SESSION_RUNNING)).await);
@@ -1759,7 +1734,7 @@ mod tests {
     fn an_end_taken_by_a_caller_already_gone_is_called_off_at_once() {
         let bus = bus();
         zbus::block_on(async {
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let gone = ":1.99999";
@@ -1780,7 +1755,7 @@ mod tests {
     fn only_the_caller_that_ended_the_session_calls_it_off_and_its_leaving_does() {
         let bus = bus();
         zbus::block_on(async {
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let (ender, other) = (connect(&bus).await, connect(&bus).await);
@@ -1799,7 +1774,7 @@ mod tests {
     fn a_session_end_query_from_another_process_is_refused() {
         let bus = bus();
         zbus::block_on(async {
-            let _compositor = Compositor::on(&bus, false).await;
+            let _compositor = compositor(&bus, false).await;
             let (portal, _states) = portal(&bus, u32::MAX).await;
             let refused = connect(&bus)
                 .await
