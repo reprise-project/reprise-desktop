@@ -23,7 +23,7 @@ fn enter_on_a_found_control_takes_the_keyboard_from_the_permission_list() {
     a.permissions_due = false;
     pages::fill_permissions(&mut a.permissions, &[("Maps".into(), "Location".into(), true)]);
     press_side_row(&mut a, &mut ctx, 0, 1000);
-    assert!(a.permissions_focus);
+    assert_eq!(a.side_held, Some(Page::Privacy));
     find(&mut a, &mut ctx, "history");
     assert_eq!(
         a.search_hits[Page::Privacy.index()],
@@ -107,7 +107,7 @@ fn enter_on_a_found_page_already_open_focuses_the_control_it_found() {
     plain_key(&mut a, &ctx, keysym::RETURN);
     assert_eq!(registry::open(&a.sheet), Page::Keyboard);
     assert_eq!(focused_id(&a), Some("repeat_delay"));
-    assert!(!a.shortcuts_focus, "the shortcut list lets go");
+    assert!(a.side_held.is_none(), "the shortcut list lets go");
 }
 
 #[test]

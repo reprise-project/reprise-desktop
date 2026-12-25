@@ -179,7 +179,7 @@ fn a_hover_over_the_shortcut_list_draws_its_rows_as_a_whole_frame_does() {
         a.open_page(Page::Shortcuts, None);
         let target = reprisekit::raster::Target::plain(1);
         let mut frames = FrameCheck::new(&mut a, MAIN, target, &mut ctx);
-        let (_, list, _) = a.side_list_shown().expect("the page's list");
+        let (_, list) = a.side_list_shown().expect("the page's list");
         let all = ctx.size.0 * ctx.size.1;
         let mut parts = 0;
         for x in [list.x + 40, list.right() - 60] {

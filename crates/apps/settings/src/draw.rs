@@ -1,7 +1,7 @@
 use crate::registry::Page;
 use crate::{
     ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
-    RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, displayhost, pages,
+    RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, displayhost, pages, registry,
 };
 use repriseapp::oneshot;
 use repriseapp::{Ctx, WinId};
@@ -254,7 +254,8 @@ impl SettingsApp {
                 let (panel, mut focus) =
                     self.sheet.access(tree, ROOT, &ctx.text, drawn(self.sheet.open()));
                 let name = self.side_list_name();
-                if let Some((list, rect, focused)) = self.side_list_shown() {
+                let held = self.side_held == Some(registry::open(&self.sheet));
+                if let Some((list, rect)) = self.side_list_shown() {
                     let lay = listview::layout(list, rect, &ctx.forms().controls());
                     let up = tree.group_holding(panel, rect);
                     let row = list.access(
@@ -264,7 +265,7 @@ impl SettingsApp {
                         "side list",
                         name.as_deref().unwrap_or_default(),
                     );
-                    if *focused {
+                    if held {
                         focus = Some(row);
                     }
                 }

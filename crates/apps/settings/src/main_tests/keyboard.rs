@@ -53,24 +53,27 @@ fn the_permission_list_takes_its_tab_stop_after_its_check_on_the_privacy_page() 
     let mut a = app("privacy-tab");
     let ctx = test_ctx();
     a.open_page(Page::Privacy, None);
-    assert!(!a.permissions_focus, "opening the page leaves the list unfocused");
+    assert!(a.side_held.is_none(), "opening the page leaves the list unfocused");
 
     let page = a.sheet.open_mut();
     let check = page.index_of(pages::PRIVACY_LOCATION).unwrap();
     page.set_focus(Some(check));
     tab(&mut a, &ctx, false);
-    assert!(a.permissions_focus && a.permissions.focus_ring, "Tab from the check enters the list");
+    assert!(
+        a.side_held == Some(Page::Privacy) && a.permissions.focus_ring,
+        "Tab from the check enters the list"
+    );
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 
     tab(&mut a, &ctx, false);
-    assert!(!a.permissions_focus);
+    assert!(a.side_held.is_none());
     let next = a.sheet.open().focus().expect("a form control after the list");
     assert!(next > check, "Tab leaves the list onward, got item {next}");
 
     tab(&mut a, &ctx, true);
-    assert!(a.permissions_focus, "Shift+Tab comes back into the list");
+    assert_eq!(a.side_held, Some(Page::Privacy), "Shift+Tab comes back into the list");
     tab(&mut a, &ctx, true);
-    assert!(!a.permissions_focus);
+    assert!(a.side_held.is_none());
     assert_eq!(a.sheet.open().focus(), Some(check), "Shift+Tab leaves it for its check");
 }
 
@@ -79,20 +82,23 @@ fn the_shortcut_list_takes_its_tab_stop_after_the_delay() {
     let mut a = app("keyboard-tab");
     let ctx = test_ctx();
     a.open_page(Page::Shortcuts, None);
-    assert!(a.shortcuts_focus, "the page opens on its shortcut list");
+    assert_eq!(a.side_held, Some(Page::Shortcuts), "the page opens on its shortcut list");
 
     tab(&mut a, &ctx, false);
-    assert!(!a.shortcuts_focus);
+    assert!(a.side_held.is_none());
     assert_eq!(focused_id(&a), Some(pages::SC_ADD), "Tab goes on to Add...");
 
     tab(&mut a, &ctx, true);
-    assert!(a.shortcuts_focus, "Shift+Tab comes back into the list");
+    assert_eq!(a.side_held, Some(Page::Shortcuts), "Shift+Tab comes back into the list");
     tab(&mut a, &ctx, true);
-    assert!(!a.shortcuts_focus);
+    assert!(a.side_held.is_none());
     assert_eq!(focused_id(&a), Some(pages::SC_OVERLAY_MS), "Shift+Tab leaves it for the delay");
 
     tab(&mut a, &ctx, false);
-    assert!(a.shortcuts_focus && a.shortcuts.focus_ring, "Tab from the delay enters the list");
+    assert!(
+        a.side_held == Some(Page::Shortcuts) && a.shortcuts.focus_ring,
+        "Tab from the delay enters the list"
+    );
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 }
 
@@ -106,7 +112,7 @@ fn default_programs_opened_without_the_page_list_leaves_the_file_types_list_unfo
     a.open_page(Page::DefaultPrograms, None);
     a.sheet.tabs.focused = false;
     a.tab_opened();
-    assert!(!a.types_focus, "the list sits under the program combos");
+    assert!(a.side_held.is_none(), "the list sits under the program combos");
 }
 
 #[test]
@@ -114,7 +120,7 @@ fn a_name_typed_on_a_side_list_picks_its_row_and_presses_no_button() {
     let (mut a, mut ctx) = (app("side-list-typed"), test_ctx());
     sample_startup(&mut a);
     a.open_page(Page::Startup, None);
-    assert!(a.list_focus);
+    assert_eq!(a.side_held, Some(Page::Startup));
     let mut letters = |a: &mut SettingsApp, text: &str| {
         for c in text.chars() {
             typed(a, &mut ctx, &c.to_string());
@@ -137,7 +143,7 @@ fn a_name_typed_on_a_side_list_picks_its_row_and_presses_no_button() {
     a.defaults = Some(defaultspage::tests::defaults());
     a.open_page(Page::DefaultPrograms, None);
     a.types.rows = [".doc", ".ods", ".odt", ".zip"].map(row).into_iter().collect();
-    a.focus_types(true);
+    a.focus_side_list();
     for (text, at) in [("odt", 2), (".zip", 3), (".do", 0)] {
         a.types.typed = Default::default();
         letters(&mut a, text);
@@ -178,7 +184,7 @@ fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     a.sheet.focus_list();
     a.sheet_took_keyboard();
     tab(&mut a, &ctx, false);
-    assert!(!a.types_focus);
+    assert!(a.side_held.is_none());
     assert_eq!(
         focused_id(&a),
         Some(defaultspage::KINDS[0].id),
@@ -188,18 +194,21 @@ fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     let filter = page_index(&a, defaultspage::FILTER);
     a.sheet.open_mut().set_focus(Some(filter));
     tab(&mut a, &ctx, false);
-    assert!(a.types_focus && a.types.focus_ring, "Tab from the filter enters the list");
+    assert!(
+        a.side_held == Some(Page::DefaultPrograms) && a.types.focus_ring,
+        "Tab from the filter enters the list"
+    );
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
     tab(&mut a, &ctx, false);
-    assert!(!a.types_focus);
+    assert!(a.side_held.is_none());
     let (page, filter) = (a.sheet.open(), page_index(&a, defaultspage::FILTER));
     let next = page.focus().expect("a form control after the list");
     assert!(next > filter, "Tab leaves the list onward, got {}", page.items[next].id);
 
     tab(&mut a, &ctx, true);
-    assert!(a.types_focus, "Shift+Tab comes back into the list");
+    assert_eq!(a.side_held, Some(Page::DefaultPrograms), "Shift+Tab comes back into the list");
     tab(&mut a, &ctx, true);
-    assert!(!a.types_focus);
+    assert!(a.side_held.is_none());
     assert_eq!(focused_id(&a), Some(defaultspage::FILTER), "Shift+Tab leaves it for the filter");
 }
 
@@ -366,7 +375,7 @@ fn an_error_box_mid_drag_lets_go_of_the_side_list_thumb() {
     a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
-    let (list, rect, _) = a.side_list().expect("the shortcut list");
+    let (list, rect) = a.side_list().expect("the shortcut list");
     let lay = listview::layout(list, rect, &cm);
     let sb = lay.scrollbar.expect("the shortcuts overflow the list");
     let p = scrollbar_parts(sb, 1, 0, lay.rows, list.slots(), false, lay.thumb_min);
@@ -416,7 +425,7 @@ fn the_shortcut_list_thumb_drags_to_the_end_and_the_track_pages_back() {
     a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
-    let (list, rect, _) = a.side_list().expect("the shortcut list");
+    let (list, rect) = a.side_list().expect("the shortcut list");
     let lay = listview::layout(list, rect, &cm);
     let sb = lay.scrollbar.expect("the shortcuts overflow the list");
     let p = scrollbar_parts(sb, 1, 0, lay.rows, list.slots(), false, lay.thumb_min);
@@ -446,7 +455,7 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
     a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
-    let (list, rect, _) = a.side_list().expect("the shortcut list");
+    let (list, rect) = a.side_list().expect("the shortcut list");
     let lay = listview::layout(list, rect, &cm);
     let sb = lay.scrollbar.expect("the shortcuts overflow the list");
     let p = scrollbar_parts(sb, 1, 0, lay.rows, list.slots(), false, lay.thumb_min);
@@ -472,7 +481,7 @@ fn a_header_lit_during_a_thumb_drag_redraws_at_once() {
     a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
-    let (list, rect, _) = a.side_list().expect("the shortcut list");
+    let (list, rect) = a.side_list().expect("the shortcut list");
     let lay = listview::layout(list, rect, &cm);
     let sb = lay.scrollbar.expect("the shortcuts overflow the list");
     let p = scrollbar_parts(sb, 1, 0, lay.rows, list.slots(), false, lay.thumb_min);

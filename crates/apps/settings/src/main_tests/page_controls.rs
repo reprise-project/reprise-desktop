@@ -1819,7 +1819,7 @@ fn drag_startup_divider(a: &mut SettingsApp, ctx: &Ctx) -> ((i32, i32), i32) {
     let cm = ctx.forms().controls();
     sample_startup(a);
     a.sheet.tabs.open = Page::Startup.index();
-    let (list, rect, _) = a.side_list().expect("the Startup list");
+    let (list, rect) = a.side_list().expect("the Startup list");
     let lay = listview::layout(list, rect, &cm);
     let edge = lay.header.x + lay.col_w(&list.columns[0]);
     let y = lay.header.y + lay.header.height / 2;
@@ -2001,7 +2001,7 @@ fn startup_add_picks_the_new_entry_and_scrolls_to_it() {
     let row = a.list.selection.picked().expect("a picked row");
     assert_eq!(a.entries[row].id, "games-foo");
     let cm = ctx.forms().controls();
-    let (list, rect, _) = a.side_list().expect("the Startup list");
+    let (list, rect) = a.side_list().expect("the Startup list");
     let lay = reprisekit::controls::listview::layout(list, rect, &cm);
     let shown = list.row_rect(&lay, row);
     assert!(shown.y >= rect.y && shown.bottom() <= rect.bottom(), "{shown:?} in {rect:?}");
@@ -2049,7 +2049,7 @@ fn startup_remove_asks_first_and_then_picks_the_row_beside_the_one_removed() {
         assert!(!dir.join(format!("autostart/{id}.desktop")).exists());
         assert_eq!(row(&a, id), None, "{id} is off the list");
         assert_eq!(picked(&a).as_deref(), Some(next), "after {id}");
-        assert!(a.list_focus, "the list has the keyboard after {id}");
+        assert_eq!(a.side_held, Some(Page::Startup), "the list has the keyboard after {id}");
     }
     plain_key(&mut a, &ctx, keysym::DELETE);
     assert!(a.asking.is_empty(), "a system entry is only unchecked");

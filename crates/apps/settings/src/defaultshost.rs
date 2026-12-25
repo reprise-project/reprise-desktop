@@ -1,8 +1,6 @@
 use crate::homeread::HOME_WAIT;
 use crate::registry::Page;
-use crate::{
-    Chooser, Choosing, SettingsApp, defaultspage, filepick::Pick, pages, registry, sidelists,
-};
+use crate::{Chooser, Choosing, SettingsApp, defaultspage, filepick::Pick, pages, registry};
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::form;
@@ -119,10 +117,6 @@ impl SettingsApp {
             &self.want.terminal,
             self.types.selection.picked(),
         );
-    }
-
-    pub(crate) fn focus_types(&mut self, on: bool) {
-        sidelists::hand_focus(&mut self.sheet, &mut self.types, &mut self.types_focus, on);
     }
 
     pub(crate) fn defaults_changed(&mut self, id: &str) -> Reply {
