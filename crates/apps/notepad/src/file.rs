@@ -2,6 +2,7 @@
 
 use super::*;
 use reprisebus::mutex::lock;
+use reprisefs::names;
 use std::time::Instant;
 
 impl Notepad {
@@ -14,7 +15,7 @@ impl Notepad {
 
     /// [`SHOW_OTHER`] is offered unless the file is `gone`.
     fn changed_box(&self, path: &Path, gone: bool) -> MsgBox {
-        let name = file_label(path);
+        let name = names::of(path);
         let mut buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
         if !gone {
             buttons.push(tr!("show-other-text"));
@@ -162,11 +163,11 @@ impl Notepad {
     }
 
     fn update_box(&self, path: &Path) -> MsgBox {
-        let zip = self.zip_entry.as_ref().map_or_else(String::new, |(z, _, _)| file_label(z));
+        let zip = self.zip_entry.as_ref().map_or_else(String::new, |(z, _, _)| names::of(z));
         MsgBox::new(
             tr!("name"),
             msgbox::Fields {
-                text: tr!("update-archive", name = file_label(path), archive = zip),
+                text: tr!("update-archive", name = names::of(path), archive = zip),
                 icon: self.warn_icon.clone(),
                 buttons: vec![
                     reprisekit::kit_tr!("yes"),
@@ -217,7 +218,7 @@ impl Notepad {
         let Some(bytes) = encode(self.edit.lines(), self.format) else {
             return false;
         };
-        let names = (file_label(&p), file_label(&zip));
+        let names = (names::of(&p), names::of(&zip));
         let wake = self.waker.clone();
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
@@ -266,7 +267,7 @@ impl Notepad {
     }
 
     pub(crate) fn read_only_box(&self, path: &Path, why: std::io::ErrorKind) -> MsgBox {
-        let name = file_label(path);
+        let name = names::of(path);
         let text = match why {
             std::io::ErrorKind::ReadOnlyFilesystem => tr!("read-only-drive", name = name),
             _ => tr!("read-only", name = name),
@@ -276,13 +277,13 @@ impl Notepad {
 
     /// `zip` is password-protected.
     fn locked_box(&self, path: &Path, zip: &Path) -> MsgBox {
-        let text = tr!("locked-archive", name = file_label(path), archive = file_label(zip));
+        let text = tr!("locked-archive", name = names::of(path), archive = names::of(zip));
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
     /// Save's box while [`crate::read_origin`] still reads the zip the copy came out of.
     fn still_reading_box(&self, path: &Path, zip: &Path) -> MsgBox {
-        let text = tr!("archive-still-reading", name = file_label(path), archive = file_label(zip));
+        let text = tr!("archive-still-reading", name = names::of(path), archive = names::of(zip));
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
@@ -297,7 +298,7 @@ impl Notepad {
     }
 
     pub(crate) fn unheld_box(&self, path: &Path, format: Format) -> MsgBox {
-        let name = file_label(path);
+        let name = names::of(path);
         let encoding = encoding_name(format.encoding);
         MsgBox::new(
             tr!("name"),
@@ -337,7 +338,7 @@ impl Notepad {
             (Some(_), _) => Reply::redraw_all(),
             (None, _) => {
                 self.pending.cancelled();
-                let name = self.path.as_deref().map(file_label).unwrap_or_default();
+                let name = self.path.as_deref().map(names::of).unwrap_or_default();
                 self.fail(&tr!("not-saved", name = name));
                 Reply::redraw_all()
             }
@@ -351,7 +352,7 @@ impl Notepad {
             | std::io::ErrorKind::ReadOnlyFilesystem
             | std::io::ErrorKind::StorageFull
             | std::io::ErrorKind::QuotaExceeded => {
-                tr!("save-failed-why", name = file_label(path), why = reprisekit::ioerr::why(e))
+                tr!("save-failed-why", name = names::of(path), why = reprisekit::ioerr::why(e))
             }
             _ => tr!("save-failed", path = path.display().to_string()),
         });
@@ -1027,9 +1028,4 @@ fn starts_typing(k: &KeyInput) -> bool {
 fn recycled_name(file: &Path) -> String {
     let name = reprisefs::recovery::binned_name(file, &tr!("untitled"));
     tr!("recycled-name", name = name)
-}
-
-/// Empty for a path with no file name.
-fn file_label(p: &Path) -> String {
-    (p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }

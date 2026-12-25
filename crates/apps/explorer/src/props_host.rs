@@ -921,8 +921,7 @@ impl Explorer {
             true => p.icon_chosen.clone().unwrap_or_else(|| p.own_icon.clone()),
             false => Some(p.shown_icon()),
         };
-        let name =
-            p.info.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = reprisefs::names::of(&p.info.path);
         let mut names: Vec<String> = if launcher {
             reprisefs::launcher::icon_names(&self.app_index, |n| ctx.icons.has_unread(n))
         } else {

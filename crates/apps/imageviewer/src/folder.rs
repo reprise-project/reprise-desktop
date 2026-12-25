@@ -4,6 +4,7 @@
 use repriseapp::thumbs::named_read;
 use reprisefs::listing::Item;
 use reprisefs::media::Media;
+use reprisefs::names;
 use reprisekit::controls::shellview::{Field, SortBy};
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -142,10 +143,6 @@ impl Folder {
     }
 }
 
-fn name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
 fn hidden(p: &Path) -> bool {
     p.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
 }
@@ -156,7 +153,7 @@ fn listable(p: &Path) -> bool {
 }
 
 fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
-    reprisekit::names::natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
+    reprisekit::names::natural_cmp(&names::of(a), &names::of(b)).then_with(|| a.cmp(b))
 }
 
 /// What a picture goes by in an [`Order`], ahead of its name.
@@ -245,7 +242,7 @@ mod tests {
         }
         std::fs::create_dir(dir.path().join("sub.png")).unwrap();
         let names: Vec<String> =
-            list(dir.path(), BY_NAME).unwrap().iter().map(|p| name(p)).collect();
+            list(dir.path(), BY_NAME).unwrap().iter().map(|p| names::of(p)).collect();
         assert_eq!(names, ["beach.webp", "img2.gif", "Img9.JPG", "img10.png"]);
     }
 
@@ -256,7 +253,7 @@ mod tests {
             std::fs::write(dir.path().join(n), vec![0; len]).unwrap();
         }
         let names = |order: Order| -> Vec<String> {
-            list(dir.path(), order).unwrap().iter().map(|p| name(p)).collect()
+            list(dir.path(), order).unwrap().iter().map(|p| names::of(p)).collect()
         };
         assert_eq!(names((Field::Name, false)), ["d.png", "c.jpg", "b.png", "a.png"]);
         assert_eq!(names((Field::Size, true)), ["a.png", "c.jpg", "d.png", "b.png"]);
@@ -287,7 +284,7 @@ mod tests {
         std::fs::write(dir.path().join("d.jpg"), b"not a picture").unwrap();
         let names = |field, asc| -> Vec<String> {
             let listed = list(dir.path(), (field, asc)).unwrap();
-            listed.iter().map(|p| name(p)).collect()
+            listed.iter().map(|p| names::of(p)).collect()
         };
         assert_eq!(names(Field::Taken, true), ["c.jpg", "d.jpg", "b.jpg", "a.jpg"]);
         assert_eq!(names(Field::Dimensions, false), ["c.jpg", "b.jpg", "a.jpg", "d.jpg"]);
@@ -306,7 +303,7 @@ mod tests {
                 std::fs::write(at("d.png"), b"").unwrap();
             }
             Some(Media {
-                taken: name(path).bytes().next().map(|b| -i64::from(b)),
+                taken: names::of(path).bytes().next().map(|b| -i64::from(b)),
                 ..Media::default()
             })
         };

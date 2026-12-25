@@ -9,6 +9,11 @@ use std::path::Path;
 /// The longest file name, in bytes, that Linux file systems take.
 pub(crate) const NAME_MAX: usize = 255;
 
+/// Lossy for a name that is not UTF-8, empty for a path without one.
+pub fn of(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// The longest start of `bytes` of at most `max` bytes that splits no UTF-8 character.
 /// Steps back at most 3 bytes, so a non-UTF-8 name loses no more than that.
 pub(crate) fn cut(bytes: &[u8], max: usize) -> &[u8] {

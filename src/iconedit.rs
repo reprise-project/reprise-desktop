@@ -792,7 +792,7 @@ impl Drop for RenameEnds<'_> {
 
 /// The saved cell follows, so the next read, which matches icons by path, keeps the icon selected.
 fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &Path) {
-    let (old, name) = (file_name(from), file_name(to));
+    let (old, name) = (reprisefs::names::of(from), reprisefs::names::of(to));
     if let Some(e) = view.entries.iter_mut().find(|e| e.path == from) {
         e.name = name.clone();
         e.path = to.to_path_buf();
@@ -802,7 +802,10 @@ fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &P
 
 /// Of the items reversing `undo` puts back in `dir`.
 fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
-    (undo.restores().into_iter()).filter(|p| p.parent() == Some(dir)).map(file_name).collect()
+    (undo.restores().into_iter())
+        .filter(|p| p.parent() == Some(dir))
+        .map(reprisefs::names::of)
+        .collect()
 }
 
 /// With its output.
@@ -818,10 +821,6 @@ fn move_cell(view: &mut crate::desktopview::DesktopView, from: &str, to: &str) {
         view.screens.insert(to.to_string(), screen);
     }
     view.save();
-}
-
-fn file_name(path: &Path) -> String {
-    (path.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 #[cfg(test)]
