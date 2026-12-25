@@ -10,7 +10,7 @@ use std::io;
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::{
     EventSource, Interest, LoopHandle, Mode, Poll, PostAction, Readiness, RegistrationToken, Token,
@@ -143,20 +143,14 @@ pub fn listen(
     socket: ListeningSocket,
     cap: usize,
 ) -> smithay::reexports::calloop::Result<RegistrationToken> {
-    let run = Rc::new(FailRun::default());
-    let accepts = run.clone();
-    insert_with(
+    insert(
         handle,
         "Wayland socket",
         Generic::new(socket, Interest::READ, Mode::Level),
-        run,
         move |_, socket, state| {
             for _ in 0..BATCH {
                 match socket.accept()? {
-                    Some(stream) => {
-                        accepts.accepted();
-                        admit(state, stream, None, cap);
-                    }
+                    Some(stream) => admit(state, stream, None, cap),
                     None => break,
                 }
             }
@@ -171,25 +165,6 @@ pub fn insert<D: 'static, S>(
     handle: &LoopHandle<'static, D>,
     what: &'static str,
     source: S,
-    mut callback: impl FnMut(UnixStream, &mut S::Metadata, &mut D) -> S::Ret + 'static,
-) -> smithay::reexports::calloop::Result<RegistrationToken>
-where
-    S: EventSource<Event = UnixStream, Error = io::Error> + 'static,
-{
-    let run = Rc::new(FailRun::default());
-    let accepts = run.clone();
-    insert_with(handle, what, source, run, move |stream, meta, data| {
-        accepts.accepted();
-        callback(stream, meta, data)
-    })
-}
-
-/// [`insert`] for a source whose `callback` tells `run` of each accept itself.
-fn insert_with<D: 'static, S>(
-    handle: &LoopHandle<'static, D>,
-    what: &'static str,
-    source: S,
-    run: Rc<FailRun>,
     callback: impl FnMut(S::Event, &mut S::Metadata, &mut D) -> S::Ret + 'static,
 ) -> smithay::reexports::calloop::Result<RegistrationToken>
 where
@@ -200,7 +175,7 @@ where
     let lenient = Lenient {
         inner: source,
         what,
-        run,
+        failing: None,
         me: me.clone(),
         resume_later: Box::new(move |me| {
             let Some(handle) = weak.upgrade() else {
@@ -219,34 +194,11 @@ where
     Ok(token)
 }
 
-/// Failed accepts in a row, logged once: only an accepted client or another error ends the run.
-#[derive(Default)]
-struct FailRun {
-    errno: Cell<Option<i32>>,
-    #[cfg(test)]
-    warnings: Cell<u32>,
-}
-
-impl FailRun {
-    fn accepted(&self) {
-        self.errno.set(None);
-    }
-
-    fn failed(&self, what: &str, e: &io::Error) {
-        let errno = Some(e.raw_os_error().unwrap_or_default());
-        if self.errno.replace(errno) == errno {
-            return;
-        }
-        log::warn!("{what}: {e}: trying again every {PAUSE:?}");
-        #[cfg(test)]
-        self.warnings.set(self.warnings.get() + 1);
-    }
-}
-
 struct Lenient<S> {
     inner: S,
     what: &'static str,
-    run: Rc<FailRun>,
+    /// The last failed accept's errno and its time.
+    failing: Option<(i32, Instant)>,
     /// This source's own registration, for the timer that enables it again.
     me: Rc<Cell<Option<RegistrationToken>>>,
     /// Enables the registration again after [`PAUSE`]. Holds the loop weakly, as the loop holds
@@ -255,8 +207,13 @@ struct Lenient<S> {
 }
 
 impl<S> Lenient<S> {
-    fn pause(&self, e: &io::Error) -> PostAction {
-        self.run.failed(self.what, e);
+    fn pause(&mut self, e: &io::Error) -> PostAction {
+        let errno = e.raw_os_error().unwrap_or_default();
+        // A socket that stays broken fails again after each pause.
+        let again = matches!(self.failing, Some((n, at)) if n == errno && at.elapsed() < 2 * PAUSE);
+        let level = if again { log::Level::Debug } else { log::Level::Warn };
+        log::log!(level, "{}: {e}: trying again every {PAUSE:?}", self.what);
+        self.failing = Some((errno, Instant::now()));
         let Some(me) = self.me.get() else {
             return PostAction::Continue;
         };
@@ -315,7 +272,6 @@ mod tests {
     use std::io::Read;
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
-    use std::time::Instant;
 
     fn socket_path(name: &str) -> PathBuf {
         let dir = crate::harness::scratch().join(format!("accept-{name}"));
@@ -494,51 +450,33 @@ mod tests {
         assert!(!closed(&late), "a freed place takes the next connection");
     }
 
-    /// What one read of a test socket finds.
-    #[derive(Clone, Copy)]
-    enum Found {
-        Fails(i32),
-        NoClient,
-        Accepts,
-    }
-    use Found::{Accepts, Fails, NoClient};
-
     struct Reads {
         event_loop: EventLoop<'static, ()>,
-        run: Rc<FailRun>,
         done: Rc<Cell<usize>>,
         _client: UnixStream,
     }
 
     impl Reads {
-        /// A loop on a socket with a client waiting, whose reads find `script` in turn.
-        fn of(name: &str, script: Vec<Found>) -> Reads {
+        /// A loop on a socket with a client waiting, whose reads fail with `errno`.
+        fn failing(errno: i32) -> Reads {
             let event_loop = EventLoop::try_new().expect("loop");
-            let path = socket_path(name);
+            let path = socket_path("error");
             let _ = std::fs::remove_file(&path);
             let listener = UnixListener::bind(&path).expect("bind");
             let client = UnixStream::connect(&path).expect("connect");
-            let run = Rc::new(FailRun::default());
             let done = Rc::new(Cell::new(0));
-            let (accepts, at) = (run.clone(), done.clone());
-            insert_with(
+            let at = done.clone();
+            insert(
                 &event_loop.handle(),
                 "test socket",
                 Generic::new(listener, Interest::READ, Mode::Level),
-                run.clone(),
                 move |_, _, _| {
-                    let read = script[at.get()];
                     at.set(at.get() + 1);
-                    match read {
-                        Fails(errno) => return Err(io::Error::from_raw_os_error(errno)),
-                        NoClient => {}
-                        Accepts => accepts.accepted(),
-                    }
-                    Ok(PostAction::Continue)
+                    Err::<PostAction, _>(io::Error::from_raw_os_error(errno))
                 },
             )
             .expect("insert");
-            Reads { event_loop, run, done, _client: client }
+            Reads { event_loop, done, _client: client }
         }
 
         fn turn(&mut self, wait: Duration) {
@@ -557,7 +495,7 @@ mod tests {
     #[test]
     fn any_accept_error_pauses_the_socket_and_the_loop_runs_on() {
         for errno in [libc::EMFILE, libc::ENOMEM, libc::EACCES, libc::EINVAL] {
-            let mut reads = Reads::of("error", vec![Fails(errno); 2]);
+            let mut reads = Reads::failing(errno);
             for _ in 0..2 {
                 reads.turn(Duration::ZERO);
                 assert_eq!(
@@ -567,25 +505,6 @@ mod tests {
                 );
             }
             reads.until_read(2);
-        }
-    }
-
-    #[test]
-    fn a_run_of_accept_errors_warns_once_until_an_accept_works_or_the_error_changes() {
-        let steps = [
-            (Fails(libc::EMFILE), 1),
-            (Fails(libc::EMFILE), 1),
-            (NoClient, 1),
-            (Fails(libc::EMFILE), 1),
-            (Accepts, 1),
-            (Fails(libc::EMFILE), 2),
-            (Fails(libc::EPERM), 3),
-            (Fails(libc::EPERM), 3),
-        ];
-        let mut reads = Reads::of("error-run", steps.iter().map(|(read, _)| *read).collect());
-        for (i, (_, warnings)) in steps.into_iter().enumerate() {
-            reads.until_read(i + 1);
-            assert_eq!(reads.run.warnings.get(), warnings, "after read {i}");
         }
     }
 }
