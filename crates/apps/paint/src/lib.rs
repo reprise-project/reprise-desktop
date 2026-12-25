@@ -236,12 +236,10 @@ struct Paint {
     /// pick loads, unless it changed since.
     discarding: Option<u64>,
     about: AboutBox,
-    open: Option<FileDlg>,
-    /// The Open dialog that is up is Paste From's.
-    paste_from: bool,
-    saveas: Option<FileDlg>,
-    /// The Save As dialog that is up is Edit > Copy To, writing this selection.
-    copy_to: Option<Bitmap>,
+    /// Whether it is Paste From's.
+    open: Option<(FileDlg, bool)>,
+    /// With the selection that Edit > Copy To writes.
+    saveas: Option<(FileDlg, Option<Bitmap>)>,
     host: Host,
     dialog_text: Rc<TextRenderer>,
     forms: Theme,
@@ -349,9 +347,7 @@ impl Paint {
             discarding: None,
             about: AboutBox::default(),
             open: None,
-            paste_from: false,
             saveas: None,
-            copy_to: None,
             host: Host::default(),
             dialog_text: repriseapp::start_text(),
             forms: Theme::default(),
@@ -400,8 +396,8 @@ impl Paint {
 
     fn file_dlg(&self, win: WinId) -> Option<&FileDlg> {
         match win {
-            OPEN => self.open.as_ref(),
-            SAVEAS => self.saveas.as_ref(),
+            OPEN => self.open.as_ref().map(|(d, _)| d),
+            SAVEAS => self.saveas.as_ref().map(|(d, _)| d),
             _ => None,
         }
     }
@@ -477,8 +473,8 @@ impl App for Paint {
             kids.push(d.child(COLORS, self.forms.text));
         }
         kids.extend(self.about.child(&self.forms));
-        for (id, dlg) in [(OPEN, &self.open), (SAVEAS, &self.saveas)] {
-            if let Some(d) = dlg {
+        for id in [OPEN, SAVEAS] {
+            if let Some(d) = self.file_dlg(id) {
                 kids.push(Child {
                     id,
                     title: d.title().to_string(),
@@ -714,8 +710,8 @@ impl Extended for Paint {
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
         let dlg = match win {
-            OPEN => self.open.as_mut()?,
-            SAVEAS => self.saveas.as_mut()?,
+            OPEN => &mut self.open.as_mut()?.0,
+            SAVEAS => &mut self.saveas.as_mut()?.0,
             _ => return None,
         };
         Some(FileDrop { dlg, host: &mut self.host })
