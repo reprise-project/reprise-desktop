@@ -1542,6 +1542,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn open_popups_take_their_keyboard_grab_back_once_the_input_method_releases_it() {
+        use KeyboardHolder::*;
+        assert!(popup_grab_returns(true, &Nothing), "unset by the grab object's end");
+        assert!(
+            !popup_grab_returns(true, &InputMethod),
+            "the input method serves a field inside the popups"
+        );
+        assert!(!popup_grab_returns(true, &Other), "the popups' own grab stays");
+        assert!(!popup_grab_returns(false, &Nothing), "closed popups take nothing");
+        assert!(!popup_grab_returns(false, &InputMethod));
+    }
+
+    #[test]
     fn a_text_input_caret_counts_once_committed_and_enabled() {
         use zwp_text_input_v3::{
             REQ_COMMIT_OPCODE as COMMIT, REQ_DISABLE_OPCODE as DISABLE,
