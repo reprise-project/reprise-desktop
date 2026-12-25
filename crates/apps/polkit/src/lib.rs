@@ -26,14 +26,10 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use repriseapp::keys::{dialog_input, form_holds_back};
-use repriseapp::oneshot;
-use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
+use repriseapp::{App, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
 use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
-use reprisekit::controls::form;
-use reprisekit::controls::hosted::Hosted;
 use reprisekit::raster::Canvas;
-use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 use agent::{Msg, Outcome, Request};
@@ -148,8 +144,6 @@ struct PolkitApp {
     queue: VecDeque<Request>,
     active: Option<Active>,
     waker: Option<repriseapp::Waker>,
-    /// The text size the active dialog is laid out at.
-    units: TextUnits,
     first: FirstPrompts,
     /// A request ended since the last reply: the pastes it asked for must not reach the next one.
     ended: bool,
@@ -259,12 +253,10 @@ impl PolkitApp {
     fn open_next_in(&mut self, ctx: &mut Ctx) {
         let (key, user) = request_icons(ctx);
         self.open_next(&|m| wrapped(m, ctx), key, user);
-        self.units = ctx.forms().text;
     }
 
     /// The open dialog at the text size and interface of now, after either changed.
     fn follow_text(&mut self, ctx: &Ctx) {
-        self.units = ctx.forms().text;
         if let Some(a) = &mut self.active {
             a.dialog.set_message(&wrapped(&a.request.message, ctx));
         }
@@ -455,15 +447,13 @@ impl App for PolkitApp {
     }
 
     fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.active.as_ref().map_or(dialog::CLIENT, |a| self.units.size(a.dialog.size))
+        dialog::CLIENT
     }
 
-    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
-        self.active
-            .iter()
-            .map(|a| {
-                Child::modal(self.runas(), title(a.request.purpose), self.units.size(a.dialog.size))
-            })
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        let size = |a: &Active| ctx.form_units().size(a.dialog.size);
+        (self.active.iter())
+            .map(|a| Child::modal(self.runas(), title(a.request.purpose), size(a)))
             .collect()
     }
 
@@ -503,14 +493,10 @@ impl App for PolkitApp {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if win == self.runas()
-            && let Some(a) = &mut self.active
-        {
+        if let Some(a) = &mut self.active {
             a.dialog.set_caps_lock(repriseapp::caps_lock());
-            form::draw(c, &ctx.text, &forms.paint(), &a.dialog.form, true, forms.fonts.size_px);
         }
+        repriseapp::draw_form_of(self, win, c, ctx);
     }
 }
 
@@ -532,18 +518,13 @@ impl repriseapp::Extended for PolkitApp {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        if win == self.runas()
-            && let Some(a) = &self.active
-        {
-            let px = a.dialog.form.units().px(ctx.base_px());
-            oneshot::access_form(&a.dialog.form, tree, &ctx.text, px);
-        }
+        repriseapp::access_form_of(self, win, tree, ctx);
     }
 
-    fn popup(&mut self, win: WinId, _: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
         let mine = win == self.runas();
         let a = self.active.as_mut().filter(|_| mine)?;
-        Some(Box::new(&mut a.dialog.form))
+        Some(ReaderForm::Form(DropForm { form: &mut a.dialog.form, px: None }))
     }
 }
 
@@ -558,6 +539,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use repriseapp::Extended;
+    use reprisekit::controls::form;
 
     fn open(app: &mut PolkitApp) {
         app.open_next(&|m| reprisekit::text::wrap_chars(m, 58), None, None);
@@ -1590,7 +1572,6 @@ mod tests {
 
     #[test]
     fn a_larger_text_size_grows_the_open_dialog() {
-        let ctx = test_ctx();
         let mut s = Seat::new();
         s.typed('x');
         let password = |s: &Seat| {
@@ -1598,14 +1579,13 @@ mod tests {
             form.edit_text("password").to_string()
         };
         assert_eq!(password(&s), "x");
-        let theme = s.ctx.theme.clone();
-        s.ctx.theme = theme.with_text_size(200);
+        s.ctx.text_size = 200;
         s.send(Event::Resized);
         let twice = (2 * dialog::CLIENT.0, 2 * dialog::CLIENT.1);
-        assert_eq!(s.app.children(&ctx)[0].size, twice);
+        assert_eq!(s.app.children(&s.ctx)[0].size, twice);
         assert_eq!(password(&s), "x", "what was typed stays");
-        s.ctx.theme = theme;
+        s.ctx.text_size = 100;
         s.send(Event::Resized);
-        assert_eq!(s.app.children(&ctx)[0].size, dialog::CLIENT);
+        assert_eq!(s.app.children(&s.ctx)[0].size, dialog::CLIENT);
     }
 }
