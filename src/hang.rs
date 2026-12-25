@@ -993,8 +993,14 @@ pub(crate) fn exited(fd: impl std::os::fd::AsFd) -> bool {
 
 /// [`signalled`] with the innermost pid read from `/proc`: off the loop.
 fn signals(pid: i32, claims: Vec<Option<i32>>) -> bool {
-    let inner = crate::streamwindow::read_proc(pid).and_then(|p| p.nspid.last().copied());
-    signalled(pid, inner, claims)
+    signalled(pid, innermost_pid(pid), claims)
+}
+
+/// In the innermost pid namespace it runs in.
+fn innermost_pid(pid: i32) -> Option<i32> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let pids = status.lines().find_map(|l| l.strip_prefix("NSpid:"))?;
+    pids.split_whitespace().next_back()?.parse().ok()
 }
 
 /// A window claiming another process than `pid` (`inner` in its innermost pid namespace) is

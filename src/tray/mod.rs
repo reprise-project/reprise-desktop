@@ -243,7 +243,7 @@ pub enum TrayEvent {
         reply: async_channel::Sender<u64>,
     },
     WindowIcon {
-        lineages: Vec<Vec<crate::streamwindow::Step>>,
+        lineages: Vec<Vec<i32>>,
         title: String,
         reply: async_channel::Sender<reprisebus::tray::WindowIconWire>,
     },
