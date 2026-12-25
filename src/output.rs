@@ -1010,15 +1010,8 @@ impl State {
         }
         let output = output.map(|o| self.copy_source(o).unwrap_or(o));
         output.and_then(|o| self.layers_shell.usable(o, b)).unwrap_or_else(|| {
-            let (theme, tb) = (&self.config.theme, &self.config.taskbar);
-            let t = crate::barplace::thickness(
-                tb.position,
-                &theme.metrics,
-                &theme.taskbar_shape(),
-                (tb.side_width, tb.rows),
-                self.side_clock_w(),
-                b,
-            );
+            let tb = &self.config.taskbar;
+            let t = self.bar_thickness(tb.position, (tb.side_width, tb.rows), b);
             let p = crate::barplace::place_hiding(b, tb.position, t, tb.auto_hide.then_some(0.0));
             let barless = output.is_some_and(|o| !self.has_bar(o));
             let u = if barless { b } else { crate::barplace::usable(b, &p) };

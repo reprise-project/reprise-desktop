@@ -49,15 +49,8 @@ impl State {
         if target.is_none() {
             self.set_cursor("move");
         }
-        let (theme, tb) = (&self.config.theme, &self.config.taskbar);
-        let t = crate::barplace::thickness(
-            edge,
-            &theme.metrics,
-            &theme.taskbar_shape(),
-            (tb.side_width, tb.rows),
-            self.side_clock_w(),
-            b,
-        );
+        let tb = &self.config.taskbar;
+        let t = self.bar_thickness(edge, (tb.side_width, tb.rows), b);
         self.show_bar_outline(crate::barplace::place(b, edge, t).shown);
     }
 
@@ -115,15 +108,8 @@ impl State {
                     return;
                 };
                 let b = self.layout_box(Some(&output));
-                let (theme, tb) = (&self.config.theme, &self.config.taskbar);
-                let live = crate::barplace::thickness(
-                    tb.position,
-                    &theme.metrics,
-                    &theme.taskbar_shape(),
-                    size,
-                    self.side_clock_w(),
-                    b,
-                );
+                let tb = &self.config.taskbar;
+                let live = self.bar_thickness(tb.position, size, b);
                 if self.bar_placement(&output).thickness == live {
                     self.redraw_taskbars();
                 } else if tb.position.is_side() {
