@@ -2737,6 +2737,14 @@ impl Explorer {
         // there stays shown.
         if !matches!(self.unread, Some(place::Unread::Failed)) {
             self.tree_follow(&place, ctx);
+            // An empty drive's node lost its + as it opened, and only its own read gives it back.
+            let node = self.tree_path_of(&place).and_then(|p| self.tree.node(&p));
+            if !relisted
+                && matches!(&place, Place::Folder(dir) if self.drive_mounts.contains(dir))
+                && node.is_some_and(|n| !n.has_children && n.children.is_empty())
+            {
+                self.refill_tree_node(&place, ctx);
+            }
         }
         // The listing is new: every earlier thumbnail request is stale.
         self.generation += 1;

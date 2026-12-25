@@ -479,13 +479,6 @@ pub fn mount_point_of(points: &[PathBuf], path: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Each mount point in `mounts` with its device, in table order, unescaped.
-pub fn mount_devices(mounts: &[u8]) -> Vec<(PathBuf, String)> {
-    mount_lines(mounts)
-        .map(|(device, mount, _)| (mount_path(mount), mount_device(device)))
-        .collect()
-}
-
 /// Whether a mount of `device` as `fs` can wait on a server, or is a kernel file system that never
 /// holds the user's files (`proc`, `sysfs`, `autofs`...): a walk of every mount skips these.
 pub fn unlisted_mount(device: &str, fs: &str) -> bool {
