@@ -108,7 +108,6 @@ impl AutoHide {
     }
 
     pub fn update(&mut self, s: Signals, r: Rules, now: Instant) {
-        self.retime(r, now);
         if self.slide_end().is_some_and(|end| now >= end) {
             let done = if self.phase == Phase::Hiding { Phase::Hidden } else { Phase::Shown };
             self.settle(done, now);
@@ -173,14 +172,6 @@ impl AutoHide {
         self.phase = to;
         self.from = if to == Phase::Hidden { 1.0 } else { 0.0 };
         self.since = now;
-    }
-
-    fn retime(&mut self, r: Rules, now: Instant) {
-        if r.slide_ms != self.ms {
-            self.from = self.hidden(now);
-            self.since = now;
-            self.ms = r.slide_ms;
-        }
     }
 }
 
@@ -467,18 +458,5 @@ mod tests {
         assert_eq!(a.wake(r, at(1400)), None, "and nothing is due");
         a.keyed(r, true, true, at(1500));
         assert_eq!(a.phase(), Phase::Revealing, "the Start key does");
-    }
-
-    #[test]
-    fn a_new_hide_time_mid_slide_keeps_the_bar_where_it_is() {
-        let r = rules();
-        let mut a = AutoHide::new(at(0));
-        a.update(Signals::default(), r, at(0));
-        a.update(Signals::default(), r, at(500));
-        let slow = Rules { slide_ms: 1000, ..r };
-        a.update(Signals::default(), slow, at(600));
-        assert!(near(a.hidden(at(600)), 0.5), "no jump");
-        assert!(near(a.hidden(at(850)), 0.75), "the rest at the new pace");
-        assert_eq!(a.wake(slow, at(600)), Some(at(1100)));
     }
 }

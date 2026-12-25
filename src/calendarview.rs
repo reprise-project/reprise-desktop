@@ -46,11 +46,6 @@ pub struct CalendarState {
     eds: Option<bool>,
     /// Counts the reads; an answer to an older one is dropped.
     asked: u64,
-    /// The last read answered: one is still out while this trails `asked`.
-    answered: u64,
-    /// `asked` as the refresh timer last found it out: a read still out a whole refresh later
-    /// is taken as lost (a panicked or hung job) and asked again.
-    out_at_refresh: u64,
 }
 
 struct CalendarView {
@@ -243,7 +238,7 @@ fn arm_refresh(state: &mut State) {
     }
 }
 
-/// Reads the open popup's day again, unless a read asked since the last turn is still out.
+/// Reads the open popup's day again.
 fn refresh(state: &mut State) -> TimeoutAction {
     let Some(v) = state.calendar.view.as_mut() else {
         return TimeoutAction::Drop;
@@ -252,12 +247,7 @@ fn refresh(state: &mut State) -> TimeoutAction {
         v.refresh = None;
         return TimeoutAction::Drop;
     };
-    let c = &mut state.calendar;
-    if c.answered == c.asked || c.out_at_refresh == c.asked {
-        read_day(state, day);
-    } else {
-        c.out_at_refresh = c.asked;
-    }
+    read_day(state, day);
     TimeoutAction::ToDuration(REFRESH)
 }
 
@@ -320,7 +310,6 @@ fn landed(
     if asked != state.calendar.asked {
         return;
     }
-    state.calendar.answered = asked;
     match &read {
         Ok(found) => state.calendar.eds = Some(found.is_some()),
         Err(e) => log::warn!("calendar events: {e}"),
@@ -738,21 +727,17 @@ mod tests {
         h.state.calendar.eds = Some(true);
         let bar = h.state.bars[0].tree;
         open(&mut h.state, bar);
-        assert_eq!(h.state.calendar.answered, 1, "the first read");
+        assert_eq!(h.state.calendar.asked, 1, "the first read");
         let rows = |s: &State| {
             let v = s.calendar.view.as_ref()?;
             v.model.agenda.as_ref()?.events.clone()
         };
         assert_eq!(rows(&h.state), Some(Vec::new()));
         assert!(matches!(refresh(&mut h.state), TimeoutAction::ToDuration(REFRESH)));
-        assert_eq!(h.state.calendar.answered, 2, "read again");
-        h.state.calendar.asked += 1;
-        refresh(&mut h.state);
-        assert_eq!(h.state.calendar.asked, 3, "none while a read is out");
-        h.state.calendar.answered = 3;
+        assert_eq!(h.state.calendar.asked, 2, "read again");
         close(&mut h.state);
         assert!(matches!(refresh(&mut h.state), TimeoutAction::Drop));
-        assert_eq!(h.state.calendar.asked, 3, "none while closed");
+        assert_eq!(h.state.calendar.asked, 2, "none while closed");
     }
 
     #[test]
@@ -949,21 +934,6 @@ mod tests {
     }
 
     #[test]
-    fn a_read_out_for_a_whole_refresh_is_asked_again() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.calendar.eds = Some(true);
-        let bar = h.state.bars[0].tree;
-        open(&mut h.state, bar);
-        h.state.calendar.asked += 1;
-        refresh(&mut h.state);
-        assert_eq!(h.state.calendar.asked, 2, "the read may still land");
-        refresh(&mut h.state);
-        assert_eq!(h.state.calendar.asked, 3, "the lost read is asked again");
-        assert_eq!(h.state.calendar.answered, 3);
-    }
-
-    #[test]
     fn the_program_an_event_opens_is_picked_as_the_popup_opens_and_not_by_each_read() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -990,7 +960,7 @@ mod tests {
             added_from: None,
         }];
         refresh(&mut h.state);
-        assert_eq!(h.state.calendar.answered, 2);
+        assert_eq!(h.state.calendar.asked, 2);
         assert_eq!(program(&h.state), None, "a read picks nothing");
         open(&mut h.state, bar);
         assert_eq!(program(&h.state).as_ref().map(|p| p.as_str()), Some(GNOME_CALENDAR));
