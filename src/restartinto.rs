@@ -253,10 +253,9 @@ fn pretty(id: &str) -> String {
     let stem = id.strip_prefix("auto-").unwrap_or(id);
     let stem = (stem.strip_suffix(".conf")).or_else(|| stem.strip_suffix(".efi")).unwrap_or(stem);
     let words = stem.replace(['-', '_'], " ");
-    let mut chars = words.trim().chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().chain(chars).collect(),
-        None => id.to_string(),
+    match words.trim() {
+        "" => id.to_string(),
+        words => reprisekit::names::capitalised(words),
     }
 }
 

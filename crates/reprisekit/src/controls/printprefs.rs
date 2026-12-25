@@ -110,7 +110,7 @@ pub fn media_label(k: &str) -> String {
             if code || w.len() <= 2 && w.chars().all(|c| c.is_ascii_alphabetic()) {
                 w.to_uppercase()
             } else {
-                capitalized(w)
+                crate::names::capitalised(w)
             }
         })
         .collect();
@@ -160,12 +160,7 @@ pub fn quality_label(k: &str) -> String {
 
 /// A keyword with no words of its own: "two-sided-tumble" reads "Two sided tumble".
 fn words(k: &str) -> String {
-    capitalized(&k.replace('-', " "))
-}
-
-fn capitalized(w: &str) -> String {
-    let mut c = w.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+    crate::names::capitalised(&k.replace('-', " "))
 }
 
 pub const MEDIA: &str = "media";

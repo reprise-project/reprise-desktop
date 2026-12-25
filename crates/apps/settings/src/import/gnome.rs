@@ -114,10 +114,7 @@ fn action_name(key: &str) -> String {
         Some((heading, name)) if heading != DESKTOPS => return name,
         _ => {}
     }
-    let words = key.replace('-', " ");
-    let mut rest = words.chars();
-    let first = rest.next().map(|c| c.to_uppercase().to_string());
-    first.unwrap_or_default() + rest.as_str()
+    reprisekit::names::capitalised(&key.replace('-', " "))
 }
 
 /// Whether Reprise runs `action` for the chord `accel`, as GNOME writes it, unless told otherwise.

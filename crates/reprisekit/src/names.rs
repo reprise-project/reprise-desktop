@@ -7,6 +7,12 @@ use icu_normalizer::{ComposingNormalizerBorrowed, Composition};
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
+/// The first letter only.
+pub fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 /// By [`fold`], digit runs as numbers ("img9" before "img10"), then by accents, then by bytes, so
 /// the order is total. A sort takes [`natural_key`] once per name instead.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {

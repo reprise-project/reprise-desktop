@@ -587,7 +587,7 @@ pub fn draw(
     let name = lay.name.scaled(s);
     match m.selected_entry() {
         Some(e) => {
-            let label = title(e.name);
+            let label = crate::names::capitalised(e.name);
             let fitted = text.ellipsize(&label, name.width, false, px);
             text.pinned(fitted.lang).draw(
                 &mut c,
@@ -642,11 +642,6 @@ fn draw_tabs(
     }
 }
 
-fn title(name: &str) -> String {
-    let mut ch = name.chars();
-    ch.next().map(|f| f.to_uppercase().chain(ch).collect()).unwrap_or_default()
-}
-
 /// In panel coordinates. The list holds the cells in view, the rows just past each edge and the
 /// highlighted cell; one scrolled out lies outside the list ([`EmojiPicker::reveal`]). Returns the
 /// focused tab, else the highlighted cell, else the field.
@@ -697,7 +692,7 @@ pub fn access(
     for i in cells {
         let e = &m.entries[m.shown[i]];
         let mut o = Node::new(Role::ListBoxOption);
-        o.set_label(title(e.name));
+        o.set_label(crate::names::capitalised(e.name));
         o.set_position_in_set(i);
         o.set_bounds(access::row_bounds(shown, cell_place(m, &lay, i)));
         o.set_selected(m.selected == Some(i));
