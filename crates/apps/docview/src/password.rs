@@ -22,23 +22,17 @@ pub(crate) struct Lock {
 impl Lock {
     /// Another file opens, or this one failed for another reason: the box and the password go.
     pub(crate) fn reset(&mut self) {
-        self.close();
+        self.unlock = None;
+        self.wanted = false;
         self.tried = Password::default();
     }
 
-    #[cfg(test)]
     pub(crate) fn tried(&self) -> &Password {
         &self.tried
     }
 
     pub(crate) fn takes_password(&self) -> bool {
         self.unlock.as_ref().is_some_and(|u| u.takes_password())
-    }
-
-    /// The box goes; the password tried stays for the document it opened.
-    fn close(&mut self) {
-        self.unlock = None;
-        self.wanted = false;
     }
 
     /// The document opened: the password it took.
@@ -63,9 +57,8 @@ impl Viewer {
     /// The file opening over `replacing`'s document, or on the blank page, wants a password.
     pub(crate) fn locked(&mut self, replacing: Option<PathBuf>, dialog: bool) {
         self.lock.tried = Password::default();
-        match replacing.is_some() {
-            true => self.wants.clear(),
-            false => self.blank = Blank::Locked,
+        if replacing.is_none() {
+            self.blank = Blank::Locked;
         }
         self.opening = replacing;
         self.from_dialog = dialog;
@@ -132,25 +125,15 @@ impl Viewer {
             return;
         };
         self.lock.tried = Password::new(typed);
-        self.generation += 1;
-        self.wants.clear();
-        if let Some(w) = &self.worker {
-            w.open_with(self.generation, path, self.lock.tried.clone());
-        }
+        self.start_opening(path);
     }
 
-    /// Gives up a try under way; one that has opened the document by then shows it.
+    /// Gives up a try under way too.
     fn password_cancelled(&mut self) -> Reply {
-        let stays = (self.worker.as_ref()).is_none_or(|w| w.stay(self.generation + 1));
-        if !stays {
-            self.lock.close();
-            return Reply::redraw_all();
-        }
         self.lock.reset();
+        self.opener = None;
         self.opening = None;
         self.from_dialog = false;
-        self.generation += 1;
-        self.wants.clear();
         Reply::redraw_all()
     }
 

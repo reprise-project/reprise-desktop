@@ -1,8 +1,8 @@
-//! The thread that owns the renderer: it opens the file the viewer names, then draws the pictures
-//! and reads the text the viewer wants, most wanted first. A file that fails to open leaves the
-//! document before it to draw. The viewer replaces the whole list as the view moves, so a picture
-//! scrolled past is never drawn; one in flight that it stops wanting is abandoned at once by
-//! killing its renderer, rather than waiting up to the page deadline.
+//! The thread that owns a document's renderer: it opens the file the viewer names, then draws the
+//! pictures and reads the text the viewer wants, most wanted first. The viewer replaces the whole
+//! list as the view moves, so a picture scrolled past is never drawn; one in flight that it stops
+//! wanting is abandoned at once by killing its renderer, rather than waiting up to the page
+//! deadline.
 //!
 //! A lost renderer fails the picture it was drawing and is started again from the file's bytes
 //! and password. One lost for a cause that is not the page's ([`PageError::Spent`]) draws the
@@ -11,9 +11,10 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
 
-use repriseapp::Poster;
+use repriseapp::{Poster, Waker};
 
 use crate::client::{Deadlines, OpenError, PageError, Program, Renderer};
 use crate::proto::{Ask, Glyph, Opened, Password};
@@ -36,245 +37,135 @@ pub enum Got {
     Glyphs(Vec<Glyph>),
 }
 
-/// A job the viewer wants, and what it calls it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Want<K> {
-    pub key: K,
-    pub job: Job,
-}
-
-pub enum Msg<K> {
-    Opened {
-        generation: u64,
-        doc: Result<Opened, OpenError>,
-        bytes: Option<Arc<Vec<u8>>>,
-    },
+pub enum Msg {
+    /// The document and its file's bytes; always the first.
+    Opened(Result<(Opened, Arc<Vec<u8>>), OpenError>),
     Drawn {
-        generation: u64,
         /// Counts the pictures posted, so the viewer can say which it has taken in.
         seq: u64,
-        key: K,
+        job: Job,
         got: Result<Got, PageError>,
     },
 }
 
-struct State<K> {
-    open: Option<(u64, PathBuf, Password)>,
-    generation: u64,
-    /// The last open whose document took the renderer over from the one before.
-    committed: u64,
-    /// The last such open the viewer shows ([`Worker::took`]).
-    taken: u64,
-    opening: bool,
-    wants: Vec<Want<K>>,
+#[derive(Default)]
+struct State {
+    wants: Vec<Job>,
     /// The picture being drawn, and those posted since the viewer last took its pictures in:
     /// a list made before it saw them may still want them.
-    drawing: Option<K>,
-    /// Set to abandon the picture being drawn or the open under way.
-    stop: Arc<AtomicBool>,
-    posted: Vec<(u64, K)>,
+    drawing: Option<Job>,
+    posted: Vec<(u64, Job)>,
     seq: u64,
     quit: bool,
 }
 
-/// Dropping it ends the thread and its renderer.
-pub struct Worker<K> {
-    shared: Arc<(Mutex<State<K>>, Condvar)>,
+/// Dropping it ends the thread and its renderer, also while the file opens.
+pub struct Worker {
+    shared: Arc<(Mutex<State>, Condvar)>,
+    /// Set to abandon the picture being drawn or the open.
+    stop: Arc<AtomicBool>,
+    pub msgs: Receiver<Msg>,
 }
 
-impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
-    pub fn spawn(program: Program, deadlines: Deadlines, post: Poster<Msg<K>>) -> Worker<K> {
-        let shared = Arc::new((
-            Mutex::new(State {
-                open: None,
-                generation: 0,
-                committed: 0,
-                taken: 0,
-                opening: false,
-                wants: Vec::new(),
-                drawing: None,
-                stop: Arc::new(AtomicBool::new(false)),
-                posted: Vec::new(),
-                seq: 0,
-                quit: false,
-            }),
-            Condvar::new(),
-        ));
-        let theirs = shared.clone();
+impl Worker {
+    pub fn open(
+        program: Program,
+        deadlines: Deadlines,
+        path: PathBuf,
+        password: Password,
+        waker: Waker,
+    ) -> Worker {
+        let (post, msgs) = Poster::channel(waker);
+        let w = Worker { shared: Arc::default(), stop: Arc::default(), msgs };
+        let (shared, stop) = (w.shared.clone(), w.stop.clone());
         std::thread::Builder::new()
             .name("docview-render".into())
-            .spawn(move || work(&theirs, &program, deadlines, &post))
-            .expect("spawn the render thread");
-        Worker { shared }
-    }
-
-    /// Opens `path` as document `generation`, dropping every want of the one before.
-    pub fn open(&self, generation: u64, path: PathBuf) {
-        self.open_with(generation, path, Password::default());
-    }
-
-    pub fn open_with(&self, generation: u64, path: PathBuf, password: Password) {
-        self.update(|s| {
-            s.open = Some((generation, path, password));
-            s.generation = generation;
-            s.wants.clear();
-            let busy = s.drawing.is_some() || s.opening;
-            s.stop.store(busy, Ordering::Relaxed);
-        });
-    }
-
-    /// The viewer shows the document open `generation` gave. Until it does, a later open that
-    /// fails or is given up goes back to the document before that one.
-    pub fn took(&self, generation: u64) {
-        self.update(|s| s.taken = generation);
-    }
-
-    /// Gives up an open under way; the document before it goes on as `generation`. False when the
-    /// open has its document already and its [`Msg::Opened`] is on the way.
-    pub fn stay(&self, generation: u64) -> bool {
-        let mut stays = true;
-        self.update(|s| {
-            stays = s.committed != s.generation;
-            if stays {
-                s.open = None;
-                s.generation = generation;
-                if s.opening {
-                    s.stop.store(true, Ordering::Relaxed);
+            .spawn(move || match read(&path) {
+                Ok(bytes) => {
+                    let bytes = Arc::new(bytes);
+                    let r = Renderer { program, deadlines, bytes, password, session: None };
+                    work(&shared, &stop, r, &post);
                 }
-            }
-        });
-        stays
+                Err(e) => post.post(Msg::Opened(Err(e))),
+            })
+            .expect("spawn the render thread");
+        w
+    }
+
+    /// One with no thread, whose answers a test sends.
+    #[cfg(test)]
+    pub fn answering(msgs: Receiver<Msg>) -> Worker {
+        Worker { shared: Arc::default(), stop: Arc::default(), msgs }
     }
 
     /// The pictures wanted now, most wanted first, in place of the last list; `seen` is the
     /// last [`Msg::Drawn`] `seq` the viewer took in.
-    pub fn want(&self, mut wants: Vec<Want<K>>, seen: u64) {
-        self.update(|s| {
-            s.posted.retain(|(seq, _)| *seq > seen);
-            if let Some(d) = &s.drawing
-                && !wants.iter().any(|w| w.key == *d)
-            {
-                s.stop.store(true, Ordering::Relaxed);
-            }
-            // A stopped picture is dropped, so once a stop is set the key being drawn stays
-            // wanted and is drawn again after it.
-            let stopping = s.stop.load(Ordering::Relaxed);
-            wants.retain(|w| {
-                (stopping || s.drawing.as_ref() != Some(&w.key))
-                    && !s.posted.iter().any(|(_, k)| *k == w.key)
-            });
-            s.wants = wants;
-        });
-    }
-
-    fn update(&self, f: impl FnOnce(&mut State<K>)) {
+    pub fn want(&self, mut wants: Vec<Job>, seen: u64) {
         let (lock, wake) = &*self.shared;
-        if let Ok(mut s) = lock.lock() {
-            f(&mut s);
-            wake.notify_one();
+        let Ok(mut s) = lock.lock() else { return };
+        s.posted.retain(|(seq, _)| *seq > seen);
+        if s.drawing.is_some_and(|d| !wants.contains(&d)) {
+            self.stop.store(true, Ordering::Relaxed);
         }
+        // A stopped picture is dropped, so once a stop is set the job being drawn stays
+        // wanted and is drawn again after it.
+        let stopping = self.stop.load(Ordering::Relaxed);
+        wants.retain(|w| {
+            (stopping || s.drawing != Some(*w)) && !s.posted.iter().any(|(_, j)| j == w)
+        });
+        s.wants = wants;
+        wake.notify_one();
     }
 }
 
-impl<K> Drop for Worker<K> {
+impl Drop for Worker {
     fn drop(&mut self) {
         let (lock, wake) = &*self.shared;
         if let Ok(mut s) = lock.lock() {
             s.quit = true;
-            s.stop.store(true, Ordering::Relaxed);
+            self.stop.store(true, Ordering::Relaxed);
             wake.notify_one();
         }
     }
 }
 
-enum Next<K> {
-    Open(u64, PathBuf, Password, Arc<AtomicBool>),
-    Draw(u64, Want<K>, Arc<AtomicBool>),
-}
-
-fn work<K: Clone + PartialEq>(
-    shared: &(Mutex<State<K>>, Condvar),
-    program: &Program,
-    deadlines: Deadlines,
-    post: &Poster<Msg<K>>,
+fn work(
+    (lock, wake): &(Mutex<State>, Condvar),
+    stop: &AtomicBool,
+    mut r: Renderer,
+    post: &Poster<Msg>,
 ) {
-    let (lock, wake) = shared;
-    let mut held: Option<Renderer> = None;
-    // The document before `held`, until the viewer shows `held` or opens past it.
-    let mut before: Option<Renderer> = None;
+    let doc = r.started(stop).map(|s| s.doc.clone());
+    post.post(Msg::Opened(doc.map(|doc| (doc, r.bytes.clone()))));
     loop {
-        let (next, shown, passed) = {
-            let Ok(mut s) = lock.lock() else { return };
-            let next = loop {
-                if s.quit {
-                    return;
-                }
-                if let Some((g, path, key)) = s.open.take() {
-                    s.opening = true;
-                    s.stop.store(false, Ordering::Relaxed);
-                    break Next::Open(g, path, key, s.stop.clone());
-                }
-                if !s.wants.is_empty() {
-                    let g = s.generation;
-                    let want = s.wants.remove(0);
-                    s.drawing = Some(want.key.clone());
-                    s.stop.store(false, Ordering::Relaxed);
-                    break Next::Draw(g, want, s.stop.clone());
-                }
-                s = match wake.wait(s) {
-                    Ok(s) => s,
-                    Err(_) => return,
-                };
-            };
-            let shown = s.taken == s.committed;
-            (next, shown, s.generation != s.committed)
+        let job = {
+            let Ok(s) = lock.lock() else { return };
+            let waited = wake.wait_while(s, |s| !s.quit && s.wants.is_empty());
+            let Ok(mut s) = waited else { return };
+            if s.quit {
+                return;
+            }
+            stop.store(false, Ordering::Relaxed);
+            let job = s.wants.remove(0);
+            s.drawing = Some(job);
+            job
         };
-        if shown {
-            before = None;
-        } else if passed && let Some(b) = before.take() {
-            held = Some(b);
+        let got = r.ask(stop, |s| match job {
+            Job::Draw(ask) => s.render_unless(&ask, stop).map(Got::Pixels),
+            Job::Text(page) => s.text_unless(page, stop).map(Got::Glyphs),
+        });
+        let Ok(mut s) = lock.lock() else { return };
+        s.drawing = None;
+        if matches!(got, Err(PageError::Stopped)) {
+            continue;
         }
-        match next {
-            Next::Open(generation, path, key, stop) => {
-                // The old session lives on through the open, so a file that fails leaves it to
-                // draw the document before without parsing it again.
-                let (opened, read) = open(program, deadlines, &path, key, &stop);
-                let Ok(mut s) = lock.lock() else { return };
-                s.opening = false;
-                let wanted = s.generation == generation;
-                if wanted && opened.is_ok() {
-                    s.committed = generation;
-                }
-                drop(s);
-                let doc = opened.map(|(doc, r)| {
-                    // An open given up leaves the document before it to draw too.
-                    if wanted {
-                        before = held.replace(r);
-                    }
-                    doc
-                });
-                post.post(Msg::Opened { generation, doc, bytes: read });
-            }
-            Next::Draw(generation, want, stop) => {
-                let r = held.as_mut().expect("a want comes after its document");
-                let got = r.ask(&stop, |s| match want.job {
-                    Job::Draw(ask) => s.render_unless(&ask, &stop).map(Got::Pixels),
-                    Job::Text(page) => s.text_unless(page, &stop).map(Got::Glyphs),
-                });
-                let Ok(mut s) = lock.lock() else { return };
-                s.drawing = None;
-                if matches!(got, Err(PageError::Stopped)) {
-                    continue;
-                }
-                // Kept wanted by a stop it finished before seeing.
-                s.wants.retain(|w| w.key != want.key);
-                s.seq += 1;
-                let seq = s.seq;
-                s.posted.push((seq, want.key.clone()));
-                drop(s);
-                post.post(Msg::Drawn { generation, seq, key: want.key, got });
-            }
-        }
+        // Kept wanted by a stop it finished before seeing.
+        s.wants.retain(|w| *w != job);
+        s.seq += 1;
+        let seq = s.seq;
+        s.posted.push((seq, job));
+        drop(s);
+        post.post(Msg::Drawn { seq, job, got });
     }
 }
 
@@ -286,36 +177,15 @@ pub fn args(file: u64) -> Args {
     }
 }
 
-/// The document at `path` and its renderer, given up once `stop` is set, and its bytes when they
-/// could be read.
-fn open(
-    program: &Program,
-    deadlines: Deadlines,
-    path: &Path,
-    password: Password,
-    stop: &AtomicBool,
-) -> (Result<(Opened, Renderer), OpenError>, Option<Arc<Vec<u8>>>) {
-    let bytes = match read(path) {
-        Ok(b) => Arc::new(b),
-        Err(e) => {
-            let why = match e.kind() {
-                ErrorKind::NotFound => OpenError::NotFound(e.to_string()),
-                ErrorKind::InvalidInput => OpenError::NotAFile,
-                ErrorKind::FileTooLarge => OpenError::TooLarge,
-                _ => OpenError::Unread(reprisekit::ioerr::why(&e)),
-            };
-            return (Err(why), None);
-        }
-    };
-    let program = program.clone();
-    let mut r = Renderer { program, deadlines, bytes: bytes.clone(), password, session: None };
-    let doc = r.started(stop).map(|s| s.doc.clone());
-    (doc.map(|doc| (doc, r)), Some(bytes))
-}
-
 /// The regular file at `path`, at most [`MAX_FILE`] bytes; a FIFO or a device is refused
 /// rather than waited on or read without end.
-fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    let file = reprisefs::ops::open_regular(path)?;
-    repriseapp::decode::read_capped_from(file, MAX_FILE)
+fn read(path: &Path) -> Result<Vec<u8>, OpenError> {
+    reprisefs::ops::open_regular(path)
+        .and_then(|file| repriseapp::decode::read_capped_from(file, MAX_FILE))
+        .map_err(|e| match e.kind() {
+            ErrorKind::NotFound => OpenError::NotFound(e.to_string()),
+            ErrorKind::InvalidInput => OpenError::NotAFile,
+            ErrorKind::FileTooLarge => OpenError::TooLarge,
+            _ => OpenError::Unread(reprisekit::ioerr::why(&e)),
+        })
 }

@@ -1,15 +1,15 @@
 //! The viewer's side of the renderer against stand-ins that misbehave.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
 use crate::proto::{self, Ask, Entry, Opened, Password};
 use crate::render::{Args, Limits};
 use crate::turn::Turn;
-use crate::worker::{Got, Job, Msg, Want, Worker};
+use crate::worker::{Got, Job, Msg, Worker};
 
 const QUICK: Deadlines =
     Deadlines { open: Duration::from_secs(2), page: Duration::from_millis(500) };
@@ -22,7 +22,7 @@ fn replying(reply: &[u8], dir: &tempfile::TempDir) -> Program {
     scripted(&[reply], "exec sleep 30", dir)
 }
 
-/// A renderer that counts its starts in `dir`'s `starts`, writes the reply of its start
+/// A renderer that adds its pid to `dir`'s `starts`, writes the reply of its start
 /// (`replies[n]`, the last one past the end), then runs `then`.
 fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
     let d = dir.path().display();
@@ -31,7 +31,7 @@ fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
     }
     let last = replies.len();
     let script = format!(
-        "echo >> '{d}/starts'; n=$(wc -l < '{d}/starts'); [ $n -gt {last} ] && n={last}; \
+        "echo $$ >> '{d}/starts'; n=$(wc -l < '{d}/starts'); [ $n -gt {last} ] && n={last}; \
          cat \"{d}/reply$n\"; {then}"
     );
     Program {
@@ -41,12 +41,12 @@ fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
     }
 }
 
-/// Ends a renderer of a 4-byte file with no password once it has read its first ask: ending
+/// `then` once the renderer of a 4-byte file with no password has read its first ask: ending
 /// sooner breaks the pipe the ask goes to.
-fn exits_on_ask() -> String {
+fn on_ask(then: &str) -> String {
     let hello = proto::hello(&Password::default()).len();
     let read = hello + 4 + ASK.to_bytes().len();
-    format!("head -c {read} >/dev/null; exit 0")
+    format!("head -c {read} >/dev/null; {then}")
 }
 
 fn starts(dir: &tempfile::TempDir) -> usize {
@@ -196,7 +196,7 @@ fn prints_first_page(program: Program) -> bool {
 #[test]
 fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
     let dir = tempfile::tempdir().unwrap();
-    let program = scripted(&[&opened_of(2)], &exits_on_ask(), &dir);
+    let program = scripted(&[&opened_of(2)], &on_ask("exit 0"), &dir);
     assert!(!prints_first_page(program));
     assert_eq!(starts(&dir), 1, "the page's own crash is not retried");
 
@@ -208,33 +208,31 @@ fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
     assert_eq!(starts(&dir), 2);
 }
 
-fn worker_on(program: Program, dir: &tempfile::TempDir) -> (Worker<u32>, Receiver<Msg<u32>>) {
-    worker_within(QUICK, program, dir)
+fn opening(program: Program, deadlines: Deadlines, path: PathBuf) -> Worker {
+    Worker::open(program, deadlines, path, Password::default(), repriseapp::Waker::noop())
 }
 
-fn worker_within(
-    deadlines: Deadlines,
-    program: Program,
-    dir: &tempfile::TempDir,
-) -> (Worker<u32>, Receiver<Msg<u32>>) {
-    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-    let w = Worker::spawn(program, deadlines, post);
+fn opened(w: &Worker) -> Result<Opened, OpenError> {
+    match w.msgs.recv_timeout(Duration::from_secs(5)) {
+        Ok(Msg::Opened(doc)) => doc.map(|(doc, _)| doc),
+        _ => panic!("opened"),
+    }
+}
+
+/// A 4-byte file, opened.
+fn worker_on(program: Program, deadlines: Deadlines, dir: &tempfile::TempDir) -> Worker {
     let file = dir.path().join("doc.pdf");
     std::fs::write(&file, b"%PDF").unwrap();
-    w.open(1, file);
-    let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
-        panic!("opened")
-    };
-    assert!(doc.is_ok(), "{doc:?}");
-    w.took(1);
-    (w, rx)
+    let w = opening(program, deadlines, file);
+    opened(&w).unwrap();
+    w
 }
 
-fn next_drawn(rx: &Receiver<Msg<u32>>) -> (u64, u32, Result<Vec<u32>, PageError>) {
-    match rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Msg::Drawn { seq, key, got, .. }) => (
+fn next_drawn(w: &Worker) -> (u64, Job, Result<Vec<u32>, PageError>) {
+    match w.msgs.recv_timeout(Duration::from_secs(5)) {
+        Ok(Msg::Drawn { seq, job, got }) => (
             seq,
-            key,
+            job,
             got.map(|g| match g {
                 Got::Pixels(px) => px,
                 Got::Glyphs(_) => panic!("a picture"),
@@ -244,8 +242,8 @@ fn next_drawn(rx: &Receiver<Msg<u32>>) -> (u64, u32, Result<Vec<u32>, PageError>
     }
 }
 
-fn want(key: u32) -> Want<u32> {
-    Want { key, job: Job::Draw(ASK) }
+fn want(page: u32) -> Job {
+    Job::Draw(Ask { page, ..ASK })
 }
 
 #[test]
@@ -253,12 +251,12 @@ fn the_worker_starts_a_lost_renderer_again_for_the_next_picture() {
     let dir = tempfile::tempdir().unwrap();
     let mut reply = opened_reply();
     reply.extend(picture());
-    let (w, rx) = worker_on(scripted(&[&reply], &exits_on_ask(), &dir), &dir);
+    let w = worker_on(scripted(&[&reply], &on_ask("exit 0"), &dir), QUICK, &dir);
     w.want(vec![want(1), want(2), want(3)], 0);
-    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
-    let (_, key, lost) = next_drawn(&rx);
-    assert!(matches!(lost, Err(PageError::Lost(_))), "{key}: {lost:?}");
-    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]), "through a new renderer");
+    assert_eq!(next_drawn(&w).2, Ok(vec![7, 7]));
+    let (_, job, lost) = next_drawn(&w);
+    assert!(matches!(lost, Err(PageError::Lost(_))), "{job:?}: {lost:?}");
+    assert_eq!(next_drawn(&w).2, Ok(vec![7, 7]), "through a new renderer");
     assert_eq!(starts(&dir), 2);
 }
 
@@ -274,9 +272,9 @@ fn a_renderer_out_of_cpu_time_is_started_again_for_the_same_picture() {
         "[ $n = 1 ] && prlimit --core=1 --pid $$ && kill -XCPU $$; exec sleep 30",
         &dir,
     );
-    let (w, rx) = worker_on(program, &dir);
+    let w = worker_on(program, QUICK, &dir);
     w.want(vec![want(1)], 0);
-    assert_eq!(next_drawn(&rx), (1, 1, Ok(vec![7, 7])));
+    assert_eq!(next_drawn(&w), (1, want(1), Ok(vec![7, 7])));
     assert_eq!(starts(&dir), 2);
 }
 
@@ -287,51 +285,36 @@ fn a_picture_posted_and_not_yet_seen_is_not_asked_again() {
     for _ in 0..3 {
         reply.extend(picture());
     }
-    let (w, rx) = worker_on(replying(&reply, &dir), &dir);
+    let w = worker_on(replying(&reply, &dir), QUICK, &dir);
     w.want(vec![want(1)], 0);
-    let (seq, key, _) = next_drawn(&rx);
+    let (seq, job, _) = next_drawn(&w);
     w.want(vec![want(1), want(2)], 0);
-    assert_eq!(next_drawn(&rx).1, 2, "1 is posted and not seen yet");
+    assert_eq!(next_drawn(&w).1, want(2), "1 is posted and not seen yet");
     w.want(vec![want(1)], seq);
-    assert_eq!(next_drawn(&rx).1, key, "once seen, a list that wants it asks again");
+    assert_eq!(next_drawn(&w).1, job, "once seen, a list that wants it asks again");
 }
 
 #[test]
-fn a_slow_picture_no_longer_wanted_is_abandoned() {
-    let dir = tempfile::tempdir().unwrap();
-    let slow = Deadlines { open: Duration::from_secs(5), page: Duration::from_secs(30) };
-    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-    let w = Worker::spawn(replying(&opened_reply(), &dir), slow, post);
-    let file = dir.path().join("doc.pdf");
-    std::fs::write(&file, b"%PDF").unwrap();
-    w.open(1, file.clone());
-    assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Msg::Opened { .. })));
-    w.want(vec![want(1)], 0);
-    std::thread::sleep(Duration::from_millis(200));
-    let started = Instant::now();
-    w.open(2, file);
-    let Ok(Msg::Opened { generation, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
-        panic!("the second file opens without a picture of the first posted")
-    };
-    assert_eq!(generation, 2);
-    assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(starts(&dir), 2);
-}
-
-#[test]
-fn a_missing_file_fails_as_not_found_and_leaves_the_document_before_it_to_draw() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut reply = opened_reply();
-    reply.extend(picture());
-    let (w, rx) = worker_on(replying(&reply, &dir), &dir);
-    w.open(2, dir.path().join("gone.pdf"));
-    let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
-        panic!("opened")
-    };
-    assert!(matches!(doc, Err(OpenError::NotFound(_))), "{doc:?}");
-    w.want(vec![want(1)], 0);
-    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
-    assert_eq!(starts(&dir), 1, "the first file's renderer draws on");
+fn a_dropped_worker_ends_its_renderer_during_an_open_and_a_picture() {
+    use reprisebus::testbus::until;
+    let hour = Duration::from_secs(3600);
+    let far = Deadlines { open: hour, page: hour };
+    for (reply, begun) in [(Vec::new(), "starts"), (opened_reply(), "asked")] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("doc.pdf");
+        std::fs::write(&file, b"%PDF").unwrap();
+        let asked = format!("echo > '{}/asked'; exec sleep 3600", dir.path().display());
+        let w = opening(scripted(&[&reply], &on_ask(&asked), &dir), far, file);
+        if begun == "asked" {
+            opened(&w).unwrap();
+            w.want(vec![want(1)], 0);
+        }
+        let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).unwrap_or_default();
+        until(begun, || read(begun).ends_with('\n'));
+        let renderer = format!("/proc/{}", read("starts").trim());
+        drop(w);
+        until("the renderer ends", || !std::path::Path::new(&renderer).exists());
+    }
 }
 
 #[test]
@@ -349,133 +332,36 @@ fn a_file_that_cannot_be_read_says_why_without_a_renderer() {
     std::fs::File::create(&huge).unwrap().set_len(crate::worker::MAX_FILE + 1).unwrap();
     std::fs::write(&locked, "%PDF").unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-    let w: Worker<u32> = Worker::spawn(replying(&opened_reply(), &dir), QUICK, post);
-    for (g, path, why) in [
-        (1, fifo, OpenError::NotAFile),
-        (2, zero, OpenError::NotAFile),
-        (3, dir.path().to_path_buf(), OpenError::NotAFile),
-        (4, huge, OpenError::TooLarge),
-        (5, locked, OpenError::Unread("Access is denied".into())),
+    let gone = std::io::Error::from_raw_os_error(libc::ENOENT).to_string();
+    for (path, why) in [
+        (dir.path().join("gone.pdf"), OpenError::NotFound(gone)),
+        (fifo, OpenError::NotAFile),
+        (zero, OpenError::NotAFile),
+        (dir.path().to_path_buf(), OpenError::NotAFile),
+        (huge, OpenError::TooLarge),
+        (locked, OpenError::Unread("Access is denied".into())),
     ] {
-        w.open(g, path.clone());
-        let Ok(Msg::Opened { doc, bytes, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
-            panic!("{}: no answer", path.display())
-        };
-        assert_eq!(doc, Err(why), "{}", path.display());
-        assert!(bytes.is_none());
+        let w = opening(replying(&opened_reply(), &dir), QUICK, path.clone());
+        assert_eq!(opened(&w), Err(why), "{}", path.display());
     }
     assert_eq!(starts(&dir), 0, "no renderer started");
 }
 
 #[test]
-fn an_open_given_up_ends_its_renderer_and_leaves_the_document_before_it_to_draw() {
+fn a_picture_wanted_again_during_a_stop_is_drawn() {
     let dir = tempfile::tempdir().unwrap();
-    let mut first = opened_reply();
-    first.extend(picture());
-    let slow = Deadlines { open: Duration::from_secs(60), ..QUICK };
-    let program = scripted(&[&first, b""], "exec sleep 60", &dir);
-    let (w, rx) = worker_within(slow, program, &dir);
-    w.open(2, dir.path().join("doc.pdf"));
-    let started = Instant::now();
-    while starts(&dir) < 2 && started.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(w.stay(3), "nothing of the second has opened");
-    let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(10)) else {
-        panic!("the open ends long before its deadline")
-    };
-    assert!(matches!(&doc, Err(OpenError::Lost(why)) if why == "stopped"), "{doc:?}");
-    w.want(vec![want(1)], 0);
-    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]), "the first one's picture");
-    assert_eq!(starts(&dir), 2);
-}
-
-#[test]
-fn a_document_opened_past_before_it_showed_leaves_the_shown_one_to_draw() {
-    for gives_up in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut first = opened_reply();
-        first.extend(picture());
-        let mut second = opened_of(2);
-        proto::write_picture(&mut second, 2, 1, [8, 8]).unwrap();
-        let (w, rx) = worker_on(scripted(&[&first, &second], "exec sleep 30", &dir), &dir);
-        let opened = |generation| match rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Msg::Opened { generation: g, doc, .. }) if g == generation => doc.is_ok(),
-            _ => panic!("opened"),
-        };
-        w.open(2, dir.path().join("doc.pdf"));
-        assert!(opened(2));
-        w.open(3, dir.path().join("gone.pdf"));
-        if gives_up {
-            assert!(w.stay(4));
-        } else {
-            assert!(!opened(3));
-        }
-        w.want(vec![want(1)], 0);
-        let got = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(5)).ok()).find_map(
-            |m| match m {
-                Msg::Drawn { got, .. } => Some(got),
-                Msg::Opened { .. } => None,
-            },
-        );
-        let Some(Ok(Got::Pixels(px))) = got else { panic!("drawn") };
-        assert_eq!(px, [7, 7], "the shown document's picture");
-        assert_eq!(starts(&dir), 2, "its renderer draws on");
-    }
-}
-
-#[test]
-fn an_open_is_given_up_until_its_document_has_the_renderer() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut second = opened_of(2);
-    second.extend(picture());
-    let program = scripted(&[&opened_reply(), &second], "exec sleep 30", &dir);
-    let (w, rx) = worker_on(program, &dir);
-    let next = |rx: &Receiver<Msg<u32>>| match rx.recv_timeout(Duration::from_secs(30)) {
-        Ok(Msg::Opened { doc, .. }) => doc.is_ok(),
-        _ => panic!("opened"),
-    };
-    w.open(2, dir.path().join("gone.pdf"));
-    assert!(!next(&rx));
-    assert!(w.stay(3), "it failed");
-    w.open(4, dir.path().join("doc.pdf"));
-    assert!(next(&rx));
-    assert!(!w.stay(5), "it opened");
-    w.want(vec![want(1)], 0);
-    let Ok(Msg::Drawn { generation, got, .. }) = rx.recv_timeout(Duration::from_secs(30)) else {
-        panic!("drawn")
-    };
-    assert!(got.is_ok(), "{got:?}");
-    assert_eq!(generation, 4, "the document that opened goes on");
-}
-
-/// A worker whose first renderer opens and then hangs on every ask, and whose later ones hold
-/// three pictures; the page deadline is far off, so only a stop ends a picture.
-fn worker_hanging_first(dir: &tempfile::TempDir) -> (Worker<u32>, Receiver<Msg<u32>>) {
+    // The first renderer hangs on every ask, and only a stop ends a picture.
     let slow = Deadlines { open: Duration::from_secs(5), page: Duration::from_secs(30) };
     let mut drawing = opened_reply();
     for _ in 0..3 {
         drawing.extend(picture());
     }
-    let program = scripted(&[&opened_reply(), &drawing], "exec sleep 30", dir);
-    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-    let w = Worker::spawn(program, slow, post);
-    let file = dir.path().join("doc.pdf");
-    std::fs::write(&file, b"%PDF").unwrap();
-    w.open(1, file);
-    assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Msg::Opened { .. })));
-    (w, rx)
-}
-
-#[test]
-fn a_key_wanted_again_during_a_stop_is_drawn() {
-    let dir = tempfile::tempdir().unwrap();
-    let (w, rx) = worker_hanging_first(&dir);
+    let program = scripted(&[&opened_reply(), &drawing], "exec sleep 30", &dir);
+    let w = worker_on(program, slow, &dir);
     w.want(vec![want(1)], 0);
     std::thread::sleep(Duration::from_millis(200));
     w.want(vec![want(2)], 0);
     w.want(vec![want(1)], 0);
-    let (_, key, px) = next_drawn(&rx);
-    assert_eq!((key, px), (1, Ok(vec![7, 7])), "1 is drawn after its stop");
+    let (_, job, px) = next_drawn(&w);
+    assert_eq!((job, px), (want(1), Ok(vec![7, 7])), "1 is drawn after its stop");
 }
