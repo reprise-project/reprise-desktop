@@ -2,7 +2,7 @@
 //! textures copied into CUDA frames for NVENC, or split on the CPU for the software encoder.
 
 use super::EncodeError;
-use super::avc444::{self, AuxLayout, Flat};
+use super::avc444::{self, AuxLayout, Flat, MACROBLOCK};
 use super::colour;
 use super::cuda;
 use super::gl::{self, Gl, gl_err};
@@ -21,7 +21,6 @@ use std::sync::Arc;
 const NV12: u32 = u32::from_le_bytes(*b"NV12");
 /// R, G, B, A in memory: the view planes' bytes four at a time.
 const ABGR8888: u32 = u32::from_le_bytes(*b"AB24");
-const MACROBLOCK: u32 = 16;
 
 /// One picture's views and which of its macroblocks the main view alone shows exactly.
 pub struct Split {

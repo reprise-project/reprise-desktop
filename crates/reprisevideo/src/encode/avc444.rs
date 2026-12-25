@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Views are whole macroblocks: the auxiliary luma interleaves U and V rows per 16 lines.
-const MACROBLOCK: u32 = 16;
+pub(super) const MACROBLOCK: u32 = 16;
 /// FreeRDP before 3.18 finds a v2 view's V half at the surface width rounded up to 16, halved;
 /// later ones round it up to this.
 const V2_WIDTH: u32 = 32;
@@ -583,8 +583,8 @@ pub fn keep_main_outside(main: &Nv12, aux: &mut Nv12, read: Rect) {
 }
 
 /// What the client updates from picture `n`: all of it on the IDR, else the damage in whole
-/// macroblocks, as clients pair aux rows from a region's top.
-pub fn regions(size: (u32, u32), n: u32, damage: &[Rect]) -> Vec<Rect> {
+/// blocks of `block` pixels, for AVC444 macroblocks, as clients pair aux rows from a region's top.
+pub fn regions(size: (u32, u32), n: u32, damage: &[Rect], block: u32) -> Vec<Rect> {
     let (w, h) = hwmap::even(size);
     if n == 0 {
         return match w > 0 && h > 0 {
@@ -599,9 +599,9 @@ pub fn regions(size: (u32, u32), n: u32, damage: &[Rect]) -> Vec<Rect> {
             if r.x >= right.min(w) || r.y >= bottom.min(h) {
                 return None;
             }
-            let (x, y) = (r.x / MACROBLOCK * MACROBLOCK, r.y / MACROBLOCK * MACROBLOCK);
-            let right = right.min(w).next_multiple_of(MACROBLOCK).min(w);
-            let bottom = bottom.min(h).next_multiple_of(MACROBLOCK).min(h);
+            let (x, y) = (r.x / block * block, r.y / block * block);
+            let right = right.min(w).next_multiple_of(block).min(w);
+            let bottom = bottom.min(h).next_multiple_of(block).min(h);
             Some(Rect { x, y, width: right - x, height: bottom - y })
         })
         .collect()
@@ -1011,17 +1011,22 @@ pub(crate) mod tests {
     fn regions_are_whole_macroblocks_inside_the_even_picture() {
         let rect = |x, y, width, height| Rect { x, y, width, height };
         assert_eq!(
-            regions((101, 51), 0, &[]),
+            regions((101, 51), 0, &[], MACROBLOCK),
             [rect(0, 0, 100, 50)],
             "the IDR: the whole even picture"
         );
         assert_eq!(
-            regions((101, 51), 3, &[rect(17, 20, 1, 1), rect(90, 40, 11, 11)]),
+            regions((101, 51), 3, &[rect(17, 20, 1, 1), rect(90, 40, 11, 11)], MACROBLOCK),
             [rect(16, 16, 16, 16), rect(80, 32, 20, 18)]
         );
-        assert_eq!(regions((101, 51), 3, &[rect(100, 0, 1, 51)]), []);
+        assert_eq!(regions((101, 51), 3, &[rect(100, 0, 1, 51)], MACROBLOCK), []);
         assert_eq!(
-            regions((64, 64), 1, &[rect(u32::MAX - 1, 0, 2, 2), rect(8, 8, u32::MAX, 1)]),
+            regions(
+                (64, 64),
+                1,
+                &[rect(u32::MAX - 1, 0, 2, 2), rect(8, 8, u32::MAX, 1)],
+                MACROBLOCK
+            ),
             [rect(0, 0, 64, 16)],
             "edges past u32 saturate"
         );

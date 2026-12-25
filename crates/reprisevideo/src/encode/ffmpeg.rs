@@ -270,10 +270,8 @@ impl Ffmpeg {
                 changed.push(*r);
             }
         }
-        let regions = |n| match avc444 {
-            true => avc444::regions(target, n, &changed),
-            false => regions(target, n, &changed),
-        };
+        let block = if avc444 { avc444::MACROBLOCK } else { 1 };
+        let regions = |n| avc444::regions(target, n, &changed, block);
         if regions(n).is_empty() {
             return Ok(Encoded::Nothing);
         }
@@ -544,7 +542,7 @@ impl Ffmpeg {
             Ok(Encoded::Avc444 {
                 main,
                 aux: Some(aux),
-                regions: avc444::regions(target, 0, &[]),
+                regions: avc444::regions(target, 0, &[], avc444::MACROBLOCK),
                 layout,
                 aux_refresh: true,
                 split: true,
@@ -610,28 +608,6 @@ fn scaled(damage: &[Rect], size: (u32, u32), target: (u32, u32)) -> Vec<Rect> {
             let (x, right) = span(r.x, r.width, size.0, target.0);
             let (y, bottom) = span(r.y, r.height, size.1, target.1);
             (x < right && y < bottom).then(|| Rect { x, y, width: right - x, height: bottom - y })
-        })
-        .collect()
-}
-
-/// The whole picture on the IDR, else the damage, both inside the even size the stream codes
-/// ([`hwmap::even`]).
-fn regions(size: (u32, u32), n: u32, damage: &[Rect]) -> Vec<Rect> {
-    let shown = Rect::full(hwmap::even(size));
-    if n == 0 {
-        return vec![shown];
-    }
-    damage
-        .iter()
-        .filter_map(|r| {
-            let right = (r.x + r.width).min(shown.width);
-            let bottom = (r.y + r.height).min(shown.height);
-            (r.x < right && r.y < bottom).then(|| Rect {
-                x: r.x,
-                y: r.y,
-                width: right - r.x,
-                height: bottom - r.y,
-            })
         })
         .collect()
 }
