@@ -1,23 +1,24 @@
 //! Save as PDF, the Print dialog's target with no printer: the file dialog child (`reprise-portal
 //! --file`) asks where, the pages are drawn into that file as a job's are, and a balloon names it
-//! with Open and Show in Folder. `reprise-portal --saved-pdf` takes the balloon and hands it to the
-//! portal, so its buttons outlive the program that printed.
+//! with Open and Show in Folder. Reprise's portal takes the balloon, so its buttons outlive the
+//! program that printed; without it they end with the program.
 
 use super::doc::{Laid, Missed};
 use super::spool;
 use reprisebus::instance::Handoff;
 use reprisebus::notify::{self, Balloon};
+use reprisebus::portal::{BACKEND, PORTAL_PATH};
 use reprisefs::filechild::{self, Answer, Filter, Input, Kind, Pattern};
 use reprisefs::places::UserDirs;
 use reprisekit::controls::printdlg::Range;
 use reprisekit::tr;
-use serde::{Deserialize, Serialize};
-use std::io::{self, Seek, Write};
+use std::io::{self, Seek};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// The portal's own interface for [`follow_saved`].
+const SHOWER: &str = "org.reprise.SavedPdf";
 const OPEN: &str = "open";
 const FOLDER: &str = "folder";
 
@@ -125,46 +126,31 @@ pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Missed> {
     Ok(missed)
 }
 
-/// What `reprise-portal --saved-pdf` reads as TOML on stdin: the balloon's program, document and
-/// file.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
-pub struct Saved {
-    pub app: String,
-    pub name: String,
-    pub path: Vec<u8>,
-}
-
-/// Starts `reprise-portal --saved-pdf` for document `name` saved at `path` as program `app`, and
-/// returns: the helper has the portal show the balloon and run its buttons, or does so itself.
+/// Has the balloon for document `name` saved at `path` as program `app` shown, and returns once it
+/// is.
 pub fn announce(app: &str, name: &str, path: &Path) {
-    let saved =
-        Saved { app: app.into(), name: name.into(), path: path.as_os_str().as_bytes().to_vec() };
-    let text = match toml::to_string(&saved) {
-        Ok(t) => t,
-        Err(e) => return log::warn!("save as pdf: balloon input: {e}"),
-    };
-    let child = Command::new("reprise-portal")
-        .arg("--saved-pdf")
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => return log::warn!("save as pdf: reprise-portal --saved-pdf: {e}"),
-    };
-    if let Some(mut stdin) = child.stdin.take()
-        && let Err(e) = stdin.write_all(text.as_bytes())
-    {
-        log::warn!("save as pdf: balloon input: {e}");
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    if desktop.split(':').any(|d| d == "reprise") {
+        let body = (app, name, path.as_os_str().as_bytes());
+        let taken = reprisebus::session().and_then(|c| {
+            let show = c.call_method(Some(BACKEND), PORTAL_PATH, Some(SHOWER), "Show", &body);
+            reprisebus::wait(show)
+        });
+        match taken {
+            Ok(_) => return,
+            Err(e) => log::warn!("save as pdf: the portal did not take the balloon: {e}"),
+        }
     }
-    std::thread::spawn(move || child.wait());
+    let (app, name, path) = (app.to_string(), name.to_string(), path.to_path_buf());
+    let (tx, shown) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || follow_saved(&app, &name, &path, || drop(tx)));
+    // Its end comes with the balloon, or with the failure to show one.
+    let _ = shown.recv();
 }
 
-/// Shows the balloon for document `name` saved at `path` as program `app`, and runs its buttons
-/// until it closes. Blocks.
-pub fn follow_saved(app: &str, name: &str, path: &Path) {
+/// Shows the balloon for document `name` saved at `path` as program `app`, calls `shown`, and runs
+/// its buttons until it closes. Blocks.
+pub fn follow_saved(app: &str, name: &str, path: &Path, shown: impl FnOnce()) {
     let open = tr!("print-pdf-open");
     let folder = tr!("print-pdf-show-in-folder");
     let body = tr!(
@@ -182,8 +168,8 @@ pub fn follow_saved(app: &str, name: &str, path: &Path) {
         actions: &[(OPEN, open.as_str()), (FOLDER, folder.as_str())],
         ..Balloon::default()
     };
-    let shown = notify::follow(&b, |key, token| run(key, path, &Handoff { token, by_key: false }));
-    if let Err(e) = shown {
+    let pressed = |key: &str, token| run(key, path, &Handoff { token, by_key: false });
+    if let Err(e) = notify::follow(&b, shown, pressed) {
         log::warn!("save as pdf: balloon: {e}");
     }
 }

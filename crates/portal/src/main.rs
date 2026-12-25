@@ -2124,7 +2124,10 @@ async fn serve(
         .serve_at(PATH, forget)
         .serve_at(
             PATH,
-            savedpdf::SavedPdf { host_only: Default::default(), follow: savedpdf::follow },
+            savedpdf::SavedPdf {
+                host_only: Default::default(),
+                follow: |app, name, path| repriseapp::print::follow_saved(app, name, path, || {}),
+            },
         )
         .serve_at(
             PATH,
@@ -2220,10 +2223,6 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--file") {
         filepick::run_dialog();
-        return;
-    }
-    if std::env::args().any(|a| a == "--saved-pdf") {
-        savedpdf::run();
         return;
     }
     if std::env::args().any(|a| a == "--appchoose") {

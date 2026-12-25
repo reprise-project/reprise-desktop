@@ -1,19 +1,17 @@
 //! The balloon for a file Save as PDF wrote. Its buttons work until its row leaves the
-//! notification history, which may take the whole session, so `reprise-portal --saved-pdf` hands
-//! it to the portal, where it costs a thread, and stays with it only when the portal can't take it.
+//! notification history, which may take the whole session, so the program that printed hands it to
+//! the portal, where it costs a thread, and keeps it only when the portal can't take it.
 
-use repriseapp::print::Saved;
 use reprisebus::peer::HostOnly;
 use std::ffi::OsString;
-use std::io::Read;
 use std::os::unix::ffi::OsStringExt;
-
-const INTERFACE: &str = "org.reprise.SavedPdf";
+use std::path::{Path, PathBuf};
 
 pub struct SavedPdf {
     pub host_only: HostOnly,
-    /// [`follow`] outside tests. Blocks until the balloon closes.
-    pub follow: fn(Saved),
+    /// `print::follow_saved` outside tests: program, document and file. Blocks until the balloon
+    /// closes.
+    pub follow: fn(&str, &str, &Path),
 }
 
 #[zbus::interface(name = "org.reprise.SavedPdf")]
@@ -28,49 +26,13 @@ impl SavedPdf {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
-        let (follow, saved) = (self.follow, Saved { app, name, path });
+        let (follow, path) = (self.follow, PathBuf::from(OsString::from_vec(path)));
         std::thread::Builder::new()
             .name("saved-pdf".into())
-            .spawn(move || follow(saved))
+            .spawn(move || follow(&app, &name, &path))
             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         Ok(())
     }
-}
-
-pub fn follow(saved: Saved) {
-    let path = std::path::PathBuf::from(OsString::from_vec(saved.path));
-    repriseapp::print::follow_saved(&saved.app, &saved.name, &path);
-}
-
-/// `--saved-pdf`: the balloon for the file named on stdin as TOML ([`Saved`]).
-pub fn run() {
-    let mut text = String::new();
-    if let Err(e) = std::io::stdin().read_to_string(&mut text) {
-        log::error!("--saved-pdf: reading the input: {e}");
-        std::process::exit(1);
-    }
-    let saved: Saved = match toml::from_str(&text) {
-        Ok(s) => s,
-        Err(e) => {
-            log::error!("--saved-pdf: input: {e}");
-            std::process::exit(1);
-        }
-    };
-    // Outside Reprise the call would start a portal that refuses the session.
-    if crate::owner::connect().is_ok() {
-        let handed =
-            reprisebus::session().and_then(|c| reprisebus::wait(hand(&c, crate::BUS_NAME, &saved)));
-        match handed {
-            Ok(()) => return,
-            Err(e) => log::warn!("--saved-pdf: the portal did not take the balloon: {e}"),
-        }
-    }
-    follow(saved);
-}
-
-async fn hand(conn: &zbus::Connection, portal: &str, saved: &Saved) -> zbus::Result<()> {
-    let body = (&saved.app, &saved.name, &saved.path);
-    conn.call_method(Some(portal), crate::PATH, Some(INTERFACE), "Show", &body).await.map(drop)
 }
 
 #[cfg(test)]
@@ -79,15 +41,16 @@ mod tests {
     use std::sync::{Mutex, mpsc};
     use std::time::Duration;
 
-    static FOLLOWED: Mutex<Option<mpsc::Sender<Saved>>> = Mutex::new(None);
+    type Shown = (String, String, PathBuf);
+
+    static FOLLOWED: Mutex<Option<mpsc::Sender<Shown>>> = Mutex::new(None);
 
     #[test]
-    fn the_portal_takes_a_balloon_and_a_refused_caller_keeps_it() {
+    fn the_portal_takes_a_balloon_and_refuses_a_sandboxed_caller() {
         let bus = crate::lockmode::tests::bus();
         let (tx, followed) = mpsc::channel();
         *FOLLOWED.lock().unwrap() = Some(tx);
-        let saved =
-            Saved { app: "Notepad".into(), name: "List".into(), path: b"/tmp/\xff.pdf".to_vec() };
+        let path = b"/tmp/\xff.pdf";
         let proc = tempfile::tempdir().unwrap();
         // A caller the empty proc shows nothing of counts as sandboxed.
         for (host_only, refused) in
@@ -96,18 +59,24 @@ mod tests {
             let handed = zbus::block_on(async {
                 let (client, portal) = crate::tests::portal_with(&bus, |_| SavedPdf {
                     host_only,
-                    follow: |s| FOLLOWED.lock().unwrap().as_ref().unwrap().send(s).unwrap(),
+                    follow: |app, name, path| {
+                        let shown = (app.into(), name.into(), path.into());
+                        FOLLOWED.lock().unwrap().as_ref().unwrap().send(shown).unwrap();
+                    },
                 })
                 .await;
                 let name = portal.unique_name().unwrap().to_string();
-                hand(&client, &name, &saved).await
+                let body = ("Notepad", "List", &path[..]);
+                let shower = Some("org.reprise.SavedPdf");
+                client.call_method(Some(name), crate::PATH, shower, "Show", &body).await
             });
             assert_eq!(handed.is_err(), refused, "{handed:?}");
             if refused {
                 assert!(followed.try_recv().is_err(), "the caller shows it itself");
             } else {
+                let path = PathBuf::from(OsString::from_vec(path.to_vec()));
                 let got = followed.recv_timeout(Duration::from_secs(5));
-                assert_eq!(got.unwrap(), saved);
+                assert_eq!(got.unwrap(), ("Notepad".into(), "List".into(), path));
             }
         }
     }
