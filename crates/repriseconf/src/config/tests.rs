@@ -21,7 +21,7 @@ fn example_lines() -> Vec<(String, &'static str, String)> {
             section = "[";
         }
         let Some((key, value)) = line.split_once(" = ") else { continue };
-        let word = |k: &str| k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        let word = |k: &str| k.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'));
         if section.starts_with('[') || section.starts_with("recycle_bin") || !word(key) {
             continue;
         }
@@ -123,6 +123,19 @@ fn every_line_of_the_example_is_a_default_and_every_switch_works() {
     }
 }
 
+#[test]
+fn every_section_is_a_table_and_two_let_an_unknown_key_through() {
+    for (key, ..) in example_lines() {
+        let section = key.rsplit_once('.').map_or("", |(section, _)| section);
+        let unknown = Config::parse(&file(section, "nope = 1"));
+        let lets_through = matches!(section, "remote_desktop" | "recording");
+        assert_eq!(unknown.is_ok(), lets_through, "[{section}] nope = 1");
+        if !section.is_empty() {
+            assert!(Config::parse(&format!("{section} = []\n")).is_err(), "{section} = []");
+        }
+    }
+}
+
 /// A section, a line that is not the default there, and values the key refuses.
 #[rustfmt::skip]
 const KEYS: &[(&str, &str, &[&str])] = &[
@@ -138,6 +151,7 @@ const KEYS: &[(&str, &str, &[&str])] = &[
     ("fonts", "subpixel = 'rgb'", &["'vrgb'"]),
     ("fonts", "contrast = 'strong'", &["'bold'"]),
     ("metrics", "frame_width = 6", &["-1", "10001"]),
+    ("metrics", "taskbar_height = 40", &["21"]),
     ("icons", "theme = 'Adwaita'", &["1"]),
     ("cursor", "theme = 'Adwaita'", &["1"]),
     ("cursor", "size = 256", &["257", "-1"]),
@@ -286,9 +300,6 @@ fn every_key_sets_its_own_field_and_refuses_what_it_does_not_take() {
             let e = Config::parse(&file(section, &format!("{key} = {bad}"))).err();
             assert!(e.is_some_and(|e| e.contains(key)), "[{section}] {key} = {bad}");
         }
-        let lets_through = matches!(*section, "remote_desktop" | "recording");
-        let unknown = Config::parse(&file(section, "nope = 1"));
-        assert_eq!(unknown.is_ok(), lets_through, "[{section}] nope = 1");
     }
 }
 
@@ -841,11 +852,13 @@ fn an_unknown_lock_media_reads_as_off() {
 #[test]
 fn a_value_is_kept_in_the_unit_and_the_range_that_reprise_uses() {
     let c = Config::parse(
-        "[lock]\naway_device = \" aa:bb:cc:dd:ee:0f \"\n[screenshot]\ndelay = 600\n\
+        "startmenu_places = ['run', 'run']\ndesktop_widgets = ['clock', 'clock']\n\
+         [lock]\naway_device = \" aa:bb:cc:dd:ee:0f \"\n[screenshot]\ndelay = 600\n\
          [accessibility]\nslow_keys_delay = 0.3\nbounce_keys_delay = 0.1\n\
          mouse_keys_acceleration = 0.5\n",
     )
     .unwrap();
+    assert_eq!((c.startmenu_places.len(), c.desktop_widgets.len()), (1, 1), "each once");
     assert_eq!(c.lock.away_device, "AA:BB:CC:DD:EE:0F");
     assert_eq!(c.screenshot.delay, SHOT_DELAY_MAX);
     let a = c.accessibility;
