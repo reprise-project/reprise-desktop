@@ -3,6 +3,7 @@
 //! never a file, as `xdg-open`, GIO and other desktops would start it without a question.
 
 use crate::apps::{self, AppEntry};
+use crate::props::Defaults;
 use crate::rights::only_ours;
 use std::path::{Path, PathBuf};
 
@@ -191,8 +192,7 @@ pub fn is_left(file: &Path) -> bool {
 
 /// Whether a double-click opens a file of type `mime` in `wine` when no other program opens it.
 pub fn runs(wine: &AppEntry, mime: &str) -> bool {
-    let tree = crate::mimetree::MimeTree::shared();
-    crate::props::default_in_lists(&[], &tree, mime, std::slice::from_ref(wine)).is_some()
+    Defaults::default().default_app(mime, std::slice::from_ref(wine)).is_some()
 }
 
 /// The folders of `PATH` where a package puts a Wine: one coming or going there changes [`entry`]
@@ -253,13 +253,13 @@ mod tests {
         for (there, runs) in [("wine-stable", "wine-stable"), ("wine", "wine")] {
             let mut index = vec![other("text/plain")];
             add(&mut index, entry_on(|p| p == there));
-            let tree = MimeTree::parse(
+            let tree = std::sync::Arc::new(MimeTree::parse(
                 ["application/x-ms-dos-executable application/x-msdownload\n"],
                 [&*format!("{} application/x-msdownload\n", EXE_TYPES[3])],
-            );
+            ));
+            let defaults = Defaults::from_lists(Vec::new(), tree.clone());
             for mime in EXE_TYPES.iter().chain(&OTHER_TYPES) {
-                let default = crate::props::default_in_lists(&[], &tree, mime, &index);
-                assert_eq!(default, Some(1), "{mime} opens in it");
+                assert_eq!(defaults.default_app(mime, &index), Some(1), "{mime} opens in it");
                 let listed = apps::open_with_in(&index, &tree, mime, None, &|_| false);
                 assert!(listed.contains(&1), "{mime}: Open With lists it");
             }

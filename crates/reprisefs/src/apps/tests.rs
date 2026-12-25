@@ -1709,6 +1709,13 @@ fn a_listed_nodisplay_program_is_tagged_only_against_the_programs_listed_with_it
     );
 }
 
+fn defaults(list: &str) -> crate::props::Defaults {
+    crate::props::Defaults::from_lists(
+        vec![crate::props::MimeList::parse(list)],
+        MimeTree::shared(),
+    )
+}
+
 #[test]
 fn a_nodisplay_default_never_stands_in_for_a_twin_a_list_removes_for_the_type() {
     let tree = MimeTree::default();
@@ -1719,10 +1726,10 @@ fn a_nodisplay_default_never_stands_in_for_a_twin_a_list_removes_for_the_type() 
         typed_entry("org.mozilla.Thunderbird.desktop", "Thunderbird Mail", &[mail]),
     ];
     apps[0].shown = false;
-    let lists = [crate::props::MimeList::parse(
+    let defaults = defaults(
         "[Removed Associations]\nx-scheme-handler/mailto=thunderbird_thunderbird.desktop;\n",
-    )];
-    let removed = |id: &DesktopId| crate::props::removed_in_lists(&lists, &tree, mail, id);
+    );
+    let removed = |id: &DesktopId| defaults.removed(mail, id);
     assert_eq!(listed_as(&apps, &[1, 2], 0, &removed), 2, "the other twin stands in");
     assert_eq!(
         listed_as(&apps, &[1], 0, &removed),
@@ -2889,7 +2896,7 @@ fn an_ending_no_type_claims_is_a_type_of_its_own_to_keep_a_program_under() {
     let app = "[Desktop Entry]\nType=Application\nName=CAD\nExec=cad %f\n";
     let apps = [parse_desktop(app, &"cad.desktop".parse().unwrap()).unwrap()];
     let list = "[Default Applications]\napplication/x-extension-scad=cad.desktop\n";
-    let defaults = crate::props::Defaults::from_lists(vec![crate::props::MimeList::parse(list)]);
+    let defaults = defaults(list);
     let opens = |name: &str| defaults.opener(Path::new(name), None, &apps).map(|a| &a.name[..]);
     assert_eq!(opens("/d/clip.scad"), Some("CAD"));
     assert_eq!(opens("/d/clip.stl"), None);
@@ -2905,11 +2912,7 @@ fn a_kept_ending_wins_over_the_editor_for_a_script_of_that_ending() {
         parse_desktop(&text, &format!("{exec}.desktop").parse().unwrap()).unwrap()
     };
     let apps = [entry("Notepad", "reprise-notepad"), entry("CAD", "cad")];
-    let opens = |list: &str| {
-        let lists = vec![crate::props::MimeList::parse(list)];
-        let defaults = crate::props::Defaults::from_lists(lists);
-        defaults.opener(&file, None, &apps).map(|a| a.name.clone())
-    };
+    let opens = |list: &str| defaults(list).opener(&file, None, &apps).map(|a| a.name.clone());
     let kept = "[Default Applications]\napplication/x-extension-scad=cad.desktop\n";
     assert_eq!(opens(kept).as_deref(), Some("CAD"));
     assert_ne!(opens("").as_deref(), Some("CAD"));
