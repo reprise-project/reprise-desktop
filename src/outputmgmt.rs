@@ -21,7 +21,6 @@ use smithay::{
         },
         wayland_server::{
             Client, DataInit, DisplayHandle, New, Resource, WEnum, backend::ClientId,
-            protocol::wl_output::Transform as WlTransform,
         },
     },
     utils::Transform,
@@ -444,20 +443,6 @@ pub fn release_held(state: &mut State) {
     }
 }
 
-fn transform_from_wl(t: WlTransform) -> Option<Transform> {
-    Some(match t {
-        WlTransform::Normal => Transform::Normal,
-        WlTransform::_90 => Transform::_90,
-        WlTransform::_180 => Transform::_180,
-        WlTransform::_270 => Transform::_270,
-        WlTransform::Flipped => Transform::Flipped,
-        WlTransform::Flipped90 => Transform::Flipped90,
-        WlTransform::Flipped180 => Transform::Flipped180,
-        WlTransform::Flipped270 => Transform::Flipped270,
-        _ => return None,
-    })
-}
-
 pub struct ManagerGlobal;
 pub struct ManagerData;
 pub struct HeadData(String);
@@ -687,12 +672,10 @@ impl Dispatch2<ZwlrOutputConfigurationHeadV1, State> for ConfHeadData {
                 }
             }
             Request::SetPosition { x, y } => ask.position = Some((x, y)),
-            Request::SetTransform { transform } => {
-                match transform.into_result().ok().and_then(transform_from_wl) {
-                    Some(t) => ask.transform = t,
-                    None => conf_head.post_error(Error::InvalidTransform, "unknown transform"),
-                }
-            }
+            Request::SetTransform { transform } => match transform.into_result() {
+                Ok(t) => ask.transform = t.into(),
+                Err(_) => conf_head.post_error(Error::InvalidTransform, "unknown transform"),
+            },
             Request::SetScale { scale } => {
                 if scale.is_finite() && scale > 0.0 {
                     ask.scale = scale;
