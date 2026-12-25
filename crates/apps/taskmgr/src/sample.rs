@@ -409,7 +409,7 @@ impl Sampler {
                 gpu_mem: None,
                 net: None,
                 exe: (!p.stat.kernel)
-                    .then(|| self.elevated.exe(slot, key, &p.stat.comm, p.stat.arg_start, now))
+                    .then(|| self.elevated.exe(slot, key, &p.stat.comm, p.stat.arg_start))
                     .flatten(),
                 reprise: reprise.unwrap_or(false),
             });
