@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 impl SettingsApp {
     /// Every connected one, while two or more are.
     pub(crate) fn bg_monitors(&self) -> Vec<backgroundpage::Monitor> {
-        let heads = &self.display.connected;
+        let heads = self.display.model.connected();
         if heads.len() < 2 {
             return Vec::new();
         }
@@ -58,10 +58,6 @@ impl SettingsApp {
         backgroundpage::follow_use_for(page, &self.want, &monitors);
     }
 
-    pub(crate) fn connected_names(&self) -> Vec<String> {
-        self.display.connected.iter().map(|h| h.name.clone()).collect()
-    }
-
     /// For all, every connected monitor gives up a picture of its own.
     fn set_wallpaper(&mut self, picked: String) {
         match self.bg_target() {
@@ -70,14 +66,14 @@ impl SettingsApp {
                 backgroundpage::set_for_monitor(&mut self.want, &name, OwnKey::Wallpaper, picked)
             }
             Target::All => {
-                let names = self.connected_names();
+                let names = self.display.model.connected_names();
                 backgroundpage::set_for_all(&mut self.want, &names, picked);
             }
         }
     }
 
     fn for_all_monitors(&mut self, key: OwnKey) {
-        let names = self.connected_names();
+        let names = self.display.model.connected_names();
         backgroundpage::clear_for_monitors(&mut self.want, &names, key);
     }
 

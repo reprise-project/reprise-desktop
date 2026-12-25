@@ -1412,7 +1412,7 @@ fn a_file_that_is_no_picture_is_refused_when_browsed_whatever_its_name() {
 fn settings_the_helper_would_refuse_are_never_sent() {
     let dir = tmp("refused-before-pkexec");
     let mut a = with_screens_in(&dir, "");
-    let mut heads = a.display.connected.clone();
+    let mut heads = a.display.model.connected().to_vec();
     heads[0].name = "DP 1; reboot".into();
     a.heads_changed(heads, &mut Default::default());
     press(&mut a, "login_use_displays");

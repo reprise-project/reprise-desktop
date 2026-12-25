@@ -473,7 +473,7 @@ impl SettingsApp {
             self.display.login_due = Some(self.display.layouts_marks);
             return;
         }
-        let primary = self.session_primary(&self.display.connected);
+        let primary = self.session_primary(self.display.model.connected());
         let outputs = login_outputs(self.display.model.heads(), primary.as_deref());
         if outputs.is_empty() {
             return self.fail(&tr!("loginhost-no-screens-are-listed-so-there"));

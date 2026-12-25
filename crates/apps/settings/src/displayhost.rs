@@ -51,8 +51,6 @@ pub enum Press {
 #[derive(Default)]
 pub struct DisplayHost {
     pub model: Display,
-    /// Disabled ones too: the set a saved layout is kept for.
-    pub connected: Vec<Head>,
     /// `repriseconf::displays::path()`; a scratch file in tests.
     pub layouts: std::path::PathBuf,
     /// The saved layouts' text as last read; empty for none.
@@ -108,7 +106,7 @@ impl SettingsApp {
         {
             return;
         }
-        let primary = self.session_primary(&self.display.connected);
+        let primary = self.session_primary(self.display.model.connected());
         self.display.model.set_primary_saved(primary);
     }
 
@@ -151,7 +149,7 @@ impl SettingsApp {
 
     pub(crate) fn layouts_landed(&mut self) {
         self.take_session_primary();
-        self.display.model.homes = self.display_homes(&self.display.connected);
+        self.display.model.homes = self.display_homes(self.display.model.connected());
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
     }
 
@@ -169,10 +167,9 @@ impl SettingsApp {
 
     pub(crate) fn heads_changed(&mut self, heads: Vec<Head>, req: &mut HeadRequests) -> Reply {
         self.reread_layouts();
-        self.display.connected = heads.clone();
-        self.take_session_primary();
         self.display.model.homes = self.display_homes(&heads);
         self.display.model.set_heads(heads);
+        self.take_session_primary();
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         self.fill_wallpapers();
         self.want_preview();
@@ -270,7 +267,7 @@ impl SettingsApp {
         }
         self.mark_layouts(false);
         self.display.layouts_text.clear();
-        self.display.model.homes = self.display_homes(&self.display.connected);
+        self.display.model.homes = self.display_homes(self.display.model.connected());
         self.display_changed()
     }
 
