@@ -59,15 +59,15 @@ reprisexdg::names! {
 }
 
 impl LineEnd {
-    /// Any `\r\n` makes a file CRLF, so a mixed file stays CRLF; a lone `\r` makes it CR only
-    /// when it has no `\n` at all.
+    /// The break most lines have, CRLF when as many have LF; a lone `\r` makes a file CR only when
+    /// it has no `\n` at all.
     pub(crate) fn of(text: &str) -> LineEnd {
-        if text.contains("\r\n") {
-            LineEnd::Crlf
-        } else if text.contains('\r') && !text.contains('\n') {
-            LineEnd::Cr
-        } else {
-            LineEnd::Lf
+        let (crlf, all) = (text.matches("\r\n").count(), text.matches('\n').count());
+        match all {
+            0 if text.contains('\r') => LineEnd::Cr,
+            0 => LineEnd::Lf,
+            _ if crlf >= all - crlf => LineEnd::Crlf,
+            _ => LineEnd::Lf,
         }
     }
 

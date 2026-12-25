@@ -1616,30 +1616,25 @@ fn the_status_bar_shows_the_files_line_ends_and_encoding() {
 }
 
 #[test]
-fn a_crlf_file_is_saved_with_its_breaks() {
+fn a_file_is_saved_with_the_breaks_most_of_its_lines_have() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("crlf.txt");
-    std::fs::write(&path, "one\r\ntwo\r\n").expect("write");
-    let mut np = Notepad::new(Some(path.clone()));
-    assert_eq!(np.edit.text(), "one\ntwo\n", "the edit itself holds LF");
-    assert!(np.save());
-    assert_eq!(std::fs::read(&path).expect("read"), b"one\r\ntwo\r\n");
-
-    let lf = tmp.path().join("lf.txt");
-    std::fs::write(&lf, "one\ntwo\n").expect("write");
-    let mut np = Notepad::new(Some(lf.clone()));
-    assert!(np.save());
-    assert_eq!(std::fs::read(&lf).expect("read"), b"one\ntwo\n");
-
-    let mixed = tmp.path().join("mixed.txt");
-    std::fs::write(&mixed, "one\r\ntwo\nthree").expect("write");
-    let mut np = Notepad::new(Some(mixed.clone()));
-    assert!(np.save());
-    assert_eq!(
-        std::fs::read(&mixed).expect("read"),
-        b"one\r\ntwo\r\nthree",
-        "a mixed file saves CRLF throughout"
-    );
+    let path = tmp.path().join("notes.txt");
+    let cases = [
+        ("one\r\ntwo\r\n", "one\r\ntwo\r\n"),
+        ("one\ntwo\n", "one\ntwo\n"),
+        ("one", "one"),
+        ("one\r\ntwo\nthree", "one\r\ntwo\r\nthree"),
+        ("one\ntwo\r\nthree\nfour", "one\ntwo\nthree\nfour"),
+        ("one\r\ntwo\r\nthree\nfour\r\n", "one\r\ntwo\r\nthree\r\nfour\r\n"),
+    ];
+    for (before, after) in cases {
+        std::fs::write(&path, before).expect("write");
+        let mut np = Notepad::new(Some(path.clone()));
+        assert_eq!(np.edit.text(), before.replace('\r', ""), "the edit itself holds LF");
+        assert!(np.save());
+        let saved = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(saved, after, "{before:?}");
+    }
 }
 
 #[test]
