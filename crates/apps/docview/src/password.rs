@@ -106,13 +106,7 @@ impl Viewer {
 
     pub(crate) fn password_child(&self) -> Option<Child> {
         let u = self.lock.unlock.as_ref()?;
-        Some(Child {
-            id: PASSWORD,
-            title: u.title().to_string(),
-            size: self.forms.text.size(unlock::CLIENT),
-            fixed: true,
-            modal: true,
-        })
+        Some(Child::modal(PASSWORD, u.title().to_string(), self.forms.text.size(unlock::CLIENT)))
     }
 
     pub(crate) fn password_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
