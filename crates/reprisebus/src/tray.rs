@@ -199,7 +199,9 @@ fn display_compositor() -> Result<u32, String> {
     crate::pidfd::peer_pid(&socket).map_err(|e| format!("the compositor's credentials: {e}"))
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(
+    Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, zbus::zvariant::Type,
+)]
 pub struct Pad {
     /// The device name, as `[[tablet_pads]] name` globs match it.
     pub name: String,
@@ -211,23 +213,9 @@ pub struct Pad {
     pub keys: Vec<String>,
 }
 
-/// A [`Pad`] as `TabletPads` sends it.
-pub type PadWire = (String, u32, u32, u32, u32, Vec<String>);
-
-impl Pad {
-    pub fn wire(&self) -> PadWire {
-        (self.name.clone(), self.buttons, self.rings, self.strips, self.dials, self.keys.clone())
-    }
-
-    pub fn from_wire((name, buttons, rings, strips, dials, keys): PadWire) -> Pad {
-        Pad { name, buttons, rings, strips, dials, keys }
-    }
-}
-
 /// The tablet pads connected now, in the order they came.
 pub fn tablet_pads() -> zbus::Result<Vec<Pad>> {
-    let list: Vec<PadWire> = call("TabletPads", &())?.body().deserialize()?;
-    Ok(list.into_iter().map(Pad::from_wire).collect())
+    call("TabletPads", &())?.body().deserialize()
 }
 
 /// Whether the person typed or pressed in a password box of process `pid` a moment ago. Refused to
@@ -559,17 +547,8 @@ mod tests {
     }
 
     #[test]
-    fn a_pad_crosses_the_bus_with_its_dials_and_keys() {
-        assert_eq!(PadWire::SIGNATURE.to_string(), "(suuuuas)");
-        let pad = Pad {
-            name: "Wacom Intuos Pro M Pad".into(),
-            buttons: 9,
-            rings: 1,
-            strips: 0,
-            dials: 2,
-            keys: vec!["controlpanel".into(), "onscreen_keyboard".into()],
-        };
-        assert_eq!(Pad::from_wire(pad.wire()), pad);
+    fn a_pad_crosses_the_bus_in_the_order_of_its_fields() {
+        assert_eq!(Pad::SIGNATURE.to_string(), "(suuuuas)");
     }
 
     #[test]
