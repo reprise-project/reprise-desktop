@@ -21,7 +21,7 @@ use reprisekit::controls::{
 };
 use reprisekit::interface::Interface;
 use reprisekit::look::widgets::draw_sunken_field;
-use reprisekit::look::{self, Paint, sample};
+use reprisekit::look::{self, sample};
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
@@ -32,7 +32,7 @@ use reprisekit::theme::{Color, Theme};
 pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    let s = 1;
+    let p = theme.paint();
 
     {
         c.fill_rect(Rect::new(10, 3075, 410, 62), cs.button_face);
@@ -73,7 +73,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 Control::Edit { edit: kept, first: std::cell::Cell::new(0), enabled: true },
             ),
         ]);
-        form::draw(&mut c, text, &Paint { s, ..theme.paint() }, &key, true, px);
+        form::draw(&mut c, text, &p, &key, true, px);
     }
 
     let osds = [
@@ -246,16 +246,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             grouplist::layout(&list, Rect::new(350, 3555, 338, 210), &theme.look.controls_at_100());
         let icon = swatch16(Color::rgb(80, 193, 255));
         let icons: Vec<Option<&Canvas>> = (0..list.rows.len()).map(|_| Some(&icon)).collect();
-        grouplist::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &list,
-            &lay,
-            &icons,
-            grouplist::Shown::Focused,
-            px,
-        );
+        grouplist::draw(&mut c, text, &p, &list, &lay, &icons, grouplist::Shown::Focused, px);
         let cued = GroupList::new(vec![
             Row::Group("Recommended Programs:".into()),
             item("Notepad"),
@@ -264,21 +255,12 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         c.fill_rect(Rect::new(705, 3545, 240, 120), cs.button_face);
         let lay =
             grouplist::layout(&cued, Rect::new(715, 3555, 220, 100), &theme.look.controls_at_100());
-        grouplist::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &cued,
-            &lay,
-            &icons,
-            grouplist::Shown::Cued,
-            px,
-        );
+        grouplist::draw(&mut c, text, &p, &cued, &lay, &icons, grouplist::Shown::Cued, px);
     }
 
     {
         use reprisekit::controls::openwith::{OpenWith, Program};
-        let p = |id: &str, name: &str| Program {
+        let program = |id: &str, name: &str| Program {
             id: id.into(),
             name: name.into(),
             icon: None,
@@ -286,22 +268,13 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         };
         let mut ow = OpenWith::new(
             "New Text Document.txt",
-            vec![p("notepad", "Notepad"), p("texteditor", "Text Editor")],
-            vec![p("imageeditor", "Image Editor"), p("imageviewer", "Image Viewer")],
+            vec![program("notepad", "Notepad"), program("texteditor", "Text Editor")],
+            vec![program("imageeditor", "Image Editor"), program("imageviewer", "Image Viewer")],
         );
         ow.select_id("texteditor");
         let (x, y) = (350, 8596);
         let lay = ow.layout(text, px, (x, y), &theme.look.controls_at_100());
-        ow.draw(
-            &mut c,
-            text,
-            &Paint { s: 1, ..theme.paint() },
-            &lay,
-            None,
-            &[],
-            reprisekit::cues::Cues::NONE,
-            px,
-        );
+        ow.draw(&mut c, text, &p, &lay, None, &[], reprisekit::cues::Cues::NONE, px);
     }
 
     c.fill_rect(Rect::new(0, 3780, 950, 150), cs.background);
@@ -439,7 +412,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             Rect::new(440, 3940, 75, 21),
             Control::Color(b),
         )]);
-        form::draw(&mut c, text, &Paint { s, ..theme.paint() }, &f, true, px);
+        form::draw(&mut c, text, &p, &f, true, px);
     }
     c.blit_canvas(
         580,
@@ -477,7 +450,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (gw, gh) = general.size;
         let mut general_c = Canvas::new(gw as u32, gh as u32);
         general_c.fill_rect(general_c.bounds(), cs.button_face);
-        propsheet::draw(&mut general_c, text, &Paint { s, ..theme.paint() }, &general, true, px);
+        propsheet::draw(&mut general_c, text, &p, &general, true, px);
         c.blit_canvas(10, 4120, &general_c);
 
         let (aw, ah) = filesheet::ATTR_SIZE;
@@ -490,7 +463,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             px,
             reprisekit::theme::TextUnits::ONE,
         );
-        form::draw(&mut attr_c, text, &Paint { s, ..theme.paint() }, &attr, true, px);
+        form::draw(&mut attr_c, text, &p, &attr, true, px);
         c.blit_canvas(400, 4120, &attr_c);
 
         for (x, is_dir) in [(10, true), (400, false)] {
@@ -510,7 +483,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 px,
                 reprisekit::theme::TextUnits::ONE,
             );
-            form::draw(&mut adv_c, text, &Paint { s, ..theme.paint() }, &adv, true, px);
+            form::draw(&mut adv_c, text, &p, &adv, true, px);
             c.blit_canvas(x, 4630, &adv_c);
         }
     }
@@ -532,7 +505,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     };
     let bar_r =
         Rect::new(0, c.height as i32 - statusbar::HEIGHT, c.width as i32, statusbar::HEIGHT);
-    statusbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &bar, bar_r, px);
+    statusbar::draw(&mut c, text, &p, &bar, bar_r, px);
 
     c
 }
@@ -540,7 +513,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
 pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    let s = 1;
+    let p = theme.paint();
 
     {
         use reprisekit::controls::tilelist::{self, Entry, TILE_H, Tile, TileList};
@@ -561,7 +534,6 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
         list.focus_ring = true;
         let r = Rect::new(10, 4940, 360, 3 * TILE_H + 2 * 31 + 4);
         let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
-        let p = Paint { s: 1, ..theme.paint() };
         tilelist::draw(&mut c, text, &p, &list, &lay, px, |c, rr, i, sel| {
             let (title, caption, tag, greyed) = rows[i];
             let tile = Tile { icon: None, title, tag, detail: "", caption, greyed };
@@ -717,14 +689,13 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             false,
             false,
         );
-        let wp = Paint { s: 1, ..theme.paint() };
-        first.arrange(&wp);
-        interior.arrange(&wp);
+        first.arrange(&p);
+        interior.arrange(&p);
         let (cw, ch) = wizard::CLIENT;
         let mut ce = Canvas::new(cw as u32, ch as u32);
-        wizard::draw(&mut ce, text, &Paint { s: 1, ..theme.paint() }, &first, true, px);
+        wizard::draw(&mut ce, text, &p, &first, true, px);
         let mut ci = Canvas::new(cw as u32, ch as u32);
-        wizard::draw(&mut ci, text, &Paint { s: 1, ..theme.paint() }, &interior, true, px);
+        wizard::draw(&mut ci, text, &p, &interior, true, px);
         c.blit_over(10, 5180, &ce);
         c.blit_over(10, 5180 + ch + 10, &ci);
     }
@@ -752,30 +723,30 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             &theme.look.controls_at_100(),
             reprisekit::theme::TextUnits::ONE,
         );
-        updown::draw(&mut c, text, &Paint { s, ..theme.paint() }, &year, &yl, false, None, px);
+        updown::draw(&mut c, text, &p, &year, &yl, false, None, px);
         let mut wait = updown::UpDown::new(10, 1, 9999);
         wait.enter();
         let wl = updown::layout(720, 5440);
-        updown::draw(&mut c, text, &Paint { s, ..theme.paint() }, &wait, &wl, true, None, px);
+        updown::draw(&mut c, text, &p, &wait, &wl, true, None, px);
         let mut cal = calendar::Calendar::new(2026, 9, Some(24), 0);
         cal.today = Some((2026, 9, 3));
         let cl =
             calendar::layout(Rect::new(530, 5470, calendar::W, calendar::H), &theme.controls());
-        calendar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &cal, &cl, true, None, px);
+        calendar::draw(&mut c, text, &p, &cal, &cl, true, None, px);
         let face = clockface::Face { h: 23, m: 41, s: 24 };
         reprisekit::look::widgets::draw_sheet_clock(
             &mut c,
-            &Paint { s, ..theme.paint() },
+            &p,
             Rect::new(710, 5440, 132, 100),
             face,
         );
         let mut tf = timefield::TimeField::new(23, 41, 24, true);
         tf.select(1);
         let tl = timefield::layout(Rect::new(734, 5570, 103, 20), &theme.look.controls_at_100());
-        timefield::draw(&mut c, text, &Paint { s, ..theme.paint() }, &tf, &tl, true, None, px);
+        timefield::draw(&mut c, text, &p, &tf, &tl, true, None, px);
         let hm = timefield::TimeField::hm(21, 0, false);
         let hl = timefield::layout(Rect::new(734, 5596, 70, 20), &theme.look.controls_at_100());
-        timefield::draw(&mut c, text, &Paint { s, ..theme.paint() }, &hm, &hl, false, None, px);
+        timefield::draw(&mut c, text, &p, &hm, &hl, false, None, px);
         cal.day = None;
         cal.date = vec!["Thursday, September 3, 2026".into(), "09/03/2026".into()];
         c.blit_canvas(
@@ -803,7 +774,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             hotkey::draw(
                 &mut c,
                 text,
-                &Paint { s, ..theme.paint() },
+                &p,
                 hk,
                 hotkey::layout(r),
                 *focused,
@@ -823,7 +794,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             searchfield::draw(
                 &mut c,
                 text,
-                &Paint { s, ..theme.paint() },
+                &p,
                 sf,
                 field,
                 *focused,
@@ -909,7 +880,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             let (w, h) = replacebox::client(&fields, text, px, reprisekit::theme::TextUnits::ONE);
             let mut box_c = Canvas::new(w as u32, h as u32);
             let f = replacebox::form(&fields, text, px, reprisekit::theme::TextUnits::ONE);
-            replacebox::draw(&mut box_c, text, &Paint { s, ..theme.paint() }, &f, px);
+            replacebox::draw(&mut box_c, text, &p, &f, px);
             c.blit_canvas(x, y, &box_c);
         }
     }
@@ -962,11 +933,10 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
     {
         c.set_preedit(Preedit::new("nihao".into(), 2, 2));
         let field = Rect::new(20, 7090, 200, ROW_H);
-        let inner =
-            draw_sunken_field(&mut c, &Paint { s, ..theme.paint() }, field, theme.colors.window);
+        let inner = draw_sunken_field(&mut c, &p, field, theme.colors.window);
         let mut edit = TextEdit::new("say  to all", false);
         edit.place(4, false);
-        draw_edit(&mut c, text, &edit, inner, px, &Paint { s, ..theme.paint() }, Caret::Shown, 0);
+        draw_edit(&mut c, text, &edit, inner, px, &p, Caret::Shown, 0);
         let m = multiedit::Metrics {
             bars_always: false,
             bar: theme.look.controls_at_100().scroll,
@@ -976,19 +946,9 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
         let mut edit = multiedit::MultiEdit::new("first line\nsay  to all");
         edit.place(multiedit::Pos { line: 1, col: 4 }, false);
         let r = Rect::new(240, 7086, 240, 44);
-        let lay = multiedit::layout(mono, &m, &edit, r, s);
+        let lay = multiedit::layout(mono, &m, &edit, r, 1);
         let view = multiedit::View::default();
-        multiedit::draw(
-            &mut c,
-            mono,
-            &Paint { s, ..theme.paint() },
-            &m,
-            &edit,
-            view,
-            &lay,
-            Caret::Shown,
-            None,
-        );
+        multiedit::draw(&mut c, mono, &p, &m, &edit, view, &lay, Caret::Shown, None);
         c.set_preedit(None);
     }
 
@@ -1011,7 +971,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
         let lay = d.layout(text, px, &theme.look.controls_at_100());
         let (w, h) = browsefolder::CLIENT;
         let mut dc = Canvas::new(w as u32, h as u32);
-        d.draw(&mut dc, text, &Paint { s, ..theme.paint() }, &lay, px);
+        d.draw(&mut dc, text, &p, &lay, px);
         c.blit_canvas(10, 8596, &dc);
     }
 

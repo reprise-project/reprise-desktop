@@ -18,11 +18,11 @@ use reprisekit::controls::{
     listbox, listview, mixer, msgbox, multiedit, placesbar, rebar, shellview, tabstrip, taskpane,
     toolbar, tooltip, updown,
 };
+use reprisekit::look::sample;
 use reprisekit::look::widgets::{
     draw_button, draw_checkbox, draw_checkbox_state, draw_page, draw_scroll_corner, draw_scrollbar,
     draw_sunken_field,
 };
-use reprisekit::look::{Paint, sample};
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, EdgeStyle, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -63,7 +63,7 @@ pub fn swatch16(color: Color) -> Canvas {
 fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    let s = 1;
+    let (p, s) = (theme.paint(), 1);
 
     let dlg = Rect::new(10, 10, 344, 176);
     c.fill_rect(dlg, cs.button_face);
@@ -99,12 +99,11 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         s,
     );
     let field = Rect::new(dlg.x + 54, dlg.y + 82, 275, ROW_H);
-    let inner =
-        draw_sunken_field(&mut c, &Paint { s, ..theme.paint() }, field, theme.colors.window);
+    let inner = draw_sunken_field(&mut c, &p, field, theme.colors.window);
     let mut edit = TextEdit::new("notepad readme.txt", false);
     edit.place(7, false);
     edit.place(0, true);
-    draw_edit(&mut c, text, &edit, inner, px, &Paint { s, ..theme.paint() }, Caret::Shown, 0);
+    draw_edit(&mut c, text, &edit, inner, px, &p, Caret::Shown, 0);
     draw_label(
         &mut c,
         text,
@@ -129,7 +128,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         draw_button(
             &mut c,
             text,
-            &Paint { s, ..theme.paint() },
+            &p,
             r,
             label,
             *default,
@@ -140,15 +139,9 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         );
     }
     let cb = Rect::new(dlg.x + 54, dlg.y + 115, 13, 13);
-    draw_checkbox(&mut c, &Paint { s, ..theme.paint() }, cb, true, Interaction::Idle);
+    draw_checkbox(&mut c, &p, cb, true, Interaction::Idle);
     let mixed = Rect::new(cb.x, cb.y + 18, 13, 13);
-    draw_checkbox_state(
-        &mut c,
-        &Paint { s, ..theme.paint() },
-        mixed,
-        CheckState::Mixed,
-        Interaction::Idle,
-    );
+    draw_checkbox_state(&mut c, &p, mixed, CheckState::Mixed, Interaction::Idle);
     draw_label(
         &mut c,
         text,
@@ -173,7 +166,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     );
     draw_scrollbar(
         &mut c,
-        &Paint { s, ..theme.paint() },
+        &p,
         Rect::new(dlg.x + 300, dlg.y + 110, theme.look.controls_at_100().scroll, 40),
         1,
         3,
@@ -246,23 +239,13 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     let r = Rect::new(10, 400, 500, 90);
     let lay = multiedit::layout(mono, &m, &edit, r, s);
     let view = multiedit::View { top: 2, ..Default::default() };
-    multiedit::draw(
-        &mut c,
-        mono,
-        &Paint { s, ..theme.paint() },
-        &m,
-        &edit,
-        view,
-        &lay,
-        Caret::Unfocused,
-        None,
-    );
+    multiedit::draw(&mut c, mono, &p, &m, &edit, view, &lay, Caret::Unfocused, None);
     if let Some(corner) = lay.corner() {
-        draw_scroll_corner(&mut c, &Paint { s, ..theme.paint() }, corner, true);
+        draw_scroll_corner(&mut c, &p, corner, true);
     }
 
     let page = Rect::new(530, 30, 360, 460);
-    draw_page(&mut c, &Paint { s, ..theme.paint() }, page);
+    draw_page(&mut c, &p, page);
     let mut strip = tabstrip::TabStrip::new(&["Themes", "Desktop", "Screen Saver"], 1);
     strip.focused = true;
     let tabs = tabstrip::layout(
@@ -274,7 +257,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         page.width,
         reprisekit::theme::TextUnits::ONE,
     );
-    tabstrip::draw(&mut c, text, &Paint { s, ..theme.paint() }, &strip, &tabs, page, true, px);
+    tabstrip::draw(&mut c, text, &p, &strip, &tabs, page, true, px);
     let mut open = combo::Combo::new(&["Fade effect", "Scroll effect"], 0, 8);
     open.toggle();
     let mut greyed = trackbar::TrackBar::new(13, 18);
@@ -393,7 +376,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     form.focus_id("combo");
     let drop_x = 545 + 3 + text.dialog(form.font).measure("Ln 1,", false, px);
     form.drag_over(drop_x, 110, text, px);
-    form::draw(&mut c, text, &Paint { s, ..theme.paint() }.on_page(page), &form, true, px);
+    form::draw(&mut c, text, &p.on_page(page), &form, true, px);
     let sample = sample::draw_appearance(theme, text, None, sample::APPEARANCE_SIZE, 0, None);
     let small = sample.resample_box(173, 92);
     c.blit_canvas(545, 310, &small);
@@ -405,7 +388,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
             Control::Monitor(form::Screen::Color(cs.background)),
         ),
     ]);
-    form::draw(&mut c, text, &Paint { s, ..theme.paint() }, &monitor, true, px);
+    form::draw(&mut c, text, &p, &monitor, true, px);
 
     let about = aboutbox::Fields {
         product: "Reprise".into(),
@@ -424,7 +407,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     let (aw, ah) = aboutbox::CLIENT;
     let mut about_c = Canvas::new(aw as u32, ah as u32);
     about_c.fill_rect(about_c.bounds(), cs.button_face);
-    form::draw(&mut about_c, text, &Paint { s, ..theme.paint() }, &about_form, true, px);
+    form::draw(&mut about_c, text, &p, &about_form, true, px);
     c.blit_canvas(10, 510, &about_c);
 
     let places = placesbar::PlacesBar {
@@ -443,15 +426,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     };
     let places_r = Rect::new(700, 510, placesbar::WIDTH, 5 * placesbar::TILE_H);
     // With the keyboard, the focus mark on Downloads below the folder shown.
-    placesbar::draw_focused(
-        &mut c,
-        text,
-        &Paint { s, ..theme.paint() },
-        &places,
-        places_r,
-        true,
-        px,
-    );
+    placesbar::draw_focused(&mut c, text, &p, &places, places_r, true, px);
     // The same bar with two pinned folders, the second missing, scrolled to its end.
     let mut pinned = places.clone();
     for (label, enabled) in [("Projects", true), ("Stick", false)] {
@@ -465,14 +440,14 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     pinned.selected = Some(5);
     let pinned_r = Rect { x: 800, ..places_r };
     pinned.scroll(9, pinned_r, &theme.look.controls_at_100().grown(theme.text));
-    placesbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &pinned, pinned_r, px);
+    placesbar::draw(&mut c, text, &p, &pinned, pinned_r, px);
 
     let find = finddlg::FindFields { query: "hello".into(), match_case: false, down: true };
     let (fw, fh) = finddlg::FIND_CLIENT;
     let mut find_c = Canvas::new(fw as u32, fh as u32);
     find_c.fill_rect(find_c.bounds(), cs.button_face);
     let find_form = finddlg::find_form(&find);
-    form::draw(&mut find_c, text, &Paint { s, ..theme.paint() }, &find_form, true, px);
+    form::draw(&mut find_c, text, &p, &find_form, true, px);
     c.blit_canvas(10, 870, &find_c);
 
     let replace =
@@ -481,7 +456,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     let mut replace_c = Canvas::new(rw as u32, rh as u32);
     replace_c.fill_rect(replace_c.bounds(), cs.button_face);
     let replace_form = finddlg::replace_form(&replace);
-    form::draw(&mut replace_c, text, &Paint { s, ..theme.paint() }, &replace_form, true, px);
+    form::draw(&mut replace_c, text, &p, &replace_form, true, px);
     c.blit_canvas(400, 870, &replace_c);
 
     let notice = msgbox::Fields {
@@ -495,7 +470,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     let mut msg_c = Canvas::new(mw as u32, mh as u32);
     msg_c.fill_rect(msg_c.bounds(), cs.button_face);
     let msg_form = msgbox::form(&notice, text, px, theme.text);
-    form::draw(&mut msg_c, text, &Paint { s, ..theme.paint() }, &msg_form, true, px);
+    form::draw(&mut msg_c, text, &p, &msg_form, true, px);
     c.blit_canvas(10, 990, &msg_c);
 
     {
@@ -519,7 +494,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         let f = dlgtemplate::form(&lay, Some(icon), &buttons, 0);
         let mut box_c = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
         box_c.fill_rect(box_c.bounds(), cs.button_face);
-        form::draw(&mut box_c, text, &Paint { s, ..theme.paint() }, &f, true, px);
+        form::draw(&mut box_c, text, &p, &f, true, px);
         c.blit_canvas(480, 3018, &box_c);
     }
 
@@ -529,7 +504,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
 fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    let s = 1;
+    let p = theme.paint();
 
     let tb = toolbar::ToolBar {
         items: vec![
@@ -558,7 +533,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let tb_r = Rect::new(10, 1100, 200, toolbar::HEIGHT);
     let cm = theme.look.controls_at_100();
     let tb_rects = toolbar::layout(&tb, text, px, tb_r, &cm);
-    toolbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &tb, tb_r, &tb_rects, px);
+    toolbar::draw(&mut c, text, &p, &tb, tb_r, &tb_rects, px);
 
     let rebar = rebar::Rebar {
         bands: vec![
@@ -568,7 +543,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         ],
     };
     let rebar_r = Rect::new(240, 1095, 560, rebar::height(&rebar, &cm.rebar));
-    rebar::draw(&mut c, &Paint { s, ..theme.paint() }, &rebar, rebar_r);
+    rebar::draw(&mut c, &p, &rebar, rebar_r);
     let bands = rebar::layout(&rebar, rebar_r, &cm.rebar);
     let big = toolbar::ToolBar {
         items: vec![
@@ -609,7 +584,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         more_held: false,
     };
     let big_rects = toolbar::layout(&big, text, px, bands[1], &cm);
-    toolbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &big, bands[1], &big_rects, px);
+    toolbar::draw(&mut c, text, &p, &big, bands[1], &big_rects, px);
 
     for (i, (mode, grouped)) in [
         (shellview::Mode::List, false),
@@ -629,7 +604,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let fit = shellview::LayoutCache::default();
         fit.measure(&sv, text, px);
         let sv_lay = fit.get(&sv, sv_r, &theme.look.controls_at_100());
-        shellview::draw(&mut c, text, &Paint { s, ..theme.paint() }, &sv, &sv_lay, None, px);
+        shellview::draw(&mut c, text, &p, &sv, &sv_lay, None, px);
     }
 
     // Sorted by its first column, with the second's title held.
@@ -638,7 +613,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     lv.header.press(Some(1), false);
     let lv_r = Rect::new(570, 1240, 320, 130);
     let lv_lay = listview::layout(&lv, lv_r, &theme.look.controls_at_100());
-    listview::draw(&mut c, text, &Paint { s, ..theme.paint() }, &lv, &lv_lay, None, px);
+    listview::draw(&mut c, text, &p, &lv, &lv_lay, None, px);
 
     let mut filedlg = filedlg::FileDlg::new(
         filedlg::Fields {
@@ -700,7 +675,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     );
     let mut filedlg_c = Canvas::new(dw as u32, dh as u32);
     filedlg_c.fill_rect(filedlg_c.bounds(), cs.button_face);
-    filedlg.draw(&mut filedlg_c, text, &Paint { s, ..theme.paint() }, Rect::new(0, 0, dw, dh), px);
+    filedlg.draw(&mut filedlg_c, text, &p, Rect::new(0, 0, dw, dh), px);
     c.blit_canvas(10, 1185, &filedlg_c);
 
     let dialog_in = |mode: filedlg::DlgMode, accept: &str, multiple: bool, folders_only: bool| {
@@ -743,7 +718,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = d.client();
         let mut dc = Canvas::new(w as u32, h as u32);
         dc.fill_rect(dc.bounds(), cs.button_face);
-        d.draw(&mut dc, text, &Paint { s, ..theme.paint() }, Rect::new(0, 0, w, h), px);
+        d.draw(&mut dc, text, &p, Rect::new(0, 0, w, h), px);
         c.blit_canvas(10, y, &dc);
     };
     let mut multi = dialog_in(filedlg::DlgMode::Open, "Open", true, false);
@@ -847,7 +822,6 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     {
         use reprisekit::controls::tilelist;
         let cm = theme.look.controls_at_100();
-        let p = Paint { s: 1, ..theme.paint() };
         let short = Rect::new(600, 7700, 320, 90);
         tilelist::draw_blank(&mut c, text, &p, short, &cm, "No devices are paired.", px);
         let long = "No user accounts can be shown. Reprise reads the accounts from the system \
@@ -880,23 +854,14 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     for (i, open) in [false, true].into_iter().enumerate() {
         let band = Rect::new(0, 2200 + i as i32 * 32, 900, 22);
         c.fill_rect(Rect::new(0, band.y - 2, 900, band.height + 2), cs.button_face);
-        c.etched_hline_t(0, band.right(), band.y - 2, cs, s);
+        c.etched_hline_t(0, band.right(), band.y - 2, cs, 1);
         let mut ab = ab.clone();
         if open {
             ab.combo.toggle();
         }
         let lay = addressbar::layout(&ab, text, px, band, &theme.look.controls_at_100());
-        addressbar::draw(
-            &mut c,
-            text,
-            &Paint { s, ..theme.paint() },
-            &ab,
-            &lay,
-            false,
-            Caret::Unfocused,
-            px,
-        );
-        addressbar::draw_list(&mut c, text, &Paint { s, ..theme.paint() }, &ab, &lay, px);
+        addressbar::draw(&mut c, text, &p, &ab, &lay, false, Caret::Unfocused, px);
+        addressbar::draw_list(&mut c, text, &p, &ab, &lay, px);
     }
 
     let strip = Rect::new(0, 2264, 900, 430);
@@ -911,7 +876,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let r = Rect::new(10, strip.y + 16 + i as i32 * 40, 204, 30);
         c.fill_rect(Rect::new(r.x, r.y + 22, 200, 8), cs.window);
         let lay = explorerbar::layout(&eb, r, &theme.look.controls_at_100());
-        explorerbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &eb, &lay, px);
+        explorerbar::draw(&mut c, text, &p, &eb, &lay, px);
     }
     let icon = |colour: Color| {
         let mut i = Canvas::new(16, 16);
@@ -948,7 +913,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     };
     let pane = Rect::new(240, strip.y + 10, 200, 300);
     let lay = taskpane::layout(&tp, text, px, pane, &theme.look.controls_at_100());
-    taskpane::draw(&mut c, text, &Paint { s, ..theme.paint() }, &tp, &lay, px);
+    taskpane::draw(&mut c, text, &p, &tp, &lay, px);
     let tip = infotip::draw(
         theme,
         text,
@@ -980,11 +945,11 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             Rect::new(620, strip.y + 10, 204, 130),
             &theme.look.controls_at_100(),
         );
-        explorerbar::draw(&mut c, text, &Paint { s, ..theme.paint() }, &eb, &bar_lay, px);
+        explorerbar::draw(&mut c, text, &p, &eb, &bar_lay, px);
         let b = bar_lay.body;
         let tree_r = Rect::new(b.x - 1, b.y, b.width + 1, b.height);
         let tree_lay = treeview::layout(&tv, text, px, tree_r, &theme.look.controls_at_100());
-        treeview::draw(&mut c, text, &Paint { s, ..theme.paint() }, &tv, &tree_lay, None, px);
+        treeview::draw(&mut c, text, &p, &tv, &tree_lay, None, px);
     }
     let mut tv = TreeView::new(vec![desktop], treeview::Style::Classic);
     tv.selected = Some(vec![0, 0]);
@@ -993,7 +958,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     tv.left = 6;
     let tree_r = Rect::new(620, strip.y + 150, 240, 110);
     let tree_lay = treeview::layout(&tv, text, px, tree_r, &theme.look.controls_at_100());
-    treeview::draw(&mut c, text, &Paint { s, ..theme.paint() }, &tv, &tree_lay, None, px);
+    treeview::draw(&mut c, text, &p, &tv, &tree_lay, None, px);
 
     let sheet_page = || {
         form::Form::new(vec![
@@ -1029,7 +994,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let (sw, sh) = sheet.size;
     let mut sheet_c = Canvas::new(sw as u32, sh as u32);
     sheet_c.fill_rect(sheet_c.bounds(), cs.button_face);
-    propsheet::draw(&mut sheet_c, text, &Paint { s, ..theme.paint() }, &sheet, true, px);
+    propsheet::draw(&mut sheet_c, text, &p, &sheet, true, px);
     c.blit_canvas(20, 2570, &sheet_c);
 
     let seven = [
@@ -1047,7 +1012,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let (sw, sh) = wide.size;
     let mut wide_c = Canvas::new(sw as u32, sh as u32);
     wide_c.fill_rect(wide_c.bounds(), cs.button_face);
-    propsheet::draw(&mut wide_c, text, &Paint { s, ..theme.paint() }, &wide, true, px);
+    propsheet::draw(&mut wide_c, text, &p, &wide, true, px);
     c.blit_canvas(420, 2570, &wide_c);
 
     c

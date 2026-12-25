@@ -507,7 +507,7 @@ pub fn render_wizard_cut_short() -> Canvas {
     for (row, theme) in themes.iter().enumerate() {
         let t = theme.with_form_text(150);
         let text = TextRenderer::load(&t.fonts);
-        let p = look::Paint { s: 1, ..t.paint() };
+        let p = t.paint();
         for (col, last) in [false, true].into_iter().enumerate() {
             let mut w = page(last);
             w.form.drawn_with(&p);
