@@ -400,9 +400,10 @@ impl Clock {
     }
 }
 
-/// As many as keep it at [`RAIN_FPS`] or above.
+/// As many as keep it at [`RAIN_FPS`] or above; a rate a little under a multiple of that (59.94)
+/// counts as the multiple.
 pub fn rain_steps_per_frame(hz: f32) -> u32 {
-    ((hz / RAIN_FPS).floor() as u32).max(1)
+    ((hz * 1.02 / RAIN_FPS).floor() as u32).max(1)
 }
 
 #[derive(Clone, Debug)]
@@ -598,12 +599,14 @@ mod tests {
 
     #[test]
     fn rain_frames_run_the_steps_of_rain_fps() {
+        assert_eq!(rain_steps_per_frame(59.94), 2, "as 60");
         assert_eq!(rain_steps_per_frame(60.0), 2);
+        assert_eq!(rain_steps_per_frame(119.88), 4, "as 120");
         assert_eq!(rain_steps_per_frame(120.0), 4);
         assert_eq!(rain_steps_per_frame(144.0), 4, "36 frames a second, not under 30");
         assert_eq!(rain_steps_per_frame(30.0), 1);
         assert_eq!(rain_steps_per_frame(45.0), 1);
-        for hz in [60.0, 120.0, 144.0] {
+        for hz in [59.94, 60.0, 119.88, 120.0, 144.0] {
             let n = rain_steps_per_frame(hz);
             let mut c = Clock::default();
             let mut dt = 0.0;
