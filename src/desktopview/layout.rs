@@ -211,7 +211,6 @@ impl State {
         let grid = self.desktop_grid();
         let under = self.laid_under(&desks);
         let mut spot = None;
-        let pxs = self.desk_icon_sizes();
         // A Cut file shows its icon at half strength until it is pasted.
         let cut: Vec<PathBuf> =
             self.own_file_clip().filter(|c| c.cut).map(|c| c.paths).unwrap_or_default();
@@ -225,7 +224,7 @@ impl State {
         // The icons' laid cells settle the conversion, so it waits for the first read.
         if let Some(primary) = desks.first()
             && view.unconverted
-            && !view.icons_read.0.is_empty()
+            && view.icons_read
         {
             let keys: Vec<String> = (view.entries.iter()).map(|e| e.cell_key().into()).collect();
             let names: Vec<&str> = keys.iter().map(String::as_str).collect();
@@ -310,7 +309,7 @@ impl State {
             view.save();
         }
         // Counted once the icons are read and the area has settled, and only with an output there.
-        let countable = settling.is_none() && !desks.is_empty() && !view.icons_read.0.is_empty();
+        let countable = settling.is_none() && !desks.is_empty() && view.icons_read;
         let past = countable.then(|| {
             (view.cells.iter().zip(&laid_on))
                 .filter(|&(r, &k)| !desktop::in_grid(grid, desks[k].area, *r))
@@ -413,7 +412,7 @@ impl State {
                 room,
             });
         }
-        let (mut undecoded, mut waiting) = (false, false);
+        let mut waiting = false;
         if let Some((_, themes)) = view.drawn_theme.as_ref() {
             for r in &redraw {
                 let scale = r.target.scale();
@@ -421,18 +420,9 @@ impl State {
                 let Some(theme) = themes.get(&scale) else {
                     continue;
                 };
-                // Icon files are decoded by the desktop's read, never here: one not decoded at this
-                // size shows no picture until then. A theme icon still decoding draws its cell
-                // again on landing.
+                // An icon still decoding draws its cell again on landing.
                 let mut icon = if let Some(p) = &r.picture {
                     Some(p.clone())
-                } else if r.icon.starts_with('/') {
-                    let put = self.icons.file_put(&r.icon, px);
-                    if put.is_none() {
-                        view.drawn[r.index] = None;
-                        undecoded = true;
-                    }
-                    put.flatten()
                 } else {
                     let got = self.icons.get_unread(&r.icon, px);
                     if got.is_none() {
@@ -483,11 +473,7 @@ impl State {
             }
         }
         changed |= !redraw.is_empty();
-        let reread = undecoded && view.icons_read != (pxs, self.icons.file_drops());
         self.desktop = Some(view);
-        if reread {
-            self.rescan_desktop();
-        }
         if unworn {
             self.ask_desktop_pictures();
         }

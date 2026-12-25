@@ -45,7 +45,7 @@ const _: () = assert!(START_WAIT.as_secs() < reprisebus::tray::LAUNCH_WAIT.as_se
 /// Each has threads of its own, so jobs a dead mount holds leave the other queues theirs.
 #[derive(Clone, Copy)]
 pub enum Queue {
-    /// Listings, rescans, icon reads.
+    /// Listings, rescans, theme icons under home.
     Files,
     /// Asked for by hand.
     Actions,
@@ -57,16 +57,19 @@ pub enum Queue {
     Drops,
     /// Adds of folder watches: every recent file may lie in a folder of one dead mount.
     Watches,
+    /// Decodes of icon files: every icon on the desktop may lie on one dead mount.
+    Icons,
 }
 
 /// For the log, in the order of [`Queue`].
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 7] = [
     "file jobs",
     "file actions",
     "program starts",
     "folder starts",
     "drop reads",
     "folder watches",
+    "icon files",
 ];
 
 /// Without a sender (before `setup`, or when the channel could not join the loop) work runs inline.

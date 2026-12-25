@@ -19,6 +19,7 @@ use smithay::wayland::xdg_toplevel_icon::{
 };
 
 use crate::compositor::State;
+use crate::fsjobs::Queue;
 use crate::raster::Canvas;
 use crate::window::{Window, WindowId};
 
@@ -295,7 +296,7 @@ impl State {
 
     fn spawn_icon_decode(&mut self, file: String, sizes: Vec<i32>) {
         let scale = self.icons.scale();
-        self.spawn_fs_job(move || {
+        self.spawn_kept(Queue::Icons, move || {
             let path = std::path::Path::new(&file);
             let art: Vec<(i32, Option<Canvas>)> = (sizes.into_iter())
                 .map(|px| {
@@ -312,10 +313,13 @@ impl State {
         let asked = self.icon_jobs.decoding.remove(&file).unwrap_or_default();
         let late: Vec<i32> =
             (asked.into_iter()).filter(|px| !art.iter().any(|(p, _)| p == px)).collect();
-        let puts = art.iter().map(|(px, c)| (file.clone(), *px, c.clone()));
-        self.icons.put_files_at(puts.collect(), scale);
-        let landed = art.into_iter().map(|(px, c)| (file.clone(), px, c));
-        self.icon_jobs.landed.extend(landed);
+        let art: Vec<_> = art.into_iter().map(|(px, c)| (file.clone(), px, c)).collect();
+        // A file read again unchanged draws nothing again.
+        let changed = art.iter().filter(|(file, px, new)| {
+            self.icons.held(file, *px).is_none_or(|old| old.as_deref() != new.as_ref())
+        });
+        self.icon_jobs.landed.extend(changed.cloned());
+        self.icons.put_files_at(art, scale);
         if !late.is_empty() {
             self.icon_jobs.decoding.insert(file.clone(), late.clone());
             self.spawn_icon_decode(file, late);
@@ -388,6 +392,7 @@ impl State {
         }
         self.start_panel_icons_landed(&keys, !refused.is_empty());
         self.launcher_icons_landed();
+        self.desktop_files_landed(&keys);
         crate::tray::customize_icon_landed(self, &keys);
         for who in std::mem::take(&mut self.icon_jobs.waiters) {
             match who {

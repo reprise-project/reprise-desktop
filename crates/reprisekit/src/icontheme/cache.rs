@@ -39,8 +39,6 @@ pub struct IconCache {
     /// Entries of `cache` by [`Kind`].
     pub(super) counts: [usize; 3],
     pub(super) file_cap: usize,
-    /// Times the icon files were dropped at their cap; see [`IconCache::file_drops`].
-    file_drops: u64,
     /// What [`IconCache::get_unread`] lacked, until [`IconCache::take_wanted`].
     wanted: Vec<(String, i32)>,
     /// Names wanted until [`IconCache::put_icons`] brings them, with the [`held_count`] when they were
@@ -106,7 +104,6 @@ impl IconCache {
             probed: RefCell::new(HashMap::new()),
             counts: [0; 3],
             file_cap: FILE_CAP,
-            file_drops: 0,
             wanted: Vec::new(),
             pending: HashMap::new(),
             waits: 0,
@@ -198,9 +195,6 @@ impl IconCache {
         if self.counts[kind as usize] + n > cap {
             self.cache.retain(|k, v| Kind::of(&k.0, v) != kind);
             self.counts[kind as usize] = 0;
-            if kind == Kind::File {
-                self.file_drops += 1;
-            }
         }
     }
 
@@ -245,12 +239,6 @@ impl IconCache {
         for (key, canvas) in files {
             self.insert_unchecked(key, canvas.map(Arc::new));
         }
-    }
-
-    /// Bumped each time the cap drops every icon file: a host that saw it change reads again what
-    /// [`IconCache::file_put`] no longer has.
-    pub fn file_drops(&self) -> u64 {
-        self.file_drops
     }
 
     /// What [`IconCache::put_file`] left; None when nothing was put at this size and scale.

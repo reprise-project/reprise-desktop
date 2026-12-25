@@ -8,7 +8,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
 
 use inotify::WatchMask;
@@ -22,7 +21,6 @@ use crate::{
     outputset::MonitorId,
 };
 
-use super::iconfiles::{self, FileArt};
 use super::{Marquee, Press};
 
 /// The system icons in `system_icons` order, then the files. `system` makes one icon by config
@@ -337,10 +335,6 @@ impl State {
     /// on screen stay until the read lands. One read at a time, none while one of the desktop's own
     /// renames runs.
     pub fn rescan_desktop(&mut self) {
-        let mut pxs = self.desk_icon_sizes();
-        if pxs.is_empty() {
-            pxs.push(ICON_PX);
-        }
         if self.config.system_icons.iter().any(|n| n == "recycle-bin") {
             self.read_drive_bins();
         }
@@ -365,8 +359,7 @@ impl State {
             w.hold();
             w.adder()
         });
-        let reads = Arc::clone(&view.icon_reads);
-        let (apps, late) = (self.app_index.clone(), self.fsjobs.sender());
+        let apps = self.app_index.clone();
         self.spawn_fs_job(move || {
             let templates = show_files.then(reprisefs::templates::dir).flatten();
             // Watch before reading, so a change between the two is not missed.
@@ -389,7 +382,6 @@ impl State {
             let present = folder_names(&dir);
             let mut elsewhere = picture_wants(&entries);
             elsewhere.extend(templates.as_deref().into_iter().flat_map(templates_wants));
-            let art = reads.read(&entries, &pxs, late.as_ref());
             let send_dirs =
                 sendto::Dirs::read(Some(dir.clone()), places::user_dir("DOCUMENTS", "Documents"));
             Box::new(move |state| {
@@ -398,7 +390,7 @@ impl State {
                 }
                 state.desktop_watched(want, elsewhere, added);
                 state.read_templates();
-                state.desktop_scanned(entries, art, pxs, present);
+                state.desktop_scanned(entries, present);
                 state.stat_places();
             })
         });
@@ -542,13 +534,26 @@ impl State {
         self.run_queued_undo();
     }
 
-    /// `pxs` are the sizes the read decoded the icon files at; `present` is the folder's every
-    /// name, None when the listing failed, for [`keep_cells`].
+    /// The cells that show an older picture of one of the icon files `keys` draw again.
+    pub(crate) fn desktop_files_landed(&mut self, keys: &[&str]) {
+        let Some(view) = self.desktop.as_mut() else {
+            return;
+        };
+        let mut any = false;
+        for cell in &mut view.drawn {
+            let landed =
+                cell.take_if(|k| k.icon.starts_with('/') && keys.contains(&k.icon.as_ref()));
+            any |= landed.is_some();
+        }
+        if any {
+            self.relayout_desktop();
+        }
+    }
+
+    /// `present` is the folder's every name, None when the listing failed, for [`keep_cells`].
     pub(super) fn desktop_scanned(
         &mut self,
         mut entries: Vec<DesktopEntry>,
-        art: FileArt,
-        pxs: Vec<i32>,
         present: Option<HashSet<String>>,
     ) {
         let desks = self.desks();
@@ -564,10 +569,10 @@ impl State {
         }
         view.landed.clear();
         know_places(&mut entries, &view.place_dirs);
-        iconfiles::put(view, icons, art);
-        view.icons_read = (pxs, icons.file_drops());
+        view.icons_read = true;
         desktop::wear_file_icons(&mut entries, &view.mime, &|n| icons.has_unread(n));
         let old = std::mem::replace(&mut view.entries, entries);
+        icons.read_files_again(view.entries.iter().map(|e| e.icon.as_str()));
         let listed: std::collections::HashSet<&str> = old.iter().map(|e| e.name.as_str()).collect();
         let fresh: Vec<String> = (view.entries.iter())
             .filter(|e| !listed.contains(e.name.as_str()))
