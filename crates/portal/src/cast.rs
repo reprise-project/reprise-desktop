@@ -241,7 +241,9 @@ struct Data {
     /// An unchanged frame's buffer, by address, kept one wake for the cursor image still out.
     held: Option<usize>,
     seq: u64,
-    damage: DamageState,
+    /// The next frame sent is whole: set at start, on each format negotiation and after a frame
+    /// that did not reach the consumer.
+    whole: bool,
     stale: BufferDamage,
     /// The source's refresh rate in mHz, offered as the maximum frame rate.
     refresh: u32,
@@ -407,7 +409,7 @@ fn run(
         asked: None,
         held: None,
         seq: 0,
-        damage: DamageState::new(),
+        whole: true,
         stale: BufferDamage::default(),
         refresh,
         pace: Pace::default(),
@@ -422,8 +424,8 @@ fn run(
     };
     let clock = data.clock.clone();
     let data_gbm = data.gbm.is_some();
-    let fd = Fd(data.wl.fd());
-    let timer_fd = Fd(data.timer.0.as_raw_fd());
+    let fd = data.wl.fd();
+    let timer_fd = data.timer.0.as_raw_fd();
     // The stream's callbacks and the Wayland fd's share the state; each
     // runs from the loop on its own, so a borrow never nests.
     let data = Rc::new(RefCell::new(data));
@@ -767,7 +769,7 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
         return;
     }
     let size = info.size();
-    d.damage.invalidate();
+    d.whole = true;
     let rate = info.max_framerate();
     d.pace.period = period(rate.num, rate.denom);
     log::info!(
@@ -978,7 +980,7 @@ fn filled(chunk: &mut spa_sys::spa_chunk, size: u32) {
 fn on_remove_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) {
     if d.asked.as_ref().is_some_and(|(k, _)| *k == buf as usize) {
         d.asked = None;
-        d.damage.invalidate();
+        d.whole = true;
     }
     if d.held == Some(buf as usize) {
         d.held = None;
@@ -993,15 +995,6 @@ fn on_remove_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) {
         for i in 0..(*sb).n_datas as usize {
             (*(*sb).datas.add(i)).fd = -1;
         }
-    }
-}
-
-/// The Wayland connection's fd, for the loop to watch.
-struct Fd(std::os::fd::RawFd);
-
-impl AsRawFd for Fd {
-    fn as_raw_fd(&self) -> std::os::fd::RawFd {
-        self.0
     }
 }
 
@@ -1146,7 +1139,7 @@ fn ask_again_whole(stream: &pipewire::stream::Stream, d: &mut Data) {
     };
     let buf = d.buffers[i].0;
     log::debug!("a consumer linked to a running stream; asking for a whole frame");
-    d.damage.invalidate();
+    d.whole = true;
     d.stale.lost(buf);
     // The old frame is withdrawn before the new one is made: a session has one at a time.
     d.asked = None;
@@ -1239,7 +1232,7 @@ fn hand_on(
     may_hold: bool,
 ) {
     let Some(i) = d.buffers.iter().position(|(k, _)| *k == buf as usize) else {
-        d.damage.invalidate();
+        d.whole = true;
         return;
     };
     let size = (d.constraints.width, d.constraints.height);
@@ -1247,7 +1240,7 @@ fn hand_on(
         Ok(()) => d.stale.filled(buf as usize, d.wl.damage(), size),
         Err(_) => {
             d.stale.lost(buf as usize);
-            d.damage.invalidate();
+            d.whole = true;
         }
     }
     // SAFETY: `buf` was dequeued and is ours until queued back; it is in
@@ -1257,7 +1250,7 @@ fn hand_on(
         let sb = (*buf).buffer;
         match result {
             Ok(()) => {
-                let damage = d.damage.answered(Some(d.wl.damage()), size);
+                let damage = damage_of(&mut d.whole, d.wl.damage(), size);
                 if damage.is_none() {
                     match unchanged(cursor_moved(sb, d), cursor_image_out(sb, d), may_hold) {
                         Unchanged::Send => {}
@@ -1383,33 +1376,13 @@ unsafe fn stamp_damage(sb: *mut spa_sys::spa_buffer, size: (u32, u32), rects: &[
     write_damage_meta(out, &damage_regions(rects, size, room));
 }
 
-/// What the consumer knows of the source, to decide each answered
-/// frame's damage.
-struct DamageState {
-    /// The next frame sent is whole: set at start, on each format
-    /// negotiation and after a frame that did not reach the consumer.
-    full: bool,
-}
-
-impl DamageState {
-    fn new() -> DamageState {
-        DamageState { full: true }
-    }
-
-    fn invalidate(&mut self) {
-        self.full = true;
-    }
-
-    /// The damage to send with a frame of `size` the compositor answered
-    /// with `rects` (`None` for a source that reports no damage), or
-    /// `None` when nothing changed: an ext frame without damage events.
-    fn answered(&mut self, rects: Option<&[Rect]>, size: (u32, u32)) -> Option<Vec<Rect>> {
-        match rects {
-            _ if std::mem::take(&mut self.full) => Some(vec![full_rect(size)]),
-            None => Some(vec![full_rect(size)]),
-            Some([]) => None,
-            Some(r) => Some(r.to_vec()),
-        }
+/// The damage to send with a frame of `size` the compositor answered with `rects`; `None` when
+/// nothing changed. A frame that has to go out `whole` is damaged whole.
+fn damage_of(whole: &mut bool, rects: &[Rect], size: (u32, u32)) -> Option<Vec<Rect>> {
+    match rects {
+        _ if std::mem::take(whole) => Some(vec![full_rect(size)]),
+        [] => None,
+        r => Some(r.to_vec()),
     }
 }
 
@@ -2161,47 +2134,22 @@ mod tests {
     const FHD: (u32, u32) = (1920, 1080);
 
     #[test]
-    fn a_first_frame_is_fully_damaged() {
-        let full = Some(vec![rect(0, 0, 1920, 1080)]);
+    fn a_first_frame_and_one_after_a_dropped_one_go_out_whole() {
         let small = [rect(5, 5, 10, 10)];
-        let mut d = DamageState::new();
-        assert_eq!(d.answered(Some(&small), FHD), full);
-        assert_eq!(d.answered(Some(&small), FHD), Some(small.to_vec()));
-        assert_eq!(d.answered(None, FHD), full, "a source without damage reports is fully damaged");
-    }
-
-    #[test]
-    fn an_unchanged_frame_is_not_queued() {
-        let mut d = DamageState::new();
-        assert_eq!(
-            d.answered(Some(&[]), FHD),
-            Some(vec![rect(0, 0, 1920, 1080)]),
-            "the first frame goes out whole"
-        );
-        assert_eq!(d.answered(Some(&[]), FHD), None);
-        assert_eq!(d.answered(Some(&[]), FHD), None);
-        let small = [rect(5, 5, 10, 10)];
-        assert_eq!(d.answered(Some(&small), FHD), Some(small.to_vec()));
-    }
-
-    #[test]
-    fn a_frame_after_a_dropped_one_is_fully_damaged() {
-        let full = Some(vec![rect(0, 0, 1920, 1080)]);
-        let small = [rect(5, 5, 10, 10)];
-        let mut d = DamageState::new();
-        d.answered(Some(&small), FHD);
-        d.invalidate();
-        assert_eq!(d.answered(Some(&small), FHD), full);
-        d.invalidate();
-        assert_eq!(
-            d.answered(Some(&[]), FHD),
-            full,
-            "an unchanged frame after a drop is sent whole"
-        );
-        assert_eq!(d.answered(Some(&small), FHD), Some(small.to_vec()));
-        d.invalidate();
-        let at_its_new_size = Some(vec![rect(0, 0, 1280, 720)]);
-        assert_eq!(d.answered(Some(&small), (1280, 720)), at_its_new_size);
+        let mut whole = true;
+        for (rects, dropped, size, sent) in [
+            (&small[..], false, FHD, Some(vec![rect(0, 0, 1920, 1080)])),
+            (&small, false, FHD, Some(small.to_vec())),
+            (&[], false, FHD, None),
+            (&[], true, FHD, Some(vec![rect(0, 0, 1920, 1080)])),
+            (&[], false, FHD, None),
+            (&small, true, (1280, 720), Some(vec![rect(0, 0, 1280, 720)])),
+            (&small, false, (1280, 720), Some(small.to_vec())),
+        ] {
+            whole |= dropped;
+            let row = format!("{rects:?} dropped {dropped}");
+            assert_eq!(damage_of(&mut whole, rects, size), sent, "{row}");
+        }
     }
 
     #[test]
