@@ -67,21 +67,20 @@ pub enum PutEvent {
         sub: String,
         id: crate::undo::FileId,
     },
-    /// `id` is the landed item's [`crate::undo::item_id`], and `copied` a copy's
-    /// [`crate::undo::landed`], or a move's whose source stayed whole ([`ops::Stayed::Whole`]). `left`
-    /// is what a copy left out or a move left where it was. `landed` is its path under the put's
-    /// folder, its name alone but for a [`PutItem::sub`]. `over` is what a landing that `replaced` an
-    /// item went over. A move `overtaken` since (another client removed or saved over it) has nothing
-    /// of its own to undo.
     Landed {
         index: usize,
+        /// Under the put's folder: the name alone but for a [`PutItem::sub`].
         landed: OsString,
         id: Option<crate::undo::ItemId>,
+        /// None for a move, but for one whose source stayed whole ([`ops::Stayed::Whole`]).
         copied: Option<crate::undo::Landed>,
         replaced: bool,
+        /// Another client removed or saved over a moved item since: it has nothing to undo.
         overtaken: bool,
         unlisted: bool,
+        /// What a copy left out or a move left where it was.
         left: ops::LeftOut,
+        /// What a landing that `replaced` an item went over.
         over: ops::Over,
         /// What a moved link said before it got a new text, for its Undo.
         relinked: Option<PathBuf>,

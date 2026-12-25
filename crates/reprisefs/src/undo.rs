@@ -27,18 +27,15 @@ pub(crate) use store::{LARGEST_ENTRY, moded_bytes};
 
 #[derive(Clone, Debug)]
 pub enum Undoable {
-    /// A move into another folder. `listed` when `from`'s folder's
-    /// `.hidden` named the item and let go of it with the move
-    /// ([`crate::jobs::PutEvent::Landed`]'s `unlisted`): undoing it lists
-    /// the item there again. `id` is the moved item's [`item_id`] at `to`. `left` is the
-    /// [`file_id`] of the folder a move to another drive left at `from`, holding what it did not
-    /// move ([`crate::ops::Stayed::Part`]): undoing it puts the entries at `to` back into that
-    /// folder.
+    /// A move into another folder.
     Move {
         from: PathBuf,
         to: PathBuf,
+        /// The `.hidden` of `from`'s folder named the item until the move: undoing it lists it again.
         listed: bool,
         id: Option<ItemId>,
+        /// The folder a move to another drive left at `from` with what stayed
+        /// ([`crate::ops::Stayed::Part`]): undoing it puts the entries at `to` back into it.
         left: Option<FileId>,
         /// What a link at `to` said at `from`, when the move gave it a new text: undoing it gives
         /// the old one back.
@@ -79,9 +76,8 @@ pub enum Undoable {
     /// An item a Restore put back from the Recycle Bin, as it landed. Undoing it sends it to the
     /// bin again, and refuses one changed since or one whose landing could not be read (`None`).
     Restored(PathBuf, Option<Landed>),
-    /// A New Folder or New Text Document, with its [`item_id`] when it was made. Undoing it
-    /// trashes a file and removes a folder only while it is empty, and refuses a different item
-    /// that took the path since.
+    /// A New Folder or New Text Document. Undoing it trashes a file, removes a folder only while it
+    /// is empty, and refuses a different item that took the path since.
     New(PathBuf, Option<ItemId>),
     /// A folder a move made for what it put there, with its [`file_id`] then. Undoing it removes
     /// it when it is empty by then, and leaves it otherwise.
@@ -97,13 +93,14 @@ pub enum Undoable {
         rewrote: Rewrote,
         wrote: crate::zipwrite::ZipUndo,
     },
-    /// A picture on the drive `dev` turned a quarter in its file, clockwise when `cw`, and the
-    /// fingerprint of the bytes that left there ([`crate::turn`]). Undoing it turns it the other
+    /// A picture turned a quarter in its file, clockwise when `cw`. Undoing it turns it the other
     /// way, and refuses a file changed since.
     Turned {
         path: PathBuf,
         cw: bool,
+        /// The picture's drive.
         dev: u64,
+        /// The fingerprint of the bytes in the file after it ([`crate::turn`]).
         left: u64,
         dates: Dates,
     },
@@ -1189,9 +1186,8 @@ impl Undo {
         (done, None, out)
     }
 
-    /// Whether `error` after the first `done` steps, or a cancel there (`None`), keeps the entry
-    /// for another try however often it failed: a drive that does not answer, a question to ask
-    /// first, or a copy that is all that holds what a zip lost.
+    /// A cancel, a drive that does not answer, a question to ask first and a copy that alone holds
+    /// what a zip lost keep the entry however often it fails.
     fn waits(&self, done: usize, error: Option<&io::Error>) -> bool {
         let Some(e) = error else {
             return done < self.steps.len();
@@ -1220,10 +1216,8 @@ impl Undo {
         reversed.inverses.is_empty() && !reversed.lost && !self.waits(done, error)
     }
 
-    /// What goes back on the stack once the first `done` steps were reversed and the next one
-    /// failed with `error`, or a cancel stopped there (`None`), with where it goes ([`Undo::left`]).
-    /// `passed` are those of the first steps that failed alone and may still go back; `failed` as
-    /// [`Undo::failed`] tells.
+    /// [`Undo::left`] with where it goes; none for an entry that gives up ([`Undo::gives_up`]).
+    /// `failed` as [`Undo::failed`] tells.
     fn leftover(
         mut self,
         done: usize,
@@ -1241,10 +1235,8 @@ impl Undo {
         Some(Leftover { id, item, below, epoch, asked, redoing, label, actions, stuck: failed })
     }
 
-    /// What goes back on the stack once the first `done` steps were reversed and the next one
-    /// failed with `error`, or a cancel stopped there (`None`). A step its Recycle Bin refused
-    /// ([`NoBin`]) keeps the rest for an Undo that erases. A failure no retry changes ([`settled`])
-    /// drops the failed step, unless it [`waits`](Undo::waits); any other keeps it first.
+    /// What goes back once the first `done` steps ran, but for the `passed` that may still go back,
+    /// and `error` or a cancel (`None`) stopped the next, which goes when [`settled`].
     pub fn left(
         self,
         done: usize,
@@ -1458,7 +1450,7 @@ impl ZipFile {
         ZipFile { dev: m.dev(), ino: m.ino(), len: m.len(), mtime: (m.mtime(), m.mtime_nsec()) }
     }
 
-    /// Whether it is the file that the path `zip` holds as `now`.
+    /// `now` was read at `zip`, which on some drives has another inode number each time.
     pub(crate) fn still(&self, now: &ZipFile, zip: &Path) -> bool {
         *self == *now || (ZipFile { ino: now.ino, ..*self }) == *now && renumbers(zip)
     }
@@ -1638,8 +1630,8 @@ fn same_item(path: &Path, id: Option<ItemId>) -> io::Result<std::fs::Metadata> {
     Ok(meta)
 }
 
-/// `path`'s own metadata; a missing one is [`Lost`] while its drive `dev`, or without one its folder,
-/// is there.
+/// `path`'s own metadata; a missing item is [`Lost`] while its drive `dev`, or its folder without
+/// one, is there.
 fn there(path: &Path, dev: Option<u64>) -> io::Result<std::fs::Metadata> {
     std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => {
@@ -1831,9 +1823,8 @@ impl Walk {
     }
 }
 
-/// A fingerprint of `path` and everything in it: each entry's path under `path` and type,
-/// and a file's or link's size and modification time. Change times and folder times stay out,
-/// since a rename and its undo move them without changing anything in the copy.
+/// A fingerprint of `path` and everything in it ([`entry_sum`]). Change times and folder times stay
+/// out: a rename and its undo move them.
 pub(crate) fn contents(path: &Path, walk: Walk) -> io::Result<u64> {
     use std::os::fd::AsFd;
     let (dir, name) = crate::ops::parent_and_name(path)?;

@@ -1,4 +1,5 @@
 use super::*;
+use reprisefs::undo::{Undoable, item_id, landed};
 
 #[test]
 fn the_tree_menus_file_rows_take_the_node() {
@@ -827,7 +828,6 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     std::fs::write(dir.join("b.txt"), "b").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    use reprisefs::undo::{Undoable, item_id, landed};
     ex.undos.push(Undoable::Copied(copy.clone(), landed(&copy)));
     ex.undos.push(Undoable::Rename {
         from: dir.join("a.txt"),
@@ -893,7 +893,6 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
 
 #[test]
 fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
-    use reprisefs::undo::{Undoable, landed};
     use reprisekit::controls::form;
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
@@ -980,7 +979,6 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
 
 #[test]
 fn undos_erase_answer_erases_only_the_item_it_asked_about() {
-    use reprisefs::undo::{Undoable, item_id};
     use reprisekit::controls::form;
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
@@ -1028,7 +1026,6 @@ fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
 
 #[test]
 fn undos_erase_question_counts_the_entry_it_asks_about() {
-    use reprisefs::undo::{Undoable, item_id};
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
     let data_home = DataHome::set(home.path());

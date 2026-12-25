@@ -16,6 +16,7 @@ use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
 use reprisefs::program::ScriptOpen;
+use reprisefs::undo::{Undoable, item_id};
 
 #[test]
 fn the_home_trash_watch_follows_its_folder() {
@@ -3303,7 +3304,6 @@ fn the_desktop_menu_opened_while_a_rename_lands_offers_undo() {
 
 #[test]
 fn the_undo_rows_click_takes_only_the_entry_it_named() {
-    use reprisefs::undo::{Undoable, item_id};
     let (mut h, desk) = desktop_in("desktop-undo-named", &[]);
     crate::fsjobs::setup(&mut h.state);
     h.state.desktop_command(DesktopCommand::NewFolder, None);
@@ -3327,7 +3327,6 @@ fn the_undo_rows_click_takes_only_the_entry_it_named() {
 
 #[test]
 fn a_desktop_undo_that_fails_twice_says_that_it_left_the_list() {
-    use reprisefs::undo::{Undoable, item_id};
     let (mut h, desk) = desktop_in("desktop-undo-twice", &[]);
     crate::fsjobs::setup(&mut h.state);
     let [taken, renamed] = ["a.txt", "b.txt"].map(|n| desk.join(n));
@@ -4428,7 +4427,6 @@ fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_rena
 
 #[test]
 fn an_undone_move_or_delete_selects_the_icon_explorer_puts_back_and_f2_renames_it() {
-    use reprisefs::undo::Undoable;
     for (name, deleted) in
         [("desktop-undo-move-select", false), ("desktop-undo-delete-select", true)]
     {
