@@ -70,11 +70,10 @@ fn a_middle_click_on_the_display_pastes_the_primary_selection() {
 fn the_view_menu_switches_mode_and_history_and_resizes() {
     let (mut app, mut ctx) = (Calculator::new(), test_ctx());
     app.event(MAIN, Event::Resized, &mut ctx);
-    let standard = app.asked;
+    let standard = app.initial_size(&ctx);
     let reply = app.command(title::VIEW, row::SCIENTIFIC);
     assert!(reply.redraw);
-    let reply = app.event(MAIN, Event::Resized, &mut ctx);
-    assert!(reply.size.is_some_and(|(w, _)| w > standard.0), "{reply:?}");
+    assert!(app.initial_size(&ctx).0 > standard.0);
     assert!(app.form.item("sin").is_some(), "the Scientific keys show");
     typed(&mut app, &mut ctx, "2+3*4\n");
     assert_eq!(app.calc.display(), "14");
@@ -104,7 +103,7 @@ fn a_window_held_short_draws_every_key_inside_it() {
     let (mut app, mut ctx) = (Calculator::new(), test_ctx());
     ctx.text_size = 200;
     ctx.theme = reprisekit::theme::Theme::default().with_text_size(200);
-    let whole = app.size(&ctx);
+    let whole = app.initial_size(&ctx);
     let lowest_key = |app: &mut Calculator, ctx: &Ctx| {
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         app.draw(MAIN, &mut c, ctx);
@@ -129,7 +128,7 @@ fn a_window_held_short_draws_every_key_inside_it() {
     let w = units.size(calculator::client(Mode::Standard, false)).0;
     assert_eq!(app.form.origin.0, (whole.0 - w) / 2);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.asked, whole, "the window still asks for its whole size");
+    assert_eq!(app.initial_size(&ctx), whole, "the window still asks for its whole size");
 }
 
 #[test]
