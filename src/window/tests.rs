@@ -4575,7 +4575,7 @@ fn close_group_of_minimized<const N: usize>()
     (h, c, ws)
 }
 
-/// Longer than a close's mark lasts.
+/// Longer than a close lets its answer take the keyboard.
 const SLOW_ANSWER: std::time::Duration =
     crate::mapfocus::CLOSE_ANSWER.saturating_add(std::time::Duration::from_secs(1));
 
@@ -4585,6 +4585,7 @@ fn close_group_brings_up_each_window_of_a_program_that_asks_one_box_at_a_time() 
     for w in ws {
         let save = h.map_modal(&mut c, "test.app", w, (200, 100));
         assert!(!h.state.win(w.id).expect("the window").minimized, "{w:?} comes up");
+        assert_eq!(h.state.focused, Some(save.id), "{w:?}'s box follows the one just answered");
         crate::harness::clock::advance(SLOW_ANSWER);
         c.destroy(save);
         h.roundtrip(&mut c);
@@ -4592,24 +4593,15 @@ fn close_group_brings_up_each_window_of_a_program_that_asks_one_box_at_a_time() 
 }
 
 #[test]
-fn a_box_mapping_before_the_one_answered_goes_still_brings_its_window_up() {
-    let (mut h, mut c, [a, b]) = close_group_of_minimized::<2>();
-    let first = h.map_modal(&mut c, "test.app", a, (200, 100));
-    crate::harness::clock::advance(SLOW_ANSWER);
-    h.map_modal(&mut c, "test.app", b, (200, 100));
-    c.destroy(first);
-    h.roundtrip(&mut c);
-    assert!(!h.state.win(b.id).expect("the window").minimized, "the second window comes up");
-}
-
-#[test]
 fn a_window_whose_box_was_cancelled_stays_down_when_its_program_asks_again() {
     let (mut h, mut c, [a, b]) = close_group_of_minimized::<2>();
+    let used = h.state.focused.expect("the window in use");
     let save = h.map_modal(&mut c, "test.app", a, (200, 100));
     crate::harness::clock::advance(SLOW_ANSWER);
     c.destroy(save);
     h.roundtrip(&mut c);
     h.state.set_minimized(a.id, true);
+    h.state.focus_window(used);
     h.map_modal(&mut c, "test.app", a, (200, 100));
     assert!(
         h.state.win(a.id).expect("the window").minimized,
@@ -4617,6 +4609,7 @@ fn a_window_whose_box_was_cancelled_stays_down_when_its_program_asks_again() {
     );
     h.map_modal(&mut c, "test.app", b, (200, 100));
     assert!(!h.state.win(b.id).expect("the window").minimized, "the window still waiting comes up");
+    assert_eq!(h.state.focused, Some(used), "the window of its program in use keeps the keys");
 }
 
 #[test]

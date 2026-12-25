@@ -87,23 +87,6 @@ impl State {
         });
     }
 
-    /// `client` took a drop: its next window may take the keyboard ([`mapfocus::Handover`]), and
-    /// it may open a drop menu and mint a token ([`crate::activation::LastPress`]).
-    pub(crate) fn note_drop_handover(
-        &mut self,
-        client: &smithay::reexports::wayland_server::Client,
-    ) {
-        self.last_press.took_drop(client.id());
-        self.drop_handover = Some(mapfocus::Handover {
-            client: client_key(client),
-            heir: self.focused,
-            turns: self.turns.count(),
-            inputs: None,
-            at: std::time::Instant::now(),
-            within: crate::activation::PICK_GRACE,
-        });
-    }
-
     /// Notes `w` asked to close from outside it ([`mapfocus::CLOSE_ANSWER`]): its program's answer
     /// may take the keyboard from the focused window, and brings `w` up ([`State::reveal_owners`]).
     pub(crate) fn note_close_asked(&mut self, w: WindowId) {
@@ -126,30 +109,6 @@ impl State {
         }
     }
 
-    /// Answering box `w` goes: the marks of its program's windows that have had no box yet and
-    /// were live as it mapped run again from now, so a program that asks one box at a time brings
-    /// up each window however long the user takes over the box before.
-    pub(crate) fn renew_close_marks(&mut self, w: WindowId) {
-        let Some(since) = self.win_mut(w).and_then(|x| x.answered_close.take()) else {
-            return;
-        };
-        let Some(client) = self.program_key(w) else {
-            return;
-        };
-        let now = std::time::Instant::now();
-        let ids: Vec<WindowId> = self.windows.iter().map(|x| x.id).collect();
-        for x in ids {
-            if x == w || self.program_key(x) != Some(client) {
-                continue;
-            }
-            if let Some(mark) = self.win_mut(x).and_then(|x| x.close_asked.as_mut())
-                && !mark.lapsed(since)
-            {
-                mark.at = now;
-            }
-        }
-    }
-
     /// The owners up `w`'s chain, nearest first.
     fn owner_chain(&self, w: WindowId) -> Vec<WindowId> {
         std::iter::successors(self.parent_window(w), |&p| self.parent_window(p))
@@ -157,23 +116,14 @@ impl State {
             .collect()
     }
 
-    /// Whether an owner up `w`'s chain was asked to close from outside within
-    /// [`mapfocus::CLOSE_ANSWER`], or within it of a box of its program that is still up mapping
-    /// ([`State::renew_close_marks`]), so `w` mapping is its answer.
-    pub(crate) fn answers_close(&self, w: WindowId) -> bool {
-        let now = std::time::Instant::now();
-        let boxes: Vec<(usize, std::time::Instant)> = (self.windows.iter())
-            .filter(|x| x.id != w && x.mapped)
-            .filter_map(|x| Some((self.program_key(x.id)?, x.answered_close?)))
-            .collect();
-        (self.owner_chain(w).into_iter()).filter_map(|p| self.win(p)?.close_asked).any(|a| {
-            !a.lapsed(now)
-                || (boxes.iter()).any(|&(client, since)| client == a.client && !a.lapsed(since))
-        })
+    /// The newest close asked from outside an owner up `w`'s chain, which `w` mapping answers.
+    pub(crate) fn answers_close(&self, w: WindowId) -> Option<mapfocus::Handover> {
+        let marks = self.owner_chain(w).into_iter().filter_map(|p| self.win(p)?.close_asked);
+        marks.max_by_key(|a| a.at)
     }
 
-    /// Box `w` answered the marks up its owner chain: they go, so its owners' later boxes neither
-    /// bring them up again nor renew them.
+    /// Box `w` answered the marks up its owner chain: they go, so its owners' later boxes do not
+    /// bring them up again.
     pub(crate) fn close_answered_by(&mut self, w: WindowId) {
         for p in self.owner_chain(w) {
             if let Some(win) = self.win_mut(p) {
@@ -708,7 +658,7 @@ impl State {
 
     /// Whether `w`, mapping at `now`, is handed the keyboard ([`mapfocus::Handover`]): by its
     /// program's window that left with it, and as the answer to a close asked from outside.
-    fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
+    pub(crate) fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
         let key = self.program_key(w);
         let reprise = self.reprise_types() || self.desktop_holds();
         let hands =
@@ -734,19 +684,13 @@ impl State {
         let (left, answer) = self.handed(w, now);
         // The desktop's hold does not block it (`typing`, not `reprise`). A sticky note, not a
         // box of one, still needs a token.
-        let taken = (self.win(w))
-            .filter(|x| !x.is_note() || x.parent_handle().is_some())
+        let turns = self.turns.count();
+        let dropped = (self.win(w))
+            .filter(|x| !typing && (!x.is_note() || x.parent_handle().is_some()))
             .and_then(|x| x.wl_client())
-            .is_some_and(|c| self.last_press.drop_taken_by(&c.id()));
-        let dropped = taken
-            && !typing
-            && (self.drop_handover.as_ref())
-                .is_some_and(|h| h.hands_to(key, self.focused, &self.turns, now));
+            .is_some_and(|c| self.last_press.take_next_window(&c.id(), self.focused, turns, now));
         if left {
             self.focus_handover = None;
-        }
-        if dropped {
-            self.drop_handover = None;
         }
         (self.close_answers).retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == key));
         if answer {
@@ -755,7 +699,6 @@ impl State {
         let handed = left || answer || dropped;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
         let startup = self.win(w).and_then(|x| x.x11_startup.clone());
-        let turns = self.turns.count();
         let launch = mapfocus::take_recorded_launch(&lineage, session, startup.as_deref(), turns);
         if let Some(win) = self.win_mut(w) {
             win.launch = launch.clone();
@@ -2723,13 +2666,15 @@ mod tests {
             "a click into the source",
         );
         behind(
-            &|h, _| {
-                if let Some(handover) = &mut h.state.drop_handover {
-                    handover.at -= crate::activation::PICK_GRACE;
-                }
-            },
+            &|h, _| h.state.last_press.age_drop(crate::activation::PICK_GRACE),
             "past the drop's grace",
         );
+        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b();
+        let mut other = h.connect_as(OTHER);
+        let front = h.map_toplevel(&mut other, "other.app", 300, 200);
+        h.state.focus_window(front.id);
+        h.map_modal(&mut b, "target.app", target, (200, 100));
+        assert_eq!(h.state.focused, Some(front.id), "another window came up since");
     }
 
     #[test]
@@ -2740,7 +2685,6 @@ mod tests {
         ];
         for (how, (mut h, _a, mut b, target)) in untaken {
             let source = h.state.focused;
-            assert!(h.state.drop_handover.is_none(), "a drop the target {how} arms nothing");
             h.map_modal(&mut b, "target.app", target, (200, 100));
             assert_eq!(h.state.focused, source, "{how}");
         }

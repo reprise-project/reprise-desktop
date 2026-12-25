@@ -700,7 +700,7 @@ impl DndGrabHandler for State {
             .filter(|d| lock(&d.source.learnt).accepted.is_some())
             .and_then(|d| d.focus.as_ref()?.client());
         if let Some(c) = target {
-            self.note_drop_handover(&c);
+            self.last_press.took_drop(c.id(), self.focused, self.turns.count());
         }
         // A drop over Reprise's own target (the source says `reprise`) is
         // read from an idle (`dnddrop`, `dndsource`).

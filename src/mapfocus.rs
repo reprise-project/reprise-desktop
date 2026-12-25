@@ -213,10 +213,8 @@ pub const JUST_TYPED: Duration = Duration::from_secs(10);
 /// its program maps with the keyboard: the save prompt it answers with.
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
-/// A program whose window left while it had the keyboard, whose window was asked to close from
-/// another window ([`CLOSE_ANSWER`]), or that took a drop: its Wayland connection or X11 process
-/// (`client`), the window that holds the keyboard meanwhile (`heir`), the user's turn count then,
-/// when, and for how long its next window may take the keyboard.
+/// Whose next window may take the keyboard from `heir`, which has it meanwhile: the Wayland
+/// connection or X11 process `client`, whose window left with it or was asked to close.
 #[derive(Clone, Copy, Debug)]
 pub struct Handover {
     pub client: usize,
