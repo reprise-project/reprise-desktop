@@ -160,20 +160,8 @@ fn face(app_id: &str) -> (String, String) {
 /// Runs for as long as the connection does.
 pub(crate) async fn watch(conn: zbus::Connection, forget: Forget, notices: Notices) {
     use futures_lite::StreamExt;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(SERVER)
-        .path(SERVER_PATH)
-        .build()
-        .map(Into::into);
-    let rules = match rule {
-        Ok(r) => vec![r],
-        Err(e) => {
-            log::warn!("RemoteDesktop balloons: {e}");
-            return;
-        }
-    };
-    let mut signals = reprisebus::owner_signals(&conn, SERVER, rules).await;
+    let on = reprisebus::On::signal(SERVER_PATH, SERVER, "");
+    let mut signals = reprisebus::owner_signals(&conn, SERVER, &[on]).await;
     while let Some(sig) = signals.next().await {
         let m = match sig {
             reprisebus::Signal::Message(m) => m,

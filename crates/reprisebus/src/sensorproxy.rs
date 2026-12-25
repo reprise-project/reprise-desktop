@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
-use zbus::{Connection, Message, OwnedMatchRule, OwnedVariant};
+use zbus::{Connection, Message, OwnedVariant};
+
+use crate::PROPERTIES;
 
 pub const NAME: &str = "net.hadess.SensorProxy";
 pub const PATH: &str = "/net/hadess/SensorProxy";
 const IFACE: &str = "net.hadess.SensorProxy";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 reprisexdg::names! {
     /// How the machine is held, as `AccelerometerOrientation` names it: which edge of the screen is
@@ -29,14 +30,8 @@ pub struct Change {
     pub orientation: Option<Option<Orientation>>,
 }
 
-pub fn rules() -> Vec<OwnedMatchRule> {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .path(PATH)
-        .build();
-    rule.ok().map(Into::into).into_iter().collect()
+pub fn changes() -> crate::On {
+    crate::On::changed(PATH, IFACE)
 }
 
 /// The accelerometer part of a `PropertiesChanged` body; None for another interface's.

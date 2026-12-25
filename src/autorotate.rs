@@ -112,7 +112,7 @@ async fn run(live: async_channel::Receiver<()>, tx: Sender<Option<Orientation>>)
         Wake::Off
     };
     events.push(futures_util::stream::once(off).boxed());
-    let proxy = reprisebus::signals(&conn, sensorproxy::NAME, sensorproxy::rules()).await;
+    let proxy = reprisebus::signals(&conn, sensorproxy::NAME, &[sensorproxy::changes()]).await;
     events.push(proxy.map(Wake::Proxy).boxed());
     let mut claimed = claim(&conn, &tx).await;
     while let Some(w) = events.next().await {

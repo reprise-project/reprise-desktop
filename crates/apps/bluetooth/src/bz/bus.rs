@@ -5,6 +5,7 @@ use super::*;
 use futures_util::future;
 use futures_util::stream::StreamExt;
 use reprisebus::mutex::lock;
+use reprisebus::{On, PROPERTIES};
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +17,6 @@ use zbus::{ObjectPath, Variant};
 
 pub(super) const NAME: &str = "org.bluez";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 const QUIT_WAIT: Duration = Duration::from_secs(2);
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -518,20 +518,12 @@ async fn pump(
 
 /// Only the [`FOLDED`] interfaces: a GATT notification or a media player's track wakes nothing.
 async fn subscribe(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wake> {
-    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NAME);
-    let objects = ["InterfacesAdded", "InterfacesRemoved"]
-        .map(|member| signal().interface(OBJECT_MANAGER).member(member).build());
-    let changes = FOLDED.map(|iface| {
-        (signal().interface(PROPERTIES).member("PropertiesChanged")).add_arg(iface).build()
-    });
-    let mut rules = Vec::new();
-    for rule in objects.into_iter().chain(changes) {
-        match rule {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("no match rule for BlueZ: {e}"),
-        }
-    }
-    reprisebus::signals(conn, NAME, rules)
+    let mut rules = vec![
+        On::signal("", OBJECT_MANAGER, "InterfacesAdded"),
+        On::signal("", OBJECT_MANAGER, "InterfacesRemoved"),
+    ];
+    rules.extend(FOLDED.map(|iface| On::changed("", iface)));
+    reprisebus::signals(conn, NAME, &rules)
         .await
         .filter_map(|s| async move {
             match s {

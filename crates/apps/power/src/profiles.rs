@@ -6,14 +6,13 @@ use std::sync::mpsc::{Receiver, Sender};
 use zbus::{Connection, Proxy};
 
 use reprisebus::follow::{self, Feed, Run, follow};
-use reprisebus::{Changed, Props, prop, props};
+use reprisebus::{Changed, On, PROPERTIES, Props, prop, props};
 
 /// Current first; older daemons own only the second. Each name is also the interface at its path.
 const DAEMONS: [(&str, &str); 2] = [
     ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
     ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
 ];
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 pub const SAVER: &str = "power-saver";
 
@@ -68,21 +67,8 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
         }
         return follow::until_owned(&conn, &DAEMONS.map(|(name, _)| name)).await;
     };
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(name)
-        .path(path)
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .build();
-    let rules = match rule {
-        Ok(r) => vec![r.into()],
-        Err(e) => {
-            log::warn!("no match rule for {path}: {e}");
-            Vec::new()
-        }
-    };
-    let mut signals = reprisebus::signals(&conn, name, rules).await;
+    let on = On::signal(path, PROPERTIES, "PropertiesChanged");
+    let mut signals = reprisebus::signals(&conn, name, &[on]).await;
     // Read again after subscribing, so a change in between is not lost.
     if let Ok(all) = props(&conn, name, path, name).await {
         store = all;

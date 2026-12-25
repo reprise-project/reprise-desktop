@@ -10,7 +10,7 @@ use repriseapp::Poster;
 use reprisebus::mutex::lock;
 use reprisebus::services::Listed;
 use reprisebus::units::ExecCommand;
-use reprisebus::{Changed, Props, Signal, prop, props};
+use reprisebus::{Changed, On, PROPERTIES, Props, Signal, prop, props};
 use reprisekit::{ioerr, tr};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -20,7 +20,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use zbus::OwnedObjectPath;
 use zbus::zvariant::DynamicType;
-use zbus::{Connection, MatchRule, Message};
+use zbus::{Connection, Message};
 
 pub const DEST: &str = "org.freedesktop.systemd1";
 pub const PATH: &str = "/org/freedesktop/systemd1";
@@ -28,7 +28,6 @@ const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const TIMER: &str = "org.freedesktop.systemd1.Timer";
 const SERVICE: &str = "org.freedesktop.systemd1.Service";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const UNITS: &str = "/org/freedesktop/systemd1/unit";
 
 /// How long a read waits after a change, so one read takes in the burst a start or stop sends.
@@ -805,24 +804,14 @@ fn follow_changes(tx: Sender<Cmd>, shown: Arc<Mutex<HashSet<String>>>) {
     }
 }
 
-fn rules() -> Vec<zbus::OwnedMatchRule> {
-    let signal = || MatchRule::builder().msg_type(zbus::message::Type::Signal);
-    let manager = |member| signal().path(PATH).interface(MANAGER).member(member);
-    let built = [
-        signal().path_namespace(UNITS).interface(PROPERTIES).member("PropertiesChanged").build(),
-        manager("UnitFilesChanged").build(),
-        manager("Reloading").build(),
-    ];
-    built
-        .into_iter()
-        .filter_map(|r| r.inspect_err(|e| log::warn!("no match rule: {e}")).ok())
-        .map(Into::into)
-        .collect()
-}
-
 /// True once the receiver is gone.
 async fn changes(conn: &Connection, tx: &Sender<Cmd>, shown: &Mutex<HashSet<String>>) -> bool {
-    let mut signals = reprisebus::signals(conn, DEST, rules()).await;
+    let rules = [
+        On::under(UNITS, PROPERTIES, "PropertiesChanged"),
+        On::signal(PATH, MANAGER, "UnitFilesChanged"),
+        On::signal(PATH, MANAGER, "Reloading"),
+    ];
+    let mut signals = reprisebus::signals(conn, DEST, &rules).await;
     // The manager sends unit signals only while some client is subscribed.
     if let Err(e) = call(conn, "Subscribe", &()).await {
         log::info!("systemd Subscribe: {e}");

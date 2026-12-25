@@ -576,20 +576,8 @@ async fn run(mut post: impl FnMut(Snapshot) -> bool) {
 
 async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot) -> bool) {
     let gio = gio().is_some();
-    let mut rules = Vec::new();
-    for member in ["Mounted", "Unmounted"] {
-        match zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(DAEMON)
-            .interface(TRACKER)
-            .member(member)
-            .build()
-        {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("no match rule for {member}: {e}"),
-        }
-    }
-    let mut signals = reprisebus::signals(conn, DAEMON, rules).await;
+    let rules = ["Mounted", "Unmounted"].map(|m| reprisebus::On::signal("", TRACKER, m));
+    let mut signals = reprisebus::signals(conn, DAEMON, &rules).await;
     let mut reading = reprisebus::Reading::default();
     let mut shares = Vec::new();
     while let Some((read, again)) =

@@ -175,19 +175,9 @@ pub fn follow_rereads(mut asked: impl FnMut(Reread) -> bool) {
 /// returned false. `again` asks [`Reread::Files`] once subscribed.
 async fn rereads(conn: &Connection, again: bool, asked: &mut impl FnMut(Reread) -> bool) -> bool {
     use futures_util::StreamExt as _;
-    let rules = ["UnitNew", "UnitRemoved", "UnitFilesChanged", "Reloading"].map(|member| {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .path(PATH)
-            .interface(MANAGER)
-            .member(member)
-            .build()
-            .map(Into::into)
-    });
-    let rules = (rules.into_iter())
-        .filter_map(|r| r.inspect_err(|e| log::warn!("no match rule: {e}")).ok())
-        .collect();
-    let mut signals = crate::signals(conn, DEST, rules).await;
+    let rules = ["UnitNew", "UnitRemoved", "UnitFilesChanged", "Reloading"];
+    let rules = rules.map(|member| crate::On::signal(PATH, MANAGER, member));
+    let mut signals = crate::signals(conn, DEST, &rules).await;
     // The manager sends unit signals only while some client is subscribed.
     if let Err(e) = call(conn, "Subscribe", &()).await {
         log::info!("systemd Subscribe: {e}");

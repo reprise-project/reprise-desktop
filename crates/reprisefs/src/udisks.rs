@@ -701,9 +701,6 @@ fn no_options() -> Options {
     HashMap::new()
 }
 
-/// The signals that mean a drive, volume or mount changed.
-const SIGNALS: &[&str] = &["InterfacesAdded", "InterfacesRemoved", "PropertiesChanged"];
-
 /// A mount point appears a moment after the signal that announced the
 /// device; a burst of signals costs one read after this pause.
 const SETTLE: Duration = Duration::from_millis(150);
@@ -726,20 +723,10 @@ async fn run(mut post: impl FnMut(Snapshot)) {
 }
 
 async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot)) {
-    let mut rules = Vec::new();
-    for member in SIGNALS {
-        match zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .member(*member)
-            .build()
-        {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("no match rule for {member}: {e}"),
-        }
-    }
     // Subscribed before the first read, so no change slips between.
-    let mut signals = reprisebus::signals(conn, NAME, rules).await;
+    let rules = ["InterfacesAdded", "InterfacesRemoved", "PropertiesChanged"];
+    let rules = rules.map(|member| reprisebus::On::signal("", "", member));
+    let mut signals = reprisebus::signals(conn, NAME, &rules).await;
     let mut reading = reprisebus::Reading::default();
     let mut listed = false;
     while let Some((read, again)) =

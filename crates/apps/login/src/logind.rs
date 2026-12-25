@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
+use reprisebus::On;
 use reprisebus::login::LOGIN_MANAGER_WHO;
 use repriselogin::greeter::{Keyboard, PowerAction};
 use tokio::sync::{mpsc, watch};
@@ -25,6 +26,7 @@ const LOGIN1: &str = "org.freedesktop.login1";
 const LOGIN1_PATH: &str = "/org/freedesktop/login1";
 const LOGIN1_MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
+const SEAT: &str = "org.freedesktop.login1.Seat";
 const SEAT0: &str = "/org/freedesktop/login1/seat/seat0";
 const SESSIONS: &str = "/org/freedesktop/login1/session";
 /// A session logind keeps after its leader is gone, until its last process exits.
@@ -476,27 +478,15 @@ impl Logind {
     async fn systemd_signals(
         &self,
         member: &'static str,
-    ) -> zbus::Result<BoxStream<'static, reprisebus::Signal>> {
-        let rule = (zbus::MatchRule::builder())
-            .msg_type(zbus::message::Type::Signal)
-            .sender(SYSTEMD1)
-            .path(SYSTEMD1_PATH)
-            .interface(SYSTEMD1_MANAGER)
-            .member(member)
-            .build()?;
-        Ok(reprisebus::signals(&self.conn, SYSTEMD1, vec![rule.into()]).await)
+    ) -> BoxStream<'static, reprisebus::Signal> {
+        let on = On::signal(SYSTEMD1_PATH, SYSTEMD1_MANAGER, member);
+        reprisebus::signals(&self.conn, SYSTEMD1, &[on]).await
     }
 
     /// The id of each session logind removes, from logind's own broadcasts.
     pub async fn session_removals(&self) -> zbus::Result<BoxStream<'static, String>> {
-        let rule = (zbus::MatchRule::builder())
-            .msg_type(zbus::message::Type::Signal)
-            .sender(LOGIN1)
-            .path(LOGIN1_PATH)
-            .interface(LOGIN1_MANAGER)
-            .member("SessionRemoved")
-            .build()?;
-        let removed = reprisebus::required_signals(&self.conn, LOGIN1, vec![rule.into()]).await?;
+        let on = On::signal(LOGIN1_PATH, LOGIN1_MANAGER, "SessionRemoved");
+        let removed = reprisebus::required_signals(&self.conn, LOGIN1, &[on]).await?;
         Ok(removed.filter_map(|sig| std::future::ready(removed_id(&sig))).boxed())
     }
 
@@ -511,7 +501,7 @@ impl Logind {
     async fn send_reloads(self, reloaded: mpsc::UnboundedSender<()>) {
         let followed = async {
             let systemd = self.systemd().await?;
-            let mut reloading = self.systemd_signals("Reloading").await?;
+            let mut reloading = self.systemd_signals("Reloading").await;
             // The call drains `reloading`, whose queue would otherwise fill and stall the
             // connection; a reload done meanwhile is sent after it.
             let subscribe =
@@ -607,9 +597,9 @@ impl Logind {
     }
 
     /// Yields each time seat0's `ActiveSession` may have changed: a signal only prompts a read.
-    pub async fn seat_changes(&self) -> zbus::Result<BoxStream<'static, ()>> {
-        let changes = reprisebus::signals(&self.conn, LOGIN1, vec![seat0_rule()?]).await;
-        Ok(changes
+    pub async fn seat_changes(&self) -> BoxStream<'static, ()> {
+        let changes = reprisebus::signals(&self.conn, LOGIN1, &[On::changed(SEAT0, SEAT)]).await;
+        changes
             .filter_map(|sig| async move {
                 let reprisebus::Signal::Message(msg) = sig else {
                     return Some(());
@@ -620,7 +610,7 @@ impl Logind {
                     || args.invalidated_properties().contains(&"ActiveSession");
                 named.then_some(())
             })
-            .boxed())
+            .boxed()
     }
 
     pub async fn switch_to(&self, vt: u16) -> zbus::Result<()> {
@@ -638,7 +628,8 @@ impl Logind {
     /// only prompts a read from logind, so a forged one changes nothing.
     pub async fn follow_locked_hints(&self, send: impl Fn(String, bool)) -> zbus::Result<()> {
         // Subscribed before the reads, so a change in between is seen.
-        let mut changes = reprisebus::signals(&self.conn, LOGIN1, vec![locked_hint_rule()?]).await;
+        let on = On::changed_under(SESSIONS, SESSION);
+        let mut changes = reprisebus::signals(&self.conn, LOGIN1, &[on]).await;
         // Sessions a change named during a read, read next: each read drains `changes`, whose
         // queue would otherwise fill and stall the connection.
         let mut named = VecDeque::new();
@@ -696,18 +687,6 @@ impl Logind {
             None
         }))
     }
-}
-
-fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(LOGIN1)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .arg(0, SESSION)
-        .path_namespace(SESSIONS)
-        .build()?;
-    Ok(rule.into())
 }
 
 /// What a session's `PropertiesChanged` says of its `LockedHint`: the new value, `Some(None)`
@@ -769,17 +748,6 @@ fn name_locked_hint(named: &mut VecDeque<OwnedObjectPath>, sig: &reprisebus::Sig
         named.push_back(path);
     }
     false
-}
-
-fn seat0_rule() -> zbus::Result<zbus::OwnedMatchRule> {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(LOGIN1)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .path(SEAT0)
-        .build()?;
-    Ok(rule.into())
 }
 
 fn inhibit_args(inhibit: Inhibit) -> Option<(&'static str, &'static str)> {
@@ -864,7 +832,7 @@ impl Units for Logind {
     async fn run(&self, job: UnitJob, unit: &str) -> zbus::Result<()> {
         let systemd = self.systemd().await?;
         // Taken before the job is queued, so its removal can't come first.
-        let mut removed = self.systemd_signals("JobRemoved").await?;
+        let mut removed = self.systemd_signals("JobRemoved").await;
         let queue = async {
             subscribed(systemd.subscribe().await)?;
             match job {
@@ -1437,15 +1405,6 @@ mod tests {
                 options: "grp:alt_shift_toggle".into(),
             }
         );
-    }
-
-    #[test]
-    fn the_locked_hint_watch_hears_only_logind() {
-        let rule = locked_hint_rule().unwrap();
-        assert_eq!(rule.sender().map(|s| s.as_str()), Some(LOGIN1));
-        assert_eq!(rule.member().map(|m| m.as_str()), Some("PropertiesChanged"));
-        let shown = rule.to_string();
-        assert!(shown.contains(&format!("path_namespace='{SESSIONS}'")), "{shown}");
     }
 
     async fn settle() {

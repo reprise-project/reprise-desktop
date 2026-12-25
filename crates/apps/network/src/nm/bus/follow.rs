@@ -3,6 +3,7 @@
 use super::snapshot::get_all;
 use super::*;
 use futures_util::FutureExt;
+use reprisebus::On;
 use reprisekit::tr;
 
 /// `NMActiveConnectionState`.
@@ -177,33 +178,15 @@ pub(super) fn follow(
 
 /// None once it joined, was ended without failing, or was gone before it could be read.
 async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option<(Why, String)> {
-    let watch = |path: Option<&str>, iface: &'static str, member: &'static str| {
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .interface(iface)
-            .member(member);
-        let rule = match path {
-            Some(p) => rule.path(p),
-            None => rule,
-        };
-        rule.build().map(zbus::OwnedMatchRule::from)
-    };
     // A VPN's device is known only from the first read: every device's signals come, and those
     // of the others are dropped.
-    let mut rules = Vec::new();
-    for (path, iface, member) in [
-        (Some(active), ACTIVE_IFACE, "StateChanged"),
-        (device, DEVICE_IFACE, "StateChanged"),
-        (Some(active), VPN_IFACE, "VpnStateChanged"),
-    ] {
-        match watch(path, iface, member) {
-            Ok(rule) => rules.push(rule),
-            Err(e) => log::warn!("cannot follow {path:?}: {e}"),
-        }
-    }
+    let rules = [
+        On::signal(active, ACTIVE_IFACE, "StateChanged"),
+        On::signal(device.unwrap_or_default(), DEVICE_IFACE, "StateChanged"),
+        On::signal(active, VPN_IFACE, "VpnStateChanged"),
+    ];
     // Subscribed before the first read, so a change in between is seen.
-    let mut signals = reprisebus::signals(conn, NAME, rules).await;
+    let mut signals = reprisebus::signals(conn, NAME, &rules).await;
     let props = get_all(conn, active, ACTIVE_IFACE).await?;
     let id = text(&props, "Id");
     let own_device = || {

@@ -4,7 +4,7 @@
 use crate::{Props, Signal, prop};
 use futures_util::FutureExt;
 use futures_util::stream::StreamExt;
-use zbus::{Connection, OwnedMatchRule};
+use zbus::Connection;
 
 pub const NAME: &str = "org.kde.kdeconnect";
 const DAEMON_PATH: &str = "/modules/kdeconnect";
@@ -102,21 +102,6 @@ pub async fn read(conn: &Connection) -> Option<Vec<Device>> {
     Some(out)
 }
 
-fn rules() -> Vec<OwnedMatchRule> {
-    [DAEMON, DEVICE, BATTERY]
-        .into_iter()
-        .filter_map(|iface| {
-            zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .sender(NAME)
-                .interface(iface)
-                .build()
-                .ok()
-                .map(Into::into)
-        })
-        .collect()
-}
-
 /// Hands `on` the devices at once and after each change, kdeconnectd's start and exit included, on
 /// its own thread.
 pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
@@ -130,7 +115,8 @@ pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
 /// `on` hears only a list that differs from the last.
 pub fn follow_on(conn: &Connection, mut on: impl FnMut(Option<Vec<Device>>)) {
     crate::wait(async {
-        let mut signals = crate::signals(conn, NAME, rules()).await;
+        let rules = [DAEMON, DEVICE, BATTERY].map(|iface| crate::On::signal("", iface, ""));
+        let mut signals = crate::signals(conn, NAME, &rules).await;
         let mut last = None;
         loop {
             let Some((now, again)) = crate::while_reading(&mut signals, read(conn), |_| true).await

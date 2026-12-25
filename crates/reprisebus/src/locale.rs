@@ -76,15 +76,8 @@ pub async fn keyboard(conn: &Connection) -> zbus::Result<Option<Keyboard>> {
 }
 
 /// localed's `PropertiesChanged`, for [`crate::signals`] with [`LOCALED`].
-pub fn changes() -> zbus::Result<zbus::OwnedMatchRule> {
-    Ok(zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(LOCALED)
-        .path(LOCALED_PATH)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .build()?
-        .into())
+pub fn changes() -> crate::On {
+    crate::On::changed(LOCALED_PATH, LOCALED)
 }
 
 /// `KEY=value` strings as pairs; anything else is dropped.

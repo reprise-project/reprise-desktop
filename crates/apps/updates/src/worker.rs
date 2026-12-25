@@ -613,32 +613,13 @@ async fn watch(jobs: Jobs) {
 }
 
 async fn watch_packagekit(conn: &Connection, jobs: &Jobs) {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(packagekit::NAME)
-        .path(packagekit::PATH)
-        .interface(packagekit::IFACE)
-        .member("UpdatesChanged")
-        .build()
-        .map(Into::into);
-    let signals = match rule {
-        Ok(r) => reprisebus::signals(conn, packagekit::NAME, vec![r]).await,
-        Err(e) => {
-            log::warn!("no match rule for UpdatesChanged: {e}");
-            return;
-        }
-    };
+    let on = reprisebus::On::signal(packagekit::PATH, packagekit::IFACE, "UpdatesChanged");
+    let signals = reprisebus::signals(conn, packagekit::NAME, &[on]).await;
     bursts(signals, Group::Packages, SETTLE, jobs).await;
 }
 
 async fn watch_fwupd(conn: &Connection, jobs: &Jobs) {
-    let signals = match fwupd::change_rules() {
-        Ok(rules) => reprisebus::signals(conn, fwupd::NAME, rules).await,
-        Err(e) => {
-            log::warn!("no match rules for fwupd changes: {e}");
-            return;
-        }
-    };
+    let signals = reprisebus::signals(conn, fwupd::NAME, &fwupd::changes()).await;
     bursts(signals, Group::Firmware, SETTLE, jobs).await;
 }
 

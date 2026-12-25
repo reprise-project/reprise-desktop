@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use futures_util::future::{Either, select};
 use futures_util::stream::StreamExt;
-use reprisebus::Signal;
+use reprisebus::{On, Signal};
 use zbus::Connection;
 use zbus::proxy::MethodFlags;
 use zbus::{Fd, OwnedVariant, Variant};
@@ -22,7 +22,6 @@ use crate::model::{Kind, Origin, Request, Restart, Update};
 pub const NAME: &str = "org.freedesktop.fwupd";
 const PATH: &str = "/";
 const IFACE: &str = "org.freedesktop.fwupd";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// `FwupdDeviceFlags` bits.
 const UPDATABLE: u64 = 1 << 1;
@@ -284,20 +283,8 @@ fn update(device: &Dict, release: &Dict) -> Update {
 }
 
 /// New metadata, a device plugged in or out.
-pub fn change_rules() -> zbus::Result<Vec<zbus::OwnedMatchRule>> {
-    ["Changed", "DeviceAdded", "DeviceRemoved"]
-        .into_iter()
-        .map(|member| {
-            zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .sender(NAME)
-                .path(PATH)
-                .interface(IFACE)
-                .member(member)
-                .build()
-                .map(Into::into)
-        })
-        .collect()
+pub fn changes() -> [On; 3] {
+    ["Changed", "DeviceAdded", "DeviceRemoved"].map(|member| On::signal(PATH, IFACE, member))
 }
 
 pub async fn updates(conn: &Connection) -> Result<Vec<Update>, Error> {
@@ -562,19 +549,8 @@ pub async fn install(
         .map_err(|e| Error::Failed(tr!("fwupd-no-cache", why = reprisekit::ioerr::why(&e))))?;
     let cab = fetch(&loc, &scratch, CABINET_MOST).map_err(Error::Failed)?;
 
-    let rule = |iface: &'static str, member: &'static str| {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .path(PATH)
-            .interface(iface)
-            .member(member)
-            .build()
-            .map(Into::into)
-            .map_err(|e| Error::Failed(e.to_string()))
-    };
-    let rules = vec![rule(PROPERTIES, "PropertiesChanged")?, rule(IFACE, "DeviceRequest")?];
-    let mut signals = reprisebus::signals(conn, NAME, rules).await;
+    let rules = [On::changed(PATH, IFACE), On::signal(PATH, IFACE, "DeviceRequest")];
+    let mut signals = reprisebus::signals(conn, NAME, &rules).await;
     // Firmware whose metadata requires a client that shows requests installs only with these.
     if let Err(e) =
         call(conn, "SetFeatureFlags", &(FEATURE_REQUESTS | FEATURE_REQUESTS_NON_GENERIC,)).await

@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 use zbus::{OwnedObjectPath, OwnedVariant};
 use zeroize::Zeroizing;
 
-use reprisebus::logind;
+use reprisebus::{On, logind};
 use reprisefs::owners::Others;
 use repriselogin::stock::Stock;
 
@@ -368,24 +368,12 @@ async fn follow_bus(told: Sender<Told>, waker: repriseapp::Waker) {
             return;
         }
     };
-    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
     let rules = [
-        signal()
-            .interface("org.freedesktop.DBus.Properties")
-            .member("PropertiesChanged")
-            .add_arg(USER_IFACE),
-        signal().interface(IFACE).member("UserAdded"),
-        signal().interface(IFACE).member("UserDeleted"),
+        On::changed("", USER_IFACE),
+        On::signal("", IFACE, "UserAdded"),
+        On::signal("", IFACE, "UserDeleted"),
     ];
-    let rules = rules.into_iter().map(|r| r.build().map(Into::into));
-    let rules: Vec<zbus::OwnedMatchRule> = match rules.collect() {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("no match rule for account changes: {e}");
-            return;
-        }
-    };
-    let mut signals = reprisebus::signals(&conn, DEST, rules).await;
+    let mut signals = reprisebus::signals(&conn, DEST, &rules).await;
     while let Some(signal) = signals.next().await {
         let reprisebus::Signal::Message(m) = signal else {
             continue;

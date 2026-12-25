@@ -103,7 +103,7 @@ async fn run(stop: async_channel::Receiver<Infallible>, tx: Sender<Option<Keyboa
 }
 
 async fn follow(conn: &zbus::Connection, tx: &Sender<Option<Keyboard>>) -> zbus::Result<()> {
-    let mut changes = reprisebus::signals(conn, locale::LOCALED, vec![locale::changes()?]).await;
+    let mut changes = reprisebus::signals(conn, locale::LOCALED, &[locale::changes()]).await;
     let changed = |s: &Signal| matches!(s, Signal::Message(_));
     loop {
         let read = reprisebus::within(READ_WITHIN, locale::keyboard(conn));

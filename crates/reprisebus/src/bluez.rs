@@ -4,16 +4,15 @@
 use std::collections::HashMap;
 
 use futures_util::stream::StreamExt;
-use zbus::{Connection, Message, OwnedMatchRule, OwnedObjectPath};
+use zbus::{Connection, Message, OwnedObjectPath};
 
-use crate::{Props, Signal, prop};
+use crate::{On, PROPERTIES, Props, Signal, prop};
 
 pub const NAME: &str = "org.bluez";
 const ROOT: &str = "/";
 const BLUEZ_PATH: &str = "/org/bluez";
 const DEVICE: &str = "org.bluez.Device1";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Device {
@@ -90,18 +89,6 @@ pub fn paired() -> Vec<Device> {
     found
 }
 
-fn rules() -> Vec<OwnedMatchRule> {
-    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NAME);
-    let props = signal()
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .path_namespace(BLUEZ_PATH)
-        .build();
-    let added = signal().interface(OBJECT_MANAGER).member("InterfacesAdded").path(ROOT).build();
-    let removed = signal().interface(OBJECT_MANAGER).member("InterfacesRemoved").path(ROOT).build();
-    [props, added, removed].into_iter().filter_map(|r| r.ok().map(Into::into)).collect()
-}
-
 /// `Connected` from a device's `PropertiesChanged`, when it changed.
 fn connected_change(m: &Message) -> Option<bool> {
     let changed = crate::Changed::of(m).filter(|c| c.iface == DEVICE)?;
@@ -144,7 +131,12 @@ async fn look_up(conn: &Connection, target: &str) -> Option<(Option<String>, boo
 /// report. Returns only when the connection closes; drop the future to stop.
 pub async fn follow(conn: &Connection, target: &str, mut seen: impl FnMut(bool)) {
     // Subscribed before the first read, so a change in between is not lost.
-    let mut signals = crate::signals(conn, NAME, rules()).await;
+    let rules = [
+        On::under(BLUEZ_PATH, PROPERTIES, "PropertiesChanged"),
+        On::signal(ROOT, OBJECT_MANAGER, "InterfacesAdded"),
+        On::signal(ROOT, OBJECT_MANAGER, "InterfacesRemoved"),
+    ];
+    let mut signals = crate::signals(conn, NAME, &rules).await;
     let mut path = None;
     let mut read = true;
     loop {

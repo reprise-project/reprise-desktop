@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
+use reprisebus::{On, PROPERTIES};
 use reprisekit::controls::locationprompt::{self, Answer};
 use reprisekit::tr;
 use smithay::reexports::calloop::{LoopHandle, channel::Sender};
@@ -420,13 +421,8 @@ async fn follow(
         .serve_at(AGENT_PATH, Agent { tx: tx.clone(), max: max.clone(), geoclue: geoclue.clone() })
         .build()
         .await?;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .path_namespace("/org/freedesktop/GeoClue2")
-        .build()?;
-    let signals = reprisebus::signals(&conn, GEOCLUE, vec![rule.into()]).await;
+    let on = On::under("/org/freedesktop/GeoClue2", PROPERTIES, "PropertiesChanged");
+    let signals = reprisebus::signals(&conn, GEOCLUE, &[on]).await;
     let mut wakes: SelectAll<BoxStream<'static, Wake>> = SelectAll::new();
     wakes.push(signals.map(Wake::Geoclue).boxed());
     wakes.push(enabled.clone().map(Wake::Enabled).boxed());
@@ -513,13 +509,7 @@ async fn register(conn: &zbus::Connection) {
 /// geoclue's `InUse`, false when it cannot be read.
 async fn in_use(conn: &zbus::Connection) -> bool {
     let reply = conn
-        .call_method(
-            Some(GEOCLUE),
-            MANAGER_PATH,
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(MANAGER, "InUse"),
-        )
+        .call_method(Some(GEOCLUE), MANAGER_PATH, Some(PROPERTIES), "Get", &(MANAGER, "InUse"))
         .await;
     reply
         .ok()

@@ -113,7 +113,7 @@ type Changes = SelectAll<futures_util::stream::BoxStream<'static, crate::Signal>
 async fn owner_changes(conn: &zbus::Connection, names: &[&'static str]) -> Changes {
     let mut changes = SelectAll::new();
     for name in names {
-        changes.push(crate::signals(conn, name, Vec::new()).await);
+        changes.push(crate::signals(conn, name, &[]).await);
     }
     changes
 }

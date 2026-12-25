@@ -14,7 +14,7 @@ use zbus::{Connection, ObjectPath, OwnedObjectPath};
 
 use super::bus::{Poster, SET_TIMEOUT, error_of};
 use super::{BzMsg, Cmd, Objects, Offer, Transfer, device_at, label};
-use reprisebus::prop;
+use reprisebus::{On, prop};
 use reprisekit::tr;
 
 pub const NAME: &str = "org.bluez.obex";
@@ -23,7 +23,6 @@ const MANAGER_PATH: &str = "/org/bluez/obex";
 const MANAGER_IFACE: &str = "org.bluez.obex.AgentManager1";
 const TRANSFER_IFACE: &str = "org.bluez.obex.Transfer1";
 const SESSION_IFACE: &str = "org.bluez.obex.Session1";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 
 /// obexd stops waiting after 60 s and then takes the file into its own folder, so an unanswered
@@ -489,27 +488,9 @@ impl Obex {
     /// A restarted obexd forgets the transfers and the agent. A transfer that never started is
     /// removed with no status of its own.
     async fn follow(&self, poster: Poster) {
-        let status = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .interface(PROPERTIES)
-            .member("PropertiesChanged")
-            .add_arg(TRANSFER_IFACE)
-            .build();
-        let removed = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .interface(OBJECT_MANAGER)
-            .member("InterfacesRemoved")
-            .build();
-        let mut rules = Vec::new();
-        for rule in [status, removed] {
-            match rule {
-                Ok(r) => rules.push(r.into()),
-                Err(e) => log::warn!("no match rule for transfers: {e}"),
-            }
-        }
-        let mut signals = reprisebus::signals(&self.conn, NAME, rules).await;
+        let rules =
+            [On::changed("", TRANSFER_IFACE), On::signal("", OBJECT_MANAGER, "InterfacesRemoved")];
+        let mut signals = reprisebus::signals(&self.conn, NAME, &rules).await;
         let me = self.clone();
         zruntime::spawn(async move {
             while let Some(s) = signals.next().await {

@@ -268,20 +268,9 @@ async fn run(mut post: impl FnMut(Vec<Device>)) {
 async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Vec<Device>)) {
     let mut signals = futures_util::stream::SelectAll::new();
     for name in MONITORS {
-        let mut rules = Vec::new();
-        for member in ["VolumeAdded", "VolumeRemoved", "VolumeChanged"] {
-            match zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .sender(name)
-                .interface(MONITOR)
-                .member(member)
-                .build()
-            {
-                Ok(r) => rules.push(r.into()),
-                Err(e) => log::warn!("no match rule for {name} {member}: {e}"),
-            }
-        }
-        signals.push(reprisebus::signals(conn, name, rules).await);
+        let rules = ["VolumeAdded", "VolumeRemoved", "VolumeChanged"];
+        let rules = rules.map(|member| reprisebus::On::signal("", MONITOR, member));
+        signals.push(reprisebus::signals(conn, name, &rules).await);
     }
     let mut reading = reprisebus::Reading::default();
     // None for a monitor that has not answered: its devices would read as plugged in later.

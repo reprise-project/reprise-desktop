@@ -119,20 +119,9 @@ pub enum Event {
 /// The server's events for the balloons `conn` sent, only from its current owner (see
 /// [`crate::owner_signals`]). Poll it continuously.
 pub async fn events(conn: &zbus::Connection) -> BoxStream<'static, Event> {
-    let mut rules = Vec::new();
-    for member in ["ActionInvoked", "ActivationToken", "NotificationClosed"] {
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .path(PATH)
-            .interface(NAME)
-            .member(member)
-            .build();
-        match rule {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("cannot follow the balloons' {member}: {e}"),
-        }
-    }
-    let signals = crate::owner_signals(conn, NAME, rules).await;
+    let rules = ["ActionInvoked", "ActivationToken", "NotificationClosed"];
+    let rules = rules.map(|member| crate::On::signal(PATH, NAME, member));
+    let signals = crate::owner_signals(conn, NAME, &rules).await;
     signals
         .filter_map(|s| {
             std::future::ready(match s {

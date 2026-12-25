@@ -555,14 +555,9 @@ impl Secrets {
         let Some(until) = until else {
             return Err(Error::Locked);
         };
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .path(shown.as_str())
-            .interface(PROMPT)
-            .member("Completed")
-            .build()?;
         // A service may address Completed to the caller alone instead of broadcasting it.
-        let stream = crate::owner_signals(&self.conn, NAME, vec![rule.into()]).await;
+        let on = crate::On::signal(shown.as_str(), PROMPT, "Completed");
+        let stream = crate::owner_signals(&self.conn, NAME, &[on]).await;
         let _turn = match &self.arm {
             Some(arming) => {
                 let turn = async { Some(arming.turn.lock().await) };

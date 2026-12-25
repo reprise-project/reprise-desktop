@@ -377,7 +377,7 @@ async fn pump(
 }
 
 /// Matched by member alone: `StateChanged` and `PropertiesChanged` ride on many objects.
-const SIGNALS: &[(&str, Wake)] = &[
+const SIGNALS: [(&str, Wake); 9] = [
     ("PropertiesChanged", Wake::Bus),
     ("StateChanged", Wake::Bus),
     ("DeviceAdded", Wake::Bus),
@@ -391,20 +391,8 @@ const SIGNALS: &[(&str, Wake)] = &[
 
 /// Built before the first snapshot. The rules match a path namespace, so later objects are watched.
 async fn subscribe(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wake> {
-    let mut rules = Vec::new();
-    for (member, _) in SIGNALS {
-        match zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .path_namespace(MANAGER_PATH)
-            .member(*member)
-            .build()
-        {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("no match rule for {member}: {e}"),
-        }
-    }
-    reprisebus::signals(conn, NAME, rules)
+    let rules = SIGNALS.map(|(member, _)| reprisebus::On::under(MANAGER_PATH, "", member));
+    reprisebus::signals(conn, NAME, &rules)
         .await
         .filter_map(|s| {
             std::future::ready(match s {

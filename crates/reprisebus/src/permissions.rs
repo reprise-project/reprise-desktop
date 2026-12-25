@@ -82,15 +82,10 @@ pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<E
 /// session bus lasts. Blocking.
 pub fn follow(mut changed: impl FnMut()) -> zbus::Result<()> {
     use futures_util::StreamExt;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(INTERFACE)
-        .path(PATH)
-        .member("Changed")
-        .build()?;
     let conn = crate::session()?;
     crate::wait(async {
-        let mut signals = crate::required_signals(&conn, NAME, vec![rule.into()]).await?;
+        let on = crate::On::signal(PATH, INTERFACE, "Changed");
+        let mut signals = crate::required_signals(&conn, NAME, &[on]).await?;
         changed();
         while signals.next().await.is_some() {
             changed();

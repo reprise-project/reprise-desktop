@@ -195,7 +195,7 @@ async fn follow(tx: channel::Sender<bool>) {
             return;
         }
     };
-    let changes = reprisebus::signals(&conn, name, Vec::new()).await;
+    let changes = reprisebus::signals(&conn, name, &[]).await;
     let conn = &conn;
     let owned = move || async move { reprisebus::remote::server(conn).await.is_ok() };
     if report_owner(changes, owned, |on| tx.send(on).is_ok()).await {

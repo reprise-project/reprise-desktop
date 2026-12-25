@@ -5,6 +5,7 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use reprisebus::On;
 use reprisebus::login::LOGIN_MANAGER_WHO;
 use reprisekit::controls::osd::Level;
 use smithay::{
@@ -31,7 +32,6 @@ pub(crate) const LOGIN1_SESSION: &str = "org.freedesktop.login1.Session";
 const SYSTEMD_NAME: &str = "org.freedesktop.systemd1";
 const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const SYSTEMD_MANAGER: &str = "org.freedesktop.systemd1.Manager";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// The display manager's seat at the session's `XDG_SEAT_PATH`.
 const DM_NAME: &str = "org.freedesktop.DisplayManager";
 const DM_SEAT: &str = "org.freedesktop.DisplayManager.Seat";
@@ -51,24 +51,6 @@ const LID_GRACE: Duration = Duration::from_secs(30);
 
 /// Under `$XDG_RUNTIME_DIR`: the darkened panels, one `connector level` per line.
 const DARKENED_RECORD: &str = "reprise-darkened";
-
-/// None only if a component does not parse as a bus name or path.
-pub(crate) fn signal_rule(
-    sender: &str,
-    path: &str,
-    interface: &str,
-    member: &str,
-) -> Option<zbus::OwnedMatchRule> {
-    zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(sender)
-        .path(path)
-        .interface(interface)
-        .member(member)
-        .build()
-        .map(Into::into)
-        .ok()
-}
 
 pub(crate) enum Report {
     OnBattery(bool),
@@ -279,10 +261,8 @@ async fn run(
     let upower = upower.expect("constant names");
     // Subscribe before the first read so a flip in between is not lost. Only
     // UPower's own broadcasts get through (see `reprisebus::signals`).
-    let Some(rule) = signal_rule(UPOWER_NAME, UPOWER_PATH, PROPERTIES, "PropertiesChanged") else {
-        return;
-    };
-    let mut changes = reprisebus::signals(&conn, UPOWER_NAME, vec![rule]).await;
+    let on = On::changed(UPOWER_PATH, UPOWER_NAME);
+    let mut changes = reprisebus::signals(&conn, UPOWER_NAME, &[on]).await;
     match upower.get_property::<bool>("OnBattery").await {
         Ok(v) => {
             let _ = reports.send(Report::OnBattery(v));
@@ -410,16 +390,9 @@ async fn watch_session(
         let _ = reports.send(Report::GreeterSwitch);
     }
     let signals = async {
-        let path = session.path().to_string();
-        let mut rules = Vec::new();
-        for member in ["Lock", "Unlock"] {
-            let Some(rule) = signal_rule(LOGIN1_NAME, &path, LOGIN1_SESSION, member) else {
-                log::info!("power: no Lock/Unlock signals; lock-session does nothing");
-                return;
-            };
-            rules.push(rule);
-        }
-        let mut stream = reprisebus::signals(&conn, LOGIN1_NAME, rules).await;
+        let path = session.path();
+        let rules = ["Lock", "Unlock"].map(|m| On::signal(path.as_str(), LOGIN1_SESSION, m));
+        let mut stream = reprisebus::signals(&conn, LOGIN1_NAME, &rules).await;
         while let Some(sig) = stream.next().await {
             let m = match sig {
                 reprisebus::Signal::Message(m) => m,
@@ -536,12 +509,8 @@ async fn watch_sleep(login1: Proxy<'static>, reports: Sender<Report>, retry: Dur
     use futures_util::stream::StreamExt;
     // Only logind's own broadcast is acted on (see `reprisebus::signals`), so a
     // spoofed `PrepareForSleep` cannot lock the screen or move the inhibitor.
-    let Some(rule) = signal_rule(LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER, "PrepareForSleep")
-    else {
-        log::info!("power: no PrepareForSleep signal; no lock on sleep");
-        return;
-    };
-    let mut signals = reprisebus::signals(login1.connection(), LOGIN1_NAME, vec![rule]).await;
+    let on = On::signal(LOGIN1_PATH, LOGIN1_MANAGER, "PrepareForSleep");
+    let mut signals = reprisebus::signals(login1.connection(), LOGIN1_NAME, &[on]).await;
     let mut ask_again = !take_sleep_delay(&login1, &reports, true).await;
     loop {
         let next = if ask_again {
@@ -602,10 +571,8 @@ fn spawn_inhibitor_watch(reports: Sender<Report>) {
 /// arrive during a read cost one more read.
 async fn watch_inhibitors(login1: Proxy<'static>, reports: Sender<Report>) {
     use futures_util::stream::StreamExt;
-    let Some(rule) = signal_rule(LOGIN1_NAME, LOGIN1_PATH, PROPERTIES, "PropertiesChanged") else {
-        return;
-    };
-    let mut changes = reprisebus::signals(login1.connection(), LOGIN1_NAME, vec![rule]).await;
+    let on = On::changed(LOGIN1_PATH, LOGIN1_MANAGER);
+    let mut changes = reprisebus::signals(login1.connection(), LOGIN1_NAME, &[on]).await;
     let mut read = true;
     loop {
         if read {
