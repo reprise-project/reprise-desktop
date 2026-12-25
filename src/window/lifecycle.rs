@@ -253,9 +253,6 @@ impl State {
         let blur = crate::clientglass::region(&surface, &mut win.blur_ops, origin, client);
         let reglassed = blur != win.blur;
         win.blur = blur;
-        let Some(win) = self.win(w) else {
-            return;
-        };
         let has_buffer = with_renderer_surface_state(win.wl_surface(), |s| s.buffer().is_some())
             .unwrap_or(false);
         match (win.mapped, has_buffer) {

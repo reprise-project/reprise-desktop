@@ -16,7 +16,6 @@ use smithay::{
 /// A handle outlives its node; verbs on a destroyed node do nothing and queries return `None`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeId {
-    pub(crate) scene: u32,
     pub(crate) index: u32,
     pub(crate) generation: u32,
 }
@@ -52,15 +51,6 @@ handle!(
 );
 handle!(SurfaceId);
 handle!(CustomId);
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NodeType {
-    Tree,
-    Rect,
-    Buffer,
-    Surface,
-    Custom,
-}
 
 /// Which points a leaf takes. A `Passthrough` tree lets the pointer through all below it.
 #[derive(Default)]
@@ -218,18 +208,6 @@ pub(crate) enum Content<R: Renderer> {
     Custom(Box<dyn CustomNode<R>>),
 }
 
-impl<R: Renderer> Content<R> {
-    pub(crate) fn node_type(&self) -> NodeType {
-        match self {
-            Content::Tree(_) => NodeType::Tree,
-            Content::Rect(_) => NodeType::Rect,
-            Content::Buffer(_) => NodeType::Buffer,
-            Content::Surface(_) => NodeType::Surface,
-            Content::Custom(_) => NodeType::Custom,
-        }
-    }
-}
-
 pub(crate) struct Node<R: Renderer, D> {
     /// `None` for the root, and for a node made under a dead parent.
     pub(crate) parent: Option<TreeId>,
@@ -251,6 +229,23 @@ pub(crate) struct Node<R: Renderer, D> {
 }
 
 impl<R: Renderer, D> Node<R, D> {
+    pub(crate) fn new(parent: Option<TreeId>, content: Content<R>) -> Self {
+        Node {
+            parent,
+            position: Point::default(),
+            enabled: true,
+            in_backdrop: true,
+            in_pictures: true,
+            opacity: 1.0,
+            clip: None,
+            kept_on: None,
+            hidden_in: None,
+            input: Input::All,
+            data: None,
+            content,
+        }
+    }
+
     pub(crate) fn kept_rect(&self) -> Option<Rectangle<i32, Logical>> {
         Some(crate::output_rect(&self.kept_on.as_ref()?.upgrade()?))
     }

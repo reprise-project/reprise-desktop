@@ -231,9 +231,6 @@ pub(crate) fn redraw(state: &mut State) {
     let canvas = notifyhistory::draw(&theme, state.text.for_target(v.target), &v.model);
     let size = size(&v.model, &state.config.theme.controls());
     let pane = glass::flyout_glass(&state.config, size);
-    let Some(v) = state.notify.center.as_mut() else {
-        return;
-    };
     let scene = &mut state.scene;
     upload_scaled(scene, v.buffer, &canvas, v.target.scale());
     glass::place_flyout(scene, v.buffer, &state.config.theme, size);

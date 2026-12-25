@@ -334,9 +334,6 @@ impl State {
         let cm = config.theme.controls();
         let size = (emojipicker::width(&cm), emojipicker::layout(&cm).height);
         let pane = glass::flyout_glass(config, size);
-        let Some(v) = panels.emojiview.as_mut() else {
-            return;
-        };
         upload_scaled(scene, v.buffer, &canvas, v.target.scale());
         glass::place_flyout(scene, v.buffer, &config.theme, size);
         v.glass.set(scene, glass_ctx, v.glass_tree, pane);

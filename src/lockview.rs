@@ -901,7 +901,7 @@ fn remote_focus(state: &State) -> Option<RemoteFocus> {
         // from.
         Some(s) => {
             let window = (state.window_for_surface(&s))
-                .or_else(|| state.popups_window(&s))
+                .or_else(|| state.window_for_popup(&s))
                 .or(state.focused);
             Some(window.map_or(RemoteFocus::Desktop, RemoteFocus::Window))
         }

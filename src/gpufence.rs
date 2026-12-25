@@ -183,9 +183,7 @@ impl Renders {
 }
 
 fn renders(renderer: &GlesRenderer) -> &RefCell<Renders> {
-    let data = renderer.egl_context().user_data();
-    data.insert_if_missing(|| RefCell::new(Renders::default()));
-    data.get().expect("inserted above")
+    renderer.egl_context().user_data().get_or_insert(|| RefCell::new(Renders::default()))
 }
 
 pub fn issued(renderer: &GlesRenderer, sync: &SyncPoint) {

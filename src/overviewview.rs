@@ -1101,12 +1101,10 @@ impl State {
         if screens == v.screens {
             return;
         }
-        if let Some(v) = self.overview.view.as_mut() {
-            v.screens = screens;
-        }
-        let Some(v) = self.overview.view.as_ref() else {
+        let Some(v) = self.overview.view.as_mut() else {
             return;
         };
+        v.screens = screens;
         if v.assist.is_some() {
             self.close_overview();
             return;
@@ -1180,14 +1178,11 @@ impl State {
         let layouts = (boxes.iter().zip(counts).enumerate())
             .map(|(g, (&b, n))| self.overview_grid(n, b, rows.get(g), assist))
             .collect();
+        let dim = self.layout_box(None);
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };
         v.layouts = layouts;
-        let dim = self.layout_box(None);
-        let Some(v) = self.overview.view.as_ref() else {
-            return;
-        };
         let mut places: Vec<(NodeId, Rect)> =
             (v.grids.iter().zip(&v.layouts)).map(|(g, l)| (g.cells.into(), l.area)).collect();
         for ((&b, p), r) in v.row_buffers.iter().zip(&v.row_pictures).zip(&v.rows) {
@@ -1200,9 +1195,6 @@ impl State {
         for (node, at) in places {
             self.scene.set_position(node, at.x, at.y);
         }
-        let Some(v) = self.overview.view.as_mut() else {
-            return;
-        };
         let old: Vec<ThumbId> =
             v.grids.iter_mut().flat_map(|g| std::mem::take(&mut g.thumbs)).flatten().collect();
         self.redraw_overview();

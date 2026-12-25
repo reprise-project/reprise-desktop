@@ -25,8 +25,7 @@ mod surface;
 pub use grid::tree_walks;
 pub use grid::{plane_format, surface_elements};
 pub use node::{
-    BufferId, CustomElement, CustomId, CustomNode, Input, NodeId, NodeType, RectId, SurfaceId,
-    TreeId,
+    BufferId, CustomElement, CustomId, CustomNode, Input, NodeId, RectId, SurfaceId, TreeId,
 };
 pub use query::{Hit, copied, mode, output_rect, set_copied, shown_size};
 pub use render::{BufferElement, SceneElement, View};

@@ -847,7 +847,9 @@ impl State {
                 if s.dy != 0.0 {
                     frame = frame.value(Axis::Vertical, s.dy as f64);
                 }
-                self.eis_axis(frame);
+                if frame.axis != (0.0, 0.0) {
+                    self.handle_axis(frame);
+                }
             }
             EisRequest::ScrollDiscrete(s) => {
                 // libei's discrete unit is 120 per notch, the same as
@@ -982,13 +984,6 @@ impl State {
         for id in ids {
             self.eis_send_modifiers(id);
         }
-    }
-
-    fn eis_axis(&mut self, frame: AxisFrame) {
-        if frame.axis == (0.0, 0.0) {
-            return;
-        }
-        self.handle_axis(frame);
     }
 
     fn eis_make_devices(&mut self, seat: &Seat, caps: BitFlags<DeviceCapability>) -> Devices {

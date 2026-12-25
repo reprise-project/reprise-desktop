@@ -121,8 +121,7 @@ impl State {
     /// Whether a press on `id` is an app's under the lock, which goes nowhere. The server's keys
     /// type into the lock.
     fn keys_locked_out(&self, id: KeysId) -> bool {
-        let app = self.inputproto.keys.objects.iter().any(|k| k.id == id && k.app.is_some());
-        app && self.app_input_locked()
+        self.inputproto.keys.app_of(id).is_some() && self.app_input_locked()
     }
 
     pub fn keys_key(&mut self, id: KeysId, code: u32, pressed: bool) {

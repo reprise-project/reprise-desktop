@@ -63,8 +63,7 @@ fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, 
 struct Copied(Cell<Option<Rectangle<i32, Logical>>>);
 
 fn copied_cell(output: &Output) -> &Copied {
-    output.user_data().insert_if_missing(|| Copied(Cell::new(None)));
-    output.user_data().get::<Copied>().expect("inserted above")
+    output.user_data().get_or_insert(|| Copied(Cell::new(None)))
 }
 
 /// Another output's box, which it shows in place of its own.

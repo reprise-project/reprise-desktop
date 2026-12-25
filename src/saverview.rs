@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use reprisefx::{Stroke, Strokes};
 use reprisekit::saver::{Kind, Mark, STEP_MS, Saver};
-use reprisescene::{BufferId, CustomElement, CustomNode, Input, RectId, TreeId};
+use reprisescene::{BufferId, CustomElement, CustomNode, Input, TreeId};
 use smithay::{
     backend::renderer::gles::GlesRenderer,
     input::pointer::CursorImageStatus,
@@ -121,7 +121,6 @@ struct Round {
 
 struct Out {
     tree: TreeId,
-    _black: RectId,
     saver: Saver,
     /// Starfield and Mystify: the marks the stroke node draws, and its commit.
     marks: Option<(SharedMarks, Rc<Strokes>)>,
@@ -161,7 +160,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
         let b = state.layout_box(Some(&o));
         let tree = state.scene.tree_create(state.layers.saver);
         state.scene.set_position(tree, b.x, b.y);
-        let black = state.scene.rect_create(tree, (b.width, b.height), [0.0, 0.0, 0.0, 1.0]);
+        state.scene.rect_create(tree, (b.width, b.height), [0.0, 0.0, 0.0, 1.0]);
         let seed = generation as u32 ^ (i as u32 + 1).wrapping_mul(0x9E37_79B9);
         let scale = state.draw_scale_at(Some(&o)).max(1);
         let saver =
@@ -183,16 +182,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
             (marks, strokes)
         });
         let logo = (kind == Kind::Logo).then(|| (state.scene.buffer_create(tree), None));
-        outs.push(Out {
-            tree,
-            _black: black,
-            saver,
-            marks,
-            logo,
-            shown: None,
-            incoming: None,
-            current: None,
-        });
+        outs.push(Out { tree, saver, marks, logo, shown: None, incoming: None, current: None });
     }
     state.saver.run = Some(Run {
         kind,

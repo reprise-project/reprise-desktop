@@ -490,9 +490,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
         None => return super::fake::enable(state, output, index),
-        #[cfg(not(test))]
-        None => return Enable::Refused,
-        Some(Screen::Virtual) => return Enable::Refused,
+        _ => return Enable::Refused,
     };
     let Some(b) = state.backend.as_mut() else {
         return Enable::Refused;
@@ -691,9 +689,7 @@ pub fn disable(state: &mut State, output: &Output) -> bool {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
         None => return super::fake::disable(state, output),
-        #[cfg(not(test))]
-        None => return false,
-        Some(Screen::Virtual) => return false,
+        _ => return false,
     };
     let Some(b) = state.backend.as_mut() else {
         return false;
@@ -746,9 +742,7 @@ pub fn set_mode(state: &mut State, output: &Output, index: usize) -> bool {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
         None => return super::fake::set_mode(state, output, index),
-        #[cfg(not(test))]
-        None => return false,
-        Some(Screen::Virtual) => return false,
+        _ => return false,
     };
     let Some(b) = state.backend.as_mut() else {
         return false;
@@ -799,9 +793,7 @@ pub fn retry_mode(state: &mut State, output: &Output, index: usize) {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
         None => return super::fake::retry_mode(state, output, index),
-        #[cfg(not(test))]
-        None => return,
-        Some(Screen::Virtual) => return,
+        _ => return,
     };
     let Some(s) = (state.backend.as_mut()).and_then(|b| b.surfaces.get_mut(&head)) else {
         return;
@@ -838,9 +830,7 @@ pub fn try_vrr(state: &mut State, output: &Output, on: bool) -> VrrSet {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
         None => return super::fake::try_vrr(state, output, on),
-        #[cfg(not(test))]
-        None => return VrrSet::Refused,
-        Some(Screen::Virtual) => return VrrSet::Refused,
+        _ => return VrrSet::Refused,
     };
     let Some(b) = state.backend.as_mut() else {
         return VrrSet::Refused;
@@ -878,9 +868,7 @@ pub fn vrr_of(state: &State, output: &Output) -> Option<(bool, bool)> {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
         None => return super::fake::vrr_of(state, output),
-        #[cfg(not(test))]
-        None => return None,
-        Some(Screen::Virtual) => return None,
+        _ => return None,
     };
     let s = state.backend.as_ref()?.surfaces.get(&head)?;
     Some((s.vrr_capable, s.vrr_on))

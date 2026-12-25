@@ -110,20 +110,24 @@ pub fn upload_scaled(scene: &mut DeskScene, sb: BufferId, canvas: &Canvas, scale
     !changed.is_empty()
 }
 
-/// Set by output management; None when automatic.
-struct Placement(Cell<Option<Point<i32, Logical>>>);
+/// The compositor's own notes on an output, in its user data.
+#[derive(Default)]
+struct Spot {
+    /// Set by output management; None when automatic.
+    placement: Cell<Option<Point<i32, Logical>>>,
+    /// A built-in panel's transform before auto-rotation turned it, and the turn.
+    turned: Cell<Option<(Transform, Transform)>>,
+    /// None before the output's first layout and once it leaves.
+    laid_out: Cell<Option<Rect>>,
+}
 
-/// A built-in panel's transform before auto-rotation turned it, and the turn, in its user data.
-struct Turned(Cell<Option<(Transform, Transform)>>);
-
-fn turned(output: &Output) -> &Turned {
-    output.user_data().insert_if_missing(|| Turned(Cell::new(None)));
-    output.user_data().get::<Turned>().expect("inserted above")
+fn spot(output: &Output) -> &Spot {
+    output.user_data().get_or_insert(Spot::default)
 }
 
 /// Without auto-rotation's turn: what saved layouts keep.
 pub fn chosen_transform(output: &Output) -> Transform {
-    match turned(output).0.get() {
+    match spot(output).turned.get() {
         Some((base, turn)) if output.current_transform() == turn => base,
         _ => output.current_transform(),
     }
@@ -133,7 +137,7 @@ pub fn chosen_transform(output: &Output) -> Transform {
 /// forgets it.
 fn asked_transform(output: &Output, asked: Transform) -> Transform {
     let now = output.current_transform();
-    if let Some((_, turn)) = turned(output).0.get()
+    if let Some((_, turn)) = spot(output).turned.get()
         && now == turn
         && asked == turn
     {
@@ -145,25 +149,12 @@ fn asked_transform(output: &Output, asked: Transform) -> Transform {
 
 /// True when a turn was forgotten.
 pub fn forget_turn(output: &Output) -> bool {
-    turned(output).0.take().is_some()
-}
-
-fn placement(output: &Output) -> &Placement {
-    output.user_data().insert_if_missing(|| Placement(Cell::new(None)));
-    output.user_data().get::<Placement>().expect("inserted above")
-}
-
-/// None before the output's first layout and once it leaves.
-struct LaidOut(Cell<Option<Rect>>);
-
-fn laid_out(output: &Output) -> &LaidOut {
-    output.user_data().insert_if_missing(|| LaidOut(Cell::new(None)));
-    output.user_data().get::<LaidOut>().expect("inserted above")
+    spot(output).turned.take().is_some()
 }
 
 /// The box `from` was last laid out at; the caller hands its windows over (`State::inherit_homes`).
 pub fn inherit_box(to: &Output, from: &Output) {
-    laid_out(to).0.set(laid_out(from).0.get());
+    spot(to).laid_out.set(spot(from).laid_out.get());
 }
 
 fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
@@ -207,7 +198,7 @@ pub fn chosen_places(outputs: &[Output]) -> Vec<(String, (i32, i32))> {
 
 /// None goes back to automatic placement.
 pub fn set_placement(output: &Output, pos: Option<Point<i32, Logical>>) {
-    placement(output).0.set(pos);
+    spot(output).placement.set(pos);
 }
 
 /// Where each connector was placed when it left the layout, for the session.
@@ -376,7 +367,7 @@ impl State {
         self.sync_focus_reports();
         self.glass.output_removed(output);
         crate::popupfade::output_gone(self, output);
-        laid_out(output).0.set(None);
+        spot(output).laid_out.set(None);
         reprisescene::set_copied(output, None);
         let bar = self.bars.iter().find(|b| &b.output == output).map(|b| b.tree);
         let on_it = match self.interaction {
@@ -457,7 +448,7 @@ impl State {
     pub fn leave_layout(&mut self, output: &Output) {
         if self.scene.outputs().contains(output) {
             let size = reprisescene::output_rect(output).size;
-            let at = placement(output).0.get().map(|p| Rectangle::new(p, size));
+            let at = spot(output).placement.get().map(|p| Rectangle::new(p, size));
             self.output_places.left(&output.name(), at);
         }
         if crate::backend::disable(self, output) {
@@ -614,12 +605,12 @@ impl State {
         for &i in &turning {
             log::info!("output {}: turned to {t:?}", shown[i].name());
             let base = chosen_transform(&shown[i]);
-            turned(&shown[i]).0.set((base != t).then_some((base, t)));
+            spot(&shown[i]).turned.set((base != t).then_some((base, t)));
             let scale = shown[i].current_scale();
             self.set_transform_scale(&shown[i], t, scale);
         }
         let mut after = tiles(&shown);
-        let placed = shown.iter().any(|o| placement(o).0.get().is_some());
+        let placed = shown.iter().any(|o| spot(o).placement.get().is_some());
         if placed && arrange::whole(&before) && !arrange::whole(&after) {
             arrange::resize(&before, &mut after, first);
             for (o, tile) in shown.iter().zip(&after) {
@@ -793,7 +784,7 @@ impl State {
     pub fn update_layout(&mut self) {
         let pos = self.pointer_location();
         let pointed = (self.scene.outputs().iter()).find_map(|o| {
-            let r = laid_out(o).0.get()?;
+            let r = spot(o).laid_out.get()?;
             let (x, y) = (pos.x.floor() as i32, pos.y.floor() as i32);
             r.contains(x, y).then(|| (o.clone(), r))
         });
@@ -873,21 +864,22 @@ impl State {
     fn place_outputs(&mut self) {
         let outputs = self.scene.outputs().to_vec();
         let before: Vec<(Output, Rect)> =
-            outputs.iter().filter_map(|o| Some((o.clone(), laid_out(o).0.get()?))).collect();
+            outputs.iter().filter_map(|o| Some((o.clone(), spot(o).laid_out.get()?))).collect();
         let (remote, physical): (Vec<Output>, Vec<Output>) =
             outputs.iter().cloned().partition(crate::virtualout::is_remote);
         let asked: Vec<Slot> = physical
             .iter()
             .map(|o| {
                 let size = reprisescene::output_rect(o).size;
-                (placement(o).0.get().map(|p| (p.x, p.y)), (size.w, size.h))
+                (spot(o).placement.get().map(|p| (p.x, p.y)), (size.w, size.h))
             })
             .collect();
         for (o, at) in physical.iter().zip(place(&asked)) {
             move_output(o, at);
         }
-        let asked: Vec<(i32, i32)> =
-            (remote.iter()).map(|o| placement(o).0.get().map_or((0, 0), |p| (p.x, p.y))).collect();
+        let asked: Vec<(i32, i32)> = (remote.iter())
+            .map(|o| spot(o).placement.get().map_or((0, 0), |p| (p.x, p.y)))
+            .collect();
         let origin = crate::virtualout::remote_origin(self);
         for (o, at) in remote.iter().zip(place_block(origin, &asked)) {
             move_output(o, at);
@@ -896,7 +888,7 @@ impl State {
         let after: Vec<(Output, Rect)> =
             outputs.iter().map(|o| (o.clone(), self.layout_box(Some(o)))).collect();
         for (o, r) in &after {
-            laid_out(o).0.set(Some(*r));
+            spot(o).laid_out.set(Some(*r));
         }
         self.carry_windows(&before, &after);
     }

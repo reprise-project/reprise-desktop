@@ -23,11 +23,9 @@ struct Tint {
 }
 
 fn with<T>(output: &Output, f: impl FnOnce(&mut Tint) -> T) -> T {
-    let data = output.user_data();
-    data.insert_if_missing_threadsafe(|| {
+    let tint = output.user_data().get_or_insert_threadsafe(|| {
         Mutex::new(Tint { id: Id::new(), commit: CommitCounter::default(), gains: None })
     });
-    let tint = data.get::<Mutex<Tint>>().expect("inserted above");
     f(&mut lock(tint))
 }
 
