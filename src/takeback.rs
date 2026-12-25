@@ -654,34 +654,17 @@ mod tests {
 
     #[test]
     fn beside_another_desktop_of_the_user_an_ended_session_restarts_nothing() {
-        assert_eq!(
-            run(&tty(), Some("wayland-2"), &mut fake(&[false], &["wayland-2"])),
-            (Outcome::Stays, vec![]),
-            "a live display that is not Reprise's"
-        );
-        assert_eq!(
-            run(&tty(), Some("wayland-1"), &mut fake(&[false], &["wayland-1"])),
-            (Outcome::Stays, vec![]),
-            "the session given way to still serves its display"
-        );
-        assert_eq!(
-            run(&tty(), Some("wayland-2"), &mut fake(&[false], &[])),
-            (Outcome::Names, did(&["names"])),
-            "a gone display that was not the session's given way to"
-        );
-        assert_eq!(
-            run(&tty(), None, &mut fake(&[false], &[])),
-            (Outcome::Names, did(&["names"])),
-            "nothing published"
-        );
-    }
-
-    #[test]
-    fn a_text_login_that_published_first_still_takes_its_names_back() {
-        assert_eq!(
-            run(&tty(), Some("wayland-0"), &mut fake(&[false], &[])),
-            (Outcome::Names, did(&["names"]))
-        );
+        let (stays, names) = ((Outcome::Stays, vec![]), (Outcome::Names, did(&["names"])));
+        let two: &[&str] = &["wayland-2"];
+        for (manager, live, want, what) in [
+            (Some("wayland-2"), two, &stays, "a live display that is not Reprise's"),
+            (Some("wayland-1"), &["wayland-1"], &stays, "the session given way to still serves"),
+            (Some("wayland-2"), &[], &names, "a gone display of another session"),
+            (Some("wayland-0"), &[], &names, "a text login that published first"),
+            (None, &[], &names, "nothing published"),
+        ] {
+            assert_eq!(&run(&tty(), manager, &mut fake(&[false], live)), want, "{what}");
+        }
     }
 
     #[test]

@@ -145,8 +145,9 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
     }
 
     #[test]
-    fn a_town_near_a_border_gets_its_own_countrys_zone() {
-        let places = [
+    fn a_town_gets_the_zone_people_there_use() {
+        for (town, at, zone) in [
+            // Near a border.
             ("Lviv", (49.84, 24.03), "Europe/Kyiv"),
             ("Vigo", (42.23, -8.72), "Europe/Madrid"),
             ("Strasbourg", (48.58, 7.75), "Europe/Paris"),
@@ -165,34 +166,19 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
             ("Sao Paulo", (-23.55, -46.63), "America/Sao_Paulo"),
             ("Vincennes", (38.68, -87.53), "America/Indiana/Vincennes"),
             ("San Jose del Valle", (20.76, -105.23), "America/Bahia_Banderas"),
-        ];
-        assert_towns_in(&places);
-    }
-
-    #[test]
-    fn a_country_sharing_its_neighbours_clock_keeps_its_own_zone() {
-        assert_towns_in(&[
+            // A country that shares its neighbour's clock.
             ("Stockholm", (59.33, 18.07), "Europe/Stockholm"),
             ("Tromso", (69.65, 18.96), "Europe/Oslo"),
             ("Copenhagen", (55.68, 12.57), "Europe/Copenhagen"),
             ("Amsterdam", (52.37, 4.89), "Europe/Amsterdam"),
             ("Reykjavik", (64.14, -21.90), "Atlantic/Reykjavik"),
             ("Kuala Lumpur", (3.15, 101.70), "Asia/Kuala_Lumpur"),
-        ]);
-    }
-
-    #[test]
-    fn a_zone_without_a_large_town_is_found_at_its_principal_city() {
-        assert_towns_in(&[
+            // A zone without a large town.
             ("Iqaluit", (63.75, -68.51), "America/Iqaluit"),
             ("Puerto Ayora", (-0.74, -90.31), "Pacific/Galapagos"),
             ("Waitangi", (-43.95, -176.56), "Pacific/Chatham"),
             ("Kiritimati", (1.98, -157.47), "Pacific/Kiritimati"),
-        ]);
-    }
-
-    fn assert_towns_in(places: &[(&str, (f64, f64), &str)]) {
-        for &(town, at, zone) in places {
+        ] {
             assert_eq!(nearest_in(towns(TOWNS), at).as_deref(), Some(zone), "{town}");
         }
     }

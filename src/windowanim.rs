@@ -703,8 +703,9 @@ mod tests {
                 "reduce_motion = {reduce}: an opening runs only without it"
             );
             h.state.finish_window_anims();
+            h.state.window_anims.blank_stills = true;
             h.state.window_closing(w);
-            assert!(!reduce || h.state.window_anims.list.is_empty(), "no closing either");
+            assert_eq!(h.state.window_anims.list.is_empty(), reduce, "a closing too");
         }
     }
 

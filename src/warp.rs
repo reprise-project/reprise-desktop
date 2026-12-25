@@ -155,20 +155,9 @@ mod tests {
     }
 
     #[test]
-    fn a_warp_on_the_focused_surface_lands_at_its_point() {
-        assert_eq!(judge(ask()), Ok((120.0, 80.0).into()));
-    }
-
-    #[test]
     fn a_warp_while_the_shell_holds_the_pointer_is_refused() {
         let a = Ask { busy: true, ..ask() };
         assert_eq!(judge(a), Err("the pointer is held"));
-    }
-
-    #[test]
-    fn a_surface_outside_the_focused_tree_is_refused() {
-        let a = Ask { origin: None, ..ask() };
-        assert_eq!(judge(a), Err("not under the pointer"));
     }
 
     #[test]

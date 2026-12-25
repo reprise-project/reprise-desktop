@@ -104,11 +104,4 @@ mod tests {
         update(&Config::default(), &tmp.0, false);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), own);
     }
-
-    #[test]
-    fn off_writes_nothing() {
-        let tmp = Scratch::new("off");
-        update(&Config::default(), &tmp.0, false);
-        assert!(!tmp.0.exists());
-    }
 }

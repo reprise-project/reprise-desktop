@@ -706,25 +706,12 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_buffer_keeps_its_opaque_format() {
-        let d = data(0, 8, 8, 32, wl_shm::Format::Xrgb8888);
-        assert_eq!(plan(SEALED, PAGE, 4096, d, PAGE).unwrap().fourcc, Fourcc::Xrgb8888);
-    }
-
-    #[test]
     fn a_pool_without_a_shrink_seal_is_copied() {
-        for seals in [None, Some(SealFlags::empty()), Some(SealFlags::GROW)] {
+        let writes =
+            [SealFlags::WRITE, SealFlags::FUTURE_WRITE].map(|w| Some(SealFlags::SHRINK | w));
+        for seals in [None, Some(SealFlags::empty()), Some(SealFlags::GROW), writes[0], writes[1]] {
             let got = plan(seals, 1 << 20, 1 << 20, argb(0, 4, 4), PAGE);
             assert_eq!(got, Err(Refusal::NotSealed), "seals {seals:?}");
-        }
-    }
-
-    #[test]
-    fn a_pool_sealed_against_writes_is_copied() {
-        for extra in [SealFlags::WRITE, SealFlags::FUTURE_WRITE] {
-            let seals = Some(SealFlags::SHRINK | extra);
-            let got = plan(seals, 1 << 20, 1 << 20, argb(0, 4, 4), PAGE);
-            assert_eq!(got, Err(Refusal::NotSealed), "seal {extra:#x}");
         }
     }
 
@@ -732,6 +719,8 @@ mod tests {
     fn other_formats_are_copied() {
         let d = data(0, 4, 4, 8, wl_shm::Format::Rgb565);
         assert_eq!(plan(SEALED, PAGE, 4096, d, PAGE), Err(Refusal::Format));
+        let d = data(0, 8, 8, 32, wl_shm::Format::Xrgb8888);
+        assert_eq!(plan(SEALED, PAGE, 4096, d, PAGE).unwrap().fourcc, Fourcc::Xrgb8888);
     }
 
     #[test]
