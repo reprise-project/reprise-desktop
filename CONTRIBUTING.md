@@ -51,7 +51,7 @@ A main-loop turn over 2 s logs the main thread's backtrace, state and syscall to
 
 ## Understand the code layout
 
-Every UI element is a control in `crates/reprisekit` with five parts that each take their rect: a pure model (state and keys), a layout, `draw` into a `Canvas`, `hit` for pointer input and `access` for accessibility nodes.
+Every UI element is a control in `crates/reprisekit` with the parts a host calls, each taking its rect: a pure model (state and keys), a layout, `draw` into a `Canvas`, `hit` where the pointer does something and `access` for what a person can use or read.
 
 Controls and the `classic`, `blue`, `glass` and `look` modules have no Smithay, seat, timer, clipboard or filesystem code: they take data and the time (`now: Instant`) as arguments. Only root modules of `reprisekit` use the file system, as to load fonts, icons, themes and translations. Hosts (`src/*view.rs` and `crates/repriseapp`) are glue only. Shared behaviour belongs in `reprisekit`, and you should extend existing controls before adding new ones.
 
@@ -67,4 +67,4 @@ Draw art in code from shapes and named colours so it follows colour schemes. Onl
 
 ## Write commits
 
-Use [Conventional Commits](https://www.conventionalcommits.org/): `fix(settings): ...`, `feat(glass): ...`, `chore: ...`. Put one change per commit and state which tests pin it.
+Use [Conventional Commits](https://www.conventionalcommits.org/): `fix(settings): ...`, `feat(glass): ...`, `chore: ...`. Put one change per commit and say why.
