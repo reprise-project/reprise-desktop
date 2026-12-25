@@ -54,7 +54,7 @@ fn relook(state: &mut State) {
     }
     state.start_panel_icons_landed(&[], true);
     state.launcher_icons_landed();
-    crate::trayflyout::icons_landed(state);
+    crate::trayflyout::redraw(state);
     crate::notifycenter::refresh(state);
     crate::notifyview::icons_landed(state);
     let windows: Vec<_> = state.windows.iter().map(|w| w.id).collect();

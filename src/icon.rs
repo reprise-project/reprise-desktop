@@ -401,7 +401,7 @@ impl State {
                 IconWaiter::Switcher => self.redraw_switcher(),
                 IconWaiter::Dialog(id) => self.dialog_icons_landed(id),
                 IconWaiter::Notify => crate::notifyview::icons_landed(self),
-                IconWaiter::TrayFlyout => crate::trayflyout::icons_landed(self),
+                IconWaiter::TrayFlyout => crate::trayflyout::redraw(self),
                 IconWaiter::NotifyCenter => crate::notifycenter::refresh(self),
                 IconWaiter::Location => crate::location::icons_landed(self),
                 IconWaiter::SessionEnd => crate::sessionend::icons_landed(self),
