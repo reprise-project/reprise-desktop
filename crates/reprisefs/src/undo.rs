@@ -3229,16 +3229,17 @@ mod tests {
 
     #[test]
     fn a_drive_that_numbers_files_anew_keeps_their_undos_but_not_those_of_files_made_anew() {
-        let renumbered = |mut u: Undoable| {
-            match &mut u {
+        let of_file = |mut u: Undoable, change: fn(&mut FileId)| {
+            change(match &mut u {
                 Undoable::Move { id, .. } | Undoable::Rename { id, .. } | Undoable::New(_, id) => {
-                    id.as_mut().unwrap().file.1 ^= 1 << 40
+                    &mut id.as_mut().unwrap().file
                 }
-                Undoable::Copied(_, l) => l.as_mut().unwrap().id.1 ^= 1 << 40,
+                Undoable::Copied(_, l) => &mut l.as_mut().unwrap().id,
                 u => panic!("{u:?}"),
-            }
+            });
             u
         };
+        let renumbered = |u| of_file(u, |file| file.1 ^= 1 << 40);
         for (fs, known) in [(0x4d44, true), (0x2011_bab0, true), (0xef53, false)] {
             let t = tempfile::tempdir().unwrap();
             let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
@@ -3278,7 +3279,9 @@ mod tests {
                 crate::ops::FS_TYPE.set(None);
                 undone
             };
+            crate::testfs::renumber(&p("copied/a"));
             for step in steps.clone() {
+                undone(of_file(step.clone(), |file| file.0 ^= 1)).expect_err("another drive");
                 let undone = undone(renumbered(step.clone()));
                 assert_eq!(undone.is_ok(), known, "{fs:x} {step:?}: {undone:?}");
             }
