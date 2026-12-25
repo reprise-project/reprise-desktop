@@ -13,7 +13,6 @@ use reprisebus::instance::Handoff;
 use reprisefs::apps::AppId;
 use reprisekit::cues::Cues;
 use reprisekit::raster::Canvas;
-use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::csd_frame::WindowState;
 use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1;
 use smithay_client_toolkit::reexports::protocols::xdg::{
@@ -123,14 +122,10 @@ impl Host {
         }
         let id = self.hands.ask(self.key_last, now);
         self.request_token(win, TokenFor::Hand(id));
-        let _ = self.loop_handle.insert_source(
-            Timer::from_duration(LIFE),
-            |deadline, _, host: &mut Host| {
-                host.hands.expire(deadline);
-                host.give_hands();
-                TimeoutAction::Drop
-            },
-        );
+        crate::timers::once(&self.loop_handle, LIFE, |host| {
+            host.hands.expire(Instant::now());
+            host.give_hands();
+        });
     }
 
     /// Gives the program each handoff no longer pending, oldest first, up to one still pending.

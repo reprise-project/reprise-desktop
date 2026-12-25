@@ -11,7 +11,6 @@ use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::{Canvas, Order, Rect, Target, Turn};
 use reprisekit::textedit::TextSpot;
-use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
@@ -508,12 +507,8 @@ impl Host {
             log::warn!("no shm buffer for a frame, trying again: {e}");
         }
         if !self.shm_retry {
-            let timer = Timer::from_duration(SHM_RETRY);
-            let armed = self.loop_handle.insert_source(timer, |_, _, host: &mut Host| {
-                host.shm_retry = false;
-                TimeoutAction::Drop
-            });
-            self.shm_retry = armed.is_ok();
+            crate::timers::once(&self.loop_handle, SHM_RETRY, |host| host.shm_retry = false);
+            self.shm_retry = true;
         }
         if tell {
             self.heard(false);

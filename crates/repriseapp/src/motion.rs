@@ -10,7 +10,6 @@ use reprisekit::anim::Pulse;
 use reprisekit::raster::{Canvas, FrameAsk, Rect, Scrolled};
 use reprisekit::textedit::{Preedit, TextSpot};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
-use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use wayland_client::QueueHandle;
 
 use crate::changed::areas;
@@ -383,14 +382,12 @@ impl Host {
         let Some(at) = soonest else {
             return;
         };
-        let timer = Timer::from_deadline(at);
-        match (self.loop_handle).insert_source(timer, |_, _, host: &mut Host| host.motion_due()) {
-            Ok(token) => self.motion.timer = Some((token, at)),
-            Err(e) => log::warn!("motion timer: {e}"),
-        }
+        let wait = at.saturating_duration_since(Instant::now());
+        let token = crate::timers::once(&self.loop_handle, wait, Host::motion_due);
+        self.motion.timer = Some((token, at));
     }
 
-    fn motion_due(&mut self) -> TimeoutAction {
+    fn motion_due(&mut self) {
         self.motion.timer = None;
         let now = Instant::now();
         let due: Vec<WinId> = (self.slots.iter())
@@ -402,7 +399,6 @@ impl Host {
             self.draw_motion(id, &qh);
         }
         self.arm_motion();
-        TimeoutAction::Drop
     }
 
     /// Now, as a motion-only frame when nothing else waits, or on the window's frame callback.

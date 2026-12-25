@@ -8,10 +8,7 @@ use reprisekit::compose::{Fed, Press, Sequence};
 use reprisekit::textedit::{EditKey, TextSpot};
 use smithay_client_toolkit::{
     dispatch2::Dispatch2,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{RegistrationToken, timer::TimeoutAction},
     seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
 };
 use std::{os::fd::OwnedFd, sync::mpsc, time::Duration};
@@ -310,12 +307,8 @@ impl Host {
         let (Some((delay, _)), Some(surface)) = (self.xkb.repeat, self.xkb.focus.clone()) else {
             return;
         };
-        let timer = Timer::from_duration(Duration::from_millis(delay.into()));
-        let Ok(token) =
-            self.loop_handle.insert_source(timer, |_, _, host: &mut Host| host.repeat_tick())
-        else {
-            return;
-        };
+        let wait = Duration::from_millis(delay.into());
+        let token = crate::timers::every(&self.loop_handle, wait, Host::repeat_tick);
         self.xkb.repeating = Some(Repeating { key, surface, token, first: true });
     }
 
@@ -552,10 +545,7 @@ mod tests {
         let conn = Connection::from_socket(socket).unwrap();
         let event_loop =
             smithay_client_toolkit::reexports::calloop::EventLoop::<()>::try_new().unwrap();
-        let token = event_loop
-            .handle()
-            .insert_source(Timer::immediate(), |_, _, _| TimeoutAction::Drop)
-            .unwrap();
+        let token = crate::timers::once(&event_loop.handle(), Duration::ZERO, |_| {});
         Repeating {
             key,
             surface: wl_surface::WlSurface::inert(conn.backend().downgrade()),

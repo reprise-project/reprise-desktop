@@ -18,7 +18,6 @@ use smithay_client_toolkit::{
         data_offer::{DataOfferHandler, DragOffer},
         data_source::{DataSourceHandler, DragSource},
     },
-    reexports::calloop::timer::{TimeoutAction, Timer},
     shm::{
         Shm,
         slot::{Buffer, SlotPool},
@@ -314,17 +313,11 @@ impl Host {
                 self.cancel_asked(old);
             }
             let timed = offer.clone();
-            let _ = self.loop_handle.insert_source(
-                Timer::from_duration(ASK_TIMEOUT),
-                move |_, _, host| {
-                    if host.asked_drop.as_ref().is_some_and(|a| a.offer == timed)
-                        && let Some(a) = host.asked_drop.take()
-                    {
-                        host.cancel_asked(a);
-                    }
-                    TimeoutAction::Drop
-                },
-            );
+            crate::timers::once(&self.loop_handle, ASK_TIMEOUT, move |host| {
+                if let Some(a) = host.asked_drop.take_if(|a| a.offer == timed) {
+                    host.cancel_asked(a);
+                }
+            });
         }
         self.send(win, ev);
         if action != DragAction::Ask {

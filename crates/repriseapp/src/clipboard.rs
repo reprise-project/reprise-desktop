@@ -9,10 +9,7 @@ use reprisekit::controls::form::Event::Changed;
 use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::{
     data_device_manager::{ReadPipe, data_offer::SelectionOffer},
-    reexports::calloop::{
-        LoopHandle, PostAction,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{LoopHandle, PostAction},
 };
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
@@ -335,13 +332,11 @@ impl Host {
     /// A paste for `win` is out: input waits on it until it lands, or for [`PASTE_HOLD`].
     fn await_paste(&mut self, win: WinId) -> PasteId {
         let id = self.paste_wait.begin(win);
-        let timer = Timer::from_duration(PASTE_HOLD);
-        let _ = self.loop_handle.insert_source(timer, move |_, _, host: &mut Host| {
+        crate::timers::once(&self.loop_handle, PASTE_HOLD, move |host| {
             if host.paste_wait.release(id) {
                 log::info!("paste: no answer in {PASTE_HOLD:?}; input goes on");
                 host.replay_input();
             }
-            TimeoutAction::Drop
         });
         id
     }
@@ -445,10 +440,9 @@ pub(crate) fn read_capped_in<D: 'static>(
         return false;
     };
     let remover = handle.clone();
-    let _ = handle.insert_source(Timer::from_duration(timeout), move |_, _, data| {
+    crate::timers::once(handle, timeout, move |data| {
         remover.remove(token);
         finish(&done, data, None);
-        TimeoutAction::Drop
     });
     true
 }
