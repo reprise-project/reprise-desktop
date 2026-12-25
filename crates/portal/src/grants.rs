@@ -613,6 +613,7 @@ impl Forget {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisebus::testbus::until_async;
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
     use zbus::object_server::SignalEmitter;
@@ -761,15 +762,9 @@ pub(crate) mod tests {
             delete_entry(&self.portal, kind, TOKEN).await.unwrap();
         }
 
-        /// Whether the store loses its last token, within 5 s.
-        async fn emptied(&self) -> bool {
-            for _ in 0..500 {
-                if self.rows.lock().unwrap().is_empty() {
-                    return true;
-                }
-                async_io::Timer::after(std::time::Duration::from_millis(10)).await;
-            }
-            false
+        /// Waits until the store has lost its last token.
+        async fn emptied(&self) {
+            until_async("the last token goes", || self.rows.lock().unwrap().is_empty()).await;
         }
     }
 
@@ -805,7 +800,7 @@ pub(crate) mod tests {
                 assert!(desk.rows.lock().unwrap().is_empty());
                 desk.write(kind, APP, &id, what).await;
                 assert!(!portal.grants.claim(kind, APP, &id).await, "{way} {kind:?}");
-                assert!(desk.emptied().await, "{way} {kind:?}");
+                desk.emptied().await;
             }
         });
     }
@@ -818,7 +813,7 @@ pub(crate) mod tests {
             let new = new.unwrap();
             assert_ne!(new, id, "the forgotten one stays so");
             desk.write(kind, APP, &id, what).await;
-            assert!(desk.emptied().await);
+            desk.emptied().await;
             desk.write(kind, APP, &new, what).await;
             let again = desk.start();
             for p in [&portal, &again] {
@@ -860,7 +855,7 @@ pub(crate) mod tests {
             desk.write(kind, APP, &id, what).await;
             let once = keep(id.clone(), 1).await.unwrap();
             assert_ne!(once, id, "{kind:?}");
-            assert!(desk.emptied().await, "{kind:?}");
+            desk.emptied().await;
             // Another session of the first grant ends, and the person removes what it wrote.
             desk.write(kind, APP, &id, what).await;
             let _ = delete_entry(&desk.portal, kind, TOKEN).await;
@@ -904,7 +899,7 @@ pub(crate) mod tests {
                 }
                 assert_eq!(again.grants.claim(kind, APP, &id).await, !forgotten, "{way}");
             }
-            assert!(desk.emptied().await);
+            desk.emptied().await;
         });
     }
 
@@ -939,7 +934,7 @@ pub(crate) mod tests {
             desk.rows.lock().unwrap().insert(key, back);
             let again = desk.start();
             assert!(!again.grants.claim(kind, APP, &id).await, "{kind:?}");
-            assert!(desk.emptied().await);
+            desk.emptied().await;
         });
     }
 
@@ -995,12 +990,7 @@ pub(crate) mod tests {
                 desk.rows.lock().unwrap().insert(key, (yes(APP), data));
             }
             desk.start().grants.ready().await;
-            for _ in 0..500 {
-                if desk.rows.lock().unwrap().len() == 1 {
-                    break;
-                }
-                async_io::Timer::after(std::time::Duration::from_millis(10)).await;
-            }
+            until_async("a token goes", || desk.rows.lock().unwrap().len() == 1).await;
             let left: Vec<_> = desk.rows.lock().unwrap().keys().cloned().collect();
             assert_eq!(left, [("screencast".to_string(), "theirs".to_string())]);
         });

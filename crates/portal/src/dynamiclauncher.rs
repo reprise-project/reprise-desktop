@@ -370,19 +370,10 @@ mod tests {
 
     #[test]
     fn a_close_while_an_x11_parent_is_exported_lands_on_the_request() {
-        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        use crate::inputlink::tests::{link_on, never_exports};
         let bus = crate::lockmode::tests::bus();
-        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        let (exporting, exported) = std::sync::mpsc::channel();
-        // Takes the export and never answers it, so the call waits out its export.
-        std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
-            while let Ok((object, opcode, _)) = request(&mut theirs) {
-                if (object, opcode) == (input, 14) {
-                    let _ = exporting.send(());
-                }
-            }
-        });
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let exported = never_exports(theirs);
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| DynamicLauncher {
                 frontend,

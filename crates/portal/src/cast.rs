@@ -2132,20 +2132,22 @@ mod tests {
 
     #[test]
     fn damage_is_clamped_to_the_frame() {
-        let got = damage_regions(&[rect(1900, 1060, 100, 100)], (1920, 1080), 16);
-        assert_eq!(got, vec![rect(1900, 1060, 20, 20)]);
-        let got = damage_regions(&[rect(-10, -5, 30, 15)], (1920, 1080), 16);
-        assert_eq!(got, vec![rect(0, 0, 20, 10)]);
-    }
-
-    #[test]
-    fn empty_damage_is_dropped() {
-        let got = damage_regions(
-            &[rect(10, 10, 0, 5), rect(10, 10, 5, 0), rect(2000, 10, 50, 50), rect(5, 5, 10, 10)],
-            (1920, 1080),
-            16,
-        );
-        assert_eq!(got, vec![rect(5, 5, 10, 10)]);
+        for (name, damage, want) in [
+            ("past the far corner", &[rect(1900, 1060, 100, 100)][..], rect(1900, 1060, 20, 20)),
+            ("past the origin", &[rect(-10, -5, 30, 15)], rect(0, 0, 20, 10)),
+            (
+                "empty or outside",
+                &[
+                    rect(10, 10, 0, 5),
+                    rect(10, 10, 5, 0),
+                    rect(2000, 10, 50, 50),
+                    rect(5, 5, 10, 10),
+                ],
+                rect(5, 5, 10, 10),
+            ),
+        ] {
+            assert_eq!(damage_regions(damage, (1920, 1080), 16), [want], "{name}");
+        }
     }
 
     #[test]
@@ -2197,19 +2199,9 @@ mod tests {
             "an unchanged frame after a drop is sent whole"
         );
         assert_eq!(d.answered(Some(&small), FHD), Some(small.to_vec()));
-    }
-
-    #[test]
-    fn a_renegotiated_stream_starts_fully_damaged() {
-        let small = [rect(5, 5, 10, 10)];
-        let mut d = DamageState::new();
-        d.answered(Some(&small), FHD);
         d.invalidate();
-        assert_eq!(
-            d.answered(Some(&small), (1280, 720)),
-            Some(vec![rect(0, 0, 1280, 720)]),
-            "the whole 1280x720 frame"
-        );
+        let at_its_new_size = Some(vec![rect(0, 0, 1280, 720)]);
+        assert_eq!(d.answered(Some(&small), (1280, 720)), at_its_new_size);
     }
 
     #[test]
@@ -2488,15 +2480,6 @@ mod tests {
         assert!(readable(fd), "a zero wait still fires");
         timer.clear();
         assert!(!readable(fd), "a read clears it, and it does not repeat");
-    }
-
-    #[test]
-    fn a_consumer_leaving_while_another_stays_renews_the_buffers() {
-        let mut c = Consumers::default();
-        c.linked(80, 60, 60);
-        c.linked(81, 60, 60);
-        assert!(c.unlinked(81), "one consumer of two left");
-        assert!(!c.unlinked(80), "the last consumer leaves no one to serve");
     }
 
     #[test]

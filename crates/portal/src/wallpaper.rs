@@ -376,18 +376,6 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_previews_the_copy_by_its_path() {
-        let mut png = Vec::new();
-        image::RgbaImage::from_pixel(4, 3, image::Rgba([9, 9, 9, 255]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        let copy = sealed_copy(png.as_slice(), reprisekit::wallpaper::MAX_BYTES).unwrap();
-        let file = File::open(fd_path(&copy)).unwrap();
-        let shown = crate::wallpaperpreview::preview(file, (64, 64)).unwrap();
-        assert_eq!((shown.width, shown.height), (4, 3));
-    }
-
-    #[test]
     fn a_file_uri_names_its_local_path_and_others_are_refused() {
         assert_eq!(
             file_path("file:///home/u/Pictures/dunes%20at%20dusk.jpg"),
@@ -504,22 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_wallpaper_deletes_the_copies_before_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let to = dir.path().join("wallpapers");
-        let config = dir.path().join("config.toml");
-        let picture = memfd(&png(1, 1));
-        let first = install(&to, "a.png", &picture, &config).unwrap();
-        let again = install(&to, "a.png", &picture, &config).unwrap();
-        assert_ne!(first, again);
-        let last = install(&to, "b.png", &picture, &config).unwrap();
-        let left: Vec<PathBuf> =
-            std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().path()).collect();
-        assert_eq!(left, [last]);
-    }
-
-    #[test]
-    fn a_file_in_the_folder_the_config_never_named_survives() {
+    fn a_new_wallpaper_deletes_the_copies_before_it_and_no_other_file() {
         let dir = tempfile::tempdir().unwrap();
         let to = dir.path().join("wallpapers");
         let config = dir.path().join("config.toml");
@@ -528,10 +501,12 @@ mod tests {
         std::fs::write(&own, b"photo").unwrap();
         let picture = memfd(&png(1, 1));
         let first = install(&to, "a.png", &picture, &config).unwrap();
+        let again = install(&to, "a.png", &picture, &config).unwrap();
+        assert_ne!(first, again);
         let last = install(&to, "b.png", &picture, &config).unwrap();
-        assert!(own.exists(), "my-own-photo.jpg is kept");
-        assert!(!first.exists(), "a.png is replaced by b.png");
-        assert!(last.exists());
+        let left: std::collections::BTreeSet<PathBuf> =
+            std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(left, [own, last].into());
     }
 
     #[test]

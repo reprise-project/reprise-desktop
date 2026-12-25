@@ -316,6 +316,7 @@ mod tests {
         }
         let no_process = UnitFacts { exe: None, ..running("/usr/bin/reprise-rdp") };
         assert!(!trusted(APP_ID, Some(&no_process)));
+        assert!(!trusted(APP_ID, None));
     }
 
     #[test]
@@ -336,11 +337,6 @@ mod tests {
         for app in ["org.example.Remote", "", "org.reprise.RemoteDesktop.Other"] {
             assert!(!trusted(app, Some(&unit)), "{app:?}");
         }
-    }
-
-    #[test]
-    fn no_unit_is_not_trusted() {
-        assert!(!trusted(APP_ID, None));
     }
 
     fn handover(exe: &str) -> UnitFacts {

@@ -396,6 +396,11 @@ mod tests {
         assert!(!i.link, "a file: URI is a file");
         assert_eq!(i.content_type.as_deref(), Some("text/plain"));
         assert_eq!(i.last_choice.as_deref(), Some("vim.desktop"));
+        o.insert("filename".into(), Variant::from("a.txt"));
+        o.remove("modal");
+        let i = Input::from_call(None, vec![], &o);
+        assert_eq!(i.file, "a.txt", "the filename wins over the URI");
+        assert!(i.modal, "modal unless told otherwise");
     }
 
     #[test]
@@ -593,18 +598,6 @@ mod tests {
         }
         let i = Input::from_call(None, vec![], &HashMap::new());
         assert!(!i.link, "no URI is no link");
-    }
-
-    #[test]
-    fn filename_wins_over_uri_and_modal_defaults_on() {
-        let mut o: HashMap<String, Variant<'_>> = HashMap::new();
-        o.insert("filename".into(), Variant::from("a.txt"));
-        o.insert("uri".into(), Variant::from("file:///x/b.txt"));
-        let i = Input::from_call(None, vec![], &o);
-        assert_eq!(i.file, "a.txt");
-        assert!(i.modal);
-        assert_eq!(i.parent, None);
-        assert_eq!(i.content_type, None);
     }
 
     #[test]

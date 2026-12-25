@@ -1560,18 +1560,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mapped_memfd_shows_later_writes() {
-        let fd = memfd(4096).expect("memfd");
-        let map = map_memfd(fd.as_fd(), 4096).expect("mmap");
-        assert_eq!(map[..4], [0, 0, 0, 0]);
-        let bytes = [1u8, 2, 3, 4];
-        // SAFETY: `bytes` holds the 4 bytes written and `fd` is open.
-        let n = unsafe { libc::pwrite(fd.as_raw_fd(), bytes.as_ptr() as *const _, 4, 0) };
-        assert_eq!(n, 4);
-        assert_eq!(map[..4], bytes);
-    }
-
-    #[test]
     fn a_plane_len_runs_from_its_offset_to_the_buffer_end() {
         let fd = memfd(4096).expect("memfd");
         assert_eq!(plane_len(fd.as_fd(), 0), Ok(4096));

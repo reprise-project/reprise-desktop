@@ -437,10 +437,10 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    fn tmp(tag: &str) -> PathBuf {
-        let t = std::env::temp_dir().join(format!("reprise-filepick-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(t.join("sub")).unwrap();
-        std::fs::write(t.join("a.txt"), "").unwrap();
+    fn tmp() -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("sub")).unwrap();
+        std::fs::write(t.path().join("a.txt"), "").unwrap();
         t
     }
 
@@ -483,7 +483,8 @@ mod tests {
     #[test]
     fn a_suggested_name_saves_as_one_file_in_the_folder_shown() {
         use zbus::Variant;
-        let t = tmp("one-name");
+        let dir = tmp();
+        let t = dir.path();
         for name in [r"\\nas\public\x.txt", r#""\\nas\public\x.txt""#, r#""a" "b""#, "*.txt", "~"] {
             let file =
                 [t.join("sub").as_os_str().as_bytes(), b"/", name.as_bytes(), b"\0"].concat();
@@ -494,7 +495,7 @@ mod tests {
                 let mut d = dlg();
                 d.set_file_name(&crate::filechooser::start_name(&options).0);
                 let want = Decision::Done(vec![t.join(name)]);
-                assert_eq!(saves(&t, &mut d), want, "{key} {name}");
+                assert_eq!(saves(t, &mut d), want, "{key} {name}");
             }
         }
     }
@@ -502,7 +503,8 @@ mod tests {
     #[test]
     fn a_suggested_name_the_person_changed_is_read_as_typed_until_put_back() {
         use reprisekit::textedit::EditKey;
-        let t = tmp("edited-name");
+        let dir = tmp();
+        let t = dir.path();
         let name = r#""\\nas\public\x.txt""#;
         let mut d = dlg();
         d.set_file_name(name);
@@ -512,10 +514,10 @@ mod tests {
         key(&mut d, EditKey::Backspace { word: false });
         let text =
             r"smb://nas/public/x.txt is not connected. Open it in Explorer first, then try again.";
-        assert_eq!(saves(&t, &mut d), Decision::Error(text.into()));
+        assert_eq!(saves(t, &mut d), Decision::Error(text.into()));
         key(&mut d, EditKey::Undo);
         assert_eq!(d.file_name(), name);
-        assert_eq!(saves(&t, &mut d), Decision::Done(vec![t.join(name)]));
+        assert_eq!(saves(t, &mut d), Decision::Done(vec![t.join(name)]));
     }
 
     #[test]
@@ -523,7 +525,8 @@ mod tests {
         use repriseapp::{KeyInput, Mods};
         const RETURN: u32 = 0xff0d;
         let key = || KeyInput { sym: RETURN, utf8: None, mods: Mods::default(), edit: None };
-        let t = tmp("armed");
+        let dir = tmp();
+        let t = dir.path();
         let forms = Theme::default();
         let mut host = Host::default();
         host.set_forms(forms.clone());
@@ -534,7 +537,7 @@ mod tests {
             mode: DlgMode::Save,
             multiple: false,
         };
-        let mut dlg = host.open(&t, fields, forms.text);
+        let mut dlg = host.open(t, fields, forms.text);
         dlg.set_file_name("new.txt");
         let input = Input { kind: Some(Kind::Save), ..Default::default() };
         let mut pick = Pick {
@@ -566,7 +569,8 @@ mod tests {
     #[test]
     fn the_replace_box_takes_the_running_interfaces_font_and_follows_a_change_of_it() {
         use reprisekit::icontheme::{IconCache, IconTheme};
-        let t = tmp("replace-font");
+        let dir = tmp();
+        let t = dir.path();
         let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
         let mut ctx = repriseapp::Ctx::new(
             glass.clone(),
@@ -579,7 +583,7 @@ mod tests {
             input: Input::default(),
             kind: Kind::Save,
             dlg: dlg(),
-            host: host(&t),
+            host: host(t),
             text: TextRenderer::load(&forms.fonts).into(),
             forms,
             msg: None,
@@ -601,7 +605,6 @@ mod tests {
         pick.event(MSGBOX, Event::Tick, &mut ctx);
         assert!(Rc::ptr_eq(&pick.text, &ctx.text));
         assert_eq!(pick.forms.fonts, ctx.forms().fonts);
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
@@ -618,7 +621,8 @@ mod tests {
             mode: DlgMode::Open,
             multiple: false,
         };
-        let dlg = host.open(&tmp("click"), fields, forms.text);
+        let dir = tmp();
+        let dlg = host.open(dir.path(), fields, forms.text);
         let mut pick = Pick {
             input: Input::default(),
             kind: Kind::Open,
@@ -673,7 +677,8 @@ mod tests {
             mode: DlgMode::Open,
             multiple: false,
         };
-        let dlg = host.open(&tmp("held"), fields, forms.text);
+        let dir = tmp();
+        let dlg = host.open(dir.path(), fields, forms.text);
         let mut pick = Pick {
             input: Input::default(),
             kind: Kind::Open,
@@ -716,8 +721,9 @@ mod tests {
 
     #[test]
     fn open_accepts_existing_files_and_refuses_missing_ones() {
-        let t = tmp("open");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         assert_eq!(
             decide(Kind::Open, false, &mut h, &dlg(), &["a.txt".into()], &[]),
             Decision::Done(vec![t.join("a.txt")])
@@ -733,26 +739,16 @@ mod tests {
             decide(Kind::Open, false, &mut h, &dlg(), &["sub".into()], &[]),
             Decision::Navigate(_)
         ));
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
     fn open_hands_a_file_it_may_not_look_at_to_the_program() {
         use std::os::unix::fs::PermissionsExt;
-        /// Opens the folder up again and removes the tree, also when an assert fails.
-        struct Unlock(std::path::PathBuf);
-        impl Drop for Unlock {
-            fn drop(&mut self) {
-                let open = std::fs::Permissions::from_mode(0o700);
-                std::fs::set_permissions(self.0.join("locked"), open).ok();
-                std::fs::remove_dir_all(&self.0).ok();
-            }
-        }
-        let t = tmp("open-locked");
-        let _unlock = Unlock(t.clone());
+        let dir = tmp();
+        let t = dir.path();
         std::fs::create_dir_all(t.join("locked")).unwrap();
         std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
-        let mut h = host(&t);
+        let mut h = host(t);
         assert_eq!(
             decide(Kind::Open, false, &mut h, &dlg(), &["locked/a.txt".into()], &[]),
             Decision::Done(vec![t.join("locked/a.txt")])
@@ -761,8 +757,9 @@ mod tests {
 
     #[test]
     fn save_asks_before_replacing() {
-        let t = tmp("save");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         assert_eq!(
             decide(Kind::Save, false, &mut h, &dlg(), &["new.txt".into()], &[]),
             Decision::Done(vec![t.join("new.txt")])
@@ -771,14 +768,14 @@ mod tests {
             decide(Kind::Save, false, &mut h, &dlg(), &["a.txt".into()], &[]),
             Decision::Confirm(t.join("a.txt"))
         );
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
     fn save_adds_the_first_extension_of_a_filter_with_several_globs() {
         use crate::filters::{Filter, Pattern};
-        let t = tmp("save-ext");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         let page = Filter {
             label: "Web Page, complete".into(),
             patterns: vec![
@@ -800,13 +797,13 @@ mod tests {
             Decision::Done(vec![t.join("masodik")]),
             "a filter of MIME types adds none"
         );
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
     fn save_refuses_a_name_longer_than_the_disk_takes_and_stays_up() {
-        let t = tmp("save-long");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         let too_long = "é".repeat(128);
         assert_eq!(
             decide(Kind::Save, false, &mut h, &dlg(), &[too_long], &[]),
@@ -818,45 +815,44 @@ mod tests {
             decide(Kind::Save, false, &mut h, &dlg(), std::slice::from_ref(&fits), &[]),
             Decision::Done(vec![t.join(fits)])
         );
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
     fn save_takes_one_name() {
-        let t = tmp("save-one");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         assert_eq!(
             decide(Kind::Save, false, &mut h, &dlg(), &["new.txt".into(), "a.txt".into()], &[]),
             Decision::Error("Type one file name.".into())
         );
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
     fn folder_mode_picks_the_open_or_named_folder() {
-        let t = tmp("folder");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         assert_eq!(
             decide(Kind::Open, true, &mut h, &dlg(), &[".".into()], &[]),
-            Decision::Done(vec![t.clone()])
+            Decision::Done(vec![t.to_path_buf()])
         );
         assert_eq!(
             decide(Kind::Open, true, &mut h, &dlg(), &["sub".into()], &[]),
             Decision::Done(vec![t.join("sub")])
         );
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]
     fn save_files_numbers_inside_the_picked_folder() {
-        let t = tmp("files");
-        let mut h = host(&t);
+        let dir = tmp();
+        let t = dir.path();
+        let mut h = host(t);
         let files = vec![b"a.txt\0".to_vec(), b"z.txt\0".to_vec()];
         assert_eq!(
             decide(Kind::SaveFiles, true, &mut h, &dlg(), &[".".into()], &files),
             Decision::Done(vec![t.join("a (2).txt"), t.join("z.txt")])
         );
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]

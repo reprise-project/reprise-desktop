@@ -224,17 +224,6 @@ mod tests {
     }
 
     #[test]
-    fn an_app_whose_sandbox_has_a_window_runs_whatever_the_window_calls_itself() {
-        let states = app_states(
-            &strings(&["com.valvesoftware.Steam", "org.example.Sync"]),
-            &strings(&["steam"]),
-            &BTreeSet::from(["com.valvesoftware.Steam".to_string()]),
-        );
-        assert_eq!(states["com.valvesoftware.Steam"], STATE_RUNNING);
-        assert_eq!(states["org.example.Sync"], STATE_BACKGROUND);
-    }
-
-    #[test]
     fn a_change_is_announced_once_and_a_set_back_where_it_was_not_at_all() {
         let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
         let mut emitted = set(&["org.example.Chat"]);

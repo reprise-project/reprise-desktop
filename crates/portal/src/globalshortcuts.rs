@@ -641,29 +641,24 @@ mod tests {
     }
 
     #[test]
-    fn bound_shortcuts_carry_their_trigger_description() {
-        let out = described(&[Entry {
-            id: "talk".into(),
-            description: "Hold to talk".into(),
-            keys: "Pause".into(),
-        }]);
-        assert_eq!(out[0].0, "talk");
-        assert_eq!(String::try_from(out[0].1["trigger_description"].clone()).unwrap(), "Pause");
-        assert_eq!(String::try_from(out[0].1["description"].clone()).unwrap(), "Hold to talk");
-    }
-
-    #[test]
-    fn keys_the_compositor_leaves_unassigned_have_no_trigger_description() {
-        let e =
-            |keys: &str| Entry { id: "x".into(), description: String::new(), keys: keys.into() };
-        let out =
-            described(&[e("Ctrl+Shift_L"), e("Super+Nope"), e(""), e("Pause"), e("Super+Back")]);
-        let trigger = |i: usize| String::try_from(out[i].1["trigger_description"].clone()).unwrap();
-        assert_eq!(trigger(0), "", "a modifier-only chord never fires");
-        assert_eq!(trigger(1), "", "a key the layout does not name");
-        assert_eq!(trigger(2), "");
-        assert_eq!(trigger(3), "Pause");
-        assert_eq!(trigger(4), "", "a program's shortcut takes no mouse chord");
+    fn a_shortcut_names_its_trigger_unless_the_compositor_leaves_it_unassigned() {
+        for (keys, trigger) in [
+            ("Pause", "Pause"),
+            ("Ctrl+Shift_L", ""),
+            ("Super+Nope", ""),
+            ("", ""),
+            ("Super+Back", ""),
+        ] {
+            let out = described(&[Entry {
+                id: "talk".into(),
+                description: "Hold to talk".into(),
+                keys: keys.into(),
+            }]);
+            let text = |key: &str| String::try_from(out[0].1[key].clone()).unwrap();
+            assert_eq!(out[0].0, "talk");
+            assert_eq!(text("description"), "Hold to talk");
+            assert_eq!(text("trigger_description"), trigger, "{keys:?}");
+        }
     }
 
     fn w(id: &str, trigger: &str) -> Wanted {
@@ -835,20 +830,14 @@ mod tests {
     }
 
     #[test]
-    fn an_allowed_rebind_gives_the_new_id_its_key() {
-        let got = rebind(Answer::Allow { remember: false });
-        assert_eq!(got, [e("talk", "Pause"), e("mute", "Ctrl+m")]);
-    }
-
-    #[test]
-    fn a_denied_rebind_keeps_the_old_set_and_adds_the_new_id_with_no_key() {
-        let got = rebind(Answer::Deny);
-        assert_eq!(got, [e("talk", "Pause"), e("mute", "")]);
-    }
-
-    #[test]
-    fn an_unanswered_rebind_keeps_only_the_old_set() {
-        assert_eq!(rebind(Answer::Dismissed), [e("talk", "Pause")]);
+    fn a_rebind_adds_the_new_id_as_the_answer_says() {
+        for (answer, want) in [
+            (Answer::Allow { remember: false }, &[e("talk", "Pause"), e("mute", "Ctrl+m")][..]),
+            (Answer::Deny, &[e("talk", "Pause"), e("mute", "")]),
+            (Answer::Dismissed, &[e("talk", "Pause")]),
+        ] {
+            assert_eq!(rebind(answer), want, "{answer:?}");
+        }
     }
 
     #[test]

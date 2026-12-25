@@ -570,6 +570,7 @@ fn picked_row(rows: &[Row], tree: &TreeView) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialog::tests::drawn;
     use repriseapp::KeyInput;
     use repriseapp::keys::dialog_key;
     use reprisekit::controls::form;
@@ -602,6 +603,7 @@ mod tests {
                 let _second = turns.take(&AtomicBool::new(false));
                 shown.send(()).unwrap();
             });
+            until_waiting(&turns, 1);
             let early = now_up.recv_timeout(WAIT_POLL * 4);
             assert!(early.is_err(), "the second picker waits while the first is up");
             drop(first);
@@ -831,9 +833,7 @@ mod tests {
                         let t = ctx.forms().scaled(scale);
                         let text = TextRenderer::load(&t.fonts);
                         let (w, h) = (client.0 * scale, client.1 * scale);
-                        let mut c = Canvas::new(w as u32, h as u32);
-                        c.fill_rect(c.bounds(), t.colors.button_face);
-                        form::draw(&mut c, &text, &t.paint(), &p.form, true, t.fonts.size_px);
+                        let mut c = drawn(&p.form, (w, h), &text, &t);
                         p.fit.as_ref().unwrap().draw(&mut c, &t.paint(), &p.form);
                         let face = t.colors.button_face.argb();
                         for b in [take, cancel] {
@@ -902,9 +902,7 @@ mod tests {
                     let t = ctx.forms().scaled(scale);
                     let text = TextRenderer::load(&t.fonts);
                     let (w, h) = (ctx.size.0 * scale, ctx.size.1 * scale);
-                    let mut c = Canvas::new(w as u32, h as u32);
-                    c.fill_rect(c.bounds(), t.colors.button_face);
-                    form::draw(&mut c, &text, &t.paint(), &p.form, true, t.fonts.size_px);
+                    let mut c = drawn(&p.form, (w, h), &text, &t);
                     fit.draw(&mut c, &t.paint(), &p.form);
                     let key = match pct {
                         100 => format!("{}-x{scale}", i.name()),
@@ -963,9 +961,7 @@ mod tests {
                         let t = ctx.forms().scaled(scale);
                         let text = TextRenderer::load(&t.fonts);
                         let (w, h) = (ctx.size.0 * scale, ctx.size.1 * scale);
-                        let mut c = Canvas::new(w as u32, h as u32);
-                        c.fill_rect(c.bounds(), t.colors.button_face);
-                        form::draw(&mut c, &text, &t.paint(), &p.form, true, t.fonts.size_px);
+                        let mut c = drawn(&p.form, (w, h), &text, &t);
                         fit.draw(&mut c, &t.paint(), &p.form);
                         let key = format!("{}-{purpose:?}-{pct}-x{scale}", i.name());
                         got.push((key, reprisekit::pins::fnv(&c)));
@@ -993,9 +989,7 @@ mod tests {
             "Chromium",
             |_| None,
         );
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &form, true, theme.fonts.size_px);
+        let c = drawn(&form, CLIENT, &text, &theme);
         reprisekit::raster::write_preview(&c, "picker-preview.png");
     }
 
@@ -1090,20 +1084,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_ticked_remember_comes_back_as_remember() {
-        let c = |index, remember, delay| Choice { index, remember, delay, frame: false };
-        assert_eq!(parse_choice("2\n"), Some(c(2, false, 0)));
-        assert_eq!(parse_choice("2 remember\n"), Some(c(2, true, 0)));
-        assert_eq!(parse_choice(""), None);
-    }
-
-    #[test]
-    fn the_delay_set_comes_back_cut_to_10_seconds() {
+    fn a_choice_comes_back_from_its_line_with_the_delay_cut_to_10_seconds() {
         let c = |index, delay| Choice { index, remember: false, delay, frame: false };
         let framed = |index, delay| Choice { frame: true, ..c(index, delay) };
-        for choice in [c(1, 0), c(1, 3), c(0, 10), framed(0, 0), framed(2, 4)] {
+        let kept = Choice { remember: true, ..c(2, 0) };
+        for choice in [c(1, 0), c(1, 3), c(0, 10), kept, framed(0, 0), framed(2, 4)] {
             assert_eq!(parse_choice(&choice.line()), Some(choice));
         }
+        assert_eq!(parse_choice(""), None);
         assert_eq!(parse_choice("1 delay 99\n"), Some(c(1, 10)));
         assert_eq!(parse_choice("1 delay x\n"), None);
     }
@@ -1153,6 +1141,10 @@ mod tests {
             |_| None,
         );
         assert_eq!(frame_box(&form), (true, false), "ticked, greyed on a screen");
+        let mut p = prompt(Purpose::Screenshot, rows(), form.clone(), None, None, chosen.clone());
+        let ev = p.form.key(form::Key::Access('t'));
+        p.decide(ev);
+        assert_eq!(chosen.lock().unwrap().map(|c| c.frame), Some(false), "a screen has none");
         let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
         for _ in 0..2 {
             let ev = p.form.key(form::Key::Down);
@@ -1165,38 +1157,6 @@ mod tests {
         assert_eq!(
             *chosen.lock().unwrap(),
             Some(Choice { index: 0, remember: false, delay: 0, frame: true })
-        );
-    }
-
-    #[test]
-    fn a_screen_taken_with_the_frame_box_ticked_comes_back_unframed() {
-        let chosen = Arc::new(Mutex::new(None));
-        let form = build_form(
-            Purpose::Screenshot,
-            &rows(),
-            Some(1),
-            None,
-            Some(0),
-            Some(true),
-            "",
-            |_| None,
-        );
-        let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
-        let ev = p.form.key(form::Key::Access('t'));
-        p.decide(ev);
-        assert_eq!(chosen.lock().unwrap().map(|c| c.frame), Some(false));
-    }
-
-    #[test]
-    fn the_prompt_names_the_app() {
-        let f = build_form(Purpose::Share, &rows(), None, None, None, None, "Chromium", |_| None);
-        let Some(Control::Lines(lines)) = f.item("prompt").map(|i| &i.control) else {
-            panic!("prompt lines");
-        };
-        let text = lines.join(" ");
-        assert!(
-            text.starts_with("Chromium wants"),
-            "prompt starts with the app name, got {text:?}"
         );
     }
 

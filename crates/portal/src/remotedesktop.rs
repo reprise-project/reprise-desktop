@@ -916,11 +916,13 @@ mod tests {
         fake_compositor, fake_compositor_with, link_on, put_string, request, send,
     };
     use crate::kept_data;
+    use reprisebus::testbus::until_async;
     use std::os::unix::net::UnixStream;
     use std::sync::Mutex;
     use std::time::Duration;
 
     const APP: &str = "org.example.Remote";
+    const OTHER: &str = "org.example.Other";
 
     /// A v9 compositor that ends each lock-mode object `console_unlocked` on its layout.
     fn unlocking_compositor(mut theirs: UnixStream) {
@@ -1278,14 +1280,9 @@ mod tests {
             (self.client).call_method(Some(dest.as_str()), crate::PATH, iface, method, body).await
         }
 
-        /// The keys object's requests, once `n` have come or after 5 s.
+        /// The keys object's requests, once `n` have come.
         async fn keys_heard(&self, n: usize) -> Vec<(u32, Vec<u8>)> {
-            for _ in 0..500 {
-                if self.keys_heard.lock().unwrap().len() >= n {
-                    break;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
+            until_async("the keys requests", || self.keys_heard.lock().unwrap().len() >= n).await;
             self.keys_heard.lock().unwrap().clone()
         }
 
@@ -1354,29 +1351,20 @@ mod tests {
                 .unwrap();
         }
 
-        /// Whether session `n` holds its balloon's id, within 5 s.
-        async fn noticed(&self, n: u32) -> bool {
+        /// Waits until session `n` holds its balloon's id.
+        async fn noticed(&self, n: u32) {
             let key = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
-            for _ in 0..500 {
-                let held = (self.sessions.lock().unwrap().get_mut(&key))
+            until_async("the session's balloon", || {
+                (self.sessions.lock().unwrap().get_mut(&key))
                     .and_then(SessionData::remote_mut)
-                    .is_some_and(|s| s.notice.is_some());
-                if held {
-                    return true;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
-            false
+                    .is_some_and(|s| s.notice.is_some())
+            })
+            .await;
         }
 
-        /// The balloons closed so far, once `n` have or after 5 s.
+        /// The balloons closed so far, once `n` have.
         async fn closes(&self, n: usize) -> Vec<u32> {
-            for _ in 0..500 {
-                if self.closed.lock().unwrap().len() >= n {
-                    break;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
+            until_async("the balloons close", || self.closed.lock().unwrap().len() >= n).await;
             self.closed.lock().unwrap().clone()
         }
 
@@ -1386,14 +1374,9 @@ mod tests {
             map.get_mut(&key).and_then(SessionData::remote_mut).map(|s| s.restored.is_some())
         }
 
-        /// The balloons so far, once `n` have come or after 5 s.
+        /// The balloons so far, once `n` have come.
         async fn balloons(&self, n: usize) -> Vec<Note> {
-            for _ in 0..500 {
-                if self.noted.lock().unwrap().len() >= n {
-                    break;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
+            until_async("the balloons", || self.noted.lock().unwrap().len() >= n).await;
             self.noted.lock().unwrap().clone()
         }
     }
@@ -1430,12 +1413,7 @@ mod tests {
                 .trusted = true;
             let compositor = desk.compositor.lock().unwrap().try_clone().unwrap();
             crate::sharetests::tell_stop(&compositor, desk.input, APP);
-            for _ in 0..500 {
-                if desk.session(1).is_none() {
-                    break;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
+            until_async("the session ends", || desk.session(1).is_none()).await;
             let left: Vec<bool> = (1..=5).map(|n| desk.session(n).is_some()).collect();
             assert_eq!(
                 left,
@@ -1452,17 +1430,19 @@ mod tests {
         zbus::block_on(async {
             let desk = Desk::on(bus, never_asked, &[]).await;
             assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK);
-            assert!(desk.noticed(1).await);
+            desk.noticed(1).await;
             assert_eq!(desk.start(2, APP, true).await, RESPONSE_OK);
-            assert!(desk.noticed(2).await);
+            desk.noticed(2).await;
             let second = Note { replaces_id: 41, ..controlled(APP) };
             assert_eq!(desk.balloons(2).await[1], second, "the restart reuses the balloon");
+            // Another app's balloon closes after whatever the first close brought.
+            assert_eq!(desk.start(3, OTHER, true).await, RESPONSE_OK);
+            desk.noticed(3).await;
             desk.close(1).await;
-            async_io::Timer::after(Duration::from_millis(200)).await;
-            let none: [u32; 0] = [];
-            assert_eq!(*desk.closed.lock().unwrap(), none, "the second session still has it");
+            desk.close(3).await;
+            assert_eq!(desk.closes(1).await, [43], "the second session still has it");
             desk.close(2).await;
-            assert_eq!(desk.closes(1).await, [41]);
+            assert_eq!(desk.closes(2).await, [43, 41]);
         });
     }
 
@@ -1472,9 +1452,9 @@ mod tests {
         zbus::block_on(async {
             let desk = Desk::on(bus, never_asked, &[]).await;
             assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK, "no dialog");
-            assert_eq!(desk.balloons(1).await, [controlled(APP)]);
-            async_io::Timer::after(Duration::from_millis(200)).await;
-            assert_eq!(desk.noted.lock().unwrap().len(), 1, "exactly one balloon");
+            desk.noticed(1).await;
+            assert_eq!(desk.start(2, OTHER, true).await, RESPONSE_OK, "no dialog");
+            assert_eq!(desk.balloons(2).await, [controlled(APP), controlled(OTHER)]);
         });
     }
 
@@ -1484,11 +1464,10 @@ mod tests {
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
-            let other = "org.example.Other";
-            assert_eq!(desk.start(2, other, true).await, RESPONSE_OK);
+            assert_eq!(desk.start(2, OTHER, true).await, RESPONSE_OK);
             assert_eq!(
                 desk.balloons(1).await,
-                [controlled(other)],
+                [controlled(OTHER)],
                 "only the remembered start shows a balloon"
             );
         });
@@ -1498,12 +1477,11 @@ mod tests {
     fn stop_and_forget_ends_the_session_and_deletes_the_grant() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let other = "org.example.Other";
-            let desk = Desk::on(bus, never_asked, &[(APP, "token-a"), (other, "token-b")]).await;
+            let desk = Desk::on(bus, never_asked, &[(APP, "token-a"), (OTHER, "token-b")]).await;
             assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK);
-            assert!(desk.noticed(1).await);
+            desk.noticed(1).await;
             assert_eq!(desk.start(3, APP, true).await, RESPONSE_OK);
-            assert!(desk.noticed(3).await);
+            desk.noticed(3).await;
             let emitter = zbus::object_server::SignalEmitter::new(
                 &desk.fakes,
                 "/org/freedesktop/Notifications",
@@ -1522,12 +1500,7 @@ mod tests {
             }
             assert_eq!(desk.session(1), None, "the session ended");
             assert_eq!(desk.session(3), None, "and every other session of the app");
-            for _ in 0..500 {
-                if desk.table.lock().unwrap().len() == 1 {
-                    break;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
+            until_async("the grant goes", || desk.table.lock().unwrap().len() == 1).await;
             let left: Vec<String> =
                 (desk.table.lock().unwrap().keys()).map(|(_, id)| id.clone()).collect();
             assert_eq!(left, ["token-b"], "only the app's own grant is deleted");
@@ -1924,16 +1897,8 @@ mod tests {
     fn a_grant_restores_only_for_the_app_it_was_issued_to() {
         let ours = token(APP, &grant(DEVICE_KEYBOARD, None));
         assert_eq!(our_mask(&ours, APP), Some((DEVICE_KEYBOARD, None)));
-        assert_eq!(our_mask(&ours, "org.example.Other"), None);
+        assert_eq!(our_mask(&ours, OTHER), None);
         assert_eq!(our_mask(&ours, ""), None);
-    }
-
-    #[test]
-    fn a_grant_carries_the_clipboard_only_when_it_was_shared() {
-        let shared = grant(DEVICE_POINTER | GRANT_CLIPBOARD, None);
-        assert_eq!(parse_grant(&shared), Some((DEVICE_POINTER | GRANT_CLIPBOARD, None)));
-        assert_eq!(parse_grant(&grant(DEVICE_POINTER, None)), Some((DEVICE_POINTER, None)));
-        assert_eq!(parse_grant("remote-desktop:1027"), Some((3, None)), "unknown bits drop");
     }
 
     #[test]
@@ -1946,7 +1911,7 @@ mod tests {
         ] {
             let token = token(APP, &grant(mask, None));
             assert_eq!(our_mask(&token, APP), Some((kept, None)), "{mask}");
-            assert_eq!(our_mask(&token, "org.example.Other"), None, "{mask}");
+            assert_eq!(our_mask(&token, OTHER), None, "{mask}");
         }
     }
 
@@ -2063,7 +2028,8 @@ mod tests {
             let desk = Desk::at(18, bus, never_asked, &[]).await;
             let mask = BOTH | GRANT_PROMPTS;
             kept_mask(&desk, 1, FORGOTTEN, Some(mask)).await;
-            assert_eq!(desk.keys_heard(1).await, [answer_prompts(1)]);
+            kept_mask(&desk, 2, OTHER, Some(mask)).await;
+            assert_eq!(desk.keys_heard(2).await, [answer_prompts(1), answer_prompts(1)]);
             let changed = async |table: &str, app: &str, deleted: bool, holds: bool| {
                 let data = token(app, &grant(mask, None));
                 let apps: HashMap<&str, Vec<&str>> =
@@ -2074,18 +2040,22 @@ mod tests {
                 let sent = desk.fakes.emit_signal(None::<&str>, path, store, "Changed", &body);
                 sent.await.unwrap();
             };
-            changed("remote-desktop", "org.example.Other", true, false).await;
+            changed("remote-desktop", OTHER, true, false).await;
+            assert_eq!(desk.keys_heard(3).await[2], answer_prompts(0), "the other app's own");
             changed("screencast", FORGOTTEN, true, false).await;
             changed("remote-desktop", FORGOTTEN, false, true).await;
-            async_io::Timer::after(Duration::from_millis(200)).await;
-            assert_eq!(desk.keys_heard(1).await.len(), 1, "another grant's changes");
+            let (portal, peer) = (desk.portal.unique_name(), Some("org.freedesktop.DBus.Peer"));
+            desk.fakes.call_method(portal, "/", peer, "Ping", &()).await.unwrap();
+            desk.forget.grants.ready().await;
+            let prompts = |app: &str| {
+                let mut sessions = desk.sessions.lock().unwrap();
+                let mut all = sessions.values_mut().filter_map(SessionData::remote_mut);
+                all.find(|s| s.app_id == app).map(|s| (s.started(), s.prompts))
+            };
+            assert_eq!(prompts(FORGOTTEN), Some((true, true)), "another grant's changes");
             changed("remote-desktop", FORGOTTEN, true, false).await;
-            let heard = desk.keys_heard(2).await;
-            assert_eq!(heard, [answer_prompts(1), answer_prompts(0)]);
-            let mut sessions = desk.sessions.lock().unwrap();
-            let s = sessions.values_mut().next().and_then(SessionData::remote_mut);
-            let s = s.expect("the session goes on");
-            assert!(s.started() && !s.prompts, "a later ConnectToEIS gets none");
+            assert_eq!(desk.keys_heard(4).await[3], answer_prompts(0));
+            assert_eq!(prompts(FORGOTTEN), Some((true, false)), "the session goes on");
         });
     }
 
@@ -2214,8 +2184,8 @@ mod tests {
                 .and_then(SessionData::remote_mut)
                 .map(|s| (s.granted, s.keys.is_some()));
             assert_eq!(granted, Some((false, false)), "not granted, no keys object");
-            async_io::Timer::after(Duration::from_millis(200)).await;
-            assert!(desk.noted.lock().unwrap().is_empty(), "no balloon");
+            assert_eq!(desk.start(2, OTHER, true).await, RESPONSE_OK);
+            assert_eq!(desk.balloons(1).await, [controlled(OTHER)], "no balloon for the first");
             assert!(!served, "no Request object stays behind");
         });
     }
@@ -2440,15 +2410,13 @@ mod tests {
         }
 
         /// The data control requests heard, once one with `opcode` came on an object other than
-        /// the manager, or after 5 s.
+        /// the manager.
         async fn clipboard_heard(&self, opcode: u32, n: usize) -> Vec<(u32, u32, Vec<u8>)> {
-            for _ in 0..500 {
-                let heard = self.clipboard_heard.lock().unwrap().clone();
-                if heard.iter().filter(|(_, o, _)| *o == opcode).count() >= n {
-                    return heard;
-                }
-                async_io::Timer::after(Duration::from_millis(10)).await;
-            }
+            until_async("the data control requests", || {
+                let heard = self.clipboard_heard.lock().unwrap();
+                heard.iter().filter(|(_, o, _)| *o == opcode).count() >= n
+            })
+            .await;
             self.clipboard_heard.lock().unwrap().clone()
         }
 

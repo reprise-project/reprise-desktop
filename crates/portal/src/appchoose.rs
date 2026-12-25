@@ -409,14 +409,8 @@ mod tests {
         assert_eq!(oth.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["ark.desktop", "zed"]);
         assert_eq!(rec[0].name, "Vim");
         assert_eq!(rec[0].icon.as_deref(), Some("Vim-icon"));
-    }
-
-    #[test]
-    fn without_a_type_every_choice_is_recommended() {
-        let apps = vec![e("vim.desktop", "Vim", &["text/plain"])];
-        let (rec, oth) = group(&["vim".into()], &apps, None, None);
-        assert_eq!(rec.len(), 1);
-        assert!(oth.is_empty());
+        let (rec, oth) = group(&choices, &apps, None, None);
+        assert_eq!((rec.len(), oth.len()), (3, 0), "without a type every choice is recommended");
     }
 
     #[test]

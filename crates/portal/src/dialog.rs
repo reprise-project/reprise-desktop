@@ -649,10 +649,25 @@ pub fn test_ctx(text_size: u32) -> Ctx {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use reprisekit::raster::Canvas;
+    use reprisekit::text::TextRenderer;
     use std::os::unix::process::ExitStatusExt;
     use std::time::{Duration, Instant};
+
+    /// `form` as its dialog of `size` draws it.
+    pub(crate) fn drawn(
+        form: &Form,
+        size: (i32, i32),
+        text: &TextRenderer,
+        theme: &Theme,
+    ) -> Canvas {
+        let mut c = Canvas::new(size.0 as u32, size.1 as u32);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        form::draw(&mut c, text, &theme.paint(), form, true, theme.fonts.size_px);
+        c
+    }
 
     #[test]
     fn a_text_size_change_resizes_a_prompt_to_its_grown_size() {
@@ -816,17 +831,9 @@ mod tests {
     }
 
     #[test]
-    fn docs_split_on_nul_and_skip_empty_ones() {
-        let raw: &[u8] = b"a = 1\n\0\0b = 2\n\0tail";
-        let got: Vec<String> = docs(raw).collect();
-        assert_eq!(got, vec!["a = 1\n".to_string(), "b = 2\n".to_string(), "tail".to_string()]);
-    }
-
-    #[test]
-    fn docs_drop_a_non_utf8_document_and_keep_the_rest() {
-        let raw: &[u8] = b"a = 1\n\0bad = \xff\xfe\n\0b = 2\n";
-        let got: Vec<String> = docs(raw).collect();
-        assert_eq!(got, vec!["a = 1\n".to_string(), "b = 2\n".to_string()]);
+    fn docs_split_on_nul_and_skip_empty_and_non_utf8_ones() {
+        let raw: &[u8] = b"a = 1\n\0\0bad = \xff\xfe\n\0b = 2\n\0tail";
+        assert_eq!(docs(raw).collect::<Vec<_>>(), ["a = 1\n", "b = 2\n", "tail"]);
     }
 
     #[test]
