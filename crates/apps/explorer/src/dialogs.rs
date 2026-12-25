@@ -1687,7 +1687,7 @@ impl Explorer {
             },
             Dialog::About(..) => match out {
                 form::Event::Default => Answer::Close,
-                form::Event::Pressed(id) if id == aboutbox::OK => Answer::Close,
+                form::Event::Pressed(id) if id == form::OK => Answer::Close,
                 _ => Answer::Stay,
             },
             // OK hands the pick to the sheet, Restore Defaults picks the

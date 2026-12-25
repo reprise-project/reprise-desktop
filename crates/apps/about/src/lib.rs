@@ -63,7 +63,7 @@ impl AboutBox {
 
     fn answer(&self, ev: form::Event) -> Reply {
         match ev {
-            form::Event::Default | form::Event::Cancel | form::Event::Pressed(aboutbox::OK) => {
+            form::Event::Default | form::Event::Cancel | form::Event::Pressed(form::OK) => {
                 Reply::quit()
             }
             form::Event::Pressed(aboutbox::COPY) => {
