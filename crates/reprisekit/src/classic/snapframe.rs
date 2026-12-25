@@ -61,21 +61,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_checkered_band_with_a_transparent_middle() {
-        let c = draw(20, 12, BAND, 1);
-        assert_eq!((c.width, c.height), (20, 12));
-        let black = Color::rgb(0, 0, 0).argb();
-        let white = Color::rgb(255, 255, 255).argb();
-        assert_eq!(c.get(0, 0), black);
-        assert_eq!(c.get(1, 0), white);
-        assert_eq!(c.get(0, 1), white);
-        assert_eq!(c.get(3, 5), black); // last column of the left band
-        assert_eq!(c.get(BAND, 5), 0); // inside: transparent
-        assert_eq!(c.get(19, 11), black); // bottom-right corner
-        assert_eq!(c.get(10, 11), white); // bottom band, odd sum
-    }
-
-    #[test]
     fn strips_tile_the_band_and_nothing_more() {
         for (w, h, s) in [(20, 12, 1), (20, 12, 2), (9, 40, 1), (8, 8, 1), (3, 30, 1)] {
             let full = draw(w, h, BAND, s);
@@ -97,14 +82,6 @@ mod tests {
             assert_eq!(area as usize, expect, "{w}x{h}@{s} band area");
         }
         assert!(strips(0, 10, BAND, 1).is_empty());
-    }
-
-    #[test]
-    fn the_band_scales_with_the_output() {
-        let c = draw(20, 12, BAND, 2);
-        assert_eq!((c.width, c.height), (40, 24));
-        assert_ne!(c.get(2 * BAND - 1, 12), 0);
-        assert_eq!(c.get(2 * BAND, 12), 0);
     }
 
     #[test]

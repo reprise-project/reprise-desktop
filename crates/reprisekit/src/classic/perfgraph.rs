@@ -72,27 +72,6 @@ mod tests {
     }
 
     #[test]
-    fn the_line_is_lit_where_the_newest_sample_stands() {
-        let s = [0.0f32, 0.0, 1.0];
-        let g = Graph { lines: &[&s], span: 3, ticks: 0 };
-        let c = graph(&g, &ColorScheme::default(), 40, 30, 1);
-        assert_eq!(c.get(39, 0), shape::pack(premul(LINE, 255)), "full at the right edge");
-        assert_eq!(c.get(5, 15), shape::pack(premul(BLACK, 255)), "black off the grid");
-        assert_eq!(c.get(5, 29), shape::pack(premul(LINE, 255)), "the empty start on the floor");
-    }
-
-    #[test]
-    fn the_meter_lights_its_share_from_the_foot() {
-        let cs = ColorScheme::default();
-        let c = meter(0.5, &cs, 40, 60, perfart::METER_LABEL_H, 1);
-        let lit = shape::pack(premul(LINE, 255));
-        let dark = shape::pack(premul(UNLIT, 255));
-        let foot = 60 - perfart::METER_LABEL_H - 2;
-        assert_eq!(c.get(MARGIN, foot), lit, "the lowest segment is lit");
-        assert_eq!(c.get(MARGIN, MARGIN + 1), dark, "the top one is not");
-    }
-
-    #[test]
     fn the_graph_and_meter_are_pinned_at_1_and_2() {
         let s = wave();
         let swap: Vec<f32> = s.iter().map(|v| v * 0.3).collect();

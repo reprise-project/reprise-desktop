@@ -84,19 +84,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn monitor_has_a_transparent_screen_inside_a_bezel_of_the_schemes_face() {
+    fn the_monitor_and_its_screen_are_pinned_in_a_light_and_a_dark_scheme() {
         let dark = ColorScheme { button_face: Color::rgb(40, 44, 52), ..ColorScheme::default() };
-        let (sx, sy, sw, sh) = MONITOR_SCREEN;
-        for cs in [ColorScheme::default(), dark] {
-            with_monitor(&cs, 1, |m| {
-                assert_eq!((m.width as i32, m.height as i32), MONITOR_SIZE);
-                assert_eq!(m.get(sx + sw / 2, sy + sh / 2) >> 24, 0, "screen is a hole");
-                assert_eq!(m.get(sx - 8, sy + sh / 2), cs.button_face.argb(), "bezel");
-                assert_eq!(m.get(2, 2) >> 24, 0, "outside the bezel is clear");
-            });
+        let mut got = Vec::new();
+        for (name, cs) in [("light", ColorScheme::default()), ("dark", dark)] {
+            for s in [1, 2] {
+                let hash = with_monitor(&cs, s, crate::pins::fnv);
+                got.push((format!("monitor, {name} {s}"), hash));
+            }
+            got.push((format!("screen, {name}"), crate::pins::fnv(&screen_settings(&cs))));
         }
-        let at_2 = with_monitor(&ColorScheme::default(), 2, |m| (m.width, m.height));
-        assert_eq!(at_2, (382, 336));
+        crate::pins::check("classic/monitor", &got);
     }
 
     #[test]
@@ -109,15 +107,5 @@ mod tests {
             assert_ne!(c.get(1, h / 2), c.get(0, h / 2), "each column has its own hue");
             assert_eq!(c.get(w / 2, h - 1), c.get(w / 2, 0), "a column is one colour");
         }
-    }
-
-    #[test]
-    fn screen_preview_uses_the_scheme() {
-        let cs = ColorScheme::default();
-        let p = screen_settings(&cs);
-        let (_, _, w, h) = MONITOR_SCREEN;
-        assert_eq!((p.width as i32, p.height as i32), (w, h));
-        assert_eq!(p.get(w / 2, h / 3) & 0xff_ffff, cs.background.argb() & 0xff_ffff);
-        assert_eq!(p.get(w / 2, h - 3) & 0xff_ffff, cs.button_face.argb() & 0xff_ffff);
     }
 }

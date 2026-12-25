@@ -71,13 +71,4 @@ mod tests {
         }
         crate::pins::check("task_badge", &got);
     }
-
-    #[test]
-    fn the_count_is_white_on_a_badge_in_every_look() {
-        for (name, theme, paint) in looks() {
-            let c = paint("8", &theme.colors, 1);
-            let mid = c.get(c.width as i32 / 2, c.height as i32 / 2);
-            assert_eq!(mid, 0xFFFF_FFFF, "{name}: the 8's middle bar is white");
-        }
-    }
 }

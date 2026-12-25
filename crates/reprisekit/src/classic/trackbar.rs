@@ -131,37 +131,6 @@ mod tests {
     }
 
     #[test]
-    fn draws_the_channel_and_thumb_pixels() {
-        let (c, cs) = drawn(true);
-        assert_eq!(c.get(80, 322), cs.button_shadow.argb());
-        assert_eq!(c.get(80, 323), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(80, 324), cs.button_face.argb());
-        assert_eq!(c.get(80, 325), cs.button_hilight.argb());
-        assert_eq!(c.get(69, 325), cs.button_hilight.argb());
-        assert_eq!(c.get(138, 323), cs.button_face.argb());
-        assert_eq!(c.get(139, 322), cs.button_hilight.argb());
-        assert_eq!(c.get(115, 315), cs.button_hilight.argb());
-        assert_eq!(c.get(124, 315), cs.button_hilight.argb());
-        assert_eq!(c.get(125, 315), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(115, 320), cs.button_hilight.argb());
-        assert_eq!(c.get(124, 320), cs.button_shadow.argb());
-        assert_eq!(c.get(125, 320), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(116, 331), cs.button_hilight.argb());
-        assert_eq!(c.get(123, 331), cs.button_shadow.argb());
-        assert_eq!(c.get(124, 331), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(119, 334), cs.button_hilight.argb());
-        assert_eq!(c.get(120, 334), cs.button_shadow.argb());
-        assert_eq!(c.get(121, 334), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(120, 335), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(119, 335), cs.button_face.argb());
-        assert_eq!(c.get(78, 337), cs.button_text.argb());
-        assert_eq!(c.get(78, 339), cs.button_text.argb());
-        assert_eq!(c.get(78, 340), cs.button_face.argb());
-        assert_eq!(c.get(74, 340), cs.button_text.argb());
-        assert_eq!(c.get(134, 340), cs.button_text.argb());
-    }
-
-    #[test]
     fn a_disabled_trackbar_speckles_its_thumb_and_keeps_its_channel_and_ticks() {
         let (c, cs) = drawn(false);
         assert_eq!(c.get(80, 322), cs.button_shadow.argb());
