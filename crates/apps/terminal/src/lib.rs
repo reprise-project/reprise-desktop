@@ -26,7 +26,6 @@ mod settings;
 mod snapshot;
 mod sshhosts;
 mod tab;
-mod tabs;
 mod urls;
 
 use std::ffi::OsString;
@@ -41,6 +40,7 @@ use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::ScrollHit;
+use reprisekit::controls::doctabs::Tabs;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::scrollbar::RowBar;
@@ -64,7 +64,6 @@ use crate::options::{Options, Outcome};
 use crate::schemes::Scheme;
 use crate::settings::{Change, Settings, State, TabPosition};
 use crate::tab::Tab;
-use crate::tabs::Tabs;
 
 /// The monospace faces tried after `[font]`, in order.
 pub const FONTS: [&str; 3] = ["Lucida Console", "Liberation Mono", "DejaVu Sans Mono"];
@@ -110,7 +109,7 @@ const PASTE_SHOWN: (usize, usize) = (5, 60);
 
 /// One window's own state: its tabs, its chrome and what it last drew.
 struct Pane {
-    tabs: Tabs,
+    tabs: Tabs<Tab>,
     scale: i32,
     /// The grid (cols, rows) and cell (device px) last handed to the tabs.
     fitted: Option<((usize, usize), (i32, i32))>,

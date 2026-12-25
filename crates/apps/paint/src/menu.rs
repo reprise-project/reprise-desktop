@@ -7,15 +7,13 @@ use repriseapp::picture::Effect;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::accel::{self, Accel};
 use reprisekit::controls::menu::MenuItem;
+use reprisekit::textedit::keysym::{KP_0, KP_ADD, KP_SUBTRACT};
 
 const PLUS: u32 = 0x2b;
 const EQUAL: u32 = 0x3d;
 const MINUS: u32 = 0x2d;
 const ZERO: u32 = 0x30;
 const ONE: u32 = 0x31;
-const KP_ADD: u32 = 0xffab;
-const KP_SUBTRACT: u32 = 0xffad;
-const KP_0: u32 = 0xffb0;
 const KP_1: u32 = 0xffb1;
 
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
