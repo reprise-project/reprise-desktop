@@ -10,7 +10,7 @@ use repriseapp_pins as _;
 
 use futures_util::stream::StreamExt;
 use reprisebus::mutex::lock;
-use reprisebus::notify::tray_hints;
+use reprisebus::notify::{self, DEFAULT_ACTION, Event, tray_hints};
 use reprisebus::tray::ITEM_INTERFACE;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -30,8 +30,6 @@ pub const MENU_PATH: &str = "/MenuBar";
 
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
-const NOTIFY_NAME: &str = "org.freedesktop.Notifications";
-const NOTIFY_PATH: &str = "/org/freedesktop/Notifications";
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -138,16 +136,7 @@ impl Node {
     }
 
     pub fn separator(id: i32) -> Node {
-        Node {
-            id,
-            label: String::new(),
-            mnemonic: None,
-            separator: true,
-            toggle: None,
-            radio: false,
-            default: false,
-            enabled: true,
-        }
+        Node { separator: true, ..Node::row(id, "") }
     }
 
     pub fn inert(id: i32, label: impl Into<String>) -> Node {
@@ -348,23 +337,34 @@ struct State {
 
 enum Cmd {
     Set(Shown),
-    Notify {
-        summary: String,
-        body: String,
-        tag: Option<u32>,
-        buttons: Vec<String>,
-        /// In place of [`Config::notify_icon`].
-        icon: Option<String>,
-        /// A `TrayArt` id in place of the item's.
-        art: Option<String>,
-        /// `None` leaves it to the server.
-        expire: Option<Duration>,
-        /// A click leaves it open in the server's list.
-        resident: bool,
-        urgent: bool,
-    },
+    Notify(Balloon),
     /// Closes every open balloon with this tag.
     Withdraw(u32),
+}
+
+/// As the applet asks for it; [`run`] adds what the item shows.
+#[derive(Default)]
+struct Balloon {
+    summary: String,
+    body: String,
+    tag: Option<u32>,
+    buttons: Vec<String>,
+    /// In place of [`Config::notify_icon`].
+    icon: Option<String>,
+    /// A `TrayArt` id in place of the item's.
+    art: Option<String>,
+    /// `None` leaves it to the server.
+    expire: Option<Duration>,
+    /// A click leaves it open in the server's list.
+    resident: bool,
+    urgent: bool,
+}
+
+impl Balloon {
+    fn asking(tag: u32, buttons: &[&str]) -> Balloon {
+        let buttons = buttons.iter().map(|b| b.to_string()).collect();
+        Balloon { tag: Some(tag), buttons, ..Balloon::default() }
+    }
 }
 
 /// What a second instance or a balloon click handed over, until the applet takes it.
@@ -380,111 +380,50 @@ impl TrayHandle {
         let _ = self.commands.send_blocking(Cmd::Set(shown));
     }
 
-    /// `body` is plain text: the spec lets a daemon read a markup subset, so what came off the air
-    /// (an SSID) is escaped here.
+    /// `rest` with these two.
+    fn balloon(&self, summary: &str, body: &str, rest: Balloon) {
+        let balloon = Balloon { summary: summary.into(), body: body.into(), ..rest };
+        let _ = self.commands.send_blocking(Cmd::Notify(balloon));
+    }
+
+    /// `body` is plain text.
     pub fn notify(&self, summary: &str, body: &str) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: None,
-            buttons: Vec::new(),
-            icon: None,
-            art: None,
-            expire: None,
-            resident: false,
-            urgent: false,
-        });
+        self.balloon(summary, body, Balloon::default());
     }
 
     pub fn notify_with_icon(&self, summary: &str, body: &str, icon: &str) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: None,
-            buttons: Vec::new(),
-            icon: Some(icon.into()),
-            art: None,
-            expire: None,
-            resident: false,
-            urgent: false,
-        });
+        let icon = Some(icon.into());
+        self.balloon(summary, body, Balloon { icon, ..Balloon::default() });
     }
 
     /// `art` is a `TrayArt` id: an interface with its own picture for it shows that in place of
     /// [`Config::notify_icon`]. With `tag`, as [`TrayHandle::notify_clickable`].
     pub fn notify_art(&self, summary: &str, body: &str, tag: Option<u32>, art: String) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag,
-            buttons: Vec::new(),
-            icon: None,
-            art: Some(art),
-            expire: None,
-            resident: false,
-            urgent: false,
-        });
+        self.balloon(summary, body, Balloon { tag, art: Some(art), ..Balloon::default() });
     }
 
     /// [`TrayHandle::notify_resident`] for news that cannot wait: critical, so it shows over a
     /// full-screen window and under Do Not Disturb, and stays until closed or withdrawn.
     pub fn notify_urgent(&self, summary: &str, body: &str, tag: u32, art: String) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: Some(tag),
-            buttons: Vec::new(),
-            icon: None,
-            art: Some(art),
-            expire: None,
-            resident: true,
-            urgent: true,
-        });
+        let (tag, art) = (Some(tag), Some(art));
+        let rest = Balloon { tag, art, resident: true, urgent: true, ..Balloon::default() };
+        self.balloon(summary, body, rest);
     }
 
     pub fn notify_clickable(&self, summary: &str, body: &str, tag: u32) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: Some(tag),
-            buttons: Vec::new(),
-            icon: None,
-            art: None,
-            expire: None,
-            resident: false,
-            urgent: false,
-        });
+        self.balloon(summary, body, Balloon { tag: Some(tag), ..Balloon::default() });
     }
 
     /// For news [`TrayHandle::withdraw`] takes back: a click leaves it open in the server's list,
     /// so the withdraw still finds it. `buttons` as for [`TrayHandle::notify_buttons`].
     pub fn notify_resident(&self, summary: &str, body: &str, tag: u32, buttons: &[&str]) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: Some(tag),
-            buttons: buttons.iter().map(|b| b.to_string()).collect(),
-            icon: None,
-            art: None,
-            expire: None,
-            resident: true,
-            urgent: false,
-        });
+        let rest = Balloon { resident: true, ..Balloon::asking(tag, buttons) };
+        self.balloon(summary, body, rest);
     }
 
     /// A button per label and no click on the body; a press comes back as [`Msg::BalloonButton`].
     pub fn notify_buttons(&self, summary: &str, body: &str, tag: u32, buttons: &[&str]) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: Some(tag),
-            buttons: buttons.iter().map(|b| b.to_string()).collect(),
-            icon: None,
-            art: None,
-            expire: None,
-            resident: false,
-            urgent: false,
-        });
+        self.balloon(summary, body, Balloon::asking(tag, buttons));
     }
 
     /// For a balloon asking a decision, kept up for `expire` in place of the server's default, and
@@ -497,17 +436,9 @@ impl TrayHandle {
         buttons: &[&str],
         expire: Duration,
     ) {
-        let _ = self.commands.send_blocking(Cmd::Notify {
-            summary: summary.into(),
-            body: escape_markup(body),
-            tag: Some(tag),
-            buttons: buttons.iter().map(|b| b.to_string()).collect(),
-            icon: None,
-            art: None,
-            expire: Some(expire),
-            resident: true,
-            urgent: false,
-        });
+        let expire = Some(expire);
+        let rest = Balloon { expire, resident: true, ..Balloon::asking(tag, buttons) };
+        self.balloon(summary, body, rest);
     }
 
     /// Takes the balloons with `tag` down and out of the server's list, a resident one also after
@@ -565,8 +496,8 @@ impl Sent {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .map(|c| match c {
                 Cmd::Set(shown) => Seen::State(shown.icon.art().to_string()),
-                Cmd::Notify { summary, resident: true, .. } => Seen::Resident(summary),
-                Cmd::Notify { summary, .. } => Seen::Balloon(summary),
+                Cmd::Notify(b) if b.resident => Seen::Resident(b.summary),
+                Cmd::Notify(b) => Seen::Balloon(b.summary),
                 Cmd::Withdraw(tag) => Seen::Withdrawn(tag),
             })
             .collect()
@@ -576,7 +507,7 @@ impl Sent {
     pub fn urgencies(&self) -> Vec<(String, bool)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .filter_map(|c| match c {
-                Cmd::Notify { summary, urgent, .. } => Some((summary, urgent)),
+                Cmd::Notify(b) => Some((b.summary, b.urgent)),
                 Cmd::Set(_) | Cmd::Withdraw(_) => None,
             })
             .collect()
@@ -586,7 +517,7 @@ impl Sent {
     pub fn balloons(&self) -> Vec<(String, Option<Duration>)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .filter_map(|c| match c {
-                Cmd::Notify { summary, expire, .. } => Some((summary, expire)),
+                Cmd::Notify(b) => Some((b.summary, b.expire)),
                 Cmd::Set(_) | Cmd::Withdraw(_) => None,
             })
             .collect()
@@ -602,20 +533,6 @@ pub fn handoff_for<W>(
 ) -> Option<(W, Handoff)> {
     let handoff = tray.filter(|_| raised)?.take_handoff();
     shown.zip(handoff)
-}
-
-/// Escapes the markup subset's three characters.
-pub fn escape_markup(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 #[derive(Clone)]
@@ -894,64 +811,15 @@ async fn publish(conn: &Connection, old: &Shown, new: &Shown, revision: u32) {
     }
 }
 
-fn actions(clickable: bool, buttons: &[String]) -> Vec<String> {
-    if !buttons.is_empty() {
-        buttons
-            .iter()
-            .enumerate()
-            .flat_map(|(i, label)| [format!("{BUTTON_KEY}{i}"), label.clone()])
-            .collect()
-    } else if clickable {
-        vec!["default".into(), String::new()]
-    } else {
-        Vec::new()
+/// As `(key, label)` pairs.
+fn actions(clickable: bool, buttons: &[String]) -> Vec<(String, &str)> {
+    if clickable && buttons.is_empty() {
+        return vec![(DEFAULT_ACTION.into(), "")];
     }
+    (buttons.iter().enumerate()).map(|(i, b)| (format!("{BUTTON_KEY}{i}"), b.as_str())).collect()
 }
 
 const BUTTON_KEY: &str = "button";
-
-/// The server's id for it, `None` when the call failed.
-#[expect(clippy::too_many_arguments)]
-async fn notify(
-    conn: &Connection,
-    config: &Config,
-    icon: &str,
-    summary: &str,
-    body: &str,
-    actions: Vec<String>,
-    hints: HashMap<&'static str, Variant<'static>>,
-    expire: Option<Duration>,
-) -> Option<u32> {
-    let proxy = Proxy::new(conn, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME).await.ok()?;
-    let reply = proxy
-        .call_method(
-            "Notify",
-            &(config.id, 0u32, icon, summary, body, actions, hints, expire_ms(expire)),
-        )
-        .await;
-    match reply.and_then(|m| m.body().deserialize::<u32>()) {
-        Ok(id) => Some(id),
-        Err(e) => {
-            log::warn!("notification failed: {e}");
-            None
-        }
-    }
-}
-
-/// Takes the balloon down and out of the server's list.
-async fn close(conn: &Connection, id: u32) {
-    let Ok(proxy) = Proxy::new(conn, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME).await else {
-        return;
-    };
-    if let Err(e) = proxy.call_method("CloseNotification", &(id,)).await {
-        log::warn!("closing notification {id} failed: {e}");
-    }
-}
-
-/// `Notify`'s timeout in ms: -1 leaves it to the server.
-fn expire_ms(expire: Option<Duration>) -> i32 {
-    expire.map_or(-1, |d| i32::try_from(d.as_millis()).unwrap_or(i32::MAX))
-}
 
 /// A balloon's own icon and art, else the program's icon and the art the item shows now (`shown`,
 /// empty for none). One with an icon of its own takes no art but its own.
@@ -970,120 +838,63 @@ fn balloon_look(
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum BalloonSignal {
-    ActivationToken(u32, String),
-    ActionInvoked(u32, String),
-    Closed(u32),
-    /// Another server has the name, or none: the ids of the one before mean nothing to it.
-    ServerChanged,
+/// A tagged balloon that the server lists.
+struct Up {
+    tag: u32,
+    /// A click leaves it clickable, and its end leaves it here for [`TrayHandle::withdraw`]: the
+    /// server's history may still show it.
+    resident: bool,
+    clickable: bool,
 }
 
-fn balloon_signal(m: &zbus::Message) -> Option<BalloonSignal> {
-    let hdr = m.header();
-    if hdr.interface().map(|i| i.as_str()) != Some(NOTIFY_NAME) {
-        return None;
-    }
-    let body = m.body();
-    match hdr.member()?.as_str() {
-        "ActivationToken" => {
-            let (id, token): (u32, String) = body.deserialize().ok()?;
-            Some(BalloonSignal::ActivationToken(id, token))
-        }
-        "ActionInvoked" => {
-            let (id, key): (u32, String) = body.deserialize().ok()?;
-            Some(BalloonSignal::ActionInvoked(id, key))
-        }
-        "NotificationClosed" => {
-            let (id, _reason): (u32, u32) = body.deserialize().ok()?;
-            Some(BalloonSignal::Closed(id))
-        }
-        _ => None,
-    }
-}
+/// By the server's id.
+#[derive(Default)]
+struct Balloons(HashMap<u32, Up>);
 
-/// Balloons up with a click or buttons: by server id, their tag and whether they are resident. A
-/// resident one stays clickable until it closes.
-#[derive(Debug, Default)]
-struct Clickable(HashMap<u32, (u32, bool)>);
-
-impl Clickable {
-    /// A click or button press on one of ours; its token goes to `token`.
-    fn on(&mut self, signal: BalloonSignal, token: &Token) -> Option<Msg> {
-        match signal {
-            BalloonSignal::ActivationToken(id, t) if self.0.contains_key(&id) => {
-                hand_token(token, t);
+impl Balloons {
+    /// The click or button press on one of ours; its token goes to `handoff`.
+    fn on(&mut self, event: Event, handoff: &Token) -> Option<Msg> {
+        match event {
+            Event::Token { id, token } => {
+                if self.0.get(&id).is_some_and(|up| up.clickable) {
+                    hand_token(handoff, token);
+                }
                 None
             }
-            BalloonSignal::ActionInvoked(id, key) if key == "default" => {
-                let (tag, resident) = *self.0.get(&id)?;
-                if !resident {
+            Event::Invoked { id, key } => {
+                let up = self.0.get_mut(&id).filter(|up| up.clickable)?;
+                let msg = match key.strip_prefix(BUTTON_KEY) {
+                    Some(i) => Msg::BalloonButton(up.tag, i.parse().ok()?),
+                    None if key == DEFAULT_ACTION => Msg::BalloonClicked(up.tag),
+                    None => return None,
+                };
+                up.clickable = up.resident;
+                Some(msg)
+            }
+            Event::Closed(id) => {
+                let up = self.0.get_mut(&id)?;
+                up.clickable = false;
+                if !up.resident {
                     self.0.remove(&id);
                 }
-                Some(Msg::BalloonClicked(tag))
-            }
-            BalloonSignal::ActionInvoked(id, key) => {
-                let i = key.strip_prefix(BUTTON_KEY)?.parse().ok()?;
-                let (tag, resident) = *self.0.get(&id)?;
-                if !resident {
-                    self.0.remove(&id);
-                }
-                Some(Msg::BalloonButton(tag, i))
-            }
-            BalloonSignal::Closed(id) => {
-                self.0.remove(&id);
                 None
             }
-            _ => None,
-        }
-    }
-}
-
-/// The tagged balloons the server lists, for [`TrayHandle::withdraw`], as in [`Clickable`]. A
-/// resident one the user closed stays, as the server's history may still show it.
-#[derive(Debug, Default)]
-struct Open(HashMap<u32, (u32, bool)>);
-
-impl Open {
-    fn on(&mut self, signal: &BalloonSignal) {
-        match signal {
-            BalloonSignal::Closed(id) => self.0.retain(|i, (_, resident)| i != id || *resident),
-            BalloonSignal::ServerChanged => self.0.clear(),
-            _ => {}
+            Event::ServerChanged => {
+                self.0.clear();
+                None
+            }
         }
     }
 
     fn take(&mut self, tag: u32) -> Vec<u32> {
-        let ids: Vec<u32> =
-            (self.0.iter()).filter(|(_, (t, _))| *t == tag).map(|(id, _)| *id).collect();
-        for id in &ids {
-            self.0.remove(id);
-        }
-        ids
+        self.0.extract_if(|_, up| up.tag == tag).map(|(id, _)| id).collect()
     }
-}
-
-/// Only from the server's current owner (see [`reprisebus::owner_signals`]).
-async fn balloon_signals(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wakeup> {
-    let rules = ["ActivationToken", "ActionInvoked", "NotificationClosed"];
-    let rules = rules.map(|member| reprisebus::On::signal(NOTIFY_PATH, NOTIFY_NAME, member));
-    reprisebus::owner_signals(conn, NOTIFY_NAME, &rules)
-        .await
-        .filter_map(|s| {
-            std::future::ready(match s {
-                reprisebus::Signal::Message(m) => balloon_signal(&m).map(Wakeup::Balloon),
-                reprisebus::Signal::OwnerChanged => {
-                    Some(Wakeup::Balloon(BalloonSignal::ServerChanged))
-                }
-            })
-        })
-        .boxed()
 }
 
 enum Wakeup {
     Cmd(Cmd),
     WatcherUp,
-    Balloon(BalloonSignal),
+    Balloon(Event),
     /// The bus closed the connection.
     Closed,
 }
@@ -1091,8 +902,7 @@ enum Wakeup {
 /// Serves the item on `conn` until the connection closes.
 async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd>) {
     let (config, state) = (shared.config.clone(), shared.state.clone());
-    let mut clickable = Clickable::default();
-    let mut open = Open::default();
+    let mut balloons = Balloons::default();
     let mut streams: futures_util::stream::SelectAll<
         futures_util::stream::BoxStream<'static, Wakeup>,
     > = futures_util::stream::SelectAll::new();
@@ -1118,7 +928,10 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
     // Subscribing takes bus round trips, which must not hold up the commands or the loop's end.
     let bus = conn.clone();
     streams.push(
-        futures_util::stream::once(async move { balloon_signals(&bus).await }).flatten().boxed(),
+        futures_util::stream::once(async move { notify::events(&bus).await })
+            .flatten()
+            .map(Wakeup::Balloon)
+            .boxed(),
     );
     while let Some(wake) = streams.next().await {
         match wake {
@@ -1132,37 +945,40 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 };
                 publish(&conn, &old, &shown, revision).await;
             }
-            Wakeup::Cmd(Cmd::Notify {
-                summary,
-                body,
-                tag,
-                buttons,
-                icon,
-                art,
-                expire,
-                resident,
-                urgent,
-            }) => {
-                let actions = actions(tag.is_some(), &buttons);
+            Wakeup::Cmd(Cmd::Notify(b)) => {
+                let actions = actions(b.tag.is_some(), &b.buttons);
+                let actions: Vec<_> = actions.iter().map(|(k, l)| (k.as_str(), *l)).collect();
                 // The item's `Set`s ahead of this balloon have landed: it shows their art.
                 let shown = lock(&state).shown.icon.art().to_string();
-                let (icon, art) = balloon_look(&config, icon, art, &shown);
-                let hints = tray_hints(config.id, art, resident, urgent);
-                let id =
-                    notify(&conn, &config, &icon, &summary, &body, actions, hints, expire).await;
-                if let (Some(id), Some(tag)) = (id, tag) {
-                    clickable.0.insert(id, (tag, resident));
-                    open.0.insert(id, (tag, resident));
+                let (icon, art) = balloon_look(&config, b.icon, b.art, &shown);
+                let balloon = notify::Balloon {
+                    app: config.id,
+                    icon: &icon,
+                    summary: &b.summary,
+                    body: &b.body,
+                    actions: &actions,
+                    hints: tray_hints(config.id, art, b.resident, b.urgent),
+                    expire: b.expire,
+                    ..Default::default()
+                };
+                match (notify::send(&conn, &balloon).await, b.tag) {
+                    (Ok(id), Some(tag)) => {
+                        let up = Up { tag, resident: b.resident, clickable: true };
+                        balloons.0.insert(id, up);
+                    }
+                    (Ok(_), None) => {}
+                    (Err(e), _) => log::warn!("notification failed: {e}"),
                 }
             }
             Wakeup::Cmd(Cmd::Withdraw(tag)) => {
-                for id in open.take(tag) {
-                    close(&conn, id).await;
+                for id in balloons.take(tag) {
+                    if let Err(e) = notify::close_on(&conn, id).await {
+                        log::warn!("closing notification {id} failed: {e}");
+                    }
                 }
             }
-            Wakeup::Balloon(signal) => {
-                open.on(&signal);
-                if let Some(msg) = clickable.on(signal, &shared.token) {
+            Wakeup::Balloon(event) => {
+                if let Some(msg) = balloons.on(event, &shared.token) {
                     shared.send(msg);
                 }
             }
@@ -1398,23 +1214,6 @@ mod tests {
         assert_eq!(Started::Unavailable.or_exit(true).err(), Some(1));
     }
 
-    /// A beacon can carry markup in its SSID; the daemon's body shows it as text.
-    #[test]
-    fn a_balloon_body_is_escaped_for_the_markup_subset() {
-        assert_eq!(escape_markup("<b>x</b> & y"), "&lt;b&gt;x&lt;/b&gt; &amp; y");
-        let (tx, rx) = async_channel::unbounded::<Cmd>();
-        TrayHandle { commands: tx, token: Token::default() }
-            .notify("Wireless", "Connected to: <b>cafe</b>");
-        match rx.try_recv().expect("the command") {
-            Cmd::Notify { summary, body, tag, .. } => {
-                assert_eq!(summary, "Wireless");
-                assert_eq!(body, "Connected to: &lt;b&gt;cafe&lt;/b&gt;");
-                assert_eq!(tag, None);
-            }
-            _ => panic!("not a notify"),
-        }
-    }
-
     #[test]
     fn a_balloon_can_carry_its_own_icon_or_art() {
         let (tx, rx) = async_channel::unbounded::<Cmd>();
@@ -1425,7 +1224,7 @@ mod tests {
         let icons: Vec<(Option<String>, Option<String>, Option<u32>)> =
             std::iter::from_fn(|| rx.try_recv().ok())
                 .map(|c| match c {
-                    Cmd::Notify { icon, art, tag, .. } => (icon, art, tag),
+                    Cmd::Notify(b) => (b.icon, b.art, b.tag),
                     _ => panic!("not a notify"),
                 })
                 .collect();
@@ -1445,9 +1244,8 @@ mod tests {
         tray.notify_ask("New drive", "", 1, &["Unlock"], Duration::from_secs(30));
         tray.notify_buttons("Received", "", 2, &["Open"]);
         tray.notify("Plain", "");
-        let timeouts: Vec<i32> =
-            (sent.balloons().into_iter()).map(|(_, expire)| expire_ms(expire)).collect();
-        assert_eq!(timeouts, [30_000, -1, -1]);
+        let times: Vec<_> = sent.balloons().into_iter().map(|(_, expire)| expire).collect();
+        assert_eq!(times, [Some(Duration::from_secs(30)), None, None]);
     }
 
     #[test]
@@ -1525,7 +1323,7 @@ mod tests {
         let tip = Shown { tip: "Volume: 40%".into(), ..first.clone() };
         let nodes = Shown { nodes: vec![Node::row(3, "Open")], ..tip.clone() };
         let icon = Shown { icon: Icon::Name("audio-volume-low".into()), ..nodes.clone() };
-        let badge = vec![(8, vec![1; 256])].into();
+        let badge = vec![(8, vec![1; 256])];
         let badged =
             Shown { icon: Icon::Badged(Box::new(icon.icon.clone()), badge), ..icon.clone() };
         let active = Shown { active: true, ..badged.clone() };
@@ -1606,103 +1404,106 @@ mod tests {
         );
     }
 
+    fn up(balloons: &mut Balloons, id: u32, tag: u32, resident: bool) {
+        balloons.0.insert(id, Up { tag, resident, clickable: true });
+    }
+
+    fn invoked(id: u32, key: &str) -> Event {
+        Event::Invoked { id, key: key.into() }
+    }
+
+    fn token_for(id: u32, token: &str) -> Event {
+        Event::Token { id, token: token.into() }
+    }
+
     /// The token comes first. Another's balloon, another action or a closed balloon is nothing.
     #[test]
     fn a_click_on_a_clickable_balloon_comes_back_as_its_tag() {
         let token = Token::default();
-        let mut c = Clickable::default();
-        c.0.insert(7, (42, false));
-        assert_eq!(c.on(BalloonSignal::ActivationToken(7, "tok".into()), &token), None);
-        assert_eq!(c.on(BalloonSignal::ActivationToken(8, "other".into()), &token), None);
+        let mut b = Balloons::default();
+        up(&mut b, 7, 42, false);
+        assert_eq!(b.on(token_for(7, "tok"), &token), None);
+        assert_eq!(b.on(token_for(8, "other"), &token), None);
         assert_eq!(token.lock().unwrap().as_ref().and_then(|h| h.token.as_deref()), Some("tok"));
-        assert_eq!(c.on(BalloonSignal::ActionInvoked(9, "default".into()), &token), None);
-        assert_eq!(c.on(BalloonSignal::ActionInvoked(7, "open".into()), &token), None);
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(7, "default".into()), &token),
-            Some(Msg::BalloonClicked(42))
-        );
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(7, "default".into()), &token),
-            None,
-            "a balloon clicks once"
-        );
-        c.0.insert(3, (1, false));
-        c.on(BalloonSignal::Closed(3), &token);
-        assert!(c.0.is_empty(), "a closed balloon is forgotten");
+        assert_eq!(b.on(invoked(9, "default"), &token), None);
+        assert_eq!(b.on(invoked(7, "open"), &token), None);
+        assert_eq!(b.on(invoked(7, "default"), &token), Some(Msg::BalloonClicked(42)));
+        assert_eq!(b.on(invoked(7, "default"), &token), None, "a balloon clicks once");
+        up(&mut b, 3, 1, false);
+        b.on(Event::Closed(3), &token);
+        assert_eq!(b.on(invoked(3, "default"), &token), None, "a closed balloon is forgotten");
     }
 
     #[test]
-    fn a_resident_balloon_clicks_until_it_closes() {
-        let token = Token::default();
-        let mut c = Clickable::default();
-        c.0.insert(4, (2, true));
-        for _ in 0..2 {
-            assert_eq!(c.on(BalloonSignal::ActivationToken(4, "tok".into()), &token), None);
-            assert_eq!(
-                c.on(BalloonSignal::ActionInvoked(4, "default".into()), &token),
-                Some(Msg::BalloonClicked(2))
-            );
-            assert!(token.lock().unwrap().take().is_some(), "its token is handed on");
+    fn a_resident_balloon_clicks_until_it_closes_or_the_server_changes() {
+        for end in [Event::Closed(4), Event::ServerChanged] {
+            let token = Token::default();
+            let mut b = Balloons::default();
+            up(&mut b, 4, 2, true);
+            for _ in 0..2 {
+                assert_eq!(b.on(token_for(4, "tok"), &token), None);
+                assert_eq!(b.on(invoked(4, "default"), &token), Some(Msg::BalloonClicked(2)));
+                assert!(token.lock().unwrap().take().is_some(), "its token is handed on");
+            }
+            b.on(end.clone(), &token);
+            assert_eq!(b.on(token_for(4, "another program's"), &token), None);
+            assert_eq!(b.on(invoked(4, "default"), &token), None, "{end:?}");
+            assert_eq!(*token.lock().unwrap(), None, "{end:?}");
         }
-        c.on(BalloonSignal::Closed(4), &token);
-        assert_eq!(c.on(BalloonSignal::ActionInvoked(4, "default".into()), &token), None);
     }
 
     #[test]
     fn a_withdraw_closes_the_open_balloons_of_its_tag() {
-        let mut open = Open::default();
-        open.0.extend([(4, 2), (5, 2), (6, 0), (7, 2)].map(|(id, tag)| (id, (tag, false))));
-        open.on(&BalloonSignal::Closed(7));
-        open.on(&BalloonSignal::ActionInvoked(5, "default".into()));
-        let mut ids = open.take(2);
+        let token = Token::default();
+        let mut b = Balloons::default();
+        for (id, tag) in [(4, 2), (5, 2), (6, 0), (7, 2)] {
+            up(&mut b, id, tag, false);
+        }
+        b.on(Event::Closed(7), &token);
+        b.on(invoked(5, "default"), &token);
+        let mut ids = b.take(2);
         ids.sort_unstable();
         assert_eq!(ids, [4, 5], "a click alone leaves it open");
-        assert!(open.take(2).is_empty(), "each closes once");
-        assert_eq!(open.take(0), [6]);
+        assert!(b.take(2).is_empty());
+        assert_eq!(b.take(0), [6]);
     }
 
     #[test]
     fn a_withdraw_closes_a_resident_balloon_the_user_closed_unless_the_server_changed() {
-        let mut open = Open::default();
-        open.0.insert(4, (2, true));
-        open.on(&BalloonSignal::Closed(4));
-        assert_eq!(open.take(2), [4], "its row in the history");
-        open.0.insert(4, (2, true));
-        open.on(&BalloonSignal::Closed(4));
-        open.on(&BalloonSignal::ServerChanged);
-        assert!(open.take(2).is_empty(), "4 is another program's by now");
-        open.0.insert(4, (2, true));
-        open.on(&BalloonSignal::Closed(4));
-        open.0.insert(4, (3, false));
-        assert!(open.take(2).is_empty(), "4 is a later balloon of ours");
+        let token = Token::default();
+        let mut b = Balloons::default();
+        up(&mut b, 4, 2, true);
+        b.on(Event::Closed(4), &token);
+        assert_eq!(b.take(2), [4], "its row in the history");
+        up(&mut b, 4, 2, true);
+        b.on(Event::Closed(4), &token);
+        b.on(Event::ServerChanged, &token);
+        assert!(b.take(2).is_empty(), "4 is another program's by now");
+        up(&mut b, 4, 2, true);
+        b.on(Event::Closed(4), &token);
+        up(&mut b, 4, 3, false);
+        assert!(b.take(2).is_empty(), "4 is a later balloon of ours");
     }
 
     #[test]
     fn a_balloon_button_comes_back_as_its_tag_and_index() {
         assert_eq!(
             actions(true, &["Mount and Open".into(), "Mount".into()]),
-            ["button0", "Mount and Open", "button1", "Mount"],
+            [("button0".into(), "Mount and Open"), ("button1".into(), "Mount")],
             "buttons replace the body click"
         );
-        assert_eq!(actions(true, &[]), ["default", ""]);
+        assert_eq!(actions(true, &[]), [("default".into(), "")]);
         assert!(actions(false, &[]).is_empty());
         let token = Token::default();
-        let mut c = Clickable::default();
-        c.0.insert(5, (9, false));
-        assert_eq!(c.on(BalloonSignal::ActionInvoked(5, "other".into()), &token), None);
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(5, "button1".into()), &token),
-            Some(Msg::BalloonButton(9, 1))
-        );
-        assert_eq!(
-            c.on(BalloonSignal::ActionInvoked(5, "button0".into()), &token),
-            None,
-            "a balloon answers once"
-        );
-        c.0.insert(6, (9, true));
+        let mut b = Balloons::default();
+        up(&mut b, 5, 9, false);
+        assert_eq!(b.on(invoked(5, "other"), &token), None);
+        assert_eq!(b.on(invoked(5, "button1"), &token), Some(Msg::BalloonButton(9, 1)));
+        assert_eq!(b.on(invoked(5, "button0"), &token), None, "a balloon answers once");
+        up(&mut b, 6, 9, true);
         for _ in 0..2 {
             assert_eq!(
-                c.on(BalloonSignal::ActionInvoked(6, "button0".into()), &token),
+                b.on(invoked(6, "button0"), &token),
                 Some(Msg::BalloonButton(9, 0)),
                 "a resident one until it closes"
             );

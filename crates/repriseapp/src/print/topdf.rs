@@ -180,6 +180,7 @@ pub fn follow_saved(app: &str, name: &str, path: &Path) {
         summary: &summary,
         body: &body,
         actions: &[(OPEN, open.as_str()), (FOLDER, folder.as_str())],
+        ..Balloon::default()
     };
     let shown = notify::follow(&b, |key, token| run(key, path, &Handoff { token, by_key: false }));
     if let Err(e) = shown {

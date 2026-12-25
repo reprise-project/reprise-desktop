@@ -116,6 +116,7 @@ impl Failure {
             summary: &summary,
             body: &self.body,
             actions: if opens { &actions } else { &[] },
+            ..Balloon::default()
         };
         notify::send(conn, &b).await
     }

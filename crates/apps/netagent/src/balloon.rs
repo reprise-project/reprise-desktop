@@ -152,6 +152,7 @@ async fn show(session: &zbus::Connection, o: &Offer) -> zbus::Result<u32> {
         body: "",
         // The default action's label stays empty, so a list of the actions shows Connect... once.
         actions: &[(DEFAULT_ACTION, ""), (CONNECT, &action)],
+        ..Default::default()
     };
     notify::send(session, &b).await
 }

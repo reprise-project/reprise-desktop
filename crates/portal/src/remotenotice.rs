@@ -4,18 +4,17 @@
 use crate::grants::Forget;
 use crate::stops::Kind;
 use crate::{SessionData, Sessions};
-use reprisebus::notify::Event;
+use reprisebus::notify::{self, Balloon, Event};
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zbus::Variant;
 
-const SERVER: &str = "org.freedesktop.Notifications";
-const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 const SENDER: &str = "Reprise";
 const FORGET_KEY: &str = "forget";
 /// How long the balloon stays up before it waits in the history.
-const TIMEOUT_MS: i32 = 30_000;
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
 pub(crate) struct Notices(Arc<Mutex<Book>>);
@@ -65,19 +64,17 @@ impl Notices {
             false => tr!("remote-notice-body"),
         };
         let forget = tr!("remote-notice-forget");
-        let body = (
-            SENDER,
+        let b = Balloon {
+            app: SENDER,
             replaces,
-            "",
-            summary.as_str(),
-            note.as_str(),
-            vec![FORGET_KEY, forget.as_str()],
+            summary: &summary,
+            body: &note,
+            actions: &[(FORGET_KEY, &forget)],
             hints,
-            TIMEOUT_MS,
-        );
-        let reply =
-            conn.call_method(Some(SERVER), SERVER_PATH, Some(SERVER), "Notify", &body).await;
-        match reply.and_then(|r| r.body().deserialize::<u32>()) {
+            expire: Some(TIMEOUT),
+            ..Balloon::default()
+        };
+        match notify::send(&conn, &b).await {
             Ok(id) => {
                 log::info!("RemoteDesktop {key}: restored for {app_id:?}; balloon {id}");
                 let mut book = self.0.lock().unwrap();
@@ -122,10 +119,7 @@ impl Drop for Shown {
         book.shown.remove(&self.id);
         let (conn, id) = (self.conn.clone(), self.id);
         zruntime::spawn(async move {
-            let body = (id,);
-            let close = "CloseNotification";
-            let sent = conn.call_method(Some(SERVER), SERVER_PATH, Some(SERVER), close, &body);
-            if let Err(e) = sent.await {
+            if let Err(e) = notify::close_on(&conn, id).await {
                 log::warn!("RemoteDesktop: balloon {id} stays: {e}");
             }
         })
@@ -161,7 +155,7 @@ fn face(app_id: &str) -> (String, String) {
 /// connection does.
 pub(crate) async fn watch(conn: zbus::Connection, forget: Forget, notices: Notices) {
     use futures_lite::StreamExt;
-    let mut events = reprisebus::notify::events(&conn).await;
+    let mut events = notify::events(&conn).await;
     while let Some(event) = events.next().await {
         match event {
             Event::Invoked { id, key } => {
