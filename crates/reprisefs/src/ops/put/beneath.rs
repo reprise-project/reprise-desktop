@@ -4,7 +4,9 @@
 //! `renameat2(RENAME_NOREPLACE)` between open folders, so a folder swapped for a link during the
 //! merge takes nothing off the drive.
 
-use super::{Entry, MAX_DEPTH, Merging, declined, merge_entry, stopped_part, too_deep};
+use super::{
+    Entry, MAX_DEPTH, Merging, declined, merge_entry, refused_there, stopped_part, too_deep,
+};
 use crate::bindir::{BinDir, open_beneath};
 use crate::ops::at::{c_name, open_dir, rename_free, stat_at, stat_fd};
 use crate::ops::left::{LeftOut, Why};
@@ -168,12 +170,13 @@ impl Walk<'_> {
             log::info!("reprisefs: merge keeps {}", to.display());
             return Ok((run.unreplaced(under, answered.is_some()), true));
         }
-        let id = (there.st_dev, there.st_ino);
+        let (at, id) = ((dest.fd, name), (there.st_dev, there.st_ino));
         let erases = run.gone.contains(under);
         let held = match erases {
-            true => (self.bins).hold_beneath(self.root, (dest.fd, name), &to, id)?,
-            false => (self.bins).trash_beneath(self.root, (dest.fd, name), &to, id)?,
+            true => self.bins.hold_beneath(self.root, at, &to, id),
+            false => self.bins.trash_beneath(self.root, at, &to, id),
         };
+        let held = held.map_err(|e| refused_there(e, at, id))?;
         #[cfg(test)]
         if let Some(then) = super::AFTER_BINNING.get() {
             then(&to, self.stop);

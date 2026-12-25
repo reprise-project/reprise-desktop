@@ -3964,13 +3964,18 @@ mod tests {
     /// A file alone and one in a folder that merges.
     #[test]
     fn a_restore_whose_bin_refuses_the_file_in_the_way_says_that_it_is_still_there() {
-        for file in ["x.txt", "D/x.txt"] {
-            let (t, bins, _drive, cap) = capped();
-            let home = t.path().join("home");
+        for (file, on_drive) in [("x.txt", false), ("D/x.txt", false), ("D/x.txt", true)] {
+            let (t, mut bins, drive, cap) = capped();
+            let home = if on_drive { drive } else { t.path().join("home") };
             let top = home.join(Path::new(file).iter().next().unwrap());
             sparse(&home.join(file), 1);
             let (put, _) = bins.trash(&top).unwrap();
             sparse(&home.join(file), cap + 1);
+            bins.policy.global.remove_immediately = on_drive;
+            let why = match on_drive {
+                true => "its drive removes files immediately when deleted",
+                false => "it is too big for the Recycle Bin",
+            };
             let over = Replacing {
                 seen: crate::replace::Seen::of(&top).unwrap(),
                 files: crate::ops::merge_clashes(&put.files, &top, true).into_iter().collect(),
@@ -3978,10 +3983,9 @@ mod tests {
             };
             let refused = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap_err();
             assert_eq!(
-                refused.to_string().rsplit("x.txt: ").next(),
-                Some(
-                    "the existing file could not go to the Recycle Bin and is still there: it is \
-                     too big for the Recycle Bin"
+                refused.to_string().rsplit("x.txt: ").next().unwrap(),
+                format!(
+                    "the existing file could not go to the Recycle Bin and is still there: {why}"
                 ),
                 "{file}"
             );
