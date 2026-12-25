@@ -98,6 +98,45 @@ pub fn segment_distance((x, y): (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64
     (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
 }
 
+/// The hue in degrees, 0 for a grey; `c` in levels up to 255, the other two up to 1.
+pub fn hsv(c: [f64; 3]) -> (f64, f64, f64) {
+    let hi = c[0].max(c[1]).max(c[2]);
+    let lo = c[0].min(c[1]).min(c[2]);
+    let d = hi - lo;
+    let h = if d == 0.0 {
+        0.0
+    } else if hi == c[0] {
+        60.0 * ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if hi == c[1] {
+        60.0 * ((c[2] - c[0]) / d + 2.0)
+    } else {
+        60.0 * ((c[0] - c[1]) / d + 4.0)
+    };
+    let s = if hi == 0.0 { 0.0 } else { d / hi };
+    (h, s, hi / 255.0)
+}
+
+pub fn hsv_of(c: Color) -> (f64, f64, f64) {
+    hsv([c.r, c.g, c.b].map(f64::from))
+}
+
+/// Of a hue in degrees, on any turn, in levels up to 255.
+pub fn rgb_of((h, s, v): (f64, f64, f64)) -> [f64; 3] {
+    let h = h.rem_euclid(360.0) / 60.0;
+    let c = v * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    [r, g, b].map(|u| (u + m) * 255.0)
+}
+
 /// From a `w` x `h` rect at the origin, corners rounded over `r`; negative inside.
 pub fn rounded_distance(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);

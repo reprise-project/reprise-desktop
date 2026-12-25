@@ -6,7 +6,7 @@ use super::Settings;
 use super::tint::balance;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, over, polygon, premul};
-use crate::shape::{rounded, shares, stroke};
+use crate::shape::{hsv_of, rounded, shares, stroke};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
@@ -133,7 +133,7 @@ pub(super) struct Tint {
 impl Tint {
     pub(super) fn new(s: &Settings) -> Tint {
         let base = Settings::default();
-        let sat = |c: Color| super::orb::hue_of(c).1;
+        let sat = |c: Color| hsv_of(c).1;
         let shown = |intensity: u8| 1.0 - balance(intensity)[2];
         let sat_gain = (sat(s.color) / sat(base.color)).min(MAX_SAT_GAIN);
         let gain = sat_gain * shown(s.intensity) / shown(base.intensity);
@@ -690,7 +690,7 @@ mod tests {
         for part in [Part::NavBack, Part::SlideShow] {
             let c = frame_in(&s, part, State::Normal, 1);
             let body = c.get(3, 13);
-            let (hue, sat) = super::super::orb::hue_of(rgb(body));
+            let (hue, sat, _) = hsv_of(rgb(body));
             let off_red = hue.min(360.0 - hue);
             assert!(
                 off_red < 15.0 && sat > 0.3,
@@ -716,7 +716,7 @@ mod tests {
             for part in [Part::NavBack, Part::SlideShow] {
                 let c = frame_in(&s, part, State::Normal, 1);
                 let body = c.get(3, 13);
-                let (hue, sat) = super::super::orb::hue_of(rgb(body));
+                let (hue, sat, _) = hsv_of(rgb(body));
                 let y = luma(body);
                 assert!(
                     (40.0..75.0).contains(&hue) && sat > 0.5 && y >= 110.0,
@@ -745,7 +745,7 @@ mod tests {
         let back = |i: u8| fnv(&frame_in(&red(i), Part::NavBack, State::Normal, 1));
         assert_ne!(back(75), back(100), "red orbs at 75 and 100");
 
-        let sat = |s: Settings| super::super::orb::hue_of(s.color).1;
+        let sat = |s: Settings| hsv_of(s.color).1;
         let shown = |i: u8| 1.0 - balance(i)[2];
         let (violet, base) = (glass([112, 58, 157], 50), Settings::default());
         let straight = sat(violet) / sat(base) * shown(50) / shown(base.intensity);

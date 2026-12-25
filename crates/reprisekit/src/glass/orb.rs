@@ -3,7 +3,8 @@
 
 use crate::glass::Settings;
 use crate::raster::Canvas;
-use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, pack, premul, scale, shares, smooth};
+use crate::shape::{CLEAR, Px, Stops, draw, ellipse, hsv_of, over, pack, premul, rgb_of, scale};
+use crate::shape::{shares, smooth};
 use crate::style::startbloom::Bloom;
 use crate::style::{Part, PartImage, State, Style};
 use crate::theme::{Color, ColorScheme};
@@ -72,41 +73,6 @@ impl Bar {
     }
 }
 
-fn hsv(h: f64, s: f64, v: f64) -> Color {
-    let (s, v) = (s.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
-    let h = h.rem_euclid(360.0) / 60.0;
-    let c = v * s;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-    let (r, g, b) = match h as i32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = v - c;
-    let ch = |k: f64| ((k + m) * 255.0).round() as u8;
-    Color::rgb(ch(r), ch(g), ch(b))
-}
-
-pub(super) fn hue_of(c: Color) -> (f64, f64) {
-    let [r, g, b] = [c.r, c.g, c.b].map(|v| f64::from(v) / 255.0);
-    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
-    let span = hi - lo;
-    if hi <= 0.0 || span <= 0.0 {
-        return (0.0, 0.0);
-    }
-    let h = if hi == r {
-        60.0 * ((g - b) / span)
-    } else if hi == g {
-        60.0 * ((b - r) / span + 2.0)
-    } else {
-        60.0 * ((r - g) / span + 4.0)
-    };
-    (h.rem_euclid(360.0), span / hi)
-}
-
 struct Inks {
     hue: f64,
     sat: f64,
@@ -114,12 +80,14 @@ struct Inks {
 
 impl Inks {
     fn new(s: &Settings) -> Inks {
-        let (hue, sat) = hue_of(s.color);
+        let (hue, sat, _) = hsv_of(s.color);
         Inks { hue, sat: (sat * SATURATION_GAIN).min(1.0) }
     }
 
     fn at(&self, turn: f64, share: f64, value: f64, alpha: u8) -> Px {
-        premul(hsv(self.hue + turn, self.sat * share, value), alpha)
+        let (sat, value) = ((self.sat * share).clamp(0.0, 1.0), value.clamp(0.0, 1.0));
+        let [r, g, b] = rgb_of((self.hue + turn, sat, value)).map(|v| v.round() as u8);
+        premul(Color::rgb(r, g, b), alpha)
     }
 
     fn px(&self, lift: Lift, cy: f64, top: i32, x: f64, y: f64, d: i32) -> Px {
@@ -616,13 +584,5 @@ mod tests {
         crate::pins::check("glass/orb", &got);
         assert_eq!(hashes(&dark), got, "dark glass");
         assert_eq!(hashes(&smoked), got, "smoked glass");
-    }
-
-    #[test]
-    fn hsv_round_trips_the_glass_hue() {
-        let (h, s) = hue_of(Color::rgb(116, 184, 252));
-        assert!((h - 210.0).abs() < 0.5 && (s - 0.54).abs() < 0.01, "{h} {s}");
-        assert_eq!(hsv(0.0, 1.0, 1.0), Color::rgb(255, 0, 0));
-        assert_eq!(hsv(240.0, 0.0, 0.5), Color::rgb(128, 128, 128));
     }
 }
