@@ -302,28 +302,6 @@ fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
     assert_eq!(chosen, [picked.as_path()], "only the picked file is selected");
 }
 
-/// Expanding and collapsing the same node over and over must not grow
-/// `tree_places`: `fill_node` renumbers the live nodes, so the table
-/// stays the size of the tree rather than the size of its history.
-#[test]
-fn refilling_a_node_does_not_grow_the_place_table() {
-    fn live(nodes: &[Node]) -> usize {
-        nodes.iter().map(|n| 1 + live(&n.children)).sum()
-    }
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let root = vec![0];
-    ex.fill_node(root.clone(), &mut ctx);
-    let once = ex.tree_places.len();
-    for _ in 0..5 {
-        ex.fill_node(root.clone(), &mut ctx);
-    }
-    assert_eq!(ex.tree_places.len(), once);
-    assert_eq!(ex.tree_places.len(), live(&ex.tree.roots));
-}
-
 /// A Folders node whose read does not answer (a dead mount) stays open and empty, is not read a
 /// second time while it waits, and fills on the wake after the read lands.
 #[test]
@@ -343,7 +321,8 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
         gate.recv().ok();
         read()
     });
-    ex.filling.push(crate::foldertree::Fill::new(place.clone(), path.clone(), job));
+    let node = ex.node_at(&path).expect("sub's node");
+    ex.filling.push(crate::foldertree::Fill { node, job, again: false });
 
     ex.fill_node(path.clone(), &mut ctx);
     assert_eq!(ex.filling.len(), 1, "the node is read once");
@@ -501,7 +480,8 @@ fn a_folders_refill_during_an_older_read_reads_the_node_again() {
         kids
     });
     read_done.recv().expect("the older read ran");
-    ex.filling.push(crate::foldertree::Fill::new(here.clone(), path.clone(), job));
+    let node = ex.node_at(&path).expect("the folder's node");
+    ex.filling.push(crate::foldertree::Fill { node, job, again: false });
 
     std::fs::create_dir(dir.path().join("new")).expect("mkdir");
     ex.refill_tree_node(&here, &mut ctx);
@@ -529,8 +509,10 @@ pub(super) fn twin_nodes(
     let mut ex = test_explorer(Place::Folder(dir.to_path_buf()), ctx);
     let sub = Place::Folder(sub);
     let first = ex.tree_path_of(&sub).expect("sub's node");
+    let id = ex.tree_places.len() as u64;
+    ex.tree_places.push(sub.clone());
     let twin = ex.tree.node(&first).expect("node").clone();
-    ex.tree.roots.push(twin);
+    ex.tree.roots.push(Node { id, ..twin });
     let twin = vec![ex.tree.roots.len() - 1];
     assert_eq!(ex.place_of(&twin), Some(sub.clone()));
     (ex, sub, first, twin)

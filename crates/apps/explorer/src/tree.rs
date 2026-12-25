@@ -1,5 +1,5 @@
 use crate::fileops::PasteTo;
-use crate::foldertree::{self, Fill, Inputs, Kids};
+use crate::foldertree::{self, Fill, Inputs, Kids, NodeRef};
 use crate::menus;
 use crate::place::Place;
 use crate::sortphotos::Files;
@@ -115,8 +115,8 @@ impl Explorer {
     /// so does its read.
     pub(crate) fn fills_follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
         let mut moved = Vec::new();
-        self.filling.retain(|f| match f.place.renamed(from, to) {
-            _ if f.place == Place::Documents => true,
+        self.filling.retain(|f| match f.node.0.renamed(from, to) {
+            _ if f.node.0 == Place::Documents => true,
             Some(there) => {
                 moved.push(there);
                 false
@@ -133,45 +133,44 @@ impl Explorer {
     /// Reads a Folders node's children on a thread. One that takes longer than [`LIST_WAIT`] (a
     /// dead mount) fills on a later wake ([`Explorer::take_fills`]), the node open and empty until then.
     pub fn fill_node(&mut self, path: Vec<usize>, ctx: &mut Ctx) {
-        let Some(place) = self.place_of(&path) else {
+        let Some(node) = self.node_at(&path) else {
             return;
         };
-        if self.filling.iter().any(|f| f.is(&place, &path)) {
+        if self.filling.iter().any(|f| f.node == node) {
             return;
         }
-        let read = self.kids_reader(&path, place.clone());
-        self.fill_from(place, path, read, ctx);
+        let read = self.kids_reader(&path, node.0.clone());
+        self.fill_from(node, read, ctx);
     }
 
     fn fill_from(
         &mut self,
-        place: Place,
-        at: Vec<usize>,
+        node: NodeRef,
         read: impl FnOnce() -> Kids + Send + 'static,
         ctx: &mut Ctx,
     ) {
         match self.read_job(ctx, read) {
             Ok(kids) => {
-                self.fill_read(&place, &at, kids, ctx);
-                self.chase_landed(&place, ctx);
+                self.fill_read(&node, kids, ctx);
+                self.chase_landed(&node.0, ctx);
             }
-            Err(job) => self.filling.push(Fill::new(place, at, job)),
+            Err(job) => self.filling.push(Fill { node, job, again: false }),
         }
     }
 
     /// Reads every node holding children again, parents first, so what is open stays open.
     pub fn rescan_tree(&mut self, ctx: &mut Ctx) {
-        for (at, place) in foldertree::filled(&self.tree, &self.tree_places) {
-            // A parent read first may have moved or dropped the node.
-            let Some(at) = foldertree::landing(&self.tree, &self.tree_places, &place, &at) else {
+        for node in foldertree::filled(&self.tree, &self.tree_places) {
+            // A parent read first may have dropped the node.
+            if self.node_path(&node).is_none() {
                 continue;
-            };
-            if let Some(f) = self.filling.iter_mut().find(|f| f.is(&place, &at)) {
+            }
+            if let Some(f) = self.filling.iter_mut().find(|f| f.node == node) {
                 f.again = true;
                 continue;
             }
             let world = self.tree_world();
-            let of = place.clone();
+            let of = node.0.clone();
             let read = move || {
                 foldertree::read_kids(
                     &of,
@@ -181,7 +180,7 @@ impl Explorer {
                     &world.specials,
                 )
             };
-            self.fill_from(place, at, read, ctx);
+            self.fill_from(node, read, ctx);
         }
     }
 
@@ -306,14 +305,8 @@ impl Explorer {
 
     /// Gives the path of the node filled. A filled Computer that now holds the mount the place is
     /// on takes the tree there ([`Explorer::refollow`]).
-    fn fill_read(
-        &mut self,
-        place: &Place,
-        at: &[usize],
-        kids: Kids,
-        ctx: &mut Ctx,
-    ) -> Option<Vec<usize>> {
-        let path = foldertree::landing(&self.tree, &self.tree_places, place, at)?;
+    fn fill_read(&mut self, node: &NodeRef, kids: Kids, ctx: &mut Ctx) -> Option<Vec<usize>> {
+        let path = self.node_path(node)?;
         let inp = Inputs {
             show_hidden: self.folders.show_hidden,
             drives: &self.drives,
@@ -331,11 +324,11 @@ impl Explorer {
             &inp,
             &mut ctx.icons,
         );
-        self.note_art(place, art);
+        self.note_art(&node.0, art);
         if let Some(tl) = self.tree_layout(ctx) {
             self.tree.clamp_top(&tl);
         }
-        if self.refollow && *place == Place::Computer && self.mount_listed() {
+        if self.refollow && node.0 == Place::Computer && self.mount_listed() {
             self.refollow = false;
             let here = self.place.clone();
             self.tree_follow(&here, ctx);
@@ -363,18 +356,18 @@ impl Explorer {
         let mut done = Vec::new();
         self.filling.retain(|f| match f.job.take() {
             Some(kids) => {
-                done.push((f.place.clone(), f.at.clone(), kids, f.again));
+                done.push((f.node.clone(), kids, f.again));
                 false
             }
             None => true,
         });
         let filled = !done.is_empty();
-        for (place, at, kids, again) in done {
-            let landed = self.fill_read(&place, &at, kids, ctx);
+        for (node, kids, again) in done {
+            let landed = self.fill_read(&node, kids, ctx);
             match (again, landed) {
                 (true, Some(path)) => self.fill_node(path, ctx),
                 (true, None) => {}
-                (false, _) => self.chase_landed(&place, ctx),
+                (false, _) => self.chase_landed(&node.0, ctx),
             }
         }
         filled
@@ -410,6 +403,14 @@ impl Explorer {
 
     pub fn place_of(&self, path: &[usize]) -> Option<Place> {
         foldertree::place_of(&self.tree, &self.tree_places, path)
+    }
+
+    pub(crate) fn node_at(&self, path: &[usize]) -> Option<NodeRef> {
+        foldertree::node_at(&self.tree, &self.tree_places, path)
+    }
+
+    pub(crate) fn node_path(&self, node: &NodeRef) -> Option<Vec<usize>> {
+        foldertree::landing(&self.tree, &self.tree_places, node)
     }
 
     /// None for a noted node ([`Explorer::note_node_subject`]) that cannot be pinned.
@@ -586,7 +587,7 @@ impl Explorer {
     /// Notes the selected node as the one the node commands act on.
     pub(crate) fn note_node_subject(&mut self) {
         let selected = self.tree.selected.as_ref();
-        self.node_subject = selected.and_then(|p| Some((self.place_of(p)?, p.clone())));
+        self.node_subject = selected.and_then(|p| self.node_at(p));
         self.node_volume = (self.node_subject.as_ref())
             .and_then(|(place, _)| place.path())
             .and_then(|at| self.volume_at(&at).cloned());
@@ -594,12 +595,7 @@ impl Explorer {
 
     /// The node noted ([`Explorer::note_node_subject`]), which a fill may have moved since.
     pub(crate) fn subject_node(&self) -> Option<Vec<usize>> {
-        let (subject, at) = self.node_subject.as_ref()?;
-        let stands = |p: &&Vec<usize>| self.place_of(p).as_ref() == Some(subject);
-        match Some(at).filter(stands).or(self.tree.selected.as_ref().filter(stands)) {
-            Some(path) => Some(path.clone()),
-            None => foldertree::landing(&self.tree, &self.tree_places, subject, at),
-        }
+        self.node_path(self.node_subject.as_ref()?)
     }
 
     /// [`Explorer::folder_at`] the noted node. Its folder is not looked at: it may sit on a mount
@@ -646,12 +642,12 @@ impl Explorer {
         if self.closing {
             return;
         }
-        for (at, place) in foldertree::refill_paths(&self.tree, &self.tree_places, place) {
-            // Filling one node can move another ([`Explorer::refollow`]).
-            let Some(path) = foldertree::landing(&self.tree, &self.tree_places, &place, &at) else {
+        for node in foldertree::refilled(&self.tree, &self.tree_places, place) {
+            // Filling one node can drop another ([`Explorer::refollow`]).
+            let Some(path) = self.node_path(&node) else {
                 continue;
             };
-            if let Some(f) = self.filling.iter_mut().find(|f| f.is(&place, &path)) {
+            if let Some(f) = self.filling.iter_mut().find(|f| f.node == node) {
                 f.again = true;
                 continue;
             }
@@ -680,24 +676,24 @@ impl Explorer {
         // A node read within the wait fills here and the walk goes on, each node once.
         let mut tried = Vec::new();
         while let Some(path) = self.walk_to(place, ctx) {
-            let Some(at) = self.place_of(&path).filter(|_| !tried.contains(&path)) else {
+            let Some(node) = self.node_at(&path).filter(|n| !tried.contains(n)) else {
                 break;
             };
-            tried.push(path.clone());
-            let job = if self.filling.iter().any(|f| f.is(&at, &path)) {
+            tried.push(node.clone());
+            let job = if self.filling.iter().any(|f| f.node == node) {
                 None
             } else {
-                let job = self.spawn_read(ctx, self.kids_reader(&path, at.clone()));
+                let job = self.spawn_read(ctx, self.kids_reader(&path, node.0.clone()));
                 match job.wait(until.saturating_duration_since(Instant::now())) {
-                    Some(kids) => match self.fill_read(&at, &path, kids, ctx) {
+                    Some(kids) => match self.fill_read(&node, kids, ctx) {
                         Some(_) => continue,
                         None => break,
                     },
                     None => Some(job),
                 }
             };
-            self.chasing = Some((place.clone(), Some(at.clone())));
-            self.filling.extend(job.map(|job| Fill::new(at, path, job)));
+            self.chasing = Some((place.clone(), Some(node.0.clone())));
+            self.filling.extend(job.map(|job| Fill { node, job, again: false }));
             break;
         }
         self.chase(place, ctx);

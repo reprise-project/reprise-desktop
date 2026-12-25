@@ -523,10 +523,9 @@ pub struct Explorer {
     pub paste: Option<fileops::PasteTo>,
     /// The folder or launcher the item menu was opened on, for its Paste.
     pub menu_paste: Option<fileops::PasteTo>,
-    /// The place and path of the Folders tree node the tree menu opened on, or a file key was
-    /// pressed on: a refill can move the selection to its parent before the row is picked
-    /// ([`Explorer::subject_node`]).
-    pub node_subject: Option<(Place, Vec<usize>)>,
+    /// The Folders tree node the tree menu opened on, or a file key was pressed on: a refill can
+    /// move the selection to its parent before the row is picked ([`Explorer::subject_node`]).
+    pub node_subject: Option<foldertree::NodeRef>,
     /// The volume at that node as it was noted, which Eject there takes off and no other.
     pub(crate) node_volume: Option<reprisefs::udisks::Volume>,
     /// What the Folders tree menu up waits on ([`Explorer::take_node_menu_reads`]).

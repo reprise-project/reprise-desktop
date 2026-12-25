@@ -657,19 +657,12 @@ pub fn fill_with(
         });
     }
     let art = (kids.iter()).any(|(.., own)| matches!(own, Own::File(Some(_)) | Own::Named(_)));
-    let mut old: Vec<Option<Node>> = tree
-        .node_mut(&path)
-        .map(|n| std::mem::take(&mut n.children).into_iter().map(Some).collect())
-        .unwrap_or_default();
-    let was: Vec<Option<usize>> = {
-        let mut at: HashMap<&Place, usize> = HashMap::with_capacity(old.len());
-        for (i, n) in old.iter().enumerate() {
-            if let Some(n) = n {
-                at.entry(&places[n.id as usize]).or_insert(i);
-            }
-        }
-        kids.iter().map(|(_, p, ..)| at.get(p).copied()).collect()
-    };
+    let picked = tree.selected.as_ref().and_then(|p| tree.node(p)).map(|n| n.id);
+    let edited = tree.edit.as_ref().and_then(|(p, _)| tree.node(p)).map(|n| n.id);
+    let mut old: HashMap<Place, Node> = HashMap::new();
+    for n in tree.node_mut(&path).map(|n| std::mem::take(&mut n.children)).unwrap_or_default() {
+        old.entry(places[n.id as usize].clone()).or_insert(n);
+    }
     for (_, p, _, own) in &kids {
         match own {
             Own::Mount => places.mounts.insert(p.clone()),
@@ -679,8 +672,7 @@ pub fn fill_with(
     }
     let nodes: Vec<Node> = kids
         .into_iter()
-        .zip(&was)
-        .map(|((label, p, opened, own), was)| match was.and_then(|i| old[i].take()) {
+        .map(|(label, p, opened, own)| match old.remove(&p) {
             Some(n) => {
                 let (icon, open_icon) = wear(places, &p, &own, icons);
                 // An equal place may carry a new name (a renamed device).
@@ -697,26 +689,6 @@ pub fn fill_with(
             }
         })
         .collect();
-    let depth = path.len();
-    if let Some(sel) = tree.selected.as_mut()
-        && sel.len() > depth
-        && sel.starts_with(&path)
-    {
-        match was.iter().position(|&w| w == Some(sel[depth])) {
-            Some(i) => sel[depth] = i,
-            None => sel.truncate(depth),
-        }
-    }
-    // A rename box follows its node, and closes with it.
-    if let Some((at, _)) = tree.edit.as_mut()
-        && at.len() > depth
-        && at.starts_with(&path)
-    {
-        match was.iter().position(|&w| w == Some(at[depth])) {
-            Some(i) => at[depth] = i,
-            None => tree.edit = None,
-        }
-    }
     if let Some(node) = tree.node_mut(&path) {
         node.has_children = !nodes.is_empty();
         if nodes.is_empty() {
@@ -724,57 +696,25 @@ pub fn fill_with(
         }
         node.children = nodes;
     }
-    compact(tree, places);
+    if let Some(id) = picked {
+        tree.selected = tree.path_to(id).or(Some(path));
+    }
+    // A rename box follows its node, and closes with it.
+    tree.edit =
+        (tree.edit.take().zip(edited)).and_then(|((_, e), id)| Some((tree.path_to(id)?, e)));
     art
 }
 
-/// `places` is indexed by `Node::id` and [`tree_node`] hands out a fresh id per node, so repeated
-/// expanding and collapsing would grow it forever. Renumber the live nodes after every fill: the
-/// ids are the tree's own and nothing outside it holds one (the selection is a path, not an id).
-fn compact(tree: &mut TreeView, places: &mut Places) {
-    fn walk(nodes: &mut [Node], old: &[Place], out: &mut Vec<Place>) {
-        for n in nodes {
-            // A group heading stands for no place and keeps its id.
-            if let Some(place) = old.get(n.id as usize) {
-                out.push(place.clone());
-                n.id = (out.len() - 1) as u64;
-            }
-            walk(&mut n.children, old, out);
-        }
-    }
-    let old = std::mem::take(&mut places.at);
-    let mut roots = std::mem::take(&mut tree.roots);
-    let mut fresh = Vec::with_capacity(old.len());
-    walk(&mut roots, &old, &mut fresh);
-    tree.roots = roots;
-    places.at = fresh;
-    let live: HashSet<&Place> = places.at.iter().collect();
-    places.waiting.retain(|p, _| live.contains(p));
-    places.mounts.retain(|p| live.contains(p));
-}
-
-/// The nodes holding children, each path with its place, each before the nodes under it.
-pub fn filled(tree: &TreeView, places: &[Place]) -> Vec<(Vec<usize>, Place)> {
-    fn walk(
-        nodes: &[Node],
-        places: &[Place],
-        path: &mut Vec<usize>,
-        out: &mut Vec<(Vec<usize>, Place)>,
-    ) {
-        for (i, n) in nodes.iter().enumerate() {
-            if n.children.is_empty() {
-                continue;
-            }
-            path.push(i);
-            if let Some(p) = places.get(n.id as usize) {
-                out.push((path.clone(), p.clone()));
-            }
-            walk(&n.children, places, path, out);
-            path.pop();
+/// The nodes holding children, each before the nodes under it.
+pub fn filled(tree: &TreeView, places: &[Place]) -> Vec<NodeRef> {
+    fn walk(nodes: &[Node], places: &[Place], out: &mut Vec<NodeRef>) {
+        for n in nodes.iter().filter(|n| !n.children.is_empty()) {
+            out.extend(places.get(n.id as usize).map(|p| (p.clone(), n.id)));
+            walk(&n.children, places, out);
         }
     }
     let mut out = Vec::new();
-    walk(&tree.roots, places, &mut Vec::new(), &mut out);
+    walk(&tree.roots, places, &mut out);
     out
 }
 
@@ -820,48 +760,31 @@ pub fn paths_of(tree: &TreeView, places: &[Place], place: &Place) -> Vec<Vec<usi
     out
 }
 
-/// The node a read begun at `at` for `place` lands on: `at` while it still stands for `place`,
-/// else the node for `place` a fill above moved it to. A fill never moves a node to another
-/// depth, so of two nodes for one place (Home under the Desktop and under Computer) the one at
-/// `at`'s depth wins, then the one sharing the most of `at`'s path, then the one nearest `at`'s
-/// last index.
-pub fn landing(
-    tree: &TreeView,
-    places: &[Place],
-    place: &Place,
-    at: &[usize],
-) -> Option<Vec<usize>> {
-    if place_of(tree, places, at).as_ref() == Some(place) {
-        return Some(at.to_vec());
-    }
-    let shared = |p: &[usize]| p.iter().zip(at).take_while(|(a, b)| a == b).count();
-    let near = |p: &[usize]| (p.last().zip(at.last())).map_or(usize::MAX, |(a, b)| a.abs_diff(*b));
-    (paths_of(tree, places, place).into_iter())
-        .min_by_key(|p| (p.len() != at.len(), std::cmp::Reverse(shared(p)), near(p)))
+/// A node as a read, a menu or a drag holds it: the place it stood for, and its `Node::id`.
+pub type NodeRef = (Place, u64);
+
+/// Where `node` is now. A tree built anew gives its ids out again, so an id alone may find another
+/// folder.
+pub fn landing(tree: &TreeView, places: &[Place], (place, id): &NodeRef) -> Option<Vec<usize>> {
+    tree.path_to(*id).filter(|_| places.get(*id as usize) == Some(place))
 }
 
-/// A node's children still being read off the loop: the node's place and its path when the read
-/// began, and whether a change since reads it again once this lands.
+/// A node's children still being read off the loop, and whether a change since reads it again once
+/// this lands.
 pub struct Fill {
-    pub place: Place,
-    pub at: Vec<usize>,
+    pub node: NodeRef,
     pub job: Job<Kids>,
     pub again: bool,
 }
 
-impl Fill {
-    pub fn new(place: Place, at: Vec<usize>, job: Job<Kids>) -> Fill {
-        Fill { place, at, job, again: false }
-    }
-
-    pub fn is(&self, place: &Place, at: &[usize]) -> bool {
-        self.place == *place && self.at == at
-    }
+/// The node at `path`; `None` for a group heading ([`build_nav`]'s Favorites).
+pub fn node_at(tree: &TreeView, places: &[Place], path: &[usize]) -> Option<NodeRef> {
+    let id = tree.node(path)?.id;
+    Some((places.get(id as usize)?.clone(), id))
 }
 
-/// The place of the node at `path`; `None` for a group heading ([`build_nav`]'s Favorites).
 pub fn place_of(tree: &TreeView, places: &[Place], path: &[usize]) -> Option<Place> {
-    tree.node(path).and_then(|n| places.get(n.id as usize).cloned())
+    node_at(tree, places, path).map(|(place, _)| place)
 }
 
 /// A place's subfolders for the tree: the folders the view lists, minus any child that is another
@@ -1076,23 +999,15 @@ fn child_index(tree: &TreeView, places: &[Place], path: &[usize], want: &Place) 
     level.iter().position(|n| places.get(n.id as usize) == Some(want))
 }
 
-/// The nodes to read again, each with its place, once a folder renamed, made or deleted in the
-/// view changed `place`'s subfolders: each opened node (with children, or read empty) standing for
-/// `place`. An unopened one fills correctly when opened, so its parent is read instead, which asks
-/// for its + again.
-pub fn refill_paths(tree: &TreeView, places: &[Place], place: &Place) -> Vec<(Vec<usize>, Place)> {
-    let mut out: Vec<(Vec<usize>, Place)> = Vec::new();
+/// The opened nodes for `place`, to read again once its subfolders changed. An unopened one fills
+/// correctly when opened, so its parent stands in, which asks for its + again.
+pub fn refilled(tree: &TreeView, places: &[Place], place: &Place) -> Vec<NodeRef> {
+    let mut out = Vec::new();
     for path in paths_of(tree, places, place) {
         let unopened = tree.node(&path).is_some_and(|n| n.children.is_empty() && n.has_children);
-        let at = match path.split_last() {
-            Some((_, parent)) if unopened => parent.to_vec(),
-            _ => path,
-        };
-        if at.is_empty() || out.iter().any(|(p, _)| *p == at) {
-            continue;
-        }
-        if let Some(of) = place_of(tree, places, &at) {
-            out.push((at, of));
+        let at = &path[..path.len() - unopened as usize];
+        if let Some(node) = node_at(tree, places, at).filter(|n| !out.contains(n)) {
+            out.push(node);
         }
     }
     out
@@ -1322,34 +1237,18 @@ mod tests {
     }
 
     #[test]
-    fn a_late_read_lands_on_the_twin_at_its_own_depth() {
-        let node = |id: u64, children: Vec<Node>| Node {
-            id,
-            has_children: true,
-            expanded: !children.is_empty(),
-            children,
-            ..Node::new("", true)
+    fn a_node_held_over_a_tree_built_anew_lands_only_on_its_own_folder() {
+        let built = |dirs: [&str; 2]| {
+            let nodes = [0, 1].map(|id| Node { id, ..Node::new("", false) });
+            let places = dirs.map(|d| Place::Folder(d.into()));
+            (TreeView::new(nodes.into(), treeview::Style::Explorer), places)
         };
-        let places = vec![
-            Place::Desktop,
-            Place::Documents,
-            Place::Computer,
-            Place::Home,
-            Place::Folder("/x".into()),
-            Place::Home,
-        ];
-        let desktop = node(
-            0,
-            vec![node(4, Vec::new()), node(2, vec![node(3, Vec::new())]), node(5, Vec::new())],
-        );
-        let tree = TreeView::new(vec![desktop], treeview::Style::Explorer);
-        assert_eq!(paths_of(&tree, &places, &Place::Home), [vec![0, 1, 0], vec![0, 2]]);
-        assert_eq!(landing(&tree, &places, &Place::Home, &[0, 1]), Some(vec![0, 2]));
-        assert_eq!(
-            landing(&tree, &places, &Place::Home, &[0, 1, 3]),
-            Some(vec![0, 1, 0]),
-            "Computer's Home, moved up under Computer"
-        );
+        let (mut tree, places) = built(["/a", "/b"]);
+        let b = node_at(&tree, &places, &[1]).expect("b's node");
+        tree.roots.reverse();
+        assert_eq!(landing(&tree, &places, &b), Some(vec![0]));
+        let (tree, places) = built(["/b", "/c"]);
+        assert_eq!(landing(&tree, &places, &b), None, "its id is c's now");
     }
 
     #[test]
@@ -1625,10 +1524,10 @@ mod tests {
 
         std::fs::create_dir(home.path().join("a")).expect("mkdir a");
         let here = Place::Folder(home.path().to_path_buf());
-        let [(path, _)] = &refill_paths(&tree, &places, &here)[..] else {
+        let [node] = &refilled(&tree, &places, &here)[..] else {
             panic!("one opened node");
         };
-        let path = path.clone();
+        let path = landing(&tree, &places, node).expect("its path");
         fill(&mut tree, &mut places, path, &inp, &mut icons);
 
         let b = Place::Folder(home.path().join("b"));
