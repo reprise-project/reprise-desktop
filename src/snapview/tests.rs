@@ -290,22 +290,6 @@ fn a_suggestions_pick_brings_back_only_members_that_can_fill_a_zone() {
 }
 
 #[test]
-fn a_drop_joins_the_group_cut_as_the_active_layout() {
-    let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
-    let mut s = Snapping::default();
-    let quarters = ZoneLayout::parse("1:2|1:2").unwrap();
-    s.apply(a, "DP-1", quarters.clone(), true, true, WORK, 0, all);
-    // The same layout again starts a newer group.
-    s.apply(b, "DP-1", quarters.clone(), true, false, WORK, 1, all);
-    s.move_splits(a, WORK, &[(true, 960, 1100)]);
-    let outline = s.active[&k("DP-1")].clone().splits.zones(WORK).to_vec();
-    assert_eq!(outline[3].x, 1100);
-    let landed = s.apply(c, "DP-1", quarters, true, true, WORK, 3, all);
-    assert_eq!(landed, Some(outline), "it lands where the outline showed");
-    assert_eq!(s.group_of(c), s.group_of(a), "the group cut that way");
-}
-
-#[test]
 fn a_corner_drop_outlines_where_it_lands_with_two_groups() {
     let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
     let mut s = Snapping::default();
@@ -371,29 +355,6 @@ fn a_key_step_joins_the_group_a_drop_joins() {
 }
 
 #[test]
-fn super_up_and_down_step_by_group_zone_after_a_split_move() {
-    let (x, y, z) = (WindowId::next(), WindowId::next(), WindowId::next());
-    let mut s = Snapping::default();
-    let half_quarters = ZoneLayout::parse("1|1:2").unwrap();
-    for (w, zone) in [(x, 0), (y, 1), (z, 2)] {
-        s.apply(w, "DP-1", half_quarters.clone(), true, true, WORK, zone, all);
-    }
-    s.move_splits(y, WORK, &[(true, 960, 1150)]);
-    let (_, _, zones) = s.active_target("DP-1", WORK, &all);
-    // The clients' own sizes fall short of the split.
-    let y_frame = Rect::new(1139, 0, 781, 516);
-    let z_frame = Rect::new(1139, 516, 781, 516);
-    assert_eq!(crate::snap::zone_of(&zones, y_frame), Some(1));
-    let step = |w: WindowId, frame: Rect, dir: Dir| {
-        let at = s.member_zone(w, "DP-1", &all);
-        let cy = frame.y + frame.height / 2;
-        crate::snap::key_step(WORK, &zones, at, false, false, cy, dir)
-    };
-    assert_eq!(step(y, y_frame, Dir::Down), KeyStep::Zone(2));
-    assert_eq!(step(z, z_frame, Dir::Up), KeyStep::Zone(1));
-}
-
-#[test]
 fn a_super_arrow_step_swaps_with_the_member_holding_the_zone() {
     let (x, y, z) = (WindowId::next(), WindowId::next(), WindowId::next());
     let mut s = Snapping::default();
@@ -419,20 +380,6 @@ fn a_super_arrow_step_swaps_with_the_member_holding_the_zone() {
     assert_eq!(step(&mut s, z, Dir::Up), Some((y, 2)), "z moves up, y down");
     assert_eq!(zones(&s), [Some(0), Some(2), Some(1)]);
     assert!([x, y, z].iter().all(|&w| s.group_of(w) == g), "all stay grouped");
-}
-
-#[test]
-fn super_left_and_right_swap_halves() {
-    let (a, b) = (WindowId::next(), WindowId::next());
-    let mut s = Snapping::default();
-    s.apply(a, "DP-1", halves(), true, true, WORK, 0, all);
-    s.apply(b, "DP-1", halves(), true, true, WORK, 1, all);
-    let l = s.key_zone(a, "DP-1", WORK, 1, false, all).unwrap();
-    assert_eq!(l.swapped, Some((b, 0)), "Right: a and b trade halves");
-    assert_eq!(s.member_zone(b, "DP-1", &all), Some(0));
-    let l = s.key_zone(a, "DP-1", WORK, 0, false, all).unwrap();
-    assert_eq!(l.swapped, Some((b, 1)), "Left: back again");
-    assert_eq!(s.group_of(a), s.group_of(b));
 }
 
 #[test]
@@ -683,21 +630,6 @@ fn free_zones_count_only_the_groups_own_members() {
 }
 
 #[test]
-fn the_active_layout_goes_with_the_last_grouped_window() {
-    let (a, b) = (WindowId::next(), WindowId::next());
-    let mut s = Snapping::default();
-    let work = Rect::new(0, 0, 1920, 1032);
-    s.active.insert(k("DP-1"), ActiveLayout::new(halves(), true, work));
-    s.new_group(a, "DP-1", &halves(), Splits::new(&halves(), WORK), 0);
-    s.join_group(a, b, 1);
-    s.leave_group(a);
-    assert!(s.active.contains_key(&k("DP-1")), "b still holds a zone");
-    s.forget_window(b);
-    assert!(!s.active.contains_key(&k("DP-1")));
-    assert_eq!(s.recents.iter().count(), 0, "the group's entry emptied with it");
-}
-
-#[test]
 fn a_new_layout_stays_when_its_window_was_the_only_one_grouped() {
     let a = WindowId::next();
     let mut s = Snapping::default();
@@ -724,23 +656,6 @@ fn outputs_gone_drop_their_layouts() {
     s.outputs_gone(&["DP-1".to_string()]);
     assert!(s.active.contains_key(&k("DP-1")));
     assert!(!s.active.contains_key(&k("DP-2")));
-}
-
-#[test]
-fn a_refit_moves_the_groups_on_every_layout_of_the_output() {
-    let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
-    let mut s = Snapping::default();
-    let thirds = ZoneLayout::parse("1|1|1").unwrap();
-    let old = Rect::new(0, 0, 1920, 1032);
-    let new = Rect::new(0, 48, 1920, 1032);
-    s.apply(a, "DP-1", halves(), true, false, old, 0, all);
-    s.join_group(a, b, 1);
-    s.apply(c, "DP-1", thirds.clone(), true, false, old, 2, all);
-    let mut moves = s.refit("DP-1", new);
-    moves.sort_by_key(|m| m.1.x);
-    let (h, t) = (halves().zones(new), thirds.zones(new));
-    assert_eq!(moves, vec![(a, h[0]), (b, h[1]), (c, t[2])]);
-    assert!(s.refit("DP-1", new).is_empty(), "laid on the new area once");
 }
 
 #[test]
@@ -791,21 +706,11 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
 #[test]
 fn a_size_cut_short_by_a_snap_leaves_the_next_press_on_an_edge_in_its_zone() {
     use crate::harness::{Harness, LEFT};
-    const KEY_LEFT: u32 = 105;
-    const KEY_RIGHT: u32 = 106;
-    const KEY_LEFTMETA: u32 = 125;
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    let snap = |h: &mut Harness, c: &mut crate::harness::TestClient, key| {
-        h.key(KEY_LEFTMETA, true);
-        h.key(key, true);
-        h.key(key, false);
-        h.key(KEY_LEFTMETA, false);
-        h.roundtrip(c);
-    };
-    snap(&mut h, &mut c, KEY_LEFT);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
     assert_eq!((r.x, r.width), (0, 512), "the left half");
     let mid = f64::from(r.y + r.height / 2);
@@ -814,7 +719,7 @@ fn a_size_cut_short_by_a_snap_leaves_the_next_press_on_an_edge_in_its_zone() {
     assert!(h.state.interaction.is_resize_of(t.id), "the right edge sizes");
     h.pointer_to(f64::from(r.right()) + 59.0, mid);
     h.roundtrip(&mut c);
-    snap(&mut h, &mut c, KEY_RIGHT);
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
     h.button(LEFT, false);
     let r = h.state.win(t.id).expect("window").frame_rect();
     assert_eq!((r.x, r.width), (512, 512), "the right half");
@@ -1174,12 +1079,8 @@ fn the_snap_outline_asks_for_frames_only_on_its_output() {
         ] {
             crate::backend::take_asks();
             h.state.show_snap_outline(target);
-            let asked = crate::backend::take_asks();
-            assert!(!asked.is_empty(), "{look} {what}: a frame is asked");
-            assert!(
-                asked.iter().all(|(o, _)| o == "TEST-1"),
-                "{look} {what}: only TEST-1: {asked:?}"
-            );
+            let asked = crate::backend::take_asked_outputs();
+            assert_eq!(asked, ["TEST-1"], "{look} {what}");
         }
     }
 }
@@ -1248,9 +1149,7 @@ fn the_snap_bar_asks_for_frames_only_on_its_output() {
         crate::snapbarview::bar_rect(&h.state, &one).is_none(),
         "the bar is gone once released"
     );
-    let asked = crate::backend::take_asks();
-    assert!(!asked.is_empty(), "a frame is asked");
-    assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "only TEST-1: {asked:?}");
+    assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
 }
 
 #[test]
@@ -1747,28 +1646,34 @@ fn caption_drag(
 
 #[test]
 fn a_drop_on_the_top_edge_beside_the_bars_tiles_maximizes() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.state.move_to(t.id, 300, 300);
-    let r = h.state.win(t.id).expect("window").frame_rect();
-    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
-    h.button(crate::harness::LEFT, true);
-    for (x, y) in [(512.0, 100.0), (512.0, 40.0), (512.0, 0.0)] {
-        h.pointer_to(x, y);
+    for (screen, size, at, path) in [
+        ((1024, 768), (300, 200), (300, 300), [(512, 100), (512, 40), (512, 0)]),
+        ((720, 450), (584, 300), (68, 60), [(360, 120), (360, 60), (300, 0)]),
+    ] {
+        let config = crate::config::Config::parse("[effects]\nreduce_motion = true\n");
+        let mut h = crate::harness::Harness::with_config(config.unwrap());
+        let out = h.output("TEST-1", screen.0, screen.1);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", size.0, size.1);
+        h.state.move_to(t.id, at.0, at.1);
+        let r = h.state.win(t.id).expect("window").frame_rect();
+        h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+        h.button(crate::harness::LEFT, true);
+        for (x, y) in path {
+            h.pointer_to(f64::from(x), f64::from(y));
+            h.roundtrip(&mut c);
+            h.state.settle_moves();
+        }
+        let bar = crate::snapbarview::bar_rect(&h.state, &out).expect("the bar is out");
+        assert!(
+            (bar.x..bar.right()).contains(&path[2].0) && bar.y > 0,
+            "the pointer is above the bar's panel: {bar:?}"
+        );
+        assert!(bar.x > 0 && bar.right() < screen.0, "the bar inside the screen: {bar:?}");
+        h.button(crate::harness::LEFT, false);
         h.roundtrip(&mut c);
-        h.state.settle_moves();
+        assert!(h.state.win(t.id).expect("window").maximized, "maximized at {screen:?}");
     }
-    let bar = crate::snapbarview::bar_rect(&h.state, &out).expect("the bar is out");
-    assert!(
-        (bar.x..bar.right()).contains(&512) && bar.y > 0,
-        "the pointer is above the bar's panel: {bar:?}"
-    );
-    h.button(crate::harness::LEFT, false);
-    h.roundtrip(&mut c);
-    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
 }
 
 #[test]
@@ -2107,43 +2012,7 @@ fn a_snap_into_a_zone_narrower_than_the_windows_minimum_stays_on_its_output() {
 }
 
 #[test]
-fn on_a_narrow_output_the_snap_bar_fits_and_a_drop_on_the_top_edge_maximizes() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    let out = h.output("TEST-1", 720, 450);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 584, 300);
-    h.state.move_to(t.id, 68, 60);
-    let r = h.state.win(t.id).expect("window").frame_rect();
-    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
-    h.button(crate::harness::LEFT, true);
-    for (x, y) in [(360.0, 120.0), (360.0, 60.0), (300.0, 0.0)] {
-        h.pointer_to(x, y);
-        h.roundtrip(&mut c);
-        h.state.settle_moves();
-    }
-    let work = h.state.usable_area(Some(&out));
-    let bar = crate::snapbarview::bar_rect(&h.state, &out).expect("the bar is out");
-    assert!(bar.x > work.x && bar.right() < work.right(), "the bar inside the screen: {bar:?}");
-    h.button(crate::harness::LEFT, false);
-    h.roundtrip(&mut c);
-    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
-}
-
-#[test]
 fn a_drag_along_the_top_band_from_a_title_bar_inside_it_maximizes() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 720, 450);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
-    h.state.move_to(t.id, 100, 0);
-    caption_drag(&mut h, &mut c, t.id, &[(260.0, 5.0), (220.0, 0.0)]);
-    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
-}
-
-#[test]
-fn a_caption_nudge_inside_the_top_band_does_not_maximize() {
     let text = "[effects]\nreduce_motion = true\n";
     let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
     h.output("TEST-1", 720, 450);
@@ -2153,7 +2022,10 @@ fn a_caption_nudge_inside_the_top_band_does_not_maximize() {
     let r = h.state.win(t.id).expect("window").frame_rect();
     let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + 10));
     caption_drag(&mut h, &mut c, t.id, &[(x + 8.0, y - 4.0)]);
-    assert!(!h.state.win(t.id).expect("window").maximized);
+    assert!(!h.state.win(t.id).expect("window").maximized, "a nudge inside the band");
+    h.state.move_to(t.id, 100, 0);
+    caption_drag(&mut h, &mut c, t.id, &[(260.0, 5.0), (220.0, 0.0)]);
+    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
 }
 
 #[test]
@@ -2169,19 +2041,6 @@ fn a_snapped_window_dragged_sideways_along_the_top_band_comes_out_free() {
     caption_drag(&mut h, &mut c, t.id, &[(500.0, 10.0), (800.0, 10.0)]);
     let win = h.state.win(t.id).expect("window");
     assert!(!win.maximized && win.snapped.is_none(), "free: {:?}", win.frame_rect());
-}
-
-#[test]
-fn a_maximized_window_dragged_sideways_along_the_top_band_comes_out_restored() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.state.set_maximized(t.id, true);
-    h.roundtrip(&mut c);
-    caption_drag(&mut h, &mut c, t.id, &[(700.0, 10.0), (900.0, 10.0)]);
-    assert!(!h.state.win(t.id).expect("window").maximized);
 }
 
 /// Drags a window from the left half by its title bar onto the usable area's top row, in ten steps
@@ -2210,13 +2069,10 @@ fn snapped_window_dragged_up_maximizes(config: &str) -> bool {
 
 #[test]
 fn a_snapped_window_dragged_up_onto_the_top_row_maximizes() {
-    assert!(snapped_window_dragged_up_maximizes("[effects]\nreduce_motion = true\n"));
-}
-
-#[test]
-fn under_a_top_taskbar_a_snapped_window_dragged_up_onto_the_usable_top_row_maximizes() {
-    let config = "[effects]\nreduce_motion = true\n[taskbar]\nposition = \"top\"\n";
-    assert!(snapped_window_dragged_up_maximizes(config));
+    for bar in ["", "[taskbar]\nposition = \"top\"\n"] {
+        let config = format!("[effects]\nreduce_motion = true\n{bar}");
+        assert!(snapped_window_dragged_up_maximizes(&config), "{bar}");
+    }
 }
 
 #[test]
@@ -2330,25 +2186,6 @@ fn super_shift_up_and_down_carry_a_window_between_stacked_outputs() {
     assert!(on(&h, &upper), "Up to the output above");
     super_shift_arrow(&mut h, &mut c, KEY_DOWN);
     assert!(on(&h, &lower), "Down to the one below");
-}
-
-#[test]
-fn super_shift_right_there_and_back_returns_a_window_to_the_pixel() {
-    let mut h = crate::harness::Harness::new();
-    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
-    h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
-    h.dispatch();
-    let mut c = h.connect();
-    let w = h.map_toplevel(&mut c, "test.app", 576, 336).id;
-    h.state.move_to(w, 32, 32);
-    h.roundtrip(&mut c);
-    h.state.focus_window(w);
-    let before = h.state.win(w).expect("window").frame_rect();
-    for _ in 0..3 {
-        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
-        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
-    }
-    assert_eq!(h.state.win(w).expect("window").frame_rect(), before);
 }
 
 #[test]

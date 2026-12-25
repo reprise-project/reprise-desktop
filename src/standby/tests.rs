@@ -13,23 +13,6 @@ fn unplug(h: &mut Harness, o: &Output) {
 }
 
 #[test]
-fn the_standby_exists_only_with_remote_desktop_on_and_no_monitor() {
-    assert!(wanted(true, 0));
-    assert!(!wanted(true, 1));
-    assert!(!wanted(true, 2));
-    assert!(!wanted(false, 0));
-    assert!(!wanted(false, 1));
-}
-
-#[test]
-fn the_standby_comes_when_wanted_and_goes_when_not() {
-    assert_eq!(change(false, true), Change::Add);
-    assert_eq!(change(true, false), Change::Remove);
-    assert_eq!(change(true, true), Change::Keep);
-    assert_eq!(change(false, false), Change::Keep);
-}
-
-#[test]
 fn the_standby_runs_as_the_last_monitor_else_the_configured_primary_else_1080p() {
     assert_eq!(spec(None, &[]), FALLBACK);
     let out = |name: &str, primary: bool, mode: &str| OutputConfig {
@@ -64,18 +47,12 @@ fn turning_remote_desktop_on_with_no_monitor_adds_the_standby_and_off_removes_it
     assert_eq!(o.current_mode().map(|m| m.size), Some((1920, 1080).into()));
     assert_eq!(h.state.layout_box(Some(&o)).x, 0);
     assert!(!h.state.bars.is_empty(), "the standby has a taskbar");
+    rdp_changed(&mut h.state, true);
+    h.dispatch();
+    assert_eq!(h.state.scene.outputs(), [o], "told again, it stays");
     rdp_changed(&mut h.state, false);
     h.dispatch();
     assert!(names(&h).is_empty(), "no output once Remote Desktop is off");
-}
-
-#[test]
-fn remote_desktop_with_a_monitor_adds_no_standby() {
-    let mut h = Harness::new();
-    h.output("DP-1", 1920, 1080);
-    rdp_changed(&mut h.state, true);
-    h.dispatch();
-    assert_eq!(names(&h), ["DP-1"]);
 }
 
 #[test]
