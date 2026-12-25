@@ -3,7 +3,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use reprisebus::fprint::{self, Adding, Found};
-use reprisekit::controls::addfinger::{Refusal, Scan, Scanned};
+use reprisekit::controls::addfinger::{Refusal, Scan};
 use reprisekit::controls::fingerprints::{Facts, Finger, Reader};
 
 #[derive(Clone, Copy)]
@@ -67,22 +67,6 @@ pub fn refusal(r: fprint::Refusal) -> Refusal {
     }
 }
 
-pub enum Step {
-    Started,
-    Scanned(Scanned),
-}
-
-impl From<&Adding> for Step {
-    fn from(a: &Adding) -> Step {
-        match a {
-            Adding::Started => Step::Started,
-            Adding::Status { result, .. } => {
-                Step::Scanned(Scanned::named(result).unwrap_or(Scanned::Error))
-            }
-        }
-    }
-}
-
 impl Fingers {
     pub fn facts(&self, yours: bool) -> Facts {
         let reader = match &self.found {
@@ -136,13 +120,13 @@ impl Fingers {
     }
 
     /// The add's generation, its steps since the last call, and how it ended once it has.
-    pub fn add_landed(&mut self) -> Option<(u64, Vec<Step>, Option<Ended>)> {
+    pub fn add_landed(&mut self) -> Option<(u64, Vec<Adding>, Option<Ended>)> {
         let a = self.add.as_ref()?;
         let from = a.from;
         let mut steps = Vec::new();
         let ended = loop {
             match a.rx.try_recv() {
-                Ok(Msg::Step(s)) => steps.push(Step::from(&s)),
+                Ok(Msg::Step(s)) => steps.push(s),
                 Ok(Msg::Ended(r)) => break Some(r),
                 Err(TryRecvError::Empty) => break None,
                 Err(TryRecvError::Disconnected) => break Some(Err(fprint::Refusal::Failed)),
@@ -198,15 +182,11 @@ mod tests {
         assert!(f.facts(true).busy);
         assert!(f.add_landed().is_none(), "nothing in yet");
         tx.send(Msg::Step(Adding::Started)).unwrap();
-        for result in ["enroll-stage-passed", "enroll-something-new"] {
-            tx.send(Msg::Step(Adding::Status { result: result.into(), done: false })).unwrap();
-        }
-        let (from, steps, ended) = f.add_landed().expect("three steps");
+        let passed = Adding::Status { result: "enroll-stage-passed".into(), done: false };
+        tx.send(Msg::Step(passed)).unwrap();
+        let (from, steps, ended) = f.add_landed().expect("two steps");
         assert_eq!(from, 3);
-        assert!(matches!(
-            steps[..],
-            [Step::Started, Step::Scanned(Scanned::Passed), Step::Scanned(Scanned::Error)]
-        ));
+        assert!(matches!(steps[..], [Adding::Started, Adding::Status { .. }]));
         assert!(ended.is_none() && f.add.is_some());
         tx.send(Msg::Ended(Err(fprint::Refusal::InUse))).unwrap();
         let (_, _, ended) = f.add_landed().expect("the end");
