@@ -46,13 +46,13 @@ const PLACE_PITCH: i32 = 18;
 
 fn place_label(name: &str) -> String {
     match name {
-        "documents" => tr!("menupage-place-documents"),
-        "pictures" => tr!("menupage-place-pictures"),
-        "music" => tr!("menupage-place-music"),
-        "computer" => tr!("menupage-place-computer"),
-        "control-panel" => tr!("menupage-place-control-panel"),
-        "printers" => tr!("menupage-place-printers"),
-        _ => tr!("menupage-place-run"),
+        "documents" => tr!("label-start-menu-sm_place_documents"),
+        "pictures" => tr!("label-start-menu-sm_place_pictures"),
+        "music" => tr!("label-start-menu-sm_place_music"),
+        "computer" => tr!("label-start-menu-sm_place_computer"),
+        "control-panel" => tr!("label-start-menu-sm_place_control_panel"),
+        "printers" => tr!("label-start-menu-sm_place_printers"),
+        _ => tr!("label-start-menu-sm_place_run"),
     }
 }
 
@@ -62,7 +62,13 @@ pub fn page(a: Area, classic: bool) -> Form {
         choice("startmenu_style", X + 114, 44, a.combo(Area::MIN.w - 114), STARTMENU_STYLES);
     let below_style = style.rect.bottom() + GROUP_GAP;
     let mut items = vec![
-        Item::label_at("startmenu_style_label", X, 48, 110, &tr!("menupage-start-menu-style")),
+        Item::label_at(
+            "startmenu_style_label",
+            X,
+            48,
+            110,
+            &tr!("label-start-menu-startmenu_style"),
+        ),
         style,
     ];
     if classic {
@@ -77,17 +83,17 @@ pub fn page(a: Area, classic: bool) -> Form {
 fn classic_items(a: Area) -> Vec<Item> {
     let tree_rect = tree_rect(a);
     let mut items = vec![
-        Item::label_at("banner_label", X, 74, 110, &tr!("menupage-banner")),
+        Item::label_at("banner_label", X, 74, 110, &tr!("label-start-menu-startmenu_banner")),
         edit("startmenu_banner", X + 114, 70, a.w - 114),
-        Item::new(TREE, tree_rect, Control::Tree(tree(&[]))).named(tr!("menupage-start-menu-2")),
+        Item::new(TREE, tree_rect, Control::Tree(tree(&[]))).named(tr!("label-start-menu-sm_tree")),
     ];
     let buttons = [
-        (ADD, &tr!("menupage-add")),
-        (FOLDER, &tr!("menupage-new-folder-2")),
-        (RENAME, &tr!("menupage-rename")),
-        (REMOVE, &tr!("menupage-remove")),
-        (UP, &tr!("menupage-move-up")),
-        (DOWN, &tr!("menupage-move-down")),
+        (ADD, &tr!("label-start-menu-sm_add")),
+        (FOLDER, &tr!("label-start-menu-sm_folder")),
+        (RENAME, &tr!("label-start-menu-sm_rename")),
+        (REMOVE, &tr!("label-start-menu-sm_remove")),
+        (UP, &tr!("label-start-menu-sm_up")),
+        (DOWN, &tr!("label-start-menu-sm_down")),
     ];
     for (i, (id, text)) in buttons.into_iter().enumerate() {
         let r = Rect::new(
@@ -116,8 +122,14 @@ fn panel_items(a: Area, top: i32) -> Vec<Item> {
     }
     let y = top + 24 + rows * PLACE_PITCH + 8;
     items.extend([
-        Item::label_at("startmenu_power_label", X, y + 4, 110, &tr!("menupage-power-button"))
-            .belongs_to(POWER),
+        Item::label_at(
+            "startmenu_power_label",
+            X,
+            y + 4,
+            110,
+            &tr!("label-start-menu-startmenu_power"),
+        )
+        .belongs_to(POWER),
         choice(POWER, X + 114, y, 120, STARTMENU_POWERS),
     ]);
     items.extend(spin(
@@ -126,14 +138,14 @@ fn panel_items(a: Area, top: i32) -> Vec<Item> {
         X,
         y + 30,
         200,
-        &tr!("menupage-frequent-programs"),
+        &tr!("label-start-menu-startmenu_programs"),
         (0, repriseconf::config::STARTMENU_PROGRAMS_MAX as i32),
     ));
     let w = BUTTON_W + 50;
     items.push(Item::button(
         CLEAR_RECENT,
         Rect::new(X, y + 54, w, BUTTON_H),
-        &tr!("menupage-clear-recent-items"),
+        &tr!("label-start-menu-sm_clear_recent"),
         true,
         false,
     ));
@@ -277,7 +289,7 @@ pub fn sync(form: &mut Form, entries: &[Entry]) {
         form.set_enabled(REMOVE, true);
         return;
     }
-    form.set_text(REMOVE, &tr!("menupage-remove"));
+    form.set_text(REMOVE, &tr!("label-start-menu-sm_remove"));
     let sel = selected(form);
     let row = sel.as_deref().filter(|p| !p.is_empty());
     let e = row.and_then(|p| startmenu::get(entries, p));

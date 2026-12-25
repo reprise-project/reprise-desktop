@@ -839,14 +839,14 @@ pub fn page(d: &Display, a: Area) -> Form {
     items.push(Item::new(ARRANGE, self::well(a), Control::Arrange(Box::new(well))));
     let primary = d.primary_index() == Some(d.monitor());
     items.push(
-        Item::check(PRIMARY, X, 153 + a.dh, &tr!("displaypage-use-as-the-primary-display"))
+        Item::check(PRIMARY, X, 153 + a.dh, &tr!("label-display-primary"))
             .checked(primary)
             .enabled(!primary),
     );
     items.push(Item::button(
         IDENTIFY,
         Rect::new(a.right() - 75, 148 + a.dh, 75, 23),
-        &tr!("displaypage-identify"),
+        &tr!("label-display-identify"),
         true,
         false,
     ));
@@ -867,7 +867,7 @@ pub fn page(d: &Display, a: Area) -> Form {
             Rect::new(65, 113 + dy, 71 + half, trackbar::HEIGHT),
             Control::TrackBar(bar),
         )
-        .named(tr!("displaypage-screen-resolution-2"))
+        .named(tr!("label-display-resolution"))
         .valued_by("mode_label"),
     );
     items.push(Item::aligned(
@@ -883,7 +883,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         rx,
         104 + dy,
         rw,
-        &tr!("displaypage-screen-refresh-rate"),
+        &tr!("label-display-refresh_rate"),
     ));
     let refresh_on = rates.len() > 1 && !d.mode_locked();
     let at = (rx, 120 + dy, combo_w);
@@ -895,19 +895,13 @@ pub fn page(d: &Display, a: Area) -> Form {
         X,
         174 + dy,
         lw,
-        &tr!("displaypage-orientation"),
+        &tr!("label-display-orientation"),
     ));
     items.push(combo(ORIENTATION, (X, 189 + dy, lw), &turns, turn, true));
     let scales: Vec<String> = (0..SCALE_ROWS).map(|i| scale_label(pick, row_scale(i))).collect();
-    items.push(Item::label_at("scale_label", rx, 174 + dy, rw, &tr!("displaypage-scale")));
+    items.push(Item::label_at("scale_label", rx, 174 + dy, rw, &tr!("label-display-scale")));
     items.push(combo(SCALE, (rx, 189 + dy, combo_w), &scales, scale_row(pick.scale), true));
-    items.push(Item::label_at(
-        "vrr_label",
-        X,
-        226 + dy,
-        rx - X,
-        &tr!("displaypage-variable-refresh-rate"),
-    ));
+    items.push(Item::label_at("vrr_label", X, 226 + dy, rx - X, &tr!("label-display-vrr")));
     let vrr_rows: Vec<String> = VRR_ROWS.iter().map(|(s, _)| s()).collect();
     let vrr_row = (VRR_ROWS.iter().position(|(_, p)| *p == pick.vrr)).unwrap_or(0);
     let vrr_on = head.adaptive_sync != AdaptiveSync::Unsupported;
@@ -915,14 +909,14 @@ pub fn page(d: &Display, a: Area) -> Form {
     items.push(Item::button(
         FORGET,
         Rect::new(a.right() - 135, 252 + dy, 135, 23),
-        &tr!("displaypage-forget-saved-layouts"),
+        &tr!("label-display-forget_layouts"),
         d.layouts_saved,
         false,
     ));
     let built_in = repriseconf::displays::is_built_in(&head.name);
     if built_in {
         items.push(
-            Item::check(AUTO_ROTATE, X, 257 + dy, &tr!("displaypage-rotate-automatically"))
+            Item::check(AUTO_ROTATE, X, 257 + dy, &tr!("label-display-auto_rotate"))
                 .enabled(d.sensor == Some(true)),
         );
     }
@@ -933,7 +927,7 @@ pub fn page(d: &Display, a: Area) -> Form {
             X,
             row_y + 4,
             rx - X,
-            &tr!("displaypage-multiple-displays"),
+            &tr!("label-display-multiple_displays"),
         ));
         items.push(combo(PROJECTION, (rx, row_y, combo_w), &rows, sel, true));
         row_y += 30;
@@ -943,7 +937,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         X,
         row_y + 4,
         rx - X,
-        &tr!("displaypage-color-profile"),
+        &tr!("label-display-icc_profile"),
     ));
     let (profiles, profile) = d.profile_rows();
     let refs: Vec<&str> = profiles.iter().map(String::as_str).collect();

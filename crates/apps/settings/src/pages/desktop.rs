@@ -35,9 +35,9 @@ pub fn window_behavior(a: Area) -> Form {
     let gw = a.gw();
     let mut items = vec![
         group(a, "snap_group", 44, 172, &tr!("pages-desktop-snapping")),
-        Item::check("snap_enabled", GX, 66, &tr!("pages-desktop-snap-a-dragged-window-to-screen")),
-        Item::check("snap_picker", GX, 84, &tr!("pages-desktop-show-snap-layouts-when-resting-on")),
-        Item::check("snap_bar", GX, 102, &tr!("pages-desktop-show-snap-layouts-in-a-bar")),
+        Item::check("snap_enabled", GX, 66, &tr!("label-window-behavior-snap_enabled")),
+        Item::check("snap_picker", GX, 84, &tr!("label-window-behavior-snap_picker")),
+        Item::check("snap_bar", GX, 102, &tr!("label-window-behavior-snap_bar")),
     ];
     items.extend(spin(
         "snap_distance_label",
@@ -45,14 +45,20 @@ pub fn window_behavior(a: Area) -> Form {
         GX,
         126,
         150,
-        &tr!("pages-desktop-snap-distance-from-edges"),
+        &tr!("label-window-behavior-snap_distance"),
         (1, SNAP_DISTANCE_MAX as i32),
     ));
     let preview = Rect::new(GX, 178, PREVIEW_W, PREVIEW_H);
     items.extend([
         Item::label_at("snap_distance_units", GX + 210, 126, 30, &tr!("units-px"))
             .belongs_to("snap_distance"),
-        Item::label_at("snap_layouts_label", GX, 154, 84, &tr!("pages-desktop-custom-layouts")),
+        Item::label_at(
+            "snap_layouts_label",
+            GX,
+            154,
+            84,
+            &tr!("label-window-behavior-snap_layouts"),
+        ),
         edit("snap_layouts", GX + 88, 150, gw - 88),
         Item::new(SNAP_PREVIEW, preview, Control::Picture { canvas: None, frame: 0, sharp: None }),
         Item::new(
@@ -62,28 +68,23 @@ pub fn window_behavior(a: Area) -> Form {
         )
         .live(),
         group(a, "tabs_group", 228, 210, &tr!("pages-desktop-tabs-and-placement")),
-        Item::check("window_tabs", GX, 250, &tr!("pages-desktop-drop-a-window-on-a-title")),
-        Item::check(
-            "remember_windows",
-            GX,
-            274,
-            &tr!("pages-desktop-remember-where-each-programs-window-was"),
-        ),
+        Item::check("window_tabs", GX, 250, &tr!("label-window-behavior-window_tabs")),
+        Item::check("remember_windows", GX, 274, &tr!("label-window-behavior-remember_windows")),
         Item::button(
             FORGET_FRAMES,
             Rect::new(GX, 296, 110, BUTTON_H),
-            &tr!("pages-desktop-forget-positions"),
+            &tr!("label-window-behavior-forget_window_frames"),
             true,
             false,
         )
         .under_check(),
-        Item::check("window_shake", GX, 328, &tr!("pages-desktop-shake-a-window-by-its-title")),
+        Item::check("window_shake", GX, 328, &tr!("label-window-behavior-window_shake")),
         Item::label_at(
             "title_double_click_label",
             GX,
             356,
             150,
-            &tr!("pages-desktop-double-clicking-a-title-bar"),
+            &tr!("label-window-behavior-title_double_click"),
         ),
         choice("title_double_click", GX + 154, 352, 120, TITLE_DOUBLE_CLICKS),
     ]);
@@ -93,7 +94,7 @@ pub fn window_behavior(a: Area) -> Form {
         GX,
         384,
         230,
-        &tr!("pages-desktop-dim-windows-that-dont-have-the"),
+        &tr!("label-window-behavior-dim_inactive"),
         (0, DIM_INACTIVE_MAX as i32),
     ));
     items.push(Item::label_at("dim_inactive_units", GX + 290, 384, 20, "%"));
@@ -103,7 +104,7 @@ pub fn window_behavior(a: Area) -> Form {
         GX,
         412,
         170,
-        &tr!("pages-desktop-frame-rate-of-hidden-windows"),
+        &tr!("label-window-behavior-hidden_frame_rate"),
         (0, HIDDEN_FRAME_RATE_MAX as i32),
     ));
     items.push(Item::label_at(
@@ -193,14 +194,14 @@ pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
             "taskbar_side_width",
             (0, SIDE_WIDTH_MAX),
             s.taskbar_side_width,
-            tr!("pages-desktop-width"),
+            tr!("label-taskbar-taskbar_side_width"),
         ),
         false => (
             "taskbar_side_width",
             "taskbar_height",
             BAR_HEIGHTS,
             s.taskbar_height,
-            tr!("pages-desktop-height"),
+            tr!("label-taskbar-taskbar_height"),
         ),
     };
     if let Some(item) = page.item_mut(from) {
@@ -226,7 +227,7 @@ pub const DESKTOP_NAMES: &str = "desktop_names";
 pub fn virtual_desktops(a: Area) -> Form {
     let mut items =
         vec![group(a, "desktops_group", 44, 244, &tr!("pages-desktop-virtual-desktops"))];
-    items.push(Item::check("use_desktops", GX, 64, &tr!("pages-desktop-use-virtual-desktops")));
+    items.push(Item::check("use_desktops", GX, 64, &tr!("label-virtual-desktops-use_desktops")));
     let ix = GX;
     let mut indented = Vec::new();
     indented.extend(spin(
@@ -235,12 +236,18 @@ pub fn virtual_desktops(a: Area) -> Form {
         ix,
         88,
         206,
-        &tr!("pages-desktop-number-of-desktops"),
+        &tr!("label-virtual-desktops-desktops"),
         (2, DESKTOPS_MAX as i32),
     ));
     indented.push(
-        Item::label_at("animation_label", ix, 114, 110, &tr!("pages-desktop-switch-animation"))
-            .belongs_to("desktop_animation"),
+        Item::label_at(
+            "animation_label",
+            ix,
+            114,
+            110,
+            &tr!("label-virtual-desktops-desktop_animation"),
+        )
+        .belongs_to("desktop_animation"),
     );
     indented.push(choice("desktop_animation", ix + 114, 110, 130, SWITCH_ANIMATIONS));
     indented.extend(spin(
@@ -249,7 +256,7 @@ pub fn virtual_desktops(a: Area) -> Form {
         ix,
         140,
         110,
-        &tr!("pages-desktop-duration"),
+        &tr!("label-virtual-desktops-desktop_animation_ms"),
         (0, SWITCH_MS_MAX as i32),
     ));
     indented.push(
@@ -257,26 +264,26 @@ pub fn virtual_desktops(a: Area) -> Form {
             .belongs_to("desktop_animation_ms"),
     );
     indented.push(
-        Item::label_at(
-            "pager_mark_label",
-            ix,
-            166,
-            190,
-            &tr!("pages-desktop-current-desktop-on-the-glass-taskbar"),
-        )
-        .belongs_to("pager_mark"),
+        Item::label_at("pager_mark_label", ix, 166, 190, &tr!("label-virtual-desktops-pager_mark"))
+            .belongs_to("pager_mark"),
     );
     indented.push(choice("pager_mark", ix, 184, 134, PAGER_MARKS));
     indented.push(Item::check(
         "wheel_on_desktop",
         ix,
         214,
-        &tr!("pages-desktop-switch-desktops-with-the-wheel-over"),
+        &tr!("label-virtual-desktops-wheel_on_desktop"),
     ));
     let iw = a.gw() - 18;
     indented.push(
-        Item::label_at("desktop_names_label", ix, 242, 90, &tr!("pages-desktop-desktop-names"))
-            .belongs_to(DESKTOP_NAMES),
+        Item::label_at(
+            "desktop_names_label",
+            ix,
+            242,
+            90,
+            &tr!("label-virtual-desktops-desktop_names"),
+        )
+        .belongs_to(DESKTOP_NAMES),
     );
     indented.push(edit(DESKTOP_NAMES, ix + 94, 238, iw - 94));
     indented.push(Item::label_at(
@@ -294,7 +301,7 @@ pub fn virtual_desktops(a: Area) -> Form {
 pub fn taskbar(a: Area) -> Form {
     let under = a.under_min();
     let mut items = vec![
-        Item::label_at("location_label", X, 48, 100, &tr!("pages-desktop-taskbar-location")),
+        Item::label_at("location_label", X, 48, 100, &tr!("label-taskbar-taskbar_position")),
         choice("taskbar_position", X + 104, 44, 120 - under, TASKBAR_POSITIONS),
     ];
     items.extend(spin(
@@ -303,25 +310,25 @@ pub fn taskbar(a: Area) -> Form {
         X + 234 - under,
         48,
         44,
-        &tr!("pages-desktop-height"),
+        &tr!("label-taskbar-taskbar_height"),
         BAR_HEIGHTS,
     ));
     items.extend([
         Item::label_at("taskbar_height_units", X + 338 - under, 48, 20, &tr!("units-px"))
             .belongs_to("taskbar_height"),
-        Item::label_at("buttons_label", X, 76, 100, &tr!("pages-desktop-taskbar-buttons")),
+        Item::label_at("buttons_label", X, 76, 100, &tr!("label-taskbar-taskbar_buttons")),
         choice("taskbar_buttons", X + 104, 72, 230, TASKBAR_BUTTONS),
     ]);
     let checks = [
-        ("taskbar_small_icons", &tr!("pages-desktop-use-small-icons-on-a-shorter")),
-        ("taskbar_show_desktop", &tr!("pages-desktop-show-desktop-button-at-the-taskbars")),
-        ("taskbar_peek", &tr!("pages-desktop-peek-at-the-desktop-or-a")),
-        ("taskbar_badges", &tr!("pages-desktop-show-unread-counts-on-task-buttons")),
-        ("taskbar_all_displays", &tr!("pages-desktop-extend-the-taskbar-to-all")),
-        ("taskbar_per_monitor", &tr!("pages-desktop-show-each-windows-button-only-on")),
-        ("taskbar_tray_overflow", &tr!("pages-desktop-hide-idle-notification-icons")),
-        ("taskbar_network_meter", &tr!("pages-desktop-show-network-speed-beside-the-clock")),
-        ("taskbar_slide", &tr!("pages-desktop-slide-taskbar-buttons-as-they-are")),
+        ("taskbar_small_icons", &tr!("label-taskbar-taskbar_small_icons")),
+        ("taskbar_show_desktop", &tr!("label-taskbar-taskbar_show_desktop")),
+        ("taskbar_peek", &tr!("label-taskbar-taskbar_peek")),
+        ("taskbar_badges", &tr!("label-taskbar-taskbar_badges")),
+        ("taskbar_all_displays", &tr!("label-taskbar-taskbar_all_displays")),
+        ("taskbar_per_monitor", &tr!("label-taskbar-taskbar_per_monitor")),
+        ("taskbar_tray_overflow", &tr!("label-taskbar-taskbar_tray_overflow")),
+        ("taskbar_network_meter", &tr!("label-taskbar-taskbar_network_meter")),
+        ("taskbar_slide", &tr!("label-taskbar-taskbar_slide")),
     ];
     items.push(Item::new(
         "taskbar_note",
@@ -346,7 +353,7 @@ pub fn taskbar(a: Area) -> Form {
                     CUSTOMIZE_W,
                     BUTTON_H,
                 ),
-                &tr!("pages-desktop-customize"),
+                &tr!("label-taskbar-taskbar_tray_customize"),
                 true,
                 false,
             ));
@@ -357,7 +364,7 @@ pub fn taskbar(a: Area) -> Form {
         EVENTS_CHECK,
         X,
         slide_y + 18,
-        &tr!("pages-desktop-show-calendar-events"),
+        &tr!("label-taskbar-taskbar_calendar_events"),
     ));
     items.push(Item::label_at(
         EVENTS_NOTE,
@@ -367,33 +374,23 @@ pub fn taskbar(a: Area) -> Form {
         "",
     ));
     let low = slide_y + 36;
-    items.push(Item::check(
-        "taskbar_auto_hide",
-        X,
-        low,
-        &tr!("pages-desktop-auto-hide-the-taskbar"),
-    ));
+    items.push(Item::check("taskbar_auto_hide", X, low, &tr!("label-taskbar-taskbar_auto_hide")));
     let reveals = [
-        &tr!("pages-desktop-show-when-the-pointer-touches-the"),
-        &tr!("pages-desktop-show-for-the-start-menu-and"),
-        &tr!("pages-desktop-show-when-a-window-needs-attention"),
+        &tr!("label-taskbar-taskbar_reveal_on_edge"),
+        &tr!("label-taskbar-taskbar_reveal_on_keys"),
+        &tr!("label-taskbar-taskbar_reveal_on_attention"),
     ];
     for (i, (id, text)) in REVEAL_CONTROLS.into_iter().zip(reveals).enumerate() {
         items.push(Item::check(id, X, low + 18 + 18 * i as i32, text).under_check());
     }
-    items.push(Item::check(
-        "preview_taskbar",
-        X,
-        low + 72,
-        &tr!("pages-desktop-show-live-window-pictures-over-taskbar"),
-    ));
+    items.push(Item::check("preview_taskbar", X, low + 72, &tr!("label-taskbar-preview_taskbar")));
     let [fps_label, fps] = spin(
         "fps_label",
         "previews_fps",
         X,
         low + 92,
         110,
-        &tr!("pages-desktop-refresh-rate"),
+        &tr!("label-taskbar-previews_fps"),
         (1, PREVIEW_FPS_MAX as i32),
     );
     let fps_units = Item::label_at(
@@ -407,15 +404,9 @@ pub fn taskbar(a: Area) -> Form {
     items.extend([fps_label, fps, fps_units].map(Item::under_check));
     let glow_w = a.track(150);
     items.extend([
-        Item::check("start_icon", X, low + 114, &tr!("pages-desktop-show-the-icon-themes-logo-on")),
-        Item::label_at(
-            "orb_glow_label",
-            X,
-            low + 138,
-            110,
-            &tr!("pages-desktop-start-button-glow"),
-        )
-        .belongs_to("glass_orb_glow"),
+        Item::check("start_icon", X, low + 114, &tr!("label-taskbar-start_icon")),
+        Item::label_at("orb_glow_label", X, low + 138, 110, &tr!("label-taskbar-glass_orb_glow"))
+            .belongs_to("glass_orb_glow"),
         Item::new(
             "glass_orb_glow",
             Rect::new(X + 114, low + 132, glow_w, trackbar::HEIGHT),
@@ -464,14 +455,9 @@ pub fn search(a: Area) -> Form {
             Control::Lines(vec![search_note(&[]).0]),
         )
         .shrinks(),
-        Item::check(
-            "launcher_files",
-            GX,
-            117,
-            &tr!("pages-desktop-also-find-files-and-folders-in"),
-        ),
-        Item::check("launcher_windows", GX, 139, &tr!("pages-desktop-also-find-open-windows")),
-        Item::check(CONTENTS, GX, 161, &tr!("pages-desktop-find-files-by-their-contents")),
+        Item::check("launcher_files", GX, 117, &tr!("label-search-launcher_files")),
+        Item::check("launcher_windows", GX, 139, &tr!("label-search-launcher_windows")),
+        Item::check(CONTENTS, GX, 161, &tr!("label-search-launcher_contents")),
         Item::new(
             CONTENTS_NOTE,
             Rect::new(GX + 18, 179, a.gw() - 18, 2 * LINE_H),
@@ -482,7 +468,7 @@ pub fn search(a: Area) -> Form {
             "search_providers_group",
             programs_y,
             programs_end - programs_y,
-            &tr!("pages-desktop-program-results"),
+            &tr!("label-search-search_providers"),
         ),
         Item::new(
             "search_providers_note",
@@ -494,9 +480,14 @@ pub fn search(a: Area) -> Form {
             Rect::new(GX, list_y, list_w, list_h),
             Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         )
-        .named(tr!("pages-desktop-program-results")),
-        button(providerpage::UP, bx, list_y, &tr!("pages-desktop-move-up")),
-        button(providerpage::DOWN, bx, list_y + BUTTON_H + 4, &tr!("pages-desktop-move-down")),
+        .named(tr!("label-search-search_providers")),
+        button(providerpage::UP, bx, list_y, &tr!("label-search-search_providers_up")),
+        button(
+            providerpage::DOWN,
+            bx,
+            list_y + BUTTON_H + 4,
+            &tr!("label-search-search_providers_down"),
+        ),
     ])
 }
 
@@ -572,21 +563,27 @@ pub fn switcher(a: Area) -> Form {
             GX,
             68,
             110,
-            &tr!("pages-desktop-alt-tab-shows", keys = alt_tab()),
+            &tr!("label-window-switcher-switcher_style", keys = alt_tab()),
         ),
         choice("switcher_style", GX + 114, 64, 130, SWITCHER_STYLES),
-        Item::label_at("switcher_size_label", GX, 94, 110, &tr!("pages-desktop-picture-size"))
-            .belongs_to("switcher_size"),
+        Item::label_at(
+            "switcher_size_label",
+            GX,
+            94,
+            110,
+            &tr!("label-window-switcher-switcher_size"),
+        )
+        .belongs_to("switcher_size"),
         choice("switcher_size", GX + 114, 90, 130, SWITCHER_SIZES),
-        Item::check("switcher_preview", GX, 118, &tr!("pages-desktop-show-a-live-preview-of-the")),
+        Item::check("switcher_preview", GX, 118, &tr!("label-window-switcher-switcher_preview")),
         Item::check(
             "switcher_desktop",
             GX,
             140,
-            &tr!("pages-desktop-show-the-desktop-in-alt-tab", keys = alt_tab()),
+            &tr!("label-window-switcher-switcher_desktop", keys = alt_tab()),
         ),
-        Item::check("switcher_peek", GX, 162, &tr!("pages-desktop-peek-at-the-selected-window")),
-        Item::check("switcher_flip", GX, 184, &tr!("pages-desktop-show-windows-in-3d")),
+        Item::check("switcher_peek", GX, 162, &tr!("label-window-switcher-switcher_peek")),
+        Item::check("switcher_flip", GX, 184, &tr!("label-window-switcher-switcher_flip")),
         Item::label_at(FLIP_NOTE, GX + 18, 202, a.gw() - 18, &flip_note(&[])),
         group(a, "overview_group", 240, 76, &tr!("pages-desktop-window-overview")),
         Item::new(
@@ -594,7 +591,7 @@ pub fn switcher(a: Area) -> Form {
             Rect::new(GX, 262, a.gw(), LINE_H),
             Control::Lines(vec![overview_note(&[])]),
         ),
-        Item::label_at("hot_corner_label", GX, 288, 110, &tr!("pages-desktop-hot-corner")),
+        Item::label_at("hot_corner_label", GX, 288, 110, &tr!("label-window-switcher-hot_corner")),
         choice("hot_corner", GX + 114, 284, 130, HOT_CORNERS),
     ])
 }

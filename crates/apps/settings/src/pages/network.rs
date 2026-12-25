@@ -49,7 +49,7 @@ const PORT_LABEL_W: i32 = 30;
 /// Greyed and empty until [`show_airplane`] and [`show_proxy`].
 pub fn network(a: Area) -> Form {
     let mut items = vec![
-        Item::check(AIRPLANE, X, 44, &tr!("pages-network-airplane-mode")),
+        Item::check(AIRPLANE, X, 44, &tr!("label-airplane-and-proxy-airplane")),
         Item::label_at(
             AIRPLANE_NOTE,
             X,
@@ -73,27 +73,33 @@ fn proxy(a: Area) -> Vec<Item> {
     let host_x = INDENT + ROW_LABEL_W + 4;
     let host_w = port_label_x - 8 - host_x;
     let hosts = [
-        &tr!("pages-network-http"),
-        &tr!("pages-network-https"),
-        &tr!("pages-network-ftp"),
-        &tr!("pages-network-socks"),
+        &tr!("label-airplane-and-proxy-proxy_http"),
+        &tr!("label-airplane-and-proxy-proxy_https"),
+        &tr!("label-airplane-and-proxy-proxy_ftp"),
+        &tr!("label-airplane-and-proxy-proxy_socks"),
     ];
     let mut items = vec![
         group(a, PROXY_GROUP, PROXY_Y, 282, &tr!("pages-network-proxy")),
-        radio(PROXY_NONE, PROXY_GROUP, GX, PROXY_Y + 22, &tr!("pages-network-no-proxy")),
+        radio(
+            PROXY_NONE,
+            PROXY_GROUP,
+            GX,
+            PROXY_Y + 22,
+            &tr!("label-airplane-and-proxy-proxy_none"),
+        ),
         radio(
             PROXY_MANUAL,
             PROXY_GROUP,
             GX,
             PROXY_Y + 44,
-            &tr!("pages-network-manual-configuration"),
+            &tr!("label-airplane-and-proxy-proxy_manual"),
         ),
     ];
     let ports = [
-        tr!("pages-network-http-port"),
-        tr!("pages-network-https-port"),
-        tr!("pages-network-ftp-port"),
-        tr!("pages-network-socks-port"),
+        tr!("label-airplane-and-proxy-proxy_http_port"),
+        tr!("label-airplane-and-proxy-proxy_https_port"),
+        tr!("label-airplane-and-proxy-proxy_ftp_port"),
+        tr!("label-airplane-and-proxy-proxy_socks_port"),
     ];
     for i in 0..4 {
         let y = PROXY_Y + 72 + 26 * i as i32;
@@ -118,7 +124,7 @@ fn proxy(a: Area) -> Vec<Item> {
             INDENT,
             ignore_y,
             a.gright() - INDENT,
-            &tr!("pages-network-ignore-hosts-separated-by-commas"),
+            &tr!("label-airplane-and-proxy-proxy_ignore"),
         ),
         edit(PROXY_IGNORE, INDENT, ignore_y + 16, a.gright() - INDENT),
         radio(
@@ -126,14 +132,14 @@ fn proxy(a: Area) -> Vec<Item> {
             PROXY_GROUP,
             GX,
             ignore_y + 48,
-            &tr!("pages-network-automatic-configuration"),
+            &tr!("label-airplane-and-proxy-proxy_auto"),
         ),
         Item::label_at(
             PROXY_PAC_LABEL,
             INDENT,
             pac_y,
             ROW_LABEL_W,
-            &tr!("pages-network-script-url"),
+            &tr!("label-airplane-and-proxy-proxy_pac"),
         ),
         edit(PROXY_PAC, host_x, pac_y - 4, a.gright() - host_x),
         Item::new(

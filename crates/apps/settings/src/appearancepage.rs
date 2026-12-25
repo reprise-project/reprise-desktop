@@ -290,11 +290,11 @@ pub fn page(s: &Settings, a: Area) -> Form {
         Item::radio(FACE_DARK, X + 136, FACE_Y, &tr!("appearancepage-preview-dark"), FACE)
             .named(tr!("appearancepage-preview-dark-name"))
             .checked(mode_dark(s)),
-        Item::label_at("interface_label", X, 252, lw, &tr!("appearancepage-interface")),
+        Item::label_at("interface_label", X, 252, lw, &tr!("label-appearance-interface")),
         choice("interface", X, 268, lw, INTERFACES),
-        Item::label_at("mode_label", rx, 252, rw, &tr!("appearancepage-mode")),
+        Item::label_at("mode_label", rx, 252, rw, &tr!("label-appearance-mode")),
         choice(MODE, rx, 268, rw, MODES),
-        Item::label_at("scheme_label", X, 298, scheme_w, &tr!("appearancepage-color-scheme")),
+        Item::label_at("scheme_label", X, 298, scheme_w, &tr!("label-appearance-glass_color")),
         Item::new(
             scheme_id(i),
             Rect::new(X, 314, scheme_w, COMBO_H),
@@ -303,7 +303,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     ];
     let dark_hours = |hours_y: i32| {
         [
-            Item::label_at(DARK_HOURS[0], rx, hours_y, rw, &tr!("appearancepage-dark-hours")),
+            Item::label_at(DARK_HOURS[0], rx, hours_y, rw, &tr!("label-appearance-dark_from")),
             time_edit(DARK_HOURS[1], rx, hours_y + 16, TIME_W),
             Item::label_at(
                 DARK_HOURS[2],
@@ -313,7 +313,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("appearancepage-dark-hours-to"),
             ),
             time_edit(DARK_HOURS[3], rx + TIME_W + 22, hours_y + 16, TIME_W)
-                .named(tr!("appearancepage-dark-until")),
+                .named(tr!("label-appearance-dark_to")),
         ]
     };
     if i != Interface::Glass {
@@ -329,49 +329,63 @@ pub fn page(s: &Settings, a: Area) -> Form {
         let dark: Vec<&str> =
             classic_rows().filter(|n| schemes::scheme(n).is_some_and(|c| c.is_dark())).collect();
         items.extend([
-            Item::label_at(DARK_SCHEME_LABEL, X, 344, lw, &tr!("appearancepage-dark-color-scheme")),
+            Item::label_at(DARK_SCHEME_LABEL, X, 344, lw, &tr!("label-appearance-dark_scheme")),
             Item::combo(DARK_SCHEME, X, 360, lw, &dark, dark.len().min(8)),
         ]);
     }
     if glass {
         items.extend([
-            Item::label_at("style_label", frame_x, 298, half_w, &tr!("appearancepage-style")),
+            Item::label_at(
+                "style_label",
+                frame_x,
+                298,
+                half_w,
+                &tr!("label-appearance-glass_style"),
+            ),
             choice("glass_style", frame_x, 314, half_w, GLASS_STYLES),
-            Item::label_at("intensity_label", rx, 298, rw, &tr!("appearancepage-color-intensity")),
+            Item::label_at(
+                "intensity_label",
+                rx,
+                298,
+                rw,
+                &tr!("label-appearance-glass_intensity"),
+            ),
             Item::new(
                 "glass_intensity",
                 Rect::new(rx, 314, tw, trackbar::HEIGHT),
                 Control::TrackBar(TrackBar::new(42, INTENSITY_POSITIONS).paged(10, 5)),
             ),
-            Item::label_at("material_label", X, 344, half_w, &tr!("appearancepage-material")),
+            Item::label_at(
+                "material_label",
+                X,
+                344,
+                half_w,
+                &tr!("label-appearance-glass_material"),
+            ),
             choice("glass_material", X, 360, half_w, GLASS_MATERIALS),
-            Item::label_at("frame_label", frame_x, 344, half_w, &tr!("appearancepage-frame")),
+            Item::label_at(
+                "frame_label",
+                frame_x,
+                344,
+                half_w,
+                &tr!("label-appearance-glass_frame"),
+            ),
             choice("glass_frame", frame_x, 360, half_w, GLASS_FRAMES),
-            Item::label_at("blur_label", rx, 344, rw, &tr!("appearancepage-blur")),
+            Item::label_at("blur_label", rx, 344, rw, &tr!("label-appearance-glass_blur")),
             Item::new(
                 "glass_blur",
                 Rect::new(rx, 360, tw, trackbar::HEIGHT),
                 Control::TrackBar(TrackBar::new(1, BLUR_POSITIONS).paged(1, 1)),
             ),
-            Item::check("glass_transparency", X, 390, &tr!("appearancepage-enable-transparency")),
-            Item::check("glass_streaks", rx, 390, &tr!("appearancepage-show-reflections")),
-            Item::check(
-                "glass_fast_drag",
-                X,
-                410,
-                &tr!("appearancepage-faster-glass-while-dragging"),
-            ),
+            Item::check("glass_transparency", X, 390, &tr!("label-appearance-glass_transparency")),
+            Item::check("glass_streaks", rx, 390, &tr!("label-appearance-glass_streaks")),
+            Item::check("glass_fast_drag", X, 410, &tr!("label-appearance-glass_fast_drag")),
         ]);
         // Under the intensity and blur that fill the column below Mode.
         items.extend(dark_hours(410));
         items.extend([
-            Item::check(
-                "glass_blur_frames",
-                X,
-                430,
-                &tr!("appearancepage-show-frames-behind-glass"),
-            ),
-            Item::check("glass_opaque_max", X, 450, &tr!("appearancepage-opaque-when-maximized")),
+            Item::check("glass_blur_frames", X, 430, &tr!("label-appearance-glass_blur_frames")),
+            Item::check("glass_opaque_max", X, 450, &tr!("label-appearance-glass_opaque_max")),
         ]);
     }
     if glass {
@@ -380,7 +394,13 @@ pub fn page(s: &Settings, a: Area) -> Form {
             .collect();
         let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
         items.extend([
-            Item::label_at("high_contrast_label", X, 472, lw, &tr!("appearancepage-high-contrast")),
+            Item::label_at(
+                "high_contrast_label",
+                X,
+                472,
+                lw,
+                &tr!("label-appearance-high_contrast"),
+            ),
             Item::combo(CONTRAST, rx, 468, rw.min(CONTRAST_W), &rows, rows.len()),
         ]);
     }

@@ -41,19 +41,19 @@ pub fn items(a: Area) -> Vec<Item> {
     let list_rect = list_rect(a);
     let mut items = vec![
         Item::group("ql_group", group_rect(a), &tr!("quickpage-quick-launch")),
-        Item::check("taskbar_pinned", GX, 304 + a.dh, &tr!("quickpage-show-the-programs-below-as")),
+        Item::check("taskbar_pinned", GX, 304 + a.dh, &tr!("label-start-menu-taskbar_pinned")),
         Item::new(
             LIST,
             list_rect,
             Control::ListBox { list: ListBox::default(), icons: Vec::new() },
         )
-        .named(tr!("quickpage-programs")),
+        .named(tr!("label-start-menu-ql_list")),
     ];
     let buttons = [
-        (ADD, &tr!("quickpage-add")),
-        (REMOVE, &tr!("quickpage-remove")),
-        (UP, &tr!("quickpage-move-up")),
-        (DOWN, &tr!("quickpage-move-down")),
+        (ADD, &tr!("label-start-menu-ql_add")),
+        (REMOVE, &tr!("label-start-menu-ql_remove")),
+        (UP, &tr!("label-start-menu-ql_up")),
+        (DOWN, &tr!("label-start-menu-ql_down")),
     ];
     for (i, (id, text)) in buttons.into_iter().enumerate() {
         let r = Rect::new(
