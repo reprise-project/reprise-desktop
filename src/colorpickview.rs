@@ -286,12 +286,13 @@ impl State {
                     Asker::Bind => {
                         let hex = copied(argb);
                         self.clip_copy(&hex);
-                        crate::notifyview::notice_with_image(
+                        crate::notifyview::notice_with_picture(
                             self,
                             crate::notifyview::Own::Colour,
                             &tr!("dlg-colour-copied-title"),
                             &tr!("dlg-colour-copied-text", hex = hex.as_str()),
-                            swatch(argb),
+                            Vec::new(),
+                            vec![swatch(argb).into()].into(),
                         );
                     }
                 }

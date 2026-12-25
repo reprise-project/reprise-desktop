@@ -735,7 +735,7 @@ fn free_buffers(state: &mut State, head: Head) {
         return;
     };
     lock(&s.compositor).reset_buffers();
-    state.water.powered_off(&s.output);
+    state.water.powered_off(&s.output.name(), std::time::Instant::now());
     state.free_textures();
 }
 

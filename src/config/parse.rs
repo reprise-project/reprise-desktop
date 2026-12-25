@@ -10,7 +10,7 @@ use repriseconf::config::file::{
 };
 use reprisekit::interface::Interface;
 use reprisekit::tr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(crate) fn keeps_settings() -> String {
     tr!("misc-config-keeps-settings")
@@ -30,10 +30,6 @@ impl Notice {
 }
 
 impl Config {
-    pub fn default_path() -> PathBuf {
-        repriseconf::config_path()
-    }
-
     #[cfg(test)]
     pub fn parse(text: &str) -> Result<Config, String> {
         Config::from_file(toml::from_str(text).map_err(|e| e.to_string())?)
@@ -142,7 +138,7 @@ impl Config {
     /// For startup. A key that does not parse takes its default, and a non-TOML file yields all
     /// defaults. The table is the base of the first reload.
     pub fn load(path: Option<&Path>) -> (Config, Option<Notice>, toml::Table) {
-        let path = path.map(Path::to_path_buf).unwrap_or_else(Config::default_path);
+        let path = path.map(Path::to_path_buf).unwrap_or_else(repriseconf::config_path);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

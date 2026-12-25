@@ -26,35 +26,12 @@ impl State {
         kind: MenuKind,
         from: MenuFrom,
     ) {
-        self.push_context_menu_placed(at, items, kind, from, place_popup);
-    }
-
-    pub(crate) fn push_context_menu_placed(
-        &mut self,
-        at: (i32, i32),
-        items: Vec<MenuItem>,
-        kind: MenuKind,
-        from: MenuFrom,
-        place: impl FnOnce((i32, i32), (i32, i32), Rect) -> (i32, i32),
-    ) {
-        self.push_context_menu_looked(at, items, kind, from, place, Skin::Theme);
-    }
-
-    pub(crate) fn push_context_menu_looked(
-        &mut self,
-        at: (i32, i32),
-        items: Vec<MenuItem>,
-        kind: MenuKind,
-        from: MenuFrom,
-        place: impl FnOnce((i32, i32), (i32, i32), Rect) -> (i32, i32),
-        skin: Skin,
-    ) {
-        self.push_context_menu_at(0, at, items, kind, from, place, skin);
+        self.push_context_menu_at(0, at, items, kind, from, place_popup, Skin::Theme);
     }
 
     /// As menu `depth`, over the menus below it.
     #[allow(clippy::too_many_arguments)]
-    fn push_context_menu_at(
+    pub(crate) fn push_context_menu_at(
         &mut self,
         depth: usize,
         at: (i32, i32),

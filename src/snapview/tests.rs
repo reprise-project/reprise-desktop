@@ -298,7 +298,7 @@ fn a_drop_joins_the_group_cut_as_the_active_layout() {
     // The same layout again starts a newer group.
     s.apply(b, "DP-1", quarters.clone(), true, false, WORK, 1, all);
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
-    let outline = s.active[&k("DP-1")].clone().zones(WORK).to_vec();
+    let outline = s.active[&k("DP-1")].clone().splits.zones(WORK).to_vec();
     assert_eq!(outline[3].x, 1100);
     let landed = s.apply(c, "DP-1", quarters, true, true, WORK, 3, all);
     assert_eq!(landed, Some(outline), "it lands where the outline showed");
@@ -363,7 +363,7 @@ fn a_key_step_joins_the_group_a_drop_joins() {
     s.apply(a, "DP-1", quarters.clone(), true, true, WORK, 0, all);
     s.apply(b, "DP-1", quarters, true, false, WORK, 1, all);
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
-    let outline = s.active[&k("DP-1")].clone().zones(WORK).to_vec();
+    let outline = s.active[&k("DP-1")].clone().splits.zones(WORK).to_vec();
     // b leaves its own, newer group for a's.
     assert_eq!(s.key_zone(b, "DP-1", WORK, 2, false, all).map(|l| l.zones), Some(outline));
     assert_eq!(s.group_of(b), s.group_of(a));
@@ -750,7 +750,7 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
     s.join_group(a, b, 1);
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
     assert_eq!(
-        s.active[&k("DP-1")].clone().zones(WORK)[0].right(),
+        s.active[&k("DP-1")].clone().splits.zones(WORK)[0].right(),
         1100,
         "the active layout's split moves with its group"
     );
@@ -761,7 +761,7 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
     s.move_splits(a, WORK, &[(true, 1100, 1200)]);
     let mut active = s.active[&k("DP-1")].clone();
     assert_eq!(
-        active.zones(WORK)[1],
+        active.splits.zones(WORK)[1],
         Rect::new(700, 0, 580, 1032),
         "the halves' resize leaves the thirds' split"
     );

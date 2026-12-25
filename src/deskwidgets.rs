@@ -159,10 +159,6 @@ pub fn widgets_menu(on: &[Kind]) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>)
         .unzip()
 }
 
-pub fn covered(spots: impl IntoIterator<Item = Spot>) -> HashSet<(i32, i32)> {
-    spots.into_iter().flat_map(Spot::cells).collect()
-}
-
 /// A widget to stand on one output: its panel's size and its cell saved there, in 100% cells.
 #[derive(Clone, Copy, Debug)]
 pub struct Placing {
@@ -502,7 +498,10 @@ impl State {
 
     /// The cells the widgets on `output` cover, which its icons flow round.
     pub(crate) fn icon_blocked_on(&self, output: &Output) -> HashSet<(i32, i32)> {
-        covered((self.widgets.shown.iter()).filter(|s| s.output == *output).map(|s| s.spot))
+        (self.widgets.shown.iter())
+            .filter(|s| s.output == *output)
+            .flat_map(|s| s.spot.cells())
+            .collect()
     }
 
     /// The cells of `area`'s grid the icons stand in, from their last layout.

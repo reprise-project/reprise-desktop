@@ -256,7 +256,7 @@ impl State {
         };
         let (home, names): (Vec<_>, Vec<_>) = names.into_iter().partition(in_home);
         for batch in names.chunks(THEME_JOB) {
-            self.spawn_theme_decode(batch.to_vec());
+            self.spawn_theme_decode(batch.to_vec(), reprisekit::icontheme::load_icon);
         }
         self.icon_jobs.home.extend(home);
         self.spawn_home_decode();
@@ -328,11 +328,7 @@ impl State {
 
     /// On a thread of its own, so no mount a file job waits on holds it up; names with a file under
     /// home go to [`State::spawn_home_decode`].
-    fn spawn_theme_decode(&mut self, names: Vec<(String, Vec<i32>)>) {
-        self.spawn_theme_decode_with(names, reprisekit::icontheme::load_icon);
-    }
-
-    fn spawn_theme_decode_with(&mut self, names: Vec<(String, Vec<i32>)>, load: LoadIcon) {
+    fn spawn_theme_decode(&mut self, names: Vec<(String, Vec<i32>)>, load: LoadIcon) {
         let (theme, scale) = (self.icons.theme(), self.icons.scale());
         let job = {
             let (theme, names) = (theme.clone(), names.clone());
@@ -888,7 +884,7 @@ pub(crate) mod tests {
         }
         let wanted = h.state.icons.take_wanted();
         let names = plan_decodes(&mut h.state.icon_jobs.decoding, wanted);
-        h.state.spawn_theme_decode_with(names, load_panicking);
+        h.state.spawn_theme_decode(names, load_panicking);
         land(&mut h);
         assert_eq!(
             h.state.icons.get_unread("system-run", 16),

@@ -394,7 +394,7 @@ impl State {
             && flicker.is_none()
             && (self.session.restoring).place(&restored, &shown, true, now).is_some()
         {
-            let fresh = self.plan_window_as(w, Some(&restored));
+            let fresh = self.plan_window(w, Some(&restored));
             if fresh != want {
                 let size = |x: &Option<Want>| x.as_ref().and_then(|x| x.size);
                 resized = size(&fresh) != size(&want);

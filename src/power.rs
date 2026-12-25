@@ -940,10 +940,6 @@ pub fn run_action(state: &mut State, a: PowerAction, origin: Origin) {
     }
 }
 
-pub fn is_internal_output(name: &str) -> bool {
-    repriseconf::displays::is_built_in(name)
-}
-
 /// Whether a built-in panel belongs in the layout, given whether it is `shown` there and whether
 /// the lid took it out: always when no external monitor shows the desktop, never under a closed
 /// lid otherwise. An open lid puts back only a panel it took.
@@ -965,7 +961,7 @@ pub fn lid_forgets(state: &mut State, name: &str) {
 /// Whether a monitor besides the built-in panels shows the desktop; the standby screen is none.
 fn external_in_layout(state: &State) -> bool {
     state.scene.outputs().iter().any(|o| {
-        !is_internal_output(&o.name())
+        !repriseconf::displays::is_built_in(&o.name())
             && !crate::backend::is_virtual(o)
             && state.layout_box(Some(o)).width > 0
     })
@@ -983,7 +979,7 @@ pub fn follow_lid(state: &mut State) {
     let external = external_in_layout(state);
     let panels: Vec<(smithay::output::Output, bool)> = crate::backend::heads(state)
         .into_iter()
-        .filter(|h| is_internal_output(&h.output.name()))
+        .filter(|h| repriseconf::displays::is_built_in(&h.output.name()))
         .map(|h| (h.output, h.enabled))
         .collect();
     let mut undocked = false;
@@ -1252,16 +1248,6 @@ mod tests {
         assert!(h.state.login_link.is_none());
         report(&mut h.state, Report::Unlock);
         assert!(!h.state.console_locked());
-    }
-
-    #[test]
-    fn built_in_panels_are_told_apart_by_connector() {
-        assert!(is_internal_output("eDP-1"));
-        assert!(is_internal_output("LVDS-1"));
-        assert!(is_internal_output("DSI-1"));
-        assert!(!is_internal_output("DP-2"));
-        assert!(!is_internal_output("HDMI-A-1"));
-        assert!(!is_internal_output("Virtual-1"));
     }
 
     #[test]

@@ -1126,10 +1126,6 @@ impl State {
         });
     }
 
-    fn desktop_wallpaper(&self) -> Option<Paths> {
-        self.desktop_paths(self.desktops.current)
-    }
-
     /// The outputs' own pictures, and on the rest the desktop's own, else the slideshow's pick,
     /// else `[wallpaper] image`. None while a slideshow has picked nothing yet.
     fn desktop_paths(&self, n: usize) -> Option<Paths> {
@@ -1143,7 +1139,7 @@ impl State {
     }
 
     fn follow_desktop_wallpaper(&mut self, fade_for: Duration) {
-        if let Some(want) = self.desktop_wallpaper() {
+        if let Some(want) = self.desktop_paths(self.desktops.current) {
             self.fade_wallpapers_over(want, fade_for);
         }
     }

@@ -76,7 +76,7 @@ impl State {
         crate::tooltip::hover_start_panel(self, None);
         self.close_menu();
         let from = crate::menuview::MenuFrom::StartPanel;
-        self.push_context_menu_looked(at, items, kind, from, place, skin);
+        self.push_context_menu_at(0, at, items, kind, from, place, skin);
     }
 
     pub(super) fn open_start_context(&mut self, s: Spot) {

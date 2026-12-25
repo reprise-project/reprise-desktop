@@ -130,10 +130,6 @@ impl<C: Frames> Scanout<C> {
         self.queue()
     }
 
-    pub fn queue_cursor_frame(&mut self) -> Result<(), String> {
-        self.queue()
-    }
-
     fn queue(&mut self) -> Result<(), String> {
         if self.pending {
             return Err("the last frame still waits for its vblank".into());
@@ -305,7 +301,7 @@ pub fn commit_here<C: Frames, M, O: Default>(
 ) -> Done<O> {
     let started = Instant::now();
     track.sent(kind, started);
-    let result = scanout.queue_cursor_frame().map(|()| O::default());
+    let result = scanout.queue().map(|()| O::default());
     Done { kind, result, started, ended: Instant::now() }
 }
 

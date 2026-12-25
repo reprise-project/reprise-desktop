@@ -606,7 +606,7 @@ impl State {
             .cloned()
             .collect();
         let turning: Vec<usize> = (0..shown.len())
-            .filter(|&i| crate::power::is_internal_output(&shown[i].name()))
+            .filter(|&i| repriseconf::displays::is_built_in(&shown[i].name()))
             .filter(|&i| shown[i].current_transform() != t)
             .collect();
         let Some(&first) = turning.first() else {

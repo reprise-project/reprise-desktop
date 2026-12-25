@@ -380,6 +380,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn built_in_panels_are_told_apart_by_connector() {
+        assert!(is_built_in("eDP-1"));
+        assert!(is_built_in("LVDS-1"));
+        assert!(is_built_in("DSI-1"));
+        assert!(!is_built_in("DP-2"));
+        assert!(!is_built_in("HDMI-A-1"));
+        assert!(!is_built_in("Virtual-1"));
+    }
+
+    #[test]
     fn only_a_dense_monitor_with_room_starts_at_200_percent() {
         let cases = [
             ("14 inch 1920x1080", (1920, 1080), (309, 174), 1.0),

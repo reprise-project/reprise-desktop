@@ -263,12 +263,6 @@ pub(super) fn templates_wants(dir: &Path) -> Vec<Want> {
     want
 }
 
-/// Whether a drive bin folder's watch landing reads the bins again: a file trashed after the
-/// read that found the folder and before its watch started reports no event.
-pub(super) fn rereads_bins(landed: dirwatch::Landed) -> bool {
-    landed.grew
-}
-
 pub(super) const TRASH_MASK: WatchMask = WatchMask::CREATE
     .union(WatchMask::DELETE)
     .union(WatchMask::MOVED_FROM)
@@ -485,7 +479,8 @@ impl State {
                 if landed.hit {
                     s.settle_rescan();
                 }
-                if rereads_bins(landed) {
+                // A file trashed before the watch of its bin folder started reports no event.
+                if landed.grew {
                     s.read_drive_bins();
                     s.read_templates();
                 }

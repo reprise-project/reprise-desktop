@@ -5,7 +5,7 @@ use super::drives::{drive_tops, drive_trash_wants, read_drive_bin};
 use super::layout::landing_cell;
 use super::scan::{
     TRASH_MASK, home_trash_wants, keep_cells, listed, migrate_launcher_keys, migrate_system_keys,
-    picture_wants, read_icons, remap, rereads_bins, watch_wants,
+    picture_wants, read_icons, remap, watch_wants,
 };
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
@@ -269,7 +269,6 @@ fn a_file_trashed_between_the_drive_bin_read_and_its_watch_reads_the_bins_again(
         landed.iter().all(|l| l.grew && !l.hit),
         "no event reports a.txt, only its folders newly watched"
     );
-    assert!(landed.into_iter().all(rereads_bins));
 
     let id = drives.start(now).unwrap();
     drives.land(id, vec![stick.clone()]);
