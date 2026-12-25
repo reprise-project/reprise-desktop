@@ -7,30 +7,7 @@ use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 
-/// `r` is logical, as Classic's.
-pub fn draw_progress(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    r: Rect,
-    fraction: f64,
-    enabled: bool,
-) -> bool {
-    draw_bar(st, c, p, r, fraction, enabled, Part::ProgressChunk)
-}
-
-pub fn draw_share_bar(
-    st: &Style,
-    c: &mut Canvas,
-    p: &Paint,
-    r: Rect,
-    share: f64,
-    enabled: bool,
-) -> bool {
-    draw_bar(st, c, p, r, share, enabled, Part::ShareChunk)
-}
-
-fn draw_bar(
+pub fn draw_bar(
     st: &Style,
     c: &mut Canvas,
     p: &Paint,
@@ -68,7 +45,7 @@ fn draw_bar(
 }
 
 /// The glint at the host's clock ([`Canvas::clock`]). The bar asks for its next frame, or for the
-/// glint's next run while it rests. `r` is logical, as [`draw_progress`]'s.
+/// glint's next run while it rests. `r` is logical, as [`draw_bar`]'s.
 pub fn draw_glint(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fraction: f64) {
     let (Some(t), Some(img)) = (c.clock(), st.part(Part::ProgressGlint)) else {
         return;

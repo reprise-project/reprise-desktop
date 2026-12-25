@@ -1714,7 +1714,7 @@ mod tests {
                         let mut plain = Canvas::new(r.width as u32, r.height as u32);
                         st.draw(&mut plain, r, part, state, d);
                         let mut focused = Canvas::new(r.width as u32, r.height as u32);
-                        crate::look::styled::button::draw_part_button(
+                        crate::look::styled::button::draw_button(
                             st,
                             part,
                             &mut focused,
