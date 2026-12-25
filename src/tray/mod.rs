@@ -679,12 +679,8 @@ fn take_events(state: &mut State, ping: &Ping, events: &Receiver<TrayEvent>) {
         ping.ping();
     }
     crate::notifyview::hold(state, |state| {
-        let mut redraw = false;
         for ev in pending {
-            redraw |= handle_event(state, ev);
-        }
-        if redraw {
-            state.redraw_taskbars();
+            handle_event(state, ev);
         }
     });
 }
@@ -896,13 +892,13 @@ impl ScreenAct {
     }
 }
 
-fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
+fn handle_event(state: &mut State, ev: TrayEvent) {
     match ev {
         TrayEvent::Added(item) | TrayEvent::Updated(item) => {
             let overflow = overflow_enabled(&state.config);
             let off = &state.config.taskbar.icons_off;
             let Some(tray) = state.tray.as_mut() else {
-                return false;
+                return;
             };
             let id = item.id.clone();
             let items = (tray.items.iter()).chain(&tray.hidden).chain(&tray.off);
@@ -919,11 +915,13 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 Change::Status => {}
                 Change::None => crate::access::touch(state),
             }
-            change != Change::None
+            if change != Change::None {
+                state.redraw_taskbars();
+            }
         }
         TrayEvent::Removed(id) => {
             let Some(tray) = state.tray.as_mut() else {
-                return false;
+                return;
             };
             tray.icon_cache.retain(|(cached, ..), _| *cached != id);
             for l in [&mut tray.items, &mut tray.hidden, &mut tray.off] {
@@ -938,40 +936,23 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             if menu_open_for(state, &id) {
                 state.close_menu();
             }
-            true
+            state.redraw_taskbars();
         }
-        TrayEvent::MenuLayout { id, parent, items } => {
-            open_layout(state, id, parent, items);
-            false
-        }
-        TrayEvent::NoActivate(id) => {
-            pointer::no_activate(state, &id);
-            false
-        }
-        TrayEvent::Unavailable(reason) => {
-            log::warn!("tray unavailable: {reason}");
-            false
-        }
+        TrayEvent::MenuLayout { id, parent, items } => open_layout(state, id, parent, items),
+        TrayEvent::NoActivate(id) => pointer::no_activate(state, &id),
+        TrayEvent::Unavailable(reason) => log::warn!("tray unavailable: {reason}"),
         TrayEvent::Notify(n) => {
             if mutes(state, &n) {
                 notification_closed(state, n.id, crate::notifyview::REASON_DISMISSED);
             } else {
                 crate::notifyview::show(state, n);
             }
-            false
         }
-        TrayEvent::NotifyNames(names) => {
-            crate::notifyview::rename(state, &names);
-            false
-        }
-        TrayEvent::Customize => {
-            customize(state);
-            false
-        }
+        TrayEvent::NotifyNames(names) => crate::notifyview::rename(state, &names),
+        TrayEvent::Customize => customize(state),
         TrayEvent::CriticalTurnOff => {
             let cmd = state.config.power.poweroff.clone();
             crate::sessionend::begin_critical(state, cmd);
-            false
         }
         TrayEvent::Restart => {
             if state.desktop_locked() {
@@ -985,7 +966,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                     crate::lockview::Origin::Desktop,
                 );
             }
-            false
         }
         TrayEvent::LogOff { session, reply } => {
             let began = if !ours(state, &session, "log off") {
@@ -1005,7 +985,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 );
             }
             let _ = reply.try_send(began);
-            false
         }
         TrayEvent::Disconnect { session, reply } => {
             let began = if !ours(state, &session, "disconnect") {
@@ -1024,15 +1003,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 false
             };
             let _ = reply.try_send(began);
-            false
         }
-        TrayEvent::EmptyRecycleBin => {
-            state.empty_bin();
-            false
-        }
+        TrayEvent::EmptyRecycleBin => state.empty_bin(),
         TrayEvent::DumpInput(reply) => {
             let _ = reply.try_send(crate::inputdump::log(state));
-            false
         }
         TrayEvent::OnScreen { act, session, reply } => {
             let done = if !ours(state, &session, act.asked()) {
@@ -1058,7 +1032,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 }
             };
             let _ = reply.try_send(done);
-            false
         }
         TrayEvent::ShowRun(caller) => {
             if state.desktop_locked() {
@@ -1072,102 +1045,70 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                     None => state.run_action(&crate::config::Action::Run, 0),
                 }
             }
-            false
         }
-        TrayEvent::Identify(names) => {
-            crate::identifyview::show(state, &names);
-            false
-        }
+        TrayEvent::Identify(names) => crate::identifyview::show(state, &names),
         TrayEvent::SetPrimary { output, reply } => {
             let ok = state.set_primary(&output);
             crate::state::run_in_order(move || {
                 let _ = reply.try_send(ok);
             });
-            false
         }
-        TrayEvent::PreviewScreenSaver(saver) => {
-            crate::saverview::preview(state, saver);
-            false
-        }
-        TrayEvent::ForgetWindowFrames => {
-            state.forget_window_frames();
-            false
-        }
-        TrayEvent::ReloadRemembered => {
-            state.reload_remembered();
-            false
-        }
+        TrayEvent::PreviewScreenSaver(saver) => crate::saverview::preview(state, saver),
+        TrayEvent::ForgetWindowFrames => state.forget_window_frames(),
+        TrayEvent::ReloadRemembered => state.reload_remembered(),
         TrayEvent::RemoteServer(on) => {
             if state.backend.is_some() {
                 crate::standby::rdp_changed(state, on);
             }
-            false
         }
         TrayEvent::Launcher(msg) => {
             let applied = state.launcher_entries.apply(msg);
             if let Some(app) = applied.urgent {
                 state.launcher_urgent(&app);
             }
-            applied.redraw
+            if applied.redraw {
+                state.redraw_taskbars();
+            }
         }
         TrayEvent::CloseRequest(id) => {
-            crate::notifyview::close(state, id, crate::notifyview::REASON_CLOSED);
-            false
+            crate::notifyview::close(state, id, crate::notifyview::REASON_CLOSED)
         }
-        TrayEvent::TakeBack { id, sender } => {
-            crate::notifyview::take_back(state, id, &sender);
-            false
-        }
-        TrayEvent::NotifySenderGone(name) => {
-            crate::notifyview::sender_gone(state, &name);
-            false
-        }
+        TrayEvent::TakeBack { id, sender } => crate::notifyview::take_back(state, id, &sender),
+        TrayEvent::NotifySenderGone(name) => crate::notifyview::sender_gone(state, &name),
         TrayEvent::ScreenSaverInhibited(on) => {
             state.idle.bus_inhibited = on;
             crate::idle::inhibition_changed(state);
-            false
         }
         TrayEvent::WindowsOf { pids, caller, reply } => {
             let n = state.end_task_windows(&pids, caller.as_deref());
             let _ = reply.try_send(u32::try_from(n).unwrap_or(u32::MAX));
-            false
         }
         TrayEvent::OnWindow { id, act, caller, reply } => {
             let _ = reply.try_send(state.task_window(id, act, caller.as_deref()));
-            false
         }
-        TrayEvent::EndTaskCallerLeft(name) => {
-            state.end_task_caller_left(&name);
-            false
-        }
+        TrayEvent::EndTaskCallerLeft(name) => state.end_task_caller_left(&name),
         TrayEvent::WindowsByApp(reply) => {
             let _ = reply.try_send(state.windows_by_app());
-            false
         }
         TrayEvent::ActivationFor { lineage, session, reply } => {
             let token = state.token_for_focus_holder(&lineage, session);
             log::info!("activation for pid {:?}: token {}", lineage.first(), token.is_some());
             let _ = reply.try_send(token.unwrap_or_default());
-            false
         }
         TrayEvent::Launch { start, lineage, session, reply } => {
             state.start_asked(start, &lineage, session, move |started| {
                 let _ = reply.try_send(reprisebus::tray::started_wire(&started));
             });
-            false
         }
         TrayEvent::TypedPasswordInto { pid, reply } => {
             let _ = reply.try_send(state.typed_password_into(pid));
-            false
         }
         TrayEvent::KeyringGrant { call, reply } => {
             let _ = reply.try_send(state.keyring_call(call));
-            false
         }
         TrayEvent::WindowIcon { lineages, title, reply } => {
             let found = crate::streamwindow::window_icon(state, &lineages, &title);
             let _ = reply.try_send(reprisebus::tray::WindowIcon::wire(found));
-            false
         }
     }
 }
