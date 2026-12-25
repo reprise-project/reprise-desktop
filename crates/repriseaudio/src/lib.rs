@@ -1162,17 +1162,8 @@ fn wpctl_volume(id: u32, v: f64) -> bool {
     )
 }
 
-/// Through `pw-cli`, on the card's route when the node has one. Without `pw-cli` every channel gets
-/// the loudest level through `wpctl`, which cannot reach a monitor's.
+/// On the card's route when the node has one.
 fn write_levels(id: u32, route: Option<Route>, levels: &[f64]) -> bool {
-    write_levels_with(installed(PW_CLI), id, route, levels)
-}
-
-fn write_levels_with(pw_cli: bool, id: u32, route: Option<Route>, levels: &[f64]) -> bool {
-    if !pw_cli {
-        return monitored_sink(id).is_none()
-            && wpctl_volume(id, levels.iter().copied().fold(0.0, f64::max));
-    }
     writer().send(Key::Volume(id), PW_CLI, levels_args(id, route, levels))
 }
 
@@ -2163,10 +2154,6 @@ mod tests {
         assert!(
             set_volume(&Snapshot::default(), monitor, 0.5),
             "a monitor whose sink is gone has nothing to set"
-        );
-        assert!(
-            !write_levels_with(false, monitor, None, &[0.5, 0.5]),
-            "only pw-cli reaches a monitor's volumes"
         );
     }
 

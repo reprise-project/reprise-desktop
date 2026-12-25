@@ -81,6 +81,11 @@ const SOURCE: Row = Row {
     empty: || tr!("no-recording-devices"),
 };
 
+/// Where playback and recording stand in an array of both.
+fn side(sink: bool) -> usize {
+    usize::from(!sink)
+}
+
 const SINK_Y: i32 = 47;
 const SOURCE_Y: i32 = SINK_Y + GROUP_H + 12;
 const GROUP_H: i32 = TRACK_DY + 38;
@@ -134,15 +139,27 @@ impl Icons {
     }
 }
 
-/// Device indices are into the matching list of [`Sheet::applied`].
+/// What a direction's row has picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picked {
+    /// An index into the direction's list of [`Sheet::applied`].
+    pub device: Option<usize>,
+    pub volume: f64,
+    pub mute: bool,
+}
+
+impl Picked {
+    /// At the device's own volume and mute.
+    fn of(list: &[Device], device: Option<usize>) -> Picked {
+        let d = device.and_then(|i| list.get(i));
+        Picked { device, volume: d.map_or(0.0, |d| d.volume), mute: d.is_some_and(|d| d.mute) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pending {
-    pub sink: Option<usize>,
-    pub source: Option<usize>,
-    pub sink_volume: f64,
-    pub sink_mute: bool,
-    pub source_volume: f64,
-    pub source_mute: bool,
+    /// By [`side`].
+    pub rows: [Picked; 2],
     /// Cards to switch on or off, by id; only those that differ from `applied`.
     pub cards: BTreeMap<u32, bool>,
     /// By [`App::key`], only those touched since the last Apply. A program that stopped playing is
@@ -217,7 +234,8 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn new(snap: &Snapshot, icons: Icons, connect: OnConnect, boost: bool) -> Sheet {
+    /// Without the devices' icons ([`Sheet::set_icons`]).
+    pub fn new(snap: &Snapshot, connect: OnConnect, boost: bool) -> Sheet {
         let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"));
         items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording")));
         items.push(Item::label_at(CONNECT_LABEL, 21, CONNECT_Y - 16, 220, &tr!("connect-label")));
@@ -236,8 +254,8 @@ impl Sheet {
             pending: Pending::from_snapshot(snap),
             shown: [Vec::new(), Vec::new()],
             displaced: [None, None],
-            icon_px: icons.px,
-            icons: icons.rows(),
+            icon_px: 0,
+            icons: Icons::default().rows(),
             levels: None,
             app_icons: BTreeMap::new(),
             shown_apps: Vec::new(),
@@ -255,9 +273,9 @@ impl Sheet {
         self.boost = boost;
         let play = self.scale(true);
         if !boost {
-            let v = self.pending.sink_volume.min(1.0);
-            let picked = self.pending.sink.and_then(|i| self.applied.sinks.get(i));
-            self.pending.sink_volume = match picked {
+            let row = &mut self.pending.rows[side(true)];
+            let v = row.volume.min(1.0);
+            row.volume = match row.device.and_then(|i| self.applied.sinks.get(i)) {
                 Some(d) if play.pos(d.volume) == play.pos(v) => d.volume,
                 _ => v,
             };
@@ -297,16 +315,8 @@ impl Sheet {
     /// Apply.
     pub fn refresh(&mut self, snap: &Snapshot) {
         if self.dirty() {
-            let rows = [true, false].map(|sink| self.refreshed_row(sink, snap));
+            self.pending.rows = [true, false].map(|sink| self.refreshed_row(sink, snap));
             self.applied = snap.clone();
-            for (sink, (pick, volume, mute)) in [true, false].into_iter().zip(rows) {
-                self.set_pick(sink, pick);
-                if sink {
-                    (self.pending.sink_volume, self.pending.sink_mute) = (volume, mute);
-                } else {
-                    (self.pending.source_volume, self.pending.source_mute) = (volume, mute);
-                }
-            }
             let applied = &self.applied;
             self.pending
                 .cards
@@ -356,17 +366,11 @@ impl Sheet {
             propsheet::Event::Page(..) => Outcome::Redraw,
             propsheet::Event::Apply => match self.changes() {
                 changes if changes.is_empty() => Outcome::Redraw,
-                changes => {
-                    self.accept();
-                    Outcome::Apply(changes)
-                }
+                changes => Outcome::Apply(changes),
             },
             propsheet::Event::Ok => match self.changes() {
                 changes if changes.is_empty() => Outcome::Close,
-                changes => {
-                    self.accept();
-                    Outcome::ApplyAndClose(changes)
-                }
+                changes => Outcome::ApplyAndClose(changes),
             },
             propsheet::Event::Cancel => {
                 self.pending = Pending::from_snapshot(&self.applied);
@@ -383,15 +387,11 @@ impl Sheet {
     }
 
     fn pick(&self, sink: bool) -> Option<usize> {
-        if sink { self.pending.sink } else { self.pending.source }
+        self.pending.rows[side(sink)].device
     }
 
-    fn set_pick(&mut self, sink: bool, i: Option<usize>) {
-        if sink {
-            self.pending.sink = i;
-        } else {
-            self.pending.source = i;
-        }
+    fn set_pick(&mut self, sink: bool, device: Option<usize>) {
+        self.pending.rows[side(sink)] = Picked::of(self.list(sink), device);
     }
 
     /// A card the snapshot does not list counts as on.
@@ -518,7 +518,7 @@ impl Sheet {
     /// Found again in the current snapshot: a device by name, or once its card is off, that card's
     /// row; a card's row, or once it is on, its first device.
     fn selected(&self, ids: &Row) -> Option<Entry> {
-        let k = usize::from(!ids.sink);
+        let k = side(ids.sink);
         let i = match &self.sheet.pages[AUDIO].item(ids.list)?.control {
             Control::ListBox { list, .. } => list.selected?,
             _ => return None,
@@ -564,8 +564,7 @@ impl Sheet {
                     && self.device_on(&self.list(ids.sink)[i])
                 {
                     self.set_pick(ids.sink, Some(i));
-                    self.follow_selection(ids.sink);
-                    self.displaced[usize::from(!ids.sink)] = None;
+                    self.displaced[side(ids.sink)] = None;
                 }
             } else if id == ids.toggle
                 && let Some(card) = self.entry_card(e, ids.sink)
@@ -598,16 +597,15 @@ impl Sheet {
             return;
         }
         let gone = gone.name.clone();
-        let k = usize::from(!sink);
+        let k = side(sink);
         self.displaced[k].get_or_insert(gone);
         let list = self.list(sink);
         let next = list.iter().position(|d| self.device_on(d));
         self.set_pick(sink, next);
-        self.follow_selection(sink);
     }
 
     fn restore_displaced(&mut self, sink: bool) {
-        let k = usize::from(!sink);
+        let k = side(sink);
         let Some(name) = &self.displaced[k] else {
             return;
         };
@@ -620,7 +618,6 @@ impl Sheet {
         }
         self.displaced[k] = None;
         self.set_pick(sink, Some(i));
-        self.follow_selection(sink);
     }
 
     /// The profiles go first, since a default can only land on a device that exists.
@@ -637,15 +634,13 @@ impl Sheet {
                 out.push(Change::Profile(id, index));
             }
         }
-        let p = &self.pending;
-        for (sink, sel, volume, mute) in [
-            (true, p.sink, p.sink_volume, p.sink_mute),
-            (false, p.source, p.source_volume, p.source_mute),
-        ] {
-            let (list, default) = row_of(&self.applied, sink);
-            let sel = sel.filter(|&i| list.get(i).is_some_and(|d| self.device_on(d)));
+        for sink in [true, false] {
+            let mut picked = self.pending.rows[side(sink)];
+            let row = row_of(&self.applied, sink);
+            picked.device =
+                picked.device.filter(|&i| row.0.get(i).is_some_and(|d| self.device_on(d)));
             let direction = if sink { Direction::Output } else { Direction::Input };
-            row_changes(direction, self.scale(sink), (list, default, sel), volume, mute, &mut out);
+            row_changes(direction, self.scale(sink), row, picked, &mut out);
         }
         let scale = self.scale(true);
         for app in &self.applied.apps {
@@ -731,67 +726,54 @@ impl Sheet {
         }
     }
 
-    /// The pick, volume and mute once `snap` replaces `applied`, keeping only what the user
-    /// changed.
-    fn refreshed_row(&self, sink: bool, snap: &Snapshot) -> (Option<usize>, f64, bool) {
+    /// Once `snap` replaces `applied`, keeping only what the user changed.
+    fn refreshed_row(&self, sink: bool, snap: &Snapshot) -> Picked {
         let (old_list, old_default) = row_of(&self.applied, sink);
         let (list, default) = row_of(snap, sink);
-        let pick = self.pick(sink);
-        let old = pick.and_then(|i| old_list.get(i));
-        let moved = pick != named_index(old_list, old_default);
+        let was = &self.pending.rows[side(sink)];
+        let old = was.device.and_then(|i| old_list.get(i));
+        let moved = was.device != named_index(old_list, old_default);
         let held = old.filter(|_| moved).and_then(|o| list.iter().position(|d| d.name == o.name));
-        let pick = held.or_else(|| named_index(list, default));
-        let Some(d) = pick.and_then(|i| list.get(i)) else {
-            return (pick, 0.0, false);
-        };
-        let (volume, mute) = if sink {
-            (self.pending.sink_volume, self.pending.sink_mute)
-        } else {
-            (self.pending.source_volume, self.pending.source_mute)
-        };
-        match old.filter(|o| o.name == d.name) {
-            Some(o) => {
-                let scale = self.scale(sink);
-                let volume =
-                    if scale.pos(volume) == scale.pos(o.volume) { d.volume } else { volume };
-                (pick, volume, if mute == o.mute { d.mute } else { mute })
+        let mut row = Picked::of(list, held.or_else(|| named_index(list, default)));
+        let d = row.device.and_then(|i| list.get(i));
+        if let Some(o) = old.filter(|o| d.is_some_and(|d| d.name == o.name)) {
+            let scale = self.scale(sink);
+            if scale.pos(was.volume) != scale.pos(o.volume) {
+                row.volume = was.volume;
             }
-            None => (pick, d.volume, d.mute),
+            if was.mute != o.mute {
+                row.mute = was.mute;
+            }
         }
+        row
     }
 
-    fn selected_name(&self, sink: bool) -> Option<String> {
-        self.pick(sink).and_then(|i| self.list(sink).get(i)).map(|d| d.name.clone())
-    }
-
-    /// Folds the pending state into `applied` so Apply greys at once; the `pw-dump` that follows
+    /// Folds what the host wrote into `applied` so Apply greys at once; the `pw-dump` that follows
     /// the writes settles it.
-    fn accept(&mut self) {
+    pub fn accept(&mut self) {
         let p = self.pending.clone();
-        let (play, record) = (self.scale(true), self.scale(false));
+        let play = self.scale(true);
         for (id, on) in &p.cards {
             if let Some(c) = self.applied.cards.iter_mut().find(|c| c.id == *id) {
                 c.off = !on;
             }
         }
         self.pending.cards.clear();
-        if let Some(name) = self.selected_name(true) {
-            let i = p.sink.expect("selected_name implies a pick");
-            let d = &mut self.applied.sinks[i];
-            if play.pos(p.sink_volume) != play.pos(d.volume) {
-                d.volume = quantized(play, p.sink_volume);
+        for (sink, row) in [true, false].into_iter().zip(&p.rows) {
+            let scale = self.scale(sink);
+            let a = &mut self.applied;
+            let (list, default) = match sink {
+                true => (&mut a.sinks, &mut a.default_sink),
+                false => (&mut a.sources, &mut a.default_source),
+            };
+            let Some(d) = row.device.and_then(|i| list.get_mut(i)) else {
+                continue;
+            };
+            if scale.pos(row.volume) != scale.pos(d.volume) {
+                d.volume = quantized(scale, row.volume);
             }
-            d.mute = p.sink_mute;
-            self.applied.default_sink = Some(name);
-        }
-        if let Some(name) = self.selected_name(false) {
-            let i = p.source.expect("selected_name implies a pick");
-            let d = &mut self.applied.sources[i];
-            if record.pos(p.source_volume) != record.pos(d.volume) {
-                d.volume = quantized(record, p.source_volume);
-            }
-            d.mute = p.source_mute;
-            self.applied.default_source = Some(name);
+            d.mute = row.mute;
+            *default = Some(d.name.clone());
         }
         for app in &mut self.applied.apps {
             if let Some(v) = p.app_volume.get(&app.key)
@@ -815,49 +797,11 @@ impl Sheet {
         self.write();
     }
 
-    /// The host could not write what `accept` took: `snap`, the last report, is the baseline again
-    /// and the picks stay pending.
-    pub fn unapplied(&mut self, snap: &Snapshot) {
-        let sink = self.selected_name(true);
-        let source = self.selected_name(false);
-        // `accept` folded the card switches into `applied`; what differs from the snapshot is
-        // pending again.
-        for c in &self.applied.cards {
-            if snap.cards.iter().any(|s| s.id == c.id && s.off != c.off) {
-                self.pending.cards.insert(c.id, !c.off);
-            }
-        }
-        let scale = self.scale(true);
-        for app in &self.applied.apps {
-            let Some(was) = snap.apps.iter().find(|a| a.key == app.key) else {
-                continue;
-            };
-            if scale.pos(was.volume) != scale.pos(app.volume) {
-                self.pending.app_volume.insert(app.key.clone(), app.volume);
-            }
-            if was.mute != app.mute {
-                self.pending.app_mute.insert(app.key.clone(), app.mute);
-            }
-            let moved = (app.streams.iter())
-                .any(|s| (was.streams.iter()).any(|w| w.id == s.id && w.target != s.target));
-            if moved {
-                let o = app.output().map(str::to_string);
-                self.pending.app_output.insert(app.key.clone(), o);
-            }
-        }
-        self.applied = snap.clone();
-        self.pending.sink = named_index(&snap.sinks, sink.as_deref());
-        self.pending.source = named_index(&snap.sources, source.as_deref());
-        self.write();
-    }
-
     fn read(&mut self, id: &'static str) {
         let page = &self.sheet.pages[AUDIO];
-        let pos = |id| page.track_pos(id);
-        let checked = |id| page.checked(id);
         let apps = &self.sheet.pages[APPS];
         let key = self.selected_app().map(|a| a.key.clone());
-        let (play, record) = (self.scale(true), self.scale(false));
+        let play = self.scale(true);
         match id {
             _ if id == CONNECT => {
                 if let Some(&c) = page.combo_selected(id).and_then(|i| OnConnect::ALL.get(i)) {
@@ -882,41 +826,20 @@ impl Sheet {
                     self.pending.app_output.insert(k, o.map(|d| d.name.clone()));
                 }
             }
-            _ if id == SINK.track => {
-                if let Some(p) = pos(id) {
-                    self.pending.sink_volume = play.volume(p);
+            _ => {
+                for ids in [&SINK, &SOURCE] {
+                    let scale = self.scale(ids.sink);
+                    let row = &mut self.pending.rows[side(ids.sink)];
+                    if let Some(p) = page.track_pos(id).filter(|_| id == ids.track) {
+                        row.volume = scale.volume(p);
+                    }
+                    if let Some(c) = page.checked(id).filter(|_| id == ids.mute) {
+                        row.mute = c;
+                    }
                 }
             }
-            _ if id == SOURCE.track => {
-                if let Some(p) = pos(id) {
-                    self.pending.source_volume = record.volume(p);
-                }
-            }
-            _ if id == SINK.mute => {
-                if let Some(c) = checked(id) {
-                    self.pending.sink_mute = c;
-                }
-            }
-            _ if id == SOURCE.mute => {
-                if let Some(c) = checked(id) {
-                    self.pending.source_mute = c;
-                }
-            }
-            _ => {}
         }
         self.write();
-    }
-
-    fn follow_selection(&mut self, sink: bool) {
-        let d = self.pick(sink).and_then(|i| self.list(sink).get(i));
-        let (v, m) = d.map(|d| (d.volume, d.mute)).unwrap_or((0.0, false));
-        if sink {
-            self.pending.sink_volume = v;
-            self.pending.sink_mute = m;
-        } else {
-            self.pending.source_volume = v;
-            self.pending.source_mute = m;
-        }
     }
 
     fn write(&mut self) {
@@ -931,7 +854,7 @@ impl Sheet {
     }
 
     fn write_row(&mut self, ids: &Row) {
-        let k = usize::from(!ids.sink);
+        let k = side(ids.sink);
         let old = self.selected(ids);
         let entries = self.entries(ids.sink);
         let rows: Vec<(String, String, bool)> =
@@ -942,11 +865,7 @@ impl Sheet {
             .or_else(|| pick.and_then(|i| entries.iter().position(|e| *e == Entry::Device(i))))
             .or_else(|| (!entries.is_empty()).then_some(0));
         let on = pick.and_then(|i| self.list(ids.sink).get(i)).is_some_and(|d| self.device_on(d));
-        let (volume, mute) = if ids.sink {
-            (self.pending.sink_volume, self.pending.sink_mute)
-        } else {
-            (self.pending.source_volume, self.pending.source_mute)
-        };
+        let Picked { volume, mute, .. } = self.pending.rows[k];
         let chosen = sel.and_then(|i| entries.get(i).copied());
         let can_default = match chosen {
             Some(Entry::Device(i)) => self.device_on(&self.list(ids.sink)[i]) && pick != Some(i),
@@ -1185,15 +1104,14 @@ fn row_of(snap: &Snapshot, sink: bool) -> (&[Device], Option<&str>) {
 fn row_changes(
     direction: Direction,
     scale: Scale,
-    (list, default, sel): (&[Device], Option<&str>, Option<usize>),
-    volume: f64,
-    mute: bool,
+    (list, default): (&[Device], Option<&str>),
+    Picked { device, volume, mute }: Picked,
     out: &mut Vec<Change>,
 ) {
-    let Some(d) = sel.and_then(|i| list.get(i)) else {
+    let Some(d) = device.and_then(|i| list.get(i)) else {
         return;
     };
-    if sel != named_index(list, default) {
+    if device != named_index(list, default) {
         out.push(Change::Default(direction, d.name.clone()));
     }
     let volume_set = out.iter().any(|c| matches!(c, Change::Volume(id, _) if *id == d.id));
@@ -1247,20 +1165,11 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
 
 impl Pending {
     fn from_snapshot(snap: &Snapshot) -> Pending {
-        let sink = named_index(&snap.sinks, snap.default_sink.as_deref());
-        let source = named_index(&snap.sources, snap.default_source.as_deref());
-        let at = |list: &[Device], i: Option<usize>| {
-            i.and_then(|i| list.get(i)).map(|d| (d.volume, d.mute)).unwrap_or((0.0, false))
-        };
-        let (sink_volume, sink_mute) = at(&snap.sinks, sink);
-        let (source_volume, source_mute) = at(&snap.sources, source);
         Pending {
-            sink,
-            source,
-            sink_volume,
-            sink_mute,
-            source_volume,
-            source_mute,
+            rows: [true, false].map(|sink| {
+                let (list, default) = row_of(snap, sink);
+                Picked::of(list, named_index(list, default))
+            }),
             cards: BTreeMap::new(),
             app_volume: BTreeMap::new(),
             app_mute: BTreeMap::new(),
@@ -1326,7 +1235,7 @@ mod tests {
     }
 
     fn sheet(snap: &Snapshot) -> Sheet {
-        Sheet::new(snap, Icons::default(), OnConnect::Playback, false)
+        Sheet::new(snap, OnConnect::Playback, false)
     }
 
     #[test]
@@ -1471,6 +1380,7 @@ mod tests {
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Default(Direction::Output, "auto_null".into())])
         );
+        s.accept();
         assert!(!s.dirty(), "Apply greys again until PipeWire disagrees");
     }
 
@@ -1684,7 +1594,7 @@ mod tests {
 
     #[test]
     fn with_boost_a_speaker_at_130_percent_reads_130_and_steps_down_from_there() {
-        let mut s = Sheet::new(&loud(), Icons::default(), OnConnect::Playback, true);
+        let mut s = Sheet::new(&loud(), OnConnect::Playback, true);
         let t = track(&s, SINK.track);
         assert_eq!((t.pos, t.count, t.full_at), (26, 31, Some(20)));
         assert_eq!(label_text(&s, SINK.percent), "130%");
@@ -1703,7 +1613,7 @@ mod tests {
 
     #[test]
     fn with_boost_a_program_slider_runs_to_150_percent() {
-        let mut s = Sheet::new(&loud(), Icons::default(), OnConnect::Playback, true);
+        let mut s = Sheet::new(&loud(), OnConnect::Playback, true);
         select_app(&mut s, 0);
         let t = track(&s, APP_TRACK);
         assert_eq!((t.pos, t.count, t.full_at), (24, 31, Some(20)));
@@ -1766,13 +1676,14 @@ mod tests {
         let ev = s.sheet.key(form::Key::Space, None);
         s.event(ev);
         assert_eq!(s.event(propsheet::Event::Apply), Outcome::Apply(vec![Change::Mute(52, true)]));
+        s.accept();
         assert_eq!(s.applied.sinks[1].volume, 1.3);
         s.set_boost(true);
         assert!(!s.dirty());
     }
 
     #[test]
-    fn a_failed_apply_leaves_the_picks_pending() {
+    fn the_picks_stay_pending_until_the_host_wrote_them() {
         let mut s = sheet(&fixture());
         select(&mut s, SINK.list, 2);
         press_button(&mut s, SINK.toggle);
@@ -1782,20 +1693,12 @@ mod tests {
             Change::Profile(41, 2),
             Change::Default(Direction::Output, "auto_null".into()),
         ]);
-        assert_eq!(s.event(propsheet::Event::Apply), want);
+        for _ in 0..2 {
+            assert_eq!(s.event(propsheet::Event::Apply), want);
+            assert!(s.dirty());
+        }
+        s.accept();
         assert!(!s.dirty());
-        s.unapplied(&fixture());
-        assert!(s.dirty(), "the picks are pending again");
-        assert_eq!(s.pending.sink, Some(0), "and still name Dummy Output");
-        assert!(matches!(
-            s.sheet.open().item(propsheet::APPLY).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        ));
-        assert_eq!(
-            s.event(propsheet::Event::Apply),
-            want,
-            "a second Apply writes the same changes"
-        );
     }
 
     #[test]
@@ -1850,13 +1753,13 @@ mod tests {
         let mut s = sheet(&fixture());
         select(&mut s, SINK.list, 0);
         press_button(&mut s, SINK.set_default);
-        assert_eq!(s.pending.sink, Some(0), "auto_null picked");
+        assert_eq!(s.pending.rows[0].device, Some(0), "auto_null picked");
 
         let mut next = fixture();
         next.sinks.insert(0, dev(70, "usb", "USB Speaker", 1.0, false, None));
         s.refresh(&next);
 
-        assert_eq!(s.pending.sink, Some(1), "still auto_null");
+        assert_eq!(s.pending.rows[0].device, Some(1), "still auto_null");
         assert_eq!(rows(&list(&s, SINK.list))[1], "Dummy Output (Default Device)");
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1872,13 +1775,13 @@ mod tests {
         let mut s = sheet(&snap);
         select(&mut s, SINK.list, 2);
         press_button(&mut s, SINK.toggle);
-        assert_eq!(s.pending.sink, Some(1), "the speaker stays picked");
+        assert_eq!(s.pending.rows[0].device, Some(1), "the speaker stays picked");
 
         let mut next = snap.clone();
         next.default_sink = Some("headset".into());
         s.refresh(&next);
 
-        assert_eq!(s.pending.sink, Some(0), "the first device still on");
+        assert_eq!(s.pending.rows[0].device, Some(0), "the first device still on");
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![
@@ -1937,8 +1840,8 @@ mod tests {
         next.sinks[0].volume = 0.25;
         s.refresh(&next);
 
-        assert_eq!(s.pending.sink, Some(0), "speaker");
-        assert_eq!((s.pending.sink_volume, s.pending.sink_mute), (0.25, false));
+        assert_eq!(s.pending.rows[0].device, Some(0), "speaker");
+        assert_eq!((s.pending.rows[0].volume, s.pending.rows[0].mute), (0.25, false));
         assert_eq!(s.event(propsheet::Event::Apply), Outcome::Apply(vec![Change::Mute(92, false)]));
     }
 
@@ -2261,6 +2164,7 @@ mod tests {
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Target(90, Some(52)), Change::Target(91, Some(52))])
         );
+        s.accept();
         assert!(!s.dirty());
         assert_eq!(combo(&s, APP_OUTPUT), (rows, 2, true), "the pick stands");
         select(&mut s, APP_OUTPUT, 0);
@@ -2285,14 +2189,8 @@ mod tests {
             Outcome::Apply(vec![Change::Target(91, Some(52))]),
             "the stream not on Speaker yet"
         );
+        s.accept();
         assert_eq!(combo(&s, APP_OUTPUT).0.len(), 3, "together now");
-
-        s.unapplied(&snap);
-        assert!(s.dirty(), "a failed write leaves the pick pending");
-        assert_eq!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Target(91, Some(52))])
-        );
     }
 
     #[test]
@@ -2403,6 +2301,7 @@ mod tests {
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Volume(90, 0.75), Change::Volume(91, 0.75)])
         );
+        s.accept();
         assert!(!s.dirty());
     }
 
@@ -2445,20 +2344,6 @@ mod tests {
         next.apps.insert(0, app("audacious", "Audacious", &[95], 1.0, false));
         s.refresh(&next);
         assert_eq!(list(&s, APP_LIST).selected, Some(2), "still mpv");
-    }
-
-    #[test]
-    fn a_failed_apply_leaves_a_program_change_pending() {
-        let mut s = sheet(&playing());
-        select_app(&mut s, 0);
-        s.sheet.open_mut().focus_id(APP_MUTE);
-        let ev = s.sheet.key(form::Key::Space, None);
-        s.event(ev);
-        let want = Outcome::Apply(vec![Change::Mute(90, true), Change::Mute(91, true)]);
-        assert_eq!(s.event(propsheet::Event::Apply), want);
-        s.unapplied(&playing());
-        assert!(s.dirty());
-        assert_eq!(s.event(propsheet::Event::Apply), want);
     }
 
     #[test]
