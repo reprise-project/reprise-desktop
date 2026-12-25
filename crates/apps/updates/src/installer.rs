@@ -1484,14 +1484,6 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             let added: BTreeSet<String> = before.iter().flat_map(added).collect();
             poster.post(Msg::Added(added.into_iter().collect()));
         }
-        // The note it asked with tells of the sources in the installation it went into.
-        let into = plan.adds_sources(verb);
-        let mut elsewhere = before.iter().filter(|(at, _)| Some(*at) != into);
-        let left =
-            (ended.is_ok()).then(|| elsewhere.find_map(|b| left_note(b.0, &added(b)))).flatten();
-        if let Some(left) = &left {
-            poster.post(Msg::DoneNote(left.clone()));
-        }
         if let (Err(Failure::Source(host)), Plan::FlatpakRef { job, .. }) = (&ended, &mut plan) {
             job.tell(host);
         }
@@ -1518,7 +1510,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             let access = access::told(&late.access);
             let late_note = tr!("installer-note-access-late", access = access);
             // First, as a long note is cut at its end.
-            let notes: Vec<_> = [late_note].into_iter().chain(failed).chain(left).collect();
+            let notes: Vec<_> = [late_note].into_iter().chain(failed).collect();
             poster.post(Msg::DoneNote(notes.join(" ")));
             poster.post(Msg::Late(late.argv));
             break;
@@ -1526,7 +1518,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         if done {
             // On a thread nothing joins: Close waits for no look at a mount that hangs.
             std::thread::spawn(move || match verb {
-                Verb::Install => tell_start(&plan.brought(&had), left, &poster),
+                Verb::Install => tell_start(&plan.brought(&had), &poster),
                 Verb::Uninstall => tell_unneeded(old, &kept, &poster),
             });
             break;
@@ -1547,18 +1539,14 @@ fn last_note(plan: &Plan, gone: &str) -> Option<String> {
     }
 }
 
-/// Says where in Start the entries are, after `left` ([`left_note`]), and offers to run a lone
-/// one.
-fn tell_start(brought: &Entries, left: Option<String>, poster: &Poster) {
+/// Says where in Start the entries are, and offers to run a lone one.
+fn tell_start(brought: &Entries, poster: &Poster) {
     let (listed, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
     let found = InStart::of(brought, &listed, &files);
     let Some(place) = found.note() else {
         return;
     };
-    poster.post(Msg::DoneNote(match left {
-        Some(left) => format!("{left} {place}"),
-        None => place,
-    }));
+    poster.post(Msg::DoneNote(place));
     if let Some(app) = found.only() {
         poster.post(Msg::Runs(Box::new(app.clone())));
     }
@@ -1620,13 +1608,6 @@ fn with_added(added: &[String], why: String) -> String {
     }
     let (n, list) = named(added);
     tr!("installer-sources-stay", count = n, list = list, why = why)
-}
-
-/// Names the sources an earlier try `added` to `at`, another installation.
-fn left_note(at: Installation, added: &[String]) -> Option<String> {
-    let who = FOR[usize::from(at == Installation::User)];
-    let (n, list) = named(added);
-    (n > 0).then(|| tr!("installer-sources-left", who = who, count = n, list = list))
 }
 
 /// SIGINT to `flatpak`, `Cancel` to the PackageKit transaction.
@@ -2769,18 +2750,6 @@ mod tests {
         assert!(!app.choose(Choice::Cancel).quit, "it tells first");
         assert_eq!(app.sheet.stage, Stage::Failed(stays.into()));
         assert!(app.choose(Choice::Close).quit);
-
-        let left = left_note(Installation::System, &hosts).unwrap();
-        assert_eq!(
-            left,
-            "An earlier try added a source for every user of this computer, which stays: \
-             apps.example.org."
-        );
-        assert_eq!(left_note(Installation::User, &[]), None);
-        let mut app = asking();
-        app.worker_msg(Msg::DoneNote(left.clone()));
-        app.worker_msg(Msg::Ended(Ok(())));
-        assert_eq!((&app.sheet.stage, &app.sheet.note), (&Stage::Done, &left));
     }
 
     #[test]

@@ -328,18 +328,6 @@ installer-sources-stay =
         [one] The source it added stays
        *[other] The sources it added stay
     }: { $list }. { $why }
-# With $who "me" the sources were added for this user alone, else for every user. $list holds their hosts.
-installer-sources-left =
-    An earlier try added { $count ->
-        [one] a source
-       *[other] sources
-    } { $who ->
-        [me] only for you
-       *[other] for every user of this computer
-    }, which { $count ->
-        [one] stays
-       *[other] stay
-    }: { $list }.
 # $folders holds the folders of Start's Programs menu: "Internet, Office".
 installer-in-start = { $count ->
     [one] { $name } is in Start under { $folders }.
