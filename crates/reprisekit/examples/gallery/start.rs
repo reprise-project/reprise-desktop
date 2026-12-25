@@ -423,7 +423,7 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
                     Rect::new(at.0 + r.x, at.1 + r.y, r.width, r.height),
                     (cl.width, cl.height),
                     usable,
-                    cl.inset,
+                    cl.style.inset,
                 );
                 level(&mut c, spot, &cl, child, None);
             }

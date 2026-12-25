@@ -61,7 +61,7 @@ fn an_icon_or_a_glyph_widens_a_context_menus_text_column() {
     let text_x = [bare, iconed, marked].map(|item| {
         let items = [item];
         let style = MenuStyle::context_for(&wide_theme(), &items);
-        MenuLayout::compute_styled(&style, &items, usize::MAX).text_x
+        MenuLayout::compute_styled(&style, &items, usize::MAX).style.text_x
     });
     assert!(text_x[1] > text_x[0] && text_x[2] > text_x[0], "{text_x:?}");
 }
@@ -268,7 +268,7 @@ fn underline_sits_under_the_mnemonic_only_in_keyboard_mode() {
     let l = MenuLayout::compute(&theme.metrics, &items);
     let size = theme.fonts.size_px;
     let r = l.rows[0];
-    let text_rect = Rect::new(r.x + l.text_x, r.y, r.width - l.text_x, r.height);
+    let text_rect = Rect::new(r.x + l.style.text_x, r.y, r.width - l.style.text_x, r.height);
     let baseline = text.baseline(text_rect, false, size).unwrap();
     let (dx, w) = text.span("Search", 4, false, size);
     assert!(w > 0);
@@ -300,7 +300,7 @@ fn underline_is_dropped_when_the_ellipsis_cuts_the_mnemonic() {
         let (plain, keyed) = (draw(false), draw(true));
         (0..l.height).any(|y| (0..l.width).any(|x| plain.get(x, y) != keyed.get(x, y)))
     };
-    let text_x = MenuLayout::compute(&theme.metrics, &[MenuItem::entry(label)]).text_x;
+    let text_x = MenuLayout::compute(&theme.metrics, &[MenuItem::entry(label)]).style.text_x;
     let width = 90 - 2 * BORDER - text_x;
     let shown = text.ellipsize(label, width - ARROW_SPACE, false, theme.fonts.size_px);
     let kept = shown.text.chars().count() - 3;
@@ -318,7 +318,7 @@ fn a_label_narrower_than_its_dots_draws_the_dots_that_fit_without_an_underline()
     let items = vec![MenuItem::entry("Open").mnemonic(Some(0))];
     let mut l = MenuLayout::compute(&theme.metrics, &items);
     let text_w = text.measure("..", false, size);
-    l.rows[0].width = l.text_x + ARROW_SPACE + text_w;
+    l.rows[0].width = l.style.text_x + ARROW_SPACE + text_w;
     l.width = l.rows[0].width + 2 * BORDER;
     assert_eq!(text.ellipsize("Open", text_w, false, size), "..");
     let draw = |keyboard| {
@@ -330,7 +330,7 @@ fn a_label_narrower_than_its_dots_draws_the_dots_that_fit_without_an_underline()
     let r = l.rows[0];
     let fg = theme.colors.menu_text.argb();
     let dots = (r.y..r.bottom())
-        .flat_map(|y| (r.x + l.text_x..r.x + l.text_x + text_w).map(move |x| (x, y)))
+        .flat_map(|y| (r.x + l.style.text_x..r.x + l.style.text_x + text_w).map(move |x| (x, y)))
         .filter(|&(x, y)| plain.get(x, y) == fg)
         .count();
     assert!(dots > 0, "the two dots are drawn");
@@ -453,8 +453,12 @@ fn a_long_label_draws_its_ellipsized_text() {
     draw_menu(&mut c, &theme, &text, &l, &items, None, "", false);
     let mut ref_c = Canvas::new(l.width as u32, l.height as u32);
     let r = l.rows[0];
-    let text_rect =
-        Rect::new(r.x + l.text_x, r.y, (r.width - l.text_x - ARROW_SPACE).max(0), r.height);
+    let text_rect = Rect::new(
+        r.x + l.style.text_x,
+        r.y,
+        (r.width - l.style.text_x - ARROW_SPACE).max(0),
+        r.height,
+    );
     ref_c.fill_rect(ref_c.bounds(), theme.colors.menu);
     let px = theme.fonts.size_px;
     let shown = text.ellipsize(long, text_rect.width, false, px);
@@ -560,7 +564,7 @@ fn root_style_reserves_band_and_tall_rows() {
     assert_eq!(MenuStyle::submenu(&th(&m)).icon_px(), 16);
     let l = MenuLayout::compute_styled(&style, &items(), usize::MAX);
     assert_eq!(l.width, m.startmenu_width);
-    assert_eq!(l.band, m.startmenu_band_width);
+    assert_eq!(l.style.band, m.startmenu_band_width);
     assert_eq!(
         l.rows[0],
         Rect::new(
@@ -570,10 +574,10 @@ fn root_style_reserves_band_and_tall_rows() {
             m.startmenu_item_height
         )
     );
-    assert_eq!(l.text_x, 42);
+    assert_eq!(l.style.text_x, 42);
     let s = l.scaled(2);
-    assert_eq!(s.band, 2 * m.startmenu_band_width);
-    assert_eq!(s.text_x, 2 * 42);
+    assert_eq!(s.style.band, 2 * m.startmenu_band_width);
+    assert_eq!(s.style.text_x, 2 * 42);
     assert_eq!(s.column_width, 2 * l.column_width);
 }
 
@@ -644,10 +648,10 @@ fn the_start_band_grows_with_the_text_and_holds_the_banner() {
             cut.extend(cuts.into_iter().filter(|c| c.rows > 0).map(|c| (pct, s, c.text, c.rows)));
             if pct == 100 || pct == 200 {
                 let band = c.copy_rect(Rect::new(
-                    l.inset.left,
-                    l.inset.top,
-                    l.band,
-                    l.height - l.inset.top - l.inset.bottom,
+                    l.style.inset.left,
+                    l.style.inset.top,
+                    l.style.band,
+                    l.height - l.style.inset.top - l.style.inset.bottom,
                 ));
                 let hash = crate::pins::fnv(&band);
                 hashes.push((format!("{pct}% {s}"), hash));
@@ -699,11 +703,11 @@ fn a_start_menu_with_no_rows_stands_as_tall_as_its_banner() {
                 });
                 cut.extend(cuts.into_iter().map(|c| (pct, s, rows.len(), c.text, c.cols)));
                 let white = theme.colors.menu_band_text.argb();
-                let band = l.inset.left..l.inset.left + l.band;
-                let rows = l.inset.top..l.height - l.inset.bottom;
+                let band = l.style.inset.left..l.style.inset.left + l.style.band;
+                let rows = l.style.inset.top..l.height - l.style.inset.bottom;
                 let top = rows.into_iter().find(|&y| band.clone().any(|x| c.get(x, y) == white));
                 assert!(
-                    top.is_some_and(|y| y >= l.inset.top + base.text.len(BANNER_PAD) * s),
+                    top.is_some_and(|y| y >= l.style.inset.top + base.text.len(BANNER_PAD) * s),
                     "{pct}% scale {s}: the banner's last letter ends a pad under the top, not at {top:?}"
                 );
             }
@@ -724,9 +728,13 @@ fn each_blue_schemes_start_band_pins_at_scale_1_and_2() {
             let l = MenuLayout::compute_styled(&style, &items(), usize::MAX);
             let mut c = Canvas::new(l.width as u32, l.height as u32);
             draw_menu(&mut c, &theme, &text, &l, &items(), None, "", false);
-            let (inset, h) = (l.inset, l.height);
-            let band =
-                c.copy_rect(Rect::new(inset.left, inset.top, l.band, h - inset.top - inset.bottom));
+            let (inset, h) = (l.style.inset, l.height);
+            let band = c.copy_rect(Rect::new(
+                inset.left,
+                inset.top,
+                l.style.band,
+                h - inset.top - inset.bottom,
+            ));
             let hash = crate::pins::fnv(&band);
             got.push((format!("{v:?} {d}"), hash));
         }
@@ -847,8 +855,10 @@ fn a_radio_entry_draws_a_bullet_instead_of_a_check() {
     draw_menu(&mut c, &theme, &text, &l, &items, None, "", false);
     let r = l.rows[0];
     let inked = |x: i32, y: i32| c.get(r.x + x, r.y + y) == theme.colors.menu_text.argb();
-    let cols: Vec<i32> = (0..l.text_x).filter(|&x| (0..r.height).any(|y| inked(x, y))).collect();
-    let rows: Vec<i32> = (0..r.height).filter(|&y| (0..l.text_x).any(|x| inked(x, y))).collect();
+    let cols: Vec<i32> =
+        (0..l.style.text_x).filter(|&x| (0..r.height).any(|y| inked(x, y))).collect();
+    let rows: Vec<i32> =
+        (0..r.height).filter(|&y| (0..l.style.text_x).any(|x| inked(x, y))).collect();
     assert_eq!(cols, [5, 6, 7, 8, 9, 10], "6 px wide, 5 px in");
     assert_eq!(rows, [5, 6, 7, 8, 9, 10], "6 px high, 5 px down");
     assert!(!inked(5, 5) && !inked(10, 5), "round corners");
@@ -1353,8 +1363,8 @@ fn blues_start_menu_rows_sit_inside_a_1_px_border() {
             row,
             (sl.width, sl.height),
             Rect::new(0, 0, 1920, 1050),
-            l.inset.right,
-            sl.inset,
+            l.style.inset.right,
+            sl.style.inset,
         ),
         (192, 784)
     );
@@ -1428,7 +1438,7 @@ fn menu_icons_grow_with_the_text_and_labels_clear_them() {
                     let at = format!("{interface:?} {kind} at {pct}% scale {s}");
                     for r in &l.rows {
                         let y = r.y + (r.height - icon * s) / 2;
-                        let x = r.x + l.icon_x;
+                        let x = r.x + l.style.icon_x;
                         assert!(
                             y >= r.y && y + icon * s <= r.bottom(),
                             "{at}: the icon stands in its row"
@@ -1754,7 +1764,7 @@ fn a_heading_sets_its_title_before_a_rule_and_takes_no_hover_or_key() {
                 (1..=2 * s).contains(&ruled),
                 "{at}: a rule {ruled} rows deep runs past the title"
             );
-            let title = Rect::new(r.x + l.text_x, r.y, 20 * s, r.height);
+            let title = Rect::new(r.x + l.style.text_x, r.y, 20 * s, r.height);
             assert!(
                 (title.y..title.bottom())
                     .any(|y| (title.x..title.right()).any(|x| c.get(x, y) != paper)),
@@ -1986,7 +1996,7 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
                 got.push((format!("{mode:?} {s} lit {lit:?}"), crate::pins::fnv(&c)));
                 if lit.is_none() {
                     let (cut, details) = (l.rows[0], l.rows[2]);
-                    let at = |r: Rect| (r.x + l.icon_x + 8 * s, r.y + r.height / 2);
+                    let at = |r: Rect| (r.x + l.style.icon_x + 8 * s, r.y + r.height / 2);
                     let mut gc = Canvas::new(l.width as u32, l.height as u32);
                     let bare = vec![MenuItem::entry("Cut"); items.len()];
                     draw_menu(&mut gc, &theme, &text, &l, &bare, None, "", false);
@@ -2035,8 +2045,9 @@ fn a_detail_draws_dimmed_after_its_label_and_widens_the_menu() {
             got.push((format!("{interface:?} {s}"), fnv(&c)));
             if interface == Interface::Classic {
                 let r = layout.rows[0];
-                let label_end =
-                    r.x + layout.text_x + text.measure("notes.txt", false, theme.fonts.size_px);
+                let label_end = r.x
+                    + layout.style.text_x
+                    + text.measure("notes.txt", false, theme.fonts.size_px);
                 let grey = theme.colors.gray_text.argb();
                 let greyed: Vec<i32> = (r.x..r.right())
                     .filter(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == grey))
@@ -2145,7 +2156,7 @@ fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
             assert!(composing.preedit().is_none(), "the preedit stays with the box");
             let r = l.rows[1];
             let frame = theme.colors.window_frame.argb();
-            let left = r.x + l.text_x - 5 * s;
+            let left = r.x + l.style.text_x - 5 * s;
             assert_eq!(
                 renamed.get(left, r.y + r.height / 2),
                 frame,
@@ -2254,7 +2265,7 @@ fn a_shielded_row_draws_the_shield_in_its_icon_slot_in_every_look() {
             let slots: Vec<Rect> = [2, 3]
                 .map(|i| {
                     let r = lay.rows[i];
-                    Rect::new(r.x + lay.icon_x, r.y, lay.icon, r.height)
+                    Rect::new(r.x + lay.style.icon_x, r.y, lay.style.icon, r.height)
                 })
                 .into();
             for lit in [None, Some(2)] {

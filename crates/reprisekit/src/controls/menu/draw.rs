@@ -177,7 +177,7 @@ pub fn draw_menu_at(
     // A look with a gutter draws only the menus laid out with one.
     if let Some(st) = theme.look.style()
         && let Some(m) = &st.menu
-        && (layout.gutter > 0 || m.gutter == 0)
+        && (layout.style.gutter > 0 || m.gutter == 0)
     {
         return draw_gutter_menu(canvas, at, theme, st, m, text, layout, items, hovered, underline);
     }
@@ -195,24 +195,24 @@ pub fn draw_menu_at(
     } else {
         canvas.edge_t(all, EdgeStyle::WindowRaised, cs, s);
     }
-    if layout.band > 0 {
+    if layout.style.band > 0 {
         // A flat menu's band reaches out to its 1 px border; Classic's
         // starts where the rows' inset does.
         let (x0, y0, y1) = if flat {
             (s, s, s)
         } else {
-            (layout.inset.left, layout.inset.top, layout.inset.bottom)
+            (layout.style.inset.left, layout.style.inset.top, layout.style.inset.bottom)
         };
         let band = Rect::new(
             ox + x0,
             oy + y0,
-            layout.band + layout.inset.left - x0,
+            layout.style.band + layout.style.inset.left - x0,
             layout.height - y0 - y1,
         );
         draw_band(canvas, theme, text, band, banner);
     }
     for c in 1..layout.columns {
-        let x = ox + layout.band + c as i32 * layout.column_width - s;
+        let x = ox + layout.style.band + c as i32 * layout.column_width - s;
         if flat {
             let line = Rect::new(x, oy + s, s, layout.height - 2 * s);
             canvas.fill_rect(line, cs.button_shadow);
@@ -230,7 +230,7 @@ pub fn draw_menu_at(
         match item {
             MenuItem::Separator => {
                 let y = r.y + (r.height / s / 2 - 1) * s;
-                let dx = layout.separator_x;
+                let dx = layout.style.separator_x;
                 if flat {
                     let line = Rect::new(r.x + dx, y, r.width - 2 * dx, s);
                     canvas.fill_rect(line, cs.button_shadow);
@@ -240,8 +240,12 @@ pub fn draw_menu_at(
             }
             MenuItem::Heading(title) => {
                 canvas.fill_rect(*r, cs.menu);
-                let text_rect =
-                    Rect::new(r.x + layout.text_x, r.y, r.width - layout.text_x, r.height);
+                let text_rect = Rect::new(
+                    r.x + layout.style.text_x,
+                    r.y,
+                    r.width - layout.style.text_x,
+                    r.height,
+                );
                 let shown = text.ellipsize(title, text_rect.width, true, size);
                 text.pinned(shown.lang).draw(
                     canvas,
@@ -255,7 +259,7 @@ pub fn draw_menu_at(
                 let x0 = text_rect.x
                     + text.pinned(shown.lang).measure(&shown.text, true, size)
                     + HEADING_GAP * g;
-                let x1 = r.right() - layout.separator_x;
+                let x1 = r.right() - layout.style.separator_x;
                 let y = r.y + (r.height / s / 2) * s;
                 if x0 < x1 {
                     if flat {
@@ -318,7 +322,7 @@ pub fn draw_menu_at(
                         };
                         let ic = &*crate::icon::on_ground(ic, ground, ink, s);
                         let iy = r.y + (r.height - ic.height as i32) / 2;
-                        canvas.blit_canvas(r.x + layout.icon_x, iy, ic);
+                        canvas.blit_canvas(r.x + layout.style.icon_x, iy, ic);
                     }
                     None if *checked => {
                         let (x, y, mark): (_, _, fn(&mut Canvas, i32, i32, i32, _)) = if *radio {
@@ -335,7 +339,7 @@ pub fn draw_menu_at(
                         if let Some(glyph) = glyph {
                             crate::art::glyph::draw_glyph_strokes(
                                 canvas,
-                                r.x + layout.icon_x * k,
+                                r.x + layout.style.icon_x * k,
                                 centred(r, 14 * k, s),
                                 g,
                                 *glyph,
@@ -346,7 +350,7 @@ pub fn draw_menu_at(
                     }
                 }
                 if *submenu {
-                    let ink = if hovered_here && *enabled && layout.lit_arrow_menu_text {
+                    let ink = if hovered_here && *enabled && layout.style.lit_arrow_menu_text {
                         cs.menu_text
                     } else {
                         fg
@@ -354,9 +358,9 @@ pub fn draw_menu_at(
                     draw_arrow(canvas, r.right() - ARROW_RIGHT_INSET * g, glyph_y, g, ink);
                 }
                 let text_rect = Rect::new(
-                    r.x + layout.text_x,
+                    r.x + layout.style.text_x,
                     r.y,
-                    (r.width - layout.text_x - ARROW_SPACE * g).max(0),
+                    (r.width - layout.style.text_x - ARROW_SPACE * g).max(0),
                     r.height,
                 );
                 let shown = text.ellipsize(label, text_rect.width, *bold, size);
@@ -490,13 +494,14 @@ fn draw_gutter_menu(
     let size = theme.fonts.size_px;
     let all = Rect::new(ox, oy, layout.width, layout.height);
     look::draw_frame(st, m, canvas, all, cs.menu, s);
-    let ins = layout.inset;
+    let ins = layout.style.inset;
     let rows_h = layout.height - ins.top - ins.bottom;
     for c in 0..layout.columns as i32 {
-        let x = ox + layout.band + c * layout.column_width + ins.left;
-        if layout.gutter > 0 {
-            canvas.fill_rect(Rect::new(x, oy + ins.top, layout.gutter, rows_h), m.gutter_fill);
-            let dx = x + layout.gutter;
+        let x = ox + layout.style.band + c * layout.column_width + ins.left;
+        if layout.style.gutter > 0 {
+            canvas
+                .fill_rect(Rect::new(x, oy + ins.top, layout.style.gutter, rows_h), m.gutter_fill);
+            let dx = x + layout.style.gutter;
             canvas.fill_rect(Rect::new(dx, oy + ins.top, s, rows_h), m.divider.0);
             canvas.fill_rect(Rect::new(dx + s, oy + ins.top, s, rows_h), m.divider.1);
         }
@@ -508,14 +513,15 @@ fn draw_gutter_menu(
         }
     }
     draw_scroll_arrows(canvas, (ox, oy), layout, cs.menu, m.arrow, m.greyed, k, s);
-    let past_divider = layout.gutter + 2 * s;
+    let past_divider = layout.style.gutter + 2 * s;
     for (i, (item, r)) in items.iter().zip(&layout.rows).enumerate() {
         if !layout.shown(i) {
             continue;
         }
         let r = Rect::new(r.x + ox, r.y + oy, r.width, r.height);
         if let MenuItem::Heading(title) = item {
-            let text_rect = Rect::new(r.x + layout.text_x, r.y, r.width - layout.text_x, r.height);
+            let text_rect =
+                Rect::new(r.x + layout.style.text_x, r.y, r.width - layout.style.text_x, r.height);
             let shown = text.ellipsize(title, text_rect.width, false, size);
             text.pinned(shown.lang).draw(
                 canvas,
@@ -585,14 +591,14 @@ fn draw_gutter_menu(
                 if *checked {
                     look::draw_check_box(marks, canvas, square, lit, !*enabled, g);
                 }
-                let ground = if layout.gutter > 0 { m.gutter_fill } else { cs.menu };
+                let ground = if layout.style.gutter > 0 { m.gutter_fill } else { cs.menu };
                 let ic = &*crate::icon::on_ground(ic, ground, cs.menu_text, s);
                 let iy = r.y + (r.height - ic.height as i32) / 2;
-                if layout.gutter > 0 && !*enabled {
+                if layout.style.gutter > 0 && !*enabled {
                     let (num, den) = GREYED_ICON;
-                    canvas.blit_over_greyed(r.x + layout.icon_x, iy, ic, num, den);
+                    canvas.blit_over_greyed(r.x + layout.style.icon_x, iy, ic, num, den);
                 } else {
-                    canvas.blit_canvas(r.x + layout.icon_x, iy, ic);
+                    canvas.blit_canvas(r.x + layout.style.icon_x, iy, ic);
                 }
             }
             None if *checked => {
@@ -600,7 +606,7 @@ fn draw_gutter_menu(
             }
             None => {
                 if let Some(glyph) = glyph {
-                    let (gx, gy) = (r.x + layout.icon_x * k, centred(&r, 14 * k, s));
+                    let (gx, gy) = (r.x + layout.style.icon_x * k, centred(&r, 14 * k, s));
                     let bg = canvas.get(gx, gy);
                     crate::art::glyph::draw_glyph_strokes(
                         canvas,
@@ -623,9 +629,9 @@ fn draw_gutter_menu(
             draw_arrow(canvas, r.right() - m.arrow_inset * g, centred(&r, 7 * k, s), g, ink);
         }
         let text_rect = Rect::new(
-            r.x + layout.text_x,
+            r.x + layout.style.text_x,
             r.y,
-            (r.width - layout.text_x - m.shortcut_end * s).max(0),
+            (r.width - layout.style.text_x - m.shortcut_end * s).max(0),
             r.height,
         );
         let shown = text.ellipsize(label, text_rect.width, *bold, size);
@@ -702,7 +708,7 @@ pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, s
 /// In the icon slot, grey unless `enabled`.
 fn draw_row_shield(canvas: &mut Canvas, layout: &MenuLayout, r: Rect, enabled: bool, s: i32) {
     use crate::art::shield;
-    let x = r.x + layout.icon_x + (layout.icon - shield::W * s) / 2;
+    let x = r.x + layout.style.icon_x + (layout.style.icon - shield::W * s) / 2;
     let y = r.y + (r.height - shield::H * s) / 2;
     canvas.blit_over(x, y, &shield::draw(enabled, s));
 }

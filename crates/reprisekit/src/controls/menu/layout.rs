@@ -64,6 +64,26 @@ pub struct MenuStyle {
 }
 
 impl MenuStyle {
+    /// Keeps the scale that its labels are fitted at.
+    fn scaled(&self, n: i32) -> MenuStyle {
+        MenuStyle {
+            width: self.width * n,
+            row_height: self.row_height * n,
+            band: self.band * n,
+            text_x: self.text_x * n,
+            icon_x: self.icon_x * n,
+            icon: self.icon * n,
+            separator_h: self.separator_h * n,
+            right_pad: self.right_pad * n,
+            inset: self.inset.scaled(n),
+            separator_x: self.separator_x * n,
+            shortcut_pad: self.shortcut_pad * n,
+            gutter: self.gutter * n,
+            min_height: self.min_height * n,
+            ..*self
+        }
+    }
+
     /// A Start submenu; under a look whose menus have a gutter, that look's context menu with icons.
     pub fn submenu(theme: &Theme) -> MenuStyle {
         if theme.look.style().and_then(|st| st.menu).is_some_and(|ml| ml.gutter > 0) {
@@ -345,23 +365,8 @@ pub struct MenuLayout {
     pub column_width: i32,
     /// `usize::MAX` for one column whatever its length.
     pub rows_per_column: usize,
-    pub band: i32,
-    pub text_x: i32,
-    pub icon_x: i32,
-    pub icon: i32,
-    pub inset: Insets,
-    pub separator_x: i32,
-    pub lit_arrow_menu_text: bool,
-    pub gutter: i32,
-    /// For [`relist`].
-    pub row_height: i32,
-    pub separator_h: i32,
-    /// For [`MenuLayout::fit_column`].
-    pub right_pad: i32,
-    pub shortcut_pad: i32,
-    pub min_height: i32,
-    /// The output scale its labels were fitted for ([`MenuStyle::scale`]).
-    pub scale: i32,
+    /// Its width is the band's and one column's.
+    pub style: MenuStyle,
     /// Set on a menu too tall for its room. `rows` hold where each row stands now; only those
     /// wholly between the scroll arrows show ([`MenuLayout::shown`]).
     pub scroll: Option<MenuScroll>,
@@ -416,7 +421,7 @@ impl MenuLayout {
     pub fn rename_rect(&self, row: usize, scale: i32) -> Option<Rect> {
         let s = scale.max(1);
         let r = self.rows.get(row)?;
-        let x = r.x + self.text_x - crate::controls::listview::EDIT_PAD_L * s;
+        let x = r.x + self.style.text_x - crate::controls::listview::EDIT_PAD_L * s;
         Some(Rect::new(x, r.y, r.right() - s - x, r.height))
     }
 
@@ -483,20 +488,7 @@ impl MenuLayout {
             columns,
             column_width,
             rows_per_column: rows_per_col,
-            band: style.band,
-            text_x: style.text_x,
-            icon_x: style.icon_x,
-            icon: style.icon,
-            inset,
-            separator_x: style.separator_x,
-            lit_arrow_menu_text: style.lit_arrow_menu_text,
-            gutter: style.gutter,
-            row_height: style.row_height,
-            separator_h: style.separator_h,
-            right_pad: style.right_pad,
-            shortcut_pad: style.shortcut_pad,
-            min_height: style.min_height,
-            scale: style.scale,
+            style: *style,
             scroll: None,
         }
     }
@@ -506,7 +498,7 @@ impl MenuLayout {
         if self.height <= height {
             return self;
         }
-        let arrow = (self.row_height / 2).max(1);
+        let arrow = (self.style.row_height / 2).max(1);
         self.height = height;
         for r in &mut self.rows {
             r.y += arrow;
@@ -518,8 +510,8 @@ impl MenuLayout {
     /// The span between the scroll arrows, top and bottom; None when the menu does not scroll.
     fn view(&self) -> Option<(i32, i32)> {
         let sc = self.scroll?;
-        let top = self.inset.top + sc.arrow;
-        Some((top, self.height - self.inset.bottom - sc.arrow))
+        let top = self.style.inset.top + sc.arrow;
+        Some((top, self.height - self.style.inset.bottom - sc.arrow))
     }
 
     /// Whether the row stands wholly in view.
@@ -591,8 +583,8 @@ impl MenuLayout {
     /// The band `arrow` is drawn in, inside the border.
     pub fn arrow_rect(&self, arrow: ScrollArrow) -> Option<Rect> {
         let sc = self.scroll?;
-        let ins = self.inset;
-        let x = self.band + ins.left;
+        let ins = self.style.inset;
+        let x = self.style.band + ins.left;
         let w = self.width - x - ins.right;
         let y = match arrow {
             ScrollArrow::Up => ins.top,
@@ -624,14 +616,15 @@ impl MenuLayout {
         max_width: i32,
     ) -> i32 {
         let columns = items.len().div_ceil(self.rows_per_column).max(1) as i32;
-        let share = (max_width - self.band) / columns + self.band;
-        self.style().fit(text, items, size_px, share).width - self.band
+        let band = self.style.band;
+        let share = (max_width - band) / columns + band;
+        self.style.fit(text, items, size_px, share).width - band
     }
 
     /// Keeps the rows per column; a scrolling menu keeps its height and top row.
     pub fn set_column_width(&mut self, items: &[MenuItem], column_width: i32) {
-        self.column_width = column_width;
-        let fresh = MenuLayout::compute_styled(&self.style(), items, self.rows_per_column);
+        let style = MenuStyle { width: self.style.band + column_width, ..self.style };
+        let fresh = MenuLayout::compute_styled(&style, items, self.rows_per_column);
         *self = match self.scroll {
             Some(sc) => {
                 let mut l = fresh.scrolled_within(self.height);
@@ -643,7 +636,9 @@ impl MenuLayout {
     }
 
     pub fn column_of(&self, row: usize) -> usize {
-        self.rows.get(row).map_or(0, |r| ((r.x - self.band) / self.column_width.max(1)) as usize)
+        self.rows
+            .get(row)
+            .map_or(0, |r| ((r.x - self.style.band) / self.column_width.max(1)) as usize)
     }
 
     /// The row in `column` nearest level with `row` that a `stop` can land on, for Left and Right.
@@ -658,27 +653,6 @@ impl MenuLayout {
         (0..self.rows.len())
             .filter(|&i| self.column_of(i) == column && stop(i))
             .min_by_key(|&i| (mid(&self.rows[i]) - y).abs())
-    }
-
-    /// The style `compute_styled` laid this out from, at the current column width.
-    fn style(&self) -> MenuStyle {
-        MenuStyle {
-            width: self.band + self.column_width,
-            row_height: self.row_height,
-            band: self.band,
-            text_x: self.text_x,
-            icon_x: self.icon_x,
-            icon: self.icon,
-            separator_h: self.separator_h,
-            right_pad: self.right_pad,
-            inset: self.inset,
-            separator_x: self.separator_x,
-            lit_arrow_menu_text: self.lit_arrow_menu_text,
-            shortcut_pad: self.shortcut_pad,
-            gutter: self.gutter,
-            min_height: self.min_height,
-            scale: self.scale,
-        }
     }
 
     /// None on a separator or border. Rows are excluded by kind, not by height: a configured
@@ -698,20 +672,7 @@ impl MenuLayout {
             columns: self.columns,
             column_width: self.column_width * n,
             rows_per_column: self.rows_per_column,
-            band: self.band * n,
-            text_x: self.text_x * n,
-            icon_x: self.icon_x * n,
-            icon: self.icon * n,
-            inset: self.inset.scaled(n),
-            separator_x: self.separator_x * n,
-            lit_arrow_menu_text: self.lit_arrow_menu_text,
-            gutter: self.gutter * n,
-            row_height: self.row_height * n,
-            separator_h: self.separator_h * n,
-            right_pad: self.right_pad * n,
-            shortcut_pad: self.shortcut_pad * n,
-            min_height: self.min_height * n,
-            scale: self.scale,
+            style: self.style.scaled(n),
             scroll: self.scroll.map(|sc| MenuScroll { arrow: sc.arrow * n, ..sc }),
         }
     }

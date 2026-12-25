@@ -648,8 +648,8 @@ mod preview {
             row,
             (sub.width, sub.height),
             usable,
-            root.inset.right,
-            sub.inset,
+            root.style.inset.right,
+            sub.style.inset,
         );
 
         let mut scene = Canvas::new(usable.width as u32, usable.height as u32);

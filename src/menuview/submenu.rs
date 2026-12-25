@@ -566,14 +566,16 @@ pub(super) fn place_beside(
     let size = (layout.width, layout.height);
     let parent_rect = menu_rect(parent);
     Some(match skin {
-        Skin::BlueStart => place_submenu_beside(parent_rect, row_rect, size, usable, layout.inset),
+        Skin::BlueStart => {
+            place_submenu_beside(parent_rect, row_rect, size, usable, layout.style.inset)
+        }
         _ => place_submenu_inset(
             parent_rect,
             row_rect,
             size,
             usable,
-            parent.layout.inset.right,
-            layout.inset,
+            parent.layout.style.inset.right,
+            layout.style.inset,
         ),
     })
 }
