@@ -1,7 +1,7 @@
 use super::decoders::{Decoders, Limits};
 use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
-use reprisebus::bounded;
+use reprisebus::bounded::{self, Refused};
 use reprisebus::instance::Handoff;
 use reprisebus::peer::{AppIdentity, Files, Identities};
 use reprisebus::tray::ITEM_INTERFACE;
@@ -16,6 +16,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use zbus::as_variant;
 use zbus::message::Body;
+use zbus::proxy::MethodFlags;
 use zbus::{Connection, Proxy};
 use zbus::{DynamicType, OwnedObjectPath};
 
@@ -117,7 +118,8 @@ fn tip_text(title: &str, description: &str) -> String {
     lines.join("\n").trim_end().to_string()
 }
 
-/// With whether its named icons were decoded: when not, it has none.
+/// With whether its named icons were decoded: when not, it has none. Waits for a program that is
+/// too busy to answer; None when it serves no item there.
 pub(super) async fn fetch_item(
     conn: &Connection,
     icons: &Icons,
@@ -127,10 +129,31 @@ pub(super) async fn fetch_item(
     bus: &str,
     path: &str,
 ) -> Option<(TrayItem, bool)> {
-    let apps = lock(apps).clone();
-    let (mut item, files, sizes) = read_item(conn, sizes, identities, &apps, bus, path).await?;
+    let (mut item, files, sizes) = loop {
+        let apps = lock(apps).clone();
+        match read_item(conn, sizes, identities, &apps, bus, path).await {
+            Ok(read) => break read,
+            Err(NoItem::Silent) => answered(conn, bus, path).await,
+            Err(NoItem::NotServed) => return None,
+        }
+    };
     let decoded = decode_names(icons, files, &mut item, &sizes).await;
     Some((item, decoded))
+}
+
+/// Returns once the program at `bus` answers a read or is gone. One call without a time limit, so
+/// none pile up at a stopped program.
+async fn answered(conn: &Connection, bus: &str, path: &str) {
+    if let Ok(proxy) = reprisebus::uncached(conn, bus, path, reprisebus::PROPERTIES).await {
+        let get = (ITEM_IFACE, "Title");
+        let _ = proxy.call_with_flags::<_, _, ()>("Get", MethodFlags::NO_AUTO_START, &get).await;
+    }
+}
+
+enum NoItem {
+    /// None of the reads that make an item came back in time.
+    Silent,
+    NotServed,
 }
 
 /// Without the named icons, with where those may be opened from and the sizes read for. Every reply
@@ -142,8 +165,9 @@ async fn read_item(
     apps: &[AppEntry],
     bus: &str,
     path: &str,
-) -> Option<(TrayItem, IconFiles, Vec<i32>)> {
-    let proxy = reprisebus::uncached(conn, bus, path, ITEM_IFACE).await.ok()?;
+) -> Result<(TrayItem, IconFiles, Vec<i32>), NoItem> {
+    let proxy = reprisebus::uncached(conn, bus, path, ITEM_IFACE).await;
+    let proxy = proxy.map_err(|_| NoItem::NotServed)?;
     // Concurrent, so a silent peer costs one METHOD_TIMEOUT, not one per property.
     let (
         sni_id,
@@ -164,11 +188,11 @@ async fn read_item(
         art,
     ) = futures_util::join!(
         prop::<String>(&proxy, "Id"),
-        prop::<String>(&proxy, "Title"),
-        prop::<String>(&proxy, "IconName"),
+        bounded::property::<String>(&proxy, "Title"),
+        bounded::property::<String>(&proxy, "IconName"),
         prop::<String>(&proxy, "IconThemePath"),
-        prop_body(&proxy, "IconPixmap"),
-        prop::<OwnedObjectPath>(&proxy, "Menu"),
+        bounded::property_body(&proxy, "IconPixmap"),
+        bounded::property::<OwnedObjectPath>(&proxy, "Menu"),
         prop::<bool>(&proxy, "ItemIsMenu"),
         prop::<String>(&proxy, "Status"),
         prop_body(&proxy, "ToolTip"),
@@ -180,17 +204,28 @@ async fn read_item(
         identities.of(conn, bus),
         art_of(conn, bus, path),
     );
+    // `IconThemePath` is left out, as plenty of well-behaved items omit it.
+    let errors = [
+        title.as_ref().err(),
+        icon_name.as_ref().err(),
+        pixmaps.as_ref().err(),
+        menu.as_ref().err(),
+    ];
+    if errors.iter().all(Option::is_some) {
+        log::warn!("tray: {bus}{path} answered none of Title/IconName/IconPixmap/Menu");
+        let late = |e: &Refused| matches!(e, Refused::Bus(e) if reprisebus::error::timed_out(e));
+        return Err(match errors.into_iter().flatten().any(late) {
+            true => NoItem::Silent,
+            false => NoItem::NotServed,
+        });
+    }
+    let (title, icon_name, menu) = (title.ok(), icon_name.ok(), menu.ok());
+    let pixmaps = pixmaps.ok();
     let pixmaps = pixmaps_of(&pixmaps);
     let tip = tip
         .as_ref()
         .and_then(|b| b.deserialize::<as_variant::Deserialize<ToolTip>>().ok())
         .map(|v| v.0);
-    // The peer is gone, or never was an SNI. `IconThemePath` is left out, as plenty of well-behaved
-    // items omit it.
-    if title.is_none() && icon_name.is_none() && pixmaps.is_none() && menu.is_none() {
-        log::warn!("tray: {bus}{path} answered none of Title/IconName/IconPixmap/Menu");
-        return None;
-    }
     // After the properties, so a size change during the read counts.
     let sizes = sizes_now(sizes);
     let pixmaps: Arc<[IconSource]> = item_pixmaps(&pixmaps.unwrap_or_default(), &sizes).into();
@@ -259,7 +294,7 @@ async fn read_item(
         art,
         ours,
     };
-    Some((item, files, sizes))
+    Ok((item, files, sizes))
 }
 
 /// `org.reprise.TrayItem.Art`; None for an item without that interface.
