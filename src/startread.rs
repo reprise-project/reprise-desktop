@@ -652,7 +652,7 @@ mod tests {
         h.state.quick_order_changed();
         crate::state::flush();
         assert_eq!(
-            reprisefs::quicklaunch::read_order(&quick),
+            reprisefs::quicklaunch::read_order(&quick).unwrap(),
             Some(vec!["b.desktop".to_string(), "a.desktop".to_string()])
         );
     }

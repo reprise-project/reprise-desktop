@@ -83,13 +83,16 @@ pub fn load(dir: &Path) -> Vec<Launcher> {
             Some(Launcher { file, name, icon })
         })
         .collect();
-    if let Some(order) = ql::read_order(dir) {
-        ql::apply_order(&mut v, &order, |l| &l.file);
+    match ql::read_order(dir) {
+        Ok(order) => ql::apply_order(&mut v, &order.unwrap_or_default(), |l| &l.file),
+        Err(e) => log::warn!("the order of Quick Launch is not read: {e}"),
     }
     v
 }
 
+/// An order file that does not read is left as it is.
 pub fn store(dir: &Path, list: &[Launcher]) -> std::io::Result<()> {
+    ql::read_order(dir)?;
     let files: Vec<String> = list.iter().map(|l| l.file.clone()).collect();
     ql::write_order(dir, &files)
 }
@@ -216,6 +219,16 @@ mod tests {
         assert_eq!(names(&load(&dir)), ["C", "B", "A"]);
         remove(&dir, "b.desktop").unwrap();
         assert_eq!(names(&load(&dir)), ["C", "A"]);
+
+        let mode = |bits| {
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(bits);
+            std::fs::set_permissions(dir.join(ql::ORDER), mode).unwrap();
+        };
+        v.reverse();
+        mode(0);
+        assert!(store(&dir, &v).is_err());
+        mode(0o600);
+        assert_eq!(names(&load(&dir)), ["C", "A"], "an order that did not read stays");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

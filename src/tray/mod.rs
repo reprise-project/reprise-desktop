@@ -511,7 +511,7 @@ pub struct Tray {
 
 impl Tray {
     pub fn shown(&self) -> &[TrayItem] {
-        &self.items[..self.items.len().min(MAX_ITEMS)]
+        &self.items
     }
 
     fn send(&mut self, cmd: TrayCommand) {
@@ -558,9 +558,6 @@ fn kept_items(calling: &[bool], folded: usize) -> Vec<usize> {
     kept.sort_unstable();
     kept
 }
-
-/// A peer can register any number; past this the cells would run into the task buttons.
-pub const MAX_ITEMS: usize = 16;
 
 /// How a bar's tray cells run: the open run's hidden items, the leading built-in cells, the items
 /// and the other built-in cells, without those the bar has no room for.

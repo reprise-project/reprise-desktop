@@ -17,8 +17,6 @@ use crate::keyfile::KeyFile;
 /// In search order.
 pub const DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
 const NAME_MAX: u64 = 64 * 1024;
-/// The most `.name` files read in one directory.
-const FILES_MAX: usize = 256;
 
 const CONNECTION: &str = "VPN Connection";
 const GNOME: &str = "GNOME";
@@ -88,7 +86,7 @@ impl Plugins {
             .filter(|p| p.extension().is_some_and(|x| x == "name"))
             .collect();
         files.sort();
-        files.into_iter().take(FILES_MAX).find_map(|file| {
+        files.into_iter().find_map(|file| {
             let k = self.read(&file)?;
             let names = |key| k.string(CONNECTION, key).ok().flatten();
             let named = names("service").is_some_and(|s| s.trim() == service)

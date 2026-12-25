@@ -71,17 +71,6 @@ pub fn scan(dir: &Path, terminal: &str) -> Scan {
     try_scan(dir, terminal).unwrap_or_default()
 }
 
-/// [`reprisefs::quicklaunch::read_order`]; Err when the file is there and does not read.
-pub fn try_read_order(dir: &Path) -> std::io::Result<Option<Vec<String>>> {
-    use std::io::ErrorKind::{InvalidData, NotFound};
-    let text = match std::fs::read_to_string(dir.join(reprisefs::quicklaunch::ORDER)) {
-        Err(e) if matches!(e.kind(), NotFound | InvalidData) => return Ok(None),
-        read => read?,
-    };
-    let names = text.lines().map(str::trim).filter(|l| !l.is_empty());
-    Ok(Some(names.map(str::to_string).collect()))
-}
-
 /// [`scan`], Err when the folder does not list.
 pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Scan> {
     let rd = std::fs::read_dir(dir)?;
@@ -119,7 +108,7 @@ pub struct Reread {
 
 /// A folder that is gone has no buttons. Err when it does not list or its order file does not read.
 pub fn reread(dir: &Path, terminal: &str) -> std::io::Result<Reread> {
-    let order = try_read_order(dir)?.unwrap_or_default();
+    let order = reprisefs::quicklaunch::read_order(dir)?.unwrap_or_default();
     let scan = match try_scan(dir, terminal) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Scan::default(),
         scan => scan?,
@@ -388,7 +377,7 @@ mod tests {
         let shown = again().buttons(&shown, false);
         assert_eq!(files(&shown), order(&["a", "x", "b"]));
         assert_eq!(
-            reprisefs::quicklaunch::read_order(&dir),
+            reprisefs::quicklaunch::read_order(&dir).unwrap(),
             Some(order(&["a", "x", "b"])),
             "the order Settings wrote stands"
         );

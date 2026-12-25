@@ -32,7 +32,6 @@ const DEFAULT: &str = "default";
 const TEST: &str = "test";
 pub(crate) const ERROR: &str = "error";
 
-const MAX_DRIVERS: usize = 400;
 /// The driver rows a picked row is scrolled into: the list shows at least this many up to 150%
 /// text.
 const DRIVER_ROWS: usize = 6;
@@ -411,7 +410,6 @@ impl AddWizard {
                     words.iter().all(|w| mm.contains(w.as_str()))
                 })
                 .map(|(i, _)| i)
-                .take(MAX_DRIVERS)
                 .collect(),
             _ => Vec::new(),
         };

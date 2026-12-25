@@ -343,7 +343,7 @@ fn checked_rows_land_in_the_config_file_and_quick_launch_and_the_rest_stays() {
     assert_eq!((s.nl_schedule.as_str(), s.nl_from.as_str()), ("fixed", "20:30"));
     assert_eq!(s.repeat_delay, 450, "an unpicked key keeps its value");
     assert_eq!(
-        ql::read_order(&quick).unwrap(),
+        ql::read_order(&quick).unwrap().unwrap(),
         ["ed.desktop", "firefox.desktop"],
         "imported programs come after the folder's own"
     );

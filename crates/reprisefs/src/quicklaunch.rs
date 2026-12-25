@@ -74,9 +74,15 @@ pub fn files(dir: &Path) -> Vec<String> {
     out
 }
 
-pub fn read_order(dir: &Path) -> Option<Vec<String>> {
-    let text = std::fs::read_to_string(dir.join(ORDER)).ok()?;
-    Some(text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+/// Err when the file is there and does not read.
+pub fn read_order(dir: &Path) -> std::io::Result<Option<Vec<String>>> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let text = match std::fs::read_to_string(dir.join(ORDER)) {
+        Err(e) if matches!(e.kind(), NotFound | InvalidData) => return Ok(None),
+        read => read?,
+    };
+    let names = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    Ok(Some(names.map(str::to_string).collect()))
 }
 
 /// Write the order file atomically, so a reader never sees half of it.
@@ -172,10 +178,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprisefs-quick-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(read_order(&dir), None);
+        assert_eq!(read_order(&dir).unwrap(), None);
         let order = vec!["b.desktop".to_string(), "a.desktop".to_string()];
         write_order(&dir, &order).unwrap();
-        assert_eq!(read_order(&dir), Some(order));
+        assert_eq!(read_order(&dir).unwrap(), Some(order));
         std::fs::write(dir.join("a.desktop"), "").unwrap();
         std::fs::write(dir.join("notes.txt"), "").unwrap();
         assert_eq!(files(&dir), ["a.desktop"]);
