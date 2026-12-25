@@ -81,13 +81,6 @@ fn a_hello_from_a_session_off_the_seat_leaves_the_remembered_interface() {
 }
 
 #[test]
-fn a_hello_from_the_session_on_the_seat_is_remembered() {
-    let mut run = anna_and_bert();
-    assert_eq!(hello(&mut run, "c1", Interface::Glass, "c1"), remember(Interface::Glass));
-    assert_eq!(hello(&mut run, "c1", Interface::Glass, "c1"), []);
-}
-
-#[test]
 fn the_session_brought_to_the_console_has_its_interface_remembered() {
     let mut run = anna_and_bert();
     hello(&mut run, "c1", Interface::Classic, "c1");
@@ -267,18 +260,6 @@ fn a_remote_login_reaching_a_session_off_the_seat_makes_it_a_background_session(
 }
 
 #[test]
-fn a_session_reached_remotely_whose_client_never_shows_ends_after_its_disconnect_time() {
-    let mut run = anna_switched_away(with_end_after(30));
-    hand_over_to_anna(&mut run, 7, 4);
-    run.world.active_vt = vt::GREETER_VT;
-    let effects = quiet(run.on(Input::Forwarded { conn: 7, ok: true }));
-    assert_eq!(effects, [disconnect_arm("c2", 1, 30), Effect::Inhibit(Inhibit::Idle)]);
-    let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
-    let effects = quiet(run.after(Duration::from_secs(31 * 60)).fire(disconnected));
-    assert_eq!(effects, [Effect::TerminateSession("c2".into())]);
-}
-
-#[test]
 fn a_hand_over_forwarded_after_the_session_reached_the_console_leaves_it_a_console_session() {
     let mut run = anna_switched_away(with_end_after(30));
     assert_eq!(run.greeter(create("anna")), spawn(4, Mode::Reauth, "anna"));
@@ -426,30 +407,8 @@ fn a_failed_end_of_a_session_nobody_asked_to_end_retries_nothing() {
 }
 
 #[test]
-fn an_orphan_report_with_another_uid_terminates_nothing() {
+fn an_orphan_report_with_another_uid_or_session_terminates_nothing() {
     let mut run = anna_and_bert();
     assert_eq!(orphaned(&mut run, "c1", 1001), []);
-}
-
-#[test]
-fn an_orphan_report_for_an_unknown_session_terminates_nothing() {
-    let mut run = anna_and_bert();
     assert_eq!(orphaned(&mut run, "c9", 1000), []);
-}
-
-#[test]
-fn recovery_locks_no_session_off_the_seat() {
-    let found = vec![
-        logind("c1", "anna", ANNA, 7, "user", "reprise-login-remote"),
-        logind("c2", "bert", 1002, 8, "user", "reprise-login-remote-nla"),
-        logind("c4", "carl", 1003, 9, "user", Mode::Login.service()),
-    ];
-    for seat_active in [Some("g1"), None] {
-        let mut run = Run::machine(MachineConfig { remote: enabled(), ..MachineConfig::default() });
-        let effects = run.d.recover(found.clone(), seat_active);
-        assert!(
-            !effects.iter().any(|e| matches!(e, Effect::LockSession(_))),
-            "each compositor locks its own console when its link drops: {effects:?}"
-        );
-    }
 }

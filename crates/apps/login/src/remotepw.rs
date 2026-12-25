@@ -91,7 +91,6 @@ pub fn current(
 
 #[cfg(test)]
 mod tests {
-    use std::fs::Permissions;
     use std::os::unix::fs::PermissionsExt;
 
     use repriselogin::account::{MIN_REMOTE_PASSWORD, nt_hash};
@@ -181,37 +180,6 @@ mod tests {
         text.extend_from_slice(b"b\xe9rt 1002 x\n");
         std::fs::write(&path, text).unwrap();
         assert!(load(&path).is_err(), "a non-UTF-8 byte fails the read");
-    }
-
-    #[test]
-    fn a_planted_tmp_symlink_is_replaced_and_its_target_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        let victim = elsewhere.path().join("victim");
-        std::fs::write(&victim, "victim").unwrap();
-        std::fs::set_permissions(&victim, Permissions::from_mode(0o644)).unwrap();
-        let path = dir.path().join("remote-passwords");
-        let tmp = dir.path().join("remote-passwords.tmp");
-        std::os::unix::fs::symlink(&victim, &tmp).unwrap();
-        let all = vec![stored("anna", 1001, "anna-remote")];
-        save(&path, &all).unwrap();
-        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "victim");
-        assert_eq!(mode(&victim), 0o644);
-        assert_eq!(load(&path).unwrap(), all);
-        assert_eq!(mode(&path), 0o600);
-        assert!(std::fs::symlink_metadata(&tmp).is_err(), "no tmp is left");
-    }
-
-    #[test]
-    fn a_failed_save_leaves_no_tmp() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("remote-passwords");
-        std::fs::create_dir(&path).unwrap();
-        std::fs::write(path.join("keep"), "").unwrap();
-        assert!(save(&path, &[stored("anna", 1001, "anna-remote")]).is_err());
-        let names: Vec<_> =
-            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(names, ["remote-passwords"]);
     }
 
     #[test]

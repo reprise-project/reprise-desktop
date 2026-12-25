@@ -19,32 +19,20 @@ fn the_daemon_starts_the_front_on_its_port_or_frees_the_port_at_start() {
 }
 
 #[test]
-fn turning_remote_on_starts_the_front_and_links_no_console_session_without_a_client() {
-    let mut run = anna_recovered(MachineRemote::default(), "c1", Mode::Login.service());
-    assert_eq!(
-        run.on(Input::ConfigReloaded(config(enabled()))),
-        [Effect::Front(FrontUnit::Start { port: 3389 })]
-    );
-}
-
-#[test]
-fn a_reload_while_remote_logins_stay_off_frees_the_port() {
-    let mut run = anna_recovered(MachineRemote::default(), "c1", Mode::Login.service());
-    assert_eq!(
-        run.on(Input::ConfigReloaded(config(MachineRemote::default()))),
-        [Effect::Front(FrontUnit::Stop)],
-        "a socket started by hand is stopped"
-    );
-}
-
-#[test]
-fn a_reload_while_remote_logins_stay_on_starts_the_front_again() {
-    let mut run = anna_recovered(enabled(), "c1", Mode::Login.service());
-    assert_eq!(
-        run.on(Input::ConfigReloaded(config(enabled()))),
-        [Effect::Front(FrontUnit::Start { port: 3389 })],
-        "a port another program held at the last start is tried again"
-    );
+fn a_reload_starts_or_stops_the_front_and_links_no_console_session_without_a_client() {
+    let (on, off) = (enabled(), MachineRemote::default());
+    for (before, after, unit, why) in [
+        (&off, &on, FrontUnit::Start { port: 3389 }, "turned on"),
+        (&off, &off, FrontUnit::Stop, "a socket started by hand is stopped"),
+        (&on, &on, FrontUnit::Start { port: 3389 }, "a port another program held is tried again"),
+    ] {
+        let mut run = anna_recovered(before.clone(), "c1", Mode::Login.service());
+        assert_eq!(
+            run.on(Input::ConfigReloaded(config(after.clone()))),
+            [Effect::Front(unit)],
+            "{why}"
+        );
+    }
 }
 
 #[test]

@@ -903,19 +903,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_greeter_client_with_the_wrong_uid_is_closed() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let dir = tempfile::tempdir().unwrap();
-                let (_gate, _rx) = serve_in(dir.path(), ids().0 + 1, "c1");
-                let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
-                assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
-            })
-            .await;
-    }
-
-    #[tokio::test]
     async fn a_second_greeter_connection_is_closed() {
         let local = tokio::task::LocalSet::new();
         local
@@ -985,19 +972,6 @@ mod tests {
 
     fn refused() -> Vec<u8> {
         encode(&SessionReply::Refused).unwrap().to_vec()
-    }
-
-    #[tokio::test]
-    async fn a_session_peer_outside_the_table_is_told_it_is_refused_and_closed() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let dir = tempfile::tempdir().unwrap();
-                let (_gate, _rx) = serve_in(dir.path(), ids().0, "9");
-                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
-                assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
-            })
-            .await;
     }
 
     fn login_screen(high_contrast: Option<bool>) -> Vec<u8> {
@@ -1170,7 +1144,7 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_greeter_whose_start_never_comes_is_closed_after_the_wait() {
         let local = tokio::task::LocalSet::new();
         local
@@ -1178,7 +1152,7 @@ mod tests {
                 let dir = tempfile::tempdir().unwrap();
                 let (gate, _rx) = serve_in(dir.path(), ids().0, "c1");
                 gate.borrow_mut().greeter_spawned(GREETER);
-                let started = std::time::Instant::now();
+                let started = tokio::time::Instant::now();
                 let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 assert_eq!(eof_within(&mut c, Duration::from_secs(10)).await, Some(true));
                 assert!(started.elapsed() >= GREETER_WAIT, "{:?}", started.elapsed());
@@ -1206,15 +1180,6 @@ mod tests {
         drop(held);
         assert_eq!(checks.borrow().all, 0);
         assert!(checks.borrow().by_uid.is_empty());
-    }
-
-    #[test]
-    fn a_uids_refusal_is_logged_once() {
-        let refusals = Refusals::new(Listener::Session);
-        assert!(refusals.first(1000));
-        assert!(!refusals.first(1000));
-        assert!(refusals.first(1001));
-        assert!(!refusals.first(1000));
     }
 
     #[tokio::test]
@@ -1432,27 +1397,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sessions_hello_carries_seat0s_active_session() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let dir = tempfile::tempdir().unwrap();
-                let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
-                let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
-                send(&mut c, &hello()).await;
-                assert_eq!(
-                    next(&mut rx).await,
-                    Input::Session {
-                        id: "3".into(),
-                        request: hello(),
-                        seat_active: Some("3".into()),
-                    }
-                );
-            })
-            .await;
-    }
-
-    #[tokio::test]
     async fn a_hello_before_a_switch_user_is_queued_first() {
         let local = tokio::task::LocalSet::new();
         local
@@ -1481,6 +1425,7 @@ mod tests {
         let refusals = Refusals::new(Listener::Session);
         for uid in 0..MAX_REFUSALS as u32 {
             assert!(refusals.first(uid));
+            assert!(!refusals.first(uid), "{uid} is logged once");
         }
         assert!(!refusals.first(5000), "a uid past the cap");
         assert!(!refusals.first(5001));

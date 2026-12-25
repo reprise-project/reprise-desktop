@@ -79,22 +79,6 @@ fn a_second_prompt_from_pam_fails_the_remote_login() {
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
 }
 
-#[test]
-fn a_login_for_a_user_with_a_session_hands_over_to_it_without_starting_one() {
-    let mut run = anna_recovered(enabled(), "g1", Mode::Login.service());
-    let effects = run.verify(7, 1, "anna", ANNA);
-    assert_eq!(
-        effects,
-        [
-            front(FrontEvent::Verified { conn: 7 }),
-            to_worker(1, ToWorker::Cancel),
-            Effect::OpenIntake { uid: ANNA },
-        ]
-    );
-    assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), [front(FrontEvent::Accepted { conn: 7 })]);
-    assert_eq!(run.on(ready(7, "anna")), [Effect::Forward { conn: 7, uid: ANNA }]);
-}
-
 fn authed_expired(user: &str, uid: u32) -> FromWorker {
     FromWorker::Authenticated { user: user.into(), uid, expired: true }
 }
@@ -139,33 +123,24 @@ fn an_expired_password_starts_no_session_and_counts_as_a_failure() {
 }
 
 #[test]
-fn a_login_for_the_console_users_session_hands_over_to_it() {
-    let mut run = Run::machine(config(enabled()));
-    let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login")];
-    assert_eq!(
-        run.d.recover(found, Some("c1")),
-        [],
-        "the session on the console is neither locked, a background one nor linked"
-    );
-    let mut effects = run.verify(7, 1, "anna", ANNA);
-    assert_eq!(
-        effects,
-        [
-            front(FrontEvent::Verified { conn: 7 }),
-            to_worker(1, ToWorker::Cancel),
-            Effect::OpenIntake { uid: ANNA },
-        ]
-    );
-    effects.extend(run.on(Input::IntakeOpen { uid: ANNA }));
-    effects.extend(run.on(ready(7, "anna")));
-    assert_eq!(
-        effects[3..],
-        [front(FrontEvent::Accepted { conn: 7 }), Effect::Forward { conn: 7, uid: ANNA },]
-    );
-    assert!(
-        !effects.iter().any(|e| matches!(e, Effect::UnlockSession(_) | Effect::SwitchTo(_))),
-        "{effects:?}"
-    );
+fn a_login_for_a_user_with_a_session_hands_over_to_it_on_screen_or_not() {
+    for seat_active in ["c1", "g1"] {
+        let mut run = anna_recovered(enabled(), seat_active, Mode::Login.service());
+        assert_eq!(
+            run.verify(7, 1, "anna", ANNA),
+            [
+                front(FrontEvent::Verified { conn: 7 }),
+                to_worker(1, ToWorker::Cancel),
+                Effect::OpenIntake { uid: ANNA },
+            ],
+            "{seat_active} on screen"
+        );
+        assert_eq!(
+            run.on(Input::IntakeOpen { uid: ANNA }),
+            [front(FrontEvent::Accepted { conn: 7 })]
+        );
+        assert_eq!(run.on(ready(7, "anna")), [Effect::Forward { conn: 7, uid: ANNA }]);
+    }
 }
 
 #[test]

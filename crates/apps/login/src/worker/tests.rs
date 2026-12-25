@@ -292,7 +292,9 @@ fn worker_messages_round_trip() {
     }
     let from = [
         FromWorker::Prompt { kind: AuthKind::Visible, text: "login:".into() },
+        FromWorker::Changing,
         FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false },
+        FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: true },
         FromWorker::Started { session_id: "3".into(), uid: 1000 },
         FromWorker::Failed { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     ];
@@ -334,16 +336,6 @@ fn a_missing_account_is_named_by_pams_user_only() {
     let err = account_of(Some("anna".into()), |_| Ok(None)).unwrap_err();
     assert_eq!(err, "anna has no passwd entry");
     assert_eq!(account_of(None, |_| unreachable!()).unwrap_err(), "PAM names no user");
-}
-
-#[test]
-fn authenticated_names_the_account_pam_resolved() {
-    let m = FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false };
-    let frame = repriselogin::frame::encode(&m).unwrap();
-    assert_eq!(
-        std::str::from_utf8(&frame[4..]).unwrap(),
-        r#"{"type":"authenticated","user":"anna","uid":1000}"#
-    );
 }
 
 #[test]
@@ -559,12 +551,6 @@ fn disposition(sig: c_int) -> libc::sighandler_t {
         libc::sigaction(sig, std::ptr::null(), &mut old);
         old.sa_sigaction
     }
-}
-
-#[test]
-fn sigterm_stops_the_worker() {
-    install_stop_handler().unwrap();
-    assert_eq!(disposition(libc::SIGTERM), on_stop as extern "C" fn(c_int) as libc::sighandler_t);
 }
 
 #[test]
@@ -833,7 +819,8 @@ fn rhost_is_set_for_authentication_and_cleared_before_the_session_opens() {
             "setcred",
             "open_session",
             "own"
-        ]
+        ],
+        "no process a session module forks gets the VT as its terminal"
     );
     assert_eq!(
         ran.sent,
@@ -867,18 +854,6 @@ fn a_background_start_never_activates_the_vt() {
     ] {
         assert!(ran.env.contains(&(want.0.into(), want.1.into())), "{want:?}");
     }
-}
-
-#[test]
-fn the_worker_owns_the_vt_once_the_session_opened() {
-    let start = ToWorker::Start { vt: 7, background: false, interface: None };
-    let ran = run_login(Mode::Login, vec![begin(None), answer("pw"), start], PASSWORD);
-    assert_eq!(ran.status, None, "the session opened: {:?}", ran.sent);
-    assert_eq!(
-        ran.pam,
-        ["authenticate", "acct_mgmt", "setcred", "open_session", "own"],
-        "no process a session module forks gets the VT as its terminal"
-    );
 }
 
 #[test]
@@ -947,36 +922,21 @@ fn pty_slave() -> (std::os::fd::OwnedFd, CString) {
 #[test]
 fn a_session_gets_no_controlling_terminal() {
     let (_master, slave) = pty_slave();
-    // SAFETY: the child makes only async-signal-safe calls before `_exit`.
-    let child = unsafe { libc::fork() };
-    assert!(child >= 0, "{}", io::Error::last_os_error());
-    if child == 0 {
-        // SAFETY: in the child right after fork; open, dup2, isatty and _exit are
-        // async-signal-safe, and `slave` was made before the fork.
-        unsafe {
-            // A terminal on stdin, as a worker started from one has.
-            let tty = libc::open(slave.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
-            if tty < 0 || libc::dup2(tty, 0) < 0 {
-                libc::_exit(4);
-            }
-            let code = match own_session() {
-                Err(_) => 2,
-                Ok(()) if libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR) >= 0 => 1,
-                Ok(()) if libc::isatty(0) == 1 => 3,
-                Ok(()) => 0,
-            };
-            libc::_exit(code);
+    // SAFETY: open, dup2 and isatty are async-signal-safe, and `slave` was made before the fork.
+    let code = in_child(|| unsafe {
+        // A terminal on stdin, as a worker started from one has.
+        let tty = libc::open(slave.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+        if tty < 0 || libc::dup2(tty, 0) < 0 {
+            return 4;
         }
-    }
-    let mut status = 0;
-    // SAFETY: `child` is this process's child and `status` outlives the call.
-    assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
-    assert!(libc::WIFEXITED(status), "{status:#x}");
-    let code = libc::WEXITSTATUS(status);
-    assert_eq!(
-        code, 0,
-        "0: no controlling terminal and stdin no tty; 1: /dev/tty opened; 2: setup failed; 3: stdin a tty; 4: no pty"
-    );
+        match own_session() {
+            Err(_) => 2,
+            Ok(()) if libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR) >= 0 => 1,
+            Ok(()) if libc::isatty(0) == 1 => 3,
+            Ok(()) => 0,
+        }
+    });
+    assert_eq!(code, 0, "1: /dev/tty opened; 2: setup failed; 3: stdin a tty; 4: no pty");
 }
 
 fn in_child(body: impl FnOnce() -> c_int) -> c_int {

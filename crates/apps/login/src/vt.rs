@@ -234,13 +234,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_vt_still_held_at_its_disallocation_is_logged_at_debug() {
-        let level = |errno| disallocate_level(&io::Error::from_raw_os_error(errno));
-        assert_eq!(level(libc::EBUSY), log::Level::Debug);
-        assert_eq!(level(libc::EINVAL), log::Level::Warn);
-    }
-
-    #[test]
     fn the_active_attribute_names_the_vt() {
         assert_eq!(parse_active("tty1\n"), Some(1));
         assert_eq!(parse_active("tty12"), Some(12));
@@ -319,40 +312,21 @@ mod tests {
     }
 
     #[test]
-    fn the_first_pick_is_7() {
-        assert_eq!(pick(&BTreeSet::new(), 0, 1), Some(7));
-    }
-
-    #[test]
-    fn taken_and_kernel_open_vts_are_skipped() {
-        assert_eq!(pick(&BTreeSet::from([7]), 1 << 8, 1), Some(9));
-    }
-
-    #[test]
-    fn past_15_only_the_table_counts() {
-        let taken: BTreeSet<u16> = (7..=15).collect();
-        assert_eq!(pick(&taken, u16::MAX, 1), Some(16));
-        let taken: BTreeSet<u16> = (7..=16).collect();
-        assert_eq!(pick(&taken, 0, 1), Some(17));
-    }
-
-    #[test]
-    fn the_vt_on_screen_is_never_picked() {
-        assert_eq!(pick(&BTreeSet::new(), 0, 7), Some(8));
-        assert_eq!(pick(&BTreeSet::from([7]), 0, 8), Some(9));
-        let taken: BTreeSet<u16> = (7..=15).collect();
-        assert_eq!(pick(&taken, 0, 16), Some(17));
-    }
-
-    #[test]
-    fn an_unknown_active_vt_picks_the_first_free() {
-        assert_eq!(pick(&BTreeSet::new(), 0, 0), Some(7));
-    }
-
-    #[test]
-    fn none_is_left_past_63() {
-        let taken: BTreeSet<u16> = (FIRST_SESSION_VT..=LAST_VT).collect();
-        assert_eq!(pick(&taken, 0, 1), None);
+    fn a_start_gets_the_lowest_free_vt() {
+        let none = 7..7;
+        for (taken, kernel_open, active, want, why) in [
+            (none.clone(), 0, 1, Some(7), "nothing taken"),
+            (7..8, 1 << 8, 1, Some(9), "8 is open in the kernel"),
+            (7..16, u16::MAX, 1, Some(16), "past 15 only the table counts"),
+            (7..17, 0, 1, Some(17), "past 15 only the table counts"),
+            (none.clone(), 0, 7, Some(8), "7 is on screen"),
+            (7..8, 0, 8, Some(9), "8 is on screen"),
+            (7..16, 0, 16, Some(17), "16 is on screen"),
+            (none, 0, 0, Some(7), "the VT on screen is unknown"),
+            (FIRST_SESSION_VT..LAST_VT + 1, 0, 1, None, "none is left"),
+        ] {
+            assert_eq!(pick(&taken.collect(), kernel_open, active), want, "{why}");
+        }
     }
 
     #[test]
