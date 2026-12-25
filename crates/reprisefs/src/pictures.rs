@@ -298,7 +298,6 @@ mod tests {
         assert_eq!(photos_under(dir, twice), first_two.map(|f| dir.join(f)));
     }
 
-    /// Its entries cannot be looked up, so what tells a picture is the type its listing gives.
     #[test]
     fn a_listing_asks_the_drive_about_no_picture_but_a_link() {
         use std::os::unix::fs::PermissionsExt;
@@ -309,6 +308,7 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("a.png"), dir.join("link.png")).unwrap();
         assert_eq!(in_folder(&dir), ["a.png", "link.png"].map(|f| dir.join(f)));
         let mode = |m| std::fs::set_permissions(&dir, PermissionsExt::from_mode(m)).unwrap();
+        // No entry can be looked up, so only the type in the listing tells a picture.
         mode(0o644);
         let (found, looks) = (in_folder(&dir), dir.join("a.png").metadata().is_ok());
         mode(0o755);

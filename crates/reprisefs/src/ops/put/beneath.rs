@@ -16,9 +16,8 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-/// Merge the bin folder `src` of the drive trash at `root` into `dest` under the drive's `top`, as
-/// [`super::merge_restoring`] does. Fails before anything moves when `dest` cannot be reached from
-/// `top` through folders alone on its drive, or the bin folder cannot be opened.
+/// Merges the folder `src` of the drive trash at `root` into `dest` under the drive's `top`. The
+/// outer error came before anything moved.
 pub(super) fn merge(
     (src, dest): (&Path, &Path),
     (root, top): (&Path, &Path),

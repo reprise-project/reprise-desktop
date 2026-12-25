@@ -1980,12 +1980,8 @@ pub(crate) struct Restored {
     pub kept: Vec<(PathBuf, OsString)>,
 }
 
-/// Merge the Recycle Bin's folder `src` into the folder `dest` holding its original name, as a
-/// Replace merge moves, except that each file `over.files` lists goes to `bins` before the one coming
-/// in takes its name. Refuses before anything moves (`Occupied` when a file inside meets a folder,
-/// or a folder a file); the inner result is the merge's, with what it did ([`Restored`]). From a
-/// drive's trash (`drive`, the trash's root and the drive's top) the merge stays on that drive
-/// ([`beneath`]).
+/// Merges the bin's folder `src` into `dest`; each file `over.files` lists goes to `bins` first.
+/// `drive` is the trash's root and the drive's top. The outer error came before anything moved.
 pub(crate) fn merge_restoring(
     (src, dest): (&Path, &Path),
     over: &Replacing,
