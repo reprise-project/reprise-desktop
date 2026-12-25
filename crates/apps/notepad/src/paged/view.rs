@@ -234,7 +234,8 @@ impl Notepad {
             return Some(true);
         }
         let doing = tr!("paged-searching", name = self.doc_name(), query = query);
-        let task = Task::Find { query: query.to_string(), opts: opts.clone(), shown };
+        let past = opts.down && from == self.edit.end();
+        let task = Task::Find { query: query.to_string(), opts: opts.clone(), shown, past };
         self.walk(task, Then::Find(query.to_string(), opts.clone()), doing);
         Some(false)
     }

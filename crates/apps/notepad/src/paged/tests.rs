@@ -622,18 +622,42 @@ fn a_file_that_reads_past_the_limit_but_says_it_is_small_gets_the_too_large_box(
 #[test]
 fn find_matches_across_a_page_cut_inside_a_line_and_col_counts_the_whole_line() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let line = format!("{}NEEDLE{}", "a".repeat(45), "a".repeat(40));
-    let path = file(tmp.path(), "one.txt", line.as_bytes());
-    let mut np = Notepad::new(None);
-    np.open_paged_with(&path, None, 16);
-    np.turn_to(1, At::Top);
-    assert_eq!(np.bar_text(), "Ln 1, Col 17", "page 2 starts 16 characters in");
-    np.last_query = Some(("needle".into(), FindOpts { match_case: false, down: true }));
-    np.find_next();
-    np.finish_walk();
-    assert_eq!(np.paged.as_ref().map(|p| p.page), Some(2));
-    assert_eq!(np.edit.selected_text(), "NEE", "the match's part on its first page");
-    assert_eq!(np.bar_text(), "Ln 1, Col 49");
+    let a = |n| "a".repeat(n);
+    let alone = format!("{}NEEDLE{}", a(45), a(40));
+    let one_below = format!("{}NEEDLE{}NEEDLE{}", a(45), a(14), a(20));
+    let one_above = format!("{}NEEDLE{}NEEDLE{}", a(33), a(6), a(40));
+    // The part of the match on its first page, which ends at column 48.
+    let cut = (2, "NEE", "Ln 1, Col 49");
+    let (below, above) = ((4, "NEEDLE", "Ln 1, Col 72"), (2, "NEEDLE", "Ln 1, Col 40"));
+    for (text, from, down, found) in [
+        (&alone, 1, true, [cut, cut, cut]),
+        (&alone, 2, true, [cut, cut, cut]),
+        (&alone, 2, false, [cut, cut, cut]),
+        (&alone, 3, false, [cut, cut, cut]),
+        (&alone, 5, false, [cut, cut, cut]),
+        (&one_below, 1, true, [cut, below, cut]),
+        (&one_below, 3, false, [cut, below, cut]),
+        (&one_above, 1, true, [above, cut, above]),
+    ] {
+        let path = file(tmp.path(), "one.txt", text.as_bytes());
+        let mut np = Notepad::new(None);
+        np.open_paged_with(&path, None, 16);
+        np.turn_to(1, At::Top);
+        assert_eq!(np.bar_text(), "Ln 1, Col 17", "page 2 starts 16 characters in");
+        np.turn_to(from, At::Top);
+        np.finish_walk();
+        assert_eq!(np.paged.as_ref().map(|p| p.page), Some(from));
+        np.last_query = Some(("needle".into(), FindOpts { match_case: false, down }));
+        for (n, (page, selected, bar)) in found.into_iter().enumerate() {
+            np.find_next();
+            np.finish_walk();
+            let row = format!("{text} from {from}, down {down}, press {n}");
+            assert_eq!(np.paged.as_ref().map(|p| p.page), Some(page), "{row}");
+            assert_eq!(np.edit.selected_text(), selected, "{row}");
+            assert_eq!(np.bar_text(), bar, "{row}");
+            assert!(np.asks.is_empty(), "{row}");
+        }
+    }
 }
 
 #[test]

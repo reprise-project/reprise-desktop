@@ -23,8 +23,9 @@ pub(crate) enum Task {
     Turn(usize),
     /// 0-based.
     GoTo(u64),
-    /// Find `query` in every page but `shown`, in the search's order from it.
-    Find { query: String, opts: FindOpts, shown: usize },
+    /// Find `query` in every page but `shown`, in the search's order from it. With `past` a match
+    /// that runs from the end of `shown` into the next page comes last.
+    Find { query: String, opts: FindOpts, shown: usize, past: bool },
     /// Copy the bytes up to the file's size when opened, unless the target is that file, and open
     /// the copy.
     Copy(PathBuf),
@@ -262,7 +263,9 @@ fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
                 None => p.count_next()?,
             }
         },
-        Task::Find { query, opts, shown } => find(p, &query, &opts, shown, ctl).map(Outcome::Found),
+        Task::Find { query, opts, shown, past } => {
+            find(p, &query, &opts, shown, past, ctl).map(Outcome::Found)
+        }
         Task::Copy(to) => {
             if !p.is(&to) {
                 reprisefs::ops::write_document_with(&to, |out| copy(p, out, ctl))?;
@@ -274,28 +277,32 @@ fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
     }
 }
 
-/// Also searches where a page cut inside a line meets the next one.
-fn find(p: &mut Paged, query: &str, opts: &FindOpts, shown: usize, ctl: &Ctl) -> io::Result<Found> {
+/// Also searches where a page cut inside a line meets the next one, the page shown last.
+fn find(
+    p: &mut Paged,
+    query: &str,
+    opts: &FindOpts,
+    shown: usize,
+    past: bool,
+    ctl: &Ctl,
+) -> io::Result<Found> {
     let n = p.count();
     let order: Box<dyn Iterator<Item = usize>> = match opts.down {
         true => Box::new((shown + 1..n).chain(0..shown)),
         false => Box::new((0..shown).rev().chain((shown + 1..n).rev())),
     };
-    if opts.down
-        && let Some(at) = across(p, shown, query, opts)?
-    {
-        return Ok(Found::Across(shown, at));
-    }
+    let here = (shown, p.read(shown)?);
+    let (mut last, mut behind) = (None, None);
     for (done, k) in order.enumerate() {
         ctl.step(done as u64)?;
-        if !opts.down
-            && let Some(at) = across(p, k, query, opts)?
-        {
-            return Ok(Found::Across(k, at));
+        let page = (k, p.read(k)?);
+        match seam(last.as_ref().unwrap_or(&here), &page, query, opts) {
+            met if past && last.is_none() => behind = met,
+            Some(found) => return Ok(found),
+            None => {}
         }
-        let page = p.read(k)?;
-        if may_hold(&page.text, query, opts.match_case) {
-            let held = MultiEdit::new(&page.text);
+        if may_hold(&page.1.text, query, opts.match_case) {
+            let held = MultiEdit::new(&page.1.text);
             let lines = held.lines();
             let from = match opts.down {
                 true => Pos::default(),
@@ -305,26 +312,33 @@ fn find(p: &mut Paged, query: &str, opts: &FindOpts, shown: usize, ctl: &Ctl) ->
                 return Ok(Found::Hit(k, hit));
             }
         }
-        if opts.down
-            && let Some(at) = across(p, k, query, opts)?
-        {
-            return Ok(Found::Across(k, at));
-        }
+        last = Some(page);
     }
-    Ok(Found::Miss)
+    // The window looks through the page shown after a miss, and a match there comes before.
+    let behind = behind.filter(|_| !may_hold(&here.1.text, query, opts.match_case));
+    Ok(last.and_then(|last| seam(&last, &here, query, opts)).or(behind).unwrap_or(Found::Miss))
 }
 
-/// Where on page `k`, cut inside its last line, a match starts that ends on the next page.
-fn across(p: &mut Paged, k: usize, query: &str, opts: &FindOpts) -> io::Result<Option<Pos>> {
+/// The match between two numbered pages searched one after the other, when they meet in the file.
+fn seam(
+    before: &(usize, Page),
+    after: &(usize, Page),
+    query: &str,
+    opts: &FindOpts,
+) -> Option<Found> {
+    let ((k, page), (next_k, next)) = match opts.down {
+        true => (before, after),
+        false => (after, before),
+    };
+    (k + 1 == *next_k).then(|| across(page, next, query, opts))?.map(|at| Found::Across(*k, at))
+}
+
+/// Where on `page`, cut inside its last line, a match starts that ends on the `next` one.
+fn across(page: &Page, next: &Page, query: &str, opts: &FindOpts) -> Option<Pos> {
     let reach = query.chars().count().saturating_sub(1);
-    if reach == 0 || k + 1 >= p.count() {
-        return Ok(None);
+    if reach == 0 || !page.cut {
+        return None;
     }
-    let page = p.read(k)?;
-    if !page.cut {
-        return Ok(None);
-    }
-    let next = p.read(k + 1)?;
     let last = page.text.rsplit('\n').next().unwrap_or("");
     let tail_at = last.char_indices().rev().nth(reach - 1).map_or(0, |(i, _)| i);
     let tail = &last[tail_at..];
@@ -337,15 +351,15 @@ fn across(p: &mut Paged, k: usize, query: &str, opts: &FindOpts) -> io::Result<O
             break;
         }
         if e.col > tail.len() {
-            return Ok(Some(Pos {
+            return Some(Pos {
                 line: page.text.matches('\n').count(),
                 col: last.len() - tail.len() + s.col,
-            }));
+            });
         }
         from =
             Pos { line: 0, col: s.col + seam[0][s.col..].chars().next().map_or(1, char::len_utf8) };
     }
-    Ok(None)
+    None
 }
 
 /// Up to the size when opened; a file that shrank since fails the copy.
