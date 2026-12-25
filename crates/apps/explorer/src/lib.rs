@@ -586,7 +586,7 @@ pub struct Explorer {
     pub(crate) folder_opts: Option<folder_opts::FolderOpts>,
     folder_saves: bin_props::Saves,
     /// What `config.toml` asks of every window, read again when the file changes.
-    pub(crate) folders: settings::Folders,
+    pub(crate) folders: reprisekit::controls::folderopts::Settings,
     config_watch: Option<repriseconf::ConfigWatch>,
     /// The `config.toml` Folder Options and Hidden Items write; None writes nothing (tests).
     pub(crate) config_file: Option<PathBuf>,
@@ -1572,7 +1572,7 @@ impl Explorer {
             bin_saves: Default::default(),
             folder_opts: None,
             folder_saves: Default::default(),
-            folders: settings::Folders::current(),
+            folders: settings::folders(&repriseconf::current()),
             config_watch: (!cfg!(test))
                 .then(|| {
                     let wake = ctx.wake.clone();

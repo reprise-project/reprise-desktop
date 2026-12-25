@@ -5,7 +5,6 @@
 use crate::Explorer;
 use crate::acting::Action;
 use crate::dialogs::SheetId;
-use crate::settings::Folders;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use repriseconf::fields::Field;
 use repriseconf::{key as k, lens};
@@ -34,67 +33,20 @@ impl FolderOpts {
     }
 }
 
-pub(crate) fn settings_of(f: &Folders) -> Settings {
-    Settings {
-        new_window: f.new_window,
-        single_click: f.single_click,
-        show_hidden: f.show_hidden,
-        hide_extensions: f.hide_extensions,
-        tips: f.tips,
-        cache_thumbnails: f.cache_thumbnails,
-    }
-}
-
-fn folders_of(s: &Settings) -> Folders {
-    Folders {
-        new_window: s.new_window,
-        single_click: s.single_click,
-        show_hidden: s.show_hidden,
-        hide_extensions: s.hide_extensions,
-        tips: s.tips,
-        cache_thumbnails: s.cache_thumbnails,
-    }
-}
-
-/// The keys the sheet writes, as `config.toml` spells them.
-#[derive(Clone)]
-struct Keys {
-    new_window: bool,
-    single_click: bool,
-    show_hidden: bool,
-    hide_extensions: bool,
-    tips: bool,
-    thumbnails: bool,
-}
-
-impl Keys {
-    fn of(s: &Settings) -> Keys {
-        Keys {
-            new_window: s.new_window,
-            single_click: s.single_click,
-            show_hidden: s.show_hidden,
-            hide_extensions: s.hide_extensions,
-            tips: s.tips,
-            thumbnails: s.cache_thumbnails,
-        }
-    }
-}
-
-fn fields() -> Vec<Field<Keys>> {
+fn fields() -> Vec<Field<Settings>> {
     vec![
         Field::Flag(k("folders", "new_window"), lens!(new_window)),
         Field::Flag(k("folders", "single_click"), lens!(single_click)),
         Field::Flag(k("folders", "show_hidden"), lens!(show_hidden)),
         Field::Flag(k("folders", "hide_extensions"), lens!(hide_extensions)),
         Field::Flag(k("folders", "tips"), lens!(tips)),
-        Field::Flag(k("thumbnail_cache", "enabled"), lens!(thumbnails)),
+        Field::Flag(k("thumbnail_cache", "enabled"), lens!(cache_thumbnails)),
     ]
 }
 
 /// `text` with the keys `want` moved from `base`; a key back at its default goes.
 fn write(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    let def = Keys::of(&Settings::default());
-    repriseconf::fields::save_text(text, &fields(), &Keys::of(want), &Keys::of(base), &def)
+    repriseconf::fields::save_text(text, &fields(), want, base, &Settings::default())
 }
 
 impl Explorer {
@@ -102,7 +54,7 @@ impl Explorer {
         if self.folder_opts.is_some() {
             return Reply::none();
         }
-        let mut sheet = FolderSheet::new(settings_of(&self.folders));
+        let mut sheet = FolderSheet::new(self.folders);
         sheet.sheet.fit_tabs(&ctx.text, ctx.forms().fonts.size_px);
         let opened = self.next_sheet();
         self.cancel_pointer();
@@ -138,8 +90,7 @@ impl Explorer {
             Outcome::Redraw => Reply::redraw(),
             Outcome::Close => self.close_folder_opts(ctx),
             Outcome::Save { settings, close } => {
-                let base = settings_of(&self.folders);
-                self.save_folders(settings, base, close, ctx)
+                self.save_folders(settings, self.folders, close, ctx)
             }
             Outcome::DefaultPrograms => {
                 let argv = ["reprise-settings", "--page", "default-programs"].map(OsStr::new);
@@ -160,7 +111,7 @@ impl Explorer {
 
     /// View > Hidden Items: every window and the desktop follow `[folders] show_hidden`.
     pub(crate) fn toggle_hidden(&mut self, ctx: &mut Ctx) -> Reply {
-        let base = settings_of(&self.folders);
+        let base = self.folders;
         let want = Settings { show_hidden: !base.show_hidden, ..base };
         self.save_folders(want, base, false, ctx)
     }
@@ -180,7 +131,7 @@ impl Explorer {
             false => Reply::redraw_all(),
         };
         let sheet = sheet.filter(|_| !close);
-        reply = reply.and(self.set_folders(folders_of(&want), ctx));
+        reply = reply.and(self.set_folders(want, ctx));
         let Some(path) = self.config_file.clone() else {
             return reply;
         };
@@ -218,11 +169,11 @@ impl Explorer {
         if !self.config_watch.as_mut()?.take_changed() {
             return None;
         }
-        Some(self.set_folders(Folders::current(), ctx))
+        Some(self.set_folders(crate::settings::folders(&repriseconf::current()), ctx))
     }
 
     /// Lists again when what shows changed; an open sheet shows `f` where its boxes are untouched.
-    pub(crate) fn set_folders(&mut self, f: Folders, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn set_folders(&mut self, f: Settings, ctx: &mut Ctx) -> Reply {
         if f == self.folders {
             return Reply::none();
         }
@@ -231,7 +182,7 @@ impl Explorer {
         self.folders = f;
         self.click_open = None;
         if let Some(o) = self.folder_opts.as_mut() {
-            o.sheet.saved_elsewhere(settings_of(&f));
+            o.sheet.saved_elsewhere(f);
         }
         self.refresh_chrome(ctx);
         if !relist {
@@ -319,7 +270,6 @@ mod tests {
         let hidden = write("", &on, &off).unwrap();
         assert_eq!(hidden, "[folders]\nhide_extensions = true\n");
         assert_eq!(write(&hidden, &off, &on).unwrap(), "");
-        assert!(folders_of(&on).hide_extensions && !folders_of(&off).hide_extensions);
     }
 
     #[test]
@@ -347,9 +297,9 @@ mod tests {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]));
-        ex.set_folders(Folders { hide_extensions: false, ..ex.folders }, &mut ctx);
+        ex.set_folders(Settings { hide_extensions: false, ..ex.folders }, &mut ctx);
         assert_eq!(names(&ex), ["data.zzz", "notes.txt"]);
-        ex.set_folders(Folders { hide_extensions: true, ..ex.folders }, &mut ctx);
+        ex.set_folders(Settings { hide_extensions: true, ..ex.folders }, &mut ctx);
         assert_eq!(names(&ex), ["data.zzz", "notes"], "only a known type's");
         let i = ex.items.iter().position(|it| it.name == "notes.txt").unwrap();
         ex.sv.selection.set_only(Some(i));
@@ -368,7 +318,7 @@ mod tests {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.open_folder_opts(&mut ctx);
-        let hidden = Folders { show_hidden: true, ..ex.folders };
+        let hidden = Settings { show_hidden: true, ..ex.folders };
         ex.set_folders(hidden, &mut ctx);
         assert!(ex.items.iter().any(|it| it.name == ".secret"));
         let sheet = &ex.folder_opts.as_ref().unwrap().sheet;
