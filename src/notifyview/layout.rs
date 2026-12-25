@@ -2,7 +2,7 @@ use reprisekit::controls::notifysheet::{
     SheetContent, SheetLayout, notify_look, open_layout, sheet_hit, sheet_layout,
 };
 use reprisekit::controls::tooltip::{
-    NotifyHit, NotifyLayout, NotifyParts, NotifyReply, notify_hit, notify_layout,
+    NotifyHit, NotifyLayout, NotifyParts, NotifyReply, notify_layout, parts_hit,
 };
 use reprisekit::glass::notify::WELL_CORNER;
 use reprisekit::style::{NotifyLook, SheetShape};
@@ -45,15 +45,15 @@ impl Drawn {
     /// `None` off a sheet: on its shadow.
     pub(super) fn hit(&self, x: i32, y: i32) -> Option<NotifyHit> {
         match self {
-            Drawn::Balloon(l) => Some(notify_hit(l, x, y)),
+            Drawn::Balloon(l) => Some(parts_hit(&l.parts, x, y)),
             Drawn::Sheet(l) => sheet_hit(l, x, y),
         }
     }
 
-    pub(super) fn parts(&self) -> NotifyParts {
+    pub(super) fn parts(&self) -> &NotifyParts {
         match self {
-            Drawn::Balloon(l) => l.parts(),
-            Drawn::Sheet(l) => l.parts.clone(),
+            Drawn::Balloon(l) => &l.parts,
+            Drawn::Sheet(l) => &l.parts,
         }
     }
 

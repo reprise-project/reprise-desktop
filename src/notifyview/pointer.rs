@@ -120,7 +120,9 @@ fn field_press(state: &mut State, i: usize, drawn: &Drawn, lx: i32, for_menu: bo
     let text = &state.text;
     if let Some(field) = state.notify.stack[i].reply.as_mut() {
         let press = |field: &mut ReplyField| match drawn {
-            Drawn::Balloon(lay) => field.click(&theme, text.for_output(theme.scale), lay, lx),
+            Drawn::Balloon(lay) => {
+                field.click_in(&theme, text.for_output(theme.scale), lay.parts.field, lx)
+            }
             Drawn::Sheet(lay) => sheet_click(lay, &theme, text.for_output(theme.scale), field, lx),
         };
         if for_menu {
