@@ -10,7 +10,6 @@ use super::wifi::{
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
-use reprisebus::secrets::Left;
 use zbus::Variant;
 
 fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
@@ -1254,10 +1253,9 @@ impl Calls {
     }
 }
 
-/// The path, the `version-id` an `Update2` gave, and the settings.
+/// The `version-id` an `Update2` gave, and the settings.
 #[derive(Clone, Debug)]
 struct Written {
-    path: &'static str,
     version: Option<u64>,
     settings: HashMap<String, Props>,
 }
@@ -1291,7 +1289,7 @@ impl FakeNm {
     ) -> (zbus::OwnedObjectPath, zbus::OwnedObjectPath) {
         self.0.lock().unwrap().push(("AddAndActivateConnection", interactive(&hdr)));
         let path = |p: &str| zbus::OwnedObjectPath::try_from(p).unwrap();
-        (path(NEW), path("/a/2"))
+        (path("/org/freedesktop/NetworkManager/Settings/2"), path("/a/2"))
     }
 }
 
@@ -1323,17 +1321,12 @@ impl FakeSettings {
 }
 
 /// At `VersionId` 7 plus each write. The first `stale` writes are refused as changed meanwhile, and
-/// the profile then reads back renamed ([`EDITED`]). An `Update` leaves it with the settings
-/// `later` makes, when set.
+/// the profile then reads back renamed ([`EDITED`]).
 struct FakeProfile {
     calls: Calls,
-    path: &'static str,
     settings: fn() -> HashMap<String, Props>,
-    later: Option<fn() -> HashMap<String, Props>>,
     version: u64,
     stale: u32,
-    /// `stale` from the first write that goes through.
-    then_stale: u32,
     edited: bool,
     /// `GetSecrets` is answered with NoSecrets.
     no_secrets: bool,
@@ -1343,36 +1336,12 @@ struct FakeProfile {
 const EDITED: &str = "Home (edited)";
 
 impl FakeProfile {
-    fn new(
-        calls: Calls,
-        path: &'static str,
-        settings: fn() -> HashMap<String, Props>,
-    ) -> FakeProfile {
-        FakeProfile {
-            calls,
-            path,
-            settings,
-            later: None,
-            version: 7,
-            stale: 0,
-            then_stale: 0,
-            edited: false,
-            no_secrets: false,
-        }
-    }
-
-    fn went_through(&mut self) {
-        self.version += 1;
-        if let Some(later) = self.later.take() {
-            self.settings = later;
-        }
-        self.stale = std::mem::take(&mut self.then_stale);
+    fn new(calls: Calls, settings: fn() -> HashMap<String, Props>) -> FakeProfile {
+        FakeProfile { calls, settings, version: 7, stale: 0, edited: false, no_secrets: false }
     }
 
     fn record(&self, version: Option<u64>, settings: HashMap<String, Props>) {
-        let path = self.path;
-        let w = Written { path, version, settings };
-        self.calls.1.lock().unwrap().push(w);
+        self.calls.1.lock().unwrap().push(Written { version, settings });
     }
 }
 
@@ -1444,7 +1413,7 @@ impl FakeProfile {
     ) {
         self.calls.lock().unwrap().push(("Update", interactive(&hdr)));
         self.record(None, settings);
-        self.went_through();
+        self.version += 1;
     }
 
     fn update2(
@@ -1463,17 +1432,15 @@ impl FakeProfile {
             self.edited = true;
             return Err(Refused::VersionIdMismatch("changed".into()));
         }
-        self.went_through();
+        self.version += 1;
         Ok(HashMap::new())
     }
 }
 
 const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const HOME_UUID: &str = "0b6c4d2e-9a41-4f3b-8c55-1d2e3f405162";
-/// Added by `AddAndActivateConnection`.
-const NEW: &str = "/org/freedesktop/NetworkManager/Settings/2";
 
-type Joined = Result<(String, bool, Option<Failure>), Failure>;
+type Joined = Result<(String, bool), Failure>;
 
 /// logind names the user alice. Gives each join's result and the calls made.
 fn joins(
@@ -1488,17 +1455,13 @@ struct Bus {
     named: bool,
     /// Remember is off.
     unsaved: bool,
-    /// The added profile can be read and written.
-    new_served: bool,
     /// How many writes to "Home" find it changed meanwhile.
     stale: u32,
-    /// The same after the first one that goes through.
-    then_stale: u32,
 }
 
 impl Default for Bus {
     fn default() -> Bus {
-        Bus { named: true, unsaved: false, new_served: true, stale: 0, then_stale: 0 }
+        Bus { named: true, unsaved: false, stale: 0 }
     }
 }
 
@@ -1518,15 +1481,8 @@ fn joins_as(
             .serve_at(SETTINGS_PATH, FakeSettings)
             .serve_at(
                 HOME,
-                FakeProfile {
-                    stale: bus.stale,
-                    then_stale: bus.then_stale,
-                    ..FakeProfile::new(recorded.clone(), HOME, profile)
-                },
+                FakeProfile { stale: bus.stale, ..FakeProfile::new(recorded, profile) },
             );
-        if bus.new_served {
-            server = server.serve_at(NEW, FakeProfile::new(recorded, NEW, home_of_alice));
-        }
         if bus.named {
             server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
         }
@@ -1570,36 +1526,13 @@ fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
 }
 
 #[test]
-fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it() {
-    let add = ("AddAndActivateConnection", true);
-    for (kept, asked, calls) in
-        [(true, true, vec![add]), (false, false, vec![add, ("Update2", true)])]
-    {
-        super::act::KEYRING.set(Some((true, kept)));
+fn a_first_joins_key_is_the_agents_to_give_only_when_it_can_keep_it() {
+    for keeps in [true, false] {
+        super::act::KEYRING.set(Some(keeps));
         let (results, made) = joins(home, vec![("Cafe", Some(psk("hunter22")))]);
         super::act::KEYRING.set(None);
-        assert!(
-            matches!(&results[0], Ok((_, a, None)) if *a == asked),
-            "kept in the keyring: {kept}: {results:?}"
-        );
-        assert_eq!(*made.lock().unwrap(), calls, "kept in the keyring: {kept}");
-        let written = made.written();
-        if kept {
-            assert!(written.is_empty(), "{written:?}");
-            continue;
-        }
-        let [w] = &written[..] else {
-            panic!("one write: {written:?}");
-        };
-        let security = &w.settings["802-11-wireless-security"];
-        assert_eq!((w.path, w.version), (NEW, Some(7)));
-        assert_eq!(text(security, "psk"), "hunter22");
-        assert_eq!(uint(security, "psk-flags"), 0, "kept in the root-only keyfile");
-        assert_eq!(
-            w.settings["802-11-wireless"]["ssid"],
-            home()["802-11-wireless"]["ssid"],
-            "the rest of the profile as read"
-        );
+        assert_eq!(results, [Ok(("/a/2".to_string(), keeps))]);
+        assert_eq!(*made.lock().unwrap(), [("AddAndActivateConnection", true)]);
     }
 }
 
@@ -1668,28 +1601,8 @@ fn wep_of_alice(others: bool) -> HashMap<String, Props> {
 }
 
 #[test]
-fn a_wep_key_the_keyring_did_not_keep_goes_back_to_its_slot_at_wep_key_flags() {
-    super::act::KEYRING.set(Some((true, false)));
-    let (results, calls) =
-        joins(|| wep_of_alice(false), vec![("Home", Some(Key::Wep(Psk::new("new passphrase"))))]);
-    super::act::KEYRING.set(None);
-    assert!(results[0].is_ok(), "{results:?}");
-    let written = calls.written();
-    let [to_agent, back] = &written[..] else {
-        panic!("a write for the agent and one back into the profile: {written:?}");
-    };
-    let w = &to_agent.settings["802-11-wireless-security"];
-    assert_eq!(uint(w, "wep-key-flags"), AGENT_OWNED);
-    let w = &back.settings["802-11-wireless-security"];
-    assert_eq!(text(w, "wep-key2"), "new passphrase", "the slot it sends with");
-    assert_eq!(uint(w, "wep-key-flags"), 0);
-    assert!(!w.contains_key("wep-key2-flags"));
-    assert_eq!(uint(w, "wep-tx-keyidx"), 2);
-}
-
-#[test]
 fn a_wep_profile_keeping_other_keys_stays_in_its_keyfile() {
-    super::act::KEYRING.set(Some((true, true)));
+    super::act::KEYRING.set(Some(true));
     let (results, calls) =
         joins(|| wep_of_alice(true), vec![("Home", Some(Key::Wep(Psk::new("new passphrase"))))]);
     super::act::KEYRING.set(None);
@@ -1787,7 +1700,7 @@ fn on_bus<T>(
             .serve_at("/ap/both", FakeAp(0x500))
             .serve_at("/a/1", FakeActive(recorded.clone()))
             .serve_at("/a/2", FakeActive(recorded.clone()))
-            .serve_at(HOME, FakeProfile::new(recorded.clone(), HOME, profile))
+            .serve_at(HOME, FakeProfile::new(recorded.clone(), profile))
             .serve_at("/org/freedesktop/login1/user/self", FakeUser);
         let (server, client) = futures_util::future::join(
             server.build(),
@@ -1879,7 +1792,7 @@ fn properties_keep_remember_on_a_profile_shared_with_other_users() {
 fn remember_off_on_a_shared_key_asked_each_time_changes_nothing() {
     let each_time = || home_psk(NOT_SAVED);
     let (results, calls) = joins_as(unsaved(), each_time, vec![("Home", Some(psk("")))]);
-    assert!(matches!(results[0], Ok((_, true, None))), "{results:?}");
+    assert!(matches!(results[0], Ok((_, true))), "{results:?}");
     assert_eq!(*calls.lock().unwrap(), vec![("ActivateConnection", true)]);
 }
 
@@ -2073,7 +1986,7 @@ fn a_network_saved_as_wpa3_is_not_joined_once_it_offers_only_wpa2() {
 }
 
 #[test]
-fn a_started_hotspot_is_followed_also_when_its_key_is_kept_nowhere() {
+fn a_started_hotspot_is_followed() {
     let cmd = Cmd::Hotspot {
         device: DEV.into(),
         ssid: "Lab".into(),
@@ -2083,13 +1996,12 @@ fn a_started_hotspot_is_followed_also_when_its_key_is_kept_nowhere() {
     };
     let add = ("AddAndActivateConnection", true);
     let up = ("ActivateConnection", true);
-    // The added profile is not served, so its key can't go back into it.
-    for (profile, active, started, ok) in [
-        (home as fn() -> _, "/a/2", add, false),
-        (hotspot_of_alice, "/a/1", up, true),
-        (hotspot_of_alice_elsewhere, "/a/2", add, false),
+    for (profile, active, started) in [
+        (home as fn() -> _, "/a/2", add),
+        (hotspot_of_alice, "/a/1", up),
+        (hotspot_of_alice_elsewhere, "/a/2", add),
     ] {
-        super::act::KEYRING.set(Some((true, false)));
+        super::act::KEYRING.set(Some(true));
         let (result, calls) = on_bus(profile, async |c, calls| {
             let (wakes, _woken) = async_channel::unbounded();
             let result = command(c, &cmd, &wakes).await;
@@ -2103,30 +2015,10 @@ fn a_started_hotspot_is_followed_also_when_its_key_is_kept_nowhere() {
             result
         });
         super::act::KEYRING.set(None);
-        assert_eq!(result.is_ok(), ok, "{active}: {result:?}");
+        assert!(result.is_ok(), "{active}: {result:?}");
         let calls = calls.lock().unwrap();
         assert!(calls.contains(&started), "{active}: {calls:?}");
         assert!(calls.contains(&("followed", false)), "{active}: {calls:?}");
-    }
-}
-
-#[test]
-fn a_join_whose_key_is_kept_nowhere_says_so_and_goes_on_connecting() {
-    let new = Bus { new_served: false, ..Bus::default() };
-    let retyped = Bus { then_stale: u32::MAX, ..Bus::default() };
-    for (bus, ssid, connecting, call) in [
-        (new, "Cafe", "/a/2", "AddAndActivateConnection"),
-        (retyped, "Home", "/a/1", "ActivateConnection"),
-    ] {
-        super::act::KEYRING.set(Some((true, false)));
-        let (results, made) = joins_as(bus, home_of_alice, vec![(ssid, Some(psk("hunter22")))]);
-        super::act::KEYRING.set(None);
-        let why = Failure::Text(reprisekit::tr!("nm-key-unkept", old = "gone"));
-        assert!(
-            matches!(&results[0], Ok((active, true, Some(w))) if active == connecting && *w == why),
-            "{ssid}: {results:?}"
-        );
-        assert_eq!(made.lock().unwrap().last(), Some(&(call, true)), "{ssid}");
     }
 }
 
@@ -2137,7 +2029,7 @@ fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
     assert_eq!(results[0], Err(Failure::Text(reprisekit::tr!("nm-remember-shared"))));
     assert!(calls.lock().unwrap().is_empty(), "a shared profile is neither updated nor joined");
     let (results, calls) = joins_as(unsaved(), home_of_alice, retyped());
-    assert!(matches!(results[0], Ok((_, true, None))), "{results:?}");
+    assert!(matches!(results[0], Ok((_, true))), "{results:?}");
     assert_eq!(*calls.lock().unwrap(), vec![("Update2", true), ("ActivateConnection", true)]);
 }
 
@@ -2171,7 +2063,7 @@ fn an_8021x_join_whose_password_an_agent_keeps_leaves_it_to_the_agent() {
     }));
     let (results, calls) = joins(home_eap_agent_held, vec![("Home", None), ("Home", Some(login))]);
     assert!(
-        results.iter().all(|r| matches!(r, Ok((_, true, None)))),
+        results.iter().all(|r| matches!(r, Ok((_, true)))),
         "activate, then a typed login, each asked by the agent: {results:?}"
     );
     assert_eq!(
@@ -2236,7 +2128,7 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
             zbus::connection::Builder::unix_stream(a)
                 .server(zbus::Guid::generate())
                 .p2p()
-                .serve_at(HOME, FakeProfile::new(recorded, HOME, home))
+                .serve_at(HOME, FakeProfile::new(recorded, home))
                 .build(),
             zbus::connection::Builder::unix_stream(b).p2p().build(),
         )
@@ -2254,17 +2146,13 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
 
 type Answer = Result<Option<NmMsg>, Failure>;
 
-/// logind names the user alice, and the keyring answers `keyring` ([`super::act::KEYRING`]).
-fn saves_vpn(
-    profile: fn() -> HashMap<String, Props>,
-    cmd: &Cmd,
-    keyring: (bool, bool),
-) -> (Answer, Calls) {
-    saves_to(FakeProfile::new(Calls::default(), HOME, profile), cmd, keyring)
+/// logind names the user alice, and an agent can keep a key when `keyring` says so.
+fn saves_vpn(profile: fn() -> HashMap<String, Props>, cmd: &Cmd, keyring: bool) -> (Answer, Calls) {
+    saves_to(FakeProfile::new(Calls::default(), profile), cmd, keyring)
 }
 
 /// `served` records into its own calls.
-fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: (bool, bool)) -> (Answer, Calls) {
+fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: bool) -> (Answer, Calls) {
     let calls = served.calls.clone();
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
     super::act::KEYRING.set(Some(keyring));
@@ -2323,28 +2211,6 @@ fn wifi_typed() -> Cmd {
     }
 }
 
-/// Each save that types a secret for the keyring of [`psk_of_alice`], its first write and its
-/// answer when that secret is kept nowhere and the keyring is `left` so.
-fn saves_unkept(left: Left) -> [(Cmd, &'static str, Answer); 3] {
-    let old = match left {
-        Left::Nothing => Some("gone"),
-        Left::Same => None,
-        Left::Other => Some("stays"),
-    };
-    let vpn = old.map(|old| reprisekit::tr!("nm-vpn-secret-unkept", old = old));
-    let private = Failure::Text(reprisekit::tr!("nm-private-key-unkept"));
-    let wifi = NmMsg::WifiSaved {
-        conn_path: HOME.into(),
-        why: None,
-        note: old.map(|old| reprisekit::tr!("nm-wifi-key-unkept", old = old)),
-    };
-    [
-        (wireguard_typed(), "Update", Err(private)),
-        (plugin_typed(), "Update", Ok(vpn_saved("Office", vpn))),
-        (wifi_typed(), "Update2", Ok(Some(wifi))),
-    ]
-}
-
 fn psk_of_alice() -> HashMap<String, Props> {
     let mut s = home_psk(AGENT_OWNED);
     s.extend(home_of_alice());
@@ -2371,45 +2237,25 @@ fn typed_secret(w: &Written) -> (String, String) {
 }
 
 #[test]
-fn a_key_retyped_in_properties_that_did_not_replace_the_keyrings_is_reported() {
-    let save = wifi_typed();
-    let shared = || home_psk(AGENT_OWNED);
-    let saved = |profile, kept| {
-        super::act::KEYRING.set(Some((true, kept)));
-        let out = on_bus(profile, async |c, _| save_wifi(c, &save).await);
+fn a_key_retyped_in_properties_goes_to_the_agent_alone() {
+    for profile in [psk_of_alice as fn() -> _, || home_psk(AGENT_OWNED)] {
+        super::act::KEYRING.set(Some(true));
+        let (note, calls) = on_bus(profile, async |c, _| save_wifi(c, &wifi_typed()).await);
         super::act::KEYRING.set(None);
-        out
-    };
-    let key = |w: &Written| {
-        let security = &w.settings["802-11-wireless-security"];
-        (text(security, "psk"), uint(security, "psk-flags"))
-    };
-    for profile in [psk_of_alice as fn() -> _, shared] {
-        let (note, calls) = saved(profile, true);
         assert_eq!(note, Ok(None));
-        assert_eq!(calls.written().len(), 1);
+        let written = calls.written();
+        let [w] = &written[..] else {
+            panic!("one write: {written:?}");
+        };
+        let security = &w.settings["802-11-wireless-security"];
+        assert_eq!((text(security, "psk"), uint(security, "psk-flags")), ("hunter22".into(), 1));
     }
-
-    let (note, calls) = saved(psk_of_alice, false);
-    assert_eq!(note, Ok(Some(reprisekit::tr!("nm-key-in-keyfile"))));
-    let written: Vec<_> = calls.written().iter().map(key).collect();
-    assert_eq!(written, [("hunter22".to_string(), AGENT_OWNED), ("hunter22".to_string(), 0)]);
-
-    let (note, calls) = saved(shared, false);
-    let unkept = reprisekit::tr!("nm-wifi-key-unkept", old = "gone");
-    assert_eq!(note, Ok(Some(unkept)));
-    let written: Vec<_> = calls.written().iter().map(key).collect();
-    assert_eq!(
-        written,
-        [("hunter22".to_string(), AGENT_OWNED)],
-        "nothing goes into a profile others can read"
-    );
 }
 
 #[test]
 fn a_vpn_secret_typed_for_the_keyring_of_a_shared_profile_is_refused_while_no_agent_can_keep_it() {
     for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
-        let (result, calls) = saves_vpn(home, &cmd, (false, false));
+        let (result, calls) = saves_vpn(home, &cmd, false);
         assert_eq!(
             result,
             Err(Failure::Text(
@@ -2420,7 +2266,7 @@ fn a_vpn_secret_typed_for_the_keyring_of_a_shared_profile_is_refused_while_no_ag
             "{cmd:?}"
         );
         assert!(calls.lock().unwrap().is_empty(), "no Update: {cmd:?}");
-        let (result, calls) = saves_vpn(home, &cmd, (true, true));
+        let (result, calls) = saves_vpn(home, &cmd, true);
         assert_eq!(result, Ok(vpn_saved(name, None)), "{cmd:?}");
         assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
     }
@@ -2431,81 +2277,18 @@ fn a_vpn_secret_typed_for_the_keyring_goes_to_the_users_own_profile_while_no_age
     for (cmd, name, typed) in
         [(wireguard_typed(), "Away", "typed key"), (plugin_typed(), "Office", "typed password")]
     {
-        let (result, calls) = saves_vpn(home_of_alice, &cmd, (false, false));
-        assert_eq!(
-            result,
-            Ok(vpn_saved(name, Some(reprisekit::tr!("nm-key-in-keyfile")))),
-            "{cmd:?}"
-        );
-        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
-        let written = calls.written();
-        assert_eq!(typed_secret(&written[0]), (typed.into(), "0".into()));
-    }
-}
-
-#[test]
-fn a_vpn_secret_the_keyring_did_not_keep_goes_back_to_the_users_own_profile() {
-    for (cmd, name, typed) in
-        [(wireguard_typed(), "Away", "typed key"), (plugin_typed(), "Office", "typed password")]
-    {
-        let (result, calls) = saves_vpn(home_of_alice, &cmd, (true, false));
-        assert_eq!(
-            result,
-            Ok(vpn_saved(name, Some(reprisekit::tr!("nm-key-in-keyfile")))),
-            "{cmd:?}"
-        );
-        assert_eq!(*calls.lock().unwrap(), vec![("Update", true), ("Update2", true)], "{cmd:?}");
-        let written = calls.written();
-        let [to_agent, back] = &written[..] else {
-            panic!("a write for the agent and one back into the profile: {written:?}");
-        };
-        let agent_owned = AGENT_OWNED.to_string();
-        assert_eq!(typed_secret(to_agent), (typed.into(), agent_owned));
-        assert_eq!(typed_secret(back), (typed.into(), "0".into()));
-        assert!(back.version.is_some(), "written at the version read after the save");
-        let (result, calls) = saves_vpn(home_of_alice, &cmd, (true, true));
-        assert_eq!(result, Ok(vpn_saved(name, None)), "kept: {cmd:?}");
-        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
-    }
-}
-
-#[test]
-fn a_vpn_secret_the_keyring_did_not_keep_stays_out_of_a_shared_profile() {
-    for (cmd, _, answer) in saves_unkept(Left::Nothing).into_iter().take(2) {
-        let (result, calls) = saves_vpn(home, &cmd, (true, false));
-        assert_eq!(result, answer, "{cmd:?}");
-        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
-    }
-}
-
-#[test]
-fn a_secret_that_goes_neither_to_the_keyring_nor_the_profile_is_told_with_what_is_used_next() {
-    // The second and later cases write back twice, each read again once.
-    for (shared_since, left, writes) in [
-        (true, Left::Nothing, 1),
-        (false, Left::Nothing, 5),
-        (false, Left::Other, 5),
-        (false, Left::Same, 5),
-    ] {
-        for (cmd, write, answer) in saves_unkept(left) {
-            let served = FakeProfile {
-                later: shared_since.then_some(|| home_psk(AGENT_OWNED)),
-                then_stale: if shared_since { 0 } else { u32::MAX },
-                ..FakeProfile::new(Calls::default(), HOME, psk_of_alice)
-            };
-            super::act::LEFT.set(left);
-            let (result, calls) = saves_to(served, &cmd, (true, false));
-            super::act::LEFT.set(Left::Nothing);
-            assert_eq!(result, answer, "{cmd:?}, {left:?}");
-            let calls = calls.lock().unwrap();
-            assert_eq!(calls[0], (write, true), "{cmd:?}");
-            assert_eq!(calls.len(), writes, "shared since {shared_since}: {cmd:?}");
+        let in_keyfile = reprisekit::tr!("nm-key-in-keyfile");
+        for (keeps, note, flags) in [(true, None, AGENT_OWNED), (false, Some(in_keyfile), 0)] {
+            let (result, calls) = saves_vpn(home_of_alice, &cmd, keeps);
+            assert_eq!(result, Ok(vpn_saved(name, note)), "{cmd:?}");
+            assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+            assert_eq!(typed_secret(&calls.written()[0]), (typed.into(), flags.to_string()));
         }
     }
 }
 
 #[test]
-fn a_preshared_key_the_keyring_did_not_keep_goes_back_to_its_own_peer() {
+fn a_preshared_key_no_agent_can_keep_goes_to_its_own_peer() {
     let peer = |public_key: &str, psk: &str| crate::wg::Peer {
         public_key: public_key.into(),
         saved_key: public_key.into(),
@@ -2524,13 +2307,10 @@ fn a_preshared_key_the_keyring_did_not_keep_goes_back_to_its_own_peer() {
             ..Default::default()
         }),
     };
-    let (result, calls) = saves_vpn(home_of_alice, &cmd, (true, false));
+    let (result, calls) = saves_vpn(home_of_alice, &cmd, false);
     assert_eq!(result, Ok(vpn_saved("Away", Some(reprisekit::tr!("nm-key-in-keyfile")))));
     let written = calls.written();
-    let [_, back] = &written[..] else {
-        panic!("a write for the agent and one back into the profile: {written:?}");
-    };
-    let peers = Vec::<Props>::try_from(back.settings["wireguard"]["peers"].clone()).unwrap();
+    let peers = Vec::<Props>::try_from(written[0].settings["wireguard"]["peers"].clone()).unwrap();
     let psk = |p: &Props| (text(p, "preshared-key"), uint(p, "preshared-key-flags"));
     assert_eq!(psk(&peers[0]), (String::new(), AGENT_OWNED), "the agent's");
     assert_eq!(psk(&peers[1]), ("typed psk".into(), 0));
@@ -2539,8 +2319,8 @@ fn a_preshared_key_the_keyring_did_not_keep_goes_back_to_its_own_peer() {
 #[test]
 fn a_vpn_password_is_not_saved_while_the_others_the_profile_keeps_are_unread() {
     let served =
-        FakeProfile { no_secrets: true, ..FakeProfile::new(Calls::default(), HOME, home_of_alice) };
-    let (result, calls) = saves_to(served, &plugin_typed(), (true, true));
+        FakeProfile { no_secrets: true, ..FakeProfile::new(Calls::default(), home_of_alice) };
+    let (result, calls) = saves_to(served, &plugin_typed(), true);
     let why = Failure::Text(reprisekit::tr!("nm-vpn-secrets-unread"));
     assert_eq!(result, Err(why));
     assert!(calls.lock().unwrap().is_empty(), "no Update");
@@ -2565,7 +2345,7 @@ fn a_vpn_secret_typed_for_the_profile_is_saved_with_no_agent() {
         secrets: vec![("password".into(), Psk::new("typed password"))],
     };
     for cmd in [wireguard, plugin] {
-        let (result, calls) = saves_vpn(home, &cmd, (false, false));
+        let (result, calls) = saves_vpn(home, &cmd, false);
         assert_eq!(result, Ok(vpn_saved("Office", None)), "{cmd:?}");
         assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
     }

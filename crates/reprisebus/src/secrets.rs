@@ -28,7 +28,6 @@ pub const CALL: Duration = Duration::from_secs(5);
 /// How long the blocking [`Secrets::lookup`] and [`Secrets::store`] wait on the keyring's
 /// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
 pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
-pub const APPEAR_POLL: Duration = Duration::from_millis(100);
 
 /// The compositor view that gives each keyring prompt the keyboard, and the turn its prompts take
 /// one at a time, as gnome-keyring shows them, so the window a grant focuses is that prompt's.
@@ -93,16 +92,6 @@ pub struct Item {
     pub modified: u64,
     /// Its collection is locked: its secret can't be read, nor the item deleted.
     pub locked: bool,
-}
-
-/// What [`Secrets::drop_others`] leaves under the attributes it was given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Left {
-    Nothing,
-    /// The secret it was given alone.
-    Same,
-    /// Maybe another secret: a locked item, one that could not be read or deleted, or no answer.
-    Other,
 }
 
 /// A session with the Secret Service. The secret travels in the clear over the session bus
@@ -389,98 +378,6 @@ impl Secrets {
         Ok(OwnedObjectPath::try_from(result).ok())
     }
 
-    /// Whether an unlocked item with `attributes` holds `secret` within `wait`: a store by another
-    /// process, such as a secret agent's SaveSecrets, lands after the call that caused it returns.
-    pub async fn holds(
-        &self,
-        attributes: &HashMap<&str, &str>,
-        secret: &str,
-        since: u64,
-        wait: Duration,
-    ) -> bool {
-        let end = std::time::Instant::now() + wait;
-        // Read when first seen and at the end only: a read leaves the secret in the reply's buffer,
-        // and a service may tell the person of each one.
-        let mut read = Vec::new();
-        loop {
-            let last = std::time::Instant::now() >= end;
-            match self.paths(attributes).await {
-                Ok((unlocked, _)) => {
-                    for item in unlocked {
-                        if self.written(&item, since).await {
-                            return true;
-                        }
-                        if !last && read.contains(&item) {
-                            continue;
-                        }
-                        if self.equals(&item, secret).await {
-                            return true;
-                        }
-                        read.push(item);
-                    }
-                }
-                Err(e) => log::info!("no search of the keyring ({e})"),
-            }
-            if last {
-                return false;
-            }
-            async_io::Timer::after(APPEAR_POLL).await;
-        }
-    }
-
-    /// `Modified` at or after `since` (Unix seconds) is a yes unread, as what stored the secret may
-    /// have rewritten it. An older one says nothing: gnome-keyring keeps it for an equal secret.
-    async fn written(&self, item: &OwnedObjectPath, since: u64) -> bool {
-        match self.modified(item).await {
-            Ok(at) => at >= since,
-            Err(e) => {
-                log::info!("no Modified of {} ({e})", item.as_str());
-                false
-            }
-        }
-    }
-
-    async fn equals(&self, item: &OwnedObjectPath, secret: &str) -> bool {
-        match self.secret_at(item).await {
-            Ok(held) => same(&held, secret),
-            Err(e) => {
-                log::info!("no secret of {} ({e})", item.as_str());
-                false
-            }
-        }
-    }
-
-    /// Deletes each unlocked item with `attributes` whose secret was read and is not `secret`.
-    pub async fn drop_others(&self, attributes: &HashMap<&str, &str>, secret: &str) -> Left {
-        let (unlocked, locked) = match self.paths(attributes).await {
-            Ok(found) => found,
-            Err(e) => {
-                log::info!("no search of the keyring ({e})");
-                return Left::Other;
-            }
-        };
-        let (mut kept, mut other) = (false, !locked.is_empty());
-        for item in &unlocked {
-            let gone = match self.secret_at(item).await {
-                Ok(held) if same(&held, secret) => {
-                    kept = true;
-                    continue;
-                }
-                Ok(_) => self.delete_at(item).await,
-                Err(e) => Err(e),
-            };
-            if let Err(e) = gone {
-                log::warn!("{} stays: {e}", item.as_str());
-                other = true;
-            }
-        }
-        match (other, kept) {
-            (true, _) => Left::Other,
-            (false, true) => Left::Same,
-            (false, false) => Left::Nothing,
-        }
-    }
-
     async fn paths(
         &self,
         attributes: &HashMap<&str, &str>,
@@ -653,12 +550,6 @@ fn may_show(e: &zbus::Error) -> bool {
     !matches!(e, zbus::Error::MethodError(..) | zbus::Error::FDO(_))
 }
 
-/// Reads both to the end, so the time tells nothing of where they differ.
-fn same(a: &str, b: &str) -> bool {
-    let differ = (a.bytes().zip(b.bytes())).fold(0, |d, (a, b)| d | (a ^ b));
-    a.len() == b.len() && differ == 0
-}
-
 /// Ends after [`PROMPT_WAIT`]: an [`Until`] for a prompt nothing else ends.
 pub async fn prompt_wait() {
     async_io::Timer::after(PROMPT_WAIT).await;
@@ -785,144 +676,6 @@ mod tests {
         }
     }
 
-    const FOUND: &str = "/org/freedesktop/secrets/collection/login/1";
-
-    /// A service whose search finds [`FOUND`] from its `from`th call on (never with `None`),
-    /// `locked` or not. It gives no secret when `secret` is None.
-    struct Search {
-        calls: std::sync::atomic::AtomicU32,
-        from: Option<u32>,
-        locked: bool,
-        secret: Option<&'static str>,
-        reads: std::sync::Arc<AtomicU64>,
-    }
-
-    impl Search {
-        fn new(from: Option<u32>, locked: bool, secret: Option<&'static str>) -> Search {
-            Search { calls: Default::default(), from, locked, secret, reads: Default::default() }
-        }
-    }
-
-    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
-    impl Search {
-        fn search_items(
-            &self,
-            _attributes: HashMap<String, String>,
-        ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
-            let n = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            let found = self.from.is_some_and(|from| n >= from);
-            let item = found.then(|| OwnedObjectPath::try_from(FOUND).unwrap());
-            match self.locked {
-                true => (Vec::new(), item.into_iter().collect()),
-                false => (item.into_iter().collect(), Vec::new()),
-            }
-        }
-
-        fn get_secrets(
-            &self,
-            items: Vec<OwnedObjectPath>,
-            session: OwnedObjectPath,
-        ) -> HashMap<OwnedObjectPath, Secret> {
-            self.reads.fetch_add(1, Ordering::Relaxed);
-            let value = |s: &str| (session.clone(), Vec::new(), s.into(), "text/plain".into());
-            (items.into_iter())
-                .filter_map(|i| Some((i, value(self.secret.filter(|_| !self.locked)?))))
-                .collect()
-        }
-    }
-
-    /// An item `modified` then; `Delete` answers with `prompt`, "/" for none.
-    struct Stored {
-        modified: u64,
-        prompt: &'static str,
-        deletes: mpsc::Sender<()>,
-    }
-
-    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
-    impl Stored {
-        #[zbus(property)]
-        fn modified(&self) -> u64 {
-            self.modified
-        }
-
-        fn delete(&self) -> OwnedObjectPath {
-            self.deletes.send(()).unwrap();
-            OwnedObjectPath::try_from(self.prompt).unwrap()
-        }
-    }
-
-    fn holding(bus: &crate::testbus::Bus, search: Search, item: Stored) -> (Connection, Secrets) {
-        let connect = |a: &str| crate::wait(crate::testbus::connect(a));
-        let service = connect(&bus.1);
-        crate::wait(crate::testbus::serve(&service, PATH, search));
-        crate::wait(crate::testbus::serve(&service, FOUND, item));
-        crate::wait(service.request_name(NAME)).unwrap();
-        let secrets = Secrets {
-            conn: connect(&bus.1),
-            session: OwnedObjectPath::try_from("/").unwrap(),
-            arm: None,
-        };
-        (service, secrets)
-    }
-
-    #[test]
-    fn only_an_unlocked_item_with_the_secret_or_written_since_the_call_holds_it() {
-        const SINCE: u64 = 1_800_000_000;
-        const OLD: u64 = SINCE - 60;
-        let (new, other) = (Some("new key"), Some("new kez"));
-        for (from, locked, modified, secret, want, what) in [
-            (Some(1), false, SINCE, None, true, "stored at once, unread"),
-            (Some(4), false, OLD, new, true, "found by the fourth search"),
-            (Some(1), false, OLD, new, true, "an equal secret, not stamped"),
-            (Some(1), false, OLD, other, false, "another secret"),
-            (Some(1), false, OLD, Some("new"), false, "its beginning"),
-            (Some(1), false, OLD, None, false, "an old secret not given"),
-            (None, false, SINCE, new, false, "never stored"),
-            (Some(1), true, SINCE, new, false, "a locked item"),
-        ] {
-            let bus = crate::testbus::bus_with_no_services();
-            let search = Search::new(from, locked, secret);
-            let reads = search.reads.clone();
-            let item = Stored { modified, prompt: "/", deletes: mpsc::channel().0 };
-            let (_service, secrets) = holding(&bus, search, item);
-            let attributes = HashMap::from([("connection-uuid", "u-1")]);
-            // A miss waits out its whole wait; a find returns at once, however slow the searches.
-            let wait = match want {
-                true => crate::testbus::CEILING,
-                false => Duration::from_millis(600),
-            };
-            assert_eq!(
-                crate::wait(secrets.holds(&attributes, "new key", SINCE, wait)),
-                want,
-                "{what}"
-            );
-            let reads = reads.load(Ordering::Relaxed);
-            assert!(reads <= 2, "{what}: read {reads} times");
-        }
-    }
-
-    #[test]
-    fn only_an_item_read_and_found_to_hold_another_secret_is_dropped() {
-        for (from, locked, secret, prompt, deleted, left) in [
-            (None, false, None, "/", false, Left::Nothing),
-            (Some(1), false, Some("old key"), "/", true, Left::Nothing),
-            (Some(1), false, Some("new key"), "/", false, Left::Same),
-            (Some(1), true, Some("old key"), "/", false, Left::Other),
-            (Some(1), false, None, "/", false, Left::Other),
-            (Some(1), false, Some("old key"), PROMPT_PATH, true, Left::Other),
-        ] {
-            let what = format!("{secret:?}, locked {locked}, {prompt}");
-            let bus = crate::testbus::bus_with_no_services();
-            let search = Search::new(from, locked, secret);
-            let (deletes, seen) = mpsc::channel();
-            let item = Stored { modified: 0, prompt, deletes };
-            let (_service, secrets) = holding(&bus, search, item);
-            let attributes = HashMap::from([("connection-uuid", "u-1")]);
-            assert_eq!(crate::wait(secrets.drop_others(&attributes, "new key")), left, "{what}");
-            assert_eq!(seen.try_recv().is_ok(), deleted, "{what}");
-        }
-    }
-
     #[test]
     fn only_an_unlocked_default_collection_takes_a_store_without_a_prompt() {
         const LOGIN: &str = "/org/freedesktop/secrets/collection/login";
@@ -986,7 +739,13 @@ mod tests {
             &self,
             _attributes: HashMap<String, String>,
         ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
-            (Vec::new(), vec![OwnedObjectPath::try_from(FOUND).unwrap()])
+            (
+                Vec::new(),
+                vec![
+                    OwnedObjectPath::try_from("/org/freedesktop/secrets/collection/login/1")
+                        .unwrap(),
+                ],
+            )
         }
 
         fn unlock(&self, _items: Vec<OwnedObjectPath>) -> (Vec<OwnedObjectPath>, OwnedObjectPath) {
