@@ -1,5 +1,5 @@
 use crate::look::widgets;
-use crate::overview::{Cell, ICON_GAP, ICON_PX, OverviewLayout, STAND_IN_PX, assist_panel};
+use crate::overview::{Cell, ICON_GAP, ICON_PX, OverviewLayout, assist_panel, draw_stand_in};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Theme;
@@ -28,14 +28,7 @@ pub fn draw(
         canvas.fill_rect(row, bg);
         if c.picture.is_none() {
             canvas.fill_rect(pic, cs.button_shadow);
-            let icon = match c.stand_in {
-                Some(icon) => icon,
-                None => {
-                    &*fallback.get_or_insert_with(|| crate::icon::fallback(theme, STAND_IN_PX * s))
-                }
-            };
-            let (w, h) = (icon.width as i32, icon.height as i32);
-            canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
+            draw_stand_in(canvas, theme, c, pic, s, &mut fallback);
         }
         let close = layout.assist_close(i).filter(|_| hot == Some(i));
         let mut x = row.x + 8 * s;

@@ -12,6 +12,23 @@ use super::layout::icon_list_layout;
 use super::state::toggle_check;
 use super::{Control, Event, Form};
 
+/// The stop Tab goes to from `at`. Loops for ever unless some stop is `focusable`.
+pub(crate) fn next_focus<F: Copy + PartialEq>(
+    order: &[F],
+    at: F,
+    back: bool,
+    focusable: impl Fn(F) -> bool,
+) -> F {
+    let n = order.len();
+    let mut i = order.iter().position(|&f| f == at).unwrap_or(0);
+    loop {
+        i = (if back { i + n - 1 } else { i + 1 }) % n;
+        if focusable(order[i]) {
+            return order[i];
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Tab {
