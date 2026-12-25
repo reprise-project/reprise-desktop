@@ -689,10 +689,24 @@ impl TaskMgr {
         ]
     }
 
-    fn open_history_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
-        let rows =
-            (self.history_items().into_iter()).map(|(item, act)| (item, Some(act))).collect();
-        self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
+    /// The menu of the page's selected row, or of Performance's CPU graph.
+    fn page_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
+        match self.page() {
+            Page::Applications => self.app_menu(),
+            Page::Processes => self.proc_menu(),
+            Page::Performance => {
+                Some(self.history_items().map(|(item, act)| (item, Some(act))).into())
+            }
+            Page::Services => self.service_menu(),
+            Page::Networking => self.net_menu(),
+            Page::Users => None,
+        }
+    }
+
+    pub(crate) fn open_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
+        if let Some(rows) = self.page_menu() {
+            self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
+        }
         Reply::redraw()
     }
 
@@ -752,14 +766,6 @@ impl TaskMgr {
         client.filter(|p| *p != 0 && listed(p)).or(scope)
     }
 
-    fn open_app_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
-        let Some(rows) = self.app_menu() else {
-            return Reply::none();
-        };
-        self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
-        Reply::redraw()
-    }
-
     fn go_to_process(&mut self, ctx: &Ctx) -> Reply {
         let pid = match self.page() {
             Page::Networking => self.conn_process().map(|p| p.pid),
@@ -778,14 +784,6 @@ impl TaskMgr {
             }
         }
         Reply::redraw_all()
-    }
-
-    fn open_proc_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
-        let Some(rows) = self.proc_menu() else {
-            return Reply::none();
-        };
-        self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
-        Reply::redraw()
     }
 
     fn proc_file(&self, argv: fn(&std::path::Path) -> Vec<std::ffi::OsString>) -> Reply {
@@ -815,17 +813,7 @@ impl TaskMgr {
             ctxmenu::Step::Chosen(act) => {
                 self.popup = None;
                 match act {
-                    Some(Act::EndProcess) => self.ask_end_process(ctx),
-                    Some(Act::EndProcessTree) => self.ask_end_tree(ctx),
-                    Some(Act::SwitchTo) => self.on_app_window(WindowAct::Activate),
-                    Some(Act::Minimize) => self.on_app_window(WindowAct::Minimize),
-                    Some(Act::Maximize) => self.on_app_window(WindowAct::Maximize),
-                    Some(Act::EndTask) => Reply { redraw: true, ..self.end_task() },
-                    Some(Act::GoToProcess) => self.go_to_process(ctx),
-                    Some(Act::Service(verb)) => self.service_verb(verb, ctx),
-                    Some(Act::OpenLog) => self.open_log(ctx),
-                    Some(Act::Header(h)) => self.header_act(h, ctx),
-                    Some(a) => Reply { redraw: true, ..self.act(a) },
+                    Some(a) => Reply { redraw: true, ..self.act(a, ctx) },
                     None => Reply::redraw(),
                 }
             }
@@ -853,7 +841,7 @@ impl TaskMgr {
         })
     }
 
-    fn act(&mut self, a: Act) -> Reply {
+    fn act(&mut self, a: Act, ctx: &mut Ctx) -> Reply {
         match a {
             Act::NewTask => {
                 (self.new_task)();
@@ -887,16 +875,16 @@ impl TaskMgr {
                 (self.about).open(tr!("title-about"), &tr!("title"), self.app_icon.clone());
                 return Reply::redraw();
             }
-            Act::EndProcess
-            | Act::EndProcessTree
-            | Act::Service(_)
-            | Act::OpenLog
-            | Act::SwitchTo
-            | Act::Minimize
-            | Act::Maximize
-            | Act::EndTask
-            | Act::GoToProcess
-            | Act::Header(_) => return Reply::none(),
+            Act::EndProcess => return self.ask_end_process(ctx),
+            Act::EndProcessTree => return self.ask_end_tree(ctx),
+            Act::SwitchTo => return self.on_app_window(WindowAct::Activate),
+            Act::Minimize => return self.on_app_window(WindowAct::Minimize),
+            Act::Maximize => return self.on_app_window(WindowAct::Maximize),
+            Act::EndTask => return self.end_task(),
+            Act::GoToProcess => return self.go_to_process(ctx),
+            Act::Service(verb) => return self.service_verb(verb, ctx),
+            Act::OpenLog => return self.open_log(ctx),
+            Act::Header(h) => return self.header_act(h, ctx),
         }
         self.set_menus();
         self.persist();
@@ -1913,7 +1901,7 @@ impl TaskMgr {
         match ev {
             form::Event::Pressed(pages::END_TASK) => self.end_task(),
             form::Event::Pressed(pages::SWITCH_TO) => self.switch_to(),
-            form::Event::Pressed(pages::NEW_TASK) => self.act(Act::NewTask),
+            form::Event::Pressed(pages::NEW_TASK) => self.act(Act::NewTask, ctx),
             form::Event::Pressed(pages::END_PROCESS) => self.ask_end_process(ctx),
             form::Event::Changed(pages::ALL_USERS) => {
                 self.all_users = self.form.checked(pages::ALL_USERS).unwrap_or(false);
@@ -1962,7 +1950,7 @@ impl TaskMgr {
             match self.bar.press(x, y, &lay.bar, &ctx.text, &ctx.theme, px) {
                 Action::Chosen { title, path } => {
                     return match self.menu_act(title, &path) {
-                        Some(a) => self.act(a),
+                        Some(a) => self.act(a, ctx),
                         None => Reply::redraw(),
                     };
                 }
@@ -2004,18 +1992,7 @@ impl TaskMgr {
             let press = on_list!(self, |l| l.press(at, button, r, ctx)).unwrap_or(Press::None);
             return match press {
                 Press::Activate(i) if page == Page::Applications => self.activate(i, ctx),
-                Press::Row(_) if page == Page::Applications && button == BTN_RIGHT => {
-                    self.open_app_menu(x, y, ctx, false)
-                }
-                Press::Row(_) if page == Page::Processes && button == BTN_RIGHT => {
-                    self.open_proc_menu(x, y, ctx, false)
-                }
-                Press::Row(_) if page == Page::Services && button == BTN_RIGHT => {
-                    self.open_service_menu(x, y, ctx, false)
-                }
-                Press::Row(_) if page == Page::Networking && button == BTN_RIGHT => {
-                    self.open_net_menu(x, y, ctx, false)
-                }
+                Press::Row(_) if button == BTN_RIGHT => self.open_menu(x, y, ctx, false),
                 Press::Activate(_) if page == Page::Services => self.open_log(ctx),
                 Press::None => Reply::none(),
                 _ => Reply::redraw(),
@@ -2108,7 +2085,7 @@ impl TaskMgr {
             match self.bar.key(bk, &lay.bar, &ctx.text, &ctx.theme, px) {
                 Action::Chosen { title, path } => {
                     return match self.menu_act(title, &path) {
-                        Some(a) => self.act(a),
+                        Some(a) => self.act(a, ctx),
                         None => Reply::redraw(),
                     };
                 }
@@ -2166,7 +2143,7 @@ impl TaskMgr {
         }
         if holder != focus::Stop::List {
             return match k.sym {
-                keysym::F5 => self.act(Act::Refresh),
+                keysym::F5 => self.act(Act::Refresh, ctx),
                 keysym::ESCAPE => self.esc_free(k),
                 _ => Reply::none(),
             };
@@ -2190,20 +2167,14 @@ impl TaskMgr {
             let Some((x, y)) = on_list!(self, |l| l.menu_anchor(&l.layout(r, ctx))) else {
                 return Reply::none();
             };
-            return match self.page() {
-                Page::Applications => self.open_app_menu(x, y, ctx, true),
-                Page::Services => self.open_service_menu(x, y, ctx, true),
-                Page::Users => Reply::none(),
-                Page::Networking => self.open_net_menu(x, y, ctx, true),
-                _ => self.open_proc_menu(x, y, ctx, true),
-            };
+            return self.open_menu(x, y, ctx, true);
         }
         self.page_key(k, ctx)
     }
 
     fn page_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         match (k.sym, self.page()) {
-            (keysym::F5, _) => self.act(Act::Refresh),
+            (keysym::F5, _) => self.act(Act::Refresh, ctx),
             (keysym::ESCAPE, _) => self.esc_free(k),
             (_, Page::Applications) if k.is_delete() => match self.selected_app() {
                 Some(_) => self.end_task(),
@@ -2345,7 +2316,7 @@ impl TaskMgr {
                 }
                 Reply::redraw()
             }
-            Event::OnTop(on) => self.act(Act::OnTop(on)),
+            Event::OnTop(on) => self.act(Act::OnTop(on), ctx),
             Event::Tick => self.tick(),
             Event::Blink if self.filter_focused() => {
                 self.form.blink(ctx.caret_on);

@@ -674,12 +674,12 @@ fn sampling_stops_while_the_window_is_suspended_and_follows_the_update_speed() {
     t.worker = Some(worker::Handle { tx, rx });
     t.event(MAIN, Event::Suspended(true), &mut ctx);
     assert_eq!(sent(&cmds), [Sent::Every(None)]);
-    t.act(Act::Speed(Speed::High));
+    t.act(Act::Speed(Speed::High), &mut ctx);
     assert_eq!(sent(&cmds), [Sent::Every(None)], "still suspended");
     t.event(MAIN, Event::Suspended(false), &mut ctx);
     assert_eq!(sent(&cmds), [Sent::Every(Some(Duration::from_millis(500)))]);
     assert_eq!(t.menu_act(2, &[1, 3]), Some(Act::Speed(Speed::Paused)));
-    t.act(Act::Speed(Speed::Paused));
+    t.act(Act::Speed(Speed::Paused), &mut ctx);
     t.event(MAIN, key(keysym::F5), &mut ctx);
     assert_eq!(sent(&cmds), [Sent::Every(None), Sent::Now], "F5 samples while paused");
 }
@@ -695,8 +695,8 @@ fn the_view_menu_marks_the_speed_and_graph_picked() {
             .collect()
     };
     assert_eq!(marked(&t, &[1]), [false, true, false, false], "Normal at start");
-    t.act(Act::Speed(Speed::Low));
-    t.act(Act::PerCore(true));
+    t.act(Act::Speed(Speed::Low), &mut ctx());
+    t.act(Act::PerCore(true), &mut ctx());
     assert_eq!(marked(&t, &[1]), [false, false, true, false]);
     assert_eq!(marked(&t, &[3]), [false, true]);
 }
@@ -727,7 +727,7 @@ pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
 }
 
 pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[usize]) {
-    t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
+    t.act(t.menu_act(2, &[4]).expect("Select Columns..."), ctx);
     let p = t.pick.as_mut().expect("Select Columns opens");
     for &c in cols {
         p.tick(c, true);
@@ -747,7 +747,7 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     assert!(matches!(item(&t), MenuItem::Entry { enabled: false, .. }));
     open(&mut t, &mut ctx, Page::Processes);
     assert!(matches!(item(&t), MenuItem::Entry { enabled: true, .. }));
-    t.act(Act::SelectColumns);
+    t.act(Act::SelectColumns, &mut ctx);
     let kids = t.children();
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns: Processes");
@@ -1081,8 +1081,8 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     assert!(!path.exists(), "nothing written until something changes");
     open(&mut t, &mut ctx, Page::Processes);
     pick_columns(&mut t, &mut ctx, &["command_line"]);
-    t.act(Act::Speed(Speed::Low));
-    t.act(Act::PerCore(true));
+    t.act(Act::Speed(Speed::Low), &mut ctx);
+    t.act(Act::PerCore(true), &mut ctx);
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
     let edge = edges(&t, &l)[1];
@@ -1155,7 +1155,7 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     assert_eq!(t.procs.view.sort, Some((2, sorted.1)), "the sort follows Mem Usage");
     let mem = columns::text(ProcColumn::Memory, &t.proc_rows[0]);
     assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
-    t.act(Act::SelectColumns);
+    t.act(Act::SelectColumns, &mut ctx);
     let shown: Vec<usize> =
         (t.pick.as_mut().unwrap().rows().into_iter()).take_while(|r| r.1).map(|r| r.0).collect();
     let shown: Vec<ProcColumn> = shown.into_iter().map(|i| ProcColumn::SPECS[i].col).collect();
@@ -1181,7 +1181,7 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
     let mut t = loaded(&mut ctx);
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
-    t.act(Act::SelectColumns);
+    t.act(Act::SelectColumns, &mut ctx);
     let p = t.pick.as_mut().unwrap();
     p.select(at(ProcColumn::Cpu));
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
@@ -2193,7 +2193,7 @@ fn always_on_top_is_ticked_kept_and_follows_the_window_menu() {
     assert_eq!(t.on_top(), Some(false));
     assert!(!ticked(&t));
     let act = t.menu_act(1, &[0]).expect("Options > Always On Top");
-    t.act(act);
+    t.act(act, &mut ctx);
     assert!(ticked(&t) && t.on_top() == Some(true));
     let mut again = loaded(&mut ctx);
     again.restore(path.clone());
@@ -3027,7 +3027,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             got.push((format!("{i:?} Processes menu @{d}"), fnv(&c)));
             t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
         }
-        t.act(Act::SelectColumns);
+        t.act(Act::SelectColumns, &mut ctx);
         let main = ctx.size;
         ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().size());
         for d in [1, 2] {
@@ -3151,7 +3151,7 @@ fn render_pages() {
         let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
         t.draw(MAIN, &mut c, &ctx);
         reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-services-min.png"));
-        t.act(Act::SelectColumns);
+        t.act(Act::SelectColumns, &mut ctx);
         ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().size());
         let (w, h) = ctx.size;
         for d in [1, 2] {
@@ -3245,7 +3245,7 @@ fn new_task_opens_the_run_box_from_the_file_menu_and_the_applications_page() {
     let mut t = loaded(&mut ctx);
     t.new_task = || RUNS.set(RUNS.get() + 1);
     let act = t.menu_act(0, &[0]).expect("File > New Task (Run...)");
-    t.act(act);
+    t.act(act, &mut ctx);
     pages::follow_form(&mut t, &ctx);
     assert!(enabled(&t, pages::NEW_TASK), "with nothing selected too");
     let b = t.form.rect(pages::NEW_TASK).unwrap();
@@ -3294,7 +3294,7 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
         "Open File Location is the first row"
     );
     assert_eq!(
-        t.act(Act::Properties).spawn,
+        t.act(Act::Properties, &mut ctx).spawn,
         [reprisefs::apps::properties_argv("/usr/bin/ark".as_ref())]
     );
     t.event(MAIN, key(keysym::MENU), &mut ctx);
@@ -4510,7 +4510,7 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     let mut t = loaded(&mut ctx);
     t.restore(path.clone());
     assert_eq!(t.page(), Page::Applications);
-    t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
+    t.act(t.menu_act(2, &[4]).expect("Select Columns..."), &mut ctx);
     let p = t.pick.as_mut().expect("Select Columns opens on Applications");
     let rows = p.rows();
     assert_eq!(rows[0], (at(TreeCol::Name), true, None));
@@ -4573,7 +4573,8 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
     while t.bar.active.is_some() {
         assert!(!esc(&mut t, &mut ctx), "the menu bar takes it");
     }
-    t.open_history_menu(10, 10, &ctx, true);
+    t.svc.list.view.selection.set_only(Some(0));
+    t.open_menu(10, 10, &ctx, true);
     assert!(!esc(&mut t, &mut ctx), "a popup menu takes it");
     assert!(t.popup.is_none());
     open(&mut t, &mut ctx, Page::Processes);
@@ -4666,7 +4667,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     t.start_details = |tx, _| {
         let _ = tx.send(Err(elevated::Failure::Dismissed));
     };
-    t.act(Act::AllDetails(true));
+    t.act(Act::AllDetails(true), &mut ctx);
     assert_eq!(t.all_details, AllDetails::Starting, "checked while the prompt is up");
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.all_details, AllDetails::Off, "a dismissed prompt unchecks it");
@@ -4674,7 +4675,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     t.start_details = |tx, _| {
         let _ = tx.send(Ok(elevated::tests::served(std::path::Path::new("/proc"))));
     };
-    t.act(Act::AllDetails(true));
+    t.act(Act::AllDetails(true), &mut ctx);
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.all_details, AllDetails::On);
     assert_eq!(t.menu_act(0, &[1]), Some(Act::AllDetails(false)));
@@ -4687,7 +4688,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     t.start_details = |tx, _| {
         let _ = tx.send(Err(elevated::Failure::NotAllowed));
     };
-    t.act(Act::AllDetails(true));
+    t.act(Act::AllDetails(true), &mut ctx);
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.all_details, AllDetails::Off);
     assert!(t.errors.shown().is_some(), "a refusal is said");
@@ -4835,7 +4836,7 @@ fn every_control_on_every_page_and_in_select_columns_has_a_name() {
         found.extend(tree.unnamed().into_iter().map(|n| format!("{page:?}: {n}")));
     }
     open(&mut t, &mut ctx, Page::Processes);
-    t.act(Act::SelectColumns);
+    t.act(Act::SelectColumns, &mut ctx);
     let children = t.children();
     assert!(!children.is_empty(), "Select Columns is open");
     for c in children {
