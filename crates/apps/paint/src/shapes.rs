@@ -172,20 +172,15 @@ pub enum BoxShape {
 
 /// Inside `r`.
 pub fn outline(shape: BoxShape, r: Rect, width: i32) -> Pts {
+    fn ring<F: Fn(f64, f64) -> bool>(r: Rect, t: f64, inside: fn(Rect, f64) -> F) -> Pts {
+        let (outer, inner) = (inside(r, 0.0), inside(r, t));
+        covered(r, |x, y| outer(x, y) && !inner(x, y))
+    }
     let t = width.max(1) as f64;
     match shape {
-        BoxShape::Rect => {
-            let (o, i) = (in_rect(r, 0.0), in_rect(r, t));
-            covered(r, move |x, y| o(x, y) && !i(x, y))
-        }
-        BoxShape::Ellipse => {
-            let (o, i) = (in_ellipse(r, 0.0), in_ellipse(r, t));
-            covered(r, move |x, y| o(x, y) && !i(x, y))
-        }
-        BoxShape::RoundRect => {
-            let (o, i) = (in_round_rect(r, 0.0), in_round_rect(r, t));
-            covered(r, move |x, y| o(x, y) && !i(x, y))
-        }
+        BoxShape::Rect => ring(r, t, in_rect),
+        BoxShape::Ellipse => ring(r, t, in_ellipse),
+        BoxShape::RoundRect => ring(r, t, in_round_rect),
     }
 }
 

@@ -380,7 +380,7 @@ impl Paint {
         let (options, option, option_cols) = self.choices(s * unit, ctx);
         ToolBox {
             tools,
-            current: TOOLS.iter().position(|&t| t == self.tool).unwrap_or(0),
+            current: self.tool as usize,
             hot: self.tool_hot,
             pressed: self.tool_pressed,
             focus: (self.keys_in == KeysIn::Tools).then_some(self.tool_focus),
@@ -812,30 +812,28 @@ impl Paint {
 
     pub(crate) fn access_main(&self, tree: &mut Tree, ctx: &Ctx) {
         let l = self.lay(ctx);
-        if let Some(r) = l.ribbon {
-            let rl = self.ribbon_layout(r, ctx);
-            let at = reprisekit::controls::ribbon::access(&self.ribbon, &rl, tree, ROOT);
-            sizehandles::access(&self.handles(&l), tree, ROOT);
-            if let Some((bar, r)) = self.status(&l, ctx) {
-                statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
+        let focus = match l.ribbon {
+            Some(r) => {
+                let rl = self.ribbon_layout(r, ctx);
+                reprisekit::controls::ribbon::access(&self.ribbon, &rl, tree, ROOT)
             }
-            tree.set_focus(at);
-            return;
-        }
-        let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
-        let tb = self.toolbox(1, ctx);
-        let tool = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);
-        let pal = self.palette(ctx);
-        let well = palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
+            None => {
+                let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
+                let tb = self.toolbox(1, ctx);
+                let tool = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);
+                let pal = self.palette(ctx);
+                let well = palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
+                menus.unwrap_or(match self.keys_in {
+                    KeysIn::Tools => tool,
+                    KeysIn::Colors => well,
+                })
+            }
+        };
         sizehandles::access(&self.handles(&l), tree, ROOT);
         if let Some((bar, r)) = self.status(&l, ctx) {
             statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
         }
-        let keys = match self.keys_in {
-            KeysIn::Tools => tool,
-            KeysIn::Colors => well,
-        };
-        tree.set_focus(menus.unwrap_or(keys));
+        tree.set_focus(focus);
     }
 }
 

@@ -232,7 +232,9 @@ fn airbrush_sprays_on_each_tick() {
     let later = d.img.px.iter().filter(|&&p| p == BLACK).count();
     d.release(Tool::Airbrush, (10, 10), NO);
     assert!(first > 0 && later > first);
-    assert_eq!(d.tick(), Effect::None, "no spray once released");
+    let released = d.img.clone();
+    d.tick();
+    assert_eq!(d.img, released, "no spray once released");
     for y in 0..21 {
         for x in 0..21 {
             if d.img.get(x, y) == Some(BLACK) {

@@ -341,7 +341,7 @@ impl Paint {
             tool_hot: None,
             tool_pressed: None,
             keys_in: KeysIn::Tools,
-            tool_focus: doc::TOOLS.iter().position(|&t| t == Tool::Pencil).unwrap_or(0),
+            tool_focus: Tool::Pencil as usize,
             well_focus: 0,
             focus_cue: false,
             zoom_thumb: Interaction::Idle,

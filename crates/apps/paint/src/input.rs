@@ -19,8 +19,6 @@ use std::time::Instant;
 
 /// Window px a tick, past the view's edge.
 const SIZING_STEP: i32 = 32;
-const SHIFT_L: u32 = 0xffe1;
-const SHIFT_R: u32 = 0xffe2;
 
 impl Paint {
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -143,7 +141,7 @@ impl Paint {
     }
 
     pub(crate) fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        if matches!(k.sym, SHIFT_L | SHIFT_R) {
+        if keysym::is_shift(k.sym) {
             self.shift = true;
         }
         if matches!(k.sym, keysym::ALT_L | keysym::ALT_R) {
@@ -267,7 +265,7 @@ impl Paint {
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        let shift = matches!(k.sym, SHIFT_L | SHIFT_R);
+        let shift = keysym::is_shift(k.sym);
         if shift {
             self.shift = false;
         }
@@ -305,7 +303,7 @@ impl Paint {
             self.before_pick = self.tool;
         }
         self.tool = tool;
-        self.tool_focus = doc::TOOLS.iter().position(|&t| t == tool).unwrap_or(0);
+        self.tool_focus = tool as usize;
         if tool != Tool::Text {
             self.fonts = None;
         } else if self.fonts.is_none() && !self.fonts_closed {
