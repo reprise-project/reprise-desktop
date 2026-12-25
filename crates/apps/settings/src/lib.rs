@@ -475,9 +475,8 @@ struct SettingsApp {
     /// It did not answer at the start and has not been read since: the sheet shows the defaults.
     config_unread: bool,
     late: homeread::LateReads,
-    defaults_read: Option<reprisexdg::worker::Answer<defaultspage::Defaults>>,
-    /// It reads again once the page is opened again.
-    defaults_panicked: bool,
+    /// Since the page opened.
+    defaults_asked: bool,
     /// Apply's, still out, in order; a close waits for them until `close_by`.
     defaults_writes: Vec<defaultshost::DefaultsWrite>,
     /// Writes on `home` nothing waits for; a close waits for them until `close_by`.
@@ -905,9 +904,14 @@ impl SettingsApp {
         let late = homeread::LateReads::default();
         let config = {
             let path = path.clone();
-            homeread::ask(&home, "config", homeread::HOME_WAIT, &late.config, move || {
-                (0, config_text(&path))
-            })
+            homeread::ask(
+                &home,
+                "config",
+                homeread::HOME_WAIT,
+                &late.landed,
+                move || (0, config_text(&path)),
+                SettingsApp::config_landed,
+            )
         };
         let config_unread = config.is_none();
         let (text, open_error) = match config {
@@ -924,8 +928,9 @@ impl SettingsApp {
             &home,
             "themes",
             homeread::HOME_WAIT,
-            &late.themes,
+            &late.landed,
             homeread::Themes::read,
+            |a, themes| a.themes_read(&themes),
         )
         .unwrap_or_else(|| {
             log::warn!("the theme folders do not answer; their themes show once they do");
@@ -1001,8 +1006,7 @@ impl SettingsApp {
             home_wake,
             late,
             config_unread,
-            defaults_read: None,
-            defaults_panicked: false,
+            defaults_asked: false,
             defaults_writes: Vec::new(),
             writes: homeread::HomeWrites::default(),
             late_writes: None,
@@ -1183,7 +1187,11 @@ impl SettingsApp {
             return;
         }
         let read = move || app_names(&ids);
-        if let Some(names) = self.ask_home("app-names", |l| &l.app_names, read) {
+        let land = |a: &mut SettingsApp, names| {
+            a.app_names = names;
+            a.fill_shortcuts();
+        };
+        if let Some(names) = self.ask_home("app-names", read, land) {
             self.app_names = names;
         }
     }
@@ -1200,11 +1208,11 @@ impl SettingsApp {
             Some((have, read)) if *have == want => Some(read.clone()),
             _ => {
                 let p = want.clone();
-                let read = self.ask_home(
-                    "cursor-pointers",
-                    |l| &l.pointers,
-                    move || (p.clone(), p.load()),
-                );
+                let land = |a: &mut SettingsApp, read| {
+                    a.pointers = Some(read);
+                    a.preview_for = None;
+                };
+                let read = self.ask_home("cursor-pointers", move || (p.clone(), p.load()), land);
                 read.map(|(p, read)| self.pointers.insert((p, read)).1.clone())
             }
         };

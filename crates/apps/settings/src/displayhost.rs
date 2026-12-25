@@ -117,8 +117,22 @@ impl SettingsApp {
     pub(crate) fn reread_layouts(&mut self) -> bool {
         let (path, marks) = (self.display.layouts.clone(), self.display.layouts_marks);
         let read = move || (marks, read_layouts(&path));
-        let answer = self.ask_home("layouts", |l| &l.layouts, read);
+        let answer = self.ask_home("layouts", read, Self::layouts_read_late);
         answer.is_some_and(|read| self.layouts_read(read))
+    }
+
+    /// A waiting Use My Display Settings outlasts reads asked before it; the read it waits on, or a
+    /// later one, runs it, unless the sheet's own Save or Forget made it stale.
+    pub(crate) fn layouts_read_late(&mut self, read: (u64, (bool, String))) {
+        let login_due = self.display.login_due.take_if(|due| read.0 >= *due).is_some();
+        if self.layouts_read(read) {
+            self.layouts_landed();
+            if login_due {
+                self.login_use_displays();
+            }
+        } else if login_due {
+            log::info!("Use My Display Settings is dropped: the saved layouts changed");
+        }
     }
 
     /// Takes the layouts in unless the sheet set whether they are saved since the read was asked.

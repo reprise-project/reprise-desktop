@@ -2145,10 +2145,7 @@ fn startup_programs_read_late_open_the_chooser_only_over_the_startup_page() {
     let mut a = app("startup-late");
     let dir = tmp("startup-late-files");
     let programs = crate::startuphost::installed_in(&[startup_programs(&dir)]);
-    let land = |a: &mut SettingsApp| {
-        *a.late.startup_programs.lock().unwrap() = Some(programs.clone());
-        a.take_late_reads();
-    };
+    let land = |a: &mut SettingsApp| a.startup_programs_landed(programs.clone());
     a.open_page(Page::Mouse, None);
     land(&mut a);
     assert!(a.chooser.is_none(), "another page shows");

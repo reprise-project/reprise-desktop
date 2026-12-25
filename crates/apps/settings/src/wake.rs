@@ -160,7 +160,6 @@ impl SettingsApp {
         changed |= self.login_users_done();
         changed |= self.login_poll_done();
         changed |= self.profiles_done();
-        changed |= self.take_defaults();
         changed |= self.take_defaults_written();
         changed |= self.take_writes();
         let mut quit = false;

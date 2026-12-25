@@ -135,10 +135,14 @@ impl SettingsApp {
     /// lands.
     pub(crate) fn find_links(&mut self) {
         let dirs = self.app_dirs.clone();
-        if let Some(found) = self.ask_home("links", |l| &l.links, move || Links::read(&dirs)) {
-            self.links = found;
+        let land = |a: &mut SettingsApp, found| {
+            a.links = found;
+            a.show_links();
+        };
+        match self.ask_home("links", move || Links::read(&dirs), land) {
+            Some(found) => land(self, found),
+            None => self.show_links(),
         }
-        self.show_links();
     }
 
     pub(crate) fn show_links(&mut self) {

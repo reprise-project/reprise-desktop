@@ -3,17 +3,13 @@
 //! close waits for the writes for up to its own wait.
 
 use crate::SettingsApp;
-use crate::cursors::Pointers;
-use crate::linkhost::Links;
 use crate::registry::{Page, ThemeRow};
-use crate::{quickpage, winstate};
+use crate::winstate;
 use repriseapp::Waker;
 use repriseaudio::sounds::EventSounds;
 use reprisebus::mutex::lock;
-use reprisekit::controls::openwith::Program;
-use reprisekit::raster::Canvas;
 use reprisexdg::worker::{Answer, Worker};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -26,37 +22,20 @@ pub(crate) const HOME_WAIT: std::time::Duration =
 pub(crate) const GONE_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { std::time::Duration::ZERO };
 
-/// A read that missed its wait, once it lands.
-type Late<T> = Arc<Mutex<Option<T>>>;
+/// Takes a read that missed its wait into the sheet.
+type Landing = Box<dyn FnOnce(&mut SettingsApp) + Send>;
 
-/// The reads [`SettingsApp::ask_home`] left to land on a wake.
+/// The newest of each key, in the order they landed.
+type Landed = Arc<Mutex<VecDeque<(&'static str, Landing)>>>;
+
+/// The reads [`ask`] left to land on a wake.
 #[derive(Default)]
 pub(crate) struct LateReads {
-    /// config.toml as read once [`LateReads::writes_sent`] write jobs were sent.
-    pub(crate) config: Late<(u64, std::io::Result<String>)>,
+    pub(crate) landed: Landed,
     /// The write jobs sent to home so far, which stamp each config.toml read.
     pub(crate) writes_sent: u64,
     /// The last write job taken in: a config.toml read stamped before it is older than the sheet.
     pub(crate) written: u64,
-    pub(crate) startup: Late<Vec<reprisefs::autostart::Entry>>,
-    /// By id ([`reprisefs::autostart::Entry::gone`]).
-    pub(crate) startup_gone: Late<HashSet<String>>,
-    pub(crate) pointers: Late<(Pointers, Vec<Option<Canvas>>)>,
-    pub(crate) themes: Late<Themes>,
-    /// The picture the compositor's state file says its slideshow shows.
-    pub(crate) slide: Late<Option<std::path::PathBuf>>,
-    /// Whether displays.toml is there and its text, read after `DisplayHost::layouts_marks` marks.
-    pub(crate) layouts: Late<(u64, (bool, String))>,
-    /// The sheet's state file and the compositor's slideshow picture, read at start.
-    pub(crate) state: Late<(winstate::Saved, Option<std::path::PathBuf>)>,
-    pub(crate) proxy: Late<Vec<(String, String)>>,
-    /// The Quick Launch folder's buttons, and the file whose button to pick.
-    pub(crate) quick: Late<(Option<String>, Vec<quickpage::Launcher>)>,
-    pub(crate) links: Late<Links>,
-    /// By app id.
-    pub(crate) app_names: Late<HashMap<String, String>>,
-    /// Each with its desktop entry.
-    pub(crate) startup_programs: Late<Vec<(Program, PathBuf)>>,
 }
 
 /// Writes on home the loop did not wait for, until they land.
@@ -178,25 +157,27 @@ fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
     })
 }
 
-/// Past `wait` None, and the answer lands in `slot`.
+/// Past `wait` None, and [`SettingsApp::take_late_reads`] hands the answer to `land`; one in time
+/// drops one that landed late before it.
 pub(crate) fn ask<T: Send + 'static>(
     worker: &Worker,
     key: &'static str,
     wait: std::time::Duration,
-    slot: &Late<T>,
+    landed: &Landed,
     job: impl FnOnce() -> T + Send + 'static,
+    land: fn(&mut SettingsApp, T),
 ) -> Option<T> {
-    let landing = slot.clone();
-    let land = move |v| *lock(&landing) = Some(v);
-    let answer = worker.ask_or_leave(key, wait, job, land);
+    let late = landed.clone();
+    let leave = move |v| {
+        let mut landed = lock(&late);
+        landed.retain(|(k, _)| *k != key);
+        landed.push_back((key, Box::new(move |a| land(a, v))));
+    };
+    let answer = worker.ask_or_leave(key, wait, job, leave);
     if answer.is_some() {
-        take(slot);
+        lock(landed).retain(|(k, _)| *k != key);
     }
     answer
-}
-
-fn take<T>(late: &Late<T>) -> Option<T> {
-    lock(late).take()
 }
 
 impl SettingsApp {
@@ -211,8 +192,8 @@ impl SettingsApp {
             let slide_now = repriseconf::slideshow_picture(&compositor);
             (winstate::read_all(&state), slide_now)
         };
-        let slot = self.late.state.clone();
-        if let Some(kept) = ask(self.home(), "state", HOME_WAIT, &slot, read) {
+        let land = |a: &mut SettingsApp, (saved, _)| a.state_read(saved);
+        if let Some(kept) = self.ask_home("state", read, land) {
             return kept;
         }
         log::warn!("the state files do not answer; the sheet opens at its default size");
@@ -365,91 +346,30 @@ impl SettingsApp {
         (self.programs).get_or_insert_with(|| waking("settings-programs", &wake))
     }
 
-    /// Past [`HOME_WAIT`] None, and the answer lands in `late` for
-    /// [`SettingsApp::take_late_reads`]; one in time drops one that landed late before it. While
-    /// home is stuck a later ask with the same `key`, one per `late`, replaces the one left behind.
+    /// [`ask`] on [`SettingsApp::home`] for [`HOME_WAIT`]. While home is stuck a later ask with the
+    /// same `key` replaces the one left behind.
     pub(crate) fn ask_home<T: Send + 'static>(
         &mut self,
         key: &'static str,
-        late: impl FnOnce(&LateReads) -> &Late<T>,
         job: impl FnOnce() -> T + Send + 'static,
+        land: fn(&mut SettingsApp, T),
     ) -> Option<T> {
-        let slot = late(&self.late).clone();
-        ask(self.home(), key, HOME_WAIT, &slot, job)
+        let landed = self.late.landed.clone();
+        ask(self.home(), key, HOME_WAIT, &landed, job, land)
     }
 
-    /// On a wake. Whether the sheet changed.
+    /// On a wake. Whether one landed.
     pub(crate) fn take_late_reads(&mut self) -> bool {
-        let mut changed = false;
-        if let Some((sent, text)) = take(&self.late.config)
-            && sent >= self.late.written
-        {
-            changed |= self.config_read(text);
+        let mut any = false;
+        loop {
+            // One at a time, as a landing's own read in time drops an older one still waiting here.
+            let next = lock(&self.late.landed).pop_front();
+            let Some((_, land)) = next else {
+                return any;
+            };
+            land(self);
+            any = true;
         }
-        if let Some(entries) = take(&self.late.startup) {
-            self.scanned(entries);
-            changed = true;
-        }
-        if let Some(gone) = take(&self.late.startup_gone) {
-            self.gone_found(gone);
-            changed = true;
-        }
-        if let Some((saved, _)) = take(&self.late.state) {
-            self.state_read(saved);
-            changed = true;
-        }
-        if let Some(themes) = take(&self.late.themes) {
-            self.themes_read(&themes);
-            changed = true;
-        }
-        if let Some(read) = take(&self.late.layouts) {
-            // A waiting Use My Display Settings outlasts reads asked before it; the read it waits
-            // on, or a later one, runs it, unless the sheet's own Save or Forget made it stale.
-            let login_due = (self.display.login_due).filter(|&due| read.0 >= due);
-            if login_due.is_some() {
-                self.display.login_due = None;
-            }
-            if self.layouts_read(read) {
-                self.layouts_landed();
-                if login_due.is_some() {
-                    self.login_use_displays();
-                }
-                changed = true;
-            } else if login_due.is_some() {
-                log::info!("Use My Display Settings is dropped: the saved layouts changed");
-            }
-        }
-        if let Some(now) = take(&self.late.slide) {
-            changed |= self.slide_read(now);
-        }
-        if let Some(pointers) = take(&self.late.pointers) {
-            self.pointers = Some(pointers);
-            self.preview_for = None;
-            changed = true;
-        }
-        if let Some(vars) = take(&self.late.proxy) {
-            self.proxy_read(vars);
-            changed = true;
-        }
-        if let Some((file, quick)) = take(&self.late.quick) {
-            self.quick_listed(file.as_deref(), quick);
-            changed = true;
-        }
-        if let Some(links) = take(&self.late.links) {
-            self.links = links;
-            self.show_links();
-            changed = true;
-        }
-        if let Some(names) = take(&self.late.app_names) {
-            self.app_names = names;
-            self.fill_shortcuts();
-            changed = true;
-        }
-        if let Some(programs) = take(&self.late.startup_programs) {
-            self.startup_programs_landed(programs);
-            changed = true;
-        }
-        changed
     }
 
     /// In place, so the focus, a caret, an open list and the page's scroll stay.

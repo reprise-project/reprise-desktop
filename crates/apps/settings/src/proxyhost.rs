@@ -82,7 +82,7 @@ impl SettingsApp {
     /// [`SettingsApp::proxy_read`], so Apply never writes the defaults over the file.
     pub(crate) fn read_proxy(&mut self) {
         let file = self.proxy.file.clone();
-        match self.ask_home("proxy", |l| &l.proxy, move || proxy::read(&file)) {
+        match self.ask_home("proxy", move || proxy::read(&file), Self::proxy_read) {
             Some(vars) => self.proxy_read(vars),
             None => {
                 log::warn!("{} does not answer", self.proxy.file.display());

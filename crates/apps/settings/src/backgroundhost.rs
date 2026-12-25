@@ -253,10 +253,10 @@ impl SettingsApp {
             return false;
         };
         let read = move || repriseconf::slideshow_picture(&path);
-        match self.ask_home("slide", |l| &l.slide, read) {
-            Some(now) => self.slide_read(now),
-            None => false,
-        }
+        let land = |a: &mut SettingsApp, now| {
+            a.slide_read(now);
+        };
+        self.ask_home("slide", read, land).is_some_and(|now| self.slide_read(now))
     }
 
     /// Whether it moved.
