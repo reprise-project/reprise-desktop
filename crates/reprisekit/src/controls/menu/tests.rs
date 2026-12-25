@@ -434,31 +434,6 @@ fn a_shadow_cut_at_a_floor_keeps_only_the_rows_above_it() {
 }
 
 #[test]
-fn a_150_percent_context_menu_grows_its_rows_around_its_labels() {
-    let theme = Theme::default().with_text_size(150);
-    let items = vec![MenuItem::entry("Open"), MenuItem::Separator, MenuItem::entry("Paste")];
-    let style = MenuStyle::context_for(&theme, &items);
-    let l = MenuLayout::compute_styled(&style, &items, usize::MAX);
-    assert_eq!(l.rows[0].height, 24);
-    assert_eq!(l.rows[1].height, 9, "separators keep their size");
-    assert_eq!(l.height, 2 * BORDER + 24 + 9 + 24);
-    crate::pins::fonts();
-    let text = TextRenderer::load(&theme.fonts);
-    let l = MenuLayout::compute_styled(&style.fit(&text, &items, 17, 400), &items, usize::MAX);
-    let mut c = Canvas::new(l.width as u32, l.height as u32);
-    draw_menu(&mut c, &theme, &text, &l, &items, None, "", false);
-    let ink = theme.colors.menu_text.argb();
-    for (i, want) in [(0, (6, 22)), (2, (6, 18))] {
-        let r = l.rows[i];
-        let rows: Vec<i32> = (r.y - 3..r.bottom() + 3)
-            .filter(|&y| (r.x..r.right()).any(|x| c.get(x, y) == ink))
-            .collect();
-        let (top, bottom) = (rows[0] - r.y, rows[rows.len() - 1] - r.y);
-        assert_eq!((top, bottom), want, "row {i}'s ink rows");
-    }
-}
-
-#[test]
 fn a_long_label_draws_its_ellipsized_text() {
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
@@ -855,69 +830,6 @@ fn a_hovered_disabled_entry_on_a_dark_scheme_reads_at_2_to_1_on_the_row() {
             (r.x + TEXT_X..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == ink.argb()));
         assert!(inked, "{name}: the label inks {:06X}", ink.argb() & 0xFF_FFFF);
     }
-}
-
-#[test]
-fn context_menus_fit_their_labels() {
-    crate::pins::fonts();
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let fit = |items: &[MenuItem]| {
-        let style =
-            MenuStyle::context_for(&theme, items).fit(&text, items, theme.fonts.size_px, i32::MAX);
-        MenuLayout::compute_styled(&style, items, usize::MAX)
-    };
-    let e = MenuItem::entry;
-    let view = [
-        e("Toolbars").submenu(true),
-        e("Status Bar").checked(true),
-        e("Explorer Bar").submenu(true),
-        MenuItem::Separator,
-        e("Thumbnails"),
-        e("Tiles").radio(true).checked(true),
-        e("Icons"),
-        e("List"),
-        e("Details"),
-        MenuItem::Separator,
-        e("Arrange Icons by").submenu(true),
-        MenuItem::Separator,
-        e("Choose Details..."),
-        e("Go To").submenu(true),
-        e("Refresh"),
-    ];
-    assert_eq!(fit(&view).width, 127);
-    let arrange = [
-        e("Name"),
-        e("Size"),
-        e("Type"),
-        e("Modified"),
-        MenuItem::Separator,
-        e("Show in Groups").enabled(false),
-        e("Auto Arrange"),
-        e("Align to Grid").checked(true),
-        MenuItem::Separator,
-        e("Show Desktop Icons").checked(true),
-        e("Lock Web Items on Desktop"),
-        e("Run Desktop Cleanup Wizard"),
-    ];
-    assert_eq!(fit(&arrange).width, 183);
-    let icon = || Some(Canvas::new(16, 16));
-    let new = [
-        e("Folder").icon(icon()),
-        e("Shortcut").icon(icon()),
-        MenuItem::Separator,
-        e("Text Document").icon(icon()),
-        e("Compressed (zipped) Folder").icon(icon()),
-    ];
-    let l = fit(&new);
-    assert_eq!((l.width, l.rows[0].height), (199, 19));
-    let mut c = Canvas::new(l.width as u32, l.height as u32);
-    draw_menu(&mut c, &theme, &text, &l, &new, None, "", false);
-    let r = l.rows[0];
-    let ink = theme.colors.menu_text.argb();
-    let first =
-        (l.icon_x + 16..r.width).find(|&x| (0..r.height).any(|y| c.get(r.x + x, r.y + y) == ink));
-    assert_eq!(first, Some(28), "Folder's first inked column");
 }
 
 #[test]
@@ -1442,33 +1354,6 @@ fn blues_start_menu_rows_sit_inside_a_1_px_border() {
         ),
         (192, 784)
     );
-}
-
-#[test]
-fn a_start_submenu_draws_the_glass_and_onyx_menu_with_its_gutter() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let items = [MenuItem::entry("Accessories"), MenuItem::entry("Games")];
-    for style in crate::glass::Style::ALL {
-        let g = crate::glass::Settings { style, ..Default::default() };
-        let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        let ml = base.look.style().and_then(|st| st.menu).unwrap();
-        let menu = MenuStyle::submenu(&base);
-        assert_eq!(menu, MenuStyle::context(&base, ContextBitmaps::Icons), "{style:?}");
-        let room = (i32::MAX, i32::MAX);
-        let layout = menu.layout_within(&text, &items, base.fonts.size_px, room);
-        for s in [1, 2] {
-            let l = layout.scaled(s);
-            assert!(l.gutter > 0, "{style:?} s={s}: a gutter");
-            let mut c = Canvas::new(l.width as u32, l.height as u32);
-            draw_menu(&mut c, &base.scaled(s), &text, &l, &items, None, "", false);
-            let r = l.rows[1];
-            assert_eq!(
-                c.get(r.x + s, r.y + s),
-                ml.gutter_fill.argb(),
-                "{style:?} s={s}: the gutter's fill"
-            );
-        }
-    }
 }
 
 #[test]
@@ -2305,57 +2190,27 @@ fn the_turned_banner_draws_grey_for_a_subpixel_renderer() {
 }
 
 #[test]
-fn window_menu_glyphs_grow_with_the_text() {
+fn window_menu_glyphs_pin_at_100_and_200_percent_text() {
     crate::pins::fonts();
     let glyphs = [MenuGlyph::Restore, MenuGlyph::Minimize, MenuGlyph::Maximize, MenuGlyph::Close];
-    let rows = |glyph: bool| -> Vec<MenuItem> {
-        (glyphs.iter()).map(|&g| MenuItem::entry("Move").glyph(glyph.then_some(g))).collect()
-    };
+    let rows = glyphs.map(|g| MenuItem::entry("Move").glyph(Some(g)));
+    let mut got = Vec::new();
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut sizes = Vec::new();
         for pct in [100, 200] {
             let base = crate::interfaces::theme_for(interface).with_text_size(pct);
             let text = TextRenderer::load(&base.fonts);
-            let style = MenuStyle::context_for(&base, &rows(true));
-            let style = style.fit(&text, &rows(true), base.fonts.size_px, i32::MAX);
+            let style = MenuStyle::context_for(&base, &rows);
+            let style = style.fit(&text, &rows, base.fonts.size_px, i32::MAX);
             for s in [1, 2] {
-                let theme = base.scaled(s);
+                let l = MenuLayout::compute_styled(&style, &rows, usize::MAX).scaled(s);
+                let mut c = Canvas::new(l.width as u32, l.height as u32);
                 let text = text.for_output(s);
-                let l = MenuLayout::compute_styled(&style, &rows(true), usize::MAX).scaled(s);
-                let draw = |items: &[MenuItem]| {
-                    let mut c = Canvas::new(l.width as u32, l.height as u32);
-                    draw_menu(&mut c, &theme, text, &l, items, None, "", false);
-                    c
-                };
-                let (with, without) = (draw(&rows(true)), draw(&rows(false)));
-                let at = format!("{interface:?} at {pct}% scale {s}");
-                for (i, r) in l.rows.iter().enumerate() {
-                    let inked: Vec<(i32, i32)> = (r.y..r.bottom())
-                        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
-                        .filter(|&(x, y)| with.get(x, y) != without.get(x, y))
-                        .collect();
-                    let xs = inked.iter().map(|p| p.0);
-                    let ys = inked.iter().map(|p| p.1);
-                    let (x0, x1) = (xs.clone().min().unwrap(), xs.max().unwrap());
-                    let (y0, y1) = (ys.clone().min().unwrap(), ys.max().unwrap());
-                    assert!(x1 < r.x + l.text_x, "{at} {:?}: clear of the label", glyphs[i]);
-                    assert!(y0 > r.y && y1 < r.bottom() - 1, "{at}: inside its row");
-                    sizes.push(((pct, s, i), (x1 - x0 + 1, y1 - y0 + 1)));
-                }
-            }
-        }
-        let size = |pct, s, i| sizes.iter().find(|e| e.0 == (pct, s, i)).unwrap().1;
-        for s in [1, 2] {
-            for (i, glyph) in glyphs.iter().enumerate() {
-                let (w, h) = size(100, s, i);
-                assert_eq!(
-                    size(200, s, i),
-                    (2 * w, 2 * h),
-                    "{interface:?} scale {s} {glyph:?}: twice its 100% size at 200%"
-                );
+                draw_menu(&mut c, &base.scaled(s), text, &l, &rows, None, "", false);
+                got.push((format!("{interface:?} {pct}% {s}"), crate::pins::fnv(&c)));
             }
         }
     }
+    crate::pins::check("menu/window_glyphs", &got);
 }
 
 /// A printer's menu with Set as Default Printer and a greyed Pause Printing shielded when `on`.

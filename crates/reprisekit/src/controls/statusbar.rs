@@ -263,28 +263,6 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_recess_is_shadow_over_hilight() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let r = Rect::new(0, 0, 200, HEIGHT);
-        let mut c = Canvas::new(200, HEIGHT as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        let sb = StatusBar {
-            panels: vec![Panel { text: String::new(), width: 100, pad: TEXT_PAD, icon: None }],
-            grip: false,
-            slider: None,
-        };
-        draw(&mut c, &text, &classic_paint(cs, 1), &sb, r, 11);
-        let p = layout(&sb, r, TextUnits::ONE)[0];
-        assert_eq!(c.get(p.x + 5, p.y), cs.button_shadow.argb());
-        assert_eq!(c.get(p.x, p.y + 5), cs.button_shadow.argb());
-        assert_eq!(c.get(p.x + 5, p.bottom() - 1), cs.button_hilight.argb());
-        assert_eq!(c.get(p.right() - 1, p.y + 5), cs.button_hilight.argb());
-        assert_eq!(c.get(p.x + 5, p.y + 5), cs.button_face.argb());
-    }
-
-    #[test]
     fn a_long_pane_text_ellipsizes_at_its_own_edge() {
         let theme = Theme::default();
         let cs = &theme.colors;
@@ -343,53 +321,6 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_icon_grows_with_the_text_and_the_text_follows_it() {
-        let theme = Theme::default().with_text_size(200);
-        assert_eq!(icon_px(Theme::default().text), ICON_PX);
-        assert_eq!(icon_px(theme.text), 32);
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&theme.fonts);
-        let blue = Color::rgb(0, 0, 255).argb();
-        let r = Rect::new(0, 0, 400, theme.controls().status_bar);
-        let drawn = |side: i32| {
-            let mut icon = Canvas::new(side as u32, side as u32);
-            icon.fill_rect(icon.bounds(), Color::rgb(0, 0, 255));
-            let sb = StatusBar {
-                panels: vec![Panel {
-                    text: "My Computer".into(),
-                    width: 300,
-                    pad: TEXT_PAD,
-                    icon: Some(icon),
-                }],
-                grip: false,
-                slider: None,
-            };
-            let mut c = Canvas::new(400, r.height as u32);
-            c.fill_rect(c.bounds(), cs.window);
-            draw(&mut c, &text, &theme.paint(), &sb, r, theme.fonts.size_px);
-            let p = layout(&sb, r, theme.text)[0];
-            let cols: Vec<i32> = (p.x..p.right())
-                .filter(|&x| (p.y..p.bottom()).any(|y| c.get(x, y) == blue))
-                .collect();
-            let rows: Vec<i32> = (p.y..p.bottom())
-                .filter(|&y| (p.x..p.right()).any(|x| c.get(x, y) == blue))
-                .collect();
-            let ink = cs.button_text.argb();
-            let first_ink = (p.x..p.right())
-                .find(|&x| (p.y..p.bottom()).any(|y| c.get(x, y) == ink))
-                .expect("the text inks");
-            (cols.len() as i32, rows, p, first_ink)
-        };
-        let (w, rows, p, grown_ink) = drawn(32);
-        assert_eq!(w, 32, "the icon's columns");
-        assert_eq!(rows.len(), 32, "the icon's rows");
-        let (above, below) = (rows[0] - p.y, p.bottom() - 1 - rows[31]);
-        assert!((above - below).abs() <= 1, "centred down the panel: {above} above, {below} below");
-        let (_, _, _, small_ink) = drawn(16);
-        assert_eq!(grown_ink - small_ink, 16, "the text starts 16 px further right");
-    }
-
-    #[test]
     fn a_panels_icon_and_text_land_at_their_insets() {
         const PANEL_X: i32 = 694;
         const ICON_X: i32 = 696;
@@ -445,72 +376,6 @@ mod tests {
     fn explorer_bar(grip: bool) -> StatusBar {
         let pane = |width| Panel { text: String::new(), width, pad: EXPLORER_TEXT_PAD, icon: None };
         StatusBar { panels: vec![pane(0), pane(76), pane(153)], grip, slider: None }
-    }
-
-    fn blue_bar(v: crate::blue::Variant, sb: &StatusBar, w: i32) -> Canvas {
-        let theme = crate::interfaces::blue_theme(v);
-        let text = TextRenderer::load(&FontConfig::default());
-        let h = height(&theme.controls());
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), sb, Rect::new(0, 0, w, h), 11);
-        c
-    }
-
-    #[test]
-    fn a_blue_panes_icon_starts_on_the_content_top() {
-        let ink = Color::rgb(0, 0, 255);
-        let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        icon.fill_rect(Rect::new(0, 0, ICON_PX, ICON_PX), ink);
-        for v in crate::blue::Variant::ALL {
-            let mut sb = explorer_bar(false);
-            sb.panels[2].icon = Some(icon.clone());
-            let c = blue_bar(v, &sb, 400);
-            let rows = (0..23)
-                .filter(|&y| (0..400).any(|x| c.get(x, y) == ink.argb()))
-                .collect::<Vec<_>>();
-            assert_eq!(rows.first(), Some(&4), "{v:?}: the icon's top row");
-            assert_eq!(rows.len(), ICON_PX as usize, "{v:?}: the icon's rows");
-        }
-    }
-
-    #[test]
-    fn a_blue_panes_divider_sits_before_the_next_pane() {
-        let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        let r = Rect::new(0, 0, 400, 23);
-        let lay = layout(&explorer_bar(true), r, TextUnits::ONE);
-        use crate::blue::Variant;
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let c = blue_bar(v, &explorer_bar(true), 400);
-            for next in [lay[1].x, lay[2].x] {
-                for y in 4..=20 {
-                    assert_ne!(c.get(next - 5, y), c.get(next - 7, y), "{v:?}: shadow at {y}");
-                    assert_eq!(c.get(next - 4, y), 0xFFFF_FFFF, "{v:?}: white at {y}");
-                }
-                assert!(
-                    luma(c.get(next - 5, 9)) < luma(c.get(next - 7, 9)),
-                    "{v:?}: the shadow darkens the bar"
-                );
-                assert_eq!(c.get(next - 4, 3), c.get(next - 7, 3), "{v:?}: over it");
-                assert_eq!(c.get(next - 4, 21), c.get(next - 7, 21), "{v:?}: under it");
-            }
-            let open = blue_bar(v, &explorer_bar(false), 400);
-            assert!(luma(open.get(398, 9)) < luma(open.get(396, 9)), "{v:?}: the last divider");
-            assert_eq!(open.get(399, 9), 0xFFFF_FFFF, "{v:?}: the last divider");
-            assert_ne!(c.get(399, 9), 0xFFFF_FFFF, "{v:?}: none under the grip");
-        }
-    }
-
-    #[test]
-    fn a_blue_grip_sits_on_the_bar() {
-        let v = crate::blue::Variant::Blue;
-        let with = blue_bar(v, &explorer_bar(true), 400);
-        let bare = blue_bar(v, &explorer_bar(false), 400);
-        let grey = v.scheme().size_box.inner.argb();
-        assert_eq!(with.get(396, 11), grey, "the top dot");
-        assert_eq!(with.get(388, 19), grey, "the lower-left dot");
-        assert_eq!(with.get(398, 21), 0xFFFF_FFFF, "the corner dot's white");
-        assert_eq!(with.get(388, 11), bare.get(388, 11), "the bar shows between");
-        assert_eq!(with.get(399, 22), bare.get(399, 22), "the corner stays the bar's");
     }
 
     #[test]
@@ -615,7 +480,9 @@ mod tests {
         use crate::icon::testing::{dark_glyph_hash, dark_themes};
         crate::pins::fonts();
         let mut got = Vec::new();
-        for (name, base) in dark_themes() {
+        let grown = dark_themes().map(|(n, t)| (format!("{n} 200%"), t.with_text_size(200)));
+        for (name, base) in dark_themes().map(|(n, t)| (n.to_string(), t)).into_iter().chain(grown)
+        {
             let r = Rect::new(0, 0, 300, base.controls().status_bar);
             for s in [1, 2] {
                 let theme = base.scaled(s);

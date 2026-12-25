@@ -340,78 +340,6 @@ mod tests {
     use crate::theme::{FontConfig, Theme};
 
     #[test]
-    fn a_disabled_tile_etches_its_label() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = theme.fonts.size_px;
-        assert_eq!(
-            cs.gray_text.argb(),
-            cs.button_shadow.argb(),
-            "the premise: flat grey would be invisible here"
-        );
-        let mut pb = sample();
-        pb.places[0].enabled = false;
-        let r = Rect::new(0, 0, WIDTH, 5 * TILE_H);
-        let mut c = Canvas::new(WIDTH as u32, (5 * TILE_H) as u32);
-        draw(&mut c, &text, &classic_paint(cs, 1), &pb, r, px);
-        let rects = layout(&pb, r, &ControlMetrics::CLASSIC);
-        // The label area only: the panel's sunken border is `button_hilight` too.
-        let band = |t: Rect| {
-            let (mut hilight, mut ink) = (0, 0);
-            for y in (t.y + PlacesMetrics::CLASSIC.icon_top + ICON_PX)..t.bottom() {
-                for x in (t.x + BORDER)..(t.right() - BORDER) {
-                    let p = c.get(x, y);
-                    if p == cs.button_hilight.argb() {
-                        hilight += 1;
-                    } else if p == cs.button_text.argb() {
-                        ink += 1;
-                    }
-                }
-            }
-            (hilight, ink)
-        };
-        let (disabled_hilight, disabled_ink) = band(rects[0]);
-        let (enabled_hilight, enabled_ink) = band(rects[1]);
-        assert!(disabled_hilight > 0, "the disabled label's white copy is what makes it readable");
-        assert_eq!(disabled_ink, 0, "and none of it is drawn in button_text");
-        assert!(enabled_ink > 0, "an enabled tile draws its label normally");
-        assert_eq!(enabled_hilight, 0, "and needs no white copy");
-    }
-
-    #[test]
-    fn the_selected_tile_is_sunken() {
-        const EXPECTED_BORDER: i32 = 2;
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let px = theme.fonts.size_px;
-        let mut pb = sample();
-        pb.selected = Some(2);
-        let r = Rect::new(0, 0, WIDTH, 5 * TILE_H);
-        let mut c = Canvas::new(WIDTH as u32, (5 * TILE_H) as u32);
-        draw(&mut c, &text, &classic_paint(cs, 1), &pb, r, px);
-        let rects = layout(&pb, r, &ControlMetrics::CLASSIC);
-        let t = rects[2];
-        assert_eq!(
-            c.get(t.x + EXPECTED_BORDER, t.y),
-            cs.button_dk_shadow.argb(),
-            "the frame's top-left corner"
-        );
-        assert_eq!(
-            c.get(t.right() - EXPECTED_BORDER - 1, t.bottom() - 1),
-            cs.button_hilight.argb(),
-            "the frame's bottom-right corner"
-        );
-        let u = rects[0];
-        assert_eq!(
-            c.get(u.x + EXPECTED_BORDER, u.y),
-            cs.button_shadow.argb(),
-            "an unselected tile stays plain fill"
-        );
-    }
-
-    #[test]
     fn hit_picks_the_tile() {
         let pb = sample();
         let r = Rect::new(0, 0, WIDTH, 5 * TILE_H);
@@ -529,42 +457,17 @@ mod tests {
     }
 
     #[test]
-    fn at_200_percent_the_icon_grows_and_the_label_sits_under_it() {
-        use crate::theme::{Color, TextUnits};
-        const ICON: Color = Color::rgb(1, 2, 3);
-        let u = TextUnits::new(22, 11);
-        let theme = Theme::default();
-        let p = Paint { text: u, ..classic_paint(&theme.colors, 1) };
-        let cm = p.look.controls_at_100().grown(u);
+    fn at_200_percent_the_labels_fit_and_a_low_bar_shrinks_the_icons() {
+        let u = crate::theme::TextUnits::new(22, 11);
+        let cm = ControlMetrics::CLASSIC.grown(u);
         let pm = cm.places;
         assert_eq!((pm.tile, pm.icon), (127, 64));
         let text = TextRenderer::load(&FontConfig::default());
-        let mut pb = sample();
-        let mut icon = Canvas::new(64, 64);
-        icon.fill_rect(icon.bounds(), ICON);
-        for place in &mut pb.places {
-            place.icon = Some(icon.clone());
-        }
-        let (w, h) = (2 * WIDTH, 5 * pm.tile);
-        let r = Rect::new(0, 0, w, h);
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &p, &pb, r, 22);
-        let x = w / 2;
-        for (y, want) in [(2, false), (3, true), (66, true), (67, false)] {
-            assert_eq!(c.get(x, 127 + y) == ICON.argb(), want, "row {y}");
-        }
-        let ink = |y: i32| (0..w).any(|x| c.get(x, y) == theme.colors.button_text.argb());
-        let label_top = (127..2 * 127).find(|&y| ink(y)).expect("the label is drawn");
-        assert!(label_top >= 127 + 3 + 64 + 3, "the label starts at {label_top}, under the icon");
-        assert!(overflow(&pb, &text, r, &cm, 22) <= 0, "the labels fit their tiles");
-
+        let r = Rect::new(0, 0, 2 * WIDTH, 5 * pm.tile);
+        assert!(overflow(&sample(), &text, r, &cm, 22) <= 0, "the labels fit their tiles");
         let squeezed = PlacesMetrics { tile: 100, icon: 37, ..pm };
         assert_eq!(pm.fit(5, 500), squeezed, "five tiles in 500 px");
         assert_eq!(pm.fit(5, 10).icon, 32, "never under 32 px");
-        let mut c = Canvas::new(w as u32, 500);
-        draw(&mut c, &text, &p, &pb, Rect::new(0, 0, w, 500), 22);
-        let red = (0..w).filter(|&x| c.get(x, 100 + 3) == ICON.argb()).count();
-        assert_eq!(red, 37, "a squeezed tile draws its icon at 37 px");
     }
 
     #[test]

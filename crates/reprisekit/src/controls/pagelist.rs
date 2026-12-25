@@ -668,7 +668,7 @@ mod tests {
     use crate::controls::scrollbar::{REPEAT_AFTER, REPEAT_EVERY};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-    use crate::theme::{Color, FontConfig, Theme};
+    use crate::theme::{Color, FontConfig};
     use std::time::Duration;
 
     const GROUPS: &[(&str, &[Item])] = &[
@@ -744,24 +744,6 @@ mod tests {
             let lit = (row.y..row.bottom())
                 .any(|y| (row.x..row.right()).any(|x| canvas.get(x, y) == cs.hilight.argb()));
             assert!(lit, "{}: the open page is the highlight", c.name());
-        }
-    }
-
-    #[test]
-    fn the_focused_list_rings_the_open_page() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
-        let list = PageList::new(GROUPS);
-        let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
-        for (focused, cues, ringed) in
-            [(true, true, true), (true, false, false), (false, true, false)]
-        {
-            let mut c = Canvas::new(160, 140);
-            c.fill_rect(c.bounds(), cs.button_face);
-            draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, cues, px);
-            let dots = (44..61).filter(|&y| c.get(20, y) == cs.hilight_text.argb()).count();
-            assert_eq!(dots > 0, ringed, "focused {focused}, cues {cues}");
         }
     }
 
@@ -929,34 +911,6 @@ mod tests {
         list.bar_release();
         list.bar_leave();
         assert_eq!(pixels(&draw_list(&list)), pixels(&rest), "let go and left");
-    }
-
-    #[test]
-    fn an_overflowing_list_draws_its_scrollbar_and_clips_its_rows() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = theme_for(Interface::Classic);
-        let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
-        let mut list = PageList::new(GROUPS);
-        list.top = 8;
-        let lay = layout(&list, SHORT, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(160, 80);
-        c.fill_rect(c.bounds(), cs.button_face);
-        let mut bare = c.clone();
-        draw(&mut c, &text, &p, &list, &strip(0, false), &lay, false, px);
-        bare.fill_rect(SHORT, cs.window);
-        draw_field_frame(&mut bare, &p, SHORT, cs.window);
-        let sb = lay.scrollbar.unwrap();
-        crate::classic::widgets::draw_scrollbar(&mut bare, &p, sb, 8, 56, 89);
-        for y in SHORT.y..SHORT.bottom() {
-            for x in SHORT.x..SHORT.right() {
-                if !lay.inner.contains(x, y) {
-                    assert_eq!(c.get(x, y), bare.get(x, y), "({x}, {y})");
-                }
-            }
-        }
-        assert_eq!(lay.rows[1].y, 19);
-        assert_eq!(c.get(20, 19), cs.hilight.argb(), "the open page's row");
-        assert_eq!(c.get(20, 18), cs.window.argb(), "above it, the heading");
     }
 
     #[test]

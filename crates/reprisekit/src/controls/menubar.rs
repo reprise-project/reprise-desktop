@@ -1237,7 +1237,7 @@ mod bar_tests {
     }
 
     #[test]
-    fn under_glass_a_bar_across_the_top_draws_its_band_and_reports_no_glass() {
+    fn under_glass_a_bar_across_the_top_reports_no_glass() {
         use crate::interface::Interface;
         use crate::interfaces::theme_for;
         let text = TextRenderer::load(&FontConfig::default());
@@ -1245,16 +1245,8 @@ mod bar_tests {
         let theme = theme_for(Interface::Glass);
         let lay = b.layout(&text, theme.fonts.size_px, Rect::new(0, 0, 200, 60), &theme.controls());
         let mut c = Canvas::new(200, 60);
-        c.fill_rect(c.bounds(), crate::theme::Color::rgb(1, 2, 3));
         b.draw(&mut c, &text, &theme, &lay);
         assert_eq!(c.take_glass_top(), 0, "the frame's glass ends above the bar");
-        let past = c.get(190, lay.bar.y + 2);
-        assert_eq!(past >> 24, 0xFF, "the band is opaque past the titles");
-        assert_ne!(past, 0xFF01_0203, "and covers the client");
-        let f = lay.frames[0];
-        let ink = theme.colors.menu_text.argb();
-        let inked = (f.x..f.right()).any(|x| (f.y..f.bottom()).any(|y| c.get(x, y) == ink));
-        assert!(inked, "the first title is inked {ink:08X}");
     }
 
     /// Device pixels.

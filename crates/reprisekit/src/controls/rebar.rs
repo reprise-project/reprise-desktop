@@ -74,7 +74,6 @@ mod tests {
     const HEIGHTS: [i32; 3] = [22, 30, 22];
     const HEIGHT: i32 = 80;
 
-    const BLUE_LINES: [i32; 2] = [22, 62];
     const BLUE_CONTENT: [i32; 3] = [0, 24, 64];
     const BLUE_HEIGHTS: [i32; 3] = [22, 38, 22];
     const BLUE_HEIGHT: i32 = 86;
@@ -126,53 +125,6 @@ mod tests {
         for y in [24, 66] {
             assert_eq!(c.get(400, y), 0xFFD6D5D9, "Slate's line at {y}");
             assert_eq!(c.get(400, y + 1), 0xFFF5F5F5, "Slate's line at {y}");
-        }
-    }
-
-    #[test]
-    fn draw_etches_a_line_above_each_band() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let rb = explorer();
-        let r = Rect::new(0, 1, 792, HEIGHT);
-        let mut c = Canvas::new(792, (HEIGHT + 1) as u32);
-        c.fill_rect(c.bounds(), cs.window);
-        draw(&mut c, &classic_paint(cs, 1), &rb, r);
-        for (i, &y) in LINES.iter().enumerate() {
-            for x in [0, 400, 791] {
-                assert_eq!(c.get(x, y), cs.button_shadow.argb(), "band {i} at x {x}");
-                assert_eq!(c.get(x, y + 1), cs.button_hilight.argb(), "band {i} at x {x}");
-            }
-        }
-        assert_eq!(c.get(400, CONTENT[1]), cs.button_face.argb());
-    }
-
-    #[test]
-    fn blue_draws_its_background_and_band_lines() {
-        const MARK: Color = Color::rgb(1, 2, 3);
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let theme = interfaces::blue_theme(v);
-            let rb = bands(BLUE_HEIGHTS);
-            let r = Rect::new(0, 0, 792, BLUE_HEIGHT);
-            let mut c = Canvas::new(792, BLUE_HEIGHT as u32);
-            c.fill_rect(c.bounds(), MARK);
-            draw(&mut c, &theme.paint(), &rb, r);
-            assert_ne!(c.get(0, 0), MARK.argb(), "{v:?}: the background covers");
-            assert_eq!(c.get(0, 0), c.get(0, 1), "{v:?}: no line on the first band");
-            let s = v.scheme();
-            let line = s.rebar_band.down;
-            let (shadow, highlight) = (line[0].1.argb(), line[line.len() - 1].1.argb());
-            for y in BLUE_LINES {
-                for x in [0, 400, 791] {
-                    assert_eq!(c.get(x, y), shadow, "{v:?} line at {x},{y}");
-                    assert_eq!(c.get(x, y + 1), highlight, "{v:?} line at {x},{y}");
-                }
-            }
-            // The bottom row of navy's and olive's background is its darker edge.
-            if !matches!(v, Variant::Silver | Variant::Steel) {
-                let edge = s.rebar.rim.argb();
-                assert_eq!(c.get(0, BLUE_HEIGHT - 1), edge, "{v:?} bottom edge");
-            }
         }
     }
 

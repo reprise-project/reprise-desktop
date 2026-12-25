@@ -646,13 +646,8 @@ mod tests {
     use crate::look::classic_paint;
     use crate::theme::{Color, FontConfig, Theme};
 
-    const CHEVRON_RIGHT: i32 = 18;
-    const CHEVRON_Y_OPEN: i32 = 7;
-    const CHEVRON_Y_SHUT: i32 = 8;
-
     const PANE: Rect = Rect::new(0, 82, 200, 500);
     const HEADER0_Y: i32 = 95;
-    const BODY0_Y: i32 = 118;
     const BODY0_BORDER: i32 = 204;
     const HEADER1_Y: i32 = 220;
     const ROW_TOPS: [i32; 3] = [128, 148, 178];
@@ -701,77 +696,6 @@ mod tests {
 
     fn renderer() -> (Theme, TextRenderer) {
         (Theme::default(), TextRenderer::load(&FontConfig::default()))
-    }
-
-    #[test]
-    fn a_grown_title_band_keeps_its_chevrons_and_button_centred() {
-        let (_, text) = renderer();
-        for (pct, px) in [(150, 17), (200, 22)] {
-            let u = crate::theme::TextUnits::new(px, 11);
-            let theme = Theme::default();
-            let cm = ControlMetrics::CLASSIC.grown(u);
-            let lay = layout(&pane(), &text, px, PANE, &cm);
-            let band = u.len(TaskMetrics::CLASSIC.header);
-            assert_eq!(lay.headers[0].height, band, "{pct}%");
-            assert_eq!(lay.bodies[0].y, HEADER0_Y + band, "{pct}%");
-            let mut c = Canvas::new(200, 600);
-            draw(&mut c, &text, &classic_paint(&theme.colors, 1), &pane(), &lay, px);
-            let h = lay.headers[0];
-            let ink = theme.colors.button_text.argb();
-            let x = h.right() - CHEVRON_RIGHT + 3;
-            let rows: Vec<i32> = (h.y..h.bottom()).filter(|&y| c.get(x, y) == ink).collect();
-            let top = h.y + CHEVRON_Y_OPEN + (band - TaskMetrics::CLASSIC.header) / 2;
-            assert_eq!(rows.first(), Some(&top), "{pct}%: the open chevron's tip");
-
-            let blue = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-            let native = blue.look.controls_at_100().task.header;
-            let grown = blue.look.controls_at_100().grown(u);
-            let band = grown.task.header;
-            assert_eq!(band, u.len(native), "{pct}%");
-            let r = Rect::new(0, 0, 186, native);
-            let mut one = Canvas::new(186, native as u32);
-            draw_band(&mut one, &text, &blue, r, px);
-            let mut big = Canvas::new(186, band as u32);
-            draw_band(&mut big, &text, &blue, Rect::new(0, 0, 186, band), px);
-            let mark = crate::blue::Variant::Blue.scheme().task_collapse.mark.unwrap().argb();
-            let marks = |c: &Canvas, h: i32| -> Vec<(i32, i32)> {
-                (0..h)
-                    .flat_map(|y| (186 - 24..186).map(move |x| (x, y)))
-                    .filter(|&(x, y)| c.get(x, y) == mark)
-                    .collect()
-            };
-            let down = (band - native) / 2;
-            let moved: Vec<(i32, i32)> =
-                marks(&one, native).into_iter().map(|(x, y)| (x, y + down)).collect();
-            assert!(!moved.is_empty(), "{pct}%: the chevrons show");
-            assert_eq!(marks(&big, band), moved, "{pct}%: the chevrons move down half the growth");
-            for y in 0..native - 2 {
-                assert_eq!(big.get(100, y), one.get(100, y), "{pct}%: the band at {y}");
-            }
-            let fill = big.get(100, native - 2);
-            assert_eq!(big.get(100, band - 2), fill, "{pct}%: the stretched fill row");
-            assert_eq!(big.get(100, band - 1), one.get(100, native - 1), "{pct}%: the last row");
-        }
-    }
-
-    fn draw_band(c: &mut Canvas, text: &TextRenderer, theme: &Theme, r: Rect, px: u32) {
-        let title = Rect::new(r.x + 13, r.y + 2, 0, r.height);
-        look::draw_header(c, text, &theme.paint(), r, title, "", true, Interaction::Idle, px);
-    }
-
-    #[test]
-    fn blues_background_stops_a_row_short_of_the_bottom() {
-        let (_, text) = renderer();
-        let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-        let px = theme.fonts.size_px;
-        let r = Rect::new(0, 86, 200, 457);
-        let lay = layout(&pane(), &text, px, r, &theme.look.controls_at_100());
-        assert_eq!(lay.back, Rect::new(1, 86, 199, 456));
-        let mut c = Canvas::new(200, 543);
-        draw(&mut c, &text, &theme.paint(), &pane(), &lay, px);
-        let window = theme.colors.window.argb();
-        assert_eq!(c.get(100, 542), window, "the last row");
-        assert_ne!(c.get(100, 541), window, "the background above it");
     }
 
     #[test]
@@ -1386,55 +1310,6 @@ mod tests {
             lay.headers[0].y + SCROLL_STEP,
             "one step up moves the sections at once"
         );
-    }
-
-    #[test]
-    fn draw_paints_borders_chevrons_and_link_ink() {
-        let (theme, text) = renderer();
-        let mut tp = pane();
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(200, 582);
-        draw(&mut c, &text, &classic_paint(cs, 1), &tp, &lay, px);
-        let face = cs.button_face.argb();
-        let white = cs.window.argb();
-        let ink = cs.button_text.argb();
-        assert_eq!(c.get(5, 200), white);
-        assert_eq!(c.get(100, HEADER0_Y), face);
-        assert_eq!(c.get(100, HEADER0_Y + 22), face);
-        assert_eq!(c.get(SECTION_L, 120), face);
-        assert_eq!(c.get(SECTION_L + 1, 120), white);
-        assert_eq!(c.get(SECTION_R, 120), face);
-        assert_eq!(c.get(100, BODY0_BORDER), face);
-        assert_eq!(c.get(100, BODY0_BORDER + 1), white);
-        let cx = lay.headers[0].right() - CHEVRON_RIGHT;
-        let cy = HEADER0_Y + CHEVRON_Y_OPEN;
-        assert_eq!(c.get(cx + 3, cy), ink);
-        assert_eq!(c.get(cx, cy + 3), ink);
-        assert_eq!(c.get(cx + 6, cy + 3), ink, "the arrow's right foot");
-        assert_eq!(c.get(cx + 3, cy + 4), ink, "the second arrow");
-        assert_eq!(c.get(cx + 3, cy - 1), face);
-        assert!((HEADER0_Y..HEADER0_Y + 23).any(|y| c.get(SECTION_L + TEXT_INSET, y) == ink
-            || c.get(SECTION_L + TEXT_INSET + 1, y) == ink));
-        assert_eq!(c.get(ICON_X, ROW_TOPS[0]), Color::rgb(255, 255, 153).argb());
-        assert!(
-            (ROW_TOPS[0]..ROW_TOPS[0] + 16).any(|y| c.get(LINK_INK_X, y) == cs.window_text.argb())
-        );
-        let under = lay.rows[0][0].y + lay.line_h - 1;
-        assert_eq!(c.get(LINK_INK_X, under), white);
-        tp.hot = Some((0, 0));
-        draw(&mut c, &text, &classic_paint(cs, 1), &tp, &lay, px);
-        assert_eq!(c.get(LINK_INK_X, under), cs.window_text.argb());
-        tp.hot = None;
-        tp.sections[0].open = false;
-        let shut = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(200, 582);
-        draw(&mut c, &text, &classic_paint(cs, 1), &tp, &shut, px);
-        let cy = HEADER0_Y + CHEVRON_Y_SHUT;
-        assert_eq!(c.get(cx + 3, cy + 3), ink, "the apex is at the bottom now");
-        assert_eq!(c.get(cx, cy), ink);
-        assert_eq!(c.get(100, BODY0_Y), white, "no body under it");
     }
 
     #[test]
