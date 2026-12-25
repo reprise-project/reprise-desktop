@@ -442,12 +442,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Root reads past modes and owners.
-    fn root() -> bool {
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        unsafe { libc::geteuid() == 0 }
-    }
-
     #[test]
     fn a_link_a_fifo_or_an_unreadable_file_at_a_file_is_unknown_and_left_alone() {
         use std::os::unix::fs::PermissionsExt;
@@ -468,9 +462,7 @@ mod tests {
         std::fs::write(dir.join("marks"), "u-1\n").unwrap();
         std::fs::set_permissions(dir.join("marks"), std::fs::Permissions::from_mode(0o000))
             .unwrap();
-        if !root() {
-            assert!(matches!(marks.read(), Found::Unknown(_)), "unreadable");
-        }
+        assert!(matches!(marks.read(), Found::Unknown(_)), "unreadable");
         let _ = std::fs::remove_file(&elsewhere);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -485,9 +477,6 @@ mod tests {
 
     #[test]
     fn a_file_another_user_owns_isnt_mine() {
-        if root() {
-            return;
-        }
         assert!(!mine(&std::fs::File::open("/etc/passwd").unwrap()).unwrap());
     }
 

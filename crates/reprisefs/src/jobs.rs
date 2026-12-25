@@ -2685,8 +2685,8 @@ mod tests {
     }
 
     /// A folder holding `a.txt`, `sub/b.txt` (mode 000) and `sub/c.txt`, copied into `dest` on a
-    /// job that answers `pick` on each failure; None when this user reads a mode 000 file.
-    fn copy_with_a_locked_file(t: &Path, pick: Decision) -> Option<Vec<PutEvent>> {
+    /// job that answers `pick` on each failure.
+    fn copy_with_a_locked_file(t: &Path, pick: Decision) -> Vec<PutEvent> {
         use std::os::unix::fs::PermissionsExt;
         let (src, dest) = (t.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
@@ -2697,9 +2697,6 @@ mod tests {
         let locked = src.join("sub/b.txt");
         let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
         mode(0o000).unwrap();
-        if std::fs::File::open(&locked).is_ok() {
-            return None;
-        }
         let (wtx, woke) = channel();
         let job =
             PutJob::start_asking(vec![item(src, DropOp::Copy)], dest, ACTION_DEADLINE, move || {
@@ -2707,15 +2704,13 @@ mod tests {
             });
         let got = run_deciding(job, woke, pick);
         mode(0o644).unwrap();
-        Some(got)
+        got
     }
 
     #[test]
     fn a_folder_copy_asks_about_an_unreadable_file_and_a_skip_copies_the_rest() {
         let t = tempfile::tempdir().unwrap();
-        let Some(got) = copy_with_a_locked_file(t.path(), Decision::Skip) else {
-            return;
-        };
+        let got = copy_with_a_locked_file(t.path(), Decision::Skip);
         let [
             PutEvent::Failed { index: 0, error, .. },
             PutEvent::Landed { index: 0, .. },
@@ -2734,9 +2729,7 @@ mod tests {
     #[test]
     fn cancel_on_a_file_in_a_folder_copy_ends_the_put_without_asking_again() {
         let t = tempfile::tempdir().unwrap();
-        let Some(got) = copy_with_a_locked_file(t.path(), Decision::Abort) else {
-            return;
-        };
+        let got = copy_with_a_locked_file(t.path(), Decision::Abort);
         assert!(
             matches!(got.as_slice(), [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]),
             "{got:?}"
@@ -2833,10 +2826,8 @@ mod tests {
         assert!(declined.get());
     }
 
-    /// A folder `src` on one drive holding `a.txt`, `sub/b.txt` (mode 000), `sub/c.txt` and a link
-    /// `ln` to `a.txt`, moved into `dest` on another drive by a job whose host answers each failure
-    /// with `answer`. Returns the events, `src` and `dest`; None when /dev/shm shares the temp dir's
-    /// drive or this user reads a mode 000 file.
+    /// The events, source and destination of a move to another drive that meets an unreadable file;
+    /// None when /dev/shm shares the temp dir's drive.
     fn move_with_a_locked_file(
         shm: &Path,
         t: &Path,
@@ -2857,9 +2848,6 @@ mod tests {
         std::fs::write(shm.join(".hidden"), "src\n").unwrap();
         let locked = src.join("sub/b.txt");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::File::open(&locked).is_ok() {
-            return None;
-        }
         let (wtx, woke) = channel();
         let mut job = PutJob::start_asking(
             vec![item(src.clone(), DropOp::Move)],
@@ -2889,7 +2877,7 @@ mod tests {
         files: &[&str],
         locked: &str,
         answer: impl Fn(&PutJob),
-    ) -> Option<(Vec<PutEvent>, PathBuf, PathBuf)> {
+    ) -> (Vec<PutEvent>, PathBuf, PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         let (src, dest) = (t.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
@@ -2901,9 +2889,6 @@ mod tests {
         std::fs::write(dest.join("src/sub/old.txt"), "old").unwrap();
         let locked = src.join(locked);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::File::open(&locked).is_ok() {
-            return None;
-        }
         let seen = crate::replace::Seen::of(&dest.join("src")).expect("the folder to merge into");
         let it = PutItem {
             replace: Some(crate::replace::Replacing {
@@ -2929,7 +2914,7 @@ mod tests {
             }
         }
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
-        Some((got, src, dest.join("src")))
+        (got, src, dest.join("src"))
     }
 
     #[test]
@@ -2937,10 +2922,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Skip);
         let files = ["a.txt", "sub/b.txt", "sub/c.txt"];
-        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), &files, files[1], decide)
-        else {
-            return;
-        };
+        let (got, _, merged) = merge_with_a_locked_file(t.path(), &files, files[1], decide);
         let [
             PutEvent::Failed { index: 0, .. },
             PutEvent::Landed { index: 0, replaced: true, left, .. },
@@ -2968,10 +2950,7 @@ mod tests {
             job.meter().decide(Decision::Retry);
         };
         let files = ["a.txt", "sub/b.txt"];
-        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), &files, files[1], decide)
-        else {
-            return;
-        };
+        let (got, _, merged) = merge_with_a_locked_file(t.path(), &files, files[1], decide);
         let [
             PutEvent::Failed { index: 0, .. },
             PutEvent::Landed { index: 0, left, .. },
@@ -2989,10 +2968,7 @@ mod tests {
     fn cancel_a_merge_at(files: &[&str], locked: &str, stopped: &[&str], merged_tree: &[&str]) {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
-        let Some((got, src, merged)) = merge_with_a_locked_file(t.path(), files, locked, decide)
-        else {
-            return;
-        };
+        let (got, src, merged) = merge_with_a_locked_file(t.path(), files, locked, decide);
         let [
             PutEvent::Failed { index: 0, .. },
             PutEvent::Landed { index: 0, left, .. },
@@ -3037,10 +3013,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
         let files = ["a.txt", "new/b.txt"];
-        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), &files, files[1], decide)
-        else {
-            return;
-        };
+        let (got, _, merged) = merge_with_a_locked_file(t.path(), &files, files[1], decide);
         let [
             PutEvent::Failed { index: 0, .. },
             PutEvent::Landed { index: 0, left, .. },
@@ -3063,11 +3036,8 @@ mod tests {
     fn a_cancel_in_a_nested_folder_of_a_merge_that_merged_nothing_ends_without_another_box() {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
-        let Some((got, _, merged)) =
-            merge_with_a_locked_file(t.path(), &["sub/a.txt"], "sub/a.txt", decide)
-        else {
-            return;
-        };
+        let (got, _, merged) =
+            merge_with_a_locked_file(t.path(), &["sub/a.txt"], "sub/a.txt", decide);
         assert!(
             matches!(got.as_slice(), [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]),
             "one question, then the job ends: {got:?}"
@@ -3089,9 +3059,6 @@ mod tests {
             }
             let locked = src.join(locked);
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-            if std::fs::File::open(&locked).is_ok() {
-                return None;
-            }
             let it = PutItem {
                 replace: Some(crate::replace::Replacing {
                     seen: crate::replace::Seen::of(&dest.join("src"))
@@ -3116,13 +3083,11 @@ mod tests {
                 ] => over.merge && over.steps.len() == 1,
                 _ => panic!("the merge fails: {got:?}"),
             };
-            Some((merged, tree(&dest.join("src"))))
+            (merged, tree(&dest.join("src")))
         };
-        let Some(after_one) = fail_at("b.txt") else {
-            return;
-        };
+        let after_one = fail_at("b.txt");
         assert_eq!(after_one, (true, vec!["a.txt".to_string()]));
-        assert_eq!(fail_at("a.txt"), Some((false, Vec::new())));
+        assert_eq!(fail_at("a.txt"), (false, Vec::new()));
     }
 
     #[test]
@@ -3137,9 +3102,6 @@ mod tests {
         }
         let locked = src.join("b.txt");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::File::open(&locked).is_ok() {
-            return;
-        }
         let it = PutItem {
             replace: Some(crate::replace::Replacing {
                 seen: crate::replace::Seen::of(&dest.join("src"))
@@ -4069,9 +4031,6 @@ mod tests {
     #[test]
     fn a_copy_that_cannot_be_removed_after_the_give_up_lands_late() {
         use std::os::unix::fs::PermissionsExt;
-        if !crate::testfs::modes_bind() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(&src).unwrap();

@@ -705,11 +705,6 @@ mod tests {
         let text = "run_history = [\"calc\"]\n";
         let path = own_state("state-root-owned", Some(text));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("chmod");
-        if std::fs::read(&path).is_ok() {
-            use std::io::Write;
-            let _ = writeln!(std::io::stderr(), "skipped: a file of mode 000 reads (root)");
-            return;
-        }
         let older = path.with_extension("toml.bad");
         std::fs::write(&older, "older").expect("write");
         let saved = Saved::read(&Paths::now()).expect("the defaults");
@@ -729,12 +724,6 @@ mod tests {
         let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
         mode(&path, 0o000).expect("chmod");
         mode(&dir, 0o500).expect("chmod");
-        if std::fs::read(&path).is_ok() {
-            mode(&dir, 0o700).expect("chmod");
-            use std::io::Write;
-            let _ = writeln!(std::io::stderr(), "skipped: a file of mode 000 reads (root)");
-            return;
-        }
         let saved = Saved::read(&Paths::now());
         mode(&dir, 0o700).expect("chmod");
         mode(&path, 0o600).expect("chmod");

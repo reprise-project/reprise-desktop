@@ -1213,10 +1213,6 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
-    if me == 0 {
-        eprintln!("SKIPPED: root changes every file");
-        return;
-    }
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("a.txt");
     fs::write(&file, "x").unwrap();
@@ -1255,17 +1251,12 @@ fn a_folder_that_may_not_be_opened_is_denied_and_one_below_makes_the_totals_a_fl
     fs::write(t.path().join("b.txt"), "x").unwrap();
     let mode = |m| fs::set_permissions(&shut, fs::Permissions::from_mode(m)).unwrap();
     mode(0o000);
-    let readable = fs::read_dir(&shut).is_ok();
     let (own, over) = (folder_totals(&shut), folder_totals(t.path()));
     let picked = [shut.clone(), t.path().join("b.txt")];
     let set = set_totals_unless(&picked, &AtomicBool::new(false)).unwrap();
     mode(0o444);
     let listed = folder_totals(&shut);
     mode(0o755);
-    if readable {
-        eprintln!("SKIPPED: root opens every folder");
-        return;
-    }
     assert!(own.denied && !own.partial && own.files == 0);
     assert!(!over.denied && over.partial);
     assert_eq!((over.files, over.folders), (1, 1));
@@ -1421,14 +1412,9 @@ fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
             std::fs::create_dir(tree.join(name)).unwrap();
             std::fs::set_permissions(tree.join(name), PermissionsExt::from_mode(0o000)).unwrap();
         }
-        let readable = std::fs::read_dir(tree.join("a")).is_ok();
         let written = write_item(&tree, &lock, Some(true), true);
         let done = std::fs::metadata(&good).unwrap().permissions().readonly();
         let _ = set_read_only_tree(&tree, false);
-        if readable {
-            eprintln!("this user opens a folder of mode 0");
-            return;
-        }
         assert!(done, "the good file is read-only");
         let why = reprisekit::ioerr::why(&written.unwrap_err());
         assert!(why.starts_with(said), "{why}");

@@ -1842,13 +1842,10 @@ fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
     std::fs::create_dir(&locked).expect("mkdir");
     std::fs::write(locked.join("a.txt"), "x").expect("write");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
-    // Root reads it anyway.
-    if std::fs::read_dir(&locked).is_err() {
-        let ex = test_explorer(Place::Folder(locked.clone()), &mut ctx);
-        assert_eq!(
-            ex.sv.note.as_ref().map(|n| n.text.as_str()),
-            Some("You can't open this folder. Access is denied.")
-        );
-    }
+    let ex = test_explorer(Place::Folder(locked.clone()), &mut ctx);
+    assert_eq!(
+        ex.sv.note.as_ref().map(|n| n.text.as_str()),
+        Some("You can't open this folder. Access is denied.")
+    );
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("chmod");
 }

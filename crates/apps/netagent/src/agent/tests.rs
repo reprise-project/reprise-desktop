@@ -2752,10 +2752,7 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     let marks_at = dir.join(format!("netagent-shared-{machine}"));
     std::fs::write(&marks_at, "u-old\n").unwrap();
     std::fs::set_permissions(&marks_at, std::fs::Permissions::from_mode(0o000)).unwrap();
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    if unsafe { libc::geteuid() } != 0 {
-        assert!(unknown(&home), "a marks file that can't be read");
-    }
+    assert!(unknown(&home), "a marks file that can't be read");
     let _ = std::fs::remove_dir_all(&home);
 }
 

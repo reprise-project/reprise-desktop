@@ -347,11 +347,9 @@ mod tests {
         let (dir, menu) = prefix("users/u");
         let mode = |m| std::fs::set_permissions(&menu, std::fs::Permissions::from_mode(m)).unwrap();
         mode(0o000);
-        // Root can read it.
-        let readable = std::fs::read_dir(&menu).is_ok();
         let gone = lacks_shortcut(&started(dir.path(), r"C:\users\u\x.lnk"));
         mode(0o700);
-        assert_eq!(gone, readable);
+        assert!(!gone);
     }
 
     #[test]

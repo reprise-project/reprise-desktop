@@ -1529,10 +1529,6 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let file = t.path().join("file");
         std::fs::write(&file, "").unwrap();
         assert!(!usable_drive(&file), "a file is no drive");
-        // SAFETY: geteuid has no preconditions.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         assert!(
             !usable_drive(Path::new("/usr")),
             "a root-owned 0755 folder has the owner's write bit but is not this user's"

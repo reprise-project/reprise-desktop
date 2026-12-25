@@ -215,21 +215,18 @@ fn a_failed_save_is_kept_pending_and_told_once() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
-    // Root writes into any folder, so there is nothing to check.
-    if std::fs::File::create(dir.path().join("probe")).is_err() {
-        n.event(win, typed("Buy milk"), &mut ctx);
-        assert!(n.save_due(later()), "the failed save still waits");
-        let error = &mut n.notes[0].error;
-        assert!(error.is_shown(), "the box says the note was not saved");
-        let shown = error.win().expect("the box");
-        error.close();
-        assert_eq!(n.parent(shown), Some(win));
-        assert!(n.save_due(later() + Autosave::DELAY));
-        assert!(!n.notes[0].error.is_shown(), "a second failure in a row is not told again");
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(!n.save_due(later() + 2 * Autosave::DELAY), "the retry went through");
-        assert_eq!(kept(dir.path())[0].text, "Buy milk");
-    }
+    n.event(win, typed("Buy milk"), &mut ctx);
+    assert!(n.save_due(later()), "the failed save still waits");
+    let error = &mut n.notes[0].error;
+    assert!(error.is_shown(), "the box says the note was not saved");
+    let shown = error.win().expect("the box");
+    error.close();
+    assert_eq!(n.parent(shown), Some(win));
+    assert!(n.save_due(later() + Autosave::DELAY));
+    assert!(!n.notes[0].error.is_shown(), "a second failure in a row is not told again");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!n.save_due(later() + 2 * Autosave::DELAY), "the retry went through");
+    assert_eq!(kept(dir.path())[0].text, "Buy milk");
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -740,17 +737,14 @@ fn a_save_that_fails_past_the_wait_is_told_on_a_wake() {
     let go = stop_home(&n);
     assert!(!n.save_due(later()), "the save is out");
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
-    // Root writes into any folder, so there is nothing to check.
-    if std::fs::File::create(dir.path().join("probe")).is_err() {
-        go.send(()).unwrap();
-        wake_until(&mut n, "the failure was never told", |n, _| n.notes[0].error.is_shown());
-        assert!(n.notes[0].save.pending(), "the save is tried again");
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-        let go = stop_home(&n);
-        assert!(!n.save_due(later()), "the retry is out");
-        go.send(()).unwrap();
-        wake_until(&mut n, "the late save never cleared the failure", |n, _| !n.failing);
-    }
+    go.send(()).unwrap();
+    wake_until(&mut n, "the failure was never told", |n, _| n.notes[0].error.is_shown());
+    assert!(n.notes[0].save.pending(), "the save is tried again");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let go = stop_home(&n);
+    assert!(!n.save_due(later()), "the retry is out");
+    go.send(()).unwrap();
+    wake_until(&mut n, "the late save never cleared the failure", |n, _| !n.failing);
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -770,11 +764,10 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
 }
 
-/// `n`'s folder at `dir` takes no writes from here on; false as root, who writes anywhere.
-fn refuse_writes(dir: &Path) -> bool {
+/// `n`'s folder at `dir` takes no writes from here on.
+fn refuse_writes(dir: &Path) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-    std::fs::File::create(dir.join("probe")).is_err()
 }
 
 /// Checks that `n` stays open over its unsaved note, with No the default, and gives the question's
@@ -797,20 +790,19 @@ fn a_close_that_cannot_save_a_note_asks_and_only_yes_quits() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
-    if refuse_writes(dir.path()) {
-        assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
-        asks_to_close_unsaved(&n);
-        assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
-        assert_eq!(n.notes[0].asks.len(), 1, "asked once");
-        let ask = asks_to_close_unsaved(&n);
-        let kept_open = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
-        assert!(!kept_open.quit && n.notes[0].asks.is_empty(), "No stays");
-        assert_eq!(kept_open.tick_wins, [win], "the save is tried again");
+    refuse_writes(dir.path());
+    assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+    asks_to_close_unsaved(&n);
+    assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+    assert_eq!(n.notes[0].asks.len(), 1, "asked once");
+    let ask = asks_to_close_unsaved(&n);
+    let kept_open = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
+    assert!(!kept_open.quit && n.notes[0].asks.is_empty(), "No stays");
+    assert_eq!(kept_open.tick_wins, [win], "the save is tried again");
 
-        n.event(win, Event::CloseRequest, &mut ctx);
-        let ask = asks_to_close_unsaved(&n);
-        assert!(n.event(ask, typed("y"), &mut ctx).quit);
-    }
+    n.event(win, Event::CloseRequest, &mut ctx);
+    let ask = asks_to_close_unsaved(&n);
+    assert!(n.event(ask, typed("y"), &mut ctx).quit);
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -822,15 +814,14 @@ fn the_box_that_says_a_note_was_not_saved_holds_back_no_close() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
-    if refuse_writes(dir.path()) {
-        assert!(n.save_due(later()));
-        let shown = n.notes[0].error.win().expect("the box");
-        let kids = n.children();
-        let child = kids.iter().find(|c| c.id == shown).expect("its window");
-        assert!(!child.modal, "a modal box would keep the close from the note");
-        assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
-        asks_to_close_unsaved(&n);
-    }
+    refuse_writes(dir.path());
+    assert!(n.save_due(later()));
+    let shown = n.notes[0].error.win().expect("the box");
+    let kids = n.children();
+    let child = kids.iter().find(|c| c.id == shown).expect("its window");
+    assert!(!child.modal, "a modal box would keep the close from the note");
+    assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+    asks_to_close_unsaved(&n);
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -845,20 +836,19 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     let go = stop_home(&n);
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
     assert!(n.children().is_empty(), "the notes are hidden");
-    if refuse_writes(dir.path()) {
-        go.send(()).unwrap();
-        let reply = wake_until(&mut n, "the question never came", |n, r| {
-            assert!(!r.quit);
-            !n.notes[0].asks.is_empty()
-        });
-        assert_eq!(reply.tick_wins, [win], "the save is tried again");
-        let ask = asks_to_close_unsaved(&n);
-        let go = stop_home(&n);
-        assert!(!n.event(ask, typed("y"), &mut ctx).quit);
-        assert!(n.children().is_empty(), "hidden until the last try ended");
-        go.send(()).unwrap();
-        wake_until(&mut n, "it never quit", |_, r| r.quit);
-    }
+    refuse_writes(dir.path());
+    go.send(()).unwrap();
+    let reply = wake_until(&mut n, "the question never came", |n, r| {
+        assert!(!r.quit);
+        !n.notes[0].asks.is_empty()
+    });
+    assert_eq!(reply.tick_wins, [win], "the save is tried again");
+    let ask = asks_to_close_unsaved(&n);
+    let go = stop_home(&n);
+    assert!(!n.event(ask, typed("y"), &mut ctx).quit);
+    assert!(n.children().is_empty(), "hidden until the last try ended");
+    go.send(()).unwrap();
+    wake_until(&mut n, "it never quit", |_, r| r.quit);
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }

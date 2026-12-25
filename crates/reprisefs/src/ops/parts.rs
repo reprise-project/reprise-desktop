@@ -974,10 +974,6 @@ mod tests {
     fn the_sweep_removes_folders_of_a_part_its_owner_cannot_enter_or_write() {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
-        // SAFETY: geteuid has no preconditions.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let usb = t.path().join("usb");
         fs::create_dir(&usb).unwrap();

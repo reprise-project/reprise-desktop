@@ -1249,9 +1249,6 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
         return;
     }
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o444)).expect("chmod");
-    if reprisefs::meta::set_summary(&f, reprisefs::meta::AUTHOR, "x").is_ok() {
-        return;
-    }
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
@@ -2492,10 +2489,6 @@ fn a_folder_without_write_access_says_so_and_keeps_its_picture() {
     let entry = "[Desktop Entry]\nX-Reprise-Picture=a.png\n";
     std::fs::write(sub.join(".directory"), entry).expect("write");
     std::fs::set_permissions(&sub, PermissionsExt::from_mode(0o555)).expect("chmod");
-    // Root writes through the mode bits.
-    if std::fs::write(sub.join("probe"), "").is_ok() {
-        return;
-    }
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     sheet_up(&mut ex, &sub, &mut ctx);

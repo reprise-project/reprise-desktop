@@ -1007,9 +1007,6 @@ mod tests {
             })
             .collect();
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
-        if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(t.path()).unwrap()) == 0 {
-            return;
-        }
         for (d, accept, new_folder) in judged {
             assert!(!accept, "Copy is greyed on {}", d.display());
             assert!(!new_folder, "Make New Folder is greyed on {}", d.display());
@@ -1061,9 +1058,6 @@ mod tests {
         let two_judged = b.bf.accept_enabled;
         for d in [&one, &two] {
             std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(t.path()).unwrap()) == 0 {
-            return;
         }
         assert!(kept, "the same pick is not judged again");
         assert!(!two_judged, "a new pick is judged");

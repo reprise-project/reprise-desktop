@@ -998,12 +998,9 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     use std::os::unix::fs::PermissionsExt;
     let shut = std::fs::Permissions::from_mode(0o555);
     std::fs::set_permissions(dir.path(), shut).expect("chmod");
-    // Root writes past the mode.
-    if !reprisefs::ops::can_write(dir.path()) {
-        let shut = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
-        assert_eq!(shut.extract_folder(), None, "a folder that takes no writes");
-        assert_eq!(shut.menu_state().extract_entries, None);
-    }
+    let shut = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
+    assert_eq!(shut.extract_folder(), None, "a folder that takes no writes");
+    assert_eq!(shut.menu_state().extract_entries, None);
     let open = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(dir.path(), open).expect("chmod");
     let listed = ex.archives.kept(&zip).expect("listed");

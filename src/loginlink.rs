@@ -519,9 +519,6 @@ mod tests {
 
     #[test]
     fn the_link_refuses_a_server_that_is_not_root() {
-        if own_uid() == ROOT {
-            return;
-        }
         let path = socket_path("not-root");
         let listener = UnixListener::bind(&path).unwrap();
         let mut h = Harness::new();

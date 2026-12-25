@@ -154,9 +154,6 @@ mod tests {
         std::fs::write(&file, "x").expect("write");
         // SAFETY: geteuid has no preconditions.
         let owner = unsafe { libc::geteuid() };
-        if owner == 0 {
-            return;
-        }
         let said = |me, share: bool| {
             let e = io::Error::from_raw_os_error(libc::EACCES);
             reprisekit::ioerr::why(&unread_by(e, &file, me, || !share))
