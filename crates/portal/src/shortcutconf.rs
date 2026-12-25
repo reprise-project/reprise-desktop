@@ -8,7 +8,7 @@
 
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::tr;
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 const LIST: &str = "global_shortcuts";
 const DENIED: repriseconf::Key = repriseconf::key("portal", "shortcuts_denied");
@@ -52,10 +52,6 @@ fn keys_given(keys: &str) -> &str {
     if repriseconf::keybind::types_text(keys) { "" } else { keys }
 }
 
-fn denied_list(doc: &DocumentMut) -> Vec<String> {
-    list(doc, &DENIED)
-}
-
 fn list(doc: &DocumentMut, key: &repriseconf::Key) -> Vec<String> {
     repriseconf::get(doc, key)
         .and_then(Item::as_array)
@@ -63,57 +59,42 @@ fn list(doc: &DocumentMut, key: &repriseconf::Key) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub fn is_denied(doc: &DocumentMut, app: &str) -> bool {
-    denied_list(doc).iter().any(|a| a == app)
+fn on_list(doc: &DocumentMut, key: &repriseconf::Key, app: &str) -> bool {
+    list(doc, key).iter().any(|a| a == app)
 }
 
-fn set_denied(doc: &mut DocumentMut, list: &[String]) {
-    set_list(doc, &DENIED, list);
-}
-
-fn set_list(doc: &mut DocumentMut, key: &repriseconf::Key, list: &[String]) {
-    if list.is_empty() {
+fn put_on_list(doc: &mut DocumentMut, key: &repriseconf::Key, app: &str, on: bool) {
+    let mut l = list(doc, key);
+    if on == l.iter().any(|a| a == app) {
+        return;
+    }
+    l.retain(|a| a != app);
+    if on {
+        l.push(app.into());
+    }
+    if l.is_empty() {
         repriseconf::remove(doc, key);
     } else {
-        let arr: Array = list.iter().map(String::as_str).collect();
-        // A file holding only comments keeps them as trailing text, which
-        // a new table would be written above; carry them along as its prefix.
-        let lead =
-            doc.as_table().is_empty().then(|| doc.trailing().as_str().unwrap_or("").to_string());
         // [portal] is a plain table this module owns; set() only fails on a non-table.
-        let _ = repriseconf::set(doc, key, Value::Array(arr));
-        if let Some(lead) = lead.filter(|l| !l.is_empty())
-            && let Some(t) = doc.get_mut("portal").and_then(Item::as_table_mut)
-        {
-            t.decor_mut().set_prefix(lead);
-            doc.set_trailing("");
-        }
+        let _ = repriseconf::set(doc, key, Value::Array(l.into_iter().collect()));
     }
+}
+
+pub fn is_denied(doc: &DocumentMut, app: &str) -> bool {
+    on_list(doc, &DENIED, app)
 }
 
 /// Whether a sandboxed app wrote `app`'s entries last ([`set_sandboxed`]).
 pub fn bound_sandboxed(doc: &DocumentMut, app: &str) -> bool {
-    list(doc, &SANDBOXED).iter().any(|a| a == app)
+    on_list(doc, &SANDBOXED, app)
 }
 
 pub fn set_sandboxed(doc: &mut DocumentMut, app: &str, sandboxed: bool) {
-    let mut l = list(doc, &SANDBOXED);
-    if sandboxed == l.iter().any(|a| a == app) {
-        return;
-    }
-    l.retain(|a| a != app);
-    if sandboxed {
-        l.push(app.into());
-    }
-    set_list(doc, &SANDBOXED, &l);
+    put_on_list(doc, &SANDBOXED, app, sandboxed);
 }
 
 pub fn deny(doc: &mut DocumentMut, app: &str) {
-    let mut list = denied_list(doc);
-    if !list.iter().any(|a| a == app) {
-        list.push(app.into());
-        set_denied(doc, &list);
-    }
+    put_on_list(doc, &DENIED, app, true);
 }
 
 /// `trigger` (the shortcuts spec's `CTRL+ALT+space`) as keybind text, or
@@ -268,10 +249,7 @@ fn programs_use(chord: &Chord) -> Option<&'static str> {
 /// id, or one past `MAX_PER_APP`, is not added. Returns `wanted`'s entries
 /// in its order.
 pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
-    if is_denied(doc, app) {
-        let list: Vec<String> = denied_list(doc).into_iter().filter(|a| a != app).collect();
-        set_denied(doc, &list);
-    }
+    put_on_list(doc, &DENIED, app, false);
     let mut kept = entries(doc, app).len();
     for w in wanted {
         let description = clean(&w.description);
