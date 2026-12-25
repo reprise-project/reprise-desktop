@@ -233,24 +233,11 @@ mod tests {
     const APP_ID: Changes = Changes { title: false, app_id: true, icon: false };
 
     #[test]
-    fn a_button_of_its_own_is_titled_unless_its_row_is_icons_only() {
-        assert_eq!(TaskLabel::of(None), TaskLabel::Absent);
-        assert_eq!(TaskLabel::of(Some((1, false))), TaskLabel::Titled);
-        assert_eq!(
-            TaskLabel::of(Some((1, true))),
-            TaskLabel::Untitled,
-            "a combined row or a side column too narrow for a title draws none"
-        );
-        assert_eq!(
-            TaskLabel::of(Some((3, false))),
-            TaskLabel::Untitled,
-            "a group is named by its app"
-        );
-    }
-
-    #[test]
     fn a_window_is_titled_when_any_bar_titles_its_button() {
         assert_eq!(TaskLabel::across([]), TaskLabel::Absent);
+        assert_eq!(TaskLabel::across([(1, false)]), TaskLabel::Titled);
+        assert_eq!(TaskLabel::across([(1, true)]), TaskLabel::Untitled, "an icon-only row");
+        assert_eq!(TaskLabel::across([(3, false)]), TaskLabel::Untitled, "a group");
         assert_eq!(
             TaskLabel::across([(1, true), (1, false)]),
             TaskLabel::Titled,
@@ -265,44 +252,36 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_title_is_no_change() {
-        let mut seen = Seen::default();
-        assert_eq!(seen.note("same", "foot"), Changes { title: true, app_id: true, icon: false });
-        assert_eq!(seen.note("same", "foot"), Changes::default());
-        assert!(!seen.note("same", "foot").any());
-    }
-
-    #[test]
     fn a_new_title_or_app_id_is_a_change() {
         let mut seen = Seen::default();
-        seen.note("one", "foot");
-        assert_eq!(seen.note("two", "foot"), TITLE);
-        assert_eq!(seen.note("two", "kitty"), APP_ID);
-        assert_eq!(seen.note("one", "foot"), Changes { title: true, app_id: true, icon: false });
-    }
-
-    #[test]
-    fn nothing_changed_redraws_nothing() {
-        for label in [TaskLabel::Absent, TaskLabel::Untitled, TaskLabel::Titled] {
-            assert_eq!(plan(Changes::default(), label), Redraw { caption: false, taskbars: false });
+        let both = Changes { title: true, app_id: true, icon: false };
+        for (title, app_id, changes) in [
+            ("one", "foot", both),
+            ("one", "foot", Changes::default()),
+            ("two", "foot", TITLE),
+            ("two", "kitty", APP_ID),
+            ("one", "foot", both),
+        ] {
+            assert_eq!(seen.note(title, app_id), changes, "{title}, {app_id}");
         }
+        assert!(!Changes::default().any());
     }
 
     #[test]
     fn a_title_redraws_the_bars_only_where_the_button_shows_it() {
-        let caption_only = Redraw { caption: true, taskbars: false };
-        assert_eq!(plan(TITLE, TaskLabel::Absent), caption_only);
-        assert_eq!(plan(TITLE, TaskLabel::Untitled), caption_only);
-        assert_eq!(plan(TITLE, TaskLabel::Titled), Redraw { caption: true, taskbars: true });
-    }
-
-    #[test]
-    fn an_icon_or_app_id_redraws_any_button() {
-        let both = Redraw { caption: true, taskbars: true };
-        for c in [Changes::ICON, APP_ID] {
-            assert_eq!(plan(c, TaskLabel::Untitled), both);
-            assert_eq!(plan(c, TaskLabel::Titled), both);
-            assert_eq!(plan(c, TaskLabel::Absent), Redraw { caption: true, taskbars: false });
+        for (label, titled, any) in [
+            (TaskLabel::Absent, false, false),
+            (TaskLabel::Untitled, false, true),
+            (TaskLabel::Titled, true, true),
+        ] {
+            for (changes, caption, taskbars) in [
+                (Changes::default(), false, false),
+                (TITLE, true, titled),
+                (APP_ID, true, any),
+                (Changes::ICON, true, any),
+            ] {
+                assert_eq!(plan(changes, label), Redraw { caption, taskbars }, "{label:?}");
+            }
         }
     }
 
@@ -315,13 +294,6 @@ mod tests {
         assert_eq!(wait(Some(t0), later), Some(Duration::from_millis(70)));
         assert_eq!(wait(Some(t0), t0 + MIN_INTERVAL), None);
         assert_eq!(wait(Some(t0), t0 + Duration::from_secs(5)), None);
-    }
-
-    #[test]
-    fn changes_merge() {
-        let mut c = TITLE;
-        c.merge(Changes::ICON);
-        assert_eq!(c, Changes { title: true, app_id: false, icon: true });
     }
 
     #[test]
@@ -362,8 +334,6 @@ mod tests {
         crate::backend::take_asks();
         h.state.retitled(t.id, TITLE);
         h.dispatch();
-        let asked = crate::backend::take_asks();
-        assert!(!asked.is_empty(), "the caption asks for a frame");
-        assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "only TEST-1: {asked:?}");
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
     }
 }

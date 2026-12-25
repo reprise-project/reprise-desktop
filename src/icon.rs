@@ -734,9 +734,7 @@ pub(crate) mod tests {
         crate::backend::take_asks();
         land(&mut h);
         assert!(help_icon(&h).is_some_and(|c| red(&c)), "the row took the icon");
-        let asked = crate::backend::take_asks();
-        assert!(!asked.is_empty(), "the landing asks for a frame");
-        assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "only the menu's output: {asked:?}");
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -801,11 +799,7 @@ pub(crate) mod tests {
         crate::backend::take_asks();
         land(&mut h);
         assert!(home(&h).is_some_and(|c| red(&c)), "the place took the icon");
-        let asked = crate::backend::take_asks();
-        assert!(
-            !asked.is_empty() && asked.iter().all(|(o, _)| o == "TEST-1"),
-            "only the panel's output: {asked:?}"
-        );
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -827,11 +821,7 @@ pub(crate) mod tests {
         crate::backend::take_asks();
         land(&mut h);
         assert!(draws(&h) > Some(opened), "the flyout drew again");
-        let asked = crate::backend::take_asks();
-        assert!(
-            !asked.is_empty() && asked.iter().all(|(o, _)| o == "TEST-1"),
-            "only the flyout's output: {asked:?}"
-        );
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         let px = reprisekit::icon::ICON_SIZE;
         let icon = crate::tray::item_icon(&mut h.state, &item, px);
         assert!(icon.is_some_and(|c| red(&c.icon)), "the stand-in landed");
@@ -856,11 +846,7 @@ pub(crate) mod tests {
         crate::backend::take_asks();
         land(&mut h);
         assert!(red(&row(&h)), "the file row took the icon once it landed");
-        let asked = crate::backend::take_asks();
-        assert!(
-            !asked.is_empty() && asked.iter().all(|(o, _)| o == "TEST-1"),
-            "only the launcher's output: {asked:?}"
-        );
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
