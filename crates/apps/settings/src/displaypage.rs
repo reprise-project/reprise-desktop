@@ -1531,17 +1531,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wider_page_gives_the_resolution_column_half_its_extra_width() {
-        let wide = page(&pair(), Area { w: 558, ..Area::MIN });
-        assert_eq!(at(&wide, "res_group"), Rect::new(20, 200, 273, 64));
-        assert_eq!(at(&wide, MODE), Rect::new(65, 213, 171, 26));
-        assert_eq!(at(&wide, "more"), Rect::new(256, 211, 30, 13));
-        assert_eq!(at(&wide, ORIENTATION), Rect::new(20, 289, 273, 21));
-        assert_eq!(at(&wide, REFRESH), Rect::new(303, 220, 275, 21));
-        assert_eq!(at(&wide, "vrr_label"), Rect::new(20, 326, 283, 13));
-    }
-
-    #[test]
     fn past_the_widest_column_the_well_stretches_and_the_rows_keep_their_width() {
         let widest = Area { w: Area::W_MAX, dh: 200, ..Area::MIN };
         let wider = Area { room: 400, ..widest };
@@ -1556,11 +1545,13 @@ mod tests {
         let r = well(wider);
         let mut c = Canvas::new(r.right() as u32 + 20, r.bottom() as u32 + 20);
         form::draw(&mut c, &text, &theme.paint(), &g, false, theme.fonts.size_px);
-        let dir = reprisekit::crate_dir!().join("tests/pins");
-        reprisekit::pins::check_file(
-            &dir.join("display_wide_well.txt"),
-            &[("two screens".into(), reprisekit::pins::fnv_in(&c, r))],
-        );
+        let well = ("two screens".into(), reprisekit::pins::fnv_in(&c, r));
+        let mut c = Canvas::new(558 + 2 * X as u32, 400);
+        let wide = page(&pair(), Area { w: 558, ..Area::MIN });
+        form::draw(&mut c, &text, &theme.paint(), &wide, false, theme.fonts.size_px);
+        let wide = ("a 558 px page".into(), reprisekit::pins::fnv(&c));
+        let file = reprisekit::crate_dir!().join("tests/pins/display_wide_well.txt");
+        reprisekit::pins::check_file(&file, &[well, wide]);
     }
 
     #[test]

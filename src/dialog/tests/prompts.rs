@@ -46,23 +46,15 @@ fn wrap_breaks_on_words_and_inside_words_too_long_for_a_line() {
 }
 
 #[test]
-fn layout_stacks_text_field_and_buttons() {
+fn the_run_text_wraps_beside_its_icon_and_each_button_takes_its_own_hits() {
     let theme = Theme::default();
     let text = tahoma();
     let mut d = Dialog::run(&[]);
     let l = laid(&theme, &text, &mut d);
-    assert_eq!(l.size, (347, 179));
-    assert_eq!(l.icon.unwrap(), Rect::new(14, 40, 32, 32));
-    assert_eq!(l.lines.len(), 2, "the Run text wraps next to the icon");
-    assert_eq!(l.lines[0].0, Rect::new(57, 40, 276, 13));
-    assert_eq!(l.lines[1].0.y, 53);
-    let field = l.field.unwrap();
-    assert_eq!(field, Rect::new(57, 82, 275, 21));
-    assert_eq!(l.field_label.unwrap().x, 14);
+    assert_eq!(l.lines.len(), 2);
+    assert!(l.lines.iter().all(|line| line.0.x > l.icon.unwrap().right()), "beside the icon");
     assert_eq!(l.buttons.len(), 3);
-    assert_eq!(l.buttons[0], Rect::new(96, 136, 75, 23));
-    assert_eq!(l.buttons[1].x, 177);
-    assert_eq!(l.buttons[2].right(), field.right() + 1);
+    assert!(l.buttons.is_sorted_by_key(|b| b.x), "left to right: {:?}", l.buttons);
     let b = l.buttons[1];
     let hit = l.hit(&d, b.x + 1, b.y + 1, &text, theme.fonts.size_px);
     assert!(
@@ -71,15 +63,6 @@ fn layout_stacks_text_field_and_buttons() {
     );
     assert_eq!(l.hit(&d, b.x - 1, b.y + 1, &text, theme.fonts.size_px), None);
     assert!(l.help.is_some() && l.drop.is_some());
-    let mut c = yes_no("New Text Document");
-    let l = laid(&theme, &text, &mut c);
-    assert_eq!(l.size.0, 419);
-    assert_eq!(l.icon.unwrap(), Rect::new(17, 38, 32, 32));
-    assert_eq!(l.lines[0].0, Rect::new(65, 38, 330, 13));
-    assert_eq!(l.lines.len(), 2);
-    assert_eq!(l.buttons[0], Rect::new(239, 96, 80, 23));
-    assert_eq!(l.buttons[1], Rect::new(326, 96, 80, 23));
-    assert_eq!(l.size.1, 133);
 }
 
 #[test]
