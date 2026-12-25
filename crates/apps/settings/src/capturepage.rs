@@ -311,14 +311,12 @@ pub fn page(s: &Settings, a: Area) -> Form {
     }
     let note_h = NOTE_LINES as i32 * LINE_H;
     if NOTE_GAP + note_h <= a.foot {
-        let (note, short) = record_note(&s.shortcuts);
         items.push(
             Item::new(
                 RECORD_NOTE,
                 Rect::new(X, AUDIO_Y + AUDIO_H + NOTE_GAP, a.w, note_h),
-                Control::Lines(vec![note]),
+                Control::Lines(vec![record_note(&s.shortcuts)]),
             )
-            .short(short)
             .shrinks(),
         );
     }
@@ -335,17 +333,15 @@ pub fn follow_foot(page: &mut Form, template: &Form) {
     }
 }
 
-/// The note and its shorter wording, when it has one.
-pub fn record_note(binds: &[Shortcut]) -> (String, Option<String>) {
+pub fn record_note(binds: &[Shortcut]) -> String {
     let chords: Vec<String> = (binds.iter())
         .filter(|b| b.action == "record-screen")
         .map(|b| chord_text(&b.keys))
         .collect();
     let Some(keys) = and_list(&chords) else {
-        return (tr!("capturepage-record-note"), None);
+        return tr!("capturepage-record-note");
     };
-    let note = tr!("capturepage-record-note-keys", keys = keys.as_str());
-    (note, Some(tr!("capturepage-record-note-short", keys = keys)))
+    tr!("capturepage-record-note-keys", keys = keys)
 }
 
 fn shows(page: &Form, s: &Settings) -> bool {

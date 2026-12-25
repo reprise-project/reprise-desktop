@@ -241,15 +241,12 @@ pages-desktop-a-ticked-program-is-sent-what = A ticked program is sent what you 
 pages-desktop-the-first-search-starts-localsearch-which = The first search starts localsearch, which then indexes your files in the background.
 pages-desktop-install-localsearch-to-find-files-by = To find files by their contents, install localsearch.
 pages-desktop-install-evolution-data-server = (needs evolution-data-server)
-pages-desktop-finds-installed-programs-as-you-type = finds installed programs as you type their names.
-pages-desktop-the-start-menus-search-box-follows = The Start menu's search box follows these too.
 pages-desktop-no-key = No key
 pages-desktop-every-window-of-this-desktop-side = Every window of this desktop side by side.
 pages-desktop-alt-tab = { $keys }
 pages-desktop-window-overview = Window Overview
-pages-desktop-search-no-key = The search box { $finds } { $start }
-pages-desktop-search-opens = { $keys } opens a search box, which { $finds }
-pages-desktop-search-opens-start = { $opens } { $start }
+pages-desktop-search-no-key = The search box finds installed programs as you type their names. The Start menu's search box follows these too.
+pages-desktop-search-opens = { $keys } opens a search box, which finds installed programs as you type their names. The Start menu's search box follows these too.
 pages-desktop-flip-note = { $keys } shows them; Glass only.
 pages-desktop-overview-keys = { $keys } shows this desktop's windows side by side.
 
@@ -458,7 +455,6 @@ capturepage-no-encoder-works = No { $codec } encoder works here.
 capturepage-cant-be-recorded = { $audio } can't be recorded here.
 capturepage-record-note-keys = To record the screen, press { $keys } or open Screen Recorder under Accessories in the Start menu.
 capturepage-record-note = To record the screen, open Screen Recorder under Accessories in the Start menu.
-capturepage-record-note-short = { $keys } or Screen Recorder under Accessories records the screen.
 
 backgroundpage-all-desktops = All desktops
 backgroundpage-all-monitors = All displays
@@ -574,7 +570,6 @@ magnifierpage-keys-zoom-in = { $keys } zooms in, up to 8x
 magnifierpage-keys-zoom-out = { $keys } zooms out
 magnifierpage-keys-zoom-reset = { $keys } goes back to 1x
 magnifierpage-zoom-note = { $sentence }. The Shortcuts page changes these keys.
-magnifierpage-zoom-note-short = { $sentence }.
 
 menupage-new-folder = New Folder
 menupage-start-menu = Start Menu

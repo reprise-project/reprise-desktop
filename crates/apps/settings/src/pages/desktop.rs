@@ -452,7 +452,7 @@ pub fn search(a: Area) -> Form {
         Item::new(
             SEARCH_NOTE,
             Rect::new(GX, 66, a.gw(), SEARCH_LINES as i32 * LINE_H),
-            Control::Lines(vec![search_note(&[]).0]),
+            Control::Lines(vec![search_note(&[])]),
         )
         .shrinks(),
         Item::check("launcher_files", GX, 117, &tr!("label-search-launcher_files")),
@@ -518,17 +518,11 @@ pub fn show_events(page: &mut Form, installed: bool) {
     page.set_enabled(EVENTS_CHECK, installed);
 }
 
-/// Also the shorter wording, which leaves out that the Start menu's search follows the checks.
-pub fn search_note(binds: &[Shortcut]) -> (String, Option<String>) {
-    let finds = tr!("pages-desktop-finds-installed-programs-as-you-type");
-    let start = tr!("pages-desktop-the-start-menus-search-box-follows");
-    let Some(keys) = keys_for(binds, "launcher") else {
-        let note = tr!("pages-desktop-search-no-key", finds = finds, start = start);
-        return (note, None);
-    };
-    let opens = tr!("pages-desktop-search-opens", keys = keys, finds = finds);
-    let note = tr!("pages-desktop-search-opens-start", opens = opens.clone(), start = start);
-    (note, Some(opens))
+pub fn search_note(binds: &[Shortcut]) -> String {
+    keys_for(binds, "launcher").map_or_else(
+        || tr!("pages-desktop-search-no-key"),
+        |k| tr!("pages-desktop-search-opens", keys = k),
+    )
 }
 
 pub fn flip_note(binds: &[Shortcut]) -> String {

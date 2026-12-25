@@ -275,11 +275,12 @@ fn the_record_note_names_the_record_keys_and_the_screen_recorder() {
         "To record the screen, press Ctrl+Alt+Shift+R or open Screen Recorder under Accessories in \
          the Start menu."
     );
-    show_keys(&mut s, &[Shortcut::new("Super+r", "record-screen", "")]);
+    let two = ["Ctrl+Shift+Alt+r", "Super+Shift+r"];
+    show_keys(&mut s, &two.map(|keys| Shortcut::new(keys, "record-screen", "")));
     assert_eq!(
         note(&s),
-        "To record the screen, press Super+R or open Screen Recorder under Accessories in the \
-         Start menu."
+        "To record the screen, press Ctrl+Alt+Shift+R and Super+Shift+R or open Screen Recorder \
+         under Accessories in the Start menu."
     );
     show_keys(&mut s, &[]);
     assert_eq!(
@@ -298,25 +299,4 @@ fn a_resize_drops_the_record_note_with_the_foot_and_brings_it_back() {
     assert!(page.item(cap::RECORD_NOTE).is_none(), "a cut foot drops it");
     cap::follow_foot(&mut page, &full);
     assert!(page.item(cap::RECORD_NOTE).is_some(), "a whole foot has it");
-}
-
-#[test]
-fn two_record_keys_join_as_a_list_in_both_wordings() {
-    let two = [
-        Shortcut::new("Ctrl+Shift+Alt+r", "record-screen", ""),
-        Shortcut::new("Super+Shift+r", "record-screen", ""),
-    ];
-    assert_eq!(
-        cap::record_note(&two),
-        (
-            "To record the screen, press Ctrl+Alt+Shift+R and Super+Shift+R or open Screen \
-             Recorder under Accessories in the Start menu."
-                .to_string(),
-            Some(
-                "Ctrl+Alt+Shift+R and Super+Shift+R or Screen Recorder under Accessories \
-                 records the screen."
-                    .to_string()
-            )
-        )
-    );
 }
