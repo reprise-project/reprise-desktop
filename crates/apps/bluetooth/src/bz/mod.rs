@@ -8,7 +8,6 @@ mod obex;
 pub use bus::{BzHandle, watch};
 
 use reprisebus::prop;
-use reprisekit::art::devicon;
 use reprisekit::tr;
 use zbus::OwnedObjectPath;
 
@@ -185,20 +184,6 @@ impl Kind {
             Kind::Phone => "phone",
             Kind::Computer => "computer",
             Kind::Other => "bluetooth",
-        }
-    }
-
-    pub fn icon(self) -> devicon::Device {
-        match self {
-            Kind::Headphones => devicon::Device::Headphones,
-            Kind::Headset => devicon::Device::Headset,
-            Kind::Speaker => devicon::Device::Speaker,
-            Kind::Gamepad => devicon::Device::Gamepad,
-            Kind::Keyboard => devicon::Device::Keyboard,
-            Kind::Mouse => devicon::Device::Mouse,
-            Kind::Phone => devicon::Device::Phone,
-            Kind::Computer => devicon::Device::Computer,
-            Kind::Other => devicon::Device::Generic,
         }
     }
 }

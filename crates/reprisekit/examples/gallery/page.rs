@@ -2,7 +2,7 @@ use super::layout::{form_box, property_sheet};
 use super::page_files::{page_blue, page_files};
 use super::page_shell::{page_desk, page_shell};
 use reprisekit::art::glyph::Glyph;
-use reprisekit::art::{icons, viewsicon};
+use reprisekit::art::icons;
 use reprisekit::paint::draw_edit;
 use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
@@ -484,7 +484,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             },
             toolbar::Item::DropButton {
                 id: toolbar::VIEWS,
-                icon: Some(viewsicon::draw16()),
+                icon: Some(icons::VIEWS_16.canvas()),
                 label: None,
                 enabled: true,
             },

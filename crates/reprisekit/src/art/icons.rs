@@ -321,19 +321,21 @@ const MAX_CELLS: i32 = 4;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::art::{devicon, printbadge, viewsicon};
+    use crate::art::printbadge;
     use crate::controls::iconview;
 
     use crate::pins::fnv;
 
     fn cases() -> Vec<(String, Canvas)> {
         let mut out: Vec<(String, Canvas)> = Vec::new();
-        for d in devicon::ALL {
-            out.push((format!("devicon {d:?}"), devicon::draw(d)));
+        for icon in
+            [&HEADPHONES, &HEADSET, &SPEAKER, &GAMEPAD, &KEYBOARD, &MOUSE, &PHONE, &COMPUTER]
+        {
+            out.push((format!("{icon:?}"), icon.canvas()));
         }
         out.push(("views 24".into(), VIEWS_24.canvas()));
-        out.push(("views 16".into(), viewsicon::draw16()));
-        out.push(("views 16 at 2".into(), viewsicon::draw16_at(2)));
+        out.push(("views 16".into(), VIEWS_16.canvas()));
+        out.push(("views 16 at 2".into(), VIEWS_16.canvas_at(2)));
         for b in printbadge::ALL {
             out.push((format!("printbadge {b:?}"), printbadge::draw(b)));
         }

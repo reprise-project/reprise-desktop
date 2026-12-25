@@ -5,7 +5,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::art::cmdglyph::{self, CmdGlyph};
-use crate::art::viewsicon;
+use crate::art::icons;
 use crate::classic::widgets::SHIELD_LEAD;
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
@@ -516,7 +516,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
         let drop_state = state_of(bar, Hit::ViewsDrop, Some(Hit::ViewsCycle));
         draw_box(c, p, drop, drop_state, bar.focus == Some(Hit::ViewsDrop));
         let cs = c.scale();
-        let art = viewsicon::draw16_at(s * p.text.small() * cs).at_scale(cs);
+        let art = icons::VIEWS_16.canvas_at(s * p.text.small() * cs).at_scale(cs);
         c.blit_over(cycle.x + (cycle.width - icon) / 2, cycle.y + (cycle.height - icon) / 2, &art);
         draw_mark(c, p, drop, (ARROW_W, ARROW_H), ink_on(p, drop_state), arrow);
     }

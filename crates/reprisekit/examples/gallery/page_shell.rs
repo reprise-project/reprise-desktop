@@ -535,14 +535,6 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
     }
 
     {
-        use reprisekit::art::devicon::{ALL, draw};
-        c.fill_rect(Rect::new(536, 4940, 364, 40), cs.button_face);
-        for (i, d) in ALL.iter().enumerate() {
-            c.blit_over(540 + 40 * i as i32, 4944, &draw(*d));
-        }
-    }
-
-    {
         use reprisekit::art::userpic::{ALL, draw, silhouette};
         c.fill_rect(Rect::new(380, 5000, 512, 64), cs.button_face);
         for (i, p) in ALL.iter().enumerate() {
