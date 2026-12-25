@@ -204,9 +204,9 @@ impl Tree {
         (!said.is_empty()).then(|| said.join(" "))
     }
 
-    /// Controls and headings without a name, Labels whose text sits in their label (AT-SPI never
-    /// reads it), then each name two controls under one parent share, other than a field named by
-    /// the check box on its row. A page's test asserts it empty.
+    /// Controls and headings without a name or with an access key's `&` in it, Labels whose text sits
+    /// in their label (AT-SPI never reads it), then each name two controls under one parent share,
+    /// other than a field named by the check box on its row. A page's test asserts it empty.
     pub fn unnamed(&self) -> Vec<String> {
         let at = |n: &Node| {
             let b = n.bounds().unwrap_or_default();
@@ -216,7 +216,8 @@ impl Tree {
             .filter(|(_, n)| {
                 let shown = n.role() == Role::Heading
                     || n.role() == Role::Label && n.label().is_some_and(|l| !l.is_empty());
-                (is_control(n) || shown) && self.name_of(n).is_none()
+                let marked = |name: String| crate::text::split_mnemonic(&name).1.is_some();
+                (is_control(n) || shown) && self.name_of(n).is_none_or(marked)
             })
             .map(|(_, n)| at(n))
             .collect();
