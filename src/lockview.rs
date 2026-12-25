@@ -1,7 +1,6 @@
 //! The lock screen on the scene, one per side in lock mode: the login screen's locked state hosted
 //! through `logonview` in `layers.lock`, its input routing and its PAM children.
 
-use std::os::fd::BorrowedFd;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -250,9 +249,7 @@ fn watch(
     conversation: lockfinger::Conversation,
     on_read: impl Fn(&mut State) -> PostAction + 'static,
 ) -> Option<Helper> {
-    // SAFETY: the conversation's stdout is open for as long as the conversation, which outlives this borrow.
-    let fd = unsafe { BorrowedFd::borrow_raw(conversation.fd()) }.try_clone_to_owned();
-    let token = fd.ok().and_then(|fd| {
+    let token = conversation.fd().try_clone_to_owned().ok().and_then(|fd| {
         state
             .handle
             .insert_source(Generic::new(fd, Interest::READ, Mode::Level), move |_, _, state| {

@@ -9,7 +9,7 @@ use repriselogin::{add_prompt_lines, clean_prompt};
 use reprisepam::{Converse, Pam, ffi};
 use std::ffi::c_int;
 use std::io::{Read, Write};
-use std::os::fd::{AsFd, AsRawFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -200,8 +200,8 @@ impl Conversation {
         self.child.id() as libc::pid_t
     }
 
-    pub fn fd(&self) -> RawFd {
-        self.stdout.as_raw_fd()
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.stdout.as_fd()
     }
 
     pub fn read(&mut self) -> (Vec<Line>, bool) {

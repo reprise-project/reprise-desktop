@@ -16,7 +16,6 @@ mod select;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -363,15 +362,14 @@ fn set_up(
         return;
     };
     // The rescan adds the watches, and again when a watched folder is made anew.
-    let watch = match DirWatch::new() {
+    let watch = match DirWatch::on_loop(&state.handle, State::desktop_watch_ready) {
         Ok(w) => {
-            watch_on_loop(state, &w);
             mounts_on_loop(state);
             gvfs_on_loop(state);
             Some(w)
         }
         Err(e) => {
-            log::warn!("desktop icons: inotify unavailable: {e}");
+            log::warn!("desktop icons: {e}");
             None
         }
     };
@@ -489,23 +487,6 @@ fn create_with(
         place_stats: Default::default(),
         pictures: pictures::Pictures::default(),
     });
-}
-
-/// Poll `watch`'s fd on the loop through a copy of it, which shares the queue.
-fn watch_on_loop(state: &mut State, watch: &DirWatch) {
-    // SAFETY: the fd is the watch's inotify fd, open for this call.
-    let fd = match unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned() {
-        Ok(fd) => fd,
-        Err(e) => return log::warn!("desktop icons: no watch fd: {e}"),
-    };
-    let source = Generic::new(fd, Interest::READ, Mode::Level);
-    let added = state.handle.insert_source(source, |_, _, state| {
-        state.desktop_watch_ready();
-        Ok(PostAction::Continue)
-    });
-    if let Err(e) = added {
-        log::warn!("desktop icons: {}", e.error);
-    }
 }
 
 /// Rescan the desktop when gvfs metadata changes for a file in its folder: a folder icon Nautilus

@@ -1,7 +1,6 @@
 //! Re-reads `config.toml` when it changes: inotify watches on the file's directory (and a symlink's target's),
 //! since editors and `reprise-settings` write a temp file and rename; a pure diff says what to redo.
 
-use std::os::fd::BorrowedFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::SystemTime;
@@ -9,7 +8,6 @@ use std::time::SystemTime;
 use inotify::WatchMask;
 use reprisekit::tr;
 use smithay::reexports::calloop::ping::{Ping, make_ping};
-use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
 
 use crate::compositor::State;
 use crate::config::{Config, Notice, StartMenuStyle, keeps_settings};
@@ -162,29 +160,16 @@ fn wants(path: &Path) -> Vec<Want> {
 
 /// `startup` was taken before the startup read.
 pub fn setup(state: &mut State, startup: Stamp) {
-    let watch = match DirWatch::new() {
-        Ok(w) => w,
-        Err(e) => {
-            log::warn!("config watch: inotify unavailable: {e}");
-            return;
-        }
-    };
-    // SAFETY: the fd is the watch's inotify fd, open for this call.
-    let fd = match unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned() {
-        Ok(fd) => fd,
-        Err(e) => return log::warn!("config watch: no watch fd: {e}"),
-    };
-    let source = Generic::new(fd, Interest::READ, Mode::Level);
-    let added = state.handle.insert_source(source, |_, _, state| {
+    let watch = DirWatch::on_loop(&state.handle, |state| {
         if state.config_watch.drain() {
             crate::stall::reload_hook();
             sync(state);
         }
-        Ok(PostAction::Continue)
     });
-    if let Err(e) = added {
-        return log::warn!("config watch: {}", e.error);
-    }
+    let watch = match watch {
+        Ok(w) => w,
+        Err(e) => return log::warn!("config watch: {e}"),
+    };
     log::info!("config watch: watching {}", state.config_path.display());
     state.config_watch.watch = Some(watch);
     let path = state.config_path.clone();
