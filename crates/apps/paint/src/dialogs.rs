@@ -299,7 +299,8 @@ fn leave_fonts(f: &mut Form, px: u32) {
 
 impl Paint {
     pub(crate) fn error(&mut self, text: String) {
-        let b = MsgBox::warn(tr!("name"), text, self.warn_icon.clone());
+        let b =
+            MsgBox::warn(tr!("name"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
         self.prompt.ask(b, Prompt::Error);
     }
 
@@ -309,11 +310,12 @@ impl Paint {
     }
 
     pub(crate) fn question(&self, text: String, buttons: Vec<String>, default: usize) -> MsgBox {
-        MsgBox::warn(tr!("name"), text, self.warn_icon.clone()).buttons(buttons, default)
+        MsgBox::warn(tr!("name"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)))
+            .buttons(buttons, default)
     }
 
-    pub(crate) fn prompt_event(&mut self, win: WinId, ev: Event) -> Reply {
-        match (self.prompt).event(win, &ev, &self.dialog_text, &self.forms) {
+    pub(crate) fn prompt_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
+        match (self.prompt).event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::Closed(what, answer) => self.answered(what, answer),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),
@@ -372,9 +374,6 @@ impl Paint {
     }
 
     pub(crate) fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if ev == Event::CloseRequest {
-            return self.close_dialog();
-        }
         let Some((kind, f)) = &mut self.dialog else {
             return Reply::none();
         };
@@ -386,25 +385,25 @@ impl Paint {
             let e = self.dialog_effect();
             return Reply { tick: self.effect_tick(e, Instant::now()), ..Reply::none() };
         }
-        match repriseapp::keys::form_input(f, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => self.close_dialog(),
-            Some(form::Event::Default | form::Event::Pressed(OK)) => {
+        match repriseapp::keys::dialog_input(f, &ev, ctx) {
+            form::Event::Cancel | form::Event::Pressed(CANCEL) => self.close_dialog(),
+            form::Event::Default | form::Event::Pressed(OK) => {
                 if self.apply(kind) {
                     self.dialog = None;
                     self.hold_scroll(ctx);
                 }
                 Reply::redraw_all()
             }
-            Some(form::Event::None) | None => Reply::none(),
-            Some(form::Event::Changed(id)) if kind == Kind::Stretch => {
+            form::Event::None => Reply::none(),
+            form::Event::Changed(id) if kind == Kind::Stretch => {
                 resizeform::follow(f, id, (self.doc.img.w, self.doc.img.h), MAX_SIDE);
                 Reply::redraw()
             }
-            Some(form::Event::Changed(_)) if matches!(kind, Kind::Effect(_)) => {
+            form::Event::Changed(_) if matches!(kind, Kind::Effect(_)) => {
                 let e = self.dialog_effect();
                 Reply { tick: self.effect_changed(e, Instant::now()), ..Reply::redraw_all() }
             }
-            Some(_) => Reply::redraw(),
+            _ => Reply::redraw(),
         }
     }
 

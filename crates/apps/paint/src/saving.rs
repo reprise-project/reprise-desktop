@@ -260,7 +260,7 @@ impl Paint {
         self.bar.close();
         self.ribbon.close();
         self.let_go();
-        let b = MsgBox::ask(tr!("name"), text, self.info_icon.clone())
+        let b = MsgBox::ask(tr!("name"), text, Some(repriseapp::box_icon(repriseapp::INFO_ICON)))
             .buttons(vec![reprisekit::kit_tr!("cancel")], 0);
         self.prompt.ask_first_over(MAIN, b, Prompt::Working);
     }

@@ -96,7 +96,7 @@ impl Paint {
     }
 
     fn dialog_in(&mut self, start: Option<&Path>, fields: Fields) -> FileDlg {
-        let u = self.forms.text;
+        let u = repriseapp::start_forms().text;
         (self.host).open_at(start, default_dir, fields, u)
     }
 

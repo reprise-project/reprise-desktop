@@ -11,9 +11,11 @@ use reprisekit::controls::ribbon::{self, Piece, Target};
 use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Hit};
 use reprisekit::interface::Interface;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::rc::Rc;
 
 const PNG: Still = Still::Png(PngLevel::Default);
 
@@ -2614,12 +2616,11 @@ fn a_narrow_status_bar_drops_the_zoom_slider() {
 
 #[test]
 fn at_text_150_the_first_window_and_the_status_fields_grow() {
-    let ctx = test_ctx();
-    let mut p = Paint::new(None);
-    p.forms = Theme::default().with_form_text(150);
-    assert_eq!(p.initial_size(&ctx), (989, 742), "17 px text over 11 px");
     let mut ctx = test_ctx();
-    ctx.theme = p.forms.clone();
+    let mut p = Paint::new(None);
+    ctx.text_size = 150;
+    ctx.theme = Theme::default().with_form_text(150);
+    assert_eq!(p.initial_size(&ctx), (989, 742), "17 px text over 11 px");
     ctx.size = p.initial_size(&ctx);
     p.doc.sel = Some(doc::Selection { rect: Rect::new(0, 0, 10, 10), mask: None, float: None });
     let l = p.lay(&ctx);
@@ -2664,9 +2665,9 @@ fn every_tool_hint_fits_the_first_window_at_each_text_size_and_beside_a_size() {
             let mut ctx = test_ctx();
             ctx.text = Rc::new(TextRenderer::load(&theme.fonts));
             let mut p = Paint::new(None);
-            p.forms = theme.clone();
-            ctx.size = p.initial_size(&ctx);
+            ctx.text_size = pct;
             ctx.theme = theme;
+            ctx.size = p.initial_size(&ctx);
             let px = ctx.theme.fonts.size_px;
             for tool in doc::TOOLS {
                 p.tool = tool;
