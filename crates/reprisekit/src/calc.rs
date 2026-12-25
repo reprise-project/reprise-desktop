@@ -26,6 +26,18 @@ pub enum Fault {
     Invalid,
 }
 
+/// `a` `op` `b` for finite operands.
+pub fn checked(op: char, a: f64, b: f64) -> Result<f64, Fault> {
+    let v = apply(op, a, b);
+    match op {
+        _ if v.is_finite() => Ok(v),
+        '/' | '%' if b == 0.0 => Err(Fault::DivideByZero),
+        '^' if a == 0.0 && b < 0.0 => Err(Fault::DivideByZero),
+        _ if v.is_infinite() => Err(Fault::Overflow),
+        _ => Err(Fault::Invalid),
+    }
+}
+
 /// A plain number counts; None when `text` does not parse.
 pub fn checked_value(text: &str) -> Option<Result<f64, Fault>> {
     let mut p = Parser::new(text)?;
@@ -239,13 +251,8 @@ impl Parser {
 
     fn apply(&mut self, op: char, a: f64, b: f64) -> f64 {
         let v = apply(op, a, b);
-        if self.fault.is_none() && !v.is_finite() && a.is_finite() && b.is_finite() {
-            self.fault = Some(match op {
-                '/' | '%' if b == 0.0 => Fault::DivideByZero,
-                '^' if a == 0.0 && b < 0.0 => Fault::DivideByZero,
-                _ if v.is_infinite() => Fault::Overflow,
-                _ => Fault::Invalid,
-            });
+        if self.fault.is_none() && a.is_finite() && b.is_finite() {
+            self.fault = checked(op, a, b).err();
         }
         v
     }

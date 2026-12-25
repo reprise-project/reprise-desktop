@@ -10,8 +10,8 @@ mod tests;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use reprisekit::anim::UnrollFrom;
 use reprisekit::startpanel::{Shape, Spot, StartPanel};
+use reprisekit::taskbar::Edge;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
@@ -58,7 +58,7 @@ pub struct StartPanelView {
     hover: Option<RegistrationToken>,
     opened: Instant,
     opening: bool,
-    unroll: Option<UnrollFrom>,
+    unroll: Option<Edge>,
     /// Where the unrolling panel draws from `at` this frame.
     shift: (i32, i32),
     /// The drawn canvas, panel-local: what unrolls.
@@ -171,7 +171,7 @@ impl State {
             .filter(|_| opening != MenuAnimation::None);
         let opened = crate::popupfade::opened_at(self, reclaimed.unwrap_or(0.0));
         let unroll = (opening == MenuAnimation::Slide && reclaimed.is_none())
-            .then(|| crate::menuview::unroll_from_bar(self.bar_placement(&output).edge));
+            .then(|| self.bar_placement(&output).edge);
         let scene = &mut self.scene;
         let tree = scene.tree_create(self.layers.menu);
         scene.set_data(tree, Some(SceneOwner::StartPanel));

@@ -1775,7 +1775,11 @@ mod tests {
         l.set_input("hunter2");
         submit(&mut h.state, Side::Console);
         turn_until(&mut h, "the prompt arrives", |l| l.view.model.prompt.is_some());
-        logonview::key(&mut h.state, &CONSOLE, Some(logonview::Typed::Escape));
+        logonview::key(
+            &mut h.state,
+            &CONSOLE,
+            Some(logonview::Typed::Key(reprisekit::logon::LogonKey::Escape)),
+        );
         let l = h.state.lock.console.as_ref().unwrap();
         assert!(l.pending.is_none());
         assert_eq!(l.view.model.prompt, None);
@@ -2150,7 +2154,11 @@ mod tests {
         let (mut h, _theirs) = linked();
         let l = h.state.lock.console.as_mut().unwrap();
         l.set_input("hunter2");
-        logonview::key(&mut h.state, &CONSOLE, Some(logonview::Typed::Escape));
+        logonview::key(
+            &mut h.state,
+            &CONSOLE,
+            Some(logonview::Typed::Key(reprisekit::logon::LogonKey::Escape)),
+        );
         assert!(h.state.console_locked(), "Escape");
         assert_eq!(h.state.lock.console.as_ref().unwrap().input(), "");
         h.state.lock.console.as_mut().unwrap().set_input("hunter2");

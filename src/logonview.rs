@@ -157,22 +157,12 @@ pub struct Cover {
 
 /// Text stays in a buffer zeroed on drop.
 pub enum Typed {
-    Enter,
-    Escape,
-    Tab {
-        back: bool,
-    },
-    Up,
-    Down,
     /// Never `EditKey::Insert`: text comes as `Text`.
-    Edit(EditKey),
+    Key(LogonKey<'static>),
     Text(KeyText),
     /// Text of a compose sequence, finished or given up.
     Composed(Zeroizing<String>),
-    /// Alt with a letter, lowercase.
-    Access(char),
     /// Alone.
-    Alt,
     PowerKey,
 }
 
@@ -226,19 +216,19 @@ pub fn decode_with(
 fn plain_key(mods: &ModifiersState, xkb: &xkb::State, code: Keycode) -> Option<Typed> {
     let syms = xkb.key_get_syms(code);
     if (syms.iter()).any(|s| matches!(s.raw(), keys::KEY_Alt_L | keys::KEY_Alt_R)) {
-        return Some(Typed::Alt);
+        return Some(Typed::Key(LogonKey::Alt));
     }
     for sym in syms {
         return Some(match sym.raw() {
-            keys::KEY_Return | keys::KEY_KP_Enter => Typed::Enter,
-            keys::KEY_Escape => Typed::Escape,
-            keys::KEY_Tab => Typed::Tab { back: mods.shift },
-            keys::KEY_ISO_Left_Tab => Typed::Tab { back: true },
-            keys::KEY_Up | keys::KEY_KP_Up => Typed::Up,
-            keys::KEY_Down | keys::KEY_KP_Down => Typed::Down,
+            keys::KEY_Return | keys::KEY_KP_Enter => Typed::Key(LogonKey::Enter),
+            keys::KEY_Escape => Typed::Key(LogonKey::Escape),
+            keys::KEY_Tab => Typed::Key(LogonKey::Tab { back: mods.shift }),
+            keys::KEY_ISO_Left_Tab => Typed::Key(LogonKey::Tab { back: true }),
+            keys::KEY_Up | keys::KEY_KP_Up => Typed::Key(LogonKey::Up),
+            keys::KEY_Down | keys::KEY_KP_Down => Typed::Key(LogonKey::Down),
             keys::KEY_XF86PowerOff => Typed::PowerKey,
             s => match key_for(s, mods.ctrl, mods.shift, None) {
-                Some(k) => Typed::Edit(k),
+                Some(k) => Typed::Key(LogonKey::Edit(k)),
                 None => continue,
             },
         });
@@ -253,7 +243,7 @@ fn plain_key(mods: &ModifiersState, xkb: &xkb::State, code: Keycode) -> Option<T
     // AltGr is xkb's level 3, not Alt, so its characters still type.
     if mods.alt {
         let key = t.as_str().chars().next()?.to_lowercase().next()?;
-        return Some(Typed::Access(key));
+        return Some(Typed::Key(LogonKey::Access(key)));
     }
     Some(Typed::Text(t))
 }
@@ -282,22 +272,15 @@ pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
     };
     v.keyed = true;
     let m = &mut v.model;
-    let action = match &t {
+    let action = match t {
         Typed::PowerKey if !m.offers_power() => None,
         Typed::PowerKey => Some(match m.interface {
             Interface::Glass => LogonAction::PowerMenu,
             _ => LogonAction::Power,
         }),
-        Typed::Enter => m.key(LogonKey::Enter),
-        Typed::Escape => m.key(LogonKey::Escape),
-        Typed::Tab { back } => m.key(LogonKey::Tab { back: *back }),
-        Typed::Up => m.key(LogonKey::Up),
-        Typed::Down => m.key(LogonKey::Down),
-        Typed::Edit(k) => m.key(LogonKey::Edit(k.clone())),
+        Typed::Key(k) => m.key(k),
         Typed::Text(text) => m.key(LogonKey::Text(text.as_str())),
-        Typed::Composed(text) => m.key(LogonKey::Text(text)),
-        Typed::Access(k) => m.key(LogonKey::Access(*k)),
-        Typed::Alt => m.key(LogonKey::Alt),
+        Typed::Composed(text) => m.key(LogonKey::Text(&text)),
     };
     act(state, host, action);
     update(state, host);

@@ -2,17 +2,9 @@
 
 use std::borrow::Cow;
 
+use crate::art::glyph::Glyph;
 use crate::raster::Canvas;
 use crate::shape::{Px, centre, draw, scale};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Glyph {
-    Minimize,
-    Maximize,
-    Restore,
-    Close,
-    Help,
-}
 
 #[derive(Clone, Debug)]
 pub enum Piece {

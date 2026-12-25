@@ -18,7 +18,7 @@ fn the_edit_menu_over_the_start_panel_unrolls_facing_the_press() {
     let menu = h.state.menus.first().expect("the edit menu is open");
     assert_eq!(
         menu.opening,
-        Some(Opening::Unroll(UnrollFrom::Top)),
+        Some(Opening::Unroll(Edge::Top)),
         "hanging below the press, it unrolls down from it, not up from the bottom bar"
     );
     assert!(menu.from.holds_bar(), "it keeps an auto-hidden bar shown");

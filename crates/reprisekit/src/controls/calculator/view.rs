@@ -1,8 +1,9 @@
 //! Calculator's window. The pad is a [`Form`]; the display draws over its blank item.
 
-use super::{Angle, Calc, Error, Func, Input, Mode, with_decimal};
+use super::{Angle, Calc, Func, Input, Mode, with_decimal};
 use crate::access::accesskit::{Live, NodeId, Role};
 use crate::access::{self, Tree};
+use crate::calc::Fault;
 use crate::controls::form::{Control, Form, Item};
 use crate::controls::listbox::ListBox;
 use crate::i18n::{Separators, separators};
@@ -264,11 +265,11 @@ pub fn picked_line(f: &Form, calc: &Calc) -> Option<usize> {
     }
 }
 
-pub fn error_text(e: Error) -> String {
+pub fn error_text(e: Fault) -> String {
     match e {
-        Error::DivideByZero => tr!("calc-divide-by-zero"),
-        Error::Invalid => tr!("calc-invalid"),
-        Error::Overflow => tr!("calc-overflow"),
+        Fault::DivideByZero => tr!("calc-divide-by-zero"),
+        Fault::Invalid => tr!("calc-invalid"),
+        Fault::Overflow => tr!("calc-overflow"),
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Instant};
 
-use reprisekit::anim::{Unroll, UnrollFrom};
+use reprisekit::anim::Unroll;
 use reprisescene::{Input, NodeId, TreeId};
 use smithay::output::Output;
 
@@ -236,14 +236,14 @@ impl State {
             MenuAnimation::None => None,
             MenuAnimation::Fade => Some(Opening::Fade),
             MenuAnimation::Slide => Some(Opening::Unroll(match self.menus.last() {
-                Some(parent) if depth > 0 => UnrollFrom::beside(
+                Some(parent) if depth > 0 => Unroll::beside(
                     rect,
                     Rect::new(parent.x, parent.y, parent.layout.width, parent.layout.height),
                 ),
-                _ if from == MenuFrom::Bar => unroll_from_bar(self.bar_placement(&output).edge),
+                _ if from == MenuFrom::Bar => self.bar_placement(&output).edge,
                 _ => {
                     let p = self.pointer_location();
-                    UnrollFrom::facing(rect, (p.x as i32, p.y as i32))
+                    Unroll::facing(rect, (p.x as i32, p.y as i32))
                 }
             })),
         };

@@ -2,7 +2,7 @@
 //! (`2 + 3 × 4 =` is 20); Scientific keeps the expression and evaluates it with precedence through
 //! [`crate::calc`] (14).
 
-use crate::calc::{self, ungrouped, with_decimal};
+use crate::calc::{self, Fault, ungrouped, with_decimal};
 use crate::i18n::Separators;
 use crate::textedit::keysym;
 
@@ -177,13 +177,6 @@ fn letter(sym: u32) -> Option<char> {
     char::from_u32(sym).filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_lowercase())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    DivideByZero,
-    Invalid,
-    Overflow,
-}
-
 /// One `=` worked: what was asked, as the expression line showed it, and the answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -238,7 +231,7 @@ pub struct Calc {
     asked: Option<String>,
     pub memory: Option<f64>,
     pub history: Vec<Line>,
-    pub error: Option<Error>,
+    pub error: Option<Fault>,
 }
 
 /// As the expression line and the buttons show it.
@@ -503,7 +496,7 @@ impl Calc {
         self.applied = written(f, &operand, self.angle);
     }
 
-    fn fail(&mut self, e: Error) {
+    fn fail(&mut self, e: Fault) {
         self.reset();
         self.error = Some(e);
     }
@@ -558,11 +551,11 @@ impl Calc {
         }
     }
 
-    fn func(&self, f: Func, v: f64) -> Result<f64, Error> {
+    fn func(&self, f: Func, v: f64) -> Result<f64, Fault> {
         let r = match f {
-            Func::Sqrt if v < 0.0 => return Err(Error::Invalid),
+            Func::Sqrt if v < 0.0 => return Err(Fault::Invalid),
             Func::Sqrt => v.sqrt(),
-            Func::Reciprocal if v == 0.0 => return Err(Error::DivideByZero),
+            Func::Reciprocal if v == 0.0 => return Err(Fault::DivideByZero),
             Func::Reciprocal => 1.0 / v,
             Func::Square => v * v,
             Func::Factorial => factorial(v)?,
@@ -572,14 +565,14 @@ impl Calc {
             },
             Func::Negate => -v,
             Func::Sin | Func::Cos | Func::Tan => self.trig(f, v)?,
-            Func::Ln | Func::Log if v <= 0.0 => return Err(Error::Invalid),
+            Func::Ln | Func::Log if v <= 0.0 => return Err(Fault::Invalid),
             Func::Ln => v.ln(),
             Func::Log => v.log10(),
         };
-        if r.is_finite() { Ok(r) } else { Err(Error::Overflow) }
+        if r.is_finite() { Ok(r) } else { Err(Fault::Overflow) }
     }
 
-    fn trig(&self, f: Func, v: f64) -> Result<f64, Error> {
+    fn trig(&self, f: Func, v: f64) -> Result<f64, Fault> {
         if let Some(q) = self.angle.quarter_turns(v) {
             // At 0°, 90°, 180°, 270°.
             let (sin, cos) =
@@ -587,7 +580,7 @@ impl Calc {
             return match f {
                 Func::Sin => Ok(sin),
                 Func::Cos => Ok(cos),
-                _ if cos == 0.0 => Err(Error::Invalid),
+                _ if cos == 0.0 => Err(Fault::Invalid),
                 _ => Ok(sin / cos),
             };
         }
@@ -606,7 +599,7 @@ impl Calc {
     fn standard_op(&mut self, op: char) {
         let v = self.value();
         match (self.acc, self.pending) {
-            (Some(a), Some(p)) if self.entered => match binary(p, a, v) {
+            (Some(a), Some(p)) if self.entered => match calc::checked(p, a, v) {
                 Ok(r) => {
                     self.acc = Some(r);
                     self.entry = Some(Entry::Value(r));
@@ -640,7 +633,7 @@ impl Calc {
             (_, None) => (calc::format(a), calc::format(b)),
         };
         let asked = format!("{wa} {} {wb}", op_symbol(op));
-        match binary(op, a, b) {
+        match calc::checked(op, a, b) {
             Ok(r) => {
                 self.answer(asked, r);
                 self.repeat = Some((op, b));
@@ -777,26 +770,12 @@ impl Calc {
     }
 }
 
-fn binary(op: char, a: f64, b: f64) -> Result<f64, Error> {
-    if op == '/' && b == 0.0 {
-        return Err(Error::DivideByZero);
-    }
-    let r = calc::apply(op, a, b);
-    if r.is_nan() {
-        Err(Error::Invalid)
-    } else if r.is_finite() {
-        Ok(r)
-    } else {
-        Err(Error::Overflow)
-    }
-}
-
 /// `n!` for a whole `n` from 0; past 170 it is no longer an f64.
-fn factorial(n: f64) -> Result<f64, Error> {
+fn factorial(n: f64) -> Result<f64, Fault> {
     if n.fract() != 0.0 || n < 0.0 {
-        Err(Error::Invalid)
+        Err(Fault::Invalid)
     } else if n > 170.0 {
-        Err(Error::Overflow)
+        Err(Fault::Overflow)
     } else {
         Ok((1..=n as u32).map(f64::from).product())
     }
@@ -869,13 +848,8 @@ fn source(expr: &[Term]) -> String {
     s
 }
 
-fn evaluate(expr: &[Term]) -> Result<f64, Error> {
-    match calc::checked_value(&source(expr)) {
-        Some(Ok(v)) => Ok(v),
-        Some(Err(calc::Fault::DivideByZero)) => Err(Error::DivideByZero),
-        Some(Err(calc::Fault::Overflow)) => Err(Error::Overflow),
-        Some(Err(calc::Fault::Invalid)) | None => Err(Error::Invalid),
-    }
+fn evaluate(expr: &[Term]) -> Result<f64, Fault> {
+    calc::checked_value(&source(expr)).unwrap_or(Err(Fault::Invalid))
 }
 
 /// The expression line: numbers as the display shows them, operators as their buttons do.
