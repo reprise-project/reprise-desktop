@@ -195,6 +195,7 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
         name_raw: None,
         files: Vec::new(),
         choices: o.get("choices").map(choices::parse_choices).unwrap_or_default(),
+        refused: String::new(),
         exec_icon: false,
     }
 }

@@ -655,7 +655,7 @@ impl Printing {
         if self.to_pdf.is_none() || self.hand.is_none() {
             return;
         }
-        let (Some(ToPdf { laid, range }), Some(hand)) = (self.to_pdf.take(), self.hand.take())
+        let (Some(ToPdf { laid, range }), Some(mut hand)) = (self.to_pdf.take(), self.hand.take())
         else {
             return;
         };
@@ -663,22 +663,30 @@ impl Printing {
         let (last, folder, parent) =
             (self.last_pdf.clone(), self.folder.clone(), self.main_handle.clone());
         let name = title.clone();
-        let ask = move || {
+        let ask = move |refused: Option<(PathBuf, topdf::Failure)>| {
             // Stats the folders, which blocks on a stalled network mount.
             let start = topdf::start_folder(last.as_deref(), folder.as_deref());
-            topdf::ask(&topdf::input(&title, start, parent), &hand)
+            let mut input = topdf::input(&title, start, parent.clone());
+            if let Some((path, why)) = refused {
+                input = topdf::again(input, &path, &why);
+            }
+            topdf::ask(&input, &std::mem::take(&mut hand))
         };
         let announce = move |path: &Path| topdf::announce(&app, &name, path);
         self.write_pdf(poster, ToPdf { laid, range }, ask, announce);
     }
 
-    /// `pdf` written on a thread to the file `ask` gives, then shown by `announce`. A quit waits
-    /// for it once `ask` has answered.
+    /// `pdf` written on a thread to the file `ask` gives, then shown by `announce`. `ask` hears of
+    /// a file that was refused and gives another. A quit waits once `ask` has answered.
     fn write_pdf(
         &mut self,
         poster: Poster<Msg>,
         pdf: ToPdf,
-        ask: impl FnOnce() -> Result<Option<PathBuf>, topdf::Failure> + Send + 'static,
+        mut ask: impl FnMut(
+            Option<(PathBuf, topdf::Failure)>,
+        ) -> Result<Option<PathBuf>, topdf::Failure>
+        + Send
+        + 'static,
         announce: impl FnOnce(&Path) + Send + 'static,
     ) {
         let unheld = Arc::new(AtomicBool::new(true));
@@ -686,24 +694,28 @@ impl Printing {
         let handle = std::thread::spawn(move || {
             let failed = |why| Msg::PdfFailed(topdf::Failure::Write(why));
             answer(&poster, failed, || {
-                let path = match ask() {
-                    Ok(Some(path)) => path,
-                    Ok(None) => return Msg::Sent(Ok(Missed::default())),
-                    Err(e) => return Msg::PdfFailed(e),
-                };
-                flag.store(false, Ordering::Relaxed);
-                match topdf::write(&pdf.laid, pdf.range, &path) {
-                    Ok(missed) if missed.nothing => Msg::Sent(Ok(missed)),
-                    Ok(missed) => {
-                        if let Some(dir) = path.parent() {
-                            poster.post(Msg::PdfSaved(dir.to_path_buf()));
-                        }
-                        // Before the answer: a process started only to print ends on it.
-                        announce(&path);
-                        Msg::Sent(Ok(missed))
+                let mut refused = None;
+                let (path, missed) = loop {
+                    let path = match ask(refused.take()) {
+                        Ok(Some(path)) => path,
+                        Ok(None) => return Msg::Sent(Ok(Missed::default())),
+                        Err(e) => return Msg::PdfFailed(e),
+                    };
+                    flag.store(false, Ordering::Relaxed);
+                    match topdf::write(&pdf.laid, pdf.range, &path) {
+                        Ok(missed) => break (path, missed),
+                        Err(e) => refused = Some((path, e)),
                     }
-                    Err(e) => Msg::PdfFailed(e),
+                    flag.store(true, Ordering::Relaxed);
+                };
+                if !missed.nothing {
+                    if let Some(dir) = path.parent() {
+                        poster.post(Msg::PdfSaved(dir.to_path_buf()));
+                    }
+                    // Before the answer: a process started only to print ends on it.
+                    announce(&path);
                 }
+                Msg::Sent(Ok(missed))
             });
         });
         self.sending.push(Job { handle, unheld });
@@ -1379,12 +1391,39 @@ mod tests {
         let poster = p.poster(&ctx());
         let (pdf, started) = slow_page();
         let picked = path.clone();
-        p.write_pdf(poster, pdf, move || Ok(Some(picked)), |_| {});
+        p.write_pdf(poster, pdf, move |_| Ok(Some(picked.clone())), |_| {});
         started.recv().expect("the page is drawn");
         drop(p);
         let written = std::fs::read(&path).expect("the PDF is there after the quit");
         assert!(written.ends_with(b"%%EOF\n"), "written whole");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left beside it");
+    }
+
+    #[test]
+    fn a_refused_pdf_asks_again_with_the_name_and_why() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir.path().join("taken.pdf");
+        std::fs::create_dir(&taken).unwrap();
+        let mut p = Printing::new("Test");
+        let poster = p.poster(&ctx());
+        let (pdf, _started) = slow_page();
+        let (tx, asked) = std::sync::mpsc::channel();
+        let (picks, last) = (taken.clone(), dir.path().join("a.pdf"));
+        let ask = move |refused: Option<(PathBuf, topdf::Failure)>| {
+            let again = refused
+                .map(|(path, why)| topdf::again(topdf::input("doc.txt", None, None), &path, &why));
+            let pick = if again.is_some() { &last } else { &picks };
+            tx.send(again).unwrap();
+            Ok(Some(pick.clone()))
+        };
+        let (tell, written) = std::sync::mpsc::channel();
+        p.write_pdf(poster, pdf, ask, move |path| tell.send(path.to_path_buf()).unwrap());
+        assert_eq!(asked.recv().unwrap(), None);
+        let again = asked.recv().unwrap().expect("a second dialog");
+        assert_eq!((&*again.name, &*again.start), ("taken.pdf", dir.path().as_os_str().as_bytes()));
+        assert!(again.refused.starts_with("The PDF was not written: "), "{}", again.refused);
+        assert_eq!(written.recv().unwrap(), dir.path().join("a.pdf"), "the second pick");
     }
 
     #[test]
@@ -1395,9 +1434,9 @@ mod tests {
         let poster = p.poster(&ctx());
         let (pdf, started) = slow_page();
         let picked = path.clone();
-        let ask = move || {
+        let ask = move |_| {
             std::thread::sleep(Duration::from_millis(200));
-            Ok(Some(picked))
+            Ok(Some(picked.clone()))
         };
         p.write_pdf(poster, pdf, ask, |_| {});
         let handle = std::thread::spawn(move || started.recv().expect("the page is drawn"));
@@ -1414,7 +1453,7 @@ mod tests {
         let poster = p.poster(&ctx());
         let (pdf, started) = slow_page();
         let (answer, dialog) = std::sync::mpsc::channel::<()>();
-        let ask = move || {
+        let ask = move |_| {
             let _ = dialog.recv();
             Ok(None)
         };

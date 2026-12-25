@@ -89,6 +89,18 @@ pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Inp
     }
 }
 
+/// `input` for the dialog that comes back when `why` kept the PDF from `path`.
+pub fn again(input: Input, path: &Path, why: &Failure) -> Input {
+    let name = path.file_name().unwrap_or_default();
+    Input {
+        start: path.parent().unwrap_or(path).as_os_str().as_bytes().to_vec(),
+        name: name.to_string_lossy().into_owned(),
+        name_raw: name.to_str().is_none().then(|| name.as_bytes().to_vec()),
+        refused: why.text(),
+        ..input
+    }
+}
+
 /// Runs the file dialog child on `input`, its window handed `handoff`; the file picked, or None
 /// on a cancel. Blocks until the dialog closes; the dialog closes with this program.
 pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure> {

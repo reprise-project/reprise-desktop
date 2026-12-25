@@ -341,6 +341,12 @@ pub fn run_dialog() {
     let Some(input) = dialog::read_input::<Input>() else {
         return;
     };
+    let out = Arc::new(Mutex::new(Output::default()));
+    repriseapp::run(Box::new(pick(input, out.clone()))).unwrap_or_else(|e| e.exit());
+    dialog::answer(&*out.lock().unwrap());
+}
+
+fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
     let kind = input.kind.unwrap_or(Kind::Open);
     repriseapp::filedlg::remember_as(&input.app_id);
     let mut host = Host::default();
@@ -380,18 +386,10 @@ pub fn run_dialog() {
     dlg.set_type_patterns(input.filters.iter().map(globs).collect());
     dlg.set_filter(input.filter);
     add_choices(&mut dlg, &input.choices, &repriseapp::start_text(), repriseapp::start_px());
-    let out = Arc::new(Mutex::new(Output::default()));
-    repriseapp::run(Box::new(Pick {
-        input,
-        kind,
-        dlg,
-        host,
-        msg: None,
-        out: out.clone(),
-        arm: Arm::prompt(Instant::now()),
-    }))
-    .unwrap_or_else(|e| e.exit());
-    dialog::answer(&*out.lock().unwrap());
+    if !input.refused.is_empty() {
+        host.tell(&input.title, input.refused.clone());
+    }
+    Pick { input, kind, dlg, host, msg: None, out, arm: Arm::prompt(Instant::now()) }
 }
 
 #[cfg(test)]
@@ -733,6 +731,21 @@ mod tests {
             decide(Kind::Save, false, &mut h, &dlg(), std::slice::from_ref(&fits), &[]),
             Decision::Done(vec![t.join(fits)])
         );
+    }
+
+    #[test]
+    fn a_dialog_that_comes_back_says_why_over_the_name_it_kept() {
+        let dir = tmp();
+        let input = Input {
+            kind: Some(Kind::Save),
+            start: dir.path().as_os_str().as_bytes().to_vec(),
+            name: "typed.pdf".into(),
+            refused: "the drive is full.".into(),
+            ..Default::default()
+        };
+        let p = pick(input, Default::default());
+        assert_eq!(p.host.asking().map(|m| &*m.fields.text), Some("the drive is full."));
+        assert_eq!(p.dlg.file_name(), "typed.pdf");
     }
 
     #[test]
