@@ -1760,11 +1760,6 @@ fn merge_held(
                             left = land(to)?;
                             Ok(())
                         })?;
-                    log::info!(
-                        "reprisefs: merge keeps {} with {} beside it",
-                        shown_to.display(),
-                        landed.to_string_lossy()
-                    );
                     let at = (dest.shown.join(&landed), dest.at(&landed));
                     run.came(&shown_from, moving, (&at.0, &at.1), &left);
                     run.elsewhere.insert(under.clone(), Some(landed));

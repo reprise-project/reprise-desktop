@@ -651,7 +651,6 @@ fn take_up_unanswered(state: &mut State) {
 /// included), end the programs End Now overruled and ask every other window open now that was not
 /// asked before to close ([`ask_windows`]).
 fn start_closing(state: &mut State) {
-    log::info!("session end: closing the programs");
     keep_session(state);
     // The windows are asked once the end is under way, so a program
     // already known to hang gets no End Program of its own.
@@ -986,10 +985,7 @@ pub fn answer(state: &mut State, choice: Choice) {
         state.close_dialog_at(i);
     }
     match choice {
-        Choice::EndNow => {
-            log::info!("session end: End Now");
-            feed(state, Event::EndNow);
-        }
+        Choice::EndNow => feed(state, Event::EndNow),
         Choice::Cancel => feed(state, Event::Cancel),
         Choice::Show(_) => {}
     }
@@ -1015,7 +1011,6 @@ fn cancel(state: &mut State) {
     let Some(mut e) = state.ending.take() else {
         return;
     };
-    log::info!("session end: cancelled");
     state.powering.went_on = false;
     stop_poll(state, &mut e);
     let questions = questions(state, &e);
@@ -2250,7 +2245,6 @@ fn show_row(state: &mut State, row: usize) {
         return;
     };
     if let Some(q) = question_of(state, &questions(state, e), p.pid) {
-        log::info!("session end: showing the question of {}", p.app_id);
         state.activate_listed(q);
         return;
     }
@@ -2269,7 +2263,6 @@ fn show_row(state: &mut State, row: usize) {
         None => open.find(named),
     };
     if let Some(w) = w.map(|w| w.id) {
-        log::info!("session end: showing the window of {}", p.app_id);
         state.activate_listed(w);
     }
 }
@@ -2437,7 +2430,6 @@ fn sync_prompt(state: &mut State) {
             if let Some(i) = found {
                 state.close_dialog_at(i);
             }
-            log::info!("session end: prompting for {} rows", fields.rows.len());
             let waits = state.icons.waits();
             let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
             fields.icon = warning_icon(state, scale);
