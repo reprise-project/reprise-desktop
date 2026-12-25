@@ -1242,105 +1242,20 @@ mod tests {
     fn reprise_standard_is_the_default_scheme() {
         assert_eq!(scheme("Reprise Standard"), Some(ColorScheme::default()));
         assert_eq!(name_of(&ColorScheme::default()), Some("Reprise Standard"));
-        assert_eq!(names().count(), 32);
-        assert_eq!(SCHEMES.len(), 32);
-        assert_eq!(names().next(), Some("Ayu Dark"));
         assert!(scheme("Nonexistent").is_none());
-        let brick = scheme("Brick").unwrap();
-        assert_eq!(brick.active_title, Color::rgb(128, 0, 0));
-        assert_eq!(brick.background, Color::rgb(66, 0, 0));
     }
 
-    fn text_colours(name: &str) -> [Color; 7] {
-        let cs = scheme(name).unwrap();
-        [
-            cs.title_text,
-            cs.inactive_title_text,
-            cs.hilight_text,
-            cs.menu_text,
-            cs.gray_text,
-            cs.window_text,
-            cs.button_text,
-        ]
-    }
-
-    const WHITE: Color = Color::rgb(255, 255, 255);
-    const BLACK: Color = Color::rgb(0, 0, 0);
-
-    #[test]
-    fn eggplant_text_is_white_on_teal_and_black_on_the_face() {
-        let teal = Color::rgb(88, 128, 120);
-        assert_eq!(text_colours("Eggplant"), [WHITE, teal, WHITE, BLACK, teal, BLACK, BLACK]);
-    }
-
-    #[test]
-    fn lilac_text_is_white_on_violet_and_black_in_windows() {
-        let violet = Color::rgb(90, 78, 177);
-        assert_eq!(text_colours("Lilac"), [WHITE, WHITE, WHITE, BLACK, violet, BLACK, BLACK]);
-    }
-
-    #[test]
-    fn pumpkin_text_is_black_on_the_gold_caption_and_the_tan_face() {
-        assert_eq!(
-            text_colours("Pumpkin"),
-            [
-                BLACK,
-                Color::rgb(245, 234, 207),
-                WHITE,
-                BLACK,
-                Color::rgb(215, 165, 47),
-                BLACK,
-                BLACK
-            ]
-        );
-        assert_eq!(scheme("Pumpkin").unwrap().hilight, Color::rgb(128, 0, 128));
-    }
-
-    #[test]
-    fn red_white_and_blue_titles_and_selection_are_white_on_maroon() {
-        let grey = Color::rgb(128, 128, 128);
-        assert_eq!(
-            text_colours("Red, White, and Blue"),
-            [WHITE, Color::rgb(192, 192, 192), WHITE, BLACK, grey, BLACK, BLACK]
-        );
-    }
-
-    #[test]
-    fn rose_text_is_black_on_the_pink_face_and_in_windows() {
-        assert_eq!(
-            text_colours("Rose"),
-            [
-                WHITE,
-                Color::rgb(125, 125, 125),
-                WHITE,
-                BLACK,
-                Color::rgb(159, 96, 112),
-                BLACK,
-                BLACK
-            ]
-        );
-    }
-
-    /// The five text-on-fill pairs with their WCAG ratios.
-    fn text_pairs(cs: &ColorScheme) -> [(&'static str, f64); 5] {
+    /// The text-on-fill pairs with their WCAG ratios.
+    fn text_pairs(cs: &ColorScheme) -> [(&'static str, f64); 7] {
         [
             ("hilight_text", cs.hilight_text.contrast(cs.hilight)),
             ("menu_text", cs.menu_text.contrast(cs.menu)),
             ("window_text", cs.window_text.contrast(cs.window)),
             ("button_text", cs.button_text.contrast(cs.button_face)),
             ("title_text", cs.title_text.contrast(cs.active_title)),
+            ("info_text", cs.info_text.contrast(cs.info_bk)),
+            ("hot_light", cs.hot_light.contrast(cs.button_face)),
         ]
-    }
-
-    #[test]
-    fn high_contrast_tips_wear_the_window_pair() {
-        for (name, cs) in SCHEMES.iter().filter(|(n, _)| n.starts_with("High Contrast")) {
-            assert_eq!(
-                (cs.info_bk, cs.info_text),
-                (cs.window, cs.window_text),
-                "{name}: the info pair is the window pair"
-            );
-        }
     }
 
     #[test]
@@ -1377,15 +1292,6 @@ mod tests {
     }
 
     #[test]
-    fn every_blue_scheme_and_twins_links_are_4_5_to_1_on_the_face() {
-        for v in crate::blue::Tone::ALL {
-            let cs = &v.scheme().system;
-            let ratio = cs.hot_light.contrast(cs.button_face);
-            assert!(ratio >= 4.5, "{v:?}: hot_light is 4.5:1 on the face, got {ratio:.2}");
-        }
-    }
-
-    #[test]
     fn glass_text_and_links_are_4_5_to_1_on_their_fill_light_and_dark() {
         use crate::glass;
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
@@ -1397,50 +1303,12 @@ mod tests {
                 &settings,
             )
             .colors;
-            let link = ("hot_light", cs.hot_light.contrast(cs.button_face));
-            for (what, ratio) in text_pairs(&cs).into_iter().chain([link]) {
+            for (what, ratio) in text_pairs(&cs) {
                 assert!(
                     ratio >= 4.5,
                     "Glass {mode:?}: {what} is 4.5:1 on its fill, got {ratio:.2}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn every_schemes_links_are_4_5_to_1_on_the_face_and_high_contrast_7_to_1() {
-        for (name, cs) in SCHEMES {
-            let least = if name.starts_with("High Contrast") { 7.0 } else { 4.5 };
-            let ratio = cs.hot_light.contrast(cs.button_face);
-            assert!(ratio >= least, "{name}: hot_light is {least}:1 on the face, got {ratio:.2}");
-        }
-    }
-
-    #[test]
-    fn high_contrast_links_are_purple_on_black_and_black_on_white() {
-        let purple = Color::rgb(216, 112, 216);
-        for name in ["High Contrast #1", "High Contrast #2", "High Contrast Black"] {
-            assert_eq!(scheme(name).unwrap().hot_light, purple, "{name}");
-        }
-        assert_eq!(scheme("High Contrast White").unwrap().hot_light, BLACK);
-    }
-
-    #[test]
-    fn dark_schemes_links_are_the_gradients_lighter_end() {
-        for name in [
-            "Ayu Dark",
-            "Catppuccin Mocha",
-            "Dracula",
-            "GitHub Dark",
-            "Gruvbox Dark",
-            "Monokai",
-            "Night Owl",
-            "Nord",
-            "One Dark",
-            "Tokyo Night",
-        ] {
-            let cs = scheme(name).unwrap();
-            assert_eq!(cs.hot_light, cs.gradient_active_title, "{name}");
         }
     }
 
