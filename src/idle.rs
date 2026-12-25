@@ -19,10 +19,7 @@ use smithay::{
     backend::input::{InputBackend, InputEvent, Keycode},
     output::Output,
     reexports::{
-        calloop::{
-            RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::RegistrationToken,
         wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
     },
     wayland::{
@@ -518,16 +515,12 @@ fn arm_console(state: &mut State) {
         return;
     }
     let left = Duration::from_secs(after.into()).saturating_sub(since.elapsed());
-    let timer = Timer::from_duration(left.max(Duration::from_millis(1)));
-    match state.handle.insert_source(timer, |_, _, state| {
-        state.idle.console.timer = None;
-        log::info!("idle: the computer's own outputs off");
-        console_off(state);
-        TimeoutAction::Drop
-    }) {
-        Ok(t) => state.idle.console.timer = Some(t),
-        Err(e) => log::warn!("idle timer: {}", e.error),
-    }
+    state.idle.console.timer =
+        Some(crate::timers::once(&state.handle, left.max(Duration::from_millis(1)), |state| {
+            state.idle.console.timer = None;
+            log::info!("idle: the computer's own outputs off");
+            console_off(state);
+        }));
 }
 
 /// The machine woke from sleep or the session got the seat back. The countdown starts again, but
@@ -594,16 +587,11 @@ fn notify_clients(state: &mut State) {
         }
         Notify::After(left) => left,
     };
-    let timer = Timer::from_duration(left);
-    match state.handle.insert_source(timer, |_, _, state| {
+    state.idle.notify_timer = Some(crate::timers::once(&state.handle, left, |state| {
         state.idle.notify_timer = None;
         state.idle.notified_at = None;
         notify_clients(state);
-        TimeoutAction::Drop
-    }) {
-        Ok(t) => state.idle.notify_timer = Some(t),
-        Err(e) => log::warn!("idle notify timer: {}", e.error),
-    }
+    }));
 }
 
 /// A remote-control session (`State::remote_controlled`) holds off screen-off and suspend,
@@ -653,15 +641,11 @@ pub fn arm(state: &mut State) {
         state.handle.remove(t);
     }
     if let Some(ms) = next {
-        let timer = Timer::from_duration(Duration::from_millis(ms.max(1)));
-        match state.handle.insert_source(timer, |_, _, state| {
-            state.idle.timer = None;
-            fired(state);
-            TimeoutAction::Drop
-        }) {
-            Ok(t) => state.idle.timer = Some(t),
-            Err(e) => log::warn!("idle timer: {}", e.error),
-        }
+        state.idle.timer =
+            Some(crate::timers::once(&state.handle, Duration::from_millis(ms.max(1)), |state| {
+                state.idle.timer = None;
+                fired(state);
+            }));
     }
     state.idle.deadline_current = true;
 }

@@ -11,10 +11,7 @@ use std::time::{Duration, Instant};
 
 use reprisescene::TreeId;
 use smithay::output::Output;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::autohide::{AutoHide, Rules, Signals};
@@ -241,15 +238,12 @@ fn arm(state: &mut State, now: Instant) {
     let Some(at) = due else {
         return;
     };
-    let token = state.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-        state.bar_hide.timer = None;
-        refresh(state);
-        TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => state.bar_hide.timer = Some((t, at)),
-        Err(e) => log::warn!("auto-hide timer: {}", e.error),
-    }
+    let token =
+        crate::timers::once(&state.handle, at.saturating_duration_since(Instant::now()), |state| {
+            state.bar_hide.timer = None;
+            refresh(state);
+        });
+    state.bar_hide.timer = Some((token, at));
 }
 
 /// Runs before `output` renders: puts its bar where its slide is now.

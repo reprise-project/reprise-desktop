@@ -574,15 +574,10 @@ impl State {
         if std::mem::replace(&mut self.fsjobs.retrying, true) {
             return;
         }
-        let armed = self.handle.insert_source(Timer::from_duration(RETRY), |_, _, state| {
+        crate::timers::once(&self.handle, RETRY, |state| {
             state.fsjobs.retrying = false;
             state.start_waiting_jobs();
-            TimeoutAction::Drop
         });
-        if let Err(e) = armed {
-            self.fsjobs.retrying = false;
-            log::warn!("fsjobs: no timer to try again: {}", e.error);
-        }
     }
 
     /// For an action asked for by hand: past [`ACTION_DEADLINE`] an error box says the location is
@@ -648,17 +643,12 @@ impl State {
         if waited || pool(&mut self.fsjobs).stalled_since.is_none() {
             return spawned;
         }
-        let watch =
-            self.handle.insert_source(
-                Timer::from_duration(STALLED),
-                move |_, _, state| match pool(&mut state.fsjobs).check(Instant::now(), what) {
-                    Some(left) => TimeoutAction::ToDuration(left),
-                    None => TimeoutAction::Drop,
-                },
-            );
-        if let Err(e) = watch {
-            log::warn!("fsjobs: no stall check for {what}: {}", e.error);
-        }
+        crate::timers::every(&self.handle, STALLED, move |state| {
+            match pool(&mut state.fsjobs).check(Instant::now(), what) {
+                Some(left) => TimeoutAction::ToDuration(left),
+                None => TimeoutAction::Drop,
+            }
+        });
         spawned
     }
 

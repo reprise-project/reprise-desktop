@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use reprisekit::controls::menu::{
     KeyAct, MenuKey, SCROLL_REPEAT, ScrollArrow, cascade_leads, key_act_in,
@@ -288,18 +288,11 @@ impl State {
             return;
         }
         let ms = self.config.theme.metrics.menu_hover_ms.max(1) as u64;
-        let token = self.handle.insert_source(
-            Timer::from_duration(Duration::from_millis(ms)),
-            |_, _, state| {
+        self.menu_timer =
+            Some(crate::timers::once(&self.handle, Duration::from_millis(ms), |state| {
                 state.menu_timer = None;
                 state.menu_hover_fired();
-                TimeoutAction::Drop
-            },
-        );
-        match token {
-            Ok(t) => self.menu_timer = Some(t),
-            Err(e) => log::warn!("menu hover timer: {}", e.error),
-        }
+            }));
     }
 
     fn menu_hover_fired(&mut self) {
@@ -398,8 +391,8 @@ impl State {
         if !self.scroll_menu(depth, arrow_step(arrow)) {
             return;
         }
-        let token =
-            self.handle.insert_source(Timer::from_duration(SCROLL_REPEAT), move |_, _, state| {
+        self.menu_scroll_timer =
+            Some(crate::timers::every(&self.handle, SCROLL_REPEAT, move |state| {
                 let p = state.pointer_location();
                 let still = state.menu_scrolling == Some((depth, arrow))
                     && state.menu_arrow_at(depth, p.x, p.y) == Some(arrow);
@@ -409,11 +402,7 @@ impl State {
                 state.menu_scrolling = None;
                 state.menu_scroll_timer = None;
                 TimeoutAction::Drop
-            });
-        match token {
-            Ok(t) => self.menu_scroll_timer = Some(t),
-            Err(e) => log::warn!("menu scroll timer: {}", e.error),
-        }
+            }));
     }
 
     /// By `v120` notches or `travel` px; the row under the pointer lights. True when the menu

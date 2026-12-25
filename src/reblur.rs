@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use smithay::output::Output;
 
@@ -86,15 +85,11 @@ impl State {
             }
             return;
         }
-        let token = self.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        let token = crate::timers::once(&self.handle, wait, move |state| {
             let outputs = slot(state).take().map(|(_, o)| o);
             fire(state, outputs.unwrap_or_default());
-            TimeoutAction::Drop
         });
-        match token {
-            Ok(t) => *slot(self) = Some((t, vec![output.clone()])),
-            Err(e) => log::warn!("glass: reblur timer: {}", e.error),
-        }
+        *slot(self) = Some((token, vec![output.clone()]));
     }
 }
 

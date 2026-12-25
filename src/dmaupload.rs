@@ -28,7 +28,7 @@ use smithay::reexports::{
     calloop::{
         LoopHandle,
         ping::{Ping, make_ping},
-        timer::{TimeoutAction, Timer},
+        timer::TimeoutAction,
     },
     gbm::{AsRaw, BufferObject},
 };
@@ -103,8 +103,7 @@ impl Uploads {
         let timers = handle.clone();
         let added = handle.insert_source(opened, move |_, _, _| {
             let uploads = uploads.clone();
-            let timer = Timer::from_duration(IDLE);
-            let armed = timers.insert_source(timer, move |_, _, state| {
+            crate::timers::every(&timers, IDLE, move |state| {
                 match uploads.expire(Instant::now()) {
                     Expired::At(next) => TimeoutAction::ToInstant(next),
                     Expired::Now(device) => {
@@ -118,9 +117,6 @@ impl Uploads {
                     }
                 }
             });
-            if let Err(e) = armed {
-                log::warn!("uploads: the GBM device stays open: {}", e.error);
-            }
         });
         added.map_err(|e| io::Error::other(e.error))?;
         self.opened = Some(ping);

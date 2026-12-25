@@ -12,10 +12,7 @@ use std::path::{Path, PathBuf};
 use reprisekit::tr;
 use smithay::{
     output::Output,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{RegistrationToken, timer::TimeoutAction},
 };
 
 use crate::compositor::State;
@@ -127,20 +124,15 @@ fn arm(state: &mut State) {
     if state.night.timer.is_some() || !ticks(&state.night) {
         return;
     }
-    let timer =
-        state.handle.insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
-            update(state);
-            if ticks(&state.night) {
-                TimeoutAction::ToDuration(to_next_minute())
-            } else {
-                state.night.timer = None;
-                TimeoutAction::Drop
-            }
-        });
-    match timer {
-        Ok(t) => state.night.timer = Some(t),
-        Err(e) => log::warn!("night light: no minute timer: {}", e.error),
-    }
+    state.night.timer = Some(crate::timers::every(&state.handle, to_next_minute(), |state| {
+        update(state);
+        if ticks(&state.night) {
+            TimeoutAction::ToDuration(to_next_minute())
+        } else {
+            state.night.timer = None;
+            TimeoutAction::Drop
+        }
+    }));
 }
 
 /// The time zone last looked up and its city's place.

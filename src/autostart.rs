@@ -15,7 +15,6 @@ pub(crate) mod needed;
 use crate::compositor::State;
 use crate::spawn::Ended;
 use reprisefs::autostart::{Entry, opens_at_login};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
@@ -223,16 +222,11 @@ pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
         }
         log::info!("autostart: {} ended unasked; starting it again", e.id);
         let mut e = Some(e);
-        let timer = Timer::from_duration(RESTART_DELAY);
-        let armed = state.handle.insert_source(timer, move |_, _, state| {
+        crate::timers::once(&state.handle, RESTART_DELAY, move |state| {
             if let Some(e) = e.take() {
                 restart(state, e);
             }
-            TimeoutAction::Drop
         });
-        if let Err(err) = armed {
-            log::warn!("autostart: no restart timer: {}", err.error);
-        }
     }
 }
 

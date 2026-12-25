@@ -13,7 +13,7 @@ use reprisekit::textedit::Caret;
 use reprisekit::tr;
 use reprisescene::Input;
 use smithay::output::Output;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 use std::time::{Duration, Instant};
 
 use crate::caret::Editor;
@@ -42,13 +42,10 @@ fn arm_age(state: &mut State) {
     if state.notify.age_timer.is_some() {
         return;
     }
-    match state.handle.insert_source(Timer::from_duration(AGE_TICK), |_, _, state| {
+    state.notify.age_timer = Some(crate::timers::every(&state.handle, AGE_TICK, |state| {
         paint(state);
         TimeoutAction::ToDuration(AGE_TICK)
-    }) {
-        Ok(t) => state.notify.age_timer = Some(t),
-        Err(e) => log::warn!("notification age timer: {}", e.error),
-    }
+    }));
 }
 
 fn disarm_age(state: &mut State) {

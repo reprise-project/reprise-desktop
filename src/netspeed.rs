@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use reprisefs::netspeed::{self, Meter, Rate};
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 
@@ -41,8 +41,7 @@ pub fn sync(state: &mut State) {
     match (wanted(state), state.netspeed.timer.is_some()) {
         (true, false) => {
             sample(state);
-            let timer = Timer::from_duration(TICK);
-            match state.handle.insert_source(timer, |_, _, state| {
+            state.netspeed.timer = Some(crate::timers::every(&state.handle, TICK, |state| {
                 if !wanted(state) {
                     state.netspeed.timer = None;
                     state.netspeed.meter.clear();
@@ -50,10 +49,7 @@ pub fn sync(state: &mut State) {
                 }
                 tick(state);
                 TimeoutAction::ToDuration(TICK)
-            }) {
-                Ok(t) => state.netspeed.timer = Some(t),
-                Err(e) => log::warn!("network speed timer: {}", e.error),
-            }
+            }));
         }
         (false, true) => {
             if let Some(t) = state.netspeed.timer.take() {

@@ -372,21 +372,15 @@ impl State {
 
     /// `wait`: until the running checks may be stuck.
     fn recheck_recent_in(&mut self, wait: std::time::Duration) {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
         if std::mem::replace(&mut self.recent.retry_armed, true) {
             return;
         }
-        let added = self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        crate::timers::once(&self.handle, wait, |state| {
             state.recent.retry_armed = false;
             if std::mem::take(&mut state.recent.recheck) {
                 state.check_recent();
             }
-            TimeoutAction::Drop
         });
-        if let Err(e) = added {
-            self.recent.retry_armed = false;
-            log::warn!("recent check retry timer: {e}");
-        }
     }
 
     /// The open Documents menus and jump lists, the Start panel's included.

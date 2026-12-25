@@ -4,7 +4,6 @@ use std::time::Duration;
 use reprisekit::pointer::POINT_MS;
 use reprisekit::selection::{self, Mods};
 use reprisescene::NodeId;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Rectangle;
 
 use crate::{
@@ -180,17 +179,12 @@ impl State {
         let Some(i) = index else {
             return;
         };
-        let timer = Timer::from_duration(Duration::from_millis(POINT_MS));
-        match self.handle.insert_source(timer, move |_, _, state| {
-            state.point_rested(i);
-            TimeoutAction::Drop
-        }) {
-            Ok(t) => {
-                if let Some(view) = self.desktop.as_mut() {
-                    view.point_timer = Some(t);
-                }
-            }
-            Err(e) => log::warn!("desktop point timer: {}", e.error),
+        let token =
+            crate::timers::once(&self.handle, Duration::from_millis(POINT_MS), move |state| {
+                state.point_rested(i)
+            });
+        if let Some(view) = self.desktop.as_mut() {
+            view.point_timer = Some(token);
         }
     }
 

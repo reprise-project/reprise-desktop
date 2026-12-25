@@ -363,22 +363,16 @@ pub fn suppress_changed(state: &mut State) {
 
 /// Runs at startup and on each config reload.
 pub fn config_changed(state: &mut State) {
-    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    use smithay::reexports::calloop::timer::TimeoutAction;
     let want = state.config.notifications.quiet_hours.is_some();
     match (want, state.notify.minute_timer.is_some()) {
         (true, false) => {
             let to_next_minute = || Duration::from_secs((60 - now().rem_euclid(60)).max(1) as u64);
-            let timer = state.handle.insert_source(
-                Timer::from_duration(to_next_minute()),
-                move |_, _, state| {
+            state.notify.minute_timer =
+                Some(crate::timers::every(&state.handle, to_next_minute(), move |state| {
                     suppress_changed(state);
                     TimeoutAction::ToDuration(to_next_minute())
-                },
-            );
-            match timer {
-                Ok(t) => state.notify.minute_timer = Some(t),
-                Err(e) => log::warn!("notifications: no minute timer: {}", e.error),
-            }
+                }));
         }
         (false, true) => {
             if let Some(t) = state.notify.minute_timer.take() {
@@ -907,7 +901,7 @@ pub fn set_dnd_until(state: &mut State, on: bool, until: Option<i64>) {
 
 /// Wakes at least each minute, so a clock change or a resume is caught.
 fn arm_dnd_timer(state: &mut State) {
-    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    use smithay::reexports::calloop::timer::TimeoutAction;
     if let Some(t) = state.notify.dnd_timer.take() {
         state.handle.remove(t);
     }
@@ -915,21 +909,16 @@ fn arm_dnd_timer(state: &mut State) {
         return;
     };
     let wait = |until: i64| Duration::from_secs((until - now()).clamp(0, 60) as u64);
-    let timer =
-        state.handle.insert_source(Timer::from_duration(wait(until)), move |_, _, state| {
-            if now() < until {
-                return TimeoutAction::ToDuration(wait(until));
-            }
-            state.notify.dnd_timer = None;
-            if state.notify.log.dnd_until == Some(until) {
-                set_dnd(state, false);
-            }
-            TimeoutAction::Drop
-        });
-    match timer {
-        Ok(t) => state.notify.dnd_timer = Some(t),
-        Err(e) => log::warn!("notifications: no do not disturb timer: {}", e.error),
-    }
+    state.notify.dnd_timer = Some(crate::timers::every(&state.handle, wait(until), move |state| {
+        if now() < until {
+            return TimeoutAction::ToDuration(wait(until));
+        }
+        state.notify.dnd_timer = None;
+        if state.notify.log.dnd_until == Some(until) {
+            set_dnd(state, false);
+        }
+        TimeoutAction::Drop
+    }));
 }
 
 /// Every balloon and sheet comes down at once with the chip, no exit motion; returns their items.

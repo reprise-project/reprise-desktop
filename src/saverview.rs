@@ -22,10 +22,7 @@ use smithay::{
     backend::renderer::gles::GlesRenderer,
     input::pointer::CursorImageStatus,
     output::Output,
-    reexports::calloop::{
-        RegistrationToken, channel,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{RegistrationToken, channel},
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
@@ -323,17 +320,10 @@ fn tick(state: &mut State) {
     let Some(wait) = wait else {
         return;
     };
-    let timer = Timer::from_duration(Duration::from_millis(wait));
-    match state.handle.insert_source(timer, |_, _, state| {
-        tick(state);
-        TimeoutAction::Drop
-    }) {
-        Ok(t) => {
-            if let Some(run) = state.saver.run.as_mut() {
-                run.timer = Some(t);
-            }
-        }
-        Err(e) => log::warn!("screen saver timer: {}", e.error),
+    let token =
+        crate::timers::once(&state.handle, Duration::from_millis(wait), |state| tick(state));
+    if let Some(run) = state.saver.run.as_mut() {
+        run.timer = Some(token);
     }
 }
 

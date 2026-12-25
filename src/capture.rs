@@ -47,7 +47,7 @@ use smithay::{
     },
     output::{Output, WeakOutput},
     reexports::{
-        calloop::timer::{TimeoutAction, Timer},
+        calloop::timer::TimeoutAction,
         wayland_protocols_wlr::screencopy::v1::server::{
             zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
             zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
@@ -973,16 +973,12 @@ fn keep(state: &mut State, slot: Slot) {
     if !readbacks.arm() {
         return;
     }
-    let timer = Timer::from_duration(crate::readback::IDLE);
-    let armed =
-        state.handle.insert_source(timer, |_, _, state| match expire(state, Instant::now()) {
+    crate::timers::every(&state.handle, crate::readback::IDLE, |state| {
+        match expire(state, Instant::now()) {
             Some(at) => TimeoutAction::ToInstant(at),
             None => TimeoutAction::Drop,
-        });
-    if let Err(e) = armed {
-        log::warn!("capture buffers: no expiry timer: {e}");
-        state.captures.readbacks.disarm();
-    }
+        }
+    });
 }
 
 /// Returns when the next slot is due. Once the last is gone the driver gives its memory back too,
@@ -1471,19 +1467,14 @@ impl State {
             return;
         }
         let refresh = output.current_mode().map_or(0, |m| m.refresh);
-        let timer = Timer::from_duration(crate::framepace::interval(refresh));
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        crate::timers::once(&self.handle, crate::framepace::interval(refresh), move |state| {
             state.captures.waking.retain(|x| *x != w);
             let on = Some(Shown::Window(w));
             if state.captures.waiting.iter().any(|x| x.shows() == on) {
                 state.wake_window(w);
             }
-            TimeoutAction::Drop
         });
-        match armed {
-            Ok(_) => self.captures.waking.push(w),
-            Err(e) => log::warn!("capture of window {w:?}: no wake timer: {}", e.error),
-        }
+        self.captures.waking.push(w);
     }
 }
 

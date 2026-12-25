@@ -6,7 +6,6 @@ use reprisefs::program::{Asked, Confirm, LauncherAsk, Program, Question, ScriptO
 use reprisefs::undo::{SharedUndo, Undoable, file_id};
 use reprisefs::{apps, ops, udisks};
 use reprisekit::tr;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::{
     compositor::State,
@@ -103,16 +102,11 @@ impl State {
     fn send_to_deadline(&mut self, dir: PathBuf) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         let settled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let watch = std::sync::Arc::clone(&settled);
-        let timer = Timer::from_duration(self.fsjobs.deadline());
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        crate::timers::once(&self.handle, self.fsjobs.deadline(), move |state| {
             if !watch.swap(true, std::sync::atomic::Ordering::AcqRel) {
                 state.send_to_not_responding(&dir);
             }
-            TimeoutAction::Drop
         });
-        if let Err(e) = armed {
-            log::warn!("send to: no deadline: {}", e.error);
-        }
         settled
     }
 

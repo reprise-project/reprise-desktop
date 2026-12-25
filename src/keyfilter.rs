@@ -12,12 +12,7 @@
 use std::time::Duration;
 
 use smithay::{
-    backend::input::InputTime,
-    input::keyboard::Keycode,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
+    backend::input::InputTime, input::keyboard::Keycode, reexports::calloop::RegistrationToken,
 };
 
 use reprisekit::keycap::shown_chord;
@@ -707,9 +702,8 @@ impl State {
             return;
         };
         let ms = deadline.saturating_sub(self.aids_now()).max(1);
-        let token = self.handle.insert_source(
-            Timer::from_duration(Duration::from_millis(ms)),
-            |_, _, state| {
+        self.key_input.aids.timer =
+            Some(crate::timers::once(&self.handle, Duration::from_millis(ms), |state| {
                 state.key_input.aids.timer = None;
                 let now = state.aids_now();
                 let fx = state.key_input.aids.filter.tick(now);
@@ -717,13 +711,7 @@ impl State {
                 state.aids_effects(fx);
                 state.aids_after_key();
                 state.arm_aids();
-                TimeoutAction::Drop
-            },
-        );
-        match token {
-            Ok(t) => self.key_input.aids.timer = Some(t),
-            Err(e) => log::warn!("key aids timer: {}", e.error),
-        }
+            }));
     }
 
     fn aids_effects(&mut self, fx: Effects) {

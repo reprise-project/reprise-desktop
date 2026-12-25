@@ -260,6 +260,7 @@ mod switchanim;
 mod taskbar;
 mod taskbarview;
 mod taskslide;
+mod timers;
 mod toolkits;
 mod tray;
 mod trayflyout;

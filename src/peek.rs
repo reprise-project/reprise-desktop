@@ -18,10 +18,7 @@
 
 use std::time::{Duration, Instant};
 
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 
 use reprisekit::anim::HoverFade;
 use reprisekit::look::Sheet;
@@ -339,20 +336,13 @@ pub fn arm(state: &mut State, target: PeekTarget) {
         Hovered::Same => {}
         Hovered::Arm => {
             disarm(state);
-            let token = state.handle.insert_source(
-                Timer::from_duration(Duration::from_millis(PEEK_MS)),
-                |_, _, state| {
+            state.peek.timer =
+                Some(crate::timers::once(&state.handle, Duration::from_millis(PEEK_MS), |state| {
                     state.peek.timer = None;
                     if state.peek.fired().is_some() {
                         hide_all(state);
                     }
-                    TimeoutAction::Drop
-                },
-            );
-            match token {
-                Ok(t) => state.peek.timer = Some(t),
-                Err(e) => log::warn!("peek timer: {}", e.error),
-            }
+                }));
         }
         Hovered::Switch(undo) => {
             apply(state, undo);

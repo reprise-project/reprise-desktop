@@ -13,7 +13,6 @@ use smithay::{
     reexports::calloop::{
         RegistrationToken,
         channel::{self, Sender},
-        timer::{TimeoutAction, Timer},
     },
 };
 use zbus::{Connection, Proxy};
@@ -797,17 +796,12 @@ fn sleeping(state: &mut State) {
         return;
     }
     state.power.cover_wait = Some(wait);
-    let timer = state.handle.insert_source(Timer::from_duration(COVER_WAIT), |_, _, state| {
+    state.power.cover_timer = Some(crate::timers::once(&state.handle, COVER_WAIT, |state| {
         state.power.cover_timer = None;
         if state.power.cover_wait.is_some() {
             release_sleep(state, "the cover was not presented in time");
         }
-        TimeoutAction::Drop
-    });
-    match timer {
-        Ok(t) => state.power.cover_timer = Some(t),
-        Err(e) => log::warn!("power: cover timer: {}", e.error),
-    }
+    }));
 }
 
 fn stop_cover_wait(state: &mut State) {
@@ -1124,15 +1118,10 @@ fn arm_lid_check(state: &mut State) {
     if let Some(t) = state.power.lid_timer.take() {
         state.handle.remove(t);
     }
-    let timer = state.handle.insert_source(Timer::from_duration(LID_GRACE), |_, _, state| {
+    state.power.lid_timer = Some(crate::timers::once(&state.handle, LID_GRACE, |state| {
         state.power.lid_timer = None;
         lid_grace_over(state);
-        TimeoutAction::Drop
-    });
-    match timer {
-        Ok(t) => state.power.lid_timer = Some(t),
-        Err(e) => log::warn!("power: lid timer: {}", e.error),
-    }
+    }));
 }
 
 #[cfg(test)]

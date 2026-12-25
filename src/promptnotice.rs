@@ -17,7 +17,6 @@ use reprisekit::tr;
 use reprisescene::{Input, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
 use crate::output::upload_scaled;
@@ -149,14 +148,8 @@ fn hold(state: &mut State) {
     if let Some(t) = state.prompt_notice.timer.take() {
         state.handle.remove(t);
     }
-    let gone = (state.handle).insert_source(Timer::from_duration(HOLD), |_, _, state| {
-        expire(state);
-        TimeoutAction::Drop
-    });
-    match gone {
-        Ok(t) => state.prompt_notice.timer = Some(t),
-        Err(e) => log::warn!("prompt notice: no hide timer: {}", e.error),
-    }
+    state.prompt_notice.timer =
+        Some(crate::timers::once(&state.handle, HOLD, |state| expire(state)));
 }
 
 fn expire(state: &mut State) {

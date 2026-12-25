@@ -9,7 +9,7 @@ use smithay::{
         utils::CommitCounter,
     },
     output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
+    reexports::calloop::timer::TimeoutAction,
     utils::Rectangle,
 };
 
@@ -370,13 +370,7 @@ pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderEl
 
 fn redraw_after(state: &mut State, output: &Output, wait: Duration) {
     let o = output.clone();
-    let armed = state.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
-        crate::backend::schedule(state, &o);
-        TimeoutAction::Drop
-    });
-    if let Err(e) = armed {
-        log::warn!("session fade: no timer: {}", e.error);
-    }
+    crate::timers::once(&state.handle, wait, move |state| crate::backend::schedule(state, &o));
 }
 
 fn log_faded(state: &mut State) {
@@ -428,7 +422,7 @@ pub fn out(state: &mut State, then: Then) {
     }
     log::debug!("session fade: out over {ms} ms");
     let wait = state.session_fade.fade.out_left(now).unwrap_or_default();
-    let armed = state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+    crate::timers::every(&state.handle, wait, |state| {
         let now = Instant::now();
         if let Some(then) = state.session_fade.fade.ended(now) {
             log::debug!("session fade: out done");
@@ -437,13 +431,6 @@ pub fn out(state: &mut State, then: Then) {
         }
         state.session_fade.fade.out_left(now).map_or(TimeoutAction::Drop, TimeoutAction::ToDuration)
     });
-    if let Err(e) = armed {
-        log::warn!("session fade: no timer: {}", e.error);
-        if let Some((_, Some(then))) = state.session_fade.fade.out.take() {
-            then(state);
-        }
-        return;
-    }
     state.redraw_all();
 }
 

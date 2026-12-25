@@ -10,10 +10,7 @@ use std::sync::Mutex;
 
 use smithay::{
     input::pointer::CursorImageStatus,
-    reexports::{
-        calloop::timer::{TimeoutAction, Timer},
-        wayland_server::{Client, Resource as _, protocol::wl_surface::WlSurface},
-    },
+    reexports::wayland_server::{Client, Resource as _, protocol::wl_surface::WlSurface},
     wayland::compositor::with_states,
     xwayland::XWaylandClientData,
 };
@@ -206,16 +203,10 @@ impl State {
         if cfg!(test) {
             return;
         }
-        let timer = Timer::from_duration(KEPT_ANSWER);
-        let token = self.handle.insert_source(timer, |_, _, s| {
+        self.xwayland.kept_wait = Some(crate::timers::once(&self.handle, KEPT_ANSWER, |s| {
             s.xwayland.kept_wait = None;
             s.redraw_changed(State::cut_kept);
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => self.xwayland.kept_wait = Some(t),
-            Err(e) => log::warn!("x11 scale: no timer for kept sizes: {e}"),
-        }
+        }));
     }
 
     /// Tells the running server's programs [`told`] through `Xft.dpi` and XSETTINGS when it

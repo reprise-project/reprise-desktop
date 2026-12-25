@@ -353,10 +353,8 @@ pub fn refresh(state: &mut State) {
 pub fn wlr_frame(state: &mut State, key: WlrKey) {
     arrive(&mut state.capture_border.tracks, key, Instant::now());
     if state.capture_border.tick.is_none() {
-        match state.handle.insert_source(Timer::from_duration(TICK), |_, _, state| tick(state)) {
-            Ok(t) => state.capture_border.tick = Some(t),
-            Err(e) => log::warn!("capture border: timer: {e}"),
-        }
+        state.capture_border.tick =
+            Some(crate::timers::every(&state.handle, TICK, |state| tick(state)));
     }
 }
 

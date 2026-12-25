@@ -9,7 +9,6 @@ use reprisekit::look::panel;
 use reprisescene::{Input, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
 use crate::glass::{Backdrop, Pane, PaneShape};
@@ -102,15 +101,10 @@ pub fn show(state: &mut State, names: &[String]) {
     if state.identify.badges.is_empty() {
         return;
     }
-    let token = state.handle.insert_source(Timer::from_duration(HOLD), |_, _, state| {
+    state.identify.timer = Some(crate::timers::once(&state.handle, HOLD, |state| {
         state.identify.timer = None;
         hide(state);
-        TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => state.identify.timer = Some(t),
-        Err(e) => log::warn!("identify: no hide timer: {}", e.error),
-    }
+    }));
     state.redraw_all();
 }
 

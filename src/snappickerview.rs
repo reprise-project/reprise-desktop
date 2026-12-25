@@ -12,10 +12,7 @@ use reprisekit::interfaces;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
@@ -91,20 +88,13 @@ pub fn hover_frame(state: &mut State, window: WindowId, hit: FrameHit) {
         return;
     }
     state.snap_picker.pending = Some(window);
-    let token = state.handle.insert_source(
-        Timer::from_duration(Duration::from_millis(SHOW_MS)),
-        |_, _, state| {
+    state.snap_picker.timer =
+        Some(crate::timers::once(&state.handle, Duration::from_millis(SHOW_MS), |state| {
             state.snap_picker.timer = None;
             if let Some(w) = state.snap_picker.pending.take() {
                 show(state, w, false);
             }
-            TimeoutAction::Drop
-        },
-    );
-    match token {
-        Ok(t) => state.snap_picker.timer = Some(t),
-        Err(e) => log::warn!("snap picker timer: {}", e.error),
-    }
+        }));
 }
 
 pub fn leave(state: &mut State) {

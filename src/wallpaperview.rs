@@ -25,10 +25,7 @@ use reprisescene::BufferId;
 use smithay::{
     backend::renderer::gles::GlesTexture,
     output::Output,
-    reexports::calloop::{
-        RegistrationToken, channel,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{RegistrationToken, channel},
 };
 
 use crate::{
@@ -926,14 +923,7 @@ impl State {
 
     /// A moment after a picture landed, away from the frames that show it.
     fn warm_switcher_still_soon(&mut self) {
-        let timer = Timer::from_duration(STILL_WARM_DELAY);
-        let inserted = self.handle.insert_source(timer, |_, _, state| {
-            state.wallpaper_warm();
-            TimeoutAction::Drop
-        });
-        if let Err(e) = inserted {
-            log::warn!("wallpaper: {}", e.error);
-        }
+        crate::timers::once(&self.handle, STILL_WARM_DELAY, |state| state.wallpaper_warm());
     }
 
     /// Start Alt+Tab's desktop stills, then let go of the pixels once they land; a compose, fade,
@@ -1269,20 +1259,14 @@ impl State {
         if let Some(t) = show.timer.take() {
             self.handle.remove(t);
         }
-        let timer = Timer::from_duration(Duration::from_secs(minutes * 60));
-        match self.handle.insert_source(timer, |_, _, state| {
+        let token = crate::timers::once(&self.handle, Duration::from_secs(minutes * 60), |state| {
             if let Some(s) = state.slideshow.as_mut() {
                 s.timer = None;
             }
             state.next_slide();
-            TimeoutAction::Drop
-        }) {
-            Ok(t) => {
-                if let Some(show) = self.slideshow.as_mut() {
-                    show.timer = Some(t);
-                }
-            }
-            Err(e) => log::warn!("slideshow: {}", e.error),
+        });
+        if let Some(show) = self.slideshow.as_mut() {
+            show.timer = Some(token);
         }
     }
 

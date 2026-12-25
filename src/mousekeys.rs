@@ -7,10 +7,7 @@ use std::time::Duration;
 use smithay::{
     backend::input::{ButtonState, InputTime},
     input::keyboard::ModifiersState,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{RegistrationToken, timer::TimeoutAction},
     utils::{Logical, Point},
 };
 
@@ -358,9 +355,8 @@ impl State {
         if mk.timer.is_some() {
             return;
         }
-        let token = self.handle.insert_source(
-            Timer::from_duration(Duration::from_millis(TICK_MS)),
-            |_, _, state| {
+        self.key_input.mouse_keys.timer =
+            Some(crate::timers::every(&self.handle, Duration::from_millis(TICK_MS), |state| {
                 let now = state.mousekeys_now();
                 let pace = state.seat.get_keyboard().map_or(Pace::Normal, |k| {
                     let mods = k.modifier_state();
@@ -380,12 +376,7 @@ impl State {
                     state.key_input.mouse_keys.timer = None;
                     TimeoutAction::Drop
                 }
-            },
-        );
-        match token {
-            Ok(t) => self.key_input.mouse_keys.timer = Some(t),
-            Err(e) => log::warn!("mouse keys timer: {}", e.error),
-        }
+            }));
     }
 }
 

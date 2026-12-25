@@ -1241,15 +1241,9 @@ fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
         Box::new(move |state| arrive(&told, state, |w| w.told = true)),
     );
     let late = Arc::clone(&wait);
-    let armed =
-        (state.handle).insert_source(Timer::from_duration(TELL_CLIENTS), move |_, _, state| {
-            arrive(&late, state, |w| w.told = true);
-            TimeoutAction::Drop
-        });
-    if let Err(e) = armed {
-        log::warn!("session end: no timer for the clients: {}", e.error);
-        arrive(&wait, state, |w| w.told = true);
-    }
+    crate::timers::once(&state.handle, TELL_CLIENTS, move |state| {
+        arrive(&late, state, |w| w.told = true)
+    });
 }
 
 /// Wait for screenshot files under way (`saves` at most) with the desktop up, then fade out; `end`
@@ -1563,16 +1557,11 @@ const DOWN_WITHIN: Duration = match cfg!(test) {
 /// after [`DOWN_WITHIN`], as when a command ends well and turns nothing off.
 fn await_down(state: &mut State, id: u64, act: Act, updates: Updates) {
     state.powering.done = Some(id);
-    let timer = Timer::from_duration(DOWN_WITHIN);
-    let armed = state.handle.insert_source(timer, move |_, _, state| {
+    crate::timers::once(&state.handle, DOWN_WITHIN, move |state| {
         if state.powering.done == Some(id) {
             still_up(state, id, act, updates);
         }
-        TimeoutAction::Drop
     });
-    if let Err(e) = armed {
-        log::warn!("session end: no timer for a {act:?} that is done: {}", e.error);
-    }
 }
 
 /// An install's trigger is no longer in `offline.made` once its action answered, so PackageKit is
@@ -1620,14 +1609,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
     let id = state.powering.begin();
     let ticket = state.powering.ticket(id);
     let lingers = matches!(act, Act::StandBy | Act::Hibernate) && logind_verb(&cmd).is_none();
-    let deadline =
-        (state.handle).insert_source(Timer::from_duration(ANSWER_WITHIN), move |_, _, state| {
-            late(state, id, act, lingers);
-            TimeoutAction::Drop
-        });
-    if let Err(e) = deadline {
-        log::warn!("session end: no deadline for {act:?}: {}", e.error);
-    }
+    crate::timers::once(&state.handle, ANSWER_WITHIN, move |state| late(state, id, act, lingers));
     let again = Again { act, cmd: cmd.clone(), updates: how.updates };
     let (bus, made) = (Arc::clone(&state.offline.bus), state.offline.made.clone());
     let spawned = state.spawn_job(move || {

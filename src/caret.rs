@@ -4,10 +4,7 @@
 
 use std::time::Duration;
 
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::SERIAL_COUNTER;
 
@@ -229,12 +226,7 @@ impl State {
         if let Some(t) = self.caret.timer.take() {
             self.handle.remove(t);
         }
-        let token =
-            self.handle.insert_source(Timer::from_duration(BLINK), |_, _, state| state.blink());
-        match token {
-            Ok(t) => self.caret.timer = Some(t),
-            Err(e) => log::warn!("caret timer: {}", e.error),
-        }
+        self.caret.timer = Some(crate::timers::every(&self.handle, BLINK, |state| state.blink()));
         self.follow_field_keyboard();
     }
 

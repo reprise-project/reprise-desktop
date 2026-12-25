@@ -27,7 +27,7 @@ use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 use smithay::utils::{Buffer as BufferCoords, Rectangle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -237,15 +237,9 @@ fn open(state: &mut State, bar: TreeId) {
 }
 
 fn arm_refresh(state: &mut State) {
-    let token =
-        state.handle.insert_source(Timer::from_duration(REFRESH), |_, _, state| refresh(state));
-    match token {
-        Ok(t) => {
-            if let Some(v) = state.calendar.view.as_mut() {
-                v.refresh = Some(t);
-            }
-        }
-        Err(e) => log::warn!("calendar events: no timer: {}", e.error),
+    let token = crate::timers::every(&state.handle, REFRESH, |state| refresh(state));
+    if let Some(v) = state.calendar.view.as_mut() {
+        v.refresh = Some(token);
     }
 }
 
@@ -379,28 +373,22 @@ fn day_event(
 }
 
 fn arm_tick(state: &mut State) {
-    let token =
-        state.handle.insert_source(Timer::from_duration(to_next_second()), |_, _, state| {
-            let Some(v) = state.calendar.view.as_mut() else {
-                return TimeoutAction::Drop;
-            };
-            v.model.now = Some(now());
-            let time = Some(time_line());
-            if v.model.time != time {
-                v.model.time = time;
-                redraw(state);
-            } else {
-                tick(state);
-            }
-            TimeoutAction::ToDuration(to_next_second())
-        });
-    match token {
-        Ok(t) => {
-            if let Some(v) = state.calendar.view.as_mut() {
-                v.tick = Some(t);
-            }
+    let token = crate::timers::every(&state.handle, to_next_second(), |state| {
+        let Some(v) = state.calendar.view.as_mut() else {
+            return TimeoutAction::Drop;
+        };
+        v.model.now = Some(now());
+        let time = Some(time_line());
+        if v.model.time != time {
+            v.model.time = time;
+            redraw(state);
+        } else {
+            tick(state);
         }
-        Err(e) => log::warn!("calendar clock: no timer: {}", e.error),
+        TimeoutAction::ToDuration(to_next_second())
+    });
+    if let Some(v) = state.calendar.view.as_mut() {
+        v.tick = Some(token);
     }
 }
 

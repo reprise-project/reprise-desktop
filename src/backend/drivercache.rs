@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     backend::renderer::gles::{GlesError, GlesRenderer, ffi},
-    reexports::calloop::timer::{TimeoutAction, Timer},
+    reexports::calloop::timer::TimeoutAction,
 };
 
 use crate::compositor::State;
@@ -66,8 +66,7 @@ pub(super) fn drew(state: &mut State) {
     if !b.driver_cache.drew(Instant::now()) {
         return;
     }
-    let timer = Timer::from_duration(WAIT);
-    let armed = state.handle.insert_source(timer, |_, _, state| {
+    crate::timers::every(&state.handle, WAIT, |state| {
         let Some(b) = state.backend.as_mut() else {
             return TimeoutAction::Drop;
         };
@@ -76,9 +75,6 @@ pub(super) fn drew(state: &mut State) {
         }
         (b.driver_cache.next(Instant::now())).map_or(TimeoutAction::Drop, TimeoutAction::ToDuration)
     });
-    if let Err(e) = armed {
-        log::warn!("driver cache: not looked through: {}", e.error);
-    }
 }
 
 fn free_one(renderer: &mut GlesRenderer) -> Result<(), GlesError> {

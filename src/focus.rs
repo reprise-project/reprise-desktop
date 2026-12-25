@@ -1122,19 +1122,17 @@ impl State {
 
     /// Ends a withdrawn prompt's slot as it lapses at `at`.
     fn keyring_lapse_at(&mut self, at: std::time::Instant) {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
         if let Some(t) = self.keyring_grant.lapse.take() {
             self.handle.remove(t);
         }
-        let token = self.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.keyring_grant.lapse = None;
-            state.keyring_slot_ended(std::time::Instant::now());
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => self.keyring_grant.lapse = Some(t),
-            Err(e) => log::warn!("keyring lapse timer: {}", e.error),
-        }
+        self.keyring_grant.lapse = Some(crate::timers::once(
+            &self.handle,
+            at.saturating_duration_since(std::time::Instant::now()),
+            |state| {
+                state.keyring_grant.lapse = None;
+                state.keyring_slot_ended(std::time::Instant::now());
+            },
+        ));
     }
 
     /// Once no withdrawn prompt's slot is live at `now`, answers the arm held behind it. One held

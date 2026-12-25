@@ -3,10 +3,7 @@ use std::time::{Duration, Instant};
 use smithay::{
     backend::input::InputTime,
     input::pointer::{ClickGrab, CursorImageStatus, MotionEvent},
-    reexports::{
-        calloop::timer::{TimeoutAction, Timer},
-        wayland_server::protocol::wl_surface::WlSurface,
-    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
 };
 
@@ -143,18 +140,10 @@ impl State {
         if self.pointers.settle_timer.is_some() {
             return;
         }
-        let timer = Timer::from_duration(left);
-        match self.handle.insert_source(timer, |_, _, state| {
+        self.pointers.settle_timer = Some(crate::timers::once(&self.handle, left, |state| {
             state.pointers.settle_timer = None;
             state.settle_pointer();
-            TimeoutAction::Drop
-        }) {
-            Ok(t) => self.pointers.settle_timer = Some(t),
-            Err(e) => {
-                log::warn!("pointer settle timer: {}", e.error);
-                self.settle_pointer();
-            }
-        }
+        }));
     }
 
     /// Runs the hover work `motion_only` left owed: from its timer, and before any other input acts
