@@ -324,22 +324,24 @@ impl FrameGeometry {
         FrameGeometry { glass_top: rows.clamp(0, self.client.height), ..self }
     }
 
+    fn each(self, f: impl Fn(Rect) -> Rect) -> FrameGeometry {
+        FrameGeometry {
+            caption: f(self.caption),
+            buttons: self.buttons.map(&f),
+            group: self.group.map(&f),
+            client: f(self.client),
+            ..self
+        }
+    }
+
     pub fn scaled(&self, n: i32) -> FrameGeometry {
         let n = n.max(1);
         FrameGeometry {
             frame: self.frame * n,
             total: (self.total.0 * n, self.total.1 * n),
             origin: (self.origin.0 * n, self.origin.1 * n),
-            caption: self.caption.scaled(n),
-            buttons: [
-                self.buttons[0].scaled(n),
-                self.buttons[1].scaled(n),
-                self.buttons[2].scaled(n),
-            ],
-            group: self.group.map(|r| r.scaled(n)),
-            client: self.client.scaled(n),
-            chrome: self.chrome,
             glass_top: self.glass_top * n,
+            ..self.each(|r| r.scaled(n))
         }
     }
 
@@ -359,17 +361,9 @@ impl FrameGeometry {
     }
 
     pub fn translated(&self, x: i32, y: i32) -> FrameGeometry {
-        let mv = |r: Rect| Rect::new(r.x - x, r.y - y, r.width, r.height);
         FrameGeometry {
-            frame: self.frame,
-            total: self.total,
             origin: (self.origin.0 - x, self.origin.1 - y),
-            caption: mv(self.caption),
-            buttons: [mv(self.buttons[0]), mv(self.buttons[1]), mv(self.buttons[2])],
-            group: self.group.map(mv),
-            client: mv(self.client),
-            chrome: self.chrome,
-            glass_top: self.glass_top,
+            ..self.each(|r| Rect::new(r.x - x, r.y - y, r.width, r.height))
         }
     }
 
@@ -412,7 +406,7 @@ impl FrameGeometry {
     }
 
     pub fn button_rect(&self, b: CaptionButton) -> Rect {
-        self.buttons[CaptionButton::ALL.iter().position(|&k| k == b).unwrap()]
+        self.buttons[b as usize]
     }
 
     pub fn hit(&self, x: i32, y: i32, m: &Metrics) -> FrameHit {
