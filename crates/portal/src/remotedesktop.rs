@@ -92,7 +92,6 @@ impl RemoteDesktop {
         DEVICE_KEYBOARD | DEVICE_POINTER
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         _handle: ObjectPath<'_>,
@@ -100,7 +99,6 @@ impl RemoteDesktop {
         app_id: String,
         _options: HashMap<String, Variant<'_>>,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
-        #[zbus(object_server)] server: &zbus::ObjectServer,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
@@ -110,33 +108,13 @@ impl RemoteDesktop {
         }
         self.grants.ready().await;
         log::info!("RemoteDesktop.CreateSession {} for {app_id:?}", session_handle.as_str());
-        crate::replace_session(
-            &self.sessions,
-            session_handle.to_string(),
-            SessionData::new(
-                crate::sender(&hdr),
-                SessionKind::RemoteDesktop(Box::new(RemoteSession {
-                    devices: DEVICE_KEYBOARD | DEVICE_POINTER,
-                    app_id: app_id.clone(),
-                    ..Default::default()
-                })),
-            ),
-        )
-        .await;
-        server
-            .at(
-                session_handle.clone(),
-                crate::Session {
-                    path: session_handle.clone().into(),
-                    sessions: self.sessions.clone(),
-                },
-            )
-            .await?;
-        let (owner, key) = (crate::sender(&hdr), session_handle.as_str());
-        if crate::frontend_left(conn, &self.frontend, &self.sessions, &owner, key).await {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        }
-        Ok((RESPONSE_OK, HashMap::new()))
+        let kind = SessionKind::RemoteDesktop(Box::new(RemoteSession {
+            devices: DEVICE_KEYBOARD | DEVICE_POINTER,
+            app_id,
+            ..Default::default()
+        }));
+        let opened = self.frontend.open_session(conn, &self.sessions, &hdr, &session_handle, kind);
+        Ok((opened.await?, HashMap::new()))
     }
 
     async fn select_devices(
