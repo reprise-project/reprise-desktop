@@ -17,13 +17,9 @@ use crate::{
 
 use super::{DeskCell, DesktopCommand};
 
-fn is_gone(path: &Path) -> bool {
-    std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-}
-
 /// Whether no entry is at `path`. A link whose target is gone is one.
 pub(crate) fn entry_gone(path: &Path) -> bool {
-    !path.is_symlink() && reprisefs::apps::file_gone(path)
+    !path.is_symlink() && apps::file_gone(path)
 }
 
 impl State {
@@ -288,7 +284,7 @@ impl State {
                     state.open_dialog(Dialog::ask_remove_from_start(doc.file))
                 });
             }
-            if with.is_none() && is_gone(&doc.file) {
+            if with.is_none() && apps::file_gone(&doc.file) {
                 return Box::new(move |state: &mut State| {
                     state.open_dialog(Dialog::file_gone(&doc.file))
                 });

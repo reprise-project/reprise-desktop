@@ -320,8 +320,7 @@ pub fn in_start_menu(file: &Path) -> bool {
     entry_path(file).is_some_and(|e| e.exists())
 }
 
-/// Whether the AppImage `file` is gone, for good as far as this can tell ([`apps::file_gone`]), and
-/// its Start menu entry is not.
+/// Whether the AppImage `file` is gone and its Start menu entry is not.
 pub fn gone_from_its_entry(file: &Path) -> bool {
     apps::file_gone(file) && in_start_menu(file)
 }
