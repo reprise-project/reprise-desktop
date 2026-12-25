@@ -897,10 +897,8 @@ fn a_cut_copy_also_names_the_pages_it_left_out() {
     settle(&mut v, &mut ctx, 1);
     assert!(v.copied().copy.is_some_and(|t| t.len() <= 4), "cut");
     let said = &v.error.shown().unwrap().fields.text;
-    assert!(
-        said.ends_with("and the text of one page in it could not be read and was left out."),
-        "{said}"
-    );
+    assert!(said.starts_with(&tr!("copy-cut", size = 0)), "{said}");
+    assert!(said.ends_with(&tr!("copy-lost", count = 1)), "{said}");
 }
 
 #[test]
