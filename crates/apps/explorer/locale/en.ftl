@@ -308,11 +308,8 @@ rename-to-rename = Rename
 rename-done-rename = Rename
 rename-shortcut-rename = Rename
 rename-replan-not-a-valid-name = not a valid name
-# Beside a new name in the Rename preview. $char is the character a file name cannot hold: "/", or "nul" for the null character.
-rename-replan-bad-character = { $char ->
-    [nul] holds a null character
-   *[other] cannot contain { $char }
-}
+# Beside a new name in the Rename preview.
+rename-replan-slash = cannot contain /
 # Beside a new name that the drive refuses, as FAT and exFAT do. $char is the character, or "control" (a line break or another control character), "space" or "dot", the last two at the end of the name.
 rename-replan-unfit = { $char ->
     [control] drive refuses a line break
@@ -694,7 +691,6 @@ zipkey-new-label = &New password:
 zipkey-note = This folder is password-protected.
 zipkey-note-button = Enter &Password...
 zipkey-another = Some files in it need another password.
-zipkey-breaks = A password cannot hold a line break.
 # most is the longest password bsdtar reads, in bytes.
 zipkey-too-long = A password can be at most { NUMBER($most, useGrouping: "false") } bytes long.
 archive-copy-failed = Cannot open { $name } from the compressed folder: { $why }

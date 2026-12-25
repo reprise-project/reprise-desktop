@@ -217,9 +217,8 @@ pub fn verdict(old: &str, typed: &str, existing: &[String]) -> Verdict {
     if typed.is_empty() || typed == old {
         return Verdict::Cancel;
     }
-    if let Some(bad) = typed.chars().find(|&c| c == '/' || c == '\0') {
-        let char = if bad == '/' { "/" } else { "nul" };
-        return Verdict::Refuse(tr!("rename-bad-character", char = char));
+    if typed.contains('/') {
+        return Verdict::Refuse(tr!("rename-slash"));
     }
     // `rename` would refuse `.` and `..` with a bare errno, so they get the box's wording.
     if typed == "." || typed == ".." {
@@ -523,16 +522,10 @@ mod tests {
     }
 
     #[test]
-    fn a_separator_or_a_null_is_refused_naming_the_character_typed() {
-        let none: Vec<String> = vec![];
-        let refused = |typed| verdict("a.txt", typed, &none);
+    fn a_separator_is_refused_by_name() {
         assert_eq!(
-            refused("a/b.txt"),
+            verdict("a.txt", "a/b.txt", &[]),
             Verdict::Refuse("A file name cannot contain the character '/'.".into())
-        );
-        assert_eq!(
-            refused("a\0b.txt"),
-            Verdict::Refuse("A file name cannot contain the null character.".into())
         );
     }
 

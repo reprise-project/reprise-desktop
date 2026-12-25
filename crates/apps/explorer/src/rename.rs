@@ -884,10 +884,7 @@ impl BatchRename {
                     old: r.old.clone(),
                     new: r.new.clone(),
                     problem: r.problem.as_ref().map(|p| match p {
-                        batchrename::Problem::Character(bad) => tr!(
-                            "rename-replan-bad-character",
-                            char = if *bad == '/' { "/" } else { "nul" }
-                        ),
+                        batchrename::Problem::Slash => tr!("rename-replan-slash"),
                         batchrename::Problem::Unfit(what) => {
                             tr!("rename-replan-unfit", char = what.word())
                         }

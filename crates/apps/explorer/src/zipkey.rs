@@ -124,7 +124,7 @@ fn asked_again(ask: Ask) -> Option<String> {
 /// What the box says of typed text that is no password bsdtar reads as typed.
 fn unkeyed(why: Unkeyed) -> String {
     match why {
-        Unkeyed::Empty | Unkeyed::Breaks => tr!("zipkey-breaks"),
+        Unkeyed::Empty | Unkeyed::Breaks => wrong(),
         Unkeyed::TooLong => tr!("zipkey-too-long", most = Key::MOST_BYTES),
     }
 }
@@ -410,7 +410,6 @@ mod tests {
                 Some(wrong()),
                 Some(tr!("zipkey-another")),
                 Some(unkeyed(Unkeyed::TooLong)),
-                Some(unkeyed(Unkeyed::Breaks)),
                 Some(tr!("zipkey-mismatch")),
             ];
             let mut forms_seen = Vec::new();
