@@ -261,7 +261,7 @@ fn browse_state(
     let Some(Dialog::Browse(b)) = ex.dialog() else {
         panic!("the Browse dialog is what is up");
     };
-    let lay = b.bf.layout(&ex.dialog_text, ex.dialog_px, &ctx.theme.controls());
+    let lay = b.bf.layout(&ex.dialog_text, ctx.base_px(), &ctx.theme.controls());
     (lay, b.bf.tree.clone())
 }
 

@@ -275,8 +275,7 @@ impl Explorer {
         let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut() else {
             return Reply::none();
         };
-        let clip = repriseapp::keys::form_clipboard(u.form.focused_edit(), &ev);
-        let reply = match u.input(ev, ctx) {
+        match u.input(ev, ctx) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => self.zip_key_cancelled(),
@@ -287,8 +286,7 @@ impl Explorer {
                     Reply::redraw()
                 }
             },
-        };
-        reply.with_clipboard(clip)
+        }
     }
 
     fn zip_key_given(&mut self, key: Key, ctx: &mut Ctx) -> Reply {

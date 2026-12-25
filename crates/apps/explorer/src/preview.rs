@@ -367,7 +367,6 @@ impl Explorer {
                 self.with_preview(|p| p.qv.scroll(rows as i64, &p.mono, &p.metrics, r))
             }
             Event::CloseRequest => self.close_preview(),
-            Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }
     }

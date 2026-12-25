@@ -190,7 +190,7 @@ fn chooser_ok_runs_the_program_on_release() {
     ex.choose_program_for(&path, None, &mut ctx);
     let ok = match ex.dialog() {
         Some(Dialog::ChooseProgram(c)) => {
-            c.ow.layout(&ex.dialog_text, ex.dialog_px, (0, 0), &ctx.theme.controls()).ok
+            c.ow.layout(&ex.dialog_text, ctx.base_px(), (0, 0), &ctx.theme.controls()).ok
         }
         other => panic!("expected the chooser, got {:?}", other.is_some()),
     };

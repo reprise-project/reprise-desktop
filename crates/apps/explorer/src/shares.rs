@@ -341,31 +341,26 @@ impl Explorer {
     /// Connect to Server's and the password box's own events.
     pub(crate) fn connect_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let resized = matches!(ev, Event::Resized);
-        let (form, clip) = match self.dialogs.up_mut() {
+        let form = match self.dialogs.up_mut() {
             Some(Dialog::Connect(b)) => {
                 if resized {
                     b.rewrap(ctx);
                 }
-                (&mut b.form, None)
+                &mut b.form
             }
             Some(Dialog::Login(b)) => {
                 if resized {
                     let lines = wrapped(&b.message, ctx);
                     b.form.set_lines("message", &lines);
                 }
-                (&mut b.form, None)
+                &mut b.form
             }
             _ => return Reply::none(),
         };
-        if resized {
-            return Reply::redraw();
+        match repriseapp::keys::form_input(form, &ev, ctx) {
+            Some(out) => self.connect_answered(out, ctx),
+            None => Reply::none(),
         }
-        let clip =
-            clip.unwrap_or_else(|| repriseapp::keys::form_clipboard(form.focused_edit(), &ev));
-        let Some(out) = repriseapp::keys::form_input(form, &ev, ctx) else {
-            return Reply::none().with_clipboard(clip);
-        };
-        self.connect_answered(out, ctx).with_clipboard(clip)
     }
 
     fn connect_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {

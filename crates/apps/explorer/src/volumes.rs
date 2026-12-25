@@ -235,8 +235,7 @@ impl Explorer {
         let Some(Dialog::Unlock(u, unlocks)) = self.dialogs.up_mut() else {
             return Reply::none();
         };
-        let clip = repriseapp::keys::form_clipboard(u.form.focused_edit(), &ev);
-        let reply = match u.input(ev, ctx) {
+        match u.input(ev, ctx) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => self.dismiss_up(ctx),
@@ -279,8 +278,7 @@ impl Explorer {
                 });
                 Reply::redraw()
             }
-        };
-        reply.with_clipboard(clip)
+        }
     }
 
     fn unlocked(

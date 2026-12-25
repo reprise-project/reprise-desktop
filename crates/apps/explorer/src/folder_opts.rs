@@ -9,9 +9,6 @@ use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use repriseconf::fields::Field;
 use repriseconf::{key as k, lens};
 use reprisekit::controls::folderopts::{FolderSheet, Outcome, Settings};
-use reprisekit::controls::propsheet;
-use reprisekit::look::Paint;
-use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::ffi::OsStr;
 
@@ -58,24 +55,11 @@ impl Explorer {
         Some(Child::modal(FOLDER_OPTS, title(), self.forms.text.size(f.sheet.sheet.size)))
     }
 
-    pub fn draw_folder_opts(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some(f) = &self.folder_opts {
-            let p = Paint { s: 1, ..forms.paint() };
-            propsheet::draw(c, &ctx.text, &p, &f.sheet.sheet, true, forms.fonts.size_px);
-        }
-    }
-
     pub fn folder_opts_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if matches!(ev, Event::CloseRequest) {
-            return self.close_folder_opts(ctx);
-        }
         let Some(f) = self.folder_opts.as_mut() else {
             return Reply::none();
         };
-        let sheet = &mut f.sheet.sheet;
-        let out = repriseapp::keys::sheet_input(sheet, &ev, ctx).unwrap_or(propsheet::Event::None);
+        let out = repriseapp::keys::sheet_dialog_input(&mut f.sheet.sheet, &ev, ctx);
         match f.sheet.event(out) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),

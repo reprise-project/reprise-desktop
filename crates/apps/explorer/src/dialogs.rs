@@ -14,7 +14,7 @@ use crate::zipkey::Unlocks;
 use crate::{BTN_LEFT, Explorer};
 use repriseapp::filedlg::Host;
 use repriseapp::formscroll;
-use repriseapp::oneshot::Step;
+use repriseapp::oneshot::{self, Step};
 use repriseapp::unlock::Unlock;
 use repriseapp::{Caption, Child, Ctx, Event, KeyInput, PointerInput, Reply, WARNING_ICON, WinId};
 use reprisefs::program::RunButton;
@@ -28,7 +28,6 @@ use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::controls::replacebox;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::PathBuf;
@@ -355,6 +354,25 @@ impl Dialog {
         }
     }
 
+    /// None for a box whose form is built again for each draw and key, and for one that is more
+    /// than a form.
+    fn form_mut(&mut self) -> Option<&mut Form> {
+        Some(match self {
+            Dialog::AttrConfirm(a) => &mut a.form,
+            Dialog::Advanced { form, .. } | Dialog::ChangeIcon { form, .. } => form,
+            Dialog::About(f, _) => f,
+            Dialog::BatchRename(b) => &mut b.form,
+            Dialog::SortPhotos(b) => &mut b.form,
+            Dialog::NewShortcut(w) => &mut w.wizard.wizard.form,
+            Dialog::AddFavorite(a) => &mut a.name.form,
+            Dialog::ChooseDetails(p) => &mut p.form,
+            Dialog::Organize(o) => &mut o.form,
+            Dialog::Connect(b) => &mut b.form,
+            Dialog::Login(b) => &mut b.form,
+            _ => return None,
+        })
+    }
+
     fn focus(&self) -> Option<&'static str> {
         match self {
             Dialog::Confirm(Confirm { focus, .. }) | Dialog::Question { focus, .. } => *focus,
@@ -467,8 +485,6 @@ impl Explorer {
     pub(crate) fn follow_forms(&mut self, ctx: &Ctx) {
         self.dialog_text = ctx.text.clone();
         self.forms = ctx.forms();
-        self.dialog_px = ctx.base_px();
-        self.forms.fonts.size_px = self.forms.text.px(self.dialog_px);
     }
 
     /// `f` laid out for the forms theme before its first draw, so it can be hit or read.
@@ -1302,87 +1318,40 @@ impl Explorer {
         }
     }
 
-    pub fn draw_dialog(&self, c: &mut Canvas, ctx: &Ctx) {
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(Dialog::Unlock(u, _)) = self.dialogs.up() {
-            u.draw(c, ctx);
-            return;
-        }
-        if let Some(Dialog::Browse(b)) = self.dialogs.up() {
-            let lay =
-                b.bf.layout(&self.dialog_text, self.forms.fonts.size_px, &self.forms.controls());
-            b.bf.draw(
-                c,
-                &self.dialog_text,
-                &Paint { s: 1, ..self.forms.paint() },
-                &lay,
-                self.forms.fonts.size_px,
-            );
-            return;
-        }
-        if let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up() {
-            let lay = cp.ow.layout(
-                &self.dialog_text,
-                self.forms.fonts.size_px,
-                (0, 0),
-                &self.forms.controls(),
-            );
-            let rows: Vec<Option<&Canvas>> = cp.row_icons.iter().map(Option::as_ref).collect();
-            cp.ow.draw(
-                c,
-                &self.dialog_text,
-                &Paint { s: 1, ..self.forms.paint() },
-                &lay,
-                cp.icon.as_ref(),
-                &rows,
-                cp.input.cues(),
-                self.forms.fonts.size_px,
-            );
-            return;
-        }
-        if let Some(Dialog::NewShortcut(w)) = self.dialogs.up() {
-            reprisekit::controls::newshortcut::draw(
-                c,
-                &self.dialog_text,
-                &Paint { s: 1, ..self.forms.paint() },
-                &w.wizard,
-                true,
-                self.forms.fonts.size_px,
-            );
-            return;
-        }
-        // The kept form is drawn itself, not a copy: it keeps the sizes of
-        // the look it was drawn in, which its hit test then reads.
-        let form = match self.dialogs.up() {
-            Some(Dialog::AttrConfirm(a)) => &a.form,
-            Some(Dialog::Advanced { form, .. }) => form,
-            Some(Dialog::ChangeIcon { form, .. }) => form,
-            Some(Dialog::About(f, _)) => f,
-            Some(Dialog::BatchRename(b)) => &b.form,
-            Some(Dialog::SortPhotos(b)) => &b.form,
-            Some(Dialog::AddFavorite(a)) => &a.name.form,
-            Some(Dialog::ChooseDetails(p)) => &p.form,
-            Some(Dialog::Organize(o)) => &o.form,
-            Some(Dialog::Connect(b)) => &b.form,
-            Some(Dialog::Login(b)) => &b.form,
-            Some(_) => {
-                if let Some(f) = self.box_form(ctx.size) {
-                    self.box_shown().show(f, |f| self.draw_form(c, f));
-                }
-                return;
+    pub fn draw_dialog(&mut self, c: &mut Canvas, ctx: &Ctx) {
+        let forms = ctx.forms();
+        let (text, px, paint) = (&ctx.text, forms.fonts.size_px, forms.paint());
+        c.fill_rect(c.bounds(), forms.colors.button_face);
+        match self.dialogs.up_mut() {
+            None => {}
+            Some(Dialog::Unlock(u, _)) => u.draw(c, ctx),
+            Some(Dialog::Browse(b)) => {
+                let lay = b.bf.layout(text, px, &forms.controls());
+                b.bf.draw(c, text, &paint, &lay, px);
             }
-            None => return,
-        };
-        self.draw_form(c, form);
-        if let Some(Dialog::BatchRename(b)) = self.dialogs.up() {
-            let p = Paint { s: 1, ..self.forms.paint() };
-            b.fit.draw(c, &p, &b.form);
+            Some(Dialog::ChooseProgram(cp)) => {
+                let lay = cp.ow.layout(text, px, (0, 0), &forms.controls());
+                let rows: Vec<_> = cp.row_icons.iter().map(Option::as_ref).collect();
+                let cues = cp.input.cues();
+                cp.ow.draw(c, text, &paint, &lay, cp.icon.as_ref(), &rows, cues, px);
+            }
+            Some(Dialog::NewShortcut(w)) => {
+                reprisekit::controls::newshortcut::draw(c, text, &paint, &w.wizard, true, px)
+            }
+            Some(Dialog::BatchRename(b)) => {
+                oneshot::draw_form(c, &b.form, ctx);
+                b.fit.draw(c, &paint, &b.form);
+            }
+            Some(d) => match d.form_mut() {
+                // Not a copy: it keeps the sizes it was drawn in, which its hit test then reads.
+                Some(f) => oneshot::draw_form(c, f, ctx),
+                None => {
+                    if let Some(f) = self.box_form(ctx.size) {
+                        self.box_shown().show(f, |f| oneshot::draw_form(c, f, ctx));
+                    }
+                }
+            },
         }
-    }
-
-    pub(crate) fn draw_form(&self, c: &mut Canvas, f: &Form) {
-        let p = Paint { s: 1, ..self.forms.paint() };
-        form::draw(c, &self.dialog_text, &p, f, true, self.forms.fonts.size_px);
     }
 
     /// The form the text box up drew last ([`repriseapp::oneshot::Shown`]): the pointer acts on
@@ -1395,65 +1364,39 @@ impl Explorer {
         std::cell::Ref::map(self.box_shown.borrow(), |(_, shown)| shown)
     }
 
-    pub fn access_dialog(&self, tree: &mut reprisekit::access::Tree, ctx: &Ctx) {
-        if let Some(Dialog::Unlock(u, _)) = self.dialogs.up() {
-            u.access(tree, ctx);
-            return;
-        }
-        if let Some(Dialog::Browse(b)) = self.dialogs.up() {
-            b.bf.access(
-                tree,
-                &self.dialog_text,
-                &self.forms.paint(),
-                self.forms.fonts.size_px,
-                &self.forms.controls(),
-            );
-            return;
-        }
-        if let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up() {
-            let lay = cp.ow.layout(
-                &self.dialog_text,
-                self.forms.fonts.size_px,
-                (0, 0),
-                &self.forms.controls(),
-            );
-            cp.ow.access(tree, &lay);
-            return;
-        }
-        if let Some(Dialog::NewShortcut(w)) = self.dialogs.up() {
-            w.wizard.access(tree, &self.dialog_text, self.forms.fonts.size_px);
-            return;
-        }
-        let px = self.forms.fonts.size_px;
-        if let Some(Dialog::BatchRename(b)) = self.dialogs.up() {
-            let root = reprisekit::access::ROOT;
-            if let Some(focus) = b.fit.access(&b.form, tree, root, &self.dialog_text, px) {
-                tree.set_focus(focus);
+    pub fn access_dialog(&mut self, tree: &mut reprisekit::access::Tree, ctx: &Ctx) {
+        let forms = ctx.forms();
+        let (text, px) = (&ctx.text, forms.fonts.size_px);
+        match self.dialogs.up_mut() {
+            None => {}
+            Some(Dialog::Unlock(u, _)) => u.access(tree, ctx),
+            Some(Dialog::Browse(b)) => {
+                b.bf.access(tree, text, &forms.paint(), px, &forms.controls());
             }
-            return;
-        }
-        let form = match self.dialogs.up() {
-            Some(Dialog::AttrConfirm(a)) => &a.form,
-            Some(Dialog::Advanced { form, .. }) => form,
-            Some(Dialog::ChangeIcon { form, .. }) => form,
-            Some(Dialog::About(f, _)) => f,
-            Some(Dialog::SortPhotos(b)) => &b.form,
-            Some(Dialog::AddFavorite(a)) => &a.name.form,
-            Some(Dialog::ChooseDetails(p)) => &p.form,
-            Some(Dialog::Organize(o)) => &o.form,
-            Some(Dialog::Connect(b)) => &b.form,
-            Some(Dialog::Login(b)) => &b.form,
-            Some(_) => {
-                if let Some(f) = self.box_form(ctx.size) {
-                    repriseapp::oneshot::access_box(&f, tree, &self.dialog_text, px);
+            Some(Dialog::ChooseProgram(cp)) => {
+                cp.ow.access(tree, &cp.ow.layout(text, px, (0, 0), &forms.controls()));
+            }
+            Some(Dialog::NewShortcut(w)) => {
+                w.wizard.access(tree, text, px);
+            }
+            Some(Dialog::BatchRename(b)) => {
+                let root = reprisekit::access::ROOT;
+                if let Some(focus) = b.fit.access(&b.form, tree, root, text, px) {
+                    tree.set_focus(focus);
                 }
-                return;
             }
-            None => return,
-        };
-        repriseapp::oneshot::access_form(form, tree, &self.dialog_text, px);
-        if let Some(Dialog::ChooseDetails(p)) = self.dialogs.up() {
-            p.access(tree);
+            Some(Dialog::ChooseDetails(p)) => {
+                oneshot::access_form(&p.form, tree, text, px);
+                p.access(tree);
+            }
+            Some(d) => match d.form_mut() {
+                Some(f) => oneshot::access_form(f, tree, text, px),
+                None => {
+                    if let Some(f) = self.box_form(ctx.size) {
+                        oneshot::access_box(&f, tree, text, px);
+                    }
+                }
+            },
         }
     }
 
@@ -1523,22 +1466,7 @@ impl Explorer {
             Some(Dialog::Unlock(..)) => return self.zip_key_event(ev, ctx),
             _ => {}
         }
-        // These boxes keep their form and take events in place; the text boxes build theirs again
-        // for each key.
-        let kept = match self.dialogs.up_mut() {
-            Some(Dialog::AttrConfirm(a)) => Some(&mut a.form),
-            Some(Dialog::Advanced { form, .. }) => Some(form),
-            Some(Dialog::ChangeIcon { form, .. }) => Some(form),
-            Some(Dialog::About(f, _)) => Some(f),
-            Some(Dialog::BatchRename(b)) => Some(&mut b.form),
-            Some(Dialog::SortPhotos(b)) => Some(&mut b.form),
-            Some(Dialog::NewShortcut(w)) => Some(&mut w.wizard.wizard.form),
-            Some(Dialog::AddFavorite(a)) => Some(&mut a.name.form),
-            Some(Dialog::ChooseDetails(p)) => Some(&mut p.form),
-            Some(Dialog::Organize(o)) => Some(&mut o.form),
-            _ => None,
-        };
-        let out = if let Some(form) = kept {
+        let out = if let Some(form) = self.dialogs.up_mut().and_then(Dialog::form_mut) {
             match ev {
                 Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods }) => {
                     let hit = form.hit(x, y, &self.dialog_text, self.forms.fonts.size_px);
@@ -1571,7 +1499,7 @@ impl Explorer {
                     None => return Reply::none(),
                 },
                 Event::Pointer(_) | Event::Blink => {
-                    let step = repriseapp::oneshot::event(
+                    let step = oneshot::event(
                         &ev,
                         &self.dialog_text,
                         &self.forms,

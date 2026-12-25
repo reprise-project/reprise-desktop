@@ -385,13 +385,13 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     let r = r.item(BUTTON_IDS[0]).expect("Yes").rect;
     let yes = (r.x + r.width / 2, r.y + r.height / 2);
     let off = (2, 2);
-    let draw = |ex: &Explorer, ctx: &repriseapp::Ctx| {
+    let draw = |ex: &mut Explorer, ctx: &repriseapp::Ctx| {
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         ex.draw_dialog(&mut c, ctx);
         c
     };
     let up = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Confirm(_)));
-    let still = draw(&ex, &ctx);
+    let still = draw(&mut ex, &ctx);
 
     ex.dialog_event(pointer_press(yes), &mut ctx);
     let motion = repriseapp::PointerInput::Motion { x: off.0, y: off.1 };
@@ -400,12 +400,12 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     ex.finish_puts(&mut ctx);
     assert!(up(&ex), "a release off Yes leaves the prompt up");
     assert!(dir.join("a.txt").exists(), "a release off Yes keeps a.txt");
-    assert!(draw(&ex, &ctx) == still, "Yes is drawn raised again");
+    assert!(draw(&mut ex, &ctx) == still, "Yes is drawn raised again");
 
     ex.dialog_event(pointer_press(yes), &mut ctx);
     assert!(up(&ex), "the press keeps the prompt up");
-    assert!(draw(&ex, &ctx) != still, "Yes is drawn pressed");
-    assert!(draw(&ex, &ctx) != still, "Yes stays pressed through a redraw");
+    assert!(draw(&mut ex, &ctx) != still, "Yes is drawn pressed");
+    assert!(draw(&mut ex, &ctx) != still, "Yes stays pressed through a redraw");
     ex.dialog_event(pointer_release(yes), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the release over Yes answers the prompt");
