@@ -48,15 +48,6 @@ impl Aid {
         }
     }
 
-    /// The aid's English name, for logs; the UI uses the `*-title` messages.
-    pub fn name(self) -> &'static str {
-        match self {
-            Aid::StickyKeys => "StickyKeys",
-            Aid::SlowKeys => "SlowKeys",
-            Aid::MouseKeys => "MouseKeys",
-        }
-    }
-
     /// With this aid's check box focused.
     pub fn settings_argv(self) -> [&'static str; 5] {
         let page = match self {
@@ -732,7 +723,6 @@ impl State {
                 self.key_input.aids.prompt = Some(n)
             }
             Some(Notice::Off(aid)) => {
-                log::info!("{} turned off from the keyboard", aid.name());
                 self.store_aid(aid, false);
                 self.mousekeys_configured();
                 self.aid_switched(aid, false);
@@ -1511,11 +1501,11 @@ mod tests {
             (Aid::MouseKeys, "Left Alt+left Shift+Num Lock"),
         ] {
             let (summary, body) = switched_notice(aid, true, false, true, true);
-            assert_eq!(summary, format!("{} is on", aid.name()));
+            assert_eq!(summary, format!("{aid:?} is on"));
             assert!(body.starts_with(&aid.what(false)), "{body}");
             assert!(body.ends_with(&format!("{keys} turns it off.")), "{body}");
             let (summary, body) = switched_notice(aid, false, false, true, true);
-            assert_eq!(summary, format!("{} is off", aid.name()));
+            assert_eq!(summary, format!("{aid:?} is off"));
             assert_eq!(body, format!("{keys} turns it on again."));
         }
     }

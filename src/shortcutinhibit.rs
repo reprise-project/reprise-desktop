@@ -125,7 +125,6 @@ impl XWaylandKeyboardGrabHandler for State {
 
     /// No seat grab, so the focus still moves on a click or Alt+Tab once suspended.
     fn grab(&mut self, surface: WlSurface, _seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {
-        log::debug!("xwayland keyboard grab on {surface:?}");
         let taker = self.taker_of(&surface);
         let surface = self.grab_holder(&surface).unwrap_or(surface);
         let inhibit = &mut self.key_input.inhibit;
@@ -169,7 +168,6 @@ impl State {
         for i in &inhibit.tracked {
             let want = Some(i.wl_surface()) == focus && !off;
             if want && !i.is_active() {
-                log::debug!("shortcuts inhibitor on {:?} active", i.wl_surface());
                 i.activate();
                 let taker = i.wl_surface().client().map(|c| Taker { client: c.id(), x11: None });
                 if let Some(c) = taker
@@ -179,7 +177,6 @@ impl State {
                     taken.push(i.wl_surface().clone());
                 }
             } else if !want && i.is_active() {
-                log::debug!("shortcuts inhibitor on {:?} inactive", i.wl_surface());
                 i.inactivate();
             }
         }

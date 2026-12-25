@@ -178,7 +178,6 @@ impl State {
                 self.release_constraint(&prev);
             }
             if let (Some((s, _)), Some(pointer)) = (&next, self.seat.get_pointer()) {
-                log::debug!("pointer constraint on {s:?} active");
                 with_pointer_constraint(s, &pointer, |c| {
                     if let Some(c) = c {
                         c.activate();
@@ -199,7 +198,6 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
-        log::debug!("pointer constraint on {surface:?} released");
         let hint = with_pointer_constraint(surface, &pointer, |c| {
             let c = c?;
             let hint = match &*c {

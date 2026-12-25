@@ -729,7 +729,6 @@ impl State {
     /// Runs in the window manager's grab, under the pointer's or the touch's lock, so the action
     /// is asked for from an idle.
     pub(crate) fn x11_drag_started(&mut self, source: DragSource) -> DragSource {
-        log::debug!("an X11 program's drag offers {:?}", source.metadata().map(|m| m.mime_types));
         let finger = self.dnd.x11_finger;
         self.begin_drag(source.clone(), None, BTN_LEFT, finger, None);
         self.key_input.chord.spoil();
@@ -846,7 +845,6 @@ impl State {
             Icon { surface, node, offset: Point::default(), hook }
         });
         let timer = crate::timers::every(&self.handle, CURSOR_TICK, State::drag_tick);
-        log::debug!("drag started: {source:?}");
         let at = touch.map_or_else(|| self.pointer_location(), |(_, at)| at);
         self.dnd.drag = Some(Drag {
             source,
@@ -1453,7 +1451,6 @@ impl State {
         };
         let name = names.iter().copied().find(|n| self.cursors.has(n)).unwrap_or("default");
         if self.cursors.drag != Some(name) {
-            log::debug!("drag cursor {name}");
             self.cursors.drag = Some(name);
             self.cursor = CursorImageStatus::default_named();
             self.redraw_cursor();
@@ -1545,7 +1542,6 @@ impl State {
         let Some(d) = self.dnd.drag.take() else {
             return;
         };
-        log::debug!("drag ended");
         if dropped {
             crate::tooltip::dropped(self);
         }

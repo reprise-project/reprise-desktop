@@ -389,7 +389,6 @@ pub fn captures_changed(state: &mut State) {
     let p = &mut state.privacy;
     if live && !p.sharing {
         p.sharing = true;
-        log::info!("screen sharing indicator on");
         state.redraw_taskbars();
         crate::notifyview::suppress_changed(state);
     }
@@ -412,7 +411,6 @@ pub fn share_stopped(state: &mut State) {
     p.live_at = None;
     if p.sharing {
         p.sharing = false;
-        log::info!("screen sharing indicator off");
         state.redraw_taskbars();
         crate::notifyview::suppress_changed(state);
     }
@@ -542,7 +540,6 @@ fn hold_fired(state: &mut State) -> TimeoutAction {
     p.hold = None;
     if p.sharing {
         p.sharing = false;
-        log::info!("screen sharing indicator off");
         state.redraw_taskbars();
         crate::notifyview::suppress_changed(state);
     }

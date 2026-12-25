@@ -339,7 +339,6 @@ pub fn inhibition_changed(state: &mut State) {
 /// one scan instead of one per request. Run from `State::turn_end`.
 pub fn inhibitors_settle(state: &mut State) {
     if std::mem::take(&mut state.idle.inhibitors_changed) {
-        log::debug!("idle inhibitors on {} surface(s)", state.idle.inhibitors.len());
         inhibition_changed(state);
     }
 }

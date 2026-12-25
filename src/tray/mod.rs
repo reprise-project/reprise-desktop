@@ -1162,7 +1162,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             false
         }
         TrayEvent::ScreenSaverInhibited(on) => {
-            log::debug!("tray: screensaver inhibited: {on}");
             state.idle.bus_inhibited = on;
             crate::idle::inhibition_changed(state);
             false

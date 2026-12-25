@@ -63,7 +63,6 @@ impl State {
         let rose = urgent && !win.urgent;
         win.urgent = urgent;
         if rose && win.mapped && !focused {
-            log::info!("{w:?} ({:?}) is urgent", win.app_id());
             self.ask_attention(w);
             self.redraw_taskbars();
         }
@@ -84,7 +83,6 @@ impl State {
         if asks.is_empty() {
             return;
         }
-        log::info!("launcher entry: {app} is urgent");
         for w in asks {
             self.ask_attention(w);
         }

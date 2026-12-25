@@ -372,7 +372,7 @@ fn a_key_aid_prompt_asks_on_its_fixed_template() {
     let text = tahoma();
     for (aid, lines) in [(Aid::StickyKeys, 6), (Aid::SlowKeys, 7), (Aid::MouseKeys, 6)] {
         let mut d = Dialog::key_aid_prompt(aid, true);
-        assert_eq!(d.title, aid.name());
+        assert_eq!(d.title, format!("{aid:?}"));
         assert_eq!(d.placement, Placement::CenterAs(180));
         let l = laid(&theme, &text, &mut d);
         let h = if lines == 7 { 176 } else { 163 };

@@ -1918,10 +1918,6 @@ impl State {
                 deadline: reprisekit::wallpaper::DECODE_DEADLINE,
                 stop: &stopped,
             };
-            log::info!(
-                "wallpaper {}: decoding for the overview's desktops row",
-                source.path.display()
-            );
             let got = (!stopped())
                 .then(|| crate::wallpaper::load(&source.path, Some(cut), wanted))
                 .flatten()

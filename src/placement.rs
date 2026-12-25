@@ -659,7 +659,6 @@ impl State {
             }
             OpenHereState::Absent | OpenHereState::Greyed => return,
         };
-        log::info!("window {app:?}: Always Open Here {rule:?}");
         put_open_here(&mut self.config.window_rules, &app, rule.clone());
         crate::configwrite::save_open_here(&self.config_path, app, rule);
     }
@@ -751,7 +750,6 @@ impl State {
             Some(read) => self.wm.kept.save(read),
             None => self.wm.forget_owed = true,
         }
-        log::info!("window frames forgotten");
     }
 
     /// The kept frames read past the start, less a forget asked for before they landed.
@@ -773,7 +771,6 @@ impl State {
         let path = self.wm.file_dialog.path.clone();
         let text = repriseconf::filedialog::load_from(&path);
         self.wm.file_dialog = crate::filedlggeom::Kept::parse(path, &text);
-        log::info!("remembered places reread");
     }
 }
 
