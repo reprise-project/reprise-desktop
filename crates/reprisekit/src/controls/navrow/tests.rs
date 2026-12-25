@@ -52,7 +52,7 @@ fn at_the_least_width_the_address_keeps_its_least_and_nothing_overlaps() {
         let w = min_width(&cm);
         let l = layout(Rect::new(0, 0, w, height(&cm)), &cm);
         assert_eq!(l.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
-        assert!(l.back_fwd().right() <= l.address.x, "{pct}%");
+        assert!(l.buttons.frame().right() <= l.address.x, "{pct}%");
         assert!(l.address.right() < l.search.x, "{pct}%");
         assert!(l.search.right() < w, "{pct}%");
     }

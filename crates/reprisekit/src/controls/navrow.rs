@@ -67,12 +67,6 @@ pub struct Layout {
     pub splitter: Option<Rect>,
 }
 
-impl Layout {
-    pub fn back_fwd(&self) -> Rect {
-        self.buttons.frame()
-    }
-}
-
 pub fn height(cm: &ControlMetrics) -> i32 {
     (breadcrumb::height(cm.text) + NAV_FIELD_ROOM).max(navbuttons::height(cm.text) + 5)
 }
