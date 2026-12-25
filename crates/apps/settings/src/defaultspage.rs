@@ -291,14 +291,6 @@ pub fn new_list() -> ListView<IconRows> {
     }
 }
 
-pub fn fit_columns(
-    lv: &mut ListView<IconRows>,
-    cm: &reprisekit::controls::metrics::ControlMetrics,
-    rect: Rect,
-) {
-    lv.fill_beside_bar(2, rect, cm);
-}
-
 /// A terminal the Terminal combo offers: its name, and the words its `terminal` key starts with:
 /// the program its entry runs, and through a launcher (`flatpak run ...`) the entry's whole line.
 #[derive(Clone, Debug, PartialEq, Eq)]

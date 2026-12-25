@@ -340,16 +340,19 @@ impl<R: Rows + Default> List<R> {
         (self.view).fit_column(i, &ctx.text, &p, px, ctx.theme.controls().text)
     }
 
+    /// The last column takes what the others leave of the body in `r`, however little.
     pub fn fit_last(&mut self, r: Rect, ctx: &Ctx) {
-        if let Some(last) = self.view.columns.len().checked_sub(1) {
-            self.fill(last, r, ctx);
+        let room = self.layout(r, ctx).body.width;
+        if let Some(last) = self.view.columns.last_mut() {
+            last.least = listview::MIN_COL_W;
+            self.fit(self.view.columns.len() - 1, room, ctx);
         }
     }
 
-    /// Column `i` takes what the others leave of the body.
-    pub fn fill(&mut self, i: usize, r: Rect, ctx: &Ctx) {
-        let lay = self.layout(r, ctx);
-        self.view.fill_column(i, lay.body.width, lay.text);
+    /// [`ListView::fit`].
+    pub fn fit(&mut self, fills: usize, room: i32, ctx: &Ctx) {
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        self.view.fit(fills, room, &ctx.text, &p, px);
     }
 
     pub fn follow(&mut self, r: Rect, ctx: &Ctx) {

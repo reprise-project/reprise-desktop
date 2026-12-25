@@ -370,8 +370,6 @@ pub struct TaskMgr {
     /// Process start times by pid, from the last snapshot.
     starts: HashMap<i32, u64>,
     columns: Shown<ProcColumn>,
-    /// The Processes widths the last fit left, so a width that differs came from a divider drag.
-    fitted: Vec<i32>,
     /// Image Name is to fill what the others leave.
     refit: bool,
     all_users: bool,
@@ -485,7 +483,6 @@ impl TaskMgr {
             proc_rows: Vec::new(),
             starts: HashMap::new(),
             columns: Shown { sort: (ProcColumn::Cpu, false), ..Shown::new() },
-            fitted: Vec::new(),
             refit: false,
             all_users: false,
             uid,
@@ -893,7 +890,6 @@ impl TaskMgr {
 
     fn show_columns(&mut self) {
         self.columns.show(&mut self.procs.view);
-        self.fitted.clear();
         self.want_readings();
         self.refresh_procs();
         self.refit = true;
@@ -902,7 +898,6 @@ impl TaskMgr {
     fn show_app_columns(&mut self) {
         let v = &mut self.apps.view;
         self.app_cols.show(v);
-        v.arrow_room = None;
         for ((row, _), l) in v.rows.0.iter_mut().zip(&self.lines) {
             row.cells = self.app_cols.order.iter().map(|&c| l.cell(c)).collect();
         }
@@ -910,20 +905,15 @@ impl TaskMgr {
         self.refit = true;
     }
 
-    /// Keeps the widths the user gave the columns, but not the one that fills the rest, and refits
-    /// it.
+    /// Once a divider is let go. Processes and Services give the rest to their filling column at
+    /// once.
     fn note_widths(&mut self) {
-        let cols = self.columns.order.iter().zip(&self.procs.view.columns);
-        let mut dragged = self.svc.note_widths();
-        for (i, (c, col)) in cols.enumerate().skip(1) {
-            let own = (self.columns.widths.get(c).copied()).unwrap_or(columns::spec(*c).width);
-            if self.fitted.get(i).copied().unwrap_or(own) == col.width {
-                continue;
-            }
-            dragged = true;
-            self.columns.widths.insert(*c, col.width);
-        }
-        self.refit |= dragged;
+        let filler = self.svc.filler();
+        self.refit |= self.columns.note(0, &mut self.procs.view)
+            | self.svc.cols.note(filler, &mut self.svc.list.view);
+        self.app_cols.note(0, &mut self.apps.view);
+        self.net.cols.note(0, &mut self.net.list.view);
+        self.users.list.view.columns[userpage::FULL_NAME].own = None;
         self.persist();
     }
 
@@ -950,41 +940,15 @@ impl TaskMgr {
         let near = |r: Rect| Rect::new(r.x, r.y, (r.width - spare).max(1), r.height);
         let r = lay.list_area;
         let cm = ctx.theme.controls();
-        self.apps.view.fill_beside_bar(0, near(lay.apps_list), &cm);
-        if let Some(name) = self.apps.view.columns.first_mut() {
-            name.width = name.width.max(columns::spec(TreeCol::Name).width);
-        }
-        self.svc.fit(near(svc_list), svc_list, ctx);
-        self.users.list.fill(userpage::FULL_NAME, near(r), ctx);
-        let fill = &mut self.users.list.view.columns[userpage::FULL_NAME];
-        fill.width = fill.width.max(userpage::FULL_NAME_W);
-        self.net.list.view.fill_beside_bar(0, near(net_list), &cm);
-        let process = &mut self.net.list.view.columns[0];
-        process.width = process.width.max(columns::spec(netpage::Col::Process).width);
-        // A column keeps the width a drag gave it, else is at least its title's. Image Name fills
-        // the rest; past the floors the list scrolls sideways.
-        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let pid = pid_width(ctx);
-        let sorted = self.procs.view.sort.map(|(i, _)| i);
-        let cols = self.columns.order.iter().zip(&mut self.procs.view.columns);
-        for (i, (c, col)) in cols.enumerate() {
-            let title = if sorted == Some(i) {
-                listview::sorted_title_width(col, &ctx.text, &p, px, ctx.theme.text)
-            } else {
-                listview::title_width(&col.title, &ctx.text, &p, px, ctx.theme.text)
-            };
-            col.width = match self.columns.widths.get(c) {
-                Some(&dragged) if i > 0 => dragged,
-                _ if *c == ProcColumn::Pid => pid.max(title),
-                _ => columns::spec(*c).width.max(title),
-            };
-        }
-        let floor = self.procs.view.columns.first().map_or(0, |c| c.width);
-        (self.procs.view).fill_beside_bar(0, near(r), &cm);
-        if let Some(name) = self.procs.view.columns.first_mut() {
-            name.width = name.width.max(floor);
-        }
-        self.fitted = self.procs.view.columns.iter().map(|c| c.width).collect();
+        self.app_cols.set_least(TreeCol::Pid, pid, &mut self.apps.view);
+        self.columns.set_least(ProcColumn::Pid, pid, &mut self.procs.view);
+        self.apps.fit(0, self.apps.view.beside_bar(near(lay.apps_list), &cm), ctx);
+        self.procs.fit(0, self.procs.view.beside_bar(near(r), &cm), ctx);
+        self.svc.fit(near(svc_list), svc_list, ctx);
+        let users = self.users.list.layout(near(r), ctx).body.width;
+        self.users.list.fit(userpage::FULL_NAME, users, ctx);
+        self.net.list.fit(0, self.net.list.view.beside_bar(near(net_list), &cm), ctx);
         self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
         self.svc.list.follow(svc_list, ctx);
@@ -1229,24 +1193,25 @@ impl TaskMgr {
             TreeCol::Gpu => busiest(&mut s.devices.gpus.iter().filter_map(|g| g.busy)),
             TreeCol::GpuMemory => pct(vram_used, vram_total),
         };
-        for (col, &c) in self.apps.view.columns.iter_mut().zip(&self.app_cols.order) {
+        let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
+        let v = &mut self.apps.view;
+        let sorted = v.sort.map(|(i, _)| i);
+        for (i, (col, &c)) in v.columns.iter_mut().zip(&self.app_cols.order).enumerate() {
             col.title = (columns::spec(c).title)();
             col.figure = total(c).map(|f| {
                 tr!("details-percent", percent = ((f * 100.0).round() as u64).to_string())
             });
+            // A total that loses a digit leaves its column as wide.
+            let title = listview::title_width(&col.header_text(), &ctx.text, &p, px, u);
+            col.least = col.least.max(title);
+            let need = listview::header_width(col, sorted == Some(i), &ctx.text, &p, px, u);
+            self.refit |= col.own.is_none() && col.width < need.max(col.least);
         }
-        let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
-        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
-        let pid = self.app_cols.order.iter().position(|&c| c == TreeCol::Pid);
-        if let Some(col) = pid.and_then(|i| self.apps.view.columns.get_mut(i)) {
-            col.width = col.width.max(pid_width(ctx));
-        }
-        (self.apps.view).fit_titles(&ctx.text, &p, px, ctx.theme.text);
-        self.refit |= self.apps.view.columns.iter().map(|c| c.width).ne(before);
     }
 
     fn sort_apps(&mut self, col: usize, ctx: &mut Ctx) {
         self.app_cols.sort_by(col, &mut self.apps.view);
+        self.refit = true;
         let keep = self.selected_line().map(|l| l.key.clone());
         self.relines(keep, ctx);
         self.persist();

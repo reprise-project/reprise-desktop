@@ -440,7 +440,7 @@ impl DiskUsage {
                 .map(|t| listview::cell_width(t, &ctx.text, px, u))
                 .fold(0, i32::max);
             let col = &mut self.list.view.columns[model::SIZE];
-            col.width = col.width.max(need);
+            col.width = col.own.unwrap_or(col.width.max(need));
         }
     }
 

@@ -1,7 +1,7 @@
 use crate::registry::Page;
 use crate::{
     ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
-    RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, defaultspage, displayhost, pages,
+    RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, displayhost, pages,
 };
 use repriseapp::oneshot;
 use repriseapp::{Ctx, WinId};
@@ -16,29 +16,23 @@ use reprisekit::theme::Theme;
 
 impl SettingsApp {
     pub(crate) fn fit_columns(&mut self, forms: &Theme, text: &TextRenderer) {
-        let cm = &forms.controls();
-        let (p, px) = (forms.paint(), forms.fonts.size_px);
-        for lv in [&mut self.shortcuts, &mut self.types, &mut self.permissions, &mut self.list] {
-            lv.fit_titles(text, &p, px, cm.text);
-        }
+        let (px, u) = (forms.fonts.size_px, forms.text);
         let a = self.area();
         let shortcuts = self.on_page(pages::shortcuts(a));
         let types = self.types_rect();
         let permissions = self.on_page(pages::permissions(a));
-        let half = cm.text.within(shortcuts.width / 2);
-        (self.shortcuts).fit_cells(0, text, px, cm.text, half);
-        pages::fit_shortcut_columns(&mut self.shortcuts, cm, shortcuts);
-        defaultspage::fit_columns(&mut self.types, cm, types);
-        let third = cm.text.within(permissions.width / 3);
-        (self.permissions).fit_cells(2, text, px, cm.text, third);
-        pages::fit_permission_columns(&mut self.permissions, cm, permissions);
-        // A Startup column the user dragged keeps its width until the list, its bar or the text
-        // size changes.
         let list = self.on_page(pages::list(a));
-        let fit = Some((list.width, cm.scroll, cm.text));
-        if self.list_fit != fit {
-            self.list_fit = fit;
-            pages::fit_list_columns(&mut self.list, cm, list);
+        let half = u.within(shortcuts.width / 2);
+        (self.shortcuts).fit_cells(0, text, px, u, half);
+        let third = u.within(permissions.width / 3);
+        (self.permissions).fit_cells(2, text, px, u, third);
+        for (lv, fills, r) in [
+            (&mut self.shortcuts, 1, shortcuts),
+            (&mut self.types, 2, types),
+            (&mut self.permissions, 0, permissions),
+            (&mut self.list, 1, list),
+        ] {
+            pages::fit_list(lv, fills, r, forms, text);
         }
     }
 

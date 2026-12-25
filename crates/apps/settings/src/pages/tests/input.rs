@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::{COMPOSE_KEY, CURSOR_SIZES};
 use reprisebus::locale::Keyboard;
+use reprisekit::interface::Interface;
 
 #[test]
 fn the_shortcuts_group_pins_its_pixels_in_every_look() {
@@ -146,17 +147,18 @@ fn the_color_filter_preview_draws_the_pending_filter() {
 
 #[test]
 fn the_shortcut_columns_leave_the_scrollbar_its_room() {
-    use reprisekit::controls::metrics::ControlMetrics;
+    reprisekit::pins::fonts();
     // The default list is longer than its box, so the vertical bar is up.
-    for (scroll, action) in [(16, 194), (17, 193)] {
-        let cm = ControlMetrics { scroll, ..ControlMetrics::CLASSIC };
+    for (look, action) in [(Interface::Classic, 194), (Interface::Blue, 193)] {
+        let theme = reprisekit::interfaces::theme_for(look);
+        let (cm, text) = (theme.controls(), TextRenderer::load(&theme.fonts));
         let mut full = new_shortcut_list();
         fill_shortcuts(&mut full, &Settings::default(), &[], &|a| a.into());
-        fit_shortcut_columns(&mut full, &cm, shortcuts(Area::MIN));
+        fit_list(&mut full, 1, shortcuts(Area::MIN), &theme, &text);
         assert_eq!(full.columns[1].width, action);
         let lay = listview::layout(&full, shortcuts(Area::MIN), &cm);
         assert!(lay.scrollbar.is_some());
-        assert!(lay.hscroll.is_none(), "no horizontal bar at {scroll}");
+        assert!(lay.hscroll.is_none(), "no horizontal bar in {look:?}");
     }
 }
 
