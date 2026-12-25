@@ -155,23 +155,23 @@ struct Shown<T, C> {
 pub struct Cache<T, C> {
     surfaces: HashMap<ObjectId, Shown<T, C>>,
     refused: HashMap<ObjectId, Weak<WlBuffer>>,
+    /// No longer held; the GPU may still read them.
+    released: Vec<Buffer>,
 }
 
 impl<T: Clone, C> Cache<T, C> {
     pub fn new() -> Self {
-        Cache { surfaces: HashMap::new(), refused: HashMap::new() }
+        Cache { surfaces: HashMap::new(), refused: HashMap::new(), released: Vec::new() }
     }
 
-    /// `filled` when the renderer already has a texture for `current`. Held buffers the commit
-    /// replaced go to `release`. Returns the texture to show `current` through, a kept one or one
-    /// `import` makes; without one the surface's copy goes.
+    /// `filled` when the renderer already has a texture for `current`. Returns the texture to show
+    /// `current` through, a kept one or one `import` makes; without one the surface's copy goes.
     pub fn commit(
         &mut self,
         surface: &WlSurface,
         current: Option<&Buffer>,
         filled: bool,
         import: impl FnOnce(&WlBuffer) -> Result<T, Refusal>,
-        release: &mut impl FnMut(Buffer),
     ) -> Option<T> {
         let shown = self.surfaces.entry(surface.id()).or_insert_with(|| Shown {
             surface: surface.downgrade(),
@@ -182,7 +182,7 @@ impl<T: Clone, C> Cache<T, C> {
         shown.kept.retain(|k| k.buffer.upgrade().is_ok());
         let same = |held: &Buffer| current.is_some_and(|c| **c == **held);
         if !shown.held.first().is_some_and(same) {
-            shown.held.drain(..).for_each(&mut *release);
+            self.released.append(&mut shown.held);
         }
         if filled {
             return None;
@@ -229,11 +229,10 @@ impl<T: Clone, C> Cache<T, C> {
         }
     }
 
-    /// `id`'s buffer could not be copied after all: the CPU uploads it, and its held buffers go
-    /// to `release`.
-    pub fn unhold(&mut self, id: &ObjectId, release: &mut impl FnMut(Buffer)) {
+    /// `id`'s buffer could not be copied after all: the CPU uploads it.
+    pub fn unhold(&mut self, id: &ObjectId) {
         if let Some(s) = self.surfaces.get_mut(id) {
-            s.held.drain(..).for_each(release);
+            self.released.append(&mut s.held);
             s.copy = None;
         }
     }
@@ -248,28 +247,26 @@ impl<T: Clone, C> Cache<T, C> {
         }
     }
 
-    /// `id`'s surface was destroyed: its textures go, its held buffers to `release`.
-    pub fn gone(&mut self, id: &ObjectId, release: &mut impl FnMut(Buffer)) {
+    /// `id`'s surface was destroyed.
+    pub fn gone(&mut self, id: &ObjectId) {
         if let Some(s) = self.surfaces.remove(id) {
-            s.held.into_iter().for_each(release);
+            self.released.extend(s.held);
         }
     }
 
-    /// Lets go of every surface, as with GPU copies turned off: held buffers go to `release`.
-    pub fn clear(&mut self, release: &mut impl FnMut(Buffer)) {
-        for (_, s) in self.surfaces.drain() {
-            s.held.into_iter().for_each(&mut *release);
-        }
+    /// Lets go of every surface, as with GPU copies turned off.
+    pub fn clear(&mut self) {
+        self.released.extend(self.surfaces.drain().flat_map(|(_, s)| s.held));
         self.refused.clear();
     }
 
     /// Drops what destroyed objects left: the surfaces gone without a `gone`, as with a client
     /// that hung up, and the textures and refusals of destroyed buffers.
-    pub fn prune(&mut self, release: &mut impl FnMut(Buffer)) {
+    pub fn prune(&mut self) {
         self.refused.retain(|_, b| b.upgrade().is_ok());
         self.surfaces.retain(|_, s| {
             if s.surface.upgrade().is_err() {
-                s.held.drain(..).for_each(&mut *release);
+                self.released.append(&mut s.held);
                 return false;
             }
             s.kept.retain(|k| k.buffer.upgrade().is_ok());
@@ -527,7 +524,6 @@ impl ZeroCopy {
             |_, _, _| true,
         );
         let ctx = renderer.context_id();
-        let mut released = Vec::new();
         for s in tree {
             let Some((current, filled)) = with_renderer_surface_state(&s, |st| {
                 let filled = st.texture::<GlesTexture>(ctx.clone()).is_some();
@@ -536,13 +532,8 @@ impl ZeroCopy {
                 continue;
             };
             let wrapper = &mut self.wrapper;
-            let shown = self.cache.commit(
-                &s,
-                current.as_ref(),
-                filled,
-                |b| wrapper.import(renderer, b),
-                &mut |b| released.push(b),
-            );
+            let import = |b: &WlBuffer| wrapper.import(renderer, b);
+            let shown = self.cache.commit(&s, current.as_ref(), filled, import);
             let (Some(imported), Some(current)) = (shown, current) else {
                 continue;
             };
@@ -568,13 +559,11 @@ impl ZeroCopy {
                         self.copy_failed = true;
                         log::warn!("shm GPU copy: failed ({e}); uploading; logged once");
                     }
-                    self.cache.unhold(&id, &mut |b| released.push(b));
+                    self.cache.unhold(&id);
                 }
             }
         }
-        for buffer in released {
-            self.release(renderer, buffer);
-        }
+        self.release(renderer);
     }
 
     pub fn shows(&self, surface: &ObjectId) -> bool {
@@ -582,47 +571,46 @@ impl ZeroCopy {
     }
 
     pub fn surface_gone(&mut self, renderer: &mut GlesRenderer, id: &ObjectId) {
-        let mut released = Vec::new();
-        self.cache.gone(id, &mut |b| released.push(b));
-        for buffer in released {
-            self.release(renderer, buffer);
-        }
+        self.cache.gone(id);
+        self.release(renderer);
     }
 
     /// Lets go of every surface, releasing the held buffers once the GPU is done with them.
     pub fn clear(&mut self, renderer: &mut GlesRenderer) {
-        let mut released = Vec::new();
-        self.cache.clear(&mut |b| released.push(b));
-        for buffer in released {
-            self.release(renderer, buffer);
-        }
+        self.cache.clear();
+        self.release(renderer);
     }
 
     pub fn prune(&mut self, renderer: &mut GlesRenderer) {
         self.pending.prune();
-        let mut released = Vec::new();
-        self.cache.prune(&mut |b| released.push(b));
-        for buffer in released {
-            self.release(renderer, buffer);
-        }
+        self.cache.prune();
+        self.release(renderer);
     }
 
-    /// Drop `buffer`, which sends its release, once the GPU work submitted so far is done.
-    fn release(&mut self, renderer: &mut GlesRenderer, buffer: Buffer) {
+    /// Drops what the cache released, which tells the clients, once the GPU is done with it.
+    fn release(&mut self, renderer: &mut GlesRenderer) {
+        let released = std::mem::take(&mut self.cache.released);
+        if released.is_empty() {
+            return;
+        }
         let Some(fence) = gpu_fence(renderer) else {
             // SAFETY: the context is current in `with_context`.
             let _ = renderer.with_context(|gl| unsafe { gl.Finish() });
             return;
         };
-        let slot = self.pending.park(buffer);
-        let parked = slot.clone();
+        let slots: Vec<_> = released.into_iter().map(|b| self.pending.park(b)).collect();
+        let parked = slots.clone();
         let source = Generic::new(fence, Interest::READ, Mode::OneShot);
         let added = self.handle.insert_source(source, move |_, _, _| {
-            parked.borrow_mut().take();
+            for slot in &parked {
+                slot.take();
+            }
             Ok(PostAction::Remove)
         });
         if let Err(e) = added {
-            slot.borrow_mut().take();
+            for slot in &slots {
+                slot.take();
+            }
             log::warn!("shm GPU copy: waiting for a release fence: {}", e.error);
         }
     }
@@ -923,13 +911,10 @@ mod tests {
         let s = scene(2);
         let mut cache = TestCache::new();
         let mut made = Vec::new();
-        let mut released = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
         for (buffer, want) in [(&a, 0), (&b, 1), (&a, 0), (&b, 1)] {
             let t = cache
-                .commit(&s.surface, Some(buffer), false, |_| Ok(texture(&mut made)), &mut |b| {
-                    released.push(b)
-                })
+                .commit(&s.surface, Some(buffer), false, |_| Ok(texture(&mut made)))
                 .expect("a texture");
             assert_eq!(*t, want, "each buffer keeps the texture made for it");
         }
@@ -942,32 +927,27 @@ mod tests {
         let s = scene(2);
         let mut cache = TestCache::new();
         let mut made = Vec::new();
-        let mut released: Vec<Buffer> = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
-        let mut commit = |buffer: &Buffer, filled: bool, released: &mut Vec<Buffer>| {
-            cache.commit(&s.surface, Some(buffer), filled, |_| Ok(texture(&mut made)), &mut |b| {
-                released.push(b)
-            })
+        let mut commit = |cache: &mut TestCache, buffer: &Buffer, filled: bool| {
+            cache.commit(&s.surface, Some(buffer), filled, |_| Ok(texture(&mut made)))
         };
-        commit(&a, false, &mut released);
-        commit(&a, true, &mut released);
-        assert!(released.is_empty(), "a commit without a new buffer keeps a held");
-        commit(&b, false, &mut released);
-        assert_eq!(released.len(), 1, "a is released once b replaces it");
-        assert!(*released[0] == s.buffers[0].1);
+        commit(&mut cache, &a, false);
+        commit(&mut cache, &a, true);
+        assert!(cache.released.is_empty(), "a commit without a new buffer keeps a held");
+        commit(&mut cache, &b, false);
+        assert_eq!(cache.released.len(), 1, "a is released once b replaces it");
+        assert!(*cache.released[0] == s.buffers[0].1);
     }
 
     #[test]
     fn a_refused_buffer_releases_the_held_one_and_shows_nothing() {
         let s = scene(2);
         let mut cache = TestCache::new();
-        let mut released = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
-        cache.commit(&s.surface, Some(&a), false, |_| Ok(Rc::new(0)), &mut |b| released.push(b));
-        let t = cache
-            .commit(&s.surface, Some(&b), false, |_| Err(Refusal::Wrap), &mut |b| released.push(b));
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(Rc::new(0)));
+        let t = cache.commit(&s.surface, Some(&b), false, |_| Err(Refusal::Wrap));
         assert!(t.is_none());
-        assert_eq!(released.len(), 1, "a goes even though b is copied");
+        assert_eq!(cache.released.len(), 1, "a goes even though b is copied");
         assert!(!cache.shows(&s.surface.id()), "the copy path shows b");
     }
 
@@ -978,7 +958,7 @@ mod tests {
         let mut made = Vec::new();
         for (_, server) in &s.buffers {
             let buffer = Buffer::with_implicit(server.clone());
-            cache.commit(&s.surface, Some(&buffer), false, |_| Ok(texture(&mut made)), &mut drop);
+            cache.commit(&s.surface, Some(&buffer), false, |_| Ok(texture(&mut made)));
         }
         let alive = made.iter().filter(|t| t.upgrade().is_some()).count();
         assert_eq!(alive, MAX_KEPT, "the oldest textures are dropped");
@@ -991,11 +971,11 @@ mod tests {
         let mut cache = TestCache::new();
         let mut made = Vec::new();
         let [a, b] = [0, 1].map(|i| Buffer::with_implicit(s.buffers[i].1.clone()));
-        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
-        cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)), &mut drop);
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)));
+        cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)));
         s.buffers[0].0.destroy();
         s.h.roundtrip(&mut s.c);
-        cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)), &mut drop);
+        cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)));
         assert!(made[0].upgrade().is_none(), "a's texture goes with a");
         assert!(made[1].upgrade().is_some(), "b's stays");
     }
@@ -1005,11 +985,10 @@ mod tests {
         let s = scene(2);
         let mut cache = TestCache::new();
         let mut made = Vec::new();
-        let mut released = Vec::new();
         let a = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
-        cache.gone(&s.surface.id(), &mut |b| released.push(b));
-        assert_eq!(released.len(), 1, "the held buffer is released");
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)));
+        cache.gone(&s.surface.id());
+        assert_eq!(cache.released.len(), 1, "the held buffer is released");
         assert!(made[0].upgrade().is_none(), "no texture stays");
         assert!(!cache.shows(&s.surface.id()));
     }
@@ -1019,16 +998,15 @@ mod tests {
         let Scene { mut h, c, surface, client_surface: _client_surface, buffers } = scene(2);
         let mut cache = TestCache::new();
         let mut made = Vec::new();
-        let mut released = Vec::new();
         let a = Buffer::with_implicit(buffers[0].1.clone());
-        cache.commit(&surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
+        cache.commit(&surface, Some(&a), false, |_| Ok(texture(&mut made)));
         drop(a);
         let id = surface.id();
         drop(surface);
         c.hang_up();
         h.run_for(50);
-        cache.prune(&mut |b| released.push(b));
-        assert_eq!(released.len(), 1, "the held buffer is handed over once");
+        cache.prune();
+        assert_eq!(cache.released.len(), 1, "the held buffer is handed over once");
         assert!(made[0].upgrade().is_none(), "no texture stays");
         assert!(!cache.shows(&id));
     }
@@ -1037,12 +1015,12 @@ mod tests {
     fn turning_copies_off_drops_every_texture_and_releases_the_held_buffer() {
         let s = scene(1);
         let mut cache = TestCache::new();
-        let (mut made, mut copies, mut released) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut made, mut copies) = (Vec::new(), Vec::new());
         let a = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)));
         cache.set_copy(&s.surface.id(), texture(&mut copies));
-        cache.clear(&mut |b| released.push(b));
-        assert_eq!(released.len(), 1, "the held buffer is released");
+        cache.clear();
+        assert_eq!(cache.released.len(), 1, "the held buffer is released");
         assert!(made[0].upgrade().is_none(), "the wrapped texture goes");
         assert!(copies[0].upgrade().is_none(), "the surface's copy goes");
         assert!(!cache.shows(&s.surface.id()));
@@ -1054,13 +1032,13 @@ mod tests {
         let mut cache = TestCache::new();
         let mut made = Vec::new();
         let a = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)), &mut drop);
-        cache.commit(&s.surface, None, false, |_| unreachable!(), &mut drop);
+        cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)));
+        cache.commit(&s.surface, None, false, |_| unreachable!());
         drop(a);
         s.buffers[0].0.destroy();
         s.h.roundtrip(&mut s.c);
         assert!(made[0].upgrade().is_some(), "kept until the buffer goes");
-        cache.prune(&mut drop);
+        cache.prune();
         assert!(made[0].upgrade().is_none(), "a's texture goes with a");
     }
 
@@ -1075,16 +1053,10 @@ mod tests {
                       buffer: Option<&Buffer>,
                       made: &mut Vec<_>|
          -> Option<Rc<u32>> {
-            cache.commit(
-                &s.surface,
-                buffer,
-                false,
-                |w| match *w == s.buffers[0].1 {
-                    true => Ok(texture(made)),
-                    false => Err(Refusal::NotSealed),
-                },
-                &mut drop,
-            )
+            cache.commit(&s.surface, buffer, false, |w| match *w == s.buffers[0].1 {
+                true => Ok(texture(made)),
+                false => Err(Refusal::NotSealed),
+            })
         };
         for fallback in [Some(&b), None] {
             commit(&mut cache, Some(&a), &mut made);
@@ -1112,16 +1084,10 @@ mod tests {
         let mut tries = [0, 0];
         for _ in 0..3 {
             for (i, buffer, refusal) in [(0, &a, Refusal::Wrap), (1, &b, Refusal::Budget)] {
-                let shown = cache.commit(
-                    &s.surface,
-                    Some(buffer),
-                    false,
-                    |_| {
-                        tries[i] += 1;
-                        Err(refusal)
-                    },
-                    &mut drop,
-                );
+                let shown = cache.commit(&s.surface, Some(buffer), false, |_| {
+                    tries[i] += 1;
+                    Err(refusal)
+                });
                 assert!(shown.is_none());
             }
         }
@@ -1133,16 +1099,15 @@ mod tests {
         let s = scene(2);
         let mut cache = TestCache::new();
         let mut pending = Pending::default();
-        let mut released = Vec::new();
         let first = Buffer::with_implicit(s.buffers[0].1.clone());
         let slot = pending.park(first);
         let again = Buffer::with_implicit(s.buffers[0].1.clone());
-        cache.commit(&s.surface, Some(&again), false, |_| Ok(Rc::new(0)), &mut drop);
+        cache.commit(&s.surface, Some(&again), false, |_| Ok(Rc::new(0)));
         cache.hold(&s.surface.id(), pending.reclaim(&again));
         assert!(slot.borrow().is_none(), "the fence finds nothing to release");
         let b = Buffer::with_implicit(s.buffers[1].1.clone());
-        cache.commit(&s.surface, Some(&b), false, |_| Ok(Rc::new(1)), &mut |r| released.push(r));
-        assert_eq!(released.len(), 2, "both attaches go when b replaces them");
+        cache.commit(&s.surface, Some(&b), false, |_| Ok(Rc::new(1)));
+        assert_eq!(cache.released.len(), 2, "both attaches go when b replaces them");
         pending.prune();
         assert!(pending.waiting.is_empty());
     }
