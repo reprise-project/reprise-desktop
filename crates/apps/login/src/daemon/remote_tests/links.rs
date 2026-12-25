@@ -176,7 +176,7 @@ fn a_login_waiting_as_a_viewed_link_drops_hurries_its_reopen() {
 }
 
 #[test]
-fn a_link_closing_as_its_unviewed_session_ends_logs_and_arms_nothing() {
+fn a_link_closing_as_its_unviewed_session_ends_arms_nothing() {
     let mut run = anna_unviewed_for_30();
     run.on(Input::IntakeOpen { uid: ANNA });
     run.viewers(ANNA, 0);

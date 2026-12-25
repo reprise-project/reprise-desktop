@@ -1446,7 +1446,7 @@ fn a_removal_that_still_names_the_removed_session_active_brings_the_greeter() {
 }
 
 #[test]
-fn power_with_no_session_powers_off_and_a_failure_is_logged() {
+fn power_with_no_session_powers_off_and_a_failure_reaches_the_login_screen() {
     let mut run = Run::booted();
     assert_eq!(
         run.greeter(GreeterRequest::Power { action: PowerAction::PowerOff }),

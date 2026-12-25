@@ -212,7 +212,7 @@ fn every_refusal_waits_the_refuse_delay() {
 }
 
 #[test]
-fn a_refusal_decided_after_the_refuse_delay_goes_out_at_once_and_is_logged_as_slow() {
+fn a_refusal_decided_after_the_refuse_delay_goes_out_at_once() {
     let mut run = remote_run(enabled());
     run.on(tls(7, "anna", "wrong"));
     run.on(member(7, ANNA));
@@ -551,6 +551,42 @@ fn a_login_taking_the_place_of_one_given_up_past_its_refuse_delay_is_denied_on_t
         matches!(denied.as_slice(), [Effect::ToFront(FrontEvent::Denied { conn: 7, .. })]),
         "{denied:?}"
     );
+}
+
+#[test]
+fn wrong_logins_are_logged_with_their_address_but_not_each_and_never_with_what_was_typed() {
+    const LOGINS: u64 = 40;
+    // No other test in this process logs either.
+    let (address, typed) = ("198.51.100.77", "typed4711");
+    reprisebus::testbus::logged();
+    let mut run = remote_run(enabled());
+    for conn in 1..=LOGINS {
+        let effects = run.on(Input::Front(FrontRequest::Authenticate {
+            conn,
+            peer: SocketAddr::new(address.parse().unwrap(), 50000),
+            user: typed.into(),
+            secret: Secret::Password(Zeroizing::new(typed.into())),
+        }));
+        if !effects.iter().any(|e| matches!(e, Effect::LookUp { .. })) {
+            continue;
+        }
+        if conn == 1 {
+            let key = LookUpKey::Conn { conn, generation: 0 };
+            run.on(Input::Member { key, uid: None, member: false, failed: false });
+            continue;
+        }
+        let effects = run.on(member(conn, ANNA));
+        let [Effect::Spawn { worker: WorkerId(w), .. }] = effects[..] else {
+            panic!("a member's password is checked, got {effects:?}");
+        };
+        run.worker(w, secret("Password: "));
+        run.worker(w, failed(ErrorKind::Auth, AUTH_FAILED));
+    }
+    let lines = reprisebus::testbus::logged();
+    let refused = lines.iter().filter(|l| l.contains(address)).count() as u64;
+    assert!((1..LOGINS).contains(&refused), "{refused} lines for {LOGINS} logins");
+    let told: Vec<_> = lines.iter().filter(|l| l.contains(typed)).collect();
+    assert!(told.is_empty(), "{told:?}");
 }
 
 #[test]
