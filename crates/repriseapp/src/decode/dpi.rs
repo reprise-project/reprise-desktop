@@ -1,6 +1,8 @@
 //! The resolution a picture file states for itself. Only the across resolution is read; pictures
 //! with unequal ones are rare and print with square pixels.
 
+use reprisefs::orient::{exif_dpi, is_jpeg, segment_bodies};
+
 /// A file that says 1 dpi means none.
 const PLAUSIBLE: std::ops::RangeInclusive<u32> = 24..=9600;
 
@@ -10,10 +12,10 @@ const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 pub fn dpi(bytes: &[u8]) -> Option<u32> {
     if bytes.starts_with(PNG_SIGNATURE) {
         png(&bytes[PNG_SIGNATURE.len()..]).filter(plausible)
-    } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        jpeg(&bytes[2..])
+    } else if is_jpeg(bytes) {
+        jpeg(bytes)
     } else {
-        exif(bytes).filter(plausible)
+        exif_dpi(bytes).filter(plausible)
     }
 }
 
@@ -47,31 +49,15 @@ fn png(mut b: &[u8]) -> Option<u32> {
 }
 
 /// The first of JFIF and EXIF, in file order, that states a plausible resolution.
-fn jpeg(mut b: &[u8]) -> Option<u32> {
-    loop {
-        if b.first() != Some(&0xFF) {
-            return None;
-        }
-        // Fill bytes: any number of 0xFF may come before a marker.
-        while b.get(1) == Some(&0xFF) {
-            b = &b[1..];
-        }
-        let marker = *b.get(1)?;
-        if marker == 0xDA || marker == 0xD9 {
-            return None;
-        }
-        let len = be16(b, 2)? as usize;
-        let data = b.get(4..2 + len.max(2))?;
+fn jpeg(b: &[u8]) -> Option<u32> {
+    segment_bodies(b).find_map(|(marker, data)| {
         let found = match marker {
             0xE0 => jfif(data),
-            0xE1 => data.strip_prefix(b"Exif\0\0").and_then(exif),
+            0xE1 => data.strip_prefix(b"Exif\0\0").and_then(exif_dpi),
             _ => None,
         };
-        if let Some(d) = found.filter(plausible) {
-            return Some(d);
-        }
-        b = b.get(2 + len..)?;
-    }
+        found.filter(plausible)
+    })
 }
 
 /// JFIF's density: unit 1 dots per inch, 2 per centimetre, 0 an aspect ratio only.
@@ -85,54 +71,13 @@ fn jfif(d: &[u8]) -> Option<u32> {
     }
 }
 
-const X_RESOLUTION: u16 = 0x011A;
-const RESOLUTION_UNIT: u16 = 0x0128;
-const LONG: u16 = 4;
-const RATIONAL: u16 = 5;
-
-/// IFD0's XResolution in its ResolutionUnit, 2 (the default) inches or 3 centimetres, of an
-/// EXIF block or a TIFF file, which share the layout.
-fn exif(t: &[u8]) -> Option<u32> {
-    let little = match t.get(..4)? {
-        b"II*\0" => true,
-        b"MM\0*" => false,
-        _ => return None,
-    };
-    let u16_at = |at: usize| -> Option<u16> {
-        let b: [u8; 2] = t.get(at..at + 2)?.try_into().ok()?;
-        Some(if little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
-    };
-    let u32_at = |at: usize| -> Option<u32> {
-        let b: [u8; 4] = t.get(at..at + 4)?.try_into().ok()?;
-        Some(if little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
-    };
-    let ifd = u32_at(4)? as usize;
-    let (mut res, mut unit) = (None, 2);
-    for i in 0..u16_at(ifd)? as usize {
-        let e = ifd + 2 + i * 12;
-        match u16_at(e)? {
-            X_RESOLUTION if u16_at(e + 2)? == RATIONAL => {
-                let at = u32_at(e + 8)? as usize;
-                let (num, den) = (u32_at(at)? as u64, u32_at(at + 4)? as u64);
-                res = (den > 0).then(|| (num + den / 2) / den);
-            }
-            RESOLUTION_UNIT if u16_at(e + 2)? == LONG => unit = u32_at(e + 8)?.min(9) as u16,
-            RESOLUTION_UNIT => unit = u16_at(e + 8)?,
-            _ => {}
-        }
-    }
-    let res = res?;
-    let dpi = match unit {
-        2 => res,
-        3 => (res * 254 + 50) / 100,
-        _ => return None,
-    };
-    u32::try_from(dpi).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const X_RESOLUTION: u16 = 0x011A;
+    const RESOLUTION_UNIT: u16 = 0x0128;
+    const RATIONAL: u16 = 5;
 
     fn png_with(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
         let mut b = PNG_SIGNATURE.to_vec();
