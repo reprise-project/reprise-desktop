@@ -2,7 +2,7 @@
 //! with state and output, for docks and task switchers. Adapted from niri's
 //! `src/protocols/foreign_toplevel.rs` (GPL-3.0-or-later).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smithay::{
     output::Output,
@@ -30,8 +30,6 @@ use crate::{
     window::WindowId,
 };
 
-const LOOKUP_TRIES: u8 = 3;
-
 pub struct Toplevels {
     list: ForeignToplevelListState,
     handles: HashMap<WindowId, ForeignToplevelHandle>,
@@ -39,8 +37,8 @@ pub struct Toplevels {
     wlr: Wlr,
     /// The Flatpak app id of each listed window whose client runs in a sandbox.
     sandboxed: HashMap<WindowId, String>,
-    /// Listed windows not yet looked up for `sandboxed`, with their failed lookups.
-    unresolved: HashMap<WindowId, u8>,
+    /// Listed windows not yet looked up for `sandboxed`.
+    unresolved: HashSet<WindowId>,
     /// Portal objects told each change of `sandboxed_apps`.
     pub sandbox_watchers: Vec<RepriseSandboxedV1>,
     /// A window's title, app id, state, focus, place, desktop or owner, an output, a work area or
@@ -69,7 +67,7 @@ impl Toplevels {
             ),
             wlr: Wlr::new(dh),
             sandboxed: HashMap::new(),
-            unresolved: HashMap::new(),
+            unresolved: HashSet::new(),
             sandbox_watchers: Vec::new(),
             dirty: true,
             #[cfg(test)]
@@ -98,27 +96,6 @@ impl Toplevels {
             watcher.app(app);
         }
         watcher.done();
-    }
-
-    /// A failed lookup stays unresolved for a later sync, at most [`LOOKUP_TRIES`] times.
-    fn resolved(&mut self, w: WindowId, got: Result<Option<String>, ()>) {
-        match got {
-            Ok(app) => {
-                self.unresolved.remove(&w);
-                if let Some(app) = app {
-                    let before = self.sandboxed_apps();
-                    self.sandboxed.insert(w, app);
-                    self.sandboxed_changed(&before);
-                }
-            }
-            Err(()) => {
-                let tries = self.unresolved.entry(w).or_default();
-                *tries += 1;
-                if *tries >= LOOKUP_TRIES {
-                    self.unresolved.remove(&w);
-                }
-            }
-        }
     }
 
     fn sandboxed_changed(&self, before: &BTreeSet<String>) {
@@ -156,13 +133,13 @@ impl State {
             None => {
                 let h = t.list.new_toplevel::<State>(title, app_id);
                 t.handles.insert(w, h);
-                t.unresolved.insert(w, 0);
+                t.unresolved.insert(w);
             }
         }
         self.resolve_sandboxed(w);
     }
 
-    /// Only while a portal watches the list, as an X11 window costs an XRes round trip.
+    /// Only while a portal watches the list, as a lookup reads under `/proc/PID/root`.
     fn resolve_sandboxed(&mut self, w: WindowId) {
         if !self.toplevels.sandbox_watchers.is_empty() {
             self.look_up_sandboxed(w);
@@ -170,19 +147,21 @@ impl State {
     }
 
     fn look_up_sandboxed(&mut self, w: WindowId) {
-        if !self.toplevels.unresolved.contains_key(&w) {
+        if !self.toplevels.unresolved.remove(&w) {
             return;
         }
-        let Some(win) = self.win(w) else {
+        let Some(Ok(Some(app))) = self.win(w).map(crate::sandbox::window_app) else {
             return;
         };
-        let got = crate::sandbox::window_app(win);
-        self.toplevels.resolved(w, got);
+        let t = &mut self.toplevels;
+        let before = t.sandboxed_apps();
+        t.sandboxed.insert(w, app);
+        t.sandboxed_changed(&before);
     }
 
     /// First looks up the windows mapped while none watched.
     pub fn watch_sandboxed(&mut self, watcher: RepriseSandboxedV1) {
-        let pending: Vec<WindowId> = self.toplevels.unresolved.keys().copied().collect();
+        let pending: Vec<WindowId> = self.toplevels.unresolved.iter().copied().collect();
         for w in pending {
             self.look_up_sandboxed(w);
         }
@@ -617,24 +596,6 @@ mod tests {
         steam.destroy(t);
         h.roundtrip(&mut steam);
         assert!(h.state.toplevels.sandboxed_apps().is_empty());
-    }
-
-    #[test]
-    fn a_failed_lookup_is_retried_on_later_syncs_up_to_three_times() {
-        let mut h = crate::harness::Harness::new();
-        let w = WindowId::next();
-        let t = &mut h.state.toplevels;
-        t.unresolved.insert(w, 0);
-        for _ in 0..LOOKUP_TRIES - 1 {
-            t.resolved(w, Err(()));
-            assert!(t.unresolved.contains_key(&w), "retried");
-        }
-        t.resolved(w, Err(()));
-        assert!(!t.unresolved.contains_key(&w), "given up after {LOOKUP_TRIES}");
-        t.unresolved.insert(w, 1);
-        t.resolved(w, Ok(Some("org.example.App".into())));
-        assert!(!t.unresolved.contains_key(&w));
-        assert_eq!(t.sandboxed_apps(), BTreeSet::from(["org.example.App".to_string()]));
     }
 
     #[test]
