@@ -134,18 +134,16 @@ impl SettingsApp {
         true
     }
 
-    /// Whether the page changed.
-    pub(crate) fn ensure_away_devices(&mut self) -> bool {
+    pub(crate) fn ensure_away_devices(&mut self) {
         if crate::registry::open(&self.sheet) != Page::ScreenSaverLock {
             self.away_fresh = false;
-            return false;
+            return;
         }
         if self.away_fresh {
-            return false;
+            return;
         }
         self.away_fresh = true;
         self.away_reading = self.spawn_outside(reprisebus::bluez::paired);
-        false
     }
 
     pub(crate) fn away_done(&mut self) -> bool {

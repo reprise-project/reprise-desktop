@@ -1410,7 +1410,7 @@ impl App for SettingsApp {
         reply.redraw |= self.ensure_notify_programs();
         reply.redraw |= self.ensure_clip_apps();
         reply.redraw |= self.ensure_providers();
-        reply.redraw |= self.ensure_away_devices();
+        self.ensure_away_devices();
         self.prime_icons(ctx);
         reply.quit = self.quit_now(reply.quit || self.closed());
         reply
