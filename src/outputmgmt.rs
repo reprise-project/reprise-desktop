@@ -762,13 +762,17 @@ fn send_changes(data: &ClientData, old: &HeadState, new: &HeadState) {
             head.scale(new.scale);
         }
     }
-    if old.adaptive_sync != new.adaptive_sync
-        && head.version() >= zwlr_output_head_v1::EVT_ADAPTIVE_SYNC_SINCE
-    {
-        head.adaptive_sync(if new.adaptive_sync {
-            AdaptiveSyncState::Enabled
-        } else {
-            AdaptiveSyncState::Disabled
+    if old.adaptive_sync != new.adaptive_sync || !old.vrr_capable && new.vrr_capable {
+        send_adaptive_sync(head, new.adaptive_sync);
+    }
+}
+
+/// Settings takes a head that never has it for one that cannot do adaptive sync.
+fn send_adaptive_sync(head: &ZwlrOutputHeadV1, on: bool) {
+    if head.version() >= zwlr_output_head_v1::EVT_ADAPTIVE_SYNC_SINCE {
+        head.adaptive_sync(match on {
+            true => AdaptiveSyncState::Enabled,
+            false => AdaptiveSyncState::Disabled,
         });
     }
 }
@@ -816,12 +820,8 @@ fn send_new_head(dh: &DisplayHandle, client: &Client, data: &mut ClientData, h: 
         head.model(h.model.clone());
         head.serial_number(h.serial.clone());
     }
-    if version >= zwlr_output_head_v1::EVT_ADAPTIVE_SYNC_SINCE {
-        head.adaptive_sync(if h.adaptive_sync {
-            AdaptiveSyncState::Enabled
-        } else {
-            AdaptiveSyncState::Disabled
-        });
+    if h.vrr_capable || h.adaptive_sync {
+        send_adaptive_sync(&head, h.adaptive_sync);
     }
     data.heads.insert(h.name.clone(), (head, modes));
 }
@@ -829,6 +829,7 @@ fn send_new_head(dh: &DisplayHandle, client: &Client, data: &mut ClientData, h: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::Harness;
 
     #[test]
     fn an_apply_waits_for_modes_to_settle_unless_the_heads_moved_on() {
@@ -980,6 +981,25 @@ mod tests {
         heads[0].adaptive_sync = true;
         assert_eq!(vrr(&heads, true), None, "on as reported");
         assert_eq!(vrr(&heads, false), Some(VrrPolicy::Off));
+    }
+
+    #[test]
+    fn a_head_says_its_adaptive_sync_only_once_it_can_do_it() {
+        let mut h = Harness::new();
+        h.head("DP-1", 1920, 1080);
+        let heard = |h: &mut Harness| {
+            publish(&mut h.state);
+            let mut c = h.connect();
+            c.manage_outputs();
+            h.roundtrip(&mut c);
+            c
+        };
+        let mut early = heard(&mut h);
+        assert_eq!(early.adaptive_sync("DP-1"), None);
+        h.state.test_vrr.capable = true;
+        assert_eq!(heard(&mut h).adaptive_sync("DP-1"), Some(false), "as a new head");
+        h.roundtrip(&mut early);
+        assert_eq!(early.adaptive_sync("DP-1"), Some(false), "as a change");
     }
 
     #[test]

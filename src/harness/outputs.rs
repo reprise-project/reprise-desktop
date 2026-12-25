@@ -6,7 +6,7 @@ use wayland_client::{self as wc, Connection, QueueHandle};
 use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_configuration_head_v1::ZwlrOutputConfigurationHeadV1,
     zwlr_output_configuration_v1::{self, ZwlrOutputConfigurationV1},
-    zwlr_output_head_v1::{self, ZwlrOutputHeadV1},
+    zwlr_output_head_v1::{self, AdaptiveSyncState, ZwlrOutputHeadV1},
     zwlr_output_manager_v1::{self, ZwlrOutputManagerV1},
     zwlr_output_mode_v1::{self, ZwlrOutputModeV1},
 };
@@ -34,6 +34,7 @@ struct SeenHead {
     head: ZwlrOutputHeadV1,
     name: String,
     modes: Vec<ZwlrOutputModeV1>,
+    adaptive_sync: Option<bool>,
 }
 
 impl Seen {
@@ -64,6 +65,11 @@ impl TestClient {
     pub fn manage_outputs(&mut self) {
         let manager = self.bind("zwlr_output_manager_v1", 4);
         self.side.output_mgmt.manager = Some(manager);
+    }
+
+    /// None while `name` has not said.
+    pub fn adaptive_sync(&self, name: &str) -> Option<bool> {
+        self.side.output_mgmt.heads.iter().find(|h| h.name == name)?.adaptive_sync
     }
 
     /// As `wlr-randr --output NAME --mode WxH` does, against the heads last heard.
@@ -137,9 +143,12 @@ impl wc::Dispatch<ZwlrOutputManagerV1, ()> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         match ev {
-            zwlr_output_manager_v1::Event::Head { head } => {
-                st.output_mgmt.heads.push(SeenHead { head, name: String::new(), modes: Vec::new() })
-            }
+            zwlr_output_manager_v1::Event::Head { head } => st.output_mgmt.heads.push(SeenHead {
+                head,
+                name: String::new(),
+                modes: Vec::new(),
+                adaptive_sync: None,
+            }),
             zwlr_output_manager_v1::Event::Done { serial } => st.output_mgmt.serial = serial,
             _ => {}
         }
@@ -169,6 +178,11 @@ impl wc::Dispatch<ZwlrOutputHeadV1, ()> for ClientSide {
                 st.output_mgmt.modes.push((mode.clone(), (0, 0)));
                 if let Some(h) = st.output_mgmt.head_mut(head) {
                     h.modes.push(mode);
+                }
+            }
+            zwlr_output_head_v1::Event::AdaptiveSync { state } => {
+                if let Some(h) = st.output_mgmt.head_mut(head) {
+                    h.adaptive_sync = Some(state == wc::WEnum::Value(AdaptiveSyncState::Enabled));
                 }
             }
             zwlr_output_head_v1::Event::Finished => {
