@@ -3393,13 +3393,17 @@ impl Explorer {
                 true => undos.take_redo(entry),
                 false => undos.take_entry(entry),
             };
-            let held = match taken {
-                Some(_) => None,
-                None => undos.held().map(Hold::why),
+            let refused = match &taken {
+                Ok(Some(_)) => None,
+                Ok(None) => (undos.held()).map(|h| (tr!("fileops-undo-last-error"), h.why())),
+                Err(e) => {
+                    let e = tr!("undo-list-unsaved", e = reprisekit::ioerr::why(e));
+                    Some(undo_failure(&std::io::Error::other(e), redo))
+                }
             };
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
-                if let Some(undo) = taken {
+                if let Ok(Some(undo)) = taken {
                     ex.spawn_job(ctx, move || {
                         let bins = reprisefs::trash::Bins::system();
                         Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -3411,8 +3415,8 @@ impl Explorer {
                         })
                     });
                 }
-                match held {
-                    Some(why) => ex.message_box(&tr!("fileops-undo-last-error"), why, ctx),
+                match refused {
+                    Some((title, text)) => ex.message_box(&title, text, ctx),
                     None => Reply::redraw(),
                 }
             })
@@ -3581,6 +3585,25 @@ pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String
         true => (tr!("redo-failed-title"), tr!("redo-failed", e = e)),
         false => (tr!("undo-failed-title"), tr!("undo-failed", e = e)),
     }
+}
+
+/// The box when the history could not take back what an Undo or Redo left that `failed`, or that
+/// Cancel stopped.
+pub(crate) fn undo_unsaved(
+    failed: Option<&std::io::Error>,
+    unsaved: reprisefs::undo::Unsaved,
+    redoing: bool,
+) -> (String, String) {
+    let (title, _) = undo_failure(&unsaved.error, redoing);
+    let failed = failed.map(|e| match reprisefs::undo::CopyKept::of(e) {
+        // The rest of its text says to try again.
+        Some(kept) => undo_failure(&std::io::Error::other(kept.why.as_str()), redoing).1,
+        None => undo_failure(e, redoing).1,
+    });
+    let what = if redoing { "redo" } else { "undo" };
+    let lost = tr!("undo-rest-unsaved", what = what, e = reprisekit::ioerr::why(&unsaved.error));
+    let text: Vec<_> = failed.into_iter().chain([lost]).chain(unsaved.copies).collect();
+    (title, text.join("\n\n"))
 }
 
 /// What the box about the folder `asker` asks about says of the files inside. A put `into_zip` asks

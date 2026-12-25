@@ -637,12 +637,11 @@ impl Explorer {
             }
             undos.push_turned(turns, &replaced);
             drop(turning);
-            let error = undo.and_then(|u| {
+            let undone = undo.map(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
                 let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
                 // The erase question takes an entry off the history, never off the Redo list.
-                let left = left.filter(|_| !redoing);
-                u.error.map(|e| (e, left.map(|id| (id, items))))
+                (u.error, left.map(|id| id.filter(|_| !redoing).map(|id| (id, items))))
             });
             if !restoring {
                 // The history knows an item by its path, which one deleted since may have.
@@ -653,8 +652,15 @@ impl Explorer {
                 ex.sync_undo();
                 // What a step put back only in part is told first; a failure after it queues.
                 let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
-                let failed =
-                    error.map(|(e, left)| ex.undo_failed(&e, left, redoing, gives_up, ctx));
+                let failed = undone.and_then(|(error, left)| match (error, left) {
+                    (error, Err(unsaved)) => {
+                        let (title, text) =
+                            crate::fileops::undo_unsaved(error.as_ref(), unsaved, redoing);
+                        Some(ex.message_box(&title, text, ctx))
+                    }
+                    (Some(e), Ok(left)) => Some(ex.undo_failed(&e, left, redoing, gives_up, ctx)),
+                    (None, Ok(_)) => None,
+                });
                 warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });

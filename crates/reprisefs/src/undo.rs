@@ -24,7 +24,7 @@ use crate::zipwrite::ZipUndo;
 
 pub(crate) mod format;
 mod store;
-pub use store::{Filled, Heads, Hold, Running, SharedUndo, Turning};
+pub use store::{Filled, Heads, Hold, Running, SharedUndo, Turning, Unsaved};
 pub(crate) use store::{LARGEST_ENTRY, moded_bytes};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1266,12 +1266,14 @@ fn unwritten(
 /// Why Undo stopped at a Delete in a zip whose copy is still there, and where that copy is: the
 /// entry stays on the stack, owning the copy, to try again.
 #[derive(Debug)]
-pub struct CopyKept(String);
+pub struct CopyKept {
+    pub why: String,
+    copy: PathBuf,
+}
 
 impl CopyKept {
     fn new(why: &str, copy: &Path) -> Self {
-        let copy = shown_path(copy);
-        CopyKept(tr!("archive-undo-kept", why = why, copy = copy))
+        CopyKept { why: why.into(), copy: copy.into() }
     }
 
     pub fn of(e: &io::Error) -> Option<&CopyKept> {
@@ -1281,7 +1283,8 @@ impl CopyKept {
 
 impl std::fmt::Display for CopyKept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        let copy = shown_path(&self.copy);
+        f.write_str(&tr!("archive-undo-kept", why = self.why.as_str(), copy = copy))
     }
 }
 
@@ -2375,13 +2378,13 @@ mod tests {
     /// Reverses the top entry as a removal job does, then makes room in the bins.
     fn reverse_shared(u: &SharedUndo, redo: bool, bins: &trash::Bins) {
         let (undo, running) = match redo {
-            true => u.take_redo(u.heads().1.unwrap().0).unwrap(),
+            true => u.take_redo(u.heads().1.unwrap().0).unwrap().unwrap(),
             false => u.take().unwrap(),
         };
         let (done, error, reversed) = undo.reverse(Some(bins), false);
         assert!(error.is_none(), "{error:?}");
         let filled = reversed.filled();
-        u.put_back(undo, running, done, None, reversed);
+        u.put_back(undo, running, done, None, reversed).unwrap();
         u.make_room(bins, filled);
     }
 
@@ -2552,7 +2555,7 @@ mod tests {
         let (done, error, reversed) = undo.reverse(Some(bins), false);
         assert!(done == steps && error.is_none(), "{error:?}");
         let said: Vec<_> = reversed.passed.iter().map(|p| p.line.clone()).collect();
-        u.put_back(undo, running, done, None, reversed);
+        u.put_back(undo, running, done, None, reversed).unwrap();
         let [said] = said.try_into().unwrap();
         said
     }
@@ -3603,7 +3606,7 @@ mod tests {
         let text = format!("{text:?}");
         assert!(text.contains("2020/b.jpg") && text.contains("2020/c.jpg"));
         assert!(!text.contains("a.jpg") && !text.contains("d.jpg"));
-        undos.put_back(undo, running, done, error.as_ref(), reversed);
+        undos.put_back(undo, running, done, error.as_ref(), reversed).unwrap();
         let read = |n: &str| fs::read_to_string(p(n)).unwrap();
         assert_eq!((read("a.jpg"), read("d.jpg")), ("a.jpg".into(), "d.jpg".into()));
         assert_eq!((read("2020/b.jpg"), read("c.jpg")), ("edited".into(), "another".into()));
@@ -3614,7 +3617,7 @@ mod tests {
         let (undo, running) = undos.take().unwrap();
         let (done, error, reversed) = undo.reverse(None, false);
         assert!(error.is_none() && reversed.unmerged_box().is_none());
-        undos.put_back(undo, running, done, None, reversed);
+        undos.put_back(undo, running, done, None, reversed).unwrap();
         assert_eq!(read("c.jpg"), "c.jpg");
         assert!(!p("2020").exists(), "its folder goes once it is empty");
         assert_eq!(undos.label(), None);

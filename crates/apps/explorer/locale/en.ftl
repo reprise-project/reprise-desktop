@@ -424,6 +424,13 @@ redo-failed-title = Error Redoing File Operation
 # $e is the reason, a sentence without its full stop.
 undo-failed = Cannot undo: { $e }.
 redo-failed = Cannot redo: { $e }.
+# After "Cannot undo: " or "Cannot redo: ". $e is the system's reason: "The drive is full"
+undo-list-unsaved = the Undo list could not be saved: { $e }
+# What an Undo, or a Redo when $what is redo, left when it stopped is lost. $e as in undo-list-unsaved.
+undo-rest-unsaved = { $what ->
+    [redo] This action can no longer be redone, as the Redo list could not be saved: { $e }.
+   *[undo] This action can no longer be undone, as the Undo list could not be saved: { $e }.
+}
 
 copy-holds-off-copying-files = Copying files
 copy-holds-off-moving-files = Moving files

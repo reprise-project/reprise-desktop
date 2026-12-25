@@ -425,7 +425,7 @@ impl ArchiveJob {
 /// what it took out of `zip`, which nothing names now, is set beside the zip ([`edits::set_out`])
 /// or, failing that, left where it is until the next session's
 /// [`crate::undo::SharedUndo::forget`].
-fn unrecorded(copy: &Path, zip: &Path) -> String {
+pub(crate) fn unrecorded(copy: &Path, zip: &Path) -> String {
     let (kept, copy) = match edits::set_out(copy, zip) {
         Ok(out) => ("out", out),
         Err(e) => {
@@ -2967,7 +2967,7 @@ mod tests {
                 panic!("a failure and the end, not {got:?}");
             };
             assert_eq!(reprisekit::ioerr::why(error), why);
-            let left = undo.put_back(u, running, 0, Some(error), Default::default());
+            let left = undo.put_back(u, running, 0, Some(error), Default::default()).unwrap();
             assert!(left.is_some() && undo.label() == label, "it can be tried again");
             assert_eq!(std::fs::read(&zip).unwrap(), before);
         }
@@ -3446,7 +3446,7 @@ mod tests {
     fn undo_top(undo: &crate::undo::SharedUndo) -> std::io::Result<()> {
         let (u, running) = undo.take().expect("an entry to undo");
         let (done, error, reversed) = u.reverse(None, false);
-        undo.put_back(u, running, done, error.as_ref(), reversed);
+        undo.put_back(u, running, done, error.as_ref(), reversed).unwrap();
         error.map_or(Ok(()), Err)
     }
 
@@ -3592,7 +3592,7 @@ mod tests {
         let (u, running) = undo.take().expect("Undo Copy");
         let (done, error, reversed) = u.reverse(None, false);
         assert!(error.is_none(), "Undo takes c.txt out: {error:?}");
-        assert_eq!(undo.put_back(u, running, done, None, reversed), None);
+        assert_eq!(undo.put_back(u, running, done, None, reversed).unwrap(), None);
         undo_top(&undo).expect("Undo puts a.txt back");
         assert_eq!(held(&zip), ["a.txt", "b.txt"]);
     }
