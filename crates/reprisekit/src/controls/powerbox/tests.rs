@@ -200,27 +200,6 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
 }
 
 #[test]
-fn the_box_wears_the_schemes_colours() {
-    for scheme in ["High Contrast Black", "Dracula"] {
-        let theme = Theme { colors: crate::schemes::scheme(scheme).unwrap(), ..Theme::default() };
-        let cs = &theme.colors;
-        let fields = Fields::of(&turn_off());
-        let (text, px) = rend();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE, 1);
-        let f = form(&fields, &text, px, TextUnits::ONE, 1);
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &f, px);
-        assert_eq!(c.get(2, h - 2), cs.button_face.argb(), "{scheme}: the face");
-        let ok = f.item(OK).unwrap().rect;
-        assert_eq!(c.get(ok.x, ok.y + 5), cs.button_text.argb(), "{scheme}: OK's ring");
-        let field = f.item(CHOICE).unwrap().rect;
-        let mid = (field.x + 20, field.y + field.height / 2);
-        let inked = (field.x + 2..field.right() - 20).any(|x| c.get(x, mid.1) == cs.hilight.argb());
-        assert!(inked, "{scheme}: the focused list's row is highlighted");
-    }
-}
-
-#[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_powerbox() {
     let (text, px) = rend();

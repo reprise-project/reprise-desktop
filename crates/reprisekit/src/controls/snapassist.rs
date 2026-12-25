@@ -51,7 +51,6 @@ pub fn draw(
 pub(crate) mod tests {
     use super::*;
     use crate::interface::Interface;
-    use crate::theme::FontConfig;
 
     /// Twelve cards in a zone `zone` wide and 420 tall, for one screen half 720 x 450.
     pub(crate) fn many_cards(zone: i32) -> (OverviewLayout, Vec<Cell<'static>>) {
@@ -85,46 +84,17 @@ pub(crate) mod tests {
                 }
             }
         }
-        crate::pins::check("controls/snap_assist_narrow", &got);
-    }
-
-    #[test]
-    fn classic_draws_a_sunken_well_and_lights_the_hot_card() {
-        let t = Theme::default();
-        let cs = &t.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let zone = Rect::new(0, 0, 480, 400);
-        let l = OverviewLayout::compute_assist(2, zone, (960, 800));
-        let cells: Vec<Cell> = ["Notepad", "Terminal"]
-            .iter()
-            .map(|&title| Cell { title, icon: None, picture: None, stand_in: None })
-            .collect();
+        let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
+        let cells = ["Notepad", "Terminal"].map(|title| Cell {
+            title,
+            icon: None,
+            picture: None,
+            stand_in: None,
+        });
+        let theme = Theme::default();
         let mut c = Canvas::new(480, 400);
-        draw(&mut c, &t, &text, &l, &cells, None, Some(1));
-        assert_eq!(c.get(5, 5) >> 24, 0, "the 13 px margin is clear");
-        assert_eq!(c.get(13, 13), cs.button_shadow.argb(), "the well's sunken edge");
-        let h = l.titles[1];
-        assert_eq!(c.get(h.x + 2, h.y + 2), cs.hilight.argb(), "the hot header");
-        let inks = |r: Rect| {
-            let mut seen = std::collections::HashSet::new();
-            for y in r.y..r.bottom() {
-                for x in r.x..r.right() {
-                    seen.insert(c.get(x, y));
-                }
-            }
-            seen
-        };
-        let (unlit, lit) = (inks(l.titles[0]), inks(h));
-        assert!(
-            unlit.contains(&cs.button_text.argb()) && !unlit.contains(&cs.hilight.argb()),
-            "the unlit header's title is button text on no highlight"
-        );
-        assert!(lit.contains(&cs.hilight_text.argb()), "the hot header's title is highlight text");
-        let x = l.assist_close(1).unwrap();
-        assert_ne!(
-            c.get(x.x + x.width / 2, x.y + x.height / 2),
-            cs.hilight.argb(),
-            "the close box"
-        );
+        draw(&mut c, &theme, &TextRenderer::load(&theme.fonts), &l, &cells, None, Some(1));
+        got.push(("Classic the second of two lit".to_string(), crate::pins::fnv(&c)));
+        crate::pins::check("controls/snap_assist_narrow", &got);
     }
 }

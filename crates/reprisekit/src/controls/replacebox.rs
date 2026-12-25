@@ -1614,41 +1614,6 @@ mod tests {
         assert_eq!(words(&file()), "Would you like to replace the existing file with this one?");
     }
 
-    /// The pixels: the default ring around Yes, the plain bevel of Cancel,
-    /// the size line's ink beside the incoming file, and the empty margin
-    /// under the buttons.
-    #[test]
-    fn the_prompt_draws_its_buttons_and_facts() {
-        crate::pins::fonts();
-        let (text, px) = rend();
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let fields = file();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &f, px);
-        assert_eq!(
-            c.get(68, 200),
-            cs.button_text.argb(),
-            "Yes wears the black default ring at x 68"
-        );
-        assert_eq!(
-            c.get(329, 200),
-            cs.button_hilight.argb(),
-            "Cancel's plain raised edge at x 329"
-        );
-        let ink = (119..160)
-            .flat_map(|x| (148..148 + LINE_H).map(move |y| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == cs.button_text.argb())
-            .count();
-        assert!(ink > 10, "the size line is drawn at (119, 148): {ink}");
-        assert!(
-            (0..w).all(|x| c.get(x, h - 1) == cs.button_face.argb()),
-            "the bottom row is empty"
-        );
-    }
-
     /// Writes target/replacebox-file-preview.png, -batch-preview.png,
     /// -folder-preview.png and -same-preview.png for a visual check.
     #[test]

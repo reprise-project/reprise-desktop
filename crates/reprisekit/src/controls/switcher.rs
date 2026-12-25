@@ -312,32 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn draw_frames_selected_cell_and_names_it() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = SwitcherLayout::compute(2, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
-        let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(&mut c, &theme, &text, &l, "Two", &[None, None], 1, None, None);
-        let cs = &theme.colors;
-        let sel = l.cells[1];
-        assert_eq!(c.get(sel.x, sel.y), cs.hilight.argb());
-        assert_eq!(c.get(sel.x + 1, sel.y + 20), cs.hilight.argb());
-        assert_eq!(c.get(sel.right() - 1, sel.bottom() - 1), cs.hilight.argb());
-        assert_eq!(c.get(sel.x + 2, sel.y + 2), cs.button_face.argb());
-        let other = l.cells[0];
-        assert_eq!(c.get(other.x, other.y), cs.button_face.argb());
-        assert_eq!(c.get(other.x + 5, other.y + 5), cs.button_dk_shadow.argb());
-        let f = l.field;
-        assert_eq!(c.get(f.x, f.y + 10), cs.button_shadow.argb());
-        assert_eq!(c.get(f.right() - 1, f.y + 10), cs.button_hilight.argb());
-        let ink = (f.x..f.right())
-            .flat_map(|x| (f.y..f.bottom()).map(move |y| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == cs.button_text.argb())
-            .count();
-        assert!(ink > 10, "title ink {ink}");
-    }
-
-    #[test]
     fn a_gliding_selection_frames_its_rect_and_not_the_selected_cell() {
         let theme = Theme::default();
         let cs = &theme.colors;
@@ -360,20 +334,38 @@ mod tests {
     }
 
     #[test]
-    fn draw_rings_the_hot_cell_but_not_the_selected_one() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = SwitcherLayout::compute(3, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
-        let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(&mut c, &theme, &text, &l, "Three", &[None, None, None], 1, Some(2), None);
-        let (sel, hot) = (l.cells[1], l.cells[2]);
-        assert_eq!(c.get(hot.x, hot.y + 20), cs.hilight.argb(), "hot ring");
-        assert_eq!(c.get(hot.x + 1, hot.y + 20), cs.button_face.argb(), "1 px");
-        assert_eq!(c.get(sel.x + 1, sel.y + 20), cs.hilight.argb(), "selection 2 px");
-        let mut d = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(&mut d, &theme, &text, &l, "Two", &[None, None, None], 1, Some(1), None);
-        assert_eq!(d.get(sel.x + 1, sel.y + 20), cs.hilight.argb());
+    fn classic_cells_pin_picked_and_lit() {
+        crate::pins::fonts();
+        let red = crate::theme::Color::rgb(255, 0, 0);
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let theme = Theme::default().scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let mut icon = Canvas::new((32 * s) as u32, (32 * s) as u32);
+            icon.fill_rect(icon.bounds(), red);
+            let l = SwitcherLayout::compute(3, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
+            let l = l.scaled(s);
+            let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
+            let icons = [Some(icon.clone()), None, None];
+            draw(&mut c, &theme, &text, &l, "Two", &icons, 1, Some(2), None);
+            got.push((format!("icons {s}"), crate::pins::fnv(&c)));
+            let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), CLASSIC);
+            let l = l.scaled(s);
+            let cells = [
+                ThumbCell {
+                    icon: Some(&icon),
+                    picture: Some(crate::taskpreview::fit(400, 300, l.wells[0], s)),
+                    still: None,
+                },
+                ThumbCell { icon: Some(&icon), picture: None, still: None },
+                ThumbCell { icon: None, picture: None, still: None },
+            ];
+            let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
+            draw_thumbnails(&mut c, &theme, &text, &l, "Two", &cells, 1, Some(2));
+            draw_badges(&mut c, &theme, &l, &cells);
+            got.push((format!("thumbnails {s}"), crate::pins::fnv(&c)));
+        }
+        crate::pins::check("controls/switcher_classic", &got);
     }
 
     #[test]
@@ -503,61 +495,6 @@ mod tests {
             assert_eq!(split, paint("Two"), "{:?}", l.grid.is_some());
             assert_ne!(split, paint(""));
         }
-    }
-
-    #[test]
-    fn classic_thumbnails_frame_the_selection_and_ring_the_hot_cell() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), CLASSIC);
-        let red = crate::theme::Color::rgb(255, 0, 0);
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(icon.bounds(), red);
-        let pic = crate::taskpreview::fit(400, 300, l.wells[0], 1);
-        let cells = [
-            ThumbCell { icon: Some(&icon), picture: Some(pic), still: None },
-            ThumbCell { icon: Some(&icon), picture: None, still: None },
-            ThumbCell { icon: None, picture: None, still: None },
-        ];
-        let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw_thumbnails(&mut c, &theme, &text, &l, "Two", &cells, 1, Some(2));
-        let (c1, c2) = (l.cells[1], l.cells[2]);
-        assert_eq!(c.get(c1.x, c1.y), cs.hilight.argb(), "selection frame");
-        assert_eq!(c.get(c1.x + 1, c1.y + 1), cs.hilight.argb(), "2 px");
-        assert_eq!(c.get(c2.x, c2.y + 10), cs.hilight.argb(), "hot ring");
-        assert_ne!(c.get(c2.x + 1, c2.y + 10), cs.hilight.argb(), "1 px");
-        let w1 = l.wells[1];
-        assert_eq!(c.get(w1.x + w1.width / 2, w1.y + w1.height / 2), red.argb());
-        let ink: Vec<i32> = (l.field.x..l.field.right())
-            .filter(|&x| (2..l.field.bottom()).any(|y| c.get(x, y) == cs.button_text.argb()))
-            .collect();
-        let mid = (ink[0] + ink[ink.len() - 1]) / 2;
-        assert!((mid - l.rect.width / 2).abs() <= 2, "title centred, mid {mid}");
-        let mut b = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw_badges(&mut b, &theme, &l, &cells);
-        let (bx, by) = badge(&CLASSIC, pic, 32, 1);
-        assert_eq!(b.get(bx + 1, by + 1), red.argb());
-        assert_eq!(b.get(w1.x + w1.width / 2, w1.y + w1.height / 2), 0);
-    }
-
-    #[test]
-    fn draw_sinks_the_well_and_centres_the_stand_in_icon() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = SwitcherLayout::compute(2, 1, Rect::new(0, 0, 800, 600), true, TextUnits::ONE);
-        let red = crate::theme::Color::rgb(255, 0, 0);
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(icon.bounds(), red);
-        let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(&mut c, &theme, &text, &l, "Two", &[None, None], 1, None, Some(&icon));
-        let cs = &theme.colors;
-        let w = l.preview.unwrap();
-        assert_eq!(c.get(w.x, w.y + 50), cs.button_shadow.argb());
-        assert_eq!(c.get(w.x + 1, w.y + 50), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(w.x + 20, w.y + 20), cs.button_shadow.argb());
-        assert_eq!(c.get(w.x + 200, w.y + 125), red.argb());
-        assert_eq!(c.get(w.x + 200 - 17, w.y + 125), cs.button_shadow.argb());
     }
 
     #[test]

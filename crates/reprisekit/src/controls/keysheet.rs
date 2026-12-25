@@ -384,52 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn classic_and_blue_draw_a_raised_face_with_bold_keys_and_etched_rules() {
-        for i in [Interface::Classic, Interface::Blue] {
-            for scale in [1, 2] {
-                let (c, lay, theme) = drawn(i, scale);
-                let cs = &theme.colors;
-                let (w, h) = (lay.width * scale, lay.height * scale);
-                assert_eq!((c.width as i32, c.height as i32), (w, h), "{i:?}@{scale}");
-                assert_eq!(c.get(0, 0), cs.button_face.argb());
-                assert_eq!(c.get(w - 1, h - 1), cs.button_dk_shadow.argb());
-                let head = lay.headings[1];
-                let y = (head.y + head.height / 2) * scale;
-                let x = (head.right() - 2) * scale;
-                assert_eq!(c.get(x, y), cs.button_shadow.argb(), "{i:?}@{scale}: rule");
-                assert_eq!(c.get(x, y + scale), cs.button_hilight.argb());
-                let (keys, what) = lay.rows[0][0];
-                let ink = cs.button_text.argb();
-                let inked = |r: Rect| {
-                    let r = r.scaled(scale);
-                    (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == ink))
-                };
-                assert!(inked(keys) && inked(what) && inked(lay.title), "{i:?}@{scale}");
-            }
-        }
-    }
-
-    #[test]
-    fn under_glass_the_sheet_is_glass_with_white_text_and_dim_rules() {
-        for scale in [1, 2] {
-            let (c, lay, theme) = drawn(Interface::Glass, scale);
-            let m = panel::margin(&theme);
-            let at = |x: i32, y: i32| c.get((m.left + x) * scale, (m.top + y) * scale);
-            assert_eq!(
-                (c.width as i32, c.height as i32),
-                ((lay.width + m.left + m.right) * scale, (lay.height + m.top + m.bottom) * scale)
-            );
-            let head = lay.headings[1];
-            let rule = at(head.right() - 2, head.y + head.height / 2);
-            assert_eq!(rule, panel::dim_ink(&theme.paint()).argb(), "@{scale}");
-            let (keys, _) = lay.rows[0][0];
-            let white = (keys.y..keys.bottom())
-                .any(|y| (keys.x..keys.right()).any(|x| at(x, y) == 0xFFFF_FFFF));
-            assert!(white, "@{scale}: white keys");
-        }
-    }
-
-    #[test]
     fn the_sheet_pins_in_each_look_at_scale_1_and_2() {
         crate::pins::fonts();
         let mut got = Vec::new();

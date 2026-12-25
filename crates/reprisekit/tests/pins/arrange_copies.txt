@@ -1,6 +1,9 @@
 Classic copied 6479349042eb9228 e1d49ca8596a0f3a
 Classic 2 alone ba1912eec2cf77f0 d48d8e255f5d49a2
+Classic badge 77d7eb2ed8b2b009 3cf268bea3ccf9b4
 Blue copied b25be9922818c434 a369988418f1336b
 Blue 2 alone 741dec7f6aa01774 fefc7ec87db44943
+Blue badge 801194ab7fb4785d 9e296966486bde14
 Glass copied 9843375d6fa7caf6 cd72213c84bd7744
 Glass 2 alone d413f4bb86f1ca92 551fc24a7ed8aade
+Glass badge 1c9cc8e0dcb32046 236e8ce015d42fbb

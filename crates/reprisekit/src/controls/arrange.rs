@@ -1385,28 +1385,6 @@ mod tests {
     }
 
     #[test]
-    fn the_well_draws_its_tiles() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&theme.fonts);
-        let (a, lay) = well();
-        let mut c = Canvas::new(400, 200);
-        draw(&mut c, &text, &theme.paint(), &a, &lay, false, theme.fonts.size_px);
-        assert_eq!(c.get(24, 48), cs.button_shadow.argb());
-        let (r1, r2) = (a.tile_rect(&lay, 0), a.tile_rect(&lay, 1));
-        assert_eq!(c.get(r1.x, r1.y), cs.hilight.argb());
-        assert_eq!(c.get(r1.x + 1, r1.y + 1), cs.hilight.argb());
-        assert_eq!(c.get(r1.x + 2, r1.y + 2), cs.background.argb());
-        assert_eq!(c.get(r2.right() - 1, r2.y), cs.window_frame.argb());
-        assert_eq!(c.get(r2.right() - 2, r2.y + 1), cs.background.argb());
-        let ink = (r2.y..r2.bottom())
-            .flat_map(|y| (r2.x..r2.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == cs.desktop_text.argb())
-            .count();
-        assert!(ink > 20, "the number 2 is drawn: {ink} px");
-    }
-
-    #[test]
     fn every_monitor_is_outlined_and_the_picked_one_filled_under_high_contrast() {
         let (mut a, lay) = well();
         for contrast in crate::glass::contrast::Contrast::ALL {
@@ -1495,25 +1473,16 @@ mod tests {
                     got.push((format!("{name} {state} {s}"), fnv(&c)));
                 }
             }
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let c = draw_badge(&theme, &TextRenderer::load(&theme.fonts), &[1]);
+                got.push((format!("{name} badge {s}"), fnv(&c)));
+            }
         }
         crate::pins::check("arrange_copies", &got);
     }
 
     use crate::pins::fnv;
-
-    #[test]
-    fn the_badge_is_a_raised_box_with_its_number() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&theme.fonts);
-        let c = draw_badge(&theme, &text, &[1]);
-        assert_eq!((c.width, c.height), (BADGE as u32, BADGE as u32));
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(BADGE - 1, BADGE - 1), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(8, 8), cs.button_face.argb());
-        let mid = (70..130).filter(|&y| c.get(BADGE / 2, y) == cs.button_text.argb()).count();
-        assert!(mid > 10, "the stem of the 1 runs down the middle: {mid} px");
-    }
 
     #[test]
     fn a_badge_for_copies_carries_both_numbers_inside_its_box() {
@@ -1531,26 +1500,5 @@ mod tests {
             inked.windows(2).filter(|w| w[1] > w[0] + 1).count() >= 2,
             "two digits and a bar between: {inked:?}"
         );
-    }
-
-    #[test]
-    fn under_glass_the_badge_is_a_glass_panel_with_white_digits() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let text = TextRenderer::load(&theme.fonts);
-        let c = draw_badge(&theme, &text, &[1]);
-        let m = panel::margin(&theme);
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (BADGE + m.left + m.right, BADGE + m.top + m.bottom),
-            "the badge and its shadow"
-        );
-        let a = |x: i32, y: i32| c.get(m.left + x, m.top + y) >> 24;
-        assert!(a(20, 20) > 0 && a(20, 20) < 0xFF, "translucent glass");
-        assert_eq!(c.get(0, 0) >> 24, 0, "nothing past the shadow's corner");
-        let white = panel::ink(&theme.paint()).argb();
-        let mid = (70..130).filter(|&y| c.get(m.left + BADGE / 2, m.top + y) == white).count();
-        assert!(mid > 10, "the white stem of the 1: {mid} px");
-        let c2 = draw_badge(&theme.scaled(2), &text, &[1]);
-        assert_eq!((c2.width, c2.height), (c.width * 2, c.height * 2));
     }
 }

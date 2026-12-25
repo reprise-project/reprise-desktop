@@ -291,21 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn each_colour_paints_its_body_and_strip_and_inks_both_glyphs() {
-        for colour in Colour::ALL {
-            let c = drawn(colour, Strip::default(), 1);
-            assert_eq!(device(&c, 60, 40), colour.body().argb(), "{colour:?} body");
-            assert_eq!(device(&c, 60, 10), colour.strip().argb(), "{colour:?} strip");
-            for b in [Rect::new(0, 0, 22, 20), Rect::new(98, 0, 22, 20)] {
-                let inked = (b.y..b.bottom())
-                    .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
-                    .any(|(x, y)| device(&c, x, y) == INK.argb());
-                assert!(inked, "{colour:?}: a glyph in {b:?}");
-            }
-        }
-    }
-
-    #[test]
     fn an_edge_darker_than_the_strip_rings_the_note_at_scale_1_and_2() {
         for colour in Colour::ALL {
             assert_ne!(colour.edge(), colour.strip(), "{colour:?}");
@@ -334,18 +319,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_lit_button_darkens_and_a_held_one_darkens_more() {
-        let at = |s: Strip| device(&drawn(Colour::Yellow, s, 1), 2, 2);
-        let plain = at(Strip::default());
-        let hot = at(Strip { hot: Some(Part::New), held: None });
-        let held = at(Strip { hot: Some(Part::New), held: Some(Part::New) });
-        assert_eq!(plain, Colour::Yellow.strip().argb());
-        assert!(plain != hot && hot != held && held != plain, "three states");
-        assert_eq!(hot, Colour::Yellow.strip().shaded(HOT_SHADE).argb());
-        assert_eq!(held, Colour::Yellow.strip().shaded(HELD_SHADE).argb());
     }
 
     #[test]

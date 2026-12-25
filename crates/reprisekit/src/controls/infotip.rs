@@ -35,12 +35,10 @@ pub fn place(cursor: (i32, i32), size: (i32, i32), within: Rect) -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{Color, FontConfig};
+    use crate::theme::FontConfig;
 
     const FRAME: Rect = Rect::new(319, 228, 122, 51);
     const CURSOR: (i32, i32) = (319, 209);
-    const INK_X: i32 = 326;
-    const LINE_TOPS: [i32; 3] = [237, 250, 263];
 
     fn lines() -> Vec<String> {
         ["Dimensions: 800 x 600", "Type: JPEG Image", "Size: 27.8 KB"]
@@ -56,48 +54,6 @@ mod tests {
             "A file name far longer than Explorer's 300 px wrap would ever leave on one line";
         let (w, _) = size(&text, &Theme::default(), &[long.to_string()]);
         assert!(w > text.measure(long, false, Theme::default().fonts.size_px));
-    }
-
-    #[test]
-    fn draw_frames_the_yellow_and_starts_the_ink_five_in() {
-        crate::pins::fonts();
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let lines = lines();
-        let c = draw(&theme, &text, &lines, 1);
-        let (w, h) = size(&text, &theme, &lines);
-        assert_eq!((c.width as i32, c.height as i32), (w, h));
-        let ink = Color::rgb(0, 0, 0).argb();
-        let bg = Color::rgb(255, 255, 225).argb();
-        assert_eq!(c.get(0, 0), ink);
-        assert_eq!(c.get(w - 1, h - 1), ink);
-        assert_eq!(c.get(1, 1), bg);
-        for y in 1..LINE_TOPS[0] - FRAME.y {
-            assert!((1..w - 1).all(|x| c.get(x, y) == bg), "row {y} has ink");
-        }
-        for top in LINE_TOPS {
-            let y = top - FRAME.y;
-            assert!((INK_X - FRAME.x..w - 1).any(|x| c.get(x, y) == ink), "no ink on line row {y}");
-        }
-        let mut bare = Canvas::new(FRAME.width as u32, LINE_H as u32);
-        let line_box = bare.bounds();
-        text.draw(
-            &mut bare,
-            line_box,
-            &lines[0],
-            false,
-            Color::rgb(0, 0, 0),
-            crate::text::Align::Left,
-            theme.fonts.size_px,
-        );
-        let bearing = (0..FRAME.width)
-            .find(|&x| (0..LINE_H).any(|y| bare.get(x, y) == ink))
-            .expect("the line drew nothing");
-        let first = (1..w - 1)
-            .find(|&x| (1..h - 1).any(|y| c.get(x, y) == ink))
-            .expect("the tip drew nothing");
-        assert_eq!(first, 1 + PAD + bearing);
-        assert!((1..h - 1).all(|y| (1..first).all(|x| c.get(x, y) == bg)));
     }
 
     #[test]

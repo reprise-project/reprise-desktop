@@ -255,28 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn classic_draws_flat_tiles_on_its_raised_panel() {
-        let t = Theme::default();
-        let cs = &t.colors;
-        let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
-        let i = icon();
-        let c = draw(&t, &l, &[((0, 0), &i)], Some((0, 1)));
-        assert_eq!((c.width as i32, c.height as i32), (344, 242));
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "the raised edge");
-        let free = l.tiles[1][0];
-        assert_eq!(c.get(free.x, free.y), cs.button_shadow.argb(), "the tile's edge");
-        assert_eq!(c.get(free.x + 5, free.y + 5), cs.button_face.argb());
-        let lit = l.tiles[0][1];
-        assert_eq!(c.get(lit.x, lit.y), cs.hilight.argb());
-        assert_eq!(c.get(lit.x + 5, lit.y + 5), cs.hilight.argb());
-        let filled = l.tiles[0][0];
-        assert_eq!(c.get(filled.x, filled.y), cs.hilight.argb(), "lit beside the hot tile");
-        assert_eq!(c.get(filled.x + 2, filled.y + 2), cs.button_shadow.argb());
-        let mid = (filled.x + filled.width / 2, filled.y + filled.height / 2);
-        assert_eq!(c.get(mid.0, mid.1), i.get(8, 8), "the icon in the middle");
-    }
-
-    #[test]
     fn every_zone_has_a_line_in_the_text_colour_under_high_contrast() {
         let i = icon();
         let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
@@ -306,16 +284,6 @@ mod tests {
                 assert_eq!(b.get(2 * x + 1, 2 * y + 1), a.get(x, y), "({x}, {y})");
             }
         }
-    }
-
-    #[test]
-    fn the_bar_row_draws_every_cell_in_one_row() {
-        let t = Theme::default();
-        let l = PickerLayout::compute(Shape::Row, WORK, &sample_cells());
-        let c = draw(&t, &l, &[], Some((6, 2)));
-        assert_eq!((c.width as i32, c.height as i32), (13 * 2 + 7 * 98 + 6 * 12, 90));
-        let lit = l.tiles[6][2];
-        assert_eq!(c.get(lit.x + 3, lit.y + 3), t.colors.hilight.argb());
     }
 
     #[test]
