@@ -164,7 +164,7 @@ impl State {
             activate_on_map: None,
             launch: None,
             close_asked: None,
-            answered_close: None,
+            answered_close: false,
             keyboard_seq: None,
             layout: None,
             desktop: 0,
@@ -649,13 +649,18 @@ impl State {
         if here && !self.desktop_locked() && asked {
             self.restore_owners(w);
         }
-        let answers = self.answers_close(w);
-        if answers && let Some(win) = self.win_mut(w) {
-            win.answered_close = Some(std::time::Instant::now());
+        let close = self.answers_close(w);
+        let answers = close.is_some();
+        // A later one still brings its window up, but gets no way to the keyboard for it, not even
+        // from a window of its own program.
+        let in_time = close.is_some_and(|a| !a.lapsed(std::time::Instant::now()));
+        if let Some(win) = self.win_mut(w) {
+            win.answered_close = in_time;
         }
         // The box answering a close from outside brings up the owners it would map hidden under
         // (on another desktop, there); under the lock their task button asks instead.
-        if self.minimized_along_chain(w) && answers {
+        let revealed = answers && self.minimized_along_chain(w);
+        if revealed {
             match self.desktop_locked() {
                 true => self.ask_attention(self.home(w)),
                 false => self.reveal_owners(w),
@@ -678,11 +683,11 @@ impl State {
             win.over_dialog = over_dialog;
         }
         self.refresh_prompt(w);
-        let waits = self.gives_way(w, answers);
+        let waits = self.gives_way(w, in_time);
         if waits {
             self.start_waiting(w);
         }
-        let held = !(answers && crate::sessionend::box_has_keys(self)) && self.held_under_prompt(w);
+        let held = !(in_time && crate::sessionend::box_has_keys(self)) && self.held_under_prompt(w);
         crate::wake::show_prompt(self, w);
         self.restack();
         let mut activated = asked;
@@ -717,6 +722,10 @@ impl State {
                     // Only the window itself, shown again, keeps a place without the keyboard;
                     // one made again in its place is weighed as new.
                     Some(l) if !l.focused && flicker.is_some() => a,
+                    // The program's next question follows the one just answered.
+                    _ if revealed && !in_time && self.focused.is_some() => {
+                        a || self.handed(w, std::time::Instant::now()).0
+                    }
                     // It lost the keyboard to the user's turn: weighed as a new map.
                     _ => self.takes_focus_on_map(w, a),
                 };
@@ -891,7 +900,6 @@ impl State {
     pub fn forget_window(&mut self, w: WindowId) {
         self.session.owe();
         self.toplevels.dirty = true;
-        self.renew_close_marks(w);
         let was_focused = self.focused == Some(w);
         self.cancel_interaction_for(w);
         self.end_task_press_for(w);

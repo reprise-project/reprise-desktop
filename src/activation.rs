@@ -444,7 +444,7 @@ const TOKENS_PER_PRESS: u8 = 2;
 pub struct LastPress {
     press: Option<Press>,
     /// The last drop and the client that took it, until any press, input to another client or to
-    /// Reprise, or a lock: its window, drop menu and token rights (`State::note_drop_handover`).
+    /// Reprise, or a lock: its window, drop menu and token rights.
     took_drop: Option<TookDrop>,
     /// Drops taken so far, numbering each [`TookDrop`].
     drops_taken: u64,
@@ -452,8 +452,14 @@ pub struct LastPress {
 
 struct TookDrop {
     client: ClientId,
+    /// The window that had the keyboard then.
+    front: Option<crate::window::WindowId>,
+    /// [`Turns::count`] then.
+    turns: u64,
     at: Instant,
     nth: u64,
+    /// Whether a window took the keyboard on it.
+    mapped: bool,
     /// Whether its drop menu opened.
     menu: bool,
     /// Whether a token was trusted on it.
@@ -497,21 +503,39 @@ impl LastPress {
         self.took_drop = None;
     }
 
-    /// `client` took a drag dropped on it.
-    pub fn took_drop(&mut self, client: ClientId) {
+    /// `client` took a drag dropped on it while window `front` had the keyboard, at `turns`.
+    pub fn took_drop(
+        &mut self,
+        client: ClientId,
+        front: Option<crate::window::WindowId>,
+        turns: u64,
+    ) {
         self.drops_taken += 1;
         self.took_drop = Some(TookDrop {
             client,
+            front,
+            turns,
             at: Instant::now(),
             nth: self.drops_taken,
+            mapped: false,
             menu: false,
             minted: false,
         });
     }
 
-    /// Whether `client` took the last drop and no input ended that since.
-    pub fn drop_taken_by(&self, client: &ClientId) -> bool {
-        self.took_drop.as_ref().is_some_and(|t| &t.client == client)
+    /// Whether `client`'s window mapping at `now` takes the keyboard for the last drop: `client`
+    /// took it within [`PICK_GRACE`], with `focused` in front and at `turns`. Spends it.
+    pub fn take_next_window(
+        &mut self,
+        client: &ClientId,
+        focused: Option<crate::window::WindowId>,
+        turns: u64,
+        now: Instant,
+    ) -> bool {
+        let next = (self.took_drop.as_mut())
+            .filter(|t| !t.mapped && t.fresh(Some(client), now))
+            .filter(|t| t.front == focused && t.turns == turns);
+        next.map(|t| t.mapped = true).is_some()
     }
 
     /// The drop a token `client` mints at `now` is trusted on: the last one, when `client` took

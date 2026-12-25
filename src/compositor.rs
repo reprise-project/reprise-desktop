@@ -276,8 +276,6 @@ pub struct State {
     pub arranged: Option<crate::menuview::Arranged>,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
-    /// The program a drag was last dropped on, for the box the drop brings up.
-    pub drop_handover: Option<crate::mapfocus::Handover>,
     /// Windows that hid or went within the flicker time, for the window made again in their place.
     pub departures: Vec<crate::mapfocus::Departure>,
     /// The programs Task Manager asked to close a window of, for the box each answers with.
@@ -846,7 +844,6 @@ impl State {
             shown_desktops: Default::default(),
             arranged: None,
             focus_handover: None,
-            drop_handover: None,
             departures: Vec::new(),
             close_answers: Vec::new(),
             close_answered: None,

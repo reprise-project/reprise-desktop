@@ -630,9 +630,8 @@ fn take_up_unanswered(state: &mut State) {
     let (later, now): (Vec<Asked>, Vec<Asked>) =
         (asked.into_iter()).partition(|a| parting && e.parting.stays(a.back.pid));
     // A box the user opened since the Cancel is no answer.
-    let answer = |w: &WindowId| {
-        boxes.contains(w) || state.win(*w).is_some_and(|x| x.answered_close.is_some())
-    };
+    let answer =
+        |w: &WindowId| boxes.contains(w) || state.win(*w).is_some_and(|x| x.answered_close);
     e.parting.before.retain(|w| !answer(w));
     let before = e.parting.asked.len();
     (e.parting.asked)
@@ -5346,6 +5345,21 @@ mod tests {
             feed(&mut h.state, Event::Start { critical: false });
             assert_eq!(closes(&mut h, &mut c), [0, 3], "asked anew, {what}");
         }
+    }
+
+    #[test]
+    fn a_prompt_long_after_its_programs_close_leaves_the_box_the_keyboard() {
+        let (mut h, _c, _) = two_programs();
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let chooser = h.map_toplevel(&mut p, "reprise.portal", 300, 150);
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        feed(&mut h.state, Event::Deadline);
+        assert!(h.state.dialog_has_keyboard());
+        crate::harness::clock::advance(crate::mapfocus::CLOSE_ANSWER);
+        h.map_modal(&mut p, "reprise.portal", chooser, (300, 100));
+        assert!(h.state.dialog_has_keyboard());
     }
 
     #[test]

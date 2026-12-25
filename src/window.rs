@@ -424,10 +424,9 @@ pub struct Window {
     pub launch: Option<crate::mapfocus::Launch>,
     /// The close last asked from outside it while mapped ([`State::note_close_asked`]).
     pub close_asked: Option<crate::mapfocus::Handover>,
-    /// When it mapped as the box answering a close asked from outside an owner
-    /// ([`State::answers_close`]); while it is up it keeps its program's marks live then, and as
-    /// it goes it renews them.
-    pub answered_close: Option<std::time::Instant>,
+    /// It mapped as the box answering a close asked from outside an owner
+    /// ([`State::answers_close`]) within [`crate::mapfocus::CLOSE_ANSWER`].
+    pub answered_close: bool,
     /// When it last took the keyboard since it last mapped, in [`crate::taskbar::next_seq`]'s
     /// order; the keyboard falls back to a sticky note only once it has.
     pub keyboard_seq: Option<u64>,
