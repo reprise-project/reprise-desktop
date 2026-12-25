@@ -11,7 +11,6 @@ pub mod icons;
 pub mod infosign;
 pub mod lockkey;
 pub mod logo;
-pub mod noteicon;
 pub mod printbadge;
 pub mod programicon;
 pub mod shield;
@@ -36,7 +35,6 @@ mod tests {
             ("info", super::infosign::draw(64)),
             ("folder", super::folderpic::draw(32, 2, (40, 30), (40, 30), |_, _| 0xFF00_00FF)),
             ("lock key", super::lockkey::draw(super::lockkey::LockKey::Num, false, 2)),
-            ("note", super::noteicon::draw(48)),
             ("program", super::programicon::draw(32)),
             ("shield", super::shield::draw(true, 2)),
             ("pie", crate::pieart::paint(0.3, &crate::classic::pie::PALETTE, 2)),

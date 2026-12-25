@@ -1,12 +1,58 @@
-//! Writes Sticky Notes' icon at each hicolor size into `data/icons/hicolor`, from
-//! `reprisekit::art::noteicon`.
+//! Writes Sticky Notes' icon at each hicolor size into `data/icons/hicolor`: a yellow note with
+//! three lines of writing and its lower right corner folded up.
 
-use reprisekit::art::noteicon;
+use reprisekit::raster::{Canvas, straight_rgba};
+use reprisekit::shape::{self, Px, Stops, over, polygon, premul, stroke};
+use reprisekit::theme::Color;
 use std::path::Path;
+
+/// The hicolor sizes the icon ships at, in px; 32 and 48 also serve 16 and 24 at scale 2.
+const SIZES: [i32; 4] = [16, 24, 32, 48];
+
+const PAPER_TOP: Color = Color::rgb(255, 245, 157);
+const PAPER_FOOT: Color = Color::rgb(252, 224, 88);
+const FOLD: Color = Color::rgb(232, 194, 64);
+const EDGE: Color = Color::rgb(176, 136, 24);
+const WRITING: Color = Color::rgb(150, 116, 36);
+
+/// The design grid the geometry is laid on, scaled to each size.
+const GRID: f64 = 16.0;
+/// The note's outer edge and where the fold starts, on the grid; the outline is centred on it.
+const NEAR: f64 = 1.5;
+const FAR: f64 = 14.5;
+const FOLD_AT: f64 = 10.5;
+/// Each line of writing: its y and the x it runs to, from x 4.
+const LINES: [(f64, f64); 3] = [(5.5, 12.0), (7.5, 12.0), (9.5, 9.0)];
+
+fn draw(px: i32) -> Canvas {
+    let k = f64::from(px) / GRID;
+    let at = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {
+        pts.iter().map(|&(x, y)| (x * k, y * k)).collect()
+    };
+    let body = at(&[(NEAR, NEAR), (FAR, NEAR), (FAR, FOLD_AT), (FOLD_AT, FAR), (NEAR, FAR)]);
+    let outline =
+        at(&[(NEAR, NEAR), (FAR, NEAR), (FAR, FOLD_AT), (FOLD_AT, FAR), (NEAR, FAR), (NEAR, NEAR)]);
+    let fold = at(&[(FOLD_AT, FAR), (FOLD_AT, FOLD_AT), (FAR, FOLD_AT)]);
+    let lines: Vec<Vec<(f64, f64)>> =
+        LINES.iter().map(|&(y, to)| at(&[(4.0, y), (to, y)])).collect();
+    let solid = |c: Color| premul(c, 255);
+    let paper = [(0.0, solid(PAPER_TOP)), (1.0, solid(PAPER_FOOT))];
+    let ink = |c: Color, cover: f64| shape::scale(solid(c), cover);
+    shape::draw(px, px, 1, |x, y| {
+        let t = ((y + 0.5) / k - NEAR) / (FAR - NEAR);
+        let mut p: Px = shape::scale(Stops(&paper).at(t), polygon(x, y, &body));
+        for l in &lines {
+            p = over(ink(WRITING, stroke(x, y, l, k)), p);
+        }
+        p = over(ink(FOLD, polygon(x, y, &fold)), p);
+        p = over(ink(EDGE, stroke(x, y, &fold, k)), p);
+        over(ink(EDGE, stroke(x, y, &outline, k)), p)
+    })
+}
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/icons/hicolor");
-    for n in noteicon::SIZES {
+    for n in SIZES {
         let dir = root.join(format!("{n}x{n}/apps"));
         std::fs::create_dir_all(&dir).expect("make the size directory");
         let path = dir.join("reprise-notes.png");
@@ -16,7 +62,7 @@ fn main() {
         enc.set_depth(png::BitDepth::Eight);
         enc.set_compression(png::Compression::High);
         let mut w = enc.write_header().expect("png header");
-        w.write_image_data(&noteicon::rgba(&noteicon::draw(n))).expect("png data");
+        w.write_image_data(&straight_rgba(&draw(n))).expect("png data");
         w.finish().expect("png end");
         println!("wrote {}", path.display());
     }
