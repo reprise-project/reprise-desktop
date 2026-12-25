@@ -11,7 +11,7 @@ use crate::testfs::mkfifo;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// [`super::put_in_until`] over what is gone for good once replaced.
 #[allow(clippy::too_many_arguments)]
@@ -2611,51 +2611,6 @@ fn a_file_saved_into_while_the_new_one_is_copied_stays_with_that_one_beside_it()
 }
 
 #[test]
-fn what_a_merge_back_left_carries_the_reason_of_each_entry() {
-    let t = tempfile::tempdir().unwrap();
-    let (from, into) = (t.path().join("moved"), t.path().join("into"));
-    fs::create_dir_all(from.join("sub")).unwrap();
-    fs::create_dir_all(&into).unwrap();
-    fs::write(from.join("a.txt"), "a").unwrap();
-    fs::write(into.join("a.txt"), "theirs").unwrap();
-    fs::write(from.join("sub/b.txt"), "b").unwrap();
-    let mut left = LeftOut::default();
-    left.add(PathBuf::from("sub"), Why::Stuck("read-only".into()));
-    let stayed = super::put::Unmerged::of(&from, &into, &left);
-    assert_eq!(
-        stayed.named,
-        [
-            (PathBuf::from("a.txt"), None),
-            (PathBuf::from("sub/b.txt"), Some(Why::Stuck("read-only".into()))),
-        ]
-    );
-}
-
-#[test]
-fn an_entry_a_merge_back_left_past_the_named_ones_is_not_called_a_name_clash() {
-    let t = tempfile::tempdir().unwrap();
-    let (from, into) = (t.path().join("moved"), t.path().join("into"));
-    fs::create_dir_all(&from).unwrap();
-    fs::create_dir_all(&into).unwrap();
-    for n in ["a.txt", "b.txt", "c.txt"] {
-        fs::write(from.join(n), "x").unwrap();
-    }
-    fs::write(into.join("c.txt"), "theirs").unwrap();
-    let mut left = LeftOut::default();
-    left.add(PathBuf::from("a.txt"), Why::Changed);
-    left.more.insert(Why::Skipped, 2);
-    let stayed = super::put::Unmerged::of(&from, &into, &left);
-    assert_eq!(
-        stayed.named,
-        [
-            (PathBuf::from("a.txt"), Some(Why::Changed)),
-            (PathBuf::from("b.txt"), Some(Why::Skipped)),
-            (PathBuf::from("c.txt"), None),
-        ]
-    );
-}
-
-#[test]
 fn a_merge_back_puts_a_link_back_as_a_link() {
     for cross in [false, true] {
         let t = tempfile::tempdir().unwrap();
@@ -2668,7 +2623,7 @@ fn a_merge_back_puts_a_link_back_as_a_link() {
         crate::trash::CROSS_MOUNTS.set(cross);
         let got = merge_back(&from, &into, &AtomicBool::new(false));
         crate::trash::CROSS_MOUNTS.set(false);
-        assert_eq!(got.unwrap(), Unmerged::default(), "crossing mounts {cross}");
+        assert_eq!(got.unwrap(), LeftOut::default(), "crossing mounts {cross}");
         assert_eq!(
             fs::read_link(into.join("ln")).unwrap(),
             Path::new("../target.txt"),
@@ -2680,30 +2635,53 @@ fn a_merge_back_puts_a_link_back_as_a_link() {
 }
 
 #[test]
-fn a_merge_back_stopped_part_way_reports_what_went_back() {
+fn a_merge_back_cut_short_keeps_each_file_in_one_folder_and_may_run_again() {
     use std::os::unix::fs::PermissionsExt;
-    let t = tempfile::tempdir().unwrap();
-    let (from, into) = (t.path().join("moved"), t.path().join("proj"));
-    fs::create_dir_all(from.join("locked")).unwrap();
-    fs::create_dir_all(into.join("locked")).unwrap();
-    for n in 0..20 {
-        fs::write(from.join(format!("f{n}.txt")), "x").unwrap();
-    }
-    fs::write(from.join("locked/x.txt"), "x").unwrap();
-    fs::set_permissions(into.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let got = merge_back(&from, &into, &AtomicBool::new(false));
-    fs::set_permissions(into.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
-    let went = (0..20).any(|n| into.join(format!("f{n}.txt")).exists());
-    match got {
-        Ok(stayed) => {
-            assert!(went, "a stop before anything moved is an error");
-            assert!(stayed.stopped.is_some(), "{stayed:?}");
-            assert!(
-                (stayed.named.iter()).any(|(p, _)| p == Path::new("locked/x.txt")),
-                "{stayed:?}"
-            );
+    const FILES: [&str; 3] = ["a.txt", "locked/x.txt", "z.txt"];
+    let cases = [("part goes back", false, false), ("none", true, false), ("cancel", false, true)];
+    for (case, taken, cancel) in cases {
+        let t = tempfile::tempdir().unwrap();
+        let (from, into) = (t.path().join("moved"), t.path().join("proj"));
+        for dir in [&from, &into] {
+            fs::create_dir_all(dir.join("locked")).unwrap();
         }
-        Err(e) => assert!(!went, "part went back, yet: {e}"),
+        for n in FILES {
+            fs::write(from.join(n), n).unwrap();
+        }
+        if taken {
+            fs::write(into.join("a.txt"), "theirs").unwrap();
+        }
+        let mode = |mode| {
+            let rights = fs::Permissions::from_mode(mode);
+            fs::set_permissions(into.join("locked"), rights).unwrap();
+        };
+        mode(if cancel { 0o755 } else { 0o555 });
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        super::copy::BEFORE_ENTRY.set(Some(Box::new(move |to: &Path| {
+            stopped.store(cancel && to.ends_with("locked"), Ordering::Relaxed);
+        })));
+        let got = merge_back(&from, &into, &stop);
+        super::copy::BEFORE_ENTRY.set(None);
+        mode(0o755);
+        let own = |dir: &Path, n: &str| fs::read_to_string(dir.join(n)).is_ok_and(|b| b == n);
+        assert!(FILES.iter().all(|n| own(&from, n) != own(&into, n)), "{case}");
+        assert_eq!(own(&into, "a.txt"), !taken, "{case}");
+        match got.map(|left| named(&left)) {
+            Ok(left) => {
+                assert!(!taken && !cancel, "{case}: the Undo is gone");
+                assert!(
+                    matches!(&left[..], [(path, Why::Failed(why))]
+                        if path.is_empty() && why.starts_with("locked/x.txt: ")),
+                    "{left:?}"
+                );
+            }
+            Err(e) => assert!(taken || cancel, "{case}: {e}"),
+        }
+        let again = merge_back(&from, &into, &AtomicBool::new(false)).unwrap();
+        let stays = if taken { vec![("a.txt".to_string(), Why::Taken)] } else { Vec::new() };
+        assert_eq!(named(&again), stays, "{case}");
+        assert!(FILES.iter().all(|n| own(&into, n) || taken && *n == "a.txt"), "{case}");
     }
 }
 
@@ -2726,7 +2704,7 @@ fn a_merge_back_stopped_once_everything_went_back_is_done() {
     dead::let_go("merged back", &from);
     let got = run.join().unwrap();
     reached.expect("the merge back returned");
-    assert!(got.as_ref().is_ok_and(Unmerged::is_empty), "{got:?}");
+    assert!(got.as_ref().is_ok_and(LeftOut::is_empty), "{got:?}");
     assert_eq!(fs::read_to_string(into.join("a.txt")).unwrap(), "a");
     assert!(!from.exists());
 }
@@ -5283,7 +5261,6 @@ fn an_unfinished_file_in_a_subfolder_goes_before_the_folder_takes_its_date() {
 #[test]
 fn a_cancel_with_unfinished_files_left_takes_the_copy_back() {
     use crate::progress::{Decision, Meter, asking_entries, metered};
-    use std::sync::atomic::Ordering;
     let t = tempfile::tempdir().unwrap();
     let (src, to) = (t.path().join("src"), t.path().join("to"));
     fs::create_dir(&src).unwrap();
@@ -6036,20 +6013,6 @@ fn a_cancel_while_a_merge_is_checked_moves_nothing() {
     );
     assert!(!e.merged && read < 22, "{read} entries read");
     assert_eq!(b.tree(), before);
-}
-
-#[test]
-fn the_look_at_what_a_merge_back_left_steps_at_each_entry() {
-    let b = Binned::new();
-    alike_folders(&b);
-    let from = b.p("src/D");
-    crate::testfs::slow::set(&from, std::time::Duration::ZERO);
-    let left = crate::progress::metered(&Default::default(), || {
-        super::put::Unmerged::of(&from, &b.p("dest/D"), &LeftOut::default())
-    });
-    let stirs = crate::testfs::slow::clear(&from);
-    assert_eq!((left.named.len(), stirs.len()), (20, 21));
-    assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
 }
 
 #[test]
