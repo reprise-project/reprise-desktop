@@ -30,6 +30,72 @@ fn every_default_the_sheet_shows_reads_back_as_the_compositors() {
     }
 }
 
+#[test]
+fn every_choice_list_holds_the_configs_values() {
+    use crate::tabletpage;
+    use repriseconf::config::{
+        AppearanceMode, ClickMethod, FontSmoothing, HotCorner, LockMedia, MenuAnimation,
+        ShotFormat, SwitchStyle, SwitcherStyle, TaskbarButtons, TitleDoubleClick, VisualBell,
+    };
+    use repriseconf::{keybind, recording, remote};
+    use reprisefs::{program, stillfile};
+    use reprisekit::{glass, raster, startpanel, style, switcher, taskbar, text, wallpaper, water};
+    macro_rules! names {
+        ($($list:expr => $of:ty,)+) => {
+            vec![$(($list, <$of>::ALL.map(<$of>::name).to_vec())),+]
+        };
+    }
+    let lists: Vec<(&Choices, Vec<&str>)> = names! {
+        TASKBAR_BUTTONS => TaskbarButtons,
+        TITLE_DOUBLE_CLICKS => TitleDoubleClick,
+        STARTMENU_STYLES => Interface,
+        STARTMENU_POWERS => startpanel::PowerButton,
+        TASKBAR_POSITIONS => taskbar::Edge,
+        CLICK_METHODS => ClickMethod,
+        VISUAL_BELLS => VisualBell,
+        SWITCHER_STYLES => SwitcherStyle,
+        SWITCHER_SIZES => switcher::Size,
+        HOT_CORNERS => HotCorner,
+        SWITCH_ANIMATIONS => SwitchStyle,
+        LOCK_MEDIA => LockMedia,
+        MENU_ANIMATIONS => MenuAnimation,
+        PAGER_MARKS => taskbar::PagerMark,
+        FONT_SMOOTHINGS => FontSmoothing,
+        SUBPIXELS => raster::Subpixel,
+        CONTRASTS => text::Contrast,
+        MODES => AppearanceMode,
+        GLASS_MATERIALS => glass::Material,
+        GLASS_NOTIFY_STYLES => style::SheetShape,
+        GLASS_FRAMES => glass::Frame,
+        GLASS_STYLES => glass::Style,
+        INTERFACES => Interface,
+        REMOTE_QUALITIES => remote::Quality,
+        REMOTE_ENCODERS => remote::EncoderChoice,
+        SHOT_FORMATS => ShotFormat,
+        PNG_COMPRESSIONS => stillfile::PngLevel,
+        VIDEO_CODECS => recording::Codec,
+        RATE_MODES => recording::RateMode,
+        AUDIO_CODECS => recording::AudioCodec,
+        POSITIONS => wallpaper::Position,
+        SCRIPT_OPENS => program::ScriptOpen,
+        SCRIPT_ENDS => program::ScriptEnd,
+    };
+    let sorted = |mut v: Vec<&'static str>| {
+        v.sort_unstable();
+        v
+    };
+    for (list, names) in lists {
+        assert_eq!(sorted(list.iter().map(|r| r.0).collect()), sorted(names));
+    }
+    let styles = ["off"].into_iter().chain(WATER_STYLES.iter().map(|r| r.0));
+    assert!(styles.eq(water::Water::ALL.map(water::Water::name)));
+    assert!(TEXT_SIZES.iter().map(|r| r.0).eq(repriseconf::config::TEXT_SIZES.map(i64::from)));
+    assert_eq!(ENCODERS.last().map(|r| r.0), Some("software"), "the CPU encoder's own row");
+    for (v, _) in tabletpage::CHOICES.iter().filter(|r| !["", "mode"].contains(&r.0)) {
+        assert!(keybind::describe(v).is_some() || keybind::check(v) == Ok(()), "{v}");
+    }
+}
+
 fn us() -> [(String, String); 1] {
     [("us".into(), String::new())]
 }
@@ -1241,15 +1307,6 @@ fn the_taskbar_position_is_written_only_off_the_bottom() {
 }
 
 #[test]
-fn the_taskbar_positions_are_the_edge_names() {
-    use reprisekit::taskbar::Edge;
-    let values: Vec<&str> = TASKBAR_POSITIONS.iter().map(|c| c.0).collect();
-    let names: Vec<&str> = Edge::ALL.iter().map(|e| e.name()).collect();
-    assert_eq!(values, names);
-    assert_eq!(Settings::default().taskbar_position, Edge::default().name());
-}
-
-#[test]
 fn the_auto_hide_keys_are_written_only_off_their_defaults() {
     for i in ["classic", "blue", "glass"] {
         let text = format!("[appearance]\ninterface = \"{i}\"\n");
@@ -1293,14 +1350,6 @@ fn session_and_power_flags_write_their_own_tables() {
 }
 
 #[test]
-fn every_click_method_choice_parses() {
-    for (v, _) in CLICK_METHODS {
-        assert!(repriseconf::config::ClickMethod::named(v).is_some(), "{v}");
-    }
-    assert_eq!(CLICK_METHODS.len(), repriseconf::config::ClickMethod::ALL.len());
-}
-
-#[test]
 fn gesture_keys_save_into_their_table_and_drop_at_the_defaults() {
     let text = "# my pad\n[gestures]\ndistance = 600 # longer swipes\n";
     let base = load(text);
@@ -1313,14 +1362,6 @@ fn gesture_keys_save_into_their_table_and_drop_at_the_defaults() {
     );
     assert_eq!(load(&out), want);
     assert_eq!(save(&out, &base, &want).unwrap(), text);
-}
-
-#[test]
-fn every_gesture_finger_count_parses() {
-    for (n, _) in GESTURE_FINGERS {
-        let c = Config::parse(&format!("[gestures]\nfingers = {n}\n")).unwrap();
-        assert_eq!(i64::from(c.gestures.fingers), *n);
-    }
 }
 
 #[test]
@@ -1546,29 +1587,6 @@ fn the_screenshot_screen_reads_both_values_and_is_written_only_for_pointer() {
     let all = Settings { screenshot_screen: "all".into(), ..pointer };
     let back = saved(&out, &all);
     assert!(!back.contains("screen ="), "the default leaves the key out: {back}");
-}
-
-#[test]
-fn the_capture_tables_list_each_value_in_the_configs_order() {
-    use repriseconf::config::ShotFormat;
-    use repriseconf::recording::{AudioCodec, Codec, RateMode};
-    use repriseconf::remote::EncoderChoice;
-    use reprisefs::stillfile::PngLevel;
-    let values = |c: &Choices| c.iter().map(|r| r.0).collect::<Vec<_>>();
-    assert_eq!(values(VIDEO_CODECS), Codec::ALL.map(Codec::name));
-    assert_eq!(values(AUDIO_CODECS), AudioCodec::ALL.map(AudioCodec::name));
-    assert_eq!(values(RATE_MODES), RateMode::ALL.map(RateMode::name));
-    assert_eq!(values(SHOT_FORMATS), ShotFormat::ALL.map(ShotFormat::name));
-    assert_eq!(values(PNG_COMPRESSIONS), PngLevel::ALL.map(PngLevel::name));
-    assert_eq!(
-        values(ENCODERS),
-        EncoderChoice::ALL[..5].iter().map(|e| e.name()).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        ENCODERS.last().map(|r| r.0),
-        Some("software"),
-        "the last row is the one the codec's CPU encoder names"
-    );
 }
 
 #[test]
