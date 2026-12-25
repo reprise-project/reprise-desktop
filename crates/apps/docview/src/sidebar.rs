@@ -2,6 +2,8 @@
 
 use super::*;
 use pages::moved;
+use repriseapp::KeyInput;
+use repriseapp::detailslist::typed_char;
 use reprisekit::access::ROOT;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::controls::explorerbar::{self, Layout as BarLayout};
@@ -310,12 +312,22 @@ impl Viewer {
     }
 
     /// `None` for a key it leaves to the window.
-    pub(crate) fn side_key(&mut self, sym: u32, ctx: &Ctx) -> Option<Reply> {
+    pub(crate) fn side_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         use reprisekit::textedit::keysym;
         if let Some(tl) = self.outline_layout(ctx) {
-            match sym {
+            // Before the keys: a space goes on with a name being typed.
+            let typed = typed_char(k, &self.outline.typed);
+            if typed.and_then(|c| self.outline.jump(c, &tl)).is_some() {
+                return Some(Reply::redraw());
+            }
+            let rows = tl.rows as i64;
+            match k.sym {
                 keysym::UP | keysym::KP_UP => self.outline.step(-1, &tl),
                 keysym::DOWN | keysym::KP_DOWN => self.outline.step(1, &tl),
+                keysym::PAGE_UP | keysym::KP_PAGE_UP => self.outline.step(-rows, &tl),
+                keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => self.outline.step(rows, &tl),
+                keysym::HOME | keysym::KP_HOME => self.outline.step(i64::MIN / 2, &tl),
+                keysym::END | keysym::KP_END => self.outline.step(i64::MAX / 2, &tl),
                 keysym::RIGHT | keysym::KP_RIGHT => self.outline.expand_selected(&tl).is_some(),
                 keysym::LEFT | keysym::KP_LEFT => self.outline.collapse_selected(&tl),
                 keysym::RETURN | keysym::KP_ENTER | keysym::SPACE => {
@@ -327,7 +339,7 @@ impl Viewer {
             return Some(Reply::redraw());
         }
         self.side?;
-        match sym {
+        match k.sym {
             keysym::UP | keysym::KP_UP => self.go_to(self.current.saturating_sub(1), ctx),
             keysym::DOWN | keysym::KP_DOWN => self.go_to(self.current + 1, ctx),
             _ => return None,

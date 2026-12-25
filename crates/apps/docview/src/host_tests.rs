@@ -1736,10 +1736,23 @@ fn an_outline_entry_goes_to_its_page() {
     key(&mut v, keysym::DOWN, false, &mut ctx);
     key(&mut v, keysym::DOWN, false, &mut ctx);
     key(&mut v, keysym::RETURN, false, &mut ctx);
-    let picked = v.outline.selected.clone().unwrap();
-    let id = v.outline.node(&picked).unwrap().id as usize;
+    let picked = |v: &Viewer| {
+        let at = v.outline.selected.as_ref().unwrap();
+        v.outline.node(at).unwrap().id as usize
+    };
+    let id = picked(&v);
     let page = v.doc.as_ref().unwrap().outline[id].page.unwrap() as usize;
     assert_eq!(v.current, page);
+    let end = [keysym::END, keysym::PAGE_DOWN].map(|k| {
+        key(&mut v, k, false, &mut ctx);
+        picked(&v)
+    });
+    let home = [keysym::HOME, keysym::PAGE_UP].map(|k| {
+        key(&mut v, k, false, &mut ctx);
+        picked(&v)
+    });
+    assert_eq!((end[0], end[0] > id, home), (end[1], true, [0, 0]), "one screen of entries");
+    assert_eq!(v.current, page, "no page turned");
 }
 
 #[test]

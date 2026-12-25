@@ -59,7 +59,7 @@ impl Viewer {
         let on_part = match self.focus {
             Focus::Commands => self.command_key(&k, ctx),
             Focus::Field => self.field_key(&k, ctx),
-            Focus::Side if !k.mods.ctrl => self.side_key(k.sym, ctx),
+            Focus::Side if !k.mods.ctrl => self.side_key(&k, ctx),
             _ => None,
         };
         if let Some(r) = on_part {
