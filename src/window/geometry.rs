@@ -99,11 +99,7 @@ impl State {
             return;
         };
         let (cx, cy) = win.client_origin();
-        let (gx, gy, gw, gh) = x11_geometry(cx, cy, cw, ch);
-        let rect = Rectangle::new(
-            (i32::from(gx), i32::from(gy)).into(),
-            (i32::from(gw), i32::from(gh)).into(),
-        );
+        let rect = Rectangle::new((cx, cy).into(), (cw, ch).into());
         if rect != x.last_configure()
             && let Err(e) = x.configure(rect)
         {
@@ -266,14 +262,6 @@ impl State {
         }
         (cw, ch)
     }
-}
-
-/// A layout rect saturated to a 16-bit origin and a size >= 1; Smithay saturates it again in X
-/// pixels after the client scale.
-pub(crate) fn x11_geometry(x: i32, y: i32, w: i32, h: i32) -> (i16, i16, u16, u16) {
-    let pos = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-    let len = |v: i32| v.clamp(1, u16::MAX as i32) as u16;
-    (pos(x), pos(y), len(w), len(h))
 }
 
 /// Keeps sums within `i32`: wp_viewport lets a client claim any size.

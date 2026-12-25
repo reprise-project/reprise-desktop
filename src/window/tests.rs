@@ -140,12 +140,6 @@ fn the_shadow_cache_draws_each_key_once() {
 }
 
 #[test]
-fn x11_geometry_saturates() {
-    assert_eq!(super::x11_geometry(10, -20, 300, 200), (10, -20, 300, 200));
-    assert_eq!(super::x11_geometry(40_000, -40_000, 0, 70_000), (i16::MAX, i16::MIN, 1, u16::MAX));
-}
-
-#[test]
 fn client_extent_stays_within_1_to_32767() {
     assert_eq!(super::client_extent(640, 480), (640, 480));
     assert_eq!(super::client_extent(0, -5), (1, 1));

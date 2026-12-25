@@ -11,7 +11,7 @@ use crate::theme::Metrics;
 use reprisekit::classic::frame::{Chrome, FrameGeometry};
 
 use crate::compositor::State;
-use crate::window::{Kind, Window, WindowId, area_client, first_configure_size, x11_geometry};
+use crate::window::{Kind, Window, WindowId, area_client, first_configure_size};
 use crate::windowrules::{Remembered, Want, WindowRule, WindowState, has_open_here, put_open_here};
 use crate::winmenu::OpenHereState;
 
@@ -490,12 +490,7 @@ impl State {
             }),
             Kind::X11(x) => {
                 if let Some((cw, ch)) = size {
-                    let at = x.last_configure().loc;
-                    let (gx, gy, gw, gh) = x11_geometry(at.x, at.y, cw, ch);
-                    let rect = Rectangle::new(
-                        (i32::from(gx), i32::from(gy)).into(),
-                        (i32::from(gw), i32::from(gh)).into(),
-                    );
+                    let rect = Rectangle::new(x.last_configure().loc, (cw, ch).into());
                     if let Err(e) = x.configure(rect) {
                         log::debug!("x11 configure: {e}");
                     }
