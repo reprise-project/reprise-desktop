@@ -18,7 +18,7 @@ const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 /// keeps systemd from restarting it into the start limit, which would fail the hand-over socket.
 pub const NAME_HELD: u8 = 75;
 /// The session server's exit when no display answers at start. [`UNIT`]'s
-/// `RestartPreventExitStatus=` fails the unit at once: a retry can wait 30 s for the display.
+/// `RestartPreventExitStatus=` fails the unit at once, as a retry finds none either.
 pub const NO_DISPLAY: u8 = 76;
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 /// The dynamic loader's exit status when a library does not load.
