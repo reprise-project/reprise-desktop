@@ -97,10 +97,6 @@ fn clock_why() -> String {
 fn look() -> String {
     tr!("import-look-why")
 }
-fn ime() -> String {
-    tr!("import-ime-why")
-}
-
 fn other(what: &str, value: &str, why: String) -> Setting {
     Setting::Other { what: what.into(), value: value.into(), why }
 }

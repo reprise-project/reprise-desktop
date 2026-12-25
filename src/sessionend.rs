@@ -1842,7 +1842,7 @@ fn answered(
             resume(state, act);
         }
         Some(Failed::Aimed(title)) => {
-            let mut set = aimed_text(&title);
+            let mut set = tr!("pow-aimed", title = title.as_str());
             // An update must not install into a boot that goes elsewhere.
             let updates = match again.updates {
                 Updates::Install => {
@@ -1916,10 +1916,6 @@ fn updates_set(into: Option<&Pick>) -> String {
         }
         None => set,
     }
-}
-
-fn aimed_text(title: &str) -> String {
-    tr!("pow-aimed", title = title)
 }
 
 /// Whether polkit may ask for a password: not while the session is locked, where its prompt
@@ -2071,15 +2067,11 @@ fn tell(state: &mut State, act: Act, why: &Refused) {
 fn unnamed(why: &Refused) -> Refused {
     match why {
         Refused::Held(_) => Refused::Held(Vec::new()),
-        Refused::Failed(_) => Refused::Failed(lock_failed()),
+        // The dialog under the lock keeps the error.
+        Refused::Failed(_) => Refused::Failed(tr!("pow-lock-failed")),
         Refused::Stays(why) => Refused::Stays(why.as_deref().map(|w| Box::new(unnamed(w)))),
         why => why.clone(),
     }
-}
-
-/// What the lock shows for a failed command or call; the dialog under it keeps the error.
-fn lock_failed() -> String {
-    tr!("pow-lock-failed")
 }
 
 fn refusal_text(act: Act, why: &Refused) -> String {
@@ -3565,7 +3557,7 @@ mod tests {
             "Reprise could not restart the computer.\n\nexit status 1\n\nUpdates will install \
              the next time the computer starts."
         );
-        let lock = Refused::Stays(Some(Box::new(Refused::Failed(lock_failed()))));
+        let lock = Refused::Stays(Some(Box::new(Refused::Failed(tr!("pow-lock-failed")))));
         assert_eq!(unnamed(&stays), lock, "the lock quotes no error");
         assert_eq!(
             reason(Act::TurnOff, &Refused::Stays(None)),
@@ -5169,7 +5161,7 @@ mod tests {
         refuse(&mut h.state, Act::TurnOff, &failed);
         let l = h.state.lock.console.as_ref().unwrap();
         let shown = l.message().unwrap_or_default();
-        assert!(shown.contains(&lock_failed()), "{shown}");
+        assert!(shown.contains(&tr!("pow-lock-failed")), "{shown}");
         assert!(!shown.contains("my-poweroff"), "{shown}");
     }
 

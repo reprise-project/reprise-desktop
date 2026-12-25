@@ -202,7 +202,7 @@ pub(crate) fn long_format_for(d_fmt: &str, date_fmt: Option<&str>) -> String {
     (order == "ymd")
         .then(|| date_fmt.and_then(date_part))
         .flatten()
-        .unwrap_or_else(|| long_pattern(order))
+        .unwrap_or_else(|| tr!("long-date", order = order))
 }
 
 /// glibc's `date_fmt` for a locale that sets none.
@@ -311,10 +311,6 @@ fn date_part(date_fmt: &str) -> Option<String> {
         out.push_str(", %A");
     }
     Some(out)
-}
-
-fn long_pattern(order: &str) -> String {
-    tr!("long-date", order = order)
 }
 
 /// "dmy" or "ymd" when the strftime format `fmt` writes day, month and year in that order, else
@@ -596,9 +592,13 @@ mod tests {
 
     #[test]
     fn the_long_date_names_the_month_in_the_short_dates_order() {
-        assert_eq!(long_pattern("mdy"), "%A, %B %-d, %Y");
-        assert_eq!(long_pattern("dmy"), "%A %-d %B %Y");
-        assert_eq!(long_pattern("ymd"), "%A, %x", "a year-first locale keeps its short date");
+        assert_eq!(tr!("long-date", order = "mdy"), "%A, %B %-d, %Y");
+        assert_eq!(tr!("long-date", order = "dmy"), "%A %-d %B %Y");
+        assert_eq!(
+            tr!("long-date", order = "ymd"),
+            "%A, %x",
+            "a year-first locale keeps its short date"
+        );
     }
 
     #[test]

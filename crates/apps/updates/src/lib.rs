@@ -298,7 +298,7 @@ impl UpdatesApp {
                 if !keep {
                     self.install_failed = false;
                     self.phase = match failed {
-                        Some(why) => Phase::Failed(model::check_failed(&why)),
+                        Some(why) => Phase::Failed(tr!("check-failed", why = model::clipped(&why))),
                         None => self.settled(),
                     };
                 }

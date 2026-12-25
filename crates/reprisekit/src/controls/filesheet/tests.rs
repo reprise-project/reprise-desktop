@@ -395,7 +395,7 @@ fn a_reader_calls_the_name_field_name() {
         .nodes()
         .find(|(_, n)| n.role() == crate::access::accesskit::Role::TextInput)
         .expect("the name field");
-    assert_eq!(field.label(), Some(name_field().as_str()));
+    assert_eq!(field.label(), Some(tr!("filesheet-name-field").as_str()));
 }
 
 #[test]
@@ -1829,7 +1829,7 @@ fn a_drive_that_takes_a_label_holds_it_in_a_field() {
         .nodes()
         .find(|(_, n)| n.role() == crate::access::accesskit::Role::TextInput)
         .expect("the label field");
-    assert_eq!(field.label(), Some(name_field().as_str()));
+    assert_eq!(field.label(), Some(tr!("filesheet-name-field").as_str()));
 }
 
 #[test]

@@ -423,7 +423,9 @@ impl Window {
             {
                 model::admin_headline(updates)
             }
-            Phase::Ready if updates.is_empty() && self.skipped.packages => model::none_found(),
+            Phase::Ready if updates.is_empty() && self.skipped.packages => {
+                tr!("headline-none-found")
+            }
             _ => model::headline(phase, updates, picked),
         };
         let (w, px) = (forms.text.len(MSG_W - self.cut.width), forms.fonts.size_px);

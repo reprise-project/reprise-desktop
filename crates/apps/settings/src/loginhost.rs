@@ -144,10 +144,6 @@ fn not_saved() -> String {
 fn not_authorized() -> String {
     tr!("loginhost-the-change-was-not-authorized")
 }
-fn changed() -> String {
-    tr!("loginhost-changed")
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unsaved {
     Changed,
@@ -648,7 +644,7 @@ impl SettingsApp {
             Ended::Failed(why) => (false, Some(why.into())),
             Ended::Dismissed => (false, None),
             Ended::Changed(now) => {
-                let why = now.as_ref().err().cloned().unwrap_or(changed().into());
+                let why = now.as_ref().err().cloned().unwrap_or(tr!("loginhost-changed").into());
                 self.login_reread(now, true);
                 (false, Some(why))
             }

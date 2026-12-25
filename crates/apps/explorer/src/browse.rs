@@ -54,13 +54,6 @@ pub struct Browse {
 }
 
 pub const ERROR: repriseapp::WinId = repriseapp::WinId::named("browse error");
-fn rename_error_title() -> String {
-    tr!("browse-rename-error-title-error-renaming-file-or-folder")
-}
-fn make_error_title() -> String {
-    tr!("browse-make-error-title-error-creating-folder")
-}
-
 /// A picker write on a listing thread, with the children of the node it changed read after it.
 pub enum Making {
     /// Make New Folder under the node at `at`, standing for `under`.
@@ -483,7 +476,7 @@ impl Explorer {
             Some(Err(text)) => {
                 self.wear_error_icon(ctx);
                 b.refused = Some(Box::new(Refused {
-                    title: make_error_title(),
+                    title: tr!("browse-make-error-title-error-creating-folder"),
                     text,
                     rename: None,
                     shown: Shown::default(),
@@ -599,7 +592,7 @@ impl Explorer {
                 log::warn!("explorer: naming {} failed: {text}", from.display());
                 self.wear_error_icon(ctx);
                 b.refused = Some(Box::new(Refused {
-                    title: rename_error_title(),
+                    title: tr!("browse-rename-error-title-error-renaming-file-or-folder"),
                     text,
                     rename: Some((path, old)),
                     shown: Shown::default(),

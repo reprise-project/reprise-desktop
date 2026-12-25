@@ -25,11 +25,6 @@ pub const SAMPLE_RECT: Rect = Rect::new(X + 4, 44, Area::MIN.w - 8, 188);
 pub const CLASSIC_SCHEME: &str = "classic_scheme";
 pub const BLUE_SCHEME: &str = "blue_scheme";
 pub const GLASS_COLOR: &str = "glass_color";
-/// Stands for `Settings::glass_custom`; choosing it opens the Color dialog.
-pub fn custom_row() -> String {
-    tr!("appearancepage-custom")
-}
-
 /// The config keeps `name`.
 fn glass_color(name: &str) -> String {
     tr!("appearancepage-glass-color", name = name)
@@ -254,7 +249,8 @@ fn scheme_rows(i: Interface) -> Vec<ListItem> {
         }
         Interface::Glass => (glass::SWATCHES.iter())
             .map(|w| ListItem::new(glass_color(w.name)).with_swatch(Some(w.color)))
-            .chain([ListItem::new(custom_row())])
+            // Stands for Settings::glass_custom; choosing it opens the Color dialog.
+            .chain([ListItem::new(tr!("appearancepage-custom"))])
             .collect(),
     }
 }

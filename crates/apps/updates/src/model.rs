@@ -381,11 +381,6 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
     }
 }
 
-/// The headline over an empty list from a check that left the system packages out.
-pub fn none_found() -> String {
-    tr!("headline-none-found")
-}
-
 /// What the last check left out, which the line under the list says while nothing runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Skipped {
@@ -520,14 +515,10 @@ pub fn news_balloon(updates: &[Update]) -> (String, String) {
     (summary, tr!("balloon-news-body", updates = count(updates.len()), count = updates.len()))
 }
 
-pub fn check_failed(why: &str) -> String {
-    tr!("check-failed", why = clipped(why))
-}
-
 /// The most of a reason that shows, in characters: other programs word them.
 const REASON_MOST: usize = 600;
 
-fn clipped(why: &str) -> String {
+pub(crate) fn clipped(why: &str) -> String {
     match why.char_indices().nth(REASON_MOST) {
         Some((end, _)) => format!("{}...", &why[..end]),
         None => why.into(),

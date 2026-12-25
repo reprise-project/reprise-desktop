@@ -54,13 +54,6 @@ const AT_LOGIN: &str = "at_login";
 const FACE_PX: u32 = 48;
 pub use userpicture::PREVIEW_PX;
 
-pub fn no_password() -> String {
-    tr!("props-no-password")
-}
-pub fn maybe_no_password() -> String {
-    tr!("props-may-have-no-password")
-}
-
 const X: i32 = 16;
 const FIELD_X: i32 = 150;
 const FIELD_W: i32 = 232;
@@ -443,8 +436,8 @@ impl Props {
                 return Err(tr!("props-need-new"));
             }
             match self.user.password_mode {
-                PasswordMode::Empty if keeps => return Err(no_password()),
-                PasswordMode::AtLogin if keeps => return Err(maybe_no_password()),
+                PasswordMode::Empty if keeps => return Err(tr!("props-no-password")),
+                PasswordMode::AtLogin if keeps => return Err(tr!("props-may-have-no-password")),
                 _ => {}
             }
             if new != confirm {
@@ -1548,9 +1541,10 @@ mod tests {
 
     #[test]
     fn the_box_alone_is_refused_on_an_account_that_may_have_no_password() {
-        for (mode, why) in
-            [(PasswordMode::Empty, no_password()), (PasswordMode::AtLogin, maybe_no_password())]
-        {
+        for (mode, why) in [
+            (PasswordMode::Empty, tr!("props-no-password")),
+            (PasswordMode::AtLogin, tr!("props-may-have-no-password")),
+        ] {
             let mut u = user(false, false);
             u.password_mode = mode;
             let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);

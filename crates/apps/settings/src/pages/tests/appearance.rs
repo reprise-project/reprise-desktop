@@ -362,7 +362,7 @@ fn the_scheme_list_is_the_interfaces_own() {
         reprisekit::glass::swatch_names().count() + 1,
         "a swatch row each, then Custom..."
     );
-    assert_eq!(glass.last(), Some(&appearancepage::custom_row()));
+    assert_eq!(glass.last(), Some(&tr!("appearancepage-custom")));
     assert_eq!((glass[0].as_str(), at), ("Sky", 0));
     let named: Vec<String> =
         reprisekit::glass::swatch_names().map(|n| n[..1].to_uppercase() + &n[1..]).collect();
@@ -393,7 +393,7 @@ fn a_custom_glass_colour_keeps_its_row() {
         crate::model::load("[appearance]\ninterface = \"glass\"\n[glass]\ncolor = \"#102030\"\n");
     let mut s = with(&got);
     let (list, at) = rows(&s, p, appearancepage::GLASS_COLOR);
-    assert_eq!((list.last().cloned(), at), (Some(appearancepage::custom_row()), list.len() - 1));
+    assert_eq!((list.last().cloned(), at), (Some(tr!("appearancepage-custom")), list.len() - 1));
     let untouched = got.clone();
     read_one(&s, "interface", &mut got);
     assert_eq!(got, untouched, "an untouched sheet writes nothing");

@@ -258,7 +258,7 @@ impl NetAgent {
                 let icon = names.iter().find_map(|n| ctx.icons.get(n, icon_px));
                 let mut note = note(wifi::what(*secret));
                 if *secret == need::Secret::MacsecCak {
-                    note.extend(wrap(&wifi::macsec_note()));
+                    note.extend(wrap(&tr!("netagent-macsec-note")));
                 }
                 let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
                 Prompt::Wifi(b)

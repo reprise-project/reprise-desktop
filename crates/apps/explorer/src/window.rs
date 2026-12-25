@@ -612,7 +612,7 @@ fn rename_balloon<'a>(
 ) -> Option<(String, &'a str, Rect, tooltip::Stem)> {
     let (body, (i, _)) = (ex.rename_balloon.as_deref()?, ex.sv.edit.as_ref()?);
     let r = shellview::rename_rect(&ex.sv, sl, *i, &ctx.text, ctx.theme.fonts.size_px)?;
-    let title = crate::volumes::label_limit_title();
+    let title = tr!("volumes-label-limit-title");
     let size = tooltip::balloon_size(&ctx.text, &ctx.theme, &title, body);
     let (at, stem) = tooltip::place_at_box(r, size, ctx.size);
     Some((title, body, at, stem))

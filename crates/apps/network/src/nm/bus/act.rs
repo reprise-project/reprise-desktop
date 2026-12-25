@@ -354,8 +354,8 @@ pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Fai
         Asked::Nothing => return Ok(()),
         Asked::Key => wifi_secret_unasked(false),
         Asked::Password => wifi_secret_unasked(true),
-        Asked::WireGuard { .. } => wireguard_key_unasked(),
-        Asked::Vpn => vpn_secret_unasked(),
+        Asked::WireGuard { .. } => tr!("wireguard-key-unasked"),
+        Asked::Vpn => tr!("vpn-secret-unasked"),
     };
     match (answer, asked) {
         (Ok(false), _) => Err(why.into()),

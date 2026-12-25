@@ -44,19 +44,6 @@ pub fn tree_rect(a: Area) -> Rect {
 const BUTTON_STEP: i32 = BUTTON_H + 4;
 const PLACE_PITCH: i32 = 18;
 
-pub fn new_folder_text() -> String {
-    tr!("menupage-new-folder")
-}
-fn separator() -> String {
-    tr!("menupage-separator")
-}
-fn root() -> String {
-    tr!("menupage-start-menu")
-}
-fn hidden(label: &str) -> String {
-    tr!("menupage-hidden-row", label = label)
-}
-
 fn place_label(name: &str) -> String {
     match name {
         "documents" => tr!("menupage-place-documents"),
@@ -199,7 +186,7 @@ pub fn shown(e: &Entry) -> String {
 pub fn shown_as(e: &Entry, user: &str) -> String {
     match e.label() {
         Some(l) => split_mnemonic(&expand_label(l, &escape_mnemonic(user))).0,
-        None => separator(),
+        None => tr!("menupage-separator"),
     }
 }
 
@@ -222,7 +209,7 @@ fn node(e: &Entry) -> Node {
 fn fixed_node(f: &Entry, on: bool) -> Node {
     let label = match on {
         true => shown(f),
-        false => hidden(&shown(f)),
+        false => tr!("menupage-hidden-row", label = shown(f)),
     };
     Node::new(&label, false)
 }
@@ -236,7 +223,7 @@ fn tree(entries: &[Entry]) -> TreeView {
         has_children: true,
         expanded: true,
         children: nodes(entries),
-        ..Node::new(&root(), true)
+        ..Node::new(&tr!("menupage-start-menu"), true)
     };
     TreeView::new(vec![root], Style::Classic)
 }
@@ -457,7 +444,7 @@ pub fn insert(
 }
 
 pub fn new_folder(form: &mut Form, entries: &mut Vec<Entry>, cm: &ControlMetrics) -> bool {
-    let e = Entry::item(&new_folder_text(), "", Target::Folder(Vec::new()));
+    let e = Entry::item(&tr!("menupage-new-folder"), "", Target::Folder(Vec::new()));
     insert(form, entries, e, cm).is_some()
 }
 
@@ -643,7 +630,7 @@ mod tests {
         assert!(t.node(&[0, 5]).unwrap().expanded && t.node(&[0, 5]).unwrap().has_children);
         assert_eq!(labels(&f, &[5]), ["Editor"]);
         pick(&mut f, &[5], &CM);
-        assert_eq!(selected_label(&f, &m).as_deref(), Some(new_folder_text().as_str()));
+        assert_eq!(selected_label(&f, &m).as_deref(), Some(tr!("menupage-new-folder").as_str()));
         assert!(rename(&mut f, &mut m, "&Tools"));
         assert_eq!(labels(&f, &[])[5], "Tools");
         assert_eq!(startmenu::get(&m, &[5]).and_then(Entry::label), Some("&Tools"));

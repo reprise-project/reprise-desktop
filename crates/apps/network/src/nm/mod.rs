@@ -1462,14 +1462,6 @@ pub fn wifi_secret_unasked(password: bool) -> String {
     tr!("wifi-secret-unasked", secret = secret)
 }
 
-pub fn vpn_secret_unasked() -> String {
-    tr!("vpn-secret-unasked")
-}
-
-pub fn wireguard_key_unasked() -> String {
-    tr!("wireguard-key-unasked")
-}
-
 /// `flags` when they leave their secret to a secret agent, else 0.
 pub fn agent_flags(flags: u32) -> u32 {
     if flags & AGENT_FLAGS != 0 { flags } else { 0 }

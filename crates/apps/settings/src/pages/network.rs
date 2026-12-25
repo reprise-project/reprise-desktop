@@ -13,10 +13,6 @@ pub const AIRPLANE: &str = "airplane";
 const AIRPLANE_NOTE: &str = "airplane_note";
 const AIRPLANE_STATUS: &str = "airplane_status";
 
-pub fn no_radio() -> String {
-    tr!("pages-network-this-computer-has-no-radio-to")
-}
-
 pub const PROXY_NONE: &str = "proxy_none";
 pub const PROXY_MANUAL: &str = "proxy_manual";
 pub const PROXY_AUTO: &str = "proxy_auto";
@@ -223,7 +219,7 @@ pub fn show_airplane(page: &mut Form, state: Option<airplane::Mode>, busy: bool)
     page.set_enabled(AIRPLANE, state.and_then(airplane::Mode::flipped).is_some() && !busy);
     page.set_enabled(AIRPLANE_NOTE, state.is_some());
     let status = match state {
-        None => no_radio(),
+        None => tr!("pages-network-this-computer-has-no-radio-to"),
         Some(airplane::Mode::Killed) => reprisekit::kit_tr!("airplane-killed"),
         Some(_) => String::new(),
     };

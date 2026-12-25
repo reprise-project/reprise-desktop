@@ -74,9 +74,6 @@ fn empty_label() -> String {
     tr!("notifyhistory-empty-label")
 }
 const COLLAPSED_LABEL: &str = "collapsed";
-fn replied_label() -> String {
-    tr!("notifyhistory-replied-label")
-}
 fn no_app() -> String {
     tr!("notifyhistory-no-app")
 }
@@ -209,7 +206,8 @@ fn time_w(replied: bool) -> i32 {
 
 fn time_text(time: &str, replied: bool) -> std::borrow::Cow<'_, str> {
     if replied {
-        tr!("notifyhistory-replied-at", replied = replied_label().as_str(), time = time).into()
+        let replied = tr!("notifyhistory-replied-label");
+        tr!("notifyhistory-replied-at", replied = replied, time = time).into()
     } else {
         time.into()
     }

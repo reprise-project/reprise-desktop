@@ -36,9 +36,6 @@ pub fn next_logon() -> String {
 pub fn applied_next_logon() -> String {
     tr!("regionpage-applied-takes-effect-the-next-time")
 }
-pub fn add_locale() -> String {
-    tr!("regionpage-add-a-locale")
-}
 pub fn ask_admin() -> String {
     tr!("regionpage-ask-an-administrator-to-change-the")
 }
@@ -87,7 +84,7 @@ pub fn page(a: Area) -> Form {
         Item::lines(
             "region_add_locale_note",
             Rect::new(X, NOTE_Y + LINE_H, a.w, ADD_LOCALE_ROWS * LINE_H),
-            &[&add_locale()],
+            &[&tr!("regionpage-add-a-locale")],
         ),
         group(a, "region_system_group", SYSTEM_Y, 112, &tr!("regionpage-login-screen-new-users")),
         Item::new(

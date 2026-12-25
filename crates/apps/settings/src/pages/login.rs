@@ -74,9 +74,6 @@ fn nobody() -> String {
 fn default_row() -> String {
     tr!("pages-login-default")
 }
-fn picture_row() -> String {
-    tr!("pages-login-picture")
-}
 const DROP_ROWS: usize = 8;
 
 /// In minutes; `None` never ends them.
@@ -228,7 +225,7 @@ fn background_rows(c: &MachineConfig, picture: Picture<'_>) -> Vec<(Option<Backg
     let shows = picture.saved || c.login.background == Some(Background::Picture);
     match picture.picked {
         Some(name) => rows.push((Some(Background::Picture), name.to_string())),
-        None if shows => rows.push((Some(Background::Picture), picture_row())),
+        None if shows => rows.push((Some(Background::Picture), tr!("pages-login-picture"))),
         None => {}
     }
     rows
