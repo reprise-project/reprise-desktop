@@ -367,7 +367,6 @@ impl Explorer {
         let acted = self.take_acting(ctx);
         self.land_sheet_defaults(ctx);
         let sent = self.take_send_reads(ctx);
-        let node_menu = self.take_node_menu_reads(ctx);
         let opened = self.take_opened(ctx);
         let tipped = self.poll_tip_walk(ctx);
         let clashed = self.take_clashes(ctx);
@@ -471,7 +470,6 @@ impl Explorer {
             connected,
             acted,
             sent,
-            node_menu,
             removed,
             extracted,
             put,

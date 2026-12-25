@@ -8,6 +8,7 @@ use crate::{Explorer, Follow, LIST_WAIT};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
+use reprisefs::compress;
 use reprisefs::itemmenu::Verb;
 use reprisefs::ops::DropOp;
 use reprisefs::pins::Target;
@@ -16,14 +17,6 @@ use reprisefs::subfolderwatch::SubfolderWatch;
 use reprisekit::controls::treeview::{self, TreeView};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-
-/// What a Folders tree menu opened without waiting on ([`Explorer::open_node_menu`]).
-pub(crate) struct NodeMenuReads {
-    /// The read naming the zip of the node's folder, until it lands.
-    zip: Option<Job<Option<reprisefs::compress::Compress>>>,
-    /// The zip's name Compress to shows, once read.
-    compress: Option<String>,
-}
 
 impl Explorer {
     /// Under the shell layout the navigation pane stands in for the tree
@@ -428,76 +421,43 @@ impl Explorer {
         }
     }
 
-    /// Without waiting: what the menu names is read on threads, and it is built again where it
-    /// stands as the reads land ([`Explorer::take_node_menu_reads`]).
     pub(crate) fn open_node_menu(
         &mut self,
         at: (i32, i32),
         by_keyboard: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let zip = self.node_folder().map(|(dir, _)| {
-            let paths = vec![dir];
-            self.spawn_read(ctx, move || crate::extracting::zip_target(&paths))
-        });
-        self.node_reads = Some(NodeMenuReads { zip, compress: None });
         let (menu, waits) = self.node_menu(ctx);
         self.popup = Some(Popup::new(at, menu, ctx, by_keyboard).waiting(waits));
-        if let Some(p) = self.popup.as_mut() {
-            p.node = true;
-        }
         Reply::redraw()
     }
 
-    /// A read that landed puts its rows in the open menu, which keeps its submenu and lit row
-    /// ([`crate::window::Popup::retree`]). The menu stays as it is once its node is gone.
-    pub(crate) fn take_node_menu_reads(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        if !self.popup.as_ref().is_some_and(|p| p.node) {
-            self.node_reads = None;
-            return None;
-        }
-        let r = self.node_reads.as_mut()?;
-        if let Some(c) = r.zip.as_ref().and_then(Job::take) {
-            r.zip = None;
-            r.compress = c.and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned()));
-        }
-        let path = self.subject_node()?;
-        let (menu, waits) = self.build_node_menu(&path, ctx);
-        let popup = self.popup.as_mut()?;
-        if *popup.menu() == menu {
-            return None;
-        }
-        popup.retree(menu, waits, ctx);
-        Some(Reply::redraw())
-    }
-
-    /// Its reads start here; the menu holds what landed so far.
+    /// The selected node's menu; its reads have one [`LIST_WAIT`] together. A zip whose name was
+    /// not read by then is named without its number.
     pub fn node_menu(&mut self, ctx: &mut Ctx) -> (crate::commands::Menu, IconWaits) {
         self.note_node_subject();
-        self.start_send_reads(ctx);
         let path = self.tree.selected.clone().unwrap_or_default();
-        self.build_node_menu(&path, ctx)
-    }
-
-    fn build_node_menu(
-        &mut self,
-        path: &[usize],
-        ctx: &mut Ctx,
-    ) -> (crate::commands::Menu, IconWaits) {
         let (expanded, has_children) =
-            (self.tree.node(path)).map_or((false, false), |n| (n.expanded, n.has_children));
-        let place = self.place_of(path);
+            (self.tree.node(&path)).map_or((false, false), |n| (n.expanded, n.has_children));
+        let place = self.place_of(&path);
         let pinned = (place.as_ref().and_then(|p| self.pin_dir_of(p)))
             .map(|dir| reprisefs::pins::is_pinned(&self.pinned(), &dir));
         let mut waits = IconWaits::default();
-        if self.folder_at(path).is_none() {
+        let Some((dir, _)) = self.folder_at(&path) else {
             let drive = place.as_ref().and_then(|p| self.drive_node(p));
             let sheet = drive.is_some() || place == Some(Place::RecycleBin);
             let rows = drive.unwrap_or_default();
             let menu = menus::tree_menu(expanded, has_children, sheet, pinned, rows);
             return (menu, waits);
-        }
-        let send_to = self.build_node_send_to(&mut waits, ctx);
+        };
+        let (until, paths) = (Instant::now() + self.list_wait(), [dir]);
+        let zip = self.spawn_read(ctx, {
+            let paths = paths.clone();
+            move || crate::extracting::zip_target(&paths)
+        });
+        let send_to = self.build_send_to(true, &mut waits, ctx);
+        let zip = (zip.wait(until.saturating_duration_since(Instant::now())))
+            .unwrap_or_else(|| compress::target(&paths, true, |_| false));
         let pictures = |place| crate::pane::is_pictures(&self.roots, place);
         let state = menus::MenuState {
             selection: 1,
@@ -505,12 +465,12 @@ impl Explorer {
             can_paste: repriseapp::clipboard_has_files(),
             can_paste_image: repriseapp::clipboard_has_image(),
             pinned,
-            compress: self.node_reads.as_ref().and_then(|r| r.compress.clone()),
+            compress: zip.and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned())),
             no_bsdtar: !reprisefs::archive::has_bsdtar(),
             local_paths: true,
             ..Default::default()
         };
-        let renames = self.node_renames(path);
+        let renames = self.node_renames(&path);
         let menu = menus::tree_folder_menu(expanded, has_children, renames, &state, &send_to);
         (menu, waits)
     }
@@ -602,10 +562,6 @@ impl Explorer {
     /// that never answers, and a row acting on a folder gone since fails as on any other.
     pub(crate) fn subject_folder(&self) -> Option<(PathBuf, String)> {
         self.folder_at(&self.subject_node()?)
-    }
-
-    pub fn node_folder(&self) -> Option<(PathBuf, String)> {
-        self.folder_at(self.tree.selected.as_ref()?)
     }
 
     /// A plain folder's node does, but not a Favorites row, which links to its folder.

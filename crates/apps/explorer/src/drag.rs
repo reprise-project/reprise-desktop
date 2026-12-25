@@ -756,7 +756,8 @@ impl Explorer {
         };
         let open_with =
             if kind.is_file() { self.build_open_with(i, waits, ctx) } else { Vec::new() };
-        let send_to = self.build_send_to(waits, ctx);
+        let folder = self.picked().any(|(_, it)| it.is_folder());
+        let send_to = self.build_send_to(folder, waits, ctx);
         let pinned =
             (self.selected_target()).map(|t| reprisefs::pins::is_pinned(&self.pinned(), t));
         // Play leaves an album's cover out, and so does its menu. It leaves folders out too, which

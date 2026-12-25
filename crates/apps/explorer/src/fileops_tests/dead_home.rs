@@ -101,7 +101,7 @@ fn send_to_desktop_makes_its_shortcut_in_the_folder_the_menu_read() {
     let mut ctx = test_ctx();
     let mut ex = text_window(dir.path(), &mut ctx);
     let until = Instant::now() + HANG;
-    while !ex.build_send_to(&mut Default::default(), &mut ctx)[1].1 {
+    while !ex.build_send_to(false, &mut Default::default(), &mut ctx)[1].1 {
         assert!(Instant::now() < until, "the Desktop row never came live");
     }
     stop(&mut ex);

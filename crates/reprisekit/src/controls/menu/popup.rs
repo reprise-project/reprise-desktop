@@ -139,21 +139,6 @@ impl Level {
     }
 }
 
-/// The row of `now` standing for row `i` of `was`: the one with its label and as many rows of
-/// that label before it (two drives may share a name).
-fn same_row(was: &[MenuItem], now: &[MenuItem], i: usize) -> Option<usize> {
-    let MenuItem::Entry { label, .. } = was.get(i)? else {
-        return None;
-    };
-    let labelled = |r: &MenuItem| matches!(r, MenuItem::Entry { label: l, .. } if l == label);
-    let nth = was[..i].iter().filter(|r| labelled(r)).count();
-    (now.iter().enumerate()).filter(|(_, r)| labelled(r)).nth(nth).map(|(j, _)| j)
-}
-
-fn greyed(item: Option<&MenuItem>) -> bool {
-    matches!(item, Some(MenuItem::Entry { enabled: false, .. }))
-}
-
 /// While the pointer rests on a scroll arrow.
 pub const SCROLL_REPEAT: Duration = Duration::from_millis(60);
 
@@ -204,46 +189,6 @@ impl PopupMenu {
             anchor: Anchor::Point(at.0, at.1),
             hosted: false,
             scrolling: None,
-        }
-    }
-
-    /// Shows `tree`'s rows in an open chain. A row is found again by its label. A submenu whose row
-    /// is still there and not greyed stays open, where it was while its size and its row's place
-    /// hold; a level past one that went closes.
-    pub fn retree(&mut self, tree: &MenuTree, cx: &MenuCtx) {
-        let old = std::mem::take(&mut self.levels);
-        let at = match self.anchor {
-            Anchor::Point(x, y) => (x, y),
-            _ => old.first().map_or((0, 0), |l| l.origin),
-        };
-        self.levels = PopupMenu::open(tree, at, cx, false).levels;
-        self.pending = None;
-        self.scrolling = None;
-        for (i, was) in old.iter().enumerate() {
-            let mut row_held = true;
-            if i > 0 {
-                let from = was.path.last().copied();
-                let row = from
-                    .and_then(|r| same_row(&old[i - 1].items, &self.levels[i - 1].items, r))
-                    .filter(|&r| !greyed(self.levels[i - 1].items.get(r)));
-                let Some(level) = row.and_then(|r| self.child_level(tree, i - 1, r, cx, false))
-                else {
-                    break;
-                };
-                row_held = from
-                    .zip(row)
-                    .is_some_and(|(f, r)| old[i - 1].row_rect(f) == self.levels[i - 1].row_rect(r));
-                self.levels.push(level);
-            }
-            let level = &mut self.levels[i];
-            let size = |l: &Level| (l.layout.width, l.layout.height);
-            if row_held && size(level) == size(was) {
-                level.origin = was.origin;
-            }
-            level.hovered = was.hovered.and_then(|r| {
-                let now = same_row(&was.items, &level.items, r)?;
-                (!greyed(level.items.get(now)) || greyed(was.items.get(r))).then_some(now)
-            });
         }
     }
 

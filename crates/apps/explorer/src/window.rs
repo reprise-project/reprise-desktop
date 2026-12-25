@@ -734,8 +734,6 @@ pub struct Popup {
     pub(crate) from_bar: Option<reprisekit::controls::commandbar::Hit>,
     /// The toolbar's » or the drop part of the button that opened it.
     pub(crate) from_tool: Option<toolbar::Hit>,
-    /// The Folders tree's menu, which its reads build again ([`Explorer::take_node_menu_reads`]).
-    pub(crate) node: bool,
     #[cfg(test)]
     at: (i32, i32),
 }
@@ -753,7 +751,6 @@ impl Popup {
             named: Vec::new(),
             from_bar: None,
             from_tool: None,
-            node: false,
             #[cfg(test)]
             at,
         }
@@ -761,14 +758,6 @@ impl Popup {
 
     pub fn menu(&self) -> &crate::commands::Menu {
         &self.menu
-    }
-
-    /// Open submenus and lit rows stay ([`menu::PopupMenu::retree`]).
-    pub fn retree(&mut self, menu: crate::commands::Menu, waits: IconWaits, ctx: &Ctx) {
-        self.tree = menu.tree();
-        self.menu = menu;
-        self.waits = waits;
-        self.chain.retree(&self.tree, &popup_ctx(ctx));
     }
 
     pub fn waiting(self, waits: IconWaits) -> Popup {
