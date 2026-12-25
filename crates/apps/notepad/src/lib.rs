@@ -353,17 +353,6 @@ impl Notepad {
         np
     }
 
-    fn title(&self) -> String {
-        let name = match self.dirty() {
-            true => reprisekit::kit_tr!("unsaved-name", name = self.doc_name()),
-            false => self.doc_name(),
-        };
-        match self.paged {
-            Some(_) => tr!("window-title-read-only", name = name),
-            None => tr!("window-title", name = name),
-        }
-    }
-
     fn follow(&mut self, ctx: &Ctx) {
         self.forms = ctx.forms();
         self.metrics.follow_look(&ctx.theme.controls());
@@ -430,7 +419,14 @@ impl Notepad {
 
 impl App for Notepad {
     fn title(&self) -> String {
-        Notepad::title(self)
+        let name = match self.dirty() {
+            true => reprisekit::kit_tr!("unsaved-name", name = self.doc_name()),
+            false => self.doc_name(),
+        };
+        match self.paged {
+            Some(_) => tr!("window-title-read-only", name = name),
+            None => tr!("window-title", name = name),
+        }
     }
     fn app_id(&self) -> String {
         "reprise.notepad".into()
