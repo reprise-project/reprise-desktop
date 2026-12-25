@@ -238,9 +238,7 @@ impl AddWizard {
             Step::Finish => {
                 let name = self.target_name();
                 let lines: Vec<String> = match &self.result {
-                    Some(Ok(None)) => {
-                        vec![tr!("wizard-added", name = name.as_str()), tr!("wizard-added-ready")]
-                    }
+                    Some(Ok(None)) => vec![tr!("wizard-added", name = name.as_str())],
                     Some(Ok(Some(e))) => vec![
                         tr!("wizard-added-unconnected", name = name.as_str(), error = e.as_str()),
                         tr!("wizard-added-unconnected-hint"),
