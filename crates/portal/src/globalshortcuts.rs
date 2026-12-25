@@ -299,7 +299,7 @@ impl GlobalShortcuts {
         );
         let attach = match unowned {
             true => {
-                let link = live(&self.link).filter(|l| l.has_shortcuts());
+                let link = live(&self.link);
                 let made =
                     link.and_then(|l| go_live(l, conn, &self.sessions, key, &app, self.config));
                 if made.is_none() {
@@ -379,10 +379,8 @@ impl GlobalShortcuts {
             );
             return Ok((RESPONSE_OTHER, Results::new()));
         }
-        let Some(link) = live(&self.link).filter(|l| l.has_shortcuts()) else {
-            log::warn!(
-                "GlobalShortcuts: refusing {app_id:?}: the compositor's input link is gone or makes no shortcuts objects"
-            );
+        let Some(link) = live(&self.link) else {
+            log::warn!("GlobalShortcuts: refusing {app_id:?}: the compositor's input link is gone");
             return Ok((RESPONSE_OTHER, Results::new()));
         };
         log::info!("GlobalShortcuts.CreateSession {} for {app_id:?}", session_handle.as_str());
@@ -708,7 +706,7 @@ mod tests {
         use crate::inputlink::tests::{fake_compositor, link_on, request};
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 10);
+            fake_compositor(&mut theirs, 2, 14);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);
@@ -751,7 +749,7 @@ mod tests {
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 10);
+            fake_compositor(&mut theirs, 2, 14);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);
@@ -859,7 +857,7 @@ mod tests {
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
-            fake_compositor(&mut theirs, 2, 10);
+            fake_compositor(&mut theirs, 2, 14);
             while request(&mut theirs).is_ok() {}
         });
         let link = link_on(ours);

@@ -68,7 +68,7 @@ pub async fn begin(
     if layout.is_empty() {
         return Ok(None);
     }
-    let Some(lock) = link.and_then(|l| l.lock_screen(&layout)) else {
+    let Some(lock) = link.map(|l| l.lock_screen(&layout)) else {
         return Ok(None);
     };
     lock.set_clients(&clients);
@@ -365,14 +365,14 @@ pub(crate) mod tests {
         send(sock, lock, ENDED, &reason.to_ne_bytes());
     }
 
-    /// A v9 compositor that hands each `set_layout` to `answer` with the lock-screen object it
+    /// A compositor that hands each `set_layout` to `answer` with the lock-screen object it
     /// came on, until a `create_keys` marks the end or `answer` says to stop. Returns every
     /// layout it was sent.
     fn compositor(
         theirs: UnixStream,
         answer: impl FnMut(&mut UnixStream, u32, usize) -> bool + Send + 'static,
     ) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
-        compositor_at(theirs, 9, |_| {}, answer)
+        compositor_at(theirs, 14, |_| {}, answer)
     }
 
     /// [`compositor`] at `version`, handing each `set_clients` list to `named`.
@@ -415,11 +415,7 @@ pub(crate) mod tests {
     }
 
     fn remote_one(link: &Link) -> Locked {
-        Locked {
-            lock: link.lock_screen(&FIRST).unwrap(),
-            screens: vec!["REMOTE-1".into()],
-            updates: None,
-        }
+        Locked { lock: link.lock_screen(&FIRST), screens: vec!["REMOTE-1".into()], updates: None }
     }
 
     /// `locked` held by a RemoteDesktop session in `sessions`, and the task following it.
@@ -609,7 +605,7 @@ pub(crate) mod tests {
     #[test]
     fn the_servers_client_addresses_reach_a_v16_lock_screen_as_they_change() {
         let bus = bus();
-        for version in [9, 16] {
+        for version in [14, 16] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let named = Arc::new(std::sync::Mutex::new(Vec::new()));
             let heard = named.clone();
@@ -639,7 +635,7 @@ pub(crate) mod tests {
             let _marker = link.create_keys(crate::inputlink::Owner::Server);
             fake.join().unwrap();
             let want: &[&str] = match version {
-                9 => &[],
+                14 => &[],
                 _ => &["192.0.2.7 2001:db8::1", "192.0.2.8"],
             };
             assert_eq!(*named.lock().unwrap(), want, "v{version}");
@@ -712,13 +708,13 @@ pub(crate) mod tests {
         });
         let link = link_on(ours);
         assert_eq!(link.lock_mode_screens(), None, "outside lock mode");
-        let first = link.lock_screen(&FIRST).unwrap();
+        let first = link.lock_screen(&FIRST);
         let heard = first.events().recv_blocking();
         assert!(matches!(heard, Ok(LockEvent::Screens(_))), "{heard:?}");
         let names = ["REMOTE-1", "REMOTE-2"].map(String::from).to_vec();
         assert_eq!(link.lock_mode_screens(), Some(names));
         drop(first);
-        let second = link.lock_screen(&SECOND).unwrap();
+        let second = link.lock_screen(&SECOND);
         let heard = second.events().recv_blocking();
         assert!(matches!(heard, Ok(LockEvent::Ended(_))), "{heard:?}");
         assert_eq!(link.lock_mode_screens(), None, "the first object went and the second ended");

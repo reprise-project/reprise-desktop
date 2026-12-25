@@ -669,7 +669,7 @@ impl RemoteSession {
         self.granted = true;
         self.lock = lock;
         if self.devices != 0 && !self.lock_ended() {
-            self.keys = link.and_then(|l| l.create_keys(self.owner()));
+            self.keys = link.map(|l| l.create_keys(self.owner()));
             if let Some(k) = self.keys.as_ref().filter(|_| self.prompts) {
                 k.answer_prompts(true);
             }
@@ -752,11 +752,6 @@ impl RemoteDesktop {
         session_handle: &ObjectPath<'_>,
         input: impl FnOnce(&RemoteSession) -> zbus::fdo::Result<Pointer>,
     ) -> zbus::fdo::Result<()> {
-        if !live(&self.link).is_some_and(Link::has_pointer) {
-            return Err(zbus::fdo::Error::NotSupported(
-                "the compositor takes no pointer without libei; use ConnectToEIS".into(),
-            ));
-        }
         self.with_session(session_handle, DEVICE_POINTER, |s| {
             let input = input(s)?;
             s.keys.as_ref().expect("with_session checked the keys").pointer(input);
@@ -871,14 +866,14 @@ mod tests {
     const APP: &str = "org.example.Remote";
     const OTHER: &str = "org.example.Other";
 
-    /// A v9 compositor that ends each lock-mode object `console_unlocked` on its layout.
+    /// A compositor that ends each lock-mode object `console_unlocked` on its layout.
     fn unlocking_compositor(mut theirs: UnixStream) {
         const LOCK_SCREEN: u32 = 8;
         const SET_LAYOUT: u32 = 0;
         const ENDED: u32 = 2;
         const CONSOLE_UNLOCKED: u32 = 1;
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 9);
+            let input = fake_compositor(&mut theirs, 2, 14);
             let timeout = Some(Duration::from_secs(5));
             theirs.set_read_timeout(timeout).unwrap();
             let mut lock = None;
@@ -901,7 +896,7 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         unlocking_compositor(theirs);
         let link = link_on(ours);
-        let lock = Arc::new(link.lock_screen(&[(0, 0, 1280, 720, 100)]).unwrap());
+        let lock = Arc::new(link.lock_screen(&[(0, 0, 1280, 720, 100)]));
         let ended = zbus::block_on(lock.events().recv());
         assert!(matches!(ended, Ok(crate::inputlink::LockEvent::Ended(_))));
         assert!(lock.ended());
@@ -1054,7 +1049,7 @@ mod tests {
 
     impl Desk {
         async fn on(bus: crate::lockmode::tests::Bus, ask: Ask, table: &[(&str, &str)]) -> Desk {
-            Desk::at(10, bus, ask, table).await
+            Desk::at(14, bus, ask, table).await
         }
 
         /// As [`Desk::on`], with the compositor's `reprise_input_v1` at `version`.
@@ -1758,7 +1753,7 @@ mod tests {
     fn a_granted_pointer_moves_clicks_and_scrolls_through_notify() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let desk = Desk::at(12, bus, allowed, &[]).await;
+            let desk = Desk::at(14, bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
             let s =
                 ObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_99/s1").unwrap();
@@ -1792,21 +1787,6 @@ mod tests {
                 .devices = DEVICE_KEYBOARD;
             let r = desk.try_call(rd, "NotifyPointerMotion", &(&s, &none, 1.0f64, 1.0f64)).await;
             assert_eq!(error_name(r), "org.freedesktop.DBus.Error.Failed", "keyboard only");
-        });
-    }
-
-    #[test]
-    fn before_v12_notify_pointer_is_not_supported() {
-        let bus = crate::lockmode::tests::bus();
-        zbus::block_on(async {
-            let desk = Desk::at(11, bus, allowed, &[]).await;
-            assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
-            let s =
-                ObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_99/s1").unwrap();
-            let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let motion = (&s, &none, 1.0f64, 1.0f64);
-            let r = desk.try_call("RemoteDesktop", "NotifyPointerMotion", &motion).await;
-            assert_eq!(error_name(r), "org.freedesktop.DBus.Error.NotSupported");
         });
     }
 
