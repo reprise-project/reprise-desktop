@@ -563,17 +563,8 @@ pub fn render_glass_switcher() -> Canvas {
             cells.resize(n, switcher::ThumbCell { icon: None, picture: None, still: None });
             let a = l.canvas();
             let mut p = Canvas::new(a.width as u32, a.height as u32);
-            interfaces::draw_switcher(
-                &mut p,
-                &theme,
-                &text,
-                &l,
-                "Untitled - Notepad",
-                &cells,
-                None,
-                selected,
-                hot,
-            );
+            interfaces::draw_switcher(&mut p, &theme, &l, &cells, None, selected, hot);
+            interfaces::draw_switcher_title(&mut p, &theme, &text, &l, "Untitled - Notepad");
             interfaces::draw_switcher_badges(&mut p, &theme, &l, &cells);
             if let Some(on) = cells.get(selected).and_then(|c| c.picture) {
                 switcher::draw_media(&mut p, &theme, on, selected % 2 == 1);
@@ -618,17 +609,8 @@ pub fn render_glass_switcher() -> Canvas {
             .collect();
         let a = l.canvas();
         let mut p = Canvas::new(a.width as u32, a.height as u32);
-        interfaces::draw_switcher(
-            &mut p,
-            &theme,
-            &text,
-            &l,
-            "Untitled - Notepad",
-            &cells,
-            well.as_ref(),
-            selected,
-            hot,
-        );
+        interfaces::draw_switcher(&mut p, &theme, &l, &cells, well.as_ref(), selected, hot);
+        interfaces::draw_switcher_title(&mut p, &theme, &text, &l, "Untitled - Notepad");
         c.blit_over(l.rect.x + a.x, l.rect.y + a.y, &p);
     };
     icon_panel(9, Rect::new(0, 460, 650, 200), 2, Some(4), false);

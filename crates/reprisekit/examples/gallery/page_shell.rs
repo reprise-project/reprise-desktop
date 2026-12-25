@@ -119,14 +119,13 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         switcher::draw(
             &mut panel,
             theme,
-            text,
             &l,
-            "Documents",
             &[Some(icon.clone()), Some(icon), None],
             1,
             None,
             None,
         );
+        switcher::draw_title(&mut panel, theme, text, &l, "Documents");
         c.blit_canvas(l.rect.x, l.rect.y, &panel);
     }
 
@@ -891,14 +890,13 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
         switcher::draw(
             &mut panel,
             theme,
-            text,
             &l,
-            "Terminal",
             &[Some(icon.clone()), Some(icon.clone()), None],
             1,
             None,
             Some(&icon),
         );
+        switcher::draw_title(&mut panel, theme, text, &l, "Terminal");
         c.blit_canvas(l.rect.x, l.rect.y, &panel);
 
         let l = taskpreview::TaskPreviewLayout::compute(

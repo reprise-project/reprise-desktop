@@ -411,13 +411,10 @@ pub fn switcher_icon_grid(theme: &Theme) -> Option<switcher::Grid> {
     (theme.glass()).map(|_| glass::switcher::ICON_GRID.for_text(theme.text))
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_switcher(
     canvas: &mut Canvas,
     theme: &Theme,
-    text: &TextRenderer,
     layout: &SwitcherLayout,
-    title: &str,
     cells: &[ThumbCell],
     well: Option<&ThumbCell>,
     selected: usize,
@@ -425,30 +422,16 @@ pub fn draw_switcher(
 ) {
     match theme.look.style() {
         Some(s) if s.glass.is_some() => {
-            let (face, size) = glass_switcher_title(s, layout);
             let fallback = glass_fallback(theme, layout, cells.iter().chain(well));
             let cells = with_icons(cells, fallback.as_ref());
             let well = well.map(|w| with_icons(std::slice::from_ref(w), fallback.as_ref())[0]);
-            glass::switcher::draw(
-                canvas,
-                s,
-                &face,
-                size,
-                layout,
-                title,
-                &cells,
-                well.as_ref(),
-                selected,
-                hot,
-            );
+            glass::switcher::draw(canvas, s, layout, &cells, well.as_ref(), selected, hot);
         }
-        _ => controls::switcher::draw_thumbnails(
-            canvas, theme, text, layout, title, cells, selected, hot,
-        ),
+        _ => controls::switcher::draw_thumbnails(canvas, theme, layout, cells, selected, hot),
     }
 }
 
-/// The title alone, as [`draw_switcher`] draws it, over a panel drawn with an empty title.
+/// Over [`draw_switcher`]'s panel.
 pub fn draw_switcher_title(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -458,17 +441,13 @@ pub fn draw_switcher_title(
 ) {
     match theme.look.style() {
         Some(s) if s.glass.is_some() => {
-            let (face, size) = glass_switcher_title(s, layout);
+            let px = layout.grid.map_or(0, |g| g.title_px);
+            let px = if px == 0 { s.caption_text.size_px } else { px };
+            let (face, size) = (look::caption_text(s), px * layout.scale as u32);
             glass::switcher::draw_panel_title(canvas, s, &face, size, layout, title);
         }
         _ => controls::switcher::draw_title(canvas, theme, text, layout, title),
     }
-}
-
-fn glass_switcher_title(s: &Style, layout: &SwitcherLayout) -> (std::rc::Rc<TextRenderer>, u32) {
-    let px = layout.grid.map_or(0, |g| g.title_px);
-    let px = if px == 0 { s.caption_text.size_px } else { px };
-    (look::caption_text(s), px * layout.scale.max(1) as u32)
 }
 
 pub fn draw_overview(
