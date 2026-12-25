@@ -253,11 +253,8 @@ mod tests {
     fn closing_the_sheet_cancels_a_read_that_hangs() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("pipe");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-        if !made.is_ok_and(|s| s.success()) {
-            reprisekit::pins::skipped("no mkfifo");
-            return;
-        }
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo runs");
+        assert!(made.success());
         let mut ctx = crate::tests::test_ctx();
         let mut ex = sheet_on(&fifo, &mut ctx);
         page_event(&mut ex, form::Event::Pressed(filesheet::SUMS_CALCULATE), &mut ctx);
