@@ -34,15 +34,16 @@ pub(crate) use fileio::AFTER_STAT;
 pub(crate) use fileio::mount_of;
 pub use fileio::{
     LinkRefused, copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with,
-    open_regular, open_regular_nofollow, open_regular_stat, read_regular, read_regular_nofollow,
-    real_path, umask, write_atomic, write_document, write_document_making_folders,
-    write_document_stat, write_document_with, write_private, write_refused,
+    open_regular, open_regular_nofollow, open_regular_stat, read_opened, read_regular,
+    read_regular_nofollow, real_path, umask, write_atomic, write_document,
+    write_document_making_folders, write_document_stat, write_document_with, write_private,
+    write_refused,
 };
 #[cfg(test)]
 pub(crate) use fileio::{MODE_FAILS, REFILL_FAILS, RENAME_FAILS, TIMES_FAIL};
 pub(crate) use fileio::{
     create_temp_ending, gadget_folder, gvfs_root, on_a_drive, open_regular_nofollow_as, read_held,
-    read_opened, rename_over, take_mode, take_undated, temp_part,
+    rename_over, take_mode, take_undated, temp_part,
 };
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};

@@ -95,7 +95,7 @@ fn reopen_held_as(held: OwnedFd, write: bool) -> io::Result<std::fs::File> {
 
 /// [`read_regular`] for a file opened elsewhere (by a directory fd, or
 /// with `O_NOFOLLOW`), which the opener gave `O_NONBLOCK | O_NOCTTY`.
-pub(crate) fn read_opened(file: &std::fs::File, max: u64) -> io::Result<Vec<u8>> {
+pub fn read_opened(file: &std::fs::File, max: u64) -> io::Result<Vec<u8>> {
     use std::io::Read;
     let meta = file.metadata()?;
     if !meta.is_file() {
