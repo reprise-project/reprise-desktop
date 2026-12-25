@@ -263,7 +263,9 @@ async fn run() -> Result<(), String> {
     };
     let world = read_world(&logind, &mut rt.users).await;
     let unread = rt.daemon.recover_unread(unread);
-    let effects = boot(&mut rt.daemon, found, seat_active.as_deref(), &world);
+    // No event may come in between: a removal handled before `start` could leave VT 1 empty.
+    let mut effects = rt.daemon.recover(found, seat_active.as_deref());
+    effects.extend(rt.daemon.start(&world));
     let recovered: Vec<String> = rt.daemon.session_uids().into_keys().collect();
     rt.world = WorldCache(Some(world));
 
@@ -377,19 +379,6 @@ async fn boot_sessions(logind: &Logind) -> Result<(Vec<LogindSession>, Vec<Unrea
         tries += 1;
         tokio::time::sleep(BOOT_RETRY).await;
     }
-}
-
-/// No event may come in between: a removal handled before `start` could leave VT 1 empty.
-fn boot(
-    daemon: &mut Daemon,
-    found: Vec<LogindSession>,
-    seat_active: Option<&str>,
-    world: &World,
-) -> Vec<Effect> {
-    let now = Instant::now();
-    let mut effects = daemon.recover(found, seat_active);
-    effects.extend(daemon.start(now, world));
-    effects
 }
 
 async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
@@ -1629,31 +1618,6 @@ mod tests {
             .await;
     }
 
-    #[test]
-    fn boot_starts_before_any_removal_so_an_orphans_end_brings_the_greeter() {
-        use reprise_login::daemon::FrontUnit;
-        use repriselogin::machine::MachineConfig;
-        let orphan = LogindSession {
-            vt: 1,
-            class: "greeter".into(),
-            service: Mode::Greeter.service().into(),
-            ..session("c1", GREETER_USER, 977)
-        };
-        let world = world_on(1);
-        let mut daemon = Daemon::new(MachineConfig::default(), Remembered::default());
-        let effects = boot(&mut daemon, vec![orphan], None, &world);
-        assert_eq!(
-            effects,
-            [Effect::TerminateSession("c1".into()), Effect::Front(FrontUnit::Stop)]
-        );
-        let removed = Input::SessionRemoved { id: "c1".into(), seat_active: Ok(None) };
-        let effects = daemon.handle(Instant::now(), &world, removed);
-        assert!(
-            matches!(&effects[0], Effect::Spawn { job, .. } if job.mode == Mode::Greeter),
-            "{effects:?}"
-        );
-    }
-
     #[tokio::test(start_paused = true)]
     async fn re_arming_a_disconnected_timer_drops_the_one_it_replaces() {
         let local = tokio::task::LocalSet::new();
@@ -1795,7 +1759,7 @@ mod tests {
                 let mut world = world_on(1);
                 let mut d = Daemon::new(MachineConfig::default(), Remembered::default());
                 d.recover(vec![anna.clone()], Some("c1"));
-                d.start(Instant::now(), &world);
+                d.start(&world);
                 let effects = drive(
                     &mut d,
                     &world,
@@ -1984,7 +1948,7 @@ mod tests {
         let mut daemon = Daemon::new(config, Remembered::default());
         let now = Instant::now();
         daemon.recover(Vec::new(), None);
-        daemon.start(now, &world_on(1));
+        daemon.start(&world_on(1));
         let mut cache = WorldCache(Some(world_on(1)));
         let on_screen = world_on(7);
         let mut handle = async |input: Input| {

@@ -728,7 +728,7 @@ impl Daemon {
 
     /// After recovery, sessions logind could not describe included, only a greeter starts, and only
     /// when seat0 shows no session. An orphaned greeter was on screen, so this waits for it to go.
-    pub fn start(&mut self, _now: Instant, world: &World) -> Vec<Effect> {
+    pub fn start(&mut self, world: &World) -> Vec<Effect> {
         let mut out = vec![self.front_unit()];
         if !self.orphans.is_empty() {
             self.after_orphans = AfterOrphans::Replace;

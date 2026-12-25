@@ -218,7 +218,7 @@ impl Run {
     /// The daemon's start past its first effect, which starts the front on its port while remote
     /// logins are on and frees the port while they are off.
     pub(super) fn start(&mut self) -> Vec<Effect> {
-        let mut out = self.d.start(self.now, &self.world);
+        let mut out = self.d.start(&self.world);
         let remote = &self.d.config.remote;
         let front = match remote.enabled {
             true => FrontUnit::Start { port: remote.port },
