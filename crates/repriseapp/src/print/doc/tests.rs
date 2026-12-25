@@ -435,14 +435,14 @@ fn the_pages_in_range_are_copied_once_numbered_from_the_writers_next_object() {
 /// Each copy ask's first page and first object id.
 type Asked = Arc<std::sync::Mutex<Vec<(u32, usize)>>>;
 
-/// Copies one object per page and refuses the asks (from 0) in `refused`.
-fn copier(refused: &'static [usize]) -> (PageCopier, Asked) {
+/// Copies one object per page, but none for an ask that `refuses`.
+fn copier(refuses: fn(&std::ops::Range<u32>) -> bool) -> (PageCopier, Asked) {
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen = asked.clone();
     let copy: PageCopier = Arc::new(move |pages: std::ops::Range<u32>, first| {
         let mut seen = seen.lock().unwrap();
         seen.push((pages.start, first));
-        if refused.contains(&(seen.len() - 1)) {
+        if refuses(&pages) {
             return None;
         }
         let mut copied = pdf::Copied::default();
@@ -465,7 +465,7 @@ fn copied_doc(pages: usize, copy: PageCopier) -> Laid {
 
 #[test]
 fn a_long_job_is_copied_in_batches_and_every_page_keeps_its_form() {
-    let (copy, asked) = copier(&[]);
+    let (copy, asked) = copier(|_| false);
     let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
     assert_eq!(*asked.lock().unwrap(), [(0, 3), (50, 53), (100, 103)]);
     assert_eq!(copies.len(), 120, "every page copied");
@@ -473,11 +473,17 @@ fn a_long_job_is_copied_in_batches_and_every_page_keeps_its_form() {
 }
 
 #[test]
-fn a_refused_batch_ends_the_asks_and_keeps_the_pages_before_it() {
-    let (copy, asked) = copier(&[1]);
-    let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
-    assert_eq!(asked.lock().unwrap().len(), 2, "no ask after the refused one");
-    assert!(copies.keys().copied().eq(0..50));
+fn a_refused_batch_is_asked_in_halves_until_one_page_is_refused() {
+    let copied = |refuses| {
+        let (copy, asked) = copier(refuses);
+        let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
+        assert!(copies.keys().copied().eq(0..copies.len() as u32));
+        let asks = asked.lock().unwrap().len();
+        (copies.len(), asks)
+    };
+    assert_eq!(copied(|pages| pages.len() > 10), (120, 3 + 20), "batches of 6 after three asks");
+    assert_eq!(copied(|pages| pages.contains(&60)).0, 60, "the pages before the refused one");
+    assert_eq!(copied(|_| true), (0, 6), "50, 25, 12, 6, 3 and 1 page");
 }
 
 #[test]

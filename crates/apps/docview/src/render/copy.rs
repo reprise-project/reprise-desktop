@@ -11,7 +11,7 @@ use hayro::hayro_interpret::hayro_syntax::object::dict::keys::{ANNOTS, AP, F, OC
 use hayro::hayro_interpret::hayro_syntax::object::{Array, Dict};
 use hayro::hayro_interpret::hayro_syntax::page::Page;
 use hayro_write::pdf_writer::{self, Chunk, Ref};
-use hayro_write::{ChunkSettings, ExtractionQuery};
+use hayro_write::{ChunkSettings, ExtractionQuery, ExtractionResult};
 use repriseapp::print::pdf::{Copied, Form};
 
 use crate::proto::MAX_COPY;
@@ -34,31 +34,33 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
     let queries: Vec<_> =
         (copied.iter()).map(|&i| ExtractionQuery::new_xobject(i as usize)).collect();
     let mut next = Ref::new(1);
-    let out =
+    let ExtractionResult { chunk: raw, root_refs, .. } =
         hayro_write::extract(pdf, Box::new(|| next.bump()), ChunkSettings::default(), &queries)
             .map_err(|e| format!("{e:?}"))?;
-    if out.chunk.len() as u64 > MAX_COPY {
+    if raw.len() as u64 > MAX_COPY {
         return Err("the copied objects pass the cap".into());
     }
     let first = i32::try_from(first).map_err(|_| "the first id is past i32")?;
-    let past = i32::try_from(out.chunk.refs().len())
+    let past = i32::try_from(raw.refs().len())
         .ok()
         .and_then(|n| first.checked_add(n))
         .ok_or("the ids run past i32")?;
-    let ids: HashMap<Ref, i32> = (out.chunk.refs().zip(first..)).collect();
+    let ids: HashMap<Ref, i32> = (raw.refs().zip(first..)).collect();
     let mut dangling = false;
-    let chunk = out.chunk.renumber(|r| match ids.get(&r) {
+    let chunk = raw.renumber(|r| match ids.get(&r) {
         Some(&id) => Ref::new(id),
         None => {
             dangling = true;
             Ref::new(first)
         }
     });
+    drop(raw);
     if dangling || !chunk.refs().map(Ref::get).eq(first..past) {
         return Err("the copied objects do not number in order".into());
     }
-    let offsets = offsets(&chunk, first as usize).ok_or("no offsets for the copied objects")?;
-    let roots: HashMap<u32, _> = copied.into_iter().zip(out.root_refs).collect();
+    let (bytes, offsets) =
+        placed(chunk, first as usize).ok_or("no offsets for the copied objects")?;
+    let roots: HashMap<u32, _> = copied.into_iter().zip(root_refs).collect();
     let forms = pages
         .map(|i| {
             let id = *ids.get(&roots.get(&i)?.ok()?)? as usize;
@@ -66,7 +68,7 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
             Some(Form { id, size: (f64::from(w), f64::from(h)) })
         })
         .collect();
-    Ok(Copied { bytes: chunk.as_bytes().to_vec(), offsets, forms })
+    Ok(Copied { bytes, offsets, forms })
 }
 
 /// hayro's own flag is set only when the file has a trailer, and a repaired file without one still
@@ -87,25 +89,30 @@ fn annotated(page: &Page<'_>) -> bool {
         .any(|a| a.contains_key(AP) && a.get::<u32>(F).unwrap_or(0) & UNSHOWN == 0)
 }
 
-/// Where each object starts, read off the cross-reference table pdf-writer writes for `chunk`.
-fn offsets(chunk: &Chunk, first: usize) -> Option<Vec<usize>> {
-    let n = chunk.refs().len();
+/// `chunk`'s bytes and where each object starts in them, read off the cross-reference table
+/// pdf-writer writes for it.
+fn placed(chunk: Chunk, first: usize) -> Option<(Vec<u8>, Vec<usize>)> {
+    let (n, len) = (chunk.refs().len(), chunk.len());
     let mut doc = pdf_writer::Pdf::new();
-    doc.extend(chunk);
-    let doc = doc.finish();
+    doc.extend(&chunk);
+    drop(chunk);
+    let mut doc = doc.finish();
     const START: &[u8] = b"startxref\n";
     let at = doc.windows(START.len()).rposition(|w| w == START)? + START.len();
     let digits = |b: &[u8]| -> Option<usize> { std::str::from_utf8(b).ok()?.trim().parse().ok() };
     let end = doc[at..].iter().position(|&b| b == b'\n')?;
     let table = digits(&doc[at..at + end])?;
-    let head = table.checked_sub(chunk.len())?;
+    let head = table.checked_sub(len)?;
     let rows = table + doc.get(table..)?.iter().skip(5).position(|&b| b == b'\n')? + 6;
-    (first..first + n)
+    let offsets = (first..first + n)
         .map(|id| {
             let row = doc.get(rows + 20 * id..rows + 20 * id + 10)?;
             digits(row)?.checked_sub(head)
         })
-        .collect()
+        .collect::<Option<_>>()?;
+    doc.truncate(table);
+    doc.drain(..head);
+    Some((doc, offsets))
 }
 
 #[cfg(test)]
@@ -118,11 +125,13 @@ mod tests {
         chunk.indirect(Ref::new(7)).primitive(1);
         chunk.stream(Ref::new(8), b"endobj 9 0 obj");
         chunk.indirect(Ref::new(9)).primitive(Ref::new(7));
-        let offsets = offsets(&chunk, 7).unwrap();
+        let written = chunk.as_bytes().to_vec();
+        let (bytes, offsets) = placed(chunk, 7).unwrap();
+        assert_eq!(bytes, written);
         assert_eq!(offsets.len(), 3);
         for (k, &o) in offsets.iter().enumerate() {
             let head = format!("{} 0 obj", 7 + k);
-            assert!(chunk.as_bytes()[o..].starts_with(head.as_bytes()), "object {}", 7 + k);
+            assert!(bytes[o..].starts_with(head.as_bytes()), "object {}", 7 + k);
         }
     }
 
