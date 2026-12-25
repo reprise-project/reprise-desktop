@@ -60,14 +60,26 @@ impl State {
         if self.consent_form_has_keyboard() {
             return true;
         }
-        let prompt = self.focused.filter(|&f| self.prompt_window(f));
-        let Some(prompt) = prompt.and_then(|p| self.win(p)?.wl_client()) else {
-            return false;
-        };
-        let prompt = self.program_of(&prompt.id());
-        let is_prompts =
-            |c: Option<ClientId>| c.is_some_and(|c| self.program_of(&c).same_program(&prompt));
-        is_prompts(self.keyboard_client()) && !is_prompts(menu.client().map(|c| c.id()))
+        self.focused.is_some_and(|p| {
+            self.is_prompts_program(p, self.keyboard_client())
+                && !self.is_prompts_program(p, menu.client().map(|c| c.id()))
+        })
+    }
+
+    /// Whether `c` is of the program of window `prompt`, a prompt.
+    fn is_prompts_program(&self, prompt: WindowId, c: Option<ClientId>) -> bool {
+        let prompt = Some(prompt).filter(|&p| self.prompt_window(p));
+        let prompt = prompt.and_then(|p| self.win(p)?.wl_client());
+        (prompt.zip(c))
+            .is_some_and(|(p, c)| self.program_of(&c).same_program(&self.program_of(&p.id())))
+    }
+
+    /// Closes another program's menu as window `w` takes the keyboard, if `w` is a prompt: Smithay
+    /// leaves the keyboard on a menu that grabs it, whichever window is focused.
+    pub(crate) fn close_menu_under_prompt(&mut self, w: WindowId) {
+        if self.prompt_window(w) && !self.is_prompts_program(w, self.keyboard_client()) {
+            crate::popupgrab::dismiss(self);
+        }
     }
 
     /// Whether the press or key routed to `route` (the client with the keyboard when
@@ -998,6 +1010,30 @@ pub(crate) mod tests {
         h.roundtrip(&mut p);
         assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup), "the drop menu closes");
         assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+    }
+
+    #[test]
+    fn a_menu_open_as_another_programs_prompt_maps_closes_and_the_prompt_hears_the_keys() {
+        type MapPrompt = fn(&mut Harness) -> TestClient;
+        let prompts: [(&str, MapPrompt); 2] =
+            [("consent", |h| map_prompt(h).0), ("listed box", |h| map_listed_box(h).0)];
+        for (which, map) in prompts {
+            let mut h = Harness::new();
+            let (_c, mut bar, panel) = app_and_panel(&mut h);
+            h.click(20.0, 10.0);
+            h.roundtrip(&mut bar);
+            let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+            assert_eq!(bar.side.keyboard_focus, Some(menu.surface.clone()), "{which}");
+            let mut p = map(&mut h);
+            h.roundtrip(&mut bar);
+            assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup), "{which}");
+            crate::harness::clock::advance(CONSENT_ARM);
+            tap(&mut h, InputSource::Physical, KEY_A);
+            h.roundtrip(&mut bar);
+            h.roundtrip(&mut p);
+            assert_eq!(bar.side.keys, [], "{which}: the menu hears no key");
+            assert!(!p.side.keys.is_empty(), "{which}: the prompt does");
+        }
     }
 
     #[test]
