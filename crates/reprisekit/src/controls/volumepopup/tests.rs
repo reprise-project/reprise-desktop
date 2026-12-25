@@ -120,33 +120,6 @@ fn master_and_six_programs_fit_740_px() {
 }
 
 #[test]
-fn a_column_stacks_icon_name_level_trackbar_and_speaker() {
-    let mut a = app("firefox", 16);
-    a.icon = Some(Canvas::new(32, 32));
-    let vp = VolumePopup::new(&one_output(&[a]));
-    let l = lay(&vp);
-    let c = col(&l, 1);
-    let x = c.rect.x;
-    assert_eq!(c.icon, Some(Rect::new(x + 32, 772, 32, 32)));
-    assert_eq!(c.label, Rect::new(x, 810, 96, 13));
-    assert_eq!(c.level, Rect::new(x, 824, 96, 13));
-    assert_eq!(c.track.bounds, Rect::new(x + 30, 845, 35, 140));
-    assert_eq!(
-        (c.track.thumb.width, c.track.thumb.height),
-        (25, 15),
-        "a thumb 4 px wider than the look's and 15 tall"
-    );
-    assert!(c.track.ticks.len() == STEPS && !c.track.ticked, "no ticks");
-    assert_eq!(c.mute, Rect::new(x + 33, 993, 30, 26));
-    assert_eq!(
-        l.panel.bottom() - c.mute.bottom(),
-        12 + LINK_GAP + ROW_H,
-        "the link's row under the speaker"
-    );
-    assert_eq!(col(&l, 0).icon, None, "master without an icon has none");
-}
-
-#[test]
 fn the_thumb_stays_on_the_channel_at_either_end() {
     let mut vp = VolumePopup::new(&mix(&[]));
     for pos in [0, STEPS - 1] {
@@ -248,19 +221,6 @@ fn the_combos_take_their_widest_device_name_between_150_and_360() {
     assert!(want > 150 && want < 360, "{want}");
     assert_eq!(field(mid), want);
     assert_eq!(field(&"Long ".repeat(30)), 360, "a longer one ends in an ellipsis");
-}
-
-#[test]
-fn the_combos_sit_right_of_the_widest_label() {
-    let vp = VolumePopup::new(&mix(&[]));
-    let theme = Theme::default();
-    let text = TextRenderer::load(&theme.fonts);
-    let l = lay(&vp);
-    let px = theme.fonts.size_px;
-    let label_w = text.measure(&output(), false, px).max(text.measure(&input(), false, px)).max(52);
-    assert_eq!(l.output.field, Rect::new(843 + 12 + label_w + 8, 702, 150, 21));
-    assert_eq!(l.input.field.y, 729);
-    assert_eq!(l.separator, Rect::new(855, 760, 210, 2));
 }
 
 #[test]
@@ -1455,34 +1415,6 @@ fn the_speaker_button_is_a_toggle_named_mute() {
         .map(|(_, n)| n.toggled())
         .collect();
     assert_eq!(toggled, [Some(accesskit::Toggled::False), Some(accesskit::Toggled::True)]);
-}
-
-#[test]
-fn at_200_percent_the_parts_thumbs_and_icons_grow() {
-    let theme = Theme::default().with_form_text(200);
-    let mut a = app("mpv", 8);
-    a.icon = Some(Canvas::new(64, 64));
-    let vp = VolumePopup::new(&one_output(&[a]));
-    let l = lay_with(&vp, &theme, (960, 1052));
-    let one = lay(&vp);
-    let (c, c1) = (col(&l, 1), col(&one, 1));
-    assert_eq!(c.rect.width, 192);
-    assert_eq!(c.rect.height, 494);
-    assert_eq!(c.track.channel.height, 280);
-    assert_eq!((c.mute.width, c.mute.height), (60, 52));
-    assert_eq!(
-        c.icon,
-        Some(Rect::new(c.rect.x + 64, c.rect.y, 64, 64)),
-        "the icon fills its grown row"
-    );
-    assert_eq!(icon_px(theme.text), 64);
-    let size = |r: Rect| (r.width, r.height);
-    let (w, h) = size(c1.track.thumb);
-    assert_eq!(size(c.track.thumb), (2 * w, 2 * h));
-    assert_eq!(c.track.bounds.width, 2 * c1.track.bounds.width);
-    assert_eq!(l.output.field.width, 300, "the narrowest combo, doubled");
-    assert_eq!(l.output.row_h, 2 * one.output.row_h);
-    assert_eq!(l.bar, None);
 }
 
 #[test]

@@ -43,6 +43,12 @@ fn expand_label_fills_in_the_user() {
 }
 
 #[test]
+fn an_empty_menu_is_its_border_and_takes_no_hit() {
+    let empty = MenuLayout::compute(&wide_metrics(), &[]);
+    assert_eq!((empty.height, empty.rows.len(), empty.hit(5, 5)), (2 * BORDER, 0, None));
+}
+
+#[test]
 fn an_icon_or_a_glyph_widens_a_context_menus_text_column() {
     let bare = MenuItem::entry("Open");
     let (mut iconed, mut marked) = (bare.clone(), bare.clone());

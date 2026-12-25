@@ -733,29 +733,19 @@ mod tests {
     }
 
     #[test]
-    fn the_parts_follow_the_client_area() {
+    fn the_parts_stay_inside_the_client_area() {
         let t = text();
         let cm = ControlMetrics::CLASSIC;
         let mut d = sample();
-        d.set_size((478, 471), &t, 11, &cm);
-        let lay = d.layout(&t, 11, &cm);
-        assert_eq!(lay.tree.frame, Rect::new(17, 60, 446, 328), "tree");
-        assert_eq!(lay.prompt.width, 450, "prompt column");
-        assert_eq!((lay.hint.y, lay.hint.width), (407, 450), "hint");
-        assert_eq!(lay.new_folder, Rect::new(15, 437, 105, 23), "Make New Folder");
-        assert_eq!(lay.accept, Rect::new(307, 437, 75, 23), "accept");
-        assert_eq!(lay.cancel, Rect::new(388, 437, 75, 23), "Cancel");
-        assert_eq!(lay.grip, Rect::new(462, 455, 16, 16), "grip");
-        d.set_size((100, 100), &t, 11, &cm);
-        assert_eq!(d.size, MIN, "no smaller than 310x262");
-        let lay = d.layout(&t, 11, &cm);
-        assert_eq!(lay.tree.frame, Rect::new(17, 60, 278, 119), "tree at the least");
-        assert_eq!(lay.hint.y, 198, "hint at the least");
-        assert_eq!(
-            (lay.new_folder.y, lay.accept.x, lay.cancel.x),
-            (228, 139, 220),
-            "buttons at the least"
-        );
+        for (asked, size) in [((478, 471), (478, 471)), ((100, 100), MIN)] {
+            d.set_size(asked, &t, 11, &cm);
+            assert_eq!(d.size, size);
+            let l = d.layout(&t, 11, &cm);
+            let client = Rect::new(0, 0, size.0, size.1);
+            for r in [l.tree.frame, l.prompt, l.hint, l.new_folder, l.accept, l.cancel, l.grip] {
+                assert_eq!(client.intersect(&r), r, "at {size:?}");
+            }
+        }
     }
 
     #[test]

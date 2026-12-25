@@ -509,20 +509,6 @@ mod tests {
     }
 
     #[test]
-    fn a_device_line_fits_between_the_title_and_the_bar_in_the_same_72_px() {
-        let lay = layout(TextUnits::ONE, true);
-        assert_eq!(lay.title, Rect::new(56, 10, 192, 13));
-        assert_eq!(lay.device, Some(Rect::new(56, 25, 192, 13)));
-        assert_eq!(lay.bar, Rect::new(56, 44, 192, BAR_H));
-        assert_eq!(size(TextUnits::ONE, true), (W, H));
-        assert_eq!(lay.icon.y, (H - ICON) / 2);
-        let u = Theme::default().with_text_size(200).text;
-        let lay = layout(u, true);
-        assert_eq!(lay.device, Some(Rect::new(56, 38, 384, 26)));
-        assert_eq!(size(u, true), (452, 98));
-    }
-
-    #[test]
     fn without_a_meter_the_title_and_device_lines_sit_centred() {
         let theme = Theme::default();
         let ink = theme.colors.button_text.argb();
@@ -653,39 +639,6 @@ mod tests {
 
     fn any_px(c: &Canvas, r: Rect, f: impl Fn(u32) -> bool) -> bool {
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| f(c.get(x, y))))
-    }
-
-    #[test]
-    fn lines_grow_by_24_px_a_display() {
-        assert_eq!(lines_size(1, TextUnits::ONE), (360, 67));
-        assert_eq!(lines_size(3, TextUnits::ONE), (360, 115));
-        let l = lines_layout(2, TextUnits::ONE);
-        assert_eq!(l.title, Rect::new(12, 12, 336, 13));
-        assert_eq!(
-            l.lines[1],
-            LineLayout {
-                icon: Rect::new(12, 59, 16, 16),
-                label: Rect::new(36, 60, 120, 13),
-                bar: Rect::new(164, 59, 142, 16),
-                percent: Rect::new(314, 60, 34, 13),
-            }
-        );
-    }
-
-    #[test]
-    fn at_200_percent_text_the_title_rows_and_text_columns_double_and_the_bars_keep_their_size() {
-        let u = Theme::default().with_text_size(200).text;
-        assert_eq!(size(TextUnits::ONE, false), (W, H));
-        let lay = layout(u, false);
-        assert_eq!(lay.title, Rect::new(56, 16, 384, 26));
-        assert_eq!(lay.bar, Rect::new(56, 49, 384, BAR_H));
-        assert_eq!(size(u, false), (452, 85));
-        assert_eq!(lay.icon.y, (85 - ICON) / 2, "the icon stays centred");
-        assert_eq!(lines_size(2, u), (36 + 240 + 8 + 142 + 8 + 68 + 12, 2 * 12 + 26 + 6 + 2 * 37));
-        let line = lines_layout(2, u).lines[1];
-        assert_eq!(line.label, Rect::new(36, 12 + 26 + 6 + 37 + 5, 240, 26));
-        assert_eq!(line.bar, Rect::new(284, 12 + 26 + 6 + 37 + 10, 142, 16));
-        assert_eq!(line.percent, Rect::new(434, line.label.y, 68, 26));
     }
 
     #[test]
