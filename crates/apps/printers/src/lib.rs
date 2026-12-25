@@ -722,10 +722,6 @@ impl PrintersApp {
             Event::Blink if self.folder.editing() || self.folder.blinks() => {
                 return Reply::redraw();
             }
-            Event::Focus(on) => {
-                self.folder.keyboard(on);
-                folder::Outcome::Redraw
-            }
             Event::Key(k) => self.folder.key(&k, s, ctx),
             Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
                 self.folder.press(ctx.theme.metrics.click(x, y, time), button, s, ctx)

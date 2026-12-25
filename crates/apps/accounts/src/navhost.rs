@@ -97,10 +97,6 @@ impl AccountsApp {
                 self.users.nav.key_up(k);
                 return (None, false);
             }
-            Event::Focus(on) => {
-                self.users.nav.keyboard(*on);
-                return (None, true);
-            }
             _ => return (None, false),
         };
         if self.users.nav.focus().is_some() {

@@ -968,10 +968,6 @@ impl NetApp {
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {
                 self.folder.wheel_across(cols, ctx)
             }
-            Event::Focus(on) => {
-                self.folder.keyboard(on);
-                folder::Outcome::Redraw
-            }
             Event::Blink if self.folder.blinks() => folder::Outcome::Redraw,
             _ => return Reply::none(),
         };

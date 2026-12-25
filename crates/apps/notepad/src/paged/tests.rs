@@ -568,6 +568,7 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(look);
+        ctx.caret_on = false;
         ctx.size = (360, 200);
         np.follow(&ctx);
         np.turn_to(0, At::Top);
@@ -578,10 +579,9 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
             Some(("line 020".into(), multiedit::FindOpts { match_case: true, down: true }));
         np.find_next();
         np.finish_walk();
-        np.focused = true;
+        ctx.caret_on = true;
         let mut found = Canvas::new(360, 200);
         np.draw_main(&mut found, &ctx);
-        np.focused = false;
         got.push((format!("{look:?} found on page 3"), reprisekit::pins::fnv(&found)));
     }
     reprisekit::pins::check_file(&reprisekit::crate_dir!().join("tests/pins/paged.txt"), &got);
