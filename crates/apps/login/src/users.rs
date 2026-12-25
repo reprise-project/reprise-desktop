@@ -1,6 +1,7 @@
 use std::ffi::{CStr, CString};
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use reprise_accounts_helper::switch::{Shadow, shadow, today};
 use repriselogin::greeter::UserEntry;
@@ -8,6 +9,18 @@ use repriselogin::stock::{self, PICTURES, STORE, Stock};
 pub use repriselogin::users::{PasswdEntry, Source, by_uid, lookup};
 
 use crate::atomic;
+
+/// `job`, which asks NSS, off the loop; past `wait` it fails and its thread is left to end.
+pub async fn timed<T: Send + 'static>(
+    wait: Duration,
+    job: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    match tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await {
+        Ok(Ok(found)) => found.map_err(|e| e.to_string()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err(format!("no answer within {wait:?}")),
+    }
+}
 
 /// Sorted by the name shown, as User Accounts lists them.
 pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntry> {
