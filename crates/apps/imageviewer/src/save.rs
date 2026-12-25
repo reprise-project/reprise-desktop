@@ -160,18 +160,11 @@ pub(crate) fn answered_screens(this_screen: bool, ctx: &Ctx) -> Screens {
 pub(crate) struct SaveAs {
     pub(crate) dlg: FileDlg,
     from: Shown,
-    /// Where the viewer goes once the picture is saved: set by Yes on leaving a turn, or by a
-    /// close pressed meanwhile.
-    then: Option<Leave>,
 }
 
 pub(crate) struct Saving {
     job: Worker<Saved>,
     path: PathBuf,
-    /// The close box was pressed meanwhile: the viewer quits once the write ends.
-    pub(crate) close: bool,
-    /// Where the viewer goes once a turn written over its file on leaving it lands.
-    then: Option<Leave>,
 }
 
 pub(crate) enum Saved {
@@ -383,7 +376,7 @@ impl Viewer {
             (self.host).open_at(start.as_deref(), crate::dialogs::pictures, fields, units);
         saveas::add_quality_row(&mut dlg, self.quality);
         saveas::start_on(&mut dlg, path, self.quality);
-        self.saveas = Some(SaveAs { dlg, from, then: None });
+        self.saveas = Some(SaveAs { dlg, from });
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -395,6 +388,7 @@ impl Viewer {
             Driven::Picked(path) => self.saveas_picked(path),
             Driven::Cancelled => {
                 self.saveas = None;
+                self.then = None;
                 Reply::redraw_all()
             }
         }
@@ -502,7 +496,7 @@ impl Viewer {
     ) {
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         match Worker::spawn("imageviewer-save", waker, work) {
-            Ok(job) => self.saving = Some(Saving { job, path, close: false, then: None }),
+            Ok(job) => self.saving = Some(Saving { job, path }),
             Err(e) => self.save_failed(&path, e.to_string()),
         }
     }
@@ -516,7 +510,10 @@ impl Viewer {
         self.save_unread = true;
         match self.saveas.is_some() {
             true => self.fail_over(SAVE_AS, text),
-            false => self.fail(text),
+            false => {
+                self.then = None;
+                self.fail(text);
+            }
         }
     }
 
@@ -547,7 +544,7 @@ impl Viewer {
     /// one the box shows and Save As stays.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
-        let Saving { path, mut close, then, .. } = self.saving.take()?;
+        let Saving { path, .. } = self.saving.take()?;
         let missing = match done {
             Ok(Saved::As { profile_refused, exif_lost }) => {
                 let name = reprisefs::bincap::label(&path);
@@ -560,13 +557,13 @@ impl Viewer {
             }
             _ => None,
         };
+        let mut quit = false;
         match done {
             Ok(Saved::As { .. }) => {
                 let saved = self.saveas.take();
                 let beside =
                     (saved.as_ref()).is_some_and(|s| s.from.edited() && s.from.path != path);
-                match saved.and_then(|s| s.then) {
-                    Some(Leave::Quit) if missing.is_none() => close = true,
+                match self.then.take() {
                     Some(to @ (Leave::Step(_) | Leave::Show(_))) => {
                         let before = self.folder.current().map(Path::to_path_buf);
                         let stepping = matches!(to, Leave::Step(_));
@@ -582,22 +579,21 @@ impl Viewer {
                             self.show(path);
                         }
                     }
-                    Some(Leave::Quit) | None if beside => self.saved_beside(&path),
-                    Some(Leave::Quit) | None => {
-                        self.slide_due = None;
-                        self.show_saved(path);
+                    to => {
+                        match beside {
+                            true => self.saved_beside(&path),
+                            false => {
+                                self.slide_due = None;
+                                self.show_saved(path);
+                            }
+                        }
+                        quit = to.is_some() && missing.is_none();
                     }
                 }
             }
             Ok(Saved::Turned { canvas, bytes, fingerprint }) => {
                 self.turned(&path, canvas, bytes, fingerprint);
-                match then {
-                    Some(Leave::Quit) => close = true,
-                    Some(to) => {
-                        self.go_to(to);
-                    }
-                    None => {}
-                }
+                quit = self.then.take().is_some_and(|to| self.go_to(to).quit);
             }
             // Only the screen still holds this picture, so it goes on to Save As.
             Ok(Saved::Changed) if self.turn_unsaved() => {
@@ -605,40 +601,28 @@ impl Viewer {
                     p.over = Over::Never;
                 }
                 self.saveas_dialog();
-                if let Some(s) = &mut self.saveas {
-                    s.then = match std::mem::take(&mut close) {
-                        true => Some(Leave::Quit),
-                        false => then,
-                    };
-                }
                 self.fail_save(&tr!("over-changed", name = reprisefs::bincap::label(&path)));
             }
             Ok(Saved::Changed) => {
-                close = false;
                 self.fail_save(&tr!("file-changed", name = reprisefs::bincap::label(&path)));
                 if self.folder.current() == Some(path.as_path()) {
                     self.load_current();
                 }
             }
             Err(e) => {
-                if then.is_some()
+                if self.saveas.is_none()
+                    && self.then.is_some()
                     && let Some(p) = &mut self.picture
                 {
                     p.over = Over::Never;
-                }
-                if std::mem::take(&mut close)
-                    && let Some(s) = &mut self.saveas
-                {
-                    s.then = Some(Leave::Quit);
                 }
                 self.save_failed(&path, e);
             }
         }
         if let Some(text) = missing {
-            close = false;
             self.fail_save(&text);
         }
-        Some(Reply { quit: close, ..Reply::redraw_all() })
+        Some(Reply { quit, ..Reply::redraw_all() })
     }
 
     /// Keeps the zoom.
@@ -694,9 +678,9 @@ impl Viewer {
         if !self.turn_unsaved() {
             return self.go_to(to);
         }
-        if let Some(s) = &mut self.saveas {
+        if self.saveas.is_some() {
             if to == Leave::Quit {
-                s.then = Some(to);
+                self.then = Some(to);
             }
             return Reply::none();
         }
@@ -758,17 +742,13 @@ impl Viewer {
                     return Reply::redraw_all();
                 };
                 let encode = self.encoder;
+                self.then = Some(to);
                 self.start_save(from.path.clone(), move || turn_png(&from, encode));
-                if let Some(s) = &mut self.saving {
-                    s.then = Some(to);
-                }
                 Reply::redraw_all()
             }
             Answer::Closed(Question::Leave(to, _), Some(0)) => {
                 self.saveas_dialog();
-                if let Some(s) = &mut self.saveas {
-                    s.then = Some(to);
-                }
+                self.then = self.saveas.is_some().then_some(to);
                 Reply::redraw_all()
             }
             Answer::Closed(Question::Leave(to, _), Some(1)) => self.go_to(to),
