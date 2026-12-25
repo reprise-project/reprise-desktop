@@ -1,6 +1,7 @@
 //! The Clean Up box over [`reprisefs::cleanup`]'s parts. Program caches, the last one, gets a row
 //! per cache once it is counted: its check sets theirs, and is set while all of theirs are.
 
+use repriseapp::{Poster, Waker};
 use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places, Uncleaned};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -14,6 +15,7 @@ use reprisekit::tr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 
 pub const CLIENT_W: i32 = 380;
 const MARGIN: i32 = 10;
@@ -29,12 +31,6 @@ const DRIVE: &str = "drive";
 const LIST: &str = "parts";
 const TOTAL: &str = "total";
 const ABOUT: &str = "about";
-
-/// A count is tagged with the box that asked for it.
-pub enum Msg {
-    Found(u64, Part, Found),
-    Cleaned(Vec<Cleaned>),
-}
 
 pub struct Cleaned {
     pub part: Part,
@@ -153,13 +149,13 @@ pub struct Cleanup {
     seen_caches: bool,
     /// Whether polkit asks the user for their own password: OK then wears no shield.
     pub admin: bool,
-    /// Tags this box's counts, so one posted for an earlier box is dropped.
-    pub generation: u64,
+    /// Its own, so a count that lands after this box closed reaches no other one.
+    counts: Option<Receiver<(Part, Found)>>,
     /// The row last picked or pointed at; a cache's row counts as Program caches'.
     described: Part,
     /// The row [`Cleanup::sync`] last saw picked, so a new pick takes the description.
     seen_row: Option<usize>,
-    icon_px: i32,
+    pub icon_px: i32,
     /// Set when the box goes, so its count stops.
     pub stop: Arc<AtomicBool>,
 }
@@ -189,7 +185,7 @@ impl First {
 }
 
 impl Cleanup {
-    pub fn new(places: Places, first: First, generation: u64, banded: bool) -> Cleanup {
+    pub fn new(places: Places, first: First, banded: bool) -> Cleanup {
         let parts: Vec<(Part, Option<Found>)> =
             places.parts().into_iter().map(|p| (p, None)).collect();
         let (w, h) = client(parts.len(), banded);
@@ -252,7 +248,7 @@ impl Cleanup {
             parts,
             seen_caches: false,
             admin: reprisebus::polkit::is_admin(),
-            generation,
+            counts: None,
             described,
             seen_row: None,
             icon_px: 0,
@@ -320,6 +316,31 @@ impl Cleanup {
         let parts: Vec<Part> = rows.filter_map(|i| self.part_at(i)).collect();
         let (_, icons) = self.list_mut();
         *icons = parts.iter().map(|p| cache.get(icon_name(*p), px).map(Rc::new)).collect();
+    }
+
+    /// Counts each part on a thread, until the box closes.
+    pub fn count(&mut self, waker: Waker) {
+        let (post, counts) = Poster::channel(waker);
+        self.counts = Some(counts);
+        let (places, stop) = (self.places.clone(), self.stop.clone());
+        std::thread::spawn(move || {
+            for p in places.parts() {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                post.post((p, places.measure(p, &stop)));
+            }
+        });
+    }
+
+    /// Takes the counts that came in; false when none did.
+    pub fn woke(&mut self) -> bool {
+        let counts: Vec<_> = self.counts.iter().flat_map(Receiver::try_iter).collect();
+        let came = !counts.is_empty();
+        for (part, found) in counts {
+            self.found(part, found);
+        }
+        came
     }
 
     /// Program caches' count adds a row per cache, checked as its own row is.
@@ -479,27 +500,11 @@ impl Cleanup {
     }
 }
 
-/// Posts each count as it is in, until `stop` is set.
-pub fn count(
-    places: Places,
-    generation: u64,
-    stop: Arc<AtomicBool>,
-    post: impl Fn(Msg) + Send + 'static,
-) {
-    std::thread::spawn(move || {
-        for p in places.parts() {
-            if stop.load(Ordering::Relaxed) {
-                return;
-            }
-            post(Msg::Found(generation, p, places.measure(p, &stop)));
-        }
-    });
-}
-
 /// Removes only as far as the count the confirm box named.
-pub fn clean(places: Places, parts: Vec<(Part, Found)>, post: impl FnOnce(Msg) + Send + 'static) {
+pub fn clean(places: Places, parts: Vec<(Part, Found)>, waker: Waker) -> Receiver<Vec<Cleaned>> {
+    let (post, done) = Poster::channel(waker);
     std::thread::spawn(move || {
-        let done = (parts.into_iter())
+        let cleaned = (parts.into_iter())
             .map(|(part, f)| {
                 let left = places.clean(part, &f).err();
                 let freed = match (&left, part) {
@@ -512,6 +517,7 @@ pub fn clean(places: Places, parts: Vec<(Part, Found)>, post: impl FnOnce(Msg) +
                 Cleaned { part, freed, left }
             })
             .collect();
-        post(Msg::Cleaned(done));
+        post.post(cleaned);
     });
+    done
 }

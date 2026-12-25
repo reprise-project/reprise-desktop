@@ -19,7 +19,6 @@ fn counted(root: &Path) -> DiskUsage {
     let mut d = DiskUsage::new(root.to_path_buf());
     let waker = repriseapp::Waker::noop();
     d.trashed = Some(Poster::channel(waker.clone()));
-    d.cleaned = Some(Poster::channel(waker.clone()));
     d.waker = Some(waker);
     d.rescan(root.to_path_buf());
     wait_counted(&d);
@@ -590,9 +589,9 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let parts = d.clean_ask.close().unwrap();
     let freed = parts.iter().map(|(_, f)| f.size).sum();
     d.clean_answered(parts, Some(0));
-    assert!(d.cleanup.is_none() && d.cleaning);
+    assert!(d.cleanup.is_none() && d.cleaning.is_some());
     assert!(!on(&d.form, "cleanup"), "one removal at a time");
-    wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+    wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
     assert_eq!(fs::read_dir(cache.join("thumbnails")).unwrap().count(), 0);
     assert_eq!(fs::read_dir(t.path().join("Trash/files")).unwrap().count(), 0);
     assert!(cache.join("blob").exists(), "an unchecked part stays");
@@ -614,7 +613,7 @@ fn the_box_after_a_removal_names_the_parts_that_failed() {
     let dumps = Found { size: 1 << 20, ..Found::default() };
     parts.push((Part::Coredumps, dumps));
     d.clean_answered(parts, Some(0));
-    wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+    wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
     let (b, _) = d.cleaned_box.up().expect("a box says what went");
     let text = &b.fields.text;
     let lines: Vec<&str> = text.lines().collect();
@@ -710,7 +709,7 @@ fn root_places(root: &Path, pkexec: PathBuf) -> Places {
 #[test]
 fn parts_that_need_an_administrator_shield_ok_and_say_what_goes() {
     let t = tempfile::tempdir().unwrap();
-    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), First::Usual, 1, false);
+    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), First::Usual, false);
     c.admin = false;
     for part in c.places.parts() {
         let found = Found { size: 2048, removable: true, ..Found::default() };
@@ -742,7 +741,7 @@ fn parts_that_need_an_administrator_shield_ok_and_say_what_goes() {
 #[test]
 fn packages_an_update_needs_grey_and_say_why() {
     let t = tempfile::tempdir().unwrap();
-    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), First::Usual, 1, false);
+    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), First::Usual, false);
     let found = Found { size: 2048, held: true, ..Found::default() };
     c.found(Part::Packages, found);
     assert!(c.greyed(Part::Packages));
@@ -771,7 +770,7 @@ fn a_refused_password_is_named_in_the_box_after_a_removal_and_a_dismissed_one_is
         let mut parts = vec![(Part::Journals, size(2048))];
         parts.extend(with_bin.then(|| (Part::Thumbnails, size(4096))));
         d.clean_answered(parts, Some(0));
-        wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+        wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
         let said = (d.cleaned_box.up()).map(|(b, _)| b.fields.text.lines().last().unwrap());
         assert_eq!(said, last, "{says}");
     }
@@ -797,7 +796,7 @@ fn two_caches(root: &Path) -> (PathBuf, DiskUsage) {
 fn a_cache_named_as_the_others_is_quoted_and_a_long_name_ends_in_an_ellipsis() {
     use reprisefs::cleanup::Cache;
     let t = tempfile::tempdir().unwrap();
-    let mut c = Cleanup::new(cleanup_places(t.path()), First::Usual, 1, false);
+    let mut c = Cleanup::new(cleanup_places(t.path()), First::Usual, false);
     let cache =
         |names: &[&str]| Cache { names: names.iter().map(|n| n.into()).collect(), size: 2048 };
     let caches = vec![
@@ -838,7 +837,7 @@ fn the_question_names_a_drive_whose_recycle_bin_could_not_be_read() {
     shut(0);
     let found = places.measure(Part::RecycleBin, &Default::default());
     shut(0o700);
-    let mut c = Cleanup::new(places, First::Usual, 1, false);
+    let mut c = Cleanup::new(places, First::Usual, false);
     c.found(Part::RecycleBin, found);
     c.found(Part::Thumbnails, Found::default());
     let text = c.confirm_text();
@@ -876,7 +875,7 @@ fn one_programs_cache_goes_and_the_others_stay() {
     d.ask_clean();
     let parts = d.clean_ask.close().unwrap();
     d.clean_answered(parts, Some(0));
-    wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+    wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
     assert!(!cache.join("shaders").exists());
     assert!(cache.join("browser/a").exists());
 }
@@ -903,7 +902,7 @@ fn opened_from_an_uninstall_only_the_runtimes_are_checked() {
     let t = tempfile::tempdir().unwrap();
     let places = Places { flatpak: Some("/bin/false".into()), ..cleanup_places(t.path()) };
     let checked = |first| {
-        let c = Cleanup::new(places.clone(), first, 1, false);
+        let c = Cleanup::new(places.clone(), first, false);
         let on = |p: &Part| c.checked(*p);
         places.parts().into_iter().filter(on).collect::<Vec<_>>()
     };
@@ -916,7 +915,7 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
     use reprisefs::cleanup::Found;
     let t = tempfile::tempdir().unwrap();
     let places = Places { flatpak: Some("/bin/false".into()), ..cleanup_places(t.path()) };
-    let mut c = Cleanup::new(places, First::Usual, 1, false);
+    let mut c = Cleanup::new(places, First::Usual, false);
     for p in [Part::RecycleBin, Part::Thumbnails, Part::Caches] {
         c.found(p, Found { removable: true, ..Found::default() });
     }
@@ -962,7 +961,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
         .map(|i| {
             let ctx = test_ctx(reprisekit::interfaces::theme_for(i));
             let banded = reprisekit::look::widgets::dialog_banded(&ctx.forms().paint());
-            let mut box_ = Cleanup::new(places.clone(), First::Usual, 1, banded);
+            let mut box_ = Cleanup::new(places.clone(), First::Usual, banded);
             box_.found(Part::RecycleBin, found(48 << 20, true));
             box_.found(Part::Thumbnails, found(12 << 20, true));
             let cache =
