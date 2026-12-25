@@ -33,7 +33,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     let mut c = blurred_stripes(950 * s, 2160 * s);
     let slot = 46 * s;
     let mut app = Canvas::new(slot as u32, slot as u32);
-    let mask = logo::coverage_any(slot as usize);
+    let mask = logo::coverage(slot as usize);
     let clip = app.bounds();
     app.blit_mask(
         0,

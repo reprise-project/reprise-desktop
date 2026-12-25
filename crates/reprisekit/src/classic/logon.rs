@@ -405,7 +405,7 @@ fn draw_chrome(
     let pad = theme.text.len(PAD) * s;
     let mark_x = band.x + pad;
     let mark_y = band.y + (band.height - LOGO * s) / 2;
-    logo::draw_any(c, mark_x, mark_y, LOGO * s, cs.title_text);
+    logo::draw(c, mark_x, mark_y, LOGO * s, cs.title_text);
     let word_x = mark_x + (LOGO + MARK_GAP) * s;
     let word = Rect::new(word_x, band.y, band.right() - pad - word_x, band.height);
     text.draw(c, word, MARK, true, cs.title_text, Align::Left, px * 2);

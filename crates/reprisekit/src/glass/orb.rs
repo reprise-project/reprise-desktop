@@ -348,7 +348,7 @@ mod tests {
     fn mark(d: i32) -> Canvas {
         let px = 20 * d;
         let mut c = Canvas::new(px as u32, px as u32);
-        crate::art::logo::draw_path(&mut c, 0, 0, px, Color::rgb(0xFF, 0xFF, 0xFF));
+        crate::art::logo::draw(&mut c, 0, 0, px, Color::rgb(0xFF, 0xFF, 0xFF));
         c
     }
 

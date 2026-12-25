@@ -206,7 +206,7 @@ fn the_glass_orb_carries_the_mark_in_white_without_a_theme_logo() {
     let s = theme_for(Interface::Glass).look.style().unwrap().taskbar.start_icon * ORB_MARK_SHARE.0
         / ORB_MARK_SHARE.1;
     let d = l.start_disc.unwrap_or(l.start);
-    crate::art::logo::assert_path_drawn(
+    crate::art::logo::assert_drawn(
         &c,
         d.x + (d.width - s) / 2,
         d.y + (d.height - s) / 2,

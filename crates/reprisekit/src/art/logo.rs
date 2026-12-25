@@ -34,36 +34,22 @@ fn drawn(i: usize) -> &'static [u8] {
     })
 }
 
+/// The mask drawn for exactly `px` when there is one, else the ribbon at `px`: a size between the
+/// drawn ones stays smooth instead of sampling a larger mask.
 pub fn coverage(px: usize) -> Vec<u8> {
-    let (src, n) = match SIZES.iter().rposition(|&s| px.is_multiple_of(s)) {
-        Some(i) => (drawn(i), SIZES[i]),
-        None => (drawn(SIZES.len() - 1), SIZES[SIZES.len() - 1]),
-    };
-    (0..px * px).map(|i| src[(i / px) * n / px * n + (i % px) * n / px]).collect()
+    match SIZES.iter().position(|&s| s == px) {
+        Some(i) => drawn(i).to_vec(),
+        None => path_coverage(px),
+    }
 }
 
 pub fn draw(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
-    let s = c.scale();
-    let dev = (px * s).max(0) as usize;
-    let mask = coverage(dev);
-    let clip = c.bounds();
-    c.blit_mask(x * s, y * s, dev, dev, &mask, color, true, clip);
-}
-
-/// The mask laid out for exactly `px` when there is one, else the ribbon at `px`: a size between
-/// the drawn ones stays smooth instead of sampling a larger mask.
-pub fn coverage_any(px: usize) -> Vec<u8> {
-    if SIZES.contains(&px) { coverage(px) } else { path_coverage(px) }
-}
-
-/// [`draw`] through [`coverage_any`].
-pub fn draw_any(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
     if !c.reaches(Rect::new(x, y, px, px)) {
         return;
     }
     let s = c.scale();
     let dev = (px * s).max(0) as usize;
-    let mask = coverage_any(dev);
+    let mask = coverage(dev);
     let clip = c.bounds();
     c.blit_mask(x * s, y * s, dev, dev, &mask, color, true, clip);
 }
@@ -112,7 +98,7 @@ impl Ribbon {
 
 /// The ribbon's coverage at `px`, painted once per size and kept: the orb draws it on every bar
 /// redraw.
-pub fn path_coverage(px: usize) -> Vec<u8> {
+fn path_coverage(px: usize) -> Vec<u8> {
     static KEPT: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
     let mut kept = reprisexdg::mutex::lock(&KEPT);
     if let Some((_, m)) = kept.iter().find(|(n, _)| *n == px) {
@@ -154,33 +140,10 @@ fn paint_path(px: usize) -> Vec<u8> {
         .collect()
 }
 
-pub fn draw_path(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
-    let s = c.scale();
-    let dev = (px * s).max(0) as usize;
-    let mask = path_coverage(dev);
-    let clip = c.bounds();
-    c.blit_mask(x * s, y * s, dev, dev, &mask, color, true, clip);
-}
-
 #[cfg(test)]
 pub(crate) fn assert_drawn(c: &Canvas, x: i32, y: i32, px: i32, ink: Color) {
-    assert_inked(c, x, y, px, &coverage(px as usize), ink);
-}
-
-#[cfg(test)]
-pub(crate) fn assert_any_drawn(c: &Canvas, x: i32, y: i32, px: i32, ink: Color) {
-    assert_inked(c, x, y, px, &coverage_any(px as usize), ink);
-}
-
-#[cfg(test)]
-pub(crate) fn assert_path_drawn(c: &Canvas, x: i32, y: i32, px: i32, ink: Color) {
-    assert_inked(c, x, y, px, &path_coverage(px as usize), ink);
-}
-
-#[cfg(test)]
-fn assert_inked(c: &Canvas, x: i32, y: i32, px: i32, m: &[u8], ink: Color) {
     let mut full = 0;
-    for (i, &a) in m.iter().enumerate() {
+    for (i, a) in coverage(px as usize).into_iter().enumerate() {
         let (mx, my) = ((i % px as usize) as i32, (i / px as usize) as i32);
         if a == 255 {
             full += 1;
@@ -247,30 +210,6 @@ mod tests {
             assert_eq!(path[0], 0, "{n}: top-left clear");
             assert!(path.iter().any(|a| (1..255).contains(a)), "{n}: soft edges");
         }
-    }
-
-    #[test]
-    fn any_size_takes_its_own_mask_or_else_the_ribbon() {
-        for n in SIZES {
-            assert_eq!(coverage_any(n), coverage(n), "{n}");
-        }
-        for n in [30, 36, 37, 64] {
-            assert_eq!(coverage_any(n), path_coverage(n), "{n}");
-        }
-    }
-
-    #[test]
-    fn a_multiple_of_a_drawn_size_is_that_drawing_blown_up() {
-        let m16 = coverage(16);
-        let m64 = coverage(64);
-        let m32 = coverage(32);
-        for y in 0..64 {
-            for x in 0..64 {
-                assert_eq!(m64[y * 64 + x], m32[(y / 2) * 32 + x / 2]);
-            }
-        }
-        let m80 = coverage(80);
-        assert_eq!(m80[7 * 5 * 80 + 9 * 5], m16[7 * 16 + 9]);
     }
 
     #[test]
