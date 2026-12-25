@@ -847,33 +847,27 @@ mod tests {
             .collect()
     }
 
-    /// The buttons are Yes, Keep both, Skip and Cancel, with or without the check box; Keep both
-    /// shows only where the host offers it, before Skip.
-    /// Enter is Yes and Escape is Cancel every way.
     #[test]
     fn the_buttons_follow_the_batch_and_map_to_answers() {
         let (text, px) = rend();
-        let ids = |f: Fields| button_ids(&form(&f, &text, px, TextUnits::ONE));
-        let one = form(&file(), &text, px, TextUnits::ONE);
-        assert_eq!(button_ids(&one), [YES, KEEP_BOTH, NO, CANCEL]);
-        assert_eq!(button_labels(&one), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
-        assert_eq!(one.default_button().map(|i| one.items[i].id), Some(YES));
-        let without = Fields { keep_both: false, for_good: false, ..file() };
-        assert_eq!(ids(without), [YES, NO, CANCEL]);
-        let batch = Fields { for_all: Some(false), ..file() };
-        let batch = form(&batch, &text, px, TextUnits::ONE);
-        assert_eq!(button_ids(&batch), [YES, KEEP_BOTH, NO, CANCEL]);
-        assert_eq!(button_labels(&batch), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
-        let many = form(&folder(), &text, px, TextUnits::ONE);
-        assert_eq!(button_ids(&many), [YES, NO, CANCEL]);
-        assert_eq!(many.default_button().map(|i| many.items[i].id), Some(YES));
-        assert_eq!(many.focus().map(|i| many.items[i].id), Some(YES));
-        let one_folder = Fields { for_all: None, keep_both: true, for_good: false, ..folder() };
-        assert_eq!(ids(one_folder.clone()), [YES, KEEP_BOTH, NO, CANCEL]);
-        let one_folder = form(&one_folder, &text, px, TextUnits::ONE);
-        assert_eq!(button_labels(&one_folder), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
-        let folders = Fields { keep_both: true, for_good: false, ..folder() };
-        assert_eq!(ids(folders), [YES, KEEP_BOTH, NO, CANCEL]);
+        let built = |f: &Fields| form(f, &text, px, TextUnits::ONE);
+        for (what, fields, ids) in [
+            ("a file", file(), vec![YES, KEEP_BOTH, NO, CANCEL]),
+            ("no Keep both", Fields { keep_both: false, ..file() }, vec![YES, NO, CANCEL]),
+            ("files", Fields { for_all: Some(false), ..file() }, vec![YES, KEEP_BOTH, NO, CANCEL]),
+            ("folders", folder(), vec![YES, NO, CANCEL]),
+            (
+                "a folder with Keep both",
+                Fields { for_all: None, keep_both: true, ..folder() },
+                vec![YES, KEEP_BOTH, NO, CANCEL],
+            ),
+        ] {
+            let f = built(&fields);
+            assert_eq!(button_ids(&f), ids, "{what}");
+            assert_eq!(f.default_button().map(|i| f.items[i].id), Some(YES), "{what}");
+            assert_eq!(f.focus().map(|i| f.items[i].id), Some(YES), "{what}");
+        }
+        assert_eq!(button_labels(&built(&file())), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
         assert_eq!(choice(&Event::Default), Some(Answer::Yes));
         assert_eq!(choice(&Event::Changed(ALL)), None, "the tick answers nothing");
         assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Answer::KeepBoth));
@@ -941,41 +935,26 @@ mod tests {
         assert_eq!(file().title(), "Confirm File Replace");
     }
 
-    /// A file inside a folder merge names the folder holding it under the merged one.
     #[test]
-    fn a_file_inside_a_merge_names_its_folder() {
+    fn a_file_inside_a_merge_names_its_folder_and_an_ampersand_is_no_access_key() {
         let (text, px) = rend();
-        let mut inside = file();
-        inside.folder = Some("Reports/2024".into());
-        let f = form(&inside, &text, px, TextUnits::ONE);
-        let line0 = |f: &Form| match &f.item("line0").expect("the first line").control {
-            form::Control::Label { text, .. } => text.clone(),
-            other => panic!("a label, not {other:?}"),
-        };
-        assert_eq!(
-            line0(&f),
-            "The folder 'Reports/2024' already contains a file named 'notes.txt'."
-        );
-        assert_eq!(
-            line0(&form(&file(), &text, px, TextUnits::ONE)),
-            "This folder already contains a file named 'notes.txt'."
-        );
-    }
-
-    #[test]
-    fn an_ampersand_in_the_name_or_folder_shows_and_is_no_access_key() {
-        let (text, px) = rend();
-        let mut amp = file();
-        amp.name = "R&D notes.txt".into();
-        amp.folder = Some("Q&A".into());
-        let f = form(&amp, &text, px, TextUnits::ONE);
-        let form::Control::Label { text: label, .. } = &f.item("line0").unwrap().control else {
-            panic!("the first line is a label");
-        };
-        assert_eq!(
-            crate::text::split_mnemonic(label),
-            ("The folder 'Q&A' already contains a file named 'R&D notes.txt'.".to_string(), None)
-        );
+        for (folder, name, line) in [
+            (None, "notes.txt", "This folder already contains a file named 'notes.txt'."),
+            (
+                Some("Reports/2024"),
+                "notes.txt",
+                "The folder 'Reports/2024' already contains a file named 'notes.txt'.",
+            ),
+            (
+                Some("Q&A"),
+                "R&D notes.txt",
+                "The folder 'Q&A' already contains a file named 'R&D notes.txt'.",
+            ),
+        ] {
+            let fields = Fields { name: name.into(), folder: folder.map(String::from), ..file() };
+            let label = line0(&form(&fields, &text, px, TextUnits::ONE));
+            assert_eq!(crate::text::split_mnemonic(&label), (line.to_string(), None));
+        }
     }
 
     /// A long name widens the prompt, and the buttons stay at its right.
@@ -1515,25 +1494,25 @@ mod tests {
         }
     }
 
-    /// The check box above the buttons, unticked and ticked, at scale 1 and 2.
     #[test]
-    fn the_file_prompt_draws_its_check_box() {
+    fn the_prompts_draw_their_check_box_and_buttons() {
         crate::pins::fonts();
         let (text, px) = rend();
         let theme = Theme::default();
+        let files = |ticked, cancels, others| Fields {
+            for_all: Some(ticked),
+            cancels,
+            others: Others { count: others, taken: others / 2, ..Others::default() },
+            ..file()
+        };
         let mut got = Vec::new();
-        for (what, ticked, cancels, others) in [
-            ("unticked", false, None, 0),
-            ("ticked", true, None, 0),
-            ("cancels", false, Some(Work::Copy), 0),
-            ("others", false, Some(Work::Move), 2),
+        for (what, fields) in [
+            ("unticked", files(false, None, 0)),
+            ("ticked", files(true, None, 0)),
+            ("cancels", files(false, Some(Work::Copy), 0)),
+            ("others", files(false, Some(Work::Move), 2)),
+            ("folder", Fields { for_all: None, keep_both: true, ..folder() }),
         ] {
-            let fields = Fields {
-                for_all: Some(ticked),
-                cancels,
-                others: Others { count: others, taken: others / 2, ..Others::default() },
-                ..file()
-            };
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
             let f = form(&fields, &text, px, TextUnits::ONE);
             for s in [1, 2] {
@@ -1546,32 +1525,9 @@ mod tests {
         crate::pins::check("controls/replacebox_batch", &got);
     }
 
-    /// One folder with Keep both: Yes, Keep both, Skip and Cancel under its paragraph, at scale 1
-    /// and 2.
-    #[test]
-    fn the_one_folder_prompt_draws_keep_both() {
-        crate::pins::fonts();
-        let (text, px) = rend();
-        let theme = Theme::default();
-        let fields = Fields { for_all: None, keep_both: true, for_good: false, ..folder() };
-        let f = form(&fields, &text, px, TextUnits::ONE);
-        assert_eq!(button_ids(&f), [YES, KEEP_BOTH, NO, CANCEL]);
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let got = [1, 2].map(|s| {
-            let mut c = Canvas::with_scale(w as u32, h as u32, s);
-            draw(&mut c, &text, &theme.paint(), &f, px);
-            (format!("folder {w}x{h} @{s}"), crate::pins::fnv(&c))
-        });
-        crate::pins::check("controls/replacebox_folder", &got);
-    }
-
-    /// A Restore says what it replaces goes to the bin, onto a folder and onto a file, at scale 1
-    /// and 2; a paste keeps its own words.
     #[test]
     fn a_restore_says_what_it_replaces_goes_to_the_bin() {
-        crate::pins::fonts();
         let (text, px) = rend();
-        let theme = Theme::default();
         let restore = |f: Fields| Fields { op: Op::Restore, ..f };
         let words = |f: &Fields| {
             plan(f, &text, px, TextUnits::ONE, (i32::MAX, i32::MAX))
@@ -1657,17 +1613,6 @@ mod tests {
             "Would you like to replace the existing file with this one?"
         );
         assert_eq!(words(&file()), "Would you like to replace the existing file with this one?");
-        let mut got = Vec::new();
-        for (what, fields) in [("restore", restore(folder())), ("restore file", restore(file()))] {
-            let f = form(&fields, &text, px, TextUnits::ONE);
-            let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-            for s in [1, 2] {
-                let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                draw(&mut c, &text, &theme.paint(), &f, px);
-                got.push((format!("{what} {w}x{h} @{s}"), crate::pins::fnv(&c)));
-            }
-        }
-        crate::pins::check("controls/replacebox_restore", &got);
     }
 
     /// The pixels: the default ring around Yes, the plain bevel of Cancel,

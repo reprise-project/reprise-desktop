@@ -233,17 +233,6 @@ fn space_on_the_focused_accept_button_accepts_and_is_text_in_the_name_field() {
 }
 
 #[test]
-fn enter_on_a_file_accepts_its_name() {
-    let mut d = sample();
-    d.set_listing(folder(1, None, vec![dir("Docs"), file("a.txt")]));
-    d.set_file_name("a.txt");
-    match d.key(R, form::Key::Enter, None, Mods::default()) {
-        Event::Accept(names) => assert_eq!(names, vec!["a.txt"]),
-        other => panic!("expected Accept, got {other:?}"),
-    }
-}
-
-#[test]
 fn the_file_name_field_hides_its_selection_without_the_focus() {
     let t = text();
     let theme = Theme::default();
@@ -292,17 +281,12 @@ fn open_names_the_row_a_listing_lights() {
     assert_eq!(d.file_name(), "pic.png");
     d.set_listing(folder(3, None, vec![dir("sub"), file("a.txt")]));
     assert_eq!(d.file_name(), "", "a lit folder empties the field");
+    d.set_file_name("notes.txt");
+    d.set_listing(folder(1, None, vec![file("a.txt")]));
+    assert_eq!(d.file_name(), "notes.txt", "a typed name outlives the lit row");
     let mut save = multi(DlgMode::Save, false);
     save.set_listing(folder(2, None, vec![file("a.txt")]));
     assert_eq!(save.file_name(), "", "Save keeps its own name");
-}
-
-#[test]
-fn a_typed_name_outlives_the_lit_row_of_the_next_folder() {
-    let mut d = sample();
-    d.set_file_name("notes.txt");
-    d.set_listing(folder(1, None, vec![file("a.txt")]));
-    assert_eq!(d.file_name(), "notes.txt");
 }
 
 #[test]

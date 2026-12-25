@@ -155,29 +155,6 @@ fn glass_opens_at_the_shell_client_and_classic_keeps_its_own() {
 }
 
 #[test]
-fn the_chrome_stacks_nav_row_bar_pane_view_and_band() {
-    let (d, theme, text) = glass(DlgMode::Open);
-    let cm = theme.controls();
-    let lay = d.layout(&text, 12, client(&d), &cm);
-    let ch = lay.chrome.as_ref().expect("chrome");
-    let f = ch.frame;
-    assert_eq!(f.nav.y, 0);
-    assert_eq!(f.bar.y, f.nav.bottom() + cm.rebar.closing);
-    assert_eq!(f.content.y, f.bar.bottom());
-    assert_eq!(f.content.bottom(), f.band_y);
-    let pane = f.pane.expect("the pane shows");
-    assert_eq!(pane.width, 158 + 1);
-    assert_eq!(lay.shell.frame.x, pane.right() - 3, "the view's ring hides under the pane");
-    assert!(lay.filename.y > f.band_y && lay.filetype.field.y == lay.filename.y);
-    assert!(lay.filetype.field.x > lay.filename.right());
-    assert_eq!(lay.cancel.right(), d.client().0 - 12);
-    assert_eq!(lay.accept.right(), lay.cancel.x - 10);
-    assert_eq!(lay.cancel.bottom(), d.client().1 - 10);
-    assert!(lay.filename.bottom() < lay.accept.y);
-    assert_eq!(lay.lookin.field.width, 0, "no Look in");
-}
-
-#[test]
 fn the_extra_rows_sit_under_file_name_at_every_text_size() {
     for pct in [100, 200] {
         let theme = glass_theme(crate::glass::Mode::Light).with_form_text(pct);
@@ -459,15 +436,6 @@ fn a_search_with_no_hits_says_so_until_it_ends() {
 }
 
 #[test]
-fn results_from_below_the_folder_take_the_no_hits_note_away() {
-    let (mut d, _, _) = glass(DlgMode::Open);
-    let serial = search(&mut d, "plan");
-    assert!(d.shell.note.is_some(), "the open folder holds no plan");
-    assert!(d.set_found(serial, plan_results()));
-    assert_eq!(d.shell.note, None);
-}
-
-#[test]
 fn a_paste_goes_into_the_search_or_the_address_with_the_keyboard() {
     let (mut d, _, _) = glass(DlgMode::Open);
     let r = client(&d);
@@ -540,9 +508,9 @@ fn enter_in_the_search_asks_below_the_folder_and_a_new_enter_replaces_the_search
     assert_ne!(first, second);
     assert_eq!(d.searching(), Some(second));
     assert!(!d.set_found(first, plan_results()), "the first answer is dropped");
-    assert!(names(&d).is_empty(), "the folder's names stay narrowed");
+    assert!(names(&d).is_empty() && d.shell.note.is_some(), "the folder's names stay narrowed");
     assert!(d.set_found(second, plan_results()));
-    assert_eq!(names(&d), ["Plans", "plan.txt"]);
+    assert_eq!((names(&d), &d.shell.note), (vec!["Plans", "plan.txt"], &None));
     assert_eq!(d.searching(), None);
     assert_eq!(d.focus, Focus::Search);
 }

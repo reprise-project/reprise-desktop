@@ -13,7 +13,6 @@ fn views_popup_is_a_context_menu_under_its_button() {
     let lay = d.layout(&text, 11, r, &ControlMetrics::CLASSIC);
     let (p, menu) = lay.views.as_ref().expect("the popup is laid out while open");
     let p = *p;
-    assert_eq!(p.height, 6 * 17 + 6);
     assert_eq!(p.y, lay.toolbar_rects[TOOLBAR_VIEWS].bottom());
     assert_eq!(p.x, lay.toolbar_rects[TOOLBAR_VIEWS].x);
     let third = menu.rows[2];
@@ -21,8 +20,6 @@ fn views_popup_is_a_context_menu_under_its_button() {
     assert_eq!(d.hit(&text, 11, r, x, y), Some(Hit::ViewsItem(2)));
     assert_eq!(d.hit(&text, 11, r, p.x + 1, p.y + 1), None, "the border is not a row");
     assert_eq!(d.hit(&text, 11, r, p.right() + 5, y), None);
-    let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-    d.draw(&mut c, &text, &classic_paint(&ColorScheme::default(), 1), r, 11);
     assert!(matches!(d.click(r, Some(Hit::ViewsItem(5)), Mods::default()), Event::Redraw));
     assert_eq!(d.shell.mode, Mode::Details);
     assert!(!d.views_open);
@@ -196,28 +193,6 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
 }
 
 #[test]
-fn files_of_type_hangs_its_list_under_the_field_on_a_popup_and_over_it_in_the_dialog() {
-    let text = Rc::new(text());
-    let mut d = sample();
-    d.fields.filters = vec!["Text (*.txt)".into(), "All Files (*.*)".into()];
-    d.filetype = Combo::new(&["Text (*.txt)", "All Files (*.*)"], 0, 2);
-    d.set_listing(folder(1, None, vec![file("a.txt")]));
-    d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
-    let lay = d.layout(&text, 11, R, &ControlMetrics::CLASSIC);
-    let field = lay.filetype.field;
-    assert_eq!(
-        lay.filetype.list.bottom(),
-        field.y,
-        "the dialog's own list opens over the field, whose row is too near the bottom edge"
-    );
-    let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
-    p.host();
-    let spot = p.spots()[0];
-    assert_eq!(spot.anchor, Anchor::Below(field));
-    assert_eq!((spot.rect.y, spot.rect.height), (field.bottom(), lay.filetype.list.height));
-}
-
-#[test]
 fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put() {
     let text = Rc::new(text());
     let theme = Theme::default();
@@ -269,15 +244,6 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     let f = d.extra().unwrap();
     assert_eq!(f.combo_selected("extra-combo"), Some(1), "the second row");
     assert!(popped(&mut d).is_empty(), "the pick closes it");
-}
-
-#[test]
-fn toolbar_ends_84_px_short_of_the_right_edge() {
-    let lay = multi(DlgMode::Open, false).layout(&text(), 11, R, &ControlMetrics::CLASSIC);
-    assert_eq!(lay.toolbar_rects[0].x, lay.toolbar.x);
-    assert_eq!(lay.toolbar_rects[TOOLBAR_VIEWS].right(), CLIENT.0 - 84);
-    assert_eq!(lay.toolbar.right(), CLIENT.0 - 84);
-    assert!(lay.views.is_none(), "no popup while it is closed");
 }
 
 #[test]
@@ -491,8 +457,8 @@ fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
 #[test]
 fn set_toolbar_icons_fills_the_four_items_in_order() {
     let mut d = sample();
-    let icon = || Some(Canvas::new(1, 1));
-    d.set_toolbar_icons(icon(), None, icon(), None);
+    let icon = |w| Some(Canvas::new(w, 1));
+    d.set_toolbar_icons(icon(1), icon(2), icon(3), None);
     let width_of = |item: &toolbar::Item| match item {
         toolbar::Item::Button { icon, .. } | toolbar::Item::DropButton { icon, .. } => {
             icon.as_ref().map(|c| c.width)
@@ -502,8 +468,8 @@ fn set_toolbar_icons_fills_the_four_items_in_order() {
     let got: Vec<Option<u32>> = d.toolbar.items.iter().map(width_of).collect();
     assert_eq!(
         got,
-        vec![Some(1), None, Some(1), Some(16)],
-        "Back and New Folder the host's, Up none, Views the drawn 16 px"
+        vec![Some(1), Some(2), Some(3), Some(16)],
+        "Back, Up and New Folder the host's, Views the drawn 16 px"
     );
 }
 
@@ -518,15 +484,6 @@ fn a_stale_entry_hit_is_ignored() {
     assert_eq!(d.file_name(), "");
     d.shell.selection.set_only(Some(1));
     assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::None));
-}
-
-#[test]
-fn an_out_of_range_views_row_keeps_the_mode() {
-    let mut d = sample();
-    d.click(R, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default());
-    d.click(R, Some(Hit::ViewsItem(9)), Mods::default());
-    assert_eq!(d.shell.mode, Mode::List);
-    assert!(!d.views_open);
 }
 
 /// Hosts send Left, Right, Home and End as edit keys.

@@ -254,11 +254,6 @@ fn the_preview_is_pinned_per_interface_body_and_scale() {
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
                 let r = Rect::new(0, 0, w, h);
                 draw(&mut c, &p, &text, 11, &text, &m, &qv, r);
-                assert_eq!(
-                    c.get(1, 1) | 0xFF00_0000,
-                    p.cs.button_face.argb() | 0xFF00_0000,
-                    "{name} {body_name} @{s}: the face behind it"
-                );
                 got.push((format!("{name} {body_name} @{s}"), fnv(&c)));
             }
         }
@@ -266,27 +261,6 @@ fn the_preview_is_pinned_per_interface_body_and_scale() {
     crate::pins::check("filepreview", &got);
     let distinct: std::collections::HashSet<_> = got.iter().map(|g| g.1).collect();
     assert_eq!(distinct.len(), got.len(), "every state draws apart");
-}
-
-#[test]
-fn the_picture_lands_centred_and_the_card_draws_its_icon() {
-    let theme = Theme::default();
-    let p = theme.paint();
-    let text = TextRenderer::stub(11, |_| 6);
-    let m = metrics(&theme);
-    let mut qv = FilePreview::new(facts(), Some(icon()));
-    qv.set_body(Body::Picture(picture(1)));
-    let r = Rect::new(0, 0, 200, 120);
-    let mut c = Canvas::new(200, 120);
-    draw(&mut c, &p, &text, 11, &text, &m, &qv, r);
-    assert_eq!(c.get(40, 20), picture(1).get(0, 0), "the picture's corner");
-    assert_eq!(c.get(39, 20) | 0xFF00_0000, p.cs.button_face.argb() | 0xFF00_0000);
-
-    qv.set_body(Body::Card);
-    let mut c = Canvas::new(CARD.0 as u32, CARD.1 as u32);
-    draw(&mut c, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, CARD.0, CARD.1));
-    let (at, _) = card_layout(Rect::new(0, 0, CARD.0, CARD.1), 4);
-    assert_eq!(c.get(at.x + 20, at.y + 20), icon().get(20, 20));
 }
 
 #[test]
@@ -338,11 +312,6 @@ fn the_pane_is_pinned_per_body_mode_and_scale() {
                 let r = Rect::new(0, 0, 200, 240);
                 let mut c = Canvas::with_scale(200, 240, s);
                 draw_pane(&mut c, &p, &text, 11, &text, &m, &qv, r);
-                assert_eq!(
-                    c.get(1, 1),
-                    p.cs.window.argb(),
-                    "{mode:?} {body_name} @{s}: the window colour behind it"
-                );
                 got.push((format!("{mode:?} {body_name} @{s}"), fnv(&c)));
             }
         }

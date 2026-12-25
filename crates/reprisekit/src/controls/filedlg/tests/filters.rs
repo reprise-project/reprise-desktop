@@ -90,6 +90,8 @@ fn picking_a_type_drops_the_typed_pattern() {
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
     assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::FilterChanged(1)));
     assert_eq!(d.wildcard(), None);
+    let last = d.key(R, form::Key::Down, None, Mods::default());
+    assert!(matches!(last, Event::Redraw | Event::None), "got {last:?} on the last type");
 }
 
 #[test]
@@ -149,17 +151,6 @@ fn set_filter_picks_the_row_and_clamps() {
 }
 
 #[test]
-fn picking_another_filter_says_so() {
-    let mut d = multi(DlgMode::Open, false);
-    d.focus = Focus::FileType;
-    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::FilterChanged(1)));
-    assert!(matches!(
-        d.key(R, form::Key::Down, None, Mods::default()),
-        Event::Redraw | Event::None
-    ));
-}
-
-#[test]
 fn a_pattern_gives_its_first_plain_globs_extension() {
     let ext = |p: &str| pattern_ext(p);
     assert_eq!(ext("*.txt").as_deref(), Some("txt"));
@@ -170,32 +161,9 @@ fn a_pattern_gives_its_first_plain_globs_extension() {
     assert_eq!(ext("*;*.*;*.htm").as_deref(), Some("htm"));
     assert_eq!(ext("*.[hH][tT][mM][lL]").as_deref(), Some("html"));
     assert_eq!(ext("*.[ch]"), None, "a class of two letters names no one extension");
-}
-
-#[test]
-fn a_glob_with_a_path_separator_gives_no_extension() {
-    assert_eq!(pattern_ext("*.d/x"), None);
-    assert_eq!(pattern_ext("*.d\\x"), None);
-    assert_eq!(pattern_ext("*.d/x;*.txt").as_deref(), Some("txt"));
-}
-
-#[test]
-fn save_adds_no_extension_from_a_hosts_glob_with_a_slash() {
-    use std::path::PathBuf;
-    let mut d = FileDlg::new(
-        Fields {
-            title: "Save As".into(),
-            accept_label: "Save".into(),
-            filters: vec!["Notes".into()],
-            mode: DlgMode::Save,
-            multiple: false,
-        },
-        vec![],
-    );
-    d.set_type_patterns(vec!["*.d/x".into()]);
-    let picked = PathBuf::from("/home/u/notes");
-    d.set_file_name("notes");
-    assert_eq!(d.with_type_ext(picked.clone()), picked);
+    assert_eq!(ext("*.d/x"), None, "a separator would name a path");
+    assert_eq!(ext("*.d\\x"), None, "a separator would name a path");
+    assert_eq!(ext("*.d/x;*.txt").as_deref(), Some("txt"));
 }
 
 #[test]
@@ -322,6 +290,8 @@ fn save_adds_the_first_extension_of_a_type_with_several_globs() {
         picked("page.htm"),
         "a host's globs stand for a label without them"
     );
+    d.set_type_patterns(vec![String::new(), "*.d/x".into()]);
+    assert_eq!(d.with_type_ext(picked("page")), picked("page"), "a glob with a separator");
 }
 
 fn pictures_save() -> FileDlg {
@@ -496,17 +466,12 @@ fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
 }
 
 #[test]
-fn a_typed_pattern_in_save_leaves_files_of_type() {
-    let mut d = pictures_save();
-    d.set_filter(1);
-    d.type_file_name("*.png");
-    assert_eq!(d.filter(), 1);
-}
-
-#[test]
-fn a_listed_name_with_a_question_mark_in_save_picks_its_type() {
-    let mut d = pictures_save();
-    d.set_listing(folder(1, None, vec![file("what?.jpg")]));
-    d.type_file_name("what?.jpg");
-    assert_eq!(d.filter(), 1, "JPEG");
+fn a_typed_pattern_in_save_leaves_files_of_type_and_a_listed_name_like_one_picks_it() {
+    for (typed, at_first, filter) in [("*.png", 1, 1), ("what?.jpg", 0, 1)] {
+        let mut d = pictures_save();
+        d.set_listing(folder(1, None, vec![file("what?.jpg")]));
+        d.set_filter(at_first);
+        d.type_file_name(typed);
+        assert_eq!(d.filter(), filter, "{typed}");
+    }
 }

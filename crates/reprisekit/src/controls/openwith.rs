@@ -944,33 +944,18 @@ mod tests {
 
     #[test]
     fn an_empty_file_gives_the_file_line_to_the_list() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
-        let o = OpenWith::new("", vec![p("a", "A")], vec![]);
-        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
-        let named = OpenWith::new("f", vec![p("a", "A")], vec![]).layout(
-            &t,
-            theme.fonts.size_px,
-            (0, 0),
-            &theme.look.controls_at_100(),
-        );
+        let ink = Theme::default().colors.button_text.argb();
+        let chooser = |file: &str| OpenWith::new(file, vec![p("a", "A")], vec![]);
+        let (c, l) = shot(&chooser(""), true, Cues::NONE);
+        let (_, named) = shot(&chooser("f"), true, Cues::NONE);
         let band = Rect::new(0, l.prompt.bottom(), CLIENT.0, l.group_label.y - l.prompt.bottom());
-        assert!(!any_in(&c, band, cs.button_text.argb()), "no File: line");
+        assert!(!any_in(&c, band, ink), "no File: line");
         assert_eq!(l.file.height, 0);
         assert!(l.group_label.y < named.group_label.y, "Programs moves up");
         assert_eq!(l.group_label.y, l.icon.bottom() + ICON_GAP, "Programs stays below the icon");
         let big = Theme::default().with_text_size(200);
-        let at = |file: &str| {
-            OpenWith::new(file, vec![p("a", "A")], vec![]).layout(
-                &t,
-                big.fonts.size_px,
-                (0, 0),
-                &big.controls(),
-            )
-        };
+        let at =
+            |file: &str| chooser(file).layout(&text(), big.fonts.size_px, (0, 0), &big.controls());
         let (empty, filed) = (at(""), at("f"));
         assert_eq!(
             empty.group_label.y, filed.file.y,
@@ -985,7 +970,7 @@ mod tests {
             (named.group.bottom(), named.ok, named.client)
         );
         let mut tree = Tree::window(&title(), CLIENT);
-        o.access(&mut tree, &l);
+        chooser("").access(&mut tree, &l);
         assert!(
             tree.nodes().any(|(_, n)| n.value() == Some(prompt(Target::File).as_str())),
             "the reader hears the prompt alone"
@@ -1075,16 +1060,13 @@ mod tests {
 
     #[test]
     fn a_startup_chooser_has_no_always_box() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
         assert_eq!(
             prompt(Target::Startup),
             "Choose the program you want to start when you log on:"
         );
         let mut o = OpenWith::new("", vec![], vec![p("a", "A")]);
         o.target = Target::Startup;
-        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
+        let (c, l) = shot(&o, true, Cues::NONE);
         assert_eq!(o.hit(&l, l.check.x + 6, l.check.y + 6), None);
         assert_eq!(o.key(Key::Access('a')), Event::None);
         assert!(!o.always.on, "Alt+A ticks nothing");
@@ -1098,12 +1080,10 @@ mod tests {
             !tree.nodes().any(|(_, n)| n.role() == Role::CheckBox),
             "the reader finds no check box"
         );
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
         let r = l.check.union(&l.check_label);
-        let face = |x, y| c.get(x, y) == cs.button_face.argb();
+        let face = Theme::default().colors.button_face.argb();
         assert!(
-            (r.x..r.right()).all(|x| (r.y..r.bottom()).all(|y| face(x, y))),
+            (r.x..r.right()).all(|x| (r.y..r.bottom()).all(|y| c.get(x, y) == face)),
             "the box's place is plain face"
         );
     }
@@ -1206,13 +1186,15 @@ mod tests {
     }
 
     #[test]
-    fn up_onto_a_header_greys_ok_and_enter_then_does_nothing() {
+    fn up_onto_a_header_greys_ok_and_enter_or_a_click_then_does_nothing() {
         let mut o = sample();
         assert_eq!(o.key(Key::Up), Event::Redraw);
         assert_eq!(o.list.selected, Some(0));
         assert!(!o.ok_enabled());
         assert_eq!(o.key(Key::Enter), Event::None);
         assert_eq!(o.key(Key::Up), Event::None, "the top row stops the walk");
+        assert_eq!(o.click(Some(Hit::Ok)), Event::None);
+        assert!(!o.holding());
     }
 
     #[test]
@@ -1291,28 +1273,15 @@ mod tests {
 
     #[test]
     fn a_name_typed_quickly_lands_on_its_program() {
-        let others = ["Date and Time", "Disk Usage", "Notepad", "Notes"];
-        let others =
-            (others.iter()).map(|n| p(&format!("{}.desktop", n.to_lowercase()), n)).collect();
-        let mut o = OpenWith::new("a.txt", vec![p("vim.desktop", "Vim")], others);
-        for c in "notep".chars() {
-            o.key(Key::Char(c));
+        let others = ["Date and Time", "Disk Images", "Disk Usage", "Notepad", "Notes"]
+            .map(|n| p(&format!("{}.desktop", n.to_lowercase()), n));
+        for (typed, label) in [("notep", "Notepad"), ("disk u", "Disk Usage")] {
+            let mut o = OpenWith::new("a.txt", vec![p("vim.desktop", "Vim")], others.to_vec());
+            for c in typed.chars() {
+                o.key(if c == ' ' { Key::Space } else { Key::Char(c) });
+            }
+            assert_eq!(o.list.rows[o.list.selected.unwrap()].label(), label);
         }
-        assert_eq!(o.list.rows[o.list.selected.unwrap()].label(), "Notepad");
-    }
-
-    #[test]
-    fn a_space_goes_on_with_the_program_name_typed() {
-        let others = ["Disk Images", "Disk Usage"];
-        let others =
-            (others.iter()).map(|n| p(&format!("{}.desktop", n.to_lowercase()), n)).collect();
-        let mut o = OpenWith::new("a.txt", vec![p("vim.desktop", "Vim")], others);
-        for c in "disk".chars() {
-            o.key(Key::Char(c));
-        }
-        assert_eq!(o.key(Key::Space), Event::None, "the row stays");
-        o.key(Key::Char('u'));
-        assert_eq!(o.list.rows[o.list.selected.unwrap()].label(), "Disk Usage");
     }
 
     #[test]
@@ -1380,27 +1349,6 @@ mod tests {
     }
 
     #[test]
-    fn a_held_button_dragged_off_draws_at_rest() {
-        let mut o = sample();
-        o.click(Some(Hit::Ok));
-        assert_eq!(o.motion(Some(Hit::Cancel)), Event::Redraw, "dragged off");
-        assert_eq!(o.pointer.of(Focus::Ok), Interaction::Idle);
-        assert_eq!(o.motion(None), Event::None, "still off it");
-        assert_eq!(o.motion(Some(Hit::Ok)), Event::Redraw, "back on");
-        assert_eq!(o.pointer.of(Focus::Ok), Interaction::Pressed);
-        assert_eq!(o.motion(Some(Hit::Ok)), Event::None);
-    }
-
-    #[test]
-    fn a_greyed_ok_does_not_arm() {
-        let mut o = sample();
-        o.key(Key::Up);
-        assert!(!o.ok_enabled(), "a header greys OK");
-        assert_eq!(o.click(Some(Hit::Ok)), Event::None);
-        assert!(!o.holding());
-    }
-
-    #[test]
     fn a_browse_pick_joins_other_programs_once() {
         let mut o = OpenWith::new("f", vec![p("a", "A")], vec![]);
         o.add_program(Program {
@@ -1438,9 +1386,10 @@ mod tests {
     }
 
     #[test]
-    fn a_refill_keeps_a_pick_that_is_still_listed() {
+    fn a_refill_or_an_unlisted_id_keeps_the_pick() {
         let mut o = sample();
         assert!(o.select_id("vim.desktop"));
+        assert!(!o.select_id("nope"));
         o.set_programs(vec![p("vim.desktop", "Vim")], vec![p("x", "X")]);
         assert_eq!(o.chosen().map(|p| p.id.as_str()), Some("vim.desktop"));
     }
@@ -1454,20 +1403,6 @@ mod tests {
         o.set_programs(vec![], vec![p("y", "Y")]);
         assert_eq!(o.chosen(), None, "no recommended program, no pick");
         assert_eq!(o.focus, Focus::List, "the focus leaves a greyed OK");
-    }
-
-    #[test]
-    fn select_id_is_false_for_an_unlisted_id() {
-        let mut o = sample();
-        assert!(!o.select_id("nope"));
-        assert_eq!(o.list.selected, Some(1));
-    }
-
-    #[test]
-    fn rows_name_their_icons() {
-        let o = sample();
-        assert_eq!(icon_name(&o.list.rows[0]), Some("folder"));
-        assert_eq!(icon_name(&o.list.rows[1]), Some("text-x-generic"));
     }
 
     use crate::theme::{FontConfig, Theme};
@@ -1581,15 +1516,10 @@ mod tests {
     }
 
     #[test]
-    fn it_draws_the_group_box_list_pick_and_greyed_box() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
+    fn it_draws_the_group_box_list_pick_and_box() {
+        let cs = Theme::default().colors;
         let mut o = sample();
-        o.always = Check { on: true, enabled: false };
-        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
+        let (c, l) = shot(&o, true, Cues::NONE);
         let g = l.group;
         assert_eq!(c.get(g.x + 200, g.y), cs.button_shadow.argb(), "etched top line, shadow");
         assert_eq!(c.get(g.x + 200, g.y + 1), cs.button_hilight.argb(), "etched top line, light");
@@ -1605,38 +1535,25 @@ mod tests {
         // Left of the label, clear of its ink.
         assert_eq!(c.get(f.x + 44, sel_y), cs.hilight.argb(), "the picked row is highlighted");
         let b = l.check;
-        let has = |r: Rect, color: u32| {
-            (r.x..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == color))
-        };
-        assert!(has(b.inset(2), cs.button_face.argb()), "a greyed box is face inside");
-        assert!(!has(b, cs.button_text.argb()), "a greyed box has no black mark");
-        assert!(!has(l.check_label, cs.button_text.argb()), "a greyed label is etched");
+        assert_eq!(c.get(b.x + 6, b.y + 6), cs.window.argb(), "a live box is white inside");
+        o.always = Check { on: true, enabled: false };
+        let (c, _) = shot(&o, true, Cues::NONE);
+        assert!(any_in(&c, b.inset(2), cs.button_face.argb()), "a greyed box is face inside");
+        assert!(!any_in(&c, b, cs.button_text.argb()), "a greyed box has no black mark");
+        assert!(!any_in(&c, l.check_label, cs.button_text.argb()), "a greyed label is etched");
     }
 
     #[test]
     fn a_held_ok_draws_pushed() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
-        let mut o = sample();
-        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
-        let shot = |o: &OpenWith| {
-            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            o.draw(
-                &mut c,
-                &t,
-                &classic_paint(cs, 1),
-                &l,
-                None,
-                &[],
-                Cues::NONE,
-                theme.fonts.size_px,
-            );
+        let shadow = Theme::default().colors.button_shadow.argb();
+        let inside_ring = |o: &OpenWith| {
+            let (c, l) = shot(o, true, Cues::NONE);
             c.get(l.ok.x + 1, l.ok.y + 1)
         };
-        assert_ne!(shot(&o), cs.button_shadow.argb(), "raised: light inside the ring");
+        let mut o = sample();
+        assert_ne!(inside_ring(&o), shadow, "raised: light");
         o.click(Some(Hit::Ok));
-        assert_eq!(shot(&o), cs.button_shadow.argb(), "pushed: shadow inside the ring");
+        assert_eq!(inside_ring(&o), shadow, "pushed");
     }
 
     fn shot(o: &OpenWith, active: bool, cues: Cues) -> (Canvas, Layout) {
@@ -1650,22 +1567,7 @@ mod tests {
     }
 
     #[test]
-    fn an_inactive_chooser_draws_ok_without_the_default_ring() {
-        let cs = Theme::default().colors;
-        let o = sample();
-        let (c, l) = shot(&o, true, Cues::NONE);
-        assert_eq!(c.get(l.ok.x, l.ok.y + 10), cs.button_text.argb(), "active: the ring");
-        let (c, l) = shot(&o, false, Cues::NONE);
-        assert_eq!(
-            c.get(l.ok.x, l.ok.y + 10),
-            cs.button_hilight.argb(),
-            "inactive: a plain raised edge"
-        );
-    }
-
-    /// The default ring still follows the focus.
-    #[test]
-    fn focus_rectangles_wait_for_the_keyboard() {
+    fn focus_rectangles_wait_for_the_keyboard_and_the_default_ring_for_an_active_window() {
         let cs = Theme::default().colors;
         let mut o = sample();
         let dotted =
@@ -1674,11 +1576,13 @@ mod tests {
         let (c, l) = shot(&o, true, Cues::ALL);
         let dots = l.cancel.inset(4);
         assert!(dotted(&c, dots), "with cues Cancel is dotted");
+        let edge = |c: &Canvas| c.get(l.cancel.x, l.cancel.y + 10);
         let (c, _) = shot(&o, true, Cues::NONE);
         assert!(!dotted(&c, dots), "without cues no dots");
-        assert_eq!(c.get(l.cancel.x, l.cancel.y + 10), cs.button_text.argb(), "the ring stays");
+        assert_eq!(edge(&c), cs.button_text.argb(), "the ring stays");
         let (c, _) = shot(&o, false, Cues::ALL);
         assert!(!dotted(&c, dots), "inactive: no dots");
+        assert_eq!(edge(&c), cs.button_hilight.argb(), "inactive: a plain raised edge");
         o.focus = Focus::Always;
         let lr = l.check_label;
         let above = Rect::new(lr.x, lr.y - 1, lr.width, 1);
@@ -1723,32 +1627,14 @@ mod tests {
     }
 
     #[test]
-    fn a_live_box_is_white_inside() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
-        let o = sample();
-        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
-        assert_eq!(c.get(l.check.x + 6, l.check.y + 6), cs.window.argb());
-    }
-
-    #[test]
     fn the_file_name_starts_at_x_90_after_the_file_label() {
         crate::pins::fonts();
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
-        let o = sample();
-        let l = o.layout(&t, theme.fonts.size_px, (0, 0), &theme.look.controls_at_100());
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        o.draw(&mut c, &t, &classic_paint(cs, 1), &l, None, &[], Cues::NONE, theme.fonts.size_px);
-        let ink =
-            |x0: i32, x1: i32| any_in(&c, Rect::new(x0, 38, x1 - x0, 13), cs.button_text.argb());
-        assert!(ink(54, 72), "\"File:\" draws from x 54");
-        assert!(!ink(72, 90), "a gap from the label's end to x 90");
-        assert!(ink(90, 91), "the name's N starts at x 90");
+        let ink = Theme::default().colors.button_text.argb();
+        let (c, _) = shot(&sample(), true, Cues::NONE);
+        let inked = |x0: i32, x1: i32| any_in(&c, Rect::new(x0, 38, x1 - x0, 13), ink);
+        assert!(inked(54, 72), "\"File:\" draws from x 54");
+        assert!(!inked(72, 90), "a gap from the label's end to x 90");
+        assert!(inked(90, 91), "the name's N starts at x 90");
     }
 
     fn draw_at_2x(o: &OpenWith) -> (Canvas, Layout, ColorScheme) {

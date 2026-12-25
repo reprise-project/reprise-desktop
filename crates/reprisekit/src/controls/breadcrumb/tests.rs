@@ -398,20 +398,9 @@ fn breadcrumb_states_pin_in_glass_light_and_dark_at_scale_1_and_2() {
             ));
         }
     }
+    let hashes: std::collections::HashSet<u64> = got.iter().map(|(_, h)| *h).collect();
+    assert_eq!(hashes.len(), got.len(), "two states draw the same");
     crate::pins::check("controls/breadcrumb", &got);
-}
-
-#[test]
-fn every_pinned_state_draws_differently() {
-    crate::pins::fonts();
-    let theme = glass(crate::glass::Mode::Light);
-    let drawn: Vec<(&str, Vec<u32>)> =
-        states().into_iter().map(|(name, b)| (name, drawn(&theme, &b, FIELD, 1).pixels)).collect();
-    for (i, (a, pa)) in drawn.iter().enumerate() {
-        for (b, pb) in &drawn[i + 1..] {
-            assert_ne!(pa, pb, "{a} and {b} draw the same");
-        }
-    }
 }
 
 #[test]

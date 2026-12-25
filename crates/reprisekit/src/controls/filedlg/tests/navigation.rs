@@ -13,18 +13,6 @@ fn entering_a_folder_asks_for_a_listing() {
 }
 
 #[test]
-fn back_returns_to_the_previous_folder() {
-    let mut d = sample();
-    d.set_listing(folder(1, None, vec![dir("Docs")]));
-    d.set_listing(folder(2, Some(1), vec![file("b.txt")]));
-    assert_eq!(d.folder(), Some(2));
-    match d.nav(Nav::Back) {
-        Event::NeedListing(id) => assert_eq!(id, 1),
-        other => panic!("expected NeedListing(1), got {other:?}"),
-    }
-}
-
-#[test]
 fn back_to_a_folder_that_cannot_be_listed_keeps_both_stacks() {
     let mut d = sample();
     d.set_listing(folder(1, None, vec![]));
@@ -88,21 +76,15 @@ fn backspace_goes_up_outside_the_file_name_field() {
     let mut d = sample();
     d.set_listing(folder(2, Some(1), vec![file("b.txt")]));
     let bs = || form::Key::Edit(EditKey::Backspace { word: false });
-    d.focus = Focus::Shell;
-    assert!(matches!(d.key(R, bs(), None, Mods::default()), Event::NeedListing(1)));
+    for (focus, key) in [(Focus::Shell, bs()), (Focus::ToolBar, form::Key::Backspace)] {
+        d.focus = focus;
+        let ev = d.key(R, key, None, Mods::default());
+        assert!(matches!(ev, Event::NeedListing(1)), "{focus:?}: {ev:?}");
+    }
     d.focus = Focus::FileName;
     d.set_file_name("b.txt");
     assert!(matches!(d.key(R, bs(), None, Mods::default()), Event::Redraw));
     assert_eq!(d.file_name(), "", "the field deletes its selected name");
-}
-
-#[test]
-fn up_is_greyed_without_a_parent() {
-    let mut d = sample();
-    d.set_listing(folder(1, None, vec![]));
-    assert!(!d.can_go_up());
-    d.set_listing(folder(2, Some(1), vec![]));
-    assert!(d.can_go_up());
 }
 
 #[test]

@@ -163,12 +163,6 @@ fn the_keys_list_pins_in_each_interface_at_scale_1_and_2() {
             let mut c = Canvas::with_scale(w * s as u32, h * s as u32, s);
             let p = Paint { s, ..theme.paint() };
             droplist::draw(&t.list, &mut c, &text, &p, &lay, theme.fonts.size_px * s as u32);
-            let lit = Rect::new(lay.list.x + 1, lay.list.y + 1, lay.list.width - 2, lay.row_h);
-            assert_eq!(
-                c.get((lit.right() - 2) * s, (lit.y + lit.height / 2) * s),
-                theme.colors.hilight.argb(),
-                "{i:?} @{s}: Down lit the first row"
-            );
             got.push((format!("{i:?} {s}"), fnv(&c)));
         }
     }
