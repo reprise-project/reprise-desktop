@@ -241,7 +241,7 @@ impl Parent {
         let Some(pid) = frontend.requester_pid(handle).await else {
             return ownerless();
         };
-        let Some(export) = crate::inputlink::live(link).and_then(|l| l.export_x11(xid, pid)) else {
+        let Some(export) = crate::inputlink::live(link).map(|l| l.export_x11(xid, pid)) else {
             return ownerless();
         };
         match reprisebus::or_late(EXPORT_WAIT, export.answer()).await.flatten() {

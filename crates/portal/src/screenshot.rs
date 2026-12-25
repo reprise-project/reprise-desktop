@@ -89,7 +89,7 @@ impl Screenshot {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("PickColor for {app_id:?}");
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let pick = crate::inputlink::live(&self.link).and_then(|l| l.pick_color(&app_id));
+        let pick = crate::inputlink::live(&self.link).map(|l| l.pick_color(&app_id));
         let answer = match pick {
             Some(pick) => picked(heard(&request, &pick).await),
             None => {
@@ -206,7 +206,7 @@ impl Screenshot {
                 if request.closed() {
                     return Ok(None);
                 }
-                match link.and_then(|l| l.pick_area(&name, app_id)) {
+                match link.map(|l| l.pick_area(&name, app_id)) {
                     Some(p) => heard(request, &p).await.map(Shot::Area),
                     None => return Err("the compositor has no region select".into()),
                 }
@@ -216,7 +216,7 @@ impl Screenshot {
                 (!denied).then_some(Shot::Desktop)
             }
             Plan::ActiveWindow { ask } => {
-                let Some(query) = link.and_then(|l| l.active_window()) else {
+                let Some(query) = link.map(|l| l.active_window()) else {
                     return Err("the compositor names no active window".into());
                 };
                 // Asked before a prompt, which would take the focus.

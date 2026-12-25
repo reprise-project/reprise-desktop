@@ -2539,8 +2539,8 @@ mod tests {
             let compositor = fake_x11_exports_until(theirs, LAST);
             let link = link_on(ours);
             let resolve = async {
-                let export = link.export_x11(WINDOW, std::process::id());
-                export.map(|_| "abc".to_string())
+                drop(link.export_x11(WINDOW, std::process::id()));
+                Some("abc".to_string())
             };
             let parent = picker_parent((&sessions, "s"), &pick, restore.as_ref(), &listed, resolve);
             let parent = zbus::block_on(parent).unwrap();
