@@ -1,24 +1,14 @@
-//! polkit's agent helper (`polkit-agent-helper-1`) and its line protocol. It runs PAM and tells
-//! polkitd the result; we feed it the cookie, user and password, one line each, and read its
-//! prompts back. Since polkit 125 it is socket-activated at `/run/polkit/agent-helper.socket`;
-//! older installs have it setuid root, spawned by the agent. After the header lines both speak
-//! the same prompts.
+//! polkit's agent helper (`polkit-agent-helper-1`) and its line protocol. systemd starts it for
+//! each connection to its socket; it runs PAM and tells polkitd the result.
 //!
-//! A conversation starts when the dialog opens. With an fprintd finger enrolled and `pam_fprintd`
-//! ahead of any password prompt in the `polkit-1` stack it reaches the helper at once, so the
-//! stack can take the finger (a match ends it with SUCCESS); the password prompt waits for the
-//! dialog's OK. Otherwise it reaches the helper only on OK, with the password.
+//! A conversation starts with the dialog only when a finger may end it (`takes_finger`), else with
+//! the password. A helper that finds its input closed at the password prompt fails PAM, and
+//! pam_faillock counts that against the account. It does not notice a hang-up while it waits on
+//! the reader, and nothing stops it from reaching that prompt: [`Failures`] keeps the next boxes
+//! from adding to the count.
 //!
-//! A helper that finds its input closed at the password prompt fails PAM, and pam_faillock counts
-//! that against the account. The setuid helper keeps our real user ID, so Cancel ends it by
-//! signal before its pipes close and no further PAM module runs. The socket's helper is root's
-//! alone: it does not notice a hang-up while it waits on the reader, and nothing stops it from
-//! reaching the prompt after that. [`Failures`] keeps the next boxes from adding to that count.
-//!
-//! Typed text answers a prompt only when the box showed that prompt, by its place in the
-//! conversation, its text and its echo, while the text was typed. The box opens on a guess at
-//! the first prompt (see `first`); when PAM asks something else, the text is dropped and wiped,
-//! and the box asks PAM's prompt.
+//! Typed text answers a prompt only when the box showed that prompt while it was typed ([`Tag`]).
+//! When PAM asks something else, the text is wiped and the box asks PAM's prompt.
 
 use reprisebus::mutex::lock;
 use repriselogin::is_login_prompt;
@@ -26,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -113,9 +103,8 @@ pub fn parse_line(raw: &str) -> Option<Line> {
 }
 
 const SOCKET: &str = "/run/polkit/agent-helper.socket";
-const SETUID_HELPER: &str = "/usr/lib/polkit-1/polkit-agent-helper-1";
-/// How long a helper may stay silent (socket) or run (spawned) while we wait on it, so a wedged
-/// helper cannot hold the thread. Time waiting for the user's typing or finger does not count.
+/// How long a helper may stay silent while we wait on it, so a wedged one cannot hold the thread.
+/// Time waiting for the user's typing or finger does not count.
 const HELPER_TIMEOUT: Duration = Duration::from_secs(120);
 /// The status line's start for a helper that cannot be reached, or went before it judged anything.
 pub fn unreachable() -> String {
@@ -128,9 +117,8 @@ pub enum Verdict {
     /// The helper has already told polkitd.
     Success,
     Failed,
-    /// The helper could not be reached or spawned at all, or went with no
-    /// verdict before any answer of the conversation went out, so no attempt
-    /// was judged: this consumes no retry.
+    /// The helper could not be reached at all, or went with no verdict before any answer of the
+    /// conversation went out, so no attempt was judged: this consumes no retry.
     Unreachable,
 }
 
@@ -276,9 +264,8 @@ fn unsent<R: BufRead>(reader: &mut R, e: &Unsent) -> Option<Verdict> {
     }
 }
 
-/// Ends a conversation from outside its thread, even one blocked reading a helper waiting on
-/// the fingerprint reader: the thread registers how (shut the socket, kill the child) once it
-/// has a transport; a stop that came first runs it then.
+/// Ends a conversation from outside its thread, even one blocked on the fingerprint reader. A
+/// stop that came before the thread hooked its socket runs the hook at once.
 #[derive(Default)]
 struct Stop(Mutex<StopState>);
 
@@ -382,125 +369,13 @@ impl Drop for Session {
     }
 }
 
-/// A connected helper to read lines from and write ours to, header lines sent.
-enum Transport {
-    Socket(UnixStream),
-    Child(std::process::Child),
-}
-
-/// Reach the helper: the systemd socket (polkit 125+), else the setuid binary. Writes the
-/// header lines (the socket wants the user first; the child takes it as an argument). Paths are
-/// parameters so tests can stand in.
-fn connect_at(
-    socket: &Path,
-    helper: &Path,
-    user: &str,
-    cookie: &str,
-) -> std::io::Result<Transport> {
-    match UnixStream::connect(socket) {
-        Ok(mut s) => {
-            s.set_read_timeout(Some(HELPER_TIMEOUT))?;
-            write!(s, "{user}\n{cookie}\n")?;
-            Ok(Transport::Socket(s))
-        }
-        // Only a missing socket means an older polkit: from 125 on the
-        // binary is not setuid, so spawning it would only fail PAM.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            log::info!("no {} ({e}); spawning {}", socket.display(), helper.display());
-            let mut child = std::process::Command::new(helper)
-                .arg(user)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()?;
-            let stdin = child.stdin.as_mut().ok_or(std::io::ErrorKind::BrokenPipe)?;
-            writeln!(stdin, "{cookie}")?;
-            Ok(Transport::Child(child))
-        }
-        Err(e) => {
-            log::warn!("cannot use {} ({e})", socket.display());
-            Err(e)
-        }
-    }
-}
-
-/// What the spawned helper's watchdog hears.
-enum Watch {
-    /// We wait on the user, not the helper: the deadline is off.
-    Pause,
-    /// We wait on the helper again: a fresh deadline.
-    Resume,
-}
-
-/// [`converse`] with a spawned helper, which is killed if it keeps us
-/// waiting past `timeout` (a pipe has no read timeout), when `stop`
-/// fires, and once the conversation is over. Its pipes close only after that.
-fn converse_child(
-    mut child: std::process::Child,
-    user: &str,
-    password: &mut dyn FnMut() -> Option<Zeroizing<String>>,
-    timeout: Duration,
-    stop: &Stop,
-    report: &mut dyn FnMut(Report),
-) {
-    let (Some(stdout), Some(mut stdin)) = (child.stdout.take(), child.stdin.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        report(Report::Done(Verdict::Unreachable));
-        return;
-    };
-    let child = Arc::new(Mutex::new(child));
-    let kill = {
-        let child = child.clone();
-        move || {
-            if let Err(e) = lock(&child).kill() {
-                log::warn!("cannot end the polkit helper: {e}");
-            }
-        }
-    };
-    // In the caller of `fire`, so the signal is out before a dropped `Session` lets go of the
-    // password `converse` waits for.
-    stop.on_stop(Box::new(kill.clone()));
-    let (watch_tx, watch_rx) = mpsc::channel::<Watch>();
-    let mut stdout = BufReader::new(stdout);
-    std::thread::scope(|scope| {
-        let kill = &kill;
-        scope.spawn(move || {
-            let mut paused = false;
-            // Killing closes the helper's stdout, which ends the read in
-            // `converse`; the sender gone means the conversation is over.
-            loop {
-                let next = if paused {
-                    watch_rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
-                } else {
-                    watch_rx.recv_timeout(timeout)
-                };
-                match next {
-                    Ok(Watch::Pause) => paused = true,
-                    Ok(Watch::Resume) => paused = false,
-                    Err(RecvTimeoutError::Timeout) => {
-                        kill();
-                        break;
-                    }
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-            }
-        });
-        let mut paused_password = || {
-            let _ = watch_tx.send(Watch::Pause);
-            let p = password();
-            let _ = watch_tx.send(Watch::Resume);
-            p
-        };
-        let mut deadline = |on: bool| {
-            let _ = watch_tx.send(if on { Watch::Resume } else { Watch::Pause });
-        };
-        converse(&mut stdout, &mut stdin, user, &mut paused_password, &mut deadline, report);
-        drop(watch_tx);
-    });
-    kill();
-    drop((stdin, stdout));
-    stop.on_stop(Box::new(|| {}));
-    let _ = lock(&child).wait();
+/// Reach the helper and write the header lines, the user first.
+fn connect_at(socket: &Path, user: &str, cookie: &str) -> std::io::Result<UnixStream> {
+    let mut s = UnixStream::connect(socket)
+        .inspect_err(|e| log::warn!("cannot use {} ({e})", socket.display()))?;
+    s.set_read_timeout(Some(HELPER_TIMEOUT))?;
+    write!(s, "{user}\n{cookie}\n")?;
+    Ok(s)
 }
 
 /// Start a conversation for `user` on its own thread: connect, converse,
@@ -514,7 +389,6 @@ pub fn authenticate(
 ) -> Option<Session> {
     authenticate_at(
         PathBuf::from(SOCKET),
-        PathBuf::from(SETUID_HELPER),
         crate::agent::current_user,
         takes_finger,
         &FAILURES,
@@ -633,12 +507,11 @@ fn pam_file(dirs: &[&Path], name: &str) -> Option<String> {
     None
 }
 
-/// [`authenticate`] with the socket, the binary, the session user, the
-/// finger check and the failures given, so a test can stand in for each.
+/// [`authenticate`] with the socket, the session user, the finger check and the failures given, so
+/// a test can stand in for each.
 #[allow(clippy::too_many_arguments)]
 fn authenticate_at(
     socket: PathBuf,
-    helper: PathBuf,
     session_user: fn() -> Option<String>,
     finger: fn(&str) -> bool,
     failures: &'static Failures,
@@ -663,7 +536,6 @@ fn authenticate_at(
             let early = own && !failures.may_add_up(Instant::now()) && finger(&user);
             run(
                 &socket,
-                &helper,
                 early,
                 own.then_some(failures),
                 &user,
@@ -682,15 +554,11 @@ fn authenticate_at(
     }
 }
 
-/// The helper thread's body. `early` reaches the helper before the
-/// password is in, for a PAM step (the fingerprint reader) that may come
-/// first; otherwise nothing happens until the password is, and a session
-/// dropped before then leaves no attempt behind. `failures` hears of a
-/// conversation over the socket.
+/// `early` reaches the helper before the password is in, for the fingerprint reader. Otherwise a
+/// session dropped before its password leaves no attempt behind.
 #[allow(clippy::too_many_arguments)]
 fn run(
     socket: &Path,
-    helper: &Path,
     early: bool,
     failures: Option<&Failures>,
     user: &str,
@@ -727,8 +595,8 @@ fn run(
             break Some(a.text);
         }
     };
-    match connect_at(socket, helper, user, cookie) {
-        Ok(Transport::Socket(s)) => {
+    match connect_at(socket, user, cookie) {
+        Ok(s) => {
             if let Some(f) = failures {
                 f.begin();
             }
@@ -760,11 +628,11 @@ fn run(
             };
             converse(reader, s, user, &mut password, &mut deadline, report);
         }
-        Ok(Transport::Child(child)) => {
-            converse_child(child, user, &mut password, HELPER_TIMEOUT, stop, report);
-        }
         Err(e) => {
-            report(Report::Error(format!("{}: {e}", unreachable())));
+            report(Report::Error(match e.kind() {
+                std::io::ErrorKind::NotFound => reprisekit::tr!("polkit-helper-no-socket"),
+                _ => format!("{}: {e}", unreachable()),
+            }));
             report(Report::Done(Verdict::Unreachable));
         }
     }
@@ -773,6 +641,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::RecvTimeoutError;
 
     #[test]
     fn unescape_undoes_g_strescape() {
@@ -1250,7 +1119,6 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let session = authenticate_at(
             sock,
-            dir.join("no-helper"),
             || Some("alice".into()),
             |_| true,
             failures(),
@@ -1267,26 +1135,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A session dropped before its thread connects never reaches the
-    /// helper at all.
     #[test]
-    fn a_stop_before_connecting_reaches_nothing() {
+    fn a_missing_socket_is_told_unless_a_stop_came_first() {
+        let reports = |stop: &Stop| {
+            let (_ptx, prx) = mpsc::channel();
+            let mut reports = Vec::new();
+            let socket = Path::new("/nonexistent/socket");
+            run(socket, true, None, "alice", "c", prx, stop, &mut |r| reports.push(r));
+            reports
+        };
         let stop = Stop::default();
-        stop.fire();
-        let (_ptx, prx) = mpsc::channel();
-        let mut reports = Vec::new();
-        run(
-            Path::new("/nonexistent/socket"),
-            Path::new("/nonexistent/helper"),
-            true,
-            None,
-            "alice",
-            "c",
-            prx,
-            &stop,
-            &mut |r| reports.push(r),
+        assert_eq!(
+            reports(&stop),
+            [
+                Report::Error(reprisekit::tr!("polkit-helper-no-socket")),
+                Report::Done(Verdict::Unreachable)
+            ]
         );
-        assert!(reports.is_empty());
+        stop.fire();
+        assert_eq!(reports(&stop), []);
     }
 
     /// Without a finger the helper is reached only with the password in
@@ -1301,7 +1168,6 @@ mod tests {
         let start = |tx| {
             authenticate_at(
                 sock.clone(),
-                dir.join("no-helper"),
                 || Some("alice".into()),
                 |_| false,
                 failures(),
@@ -1372,7 +1238,6 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let session = authenticate_at(
                 dir.join("agent-helper.socket"),
-                dir.join("no-helper"),
                 || Some("alice".into()),
                 |user| {
                     lock(&ASKED).push(user.to_string());
@@ -1480,7 +1345,6 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let session = authenticate_at(
                 dir.join("agent-helper.socket"),
-                dir.join("no-helper"),
                 || Some("alice".into()),
                 if finger { |_| true } else { |_| false },
                 failures(),
@@ -1532,7 +1396,6 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let session = authenticate_at(
             dir.join("agent-helper.socket"),
-            dir.join("no-helper"),
             || Some("alice".into()),
             |_| false,
             failures(),
@@ -1566,7 +1429,6 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let session = authenticate_at(
             dir.join("agent-helper.socket"),
-            dir.join("no-helper"),
             || Some("alice".into()),
             |_| false,
             failures(),
@@ -1730,31 +1592,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// [`connect_at`] spawning the script `helper`, since `dir` has no
-    /// socket. A spawn can fail with ETXTBSY while another test thread
-    /// forks between writing its own script and running it: the child
-    /// holds that write fd until it execs. That passes, so retry.
-    fn spawn_helper(
-        dir: &Path,
-        helper: &Path,
-        user: &str,
-        cookie: &str,
-    ) -> std::io::Result<Transport> {
-        let socket = dir.join("no-such.socket");
-        let mut tries = 0;
-        loop {
-            match connect_at(&socket, helper, user, cookie) {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 100 => {
-                    tries += 1;
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                other => return other,
-            }
-        }
-    }
-
-    /// Over the socket the helper reads the user and then the cookie,
-    /// one line each.
     #[test]
     fn the_socket_gets_the_user_then_the_cookie() {
         let dir = scratch("sock");
@@ -1769,308 +1606,13 @@ mod tests {
             r.read_line(&mut b).unwrap();
             (a, b)
         });
-        let t = connect_at(&sock, Path::new("/nonexistent/helper"), "alice", "c-1").unwrap();
-        let Transport::Socket(s) = t else {
-            panic!("expected the socket");
-        };
+        let s = connect_at(&sock, "alice", "c-1").unwrap();
         assert_eq!(
             s.read_timeout().unwrap(),
             Some(HELPER_TIMEOUT),
             "a silent helper times the read out"
         );
         assert_eq!(server.join().unwrap(), ("alice\n".to_string(), "c-1\n".to_string()));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Without the socket the setuid helper is spawned with the user
-    /// as its argument and gets only the cookie on stdin.
-    #[test]
-    fn the_spawned_helper_gets_the_user_as_its_argument() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("spawn");
-        let helper = dir.join("helper");
-        std::fs::write(&helper, "#!/bin/sh\nread c\necho \"$1 $c\"\n").unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let t = spawn_helper(&dir, &helper, "bob", "c-2").unwrap();
-        let Transport::Child(mut child) = t else {
-            panic!("expected the spawned helper");
-        };
-        let mut out = String::new();
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut out).unwrap();
-        let _ = child.wait();
-        assert_eq!(out, "bob c-2\n");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A socket that is there but refuses the connection (its unit
-    /// stopped) is an error, not a reason to spawn the helper binary.
-    #[test]
-    fn a_refused_socket_does_not_spawn_the_helper() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("refused");
-        let sock = dir.join("agent-helper.socket");
-        // A socket inode bound to nothing. A dropped listener would not do: a
-        // helper another test thread spawns holds its fd, still listening, until
-        // the child execs.
-        let path = std::ffi::CString::new(sock.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: `path` is NUL-terminated and outlives the call.
-        let rc = unsafe { libc::mknod(path.as_ptr(), libc::S_IFSOCK | 0o600, 0) };
-        assert_eq!(rc, 0, "mknod: {}", std::io::Error::last_os_error());
-        let helper = dir.join("helper");
-        std::fs::write(&helper, "#!/bin/sh\ncat\n").unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let err = match connect_at(&sock, &helper, "bob", "c-4") {
-            Err(e) => e,
-            Ok(_) => panic!("expected an error, not a transport"),
-        };
-        assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A spawned helper that never answers is killed at the deadline,
-    /// and the attempt ends without spending a retry.
-    #[test]
-    fn a_wedged_spawned_helper_is_killed_at_the_deadline() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("wedged");
-        let helper = dir.join("helper");
-        std::fs::write(&helper, "#!/bin/sh\nexec sleep 60\n").unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-3").unwrap() else {
-            panic!("expected the spawned helper");
-        };
-        let start = std::time::Instant::now();
-        let mut reports = Vec::new();
-        let mut asked = 0;
-        converse_child(
-            child,
-            "bob",
-            &mut answers("x", &mut asked),
-            std::time::Duration::from_millis(200),
-            &Stop::default(),
-            &mut |r| reports.push(r),
-        );
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(10),
-            "the attempt ends at the 200 ms deadline"
-        );
-        assert_eq!(reports, [Report::Done(Verdict::Unreachable)]);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A spawned helper's deadline its own replies cannot miss.
-    const HELPER_WAIT: Duration = Duration::from_secs(2);
-    /// A wait on the user or the reader longer than [`HELPER_WAIT`].
-    const PAST_HELPER_WAIT: Duration = Duration::from_millis(2400);
-
-    /// The deadline is for the helper, not the user: a slow typist past
-    /// it still gets the password through.
-    #[test]
-    fn time_spent_typing_does_not_kill_the_spawned_helper() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("typing");
-        let helper = dir.join("helper");
-        std::fs::write(
-            &helper,
-            "#!/bin/sh\nread c\necho 'PAM_PROMPT_ECHO_OFF Password: '\nread p\n\
-             [ \"$p\" = hunter2 ] && echo SUCCESS || echo FAILURE\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-6").unwrap() else {
-            panic!("expected the spawned helper");
-        };
-        let mut reports = Vec::new();
-        let mut slow = || {
-            std::thread::sleep(PAST_HELPER_WAIT);
-            Some(Zeroizing::new("hunter2".to_string()))
-        };
-        converse_child(child, "bob", &mut slow, HELPER_WAIT, &Stop::default(), &mut |r| {
-            reports.push(r)
-        });
-        assert_eq!(
-            reports,
-            [
-                Report::Prompt { text: "Password:".into(), echo: false },
-                Report::Done(Verdict::Success)
-            ]
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A spawned helper waiting on the fingerprint reader past the deadline is not killed.
-    #[test]
-    fn waiting_on_the_reader_does_not_kill_the_spawned_helper() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("finger");
-        let helper = dir.join("helper");
-        let script = format!(
-            "#!/bin/sh\nread c\necho 'PAM_TEXT_INFO Place your finger on the reader'\n\
-             sleep {}\necho SUCCESS\n",
-            PAST_HELPER_WAIT.as_secs_f64()
-        );
-        std::fs::write(&helper, script).unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-9").unwrap() else {
-            panic!("expected the spawned helper");
-        };
-        let mut reports = Vec::new();
-        converse_child(child, "bob", &mut || None, HELPER_WAIT, &Stop::default(), &mut |r| {
-            reports.push(r)
-        });
-        assert_eq!(
-            reports,
-            [
-                Report::Info("Place your finger on the reader".into()),
-                Report::Done(Verdict::Success)
-            ]
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A stop kills a spawned helper that is keeping us waiting.
-    #[test]
-    fn a_stop_kills_the_spawned_helper() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("killed");
-        let helper = dir.join("helper");
-        std::fs::write(&helper, "#!/bin/sh\nexec sleep 60\n").unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-7").unwrap() else {
-            panic!("expected the spawned helper");
-        };
-        let stop = Arc::new(Stop::default());
-        let firer = stop.clone();
-        let t = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
-            firer.fire();
-        });
-        let start = std::time::Instant::now();
-        let mut reports = Vec::new();
-        converse_child(child, "bob", &mut || None, HELPER_TIMEOUT, &stop, &mut |r| reports.push(r));
-        t.join().unwrap();
-        assert!(start.elapsed() < Duration::from_secs(10));
-        assert_eq!(reports, [Report::Done(Verdict::Unreachable)]);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Over the spawned helper's pipes too: gone at the first prompt spends nothing, gone at the
-    /// second after the password went out spends an attempt.
-    #[test]
-    fn a_spawned_helper_gone_at_a_prompt_spends_an_attempt_once_an_answer_went_out() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("gone");
-        let helper = dir.join("helper");
-        let first = "read c\nexec 0<&-\necho 'PAM_PROMPT_ECHO_OFF Password: '\n";
-        let second = "read c\necho 'PAM_PROMPT_ECHO_OFF Password: '\nread p\nexec 0<&-\n\
-                      echo 'PAM_PROMPT_ECHO_OFF Verification code: '\n";
-        for (script, verdict) in [(first, Verdict::Unreachable), (second, Verdict::Failed)] {
-            let _ = std::fs::remove_file(&helper);
-            std::fs::write(&helper, format!("#!/bin/sh\n{script}")).unwrap();
-            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-10").unwrap()
-            else {
-                panic!("expected the spawned helper");
-            };
-            let mut reports = Vec::new();
-            let mut asked = 0;
-            converse_child(
-                child,
-                "bob",
-                &mut answers("pw", &mut asked),
-                HELPER_TIMEOUT,
-                &Stop::default(),
-                &mut |r| reports.push(r),
-            );
-            assert_eq!(reports.last(), Some(&Report::Done(verdict)), "{script}");
-        }
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A spawned script that asks for the password in a prompt naming its pid, and writes
-    /// `counted` when it reads the end of its pipe there, as PAM counts a failure.
-    fn counting_helper(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-        let (helper, counted) = (dir.join("helper"), dir.join("counted"));
-        let script = format!(
-            "#!/bin/sh\nread c\necho \"PAM_PROMPT_ECHO_OFF $$\"\n\
-             read p || echo >{}\necho SUCCESS\n",
-            counted.display()
-        );
-        std::fs::write(&helper, script).unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // One run past ETXTBSY means the script has no writer left.
-        let Transport::Child(mut child) = spawn_helper(dir, &helper, "bob", "c").unwrap() else {
-            panic!("expected the spawned helper");
-        };
-        child.kill().unwrap();
-        child.wait().unwrap();
-        (helper, counted)
-    }
-
-    /// Whether `pid` sleeps, with no signal to wake it.
-    fn sleeps(pid: &str) -> bool {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|s| s.rsplit(')').next().unwrap().trim_start().starts_with('S'))
-    }
-
-    #[test]
-    fn a_cancel_at_the_prompt_kills_the_spawned_helper_before_its_pipe_closes() {
-        let dir = scratch("cancelled");
-        let (helper, counted) = counting_helper(&dir);
-        let (tx, rx) = mpsc::channel();
-        let session = authenticate_at(
-            dir.join("no-such.socket"),
-            helper,
-            || Some("alice".into()),
-            |_| true,
-            failures(),
-            "alice".into(),
-            "c-13".into(),
-            tx,
-            Box::new(|| {}),
-        )
-        .expect("the thread starts");
-        let Ok(Report::Prompt { text: pid, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
-            panic!("expected the prompt");
-        };
-        let start = Instant::now();
-        while !sleeps(&pid) {
-            assert!(start.elapsed() < Duration::from_secs(5), "never waits");
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        session.stop.fire();
-        assert!(!sleeps(&pid), "the signal is out while the pipe is open");
-        drop(session);
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Err(RecvTimeoutError::Disconnected),
-            "no report after the end"
-        );
-        assert!(!Path::new("/proc").join(&pid).exists(), "reaped");
-        assert!(!counted.exists());
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A helper that no longer reads or writes does not outlive its conversation.
-    #[test]
-    fn a_spawned_helper_that_stays_after_the_verdict_is_killed() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("stays");
-        let helper = dir.join("helper");
-        std::fs::write(&helper, "#!/bin/sh\necho FAILURE\nexec sleep 60\n").unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-14").unwrap() else {
-            panic!("expected the spawned helper");
-        };
-        let start = Instant::now();
-        let mut reports = Vec::new();
-        converse_child(child, "bob", &mut || None, HELPER_TIMEOUT, &Stop::default(), &mut |r| {
-            reports.push(r)
-        });
-        assert!(start.elapsed() < Duration::from_secs(10));
-        assert_eq!(reports, [Report::Done(Verdict::Failed)]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2082,7 +1624,6 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let session = authenticate_at(
             sock,
-            dir.join("no-helper"),
             || Some("alice".into()),
             |_| true,
             failures(),
@@ -2112,7 +1653,6 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let session = authenticate_at(
                 sock.clone(),
-                dir.join("no-helper"),
                 || Some("alice".into()),
                 |_| true,
                 failures,
@@ -2188,7 +1728,6 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let session = authenticate_at(
                 sock.clone(),
-                dir.join("no-helper"),
                 || Some("alice".into()),
                 |_| true,
                 failures,
@@ -2233,7 +1772,6 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let session = authenticate_at(
                 sock.clone(),
-                dir.join("no-helper"),
                 || Some("alice".into()),
                 |_| true,
                 failures,

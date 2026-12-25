@@ -718,7 +718,8 @@ mod tests {
             "Place your finger on the fingerprint reader",
             "Failed to match fingerprint",
             "The polkit helper could not be started.",
-            "Cannot reach the polkit helper: No such file or directory (os error 2)",
+            "Cannot reach the polkit helper: Connection refused (os error 111)",
+            &tr!("polkit-helper-no-socket"),
         ];
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
             let width = forms.text.len(MSG_W);
