@@ -1101,7 +1101,7 @@ mod tests {
             let clipboard_heard = ClipboardHeard::default();
             let clip_heard = clipboard_heard.clone();
             let compositor = Mutex::new(theirs.try_clone().unwrap());
-            let lock = crate::inhibit::shared().0;
+            let lock = crate::inhibit::shared();
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 const CREATE_KEYS: u32 = 4;
@@ -1656,7 +1656,7 @@ mod tests {
                         frontend: frontend.clone(),
                         link: Some(link.clone()),
                         screens: screens.clone(),
-                        lock: crate::inhibit::shared().0,
+                        lock: crate::inhibit::shared(),
                         grants,
                     },
                 )

@@ -848,7 +848,7 @@ mod tests {
                 frontend: frontend.clone(),
                 link,
                 ask: never_asked,
-                lock: crate::inhibit::shared().0,
+                lock: crate::inhibit::shared(),
             };
             let portal = zbus::connection::Builder::address(bus.1.as_str())
                 .serve_at(crate::PATH, shots)
@@ -935,7 +935,7 @@ mod tests {
                 frontend,
                 link: Some(link_on(ours)),
                 ask: noted_allowed,
-                lock: crate::inhibit::shared().0,
+                lock: crate::inhibit::shared(),
             })
             .await;
             let handle = format!("{}1_1/s", crate::REQUEST_PREFIX);
@@ -1011,7 +1011,7 @@ mod tests {
                 frontend,
                 link: Some(link_on(ours)),
                 ask: noted_parent_denied,
-                lock: crate::inhibit::shared().0,
+                lock: crate::inhibit::shared(),
             })
             .await;
             let sender = client.unique_name().unwrap().trim_start_matches(':');
@@ -1064,7 +1064,7 @@ mod tests {
                 frontend,
                 link: Some(link_on(ours)),
                 ask: never_asked,
-                lock: crate::inhibit::shared().0,
+                lock: crate::inhibit::shared(),
             })
             .await;
             let sender = client.unique_name().unwrap().trim_start_matches(':');

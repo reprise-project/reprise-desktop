@@ -54,16 +54,11 @@ struct Held {
     logout: Option<(String, String, u32)>,
 }
 
-/// A message to the idle task, which owns the cookie.
-pub enum IdleMsg {
-    /// One more idle inhibition, for `app` because of `reason`; the reply says whether idle is
-    /// held.
-    Take {
-        app: String,
-        reason: String,
-        reply: async_channel::Sender<bool>,
-    },
-    Release,
+/// The screen saver's cookie and how many inhibitions share it.
+#[derive(Default)]
+struct Idle {
+    holders: usize,
+    cookie: Option<u32>,
 }
 
 /// `held` is by request handle; `monitors` maps a monitor session's path to its frontend.
@@ -73,7 +68,8 @@ pub struct Inhibits {
     /// The monitors told of query-end that have not answered it yet, and the wake for each answer.
     unanswered: Mutex<HashSet<String>>,
     answers: (async_channel::Sender<()>, async_channel::Receiver<()>),
-    idle: async_channel::Sender<IdleMsg>,
+    /// Locked over the calls, so a release never overtakes its take.
+    idle: async_lock::Mutex<Idle>,
     lock: Mutex<LockSources>,
     /// The unique name whose `SessionEnd.Query(true)` or `Closing` moved the monitors off running.
     ender: Mutex<Option<Ender>>,
@@ -123,15 +119,13 @@ impl LockSources {
 
 pub type Shared = Arc<Inhibits>;
 
-/// The shared state, and the receiving end `run_idle` takes.
-pub fn shared() -> (Shared, async_channel::Receiver<IdleMsg>) {
-    let (tx, rx) = async_channel::unbounded();
-    let shared = Inhibits {
+pub fn shared() -> Shared {
+    Arc::new(Inhibits {
         held: Mutex::default(),
         monitors: Mutex::default(),
         unanswered: Mutex::default(),
         answers: async_channel::bounded(1),
-        idle: tx,
+        idle: Default::default(),
         lock: Mutex::default(),
         ender: Mutex::default(),
         restarted: Mutex::new(std::time::Instant::now()),
@@ -139,22 +133,36 @@ pub fn shared() -> (Shared, async_channel::Receiver<IdleMsg>) {
         monitors_back: MONITORS_BACK,
         query_end_answer: QUERY_END_ANSWER,
         shares: Default::default(),
-    };
-    (Arc::new(shared), rx)
+    })
 }
 
 impl Inhibits {
-    async fn take_idle(&self, app: &str, reason: &str) -> bool {
-        let (reply, answer) = async_channel::bounded(1);
-        let msg = IdleMsg::Take { app: app.to_string(), reason: reason.to_string(), reply };
-        self.idle.send(msg).await.is_ok() && answer.recv().await.unwrap_or(false)
+    async fn take_idle(
+        &self,
+        conn: &zbus::Connection,
+        app: &str,
+        reason: &str,
+    ) -> zbus::Result<()> {
+        let mut idle = self.idle.lock().await;
+        if idle.cookie.is_none() {
+            idle.cookie = Some(screensaver_inhibit(conn, app, reason).await?);
+        }
+        idle.holders += 1;
+        Ok(())
     }
 
-    fn release(&self, held: Held) {
-        if held.idle {
-            let _ = self.idle.try_send(IdleMsg::Release);
-        }
+    async fn release(&self, conn: &zbus::Connection, held: Held) {
         drop(held.sleep);
+        if !held.idle {
+            return;
+        }
+        let mut idle = self.idle.lock().await;
+        idle.holders -= 1;
+        if idle.holders == 0
+            && let Some(cookie) = idle.cookie.take()
+        {
+            screensaver_uninhibit(conn, cookie).await;
+        }
     }
 
     fn logout_holders(&self) -> Vec<(String, String, u32)> {
@@ -353,73 +361,6 @@ impl Inhibits {
     }
 }
 
-#[derive(Debug, PartialEq)]
-enum Step {
-    Nothing,
-    Take,
-    Release(u32),
-}
-
-/// The pure part of the idle task: how many inhibitions share the cookie and the cookie itself.
-/// Messages are handled one at a time, each to its end, so a release never overtakes its take.
-#[derive(Default)]
-struct IdleCount {
-    holders: usize,
-    cookie: Option<u32>,
-}
-
-impl IdleCount {
-    fn up(&mut self) -> Step {
-        self.holders += 1;
-        if self.cookie.is_none() { Step::Take } else { Step::Nothing }
-    }
-
-    fn taken(&mut self, cookie: Option<u32>) -> bool {
-        match cookie {
-            Some(c) => self.cookie = Some(c),
-            None => self.holders -= 1,
-        }
-        cookie.is_some()
-    }
-
-    fn down(&mut self) -> Step {
-        self.holders = self.holders.saturating_sub(1);
-        match self.cookie {
-            Some(c) if self.holders == 0 => {
-                self.cookie = None;
-                Step::Release(c)
-            }
-            _ => Step::Nothing,
-        }
-    }
-}
-
-pub async fn run_idle(conn: zbus::Connection, rx: async_channel::Receiver<IdleMsg>) {
-    let mut count = IdleCount::default();
-    while let Ok(msg) = rx.recv().await {
-        match msg {
-            IdleMsg::Take { app, reason, reply } => {
-                let held = match count.up() {
-                    Step::Take => {
-                        let cookie = screensaver_inhibit(&conn, &app, &reason)
-                            .await
-                            .map_err(|e| log::warn!("Inhibit idle: {e}"))
-                            .ok();
-                        count.taken(cookie)
-                    }
-                    _ => true,
-                };
-                let _ = reply.send(held).await;
-            }
-            IdleMsg::Release => {
-                if let Step::Release(cookie) = count.down() {
-                    screensaver_uninhibit(&conn, cookie).await;
-                }
-            }
-        }
-    }
-}
-
 pub struct Inhibit {
     pub shared: Shared,
     pub frontend: crate::Frontend,
@@ -459,7 +400,7 @@ impl Inhibit {
         let pending = Held { owner: owner.clone(), ..Held::default() };
         let old = self.shared.held.lock().unwrap().insert(key.clone(), pending);
         if let Some(old) = old {
-            self.shared.release(old);
+            self.shared.release(conn, old).await;
         }
         let request = InhibitRequest { path: key.clone(), shared: self.shared.clone() };
         if let Err(e) = server.at(handle.clone(), request).await {
@@ -483,7 +424,7 @@ impl Inhibit {
         };
         if let Some(held) = closed {
             log::info!("Inhibit {key}: closed before it was held");
-            self.shared.release(held);
+            self.shared.release(conn, held).await;
         }
         left(conn, &self.frontend, &self.shared, &owner).await
     }
@@ -568,9 +509,10 @@ async fn take(
         held.sleep = Some(fd);
     }
     if flags & FLAG_IDLE != 0 {
-        if !shared.take_idle(who, reason).await {
-            return Err(zbus::fdo::Error::Failed(format!("{SCREENSAVER} refused inhibition")));
-        }
+        shared.take_idle(conn, who, reason).await.map_err(|e| {
+            log::warn!("Inhibit idle: {e}");
+            zbus::fdo::Error::Failed(format!("{SCREENSAVER} refused inhibition"))
+        })?;
         held.idle = true;
     }
     Ok(held)
@@ -860,16 +802,15 @@ async fn screensaver_inhibit(conn: &zbus::Connection, who: &str, why: &str) -> z
         .deserialize::<u32>()
 }
 
+/// Sent without waiting for an answer: a Close and the frontend's leaving end here.
 async fn screensaver_uninhibit(conn: &zbus::Connection, cookie: u32) {
-    let _ = conn
-        .call_method(
-            Some(SCREENSAVER),
-            SCREENSAVER_PATH,
-            Some(SCREENSAVER),
-            "UnInhibit",
-            &(cookie,),
-        )
-        .await;
+    let call = zbus::Message::method_call(SCREENSAVER_PATH, "UnInhibit")
+        .with_flags(zbus::message::Flags::NO_REPLY_EXPECTED)
+        .destination(SCREENSAVER)
+        .interface(SCREENSAVER)
+        .build(&(cookie,))
+        .expect("a method call");
+    let _ = conn.send(&call).await;
 }
 
 async fn sleep_inhibit(who: &str, why: &str) -> zbus::Result<OwnedFd> {
@@ -909,7 +850,7 @@ pub async fn release_owned_by(conn: &zbus::Connection, shared: &Shared, owner: &
         shared.held.lock().unwrap().extract_if(|_, h| h.owner == owner).collect();
     for (key, h) in gone {
         log::info!("Inhibit {key}: {owner} left the bus");
-        shared.release(h);
+        shared.release(conn, h).await;
         let _ = conn.object_server().remove::<InhibitRequest, _>(key.as_str()).await;
     }
     let monitors: Vec<String> = shared
@@ -941,13 +882,14 @@ impl InhibitRequest {
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<()> {
         let owner = (self.shared.held.lock().unwrap().get(&self.path)).map(|h| h.owner.clone());
         crate::check_owner(&hdr, owner.as_deref())?;
         log::info!("Inhibit {} closed", self.path);
         let held = self.shared.held.lock().unwrap().remove(&self.path);
         if let Some(h) = held {
-            self.shared.release(h);
+            self.shared.release(conn, h).await;
         }
         let _ = server.remove::<InhibitRequest, _>(self.path.as_str()).await;
         Ok(())
@@ -992,28 +934,13 @@ mod tests {
     use crate::lockmode::tests::{Bus, bus, connect};
     use reprisebus::testbus::Compositor;
     use reprisebus::view::View;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn reasons_are_clipped_by_chars() {
         assert_eq!(clip("short"), "short");
         let long = "é".repeat(100);
         assert_eq!(clip(&long).chars().count(), REASON_CHARS);
-    }
-
-    #[test]
-    fn the_cookie_is_taken_for_the_first_holder_and_given_back_after_the_last() {
-        let mut c = IdleCount::default();
-        assert_eq!(c.up(), Step::Take);
-        assert!(c.taken(Some(7)));
-        for _ in 0..9 {
-            assert_eq!(c.up(), Step::Nothing, "later holders share the cookie");
-        }
-        for _ in 0..9 {
-            assert_eq!(c.down(), Step::Nothing, "the cookie stays while one holds");
-        }
-        assert_eq!(c.down(), Step::Release(7));
-        assert_eq!(c.down(), Step::Nothing, "a stray release gives back nothing");
-        assert_eq!(c.up(), Step::Take, "the next holder takes a new cookie");
     }
 
     #[test]
@@ -1036,7 +963,7 @@ mod tests {
 
     #[test]
     fn logout_holders_list_only_logout_inhibitions() {
-        let (shared, _rx) = shared();
+        let shared = shared();
         let held = |logout: Option<(&str, &str)>| Held {
             logout: logout.map(|(a, r)| (a.to_string(), r.to_string(), 7)),
             ..Held::default()
@@ -1058,7 +985,7 @@ mod tests {
 
     #[test]
     fn logout_holders_list_at_most_eight_holds_of_one_app() {
-        let (shared, _rx) = shared();
+        let shared = shared();
         let held = |app: &str, pid| Held {
             logout: Some((app.to_string(), String::new(), pid)),
             ..Held::default()
@@ -1124,31 +1051,24 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_refused_take_leaves_no_holder() {
-        let mut c = IdleCount::default();
-        assert_eq!(c.up(), Step::Take);
-        assert!(!c.taken(None));
-        assert_eq!(c.down(), Step::Nothing);
-        assert_eq!(c.up(), Step::Take, "the next holder asks again");
-        assert!(c.taken(Some(3)));
-        assert_eq!(c.down(), Step::Release(3));
-    }
-
     struct FakeSaver {
         calls: Arc<Mutex<Vec<String>>>,
         /// A frontend that leaves the bus while this inhibition is taken.
         leaving: Option<crate::Frontend>,
+        refuses: Arc<AtomicBool>,
     }
 
     #[zbus::interface(name = "org.freedesktop.ScreenSaver")]
     impl FakeSaver {
-        fn inhibit(&self, app: String, reason: String) -> u32 {
+        fn inhibit(&self, app: String, reason: String) -> zbus::fdo::Result<u32> {
             if let Some(f) = &self.leaving {
                 f.set(None);
             }
+            if self.refuses.load(Ordering::SeqCst) {
+                return Err(zbus::fdo::Error::Failed("refused".into()));
+            }
             self.calls.lock().unwrap().push(format!("inhibit {app} {reason}"));
-            7
+            Ok(7)
         }
 
         fn un_inhibit(&self, cookie: u32) {
@@ -1166,12 +1086,16 @@ mod tests {
                 .name(SCREENSAVER)
                 .serve_at(
                     SCREENSAVER_PATH,
-                    FakeSaver { calls: calls.clone(), leaving: Some(frontend.clone()) },
+                    FakeSaver {
+                        calls: calls.clone(),
+                        leaving: Some(frontend.clone()),
+                        refuses: Default::default(),
+                    },
                 )
                 .build()
                 .await
                 .unwrap();
-            let (shared, rx) = super::shared();
+            let shared = super::shared();
             let client = crate::lockmode::tests::connect(&bus).await;
             frontend.set(client.unique_name().map(|n| n.to_string()));
             let portal = zbus::connection::Builder::address(bus.1.as_str())
@@ -1183,7 +1107,6 @@ mod tests {
                 .await
                 .unwrap();
             let _ = frontend.conn.set(portal.clone());
-            zruntime::spawn(run_idle(portal.clone(), rx)).detach();
             let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
             options.insert("reason", Variant::from("Playing"));
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
@@ -1222,7 +1145,7 @@ mod tests {
     const IMPL: &str = "org.freedesktop.impl.portal.Inhibit";
     const IMPL_REQUEST: &str = "org.freedesktop.impl.portal.Request";
 
-    /// A ScreenSaver that answers each Inhibit only once the test sends on its gate.
+    /// A ScreenSaver that answers each call only once the test sends on its gate.
     struct GatedSaver {
         calls: Arc<Mutex<Vec<String>>>,
         gate: async_channel::Receiver<()>,
@@ -1236,9 +1159,10 @@ mod tests {
             7
         }
 
-        fn un_inhibit(&self, cookie: u32) {
+        async fn un_inhibit(&self, cookie: u32) {
             let call = format!("uninhibit {cookie}");
             self.calls.lock().unwrap().push(call);
+            let _ = self.gate.recv().await;
         }
     }
 
@@ -1253,7 +1177,7 @@ mod tests {
             let gated = GatedSaver { calls: calls.clone(), gate };
             reprisebus::testbus::serve(&saver, SCREENSAVER_PATH, gated).await;
             saver.request_name(SCREENSAVER).await.unwrap();
-            let (shared, rx) = super::shared();
+            let shared = super::shared();
             let frontend = crate::Frontend::default();
             let client = connect(&bus).await;
             frontend.set(client.unique_name().map(|n| n.to_string()));
@@ -1261,7 +1185,6 @@ mod tests {
             let inhibit = Inhibit { shared: shared.clone(), frontend: frontend.clone() };
             reprisebus::testbus::serve(&portal, crate::PATH, inhibit).await;
             let _ = frontend.conn.set(portal.clone());
-            zruntime::spawn(run_idle(portal.clone(), rx)).detach();
             let dest = portal.unique_name().unwrap().to_string();
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
             let options = HashMap::from([("reason", Variant::from("Dear diary"))]);
@@ -1326,13 +1249,15 @@ mod tests {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
+            let refuses = Arc::new(AtomicBool::new(true));
+            let saver = FakeSaver { calls: calls.clone(), leaving: None, refuses: refuses.clone() };
             let _saver = zbus::connection::Builder::address(bus.1.as_str())
                 .name(SCREENSAVER)
-                .serve_at(SCREENSAVER_PATH, FakeSaver { calls: calls.clone(), leaving: None })
+                .serve_at(SCREENSAVER_PATH, saver)
                 .build()
                 .await
                 .unwrap();
-            let (shared, rx) = super::shared();
+            let shared = super::shared();
             let client = crate::lockmode::tests::connect(&bus).await;
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
@@ -1345,16 +1270,17 @@ mod tests {
                 .await
                 .unwrap();
             let _ = frontend.conn.set(portal.clone());
-            zruntime::spawn(run_idle(portal.clone(), rx)).detach();
             let dest = portal.unique_name().unwrap().to_string();
             let handles = [
                 "/org/freedesktop/portal/desktop/request/1_1/a",
                 "/org/freedesktop/portal/desktop/request/1_1/b",
             ];
-            for handle in handles {
+            for (handle, refused) in [(handles[0], true), (handles[0], false), (handles[1], false)]
+            {
+                refuses.store(refused, Ordering::SeqCst);
                 let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
                 options.insert("reason", Variant::from("Playing"));
-                client
+                let answer = client
                     .call_method(
                         Some(dest.as_str()),
                         crate::PATH,
@@ -1368,8 +1294,8 @@ mod tests {
                             options,
                         ),
                     )
-                    .await
-                    .unwrap();
+                    .await;
+                assert_eq!(answer.is_err(), refused, "{answer:?}");
             }
             let close = |handle: &'static str| {
                 let (client, dest) = (client.clone(), dest.clone());
@@ -1387,15 +1313,15 @@ mod tests {
                 }
             };
             close(handles[0]).await;
-            assert!(shared.take_idle("probe", "").await);
-            shared.release(Held { idle: true, ..Held::default() });
+            assert!(shared.take_idle(&portal, "probe", "").await.is_ok());
+            shared.release(&portal, Held { idle: true, ..Held::default() }).await;
             assert_eq!(
                 *calls.lock().unwrap(),
                 ["inhibit org.example.Player Playing"],
                 "one cookie for both, kept while the second holds"
             );
             close(handles[1]).await;
-            assert!(shared.take_idle("probe", "").await);
+            assert!(shared.take_idle(&portal, "probe", "").await.is_ok());
             assert!(shared.held.lock().unwrap().is_empty());
             assert_eq!(
                 *calls.lock().unwrap(),
@@ -1469,7 +1395,7 @@ mod tests {
     }
 
     async fn portal_shared(bus: &Bus, pid: u32) -> (zbus::Connection, zbus::MessageStream, Shared) {
-        let (shared, _rx) = super::shared();
+        let shared = super::shared();
         let client = connect(bus).await;
         let frontend = crate::Frontend::default();
         frontend.set(client.unique_name().map(|n| n.to_string()));
@@ -1813,7 +1739,7 @@ mod tests {
     fn a_logout_inhibitor_is_listed_with_the_process_of_the_app_its_request_names() {
         let bus = bus();
         zbus::block_on(async {
-            let (shared, _rx) = super::shared();
+            let shared = super::shared();
             let client = connect(&bus).await;
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
@@ -1901,7 +1827,7 @@ mod tests {
     /// then answers. What the query lists.
     async fn first_query(bus: &Bus, late: bool) -> Vec<(String, String, u32)> {
         use futures_lite::StreamExt;
-        let (mut shared, _rx) = super::shared();
+        let mut shared = super::shared();
         let waits = Arc::get_mut(&mut shared).unwrap();
         waits.query_end_answer = std::time::Duration::from_secs(30);
         if late {
@@ -1988,7 +1914,7 @@ mod tests {
         use futures_lite::StreamExt;
         let bus = bus();
         zbus::block_on(async {
-            let (shared, _rx) = super::shared();
+            let shared = super::shared();
             let client = connect(&bus).await;
             client.request_name(crate::FRONTEND).await.unwrap();
             let frontend = crate::Frontend::default();

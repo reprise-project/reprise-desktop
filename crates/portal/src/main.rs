@@ -2314,7 +2314,7 @@ fn main() {
             stops: link.as_ref().map(|l| l.stops().clone()),
             host_only: Default::default(),
         };
-        let (inhibits, idle) = inhibit::shared();
+        let inhibits = inhibit::shared();
         let frontend = Frontend::default();
         let fail = |e: zbus::Error| -> ! {
             log::error!("could not serve {BUS_NAME}: {e}");
@@ -2344,7 +2344,6 @@ fn main() {
         inhibits.restarted();
         zruntime::spawn(notification::watch(conn.clone(), notes)).detach();
         zruntime::spawn(remotenotice::watch(conn.clone(), forget, notices)).detach();
-        zruntime::spawn(inhibit::run_idle(conn.clone(), idle)).detach();
         let pid = compositor.pid();
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();
         if let Some(link) = stops_link {
@@ -2961,7 +2960,7 @@ mod tests {
             let frontend = Frontend::default();
             frontend.set(Some(name.clone()));
             let changes = owner_changes(&portal).await.unwrap();
-            let (inhibits, _idle) = inhibit::shared();
+            let inhibits = inhibit::shared();
             let watch = watch_frontends(
                 portal.clone(),
                 changes,

@@ -139,7 +139,7 @@ impl Desk {
             on_cast: Mutex::default(),
             ends: Mutex::default(),
         });
-        let (sessions, lock) = (Sessions::default(), inhibit::shared().0);
+        let (sessions, lock) = (Sessions::default(), inhibit::shared());
         lock.set_desktop_locked(false);
         let grants = grants::Grants::alone();
         let (client, portal) = crate::tests::portal_with(&bus, |frontend| ScreenCast {
