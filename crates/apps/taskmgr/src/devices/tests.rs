@@ -226,7 +226,7 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
         );
     }
     let freq = "sys/devices/system/cpu/cpu0/cpufreq";
-    write(r, &format!("{freq}/amd_pstate_nominal_freq"), "3800000\n");
+    write(r, "sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq", "3800\n");
     write(r, &format!("{freq}/scaling_driver"), "amd-pstate-epp\n");
     write(r, &format!("{freq}/scaling_governor"), "powersave\n");
     write(r, "proc/uptime", "3974.52 12000.00\n");

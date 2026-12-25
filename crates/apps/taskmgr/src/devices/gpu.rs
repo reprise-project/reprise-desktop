@@ -18,27 +18,20 @@ pub struct Card {
     pub name: String,
 }
 
-/// The PCI ID list is read once.
+/// By PCI vendor and device. The ID list, over a megabyte, is read for each one not seen before and
+/// let go again.
 #[derive(Debug, Default)]
-pub struct Names {
-    ids: Option<String>,
-    known: HashMap<(u16, u16), Option<String>>,
-}
+pub struct Names(HashMap<(u16, u16), Option<String>>);
 
 impl Names {
     fn name(&mut self, root: &Path, v: u16, d: u16) -> Option<String> {
-        if let Some(n) = self.known.get(&(v, d)) {
-            return n.clone();
-        }
-        let ids = self.ids.get_or_insert_with(|| {
-            ["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"]
+        let look_up = || {
+            let ids = ["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"]
                 .iter()
-                .find_map(|p| std::fs::read_to_string(root.join(p)).ok())
-                .unwrap_or_default()
-        });
-        let n = reprisefs::sysinfo::pci_name(ids, v, d);
-        self.known.insert((v, d), n.clone());
-        n
+                .find_map(|p| std::fs::read_to_string(root.join(p)).ok())?;
+            reprisefs::sysinfo::pci_name(&ids, v, d)
+        };
+        self.0.entry((v, d)).or_insert_with(look_up).clone()
     }
 }
 
