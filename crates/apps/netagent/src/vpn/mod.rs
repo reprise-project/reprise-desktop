@@ -10,7 +10,6 @@ pub mod oldstyle;
 pub mod testdir;
 
 use std::collections::HashMap;
-use std::fmt;
 
 use reprise_network::rules;
 use serde::ser::{Serialize, SerializeMap, Serializer};
@@ -18,7 +17,7 @@ use zbus::zvariant::Type;
 use zbus::{Signature, Variant};
 use zeroize::Zeroizing;
 
-use reprise_network::keyfile::{self, KeyFile};
+use reprise_network::keyfile::KeyFile;
 
 pub const SETTING: &str = "vpn";
 const UI: &str = "VPN Plugin UI";
@@ -55,37 +54,12 @@ pub struct Answer {
     pub found: Vec<Row>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Bad {
-    KeyFile(keyfile::Bad),
-    Version(Option<i64>),
-    Key(String),
-    TooManyRows,
-}
-
-impl fmt::Display for Bad {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Bad::KeyFile(e) => e.fmt(f),
-            Bad::Version(v) => write!(f, "version {v:?}, not 2"),
-            Bad::Key(k) => write!(f, "{k:?} is no secret name"),
-            Bad::TooManyRows => write!(f, "it asks more than {ROWS_MAX} secrets"),
-        }
-    }
-}
-
-impl From<keyfile::Bad> for Bad {
-    fn from(e: keyfile::Bad) -> Bad {
-        Bad::KeyFile(e)
-    }
-}
-
-fn text(k: &KeyFile, group: &str, key: &str) -> Result<Option<String>, Bad> {
+fn text(k: &KeyFile, group: &str, key: &str) -> Result<Option<String>, String> {
     Ok(k.string(group, key)?.map(|v| v.as_str().to_owned()))
 }
 
 /// An empty answer asks and gives nothing: the dialog found every secret it needs stored.
-pub fn read(out: &[u8]) -> Result<Answer, Bad> {
+pub fn read(out: &[u8]) -> Result<Answer, String> {
     let mut answer = Answer::default();
     if out.is_empty() {
         return Ok(answer);
@@ -93,7 +67,7 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
     let k = KeyFile::parse(out)?;
     match k.integer(UI, "Version") {
         Some(2) => {}
-        v => return Err(Bad::Version(v)),
+        v => return Err(format!("version {v:?}, not 2")),
     }
     let title = text(&k, UI, "Title")?.unwrap_or_default();
     answer.asked.title = crate::shown(&title, TITLE_MAX, false);
@@ -101,7 +75,7 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
     answer.asked.description = crate::shown(&description, DESCRIPTION_MAX, true);
     for group in k.groups().filter(|g| *g != UI) {
         if group.is_empty() || group.len() > KEY_MAX {
-            return Err(Bad::Key(group.to_owned()));
+            return Err(format!("{group:?} is no secret name"));
         }
         let value = k.string(group, "Value")?.unwrap_or_default();
         let row = Row {
@@ -116,7 +90,7 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
         };
         if k.boolean(group, "ShouldAsk") == Some(true) {
             if answer.asked.rows.len() >= ROWS_MAX {
-                return Err(Bad::TooManyRows);
+                return Err(format!("it asks more than {ROWS_MAX} secrets"));
             }
             answer.asked.rows.push(Row { value, ..row });
         } else if !value.is_empty() {
@@ -323,15 +297,18 @@ mod tests {
 
     #[test]
     fn an_answer_of_another_version_or_past_the_row_cap_is_refused() {
-        assert_eq!(read(b"[VPN Plugin UI]\nVersion=1\n").err(), Some(Bad::Version(Some(1))));
-        assert_eq!(read(b"\n").err(), Some(Bad::Version(None)), "no version");
+        assert_eq!(
+            read(b"[VPN Plugin UI]\nVersion=1\n").err().as_deref(),
+            Some("version Some(1), not 2")
+        );
+        assert_eq!(read(b"\n").err().as_deref(), Some("version None, not 2"));
         let mut many = String::from("[VPN Plugin UI]\nVersion=2\n");
         for i in 0..=ROWS_MAX {
             many.push_str(&format!("[s{i}]\nShouldAsk=true\n"));
         }
-        assert_eq!(read(many.as_bytes()).err(), Some(Bad::TooManyRows));
+        assert!(read(many.as_bytes()).err().unwrap().contains("asks more than"));
         let long = format!("[VPN Plugin UI]\nVersion=2\n[{}]\nValue=x\n", "k".repeat(KEY_MAX + 1));
-        assert!(matches!(read(long.as_bytes()), Err(Bad::Key(_))));
+        assert!(read(long.as_bytes()).err().unwrap().contains("is no secret name"));
     }
 
     #[test]
