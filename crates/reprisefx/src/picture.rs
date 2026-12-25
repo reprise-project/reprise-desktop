@@ -109,12 +109,6 @@ pub struct Update<'a> {
     pub needed: Option<&'a [Rectangle<i32, Physical>]>,
 }
 
-impl Default for Picture {
-    fn default() -> Picture {
-        Picture::new()
-    }
-}
-
 /// Draws into the frame's draw binding; see [`Picture::update_drawing`].
 pub type Drawing<'a> = &'a mut dyn FnMut(&mut GlesFrame<'_, '_>) -> Result<(), GlesError>;
 

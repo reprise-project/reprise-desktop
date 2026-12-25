@@ -145,6 +145,7 @@ libdisplay-info-sys = { git = "https://github.com/reprise-project/libdisplay-inf
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
+new_without_default = "allow"
 undocumented_unsafe_blocks = "warn"
 
 [package]

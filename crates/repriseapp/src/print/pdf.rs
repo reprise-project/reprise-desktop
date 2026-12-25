@@ -159,12 +159,6 @@ const PAGE_TREE: usize = 2;
 /// The cross-reference table holds each offset in ten digits.
 const LAST_OFFSET: usize = 9_999_999_999;
 
-impl Default for Writer {
-    fn default() -> Writer {
-        Writer::new()
-    }
-}
-
 impl Writer {
     pub fn new() -> Writer {
         Writer::to(Vec::new())

@@ -245,12 +245,6 @@ pub struct StartPanel {
     pictured: Option<usize>,
 }
 
-impl Default for StartPanel {
-    fn default() -> Self {
-        StartPanel::new()
-    }
-}
-
 #[derive(Clone, Copy)]
 enum Step {
     By(i64),

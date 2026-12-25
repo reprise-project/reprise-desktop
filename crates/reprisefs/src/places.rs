@@ -461,12 +461,6 @@ impl ComputerDrives {
     }
 }
 
-impl Default for MountedDrives {
-    fn default() -> MountedDrives {
-        MountedDrives::new()
-    }
-}
-
 /// The mount points in `mounts` (a `/proc/mounts` table) on a network file system.
 pub fn network_mounts(mounts: impl AsRef<[u8]>) -> HashSet<PathBuf> {
     mount_lines(mounts.as_ref())
