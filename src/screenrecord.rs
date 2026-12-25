@@ -379,6 +379,7 @@ impl State {
         let argv = recorder_argv(
             file.as_raw_fd(),
             &r.target.output.name(),
+            r.target.output.current_mode().map(|m| m.refresh),
             r.target.area,
             Heard::of(&self.config.screenshot),
         );
@@ -563,8 +564,14 @@ impl Heard {
 }
 
 /// The recorder's command line; it writes only into descriptor `fd`, which it inherits. Only
-/// [`Heard::PlayedAndMicrophone`] lets it open the microphone.
-pub fn recorder_argv(fd: RawFd, output: &str, area: Option<Rect>, heard: Heard) -> Vec<OsString> {
+/// [`Heard::PlayedAndMicrophone`] lets it open the microphone. `refresh` is in mHz.
+pub fn recorder_argv(
+    fd: RawFd,
+    output: &str,
+    refresh: Option<i32>,
+    area: Option<Rect>,
+    heard: Heard,
+) -> Vec<OsString> {
     let mut argv: Vec<OsString> = vec![
         PROGRAM.into(),
         "--fd".into(),
@@ -572,6 +579,9 @@ pub fn recorder_argv(fd: RawFd, output: &str, area: Option<Rect>, heard: Heard) 
         "--output".into(),
         output.into(),
     ];
+    if let Some(hz) = refresh.map(|mhz| (mhz + 500) / 1000).filter(|&hz| hz > 0) {
+        argv.extend(["--refresh".into(), hz.to_string().into()]);
+    }
     if let Some(a) = area {
         argv.push("--area".into());
         argv.push(format!("{},{},{},{}", a.x, a.y, a.width, a.height).into());
@@ -1250,15 +1260,21 @@ mod tests {
             a.iter().map(|s| s.to_string_lossy().into_owned()).collect()
         };
         assert_eq!(
-            words(recorder_argv(7, "DP-1", None, Heard::Nothing)),
+            words(recorder_argv(7, "DP-1", None, None, Heard::Nothing)),
             [PROGRAM, "--fd", "7", "--output", "DP-1"]
         );
         assert_eq!(
-            words(recorder_argv(7, "DP-1", Some(Rect::new(10, 20, 300, 200)), Heard::Played))[5..],
-            ["--area", "10,20,300,200", "--sound"]
+            words(recorder_argv(
+                7,
+                "DP-1",
+                Some(143_856),
+                Some(Rect::new(10, 20, 300, 200)),
+                Heard::Played
+            ))[5..],
+            ["--refresh", "144", "--area", "10,20,300,200", "--sound"]
         );
         assert_eq!(
-            words(recorder_argv(7, "DP-1", None, Heard::PlayedAndMicrophone))[5..],
+            words(recorder_argv(7, "DP-1", None, None, Heard::PlayedAndMicrophone))[5..],
             ["--sound", "--microphone"]
         );
     }

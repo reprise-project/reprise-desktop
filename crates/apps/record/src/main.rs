@@ -27,7 +27,6 @@ mod fallback;
 mod movie;
 mod pace;
 mod portal;
-mod refresh;
 mod sound;
 
 use args::{Area, Args, Command};
@@ -65,11 +64,12 @@ fn main() -> ExitCode {
     }
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     reprisebus::journal::log_panics();
-    let args = match args::parse(std::env::args_os().skip(1)) {
-        Ok(Command::Record(a)) => a,
-        Ok(Command::Probe) => return probe_command(),
-        Err(e) => {
-            eprintln!("{e}");
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args = match args::parse(&args) {
+        Some(Command::Record(a)) => a,
+        Some(Command::Probe) => return probe_command(),
+        None => {
+            eprintln!("{}", args::USAGE);
             return ExitCode::FAILURE;
         }
     };
@@ -186,20 +186,18 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let stopping = Arc::new(AtomicBool::new(false));
     signals(stop, tx.clone(), stopping.clone());
     let picked = std::thread::spawn({
-        let (area, output) = (args.area, args.output.clone());
+        let area = args.area;
         move || {
             let conn = wayland_client::Connection::connect_to_env().ok();
-            let refresh = conn.as_ref().and_then(|c| refresh::refresh_hz(c, &output));
-            let found = encoders(conn.as_ref(), area, codec, settings.encoder);
-            (found, refresh)
+            encoders(conn.as_ref(), area, codec, settings.encoder)
         }
     });
     let cast = portal::Cast::start().map_err(|e| tr!("share-failed", error = e.to_string()))?;
     let screen = (cast.screen(&args.output).cloned())
         .ok_or_else(|| tr!("screen-not-shared", name = args.output.as_str()))?;
-    let ((device, order), refresh) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
+    let (device, order) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
     let (_, modifiers) = first_encoder(&order, codec)?;
-    let making = making(&settings, refresh, sound);
+    let making = making(&settings, args.refresh, sound);
     let fd = cast.pipewire()?;
     let (stream, mut frames, _sizes) =
         stream::spawn(fd, screen.node, modifiers, making.stream_rate, APP, || {})?;
