@@ -12,6 +12,7 @@ use reprisekit::raster::Rect;
 
 pub type P = (i32, i32);
 
+/// In the order of [`TOOLS`], so a tool's number is its place there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     FreeSelect,
@@ -417,7 +418,7 @@ impl Doc {
             Tool::Airbrush => {
                 self.begin();
                 self.drag = Some(Drag::Spray { at, ink });
-                self.spray_once();
+                self.spray_at(at, ink);
                 Effect::Redraw
             }
             Tool::Line | Tool::Rect | Tool::Ellipse | Tool::RoundRect => {
@@ -463,18 +464,17 @@ impl Doc {
     }
 
     pub fn motion(&mut self, tool: Tool, at: P, m: Mods) -> Effect {
-        let Some(drag) = self.drag.clone() else {
+        let Some(mut drag) = self.drag.take() else {
             return Effect::None;
         };
-        match drag {
+        match &mut drag {
             Drag::Stroke { last, ink } => {
-                let path = shapes::line(last, at);
-                self.stroke(tool, &path, ink);
-                self.drag = Some(Drag::Stroke { last: at, ink });
+                let path = shapes::line(std::mem::replace(last, at), at);
+                self.stroke(tool, &path, *ink);
             }
-            Drag::Spray { ink, .. } => {
-                self.drag = Some(Drag::Spray { at, ink });
-                self.spray_once();
+            Drag::Spray { at: to, ink } => {
+                *to = at;
+                self.spray_at(at, *ink);
             }
             Drag::Shape { from, ink } => match tool {
                 Tool::Curve if self.curve.is_some() => self.bend(at),
@@ -489,19 +489,15 @@ impl Doc {
                     }
                     self.draw_polyline();
                 }
-                _ => self.shape(tool, from, at, ink, m),
+                _ => self.shape(tool, *from, at, *ink, m),
             },
-            Drag::Marquee { from, .. } => {
-                self.drag = Some(Drag::Marquee { from, to: at, cell: m.cell })
+            Drag::Marquee { to, cell, .. } | Drag::TextBox { to, cell, .. } => {
+                (*to, *cell) = (at, m.cell);
             }
-            Drag::TextBox { from, .. } => {
-                self.drag = Some(Drag::TextBox { from, to: at, cell: m.cell })
-            }
-            Drag::Lasso { mut pts } => {
+            Drag::Lasso { pts } => {
                 if pts.last() != Some(&at) {
                     pts.push(at);
                 }
-                self.drag = Some(Drag::Lasso { pts });
             }
             Drag::Move { grab } => {
                 if let Some(s) = &mut self.sel {
@@ -510,6 +506,7 @@ impl Doc {
                 }
             }
         }
+        self.drag = Some(drag);
         Effect::Redraw
     }
 
@@ -551,12 +548,10 @@ impl Doc {
     }
 
     /// A step of the airbrush held still.
-    pub fn tick(&mut self) -> Effect {
-        if matches!(self.drag, Some(Drag::Spray { .. })) {
-            self.spray_once();
-            return Effect::Redraw;
+    pub fn tick(&mut self) {
+        if let Some(Drag::Spray { at, ink }) = self.drag {
+            self.spray_at(at, ink);
         }
-        Effect::None
     }
 
     pub fn spraying(&self) -> bool {
@@ -656,13 +651,11 @@ impl Doc {
         }
     }
 
-    fn spray_once(&mut self) {
-        if let Some(Drag::Spray { at, ink }) = self.drag {
-            let r = self.opts.spray;
-            let pts = self.spray.burst(at, r, (r as usize * 3 / 2).max(4));
-            let c = self.color(ink);
-            self.img.plot(&pts, c);
-        }
+    fn spray_at(&mut self, at: P, ink: Ink) {
+        let r = self.opts.spray;
+        let pts = self.spray.burst(at, r, (r as usize * 3 / 2).max(4));
+        let c = self.color(ink);
+        self.img.plot(&pts, c);
     }
 
     fn shape(&mut self, tool: Tool, from: P, to: P, ink: Ink, m: Mods) {

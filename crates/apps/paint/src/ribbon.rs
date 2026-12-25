@@ -156,10 +156,9 @@ impl Paint {
     }
 
     fn tool_cmd(&self, t: Tool, glyphs: &[Canvas], tip: String) -> Command {
-        let i = TOOLS.iter().position(|&x| x == t).unwrap_or(0);
-        Command::new(TOOL + i as u32, view::tool_name(t), Kind::Toggle(self.tool == t))
+        Command::new(TOOL + t as u32, view::tool_name(t), Kind::Toggle(self.tool == t))
             .size(Size::Bare)
-            .icon(Icon::Mask(glyphs[i].clone()))
+            .icon(Icon::Mask(glyphs[t as usize].clone()))
             .tip(tip)
     }
 
@@ -284,12 +283,11 @@ impl Paint {
                 }
             })
             .collect();
-        let select_at = TOOLS.iter().position(|&t| t == Tool::Select).unwrap_or(0);
         let effects =
             (EFFECT_ROWS.iter()).map(|&r| self.bar.menus[title::IMAGE][r].clone()).collect();
         let image = vec![
             Command::new(SELECT, tr!("ribbon-select"), Kind::Menu(select_rows))
-                .icon(Icon::Mask(glyphs[select_at].clone()))
+                .icon(Icon::Mask(glyphs[Tool::Select as usize].clone()))
                 .latched(self.tool.selects())
                 .tip(tr!("tip-select")),
             self.row_cmd(title::IMAGE, row::CROP, tr!("ribbon-crop")).tip(tr!("tip-crop")),
@@ -371,10 +369,7 @@ impl Paint {
             tip: String::new(),
             commands,
         };
-        let mask = |t: Tool| {
-            let i = TOOLS.iter().position(|&x| x == t).unwrap_or(0);
-            Icon::Mask(glyphs[i].clone())
-        };
+        let mask = |t: Tool| Icon::Mask(glyphs[t as usize].clone());
         let home = Tab {
             label: tr!("ribbon-home"),
             tip: tr!("tip-home"),

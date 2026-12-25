@@ -142,13 +142,11 @@ impl Bitmap {
         self.put_rows((on.x, on.y), src, part);
     }
 
-    /// 4-connected; returns the changed bounds, None when nothing changed.
-    pub fn flood(&mut self, x: i32, y: i32, c: u32) -> Option<Rect> {
-        let target = self.get(x, y)?;
-        if target == c {
-            return None;
-        }
-        let (mut x0, mut y0, mut x1, mut y1) = (x, y, x, y);
+    /// 4-connected.
+    pub fn flood(&mut self, x: i32, y: i32, c: u32) {
+        let Some(target) = self.get(x, y).filter(|&t| t != c) else {
+            return;
+        };
         let mut stack = vec![(x, y)];
         while let Some((sx, sy)) = stack.pop() {
             if self.get(sx, sy) != Some(target) {
@@ -170,9 +168,7 @@ impl Bitmap {
                     }
                 }
             }
-            (x0, x1, y0, y1) = (x0.min(l), x1.max(r), y0.min(sy), y1.max(sy));
         }
-        Some(Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1))
     }
 
     fn mapped(&self, w: i32, h: i32, from: impl Fn(i32, i32) -> (i32, i32)) -> Bitmap {
@@ -379,14 +375,15 @@ mod tests {
     #[test]
     fn flood_fills_the_enclosed_run_only() {
         let mut b = from_rows(&[".#...", "#.#..", ".#..."]);
-        let r = b.flood(1, 1, R);
+        b.flood(1, 1, R);
         assert_eq!(
             rows(&b),
             [".#...", "#r#..", ".#..."],
             "the fill does not leak through the corners"
         );
-        assert_eq!(r, Some(Rect::new(1, 1, 1, 1)));
-        assert_eq!(b.flood(1, 1, R), None, "filling a colour with itself changes nothing");
+        let filled = b.clone();
+        b.flood(1, 1, R);
+        assert_eq!(b, filled, "filling a colour with itself changes nothing");
     }
 
     #[test]
@@ -483,7 +480,7 @@ mod tests {
         let mut c = Canvas::new(3, 1);
         c.pixels = vec![0, 0x0012_3456, 0xFF00_0000];
         let mut b = Bitmap::from_canvas(&c);
-        assert_eq!(b.flood(0, 0, R), Some(Rect::new(0, 0, 2, 1)));
+        b.flood(0, 0, R);
         assert_eq!(b.px, [R, R, BLACK]);
     }
 }
