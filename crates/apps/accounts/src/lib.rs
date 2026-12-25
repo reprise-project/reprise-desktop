@@ -934,7 +934,7 @@ impl AccountsApp {
         self.error.withdraw(|w| w == PROPS);
     }
 
-    fn open_add(&mut self) {
+    fn open_add(&mut self) -> Reply {
         if self.add.is_none() {
             let taken = self.users.rows.iter().map(|u| u.login.clone()).collect();
             let mut d = adduser::AddUser::new(taken);
@@ -943,10 +943,12 @@ impl AccountsApp {
             self.add = Some(d);
             self.adds += 1;
         }
+        Reply::redraw_all()
     }
 
-    fn create(&mut self, op: Op) {
+    fn create(&mut self, op: Op) -> Reply {
         self.run(vec![op], After::Add { dialog: self.adds });
+        Reply::redraw_all()
     }
 
     fn close_add(&mut self) {
@@ -1028,10 +1030,7 @@ impl AccountsApp {
                 Reply::redraw_all()
             }
             users::Outcome::Close => Reply::quit(),
-            users::Outcome::Add => {
-                self.open_add();
-                Reply::redraw_all()
-            }
+            users::Outcome::Add => self.open_add(),
             users::Outcome::Remove(uid) => {
                 self.ask_remove(uid, ctx);
                 Reply::redraw_all()
@@ -1078,10 +1077,7 @@ impl AccountsApp {
 
     fn props_outcome(&mut self, out: props::Outcome, ctx: &mut Ctx) -> Reply {
         match out {
-            props::Outcome::Browse => {
-                self.open_browse(ctx.forms().text);
-                Reply::redraw_all()
-            }
+            props::Outcome::Browse => self.open_browse(ctx.forms().text),
             props::Outcome::RemotePassword(action) => self.open_rd_password(action),
             props::Outcome::Fingers(a) => self.fingers_action(a, ctx),
             out => self.submitted(out),
@@ -1153,10 +1149,7 @@ impl AccountsApp {
         match out {
             adduser::Outcome::None => Reply::none(),
             adduser::Outcome::Redraw => Reply::redraw(),
-            adduser::Outcome::Create(op) => {
-                self.create(op);
-                Reply::redraw_all()
-            }
+            adduser::Outcome::Create(op) => self.create(op),
             adduser::Outcome::Cancel => {
                 self.close_add();
                 Reply::redraw_all()
@@ -1245,7 +1238,7 @@ impl AccountsApp {
         self.error.event(win, &ev, &text, &self.forms)
     }
 
-    fn open_browse(&mut self, u: TextUnits) {
+    fn open_browse(&mut self, u: TextUnits) -> Reply {
         let fields = FileFields {
             title: tr!("accounts-browse-title"),
             accept_label: tr!("accounts-browse-open"),
@@ -1259,6 +1252,7 @@ impl AccountsApp {
             fields,
             u,
         ));
+        Reply::redraw_all()
     }
 
     fn browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

@@ -151,8 +151,7 @@ impl SettingsApp {
                 Reply::redraw()
             }
             propsheet::Event::Page(p, form::Event::Pressed(id)) if self.color_button(p, id) => {
-                self.open_color(p, id);
-                Reply::redraw_all()
+                self.open_color(p, id)
             }
             propsheet::Event::Page(_, form::Event::Pressed(id))
                 if let Some((program, args)) = pages::program_for(id) =>
@@ -161,34 +160,21 @@ impl SettingsApp {
             }
             propsheet::Event::Page(_, form::Event::Pressed(id)) => match id {
                 pages::EDIT_FILE => self.edit_file(),
-                propsheet::RESTORE => {
-                    self.ask_restore();
-                    Reply::redraw_all()
-                }
+                propsheet::RESTORE => self.ask_restore(),
                 pages::BACKUP_EXPORT | pages::BACKUP_IMPORT => {
                     let pick = match id {
                         pages::BACKUP_EXPORT => Pick::Export,
                         _ => Pick::Import,
                     };
-                    self.open_add(pick);
-                    Reply::redraw_all()
+                    self.open_add(pick)
                 }
-                regionpage::SYSTEM => {
-                    self.region_to_system();
-                    Reply::redraw()
-                }
-                pages::LOGIN_BROWSE => {
-                    self.open_add(Pick::LoginBackground);
-                    Reply::redraw_all()
-                }
+                regionpage::SYSTEM => self.region_to_system(),
+                pages::LOGIN_BROWSE => self.open_add(Pick::LoginBackground),
                 pages::LOGIN_USE_DISPLAYS => {
                     self.login_use_displays();
                     Reply::redraw_all()
                 }
-                pages::LOGIN_RESET_DISPLAYS => {
-                    self.login_reset_displays();
-                    Reply::redraw()
-                }
+                pages::LOGIN_RESET_DISPLAYS => self.login_reset_displays(),
                 displaypage::TEXT_SIZE_NOTE => {
                     self.open_page(Page::TextKeys, Some("text_size"));
                     Reply::redraw_all()
@@ -221,21 +207,14 @@ impl SettingsApp {
                     });
                     Reply::none()
                 }
-                pages::ADD => {
-                    self.open_startup_chooser();
-                    Reply::redraw_all()
-                }
-                pages::REMOTE_DISCONNECT => {
-                    self.remote_disconnect();
-                    Reply::redraw()
-                }
+                pages::ADD => self.open_startup_chooser(),
+                pages::REMOTE_DISCONNECT => self.remote_disconnect(),
                 pages::REMOTE_REGENERATE => {
                     self.ask(tr!("events-new-certificate-question").into(), Then::NewCertificate);
                     Reply::redraw_all()
                 }
                 id if let Some(target) = fonthost::Target::of_button(id) => {
-                    self.open_font_dialog(target);
-                    Reply::redraw_all()
+                    self.open_font_dialog(target)
                 }
                 saverpage::SETTINGS => {
                     let kind = saverpage::kind(&self.want);
@@ -258,17 +237,13 @@ impl SettingsApp {
                     } else {
                         Pick::Wallpaper
                     };
-                    self.open_add(pick);
-                    Reply::redraw_all()
+                    self.open_add(pick)
                 }
                 pages::REMOVE => self.remove_picked(),
                 defaultspage::CHANGE => self.open_chooser(),
                 defaultspage::RESTORE => self.restore_default(),
                 pages::FORGET => self.forget_permission(),
-                pages::PASSWORD_PROMPTS => {
-                    self.open_prompts();
-                    Reply::redraw_all()
-                }
+                pages::PASSWORD_PROMPTS => self.open_prompts(),
                 pages::TB_AUTHORIZE | pages::TB_FORGET => self.thunderbolt_pressed(id),
                 pages::SOUND_PLAY => self.play_sound_event(),
                 pages::THUMBS_CLEAR if self.clearing.is_none() => {

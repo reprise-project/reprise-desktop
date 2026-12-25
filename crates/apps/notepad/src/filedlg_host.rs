@@ -48,7 +48,7 @@ impl Notepad {
     }
 
     /// The listing waits for the first event, which has the icon cache.
-    pub(crate) fn open_dialog(&mut self) {
+    pub(crate) fn open_dialog(&mut self) -> Reply {
         let mut dlg = self.open_at_start(Fields {
             title: tr!("title-open"),
             accept_label: tr!("title-open"),
@@ -62,6 +62,7 @@ impl Notepad {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         dlg.set_extra(encoding_row(&names, 0), ENCODING_ROW_H);
         self.open = Some(dlg);
+        Reply::redraw_all()
     }
 
     /// None for Auto-Detect.

@@ -91,19 +91,16 @@ impl ImportApp {
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
-            Outcome::Import => {
-                self.import(ctx);
-                Reply::redraw()
-            }
+            Outcome::Import => self.import(ctx),
             Outcome::Close => Reply::quit(),
         }
     }
 
-    fn import(&mut self, ctx: &Ctx) {
+    fn import(&mut self, ctx: &Ctx) -> Reply {
         let s = self.sheet(ctx);
         let (source, checked) = (s.source, s.checked());
         let Some(plan) = self.plans.get(source) else {
-            return;
+            return Reply::redraw();
         };
         let picked: Vec<_> = checked.iter().filter_map(|&i| plan.writes.get(i)).collect();
         let (line, wrote) = match import::write(&self.config, self.quick.as_deref(), &picked) {
@@ -115,6 +112,7 @@ impl ImportApp {
         };
         let forms = ctx.forms();
         self.sheet(ctx).done(line, wrote, &ctx.text, &forms);
+        Reply::redraw()
     }
 }
 

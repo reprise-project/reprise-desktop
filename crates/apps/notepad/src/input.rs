@@ -20,8 +20,7 @@ impl Notepad {
         if editmenu::opens(k.sym, k.mods.shift) {
             self.bar.close();
             let at = self.caret_point(ctx);
-            self.open_context(at, true, ctx);
-            return Reply::redraw();
+            return self.open_context(at, true, ctx);
         }
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
@@ -219,8 +218,7 @@ impl Notepad {
                 self.dragging = None;
                 self.thumb.release();
                 self.view.bars.release_bar();
-                self.open_context((x, y), false, ctx);
-                Reply::redraw()
+                self.open_context((x, y), false, ctx)
             }
             PointerInput::Release { .. } => {
                 self.dragging = None;

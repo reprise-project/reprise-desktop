@@ -5,7 +5,7 @@
 //! no window.
 
 use crate::document::{Format, same_file};
-use crate::{Ask, Notepad, WinId, ok_box};
+use crate::{Ask, Notepad, Reply, WinId, ok_box};
 use repriseapp::stamp::{Seen, Stamp};
 use reprisebus::mutex::lock;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
@@ -220,7 +220,7 @@ impl Notepad {
     }
 
     /// The job writes nothing unless it already writes; the action waiting on the save is dropped.
-    pub(crate) fn saving_cancelled(&mut self) {
+    pub(crate) fn saving_cancelled(&mut self) -> Reply {
         if let Some(s) = self.saving.take() {
             let stopped =
                 s.step.compare_exchange(WAITING, CANCELLED, Ordering::AcqRel, Ordering::Acquire);
@@ -229,6 +229,7 @@ impl Notepad {
             }
         }
         self.pending.cancelled();
+        Reply::redraw_all()
     }
 
     /// A write that Cancel could not stop: a quit waits for it.

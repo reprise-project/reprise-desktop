@@ -197,7 +197,9 @@ impl Paint {
             (title::FILE, row::NEW) => return self.confirm(Then::New),
             (title::FILE, row::OPEN) => return self.confirm(Then::Open),
             (title::FILE, row::SAVE) => return self.save(),
-            (title::FILE, row::SAVE_AS) => self.saveas_dialog(),
+            (title::FILE, row::SAVE_AS) => {
+                self.saveas_dialog();
+            }
             (title::FILE, row::SCAN) => return self.confirm(Then::Scan),
             (title::FILE, row::BACKGROUND) => return self.set_background(),
             (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),

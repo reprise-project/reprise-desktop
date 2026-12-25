@@ -4,7 +4,7 @@
 use crate::document::{Encoding, Format, MAX_OPEN_BYTES, read_text_as};
 use crate::paged::{PAGE_BYTES, Page, Paged};
 use crate::pending::Discard;
-use crate::{Ask, Notepad, WinId, ok_box};
+use crate::{Ask, Notepad, Reply, WinId, ok_box};
 use repriseapp::stamp::Stamp;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
@@ -137,10 +137,11 @@ impl Notepad {
     }
 
     /// What the job reads is never shown, and a document discarded for it stays as it was.
-    pub(crate) fn opening_cancelled(&mut self) {
+    pub(crate) fn opening_cancelled(&mut self) -> Reply {
         if let Some(o) = self.opening.take() {
             self.keep_discarding(o.discarding);
         }
+        Reply::redraw_all()
     }
 
     /// The Open dialog, while up, keeps the No for its next pick.

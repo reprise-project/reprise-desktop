@@ -208,18 +208,9 @@ impl Notepad {
             Ask::Overwrite(path) if button == Some(0) => self.saveas_write(path),
             Ask::ReadOnly => self.read_only_answered(button),
             Ask::Update => self.update_answered(button),
-            Ask::Walk => {
-                self.walk_cancelled();
-                Reply::redraw_all()
-            }
-            Ask::Opening => {
-                self.opening_cancelled();
-                Reply::redraw_all()
-            }
-            Ask::Saving => {
-                self.saving_cancelled();
-                Reply::redraw_all()
-            }
+            Ask::Walk => self.walk_cancelled(),
+            Ask::Opening => self.opening_cancelled(),
+            Ask::Saving => self.saving_cancelled(),
             Ask::Overwrite(_) | Ask::NotFound | Ask::Replaced | Ask::Error => Reply::redraw_all(),
         }
     }

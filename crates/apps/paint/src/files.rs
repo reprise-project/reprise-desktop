@@ -100,10 +100,11 @@ impl Paint {
         (self.host).open_at(start, default_dir, fields, u)
     }
 
-    pub(crate) fn open_dialog_files(&mut self) {
+    pub(crate) fn open_dialog_files(&mut self) -> Reply {
         let fields = self.picture_fields(tr!("title-open"));
         self.open = Some(self.dialog_at(fields));
         self.paste_from = false;
+        Reply::redraw_all()
     }
 
     pub(crate) fn open_dialog_in(&mut self, dir: &Path) {
@@ -135,7 +136,7 @@ impl Paint {
         }
     }
 
-    pub(crate) fn saveas_dialog(&mut self) {
+    pub(crate) fn saveas_dialog(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
         let mut dlg = self.dialog_at(Fields {
@@ -151,6 +152,7 @@ impl Paint {
         saveas::start_on(&mut dlg, &path, self.quality);
         self.saveas = Some(dlg);
         self.copy_to = None;
+        Reply::redraw_all()
     }
 
     /// Save As for the selection as it is now; the picture keeps its name and its changes.
@@ -252,10 +254,7 @@ impl Paint {
                 self.show(Doc::new(blank));
                 Reply::redraw_all()
             }
-            Then::Open => {
-                self.open_dialog_files();
-                Reply::redraw_all()
-            }
+            Then::Open => self.open_dialog_files(),
             Then::Pick(path) => self.open_picked(path),
             Then::Quit => self.quit(),
             Then::Background => self.set_background(),
@@ -272,8 +271,7 @@ impl Paint {
                 self.agree_to_zip();
                 let Some((path, how)) = self.writable() else {
                     self.after_save = Some(then);
-                    self.saveas_dialog();
-                    return Reply::redraw_all();
+                    return self.saveas_dialog();
                 };
                 self.save_own(path, how, Some(then))
             }
@@ -305,8 +303,7 @@ impl Paint {
             }
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
-                self.saveas_dialog();
-                Reply::redraw_all()
+                self.saveas_dialog()
             }
             (Prompt::Update(then), Some(0)) => {
                 self.agree_to_zip();
@@ -317,8 +314,7 @@ impl Paint {
             }
             (Prompt::SaveForBackground, Some(0)) => {
                 self.after_save = Some(Then::Background);
-                self.saveas_dialog();
-                Reply::redraw_all()
+                self.saveas_dialog()
             }
             (Prompt::SmallBackground(path), Some(pick @ (0 | 1))) => {
                 self.background_on(&path, pick == 0)
@@ -339,8 +335,7 @@ impl Paint {
         if let Some((path, how)) = self.writable() {
             return self.save_own(path, how, None);
         }
-        self.saveas_dialog();
-        Reply::redraw_all()
+        self.saveas_dialog()
     }
 
     /// Over the picture's own file, then runs `then`. A copy out of a zip asks to update the zip

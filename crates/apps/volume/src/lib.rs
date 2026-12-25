@@ -467,14 +467,8 @@ impl Volume {
         match ev {
             E::None => Reply::none(),
             E::Redraw => Reply::redraw(),
-            E::Volume(key, _) => {
-                self.write_level(&key, Slid::Volume);
-                Reply::redraw()
-            }
-            E::Balance(key, _) => {
-                self.write_level(&key, Slid::Balance);
-                Reply::redraw()
-            }
+            E::Volume(key, _) => self.write_level(&key, Slid::Volume),
+            E::Balance(key, _) => self.write_level(&key, Slid::Balance),
             E::Check(key, on) => Reply {
                 size: match self.write_check(&key, on) {
                     true => None,
@@ -495,9 +489,9 @@ impl Volume {
         }
     }
 
-    fn write_level(&mut self, key: &str, slid: Slid) {
+    fn write_level(&mut self, key: &str, slid: Slid) -> Reply {
         let Some(col) = self.mixer.columns.iter().find(|c| c.key == key) else {
-            return;
+            return Reply::redraw();
         };
         let (vpos, bpos) = (col.volume.pos, col.balance.pos);
         self.recent.note(key.to_string(), (vpos, bpos), Instant::now());
@@ -508,6 +502,7 @@ impl Volume {
                 None => continue,
             };
         }
+        Reply::redraw()
     }
 
     /// Returns whether every write went out; a refusal comes back through `refused`.

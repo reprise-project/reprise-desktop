@@ -180,12 +180,12 @@ impl DateTimeApp {
     }
 
     /// Starts `change`, or while an Apply is under way, has an OK or Cancel wait for it.
-    fn apply(&mut self, change: sheet::Change, then: Then) {
+    fn apply(&mut self, change: sheet::Change, then: Then) -> Reply {
         if let Some(a) = &mut self.applying {
             if then != Then::Stay {
                 a.then = then;
             }
-            return;
+            return Reply::redraw();
         }
         let (tx, rx) = channel();
         let waker = self.waker.clone();
@@ -197,6 +197,7 @@ impl DateTimeApp {
             }
         });
         self.applying = Some(Applying { result: rx, then });
+        Reply::redraw()
     }
 
     /// Quits, after the Apply under way lands.
@@ -398,14 +399,8 @@ impl DateTimeApp {
         match outcome {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
-            Outcome::Apply(change) => {
-                self.apply(change, Then::Stay);
-                Reply::redraw()
-            }
-            Outcome::ApplyAndClose(change) => {
-                self.apply(change, Then::Close);
-                Reply::redraw()
-            }
+            Outcome::Apply(change) => self.apply(change, Then::Stay),
+            Outcome::ApplyAndClose(change) => self.apply(change, Then::Close),
             Outcome::Close => self.close(),
         }
     }

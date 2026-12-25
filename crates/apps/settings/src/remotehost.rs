@@ -2,7 +2,7 @@
 //! switch, New Certificate and Disconnect act at once.
 
 use crate::registry::Page;
-use crate::{SettingsApp, loginhost, pages, registry, take};
+use crate::{Reply, SettingsApp, loginhost, pages, registry, take};
 use reprisebus::remote::{self, Status};
 use reprisekit::controls::form::Form;
 use reprisekit::tr;
@@ -126,11 +126,12 @@ impl SettingsApp {
         self.start_remote(move || act(what));
     }
 
-    pub(crate) fn remote_disconnect(&mut self) {
+    pub(crate) fn remote_disconnect(&mut self) -> Reply {
         let page = &self.sheet.pages[Page::RemoteDesktop.index()];
         if let Some(act) = disconnect(page, self.remote.status.as_ref()) {
             self.remote_act(act);
         }
+        Reply::redraw()
     }
 
     pub(crate) fn remote_toggled(&mut self) {

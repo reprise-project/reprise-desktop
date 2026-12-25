@@ -254,9 +254,10 @@ impl PromptsDialog {
 }
 
 impl SettingsApp {
-    pub(crate) fn open_prompts(&mut self) {
+    pub(crate) fn open_prompts(&mut self) -> Reply {
         let apps = apps::scan(&self.app_dirs);
         self.prompts_dlg = Some(PromptsDialog::new(&self.want.focus_prompts, apps));
+        Reply::redraw_all()
     }
 
     pub(crate) fn prompts_dlg_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
@@ -275,10 +276,7 @@ impl SettingsApp {
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
-            Outcome::Add => {
-                self.open_add(Pick::Prompt);
-                Reply::redraw_all()
-            }
+            Outcome::Add => self.open_add(Pick::Prompt),
             Outcome::Cancel => {
                 self.prompts_dlg = None;
                 Reply::redraw_all()

@@ -342,10 +342,10 @@ impl PolkitApp {
     /// is running for `user`. A password sent before the helper asks waits for its
     /// prompt, which comes after the earlier PAM steps (the fingerprint reader), and
     /// answers it only if that prompt is `tag`.
-    fn submit(&mut self, user: String, tag: Tag, password: zeroize::Zeroizing<String>) {
+    fn submit(&mut self, user: String, tag: Tag, password: zeroize::Zeroizing<String>) -> Reply {
         let waker = self.waker.clone();
         let Some(a) = self.active.as_mut() else {
-            return;
+            return Reply::redraw();
         };
         if a.session.as_ref().is_none_or(|(_, u)| *u != user) {
             a.begin(waker.as_ref(), &self.first);
@@ -372,9 +372,10 @@ impl PolkitApp {
             // Its thread has already ended; the report of how is on its way.
             a.dialog.set_busy(false);
         }
+        Reply::redraw()
     }
 
-    fn user_changed(&mut self, user: &str) {
+    fn user_changed(&mut self, user: &str) -> Reply {
         let waker = self.waker.clone();
         if let Some(a) = self.active.as_mut()
             && a.session.as_ref().is_none_or(|(_, u)| u != user)
@@ -383,6 +384,7 @@ impl PolkitApp {
             a.failure_shown = false;
             a.begin(waker.as_ref(), &self.first);
         }
+        Reply::redraw()
     }
 
     fn wake(&mut self, ctx: &mut Ctx) -> Reply {
@@ -438,14 +440,8 @@ impl PolkitApp {
                 self.finish(Outcome::Cancelled);
                 Reply::redraw_all()
             }
-            dialog::Outcome::Submit { user, tag, password } => {
-                self.submit(user, tag, password);
-                Reply::redraw()
-            }
-            dialog::Outcome::UserChanged(user) => {
-                self.user_changed(&user);
-                Reply::redraw()
-            }
+            dialog::Outcome::Submit { user, tag, password } => self.submit(user, tag, password),
+            dialog::Outcome::UserChanged(user) => self.user_changed(&user),
         }
     }
 }

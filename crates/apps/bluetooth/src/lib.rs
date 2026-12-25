@@ -261,10 +261,10 @@ impl BtApp {
     }
 
     /// Shows in the closed box's window, which gets no new focus: its consent wait starts now.
-    fn next_pair(&mut self) {
+    fn next_pair(&mut self) -> Reply {
         while self.pair.is_none() {
             let Some(req) = self.pair_queue.pop_front() else {
-                return;
+                return Reply::redraw_all();
             };
             if req.done.as_ref().is_some_and(|d| d.is_closed()) {
                 continue;
@@ -274,6 +274,7 @@ impl BtApp {
         if let Some(d) = &mut self.pair {
             d.form.consent_focused(std::time::Instant::now());
         }
+        Reply::redraw_all()
     }
 
     /// BlueZ waits on one request at a time, so every waiting one goes; a shown code stays.
@@ -523,9 +524,9 @@ impl BtApp {
         self.sync_props_busy();
     }
 
-    fn toggle(&mut self, path: &str) {
+    fn toggle(&mut self, path: &str) -> Reply {
         let Some(connected) = self.device(path).map(|d| d.connected) else {
-            return;
+            return Reply::redraw();
         };
         if connected {
             self.disconnected.insert(path.into());
@@ -534,6 +535,7 @@ impl BtApp {
             self.disconnected.remove(path);
             self.send(bz::Cmd::Connect(path.into()));
         }
+        Reply::redraw()
     }
 
     fn apply_options(&self, o: devices::Options) {
@@ -592,7 +594,7 @@ impl BtApp {
         }
     }
 
-    fn ask_remove(&mut self, path: String, ctx: &mut Ctx) {
+    fn ask_remove(&mut self, path: String, ctx: &mut Ctx) -> Reply {
         let alias = self.device(&path).map_or_else(|| path.clone(), |d| d.alias.clone());
         let b = MsgBox::new(
             tr!("remove-title"),
@@ -606,6 +608,7 @@ impl BtApp {
             },
         );
         self.remove.ask(b, path);
+        Reply::redraw_all()
     }
 
     fn devices_list_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<devices::Outcome> {
@@ -710,14 +713,8 @@ impl BtApp {
                 self.open_wizard();
                 Reply::redraw_all()
             }
-            devices::Outcome::Remove(p) => {
-                self.ask_remove(p, ctx);
-                Reply::redraw_all()
-            }
-            devices::Outcome::Toggle(p) => {
-                self.toggle(&p);
-                Reply::redraw()
-            }
+            devices::Outcome::Remove(p) => self.ask_remove(p, ctx),
+            devices::Outcome::Toggle(p) => self.toggle(&p),
             devices::Outcome::Properties(p) => {
                 self.open_props(&p);
                 Reply::redraw_all()
@@ -897,10 +894,7 @@ impl BtApp {
         match out {
             props::Outcome::None => Reply::none(),
             props::Outcome::Redraw => Reply::redraw(),
-            props::Outcome::Toggle => {
-                self.toggle(&path);
-                Reply::redraw()
-            }
+            props::Outcome::Toggle => self.toggle(&path),
             props::Outcome::Apply(c) => {
                 self.apply_change(&path, c);
                 Reply::redraw_all()
@@ -961,13 +955,11 @@ impl BtApp {
                 {
                     self.send(bz::Cmd::SetTrusted { device: d.req.device, on: true });
                 }
-                self.next_pair();
-                Reply::redraw_all()
+                self.next_pair()
             }
             pairdlg::Outcome::Done => {
                 self.pair = None;
-                self.next_pair();
-                Reply::redraw_all()
+                self.next_pair()
             }
             // CancelPairing aborts an LE pairing; a BR/EDR one the device started outlives it
             // until the link ends.
@@ -976,8 +968,7 @@ impl BtApp {
                     self.send(bz::Cmd::CancelPair(d.req.device.clone()));
                     self.send(bz::Cmd::EndLink(d.req.device));
                 }
-                self.next_pair();
-                Reply::redraw_all()
+                self.next_pair()
             }
         }
     }

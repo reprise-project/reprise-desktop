@@ -279,8 +279,7 @@ impl Terminal {
                 if let Some((r, part)) = self.new_button_at(&lay, x, y, ctx)
                     && (button == BTN_RIGHT || (button == BTN_LEFT && part == Part::Drop))
                 {
-                    self.open_menu((r.x, r.bottom()), ctx, false);
-                    return Reply::redraw();
+                    return self.open_menu((r.x, r.bottom()), ctx, false);
                 }
                 if let Some(more) = lay.fit.more.filter(|m| m.contains(x, y))
                     && button == BTN_LEFT
@@ -291,8 +290,7 @@ impl Terminal {
                 match (button, hit) {
                     (BTN_MIDDLE, DocHit::Tab(i) | DocHit::Close(i)) => self.ask_close(i, ctx),
                     (BTN_RIGHT, DocHit::Add) | (BTN_LEFT, DocHit::Menu) => {
-                        self.open_menu((lay.strip.menu.x, lay.strip.menu.bottom()), ctx, false);
-                        Reply::redraw()
+                        self.open_menu((lay.strip.menu.x, lay.strip.menu.bottom()), ctx, false)
                     }
                     (BTN_LEFT, _) => self.left_press(x, y, hit, &lay),
                     _ => Reply::none(),
@@ -461,18 +459,18 @@ impl Terminal {
         let drop = items.iter().position(|i| matches!(i, Item::DropButton { id: NEW, .. }));
         let under = drop.and_then(|i| lay.fit.rects.get(i)).copied();
         let r = under.unwrap_or(lay.strip.menu);
-        self.open_menu((r.x, r.bottom()), ctx, true);
-        Reply::redraw()
+        self.open_menu((r.x, r.bottom()), ctx, true)
     }
 
     /// Reads the hosts from `~/.ssh/config` afresh; `by_key` lights the first row.
-    fn open_menu(&mut self, at: (i32, i32), ctx: &Ctx, by_key: bool) {
+    fn open_menu(&mut self, at: (i32, i32), ctx: &Ctx, by_key: bool) -> Reply {
         let dir = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ssh"));
         let hosts = dir.map(|d| self.home.ssh_hosts(d)).unwrap_or_default();
         let (items, choices) = newtab::menu(&self.settings, &hosts);
         let rows = items.into_iter().zip(choices.into_iter().map(|c| c.map(Pick::Tab))).collect();
         self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, by_key);
         self.w.full = true;
+        Reply::redraw()
     }
 
     fn open_more(&mut self, fit: &toolbar::Fit, more: Rect, ctx: &Ctx) {
