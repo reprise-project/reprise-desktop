@@ -4776,6 +4776,34 @@ mod tests {
     }
 
     #[test]
+    fn a_drive_restore_merge_moves_nothing_into_a_folder_bound_inside_it() {
+        const INSIDE: &str = "REPRISE_MERGE_BIND_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            crate::testfs::in_own_namespace(
+                "trash::tests::a_drive_restore_merge_moves_nothing_into_a_folder_bound_inside_it",
+                INSIDE,
+            );
+            return;
+        }
+        let (_t, bins, drive) = drives();
+        let (dir, other) = (drive.join("D"), drive.join("Other"));
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub/a.txt"), "a").unwrap();
+        let (put, _) = bins.trash(&dir).unwrap();
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::create_dir(&other).unwrap();
+        crate::testfs::bind(&other, &dir.join("sub"));
+        let seen = crate::replace::Seen::of(&dir).unwrap();
+        let over = Replacing { seen, ..Default::default() };
+
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+
+        assert_eq!(back.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        assert!(names(&other).is_empty());
+        assert_eq!(read(&put.files.join("sub/a.txt")), "a");
+    }
+
+    #[test]
     fn undoing_a_restore_merge_whose_folder_s_parent_moved_leaves_it_for_good() {
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
