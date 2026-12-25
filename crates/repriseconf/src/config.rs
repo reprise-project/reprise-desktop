@@ -37,8 +37,7 @@ pub struct Config {
     pub script_open: reprisefs::program::ScriptOpen,
     pub confirm_scripts: bool,
     pub task_manager: Option<String>,
-    /// Retired keys (`renderer`, `outputs.<name>.hdr`, `.color_profile`), kept so
-    /// an older file loads; [`Config::warn_retired`] names them.
+    /// Keys and names of an older file, which still loads; [`Config::warn_retired`] names them.
     pub retired: Vec<String>,
     /// Includes `[accessibility] text_size`.
     pub theme: Theme,
@@ -282,11 +281,10 @@ impl Config {
 
     pub fn warn_retired(&self) {
         if !self.retired.is_empty() {
-            log::warn!(
-                "config: {} no longer has an effect; Reprise renders with OpenGL ES \
-                 and drives no HDR",
-                self.retired.join(", ")
-            );
+            log::warn!("{} no longer has an effect", self.retired.join(", "));
+        }
+        if self.retired.iter().any(|k| k == "renderer" || k.ends_with(".hdr")) {
+            log::warn!("Reprise renders with OpenGL ES and drives no HDR");
         }
         if self.retired.iter().any(|k| k.ends_with(".color_profile")) {
             log::warn!("config: an output's ICC profile is set with icc_profile, a path");
