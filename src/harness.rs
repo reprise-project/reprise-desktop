@@ -99,6 +99,29 @@ use crate::{
     window::WindowId,
 };
 
+/// What `$side` does with each event of `$proxy`, told its own state, the object, the event and the
+/// object's data. A handler that needs the connection or makes objects writes its `Dispatch` out.
+macro_rules! heard {
+    ($side:ty, $proxy:ty, |$st:pat_param, $obj:pat_param, $ev:pat_param| $body:expr) => {
+        heard!($side, $proxy, (), |$st, $obj, $ev, _| $body);
+    };
+    ($side:ty, $proxy:ty, $data:ty,
+     |$st:pat_param, $obj:pat_param, $ev:pat_param, $d:pat_param| $body:expr) => {
+        impl wayland_client::Dispatch<$proxy, $data> for $side {
+            fn event(
+                $st: &mut Self,
+                $obj: &$proxy,
+                $ev: <$proxy as wayland_client::Proxy>::Event,
+                $d: &$data,
+                _: &wayland_client::Connection,
+                _: &wayland_client::QueueHandle<Self>,
+            ) {
+                $body
+            }
+        }
+    };
+}
+
 /// `pub mod $name`, the client side of the protocol in `$xml`, which names objects of the modules
 /// after it.
 macro_rules! client_protocol {
@@ -2455,36 +2478,18 @@ impl ClientSide {
     }
 }
 
-impl wc::Dispatch<wl_registry::WlRegistry, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        registry: &wl_registry::WlRegistry,
-        ev: wl_registry::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        st.registry = Some(registry.clone());
-        if let wl_registry::Event::Global { name, interface, version } = ev {
-            st.globals.push((name, interface, version));
-        }
+heard!(ClientSide, wl_registry::WlRegistry, |st, registry, ev| {
+    st.registry = Some(registry.clone());
+    if let wl_registry::Event::Global { name, interface, version } = ev {
+        st.globals.push((name, interface, version));
     }
-}
+});
 
-impl wc::Dispatch<xdg_wm_base::XdgWmBase, ()> for ClientSide {
-    fn event(
-        _: &mut Self,
-        base: &xdg_wm_base::XdgWmBase,
-        ev: xdg_wm_base::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let xdg_wm_base::Event::Ping { serial } = ev {
-            base.pong(serial);
-        }
+heard!(ClientSide, xdg_wm_base::XdgWmBase, |_, base, ev| {
+    if let xdg_wm_base::Event::Ping { serial } = ev {
+        base.pong(serial);
     }
-}
+});
 
 impl wc::Dispatch<xdg_surface::XdgSurface, ()> for ClientSide {
     fn event(
@@ -2528,43 +2533,34 @@ impl wc::Dispatch<xdg_surface::XdgSurface, ()> for ClientSide {
     }
 }
 
-impl wc::Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &xdg_toplevel::XdgToplevel,
-        ev: xdg_toplevel::Event,
-        &i: &usize,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            xdg_toplevel::Event::Configure { width, height, states } => {
-                st.shells[i].pending = (width, height);
-                st.shells[i].asks.push((width, height));
-                let has = |s: xdg_toplevel::State| {
-                    (states.as_chunks::<4>().0.iter()).any(|&b| u32::from_ne_bytes(b) == s as u32)
-                };
-                st.shells[i].suspended.push(has(xdg_toplevel::State::Suspended));
-                st.shells[i].activated.push(has(xdg_toplevel::State::Activated));
-            }
-            xdg_toplevel::Event::ConfigureBounds { width, height } => {
-                st.shells[i].bounds = (width, height);
-                st.shells[i].heard.push((width, height));
-            }
-            xdg_toplevel::Event::WmCapabilities { capabilities } => {
-                st.shells[i].wm_caps = Some(
-                    (capabilities.as_chunks::<4>().0.iter())
-                        .filter_map(|&b| {
-                            xdg_toplevel::WmCapabilities::try_from(u32::from_ne_bytes(b)).ok()
-                        })
-                        .collect(),
-                );
-            }
-            xdg_toplevel::Event::Close => st.closes.push(i),
-            _ => {}
+heard!(ClientSide, xdg_toplevel::XdgToplevel, usize, |st, _, ev, &i| {
+    match ev {
+        xdg_toplevel::Event::Configure { width, height, states } => {
+            st.shells[i].pending = (width, height);
+            st.shells[i].asks.push((width, height));
+            let has = |s: xdg_toplevel::State| {
+                (states.as_chunks::<4>().0.iter()).any(|&b| u32::from_ne_bytes(b) == s as u32)
+            };
+            st.shells[i].suspended.push(has(xdg_toplevel::State::Suspended));
+            st.shells[i].activated.push(has(xdg_toplevel::State::Activated));
         }
+        xdg_toplevel::Event::ConfigureBounds { width, height } => {
+            st.shells[i].bounds = (width, height);
+            st.shells[i].heard.push((width, height));
+        }
+        xdg_toplevel::Event::WmCapabilities { capabilities } => {
+            st.shells[i].wm_caps = Some(
+                (capabilities.as_chunks::<4>().0.iter())
+                    .filter_map(|&b| {
+                        xdg_toplevel::WmCapabilities::try_from(u32::from_ne_bytes(b)).ok()
+                    })
+                    .collect(),
+            );
+        }
+        xdg_toplevel::Event::Close => st.closes.push(i),
+        _ => {}
     }
-}
+});
 
 impl wc::Dispatch<ZwlrLayerSurfaceV1, WlSurface> for ClientSide {
     fn event(
@@ -2604,142 +2600,97 @@ impl wc::Dispatch<ExtSessionLockSurfaceV1, WlSurface> for ClientSide {
     }
 }
 
-impl wc::Dispatch<wl_keyboard::WlKeyboard, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &wl_keyboard::WlKeyboard,
-        ev: wl_keyboard::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            wl_keyboard::Event::Key { key, state, .. } => {
-                let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
-                st.keys.push((key, down));
-                st.key_log.push(KeyHeard::Key(key, down));
-            }
-            wl_keyboard::Event::Enter { serial, surface, keys } => {
-                st.enter_keys = keys;
-                st.enter_serial = serial;
-                st.enters += 1;
-                st.focus_log.push(FocusHeard::Enter(surface.clone()));
-                st.keyboard_focus = Some(surface);
-            }
-            wl_keyboard::Event::Leave { surface, .. } => {
-                st.leaves += 1;
-                st.focus_log.push(FocusHeard::Leave(surface.clone()));
-                st.keyboard_focus.take_if(|f| *f == surface);
-            }
-            wl_keyboard::Event::Keymap { fd, size, .. } => st.keymap = Some((fd, size)),
-            wl_keyboard::Event::Modifiers { mods_depressed, group, .. } => {
-                st.group = group;
-                st.key_log.push(KeyHeard::Mods(mods_depressed));
-            }
-            _ => {}
+heard!(ClientSide, wl_keyboard::WlKeyboard, |st, _, ev| {
+    match ev {
+        wl_keyboard::Event::Key { key, state, .. } => {
+            let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
+            st.keys.push((key, down));
+            st.key_log.push(KeyHeard::Key(key, down));
         }
+        wl_keyboard::Event::Enter { serial, surface, keys } => {
+            st.enter_keys = keys;
+            st.enter_serial = serial;
+            st.enters += 1;
+            st.focus_log.push(FocusHeard::Enter(surface.clone()));
+            st.keyboard_focus = Some(surface);
+        }
+        wl_keyboard::Event::Leave { surface, .. } => {
+            st.leaves += 1;
+            st.focus_log.push(FocusHeard::Leave(surface.clone()));
+            st.keyboard_focus.take_if(|f| *f == surface);
+        }
+        wl_keyboard::Event::Keymap { fd, size, .. } => st.keymap = Some((fd, size)),
+        wl_keyboard::Event::Modifiers { mods_depressed, group, .. } => {
+            st.group = group;
+            st.key_log.push(KeyHeard::Mods(mods_depressed));
+        }
+        _ => {}
     }
-}
+});
 
-impl wc::Dispatch<wl_touch::WlTouch, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &wl_touch::WlTouch,
-        ev: wl_touch::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let heard = match ev {
-            wl_touch::Event::Down { serial, id, x, y, .. } => {
-                st.touch_down_serial = serial;
-                TouchHeard::Down(id, (x, y))
-            }
-            wl_touch::Event::Motion { id, x, y, .. } => TouchHeard::Motion(id, (x, y)),
-            wl_touch::Event::Up { id, .. } => TouchHeard::Up(id),
-            wl_touch::Event::Frame => TouchHeard::Frame,
-            wl_touch::Event::Cancel => TouchHeard::Cancel,
-            _ => return,
-        };
-        st.touch_heard.push(heard);
-    }
-}
+heard!(ClientSide, wl_touch::WlTouch, |st, _, ev| {
+    let heard = match ev {
+        wl_touch::Event::Down { serial, id, x, y, .. } => {
+            st.touch_down_serial = serial;
+            TouchHeard::Down(id, (x, y))
+        }
+        wl_touch::Event::Motion { id, x, y, .. } => TouchHeard::Motion(id, (x, y)),
+        wl_touch::Event::Up { id, .. } => TouchHeard::Up(id),
+        wl_touch::Event::Frame => TouchHeard::Frame,
+        wl_touch::Event::Cancel => TouchHeard::Cancel,
+        _ => return,
+    };
+    st.touch_heard.push(heard);
+});
 
-impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &wl_pointer::WlPointer,
-        ev: wl_pointer::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
-                st.motions += 1;
-                st.pointer_at = (surface_x, surface_y);
-            }
-            wl_pointer::Event::Enter { serial, surface_x, surface_y, .. } => {
-                st.pointer_enters += 1;
-                st.pointer_enter_serial = serial;
-                st.pointer_at = (surface_x, surface_y);
-            }
-            _ => {}
+heard!(ClientSide, wl_pointer::WlPointer, |st, _, ev| {
+    match ev {
+        wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+            st.motions += 1;
+            st.pointer_at = (surface_x, surface_y);
         }
-        if let wl_pointer::Event::Button { button, state, serial, .. } = ev {
-            let down = state == wc::WEnum::Value(wl_pointer::ButtonState::Pressed);
-            st.buttons.push((button, down));
-            st.button_serial = serial;
+        wl_pointer::Event::Enter { serial, surface_x, surface_y, .. } => {
+            st.pointer_enters += 1;
+            st.pointer_enter_serial = serial;
+            st.pointer_at = (surface_x, surface_y);
         }
-        if let wl_pointer::Event::Axis { axis, value, .. } = ev {
-            let vertical = axis == wc::WEnum::Value(wl_pointer::Axis::VerticalScroll);
-            st.axes.push((vertical, value));
-        }
+        _ => {}
     }
-}
+    if let wl_pointer::Event::Button { button, state, serial, .. } = ev {
+        let down = state == wc::WEnum::Value(wl_pointer::ButtonState::Pressed);
+        st.buttons.push((button, down));
+        st.button_serial = serial;
+    }
+    if let wl_pointer::Event::Axis { axis, value, .. } = ev {
+        let vertical = axis == wc::WEnum::Value(wl_pointer::Axis::VerticalScroll);
+        st.axes.push((vertical, value));
+    }
+});
 
-impl wc::Dispatch<ZwpInputMethodV2, usize> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ZwpInputMethodV2,
-        ev: im::Event,
-        &i: &usize,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let heard = match ev {
-            im::Event::Activate => ImHeard::Activate,
-            im::Event::Deactivate => ImHeard::Deactivate,
-            im::Event::Done => ImHeard::Done,
-            im::Event::Unavailable => ImHeard::Unavailable,
-            _ => return,
-        };
-        st.ims[i].events.push(heard);
-    }
-}
+heard!(ClientSide, ZwpInputMethodV2, usize, |st, _, ev, &i| {
+    let heard = match ev {
+        im::Event::Activate => ImHeard::Activate,
+        im::Event::Deactivate => ImHeard::Deactivate,
+        im::Event::Done => ImHeard::Done,
+        im::Event::Unavailable => ImHeard::Unavailable,
+        _ => return,
+    };
+    st.ims[i].events.push(heard);
+});
 
-impl wc::Dispatch<ZwpInputMethodKeyboardGrabV2, usize> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ZwpInputMethodKeyboardGrabV2,
-        ev: im_grab::Event,
-        &i: &usize,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            im_grab::Event::Key { key, state, .. } => {
-                let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
-                st.ims[i].grab_keys.push((key, down));
-            }
-            im_grab::Event::Modifiers { mods_depressed, group, .. } => {
-                st.ims[i].grab_mods.push(mods_depressed);
-                st.ims[i].grab_group = group;
-            }
-            _ => {}
+heard!(ClientSide, ZwpInputMethodKeyboardGrabV2, usize, |st, _, ev, &i| {
+    match ev {
+        im_grab::Event::Key { key, state, .. } => {
+            let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
+            st.ims[i].grab_keys.push((key, down));
         }
+        im_grab::Event::Modifiers { mods_depressed, group, .. } => {
+            st.ims[i].grab_mods.push(mods_depressed);
+            st.ims[i].grab_group = group;
+        }
+        _ => {}
     }
-}
+});
 
 impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
     fn event(
@@ -2801,19 +2752,10 @@ client_protocol!(
     wayland_protocols::xdg::shell::client
 );
 
-impl wc::Dispatch<on_top_client::reprise_on_top_v1::RepriseOnTopV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &on_top_client::reprise_on_top_v1::RepriseOnTopV1,
-        ev: on_top_client::reprise_on_top_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let on_top_client::reprise_on_top_v1::Event::Changed { on_top, .. } = ev;
-        st.on_top.push(on_top != 0);
-    }
-}
+heard!(ClientSide, on_top_client::reprise_on_top_v1::RepriseOnTopV1, |st, _, ev| {
+    let on_top_client::reprise_on_top_v1::Event::Changed { on_top, .. } = ev;
+    st.on_top.push(on_top != 0);
+});
 
 client_protocol!(
     tool_window_client,
@@ -2821,23 +2763,10 @@ client_protocol!(
     wayland_protocols::xdg::shell::client
 );
 
-impl wc::Dispatch<tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1, ()>
-    for ClientSide
-{
-    fn event(
-        st: &mut Self,
-        _: &tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1,
-        ev: tool_window_client::reprise_tool_window_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let tool_window_client::reprise_tool_window_v1::Event::Frame {
-            x, y, width, height, ..
-        } = ev;
-        st.tool_frames.push(reprisekit::raster::Rect::new(x, y, width, height));
-    }
-}
+heard!(ClientSide, tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1, |st, _, ev| {
+    let tool_window_client::reprise_tool_window_v1::Event::Frame { x, y, width, height, .. } = ev;
+    st.tool_frames.push(reprisekit::raster::Rect::new(x, y, width, height));
+});
 
 client_protocol!(
     reopen_client,
@@ -2865,36 +2794,18 @@ wc::delegate_noop!(ClientSide: ignore caption_client::reprise_caption_v1::Repris
 
 client_protocol!(focus_client, "protocols/reprise-focus-v1.xml");
 
-impl wc::Dispatch<focus_client::reprise_focus_v1::RepriseFocusV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &focus_client::reprise_focus_v1::RepriseFocusV1,
-        ev: focus_client::reprise_focus_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let focus_client::reprise_focus_v1::Event::Follow { on } = ev;
-        st.focus_follow.push(on);
-    }
-}
+heard!(ClientSide, focus_client::reprise_focus_v1::RepriseFocusV1, |st, _, ev| {
+    let focus_client::reprise_focus_v1::Event::Follow { on } = ev;
+    st.focus_follow.push(on);
+});
 
-impl wc::Dispatch<input_client::reprise_sandboxed_v1::RepriseSandboxedV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &input_client::reprise_sandboxed_v1::RepriseSandboxedV1,
-        ev: input_client::reprise_sandboxed_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        use input_client::reprise_sandboxed_v1::Event;
-        st.sandboxed.push(match ev {
-            Event::App { app_id } => Some(app_id),
-            Event::Done => None,
-        });
-    }
-}
+heard!(ClientSide, input_client::reprise_sandboxed_v1::RepriseSandboxedV1, |st, _, ev| {
+    use input_client::reprise_sandboxed_v1::Event;
+    st.sandboxed.push(match ev {
+        Event::App { app_id } => Some(app_id),
+        Event::Done => None,
+    });
+});
 
 wc::delegate_noop!(ClientSide: ignore ZwlrForeignToplevelHandleV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1);
@@ -2911,21 +2822,12 @@ wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_tag::v1::
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_v1::WpAlphaModifierV1);
 wc::delegate_noop!(ClientSide: ignore ExtBackgroundEffectSurfaceV1);
 
-impl wc::Dispatch<ExtBackgroundEffectManagerV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ExtBackgroundEffectManagerV1,
-        ev: ext_background_effect_manager_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let ext_background_effect_manager_v1::Event::Capabilities { flags } = ev {
-            let blur = ext_background_effect_manager_v1::Capability::Blur;
-            st.blur_offers.push(flags.into_result().is_ok_and(|f| f.contains(blur)));
-        }
+heard!(ClientSide, ExtBackgroundEffectManagerV1, |st, _, ev| {
+    if let ext_background_effect_manager_v1::Event::Capabilities { flags } = ev {
+        let blur = ext_background_effect_manager_v1::Capability::Blur;
+        st.blur_offers.push(flags.into_result().is_ok_and(|f| f.contains(blur)));
     }
-}
+});
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_manager_v1::WpFifoManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_v1::WpFifoV1);
@@ -2939,20 +2841,11 @@ wc::delegate_noop!(ClientSide: ignore ZxdgDecorationManagerV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_drag::v1::client::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_drag::v1::client::xdg_toplevel_drag_v1::XdgToplevelDragV1);
 
-impl wc::Dispatch<ZxdgToplevelDecorationV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ZxdgToplevelDecorationV1,
-        ev: zxdg_toplevel_decoration_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = ev {
-            st.decoration_modes.push(mode);
-        }
+heard!(ClientSide, ZxdgToplevelDecorationV1, |st, _, ev| {
+    if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = ev {
+        st.decoration_modes.push(mode);
     }
-}
+});
 
 /// How a `wp_presentation_feedback` ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2971,112 +2864,57 @@ pub type FrameDone = Arc<std::sync::atomic::AtomicBool>;
 /// The handle an xdg-foreign export was given, once heard.
 pub type ForeignHandle = Arc<std::sync::Mutex<Option<String>>>;
 
-impl wc::Dispatch<zxdg_exported_v1::ZxdgExportedV1, ForeignHandle> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &zxdg_exported_v1::ZxdgExportedV1,
-        ev: zxdg_exported_v1::Event,
-        heard: &ForeignHandle,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let zxdg_exported_v1::Event::Handle { handle } = ev else {
-            return;
-        };
-        *reprisebus::mutex::lock(heard) = Some(handle);
-    }
-}
+heard!(ClientSide, zxdg_exported_v1::ZxdgExportedV1, ForeignHandle, |_, _, ev, heard| {
+    let zxdg_exported_v1::Event::Handle { handle } = ev else {
+        return;
+    };
+    *reprisebus::mutex::lock(heard) = Some(handle);
+});
 
-impl wc::Dispatch<zxdg_exported_v2::ZxdgExportedV2, ForeignHandle> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &zxdg_exported_v2::ZxdgExportedV2,
-        ev: zxdg_exported_v2::Event,
-        heard: &ForeignHandle,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let zxdg_exported_v2::Event::Handle { handle } = ev else {
-            return;
-        };
-        *reprisebus::mutex::lock(heard) = Some(handle);
-    }
-}
+heard!(ClientSide, zxdg_exported_v2::ZxdgExportedV2, ForeignHandle, |_, _, ev, heard| {
+    let zxdg_exported_v2::Event::Handle { handle } = ev else {
+        return;
+    };
+    *reprisebus::mutex::lock(heard) = Some(handle);
+});
 
-impl wc::Dispatch<input_client::reprise_x11_export_v1::RepriseX11ExportV1, ForeignHandle>
-    for ClientSide
-{
-    fn event(
-        _: &mut Self,
-        _: &input_client::reprise_x11_export_v1::RepriseX11ExportV1,
-        ev: input_client::reprise_x11_export_v1::Event,
-        heard: &ForeignHandle,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+heard!(
+    ClientSide,
+    input_client::reprise_x11_export_v1::RepriseX11ExportV1,
+    ForeignHandle,
+    |_, _, ev, heard| {
         let input_client::reprise_x11_export_v1::Event::Handle { handle } = ev;
         *reprisebus::mutex::lock(heard) = Some(handle);
     }
-}
+);
 
 /// Set once an xdg-foreign import is told `destroyed`.
 pub type ImportGone = Arc<std::sync::atomic::AtomicBool>;
 
-impl wc::Dispatch<zxdg_imported_v1::ZxdgImportedV1, ImportGone> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &zxdg_imported_v1::ZxdgImportedV1,
-        _: zxdg_imported_v1::Event,
-        gone: &ImportGone,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        gone.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-}
+heard!(ClientSide, zxdg_imported_v1::ZxdgImportedV1, ImportGone, |_, _, _, gone| {
+    gone.store(true, std::sync::atomic::Ordering::Relaxed);
+});
 
-impl wc::Dispatch<zxdg_imported_v2::ZxdgImportedV2, ImportGone> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &zxdg_imported_v2::ZxdgImportedV2,
-        _: zxdg_imported_v2::Event,
-        gone: &ImportGone,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        gone.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-}
+heard!(ClientSide, zxdg_imported_v2::ZxdgImportedV2, ImportGone, |_, _, _, gone| {
+    gone.store(true, std::sync::atomic::Ordering::Relaxed);
+});
 
 wc::delegate_noop!(ClientSide: ignore zxdg_exporter_v1::ZxdgExporterV1);
 wc::delegate_noop!(ClientSide: ignore zxdg_exporter_v2::ZxdgExporterV2);
 wc::delegate_noop!(ClientSide: ignore zxdg_importer_v1::ZxdgImporterV1);
 wc::delegate_noop!(ClientSide: ignore zxdg_importer_v2::ZxdgImporterV2);
 
-impl wc::Dispatch<wl_callback::WlCallback, FrameDone> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &wl_callback::WlCallback,
-        ev: wl_callback::Event,
-        done: &FrameDone,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_callback::Event::Done { .. } = ev {
-            done.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+heard!(ClientSide, wl_callback::WlCallback, FrameDone, |_, _, ev, done| {
+    if let wl_callback::Event::Done { .. } = ev {
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-}
+});
 
-impl wc::Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &wp_presentation_feedback::WpPresentationFeedback,
-        ev: wp_presentation_feedback::Event,
-        heard: &Feedback,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+heard!(
+    ClientSide,
+    wp_presentation_feedback::WpPresentationFeedback,
+    Feedback,
+    |_, _, ev, heard| {
         let outcome = match ev {
             wp_presentation_feedback::Event::Presented { refresh, .. } => {
                 Presented::Shown { refresh_ns: refresh }
@@ -3086,23 +2924,14 @@ impl wc::Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> fo
         };
         *lock(heard) = Some(outcome);
     }
-}
-impl wc::Dispatch<wl_data_offer::WlDataOffer, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        offer: &wl_data_offer::WlDataOffer,
-        ev: wl_data_offer::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_data_offer::Event::Offer { mime_type } = ev
-            && let Some((_, mimes)) = st.offers.iter_mut().find(|(o, _)| o == offer)
-        {
-            mimes.push(mime_type);
-        }
+);
+heard!(ClientSide, wl_data_offer::WlDataOffer, |st, offer, ev| {
+    if let wl_data_offer::Event::Offer { mime_type } = ev
+        && let Some((_, mimes)) = st.offers.iter_mut().find(|(o, _)| o == offer)
+    {
+        mimes.push(mime_type);
     }
-}
+});
 /// What a test source answers a read with: the bytes listed for its type, else `rest`.
 #[derive(Clone)]
 pub struct Answers {
@@ -3143,27 +2972,18 @@ impl Answers {
     }
 }
 
-impl wc::Dispatch<wl_data_source::WlDataSource, Answers> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &wl_data_source::WlDataSource,
-        ev: wl_data_source::Event,
-        answers: &Answers,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            wl_data_source::Event::Target { mime_type } => st.source_targets.push(mime_type),
-            wl_data_source::Event::DndFinished => st.source_ends.push(true),
-            wl_data_source::Event::Cancelled => st.source_ends.push(false),
-            wl_data_source::Event::Send { mime_type, fd } => {
-                answers.send(&mime_type, fd);
-                st.source_sends.push(mime_type);
-            }
-            _ => {}
+heard!(ClientSide, wl_data_source::WlDataSource, Answers, |st, _, ev, answers| {
+    match ev {
+        wl_data_source::Event::Target { mime_type } => st.source_targets.push(mime_type),
+        wl_data_source::Event::DndFinished => st.source_ends.push(true),
+        wl_data_source::Event::Cancelled => st.source_ends.push(false),
+        wl_data_source::Event::Send { mime_type, fd } => {
+            answers.send(&mime_type, fd);
+            st.source_sends.push(mime_type);
         }
+        _ => {}
     }
-}
+});
 
 impl wc::Dispatch<ExtDataControlDeviceV1, ()> for ClientSide {
     fn event(
@@ -3188,72 +3008,36 @@ impl wc::Dispatch<ExtDataControlDeviceV1, ()> for ClientSide {
     ]);
 }
 
-impl wc::Dispatch<ExtDataControlSourceV1, Answers> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ExtDataControlSourceV1,
-        ev: ext_data_control_source_v1::Event,
-        answers: &Answers,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let ext_data_control_source_v1::Event::Send { mime_type, fd } = ev {
-            answers.send(&mime_type, fd);
-            st.source_sends.push(mime_type);
-        }
+heard!(ClientSide, ExtDataControlSourceV1, Answers, |st, _, ev, answers| {
+    if let ext_data_control_source_v1::Event::Send { mime_type, fd } = ev {
+        answers.send(&mime_type, fd);
+        st.source_sends.push(mime_type);
     }
-}
+});
 
 wc::delegate_noop!(ClientSide: ignore ExtDataControlManagerV1);
-impl wc::Dispatch<ExtDataControlOfferV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        offer: &ExtDataControlOfferV1,
-        ev: ext_data_control_offer_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let ext_data_control_offer_v1::Event::Offer { mime_type } = ev
-            && let Some((_, mimes)) = st.control_offers.iter_mut().find(|(o, _)| o == offer)
-        {
-            mimes.push(mime_type);
-        }
+heard!(ClientSide, ExtDataControlOfferV1, |st, offer, ev| {
+    if let ext_data_control_offer_v1::Event::Offer { mime_type } = ev
+        && let Some((_, mimes)) = st.control_offers.iter_mut().find(|(o, _)| o == offer)
+    {
+        mimes.push(mime_type);
     }
-}
-impl wc::Dispatch<WlSurface, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &WlSurface,
-        ev: wc::protocol::wl_surface::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        use wc::protocol::wl_surface::Event;
-        match ev {
-            Event::PreferredBufferScale { factor } => st.preferred_scales.push(factor),
-            Event::PreferredBufferTransform { transform } => {
-                st.preferred_transforms.push(transform.into())
-            }
-            _ => {}
+});
+heard!(ClientSide, WlSurface, |st, _, ev| {
+    use wc::protocol::wl_surface::Event;
+    match ev {
+        Event::PreferredBufferScale { factor } => st.preferred_scales.push(factor),
+        Event::PreferredBufferTransform { transform } => {
+            st.preferred_transforms.push(transform.into())
         }
+        _ => {}
     }
-}
-impl wc::Dispatch<WlBuffer, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &WlBuffer,
-        ev: wc::protocol::wl_buffer::Event,
-        _: &(),
-        _: &wc::Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wc::protocol::wl_buffer::Event::Release = ev {
-            st.buffers_released += 1;
-        }
+});
+heard!(ClientSide, WlBuffer, |st, _, ev| {
+    if let wc::protocol::wl_buffer::Event::Release = ev {
+        st.buffers_released += 1;
     }
-}
+});
 wc::delegate_noop!(ClientSide: wc::protocol::wl_region::WlRegion);
 wc::delegate_noop!(ClientSide: ignore ZwpInputPopupSurfaceV2);
 wc::delegate_noop!(ClientSide: ignore wl_shm::WlShm);
@@ -3264,74 +3048,38 @@ wc::delegate_noop!(ClientSide: ignore ZwpKeyboardShortcutsInhibitManagerV1);
 wc::delegate_noop!(ClientSide: ignore ZwpKeyboardShortcutsInhibitorV1);
 wc::delegate_noop!(ClientSide: ExtIdleNotifierV1);
 
-impl wc::Dispatch<ExtIdleNotificationV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ExtIdleNotificationV1,
-        ev: ext_idle_notification_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            ext_idle_notification_v1::Event::Idled => st.idle.push(true),
-            ext_idle_notification_v1::Event::Resumed => st.idle.push(false),
-            _ => {}
-        }
+heard!(ClientSide, ExtIdleNotificationV1, |st, _, ev| {
+    match ev {
+        ext_idle_notification_v1::Event::Idled => st.idle.push(true),
+        ext_idle_notification_v1::Event::Resumed => st.idle.push(false),
+        _ => {}
     }
-}
+});
 
-impl wc::Dispatch<XdgActivationTokenV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &XdgActivationTokenV1,
-        ev: xdg_activation_token_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let xdg_activation_token_v1::Event::Done { token } = ev {
-            st.tokens.push(token);
-        }
+heard!(ClientSide, XdgActivationTokenV1, |st, _, ev| {
+    if let xdg_activation_token_v1::Event::Done { token } = ev {
+        st.tokens.push(token);
     }
-}
+});
 wc::delegate_noop!(ClientSide: ignore xdg_positioner::XdgPositioner);
-impl wc::Dispatch<xdg_popup::XdgPopup, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        popup: &xdg_popup::XdgPopup,
-        ev: xdg_popup::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let xdg_popup::Event::PopupDone = ev {
-            st.focus_log.push(FocusHeard::PopupDone(popup.clone()));
-            st.popups_done.push(popup.clone());
-        }
+heard!(ClientSide, xdg_popup::XdgPopup, |st, popup, ev| {
+    if let xdg_popup::Event::PopupDone = ev {
+        st.focus_log.push(FocusHeard::PopupDone(popup.clone()));
+        st.popups_done.push(popup.clone());
     }
-}
+});
 wc::delegate_noop!(ClientSide: ignore ZwpInputMethodManagerV2);
 wc::delegate_noop!(ClientSide: ignore ZwpTextInputManagerV3);
-impl wc::Dispatch<ZwpTextInputV3, usize> for ClientSide {
-    fn event(
-        st: &mut Self,
-        _: &ZwpTextInputV3,
-        ev: zwp_text_input_v3::Event,
-        &i: &usize,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            zwp_text_input_v3::Event::Enter { .. } => st.text_input_entered[i] = true,
-            zwp_text_input_v3::Event::Leave { .. } => st.text_input_entered[i] = false,
-            zwp_text_input_v3::Event::CommitString { text } => {
-                st.text_commits.push(text.unwrap_or_default())
-            }
-            _ => {}
+heard!(ClientSide, ZwpTextInputV3, usize, |st, _, ev, &i| {
+    match ev {
+        zwp_text_input_v3::Event::Enter { .. } => st.text_input_entered[i] = true,
+        zwp_text_input_v3::Event::Leave { .. } => st.text_input_entered[i] = false,
+        zwp_text_input_v3::Event::CommitString { text } => {
+            st.text_commits.push(text.unwrap_or_default())
         }
+        _ => {}
     }
-}
+});
 wc::delegate_noop!(ClientSide: ignore ZwpVirtualKeyboardManagerV1);
 wc::delegate_noop!(ClientSide: ignore ZwpVirtualKeyboardV1);
 wc::delegate_noop!(ClientSide: ignore ZwlrVirtualPointerManagerV1);

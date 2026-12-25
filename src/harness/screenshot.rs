@@ -2,8 +2,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use wayland_client::{self as wc, Connection, QueueHandle};
-
 use super::input_client::reprise_active_window_v1::{self, RepriseActiveWindowV1};
 use super::input_client::reprise_area_pick_v1::{self, RepriseAreaPickV1};
 use super::input_client::reprise_input_v1::RepriseInputV1;
@@ -36,33 +34,15 @@ impl TestClient {
     }
 }
 
-impl wc::Dispatch<RepriseAreaPickV1, Log> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &RepriseAreaPickV1,
-        ev: reprise_area_pick_v1::Event,
-        heard: &Log,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        use reprise_area_pick_v1::Event;
-        heard.lock().unwrap().push(match ev {
-            Event::Picked { x, y, width, height } => Heard::Picked(x, y, width, height),
-            Event::Cancelled => Heard::Cancelled,
-        });
-    }
-}
+heard!(ClientSide, RepriseAreaPickV1, Log, |_, _, ev, heard| {
+    use reprise_area_pick_v1::Event;
+    heard.lock().unwrap().push(match ev {
+        Event::Picked { x, y, width, height } => Heard::Picked(x, y, width, height),
+        Event::Cancelled => Heard::Cancelled,
+    });
+});
 
-impl wc::Dispatch<RepriseActiveWindowV1, Log> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &RepriseActiveWindowV1,
-        ev: reprise_active_window_v1::Event,
-        heard: &Log,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let reprise_active_window_v1::Event::Window { identifier } = ev;
-        heard.lock().unwrap().push(Heard::Window(identifier));
-    }
-}
+heard!(ClientSide, RepriseActiveWindowV1, Log, |_, _, ev, heard| {
+    let reprise_active_window_v1::Event::Window { identifier } = ev;
+    heard.lock().unwrap().push(Heard::Window(identifier));
+});

@@ -456,35 +456,17 @@ impl CaptureClient {
     }
 }
 
-impl wc::Dispatch<wl_registry::WlRegistry, ()> for Side {
-    fn event(
-        st: &mut Self,
-        _: &wl_registry::WlRegistry,
-        ev: wl_registry::Event,
-        _: &(),
-        _: &Connection,
-        _: &wc::QueueHandle<Self>,
-    ) {
-        if let wl_registry::Event::Global { name, interface, version } = ev {
-            st.globals.push((name, interface, version));
-        }
+heard!(Side, wl_registry::WlRegistry, |st, _, ev| {
+    if let wl_registry::Event::Global { name, interface, version } = ev {
+        st.globals.push((name, interface, version));
     }
-}
+});
 
-impl wc::Dispatch<RepriseInputV1, ()> for Side {
-    fn event(
-        st: &mut Side,
-        _: &RepriseInputV1,
-        ev: reprise_input_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &wc::QueueHandle<Side>,
-    ) {
-        if let reprise_input_v1::Event::AppStopped { app_id } = ev {
-            st.app_stops.push(app_id);
-        }
+heard!(Side, RepriseInputV1, |st, _, ev| {
+    if let reprise_input_v1::Event::AppStopped { app_id } = ev {
+        st.app_stops.push(app_id);
     }
-}
+});
 
 wc::delegate_noop!(Side: ignore wl_shm::WlShm);
 wc::delegate_noop!(Side: ignore wl_shm_pool::WlShmPool);
@@ -501,56 +483,38 @@ wc::delegate_noop!(Side: ignore ExtForeignToplevelHandleV1);
 wc::delegate_noop!(Side: ignore ExtForeignToplevelImageCaptureSourceManagerV1);
 wc::delegate_noop!(Side: ignore RepriseFramedSourceManagerV1);
 
-impl wc::Dispatch<ZwlrScreencopyFrameV1, ()> for Side {
-    fn event(
-        st: &mut Self,
-        frame: &ZwlrScreencopyFrameV1,
-        ev: zwlr_screencopy_frame_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &wc::QueueHandle<Self>,
-    ) {
-        match ev {
-            zwlr_screencopy_frame_v1::Event::Damage { x, y, width, height } => {
-                st.wlr_damage.push((frame.clone(), (x, y, width, height)))
-            }
-            zwlr_screencopy_frame_v1::Event::Ready { .. } => {
-                let (ours, rest) =
-                    std::mem::take(&mut st.wlr_damage).into_iter().partition(|(f, _)| f == frame);
-                st.wlr_damage = rest;
-                let damage = ours.into_iter().map(|(_, d)| d).collect();
-                st.wlr_ready.push((frame.clone(), damage));
-            }
-            zwlr_screencopy_frame_v1::Event::Failed => st.wlr_failed.push(frame.clone()),
-            _ => {}
+heard!(Side, ZwlrScreencopyFrameV1, |st, frame, ev| {
+    match ev {
+        zwlr_screencopy_frame_v1::Event::Damage { x, y, width, height } => {
+            st.wlr_damage.push((frame.clone(), (x, y, width, height)))
         }
+        zwlr_screencopy_frame_v1::Event::Ready { .. } => {
+            let (ours, rest) =
+                std::mem::take(&mut st.wlr_damage).into_iter().partition(|(f, _)| f == frame);
+            st.wlr_damage = rest;
+            let damage = ours.into_iter().map(|(_, d)| d).collect();
+            st.wlr_ready.push((frame.clone(), damage));
+        }
+        zwlr_screencopy_frame_v1::Event::Failed => st.wlr_failed.push(frame.clone()),
+        _ => {}
     }
-}
+});
 
-impl wc::Dispatch<ExtImageCopyCaptureFrameV1, ()> for Side {
-    fn event(
-        st: &mut Self,
-        frame: &ExtImageCopyCaptureFrameV1,
-        ev: ext_image_copy_capture_frame_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &wc::QueueHandle<Self>,
-    ) {
-        match ev {
-            ext_image_copy_capture_frame_v1::Event::Damage { x, y, width, height } => {
-                st.ext_damage.push((frame.clone(), (x, y, width, height)))
-            }
-            ext_image_copy_capture_frame_v1::Event::Ready => {
-                let (ours, rest) =
-                    std::mem::take(&mut st.ext_damage).into_iter().partition(|(f, _)| f == frame);
-                st.ext_damage = rest;
-                let damage = ours.into_iter().map(|(_, d)| d).collect();
-                st.ext_ready.push((frame.clone(), damage));
-            }
-            _ => {}
+heard!(Side, ExtImageCopyCaptureFrameV1, |st, frame, ev| {
+    match ev {
+        ext_image_copy_capture_frame_v1::Event::Damage { x, y, width, height } => {
+            st.ext_damage.push((frame.clone(), (x, y, width, height)))
         }
+        ext_image_copy_capture_frame_v1::Event::Ready => {
+            let (ours, rest) =
+                std::mem::take(&mut st.ext_damage).into_iter().partition(|(f, _)| f == frame);
+            st.ext_damage = rest;
+            let damage = ours.into_iter().map(|(_, d)| d).collect();
+            st.ext_ready.push((frame.clone(), damage));
+        }
+        _ => {}
     }
-}
+});
 
 impl wc::Dispatch<ExtForeignToplevelListV1, ()> for Side {
     fn event(
@@ -571,21 +535,12 @@ impl wc::Dispatch<ExtForeignToplevelListV1, ()> for Side {
     ]);
 }
 
-impl wc::Dispatch<ExtImageCopyCaptureSessionV1, ()> for Side {
-    fn event(
-        st: &mut Self,
-        session: &ExtImageCopyCaptureSessionV1,
-        ev: ext_image_copy_capture_session_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &wc::QueueHandle<Self>,
-    ) {
-        match ev {
-            ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
-                st.buffer_sizes.push((width, height))
-            }
-            ext_image_copy_capture_session_v1::Event::Stopped => st.stopped.push(session.clone()),
-            _ => {}
+heard!(Side, ExtImageCopyCaptureSessionV1, |st, session, ev| {
+    match ev {
+        ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
+            st.buffer_sizes.push((width, height))
         }
+        ext_image_copy_capture_session_v1::Event::Stopped => st.stopped.push(session.clone()),
+        _ => {}
     }
-}
+});

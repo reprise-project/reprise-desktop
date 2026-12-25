@@ -183,66 +183,39 @@ impl wc::Dispatch<ZwlrOutputHeadV1, ()> for ClientSide {
     ]);
 }
 
-impl wc::Dispatch<ZwlrOutputModeV1, ()> for ClientSide {
-    fn event(
-        st: &mut Self,
-        mode: &ZwlrOutputModeV1,
-        ev: zwlr_output_mode_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match ev {
-            zwlr_output_mode_v1::Event::Size { width, height } => {
-                if let Some((_, size)) = st.output_mgmt.modes.iter_mut().find(|(m, _)| m == mode) {
-                    *size = (width, height);
-                }
+heard!(ClientSide, ZwlrOutputModeV1, |st, mode, ev| {
+    match ev {
+        zwlr_output_mode_v1::Event::Size { width, height } => {
+            if let Some((_, size)) = st.output_mgmt.modes.iter_mut().find(|(m, _)| m == mode) {
+                *size = (width, height);
             }
-            zwlr_output_mode_v1::Event::Finished => st.output_mgmt.modes.retain(|(m, _)| m != mode),
-            _ => {}
         }
+        zwlr_output_mode_v1::Event::Finished => st.output_mgmt.modes.retain(|(m, _)| m != mode),
+        _ => {}
     }
-}
+});
 
-impl wc::Dispatch<ZwlrOutputConfigurationV1, Answer> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &ZwlrOutputConfigurationV1,
-        ev: zwlr_output_configuration_v1::Event,
-        answer: &Answer,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        *answer.lock().unwrap() = Some(match ev {
-            zwlr_output_configuration_v1::Event::Succeeded => "succeeded",
-            zwlr_output_configuration_v1::Event::Failed => "failed",
-            _ => "cancelled",
-        });
-    }
-}
+heard!(ClientSide, ZwlrOutputConfigurationV1, Answer, |_, _, ev, answer| {
+    *answer.lock().unwrap() = Some(match ev {
+        zwlr_output_configuration_v1::Event::Succeeded => "succeeded",
+        zwlr_output_configuration_v1::Event::Failed => "failed",
+        _ => "cancelled",
+    });
+});
 
 wc::delegate_noop!(ClientSide: ignore ZwlrOutputConfigurationHeadV1);
 wc::delegate_noop!(ClientSide: ignore RepriseOutputTrialManagerV1);
 
-impl wc::Dispatch<RepriseOutputTrialV1, Heard> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &RepriseOutputTrialV1,
-        ev: reprise_output_trial_v1::Event,
-        heard: &Heard,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        use reprise_output_trial_v1::{Event, Reason};
-        heard.lock().unwrap().push(match ev {
-            Event::Started => "started",
-            Event::Ended { reason } => match reason {
-                wc::WEnum::Value(Reason::Kept) => "kept",
-                wc::WEnum::Value(Reason::Reverted) => "reverted",
-                wc::WEnum::Value(Reason::Failed) => "failed",
-                wc::WEnum::Value(Reason::Busy) => "busy",
-                _ => "unknown",
-            },
-        });
-    }
-}
+heard!(ClientSide, RepriseOutputTrialV1, Heard, |_, _, ev, heard| {
+    use reprise_output_trial_v1::{Event, Reason};
+    heard.lock().unwrap().push(match ev {
+        Event::Started => "started",
+        Event::Ended { reason } => match reason {
+            wc::WEnum::Value(Reason::Kept) => "kept",
+            wc::WEnum::Value(Reason::Reverted) => "reverted",
+            wc::WEnum::Value(Reason::Failed) => "failed",
+            wc::WEnum::Value(Reason::Busy) => "busy",
+            _ => "unknown",
+        },
+    });
+});

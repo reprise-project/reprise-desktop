@@ -3,7 +3,7 @@
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
-use wayland_client::{self as wc, Connection, QueueHandle};
+use wayland_client as wc;
 
 use super::input_client::reprise_eis_client_v1::RepriseEisClientV1;
 use super::input_client::reprise_input_v1::{Kind, RepriseInputV1};
@@ -95,23 +95,14 @@ impl LockScreen {
     }
 }
 
-impl wc::Dispatch<RepriseLockScreenV1, Log> for ClientSide {
-    fn event(
-        _: &mut Self,
-        _: &RepriseLockScreenV1,
-        ev: reprise_lock_screen_v1::Event,
-        heard: &Log,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        use reprise_lock_screen_v1::Event;
-        heard.lock().unwrap().push(match ev {
-            Event::Screen { name } => Heard::Screen(name),
-            Event::Done => Heard::Done,
-            Event::Ended { reason } => Heard::Ended(match reason {
-                wc::WEnum::Value(r) => r as u32,
-                wc::WEnum::Unknown(v) => v,
-            }),
-        });
-    }
-}
+heard!(ClientSide, RepriseLockScreenV1, Log, |_, _, ev, heard| {
+    use reprise_lock_screen_v1::Event;
+    heard.lock().unwrap().push(match ev {
+        Event::Screen { name } => Heard::Screen(name),
+        Event::Done => Heard::Done,
+        Event::Ended { reason } => Heard::Ended(match reason {
+            wc::WEnum::Value(r) => r as u32,
+            wc::WEnum::Unknown(v) => v,
+        }),
+    });
+});
