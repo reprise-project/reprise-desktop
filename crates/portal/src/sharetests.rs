@@ -144,7 +144,6 @@ impl Desk {
         let grants = grants::Grants::alone();
         let (client, portal) = crate::tests::portal_with(&bus, |frontend| ScreenCast {
             sessions: sessions.clone(),
-            source_types: SOURCE_MONITOR | SOURCE_WINDOW,
             frontend,
             link: Some(link.clone()),
             screens: screens.clone(),

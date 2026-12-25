@@ -1151,7 +1151,6 @@ mod tests {
                     crate::PATH,
                     crate::ScreenCast {
                         sessions: sessions.clone(),
-                        source_types: crate::SOURCE_MONITOR | crate::SOURCE_WINDOW,
                         frontend: frontend.clone(),
                         link: None,
                         screens: Arc::new(crate::LiveScreens),
@@ -1621,7 +1620,6 @@ mod tests {
                     crate::PATH,
                     crate::ScreenCast {
                         sessions,
-                        source_types: crate::SOURCE_MONITOR,
                         frontend: frontend.clone(),
                         link: Some(link.clone()),
                         screens: screens.clone(),

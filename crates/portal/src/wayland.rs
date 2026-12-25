@@ -87,7 +87,7 @@ pub enum Target {
 }
 
 struct State {
-    outputs: Vec<(wl_output::WlOutput, Option<ZxdgOutputV1>, OutputInfo)>,
+    outputs: Vec<(wl_output::WlOutput, ZxdgOutputV1, OutputInfo)>,
     /// Filled by [`Wayland::numbered_outputs`].
     heads: Vec<(ZwlrOutputHeadV1, Head)>,
     toplevels: Vec<(ExtForeignToplevelHandleV1, ToplevelInfo)>,
@@ -173,13 +173,11 @@ pub struct Wayland {
     state: State,
     shm: wl_shm::WlShm,
     dmabuf: Option<ZwpLinuxDmabufV1>,
-    _seat: Option<wl_seat::WlSeat>,
-    copy_capture: Option<ExtImageCopyCaptureManagerV1>,
-    output_sources: Option<ExtOutputImageCaptureSourceManagerV1>,
-    toplevel_sources: Option<ExtForeignToplevelImageCaptureSourceManagerV1>,
+    copy_capture: ExtImageCopyCaptureManagerV1,
+    output_sources: ExtOutputImageCaptureSourceManagerV1,
+    toplevel_sources: ExtForeignToplevelImageCaptureSourceManagerV1,
     /// Offered to the installed portal alone.
     framed_sources: Option<RepriseFramedSourceManagerV1>,
-    toplevel_list: Option<ExtForeignToplevelListV1>,
 }
 
 impl Wayland {
@@ -217,41 +215,26 @@ impl Wayland {
             }
         }
         let mut state = State::new();
-        let shm: wl_shm::WlShm =
-            globals.bind(&qh, 1..=1, ()).map_err(|e| format!("wl_shm: {e}"))?;
-        // A compositor without window sources still shares outputs, so a missing manager is
-        // no error.
-        fn optional<I, U>(
-            globals: &GlobalList,
-            qh: &QueueHandle<State>,
-            version: std::ops::RangeInclusive<u32>,
-            udata: U,
-        ) -> Option<I>
+        fn bind<I>(globals: &GlobalList, qh: &QueueHandle<State>, version: u32) -> Result<I, String>
         where
             I: Proxy + 'static,
-            State: Dispatch<I, U> + 'static,
-            U: Send + Sync + 'static,
+            State: Dispatch<I, ()> + 'static,
         {
-            match globals.bind::<I, State, U>(qh, version, udata) {
-                Ok(i) => Some(i),
-                Err(e) => {
-                    log::info!("{}: {e}", I::interface().name);
-                    None
-                }
-            }
+            globals
+                .bind(qh, version..=version, ())
+                .map_err(|e| format!("{}: {e}", I::interface().name))
         }
-        let copy_capture = optional::<ExtImageCopyCaptureManagerV1, _>(&globals, &qh, 1..=1, ());
-        let output_sources =
-            optional::<ExtOutputImageCaptureSourceManagerV1, _>(&globals, &qh, 1..=1, ());
-        let toplevel_sources =
-            optional::<ExtForeignToplevelImageCaptureSourceManagerV1, _>(&globals, &qh, 1..=1, ());
-        let framed_sources = optional::<RepriseFramedSourceManagerV1, _>(&globals, &qh, 1..=1, ());
-        let toplevel_list = optional::<ExtForeignToplevelListV1, _>(&globals, &qh, 1..=1, ());
-        let xdg_outputs = optional::<ZxdgOutputManagerV1, _>(&globals, &qh, 3..=3, ());
-        let seat = optional::<wl_seat::WlSeat, _>(&globals, &qh, 1..=1, ());
-        // v4 sends no format events; the capture session names the formats and modifiers.
-        let dmabuf = optional::<ZwpLinuxDmabufV1, _>(&globals, &qh, 4..=4, ());
-        bind_outputs(&globals, &qh, &mut state, xdg_outputs.as_ref());
+        let shm = bind(&globals, &qh, 1)?;
+        let copy_capture = bind(&globals, &qh, 1)?;
+        let output_sources = bind(&globals, &qh, 1)?;
+        let toplevel_sources = bind(&globals, &qh, 1)?;
+        bind::<ExtForeignToplevelListV1>(&globals, &qh, 1)?;
+        bind::<wl_seat::WlSeat>(&globals, &qh, 1)?;
+        let framed_sources = bind(&globals, &qh, 1).ok();
+        // The renderer may take no dma-bufs. v4 sends no format events; the capture session names
+        // the formats and modifiers.
+        let dmabuf = bind(&globals, &qh, 4).ok();
+        bind_outputs(&globals, &qh, &mut state, &bind(&globals, &qh, 3)?);
         let output_manager = globals.contents().with_list(|list| {
             (list.iter())
                 .find(|g| g.interface == ZwlrOutputManagerV1::interface().name)
@@ -265,12 +248,10 @@ impl Wayland {
             state,
             shm,
             dmabuf,
-            _seat: seat,
             copy_capture,
             output_sources,
             toplevel_sources,
             framed_sources,
-            toplevel_list,
         };
         // The first brings the outputs' names and geometry, the second the toplevels' titles.
         wl.roundtrip()?;
@@ -285,18 +266,8 @@ impl Wayland {
             .map_err(|e| format!("roundtrip: {e}"))
     }
 
-    pub fn can_capture_outputs(&self) -> bool {
-        self.copy_capture.is_some() && self.output_sources.is_some()
-    }
-
-    pub fn can_capture_toplevels(&self) -> bool {
-        self.copy_capture.is_some()
-            && self.toplevel_sources.is_some()
-            && self.toplevel_list.is_some()
-    }
-
     pub fn can_capture_framed(&self) -> bool {
-        self.can_capture_toplevels() && self.framed_sources.is_some()
+        self.framed_sources.is_some()
     }
 
     pub fn outputs(&self) -> Vec<OutputInfo> {
@@ -356,16 +327,11 @@ impl Wayland {
                     .iter()
                     .find(|(_, _, i)| &i.name == name)
                     .ok_or_else(|| format!("no output {name}"))?;
-                self.output_sources
-                    .as_ref()
-                    .ok_or("no output capture source manager")?
-                    .create_source(out, &self.qh, ())
+                self.output_sources.create_source(out, &self.qh, ())
             }
-            Target::Toplevel(id) => self
-                .toplevel_sources
-                .as_ref()
-                .ok_or("no toplevel capture source manager")?
-                .create_source(self.state.toplevel(id)?, &self.qh, ()),
+            Target::Toplevel(id) => {
+                self.toplevel_sources.create_source(self.state.toplevel(id)?, &self.qh, ())
+            }
         };
         self.session_on(source, paint_cursor)
     }
@@ -384,9 +350,8 @@ impl Wayland {
         source: ExtImageCaptureSourceV1,
         paint_cursor: bool,
     ) -> Result<CaptureSession, String> {
-        let manager = self.copy_capture.as_ref().ok_or("no ext_image_copy_capture_manager_v1")?;
         let options = if paint_cursor { Options::PaintCursors } else { Options::empty() };
-        let session = manager.create_session(&source, options, &self.qh, Which::Main);
+        let session = self.copy_capture.create_session(&source, options, &self.qh, Which::Main);
         self.await_constraints(Which::Main)?;
         Ok(CaptureSession { session, source, cursor: None })
     }
@@ -394,9 +359,9 @@ impl Wayland {
     /// For the metadata cursor mode. Fails when the seat has no pointer or the source (a window)
     /// has no cursor; the caller then hides the cursor.
     pub fn open_cursor_session(&mut self, session: &mut CaptureSession) -> Result<(), String> {
-        let manager = self.copy_capture.as_ref().ok_or("no ext_image_copy_capture_manager_v1")?;
         let pointer = self.state.pointer.as_ref().ok_or("the seat has no pointer")?;
-        let cursor = manager.create_pointer_cursor_session(&session.source, pointer, &self.qh, ());
+        let cursor =
+            self.copy_capture.create_pointer_cursor_session(&session.source, pointer, &self.qh, ());
         let capture = cursor.get_capture_session(&self.qh, Which::Cursor);
         self.await_constraints(Which::Cursor).map_err(|e| {
             capture.destroy();
@@ -1045,13 +1010,13 @@ fn bind_outputs(
     globals: &GlobalList,
     qh: &QueueHandle<State>,
     state: &mut State,
-    xdg: Option<&ZxdgOutputManagerV1>,
+    xdg: &ZxdgOutputManagerV1,
 ) {
     let list = globals.contents().clone_list();
     for g in list.iter().filter(|g| g.interface == wl_output::WlOutput::interface().name) {
         let version = g.version.min(4);
         let out: wl_output::WlOutput = globals.registry().bind(g.name, version, qh, ());
-        let xo = xdg.map(|m| m.get_xdg_output(&out, qh, ()));
+        let xo = xdg.get_xdg_output(&out, qh, ());
         let info = OutputInfo { global: g.name, ..Default::default() };
         state.outputs.push((out, xo, info));
     }
@@ -1078,7 +1043,7 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some((_, xo, info)) = state.outputs.iter_mut().find(|(o, _, _)| o == out) else {
+        let Some((_, _, info)) = state.outputs.iter_mut().find(|(o, _, _)| o == out) else {
             return;
         };
         match event {
@@ -1091,11 +1056,6 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
             {
                 info.refresh = refresh;
                 info.pixels = (width, height);
-                // Without xdg-output the mode is the best size we have.
-                if xo.is_none() {
-                    info.width = width;
-                    info.height = height;
-                }
             }
             _ => {}
         }
@@ -1165,8 +1125,7 @@ impl Dispatch<ZxdgOutputV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some((_, _, info)) = state.outputs.iter_mut().find(|(_, x, _)| x.as_ref() == Some(xo))
-        else {
+        let Some((_, _, info)) = state.outputs.iter_mut().find(|(_, x, _)| x == xo) else {
             return;
         };
         match event {
@@ -1178,7 +1137,6 @@ impl Dispatch<ZxdgOutputV1, ()> for State {
                 info.width = width;
                 info.height = height;
             }
-            zxdg_output_v1::Event::Name { name } if info.name.is_empty() => info.name = name,
             _ => {}
         }
     }
@@ -1379,7 +1337,7 @@ impl Wayland {
         let conn = Connection::from_socket(socket).expect("connection");
         let queue = conn.new_event_queue::<State>();
         let qh = queue.handle();
-        let shm = wl_shm::WlShm::inert(conn.backend().downgrade());
+        let none = conn.backend().downgrade();
         conn.display().sync(&qh, ());
         conn.flush().expect("flush");
         Wayland {
@@ -1388,14 +1346,12 @@ impl Wayland {
             queue,
             qh,
             state: State::new(),
-            shm,
+            shm: Proxy::inert(none.clone()),
             dmabuf: None,
-            _seat: None,
-            copy_capture: None,
-            output_sources: None,
-            toplevel_sources: None,
+            copy_capture: Proxy::inert(none.clone()),
+            output_sources: Proxy::inert(none.clone()),
+            toplevel_sources: Proxy::inert(none),
             framed_sources: None,
-            toplevel_list: None,
         }
     }
 }

@@ -363,13 +363,6 @@ fn pick(
         return Ok(None);
     };
     let mut wl = Wayland::connect()?;
-    let types = match wl.can_capture_toplevels() {
-        true => types,
-        false => types & !crate::SOURCE_WINDOW,
-    };
-    if types == 0 {
-        return Err("the compositor captures no windows".into());
-    }
     let outputs = crate::on_desk(wl.numbered_outputs(), desk.as_deref());
     let toplevels = wl.toplevels();
     let mut entries = crate::share_entries(types, &outputs, &toplevels);
